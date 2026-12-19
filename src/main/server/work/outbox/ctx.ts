@@ -2,7 +2,10 @@ import { maskGuestAddresses } from '@shared/work/guestChip'
 import { projectPressUp, ROUTINE_UNKNOWN, routineRunUp } from '../provenance'
 import type { OutboxItem } from '@shared/contract-work-outbox'
 import { errorText, needsHim, WORK_HOME, workspaceKindOf, type ActKind, type HeldItem, type LifeosOrigin } from '@shared/work'
-import { configureLifeosRow } from '../../addonStore'
+import { errorResult } from '../../addons/downstream'
+import { fencedSession } from '@shared/work/ids'
+import { LINKED_SCOPE, visibleAddons, workspaceIdOf } from '../../addons/scope'
+import { configureLifeosRow, specDigest } from '../../addonStore'
 import { configureComputerHold, heldComputer, HELD_STALE, type HeldComputerCall } from '../../computer/run'
 import type { ComputerToolOutcome } from '../../computer/result'
 import type { CtxPart } from '../ctx'
@@ -77,7 +80,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
   const earned = new EarnedStore(deps.db)
   const kinds = new ActKinds(() => WORK_MODULES)
   const mcpUrl = (): string => lifeosSeamsFor.current?.address?.mcpUrl ?? lifeosAddress().mcpUrl
-  const servers = new WorkspaceServers(deps, store, mcpUrl)
+  const servers = new WorkspaceServers(ctx, deps, store, mcpUrl)
   const isWorkScope = (workspaceId: string): boolean =>
     workspaceId === WORK_HOME || workspaceId === WORK_ORPHAN || facts.workspaces().some((w) => w.id === workspaceId && workspaceKindOf(w) === 'work')
   const rootOf = (sessionId: string): string => {
@@ -176,14 +179,34 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       return { app: 'tempcode', threadId: root.id, host: ctx.host, ...(workspaceId ? { workspaceId } : {}), ...(routineRunOf(sessionId) ? { routineRunId: routineRunOf(sessionId)! } : {}) }
     }
     const gate = makeAddonGate({ outbox, store, addons, sessions: deps.registry, mcpUrl, isWorkScope, originOf: origin, modules: () => WORK_MODULES, ctx, log: ctx.log })
-    const door = deps.addonHost.setGate({ ...gate, async decide(call) {
-      const row = call.sessionId && rowOf(deps.registry, call.sessionId)
-      if (call.sessionId != null && !row) throw new Error('Cannot verify this thread for an add-on call.')
-      if (row && row.linkFrom?.projectSector) {
+    const authorize = async (sessionId: string, addon: import('@shared/contract-addons').AddonRow, tool: string, work: boolean) => {
+      const session = rowOf(deps.registry, sessionId)
+      if (!session || session.agentType === 'reviewer') throw new Error('Cannot verify this thread for an add-on call.')
+      const scope = workspaceIdOf(deps.registry, session)
+      if (!work && !fencedSession(session) && !(scope && (isWorkScope(scope) || scope.startsWith(LINKED_SCOPE)))) return
+      const id = scope?.startsWith(LINKED_SCOPE) ? scope.slice(LINKED_SCOPE.length) : scope
+      const job = facts.workspaces().find(w => w.id === id && w.kind === 'work')
+      const granted = addon.workspaceId === null && !addons.workMarks(addon.id)?.forWork
+      if (session.linkFrom?.projectSector) {
         if (!deps.registry.projectSites) throw new Error('Cannot verify this project with its home.')
-        await deps.registry.projectSites.confirm(row)
+        await deps.registry.projectSites.confirm(session)
       }
-      return gate.decide(call)
+      const homeRule = granted && job ? await servers.check(job, addon, tool) : undefined
+      const current = addons.get(addon.id)
+      if (!scope || !current || workspaceIdOf(deps.registry, rowOf(deps.registry, sessionId) ?? session) !== scope || specDigest(current.spec) !== specDigest(addon.spec) || !deps.addons ||
+          !visibleAddons(deps.addons, scope).some(r => r.id === addon.id) || (granted && !job))
+        throw new Error('This workspace cannot use that server.')
+      return { work: true, workspaceGrant: granted, homeRule }
+    }
+    const door = deps.addonHost.setGate({ ...gate, async decide(call) {
+      if (!call.sessionId) return gate.decide(call)
+      if (!rowOf(deps.registry, call.sessionId)) throw new Error('Cannot verify this thread for an add-on call.')
+      try {
+        const scope = await authorize(call.sessionId, call.row, call.tool, call.work)
+        return gate.decide({ ...call, ...scope })
+      } catch (err) {
+        return { run: false, result: errorResult(errorText(err)) }
+      }
     } })
     // What a Work subagent's LifeOS write made, read from LifeOS's own answer, kept by the subagent (work/working.ts).
     deps.addonHost.observe((call, result) => {
@@ -191,7 +214,12 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       const report = addonTouch(call.tool, result)
       if (report) ctx.working.touch(call.sessionId, report)
     })
-    kinds.register(addonCallKind({ addons, ungated: (addonId, tool, args) => door.ungated(addonId, tool, args) }))
+    kinds.register(addonCallKind({ addons, async check(row, tool, sessionId) {
+      if (!sessionId) throw new ActStale('The thread is no longer available.')
+      const access = await authorize(sessionId, row, tool, true)
+      if (access?.homeRule === 'off' || (!access?.homeRule && gate.peek({ row, tool, work: true, sessionId }) === 'refuse'))
+        throw new ActStale('This tool is now off.')
+    }, ungated: (addonId, tool, args) => door.ungated(addonId, tool, args) }))
   }
   // The row that holds a LifeOS key keeps LifeOS's address, whoever writes it.
   configureLifeosRow((spec) => isLifeosSpec(spec, mcpUrl()))

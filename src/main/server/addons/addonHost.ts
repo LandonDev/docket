@@ -86,6 +86,8 @@ export interface AddonCallOpts {
 
 /** One call as the gate reads it. */
 export interface GatedCall {
+  workspaceGrant?: boolean
+  homeRule?: 'runs' | 'held' | 'off'
   row: AddonRow
   tool: string
   args: Record<string, unknown>
@@ -194,6 +196,8 @@ export class AddonHost {
     const answer = await this.gate.decide({ row, tool, args, sessionId: opts.sessionId ?? null, work })
     if (!answer.run) return answer.result
     if (this.options.store.previousAddon(row)) return errorResult(retired)
+    const current = this.options.store.get(addonId)
+    if (!current || !current.enabled || specDigest(current.spec) !== specDigest(row.spec)) return errorResult(retired)
     const ran = answer.args ?? args
     const result = await this.send(addonId, tool, ran, opts)
     try {

@@ -20,7 +20,7 @@ import { WORK_OFF, workFoldersRoot } from '../scope'
 import type { WorkHomes } from './index'
 import { sameJob } from './rule'
 
-type Answer = { claim: Home; settings?: WorkspaceWorkSettings; links?: WorkspaceLink[]; rules?: string[] }
+type Answer = { servers?: import('../outbox/workspaceServers').ServerAccess[]; claim: Home; settings?: WorkspaceWorkSettings; links?: WorkspaceLink[]; rules?: string[] }
 const denied = 'Only your own computers can run this job.'
 const wrong = 'This job belongs to another LifeOS account or sector.'
 const unavailable = (name: string) => new Error(`Cannot reach this job on ${name}. Check that Work is on there and try again.`)
@@ -160,6 +160,7 @@ export class StandIns {
     const row = this.row(job.sector)
     if (!this.ctx.enabled() || !this.route.ownHost?.() || !row || row.home || read === 'claim' || read === 'locate') throw new Error(denied)
     if (!builtInSector(job.sector) && this.ctx.lifeos.sectorGrant?.(row.id, job.sector) !== job.sectorOwner) throw new Error(wrong)
+    if (read === 'servers') return { servers: outboxHostOf(this.ctx)?.servers.access(row) ?? [] }
     if (read === 'rules') return { rules: activeRules(this.ctx.db, row.id) }
     if (read === 'settings') return { settings: this.ctx.settings.workspace(row.id) }
     return { links: allLinks(this.ctx.db).filter(l => l.workHost === this.ctx.host && l.workWorkspaceId === row.id &&
@@ -200,7 +201,7 @@ export class StandIns {
     return answer
   }
 
-  async read(row: WorkspaceMeta, read: 'settings' | 'links' | 'rules'): Promise<Answer> {
+  async read(row: WorkspaceMeta, read: 'settings' | 'links' | 'rules' | 'servers'): Promise<Answer> {
     const job = this.checkLocal(row)
     if (!row.home) throw new Error(wrong)
     try {

@@ -159,7 +159,7 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
     // outside Work's scope no rule of his stands, and with nobody to hold it for it is refused.
     if (host && call.work && !worksRow(call.row)) return { verdict: 'hold', why: 'rule', lifeos: false }
     if (!call.work && (host ? !worksRow(call.row) : !workCaller(call))) return run
-    const rule = standingRule(deps.store, deps.addons, call.row, call.tool)
+    const rule = call.homeRule ? { rule: call.homeRule } : standingRule(deps.store, deps.addons, call.row, call.tool)
     // With no rule of his, a tool its server lists as read-only (neither destructive nor open-world) runs; any other is held.
     const unruled = (): Verdict => (readOnlyListed(call.row, call.tool) ? 'run' : 'hold')
     let verdict: Verdict = !rule ? unruled() : rule.rule === 'runs' ? 'run' : rule.rule === 'off' ? 'refuse' : 'hold'
@@ -210,7 +210,7 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
       ...(Object.keys(hints).length ? { hints } : {})
     }
     try {
-      const made = deps.outbox.hold({ kind: 'addon.call', sessionId: call.sessionId, payload, why, origin: `addon:${call.row.id}/${call.tool}`, inline: true })
+      const made = deps.outbox.hold({ kind: 'addon.call', sessionId: call.sessionId, payload, why, waits: call.workspaceGrant, origin: `addon:${call.row.id}/${call.tool}`, inline: true })
       if (!made.released) return { run: false, result: { content: [{ type: 'text', text: heldLine(made.row) }] } }
       // A standing grant of the owner's fit: the call went now, once, and the model reads what came back.
       const end = await made.released
@@ -238,7 +238,7 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
 }
 
 /** `addon.call`: the first act kind. Carried out on the server it was held for, through the one door past the gate. */
-export function addonCallKind(deps: { addons: RuleAddons; ungated(addonId: string, tool: string, args: Record<string, unknown>): Promise<AddonCallResult> }): ActKindDef<AddonCallPayload, AddonCallMatcher> {
+export function addonCallKind(deps: { addons: RuleAddons; check?(row: AddonRow, tool: string, sessionId: string | null): Promise<void>; ungated(addonId: string, tool: string, args: Record<string, unknown>): Promise<AddonCallResult> }): ActKindDef<AddonCallPayload, AddonCallMatcher> {
   return {
     kind: 'addon.call',
     store: 'host',
@@ -256,9 +256,14 @@ export function addonCallKind(deps: { addons: RuleAddons; ungated(addonId: strin
       if (!Object.keys(p.arguments).every((key) => Object.hasOwn(fixed, key) || m.free?.includes(key))) return false
       return Object.entries(fixed).every(([key, value]) => Object.hasOwn(p.arguments, key) && canonical(p.arguments[key]) === canonical(value))
     },
-    async execute(p) {
+    async execute(p, ctx) {
       const row = deps.addons.get(p.addonId)
       if (!row) throw new ActStale('the add-on was removed')
+      if (deps.check) {
+        await deps.check(row, p.tool, ctx.item.sessionId)
+        const live = deps.addons.get(row.id)
+        if (!live?.enabled || specDigest(live.spec) !== p.specDigest) throw new ActStale('The server changed.')
+      }
       if (specDigest(row.spec) !== p.specDigest) throw new ActStale('the add-on was changed since this call was held, so it now reaches another server')
       if (!row.enabled) throw new ActNotSent(`${row.name} is turned off`)
       const listed = deps.addons.tools(p.addonId)?.tools.find((t) => t.name === p.tool)

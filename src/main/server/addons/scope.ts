@@ -36,6 +36,8 @@ export interface AddonWorkScope {
   isWork(workspaceId: string): boolean
   /** Whether a global row is marked for Work. */
   forWork(addonId: string): boolean
+  granted?(workspaceId: string, row: AddonRow): boolean
+  safe?(row: AddonRow): boolean
   /** Whether a row is a workspace's managed LifeOS row (its role mark): what a marked code thread sees of its workspace. */
   lifeosRow?(addonId: string): boolean
 }
@@ -75,6 +77,7 @@ const workScopeKey = (session: SessionMeta, sessions?: ScopeSessions): string | 
 
 /** The workspace a thread's add-ons come from: its root's project's, else the root's own. A Work thread, and any thread under one, answers its Work scope instead; a marked code thread its linked scope. */
 export function workspaceIdOf(sessions: ScopeSessions, session: SessionMeta): string | null {
+  if (session.agentType === 'reviewer') return WORK_UNSCOPED
   const own = workScopeKey(session, sessions)
   if (own) return own
   let root = session
@@ -98,10 +101,11 @@ export const visibleAddons = (store: ScopeStore, workspaceId: string | null): Ad
   if (workspaceId && (linked || store.folded?.(workspaceId))) {
     const code = linked ? workspaceId.slice(LINKED_SCOPE.length) : workspaceId
     if (!marks) return []
-    return store.list().filter((row) => (row.workspaceId === code && !!marks.lifeosRow?.(row.id)) || (row.workspaceId === null && marks.forWork(row.id)))
+    return store.list().filter((row) => (row.workspaceId === code && !!marks.lifeosRow?.(row.id)) || (row.workspaceId === null && marks.safe?.(row) !== false && (marks.forWork(row.id) || marks.granted?.(code, row))))
   }
   const rows = visibleRows(store.list(), workspaceId)
-  return workspaceId !== null && marks?.isWork(workspaceId) ? rows.filter((row) => row.workspaceId !== null || marks.forWork(row.id)) : rows
+  return workspaceId !== null && marks?.isWork(workspaceId) ? rows.filter(row =>
+    marks.safe?.(row) !== false && (row.workspaceId !== null || marks.forWork(row.id) || marks.granted?.(workspaceId, row))) : rows
 }
 
 /** Whether the scope holds an enabled add-on: the bridge lists addon_find and addon_call only then. */

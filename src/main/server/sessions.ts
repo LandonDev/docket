@@ -11455,7 +11455,8 @@ export class SessionRegistry {
    * release one.
    */
   private awayAllows(sessionId: string, toolName: string): boolean {
-    return awayVerdict({ what: 'tool', tool: toolName }, this.get(sessionId)?.scope) === 'allow'
+    const row = this.get(sessionId)
+    return awayVerdict({ what: 'tool', tool: toolName }, row && fencedSession(row) ? 'work' : row?.scope) === 'allow'
   }
 
   /**

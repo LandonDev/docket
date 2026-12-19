@@ -2,6 +2,8 @@ import type { AddonRow } from '@shared/contract-addons'
 import type { ToolProposal, WorkspaceServer } from '@shared/contract-work-outbox'
 import type { WorkspaceMeta } from '@shared/domain'
 import { specDigest } from '../../addonStore'
+import type { WorkCtx } from '../modules'
+import { standIns } from '../home/standIn'
 import type { WorkDeps } from '../ctx'
 import { allLinks } from '../links/rows'
 import type { Caller } from '../modules'
@@ -28,7 +30,10 @@ export function personalServer(row: AddonRow, address: string): boolean {
 }
 
 export class WorkspaceServers {
-  constructor(private deps: WorkDeps, private store: HeldStore, private address: () => string) {}
+  // Discovery only. Dispatch always reads the home again.
+  private advertised = new Map<string, ServerAccess[]>()
+
+  constructor(private ctx: WorkCtx, private deps: WorkDeps, private store: HeldStore, private address: () => string) {}
 
   private job(id: string, by: Caller): Job {
     const route = this.deps.homeRoute
@@ -42,6 +47,38 @@ export class WorkspaceServers {
     }
     this.store.requireHome(id)
     return { ...job, sector: job.sector }
+  }
+
+  safe(row: AddonRow): boolean {
+    return this.deps.addons?.workMarks(row.id)?.role === 'lifeos' || !personalServer(row, this.address())
+  }
+
+  visible(job: WorkspaceMeta, row: AddonRow): boolean {
+    if (!job.home) return this.granted(job, row)
+    return !!this.deps.homeRoute?.ownHost?.() && this.eligible(row) &&
+      !!this.advertised.get(job.id)?.some(s => s.id === row.id && s.spec === specDigest(row.spec))
+  }
+
+  async refresh(job: WorkspaceMeta): Promise<ServerAccess[]> {
+    const rows = await standIns(this.ctx).read(job, 'servers').then(r => r.servers ?? [], () => [])
+    const previous = this.advertised.get(job.id)
+    this.advertised.set(job.id, rows)
+    if (JSON.stringify(previous ?? []) !== JSON.stringify(rows)) this.deps.addons?.scopeChanged()
+    return rows
+  }
+
+  async check(job: WorkspaceMeta, row: AddonRow, tool: string) {
+    const refused = new Error('This workspace no longer has access to that server or tool.')
+    if (!job.home) {
+      if (!this.granted(job, row)) throw refused
+      return
+    }
+    const servers = await this.refresh(job)
+    const server = servers.find(s => s.id === row.id && s.spec === specDigest(row.spec))
+    const local = this.deps.addons?.tools(row.id)?.tools.find(t => t.name === tool)
+    const rule = server?.tools.find(t => t.name === tool && local && t.digest === toolDigest(local))?.rule
+    if (!rule || !this.visible(job, row)) throw refused
+    return rule
   }
 
   private eligible(row: AddonRow): boolean {
