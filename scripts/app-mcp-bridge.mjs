@@ -1351,7 +1351,8 @@ export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_S
 }
 
 /** listedTools over a thread's own tool table and Mac tools (bridgeFor). */
-function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, opened, propose }) {
+function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, opened, propose, seat }) {
+  if (seat) return REVIEW_SEAT_TOOLS
   const tools = [
     ...table.filter((t) => ((propose && !work && !marked) || t.name !== 'links_propose') && (linked || t.name !== 'app_linked_workspaces') && (reviewer || t.name !== 'report_findings') && !(reviewer && REVIEW_ASK.has(t.name))),
     ...(ask ? ASK_TOOLS : []),
@@ -1567,7 +1568,9 @@ export function bridgeFor(env, send, notify) {
     prototype: env.TEMP_CODE_PROTOTYPE === '1',
     mayPin: env.TEMP_CODE_MAY_PIN === '1',
     reviewer: env.TEMP_CODE_REVIEWER === '1',
-    ask: env.TEMP_CODE_ASK === '1'
+    ask: env.TEMP_CODE_ASK === '1',
+    // A review seat (src/main/server/reviews/): listed report_review alone, in this mode as in the stdio child's.
+    seat: env.TEMP_CODE_REVIEW_SEAT === '1'
   }
   const appRequest = (method, params, timeoutMs) => send(method, callParams(params, session, appToken), timeoutMs)
   const computerCalls = new Set()
@@ -1608,6 +1611,7 @@ export function bridgeFor(env, send, notify) {
   }
 
   async function callTool(name, args, id) {
+    if (list.seat && name !== 'report_review') return { content: [{ type: 'text', text: `refused: ${name} is not available to a reviewer` }], isError: true }
     const refused = (list.work && workHides(name, list) ? `refused: ${name} is not a Work thread's tool` : null) ?? argumentRefusal(name, args, name === 'app_start_thread' ? listFor(list) : ALL_LISTED)
     if (refused) return { content: [{ type: 'text', text: refused }], isError: true }
     if (name === 'update_plan') return { content: [{ type: 'text', text: 'task list updated' }] }
@@ -1692,7 +1696,7 @@ export function bridgeFor(env, send, notify) {
         })
       }
       if (method === 'ping') return answer({ result: {} })
-      if (method === 'tools/list') return answer({ result: { tools: [...listFor(list), ...(await computerTools()), ...(await workTools())] } })
+      if (method === 'tools/list') return answer({ result: { tools: list.seat ? REVIEW_SEAT_TOOLS : [...listFor(list), ...(await computerTools()), ...(await workTools())] } })
       if (method === 'tools/call') return answer({ result: await callTool(params?.name, params?.arguments, id) })
       return answer({ error: { code: -32601, message: `method not found: ${method}` } })
     } catch (err) {
