@@ -305,6 +305,20 @@ private func pt(_ x: Double, _ y: Double) -> AimPoint { AimPoint(x: x, y: y) }
         #expect(AimStop.why("NSApplicationDidChangeScreenParametersNotification") == "displays")
     }
 
+    @Test func aDisplayNoticeThatChangesNothingIsNotAChange() {
+        let main = AimDisplay(id: 1, frame: rect(0, 0, 1920, 1080), scale: 1)
+        let side = AimDisplay(id: 2, frame: rect(1920, 0, 1600, 900), scale: 2)
+        // a wake: the same displays, in another order
+        #expect(!AimStop.displaysChanged(before: [main, side], after: [side, main]))
+        // one came or went
+        #expect(AimStop.displaysChanged(before: [main], after: [main, side]))
+        #expect(AimStop.displaysChanged(before: [main, side], after: [main]))
+        // one moved, resized or changed scale
+        #expect(AimStop.displaysChanged(before: [main, side], after: [main, AimDisplay(id: 2, frame: rect(-1600, 0, 1600, 900), scale: 2)]))
+        #expect(AimStop.displaysChanged(before: [main], after: [AimDisplay(id: 1, frame: rect(0, 0, 2560, 1440), scale: 1)]))
+        #expect(AimStop.displaysChanged(before: [side], after: [AimDisplay(id: 2, frame: side.frame, scale: 1)]))
+    }
+
     @Test func otherNotificationsDoNot() {
         #expect(!AimStop.cancels("com.apple.screenIsUnlocked"))
         #expect(!AimStop.cancels("NSWorkspaceDidWakeNotification"))

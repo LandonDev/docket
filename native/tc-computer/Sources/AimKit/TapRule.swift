@@ -88,6 +88,13 @@ public enum AimStop {
         }
     }
 
+    /// Whether a display-change notice changed anything: a display came or went, moved, resized or changed scale.
+    /// A display waking from sleep sends the notice with nothing changed, and that ends no aim.
+    public static func displaysChanged(before: [AimDisplay], after: [AimDisplay]) -> Bool {
+        func key(_ d: AimDisplay) -> String { "\(d.id) \(d.frame.x) \(d.frame.y) \(d.frame.w) \(d.frame.h) \(d.scale)" }
+        return Set(before.map(key)) != Set(after.map(key))
+    }
+
     public static func cancels(_ name: String) -> Bool {
         workspace.contains(name) || distributed.contains(name) || application.contains(name)
     }

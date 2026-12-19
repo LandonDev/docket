@@ -120,7 +120,11 @@ public final class AimEngine {
     }
 
     private func stopped(by name: String) {
-        if name == NSApplication.didChangeScreenParametersNotification.rawValue { overlay.rebuild() }
+        if name == NSApplication.didChangeScreenParametersNotification.rawValue {
+            // a display waking from sleep sends this notice with nothing changed: it ends no aim
+            guard AimStop.displaysChanged(before: overlay.screens.map(\.display), after: LiveWindows.displays()) else { return }
+            overlay.rebuild()
+        }
         if AimStop.cancels(name) { cancel(why: AimStop.why(name)) }
     }
 
