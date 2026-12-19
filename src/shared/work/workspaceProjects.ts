@@ -9,7 +9,7 @@ const target = z.object({ projectId: id })
 export const projectEdit = z.discriminatedUnion('op', [
   target.extend({ op: z.literal('rename'), name }),
   target.extend({ op: z.literal('merge'), into: id }),
-  target.extend({ op: z.literal('moveOut'), member, name }),
+  target.extend({ op: z.literal('moveOut'), member, with: z.array(member).optional(), name }),
   target.extend({ op: z.literal('setHome'), homeLinkId: id.nullable(), branch: id.nullable() }),
   target.extend({ op: z.literal('archive'), archived: z.boolean() }),
   target.extend({ op: z.literal('rules'), rules: z.string() })

@@ -1,3 +1,4 @@
+import { newProjectLinkId } from '@shared/projectLinks'
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { ProjectMeta } from '@shared/domain'
@@ -49,7 +50,11 @@ export class WorkspaceProjects {
     const life = await this.ports.life(job)
     await this.confirm(job)
     if (this.ports.account() !== owner) throw stale()
-    const proposal = propose(inventory(this.db, job), life, input, Date.now())
+    const data = inventory(this.db, job)
+    // A lost reply may already appear in projects:list. Only the retry key can
+    // identify it safely. The saved list stays available throughout recovery.
+    if (data.projects.some(p => p.pending.length)) throw new Error('A project is still syncing. Review again after it finishes.')
+    const proposal = propose(data, life, input, Date.now())
     proposal.revision = digest([owner, proposal.revision])
     return proposal
   }
@@ -61,7 +66,7 @@ export class WorkspaceProjects {
   private queue(job: Job, p: WorkspaceProject, fingerprint: string, repo?: ProjectCreate['repo']): void {
     this.db.prepare(`INSERT INTO workspace_project_writes (id,workspace_id,fingerprint,retry_key,repo,code_link,owner)
       VALUES (?,?,?,?,?,?,?)`).run(p.id, job.workspaceId, fingerprint, randomUUID(), repo ? JSON.stringify(repo) : null,
-      repo ? 'pl_' + randomUUID() : null, this.ports.account())
+      repo ? newProjectLinkId() : null, job.sectorOwner ?? this.ports.account())
   }
 
   private save(job: Job, before: WorkspaceProject[], after: WorkspaceProject[]): void {
@@ -154,27 +159,35 @@ export class WorkspaceProjects {
       const p = this.read(job).projects.find(row => row.id === w.id)
       if (!p) continue
       const account = this.ports.account()
-      if (w.owner && account && account !== w.owner) throw stale()
+      if (w.owner && account && account !== w.owner) continue
       if (!p.lifeosProjectId && account) {
         if (!w.owner) this.db.prepare('UPDATE workspace_project_writes SET owner=? WHERE id=?').run(account, p.id)
         let lifeId: string | undefined
         try { lifeId = await this.ports.add(job, p.name, w.retry_key) }
         catch { /* Even a lost response is retried with this same key. */ }
         await this.confirm(job)
-        if (this.ports.account() !== account) throw stale()
-        if (lifeId) {
+        if (lifeId && this.ports.account() === account) {
+          // Store the code row's stamp in the same transaction as the retry
+          // receipt. If the repo was unlinked, keep the write pending.
+          const code = w.code_link && !w.repo
+            ? inventory(this.db, job).rows.find(m => m.kind === 'code' && m.ref === w.code_link)
+            : undefined
+          if (w.code_link && !w.repo && !code?.rowId) continue
           p.lifeosProjectId = lifeId
           p.members.push(emptyMember('lifeos', lifeId, p.name))
-          atomic(this.db, () => saveProject(this.db, job.sector, p))
+          atomic(this.db, () => {
+            if (code?.rowId) this.ports.file(code.rowId, lifeId)
+            saveProject(this.db, job.sector, p)
+          })
         }
       }
-      if (!w.code_link) continue
+      if (!w.code_link || !w.repo) continue
       const current = inventory(this.db, job)
       const repo = current.repos.find(r => r.homeLinkId === p.homeLinkId)
       if (!repo?.workspaceId) continue
       // The registry may already have inserted the row before a crash.
       let member = current.rows.find(m => m.kind === 'code' && m.ref === w.code_link)
-      if (!member && w.repo) {
+      if (!member) {
         try {
           await this.ports.code(repo.workspaceId, p.name, JSON.parse(w.repo), w.code_link, p.lifeosProjectId)
         } catch { continue }
@@ -182,15 +195,14 @@ export class WorkspaceProjects {
         member = inventory(this.db, job).rows.find(m => m.kind === 'code' && m.ref === w.code_link)
       }
       if (!member?.rowId || member.homeLinkId !== repo.homeLinkId) continue
-      if (p.lifeosProjectId) this.ports.file(member.rowId, p.lifeosProjectId)
-      if (w.repo) {
-        if (!p.members.some(m => m.kind === 'code' && m.ref === member.ref)) p.members.push(member)
-        p.branch = member.branch
-        atomic(this.db, () => {
-          saveProject(this.db, job.sector, p)
-          this.db.prepare('UPDATE workspace_project_writes SET repo=NULL WHERE id=?').run(p.id)
-        })
-      }
+      const rowId = member.rowId
+      if (!p.members.some(m => m.kind === 'code' && m.ref === w.code_link)) p.members.push(member)
+      p.branch = member.branch
+      atomic(this.db, () => {
+        if (p.lifeosProjectId) this.ports.file(rowId, p.lifeosProjectId)
+        saveProject(this.db, job.sector, p)
+        this.db.prepare('UPDATE workspace_project_writes SET repo=NULL WHERE id=?').run(p.id)
+      })
     }
   }
 }

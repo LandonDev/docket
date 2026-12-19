@@ -40,6 +40,8 @@ The host files below live in `src/main/server/work/projects/`.
   merge, moveOut, setHome, archive and rules change the grouping here.
   A change that needs a new LifeOS project goes through preview and Apply.
   A merge keeps all member IDs. The target keeps its own settings.
+  To undo it, pass the original code member and its LifeOS member in
+  `moveOut.with`. The host keeps that LifeOS project and its tasks.
 - `work.projects.create` takes a fresh request UUID for each press. Keep it
   for retries. Omit repo for a project without code. Local uses the checkout’s
   current branch. Worktree takes a branch and optional base ref.
