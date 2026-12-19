@@ -112,3 +112,5 @@ SHOULDs:
 Also: `cancelled` now says why (`escape`, `end`, `stalled`, `sleep`, `session`, `lock`, `displays`). The first proof run after the fixes, started after 17 minutes idle, lost its first aim after two marks with no reason given. Reasons are now written, and the next three runs were clean, so I cannot say what ended it.
 
 Numbers on the fixed engine (chain on ChatGPT, 15 runs): window outlined p95 10.9 ms, element 21.5 ms, freeze 50.7 ms, now with the check after the shot. Swift tests: 1,238 pass (AimKit 47, wire 5). Proof runs: three full passes of `--proof` and one of the timings.
+
+The first push left docs/agents/capture-aim-handoff.md unlinked from CLAUDE.md, which scripts/claudeMdBudget.test.ts refuses; CLAUDE.md now links it from the Computer use entry, still under 40,000 bytes.
