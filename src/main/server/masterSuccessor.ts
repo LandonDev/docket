@@ -20,7 +20,7 @@ import type { ProjectMeta } from '@shared/domain'
 import { DEFAULT_BATCH_RULES, type BatchRules } from '@shared/contract-batch'
 import { SUCCESSOR_FOLDER_MAX, type CreateSessionInput, type SuccessorPick, type SuccessorPlan } from '@shared/contract'
 import { SUCCESSOR_HEADING } from '@shared/preamble'
-import { mirrorRelPath } from './mirror'
+import { journalFollows, mirrorRelPath } from './mirror'
 import { fencedSession } from '@shared/work/ids'
 import { effectiveStanding, standingLine, type EffectiveRules } from '@shared/standingRules'
 
@@ -110,7 +110,7 @@ export async function successorCreate(
   const old = from!.projectId ? deps.getProject(from!.projectId) : null
   const folder = pick.folder?.trim()
   if (folder && old?.mode !== 'worktree') throw new Error(`refused: "${from!.title}" runs in a checkout, not a worktree project; leave folder out and it runs there.`)
-  const project = folder ? await folderProject(deps, old!.workspaceId, folder) : old
+  const project = folder ? await folderProject(deps, old!, folder) : old
   const standing = pick.rules !== false ? from!.threadRules?.standing : undefined
   // It takes the old one's place: in the batch above when that one was a sub-master, else in none, whoever starts it.
   const { successor: _pick, masterId: _master, after: _after, ...rest } = raw
@@ -143,15 +143,17 @@ const making = new Map<string, Promise<ProjectMeta>>()
 
 /**
  * A worktree project of that name already in the workspace (made by hand, or by an earlier successor) is the folder,
- * else it is made. Find and create run one at a time per workspace and name: two starts at once make one folder,
- * never a second with a suffixed branch under the same name.
+ * else it is made, and its journal names the old folder's. Find and create run one at a time per workspace and name:
+ * two starts at once make one folder, never a second with a suffixed branch under the same name.
  */
-async function folderProject(deps: Pick<SuccessorDeps, 'listProjects' | 'createProject'>, workspaceId: string, folder: string): Promise<ProjectMeta> {
+async function folderProject(deps: Pick<SuccessorDeps, 'listProjects' | 'createProject'>, old: ProjectMeta, folder: string): Promise<ProjectMeta> {
+  const { workspaceId } = old
   const key = `${workspaceId}\0${folder}`
   for (let prior = making.get(key); prior; prior = making.get(key)) await prior.catch(() => undefined)
   const same = deps.listProjects().find((p) => p.workspaceId === workspaceId && p.mode === 'worktree' && !p.archived && p.name === folder)
   if (same) return same
-  const made = deps.createProject(workspaceId, folder, 'worktree')
+  // A folder made now starts a journal of its own: its first line after the seed names the old folder's.
+  const made = deps.createProject(workspaceId, folder, 'worktree').then(async (p) => (await journalFollows(p, old), p))
   making.set(key, made)
   try {
     return await made

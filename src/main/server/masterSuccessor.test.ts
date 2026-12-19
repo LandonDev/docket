@@ -1,8 +1,12 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import type { ProjectMeta } from '@shared/domain'
 import type { BatchRules } from '@shared/contract-batch'
 import { SUCCESSOR_HEADING } from '@shared/preamble'
+import { journalPath, seedJournal } from './mirror'
 import { ARCHIVE_PREFIX, SUCCESSOR_PREFIX, nextName, successorArchiveDue, successorAtFirst, successorBlock, successorCreate, successorPlan, successorStored, type SuccessorDeps } from './masterSuccessor'
 
 const STEPS: BatchRules = { land: 'as-they-finish', steps: [{ id: 'land', kind: 'land' }] as BatchRules['steps'], then: 'notify' }
@@ -201,6 +205,33 @@ describe('successorCreate and successorAtFirst', () => {
     w.projects.set('p40', { id: 'p40', workspaceId: 'w', name: 'Update 40', mode: 'worktree', branch: null, cwd: '/wt/update-40', archived: false, createdAt: 3 } as ProjectMeta)
     const s = await successorCreate(w.deps, { fromId: 'm39', folder: 'Update 40' }, {})
     expect(s.raw.projectId).toBe('p40')
+  })
+
+  it('a folder made now names the old folder’s journal in its own; a folder already there keeps its journal as it was', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'successor-journal-'))
+    try {
+      const w = world()
+      const create = w.deps.createProject
+      w.deps.createProject = async (workspaceId, name, mode) => {
+        const p = { ...(await create(workspaceId, name, mode)), cwd: join(root, name) }
+        w.projects.set(p.id, p)
+        seedJournal(p) // as the host's createProject does
+        return p
+      }
+      const made = await successorCreate(w.deps, { fromId: 'm39', folder: 'Update 40' }, {})
+      const journal = journalPath(join(root, 'Update 40'))
+      const log = readFileSync(journal, 'utf8').split('## Log\n\n')[1].trim().split('\n')
+      expect(made.raw.projectId).toBe('p-Update 40')
+      expect(log).toHaveLength(2)
+      expect(log[0]).toMatch(/^- \d{4}-\d\d-\d\d — project created \(worktree null\)$/)
+      expect(log[1]).toMatch(/^- \d{4}-\d\d-\d\d — follows "Update 39"; its journal: \/wt\/update-39\/\.temp-code\/PROJECT\.md$/)
+
+      const before = readFileSync(journal, 'utf8')
+      await successorCreate(w.deps, { fromId: 'm39', folder: 'Update 40' }, {})
+      expect(readFileSync(journal, 'utf8')).toBe(before)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it('any other thread has nothing at its first message', () => {

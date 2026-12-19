@@ -1157,6 +1157,10 @@ export async function appendJournal(cwd: string, line: string): Promise<void> {
   }
 }
 
+/** A successor's new folder (masterSuccessor.ts) opens its journal by naming the folder it follows: the history is there. */
+export const journalFollows = (project: Pick<ProjectMeta, 'cwd'>, old: Pick<ProjectMeta, 'name' | 'cwd'>): Promise<void> =>
+  appendJournal(project.cwd, `follows "${old.name.replace(/\s+/g, ' ').trim()}"; its journal: ${journalPath(old.cwd)}`)
+
 /** Past this the journal is costing every thread more than it tells them. */
 const JOURNAL_MAX_BYTES = 6_000
 /** Rotation trims back to here, so it fires once in a while, not per turn. */
