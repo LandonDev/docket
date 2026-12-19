@@ -471,8 +471,13 @@ a sandbox or a second user would stop that, and neither is built.
   had gained since. Either is seconds for a small change and minutes for
   one that touches a type everything imports: on the box under load, a
   whole check of this repo took 8 minutes and so did a recheck after
-  `shared/events.ts` changed. A repo's first landing on a host pays the
-  whole check once, when the kept checkout is made. A restart or a deploy
+  `shared/events.ts` changed. A repo's first landing on a host, or one
+  whose kept checkout was made again, starts from the seed of the nearest
+  commit behind it when there is one (docs/agents/build-cache.md); a seed
+  warms and decides nothing, since tsc checks again every file whose text
+  differs from the seed's and every file that reads one. With no seed it
+  pays the whole check once. A green check in the kept checkout leaves the
+  seed of its commit for new worktrees. A restart or a deploy
   of the host costs a landing nothing: the checkout and its build info
   are on disk, and over 34 box restarts the first landing after each
   gated in a median 68 s against 116 s for later ones

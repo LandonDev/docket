@@ -1,7 +1,7 @@
 import { dirname, resolve } from 'path'
 import { lifeosAddress, withLifeosConnect } from './src/shared/pagePolicy'
-import { execFileSync, spawn } from 'child_process'
-import { mkdirSync, rmSync, statSync, writeFileSync } from 'fs'
+import { spawn } from 'child_process'
+import { mkdirSync, writeFileSync } from 'fs'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import type { InlineConfig, Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -9,7 +9,8 @@ import tailwindcss from '@tailwindcss/vite'
 import { directIconImports } from './scripts/lib/iconImports'
 import { buildTcComputer } from './scripts/lib/tcComputerBuild'
 import { BUILD_HEAP_ENV, buildHeapHold } from './scripts/lib/buildHeap'
-import { codeBase } from './scripts/lib/codeBase'
+import { buildAppshotHelper } from './scripts/lib/appshotBuild'
+import { buildHead, bundleMapText, onlyParts, partSources, partsAsked, writeCodeBase } from './scripts/lib/buildParts'
 import { asciiOutput } from './scripts/lib/asciiOutput'
 import { badJsxTags } from './scripts/lib/badJsxTags'
 
@@ -29,28 +30,12 @@ const reactCompiler = [
   { target: '19', compilationMode: 'infer', panicThreshold: 'none' }
 ]
 
-/** Compiles the Appshots native helper into resources/ (which rides every
- *  update path). Skipped when the binary is newer than the source; a missing
- *  or failing swiftc only warns — the feature disables itself at runtime. */
+/** Compiles the Appshots native helper into resources/ (scripts/lib/appshotBuild.ts). */
 function appshotHelper(): Plugin {
   return {
     name: 'appshot-helper',
     buildStart() {
-      const src = resolve('resources/native/appshot-helper.swift')
-      const bin = resolve('resources/native/appshot-helper')
-      const mtime = (p: string) => {
-        try {
-          return statSync(p).mtimeMs
-        } catch {
-          return 0
-        }
-      }
-      if (mtime(bin) >= mtime(src)) return
-      try {
-        execFileSync('swiftc', ['-O', src, '-o', bin], { stdio: 'inherit' })
-      } catch {
-        console.warn('[appshot-helper] swiftc failed or missing — Appshots will be disabled')
-      }
+      buildAppshotHelper(resolve('.'))
     }
   }
 }
@@ -67,19 +52,6 @@ function tcComputer(): Plugin {
         require: process.env.TEMP_CODE_REQUIRE_NATIVE === '1'
       })
     }
-  }
-}
-
-/** The commit a build was made from, and whether its tracked files matched
- *  it: the renderer soak (scripts/measure-renderer-soak.ts --gate) runs out/
- *  only when this is HEAD with a clean tree, and builds first otherwise. */
-function buildHead(): { sha: string | null; clean: boolean } {
-  try {
-    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
-    const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim()
-    return { sha, clean: dirty === '' }
-  } catch {
-    return { sha: null, clean: false }
   }
 }
 
@@ -126,7 +98,9 @@ export function bundleMap(path = resolve('out/bundle-map.json')): Plugin {
         }
       }
       mkdirSync(dirname(path), { recursive: true })
-      writeFileSync(path, JSON.stringify({ chunks, head: buildHead() }, null, 1))
+      // The commit a build was made from, and whether its tracked files matched it: the renderer soak
+      // (scripts/measure-renderer-soak.ts --gate) runs out/ only when this is HEAD with a clean tree.
+      writeFileSync(path, bundleMapText(chunks, buildHead()))
     }
   }
 }
@@ -141,10 +115,7 @@ function codeBaseStamp(): Plugin {
     name: 'temp-code-code-base',
     apply: 'build',
     closeBundle() {
-      const base = codeBase(resolve('.'))
-      mkdirSync(resolve('out'), { recursive: true })
-      if (base) writeFileSync(resolve('out/code-base.json'), JSON.stringify({ v: 1, ...base }, null, 1) + '\n')
-      else rmSync(resolve('out/code-base.json'), { force: true })
+      writeCodeBase(resolve('.'))
     }
   }
 }
@@ -202,7 +173,7 @@ export function hostedBuildConfig(outDir: string = resolve('out/hosted')): Inlin
         '@shared': resolve('src/shared')
       }
     },
-    plugins: [directIconImports(), react({ babel: { plugins: [reactCompiler] } }), tailwindcss()],
+    plugins: [directIconImports(), react({ babel: { plugins: [reactCompiler] } }), tailwindcss(), partSources('renderer')],
     build: {
       outDir,
       emptyOutDir: true,
@@ -217,6 +188,8 @@ export function hostedBuildConfig(outDir: string = resolve('out/hosted')): Inlin
  *  CLI on scripts/hosted.vite.config.ts): with the renderer in one process they
  *  ran past node's heap. */
 function buildHosted(outDir?: string): Promise<void> {
+  // A build of main or preload alone (scripts/build-changed.ts) leaves the renderer's pages as they are.
+  if (!(partsAsked(process.env) ?? ['renderer']).includes('renderer')) return Promise.resolve()
   const args = [resolve('node_modules/vite/bin/vite.js'), 'build', '--config', resolve('scripts/hosted.vite.config.ts')]
   return new Promise<void>((done, fail) => {
     const child = spawn(process.execPath, args, { stdio: 'inherit', env: { ...process.env, TEMP_CODE_HOSTED_OUT: outDir ?? '' } })
@@ -242,9 +215,10 @@ export function hostedPages(outDir?: string): Plugin {
 }
 
 /** A build under node's default heap runs again with room for the renderer (scripts/lib/buildHeap.ts). */
-export default buildHeapHold(() => buildHosted()) ?? defineConfig({
+/** A build of some parts alone (TEMP_CODE_BUILD_PARTS, scripts/build-changed.ts) leaves the others out of the config. */
+export default buildHeapHold(() => buildHosted()) ?? defineConfig(onlyParts({
   main: {
-    plugins: [externalizeDepsPlugin({ exclude: ['aliax-core', '@muse-code/sdk', 'work-kit'] }), appshotHelper(), tcComputer(), codeBaseStamp(), asciiOutput()],
+    plugins: [externalizeDepsPlugin({ exclude: ['aliax-core', '@muse-code/sdk', 'work-kit'] }), appshotHelper(), tcComputer(), codeBaseStamp(), asciiOutput(), partSources('main')],
     resolve: {
       alias: {
         '@shared': resolve('src/shared')
@@ -278,7 +252,7 @@ export default buildHeapHold(() => buildHosted()) ?? defineConfig({
     }
   },
   preload: {
-    plugins: [externalizeDepsPlugin(), asciiOutput()],
+    plugins: [externalizeDepsPlugin(), asciiOutput(), partSources('preload')],
     // capture.js is the capture window's own bridge (src/main/capture.ts), nothing of the main window's.
     // livePasskey.js is a live Office guest's session preload (src/main/officeLive.ts): no bridge, a passkey ask refused.
     // lookLive.js is a live look's session preload (src/main/lookLive.ts): its scroll and what stands at a point, told to the view.
@@ -321,7 +295,7 @@ export default buildHeapHold(() => buildHosted()) ?? defineConfig({
     // app's dev server on [::1]:5173 would answer `localhost:5173` in the window's place).
     ...(process.env.TEMP_CODE_RENDERER_PORT ? { server: { port: Number(process.env.TEMP_CODE_RENDERER_PORT), strictPort: true } } : {}),
     // Monaco's editor worker is a lazy chunk; iife workers cannot code-split. A worker's chunks are ASCII as the window's.
-    worker: { format: 'es', plugins: () => [asciiOutput()] },
+    worker: { format: 'es', plugins: () => [asciiOutput(), partSources('renderer')] },
     // capture.html is the capture window's own small page (src/main/capture.ts): nothing of it is in index's first paint.
     esbuild: RENDERER_ESBUILD,
     build: { ...RENDERER_BUILD, rollupOptions: { input: { index: resolve('src/renderer/index.html'), capture: resolve('src/renderer/capture.html') } } },
@@ -334,9 +308,10 @@ export default buildHeapHold(() => buildHosted()) ?? defineConfig({
       // The renderer's chunks are ASCII too, as main's: V8 holds a script with one character past Latin-1 two bytes a
       // character, and the window's entry held 2,468 (a `…` in a message, a `──` in a kept comment, a `→` in a regex).
       asciiOutput(),
+      partSources('renderer'),
       // The dev server's page gets LifeOS in its policy as the packaged page does at run time
       // (src/shared/pagePolicy.ts); a build leaves index.html as written, for the scheme handler.
       { name: 'lifeos-connect', apply: 'serve' as const, transformIndexHtml: (html: string) => withLifeosConnect(html, lifeosAddress(process.env).url) }
     ]
   }
-})
+}, partsAsked(process.env)))
