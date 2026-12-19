@@ -355,7 +355,10 @@ a rebase conflict had waited a median 21 minutes for nothing; the thread sat in 
   - Red, cut short, or a member falling out after the check (moved, cancelled, his access lowered): nothing merges
     and no branch has moved. A red check is no landing's verdict and lands no row. Each landing goes back to its
     place and, after a red check, lands by itself from there (`Flight.alone`), so the bad branch alone is held, by
-    its own check and its own row; the answer of each says the shared check failed first.
+    its own check and its own row; the answer of each says the shared check failed first. A red guard is run once
+    more on the target, as at a lone landing (`guardsOnTarget`, on the stack's base): when the guards are the only
+    red and they are red on the target too, the fault is no member's, so each is held at once with the target's
+    words and a row of its own, and none is checked again for it.
   - What rides: only plain waiting landings with the same step, repo, target and push. Never a batch's gate or
     release (the stack ends at the first run that cannot ride, so nothing passes one), a project thread's landing
     (its review is bound to one head and base), a branch that is the target, or a landing its batch may hold for
