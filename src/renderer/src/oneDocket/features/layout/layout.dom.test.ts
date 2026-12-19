@@ -444,3 +444,32 @@ it("carries looks once, keeps a peer edit and a reset, and follows a link across
   expect(peer.request).toHaveBeenCalledTimes(count);
   expect(next.getSnapshot().look?.(linked)).toEqual({ color: null, mascot: "cat" });
 });
+
+it("sends a closed limit line to the host and shows one closed on another computer", async () => {
+  const store = createWorkspaceLayoutStore();
+  const peer = host();
+  store.start(peer.link);
+  await flush();
+  expect(store.getSnapshot().closed).toBeUndefined();
+  store.closeNotice("limit:claude:personal", '[false,5,"t1"]');
+  expect(store.getSnapshot().closed).toEqual({ "limit:claude:personal": '[false,5,"t1"]' });
+  await flush();
+  expect(peer.read().notices?.["limit:claude:personal"]?.value).toBe('[false,5,"t1"]');
+  const sets = peer.request.mock.calls.filter(([method]) => method === "workspaceLayout.set").length;
+  store.closeNotice("limit:claude:personal", '[false,5,"t1"]');
+  await flush();
+  expect(peer.request.mock.calls.filter(([method]) => method === "workspaceLayout.set")).toHaveLength(sets);
+  peer.publish(mergeWorkspaceLayout(peer.read(), { notices: { "limit:codex:work": { at: Date.now() + 5, value: '[true,null,"t2"]' } } }));
+  expect(store.getSnapshot().closed).toEqual({ "limit:claude:personal": '[false,5,"t1"]', "limit:codex:work": '[true,null,"t2"]' });
+});
+
+it("keeps a close to this window on a computer that follows the layout", async () => {
+  const store = createWorkspaceLayoutStore();
+  const peer = host({}, true);
+  store.start(peer.link);
+  await flush();
+  store.closeNotice("limit:claude:personal", "x");
+  await flush();
+  expect(store.getSnapshot().closed).toBeUndefined();
+  expect(peer.read().notices).toBeUndefined();
+});

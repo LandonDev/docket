@@ -43,8 +43,16 @@ export function signInTarget({
 
 /** The live target: this machine's accounts and the harness a new thread gets. */
 export function useSignInTarget(): PickedProvider | null {
+  return useSignIn().provider;
+}
+
+/** The provider to sign in to, and whether any account is signed in, from one read of the accounts. */
+export function useSignIn(): { provider: PickedProvider | null; signedIn: boolean } {
   const { snapshot, loaded } = useAccounts(registry.primary().environmentId);
-  return signInTarget({ canSignIn: !!window.aliax, loaded, snapshot, harness: defaultSessionChoice().harness });
+  return {
+    provider: signInTarget({ canSignIn: !!window.aliax, loaded, snapshot, harness: defaultSessionChoice().harness }),
+    signedIn: loaded && PICKED_PROVIDERS.some(p => snapshot.providers[p].profiles.length > 0),
+  };
 }
 
 /** The row as drawn: the accent glyph and the verb, or the spinner while it runs. */

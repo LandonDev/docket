@@ -10,6 +10,7 @@ import type { LayoutEntry, WorkspaceLayout } from './workspaceLayout'
 // Fields gone from every copy cannot be recovered.
 export const MAX_LAYOUT_KEYS = 512
 export const MAX_PAGES = 128
+export const MAX_NOTICES = 32
 const RETENTION = 90 * 24 * 60 * 60 * 1000
 
 export const isWindowKey = (id: string): boolean => /^(code|job):(local|web):/.test(id)
@@ -33,6 +34,7 @@ function limit<T>(rows: Record<string, T>, cap: number, time: (item: T) => numbe
 export function compactLayout(layout: WorkspaceLayout): WorkspaceLayout {
   const rows = layout.workspaces
   let at = layout.order?.at ?? 0
+  for (const closed of Object.values(layout.notices ?? {})) at = Math.max(at, closed.at)
   for (const row of Object.values(rows ?? {})) at = Math.max(at, latest(row))
   if (layout.links) {
     let links = layout.links
@@ -45,6 +47,13 @@ export function compactLayout(layout: WorkspaceLayout): WorkspaceLayout {
     links = limit(links, MAX_LAYOUT_KEYS, link => link.at)
     if (links !== layout.links || !Object.keys(links).length)
       layout = { ...layout, links: Object.keys(links).length ? links : undefined }
+  }
+  if (layout.notices) {
+    // A close older than the retention speaks of a limit long over.
+    const live = Object.entries(layout.notices).filter(([, closed]) => closed.at >= at - RETENTION)
+    const notices = limit(Object.fromEntries(live), MAX_NOTICES, closed => closed.at)
+    if (Object.keys(notices).length !== Object.keys(layout.notices).length)
+      layout = { ...layout, notices: Object.keys(notices).length ? notices : undefined }
   }
   if (!rows) return layout
   const expired = (flag: { value: boolean; at: number }) => !flag.value && flag.at < at - RETENTION
@@ -101,6 +110,12 @@ export function mergeWorkspaceLayout(current: WorkspaceLayout, incoming: Workspa
     if (links === current.links) links = { ...links }
     links![id] = link
   }
+  let notices = current.notices
+  for (const [id, closed] of Object.entries(incoming.notices ?? {})) {
+    if (newest(notices?.[id], closed) === notices?.[id]) continue
+    if (notices === current.notices) notices = { ...notices }
+    notices![id] = closed
+  }
   let workspaces = current.workspaces
   for (const [id, row] of Object.entries(incoming.workspaces ?? {})) {
     const before = workspaces?.[id] ?? {}
@@ -109,8 +124,8 @@ export function mergeWorkspaceLayout(current: WorkspaceLayout, incoming: Workspa
     if (workspaces === current.workspaces) workspaces = { ...workspaces }
     workspaces![id] = next
   }
-  const merged = order === current.order && workspaces === current.workspaces && links === current.links
-    ? current : { order, workspaces, links }
+  const merged = order === current.order && workspaces === current.workspaces && links === current.links && notices === current.notices
+    ? current : { order, workspaces, links, notices }
   const compact = compactLayout(merged)
   if (compact !== merged && JSON.stringify(compact) === JSON.stringify(current)) return current
   return compact

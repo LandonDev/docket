@@ -10,6 +10,8 @@ export interface LayoutSnapshot {
   readonly hidden: ReadonlySet<WorkspaceKey>;
   readonly follow: boolean;
   readonly confirmed: boolean;
+  /** The limit lines he closed on any of his computers, by notice: what each showed then. */
+  readonly closed?: Readonly<Record<string, string>>;
   look?(key: WorkspaceKey): Look;
   favorites(key: WorkspaceKey, defaults?: readonly string[]): readonly string[];
 }
@@ -47,6 +49,7 @@ export function snapshot(record: WorkspaceLayout, moves: KeyMoves, follow: boole
     hidden,
     follow,
     confirmed,
+    closed: record.notices && Object.fromEntries(Object.entries(record.notices).map(([id, closed]) => [id, closed.value])),
     look(key) {
       const row = entries.get(moves.get(key) ?? key);
       return { color: row?.color?.value, mascot: row?.mascot?.value };

@@ -21,6 +21,7 @@ import type { FramePorts } from "../../ports";
 import * as updateStore from "../../../lib/updateStore";
 import { shell } from "../../../stores/shell";
 import { resetClosed } from "./closed";
+import { workspaceLayout } from "../layout";
 import { Notices } from "./Notices";
 import { SideFoot } from "./SideFoot";
 import { navigationRows } from "./ThreadActions";
@@ -49,7 +50,7 @@ afterEach(() => {
 });
 
 it("keeps routine update checks out of the header and opens the installed notes through the rail", () => {
-  vi.spyOn(signIn, "useSignInTarget").mockReturnValue(null);
+  vi.spyOn(signIn, "useSignIn").mockReturnValue({ provider: null, signedIn: false });
   const state = vi.spyOn(update, "useUpdateRowState").mockReturnValue({ kind: "check" });
   const view = render(<Notices ports={ports} />);
   expect(view.container.textContent).toBe("");
@@ -61,7 +62,7 @@ it("keeps routine update checks out of the header and opens the installed notes 
 });
 
 it("keeps Sign in and Stop independent and never prints the viewer's name", async () => {
-  vi.spyOn(signIn, "useSignInTarget").mockReturnValue("codex");
+  vi.spyOn(signIn, "useSignIn").mockReturnValue({ provider: "codex", signedIn: false });
   vi.spyOn(update, "useUpdateRowState").mockReturnValue(null);
   vi.spyOn(watchers, "useVideoWatchers").mockReturnValue([{ name: "Private name", driving: true }] as never);
   const stop = vi.spyOn(watchers, "stopWatchers").mockResolvedValue(null);
@@ -73,10 +74,8 @@ it("keeps Sign in and Stop independent and never prints the viewer's name", asyn
 });
 
 it("closes the sign-in notice without signing in, across a remount, until he has signed in and out again", () => {
-  const target = vi.spyOn(signIn, "useSignInTarget").mockReturnValue("codex");
+  const target = vi.spyOn(signIn, "useSignIn").mockReturnValue({ provider: "codex", signedIn: false });
   vi.spyOn(update, "useUpdateRowState").mockReturnValue(null);
-  const snapshot = emptyAccounts();
-  const account = vi.spyOn(accounts, "useAccounts").mockReturnValue({ snapshot, loaded: false } as never);
   const view = render(<Notices ports={ports} />);
   const close = screen.getByRole("button", { name: "Close sign-in notice" });
   expect(close.tagName).toBe("BUTTON");
@@ -88,26 +87,22 @@ it("closes the sign-in notice without signing in, across a remount, until he has
   const again = render(<Notices ports={ports} />);
   expect(again.container.textContent).toBe("");
   // Another provider to sign in to is another notice.
-  target.mockReturnValue("claude");
+  target.mockReturnValue({ provider: "claude", signedIn: false });
   again.rerender(<Notices ports={ports} />);
   expect(screen.getByText(/Sign in to Claude/)).toBeTruthy();
-  target.mockReturnValue("codex");
+  target.mockReturnValue({ provider: "codex", signedIn: false });
   again.rerender(<Notices ports={ports} />);
   expect(again.container.textContent).toBe("");
   // Signed in, then out: the notice is a new one.
-  const signed = emptyAccounts();
-  signed.providers.codex.profiles = [{ name: "personal", email: "", createdAt: 1, active: true }];
-  account.mockReturnValue({ snapshot: signed, loaded: true } as never);
-  target.mockReturnValue(null);
+  target.mockReturnValue({ provider: null, signedIn: true });
   again.rerender(<Notices ports={ports} />);
-  account.mockReturnValue({ snapshot, loaded: true } as never);
-  target.mockReturnValue("codex");
+  target.mockReturnValue({ provider: "codex", signedIn: false });
   again.rerender(<Notices ports={ports} />);
   expect(screen.getByText(/Sign in to ChatGPT/)).toBeTruthy();
 });
 
 it("closes an update for that version only, never installing it, and closes Updated through the shell", () => {
-  vi.spyOn(signIn, "useSignInTarget").mockReturnValue(null);
+  vi.spyOn(signIn, "useSignIn").mockReturnValue({ provider: null, signedIn: false });
   const state = vi.spyOn(update, "useUpdateRowState").mockReturnValue({ kind: "available", version: "1.0.9", retry: false });
   const dismiss = vi.spyOn(shell, "dismissUpdate").mockImplementation(() => {});
   const install = vi.spyOn(updateStore.updateStore, "install").mockResolvedValue(undefined as never);
@@ -132,7 +127,7 @@ it("closes an update for that version only, never installing it, and closes Upda
 });
 
 it("closes the watched sign without stopping anyone, and says it again for a new viewer", () => {
-  vi.spyOn(signIn, "useSignInTarget").mockReturnValue(null);
+  vi.spyOn(signIn, "useSignIn").mockReturnValue({ provider: null, signedIn: false });
   vi.spyOn(update, "useUpdateRowState").mockReturnValue(null);
   const who = vi.spyOn(watchers, "useVideoWatchers").mockReturnValue([{ id: "a" }] as never);
   const stop = vi.spyOn(watchers, "stopWatchers").mockResolvedValue(null);
@@ -153,7 +148,7 @@ it("closes the watched sign without stopping anyone, and says it again for a new
 });
 
 it("announces resumed threads once across remounts without naming computers", async () => {
-  vi.spyOn(signIn, "useSignInTarget").mockReturnValue(null);
+  vi.spyOn(signIn, "useSignIn").mockReturnValue({ provider: null, signedIn: false });
   vi.spyOn(update, "useUpdateRowState").mockReturnValue(null);
   noteBootResume("first", 2, 42);
   noteBootResume("second", 3, 43);
@@ -209,7 +204,7 @@ it.each(["p", "j"] as const)("uses shifted %s and leaves native keys, repeats an
 
 it("puts one limit notice in the frame for a stopped thread even after its link is gone", async () => {
   await limitStripChunk.load();
-  vi.spyOn(signIn, "useSignInTarget").mockReturnValue(null);
+  vi.spyOn(signIn, "useSignIn").mockReturnValue({ provider: null, signedIn: false });
   vi.spyOn(update, "useUpdateRowState").mockReturnValue(null);
   const now = Date.now();
   sessionStore.hydrate([{ environmentId: "gone", sessions: [{
@@ -237,6 +232,46 @@ it("puts one limit notice in the frame for a stopped thread even after its link 
   await waitFor(() => expect(container.querySelectorAll("[data-limit]")).toHaveLength(0));
   expect(call).not.toHaveBeenCalled();
   expect(container.querySelector(".one-notices")?.querySelector("button")).toBeNull();
+});
+
+it("hides a limit line he closed on another of his computers, and shares only a limit line's close", async () => {
+  await limitStripChunk.load();
+  vi.spyOn(signIn, "useSignIn").mockReturnValue({ provider: "codex", signedIn: false });
+  vi.spyOn(update, "useUpdateRowState").mockReturnValue(null);
+  localStorage.clear();
+  resetClosed();
+  const share = vi.spyOn(workspaceLayout, "closeNotice").mockImplementation(() => undefined);
+  const now = Date.now();
+  const resetsAt = now + 60000;
+  sessionStore.hydrate([{ environmentId: "gone", sessions: [{
+    id: "held", provider: "claude", model: "claude-fable-5-2", status: "idle",
+    title: "Stopped", cwd: "/repo", parentId: null, archived: false, createdAt: 1, updatedAt: 1,
+    canContinue: true, treeCanContinue: true,
+    failure: {
+      kind: "rate_limited", account: null, summary: "Limit", cause: "No room.",
+      limit: { window: { model: "Fable" }, resetsAt, asOf: now, room: false },
+      resume: { state: "spent", made: 3 },
+    },
+  } as never] }]);
+  const view = render(<Notices ports={ports} />);
+  await waitFor(() => expect(view.container.querySelectorAll("[data-limit]")).toHaveLength(1));
+  // His own close goes to the layout by the line's key, with what the line showed.
+  fireEvent.click(view.container.querySelector<HTMLElement>("[data-limit] [data-notice-close]")!);
+  expect(share).toHaveBeenCalledOnce();
+  const [key, shown] = share.mock.calls[0];
+  expect(key).toMatch(/^limit:claude:/);
+  expect(JSON.parse(shown)).toEqual([false, resetsAt, "held"]);
+  // The sign-in notice is this computer's: closing it shares nothing.
+  fireEvent.click(screen.getByRole("button", { name: "Close sign-in notice" }));
+  expect(share).toHaveBeenCalledOnce();
+  view.unmount();
+  // A new window with no close of its own: the layout's close hides the line.
+  resetClosed();
+  localStorage.clear();
+  vi.spyOn(workspaceLayout, "getSnapshot").mockReturnValue({ ...workspaceLayout.getSnapshot(), closed: { [key]: shown } });
+  const again = render(<Notices ports={ports} />);
+  await waitFor(() => expect(again.container.textContent).toContain("Sign in"));
+  expect(again.container.querySelectorAll("[data-limit]")).toHaveLength(0);
 });
 
 it("keeps Move and Open on in the foot menu and delegates a pick for the shown thread", async () => {

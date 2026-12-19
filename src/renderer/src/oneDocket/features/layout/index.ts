@@ -92,7 +92,7 @@ export function createWorkspaceLayoutStore() {
       const sent = generation;
       // Withhold the entire order until every temporary key has a wire ID.
       const workspaceLayout = parseWorkspaceLayout(record);
-      if (!workspaceLayout.order && !workspaceLayout.workspaces) return;
+      if (!workspaceLayout.order && !workspaceLayout.workspaces && !workspaceLayout.notices) return;
       void link.request<Answer>("workspaceLayout.set", { workspaceLayout }).then(answer => {
         if (sent === generation) take(answer);
       }).catch(error => {
@@ -184,6 +184,11 @@ export function createWorkspaceLayoutStore() {
       const value = [...new Set(keys.map(key => moves.get(key) ?? key))];
       if (value.length === view.order.length && value.every((key, i) => view.order[i] === key)) return;
       edit({ order: { value, at: stamp(record.order) } });
+    },
+    /** He closed a limit line: his other computers hide it while it shows the same. */
+    closeNotice(notice: string, shown: string) {
+      const old = record.notices?.[notice];
+      if (old?.value !== shown) edit({ notices: { [notice]: { value: shown, at: stamp(old) } } });
     },
     star: (key: WorkspaceKey, page: string) => setStar(key, page, true),
     unstar: (key: WorkspaceKey, page: string) => setStar(key, page, false),

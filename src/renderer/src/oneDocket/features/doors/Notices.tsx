@@ -1,27 +1,26 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ACCOUNT_PROVIDERS, PICKED_PROVIDERS, type AccountProvider } from "@server/shared/accounts";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ACCOUNT_PROVIDERS, type AccountProvider } from "@server/shared/accounts";
 import type { LimitLine } from "@server/shared/limitStrip";
 import { PROVIDER_NAME } from "@server/shared/usageMeter";
 import { Eye, X } from "../../../chrome/icons";
 import { RailRow } from "../../../chrome/RailRow";
-import { SignInRow, useSignInTarget } from "../../../chrome/SignInRow";
+import { SignInRow, useSignIn } from "../../../chrome/SignInRow";
 import { UpdateRow, useUpdateRowState } from "../../../chrome/UpdateRow";
 import { loadToast } from "../../../chrome/toastSync";
 import { Tip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import { bootResumeLine, dismissBootResume, useBootResumeNotices } from "../../../lib/bootResume";
-import { registry } from "../../../lib/connection";
 import { limitHeld } from "../../../lib/limitShown";
 import { warmProjectForCwd } from "../../../lib/monaco/focusBoot";
 import { looksLikeProject } from "../../../lib/recents";
 import { useSessionMetasWhere } from "../../../lib/tcserver/metaSelect";
 import { useUpdateSnapshot } from "../../../lib/updateStore";
 import { stopWatchers, useVideoWatchers } from "../../../lib/videoWatchers";
-import { useAccounts } from "../../../stores/accounts";
 import { useProjectCwds } from "../../../stores/project";
 import { shell } from "../../../stores/shell";
 import { limitStripChunk } from "../../../surfaces/chunks";
 import type { FramePorts } from "../../ports";
+import { workspaceLayout } from "../layout";
 import { closeNotice, forgetNotice, limitClosed, limitShown, updateShown, useAllClosed, useClosed, watchClosed, watchShown } from "./closed";
 import "./doors.css";
 
@@ -93,10 +92,8 @@ function Watched() {
 }
 
 function SignIn() {
-  const provider = useSignInTarget();
+  const { provider, signedIn } = useSignIn();
   const closed = useClosed("signIn");
-  const { snapshot, loaded } = useAccounts(registry.primary().environmentId);
-  const signedIn = loaded && PICKED_PROVIDERS.some(p => snapshot.providers[p].profiles.length > 0);
   // Signed in: a later sign-out is a new notice. Never on a snapshot not yet read, which would bring it back at each launch.
   useEffect(() => {
     if (signedIn) forgetNotice("signIn");
@@ -127,9 +124,23 @@ function Update({ ports }: { ports: FramePorts }) {
 /** The limit lines he has not closed, each with its close. */
 function Limits() {
   const closed = useAllClosed();
-  const shows = useCallback((line: LimitLine) => !limitClosed(closed[`limit:${line.key}`], line), [closed]);
+  // A close made on another of his computers comes with the layout; this computer's own holds offline too.
+  const elsewhere = useSyncExternalStore(workspaceLayout.subscribe, workspaceLayout.getSnapshot).closed;
+  const shows = useCallback(
+    (line: LimitLine) => !limitClosed(closed[`limit:${line.key}`], line) && !limitClosed(elsewhere?.[`limit:${line.key}`], line),
+    [closed, elsewhere],
+  );
   const end = useCallback(
-    (line: LimitLine) => <NoticeClose of={line.title} onClose={() => closeNotice(`limit:${line.key}`, limitShown(line))} />,
+    (line: LimitLine) => (
+      <NoticeClose
+        of={line.title}
+        onClose={() => {
+          const shown = limitShown(line);
+          closeNotice(`limit:${line.key}`, shown);
+          workspaceLayout.closeNotice(`limit:${line.key}`, shown);
+        }}
+      />
+    ),
     [],
   );
   return ACCOUNT_PROVIDERS.map(provider => (

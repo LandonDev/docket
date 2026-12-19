@@ -140,3 +140,26 @@ it('keeps the newest light or dark choice per workspace and drops a future one',
   expect(parseWorkspaceLayout(a, false, 25).workspaces).toBeUndefined()
   expect(WorkspaceLayoutSchema.safeParse({ workspaces: { [job]: { scheme: { value: 'dim', at: 10 } } } }).success).toBe(false)
 })
+
+it('carries a closed limit line by its newest close, bounds them and drops what is malformed or long over', () => {
+  const day = 86_400_000
+  const a = { notices: { 'limit:claude:personal': { at: 10, value: '[false,5,"t1"]' } } }
+  const b = { notices: { 'limit:claude:personal': { at: 12, value: '[true,null,"t1"]' }, 'limit:codex:work': { at: 11, value: '[false,7,"t2"]' } } }
+  const result = merge(a, b)
+  expect(result).toEqual(b)
+  expect(merge(b, a)).toEqual(result)
+  expect(merge(result, JSON.parse(JSON.stringify(result)))).toBe(result)
+  expect(WorkspaceLayoutSchema.safeParse(result).success).toBe(true)
+  expect(parseWorkspaceLayout({ notices: {
+    'limit:claude:personal': { at: 10, value: 'x' }, update: { at: 10, value: 'x' }, watch: { at: 10, value: 'x' },
+    signIn: { at: 10, value: 'codex' }, 'limit:late': { at: 99, value: 'x' }, 'limit:empty': { at: 10, value: '' },
+    'limit:long': { at: 10, value: 'x'.repeat(8193) }
+  } }, false, 50)).toEqual({ notices: { 'limit:claude:personal': { at: 10, value: 'x' } } })
+  const many = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`limit:claude:${i}`, { at: i + 1, value: 'x' }]))
+  const kept = Object.keys(merge({}, { notices: many }).notices ?? {})
+  expect(kept).toHaveLength(32)
+  expect(kept).toContain('limit:claude:39')
+  expect(kept).not.toContain('limit:claude:7')
+  const old = { notices: { 'limit:claude:old': { at: 1, value: 'x' } }, order: { at: 91 * day, value: [job] } }
+  expect(merge({}, old)).toEqual({ order: old.order })
+})

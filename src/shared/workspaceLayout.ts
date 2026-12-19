@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { compactLayout, isWindowKey, MAX_LAYOUT_KEYS, MAX_PAGES } from './workspaceLayoutMerge'
+import { compactLayout, isWindowKey, MAX_LAYOUT_KEYS, MAX_NOTICES, MAX_PAGES } from './workspaceLayoutMerge'
 
 // The record's schema. Its merge is zod-free (workspaceLayoutMerge.ts): the first paint folds a record.
 export { isWindowKey, MAX_LAYOUT_KEYS, mergeLayoutEntry, mergeWorkspaceLayout } from './workspaceLayoutMerge'
@@ -25,7 +25,12 @@ const entry = z.object({
   scheme: stamped(z.enum(['dark', 'light', 'system'])).optional(),
   favorites: z.record(page, flag).refine(rows => Object.keys(rows).length <= MAX_PAGES).optional()
 })
+// A limit line he closed (`limit:<provider>:<account>`) and what it showed then, so the close holds on his other
+// computers. The window judges whether a line still shows that (doors/closed.ts); the record only carries it.
+const notice = z.string().max(256).regex(/^limit:.+$/).refine(id => !Object.hasOwn(Object.prototype, id))
+const closedNotice = stamped(z.string().min(1).max(8192))
 const schema = (key: z.ZodString) => z.object({
+  notices: z.record(notice, closedNotice).refine(rows => Object.keys(rows).length <= MAX_NOTICES).optional(),
   links: z.record(wireCode, lastLink).refine(rows => Object.keys(rows).length <= MAX_LAYOUT_KEYS).optional(),
   order: stamped(z.array(key).max(MAX_LAYOUT_KEYS).refine(ids => new Set(ids).size === ids.length)).optional(),
   workspaces: z.record(key, entry).refine(rows => Object.keys(rows).length <= MAX_LAYOUT_KEYS).optional()
@@ -37,7 +42,7 @@ export type LayoutEntry = z.infer<typeof entry>
 
 export function parseWorkspaceLayout(raw: unknown, windowOnly = false, maxStamp = Infinity): WorkspaceLayout {
   if (!raw || typeof raw !== 'object') return {}
-  const { order, workspaces, links } = raw as Record<string, unknown>
+  const { order, workspaces, links, notices } = raw as Record<string, unknown>
   const result: WorkspaceLayout = {}
   const parsed = (windowOnly ? WindowLayoutSchema : WorkspaceLayoutSchema).shape.order.safeParse(order)
   if (parsed.success && parsed.data && parsed.data.at <= maxStamp) result.order = parsed.data
@@ -46,6 +51,13 @@ export function parseWorkspaceLayout(raw: unknown, windowOnly = false, maxStamp 
       const link = lastLink.safeParse(value)
       if (wireCode.safeParse(id).success && link.success && link.data.at <= maxStamp)
         (result.links ??= {})[id] = link.data
+    }
+  }
+  if (notices && typeof notices === 'object') {
+    for (const [id, value] of Object.entries(notices)) {
+      const closed = closedNotice.safeParse(value)
+      if (notice.safeParse(id).success && closed.success && closed.data.at <= maxStamp)
+        (result.notices ??= {})[id] = closed.data
     }
   }
   if (workspaces && typeof workspaces === 'object') {
