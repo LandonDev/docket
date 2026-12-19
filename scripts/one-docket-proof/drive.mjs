@@ -6,6 +6,7 @@ import { once } from 'node:events'
 import { ownedRun } from './owner.mjs'
 import { client, until } from './pair.mjs'
 import { root, save, read } from './data.mjs'
+import { runPlanProof } from './runplan.mjs'
 
 export function steps(input) {
   if (!Array.isArray(input) || input.length > 20) throw Error('Expected an array of up to 20 steps')
@@ -276,7 +277,7 @@ export async function control(dir, peer) {
       let body = ''
       for await (const block of req) body += block
       const input = JSON.parse(body)
-      const output = input.away ? await away(dir, input.away) : input.batch === true ? await batch(dir, peer) : await drive(dir, peer, input)
+      const output = input.away ? await away(dir, input.away) : input.batch === true ? await batch(dir, peer) : input.plan === true ? await runPlanProof(dir, turn, resting) : await drive(dir, peer, input)
       if (output.results.some((r) => r.result?.isError)) res.writeHead(422)
       res.end(JSON.stringify(output) + '\n')
     } catch (e) {
@@ -290,7 +291,8 @@ export async function control(dir, peer) {
 
 if (process.argv[1] === import.meta.filename) {
   const awayRun = process.argv[2] === 'away'
-  const batchRun = process.argv[2] === 'batch'
+  const batchRun = process.argv[2] === 'batch' || process.argv[2] === 'plan'
+  const planRun = process.argv[2] === 'plan'
   const [name, target, sector, raw = '[{"tool":"files_places"}]', type] = process.argv.slice(awayRun || batchRun ? 3 : 2)
   if (ownedRun(name).mode !== 'pair') throw Error('Expected a named pair')
   const dir = root + '/' + name
@@ -300,6 +302,6 @@ if (process.argv[1] === import.meta.filename) {
     if (res.statusCode !== 200) process.exitCode = 1
   })
   // `away NAME JSON`: the second argument is the steps.
-  // `batch NAME`: no more arguments.
-  req.end(JSON.stringify(batchRun ? { batch: true } : awayRun ? { away: awaySteps(JSON.parse(target)) } : { target, sector, script: steps(JSON.parse(raw)), type: kind(type) }))
+  // `batch NAME` and `plan NAME`: no more arguments.
+  req.end(JSON.stringify(planRun ? { plan: true } : batchRun ? { batch: true } : awayRun ? { away: awaySteps(JSON.parse(target)) } : { target, sector, script: steps(JSON.parse(raw)), type: kind(type) }))
 }

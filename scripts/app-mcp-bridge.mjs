@@ -1155,36 +1155,24 @@ export const BATCH_TOOLS = [
   }
 ]
 
-/** One thread of a run plan, as plan_threads takes it (src/shared/contract-runplan.ts `PlanThreadArgSchema`). */
+/** One thread of a run plan: the fields a master names most. The host takes every field of src/shared/contract-runplan.ts
+ *  `PlanThreadArgSchema` (needs, role, projectId, workspaceId, linkedTask, planPath, seedThreadIds, master, …); the
+ *  listing names these to keep a master's first request small (src/shared/promptBudget.ts). */
 const PLAN_THREAD_ITEM = {
   type: 'object',
   properties: {
     id: { type: 'string' },
     title: { type: 'string' },
     threadType: { type: 'string' },
-    type: { type: 'string' },
     round: { type: 'string' },
     brief: { type: 'string' },
     briefPath: { type: 'string' },
     model: { type: 'string' },
-    provider: { type: 'string' },
     reasoning: { type: 'string' },
-    context1m: { type: 'boolean' },
-    role: { type: 'string' },
-    review: { type: 'object', properties: { mode: { type: 'string', enum: ['none', 'rules', 'own'] }, opus: { type: 'number' }, sol: { type: 'number' }, rounds: { type: 'integer' } } },
+    review: { type: 'object' },
     computer: { type: 'string' },
-    needs: { type: 'array', items: { type: 'string' } },
     after: { type: 'array', items: { type: 'string' } },
-    afterWhen: { type: 'string', enum: ['rest', 'landed'] },
-    minutes: { type: 'number' },
-    master: { type: 'boolean' },
-    thenBuild: { type: 'boolean' },
-    screen: { type: 'boolean' },
-    projectId: { type: 'string' },
-    workspaceId: { type: 'string' },
-    linkedTask: { type: 'object' },
-    planPath: { type: 'string' },
-    seedThreadIds: { type: 'array', items: { type: 'string' } }
+    minutes: { type: 'number' }
   },
   required: ['title']
 }
@@ -1212,57 +1200,33 @@ export const MASTER_TOOLS = [
     // src/shared/contract-runplan.ts (PLAN_THREADS_SHAPE); app-bridge.test.ts keeps them equal.
     name: 'plan_threads',
     description:
-      'Master only. Your run plan: the threads you will start, in rounds, each with its brief, model, review and computer where they differ from your rules. It waits for his Start; then the host starts each thread itself, in order, and tells you its id. Titles with no brief only list what is coming on the board.',
+      'Master only. Your run plan: threads in rounds, each with a brief, and its model, review or computer where your rules differ. It waits for his Start; then the host starts them in order and tells you their ids. Titles with no brief only list what is coming.',
     inputSchema: {
       type: 'object',
       properties: {
-        basedOn: { type: 'integer', description: 'The plan rev you last read. Refused when he changed the plan after it: the answer carries his changes.' },
+        basedOn: { type: 'integer', description: 'The rev you last read.' },
         threads: {
           type: 'array',
-          description:
-            'The whole plan: every thread still to start. Each: title, threadType, brief (its first message) or briefPath (a file read once), and where it differs from your rules: round, model with reasoning, review, computer, after (ids or titles it waits for), minutes.',
+          description: 'The whole plan. Each: title, threadType, brief or briefPath, and where your rules differ: round, model, reasoning, review, computer, after (ids or titles), minutes.',
           // PLAN_THREADS_MAX (src/shared/runPlan.ts), as the claude tool and the RPC schema hold it.
           maxItems: 200,
           items: PLAN_THREAD_ITEM
         },
         rounds: {
           type: 'array',
-          description: 'With threads: the rounds in order, each {id, name, begins: landed | rest | press}. None: one round.',
+          description: 'With threads, in order: {id, name, begins: landed|rest|press}.',
           maxItems: 12,
-          items: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, note: { type: 'string' }, begins: { type: 'string', enum: ['landed', 'rest', 'press'] } } }
+          items: { type: 'object' }
         },
         changes: {
           type: 'array',
-          description: 'In place of threads: add, drop, set, move, addRound, setRound, dropRound. By id, as the last answer gave them.',
-          items: {
-            type: 'object',
-            properties: {
-              op: { type: 'string', enum: ['add', 'drop', 'set', 'move', 'addRound', 'setRound', 'dropRound'] },
-              id: { type: 'string' },
-              thread: PLAN_THREAD_ITEM,
-              round: { type: 'string' },
-              before: { type: 'string' },
-              name: { type: 'string' },
-              note: { type: 'string' },
-              begins: { type: 'string', enum: ['landed', 'rest', 'press'] }
-            },
-            required: ['op']
-          }
+          description: 'In place of threads, by id: {op: add|drop|set|move|addRound|setRound|dropRound, id, thread, round, before, name, begins}.',
+          items: { type: 'object', required: ['op'] }
         },
-        end: {
-          type: 'object',
-          description: 'The end steps you propose, as batch_rules takes them. They wait for his Start with the rest.',
-          properties: { steps: { type: 'array', items: { type: 'object' } }, land: { type: 'string' }, then: { type: 'string' } },
-          required: ['steps']
-        },
-        note: { type: 'string', description: 'One line on why this shape.' },
-        atOnce: { type: 'integer', description: 'At most this many of the plan threads live at once.' },
-        ifLimited: {
-          type: 'object',
-          description: 'The model to use when one is out.',
-          properties: { provider: { type: 'string' }, model: { type: 'string' }, reasoning: { type: 'string' }, context1m: { type: 'boolean' } },
-          required: ['model']
-        }
+        end: { type: 'object', description: 'End steps, as batch_rules takes them.' },
+        note: { type: 'string', description: 'Why this shape, in one line.' },
+        atOnce: { type: 'integer', description: 'Most plan threads live at once.' },
+        ifLimited: { type: 'object', description: 'The model to use when one is out.' }
       }
     }
   }

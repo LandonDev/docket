@@ -265,17 +265,16 @@ export const PLAN_THREADS_TOOL = 'plan_threads'
 /** The most threads a master may hold as planned. */
 export const PLANNED_MAX = 40
 export const PLAN_THREADS_DESCRIPTION =
-  "Master only. Your run plan: the threads you will start, in rounds, each with its brief, model, review and computer where they differ from your rules. It waits for his Start; then the host starts each thread itself, in order, and tells you its id. Titles with no brief only list what is coming on the board."
+  'Master only. Your run plan: threads in rounds, each with a brief, and its model, review or computer where your rules differ. It waits for his Start; then the host starts them in order and tells you their ids. Titles with no brief only list what is coming.'
 /** Its params' words, shared by the claude tool (contract-runplan.ts `PLAN_THREADS_SHAPE`) and the bridge's copy. */
 export const PLAN_THREADS_PARAMS = {
-  basedOn: 'The plan rev you last read. Refused when he changed the plan after it: the answer carries his changes.',
-  threads:
-    'The whole plan: every thread still to start. Each: title, threadType, brief (its first message) or briefPath (a file read once), and where it differs from your rules: round, model with reasoning, review, computer, after (ids or titles it waits for), minutes.',
-  rounds: 'With threads: the rounds in order, each {id, name, begins: landed | rest | press}. None: one round.',
-  changes: 'In place of threads: add, drop, set, move, addRound, setRound, dropRound. By id, as the last answer gave them.',
-  end: 'The end steps you propose, as batch_rules takes them. They wait for his Start with the rest.',
-  note: 'One line on why this shape.',
-  atOnce: 'At most this many of the plan threads live at once.',
+  basedOn: 'The rev you last read.',
+  threads: 'The whole plan. Each: title, threadType, brief or briefPath, and where your rules differ: round, model, reasoning, review, computer, after (ids or titles), minutes.',
+  rounds: 'With threads, in order: {id, name, begins: landed|rest|press}.',
+  changes: 'In place of threads, by id: {op: add|drop|set|move|addRound|setRound|dropRound, id, thread, round, before, name, begins}.',
+  end: 'End steps, as batch_rules takes them.',
+  note: 'Why this shape, in one line.',
+  atOnce: 'Most plan threads live at once.',
   ifLimited: 'The model to use when one is out.'
 } as const
 
