@@ -187,7 +187,12 @@ describe('what a marked code thread keeps', () => {
   it('a Work thread still has none of them but a plan\'s plan_complete; a Work master has its batch rules and no more', async () => {
     const { job, master } = await setup()
     const plain = await registry.startWith({ threadType: 'chat', workspaceId: job.id }, 'mind the job')
-    for (const name of ['merge_branch', 'plan_complete', 'batch_rules', 'batch_gate']) expect(toolNames(registry.get(plain.id)!)).not.toContain(name)
+    for (const name of ['merge_branch', 'plan_complete', 'batch_gate', 'deploy_watch', 'move_thread']) expect(toolNames(registry.get(plain.id)!)).not.toContain(name)
+    // A Work chat at the root may pin itself, so it lists a Work master's batch tools ahead of the pin, and the app refuses each
+    // until then (work/chatMaster.test.ts). A Work thread that cannot pin, a build here, lists none.
+    expect(toolNames(registry.get(plain.id)!)).toEqual(expect.arrayContaining(['batch_rules', 'adopt_thread', 'archive_threads']))
+    const build = await registry.startWith({ threadType: 'implementation', workspaceId: job.id }, 'tidy the job')
+    for (const name of ['merge_branch', 'plan_complete', 'batch_rules', 'batch_gate', 'adopt_thread', 'archive_threads']) expect(toolNames(registry.get(build.id)!)).not.toContain(name)
     for (const method of WORK_REFUSED) expect(workBridgeRefusal(method, { sessionId: plain.id }, (id) => registry.get(id))).toBe(`refused: ${method} is not a Work thread's tool`)
     const workPlan = await registry.startWith({ threadType: 'planning', workspaceId: job.id }, 'plan the tidy')
     const planTools = toolNames(registry.get(workPlan.id)!)
@@ -218,9 +223,11 @@ describe('what a marked code thread keeps', () => {
     // plan_complete is a Work plan's as a code plan's; the app refuses it to any thread that is not a plan (planFlow.ts)
     expect(names(true, false).filter((n) => code.includes(n))).toEqual(['plan_complete'])
     expect(names(true, true).filter((n) => code.includes(n))).toEqual(['plan_complete', 'batch_rules'])
-    // A marked thread: every code tool but the gate early, the box's deploy and moving a thread, and nothing else taken from a code thread's list.
-    expect(names(false, false, true)).toEqual(names(false, false).filter((n) => n !== 'batch_gate' && n !== 'deploy_watch' && n !== 'move_thread'))
-    expect(names(false, true, true)).toEqual(names(false, true).filter((n) => n !== 'batch_gate' && n !== 'deploy_watch' && n !== 'move_thread'))
+    // A marked thread: every code tool but the gate early, the box's deploy, moving a thread and proposing a link (links_propose, his
+    // own code threads' alone since eae286773), and nothing else taken from a code thread's list.
+    const kept = (n: string): boolean => n !== 'batch_gate' && n !== 'deploy_watch' && n !== 'move_thread' && n !== 'links_propose'
+    expect(names(false, false, true)).toEqual(names(false, false).filter(kept))
+    expect(names(false, true, true)).toEqual(names(false, true).filter(kept))
   })
 
   it('its first message says how its branch lands, and still that nothing leaves by shell', () => {

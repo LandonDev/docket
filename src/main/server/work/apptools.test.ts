@@ -94,13 +94,24 @@ afterEach(async () => {
 })
 
 describe('the tools a Work thread is listed', () => {
-  it('no merge, and for a master no gate: its batch rules and the two that manage its threads; a code thread lists what it did', () => {
+  it('no merge, and for a master no gate: its batch rules and the two that manage its threads; a code thread lists what it did', async () => {
     expect(Object.keys(toolsOf(code))).toContain('merge_branch')
     expect(Object.keys(toolsOf(work))).not.toContain('merge_branch')
     expect(Object.keys(toolsOf(chat))).not.toContain('merge_branch')
     const names = (s: SessionMeta): string[] => Object.keys(toolsOf(s)).sort()
-    // nothing else differs
-    expect(names(work)).toEqual(names(code).filter((n) => n !== 'merge_branch'))
+    // links_propose is a code thread's alone (linkProposal.ts); nothing else differs for a Work thread that cannot pin itself: one of
+    // another type, one inside a batch.
+    const fenced = names(code).filter((n) => n !== 'merge_branch' && n !== 'links_propose')
+    const build = await registry.create({ threadType: 'implementation', workspaceId: purdueId })
+    expect(names(build)).toEqual(fenced)
+    expect(names({ ...work, masterId: build.id })).toEqual(fenced)
+    // A Work chat at the root may pin itself (orchestration.ts chatPinsItself), in a job or in Work Chats: it is listed what a Work
+    // master is of a batch, each one refused until the pin (batch.ts refusal), and no gate, deploy watch or move. This code chat has
+    // no project, so it lists none.
+    const mayPin = ['adopt_thread', 'archive_threads', 'batch_rules', 'needs_you', 'plan_threads', 'restart_elsewhere']
+    expect(names(work)).toEqual([...fenced, ...mayPin].sort())
+    expect(names(chat)).toEqual(names(work))
+    for (const name of ['batch_gate', 'deploy_watch', 'move_thread']) expect(names(work)).not.toContain(name)
     registry.setMaster(work.id, true)
     registry.setMaster(code.id, true)
     const batch = ['batch_gate', 'batch_rules', 'adopt_thread', 'archive_threads']
@@ -127,7 +138,11 @@ describe('the tools a Work thread is listed', () => {
     const env = (id: string): Record<string, string> => (bridgeMcpConfig(id) as { env: Record<string, string> }).env
     expect(env(work.id).TEMP_CODE_SCOPE).toBe('work')
     // TEMP_CODE_PROVIDERS: the providers its tools may name, which every bridge carries since Antigravity G1 (e5defc897).
-    expect(env(code.id)).toEqual({ TEMP_CODE_PORT: '1', TEMP_CODE_SESSION: code.id, TEMP_CODE_APP_TOKEN: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), TEMP_CODE_PROVIDERS: expect.any(String) })
+    // TEMP_CODE_LINKS_PROPOSE: links_propose, a code thread's alone since eae286773.
+    expect(env(code.id)).toEqual({ TEMP_CODE_PORT: '1', TEMP_CODE_SESSION: code.id, TEMP_CODE_APP_TOKEN: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), TEMP_CODE_PROVIDERS: expect.any(String), TEMP_CODE_LINKS_PROPOSE: '1' })
+    expect(env(work.id)).not.toHaveProperty('TEMP_CODE_LINKS_PROPOSE')
+    // A Work chat at the root may pin itself, and its bridge hears it; the code chat here has no project and does not.
+    expect(env(work.id).TEMP_CODE_MAY_PIN).toBe('1')
   })
 })
 
