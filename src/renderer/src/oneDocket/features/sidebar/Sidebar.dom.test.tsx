@@ -1002,6 +1002,38 @@ it("clears a folded batch's needs from the row that carries their mark, and leav
   expect(screen.getByRole("button", { name: "Clear Needs you for Child ask" })).toBeTruthy();
 });
 
+it("keeps Clear and the thread controls in a tab of one place: a master's own need among the masters, a folded master's, and the head", async () => {
+  const request = vi.fn(async () => ({}));
+  vi.spyOn(registry, "holds").mockReturnValue(true);
+  vi.spyOn(registry, "link").mockReturnValue({ request } as never);
+  vi.spyOn(sessionStore, "environmentOf").mockReturnValue("box");
+  const failed = row("Failed master", { isMaster: true, status: "failed", needsYou: true, createdAt: 20 });
+  failed.clear = [{ ref: failed.ref, own: "failed" }];
+  const batch = row("Batch", { isMaster: true, status: "idle", createdAt: 10 });
+  const asker = row("Asker", { master: batch.ref, housed: true, status: "waiting", needsYou: true });
+  asker.clear = [{ ref: asker.ref, own: "waiting" }];
+  const made = setup([row("Build"), batch, asker, failed]);
+  const workspaceLinks = { identity, links: [], state: () => "ready" as const, retry: vi.fn(), remove: vi.fn(), add: vi.fn() };
+  render(<Sidebar ports={{ ...made.ports, workspaceLinks } as FramePorts} />);
+  expect(heads()).toEqual([]);
+  // Both masters carry the cross inside their block: one for its own need, one for the thread it hides.
+  const masters = document.querySelector(".local-masters")!;
+  expect(titles(masters)).toEqual(["Failed master", "Batch"]);
+  expect([...masters.querySelectorAll("button[aria-label^='Clear Needs you']")].map(el => el.getAttribute("aria-label")))
+    .toEqual(["Clear Needs you for Failed master", "Clear Needs you for Batch"]);
+  expect(screen.queryByRole("button", { name: "Clear Needs you for Build" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you for Failed master" }));
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+  expect(request).toHaveBeenLastCalledWith("session.clearNeed", { items: [{ sessionId: "Failed master", own: "failed" }] }, { retry: false });
+  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you for Batch" }));
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(request).toHaveBeenLastCalledWith("session.clearNeed", { items: [{ sessionId: "Asker", own: "waiting" }] }, { retry: false });
+  expect(made.openThread).not.toHaveBeenCalled();
+  // With no heading above the list, the head still holds the tab's controls.
+  fireEvent.click(screen.getByRole("button", { name: "Thread actions" }));
+  expect(await screen.findByRole("menu", { name: "Site thread actions" })).toBeTruthy();
+});
+
 it("holds the workspace's thread controls in one menu at its head, and none on the chat lists", async () => {
   const { model, at } = linked();
   const made = setup([row("Api build", at("api")), row("Mail", { ...at("job"), scope: "work" })]);

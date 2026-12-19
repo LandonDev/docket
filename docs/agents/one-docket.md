@@ -729,7 +729,10 @@ you** stands where the amber mark stands: a small cross at the top
 right of a row in the side column and of Overview’s rows and briefs,
 shown on hover or focus; a seat in a panel’s head; first in the row’s
 menu; in words in Peek’s head, where a cross means Close; and after
-the words of the line above the composer. It hides the need and performs nothing: a held mail stays in
+the words of the line above the composer. In the side column that is
+every row with the mark: a master among its place’s masters, a folded
+master for the threads it hides, and a row of a tab of one place, which
+has no heading. It hides the need and performs nothing: a held mail stays in
 the Outbox, a question stays answerable in the thread, nothing is sent,
 approved, retried or stopped. The toast “Needs you cleared” has Undo.
 
