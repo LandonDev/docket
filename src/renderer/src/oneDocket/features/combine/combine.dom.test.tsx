@@ -701,6 +701,16 @@ it("offers the folder alone when no repo is left, and nothing where the window h
   expect(screen.queryByRole("button", { name: "New code folder…" })).toBeNull();
 });
 
+it("hides the new folder button where this window may not make a workspace", async () => {
+  const box = connect("box");
+  vi.spyOn(registry, "statusOf").mockReturnValue({ ...IDLE_STATUS, lastHello: { ...HELLO, key: "read", caps: ["read"] } });
+  render(<Picker pick={picks("/x")} />);
+  await reply(box, []);
+  click("Add code…");
+  expect(screen.getAllByRole("checkbox").length).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: "New code folder…" })).toBeNull();
+});
+
 it("opens on the folder dialog once when New… named the project", async () => {
   const box = connect("box");
   const pick = vi.fn();
