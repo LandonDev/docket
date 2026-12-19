@@ -139,6 +139,7 @@ import { createReviewPins } from './reviewPins'
 import { createReviewStore } from './reviews/store'
 import { Reviews, setReviews } from './reviews/engine'
 import { forcedLimitedFrom } from './reviews/canRun'
+import { seatDoorRefusal } from './reviews/doors'
 import { modelNow } from '@shared/modelsNow'
 import { antigravityHost } from '@shared/antigravity'
 import { modelApproved } from '@shared/rulesValues'
@@ -5817,6 +5818,9 @@ export async function startServer(
         // A Work project has no code settings (workProjectGate.ts): each of their handlers below refuses one here, by the row's kind.
         const notForWork = workProjectRefusal(req, workProjectFacts)
         if (notForWork) throw new Error(notForWork)
+        // A review seat is the engine's: no shell, tool or computer steers, stops or archives it; his press may.
+        const seatRefused = seatDoorRefusal(req.method, (req as { params?: unknown }).params, () => needClearRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null }))
+        if (seatRefused) throw new Error(seatRefused)
         switch (req.method) {
           case 'catalog.get':
             if (req.params?.refresh) {

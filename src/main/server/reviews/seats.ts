@@ -12,3 +12,6 @@ export function setSeatCheck(next: ((sessionId: string) => boolean) | null): voi
 }
 
 export const isReviewSeat = (sessionId: string): boolean => check?.(sessionId) ?? false
+
+/** Why a seat on Codex or Muse does not start: its report would need a bridge child that holds its token in its environment. */
+export const REVIEW_SEAT_NO_DOOR = "a reviewer reports through the app's own HTTP door, which is not open here (TEMP_CODE_APP_TOOLS_STDIO is set, or the endpoint did not start)"
