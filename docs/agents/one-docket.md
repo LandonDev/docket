@@ -769,9 +769,11 @@ process cannot read it. After the host’s hello the window sends it once
 as the text frame `#window <secret>` (`src/shared/windowProof.ts`), only
 to `ws://127.0.0.1:<port>`, and again on each new socket. The host
 compares it in constant time and marks that one socket’s principal
-`ownWindow` (`markOwnWindow`). A socket that named a `?thread=`, known
-or not, is never marked. A wrong secret marks nothing and the socket
-serves every other call as before. A headless host has no secret and
+`ownWindow` (`markOwnWindow`). A socket that named a thread the host
+knows is the thread’s and is never marked. One that named a thread the
+host does not know is a bare socket, refused like any other until it
+says the secret. A wrong secret marks nothing and the socket serves
+every other call as before. A headless host has no secret and
 marks no one; the box takes a clear from a paired key.
 
 Old and new code mix safely, as a code-only update can pair an old
