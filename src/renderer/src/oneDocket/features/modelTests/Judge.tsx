@@ -275,7 +275,7 @@ function Pane({
         ) : null}
       </div>
       <div className="flex shrink-0 flex-col gap-3 border-t border-border p-4">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-1">
           <span className="w-14 shrink-0 text-xs font-medium text-muted-foreground">Rank {letter}</span>
           <ToggleGroup
             aria-label={`Rank ${letter}`}
@@ -290,11 +290,11 @@ function Pane({
             className="flex-wrap"
           >
             {letters.map((_, i) => (
-              <ToggleGroupItem key={i} value={String(i + 1)} className="px-2.5 max-sm:h-11 max-sm:px-3.5">
+              <ToggleGroupItem key={i} value={String(i + 1)} className="px-2.5 max-sm:h-11 max-sm:px-3">
                 {ordinal(i + 1)}
               </ToggleGroupItem>
             ))}
-            <ToggleGroupItem value="x" className="px-2.5 max-sm:h-11 max-sm:px-3.5">
+            <ToggleGroupItem value="x" className="px-2.5 max-sm:h-11 max-sm:px-3">
               Unusable
             </ToggleGroupItem>
           </ToggleGroup>

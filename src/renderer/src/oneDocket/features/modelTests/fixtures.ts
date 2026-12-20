@@ -1,5 +1,5 @@
 import type { BlindResult, JudgeTask, RevealedSeat, RunAnswer } from "@shared/contract-modelTests";
-import type { Judgment, JudgmentInput, Seat, TestRun, TestTask } from "@shared/modelTests";
+import type { Judgment, JudgmentInput, RunEstimate, Seat, TestRun, TestTask } from "@shared/modelTests";
 
 /**
  * A made-up host for the Models page: twelve tests of a seed shop, a garden
@@ -8,7 +8,7 @@ import type { Judgment, JudgmentInput, Seat, TestRun, TestTask } from "@shared/m
  * anyone's real work.
  */
 
-export type Moment = "empty" | "twelve" | "tie" | "failed" | "revealed" | "running";
+export type Moment = "empty" | "twelve" | "tie" | "failed" | "ready" | "revealed" | "running";
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 19, 18, 0);
@@ -113,9 +113,9 @@ export function fixtureHost(moment: Moment) {
   for (const [taskId, mark] of Object.entries(marks)) {
     judgments.set(taskId, { ranks: {}, picks: [], unusable: [], reason: "", notes: {}, ...mark, runId: "run1", taskId, rev: 1, at: NOW, blind: true, complete: false });
   }
-  if (moment === "revealed") {
+  if (moment === "revealed" || moment === "ready") {
     judgments.set("pricing", { ranks: { A: 2, B: 3, C: 1, D: 4 }, picks: [], unusable: [], reason: "C gets the spacing and the one clear button right. A is close but explains too much.", notes: {}, runId: "run1", taskId: "pricing", rev: 2, at: NOW, blind: true, complete: true });
-    revealed.add("pricing");
+    if (moment === "revealed") revealed.add("pricing");
   }
   const failedLetter = (id: string) => (id === "checkout" || (moment === "failed" && id === "pricing") ? "B" : undefined);
   const running = moment === "running";
@@ -173,11 +173,31 @@ export function fixtureHost(moment: Moment) {
       case "tests.run.get":
         return runAnswer(done, tasks, running);
       case "tests.run.estimate":
-        return { attempts: 8, seats: [], minutes: 52, noHistory: 0, diskBytes: null };
+        return estimateOf(params.taskIds as string[], params.lineup as Seat[]);
       default:
         throw new Error(`No fixture for ${method}`);
     }
   };
+}
+
+/** What a run of these tests on these models would take: one model low on room, one with no history. */
+function estimateOf(taskIds: string[], lineup: Seat[]): RunEstimate {
+  const seats = lineup.map((seat) => {
+    const i = SEATS.findIndex((s) => s.model === seat.model);
+    const known = seat.model !== "muse-spark-1.3";
+    const left = [0.12, 0.62, 0.8, 0.45][i] ?? null;
+    return {
+      seat,
+      attempts: taskIds.length,
+      minutes: known ? taskIds.length * ([22, 41, 9, 30][i] ?? 20) : null,
+      noHistory: known ? 0 : taskIds.length,
+      tokens: null,
+      room: { left, limited: false, opensAt: null },
+      mayTake: left === null ? null : left / 2,
+    };
+  });
+  const attempts = seats.reduce((n, s) => n + s.attempts, 0);
+  return { attempts, seats, minutes: null, noHistory: seats.reduce((n, s) => n + s.noHistory, 0), diskBytes: null };
 }
 
 function progress(running: boolean): RunAnswer["progress"] {
