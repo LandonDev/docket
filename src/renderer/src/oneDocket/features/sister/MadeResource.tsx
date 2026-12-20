@@ -1,8 +1,8 @@
 import type { ResourceView } from "@shared/contract-resources-made";
-import type { SisterExchange, SisterSource } from "@shared/contract-sister";
+import type { SisterExchange } from "@shared/contract-sister";
 import { clockWords } from "@shared/etaWords";
 import { createContext, useContext, useState } from "react";
-import { SISTER_TITLE } from "@shared/sister";
+import { SISTER_TITLE, type SisterSource } from "@shared/sister";
 import { FileText } from "../../../chrome/icons";
 import { change, failed, SavedReader } from "../resources/actions";
 import { PageReader, showPage } from "../resources/page";
@@ -23,7 +23,7 @@ export function MadeResources({ exchange }: { exchange: SisterExchange }) {
     void change<ResourceView>(host, { act: "open", id: m.id }).then(
       (value) =>
         "page" in value
-          ? showPage({ environmentId: host, ...value.page, made: `${SISTER_TITLE}, ${clockWords(m.changedAt, Date.now())}`, kit: true })
+          ? showPage({ environmentId: host, ...value.page, made: m.changedAt === null ? SISTER_TITLE : `${SISTER_TITLE}, ${clockWords(m.changedAt, Date.now())}`, kit: true })
           : setShown({ title: m.name, value }),
       failed,
     );
