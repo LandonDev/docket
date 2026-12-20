@@ -1,5 +1,5 @@
-import { CATALOG, resolveModel } from '@shared/catalog'
-import type { SisterExchange, SisterView } from '@shared/contract-sister'
+import { CATALOG, modelInfo, resolveModel, supportsContext1m } from '@shared/catalog'
+import type { SisterExchange, SisterRuns, SisterView } from '@shared/contract-sister'
 import { SISTER_PAGE } from '@shared/contract-sister'
 import type { EventRow, SessionMeta, UserTextBy } from '@shared/events'
 import { parseSisterPick, SISTER_PICK_SAME, SISTER_TITLE, sisterPickKey, sisterProviderRefusal, type SisterPick } from '@shared/sister'
@@ -15,6 +15,7 @@ export interface SisterRegistry {
   sisterOf(id: string): string | null
   create(raw: Record<string, unknown>, internal: { sisterOf: string; eager: false; handoff: false; cwd?: string }): Promise<SessionMeta>
   send(id: string, text: string, opts: { by?: UserTextBy; provider?: SessionMeta['provider']; model?: string; reasoning?: SessionMeta['reasoning'] }): Promise<unknown>
+  tune(id: string, patch: { model?: string; context1m?: boolean; fast?: boolean }): Promise<void>
   interrupt(id: string, opts?: { person?: boolean }): Promise<void>
   setArchived(id: string, archived: boolean): Promise<void>
   delete(id: string): Promise<void>
@@ -51,8 +52,30 @@ export const SISTER_BUSY = 'She is answering; ask when she is done.'
 export const SISTER_FOLD_ROWS = 4000
 const seenKey = (masterId: string): string => `sister.seen:${masterId}`
 
+/** What she runs on: the model, its effort, the 1M window and fast mode. */
+export type SisterRunsOn = { provider: 'claude'; model: string; reasoning: SessionMeta['reasoning'] | null; context1m: boolean; fast: boolean }
+
+/** Whether a Claude model serves fast mode, as the catalog says (drivers/claudeTiers.ts). */
+const servesFast = (model: string): boolean => modelInfo('claude', model)?.speedTiers?.includes('fast') ?? false
+
+/** Why her pick cannot run here, or null: every option it names must be one her model serves. */
+export function sisterPickRefusal(pick: SisterPick): string | null {
+  if (pick.same) return null
+  const refused = sisterProviderRefusal(resolveModel('claude', pick.model).provider)
+  if (refused) return refused
+  const info = modelInfo('claude', pick.model)
+  if (!info) return 'That model is not on this computer.'
+  if (pick.reasoning && info.reasoning.length && !info.reasoning.includes(pick.reasoning as SessionMeta['reasoning'])) return `${info.label} has no ${pick.reasoning} effort.`
+  if (pick.context1m && !supportsContext1m('claude', pick.model, info)) return `${info.label} has no 1M window.`
+  if (pick.fast && !servesFast(pick.model)) return `${info.label} has no fast mode.`
+  return null
+}
+
 export class Sisters {
   private readonly listeners = new Set<(masterId: string, exchange: SisterExchange) => void>()
+  private readonly runsListeners = new Set<(masterId: string, runs: SisterRuns) => void>()
+  /** What each master's sister was last told she runs on, while she follows him: a change of his is pushed once. */
+  private readonly followed = new Map<string, string>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly offs: (() => void)[] = []
 
@@ -65,6 +88,7 @@ export class Sisters {
     this.offs.push(
       registry.onMeta((meta) => {
         if (!meta.isMaster) return
+        this.followMaster(meta)
         const live = store.sisterFor(meta.id)
         if (meta.archived && live) void registry.setArchived(live, true).catch(() => {})
         if (!meta.archived && !live) {
@@ -107,6 +131,28 @@ export class Sisters {
     return () => this.listeners.delete(listener)
   }
 
+  /** What she runs on moved: his pick, or the master's model while she follows him. */
+  onRuns(listener: (masterId: string, runs: SisterRuns) => void): () => void {
+    this.runsListeners.add(listener)
+    return () => this.runsListeners.delete(listener)
+  }
+
+  private tellRuns(masterId: string, runs: SisterRuns): void {
+    this.followed.set(masterId, JSON.stringify(runs.runsOn))
+    for (const l of this.runsListeners) l(masterId, runs)
+  }
+
+  /** A master's row moved: while she follows him, a change of his model or its options is hers too. */
+  private followMaster(meta: SessionMeta): void {
+    if (!this.runsListeners.size || meta.parentId) return
+    const pick = this.pick(meta.id)
+    if (!pick.same) return void this.followed.delete(meta.id)
+    const runsOn = this.runsOn(meta, pick)
+    const was = this.followed.get(meta.id)
+    if (was === undefined) return void this.followed.set(meta.id, JSON.stringify(runsOn))
+    if (was !== JSON.stringify(runsOn)) this.tellRuns(meta.id, { pick, runsOn })
+  }
+
   /** Coalesced: a stream of deltas folds once per 120 ms. */
   private schedule(masterId: string, sessionId: string): void {
     if (this.timers.has(masterId)) return
@@ -142,12 +188,20 @@ export class Sisters {
     return parseSisterPick(this.deps.store.getSetting(sisterPickKey(masterId)))
   }
 
-  /** What she runs on: his pick, else the master's model, else (a master on a harness she cannot use) his usual Claude model. */
-  runsOn(master: SessionMeta, pick: SisterPick = this.pick(master.id)): { provider: 'claude'; model: string; reasoning: SessionMeta['reasoning'] | null } {
+  /** What she runs on: his pick, else the master's model and options, else (a master on a harness she cannot use)
+   *  his usual Claude model. The 1M window and fast mode run only where her model serves them. */
+  runsOn(master: SessionMeta, pick: SisterPick = this.pick(master.id)): SisterRunsOn {
     const fallback = this.deps.claudeDefault?.() ?? { model: CATALOG.claude.defaultModel, reasoning: 'high' as SessionMeta['reasoning'] }
-    if (!pick.same) return { provider: 'claude', model: pick.model, reasoning: (pick.reasoning as SessionMeta['reasoning']) ?? master.reasoning ?? fallback.reasoning }
-    if (!sisterProviderRefusal(master.provider)) return { provider: 'claude', model: master.model, reasoning: master.reasoning ?? null }
-    return { provider: 'claude', ...fallback }
+    const served = (model: string, reasoning: SessionMeta['reasoning'] | null, context1m: boolean | undefined, fast: boolean | undefined): SisterRunsOn => ({
+      provider: 'claude',
+      model,
+      reasoning,
+      context1m: !!context1m && supportsContext1m('claude', model),
+      fast: !!fast && servesFast(model)
+    })
+    if (!pick.same) return served(pick.model, (pick.reasoning as SessionMeta['reasoning']) ?? master.reasoning ?? fallback.reasoning, pick.context1m, pick.fast)
+    if (!sisterProviderRefusal(master.provider)) return served(master.model, master.reasoning ?? null, master.context1m, master.fast)
+    return served(fallback.model, fallback.reasoning, false, false)
   }
 
   view(masterId: string, before?: number, limit = SISTER_PAGE): SisterView {
@@ -156,7 +210,7 @@ export class Sisters {
     const id = this.deps.store.sisterFor(masterId)
     const exchanges = id ? this.fold(id, before) : []
     const page = exchanges.slice(-limit)
-    const runsOn = 'master' in got ? this.runsOn(got.master, pick) : { provider: 'claude', model: '', reasoning: null }
+    const runsOn = 'master' in got ? this.runsOn(got.master, pick) : { provider: 'claude', model: '', reasoning: null, context1m: false, fast: false }
     return {
       masterId,
       exists: !!id,
@@ -188,7 +242,7 @@ export class Sisters {
           provider: runsOn.provider,
           model: runsOn.model,
           ...(runsOn.reasoning ? { reasoning: runsOn.reasoning } : {}),
-          context1m: false,
+          context1m: runsOn.context1m,
           projectId: master.projectId ?? null,
           ...(master.projectId ? {} : { workspaceId: master.workspaceId ?? null })
         },
@@ -196,15 +250,23 @@ export class Sisters {
       )
       id = made.id
     }
+    // The window and the speed change only by a tune (a new row starts slow); the model rides it too, so the 1M
+    // window is weighed against the model she moves to. Her effort rides the send. Nothing moved, nothing reboots.
+    const her = this.deps.registry.get(id)
+    await this.deps.registry.tune(id, {
+      ...(her && her.model !== runsOn.model ? { model: runsOn.model } : {}),
+      context1m: runsOn.context1m,
+      fast: runsOn.fast
+    })
     await this.deps.registry.send(id, text, { by, provider: runsOn.provider, model: runsOn.model, ...(runsOn.reasoning ? { reasoning: runsOn.reasoning } : {}) })
   }
 
   setPick(masterId: string, pick: SisterPick): void {
-    if (!pick.same) {
-      const refused = sisterProviderRefusal(resolveModel('claude', pick.model).provider)
-      if (refused) throw new Error(refused)
-    }
+    const refused = sisterPickRefusal(pick)
+    if (refused) throw new Error(refused)
     this.deps.store.setSetting(sisterPickKey(masterId), pick.same ? null : JSON.stringify(pick))
+    const got = this.masterOrRefusal(masterId)
+    if ('master' in got) this.tellRuns(masterId, { pick, runsOn: this.runsOn(got.master, pick) })
   }
 
   async stop(masterId: string): Promise<void> {

@@ -43,7 +43,7 @@ export interface SisterView {
   /** His pick of her model. */
   pick: SisterPick
   /** What she runs on now: the pick resolved against the master's row. */
-  runsOn: { provider: string; model: string; reasoning: string | null }
+  runsOn: { provider: string; model: string; reasoning: string | null; context1m: boolean; fast: boolean }
   /** The newest exchanges, oldest first. */
   exchanges: SisterExchange[]
   /** Older exchanges exist: ask again with `before`. */
@@ -51,6 +51,9 @@ export interface SisterView {
   /** The newest exchange he has seen (its id), as this host keeps it; 0 when none. */
   seenTo: number
 }
+
+/** Her pick and what it resolves to, as one push carries them. */
+export type SisterRuns = Pick<SisterView, 'pick' | 'runsOn'>
 
 export const SISTER_PAGE = 20
 export const SISTER_PAGE_MAX = 100
@@ -60,7 +63,13 @@ const id = z.string().min(1).max(200)
 
 export const SisterPickSchema = z.union([
   z.object({ same: z.literal(true) }),
-  z.object({ same: z.literal(false), model: z.string().min(1).max(200), reasoning: z.string().min(1).max(40).optional() })
+  z.object({
+    same: z.literal(false),
+    model: z.string().min(1).max(200),
+    reasoning: z.string().min(1).max(40).optional(),
+    context1m: z.boolean().optional(),
+    fast: z.boolean().optional()
+  })
 ])
 
 export const SisterRequestSchemas = [
@@ -68,7 +77,8 @@ export const SisterRequestSchemas = [
   request('sister.get', z.object({ masterId: id, before: z.number().int().optional(), limit: z.number().int().min(1).max(SISTER_PAGE_MAX).optional() })),
   /** → { ok: true }. His question. Makes her at the first one. Starts and changes nothing else. */
   request('sister.open', z.object({ masterId: id, text: z.string().min(1).max(SISTER_QUESTION_MAX) })),
-  /** → { ok: true }. His pick of her model; it applies from her next answer. */
+  /** → { ok: true }. His pick of her model and its options; refused when the model does not serve one; it applies
+   *  from her next answer, and every socket that asked hears her new view. */
   request('sister.model', z.object({ masterId: id, pick: SisterPickSchema })),
   /** → { ok: true }. Stops the answer she is writing. */
   request('sister.stop', z.object({ masterId: id })),
@@ -84,3 +94,5 @@ export const SisterRequestSchemas = [
 export type SisterPush =
   | { push: 'sister'; masterId: string; exchange: SisterExchange }
   | { push: 'sister'; masterId: string; view: SisterView }
+  /** His pick moved, or the master's model while she follows it: what she runs on from her next answer. */
+  | ({ push: 'sister'; masterId: string } & SisterRuns)

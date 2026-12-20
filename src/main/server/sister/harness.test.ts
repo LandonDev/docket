@@ -45,6 +45,23 @@ describe('sisterClaudeOptions', () => {
     expect(settings.autoCompactEnabled).toBe(true)
   })
 
+  it('keeps the model, effort, 1M window and fast mode her pick asked for, and nothing else of them reaches past her wall', () => {
+    const asked = { ...dirty(), model: 'claude-fable-5-2[1m]', effort: 'max' as const, extraArgs: { settings: JSON.stringify({ fastMode: true, autoCompactEnabled: true }) } }
+    const o = sisterClaudeOptions(asked, server, 'p')
+    expect(o.model).toBe('claude-fable-5-2[1m]')
+    expect(o.effort).toBe('max')
+    expect((JSON.parse(o.extraArgs!.settings as string) as Record<string, unknown>).fastMode).toBe(true)
+    const plain = sisterClaudeOptions(dirty(), server, 'p')
+    expect({ ...o, model: undefined, effort: undefined, extraArgs: undefined, canUseTool: undefined, hooks: undefined }).toEqual({
+      ...plain,
+      model: undefined,
+      effort: undefined,
+      extraArgs: undefined,
+      canUseTool: undefined,
+      hooks: undefined
+    })
+  })
+
   it('starts in the default permission mode whatever access her row holds: his default for new threads never reaches her', () => {
     // Her create names no access (the new-thread access guard), so her row takes his New threads default, which may be
     // Full access. The driver maps each to a mode; her options, applied last, put `default` back and drop the bypass.

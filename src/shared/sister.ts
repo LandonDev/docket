@@ -105,16 +105,24 @@ export function sourcesOf(output: string): SisterSource[] {
 /** The setting that keeps his pick of her model, per master, on the master's computer. */
 export const sisterPickKey = (masterId: string): string => `sister:${masterId}`
 
-/** Her model: the master's (following it when it changes), or one he named. */
-export type SisterPick = { same: true } | { same: false; model: string; reasoning?: string }
+/** Her model: the master's (following it when it changes), or one he named with its options: effort, the 1M
+ *  window, fast mode. An option left out follows the master where his model serves it, else stays off. */
+export type SisterPick = { same: true } | { same: false; model: string; reasoning?: string; context1m?: boolean; fast?: boolean }
 
 export const SISTER_PICK_SAME: SisterPick = { same: true }
 
 export function parseSisterPick(raw: string | null | undefined): SisterPick {
   if (!raw) return SISTER_PICK_SAME
   try {
-    const v = JSON.parse(raw) as Partial<{ same: boolean; model: string; reasoning: string }> | null
-    if (v && v.same === false && typeof v.model === 'string' && v.model) return { same: false, model: v.model, ...(typeof v.reasoning === 'string' && v.reasoning ? { reasoning: v.reasoning } : {}) }
+    const v = JSON.parse(raw) as Partial<{ same: boolean; model: string; reasoning: string; context1m: boolean; fast: boolean }> | null
+    if (v && v.same === false && typeof v.model === 'string' && v.model)
+      return {
+        same: false,
+        model: v.model,
+        ...(typeof v.reasoning === 'string' && v.reasoning ? { reasoning: v.reasoning } : {}),
+        ...(typeof v.context1m === 'boolean' ? { context1m: v.context1m } : {}),
+        ...(typeof v.fast === 'boolean' ? { fast: v.fast } : {})
+      }
   } catch {
     // An unreadable pick is no pick.
   }

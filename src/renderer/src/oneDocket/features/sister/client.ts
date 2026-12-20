@@ -82,7 +82,15 @@ export function useSister(masterId: string, environmentId: string): { state: Sis
       if (p.push !== 'sister' || !('masterId' in p) || p.masterId !== masterId) return
       if ('view' in p) keep(key, p.view)
       else recent.delete(key)
-      setState((now) => (now.phase !== 'ready' ? now : 'view' in p ? { phase: 'ready', view: p.view } : { phase: 'ready', view: withExchange(now.view, p.exchange) }))
+      setState((now) =>
+        now.phase !== 'ready'
+          ? now
+          : 'view' in p
+            ? { phase: 'ready', view: p.view }
+            : 'runsOn' in p
+              ? { phase: 'ready', view: { ...now.view, pick: p.pick, runsOn: p.runsOn } }
+              : { phase: 'ready', view: withExchange(now.view, p.exchange) }
+      )
     })
     const kept = round === 0 ? fresh(key) : undefined
     ;(kept ? Promise.resolve(kept) : call<SisterView>(environmentId, 'sister.get', { masterId })).then(

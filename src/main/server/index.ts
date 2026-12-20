@@ -5586,6 +5586,9 @@ export async function startServer(
     const offSister = sisters.onChange((masterId, exchange) => {
       if (sisterWatch.get(connection)?.has(masterId)) emitPush({ push: 'sister', masterId, exchange })
     })
+    const offSisterRuns = sisters.onRuns((masterId, runs) => {
+      if (sisterWatch.get(connection)?.has(masterId)) emitPush({ push: 'sister', masterId, ...runs })
+    })
     // A master's batch moved a step, or one child's digest moved: the
     // sockets watching that master's board hear the delta (boardWatch.ts);
     // a socket that never asked for a board (the phone) gets the whole state.
@@ -8743,6 +8746,7 @@ export async function startServer(
       offBoardSeen()
       boardWatch.drop(connection)
       offSister()
+      offSisterRuns()
       sisterWatch.delete(connection)
       offCatalog()
       offQueue()

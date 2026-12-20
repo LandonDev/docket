@@ -62,5 +62,6 @@ describe('her model pick', () => {
     expect(parseSisterPick('{')).toEqual({ same: true })
     expect(parseSisterPick('{"same":false}')).toEqual({ same: true })
     expect(parseSisterPick('{"same":false,"model":"claude-opus-5-5","reasoning":"high"}')).toEqual({ same: false, model: 'claude-opus-5-5', reasoning: 'high' })
+    expect(parseSisterPick('{"same":false,"model":"claude-fable-5-2","context1m":true,"fast":false,"extra":1}')).toEqual({ same: false, model: 'claude-fable-5-2', context1m: true, fast: false })
   })
 })
