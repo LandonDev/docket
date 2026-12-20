@@ -156,7 +156,20 @@ export function Loaded({
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [last?.id, last?.answer.length, last?.state, last?.steps?.length, last?.endedAt]);
+  }, [last?.id, last?.answer.length, last?.state, last?.steps?.length, last?.stepsBefore, last?.endedAt]);
+  // The page grows after that pass too (a table gliding to a new row's height, a fold): while pinned it follows.
+  const content = useRef<HTMLDivElement>(null);
+  const empty = view.exchanges.length === 0;
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const box = content.current;
+    if (!el || !box || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (pinned.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [empty]);
   // An older page put in front keeps what he was reading where it was.
   const firstId = view.exchanges[0]?.id;
   const heightBefore = useRef<number | null>(null);
@@ -288,7 +301,7 @@ export function Loaded({
             <EmptyState title="Ask about this batch" line="Where a thread is at, what landed, what needs you. Asking starts and changes nothing." />
           </div>
         ) : (
-          <div className={cn("mx-auto flex max-w-[768px] items-start gap-8", count > 1 && "@min-[1056px]/sister:max-w-[1032px]")}>
+          <div ref={content} className={cn("mx-auto flex max-w-[768px] items-start gap-8", count > 1 && "@min-[1056px]/sister:max-w-[1032px]")}>
             <div className="flex min-w-0 max-w-[768px] flex-1 flex-col pt-3 pb-6">
               {/* The head holds On this page where the list is not beside the page, and Start over: kept in its
                   place while she answers, unseen, so the page never drops when she ends. */}

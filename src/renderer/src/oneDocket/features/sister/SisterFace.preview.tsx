@@ -66,7 +66,7 @@ const made: SisterExchange[] = [
 const reading: SisterExchange[] = [
   ...made.slice(2, 6),
   ex({ id: 9, question: 'Will the printer take a 3 mm bleed?', askedAt: clock - 6 * minute, endedAt: clock - 6 * minute + 24_000, steps: steps(clock - 6 * minute, [read('c1', 'find', '“bleed”', 1, 2, { found: 1 }), read('c2', 'thread', 'Price the print run', 4, 5, onThread('t9')), read('c3', 'log', 'the work log', 10, 2)]), answer: 'I could not find out. No thread has asked the printer; the only figure is 3 mm, in Price the print run from Dec 12.', unknown: { settle: "The printer's own answer" }, sources: [thread('t9', 'Price the print run'), { kind: 'log', id: 'm', name: 'the work log', changedAt: null }] }),
-  ex({ id: 10, question: 'Did the ferry times page build?', askedAt: clock - 4 * minute, endedAt: clock - 4 * minute + 31_000, state: 'failed', error: 'Her model stopped answering. Ask again.', steps: steps(clock - 4 * minute, [read('c1', 'board', 'the board', 1, 1), read('c2', 'thread', 'Build the ferry times', 3, 28, { ...onThread('t10'), failed: true })]) }),
+  ex({ id: 10, question: 'Did the ferry times page build?', askedAt: clock - 4 * minute, endedAt: clock - 4 * minute + 31_000, state: 'failed', error: 'Her model stopped answering. Ask again.', steps: steps(clock - 4 * minute, [read('c1', 'board', 'the board', 1, 1), read('c2', 'thread', 'Build the ferry times', 3, 28, { ...onThread('t10'), cut: true })]) }),
   ex({
     id: 11, question: 'What is still waiting on me?', askedAt: clock - 20_000, state: 'reading', reading: { name: 'Pick the title font', since: clock - 4_000 },
     steps: steps(clock - 20_000, [read('c1', 'board', 'the board', 1, 2), read('c2', 'find', '“needs you”', 4, 3, { found: 2 }), read('c3', 'thread', 'Choose a cover photo', 8, 7, onThread('t3', 'prototype')), read('c4', 'thread', 'Pick the title font', 16, null, onThread('t4', 'implementation'))])
@@ -149,7 +149,11 @@ export const Answering = () => one({ state: 'answering', firstWordAt: clock - 20
 export const DoneFolded = () => one({ endedAt: asked + 14_000, answer: table, steps: steps(asked, settled) }, 520)
 /** The same answer with its reads opened by his press on the line. */
 export const DoneOpened = () => <Pressed>{one({ endedAt: asked + 14_000, answer: table, steps: steps(asked, settled) }, 700)}</Pressed>
-export const Failed = () => one({ state: 'failed', endedAt: asked + 31_000, error: 'Her model stopped answering. Ask again.', steps: steps(asked, [...many.slice(0, 4), { ...many[4]!, took: 24, failed: true }]) }, 520)
+export const Failed = () => one({ state: 'failed', endedAt: asked + 31_000, error: 'Her model stopped answering. Ask again.', steps: steps(asked, [...many.slice(0, 4), { ...many[4]!, took: 24, cut: true }]) }, 520)
+/** An answer from the board she is handed alone: no read, the line stays. */
+export const Quick = () => one({ endedAt: asked + 4_000, answer: 'Three wait on you; the cover photo first.', steps: [] }, 320)
+/** Past the reads the host keeps: one row stands for the rest. */
+export const ManyEarlier = () => one({ state: 'reading', askedAt: clock - 61_000, steps: steps(clock - 61_000, thirty.slice(20)), stepsBefore: 20 }, 640)
 export const LongTable = () => one({ endedAt: asked + 22_000, answer: long, steps: steps(asked, settled) }, 1100)
 
 /** Presses the history's line once it is drawn, as he would: the preview's way to show it opened. */

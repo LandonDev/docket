@@ -25,7 +25,7 @@ export interface SisterExchange {
   model: string | null
   /** What she read for this answer, in the order she read it, each once: the host's record, never her words. */
   sources: SisterSource[]
-  /** She looked and could not find out: what would settle it. The window then says "Looked in". */
+  /** She looked and could not find out: what would settle it. The window then says "Would settle it: …". */
   unknown: { settle: string } | null
   /** While she reads: what her newest read is on, in words, and since when. */
   reading: { name: string; since: number } | null
@@ -56,6 +56,8 @@ export interface SisterStep {
   failed: boolean
   /** A thread read around one row a search found, not its end. Absent otherwise, and from an older host. */
   around?: true
+  /** Her answer failed or was stopped while it was still open: it never came back. Absent otherwise. */
+  cut?: true
 }
 
 /** At most this many of her reads ride one exchange. */

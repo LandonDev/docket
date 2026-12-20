@@ -17,7 +17,7 @@ import { SwapIcon } from "../../../motion/IconSwap";
 import { MorphText } from "../../../motion/MorphText";
 import { GROUP_LINE } from "../../../surfaces/transcript/ActionGroup";
 import { ActionLine } from "../../../surfaces/transcript/ActionLine";
-import { GLYPH_SLOT } from "../../../surfaces/transcript/stepLine";
+import { GLYPH_SLOT, STEP_LINE } from "../../../surfaces/transcript/stepLine";
 import { formatWorkingDuration } from "../../../surfaces/transcript/TurnEnd";
 import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
 
@@ -89,26 +89,29 @@ export function WorkHistory({ exchange: e }: { exchange: SisterExchange }) {
   const tableRef = useRef<HTMLDivElement>(null);
   useHeightGlide(tableRef, steps.map((s) => s.id).join("|"), { enabled: open, curve: "layout", hold: `${open}|${saved}` });
 
-  if (e.state === "queued" || (steps.length === 0 && !live)) {
-    if (!live) return null;
-    return <p className={cn(GROUP_LINE, "flex items-center")}><WorkingText>{historyWords(e, now, 0)}</WorkingText></p>;
+  // With no read, the line alone: it shimmers while she works and stays, still, once she ends, so her words never jump.
+  if (e.state === "queued" || steps.length === 0) {
+    const words = historyWords(e, now, 0);
+    return (
+      <p data-history-line className={cn(GROUP_LINE, "flex items-center")}>
+        <MorphText state={live ? "live" : "settled"} className="min-w-0">
+          {live ? <WorkingText words={words}>{words}</WorkingText> : words}
+        </MorphText>
+      </p>
+    );
   }
 
   const words = historyWords(e, now, steps.length, before);
   const phrase = live && !running ? <WorkingText words={words}>{words}</WorkingText> : words;
   return (
     <div data-work-history className="flex min-w-0 flex-col">
-      {steps.length > 0 ? (
-        <Button variant="ghost" data-history-line aria-expanded={open} aria-controls={panelId} onClick={toggle} className={GROUP_LINE}>
-          {/* Changes tense in place when she ends; a count or a second that grows under one tense draws at once. */}
-          <MorphText state={live ? "live" : "settled"} className="min-w-0">
-            {phrase}
-          </MorphText>
-          <ChevronRight aria-hidden className={cn("ms-1 size-3 shrink-0", DISCLOSURE_CHEVRON, open && "rotate-90")} />
-        </Button>
-      ) : (
-        <p className={cn(GROUP_LINE, "flex items-center")}>{phrase}</p>
-      )}
+      <Button variant="ghost" data-history-line aria-expanded={open} aria-controls={panelId} onClick={toggle} className={GROUP_LINE}>
+        {/* Changes tense in place when she ends; a count or a second that grows under one tense draws at once. */}
+        <MorphText state={live ? "live" : "settled"} className="min-w-0">
+          {phrase}
+        </MorphText>
+        <ChevronRight aria-hidden className={cn("ms-1 size-3 shrink-0", DISCLOSURE_CHEVRON, open && "rotate-90")} />
+      </Button>
       <Collapsible open={open}>
         <CollapsibleContent id={panelId} className={auto ? "collapsible-auto" : undefined}>
           {/* The transcript's table (stepLine.ts): a hairline frame with a 12px radius drawn over the rows' edges, 32px
@@ -116,6 +119,13 @@ export function WorkHistory({ exchange: e }: { exchange: SisterExchange }) {
           <div ref={tableRef} data-table="" className="relative flex min-w-0 flex-col overflow-clip rounded-xl">
             {/* A read that lands while she works is said once, in its own words; its settling is not. */}
             <ol data-history-rows aria-live={live ? "polite" : undefined} aria-relevant="additions" className="flex min-w-0 flex-col divide-y divide-border">
+              {/* The line counts every read; the host keeps the newest SISTER_STEPS_MAX, and this row stands for the rest. */}
+              {before > 0 ? (
+                <li data-steps-before className={cn(STEP_LINE, "text-muted-foreground")}>
+                  <span className={GLYPH_SLOT} />
+                  {before} earlier {before === 1 ? "read" : "reads"}
+                </li>
+              ) : null}
               {steps.map((s) => (
                 <li
                   key={s.id}
@@ -135,22 +145,23 @@ export function WorkHistory({ exchange: e }: { exchange: SisterExchange }) {
   );
 }
 
-const PRESENT: Record<SisterStep["kind"], string> = { board: "Reading", log: "Reading", thread: "Reading", find: "Searching", other: "Reading" };
-const PAST: Record<SisterStep["kind"], string> = { board: "Read", log: "Read", thread: "Read", find: "Searched", other: "Read" };
+const PRESENT: Record<SisterStep["kind"], string> = { board: "Reading", log: "Reading", thread: "Reading", find: "Searching for", other: "Reading" };
+const PAST: Record<SisterStep["kind"], string> = { board: "Read", log: "Read", thread: "Read", find: "Searched for", other: "Read" };
+const CUT: Record<SisterStep["kind"], string> = { board: "Stopped reading", log: "Stopped reading", thread: "Stopped reading", find: "Stopped searching for", other: "Stopped reading" };
 const ICON = { board: Columns2, log: ListView, find: Search, other: FileText } as const;
 
-/** What a search found, after its words: "in 2 threads", "nothing found". */
-const foundWords = (n: number): string => (n === 0 ? "nothing found" : `in ${n} ${n === 1 ? "thread" : "threads"}`);
+/** What a search found, after its words: "found in 2 threads", "nothing found". */
+const foundWords = (n: number): string => (n === 0 ? "nothing found" : `found in ${n} ${n === 1 ? "thread" : "threads"}`);
 
 /** Two reads draw the same: a push that changes none of a row's facts draws that row again not at all. */
 const sameStep = (a: SisterStep, b: SisterStep): boolean =>
-  a.id === b.id && a.kind === b.kind && a.name === b.name && a.endedAt === b.endedAt && a.found === b.found && a.failed === b.failed && a.around === b.around && a.thread?.id === b.thread?.id && a.thread?.type === b.thread?.type;
+  a.id === b.id && a.kind === b.kind && a.name === b.name && a.endedAt === b.endedAt && a.found === b.found && a.failed === b.failed && a.around === b.around && a.cut === b.cut && a.thread?.id === b.thread?.id && a.thread?.type === b.thread?.type;
 
 /** One read: the transcript's step line (ActionLine), its glyph the working mark while it runs. A thread's title opens it. */
 export const StepRow = memo(
   function StepRow({ step: s, live }: { step: SisterStep; live: boolean }) {
     const running = live && s.endedAt === null;
-    const verb = running ? PRESENT[s.kind] : s.failed ? "Could not read" : PAST[s.kind];
+    const verb = running ? PRESENT[s.kind] : s.failed ? "Could not read" : s.cut ? CUT[s.kind] : PAST[s.kind];
     const thread = s.kind === "thread" && s.thread && !s.thread.id.includes(":") ? s.thread : null;
     return (
       <ActionLine
@@ -168,17 +179,17 @@ export const StepRow = memo(
   (a, b) => a.live === b.live && sameStep(a.step, b.step),
 );
 
-/** The row's one 14px glyph (ToolGlyph's order): the working mark while it runs, the failed mark, else its kind's icon. */
+/** The row's one 14px glyph (ToolGlyph's order): the working mark while it runs, the failed or stopped mark, else its kind's icon. */
 function StepGlyph({ step: s, running }: { step: SisterStep; running: boolean }) {
-  const face = running ? "working" : s.failed ? "failed" : "icon";
+  const face = running ? "working" : s.failed ? "failed" : s.cut ? "stopped" : "icon";
   const Icon = s.kind === "thread" ? null : ICON[s.kind];
   return (
     <span className={GLYPH_SLOT} data-glyph>
       <SwapIcon state={face}>
         {face === "working" ? (
           <StatusMark state="working" word={false} />
-        ) : face === "failed" ? (
-          <StatusMark state="failed" word={false} />
+        ) : face === "failed" || face === "stopped" ? (
+          <StatusMark state={face} word={false} />
         ) : Icon ? (
           <Icon className="size-3.5" />
         ) : (

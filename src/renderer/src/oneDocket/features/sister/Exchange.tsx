@@ -1,7 +1,9 @@
 import type { SisterExchange } from "@shared/contract-sister";
 import { ChevronRight, Forward } from "../../../chrome/icons";
+import { useLayoutEffect, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { WorkingMark } from "../../../components/ui/working-mark";
 import { cn } from "../../../lib/cn";
 import { clockTime } from "../../../lib/duration";
@@ -101,11 +103,7 @@ export function Answer({ exchange: e, told, onFold, onTell }: { exchange: Sister
           )}
         </LinksOutContext.Provider>
       ) : null}
-      {e.unknown?.settle ? (
-        <p className="line-clamp-2 text-[13px]/[20px] text-muted-foreground" title={e.unknown.settle} data-unknown>
-          Would settle it: {e.unknown.settle}
-        </p>
-      ) : null}
+      {e.unknown?.settle ? <SettleLine settle={e.unknown.settle} /> : null}
       {e.state === "stopped" && !e.answer ? <p className="text-[13px]/[20px] text-muted-foreground">Stopped before she answered.</p> : null}
       {e.state === "failed" ? (
         <p className="text-[13px]/[20px] text-destructive" role="alert">
@@ -141,5 +139,34 @@ export function Answer({ exchange: e, told, onFold, onTell }: { exchange: Sister
         </div>
       ) : null}
     </li>
+  );
+}
+
+/** What would settle it, in two lines at most; the whole of it on hover only while it is cut. */
+function SettleLine({ settle }: { settle: string }) {
+  const [el, ref] = useState<HTMLParagraphElement | null>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    if (!el) return;
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el, settle]);
+  const line = (
+    <p ref={ref} className="line-clamp-2 text-[13px]/[20px] text-muted-foreground" data-unknown>
+      Would settle it: {settle}
+    </p>
+  );
+  if (!cut) return line;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={line} />
+      <TooltipContent>
+        <span className="min-w-0 break-words">{settle}</span>
+      </TooltipContent>
+    </Tooltip>
   );
 }

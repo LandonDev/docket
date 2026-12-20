@@ -175,7 +175,7 @@ export class Sisters {
   private fold(sessionId: string, before?: number): SisterExchange[] {
     const { registry } = this.deps
     const rows = registry.events(sessionId, { ...(before !== undefined ? { beforeSeq: before } : {}), tail: SISTER_FOLD_ROWS })
-    // An answer drawn from the `<batch-now>` lead alone read nothing by a tool: it has no From line (review SHOULD 7).
+    // An answer drawn from the `<batch-now>` lead alone read nothing by a tool: it has no reads, and the window says only how long she worked.
     return foldExchanges(rows, registry.get(sessionId)?.status ?? null, (id) => (registry.sisterOf(id) ? null : (registry.get(id)?.title ?? null)))
   }
 

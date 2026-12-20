@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import type { SisterExchange, SisterStep } from "@shared/contract-sister";
 import { MotionGlobalConfig } from "motion/react";
 import { createElement } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import { FOLD_HOLD_MS } from "../../../lib/ease";
 import { saveMotionPreference } from "../../../lib/motion";
@@ -118,7 +118,7 @@ it("a search tells how many threads it found once it has ended, not while it run
   const { rerender } = render(view(ex({ steps: [find({ endedAt: null })] })));
   expect(rows()[0]!.textContent).not.toContain("3 threads");
   rerender(view(ex({ steps: [find({})] })));
-  expect(rows()[0]!.textContent).toContain("in 3 threads");
+  expect(rows()[0]!.textContent).toContain("found in 3 threads");
 });
 
 it("a thread read around a search's match says so", () => {
@@ -131,15 +131,63 @@ it("an older host's one read stands as the live row", () => {
   expect(rows().map((r) => r.querySelector(".sr-only")!.textContent)).toEqual(["Reading the board"]);
 });
 
-it("under reduced motion a read still lands and the table does not glide", () => {
-  saveMotionPreference("reduced");
-  const animate = vi.fn();
-  const { rerender } = render(view(ex({ steps: [step("a", { endedAt: null })] })));
-  const table = document.querySelector<HTMLElement>("[data-table]")!;
-  table.animate = animate;
-  rerender(view(ex({ steps: [step("a"), step("b", { endedAt: null })] })));
-  expect(rows().map((r) => r.dataset.step)).toEqual(["a", "b"]);
-  expect(table.style.height).toBe("");
-  expect(table.dataset.heightGlide).toBeUndefined();
-  expect(animate).not.toHaveBeenCalled();
+describe("the table's glide as a read lands", () => {
+  // jsdom lays nothing out: a row is 32px, the table the sum of its rows, and every box is in the page.
+  const proto = HTMLElement.prototype;
+  const saved = { offsetHeight: Object.getOwnPropertyDescriptor(proto, "offsetHeight")!, offsetParent: Object.getOwnPropertyDescriptor(proto, "offsetParent")!, rect: proto.getBoundingClientRect };
+  const natural = (el: HTMLElement) => (el.matches("[data-table]") ? el.querySelectorAll("[data-step]").length * 32 : el.matches("[data-step]") ? 32 : 0);
+  beforeAll(() => {
+    Object.defineProperty(proto, "offsetHeight", { configurable: true, get: function (this: HTMLElement) { return natural(this); } });
+    Object.defineProperty(proto, "offsetParent", { configurable: true, get: () => document.body });
+    proto.getBoundingClientRect = function (this: HTMLElement) {
+      const inline = parseFloat(this.style.height);
+      return { height: Number.isFinite(inline) ? inline : natural(this) } as DOMRect;
+    };
+  });
+  afterAll(() => {
+    Object.defineProperty(proto, "offsetHeight", saved.offsetHeight);
+    Object.defineProperty(proto, "offsetParent", saved.offsetParent);
+    proto.getBoundingClientRect = saved.rect;
+  });
+  const land = () => {
+    const { rerender } = render(view(ex({ steps: [step("a", { endedAt: null })] })));
+    rerender(view(ex({ steps: [step("a"), step("b", { endedAt: null })] })));
+    expect(rows().map((r) => r.dataset.step)).toEqual(["a", "b"]);
+    return document.querySelector<HTMLElement>("[data-table]")!;
+  };
+
+  it("glides from one row's height to two", () => {
+    const table = land();
+    expect(table.dataset.heightGlide).toBe("");
+    expect(table.style.height).toBe("64px");
+  });
+
+  it("under reduced motion a read still lands and the table does not glide", () => {
+    saveMotionPreference("reduced");
+    const table = land();
+    expect(table.dataset.heightGlide).toBeUndefined();
+    expect(table.style.height).toBe("");
+  });
+});
+
+it("a read her failure or a stop cut short says it stopped, with the stopped mark", () => {
+  render(view(ex({ state: "stopped", endedAt: AT, steps: [step("a"), step("b", { kind: "find", name: "“gate”", cut: true })] })));
+  fireEvent.click(line()!);
+  expect(rows()[1]!.querySelector(".sr-only")!.textContent).toBe("Stopped searching for “gate”");
+  expect(rows()[1]!.querySelector('[data-slot="status-mark"][data-state="stopped"]')).not.toBeNull();
+});
+
+it("with no read the line stays, still, once she ends, so her words do not move", async () => {
+  MotionGlobalConfig.skipAnimations = true;
+  const { rerender } = render(view(ex({ state: "answering" })));
+  expect(line()!.textContent).toBe("Working for 14s");
+  rerender(view(ex({ state: "done", answer: "Done.", endedAt: AT - 10_000 })));
+  await waitFor(() => expect(line()!.textContent).toBe("Worked for 4s"));
+  expect(line()!.tagName).toBe("P");
+});
+
+it("a row stands for the reads that fell off the front, so the count matches the table", () => {
+  render(view(ex({ steps: [step("a", { endedAt: null })], stepsBefore: 10 })));
+  expect(document.querySelector("[data-steps-before]")!.textContent).toBe("10 earlier reads");
+  expect(line()!.textContent).toBe("Working for 14s · 11 reads");
 });

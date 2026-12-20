@@ -35,7 +35,7 @@ export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['stat
   const close = (): void => {
     if (!cur) return
     const { finals, streaming, seen: _seen, ...ex } = cur
-    if (ex.endedAt !== null) for (const step of ex.steps) step.endedAt ??= ex.endedAt
+    if (ex.endedAt !== null) for (const step of ex.steps) endStep(step, ex)
     out.push({ ...ex, answer: [...finals, ...streaming.values()].filter(Boolean).join('\n\n') })
     cur = null
   }
@@ -117,9 +117,16 @@ export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['stat
     last.state = last.answer ? 'done' : 'stopped'
     last.reading = null
     last.endedAt ??= (last.steps ?? []).reduce((at, s) => Math.max(at, s.endedAt ?? s.since), last.firstWordAt ?? last.askedAt)
-    for (const step of last.steps ?? []) step.endedAt ??= last.endedAt
+    for (const step of last.steps ?? []) endStep(step, last)
   }
   return out
+}
+
+/** Her answer's end closes a read still open; a failure or a stop cut it short, and it says so. */
+function endStep(step: SisterStep, ex: SisterExchange): void {
+  if (step.endedAt !== null || ex.endedAt === null) return
+  step.endedAt = ex.endedAt
+  if (ex.state === 'failed' || ex.state === 'stopped') step.cut = true
 }
 
 /** A read she started: a step, its call's id its key. A call the harness sends again (fuller input) is the same step. */

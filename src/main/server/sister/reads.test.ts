@@ -148,6 +148,12 @@ describe('her answers as exchanges', () => {
     // Her answer's end closes a read still open.
     const done = foldExchanges([...rows, row(12, { type: 'turn-complete' } as EventRow['event'])], 'idle', () => null)[0]!
     expect(done.steps!.at(-1)!.endedAt).toBe(12_000)
+    expect(done.steps!.at(-1)!.cut).toBeUndefined()
+    // A failure or a stop cuts a read still open short, and the read says so.
+    for (const status of ['error', 'stopped'] as const) {
+      const cut = foldExchanges([...rows, row(12, { type: 'status', status } as EventRow['event'])], 'idle', () => null)[0]!
+      expect([cut.steps!.at(-1)!.endedAt, cut.steps!.at(-1)!.cut, cut.steps![0]!.cut]).toEqual([12_000, true, undefined])
+    }
   })
 
   it('keeps the newest reads and counts the rest', () => {
@@ -159,7 +165,7 @@ describe('her answers as exchanges', () => {
     expect(ex.steps![0]!.id).toBe('c10')
   })
 
-  it('says Looked in when she could not know', () => {
+  it('keeps what would settle it when she could not know', () => {
     const rows = [row(1, { type: 'user-text', text: 'q' }), row(2, { type: 'tool-call', callId: 'c', name: 'mcp__sister__cannot_know', input: { settle: 'The review file' } })]
     expect(foldExchanges(rows, 'idle', () => null)[0]!.unknown).toEqual({ settle: 'The review file' })
   })
