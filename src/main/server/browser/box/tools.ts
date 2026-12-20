@@ -6,11 +6,11 @@ import { workText } from '@shared/work'
 import { MacThreadTokens } from '../../macTools'
 import type { WorkTool } from '../../work/modules'
 import { browserHooks } from '../hooks'
-import { BOX_TOOL_NAMES as BROWSER_TOOL_NAMES, BOX_DESCRIPTIONS, BOX_SHAPES } from '../shapes'
+import { BOX_TOOL_NAMES, BOX_DESCRIPTIONS, BOX_SHAPES } from '../shapes'
 import type { BoxSpaces } from './spaces'
 import type { BoxPages } from './pages'
 
-type Name = typeof BROWSER_TOOL_NAMES[number]
+type Name = typeof BOX_TOOL_NAMES[number]
 
 // Build each schema before indexing it so the parsed union keeps browser_act's typed steps.
 const inputs = {
@@ -24,7 +24,7 @@ const inputs = {
 const reviewAccess = new AsyncLocalStorage<() => boolean>()
 
 function call(pages: BoxPages, thread: string, tool: string, args: unknown, signal?: AbortSignal): Promise<string> {
-  if (!BROWSER_TOOL_NAMES.includes(tool as Name)) return Promise.resolve('refused: unknown browser tool')
+  if (!BOX_TOOL_NAMES.includes(tool as Name)) return Promise.resolve('refused: unknown browser tool')
   const parsed = inputs[tool as Name].safeParse(args)
   if (!parsed.success) return Promise.resolve('refused: check this browser tool’s arguments')
   if ('steps' in parsed.data) {
@@ -83,7 +83,7 @@ export function installBoxTools(spaces: BoxSpaces, pages: BoxPages): void {
     list(id) {
       if (!offered(id)) return []
       const readOnly = review(id)
-      return BROWSER_TOOL_NAMES.filter((name) => readOnly
+      return BOX_TOOL_NAMES.filter((name) => readOnly
         ? name === 'browser_read' || name === 'browser_pages'
         : name !== 'browser_act' || meta(id)?.agentType !== 'reviewer').map((name) => ({
         name, description: readOnly && name === 'browser_pages' ? 'List the pages your root already has open.' : BOX_DESCRIPTIONS[name],
@@ -92,7 +92,7 @@ export function installBoxTools(spaces: BoxSpaces, pages: BoxPages): void {
     },
     async call(id, name, args, signal) {
       const caller = workCaller(id)
-      if (!caller || !offered(id) || !BROWSER_TOOL_NAMES.includes(name as Name)) return 'refused: browser access changed'
+      if (!caller || !offered(id) || !BOX_TOOL_NAMES.includes(name as Name)) return 'refused: browser access changed'
       if (!viaWork(id)) return call(pages, id, name, args, signal)
       if (review(id)) {
         // Validate before calling as the root. In particular, browser_pages must never carry close.
@@ -113,7 +113,7 @@ export function installBoxTools(spaces: BoxSpaces, pages: BoxPages): void {
 }
 
 export function workBrowserTools(pages: BoxPages): WorkTool[] {
-  return BROWSER_TOOL_NAMES.map((name) => ({
+  return BOX_TOOL_NAMES.map((name) => ({
     name, input: z.object(BOX_SHAPES[name]), description: BOX_DESCRIPTIONS[name], readOnly: name === 'browser_read',
     async run(args, ctx) {
       const text = await call(pages, ctx.sessionId, name, args, ctx.signal)

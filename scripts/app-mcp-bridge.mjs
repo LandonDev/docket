@@ -1657,7 +1657,8 @@ export function bridgeFor(env, send, notify) {
   const computerToken = env.TEMP_CODE_COMPUTER_TOKEN
   const computerImages = env.TEMP_CODE_COMPUTER_IMAGES === 'parts' ? 'parts' : 'none'
   const workToken = env.TEMP_CODE_WORK_TOKEN
-  const browserOn = env.TEMP_CODE_BROWSER === '1'
+  // A box token selects Chromium for this bridge. An empty list or an unlisted call must not switch to a linked desktop.
+  const browserOn = !browserToken && env.TEMP_CODE_BROWSER === '1'
   const browserImages = env.TEMP_CODE_BROWSER_IMAGES === 'parts' ? 'parts' : 'none'
   const list = {
     tools: toolsOf((env.TEMP_CODE_PROVIDERS || '').split(',').filter(Boolean)),
