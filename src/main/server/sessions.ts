@@ -5982,6 +5982,22 @@ export class SessionRegistry {
     this.compactionFailed.delete(sessionId)
     this.stopBooting.delete(sessionId)
     this.quietSettles.delete(sessionId)
+    // A sister's question carries no project preamble: she reads no house rules, only his words and her lead.
+    const sisterTurn = this.store.sisterOf(sessionId) !== null
+    // Resolve a remote member before either first-stamp path. An echoed
+    // send already has its stamp and must not pick up later changes.
+    let remoteRules: string | undefined
+    if (!sisterTurn && this.remoteProjectRules && meta.projectId && !opts.echoed && opts.preamble !== false &&
+        (opts.first ?? (this.store.owesFirst(sessionId) || !this.store.hasUserText(sessionId)))) {
+      const project = this.store.getProject(meta.projectId)
+      const read = project && this.remoteProjectRules(project, meta)
+      if (read) {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const timeout = new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), 3000) })
+        remoteRules = await Promise.race([read, timeout]).finally(() => clearTimeout(timer))
+        if (this.closed) return 'failed'
+      }
+    }
     // A paused tree accepts no harness input. User work stays ordered in the
     // same queue and releases only after the resumed turn settles.
     if (this.isTreePaused(sessionId)) {
@@ -5994,7 +6010,7 @@ export class SessionRegistry {
         const successor = this.takeSuccessor(sessionId)
         const held = successor?.seed ? { ...opts, attachments: [...(opts?.attachments ?? []), successor.seed] } : opts
         gate?.()
-        this.storeUserRow(sessionId, meta, text, this.firstStamp(meta, text, { ...held, ...(successor ? { successor: successor.block } : {}) }), held, onStored)
+        this.storeUserRow(sessionId, meta, text, sisterTurn ? null : this.firstStamp(meta, text, { ...held, remoteRules, ...(successor ? { successor: successor.block } : {}) }), held, onStored)
         this.archiveFollowed(sessionId, successor)
         this.queueAdd(sessionId, text, { ...held, echoed: { first: true } })
       } else this.queueAdd(sessionId, text, opts)
@@ -6080,9 +6096,7 @@ export class SessionRegistry {
     // every thread started in a project, on every start path — all of them
     // end here. A retry of an echoed send reads the stamp its row already
     // carries, so the harness gets the same text the transcript shows.
-    // A sister's question carries no project preamble: she reads no house rules, only his words and her lead.
-    const sisterTurn = this.store.sisterOf(sessionId) !== null
-    const stamp = !first || sisterTurn ? null : opts?.echoed ? this.store.firstUserPreamble(sessionId) : this.firstStamp(meta, text, { ...opts, ...(successor ? { successor: successor.block } : {}) })
+    const stamp = !first || sisterTurn ? null : opts?.echoed ? this.store.firstUserPreamble(sessionId) : this.firstStamp(meta, text, { ...opts, remoteRules, ...(successor ? { successor: successor.block } : {}) })
     // What the user sees moves NOW: the user row and a 'starting' status
     // land before the harness boots and before the undo baseline is taken,
     // so busySince anchors to the send and the header chip goes live at
@@ -6660,7 +6674,7 @@ export class SessionRegistry {
   }
 
   /** The project preamble a thread's first message carries (projectPreamble.ts); a Work thread's opens with the Work preamble, whatever else applies. */
-  private firstStamp(meta: SessionMeta, text: string, opts?: { preamble?: boolean; standing?: EffectiveRules; successor?: string }): PreambleStamp | null {
+  private firstStamp(meta: SessionMeta, text: string, opts?: { remoteRules?: string; preamble?: boolean; standing?: EffectiveRules; successor?: string }): PreambleStamp | null {
     return decidePreamble({
       store: this.store,
       // An untitled thread is about to take its title from the first line.
@@ -6668,7 +6682,7 @@ export class SessionRegistry {
       text,
       optOut: opts?.preamble === false,
       work: this.workPreambleOf(meta),
-      workspaceProjectRules: row => this.workspaceProject?.(row, meta)?.rules,
+      workspaceProjectRules: row => opts?.remoteRules ?? this.workspaceProject?.(row, meta)?.rules,
       // A thread of a master's batch reads the master's standing rules after the project's (masterRules.ts).
       master: this.masterRules.blockFor(meta, opts?.standing),
       // A successor master reads who it follows and where that one's transcript is (masterSuccessor.ts).
@@ -6750,6 +6764,7 @@ export class SessionRegistry {
   }
 
   /** What the Work modules add to a Work thread's preamble, in module order; set by Work (work/threads.ts). Unset, the fixed head stands alone. */
+  remoteProjectRules?: (row: ProjectMeta, session: SessionMeta) => Promise<string | undefined> | undefined
   workspaceProject?: (row: ProjectMeta, session?: SessionMeta) => { fromJob?: { host: string; workspaceId: string }; rules: string } | undefined
   workPreambleParts: ((session: SessionMeta) => string[]) | null = null
 
