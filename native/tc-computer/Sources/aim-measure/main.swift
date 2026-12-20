@@ -1,4 +1,4 @@
-// aim-measure: S0's timings on the aim engine's own parts (docs/agents/capture-aim-handoff.md). Never shipped.
+// aim-measure: S0's timings on the aim engine's own parts (docs/agents/capture.md). Never shipped.
 //
 // It never presses ⌘: the installed app's appshot helper listens for the double ⌘ on this Mac. The aim starts
 // at a marked F19 the engine's own tap takes, stamped by that event's time. It posts input only after two

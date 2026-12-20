@@ -43,7 +43,7 @@ let package = Package(
             dependencies: ["AimKit", "ComputerProtocol", "ComputerCore", "AXReader", "Input"],
             linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("ScreenCaptureKit"), .linkedFramework("ApplicationServices")]
         ),
-        // S0's timings on the engine's own parts (docs/agents/capture-aim-handoff.md); never shipped, as capture-proof.
+        // S0's timings on the engine's own parts (docs/agents/capture.md); never shipped, as capture-proof.
         .executableTarget(name: "aim-measure", dependencies: ["Aim", "AimKit", "ComputerProtocol"]),
         // Window screenshots, the preview stream and the pixel watch (ScreenCaptureKit).
         .target(name: "Capture", dependencies: ["ComputerProtocol", "ComputerCore"]),

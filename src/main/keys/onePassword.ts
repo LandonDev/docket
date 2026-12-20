@@ -7,7 +7,7 @@ import type { KeysSource, SignInSecret } from './broker'
  * setting, so every use is unlocked by his Touch ID in 1Password's own prompt and no token is ever stored. The plan
  * names the SDK first and the CLI as the known fallback; the CLI comes first here because it needs no new package in a
  * public repo, it works with a Personal account, and its list carries each login's username without revealing a
- * secret (`additional_information`). UNPROVEN: no 1Password was touched to build this (docs/agents/browser-b4-handoff.md
+ * secret (`additional_information`). UNPROVEN: no 1Password was touched to build this (docs/agents/browser.md
  * names his steps to try it).
  *
  * The session: 1Password binds the CLI's approval to the terminal it runs in (its tty and that tty's start time) and keeps

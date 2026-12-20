@@ -16,7 +16,7 @@ TempCode's computer-use service on the Mac: one Swift process per app instance t
 | `AimKit` | capture's aim rules (docs/computer-protocol.md §32): the window under a point (`WindowPick`), the double ⌘ (`DoubleCommand`), click or drag (`Gesture`), the tap's rule and fail-safe (`TapRule`, `TapGuard`), what ends an aim (`AimStop`), the fail-closed shot (`ShotGuard`), the marks (`MarkBook`), the picture and its crops (`PictureRule`), the line a mark reads (`WhatLine`), the drift check (`Drift`), the never-captured apps (`Refused`). Foundation only. | Linux and Mac |
 | `Aim` | `tc-computer aim`: the panels (`Overlay`), the event tap (`AimTap`), the hover loop and the marks (`AimEngine`), the display and window shots (`Shots`), the marked picture (`Picture`), today's window text (`WindowText`). | Mac |
 | `tc-computer` | `main`: `serve`, `permissions [--prompt]`, `version`, `hold-lock clipboard\|session <ms>`, `aim …` (§32). | Mac |
-| `tc-ax`, `capture-proof`, `tc-input-proof`, `aim-measure` | the modules' live-proof tools (`aim-measure`: capture's S0 timings, docs/agents/capture-aim-handoff.md); never shipped. | Mac |
+| `tc-ax`, `capture-proof`, `tc-input-proof`, `aim-measure` | the modules' live-proof tools (`aim-measure`: capture's S0 timings, docs/agents/capture.md); never shipped. | Mac |
 
 Only the `tc-computer` product ships: `scripts/lib/tcComputerBuild.ts` builds `--product tc-computer` into `resources/native/tc-computer`.
 

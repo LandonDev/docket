@@ -1,5 +1,5 @@
 /**
- * B4's fill on a real Chromium, with no window and nothing of his (docs/agents/browser-b4-handoff.md): the fill of
+ * B4's fill on a real Chromium, with no window and nothing of his (docs/agents/browser.md): the fill of
  * src/main/server/browser/signIn.ts driven over the DevTools protocol against made-up sign-in pages on this computer's
  * loopback, with the stand-in's made-up item. It proves what the unit tests stand in for: that the browser takes
  * `Input.insertText` while every frame's script is paused, that the page's own listeners hear the value once script
