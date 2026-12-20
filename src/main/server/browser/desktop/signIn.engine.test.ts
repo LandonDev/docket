@@ -28,13 +28,15 @@ const h = vi.hoisted(() => ({
   signedIn: false,
   /** the form stays after Return: a wrong password, an SPA, a form kept on an error */
   stays: false,
+  /** the form put a new password node in the old one's place */
+  rebuilt: false,
   /** what a clear of a filled field leaves in it, and the fields cleared */
   clearLeft: 0,
   cleared: [] as string[],
   inserted: [] as string[],
   /** the page's own words after the fill: what a read answers */
   page: '',
-  contents: [] as { debugger: { emit(name: string, ...args: unknown[]): boolean } }[]
+  contents: [] as { debugger: { emit(name: string, ...args: unknown[]): boolean }; emit(name: string, ...args: unknown[]): boolean }[]
 }))
 
 vi.mock('electron', async () => {
@@ -44,7 +46,7 @@ vi.mock('electron', async () => {
       case 'Page.getFrameTree':
         return { frameTree: { frame: { id: 'top', securityOrigin: h.origin } } }
       case 'DOM.getDocument':
-        return { root: { nodeName: '#document', backendNodeId: 1, children: h.signedIn ? [] : [{ nodeName: 'INPUT', backendNodeId: 10, attributes: ['type', 'email'] }, { nodeName: 'INPUT', backendNodeId: 11, attributes: ['type', 'password'] }] } }
+        return { root: { nodeName: '#document', backendNodeId: 1, children: h.signedIn ? [] : [{ nodeName: 'INPUT', backendNodeId: 10, attributes: ['type', 'email'] }, { nodeName: 'INPUT', backendNodeId: h.rebuilt ? 12 : 11, attributes: ['type', 'password'] }] } }
       case 'DOM.getBoxModel':
         return { model: { width: 200, height: 30, border: [0, 0, 200, 0, 200, 30, 0, 30], content: [0, 0] } }
       case 'DOM.resolveNode':
@@ -59,7 +61,13 @@ vi.mock('electron', async () => {
         h.inserted.push(String(params['text']))
         return {}
       case 'Input.dispatchKeyEvent':
-        if (params['type'] === 'keyUp' && !h.stays) h.signedIn = true
+        // Return: the site takes the sign-in and loads its next page; or the form stays, a framework rebuilding the
+        // password field as a new node that holds the value
+        if (params['type'] === 'keyUp' && !h.stays) {
+          h.signedIn = true
+          h.contents[0]?.emit('did-navigate', {}, 'https://admin.fernhill.example/home')
+        }
+        if (params['type'] === 'keyUp' && h.stays) h.rebuilt = true
         return {}
       default:
         return {}
@@ -118,7 +126,7 @@ vi.mock('../reader/settle', () => ({ settle: async () => ({ waitedMs: 0, settled
 vi.mock('../reader/read', async (original) => ({
   ...(await original<typeof import('../reader/read')>()),
   readPage: async (_link: unknown, _sid: string, _frames: unknown, book: IndexBook, o: { page: string; label: (url: string) => string }) => ({
-    text: `app "${o.label('')}" · window "Admin" · 1280×800\n[${book.indexOf(`${o.page}::7`, 7)}] heading "Admin"${h.signedIn ? '' : `\n[${book.indexOf(`${o.page}::11`, 11)}] textbox "Password"`}${h.page}`,
+    text: `app "${o.label('')}" · window "Admin" · 1280×800\n[${book.indexOf(`${o.page}::7`, 7)}] heading "Admin"${h.signedIn ? '' : `\n[${book.indexOf(`${o.page}::${h.rebuilt ? 12 : 11}`, h.rebuilt ? 12 : 11)}] textbox "Password"`}${h.page}`,
     title: 'Admin',
     url: '',
     below: 0,
@@ -150,6 +158,7 @@ beforeEach(() => {
   h.origin = SITE
   h.signedIn = false
   h.stays = false
+  h.rebuilt = false
   h.clearLeft = 0
   h.cleared.length = 0
   h.inserted.length = 0
@@ -219,17 +228,27 @@ describe('browser_sign_in through the engine', () => {
     answerWith('once')
     await call('browser_open', { url: `${SITE}/login` })
     expect((await call('browser_sign_in', { item: FERN.id })).text).toBe(SIGN_IN_WORDS.notTaken)
-    // every field a value went into was emptied
+    // every field a value went into was emptied, by its node
     expect(h.cleared).toEqual(['o10', 'o11'])
-    const read = (await call('browser_read')).text
-    const field = /\[(\d+)\] textbox "Password"/.exec(read)![1]
-    // a step on the field Docket filled is refused
-    expect((await call('browser_act', { steps: [{ do: 'click', ref: Number(field) }] })).text).toContain(BROWSER_WORDS.filledField(Number(field)))
-    // the page's own show-password control, End and Backspace: the field read back a character short
-    await call('browser_act', { steps: [{ do: 'click', ref: 1 }, { do: 'press', key: 'End' }, { do: 'press', key: 'Backspace' }] })
+    // but the form rebuilt its password field as a new node holding the value, which no clear by node reaches: the
+    // page loaded nothing since, so it is held, and reads, finds and acts on it, the new field's included, answer so
     h.page = `\n[9] textbox "Shown password" value=${JSON.stringify(pw.slice(0, -1))}\n[10] text ${JSON.stringify(pw.slice(1))}`
-    const after = (await call('browser_read')).text
-    for (let i = 0; i + 6 <= pw.length; i++) expect(after.includes(pw.slice(i, i + 6)), pw.slice(i, i + 6)).toBe(false)
+    for (const [name, args] of [
+      ['browser_read', {}],
+      ['browser_find', { query: 'Password' }],
+      ['browser_act', { steps: [{ do: 'click', ref: 3 }] }],
+      ['browser_act', { steps: [{ do: 'click', ref: 1 }, { do: 'press', key: 'End' }, { do: 'press', key: 'Backspace' }] }],
+      ['browser_look', {}],
+      ['browser_logs', {}]
+    ] as const) {
+      const text = (await call(name, args as Record<string, unknown>)).text
+      expect(text, name).toBe(BROWSER_WORDS.heldAfterSignIn)
+      for (let i = 0; i + 6 <= pw.length; i++) expect(text.includes(pw.slice(i, i + 6))).toBe(false)
+    }
+    // loading it again ends the hold, and the new document holds nothing
+    h.page = ''
+    h.contents[0]!.emit('did-navigate', {}, `${SITE}/login`)
+    expect((await call('browser_read')).text).not.toBe(BROWSER_WORDS.heldAfterSignIn)
   })
 
   it('tells the thread nothing of a page whose filled field kept its value', async () => {

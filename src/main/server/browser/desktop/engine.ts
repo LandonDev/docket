@@ -127,6 +127,8 @@ interface Live {
   saving: Promise<void>[]
   /** every navigation its frames began: a sign-in types nothing once the page has moved since its check (signIn.ts) */
   navigations: number
+  /** every document the top frame loaded */
+  loads: number
   /** a sign-in is typing into it now */
   signing: boolean
   /** Docket typed a secret into it: no picture of it until it loads another page after the sign-in */
@@ -411,6 +413,7 @@ export class DesktopBrowser extends EventEmitter {
       opened: [],
       saving: [],
       navigations: 0,
+      loads: 0,
       signing: false,
       tainted: false,
       filled: new Set(),
@@ -600,6 +603,7 @@ export class DesktopBrowser extends EventEmitter {
     let opened = false
     wc.on('did-start-navigation', () => void live.navigations++)
     wc.on('did-navigate', (_e, url) => {
+      live.loads++
       entry.url = url
       entry.port = portOfUrl(url)
       live.armed = null
@@ -925,7 +929,8 @@ export class DesktopBrowser extends EventEmitter {
         t.queueMs = Math.round(performance.now() - queued)
         this.book.touch(entry.id)
         // a field Docket filled kept its value: nothing of the page reaches the thread until it loads another
-        if (woken.held && tool !== 'browser_sign_in') return BROWSER_WORDS.heldAfterSignIn
+        // (browser_open loads it again, which ends the hold; it reads only once the new document is in)
+        if (woken.held && tool !== 'browser_sign_in' && tool !== 'browser_open') return BROWSER_WORDS.heldAfterSignIn
         return run(entry, woken, t)
       })
       const masked = maskValues(text, [...woken.typed, ...woken.secrets])
@@ -1017,6 +1022,8 @@ export class DesktopBrowser extends EventEmitter {
     const opened = entry
     const answer = await this.withPage(threadId, opened.id, 'browser_open', async (e, live, t) => {
       await this.settled(e, live, t, OPEN_SETTLE)
+      // a held page that has not loaded its new document yet still tells nothing
+      if (live.held) return BROWSER_WORDS.heldAfterSignIn
       live.notes = live.notes.filter((n) => n !== BROWSER_WORDS.navigated)
       const read = await this.read(e, live, t, {})
       live.last = read.text
@@ -1304,6 +1311,7 @@ export class DesktopBrowser extends EventEmitter {
               oopifs: l.oopifs,
               topOrigin: () => (l.view.webContents.isDestroyed() ? '' : l.view.webContents.mainFrame.origin),
               navigations: () => l.navigations,
+              loads: () => l.loads,
               settle: () => this.settled(e, l, t, OPEN_SETTLE),
               keep: (values) => {
                 keys.secrets.keep(threadId, values)
