@@ -82,13 +82,13 @@ export function ReviewProjects({ job, label, identity, savedIds, mayApply, onClo
     if (busy) return;
     setBusy("preview");
     setError(null);
+    // No finally: the React Compiler refuses a component that holds one, and the catch never throws.
     try {
       await preview(next);
     } catch (err) {
       setError(dialogErrorWords(err, job.label));
-    } finally {
-      setBusy(null);
     }
+    setBusy(null);
   };
   const apply = async () => {
     if (busy || !proposal) return;
@@ -111,9 +111,8 @@ export function ReviewProjects({ job, label, identity, savedIds, mayApply, onClo
       await preview([]);
     } catch (err) {
       setError(dialogErrorWords(err, job.label));
-    } finally {
-      setBusy(null);
     }
+    setBusy(null);
   };
   const requestClose = () => {
     if (busy === "apply") return;
