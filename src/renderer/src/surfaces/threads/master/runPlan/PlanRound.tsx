@@ -57,7 +57,7 @@ function Heading({ round, began }: { round: RoundView; began: boolean }) {
     <span className="flex flex-col gap-0.5">
       {/* In a column too narrow for both, when it starts goes under the round's name, never over it. */}
       <span className="flex flex-wrap items-baseline gap-x-2">
-        <span className="flex min-w-0 items-baseline gap-1">
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1">
           <span className="min-w-0 font-medium">{round.name ? `${round.title}: ${round.name}` : round.title}</span>
           <span className="shrink-0 text-muted-foreground tabular-nums">{round.count}</span>
         </span>
