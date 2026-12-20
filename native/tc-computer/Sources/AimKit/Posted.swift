@@ -17,4 +17,11 @@ public enum Posted {
     public static func heard(sourcePid: Int64, userData: Int64, acceptPosted: Bool) -> Bool {
         acceptPosted || !isPosted(sourcePid: sourcePid, userData: userData)
     }
+
+    /// The same for a watched event whose source may be unreadable: an event with no source to read (an `NSEvent`
+    /// with no `cgEvent`) is never taken for his.
+    public static func heard(source: (pid: Int64, userData: Int64)?, acceptPosted: Bool) -> Bool {
+        guard let source else { return acceptPosted }
+        return heard(sourcePid: source.pid, userData: source.userData, acceptPosted: acceptPosted)
+    }
 }

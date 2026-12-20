@@ -50,6 +50,7 @@ import {
   type Resolved,
   type TargetResolver
 } from './policy'
+import { aimLive } from './aimLive'
 import {
   formatAppsList,
   frontLine,
@@ -1822,6 +1823,12 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
       const inputBefore = lastInputEffect(actions, before) !== undefined || before.some((s) => s.status === 'failed' && s.error.session !== undefined)
       const prior = inputBefore ? buildPrior(actions, before) : undefined
       const expectFocus = inputBefore ? undefined : run.expectFocus
+      // Capture aimed while this call ran: nothing more goes out, so no key of it lands in the sheet (computer/aimLive.ts).
+      // The check is per request: a request's steps are posted by the service in one go.
+      if (seg.actions.some(sendsInput) && aimLive()) {
+        tell()
+        return { steps: steps.filter((s) => s.status !== 'not-run'), hostLines, requestLine: hostErrorLine('refused_app', 'tempcode') }
+      }
       // an ax-first try leaves the ignored routes out, so it never ends ok/none short of the gate
       const skip = seg.actions.some((_, k) => axFirst.has(at + k))
       const ignored = host.verdicts.ignoredFor(bundleOf())
