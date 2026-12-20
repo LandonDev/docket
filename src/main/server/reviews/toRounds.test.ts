@@ -43,7 +43,7 @@ describe('a kept review feeds the forecast', () => {
     const rounds = roundsFor(db)
     const heard: number[] = []
     rounds.onRound((row) => heard.push(row.began_at))
-    const meta = { id: 's1', masterId: 'm1', createdAt: 500, type: 'implementation', provider: 'claude', model: 'claude-fable-5-2' } as SessionMeta
+    const meta = { id: 's1', masterId: 'm1', createdAt: 500, provider: 'claude', model: 'claude-fable-5-2' } as SessionMeta
     const first = keptRound(review(), { ...review().rounds[0], readEndedAt: null, fixedAt: null, verdict: null })
     rounds.kept(meta, first)
     rounds.kept(meta, keptRound(review(), review().rounds[0]))
@@ -55,7 +55,7 @@ describe('a kept review feeds the forecast', () => {
   it('closes a round that ended with no reviewer, written while it read, rather than leave it open for good', () => {
     const db = new DatabaseSync(':memory:')
     const rounds = roundsFor(db)
-    const meta = { id: 's1', masterId: 'm1', createdAt: 500, type: 'implementation', provider: 'claude', model: 'claude-fable-5-2' } as SessionMeta
+    const meta = { id: 's1', masterId: 'm1', createdAt: 500, provider: 'claude', model: 'claude-fable-5-2' } as SessionMeta
     const reading = review({ rounds: [{ ...review().rounds[1], verdict: null, readEndedAt: null, seats: [seat(0, 'claude-opus-5-5', 'scored', null)] }] })
     recordKept(rounds, meta, reading)
     expect(db.prepare('SELECT ended_at FROM eta_rounds').all()).toEqual([{ ended_at: null }])
@@ -70,7 +70,7 @@ describe('a kept review feeds the forecast', () => {
   it('never reads an engine round back as a review done by hand', () => {
     const db = new DatabaseSync(':memory:')
     const rounds = roundsFor(db)
-    const meta = { id: 's1', masterId: 'm1', workspaceId: 'w', createdAt: 500, type: 'implementation', provider: 'claude', model: 'claude-fable-5-2', status: 'idle', title: 'One' } as SessionMeta
+    const meta = { id: 's1', masterId: 'm1', workspaceId: 'w', createdAt: 500, provider: 'claude', model: 'claude-fable-5-2', status: 'idle', title: 'One' } as SessionMeta
     recordKept(rounds, meta, review())
     const deps: ReviewsDeps = { db, now: () => 20_000, meta: () => meta, threads: () => [meta], notes: () => null }
     expect(listReviews(deps, { scope: 'workspace', id: 'w', archived: true }).reviews).toEqual([])
