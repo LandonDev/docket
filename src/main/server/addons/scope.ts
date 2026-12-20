@@ -77,7 +77,6 @@ const workScopeKey = (session: SessionMeta, sessions?: ScopeSessions): string | 
 
 /** The workspace a thread's add-ons come from: its root's project's, else the root's own. A Work thread, and any thread under one, answers its Work scope instead; a marked code thread its linked scope. */
 export function workspaceIdOf(sessions: ScopeSessions, session: SessionMeta): string | null {
-  if (session.agentType === 'reviewer') return WORK_UNSCOPED
   const own = workScopeKey(session, sessions)
   if (own) return own
   let root = session
@@ -86,7 +85,7 @@ export function workspaceIdOf(sessions: ScopeSessions, session: SessionMeta): st
     if (!parent) break
     // A thread under a Work thread never reads past it, whatever its own row says.
     const above = workScopeKey(parent, sessions)
-    if (above) return above
+    if (above) return session.agentType === 'reviewer' ? WORK_UNSCOPED : above
     root = parent
   }
   return (root.projectId ? sessions.getProject(root.projectId)?.workspaceId : null) ?? root.workspaceId ?? null

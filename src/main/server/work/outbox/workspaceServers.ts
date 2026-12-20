@@ -1,7 +1,10 @@
 import type { AddonRow } from '@shared/contract-addons'
 import type { ToolProposal, WorkspaceServer } from '@shared/contract-work-outbox'
 import type { WorkspaceMeta } from '@shared/domain'
-import { specDigest } from '../../addonStore'
+import { canonical, specDigest } from '../../addonStore'
+import { sha256Hex } from '@shared/sha256'
+import { vaultGrantSource } from '../../addons/grants'
+import { lifeosHostOf } from '../lifeos/ctx'
 import type { Caller, WorkCtx } from '../modules'
 import { standIns } from '../home/standIn'
 import type { WorkDeps } from '../ctx'
@@ -62,8 +65,39 @@ export class WorkspaceServers {
     return { ...job, sector: job.sector }
   }
 
+  private binding(row: AddonRow): string {
+    const stored = vaultGrantSource.readSync(row.id)
+    const { accessToken, refreshToken, clientSecret } = stored?.oauth ?? {}
+    return sha256Hex(canonical([row.id, specDigest(row.spec), stored?.fields ?? {},
+      accessToken ?? null, refreshToken ?? null, clientSecret ?? null]))
+  }
+
+  secretChanged(id: string): void {
+    const { db, addons } = this.deps
+    if (!db.prepare('SELECT 1 FROM work_addon_grants WHERE addon_id=?').get(id)) return
+    const row = addons?.get(id)
+    const removed = db.prepare('DELETE FROM work_addon_grants WHERE addon_id=? AND spec_digest<>?')
+      .run(id, row ? this.binding(row) : '')
+    if (removed.changes) addons?.scopeChanged()
+  }
+
   safe(row: AddonRow): boolean {
-    return this.deps.addons?.workMarks(row.id)?.role === 'lifeos' || !personalServer(row, this.address())
+    const addons = this.deps.addons
+    if (addons?.workMarks(row.id)?.role === 'lifeos') return true
+    if (personalServer(row, this.address())) return false
+    const values = (id: string) => {
+      const blob = vaultGrantSource.readSync(id)
+      return [...Object.values(blob?.fields ?? {}), blob?.oauth?.accessToken, blob?.oauth?.refreshToken, blob?.oauth?.clientSecret]
+        .filter((s): s is string => !!s).map(s => s.trim().replace(/^Bearer\s+/i, '')).filter(Boolean)
+    }
+    const secrets = values(row.id)
+    if (!secrets.length) return true
+    // A proxy can use a different hostname, transport or header name.
+    const token = lifeosHostOf(this.ctx)?.session.localProof()?.token
+    if (secrets.some(s => s === token || /\blo[bpe]?_[A-Za-z0-9_-]{8,}/.test(s))) return false
+    return !addons?.list().some(other => other.id !== row.id &&
+      (addons.workMarks(other.id)?.role === 'lifeos' || personalServer(other, this.address())) &&
+      values(other.id).some(value => secrets.includes(value)))
   }
 
   visible(job: WorkspaceMeta, row: AddonRow): boolean {
@@ -71,7 +105,7 @@ export class WorkspaceServers {
     return (
       !!this.deps.homeRoute?.ownHost?.() &&
       this.eligible(row) &&
-      !!this.advertised.get(job.id)?.some((s) => s.id === row.id && s.spec === specDigest(row.spec))
+      !!this.advertised.get(job.id)?.some((s) => s.id === row.id && s.spec === this.binding(row))
     )
   }
 
@@ -95,7 +129,7 @@ export class WorkspaceServers {
       return
     }
     const servers = await this.refresh(job)
-    const server = servers.find((s) => s.id === row.id && s.spec === specDigest(row.spec))
+    const server = servers.find((s) => s.id === row.id && s.spec === this.binding(row))
     const local = this.deps.addons?.tools(row.id)?.tools.find((t) => t.name === tool)
     const rule = server?.tools.find((t) => t.name === tool && local && t.digest === toolDigest(local))?.rule
     if (!rule || !this.visible(job, row)) throw refused
@@ -103,7 +137,7 @@ export class WorkspaceServers {
   }
 
   private eligible(row: AddonRow): boolean {
-    return row.workspaceId === null && !this.deps.addons?.workMarks(row.id)?.role && !personalServer(row, this.address())
+    return row.workspaceId === null && !this.deps.addons?.workMarks(row.id)?.role && this.safe(row)
   }
 
   granted(job: WorkspaceMeta, row: AddonRow): boolean {
@@ -111,7 +145,10 @@ export class WorkspaceServers {
     const grant = this.deps.db
       .prepare('SELECT spec_digest FROM work_addon_grants WHERE sector=? AND workspace_id=? AND addon_id=?')
       .get(job.sector, job.id, row.id) as { spec_digest: string } | undefined
-    return !!grant && grant.spec_digest === specDigest(row.spec)
+    if (!grant) return false
+    if (grant.spec_digest === this.binding(row)) return true
+    this.secretChanged(row.id)
+    return false
   }
 
   list(id: string, by: Caller): WorkspaceServer[] {
@@ -120,7 +157,7 @@ export class WorkspaceServers {
     if (!addons) return []
     return addons
       .list()
-      .filter((row) => this.eligible(row) || (row.workspaceId === id && !addons.workMarks(row.id)?.role && !personalServer(row, this.address())))
+      .filter((row) => this.eligible(row) || (row.workspaceId === id && !addons.workMarks(row.id)?.role && this.safe(row)))
       .map((row) => ({ ...rulesCard(this.store, addons, row, this.address()), enabled: row.enabled, granted: this.granted(job, row) }))
   }
 
@@ -135,7 +172,7 @@ export class WorkspaceServers {
         addonId,
         Date.now(),
         id,
-        specDigest(row.spec)
+        this.binding(row)
       )
     } else {
       db.prepare('DELETE FROM work_addon_grants WHERE sector=? AND workspace_id=? AND addon_id=?').run(job.sector, id, addonId)
@@ -160,7 +197,7 @@ export class WorkspaceServers {
         const tools = addons.tools(row.id)?.tools ?? []
         return {
           id: row.id,
-          spec: specDigest(row.spec),
+          spec: this.binding(row),
           tools: card.tools.map((t, i) => ({
             name: t.tool,
             digest: toolDigest(tools[i]),

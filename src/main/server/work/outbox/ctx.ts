@@ -82,6 +82,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
   const kinds = new ActKinds(() => WORK_MODULES)
   const mcpUrl = (): string => lifeosSeamsFor.current?.address?.mcpUrl ?? lifeosAddress().mcpUrl
   const servers = new WorkspaceServers(ctx, deps, store, mcpUrl)
+  deps.whileOn(() => deps.addonGrants?.onSecretChange(id => servers.secretChanged(id)))
   const isWorkScope = (workspaceId: string): boolean =>
     workspaceId === WORK_HOME || workspaceId === WORK_ORPHAN || facts.workspaces().some((w) => w.id === workspaceId && workspaceKindOf(w) === 'work')
   const rootOf = (sessionId: string): string => {
@@ -182,9 +183,10 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     const gate = makeAddonGate({ outbox, store, addons, sessions: deps.registry, mcpUrl, isWorkScope, originOf: origin, modules: () => WORK_MODULES, ctx, log: ctx.log })
     const authorize = async (sessionId: string, addon: AddonRow, tool: string, work: boolean) => {
       const session = rowOf(deps.registry, sessionId)
-      if (!session || session.agentType === 'reviewer') throw new Error('Cannot verify this thread for an add-on call.')
+      if (!session) throw new Error('Cannot verify this thread for an add-on call.')
       const scope = workspaceIdOf(deps.registry, session)
       if (!work && !fencedSession(session) && !(scope && (isWorkScope(scope) || scope.startsWith(LINKED_SCOPE)))) return
+      if (session.agentType === 'reviewer') throw new Error('Reviewers cannot use workspace grants.')
       const id = scope?.startsWith(LINKED_SCOPE) ? scope.slice(LINKED_SCOPE.length) : scope
       const job = facts.workspaces().find(w => w.id === id && w.kind === 'work')
       const granted = addon.workspaceId === null && !addons.workMarks(addon.id)?.forWork

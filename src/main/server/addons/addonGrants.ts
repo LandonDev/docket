@@ -137,6 +137,7 @@ export class AddonGrants implements AddonGrantSource {
   private readonly failed = new Map<string, { since: number; error: string }>()
   /** The last scope home seen per add-on row, kept after the row is gone: the sweep's rule reads it. */
   private readonly lastHome = new Map<string, string | null>()
+  private readonly secretListeners = new Set<(id: string) => void>()
   private readonly listeners = new Set<(grants: AddonGrantView[]) => void>()
   private pushTimer: NodeJS.Timeout | null = null
   private sweepTimer: NodeJS.Timeout | null = null
@@ -198,6 +199,7 @@ export class AddonGrants implements AddonGrantSource {
     for (const t of [this.pushTimer, this.sweepTimer]) if (t) clearTimeout(t)
     if (this.sweepPeriod) clearInterval(this.sweepPeriod)
     this.pushTimer = this.sweepTimer = this.sweepPeriod = null
+    this.secretListeners.clear()
     this.listeners.clear()
   }
 
@@ -313,8 +315,15 @@ export class AddonGrants implements AddonGrantSource {
 
   // ── hooks ──────────────────────────────────────────────────────────────
 
+  /** The public grant view omits values, so two different keys can have the same view. */
+  onSecretChange(fn: (id: string) => void): () => void {
+    this.secretListeners.add(fn)
+    return () => this.secretListeners.delete(fn)
+  }
+
   /** aliax.ts onSecretSaved for ADDON_SERVICE, any origin: reschedule the keeper (after the save's row update), push. */
   onSaved(addonId: string): void {
+    for (const changed of this.secretListeners) changed(addonId)
     queueMicrotask(() => {
       if (this.closed) return
       this.refused.delete(addonId)
@@ -332,6 +341,7 @@ export class AddonGrants implements AddonGrantSource {
 
   /** accountSync's onRemoved for ADDON_SERVICE: forget the keeper, push, tell the add-on host. */
   onRemoved(addonId: string): void {
+    for (const changed of this.secretListeners) changed(addonId)
     this.cancelSignIn(addonId)
     this.stopKeeper(addonId)
     this.refused.delete(addonId)
