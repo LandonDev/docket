@@ -25,21 +25,27 @@ export function NewPictureSet({ asks, refresh }: { asks: readonly Ask[]; refresh
     setTitle("");
     setFiles([]);
   };
-  const create = async () => {
-    if (!ask || !title.trim() || busy) return;
+  const create = () => {
+    const name = title.trim();
+    if (!ask || !name || busy) return;
     setBusy(true);
-    try {
-      const adds = await addOps(files);
-      const ops: PictureOp[] = adds.length ? adds : [{ op: "layout", layout: "one" }];
-      const made = await registry.linkOf(ask.environmentId).request<{ id: string }>("resources.pictures.new", { scope: ask.scope, title: title.trim(), ops }, { retry: false });
-      refresh();
-      showSet(ask.environmentId, made.id, title.trim());
-      close();
-    } catch (err) {
-      void loadToast().then((toast) => toast.error(workErrorWords(err) || "The set was not made."));
-    } finally {
-      setBusy(false);
-    }
+    void addOps(files)
+      .then((adds) => {
+        const ops: PictureOp[] = adds.length ? adds : [{ op: "layout", layout: "one" }];
+        return registry.linkOf(ask.environmentId).request<{ id: string }>("resources.pictures.new", { scope: ask.scope, title: name, ops }, { retry: false });
+      })
+      .then(
+        (made) => {
+          setBusy(false);
+          refresh();
+          showSet(ask.environmentId, made.id, name);
+          close();
+        },
+        (err) => {
+          setBusy(false);
+          void loadToast().then((toast) => toast.error(workErrorWords(err) || "The set was not made."));
+        },
+      );
   };
   return (
     <>
