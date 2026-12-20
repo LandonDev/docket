@@ -86,7 +86,8 @@ export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['stat
         const key = `${source.kind}:${source.id}`
         if (c.seen.has(key)) continue
         c.seen.add(key)
-        c.sources.push(source satisfies SisterSource)
+        if (source.kind === 'resource') (c.made ??= []).push(source)
+        else c.sources.push(source satisfies SisterSource)
       }
     } else if (e.type === 'turn-complete') {
       c.state = 'done'

@@ -738,3 +738,50 @@ describe('find (R6)', () => {
     expect(ftsQuery('a "b" OR c*')).toBe('"a"* "b"* "or"* "c"*')
   })
 })
+
+describe("the sister's one act: a page of her words into her master's Resources", () => {
+  const sister = { id: 'sister01', model: 'm', provider: 'claude', reasoning: 'high' } as const
+  const parts = ['The finding first.', { heading: 'Each build' }, { table: { columns: ['Build', 'State'], rows: [['Side column', 'Landed']] } }]
+  it("files into the master's house, stamped as hers, and lists as a page", async () => {
+    const made = await host.sisterPage(threads[0], sister, 'Where the batch stands', parts)
+    const r = host.store.get(made.id)!
+    expect(r).toMatchObject({ source: 'tool', house: { key: house(0).key } })
+    expect(r.row).toMatchObject({ kind: 'page', title: 'Where the batch stands', by: { sessionId: 'sister01', title: 'Sister' } })
+    expect(dirname(r.path)).toBe(house(0).folder)
+    expect(readFileSync(r.path).length).toBeGreaterThan(0)
+    expect((await list()).rows.map((x) => x.id)).toContain(made.id)
+  })
+  it('cannot write outside Resources: a title is a leaf in the house folder', async () => {
+    const made = await host.sisterPage(threads[0], sister, '../../../etc/passwd', parts)
+    expect(dirname(host.store.get(made.id)!.path)).toBe(house(0).folder)
+  })
+  it('never overwrites: each act is a new resource, and a refile of another maker’s resource is refused', async () => {
+    const a = await host.sisterPage(threads[0], sister, 'Same', parts)
+    const b = await host.sisterPage(threads[0], sister, 'Same', parts)
+    expect(a.id).not.toBe(b.id)
+    expect(host.store.get(a.id)!.path).not.toBe(host.store.get(b.id)!.path)
+    const theirs = await host.tool(threads[1], { tool: 'board_edit', args: { title: 'Their board' } } as ResourceCall)
+    const r = host.store.get(theirs.id)!
+    await expect(file(host.store, { id: r.row.id, house: r.house, by: { ...maker(threads[1]), sessionId: 'sister01', title: 'Sister' }, source: r.source, title: 'x', ext: '.tcboard', bytes: Buffer.from('x'), words: 'x' })).rejects.toThrow('This resource moved.')
+  })
+  it('holds words only: a picture anywhere in the page is refused, and bad parts teach the shape', async () => {
+    const pic = { pictures: [['/etc/shot.png']] }
+    for (const bad of [[pic], [{ fold: 'More', parts: [pic] }], [{ tabs: [{ tab: 'A', parts: ['a'] }, { tab: 'B', parts: [pic] }] }], [{ compare: { before: { pictures: [['/a.png']] }, after: 'b' } }]])
+      await expect(host.sisterPage(threads[0], sister, 't', bad)).rejects.toThrow('leave out pictures')
+    await expect(host.sisterPage(threads[0], sister, 't', [])).rejects.toThrow('parts is empty')
+    expect(host.store.db.prepare('SELECT COUNT(*) n FROM resources').get()?.n).toBe(0)
+  })
+  it('keeps the page and daily limits, counted against her own day', async () => {
+    const big = Array.from({ length: 25 }, () => ({ code: 'x'.repeat(100_000) }))
+    await expect(host.sisterPage(threads[0], sister, 'Big', big)).rejects.toThrow('A page can be at most 2 MB.')
+    const { DAILY_BYTES, reserveDaily } = await import('./limits')
+    reserveDaily(rig.db, 'sister01', DAILY_BYTES - 3)
+    await expect(host.sisterPage(threads[0], sister, 'Full', parts)).rejects.toThrow('filed its 500 MB')
+    expect(rig.db.prepare("SELECT bytes FROM resource_daily WHERE session='master01'").get()).toBeUndefined()
+  })
+  it('files only for a master this host knows, never as the master itself', async () => {
+    await expect(host.sisterPage({ ...threads[0], id: 'gone' }, sister, 't', parts)).rejects.toThrow('No such thread.')
+    await expect(host.sisterPage(threads[0], { ...sister, id: 'master01' }, 't', parts)).rejects.toThrow('No such sister.')
+    await expect(host.sisterPage(threads[0], { ...sister, id: '../x' }, 't', parts)).rejects.toThrow('No such sister.')
+  })
+})

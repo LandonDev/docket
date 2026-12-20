@@ -25,6 +25,8 @@ export interface SisterExchange {
   model: string | null
   /** What she read for this answer, in the order she read it, each once: the host's record, never her words. */
   sources: SisterSource[]
+  /** The pages she filed into his Resources for this answer (kind `resource`): the host's record. Absent when none. */
+  made?: SisterSource[]
   /** She looked and could not find out: what would settle it. The window then says "Would settle it: …". */
   unknown: { settle: string } | null
   /** While she reads: what her newest read is on, in words, and since when. */

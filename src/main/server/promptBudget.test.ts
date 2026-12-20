@@ -251,7 +251,7 @@ beforeAll(async () => {
     const sisterDeps = sisterBudgetDeps(impl)
     const [sa, sb] = InMemoryTransport.createLinkedPair()
     const sisterClient = new Client({ name: 'budget-sister', version: '0' })
-    await Promise.all([sisterServer(sisterDeps, () => impl).instance.connect(sa), sisterClient.connect(sb)])
+    await Promise.all([sisterServer(sisterDeps, () => impl, async () => { throw new Error('unused') }).instance.connect(sa), sisterClient.connect(sb)])
     measured.set('sister.tools', bytes(JSON.stringify((await sisterClient.listTools()).tools)))
     await sisterClient.close()
     measured.set('firstMessage.sisterNow', bytes(await batchNow(sisterDeps, { ...impl, title: 'W'.repeat(200) })))

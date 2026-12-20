@@ -168,6 +168,17 @@ describe('her answers as exchanges', () => {
     expect(ex.steps![0]!.id).toBe('c10')
   })
 
+  it('keeps a page she filed apart from what she read', () => {
+    const rows = [
+      row(1, { type: 'user-text', text: 'q' }),
+      row(2, { type: 'tool-result', callId: 'c', output: withSources([{ kind: 'resource', id: 'r1', name: 'Where it stands', changedAt: 9 }], 'Filed') } as EventRow['event']),
+      row(3, { type: 'tool-result', callId: 'd', output: withSources([{ kind: 'board', id: 'm', name: 'The board', changedAt: null }], 'rows') } as EventRow['event'])
+    ]
+    const [e] = foldExchanges(rows, 'idle', () => null)
+    expect(e!.made).toEqual([{ kind: 'resource', id: 'r1', name: 'Where it stands', changedAt: 9 }])
+    expect(e!.sources.map((s) => s.kind)).toEqual(['board'])
+  })
+
   it('keeps what would settle it when she could not know', () => {
     const rows = [row(1, { type: 'user-text', text: 'q' }), row(2, { type: 'tool-call', callId: 'c', name: 'mcp__sister__cannot_know', input: { settle: 'The review file' } })]
     expect(foldExchanges(rows, 'idle', () => null)[0]!.unknown).toEqual({ settle: 'The review file' })

@@ -4273,7 +4273,17 @@ export async function startServer(
   sisters.attach()
   sisterHooks.current = {
     masterOf: (id) => registry.sisterOf(id),
-    server: (_id, masterId) => sisterServer(sisterReads, () => (registry.sisterOf(masterId) ? null : registry.get(masterId))),
+    server: (id, masterId) =>
+      sisterServer(
+        sisterReads,
+        () => (registry.sisterOf(masterId) ? null : registry.get(masterId)),
+        // Her one act: the master and her stamp are the host's, from her session row, never from her input.
+        async (master, title, parts) => {
+          const me = registry.sisterOf(id) === master.id ? registry.get(id) : null
+          if (!me) throw new Error('This sister is not this master’s.')
+          return (await resourceHost()).sisterPage(master, me, title, parts)
+        }
+      ),
     prompt: (masterId) => sisterPrompt({ title: registry.get(masterId)?.title ?? 'a master' })
   }
   registry.sisterReady = () => sisterHooks.current !== null

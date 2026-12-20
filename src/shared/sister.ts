@@ -9,8 +9,11 @@ import type { ProviderId } from './catalog'
 /** Her one MCP server, run by the host in process (src/main/server/sister/tools.ts). */
 export const SISTER_SERVER = 'sister'
 
-/** Her tools, each a read the host runs for her. In her request from her first turn. */
-export const SISTER_TOOLS = ['batch_now', 'log', 'thread_read', 'find', 'cannot_know'] as const
+/**
+ * Her tools, each run by the host for her. In her request from her first turn. All read, but `file_page`, her one act:
+ * a page of her words filed into her master's Resources (docs/agents/sister.md "Her one act").
+ */
+export const SISTER_TOOLS = ['batch_now', 'log', 'thread_read', 'find', 'cannot_know', 'file_page'] as const
 export type SisterTool = (typeof SISTER_TOOLS)[number]
 
 /**
@@ -53,10 +56,10 @@ export function sisterProviderRefusal(provider: string): string | null {
 /** The host's doors that take a thread's id and change something: each refuses a sister's. */
 export const SISTER_REFUSED = 'refused: a sister only answers. She is not a thread of any batch and takes no order.'
 
-/** One thing she read, as the host recorded it: never from her own words. */
+/** One thing she read, or the one page she filed (`resource`), as the host recorded it: never from her own words. */
 export interface SisterSource {
-  kind: 'board' | 'log' | 'thread' | 'notes' | 'search' | 'file'
-  /** What a press opens: a thread's id (`<host>:<id>` on another computer), the master's id for the board and the log, a path for a file. */
+  kind: 'board' | 'log' | 'thread' | 'notes' | 'search' | 'file' | 'resource'
+  /** What a press opens: a thread's id (`<host>:<id>` on another computer), the master's id for the board and the log, a path for a file, a resource's id. */
   id: string
   /** The words the window shows. A thread's title is a thread's words: drawn as text, never as markup. */
   name: string
@@ -79,7 +82,7 @@ export function withSources(sources: readonly SisterSource[], body: string): str
   return `${SOURCES_OPEN}${JSON.stringify(sources.slice(0, SISTER_SOURCES_MAX))}${SOURCES_CLOSE}\n${body}`
 }
 
-const KINDS: readonly string[] = ['board', 'log', 'thread', 'notes', 'search', 'file']
+const KINDS: readonly string[] = ['board', 'log', 'thread', 'notes', 'search', 'file', 'resource']
 
 /** The sources the host wrote on a tool answer's first line; none when the answer has no such line. */
 export function sourcesOf(output: string): SisterSource[] {

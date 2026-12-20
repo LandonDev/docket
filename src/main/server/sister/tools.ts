@@ -15,15 +15,19 @@ export const SISTER_TOOL_TEXT = {
   log: 'The batch\'s log, newest first: statuses, his messages, starts, landings, failures, limits, decisions and steps, with times. Page with before.',
   thread_read: 'One thread of this batch: its notes, then the end of its words, or the words around one row (seq, from find). Use a thread id from batch_now or log.',
   find: 'Search the words of every thread of this batch. Returns rows to read around with thread_read.',
-  cannot_know: 'Call when you looked and cannot find out. Say what would settle it. Reads nothing.'
+  cannot_know: 'Call when you looked and cannot find out. Say what would settle it. Reads nothing.',
+  file_page: 'File a finished page into his Resources, to keep. Parts as in a page fence.'
 } as const
+
+/** Her one act, run by the host (work/resources/sisterPage.ts): files a page of her words into the master's Resources. */
+export type SisterFile = (master: SessionMeta, title: string, parts: unknown) => Promise<{ id: string; title: string; changedAt: number }>
 
 const text = (t: string): { content: [{ type: 'text'; text: string }] } => ({ content: [{ type: 'text', text: t }] })
 
 /** What a read that failed tells her, the host's words alone. */
 const failed = (err: unknown): string => withSources([], `The read failed: ${err instanceof Error ? err.message : String(err)}`)
 
-export function sisterServer(deps: SisterReadDeps, masterOf: () => SessionMeta | null): ReturnType<typeof createSdkMcpServer> {
+export function sisterServer(deps: SisterReadDeps, masterOf: () => SessionMeta | null, filePage: SisterFile): ReturnType<typeof createSdkMcpServer> {
   const run = async (read: (master: SessionMeta) => Promise<string>): Promise<ReturnType<typeof text>> => {
     const master = masterOf()
     if (!master) return text(withSources([], 'The master is gone from this computer; there is nothing to read.'))
@@ -60,6 +64,17 @@ export function sisterServer(deps: SisterReadDeps, masterOf: () => SessionMeta |
         { settle: z.string().min(1).max(400).describe('What would settle it') },
         async () => text(withSources([], 'Noted. Say so plainly, then give what you did find.')),
         { annotations: { readOnlyHint: true } }
+      ),
+      tool(
+        'file_page',
+        SISTER_TOOL_TEXT.file_page,
+        { title: z.string().min(1).max(200), parts: z.array(z.unknown()).min(1).max(200) },
+        async (args) =>
+          run(async (m) => {
+            const made = await filePage(m, args.title, args.parts)
+            return withSources([{ kind: 'resource', id: made.id, name: made.title, changedAt: made.changedAt }], `Filed “${made.title}” in his Resources. Say so in one line; do not repeat the page.`)
+          }),
+        { annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } }
       )
     ]
   })

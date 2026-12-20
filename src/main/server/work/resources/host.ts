@@ -24,6 +24,7 @@ import { CALL_BYTES } from './limits'
 import { pictureType } from './pageFile'
 import { editSet, isSet, newSet, onSetChange, readSetFile, setWords, viewOf, vouch, type Who } from './pictures'
 import { textThumbs } from './thumbs'
+import { fileSisterPage } from './sisterPage'
 
 /** His own edits: `you`, and a picture only as bytes from his window, never by a path. */
 const YOU: MadeRow['by'] = { sessionId: 'you', title: 'You', provider: '', model: '', reasoning: null }
@@ -52,6 +53,11 @@ export class ResourceHost extends FilingHost {
     super(new Store(ctx), deps)
     this.watch = new FolderWatch(this.store)
     this.boards = new Boards(this.store)
+  }
+  /** The sister's one act (sisterPage.ts): a page of her words into her master's Resources. */
+  async sisterPage(master: SessionMeta, sister: Pick<SessionMeta, 'id' | 'model' | 'provider' | 'reasoning'>, title: string, parts: unknown) {
+    const r = await fileSisterPage(this.store, this.deps, master, sister, title, parts)
+    return { id: r.row.id, title: r.row.title, changedAt: r.row.changedAt }
   }
   tool(s: SessionMeta, call: ResourceCall) {
     if (call.tool === 'board_edit') return this.boardTool(s, call.args)
