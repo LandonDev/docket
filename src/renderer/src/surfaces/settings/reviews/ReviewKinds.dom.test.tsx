@@ -9,6 +9,7 @@ const link = vi.hoisted(() => ({
   set: vi.fn(async (_params: unknown): Promise<unknown> => null),
 }));
 const keyRights = vi.hoisted(() => ({ write: true }));
+const catalog = vi.hoisted(() => ({ missing: null as string | null }));
 vi.mock("../../../lib/linkMay", async (original) => ({ ...(await original<typeof import("../../../lib/linkMay")>()), useLinkMay: () => keyRights.write }));
 vi.mock("../../../lib/settings/computerName", async (original) => {
   const real = await original<typeof import("../../../lib/settings/computerName")>();
@@ -37,7 +38,11 @@ vi.mock("../../../lib/sounds", () => ({ playCue: () => {} }));
 vi.mock("../../../lib/tcserver/rules", () => ({ useRulesScope: () => ({ scope: undefined, catalog: null }) }));
 vi.mock("../../../lib/reviewScope", async (original) => ({
   ...(await original<typeof import("../../../lib/reviewScope")>()),
-  reviewerModel: () => null,
+  // This computer's catalog: four of the five reviewers; Gemini is not on it.
+  reviewerModel: (s: { provider: string; model: string }) => {
+    const names: Record<string, string> = { "claude-opus-5-5": "Opus 5.5", "gpt-6.3-astra": "GPT-6.3 Astra", "muse-wonder-full-1.0": "Muse Wonder Full", "claude-fable-5-2": "Fable 5.2", "gemini-4-neon": "Gemini 4 Neon" };
+    return names[s.model] && !(catalog.missing && s.model === catalog.missing) ? { id: s.model, nativeId: s.model, name: names[s.model], harness: s.provider } : null;
+  },
   reviewerModelOptions: (provider: string) => (provider === "claude" ? [{ value: "claude-opus-5-5", label: "Opus 5.5" }, { value: "claude-fable-5-2", label: "Fable 5.2" }] : []),
 }));
 // One account for Gemini, out of room until a known time: its seat says so in muted words.
@@ -78,6 +83,7 @@ beforeEach(() => {
   link.set.mockReset();
   link.set.mockImplementation(async () => null);
   keyRights.write = true;
+  catalog.missing = null;
 });
 afterEach(cleanup);
 
@@ -105,8 +111,8 @@ describe("Settings → Reviews: his kinds of review", () => {
     const dialog = await openKind("Council");
     // Gemini is limited: muted words in its own row, not a warning.
     expect(within(dialog).getByText("Limited until 6:10 PM, skipped until then")).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("switch", { name: "Gemini reviews" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Remove Astra" }));
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Gemini 4 Neon reviews" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove GPT-6.3 Astra" }));
     // Muse moves first with the keyboard.
     const muse = dialog.querySelector('[data-seat="muse:muse-wonder-full-1.0"]') as HTMLElement;
     fireEvent.keyDown(muse, { key: "ArrowUp", altKey: true });
@@ -135,7 +141,7 @@ describe("Settings → Reviews: his kinds of review", () => {
   it("will not save a kind with no reviewer on, and says why", async () => {
     await draw();
     const dialog = await openKind("Screens");
-    fireEvent.click(within(dialog).getByRole("switch", { name: "Opus reviews" }));
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Opus 5.5 reviews" }));
     expect(within(dialog).getByText("Screens needs a reviewer that is on")).toBeTruthy();
     expect((within(dialog).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -146,7 +152,7 @@ describe("Settings → Reviews: his kinds of review", () => {
     });
     await draw();
     const dialog = await openKind("Screens");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Remove Opus" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove Opus 5.5" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Add a reviewer" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Fable 5.2" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -176,7 +182,7 @@ describe("Settings → Reviews: his kinds of review", () => {
     fireEvent.click(within(dialog).getByRole("combobox", { name: "Place" }));
     await pick("settings-2");
     // A project follows its workspace: docs reads Screens above it.
-    expect(within(dialog).getByRole("combobox", { name: "settings-2: Docs" }).textContent).toContain("Same as above (Screens)");
+    expect(within(dialog).getByRole("combobox", { name: "settings-2: Docs" }).textContent).toContain("Same as temp-code (Screens)");
     fireEvent.click(within(dialog).getByRole("combobox", { name: "settings-2: Plumbing" }));
     await pick("Screens");
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -216,5 +222,46 @@ describe("Settings → Reviews: a window that may not change the kinds", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await act(async () => {});
     expect(within(screen.getByRole("dialog")).getByText("Kinds of review are kept on The box, which is offline.")).toBeTruthy();
+  });
+});
+
+describe("Settings → Reviews: a kind's dialog by keyboard and by eye", () => {
+  it("names a reviewer that will not read, and why", async () => {
+    catalog.missing = "muse-wonder-full-1.0";
+    await draw();
+    const dialog = await openKind("Council");
+    expect(dialog.querySelector('[data-seat="muse:muse-wonder-full-1.0"]')!.textContent).toMatch(/Not on this (Mac|PC|computer), skipped there/);
+    expect(within(dialog).getByText("Limited until 6:10 PM, skipped until then")).toBeTruthy();
+    // A reviewer that reads has no line under its name.
+    expect(dialog.querySelector('[data-seat="claude:claude-opus-5-5"]')!.textContent).not.toMatch(/skipped|Limited|Not on/);
+  });
+
+  it("keeps the keyboard in the list after Remove, says what moved, and sets a reviewer's effort", async () => {
+    await draw();
+    const dialog = await openKind("Council");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove GPT-6.3 Astra" }));
+    await act(async () => {});
+    expect(document.activeElement?.getAttribute("data-seat")).toBe("muse:muse-wonder-full-1.0");
+    expect(dialog.querySelector("[aria-live=polite]")!.textContent).toBe("GPT-6.3 Astra removed");
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp", altKey: true });
+    await act(async () => {});
+    expect(dialog.querySelector("[aria-live=polite]")!.textContent).toBe("Muse Wonder Full, 1 of 3");
+    fireEvent.click(within(dialog).getByRole("combobox", { name: "Opus 5.5 effort" }));
+    await pick("Max");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await act(async () => {});
+    expect(saved().recipes[0]!.seats.map((s) => [s.model, s.effort])).toEqual([
+      ["muse-wonder-full-1.0", "high"],
+      ["claude-opus-5-5", "max"],
+      ["gemini-4-neon", "high"],
+    ]);
+  });
+
+  it("opens a new kind with its name chosen, to type over", async () => {
+    await draw();
+    fireEvent.click(screen.getByRole("button", { name: "New kind…" }));
+    await act(async () => {});
+    const name = within(screen.getByRole("dialog")).getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+    expect([name.selectionStart, name.selectionEnd]).toEqual([0, "New kind".length]);
   });
 });

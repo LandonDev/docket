@@ -22,10 +22,11 @@ import { RecipeDialog, seatsLine } from "./RecipeDialog";
 /** Each kind of work's row, in the order they are drawn. */
 type Tabled = (typeof TABLED_KINDS)[number];
 const WORK_ROW: Record<Tabled, string> = { screens: "reviews.work.screens", plumbing: "reviews.work.plumbing", security: "reviews.work.security", plan: "reviews.work.plan", docs: "reviews.work.docs" };
-const WORK_LINE: Partial<Record<Tabled, string>> = {
+const WORK_LINE: Record<Tabled, string> = {
   screens: "A change to the app's windows or the phone",
   plumbing: "Any other change",
   security: "When a thread or master asks for one",
+  plan: "A plan file",
   docs: "A change to docs alone",
 };
 
@@ -59,7 +60,7 @@ export function ReviewKinds({ environmentId, blocked: pageBlocked, readOnly: pag
           <PageRowsSkeleton rows={[{ description: true, control: "none" }, { description: true, control: "none" }]} />
         </SettingSection>
         <SettingSection of="reviews.work.screens">
-          <PageRowsSkeleton rows={[{ description: true }, { description: true }, { description: true }, {}, { description: true }, { description: true, control: "none" }]} />
+          <PageRowsSkeleton rows={[{ description: true }, { description: true }, { description: true }, { description: true }, { description: true }, { description: true, control: "none" }]} />
         </SettingSection>
       </>
     );
@@ -196,7 +197,12 @@ function PlacesBody({ book, places, readOnly, onSave, onClose, pending, setPendi
   const own = tableOf(draft, place.place);
   const changed = JSON.stringify(draft) !== JSON.stringify(book);
   const recipes = draft.recipes.map((r) => ({ value: r.id, label: r.name }));
-  const above = (kind: Tabled) => recipeFor(withDefault(draft, place.place, kind, null), { kind, ...(place.place.scope === "project" ? { project: place.place.linkId, workspace: place.workspace } : { workspace: place.place.linkId }) }).recipe.name;
+  // What a kind of work follows while this place sets none: its workspace's own kind for a project, else everywhere's.
+  const follows = (kind: Tabled): string => {
+    const { recipe, from } = recipeFor(withDefault(draft, place.place, kind, null), { kind, ...(place.place.scope === "project" ? { project: place.place.linkId, workspace: place.workspace } : { workspace: place.place.linkId }) });
+    const whose = from === "workspace" ? (places.find((p) => p.place.scope === "workspace" && p.place.linkId === place.workspace)?.name ?? "its workspace") : "everywhere";
+    return `Same as ${whose} (${recipe.name})`;
+  };
   const save = async (): Promise<void> => {
     setPending(true);
     setError(null);
@@ -227,7 +233,7 @@ function PlacesBody({ book, places, readOnly, onSave, onClose, pending, setPendi
               label={`${place.name}: ${settingEntry(WORK_ROW[kind]).title}`}
               disabled={readOnly || pending}
               value={own[kind] ?? FOLLOW}
-              options={[{ value: FOLLOW, label: `Same as above (${above(kind)})` }, ...recipes]}
+              options={[{ value: FOLLOW, label: follows(kind) }, ...recipes]}
               onChange={(v) => setDraft(withDefault(draft, place.place, kind, v === FOLLOW ? null : v))}
             />
           </PageRow>
