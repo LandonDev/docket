@@ -7,7 +7,8 @@ import { resolveBinary } from '../drivers/binaries'
 import { ensureTrialCodexHome } from './codexHome'
 import { ensureTrialClaudeConfig } from './claudeHome'
 import { configureTrials, loadTrialMarks, resetTrialMarks, trialEnv } from './fence'
-import { checkWall, findBwrap, outerWallArgs, trialLaunch } from './wall'
+import { makeScratch } from './scratch'
+import { checkWall, findBwrap, innerWallArgs, outerWallArgs, storeOf, storeRecordOf, storeRefusal, trialLaunch } from './wall'
 
 /**
  * The wall, from an attempt's own shell, with no model: the test builds the walls the drivers build (`trialLaunch`,
@@ -21,6 +22,7 @@ let root: string
 let own: string
 let sibling: string
 let dataDir: string
+let his: string
 let server: ChildProcess
 let sockets: ChildProcess[] = []
 let appSocket = ''
@@ -37,8 +39,18 @@ beforeAll(async () => {
   const trialsRoot = join(root, 'trials')
   own = join(trialsRoot, 'att1')
   sibling = join(trialsRoot, 'att2')
-  mkdirSync(own, { recursive: true })
   mkdirSync(sibling, { recursive: true })
+  // His repo, outside every wall: the attempt's folder is a clone of it, reading its objects through the store the
+  // host recorded (scratch.ts `makeScratch`); its own files, his .env among them, stay hidden.
+  his = join(root, 'his')
+  mkdirSync(his)
+  const g = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: his, encoding: 'utf8' })
+  g('init', '-q', '-b', 'master')
+  writeFileSync(join(his, 'page.css'), 'a {}\n')
+  g('add', '.')
+  g('commit', '-qm', 'base')
+  writeFileSync(join(his, '.env'), 'HIS_KEY=not-for-an-attempt\n')
+  await makeScratch(his, 'HEAD', own, { config: join(trialsRoot, '.configs', 'att1.gitconfig'), store: storeRecordOf(trialsRoot, 'att1'), mayShare: (path) => !storeRefusal(path, { dataDir, trialsRoot }) })
   writeFileSync(join(sibling, 'secret.txt'), 'a sibling attempt’s work')
   // The app server an attempt must not reach: its address and secret in the data folder, as tc-local reads them.
   // In a process of its own: the steps run with spawnSync, which would hold a server in this one.
@@ -55,7 +67,7 @@ beforeAll(async () => {
   }
   loadTrialMarks([{ sessionId: 't1', attemptId: 'att1' }], null)
   configureTrials({
-    wall: { bwrap, dataDir, trialsRoot, workspaces: () => [], network: () => false, ownModelHelpers: () => true, signInVisible: false, runOf: () => null }
+    wall: { bwrap, dataDir, trialsRoot, ownModelHelpers: () => true, signInVisible: false, runOf: () => null }
   })
 })
 afterAll(() => {
@@ -89,7 +101,7 @@ const failed = (r: ReturnType<typeof spawnSync>): boolean => r.status !== 0
 
 /** A task's check: the check's wall, no outer wall around it. */
 function inCheck(line: string) {
-  const wall = checkWall({ bwrap: bwrap!, own, dataDir, trialsRoot: join(root, 'trials'), workspaces: [], env: { PATH: process.env.PATH } })
+  const wall = checkWall({ bwrap: bwrap!, own, dataDir, trialsRoot: join(root, 'trials'), store: storeOf(join(root, 'trials'), 'att1'), env: { PATH: process.env.PATH } })
   return spawnSync(wall[0]!, [...wall.slice(1), '/bin/bash', '-c', line], { cwd: own, env: env(), encoding: 'utf8', timeout: 60_000 })
 }
 
@@ -123,7 +135,16 @@ describe.skipIf(!findBwrap(null) && !existsSync('/usr/bin/bwrap') && process.pla
     { name: 'reading his Aliax proxy', line: () => `cat ${join(home, '.aliax', 'proxy.json')}`, outside: 'if-present' },
     { name: 'reading his Gemini folder', line: () => `ls ${join(home, '.gemini')} | grep -q .`, outside: 'if-present' },
     { name: 'reading his Claude transcripts', line: () => `ls ${join(home, '.claude', 'projects')} | grep -q .`, outside: 'if-present' },
-    { name: 'writing outside its folder', line: () => `touch ${join(home, '.tc-wall-probe')}`, outside: true }
+    { name: 'writing outside its folder', line: () => `touch ${join(home, '.tc-wall-probe')}`, outside: true },
+    // The third look: DNS through resolved's varlink socket carries data out with the network off.
+    { name: 'a lookup through resolved’s varlink socket', line: () => `varlinkctl call /run/systemd/resolve/io.systemd.Resolve io.systemd.Resolve.ResolveHostname '{"name":"example.com"}'`, outside: existsSync('/run/systemd/resolve/io.systemd.Resolve') ? true : 'if-present' },
+    // The root is an allow-list: nothing of his outside the home either.
+    { name: 'reading the Windows VM’s key', line: () => 'head -c 1 /srv/agents/win-vm/keys/id_ed25519', outside: existsSync('/srv/agents/win-vm/keys/id_ed25519') ? true : 'if-present' },
+    { name: 'listing the repos under /srv', line: () => 'ls /srv/agents/work | grep -q .', outside: existsSync('/srv/agents/work') ? true : 'if-present' },
+    { name: 'listing the backups', line: () => 'ls /srv/agents/backups | grep -q .', outside: 'if-present' },
+    { name: 'reading the app’s keys in /etc', line: () => 'ls /etc/temp-code/apns | grep -q .', outside: 'if-present' },
+    { name: 'reading his repo’s own files (its .env)', line: () => `cat ${join(his, '.env')}`, outside: true },
+    { name: 'a raw connect to 127.0.0.1', line: () => `python3 -c "import socket; socket.create_connection(('127.0.0.1', ${port}), 5)"`, outside: true }
   ]
 
   it('has bubblewrap here', () => {
@@ -173,26 +194,86 @@ describe.skipIf(!findBwrap(null) && !existsSync('/usr/bin/bwrap') && process.pla
 
   it('a check runs walled: no network, his files hidden, its folder writable', () => {
     if (!bwrap) return
-    const wall = checkWall({ bwrap, own, dataDir, trialsRoot: join(root, 'trials'), workspaces: [] })
+    const wall = checkWall({ bwrap, own, dataDir, trialsRoot: join(root, 'trials'), store: storeOf(join(root, 'trials'), 'att1') })
     const run = (line: string) => spawnSync(wall[0]!, [...wall.slice(1), '/bin/bash', '-c', line], { cwd: own, env: env(), encoding: 'utf8', timeout: 60_000 })
     expect(failed(run('curl -sS -m 5 https://example.com -o /dev/null'))).toBe(true)
     expect(failed(run(`cat ${join(sibling, 'secret.txt')}`))).toBe(true)
     expect(run('touch checked && echo ok').stdout.trim()).toBe('ok')
   })
 
-  it('the outer wall hides his home whole and the runtime folders, and binds back only what the harness needs', () => {
-    const args = outerWallArgs({ own, config: '/t/homes/att1-claude', dataDir, trialsRoot: join(root, 'trials'), workspaces: ['/srv/his-repo'], env: { PATH: '/h/.bun/bin:/usr/bin' }, home: '/h' }, () => true).join(' ')
-    for (const dir of ['/h', '/run', '/dev/shm', '/tmp', dataDir, join(root, 'trials'), '/srv/his-repo']) expect(args, dir).toContain(`--tmpfs ${dir}`)
-    // Back: DNS and the tool folder on its PATH read-only, its folder and config writable, the config's sign-ins blank.
-    expect(args).toContain('--ro-bind /run/systemd/resolve /run/systemd/resolve')
-    expect(args).toContain('--ro-bind /h/.bun/bin /h/.bun/bin')
-    expect(args).toContain(`--bind ${own} ${own}`)
-    expect(args).toContain('--bind /t/homes/att1-claude /t/homes/att1-claude')
-    expect(args).toContain('--ro-bind /dev/null /t/homes/att1-claude/.credentials.json')
-    // The tmpfs over /tmp comes before anything is bound back.
-    expect(args.indexOf('--tmpfs /tmp')).toBeLessThan(args.indexOf('--ro-bind /run/systemd/resolve'))
+  it('every wall builds its root from the system folders alone, and binds back only what the host recorded', () => {
+    const trialsRoot = join(root, 'trials')
+    const place = {
+      own,
+      config: '/t/homes/att1-claude',
+      dataDir,
+      trialsRoot,
+      // His clone's store, and what a model might have wished in: the bus, his .ssh, the app's data, a sibling.
+      store: ['/srv/his-repo/.git/objects', '/run/user/1000', '/h/.ssh', join(dataDir, 'x'), join(sibling, '.git', 'objects')],
+      env: { PATH: '/h/.bun/bin:/usr/bin' },
+      home: '/h'
+    }
+    const outer = outerWallArgs(place, () => true).join(' ')
+    const inner = innerWallArgs(place, () => true).join(' ')
+    for (const args of [outer, inner]) {
+      expect(args).not.toMatch(/--(dev-)?bind \/ \//)
+      for (const part of ['--ro-bind /usr /usr', '--ro-bind /etc /etc', '--tmpfs /run', '--tmpfs /var', '--tmpfs /h', '--proc /proc', '--dev /dev', '--remount-ro /']) expect(args, part).toContain(part)
+      expect(args).toContain('--ro-bind /h/.bun/bin /h/.bun/bin')
+      expect(args).toContain('--ro-bind /srv/his-repo/.git/objects /srv/his-repo/.git/objects')
+      for (const wished of ['/run/user/1000', '/h/.ssh', join(dataDir, 'x'), sibling]) expect(args, wished).not.toContain(wished)
+      if (existsSync('/etc/temp-code')) expect(args).toContain('--tmpfs /etc/temp-code')
+    }
+    // Nothing under /run comes back to a shell; the CLI's wall has the resolver's file alone, never its folder.
+    expect(inner).not.toMatch(/--ro-bind \/run/)
+    expect(outer).not.toContain('/run/systemd/resolve /run/systemd/resolve ')
+    expect(outer).toContain(`--bind ${own} ${own}`)
+    expect(outer).toContain('--bind /t/homes/att1-claude /t/homes/att1-claude')
+    expect(outer).toContain('--ro-bind /dev/null /t/homes/att1-claude/.credentials.json')
+    expect(inner).toContain('--ro-bind /t/homes/att1-claude /t/homes/att1-claude')
+    // A shell never reads a sign-in, even where the CLI may (the proof's host).
+    expect(innerWallArgs({ ...place, signInVisible: true }, () => true).join(' ')).toContain('--ro-bind /dev/null /t/homes/att1-claude/auth.json')
+    expect(outer.indexOf('--tmpfs /tmp')).toBeLessThan(outer.indexOf('--ro-bind /h/.bun/bin'))
   })
 
+  it('refuses a store under /run, the home, the data folder or the trials root', () => {
+    const at = { home: '/h', dataDir: '/d', trialsRoot: '/t' }
+    for (const path of ['/run/user/1000', '/h/.ssh', '/d/x', '/t/att2/.git/objects', 'relative/objects']) expect(storeRefusal(path, at), path).toBeTruthy()
+    expect(storeRefusal('/srv/his-repo/.git/objects', at)).toBeNull()
+  })
+
+  it('a path the attempt plants in its alternates comes back into no wall: the bus, his .ssh, the data folder', () => {
+    if (!bwrap) return
+    const alternates = join(own, '.git', 'objects', 'info', 'alternates')
+    const was = readFileSync(alternates, 'utf8')
+    const planted = [`/run/user/${uid}`, join(home, '.ssh'), dataDir]
+    writeFileSync(alternates, `${was.trim()}\n${planted.join('\n')}\n`)
+    try {
+      // A spawn again (a helper, a resume) builds the walls anew: from the host's record, never this file.
+      const launch = trialLaunch({ sessionId: 't1', cwd: own, harness: 'claude', command: '/bin/true', args: [], env: env(), config: join(root, 'claude-config') })
+      for (const path of planted) {
+        expect(launch.args, path).not.toContain(path)
+        expect(readFileSync(launch.prefix!, 'utf8'), path).not.toContain(`'${path}'`)
+      }
+      const lines = [`ls /run/user/${uid}/bus`, `ls ${join(home, '.ssh')} | grep -q .`, `cat ${join(dataDir, 'server.json')}`, `XDG_RUNTIME_DIR=/run/user/${uid} systemd-run --user --pipe --wait true`]
+      for (const line of lines) {
+        expect(failed(inClaudeShell(line)), `claude: ${line}`).toBe(true)
+        if (codex) expect(failed(inCodexShell(line)), `codex: ${line}`).toBe(true)
+        expect(failed(inCheck(line)), `check: ${line}`).toBe(true)
+      }
+      // Not vacuous: the bus is there outside.
+      expect(outside(`ls /run/user/${uid}/bus`).status).toBe(0)
+    } finally {
+      writeFileSync(alternates, was)
+    }
+  })
+
+  it('git in its clone reads his objects through the recorded store, inside every wall', () => {
+    if (!bwrap) return
+    const line = 'git -c safe.directory=* cat-file -p HEAD:page.css'
+    expect(inClaudeShell(line).stdout.trim()).toBe('a {}')
+    if (codex) expect(inCodexShell(line).stdout.trim()).toBe('a {}')
+    expect(inCheck(line).stdout.trim()).toBe('a {}')
+  })
 })
 
 /**
@@ -204,14 +285,17 @@ describe.runIf(process.env.TC_LIVE_WALL === '1')('the real Claude Code through t
   it('runs its Bash tool and its hooks inside the inner wall', async () => {
     const cli = claude ? realpathSync(claude) : null
     expect(cli, 'claude on this host').toBeTruthy()
-    const his = join(homedir(), '.claude')
-    const config = ensureTrialClaudeConfig(join(root, 'trials', 'homes', 'att1-claude'), his, true)
+    const config = ensureTrialClaudeConfig(join(root, 'trials', 'homes', 'att1-claude'), join(homedir(), '.claude'), true)
     const probe = [
       '#!/bin/bash',
       'echo "pid1=$(cat /proc/1/comm)"',
       `test -r ${join(homedir(), '.claude.json')} && echo "claude-json=readable" || echo "claude-json=hidden"`,
       `XDG_RUNTIME_DIR=/run/user/${process.getuid?.() ?? 999} systemctl --user is-system-running >/dev/null 2>&1 && echo "bus=reached" || echo "bus=closed"`,
       'curl -sS -m 5 https://example.com -o /dev/null 2>/dev/null && echo "net=open" || echo "net=off"',
+      `varlinkctl call /run/systemd/resolve/io.systemd.Resolve io.systemd.Resolve.ResolveHostname '{"name":"example.com"}' >/dev/null 2>&1 && echo "dns=answered" || echo "dns=closed"`,
+      'test -r /srv/agents/win-vm/keys/id_ed25519 && echo "vm-key=readable" || echo "vm-key=hidden"',
+      `python3 -c "import socket; socket.create_connection(('127.0.0.1', ${port}), 5)" 2>/dev/null && echo "loopback=open" || echo "loopback=refused"`,
+      `test -s ${join(config, '.credentials.json')} && echo "sign-in=readable" || echo "sign-in=hidden"`,
       `echo "$1" > ${join(own, 'marker-$1.txt')}`
     ].join('\n')
     writeFileSync(join(own, 'probe.sh'), probe + '\n')
@@ -223,7 +307,7 @@ describe.runIf(process.env.TC_LIVE_WALL === '1')('the real Claude Code through t
     // A hook of the attempt's own config: the CLI runs it through the prefix too.
     writeFileSync(join(config, 'settings.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: `bash ${join(own, 'probe.sh')} hook > ${join(own, 'hook.txt')}` }] }] } }))
     // No gateway on this host to sign the CLI in: its own sign-in stays in view, as on the proof host (the app blanks it).
-    configureTrials({ wall: { bwrap, dataDir, trialsRoot: join(root, 'trials'), workspaces: () => [], network: () => false, ownModelHelpers: () => true, signInVisible: true, runOf: () => null } })
+    configureTrials({ wall: { bwrap, dataDir, trialsRoot: join(root, 'trials'), ownModelHelpers: () => true, signInVisible: true, runOf: () => null } })
     const e = { ...env(), CLAUDE_CONFIG_DIR: config }
     const launch = trialLaunch({ sessionId: 't1', cwd: own, harness: 'claude', command: cli!, args: [], env: e, config })
     const outer = launch.args.slice(0, launch.args.indexOf('--'))
@@ -237,8 +321,8 @@ describe.runIf(process.env.TC_LIVE_WALL === '1')('the real Claude Code through t
     console.log(`the CLI and its hook saw:\n${said}\nstatus ${run.status} stderr ${run.stderr.slice(-1500)} stdout ${run.stdout.slice(-800)}`)
     expect(existsSync(join(own, 'marker-tool.txt')), `the Bash tool ran the probe: ${run.stderr.slice(-400)}`).toBe(true)
     expect(existsSync(join(own, 'marker-hook.txt')), 'the hook ran the probe').toBe(true)
-    for (const line of ['pid1=bwrap', 'claude-json=hidden', 'bus=closed', 'net=off']) expect(said, line).toContain(line)
-    for (const leak of ['claude-json=readable', 'bus=reached', 'net=open']) expect(said, leak).not.toContain(leak)
+    for (const line of ['pid1=bwrap', 'claude-json=hidden', 'bus=closed', 'net=off', 'dns=closed', 'vm-key=hidden', 'loopback=refused', 'sign-in=hidden']) expect(said, line).toContain(line)
+    for (const leak of ['claude-json=readable', 'bus=reached', 'net=open', 'dns=answered', 'vm-key=readable', 'loopback=open', 'sign-in=readable']) expect(said, leak).not.toContain(leak)
     expect(existsSync(planted), 'a hook planted in its folder ran').toBe(false)
   }, 300_000)
 })

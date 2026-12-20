@@ -22,8 +22,8 @@ import {
 } from '@shared/modelTests'
 import type { RunAnswer, RunHold } from '@shared/contract-modelTests'
 import { capture } from './capture'
-import { isTrial, setupEnv, trialEnv, trialProviderRefusal, trialWall, wallRefusal, type WallHost } from './fence'
-import { checkWall, dropAttemptTraces } from './wall'
+import { isTrial, NO_NETWORK_YET, setupEnv, trialEnv, trialProviderRefusal, trialWall, wallRefusal, type WallHost } from './fence'
+import { checkWall, dropAttemptTraces, storeOf, storeRecordOf, storeRefusal } from './wall'
 import { sealLetters } from './judge'
 import { dropScratch, emptyConfigOf, makeScratch, runSetup, scratchRootOf } from './scratch'
 import type { TestStore } from './store'
@@ -139,6 +139,7 @@ export class Runner {
       if (!task) throw new RunRefused(`no task ${id}`)
       const problem = taskProblem(task)
       if (problem) throw new RunRefused(`${task.title}: ${problem}`)
+      if (task.network) throw new RunRefused(`${task.title}: ${NO_NETWORK_YET}. Turn off Allow network; its setup command may still fetch.`)
       return task
     })
     for (const task of tasks) for (const seat of task.lineup ?? input.lineup) {
@@ -287,10 +288,10 @@ export class Runner {
     return join(scratchRootOf(this.deps.dataDir), '.configs', `${attemptId}.gitconfig`)
   }
 
-  private checkWallFor(own: string): string[] | null {
+  private checkWallFor(own: string, attemptId: string): string[] | null {
     const host = trialWall()
     if (!host?.bwrap) return null
-    return checkWall({ bwrap: host.bwrap, own, dataDir: host.dataDir, trialsRoot: host.trialsRoot, workspaces: host.workspaces() })
+    return checkWall({ bwrap: host.bwrap, own, dataDir: host.dataDir, trialsRoot: host.trialsRoot, store: storeOf(host.trialsRoot, attemptId) })
   }
 
   outOf(runId: string, attemptId: string): string {
@@ -320,7 +321,12 @@ export class Runner {
     let base: string | null = null
     try {
       if (task.start.kind === 'repo') {
-        base = await makeScratch(task.start.repo, task.start.commit, dir, this.keptConfigOf(attempt.id))
+        const root = scratchRootOf(this.deps.dataDir)
+        base = await makeScratch(task.start.repo, task.start.commit, dir, {
+          config: this.keptConfigOf(attempt.id),
+          store: storeRecordOf(root, attempt.id),
+          mayShare: (path) => !storeRefusal(path, { dataDir: this.deps.dataDir, trialsRoot: root })
+        })
         if (task.setup) {
           const setup = await runSetup(dir, task.setup, setupEnv(await this.deps.hostEnv(), task.setupKeys ?? [], emptyConfigOf(scratchRootOf(this.deps.dataDir))))
           if (setup.exit !== 0) throw new Error(`its setup command ended ${setup.exit ?? 'cut'}: ${setup.tail.split('\n').filter(Boolean).pop() ?? ''}`)
@@ -458,8 +464,9 @@ export class Runner {
         endedAt,
         stoppedItself,
         checkEnv: trialEnv(await this.deps.hostEnv(), emptyConfigOf(scratchRootOf(this.deps.dataDir))),
-        checkWall: attempt.scratch ? this.checkWallFor(attempt.scratch) : null,
-        keptConfig: task.start.kind === 'repo' ? this.keptConfigOf(attempt.id) : null
+        checkWall: attempt.scratch ? this.checkWallFor(attempt.scratch, attempt.id) : null,
+        keptConfig: task.start.kind === 'repo' ? this.keptConfigOf(attempt.id) : null,
+        keptStore: storeOf(scratchRootOf(this.deps.dataDir), attempt.id)
       })
       if (attempt.scratch) dropScratch(attempt.scratch)
       const failed = meta?.status === 'error'
@@ -541,17 +548,11 @@ export class Runner {
 }
 
 /** What the wall reads of this host and of his tasks and runs (fence.ts `WallHost`), from the store. */
-export function trialWallHost(store: TestStore, o: { bwrap: string | null; dataDir: string; workspaces(): string[]; signInVisible?: boolean }): WallHost {
-  const taskOf = (attemptId: string): TestTask | null => {
-    const a = store.attempt(attemptId)
-    return a ? store.task(a.taskId) : null
-  }
+export function trialWallHost(store: TestStore, o: { bwrap: string | null; dataDir: string; signInVisible?: boolean }): WallHost {
   return {
     bwrap: o.bwrap,
     dataDir: o.dataDir,
     trialsRoot: scratchRootOf(o.dataDir),
-    workspaces: o.workspaces,
-    network: (attemptId) => taskOf(attemptId)?.network === true,
     ownModelHelpers: (attemptId) => {
       const a = store.attempt(attemptId)
       return a ? store.run(a.runId)?.settings.ownModelHelpers !== false : true

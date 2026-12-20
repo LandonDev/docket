@@ -187,7 +187,7 @@ describe('a model-test thread never jams the box', () => {
     const { trialHolds } = await import('./fence')
     loadTrialMarks([{ sessionId: 'root', attemptId: 'a1' }, { sessionId: 'helper', attemptId: 'a1' }], null)
     let run = { yields: true, helpers: 1 }
-    configureTrials({ wall: { bwrap: '/x', dataDir: '/d', trialsRoot: '/t', workspaces: () => [], network: () => false, ownModelHelpers: () => true, signInVisible: false, runOf: () => run } })
+    configureTrials({ wall: { bwrap: '/x', dataDir: '/d', trialsRoot: '/t', ownModelHelpers: () => true, signInVisible: false, runOf: () => run } })
     const ok = { realQueued: 0, free: 5, memoryLow: false, liveHelpers: () => 0 }
     expect(trialHolds('root', ok)).toBe(false)
     expect(trialHolds('root', { ...ok, memoryLow: true })).toBe(true)

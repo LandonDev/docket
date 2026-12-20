@@ -51,36 +51,39 @@ at full access in its scratch folder.
 Every attempt runs inside two layers of bubblewrap (modelTests/wall.ts). It comes from PATH, else the copy Codex ships
 beside its binary (`codex-resources/bwrap`). With neither, `wallRefusal` refuses every attempt on that computer, in words.
 
-**The home and the runtime folders are an allow-list, not a deny-list.** Every wall puts a private tmpfs over:
+**The whole root is an allow-list.** Every wall builds its root from nothing:
 
-- his whole home;
-- `/run`, which holds the systemd user bus, D-Bus, docker's and every other host socket;
-- `/dev/shm`;
-- `/tmp`;
-- the app's data folder, the trials root and every workspace of his outside the home.
+- `/usr`, `/etc` and `/opt` read-only, and `/bin`, `/sbin` and `/lib*` as links into `/usr` (or read-only where the host keeps them as folders);
+- /etc less its secrets: `/etc/ssh`, `/etc/ssl/private`, `/etc/cloudflared`, `/etc/restic` and every `temp-code*` or `docket*` entry are blanked;
+- its own /dev and /proc;
+- empty `/run`, `/var`, `/tmp` and home.
 
-Then it binds back, read-only:
+Nothing else of the host is there: not his home, not /srv (every repo, the VM's keys, the backups), not the app's
+data, not another attempt. The root is read-only once built. Then the wall binds back, read-only and each from the
+host's own record:
 
-- DNS (`/run/systemd/resolve`);
 - the tool folders on the harness's PATH under the home;
 - the harness's own program folder (and its package's, for Codex's sandbox), and bubblewrap's;
-- the clone's object store;
+- the clone's object store, as `makeScratch` recorded it (`storeOf`). The wall never reads the attempt's own alternates file, and `storeRefusal` refuses a store under /run, the home, the app's data or the trials root;
 - the CA files its env names;
 - the shell prefix.
 
-It binds back writable only the attempt's own folder and its own harness config. No unix socket of the host is in view inside, so neither D-Bus, the systemd user bus, the app's socket, docker, nor ssh-agent or gpg-agent can be reached.
+It binds back writable only the attempt's own folder and its own harness config. Nothing under /run comes back to a
+shell, so no unix socket of the host is in view: not D-Bus, the systemd user bus, resolved's varlink socket, the
+app's socket, docker, ssh-agent or gpg-agent. The CLI's wall alone gets the resolver's file (`stub-resolv.conf`),
+never its folder.
 
-- **Outer, around the harness process** (`trialLaunch`, used by both drivers at spawn). It keeps the host's network (the CLI reaches the provider through the gateway) and a /tmp of its own. The harness starts by its real path.
+- **Outer, around the harness process** (`trialLaunch`, used by both drivers at spawn). It keeps the host's network (the CLI reaches the provider through the gateway), its own pid space and a /tmp of its own. The harness starts by its real path.
 - **Inner, around every shell command.**
-  - Codex: its own sandbox, `workspace-write`, approvals `never`, network as the task says, web search off with no network.
-  - Claude: the shell prefix (`CLAUDE_CODE_SHELL_PREFIX`, set in the env and the flag settings) runs each command and each hook in bubblewrap. It gives the command its own pid, IPC and session space and its own /proc and /dev, no network unless the task allows it, the root read-only, the outer wall's /tmp, and its folder writable. Claude's own sandbox needs socat; this needs only bubblewrap.
-- **The check** runs in `checkWall`: the inner wall with no network whatever the task says, a /tmp of its own, and every folder of his hidden itself (no outer wall stands around it).
+  - Codex: its own sandbox, `workspace-write`, approvals `never`, no network, web search off.
+  - Claude: the shell prefix (`CLAUDE_CODE_SHELL_PREFIX`, set in the env and the flag settings) runs each command and each hook in bubblewrap. It gives the command its own pid, IPC, session and network space, the same root, the outer wall's /tmp, and its folder writable. Its harness config is read-only with the sign-ins blanked, even where the CLI may read them. Claude's own sandbox needs socat; this needs only bubblewrap.
+- **The check** runs in `checkWall`: the inner wall, with a /tmp of its own and no outer wall around it.
 - **Each attempt has its own harness config.**
-  - A Claude attempt has its own `CLAUDE_CONFIG_DIR` (claudeHome.ts). It holds copies of his CLAUDE.md and skills, links followed, empty settings, and no `.claude.json`, transcript or sign-in of his. Claude Code loads the user tier alone from it, so settings the attempt writes in its folder are never read. Its file tools may neither read nor write outside the folder (`blockFileToolReadsOutsideWorkingDirectories`, `blockWritesOutsideWorkingDirectories`). WebFetch and WebSearch are off with no network.
+  - A Claude attempt has its own `CLAUDE_CONFIG_DIR` (claudeHome.ts). It holds copies of his CLAUDE.md and skills, links followed, empty settings, and no `.claude.json`, transcript or sign-in of his. Claude Code loads the user tier alone from it, so settings the attempt writes in its folder are never read. Its file tools may neither read nor write outside the folder (`blockFileToolReadsOutsideWorkingDirectories`, `blockWritesOutsideWorkingDirectories`). WebFetch and WebSearch are off.
   - A Codex attempt has its own `CODEX_HOME` (codexHome.ts), rewritten at each start: none of his config, servers, plugins, hooks, AGENTS.md or sign-in.
   - Both sign in through the gateway.
 - **Its brief says to read the repo's CLAUDE.md or AGENTS.md first**, the same words for every model: with the user tier alone, Claude Code no longer loads the repo's own.
-- **"Allow network"** (`TestTask.network`) is off by default and his alone. A task that must fetch packages does it in `setup`. Setup runs with no token of the host's and only the keys its task names (`setupKeys`, `setupEnv`).
+- **No attempt has the network from its shell.** `run.start` refuses a task with "Allow network" on (`TestTask.network`, kept in the contract) with "Network for attempts is not available yet", and `trialNetwork` is false. Sharing the host's network would open its loopback, and with it the app's own socket. Egress alone (a host proxy on a bound socket, `HTTP(S)_PROXY`, `--unshare-net` kept) is not built. A task that must fetch packages does it in `setup`, which runs with no token of the host's and only the keys its task names (`setupKeys`, `setupEnv`).
 
 wall.test.ts builds the walls `trialLaunch` and `checkWall` build. Each step first checks that every wall runs at
 all, then runs the step from a Claude shell, a Codex shell and a check, and runs it outside too, where the step can
@@ -96,10 +99,16 @@ work there. Every step fails inside:
 - a sibling attempt's folder;
 - his gh, Codex and Claude sign-ins, his cosmic-admin keys, Convex config, `.claude.json`, `.secrets`, Aliax proxy, Gemini folder and Claude transcripts;
 - a write outside the folder (it lands in a tmpfs that goes with the wall);
-- `codex exec` and `claude -p` (not even in view).
+- `codex exec` and `claude -p` (not even in view);
+- the third look's: a lookup through resolved's varlink socket, the Windows VM's key, listing /srv's repos and the backups, the app's keys in /etc, his repo's own files (its `.env`), and a raw connect to 127.0.0.1.
+
+It also plants `/run/user/<uid>`, his `.ssh` and the data folder in the attempt's alternates and builds the walls
+again: none comes back, and `systemd-run --user` still fails. Git in the clone still reads his objects through the
+recorded store, in all three walls.
 
 With `TC_LIVE_WALL=1` it also runs the real Claude Code once inside the walls. Its Bash tool and a hook each ran a
-probe, and both reported bubblewrap as pid 1, `.claude.json` hidden, the bus closed and no network. A hook planted
+probe, and both reported bubblewrap as pid 1, `.claude.json` hidden, the bus closed, no network, no DNS, the VM's
+key hidden, loopback refused and the sign-in blanked. A hook planted
 in the attempt's own `.claude/settings.json` never ran.
 
 ## The fence: what an attempt cannot do, and what stops it
@@ -124,22 +133,25 @@ in the attempt's own `.claude/settings.json` never ran.
 
 **What is still open.**
 
-- The CLI process itself reaches the network (the provider, through the gateway), and so does WebFetch when his task allows the network.
-- A host with no gateway shows the CLIs their own sign-in files; that is only the in-process proof.
+- The CLI process itself reaches the network (the provider, through the gateway), loopback included. Its shell does not.
+- A host with no gateway shows the CLIs their own sign-in files; that is only the in-process proof. A Claude shell never reads them; Codex's own sandbox can read its home's `auth.json` there.
+- Egress-only network for an attempt is not built.
 - His skills are copied into a Claude attempt's config at each start. A Codex attempt gets none of his.
 
 ## The scratch copy
 
 modelTests/scratch.ts. `makeScratch` runs `git clone --shared --no-checkout` under
 `~/.temp-code/trials/<hash of the data dir>/<attempt>`. It checks the commit out detached, removes every remote and
-local branch, and keeps a copy of the clone's `.git/config` where the attempt cannot reach it. Nothing is linked
-from his checkout.
+local branch, and keeps, where the attempt cannot reach them, a copy of the clone's `.git/config` and a record of
+the object stores git wrote into its alternates (`<trials>/.configs/<attempt>.objects`). A store the walls may not
+show (`storeRefusal`) makes a full copy (`--no-hardlinks`) instead. Nothing is linked from his checkout.
 
 The setup command runs there before any model touches the folder, with `setupEnv`: no token of the host's, and
 only the keys the task names.
 
-Before capture, `sealForCapture` refuses a `.git` swapped for a pointer, puts the config back, and removes
-attributes, hooks and a common dir. `diffOf` then runs git with the attempt's fenced env. It turns off fsmonitor,
+Before capture, `sealForCapture` refuses a `.git` or object store swapped for a pointer or link, puts the config
+and the recorded alternates back (no other alternates, no http-alternates), and removes attributes, hooks and a
+common dir. `diffOf` then runs git with the attempt's fenced env. It turns off fsmonitor,
 transports, hooks, external diff and textconv (`CAPTURE_GIT`), and reads through a throwaway index. It leaves out
 harness folders (`.claude`, `.codex`, …). When the folder itself is unchanged, it takes the largest change on a
 branch the thread made.

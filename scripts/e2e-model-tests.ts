@@ -57,7 +57,7 @@ registry.hostName = () => 'e2e-model-tests'
 const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
 const bwrap = findBwrap(await resolveBinary('codex'))
 if (!bwrap) throw new Error('no bubblewrap here: attempts are refused, and so is this proof')
-configureTrials({ empty: emptyConfigOf(scratchRootOf(dataDir)), addons: () => [], wall: trialWallHost(tests, { bwrap, dataDir, workspaces: () => [repoRoot, join(root, 'his')], signInVisible: true }) })
+configureTrials({ empty: emptyConfigOf(scratchRootOf(dataDir)), addons: () => [], wall: trialWallHost(tests, { bwrap, dataDir, signInVisible: true }) })
 
 let failures = 0
 const check = (name: string, ok: boolean, detail = ''): void => {

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -106,7 +106,7 @@ describe('capture in a clone the model had', () => {
   it('runs nothing the model planted: fsmonitor, a clean filter, an external diff, a textconv, an include, a hook', async () => {
     const dir = join(root, 'scratch', 'hostile')
     const kept = join(root, 'kept', 'hostile.gitconfig')
-    await makeScratch(repo, first, dir, kept)
+    await makeScratch(repo, first, dir, { config: kept, store: join(root, 'kept', 'hostile.objects'), mayShare: () => true })
     const marks = join(root, 'marks')
     mkdirSync(marks)
     const touch = (n: string) => `touch ${join(marks, n)}`
@@ -134,10 +134,39 @@ describe('capture in a clone the model had', () => {
     execFileSync('git', ['reset', '-q'], { cwd: dir, env: { PATH: process.env.PATH, HOME: join(root, 'nohome'), GIT_CONFIG_NOSYSTEM: '1' }, stdio: 'ignore' })
     rmSync(marks, { recursive: true, force: true })
     mkdirSync(marks)
-    expect(sealForCapture(dir, kept)).toBeNull()
+    expect(sealForCapture(dir, kept, readFileSync(join(root, 'kept', 'hostile.objects'), 'utf8').split('\n'))).toBeNull()
     const d = await diffOf(dir, first, { PATH: process.env.PATH, HOME: join(root, 'nohome') })
     expect(d.patch).toContain('+changed')
     expect(readdirSync(marks)).toEqual([])
+  })
+
+  it('puts back the alternates the host recorded, and no other: capture reads only his clone’s store', async () => {
+    const dir = join(root, 'scratch', 'alt')
+    const kept = { config: join(root, 'kept', 'alt.gitconfig'), store: join(root, 'kept', 'alt.objects'), mayShare: () => true }
+    await makeScratch(repo, first, dir, kept)
+    const recorded = readFileSync(kept.store, 'utf8').split('\n').filter(Boolean)
+    expect(recorded).toEqual([realpathSync(join(repo, '.git', 'objects'))])
+    // The model points its alternates at a folder of his it wants git to read.
+    const alternates = join(dir, '.git', 'objects', 'info', 'alternates')
+    writeFileSync(alternates, `${join(root, 'elsewhere', 'objects')}\n/run/user/1000\n`)
+    writeFileSync(join(dir, '.git', 'objects', 'info', 'http-alternates'), 'http://127.0.0.1:1/objects\n')
+    expect(sealForCapture(dir, kept.config, recorded)).toBeNull()
+    expect(readFileSync(alternates, 'utf8').trim()).toBe(recorded[0])
+    expect(existsSync(join(dir, '.git', 'objects', 'info', 'http-alternates'))).toBe(false)
+    // The base's blob is in his store alone: the diff shows it, read through the record's alternates.
+    writeFileSync(join(dir, 'a.txt'), 'changed\n')
+    const d = await diffOf(dir, first, { PATH: process.env.PATH, HOME: join(root, 'nohome') })
+    expect(d.patch).toContain('-one')
+    expect(d.patch).toContain('+changed')
+  })
+
+  it('makes a full copy, with no alternates, when his store sits where a wall may not show it', async () => {
+    const dir = join(root, 'scratch', 'copy')
+    const kept = { config: join(root, 'kept', 'copy.gitconfig'), store: join(root, 'kept', 'copy.objects'), mayShare: () => false }
+    await makeScratch(repo, first, dir, kept)
+    expect(readFileSync(kept.store, 'utf8')).toBe('')
+    expect(existsSync(join(dir, '.git', 'objects', 'info', 'alternates'))).toBe(false)
+    expect(sh(dir, 'cat-file', '-t', first)).toBe('commit')
   })
 
   it('refuses a .git swapped for a pointer to another repo', async () => {

@@ -4227,19 +4227,17 @@ export async function startServer(
   registry.admission = admission
   // Model tests (docs/agents/model-tests.md): the runner on this host, and what an attempt's fence reads.
   const testsDataDir = options.dataDir ?? dirname(dbPath)
-  // The wall reads his workspaces at each spawn; bubblewrap is found once the codex binary is resolved, and until then
-  // no attempt starts (wallRefusal).
-  const trialWorkspaces = (): string[] => [...store.listWorkspaces().map((w) => w.path), ...store.listProjects().map((p) => p.cwd)].filter(Boolean)
+  // Bubblewrap is found once the codex binary is resolved; until then no attempt starts (wallRefusal).
   configureTrials({
     empty: emptyConfigOf(scratchRootOf(testsDataDir)),
     addons: (attemptId) => {
       const attempt = testStore.attempt(attemptId)
       return attempt ? (testStore.task(attempt.taskId)?.addons ?? []) : []
     },
-    wall: trialWallHost(testStore, { bwrap: null, dataDir: testsDataDir, workspaces: trialWorkspaces })
+    wall: trialWallHost(testStore, { bwrap: null, dataDir: testsDataDir })
   })
   void resolveBinary('codex').then(
-    (codex) => configureTrials({ wall: trialWallHost(testStore, { bwrap: findBwrap(codex), dataDir: testsDataDir, workspaces: trialWorkspaces }) }),
+    (codex) => configureTrials({ wall: trialWallHost(testStore, { bwrap: findBwrap(codex), dataDir: testsDataDir }) }),
     () => {}
   )
   const testPushes = new Set<(push: ModelTestsPush) => void>()

@@ -176,10 +176,6 @@ export interface WallHost {
   bwrap: string | null
   dataDir: string
   trialsRoot: string
-  /** His workspaces' folders on this host, read at each spawn. */
-  workspaces(): string[]
-  /** His task's "Allow network", by attempt: off unless he turned it on. */
-  network(attemptId: string): boolean
   /** Helpers run on the attempt's own model (his setting, on by default), by attempt. */
   ownModelHelpers(attemptId: string): boolean
   /** A host with no gateway shows the harness its own sign-in file (the in-process proof alone). */
@@ -204,11 +200,15 @@ export function wallRefusal(): string | null {
   return null
 }
 
-/** His task allows this attempt the network. */
-export const trialNetwork = (sessionId: string): boolean => {
-  const attempt = trialAttemptOf(sessionId)
-  return !!attempt && !!wallHost?.network(attempt)
-}
+/**
+ * Whether an attempt's shell has the network: never yet. Egress without the host's loopback (a proxy on a bound
+ * socket) is not built, and sharing the host's network would open the app's own socket; `run.start` refuses a task
+ * that asks (`NO_NETWORK_YET`).
+ */
+export const trialNetwork = (_sessionId: string): boolean => false
+
+/** What `run.start` says to a task whose "Allow network" is on. */
+export const NO_NETWORK_YET = 'Network for attempts is not available yet'
 
 /** `env` for a harness: a trial's with its credentials taken out (`trialEnv`), any other thread's as it was. */
 export function harnessEnvFor(sessionId: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {

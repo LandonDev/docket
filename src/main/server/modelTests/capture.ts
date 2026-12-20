@@ -91,6 +91,8 @@ export interface CaptureInput {
   checkWall: readonly string[] | null
   /** The host's copy of the clone's git config (scratch.ts `makeScratch`), put back before any git runs. */
   keptConfig: string | null
+  /** The object stores the host cloned it from (wall.ts `storeOf`): its alternates, put back with the config. */
+  keptStore?: readonly string[]
 }
 
 export async function capture(input: CaptureInput): Promise<AttemptResult> {
@@ -105,7 +107,7 @@ export async function capture(input: CaptureInput): Promise<AttemptResult> {
   let sealed: string | null = null
   if (input.dir && input.base && existsSync(input.dir)) {
     // Git runs here only in a clone the host put back in order (scratch.ts `sealForCapture`).
-    sealed = sealForCapture(input.dir, input.keptConfig)
+    sealed = sealForCapture(input.dir, input.keptConfig, input.keptStore ?? [])
     if (input.task.result.diff && !sealed) {
       const d = await diffOf(input.dir, input.base, input.checkEnv)
       files.diff = keep('change.patch', d.patch)

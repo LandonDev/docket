@@ -125,7 +125,7 @@ beforeEach(() => {
   room = () => ({ left: 0.8, limited: false, opensAt: null })
   store.putTask(taskFrom({ title: 'Blue links', kind: 'web screen', workspace: 'code:temp', brief: 'Make links blue.', start: { kind: 'repo', repo, commit: base }, result: { reply: true, diff: true, check: 'echo "token=${GH_TOKEN:-none}"; grep -q blue page.css' } }, 1, 'web'))
   store.putTask(taskFrom({ title: 'Why', kind: 'written answer', brief: 'Why is the sky blue?' }, 1, 'why'))
-  configureTrials({ wall: trialWallHost(store, { bwrap, dataDir: join(root, 'data'), workspaces: () => [repo] }) })
+  configureTrials({ wall: trialWallHost(store, { bwrap, dataDir: join(root, 'data') }) })
   runner = make()
   runner.boot()
 })
@@ -231,6 +231,12 @@ describe('a run', () => {
     expect(store.run(run.id)!.state).toBe('stopped')
   })
 
+  it('refuses a task that asks for the network: no attempt has it yet', () => {
+    store.putTask(taskFrom({ title: 'Fetch', kind: 'written answer', brief: 'Fetch the page.', network: true }, 1, 'net'))
+    expect(() => runner.start({ taskIds: ['net'], lineup: [fable] })).toThrow(/Network for attempts is not available yet/)
+    expect(store.runs()).toEqual([])
+  })
+
   it('refuses an unproven harness and a task that cannot run', () => {
     expect(() => runner.start({ taskIds: ['why'], lineup: [{ provider: 'muse' as never, model: 'm', reasoning: 'high' }] })).toThrow(/not proven/)
     expect(() => runner.start({ taskIds: ['nope'], lineup: [fable] })).toThrow(/no task/)
@@ -307,7 +313,7 @@ describe('blind before Reveal, and Remove leaves nothing', () => {
     expect(Object.values(store.run(run.id)!.letters!.why!)).toEqual([a.id])
   })
 
-  it('Remove takes the transcripts, the harness home, the shell prefix and the git config copy', async () => {
+  it('Remove takes the transcripts, the harness home, the shell prefix and the host’s records of the clone', async () => {
     const run = runner.start({ taskIds: ['web'], lineup: [fable] })
     await settle(300)
     const a = store.attempts(run.id)[0]!
@@ -319,7 +325,8 @@ describe('blind before Reveal, and Remove leaves nothing', () => {
     writeFileSync(join(root, '.walls', `${a.id}.claude-configs`), config)
     mkdirSync(join(root, 'homes', a.id), { recursive: true })
     expect(existsSync(join(root, '.configs', `${a.id}.gitconfig`))).toBe(true)
+    expect(existsSync(join(root, '.configs', `${a.id}.objects`))).toBe(true)
     await runner.remove(run.id)
-    for (const path of [transcripts, join(root, 'homes', a.id), join(root, '.configs', `${a.id}.gitconfig`), join(root, '.walls', `${a.id}.claude-configs`)]) expect(existsSync(path), path).toBe(false)
+    for (const path of [transcripts, join(root, 'homes', a.id), join(root, '.configs', `${a.id}.gitconfig`), join(root, '.configs', `${a.id}.objects`), join(root, '.walls', `${a.id}.claude-configs`)]) expect(existsSync(path), path).toBe(false)
   })
 })

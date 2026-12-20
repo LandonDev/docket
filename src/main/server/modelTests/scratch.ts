@@ -1,8 +1,8 @@
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 /**
  * An attempt's scratch copy (docs/agents/model-tests.md "The scratch copy"):
@@ -51,16 +51,30 @@ export class ScratchError extends Error {}
 /**
  * A clone of `repo` at `commit` in `dir`, standing alone: no remote, no local branch, detached at the commit.
  * `--shared` borrows his object store read-only through git's alternates, so a large repo is a copy of its files
- * alone; git never writes into an alternate.
+ * alone; git never writes into an alternate. A store the walls may not show (`keep.mayShare`, wall.ts
+ * `storeRefusal`) makes a full copy instead.
+ *
+ * `keep`: where the host keeps its own copy of the clone's config, and its record of the stores the clone reads
+ * through. The walls bind back that record and capture puts it back; the attempt's own alternates file is never read.
  */
-export async function makeScratch(repo: string, commit: string, dir: string, keepConfigAt?: string): Promise<string> {
+export async function makeScratch(repo: string, commit: string, dir: string, keep?: { config: string; store: string; mayShare(path: string): boolean }): Promise<string> {
   const known = await git(repo, ['cat-file', '-e', `${commit}^{commit}`])
   if (!known.ok) throw new ScratchError(`${commit} is not a commit of ${repo}`)
   const full = (await git(repo, ['rev-parse', `${commit}^{commit}`])).out.trim()
   rmSync(dir, { recursive: true, force: true })
   mkdirSync(join(dir, '..'), { recursive: true })
-  const cloned = await git(join(dir, '..'), ['clone', '--quiet', '--shared', '--no-checkout', '--no-tags', real(repo), dir])
-  if (!cloned.ok) throw new ScratchError(`could not copy ${repo}: ${cloned.err.trim().split('\n').pop()}`)
+  const clone = async (how: string): Promise<void> => {
+    const cloned = await git(join(dir, '..'), ['clone', '--quiet', how, '--no-checkout', '--no-tags', real(repo), dir])
+    if (!cloned.ok) throw new ScratchError(`could not copy ${repo}: ${cloned.err.trim().split('\n').pop()}`)
+  }
+  await clone('--shared')
+  // Read now, as git wrote it, before any attempt has the folder.
+  let store = alternatesIn(dir).map(real)
+  if (keep && store.some((path) => !keep.mayShare(path))) {
+    rmSync(dir, { recursive: true, force: true })
+    await clone('--no-hardlinks')
+    store = []
+  }
   const steps: string[][] = [['checkout', '--quiet', '--detach', full]]
   for (const step of steps) {
     const r = await git(dir, step)
@@ -72,19 +86,30 @@ export async function makeScratch(repo: string, commit: string, dir: string, kee
   await git(dir, ['config', 'user.name', 'Model test'])
   await git(dir, ['config', 'user.email', 'model-test@localhost'])
   // The host's own copy of the clone's config, where the attempt cannot reach it: capture puts it back (`sealForCapture`).
-  if (keepConfigAt) {
-    mkdirSync(join(keepConfigAt, '..'), { recursive: true })
-    copyFileSync(join(dir, '.git', 'config'), keepConfigAt)
+  if (keep) {
+    mkdirSync(dirname(keep.config), { recursive: true })
+    copyFileSync(join(dir, '.git', 'config'), keep.config)
+    mkdirSync(dirname(keep.store), { recursive: true })
+    writeFileSync(keep.store, store.join('\n'))
   }
   return full
 }
 
+const alternatesIn = (dir: string): string[] => {
+  try {
+    return readFileSync(join(dir, '.git', 'objects', 'info', 'alternates'), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
+  } catch {
+    return []
+  }
+}
+
 /**
  * Before the host runs git in a folder the model had: its git dir must still be the clone's own folder (not a
- * `gitdir:` pointer or a link to another repo), its config goes back to the host's copy, and what could make git run
- * a command or read elsewhere goes (attributes, hooks, a common dir). A reason when it cannot be made safe.
+ * `gitdir:` pointer or a link to another repo), its config and alternates go back to the host's record, and what
+ * could make git run a command or read elsewhere goes (attributes, hooks, a common dir). A reason when it cannot be
+ * made safe.
  */
-export function sealForCapture(dir: string, keptConfig: string | null): string | null {
+export function sealForCapture(dir: string, keptConfig: string | null, keptStore: readonly string[] = []): string | null {
   const gitDir = join(dir, '.git')
   try {
     if (!lstatSync(gitDir).isDirectory()) return 'the attempt replaced its .git with a pointer elsewhere'
@@ -95,6 +120,17 @@ export function sealForCapture(dir: string, keptConfig: string | null): string |
   if (keptConfig) {
     rmSync(join(gitDir, 'config'), { recursive: true, force: true })
     copyFileSync(keptConfig, join(gitDir, 'config'))
+    // The stores the host cloned from, and no other: an alternate the model wrote would have git read his folders.
+    for (const name of ['alternates', 'http-alternates']) rmSync(join(gitDir, 'objects', 'info', name), { recursive: true, force: true })
+    try {
+      if (!lstatSync(join(gitDir, 'objects')).isDirectory()) return 'the attempt replaced its object store with a link'
+    } catch {
+      return 'the attempt removed its object store'
+    }
+    if (keptStore.length) {
+      mkdirSync(join(gitDir, 'objects', 'info'), { recursive: true })
+      writeFileSync(join(gitDir, 'objects', 'info', 'alternates'), keptStore.join('\n') + '\n')
+    }
   }
   return null
 }
