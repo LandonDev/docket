@@ -31,14 +31,22 @@ export interface BatchSegment {
 
 const sameTiers = (a: Tier[], b: Tier[]): boolean => a.length === b.length && a.every((t, i) => t === b[i])
 
-/** Consecutive steps with equal tier lists form one segment. */
+/** A step that pauses inside its request: a timed wait, or a key held for a while. */
+const pauses = (a: ComputerAction): boolean => (a.action === 'wait' || a.action === 'hold_key') && !!(a as { duration?: number }).duration
+
+/**
+ * Consecutive steps with equal tier lists form one segment, and a step that pauses ends its segment: the host checks
+ * between requests whether Capture aims (computer/aimLive.ts), so no pause lets a later key land in Capture's sheet.
+ */
 export function planBatch(actions: ComputerAction[], tiersOf: (a: ComputerAction, i: number) => Tier[], expectFocus?: number): BatchSegment[] {
   const segments: BatchSegment[] = []
+  let ended = false
   actions.forEach((action, i) => {
     const tiers = tiersOf(action, i)
     const open = segments[segments.length - 1]
-    if (open && sameTiers(open.tiers, tiers)) open.actions.push(action)
+    if (open && !ended && sameTiers(open.tiers, tiers)) open.actions.push(action)
     else segments.push({ from: i, actions: [action], tiers, last: false, ...(i === 0 && expectFocus !== undefined ? { expectFocus } : {}) })
+    ended = pauses(action)
   })
   if (segments.length) segments[segments.length - 1].last = true
   return segments
