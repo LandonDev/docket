@@ -92,13 +92,17 @@ export async function file(store: Store, input: Filing) {
     if (!/^\.[a-zA-Z0-9]{1,16}$/.test(input.ext) || input.ext.toLowerCase() === '.tcrun')
       throw new Error('Choose a regular file. Only Docket writes run records.')
     const path = old?.path ?? join(h.folder, leaf(title) + input.ext)
+    // A refused write still consumes the attempt. In particular, a writer cannot
+    // race the folder check indefinitely by rolling back a failed reservation.
+    if (input.sourceBytes !== undefined || input.source === 'tool')
+      reserveDaily(ctx.db, input.by.sessionId, Math.max(1, input.sourceBytes ?? input.bytes.length))
+    if (old && process.platform !== 'linux') throw new Error('Cannot safely replace this resource on this computer.')
     const info = fenced(ctx, h, path, input.private, true)
     // Open once, compare the directory identity after every await at the Files boundary,
     // and on Linux address the write through that descriptor even across a parent swap.
     const dir = await open(h.folder, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
     let stamp: number
     let target = path
-    let refund: (() => unknown) | undefined
     try {
       const held = fstatSync(dir.fd)
       const bindWrite = (admitted: string) => {
@@ -116,7 +120,6 @@ export async function file(store: Store, input: Filing) {
         const expect = versionWord(await versionOf(bindWrite(path)))
         const before = await readBytes(store, old)
         if (before.equals(input.bytes)) return old
-        if (input.sourceBytes !== undefined) refund = reserveDaily(ctx.db, input.by.sessionId, input.sourceBytes)
         const history = await journal({ ...ctx, sessionId: input.by.sessionId, scope: { workspaceId: h.job } }).stage(before)
         try {
           fenced(ctx, h, path, input.private)
@@ -132,15 +135,10 @@ export async function file(store: Store, input: Filing) {
       } else {
         if (info) target = join(h.folder, leaf(title) + ' (' + randomUUID().slice(0, 8) + ')' + input.ext)
         fenced(ctx, h, target, input.private, true)
-        if (input.sourceBytes !== undefined || input.source === 'tool')
-          refund = reserveDaily(ctx.db, input.by.sessionId, input.sourceBytes ?? input.bytes.length)
         await makeFile(fence, h.folder, basename(target), input.bytes)
       }
       bindWrite(target)
       stamp = fenced(ctx, h, target, input.private)!.mtimeMs
-    } catch (error) {
-      refund?.()
-      throw error
     } finally {
       await dir.close()
     }

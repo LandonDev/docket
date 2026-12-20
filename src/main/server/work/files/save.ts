@@ -243,6 +243,8 @@ export async function saveFile(fence: WriteFence, key: string, path: string, dat
       if (e instanceof FileRefused && e.code === 'gone') return { conflict: { gone: true } }
       throw e
     }
+    // Only a directory-relative rename keeps both ends bound through a parent swap.
+    if (fence.bindWrite && process.platform !== 'linux') throw new FileRefused('outside', 'Cannot safely replace this resource on this computer.')
     const admitted = real
     real = fence.bindWrite?.(admitted) ?? admitted
     const info = await lstat(real)
