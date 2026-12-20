@@ -44,15 +44,20 @@ export const releaseNumber = (version: string | null | undefined): number | null
 export function parseFeedFile(text: string): { version: string | null; path: string | null; size: number | null; sha512: string | null } {
   const version = /^version:\s*(\S+)\s*$/m.exec(text)?.[1] ?? null
   const sizes = new Map<string, number>()
+  const hashes = new Map<string, string>()
+  const urls: string[] = []
   let url: string | null = null
   for (const line of text.split(/\r?\n/)) {
     const named = /^\s*-\s*url:\s*(\S+)\s*$/.exec(line)
-    if (named) url = named[1]
+    if (named) urls.push((url = named[1]))
     const size = /^\s+size:\s*(\d+)\s*$/.exec(line)
     if (size && url) sizes.set(url, Number(size[1]))
+    const hash = /^\s+sha512:\s*['"]?([A-Za-z0-9+/=]+)['"]?\s*$/.exec(line)
+    if (hash && url) hashes.set(url, hash[1])
   }
-  const path = /^path:\s*(\S+)\s*$/m.exec(text)?.[1] ?? [...sizes.keys()][0] ?? null
-  const sha512 = /^sha512:\s*['"]?([A-Za-z0-9+/=]+)['"]?\s*$/m.exec(text)?.[1] ?? null
+  const path = /^path:\s*(\S+)\s*$/m.exec(text)?.[1] ?? urls[0] ?? null
+  // The top-level sha512 is the path's; a feed without it is read from that file's own `files:` entry.
+  const sha512 = /^sha512:\s*['"]?([A-Za-z0-9+/=]+)['"]?\s*$/m.exec(text)?.[1] ?? (path ? (hashes.get(path) ?? null) : null)
   return { version, path, size: path ? (sizes.get(path) ?? null) : null, sha512 }
 }
 

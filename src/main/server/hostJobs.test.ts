@@ -336,7 +336,7 @@ describe('Publisher', () => {
     const running = make({})
     await running.publish('notes')
     await expect(running.publish('again')).rejects.toThrow('already running')
-    expect((await running.status()).refusal).toBe('a publish is already running')
+    expect((await running.status()).refusal).toBe('a publish of v1.0.273 is already running')
   })
 
   it('runs the scripts in the checkout with the notes in the environment, streams their output, and Stop kills the group', async () => {

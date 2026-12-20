@@ -332,8 +332,13 @@ ENOENT"), and two masters published at once twice. Each false failure made a mas
   serves). The step's line: "the Mac's run goes on; reading the feed each minute, N min left". Each run is asked of
   the Mac `resolveMac` chose for it alone (`PublishLike.start`'s `mac`).
 - **A restart during the publish**: the process that asked the Mac is gone, and the step found running at boot reads
-  the feed (`publishLostAtBoot`): live, passed and the master told that the steps after it did not run; else failed
-  as before, with what the feed serves.
+  the feed each minute until the publish's deadline, counted from the ask (`publishLostAtBoot`, `publishAsked`):
+  live, passed and the master told that the steps after it did not run; a later release live, skipped; neither by the
+  deadline, failed as before, with what the feed serves.
+- **"A publish of v1.0.N is already running"**: the Mac names the version it runs (`alreadyRunning`,
+  shared/contract-publish.ts; `readAlreadyRunning` reads it). This step's own version, or none named, is followed on
+  the feed as above. An earlier version: the same Mac is asked again when that run ends, to the deadline. A later
+  version: this step is skipped, since that release holds everything this one has.
 - **Only a Mac that can publish** (several-computers.md, `canPublish`): with none linked, `resolveMac` throws
   `PublishWaits` and the step WAITS, its line "waiting for MacBook Pro: it is not linked" and its time counted from
   the wait's start, kept across a restart (`publishWait`). It looks again when any computer registers

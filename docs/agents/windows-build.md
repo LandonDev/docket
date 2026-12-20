@@ -137,7 +137,9 @@ never share the Mac with the pack). It never holds back or fails the Mac's relea
   puts Latest back if adding files moved it (adding files does not move it; publishing an older release
   again did, 2026-11-23). When the release already holds a `latest.yml` and a file it names is sent
   again, that `latest.yml` is removed first and goes up last, so no install reads a feed naming another
-  build's installer. The read-back after the upload is five minutes by the clock. Before the build and
+  build's installer. A file another pass put on the release in the last ten minutes, not sent by this run,
+  is never removed: that pass (the Mac's own) may still be uploading, so the upload stops there with why
+  (`recentMs`). The read-back after the upload is five minutes by the clock. Before the build and
   again right before the upload it reads the Windows half (`release-upload.ts live`: the installer read
   whole and held to the feed's sha512): already there, it exits 0 and touches nothing (another pass
   added them, the Mac's own); not readable, it stops, building and uploading nothing.

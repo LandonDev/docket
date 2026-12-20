@@ -39,6 +39,8 @@ const deps: UploadDeps = {
 }
 const feedDeps = web ? { web } : {}
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
+/** Another pass's file this young stops the upload rather than being replaced (uploadFiles `recentMs`). */
+const RECENT_MS = 10 * 60_000
 
 async function main(): Promise<void> {
   if (!/^v1\.0\.\d+$/.test(tag)) throw new UploadError('usage: release-upload.ts check|live|put --tag v1.0.N [--feed FILE] [file...]')
@@ -58,7 +60,8 @@ async function main(): Promise<void> {
   }
   if (command !== 'put' || !feedFile || !files.length) throw new UploadError('put needs --feed <file> and the files it names')
   const before = await latestRelease(RELEASE_REPO, deps)
-  await uploadFiles({ repo: RELEASE_REPO, tag, files, last: [feedFile] }, deps)
+  // A file another pass put up in the last ten minutes is never removed: that pass may still be uploading.
+  await uploadFiles({ repo: RELEASE_REPO, tag, files, last: [feedFile], recentMs: RECENT_MS }, deps)
   // What an install will fetch, read back: the release's own feed and the file it names, and when this release is
   // Latest, the feed every install reads.
   const name = basename(feedFile) as 'latest.yml' | 'latest-mac.yml'

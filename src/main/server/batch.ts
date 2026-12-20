@@ -46,8 +46,8 @@ import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
 import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, MOVE_THREAD_TOOL_NAME, NEEDS_YOU_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, logTail } from '@shared/gate'
 import { startAgainNow } from './startAgain'
 import { PUBLISH_PHASES, PhaseTracker, deployProgress, formatDuration, redProofsNotice } from '@shared/releasePhases'
-import { MacWentOffline, PUBLISH_DEADLINE_MS, PublishWaits } from '@shared/contract-publish'
-import { foundWords, shipped, superseded, type ReleaseState } from '@shared/releaseFeed'
+import { MacWentOffline, PUBLISH_DEADLINE_MS, PublishWaits, readAlreadyRunning } from '@shared/contract-publish'
+import { foundWords, releaseNumber, shipped, superseded, type ReleaseState } from '@shared/releaseFeed'
 import { PublishLock, type Entered, type PublishResult } from './publishLock'
 import type { WindowsHalfLike } from './publishWin'
 import { gateQueue, Kept, LeftQueue, lineOf, type GateQueue, type GateWait } from './gateQueue'
@@ -324,6 +324,8 @@ export interface StoredBatch {
   /** the Mac half of this version went live and its Windows files were not yet seen on the release: looked at once
    *  the Mac's own pass is over, built here when they are missing (`windowsTail`), and again after a restart */
   winOwed?: { version: string; sha: string; since: number; tries: number }
+  /** when this cycle's publish asked its Mac: a restart reads the feed until that ask's deadline */
+  publishAsked?: number
   /** the ref the deploy trigger was fired with, until the step closes */
   deployRef: string | null
   /** the id that deploy was asked for under, written with deployRef before the trigger fires: its follower closes on that deploy's statuses alone */
@@ -3205,10 +3207,14 @@ export class Batches {
       if (!this.actStarts(row, true)) return 'deferred'
     }
 
+    /** the Mac that was busy with another version's publish: asked again, and no other */
+    let pinned: string | null = null
+    /** when that Mac was first asked: the publish's deadline counts from it */
+    let firstAsk: number | null = null
     for (;;) {
       let mac: string
       try {
-        mac = publish.resolveMac(master.id)
+        mac = pinned ?? publish.resolveMac(master.id)
       } catch (err) {
         if (!(err instanceof PublishWaits)) {
           if (!begun) this.begin(row, stepId, '')
@@ -3220,6 +3226,8 @@ export class Batches {
         continue
       }
       const askedAt = this.now()
+      firstAsk ??= askedAt
+      row.publishAsked = askedAt
       show(`v${version} on ${mac === 'this Mac' ? 'this Mac' : 'the Mac'}`)
       if (row.publishWait) {
         delete row.publishWait
@@ -3250,12 +3258,34 @@ export class Batches {
         const why = err instanceof Error ? err.message : String(err)
         failure = `The Mac's publish (${mac}) failed: ${why}`
         // The Mac dropped off the link, or was busy with another publish: neither says the release did not go out.
-        again = err instanceof MacWentOffline || /went offline during the publish|a publish is already running/.test(why)
+        again = err instanceof MacWentOffline || /went offline during the publish/.test(why) || !!readAlreadyRunning(why)
       }
       if (this.disposed) return 'failed'
       if (outcome && outcome !== 'live' && !outcome.ok) {
         failure = `The Mac's publish of v${version} FAILED (exit ${outcome.exit ?? '?'}): ${outcome.text}`
-        again = /a publish is already running/.test(outcome.text)
+        again = !!readAlreadyRunning(outcome.text)
+      }
+      // Busy with ANOTHER version's publish: a later one holds everything this one has, and this step stands down;
+      // an earlier one ends first, and the same Mac is asked again then (to the publish's deadline).
+      const busy = failure ? readAlreadyRunning(failure)?.version : null
+      if (failure && busy && busy !== version) {
+        settled()
+        if ((releaseNumber(busy) ?? 0) > (releaseNumber(version) ?? 0)) {
+          this.end(row, stepId, 'skipped', `not published: ${mac === 'this Mac' ? 'this Mac' : 'the Mac'} is publishing v${busy}, a later release that holds everything v${version} has`)
+          this.save(row)
+          return 'skipped'
+        }
+        if (this.now() - firstAsk >= PUBLISH_DEADLINE_MS) {
+          this.fail(master, row, stepId, `${failure.split('\n')[0]}. The Mac stayed busy with v${busy} past the publish's deadline, and v${version} was not published.`)
+          return 'failed'
+        }
+        pinned = mac
+        show(`after the Mac's publish of v${busy}`)
+        this.logLine(row, stepId, `== ${mac === 'this Mac' ? 'this Mac' : 'the Mac'} is publishing v${busy}: v${version} is asked of it again when that ends`)
+        await this.pause(this.deps.publishPollMs ?? PUBLISH_POLL_MS)
+        if (this.disposed) return 'failed'
+        if (!this.actStarts(row, true)) return 'deferred'
+        continue
       }
       if (failure) {
         settled()
@@ -3484,8 +3514,29 @@ export class Batches {
    *  the steps after it wait for a rules call; else it failed, as before, with what the feed serves. */
   private async publishLostAtBoot(master: SessionMeta, row: StoredBatch, stepId: string): Promise<void> {
     const version = row.version!
-    const found = await this.feedAfterFailure(row, stepId, version)
-    if (this.disposed || this.step(row, stepId).status !== 'running') return
+    const step = this.step(row, stepId)
+    // The Mac's run may go on without this host: the feed is read each minute until the publish's own deadline,
+    // counted from when the Mac was asked.
+    const deadline = (row.publishAsked ?? step.startedAt ?? step.at ?? this.now()) + PUBLISH_DEADLINE_MS
+    const wait = this.waiter(master.id)
+    let found: ReleaseState | null = null
+    try {
+      for (;;) {
+        found = await this.releaseFound(version)
+        if (this.disposed || this.step(row, stepId).status !== 'running') return
+        if ((found && shipped(found)) || (found && superseded(found)) || this.now() >= deadline) break
+        const now = this.step(row, stepId)
+        now.detail = `this host restarted during the publish; reading the feed each minute, ${Math.ceil((deadline - this.now()) / 60_000)} min left`
+        now.at = this.now()
+        this.save(row)
+        await Promise.race([this.pause(this.deps.feedRereadMs ?? FEED_REREAD_MS), wait.woken()])
+        if (this.disposed) return
+        if (wait.stopped()) break
+      }
+    } finally {
+      wait.off()
+    }
+    delete row.publishAsked
     if (found && shipped(found)) {
       const project = master.projectId ? this.deps.registry.getProject(master.projectId) : null
       // The steps after it wait for a rules call: the end stops here.
@@ -3494,9 +3545,16 @@ export class Batches {
       this.tell(master, 'done', `The batch's publish of v${version} went out: this host restarted while it ran, and the feed serves it (${foundWords(found)}). The steps after it did not run. Call ${BATCH_RULES_TOOL_NAME} to run the end of the batch again if the rules name a deploy.`)
       return
     }
+    const later = found && superseded(found)
+    if (later) {
+      this.end(row, stepId, 'skipped', this.supersededWords(version, later))
+      this.save(row)
+      this.tell(master, 'done', `The batch's publish of v${version} was cut by a restart of this host, and v${later}, a later release, is live: nothing is owed.`)
+      return
+    }
     this.end(row, stepId, 'failed', 'the host restarted during the publish; its outcome is on the Mac')
     this.save(row)
-    this.tell(master, 'failed', `The batch's publish was running on the Mac when this host restarted${found ? `, and v${version} is not out (${foundWords(found)})` : ''}; check the Mac's publish log, then call ${BATCH_RULES_TOOL_NAME} to run the end of the batch again.`)
+    this.tell(master, 'failed', `The batch's publish was running on the Mac when this host restarted${found ? `, and v${version} is not out by the publish's deadline (${foundWords(found)})` : ''}; check the Mac's publish log, then call ${BATCH_RULES_TOOL_NAME} to run the end of the batch again.`)
   }
 
   private fail(master: SessionMeta, row: StoredBatch, stepId: string, text: string): void {
