@@ -164,8 +164,7 @@ env -u ELECTRON_RUN_AS_NODE \
   [review-before-merge.md](docs/agents/review-before-merge.md)
 - **Reviews** — `review_request` runs a recipe's seats (Council) beside the thread, fenced, kept on its
   host (server/reviews/, contract-reviews.ts); a thread with none kept is read from its recorded rounds
-  (fromRounds.ts). One Docket's rows and Review section show both. His kinds: Settings → Reviews, his
-  press alone. [reviews.md](docs/agents/reviews.md)
+  (fromRounds.ts). One Docket's rows and Review section show both. [reviews.md](docs/agents/reviews.md)
 - **The desktop transcript** — a viewport window (AgentTranscript.tsx), streaming
   reveal, the remote tail cache. [desktop-transcript.md](docs/agents/desktop-transcript.md)
 - **Send to thread** — a message into another thread; Report to Docket.
