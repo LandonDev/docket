@@ -980,6 +980,8 @@ export async function writeBytes(ctx: WorkCtx, by: Caller, p: { workspaceId: str
     return vmSave(ctx, p.workspaceId, vmWhere(ctx, by, at), p.data, p.version, randomUUID())
   }
   const { roots, path } = bytesFence(ctx, by, at)
+  // A file its pillar alone writes (a run record, resources/runRecord.ts): his edit is refused, never saved over it.
+  if (/\.tcrun$/i.test(path)) throw new Error('Only Docket writes run records.')
   const { library } = doorPlace(ctx, by, at)
   const key = library ? libraryKey(library, path) : refKey({ at: 'file', host: ctx.host, path })
   return saveFile({ roots }, key, path, p.data, p.version, p.tried)

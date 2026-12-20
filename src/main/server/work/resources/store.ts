@@ -27,7 +27,7 @@ export interface RecordOf {
   house: House
   path: string
   stamp: number
-  source: 'publish' | 'looks' | 'tool' | 'folder'
+  source: 'publish' | 'looks' | 'tool' | 'folder' | 'run'
   trash?: string
 }
 export const homeRow = (h: House) => ({ masterId: h.masterId, projectId: h.projectId, workspaceId: h.workspaceId })

@@ -1,0 +1,149 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ClientRequestSchema } from '@shared/contract'
+import type { SessionMeta } from '@shared/events'
+import { renderKitDocument } from '@shared/pageKit/render'
+import { makeRig, type Rig, WS, window } from '../files/testkit'
+import { closeFilesState } from '../files/handle'
+import { files } from '../files/index'
+import { readOnlyOf } from '../files/readOnly'
+import { file } from './file'
+import { houseOf } from './house'
+import { madeUpBatches, madeUpSources, RUN_NOW, RUN_ZONE } from './run.fixtures'
+import { packRun, runFacts, safe, unpackRun } from './runFacts'
+import { refuseRunWrites, RUN_NAME, RunRecords, writeRun, type RunInputs } from './runRecord'
+import { Store } from './store'
+
+const kinds = (parts: { kind: string }[]) => parts.map((p) => p.kind)
+
+describe('a made-up batch, to run.json, to parts', () => {
+  it('counts the batch and lays out look E in order', async () => {
+    const f = (await runFacts(madeUpSources(), 'm-guide', RUN_NOW))!
+    expect(f.counts).toEqual({ total: 54, landed: 14, working: 9, review: 3, needs: 2 })
+    expect(f.reviews).toMatchObject({ passed: 14, open: 3, average: 1.7, rounds: [7, 5, 1, 1] })
+    expect(f.reviews.skipped).toEqual([{ label: 'Astra', times: 2, until: Date.UTC(2026, 11, 19, 18, 10) }])
+    expect(f.decisions.map((d) => d.away)).toEqual([true, true, false])
+    expect(f.unproven.map((u) => u.thread)).toEqual(['Away page', 'Keys page'])
+
+    const { bytes } = packRun(f, RUN_ZONE)
+    const page = unpackRun(bytes)
+    expect(page.title).toBe('Publish the guide')
+    expect(kinds(page.parts)).toEqual([
+      'scores', 'text', 'heading', 'timeline', 'heading', 'table', 'heading', 'scores', 'heading', 'columns', 'heading', 'timeline', 'heading', 'timeline', 'heading', 'text'
+    ])
+    const html = renderKitDocument(page.parts, page.title)
+    expect(html).toContain('14 of 54')
+    expect(html).toContain('26%')
+    expect(html).toContain('about 5:20 PM')
+    expect(html).toContain('Written by Docket, last at 2:41 PM')
+    expect(html).toContain('17 of 28 shown: what needs you, what is at work, the last three to land.')
+    expect(html).toContain('Astra’s seat was skipped twice: it was at its limit until 12:10 PM.')
+    // What needs him comes first, then what is at work, with the model and the scores it has.
+    const table = page.parts.find((p) => p.kind === 'table') as unknown as { rows: { text?: string; detail?: string }[][] }
+    expect(table.rows[0]![0]).toMatchObject({ text: 'Cover look', detail: '**Needs you** Pick a look' })
+    expect(JSON.stringify(table.rows)).toContain('Fable 5.2 High')
+    expect(JSON.stringify(table.rows)).toContain('None yet')
+    // run.json holds the facts themselves.
+    const { unzipSync, strFromU8 } = await import('fflate')
+    expect(JSON.parse(strFromU8(unzipSync(bytes)['run.json']!))).toMatchObject({ masterId: 'm-guide', counts: f.counts })
+  })
+
+  it('reads a finished batch whole, with its failed step and its stopped thread', async () => {
+    const f = (await runFacts(madeUpSources(), 'm-sheets', RUN_NOW))!
+    expect(f.finishedAt).not.toBeNull()
+    expect(f.threads.find((t) => t.title === 'Pie charts')?.state).toBe('stopped')
+    expect(f.plan.map((p) => p.title)).toEqual(['Batch started', 'Gate failed', 'Publish skipped'])
+    const html = renderKitDocument(unpackRun(packRun(f, RUN_ZONE).bytes).parts, f.title)
+    expect(html).toContain('finished')
+    expect(html).not.toContain('shown:')
+  })
+
+  it('keeps a fenced thread to its state, and no link in a thread’s words goes live', async () => {
+    const batches = madeUpBatches()
+    batches.get('m-guide')!.state.children![0]!.title = 'See [the page](https://example.com)'
+    const f = (await runFacts(madeUpSources(batches, (id) => id === 'g-work-1' || id === 'g-landed-3'), 'm-guide', RUN_NOW))!
+    expect(f.threads.find((t) => t.id.endsWith('g-work-1'))).toMatchObject({ title: 'A fenced thread', line: undefined, state: 'working' })
+    expect(f.decisions.map((d) => d.text).join(' ')).not.toMatch(/dark pictures|search page/i)
+    const html = renderKitDocument(unpackRun(packRun(f, RUN_ZONE).bytes).parts, f.title)
+    expect(html).not.toContain('href="https://example.com"')
+    expect(safe('[a](https://x)')).toBe('[a]\u2060(https://x)')
+  })
+})
+
+describe('the record on disk', () => {
+  let rig: Rig, store: Store, inputs: RunInputs, reads: number
+  const master = { id: 'm-guide', title: 'Publish the guide', workspaceId: WS, isMaster: true, masterId: null, projectId: null, parentId: null, provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high' } as unknown as SessionMeta
+  beforeEach(() => {
+    rig = makeRig()
+    rig.db.exec(`ALTER TABLE workspaces ADD COLUMN link_id TEXT; ALTER TABLE workspaces ADD COLUMN home TEXT;
+      CREATE TABLE projects(id TEXT,name TEXT,workspace_id TEXT,lifeos_project_id TEXT);
+      CREATE TABLE work_links_rows(id,work_host,work_workspace_id,work_name,work_sector,code_host,code_workspace_id,code_link_id,code_name,made_at);`)
+    store = new Store(rig.ctx)
+    reads = 0
+    const sources = madeUpSources()
+    inputs = {
+      sources: { ...sources, timeline: (id) => (reads++, sources.timeline(id)) },
+      sessions: () => new Map([[master.id, master]]),
+      zone: () => RUN_ZONE
+    }
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    closeFilesState(rig.db)
+    rig.close()
+  })
+
+  it('writes the record into the master’s house, listed as a run, and a shell’s write is replaced by the next', async () => {
+    const r = (await writeRun(store, inputs, 'm-guide', RUN_NOW))!
+    expect(r.path).toBe(join(houseOf(rig.ctx, master, inputs.sessions()).folder, RUN_NAME))
+    expect(r.row).toMatchObject({ id: 'run:m-guide', kind: 'run', title: 'Publish the guide', open: { at: 'saved' } })
+    expect(store.get('run:m-guide')?.path).toBe(r.path)
+    expect(store.marked(r).seen).toBe(false)
+    writeFileSync(r.path, 'a shell wrote this')
+    const again = (await writeRun(store, inputs, 'm-guide', RUN_NOW + 60_000))!
+    expect(again.path).toBe(r.path)
+    expect(unpackRun(readFileSync(r.path)).title).toBe('Publish the guide')
+  })
+
+  it('rewrites at most once a minute while the batch runs, and once more when it ends', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    vi.setSystemTime(RUN_NOW)
+    const runs = new RunRecords(store, inputs)
+    runs.changed('m-guide', false)
+    await vi.waitFor(() => expect(reads).toBe(1))
+    for (let i = 0; i < 20; i++) runs.changed('m-guide', false)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(reads).toBe(1)
+    await vi.advanceTimersByTimeAsync(30_000)
+    await vi.waitFor(() => expect(reads).toBe(2))
+    runs.changed('m-guide', false)
+    runs.changed('m-guide', true)
+    await vi.waitFor(() => expect(reads).toBe(3))
+    runs.changed('m-guide', true)
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(reads).toBe(3)
+    runs.dispose()
+  })
+
+  it('refuses every other writer: a thread’s filing, and his edit in Files', async () => {
+    const r = (await writeRun(store, inputs, 'm-guide', RUN_NOW))!
+    const h = houseOf(rig.ctx, master, inputs.sessions())
+    await expect(
+      file(store, { house: h, by: { sessionId: 'x', title: 'x', model: 'm', provider: 'claude', reasoning: null }, source: 'tool', title: 'Mine', ext: '.tcrun', bytes: new Uint8Array([1]), words: '' })
+    ).rejects.toThrow('Only Docket writes run records.')
+    const off = refuseRunWrites()
+    try {
+      expect(readOnlyOf(rig.ctx, { host: rig.ctx.host, path: r.path })).toMatchObject({ refused: 'Only Docket writes run records.' })
+      expect(readOnlyOf(rig.ctx, { host: rig.ctx.host, path: join(h.folder, 'Notes.md') })).toBeNull()
+    } finally {
+      off()
+    }
+    // Files' own edit verb, in a workspace folder: refused before a byte is written.
+    const there = join(rig.folder, 'Copied.tcrun')
+    writeFileSync(there, readFileSync(r.path))
+    const req = ClientRequestSchema.parse({ id: '1', method: 'work.files.write', params: { workspaceId: WS, ref: { at: 'file', host: rig.ctx.host, path: there }, text: 'x', version: 'v' } })
+    await expect(files.handle!(req, rig.ctx, window)).rejects.toThrow('Only Docket writes run records.')
+    expect(existsSync(there) && readFileSync(there, 'utf8')).not.toBe('x')
+  })
+})
