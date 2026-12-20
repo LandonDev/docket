@@ -1301,7 +1301,8 @@ export class MergeReviews {
           title: `Review: ${bundle.branch} → ${bundle.target}`,
           parentId: session.id
         },
-        { cwd: reviewerCwd }
+        // The effort is his Review setting's: his lowest effort raises what threads start, never his own settings.
+        { cwd: reviewerCwd, hisPick: true }
       )
     } catch (err) {
       run.state = 'done'

@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import type { ProviderId, Reasoning } from '@shared/catalog'
 import { dirname, join } from 'node:path'
 import { nanoid } from 'nanoid'
 import type { WipGot, WipPutParams, WipReplaced } from '@shared/contract-wip'
@@ -245,6 +246,8 @@ export interface StartAgainDeps {
   startHere: (master: SessionMeta, start: HereStart) => Promise<{ threadId: string }>
   /** One line to the master: what the batch rule did. */
   tell?: (master: SessionMeta, text: string) => void
+  /** His playbook's lowest effort on a start (SessionRegistry.floorHeld): the effort it runs at, and the words when raised. */
+  floorHeld?: (provider: ProviderId, model: string, asked: Reasoning) => { reasoning: Reasoning; note: string | null }
   now?: () => number
   log?: (line: string) => void
 }
@@ -339,13 +342,16 @@ export class StartAgain {
       said,
       brief: this.deps.getSetting(`${BRIEF_PREFIX}${threadId}`)
     })
+    // The effort it ran at, held to his lowest effort: raised here, and again on receipt by the computer that runs it.
+    const floor = rec.model && rec.reasoning ? this.deps.floorHeld?.(rec.provider as ProviderId, rec.model, rec.reasoning as Reasoning) : undefined
+    const reasoning = floor?.reasoning ?? rec.reasoning
     const args = {
       threadType: (rec.threadType ?? 'implementation') as StartOnHostArgs['threadType'],
       provider: rec.provider as StartOnHostArgs['provider'],
       ...(rec.model ? { model: rec.model } : {}),
-      ...(rec.reasoning ? { reasoning: rec.reasoning as StartOnHostArgs['reasoning'] } : {}),
+      ...(reasoning ? { reasoning: reasoning as StartOnHostArgs['reasoning'] } : {}),
       title: rec.title,
-      firstMessage,
+      firstMessage: floor?.note ? `${firstMessage}\n\nYour effort was ${floor.note}.` : firstMessage,
       cwd: this.deps.projectCwdOf(master),
       projectId: master.projectId ?? null
     }
@@ -362,7 +368,7 @@ export class StartAgain {
     }
     this.deps.crossHost.forgetReplaced(master.id, threadId)
     this.deps.log?.(`${threadId} started again as ${started} on ${host}`)
-    return `Started "${rec.title}" again on ${this.nameOf(host)} as ${started}${placed.why ? ` (${placed.why})` : ''}, from the box's copy of its work. ${threadId} left your batch; when ${this.nameOf(rec.environmentId)} is back it stops, and what it had not sent is saved there as a patch.`
+    return `Started "${rec.title}" again on ${this.nameOf(host)} as ${started}${placed.why ? ` (${placed.why})` : ''}${floor?.note ? `, its ${floor.note}` : ''}, from the box's copy of its work. ${threadId} left your batch; when ${this.nameOf(rec.environmentId)} is back it stops, and what it had not sent is saved there as a patch.`
   }
 
   /** The batch rule, each minute: every far thread of a master whose rule is on, offline past its minutes, started again where placement picks. */

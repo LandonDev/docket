@@ -152,6 +152,11 @@ differs from what it last read: a digest kept as `playbookHeard:<masterId>`, wri
 block and when the notice was handed over. A Codex or Muse master's digest is dropped at a compaction, so it reads the
 page again. A running master from before the page hears it once when the page first holds something.
 
+**Adding a line never loses one.** `playbook.addLine` on a computer that follows the box goes to the box as itself
+(`RulesSync.forwardAddLine`) and is appended to the page the box holds; the computer then follows. A whole page sent
+from a copy that had not yet heard another computer's press would drop it. `playbook.set` stays a whole page (his
+editor, slice 4).
+
 **Who writes it.** `playbook.set` and `playbook.addLine` (contract.ts, `admin`) are his press alone
 (`playbookPressRefusal`, `src/main/server/playbook/press.ts`): his window's socket (it said the boot's window secret,
 named no thread, on a computer with his desktop), or a client key of his that may approve and is not pending. A
@@ -162,8 +167,16 @@ same text twice is one line. The screen and the press in the transcript are slic
 
 ## Lowest effort
 
-His switch on the everywhere page (`floor`, `src/shared/playbook/floor.ts`). Absent, it is High: his answer 7 of
-2026-12-19, "at least high for everything". `off` holds nothing. While set:
+His switch on the everywhere page (`floor`, `src/shared/playbook/floor.ts`). Absent, it is High. That is his own
+choice, not a default we picked: his answer 7 of 2026-12-19 ("at least high for everything", "no medium reasoning"),
+given against the plan's slice 8, which had it off like every limit. Do not "fix" it back to off; he moves it on the
+page. `off` holds nothing. While set:
+- every start on a host is held where its row is made (`SessionRegistry.create` → `floorHeld`): a plan's build and
+  auto-start, a restart elsewhere and its tick, a start relayed from another computer (held again on receipt), a
+  spawn, an `app_start_thread`. The new thread hears why ahead of its first message; the starter's answer says it
+  (`floorNoteOf`; `app_start_thread`'s `floor`, the restart's answer, the build's brief). His own create, from his
+  window or a device of his (`writtenByOwner`), stands as he picked it. The ladder is the running host's row for the
+  model, a probed one included; `spawn_agent` and an `app_start_thread` sent elsewhere read the other computer's.
 - every approved model's lowest effort is raised to the model's first rung at or above it (its top rung where none
   is), in the rules a thread reads (`rulesFrom`, orchestration.ts): `spawn_agent` fits a subagent to it, his routing
   rows read it, and the model table stops offering lower rungs. His saved rules are not rewritten.

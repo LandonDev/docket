@@ -288,6 +288,13 @@ describe('start_session', () => {
     expect(meta.threadType).toBe('implementation')
     expect(meta.permission).toBe('edits')
   })
+  it("a thread he starts from his own device stands at the effort he picked; another agent's key is held to his lowest effort", async () => {
+    sent = []
+    const mine = await startSession(ctx(approver), { repo: 'scratch', prompt: 'x', model: 'claude', reasoning: 'low' })
+    expect(server.registry.get(mine.id)!.reasoning).toBe('low')
+    const agent = await startSession(ctx(), { repo: 'scratch', prompt: 'x', model: 'claude', reasoning: 'low' })
+    expect(server.registry.get(agent.id)!.reasoning).toBe('high')
+  })
   it('resolves codex, a model id, an existing branch, and refuses what it cannot run', async () => {
     const codex = await startSession(ctx(), {
       repo: repo,

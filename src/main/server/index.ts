@@ -279,9 +279,7 @@ import { GithubInbox, handleGithubInbox } from './githubInbox'
 import { SessionRegistry } from './sessions'
 import { localThreadOf, userTextByOf } from './userTextBy'
 import { markOwnWindow, needClearRefusal } from './needClear'
-import { randomBytes } from 'node:crypto'
-import { playbookPressRefusal } from './playbook/press'
-import { addLine as addPlaybookLine } from '@shared/playbook/page'
+import { writePlaybook } from './playbook/write'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
@@ -4062,6 +4060,7 @@ export async function startServer(
   peers.onLinkUp(() => void wipRefs.flush().then(() => wipRefs.checkReplaced()))
   const startAgain = new StartAgain({
     environmentId,
+    floorHeld: (provider, model, asked) => registry.floorHeld(provider, model, asked),
     box: () => wipRefs.boxNow(),
     hosts: () => hostsTable.answer(),
     crossHost: crossHostAgents,
@@ -6430,21 +6429,10 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: { facts: registry.playbookFacts(req.params.sessionId) } })
             break
           case 'playbook.set':
-          case 'playbook.addLine': {
-            const refusal = playbookPressRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null })
-            if (refusal) throw new Error(refusal)
-            const { workspaceId } = req.params
-            let page = req.method === 'playbook.set' ? req.params.page : null
-            if (req.method === 'playbook.addLine') {
-              const added = addPlaybookLine(registry.getPlaybook(workspaceId), req.params, { id: `pl_${randomBytes(6).toString('hex')}`, now: Date.now() })
-              if (typeof added === 'string') throw new Error(added)
-              page = added
-            }
-            // The box holds the one copy: a write here goes there first and is followed back (remote/rulesSync.ts).
-            if (!(await rulesSync.forward('playbook.set', workspaceId, page))) registry.setPlaybook(workspaceId, page)
-            sendFrame({ id: req.id, ok: true, result: { page: registry.getPlaybook(workspaceId) } })
+          case 'playbook.addLine':
+            // His press alone; the box holds the one copy (playbook/write.ts).
+            sendFrame({ id: req.id, ok: true, result: await writePlaybook(req, principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null }, { registry, rulesSync }) })
             break
-          }
           case 'defaults.get':
             sendFrame({ id: req.id, ok: true, result: defaultsScope(req.params.workspaceId) })
             break

@@ -35,6 +35,8 @@ function fakeRegistry() {
   const events = new Map<string, EventRow[]>()
   const subs = new Map<string, Set<(row: EventRow) => void>>()
   const sent: { id: string; text: string }[] = []
+  /** What each create was asked beside its spec: the host's folder, whose pick it is. */
+  const internals: unknown[] = []
   /** what a landing no call waits on delivers (deliverAgentReport), and the lines held for a next turn (whisper) */
   const reports: { id: string; text: string; quiet?: boolean; status: string; agentId?: string }[] = []
   /** lines for a next turn: a whisper, or a held report (parked on disk, it rides the next turn and wakes nothing) */
@@ -104,6 +106,7 @@ function fakeRegistry() {
     getProject: () => ({ id: 'p1', workspaceId: 'w1', name: 'p', mode: 'local', branch: 'master', cwd: '/repo', archived: false, createdAt: 1 }),
     effectiveReview: () => ({ settings: review ?? DEFAULT_REVIEW_SETTINGS, source: review ? 'project' : 'default' }),
     create: async (raw, internal) => {
+      internals.push(internal)
       const m = meta({
         ...(raw as Partial<SessionMeta>),
         // The host names the folder beside the spec (sessions.ts `create`): a project's thread takes no folder from the spec itself.
@@ -214,7 +217,8 @@ function fakeRegistry() {
       (events.get(id) ?? [])
         .map((r) => r.event)
         .filter((e) => e.type === 'notice' && (kind === null || e.kind === kind)) as Extract<AgentEvent, { type: 'notice' }>[],
-    reviewer: () => [...sessions.values()].find((s) => s.agentType === 'reviewer') ?? null
+    reviewer: () => [...sessions.values()].find((s) => s.agentType === 'reviewer') ?? null,
+    internals
   }
 }
 
@@ -379,6 +383,18 @@ describe('merge_branch under review', () => {
     const pending = reviews.mergeBranch(impl, {})
     await tick()
     expect(reg.reviewer()).toMatchObject({ provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'medium' })
+    void pending.catch(() => undefined)
+  })
+
+  it("a reviewer runs at his Review setting's effort: his lowest effort raises what threads start, never his own settings", async () => {
+    reg.setReview({ ...ON, reasoning: 'low' })
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate: green, git: fakeGit().git })
+    const impl = reg.add({ cwd: '/wt' })
+    reg.append(impl.id, { type: 'user-text', text: 'Build the thing.' })
+    const pending = reviews.mergeBranch(impl, {})
+    await tick()
+    expect(reg.reviewer()).toMatchObject({ reasoning: 'low' })
+    expect(reg.internals.at(-1)).toMatchObject({ hisPick: true })
     void pending.catch(() => undefined)
   })
 

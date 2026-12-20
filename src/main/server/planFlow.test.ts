@@ -295,6 +295,19 @@ describe('implementPlan (inheritance and overrides)', () => {
     // Codex never gets the 1M flag, whatever the plan ran with.
     expect(reg.created[0].context1m).toBeUndefined()
   })
+  it("holds the build to his playbook's lowest effort, auto-start and Start build alike, and the build reads why", async () => {
+    const floored = reg as Fake & PlanFlowRegistry
+    floored.floorHeld = (_p, _m, asked) => (asked === 'low' ? { reasoning: 'high', note: "raised from low to high: his playbook's lowest effort is high" } : { reasoning: asked, note: null })
+    setPlanSettings(reg, null, { ...DEFAULT_PLAN_SETTINGS, implementReasoning: 'low' })
+    reg.add('p', { planPath: planFile(), status: 'idle' })
+    await implementPlan(reg, 'p', {}, 'auto')
+    expect(reg.created[0]).toMatchObject({ reasoning: 'high' })
+    expect(reg.sends[0].text).toContain("Your effort was raised from low to high: his playbook's lowest effort is high.")
+    reg.add('q', { planPath: planFile(), status: 'idle' })
+    await implementPlan(reg, 'q', { reasoning: 'xhigh' })
+    expect(reg.created[1]).toMatchObject({ reasoning: 'xhigh' })
+    expect(reg.sends[1].text).not.toContain('Your effort was')
+  })
   it('plans.implementContext fixes the window; explicit options win over settings', async () => {
     setPlanSettings(reg, null, { ...DEFAULT_PLAN_SETTINGS, implementContext: '200k', implementReasoning: 'low' })
     reg.add('p', { planPath: planFile(), status: 'idle' })
