@@ -450,7 +450,8 @@ export class Reviews {
           title: `Review: ${seat.label} · ${review.subject.kind === 'branch' ? review.subject.branch : review.id} · round ${seat.round}`,
           parentId: review.sessionId
         },
-        { cwd: run.tree!.dir }
+        // A seat runs at the effort his recipe names: his lowest effort raises what threads start, never his own settings.
+        { cwd: run.tree!.dir, hisPick: true }
       )
       for (let tries = 0; ; tries++) {
         try {
