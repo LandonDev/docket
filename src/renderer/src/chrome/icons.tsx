@@ -13,6 +13,9 @@ import AppWindowIcon from "@hugeicons/core-free-icons/AppWindowIcon";
 import Clock01Icon from "@hugeicons/core-free-icons/Clock01Icon";
 import Layers01Icon from "@hugeicons/core-free-icons/Layers01Icon";
 import CarouselHorizontalIcon from "@hugeicons/core-free-icons/CarouselHorizontalIcon";
+import GridViewIcon from "@hugeicons/core-free-icons/GridViewIcon";
+import ListViewIcon from "@hugeicons/core-free-icons/ListViewIcon";
+import FolderLibraryIcon from "@hugeicons/core-free-icons/FolderLibraryIcon";
 import LayoutTwoColumnIcon from "@hugeicons/core-free-icons/LayoutTwoColumnIcon";
 import WorkflowSquare01Icon from "@hugeicons/core-free-icons/WorkflowSquare01Icon";
 import FileCodeIcon from "@hugeicons/core-free-icons/FileCodeIcon";
@@ -184,6 +187,11 @@ const UnfoldVerticalIcon: IconSvgElement = [
 export const Clock = wrap(Clock01Icon, "Clock");
 export const Layers = wrap(Layers01Icon, "Layers");
 export const GalleryHorizontal = wrap(CarouselHorizontalIcon, "GalleryHorizontal");
+// Resources' two views: the list by day and the previews (oneDocket/features/resources).
+export const ListView = wrap(ListViewIcon, "ListView");
+export const GridView = wrap(GridViewIcon, "GridView");
+// Resources itself: what threads made for him, kept apart from Files' folder.
+export const FolderLibrary = wrap(FolderLibraryIcon, "FolderLibrary");
 export const Columns2 = wrap(LayoutTwoColumnIcon, "Columns2");
 export const Workflow = wrap(WorkflowSquare01Icon, "Workflow");
 export const FileCode = wrap(FileCodeIcon, "FileCode");

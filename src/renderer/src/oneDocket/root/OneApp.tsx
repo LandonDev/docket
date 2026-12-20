@@ -5,6 +5,7 @@ import { AppShell, ShellBody, type ShellParts } from "../../shell/AppShell";
 import { settingsChunk } from "../../surfaces/chunks";
 import { shell, useShell } from "../../stores/shell";
 import { bindNeedLine } from "../features/clearNeed";
+import { nameCleanUp } from "../../lib/threadMenu";
 import { bindActivityCommand } from "../features/doors/activityCommand";
 import Frame from "../frame/Frame";
 
@@ -76,6 +77,9 @@ const releaseActivity = bindActivityCommand();
 import.meta.hot?.dispose(releaseActivity);
 const releaseNeedLine = bindNeedLine();
 import.meta.hot?.dispose(releaseNeedLine);
+// The thread menu's clean-up row is "Clean up…" here, so Resources (features/resources) keeps his word.
+const releaseCleanUp = nameCleanUp("Clean up");
+import.meta.hot?.dispose(releaseCleanUp);
 
 export default function OneApp() {
   return <AppShell Layout={OneLayout} />;

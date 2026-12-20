@@ -16,6 +16,7 @@ import { ownerTab, type CodeKey, type MemberRef, type WorkspaceKey } from "../..
 import { consumeCoveredCommand } from "../../../lib/paneCover";
 import type { FramePorts, RailActions } from "../../ports";
 import { openAwayHistory } from "../awayHistory/door";
+import { openResources } from "../resources/place";
 import { directory, projectPages, type Group, type Item } from "./directory";
 import { inWorkspaceOrder } from "../../frame/rows";
 import { projectChoices } from "./project";
@@ -79,6 +80,7 @@ export function useDirectory(ports: FramePorts) {
       return;
     }
     if (to === "whatsNew") return void showRelease(ports.rail);
+    if (to === "resources") return void (current && openResources(ports, current.tab.key));
     if (to === "awayHistory") return openAwayHistory();
     if (to === "changes" || to === "files" || to === "goToFile" || to === "terminal" || to === "plan") {
       const code = item.repo && identity.groups.get(item.repo);

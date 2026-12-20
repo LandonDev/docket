@@ -1,4 +1,5 @@
 import { dialogErrorWords } from '../lib/dialogErrorWords'
+import { cleanUpTitle } from '../lib/threadMenu'
 import { useEffect, useState } from 'react'
 import type { ThreadResource } from '@server/shared/contract-resources'
 import {
@@ -89,7 +90,7 @@ function didNotAnswer(environmentId: string | undefined): string {
 export function ThreadResourcesDialog({ sessionId, title, onClose }: { sessionId: string; title: string; onClose: () => void }) {
   const [pending, setPending] = useState(false)
   return (
-    <Modal onClose={onClose} busy={pending} title="Resources" description={title} size="sm">
+    <Modal onClose={onClose} busy={pending} title={cleanUpTitle()} description={title} size="sm">
       <ResourcesForm sessionId={sessionId} onClose={onClose} pending={pending} setPending={setPending} />
     </Modal>
   )

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MenuRow } from "../chrome/menuRows";
 import { THREAD_MENU_ICONS } from "../surfaces/threads/threadTypes";
 import type { ThreadType } from "./tcserver/types";
-import { canCompact, continueTargetOf, THREAD_MENU_METHODS, threadMenuRows, treeFactsOf, type ThreadMenuFacts } from "./threadMenu";
+import { canCompact, cleanUpTitle, continueTargetOf, nameCleanUp, THREAD_MENU_METHODS, threadMenuRows, treeFactsOf, type ThreadMenuFacts } from "./threadMenu";
 import { capabilityRefusal, requiredCapability } from "@shared/capabilities";
 
 const facts = (over: Partial<ThreadMenuFacts> = {}): ThreadMenuFacts => ({
@@ -242,6 +242,15 @@ describe("threadMenuRows: resources, the bridge and the host moves", () => {
     expect(ids(onlyServer)).not.toContain("resources");
     expect(row(onlyServer, "archive")).toMatchObject({ label: "Archive" });
     expect(row(threadMenuRows(facts({ resources: 1, removable: 1 })), "resources")).not.toHaveProperty("disabled");
+  });
+
+  it("calls the clean-up row Resources… in Classic, and what One Docket names it", () => {
+    expect(row(threadMenuRows(facts({ resources: 1, removable: 1 })), "resources")).toMatchObject({ label: "Resources…" });
+    const release = nameCleanUp("Clean up");
+    expect(row(threadMenuRows(facts({ resources: 1, removable: 1 })), "resources")).toMatchObject({ label: "Clean up…" });
+    expect(cleanUpTitle()).toBe("Clean up");
+    release();
+    expect(cleanUpTitle()).toBe("Resources");
   });
 
   it("offers Dev server when a host can serve the project, checked while the pane is open", () => {

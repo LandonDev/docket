@@ -104,6 +104,9 @@ export function setHtmlRenderRoot(dir: string): void {
   root = resolve(dir)
 }
 
+/** The pages' root, or null before boot sets it (Resources lists the pages under it). */
+export const htmlRenderRoot = (): string | null => root
+
 /** A stored page's HTML, or null when the thread has no such page. */
 export async function readPage(sessionId: string, pageId: string): Promise<string | null> {
   if (!ID_PATTERN.test(sessionId) || !ID_PATTERN.test(pageId)) return null
