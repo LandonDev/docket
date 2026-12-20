@@ -44,7 +44,8 @@ size, text size and motion.
 The composer's default model per provider and the favourite models are one
 record on every computer (plan one's decision 13): each field with the time
 it was chosen, newest wins field by field, so a model chosen on one Mac and a
-favourite starred on another both stand. The record still carries the old
+favourite starred on another both stand. One Docket's master page keeps its
+Work log shown or hidden there too (`workLog`, lib/threads/workLog.ts). The record still carries the old
 Code and Work themes for the phone, which reads them; the desktop no longer
 sends or takes them
 (`mergeAppearance`, src/shared/appearanceSync.ts).

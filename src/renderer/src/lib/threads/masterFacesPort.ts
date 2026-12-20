@@ -1,5 +1,5 @@
-// What a layout may add to a master's page (surfaces/threads/MasterView.tsx): One Docket's work log
-// and the pane beside it (docs/agents/one-docket.md "The master page"). Empty, the page is as it
+// What a layout may add to a master's page (surfaces/threads/MasterView.tsx): One Docket's board,
+// its work log shown or hidden, and the pane beside it (docs/agents/one-docket.md "The master page"). Empty, the page is as it
 // always was: the board beside the master's chat, its Updates read from `batch.timeline`.
 import type { ComponentType, ReactNode } from "react";
 import type { SplitState } from "../../surfaces/threads/SplitShell";

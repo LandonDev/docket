@@ -1193,8 +1193,8 @@ His pick of 2026-12-19 (look B, "Sister beside"). `MasterView` reads
 the page is the board beside the master's chat, as before, and nothing of
 this section is drawn or read.
 
-- **The work log never leaves.** The board's Updates section reads
-  `batch.log` (docs/agents/master-threads.md) and is headed Work log: the
+- **The work log** is the board's Updates section, read from `batch.log`
+  (docs/agents/master-threads.md) and headed Work log: the
   master's updates, his messages and the log's own lines, newest first,
   under Needs you and over Working. What the master said to him is its
   sentence on the updates' edge, in their ink (medium while newer than his
@@ -1206,33 +1206,43 @@ this section is drawn or read.
   pages held stop short of his seen mark and hold no update new to him (a
   long master), the log is laid out as at rest, the newest few in view and
   Load older updates at its foot (`gapAtRest`), never as a rule over one
-  fold: here the log is the page's first thing, with no transcript beside
-  it. Classic keeps its split. A card that
+  fold. Classic keeps its split. A card that
   waited on him, a page, a need and a run plan are one line each on the
   thread lines' grid, the word in the name's column ("Asked you", "Made a
   page", "Raised", "Cleared", "Run plan"), all history in muted ink: what
   still waits on him stands in Needs you, never twice in the warning tone.
   A card opens the transcript at the card; a page opens over the window.
-- **The master's field docks under the board column**, its empty field
-  saying who hears: "Tell the master what to do" (ChatOpts `hearer`). The
-  master's transcript is not mounted beside it.
-- **Transcript** is the board's fold, a toggle in the header: the master's
-  whole transcript in the board's place. The log and the transcript are
-  never both mounted. A jump from a line opens it at its row.
-- **The pane beside** (MasterPage.tsx, on SplitShell) holds the faces that
-  are bound, and nothing until one is: with none, the page is the board
-  alone and the header has nothing new. OneApp.tsx binds two at load, the
-  sister first, then Resources (`bindSideFace`: a `Body`, a `Mark` drawn on
-  its tab while another face is in front, and an `Unseen` for the fold).
-  One face opens under its name, two under one segmented toggle; the pane
-  folds from the header's toggle named for them. Folded on a wide window no
+- **Work log in the header** (a toggle, the clock) hides that section and
+  shows it again, for every master at once (his words of 2026-12-20:
+  "completely hide the work log and just show the board"). Hidden, the
+  section is not mounted and `batch.log` is not read (`useTimeline` goes
+  idle); the page is the board alone. The choice is the appearance record's
+  `workLog` (lib/threads/workLog.ts, docs/agents/appearance.md "On every
+  computer"): it survives a restart and follows him to his other computers,
+  default shown. It is not a Settings row, since that would be a second
+  control for one choice. The ⋯ menu's Hide updates is Classic's alone.
+- **The master's field docks under the board column**, log shown or hidden,
+  its empty field saying who hears: "Tell the master what to do" (ChatOpts
+  `hearer`).
+- **The pane beside** (MasterPage.tsx, on SplitShell) holds the faces:
+  those bound (OneApp.tsx binds the sister first, then Resources with
+  `bindSideFace`: a `Body`, a `Mark` drawn on its tab while another face is
+  in front, and an `Unseen` for the fold), then **Transcript**, built in:
+  the master's own live transcript, to watch what it does and thinks
+  without asking it (his words of 2026-12-20). Transcript is mounted only
+  while it is the face in front of an open pane, never with the field (that
+  stays under the board), and a jump from a log line or a card brings it
+  forward at its row (`toTranscript`). A master with no board has no
+  Transcript face: its chat is already the page. The faces sit under one
+  segmented toggle; the pane folds from the header's toggle named for them
+  ("Sister, Resources and Transcript"). Folded on a wide window no
   tab shows, so the first face's `Unseen` (the sister's new answer) is the
   kit's `UnreadMark` in that toggle's top corner, once, and the toggle's
   name gains ": a new answer" (SplitShell's `ChatToggleWords.mark`).
   Under SplitShell's narrow width it lies over the board's body, and one row
-  of tabs (Work log, then each face) heads the page as the one control: the
-  header has no toggle there. While a face's code loads the pane draws bones
-  of a sample.
+  of tabs (Work log, or Board while the log is hidden, then each face) heads
+  the page as the one control: the header has no pane toggle there. While a
+  face's code loads the pane draws bones of a sample.
 - **The run plan card** binds into the slot under the board's head
   (`bindRunPlan`); nothing is drawn while none is bound or none waits.
   Nothing binds it on master yet.
@@ -1241,7 +1251,8 @@ this section is drawn or read.
   faces' bodies carry no heading of their tab's name.
 - **The face he left** is kept per window in the return record under the
   master's workspace, `master:<id>` (faceMemory.ts): open or folded, and
-  which face. A master with none opens on the log alone.
+  which face, Transcript included. A master with none opens on the board
+  alone.
 
 ## Overview
 

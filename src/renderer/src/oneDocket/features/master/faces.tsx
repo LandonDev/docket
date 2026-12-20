@@ -2,7 +2,7 @@ import { useSyncExternalStore, type ComponentType } from "react";
 import { masterFacesPort } from "../../../lib/threads/masterFacesPort";
 
 /**
- * The faces beside a master's work log (docs/agents/one-docket.md "The master page"): Sister and Resources, each
+ * The faces beside a master's board (docs/agents/one-docket.md "The master page"): Sister and Resources, each
  * a sibling build that binds its own, and the run plan card at the board's head. The page imports none of them:
  * each binds once at load (oneDocket/root/OneApp.tsx), and a face bound after the page is drawn shows at once.
  * Until a face is bound its tab shows the page's own empty line.
