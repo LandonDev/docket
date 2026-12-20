@@ -9,7 +9,7 @@ import { BrowserSeat } from "./BrowserSeat";
 import { browserStore } from "./store";
 import { SamplePage, STILL } from "./BrowserPane.preview.fixtures";
 
-type Scene = "beside" | "owner" | "pages" | "servers" | "failed" | "loading" | "float" | "narrow" | "narrowFloat";
+type Scene = "beside" | "owner" | "pages" | "servers" | "failed" | "loading" | "float" | "narrow" | "narrowFloat" | "web" | "address" | "needs" | "refused" | "crashed" | "saved" | "search" | "missing" | "http";
 
 const page = (more: Partial<BrowserPage> = {}): BrowserPage => ({ id: "p1", threadId: "preview", url: "http://localhost:5173/checkout", title: "Checkout", port: 5173, state: "live", driver: "agent", ...more });
 
@@ -17,6 +17,10 @@ const fake = (pages: BrowserPage[]) => ({
   bind: async () => {},
   state: async () => ({ refusal: null, pages, servers: [5173, 6006] }),
   open: async () => ({ ok: true as const, pageId: "p1" }),
+  go: async () => ({ ok: true as const, pageId: "p1" }),
+  reveal: async () => {},
+  external: async () => {},
+  onNotice: () => () => {},
   show: async () => {},
   hide: async () => {},
   freeze: async () => null,
@@ -44,10 +48,28 @@ function Thread() {
 export function BrowserPanePreview({ scene = "beside" }: { scene?: Scene }) {
   const [ready, setReady] = useState(false);
   const [surface, setSurface] = useState<Element | null>(null);
+  const web = { url: "https://docs.example.com/guide/configuration", title: "Configuration", port: null };
   const pages =
     scene === "pages"
       ? [page(), page({ id: "p2", title: "Coupons", url: "http://localhost:6006/coupons", port: 6006 })]
-      : [page({ driver: scene === "owner" ? "owner" : "agent", state: scene === "failed" ? "failed" : scene === "loading" ? "loading" : "live" })];
+      : scene === "web" || scene === "address"
+        ? [page(web)]
+        : scene === "needs"
+          ? [page({ url: "https://accounts.example.com/sign-in", title: "Sign in", port: null, needs: "Example wants you to sign in" })]
+          : scene === "search"
+            ? [page({ url: "https://duckduckgo.com/?q=vite%20proxy%20config&ia=web", title: "vite proxy config at DuckDuckGo", port: null })]
+            : scene === "missing"
+              ? [page({ url: "https://fernhil.example/", title: "", port: null, state: "failed", failureKind: "name" })]
+              : scene === "http"
+                ? [page({ url: "http://legacy.example.com/order-status", title: "Order status", port: null })]
+                : scene === "refused"
+            ? [page({ url: "http://intranet.example/", title: "", port: null, state: "failed", failureKind: "refused" })]
+            : scene === "crashed"
+              ? [page({ state: "failed", failureKind: "crashed" })]
+              : scene === "saved"
+                ? [page({ downloads: [{ name: "report.csv", path: "/tmp/report.csv", state: "saved" }, { name: "invoice-2026-11.pdf", path: "/tmp/invoice.pdf", state: "saved" }] })]
+                : [page({ driver: scene === "owner" ? "owner" : "agent", state: scene === "failed" ? "failed" : scene === "loading" ? "loading" : "live", ...(scene === "failed" ? { failureKind: "server" as const } : {}) })];
+  const failed = scene === "failed" || scene === "refused" || scene === "crashed" || scene === "missing";
   useLayoutEffect(() => {
     window.tcBrowser = fake(pages) as never;
     browserStore.setPages("preview", pages);
@@ -60,7 +82,7 @@ export function BrowserPanePreview({ scene = "beside" }: { scene?: Scene }) {
   useEffect(() => {
     if (!ready) return;
     setSurface(document.querySelector("[data-browser-page]"));
-    if (scene === "servers") document.querySelector<HTMLButtonElement>('[aria-label="Address"]')?.click();
+    if (scene === "servers" || scene === "address") document.querySelector<HTMLButtonElement>("[data-browser-address]")?.click();
   }, [ready, scene]);
   if (!ready) return null;
   return (
@@ -70,7 +92,7 @@ export function BrowserPanePreview({ scene = "beside" }: { scene?: Scene }) {
           <Thread />
         </BrowserSeat>
       </div>
-      {surface && scene !== "failed" && scene !== "loading" ? createPortal(<SamplePage />, surface) : null}
+      {surface && !failed && scene !== "loading" ? createPortal(<SamplePage />, surface) : null}
     </TooltipProvider>
   );
 }

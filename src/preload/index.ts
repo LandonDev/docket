@@ -12,7 +12,7 @@ import type { RevealNavigation } from '@shared/contract-work-reveal'
 import type { EditorChoice, EditorConfig, EditorId, EditorTarget } from '../shared/editor'
 import type { ShowAsk, ShowDisplay, ShowFrames } from '../shared/slidesShow'
 import type { LiveTicketAsk } from '../shared/work/officeLive'
-import { BROWSER_VIEW, type BrowserBounds, type BrowserPage, type BrowserViewState } from '../shared/browserPane'
+import { BROWSER_VIEW, type BrowserBounds, type BrowserNotice, type BrowserPage, type BrowserViewState } from '../shared/browserPane'
 import type { CodeUpdateStatus } from '../shared/codeUpdate'
 import type { Draft, DraftKey } from '../shared/work/drafts'
 import type { MastersState } from '../shared/mastersRules'
@@ -426,6 +426,18 @@ const browser = {
   bind: (): Promise<void> => ipcRenderer.invoke(BROWSER_VIEW.bind),
   state: (threadId: string): Promise<BrowserViewState> => ipcRenderer.invoke(BROWSER_VIEW.state, threadId),
   open: (threadId: string, port: number, path?: string): Promise<{ ok: true; pageId: string } | { ok: false; error: string }> => ipcRenderer.invoke(BROWSER_VIEW.open, threadId, port, path),
+  /** His address from the bar: the page in view goes there (or a new page opens when `pageId` is null). */
+  go: (threadId: string, pageId: string | null, text: string): Promise<{ ok: true; pageId: string } | { ok: false; error: string }> => ipcRenderer.invoke(BROWSER_VIEW.go, threadId, pageId, text),
+  /** A file a page saved, shown in its folder. */
+  reveal: (pageId: string, path: string): Promise<void> => ipcRenderer.invoke(BROWSER_VIEW.reveal, pageId, path),
+  /** A page that does not open here, in his own browser. */
+  external: (pageId: string): Promise<void> => ipcRenderer.invoke(BROWSER_VIEW.external, pageId),
+  /** What a page he holds did (a dialog, a download), for one toast. */
+  onNotice: (cb: (pageId: string, notice: BrowserNotice) => void): (() => void) => {
+    const listener = (_e: unknown, pageId: string, notice: BrowserNotice): void => cb(pageId, notice)
+    ipcRenderer.on(BROWSER_VIEW.notice, listener)
+    return () => void ipcRenderer.removeListener(BROWSER_VIEW.notice, listener)
+  },
   show: (pageId: string, bounds: BrowserBounds): Promise<void> => ipcRenderer.invoke(BROWSER_VIEW.show, pageId, bounds),
   hide: (pageId: string): Promise<void> => ipcRenderer.invoke(BROWSER_VIEW.hide, pageId),
   /** A still of the page for a layer to draw over; the view stays until `hide`. */

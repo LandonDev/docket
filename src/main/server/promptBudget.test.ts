@@ -35,6 +35,8 @@ import { loadClaudeSdk } from './claudeSdk'
 import { CHAPTERS } from '@shared/playbook/chapters'
 import { browserHooks } from './browser/hooks'
 import { browserTools } from './browser/tools'
+import { browserBridgeList } from './browser/bridgeTools'
+import { FAR_WORDS } from './browser/remote'
 
 vi.mock('./drivers', () => ({ BUILT_IN_DRIVERS: {} }))
 
@@ -172,6 +174,8 @@ beforeAll(async () => {
   const host = { refusal: () => null, engine: () => Promise.reject(new Error('not here')) }
   const browserListed = browserTools(impl, () => null, host).map((t) => ({ name: t.name, description: t.description, inputSchema: z.toJSONSchema(z.object(t.inputSchema as z.ZodRawShape)) }))
   measured.set('browser.tools', bytes(JSON.stringify(browserListed)))
+  // The same eight as the app bridge lists them to a Codex, Muse or Antigravity thread, with the note for pages on another computer.
+  measured.set('bridge.browserTools', bytes(JSON.stringify(browserBridgeList(false, FAR_WORDS.onComputer('N'.repeat(40))))))
   void browserHooks
 
   // One kind of thread: a project thread of the kind carries its repo's instruction files and their headings, nothing

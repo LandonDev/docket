@@ -543,6 +543,11 @@ export class MacBridge {
     return this.intSetting(`${MAX_COMPUTER_PREFIX}${envId}`, MAC_BRIDGE_DEFAULT_MAX_COMPUTER, 1, MAC_BRIDGE_MAX_COMPUTER_CAP)
   }
 
+  /** What this host offers changed (pages began to open here): register again on every host it is registered with. */
+  offersChanged(): void {
+    for (const envId of this.registered) void this.linkUp(envId)
+  }
+
   private registerAgain(envId: string): void {
     if (this.registered.has(envId)) void this.linkUp(envId)
   }
@@ -1276,7 +1281,7 @@ export class MacBridge {
     }
   ): Promise<unknown> {
     // Other offers route before the bridge. Refuse them here if their handler is absent.
-    if (method === 'work.standIn.read' || method === 'work.home.holds' || isCrossHostPeerMethod(method) || isHostDevicesPeerMethod(method) || isPublishPeerMethod(method) || isRelayPeerMethod(method) || isVideoPeerMethod(method) || isAddonSignInPeerMethod(method) || isMovePeerMethod(method))
+    if (method === 'work.standIn.read' || method === 'work.home.holds' || isCrossHostPeerMethod(method) || isHostDevicesPeerMethod(method) || isPublishPeerMethod(method) || isRelayPeerMethod(method) || isVideoPeerMethod(method) || isAddonSignInPeerMethod(method) || isMovePeerMethod(method) || method === 'browser.call')
       throw new Error(`${method} is not a Mac bridge call`)
     const params = wire as MacCallParams & { forwarded?: unknown }
     let env = this.deps.environments().find((e) => e.id === ctx.from)

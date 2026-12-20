@@ -579,6 +579,20 @@ export async function lookServersOf(sessionId: string): Promise<number[]> {
 }
 
 /**
+ * The loopback literal a thread's own dev server answers on at a port, as of the endpoints' last read, or null: what a
+ * browser page's fence grants of this computer (src/main/server/browser/fence.ts). The rule is a ticket's own
+ * (`grantFor`): a live `port` row or forward filed under that thread, its own process the listener, never one of the
+ * app's own ports or the dev renderer's.
+ */
+export function lookEndpointOf(sessionId: string, port: number): LookHost | null {
+  const grant = store.grantFor(`http://localhost:${port}/`, sessionId)
+  return typeof grant === 'string' ? null : grant.host
+}
+
+/** The endpoints read anew, the host's listeners with them: a browser page's grants follow the listeners that vouch for them. */
+export const refreshLookEndpoints = (): Promise<void> => refreshLookPorts({ listeners: true }).catch(() => undefined)
+
+/**
  * A browser page's grant and session (src/main/server/browser/): the very fence a live look runs in, made ready
  * before the page loads. The page is a `WebContentsView` rather than a `<webview>`, so no ticket or attach is
  * involved; the address is held to the thread's own endpoint exactly as a ticket's is (`grantFor`), and the session

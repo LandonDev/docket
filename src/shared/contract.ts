@@ -1682,6 +1682,17 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       appearance: z.enum(['dark', 'light']).optional()
     })
   }),
+  // The in-app browser for a bridge thread (browser/bridgeTools.ts): the token's own thread, never one an argument names.
+  z.object({
+    id: z.string(),
+    method: z.literal('app.browserTools'),
+    params: z.object({ sessionId: z.string() })
+  }),
+  z.object({
+    id: z.string(),
+    method: z.literal('app.browser'),
+    params: z.object({ sessionId: z.string(), tool: z.string().max(40), args: z.record(z.string(), z.unknown()) })
+  }),
   z.object({
     id: z.string(),
     method: z.literal('app.htmlRender'),

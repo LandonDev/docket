@@ -83,14 +83,31 @@ export const useSeat = (threadId: string): Seat => useBrowser((s) => s.seats[thr
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-/** A page's address as the bar draws it: the host in foreground, the path muted. */
-export function addressParts(url: string): { host: string; path: string } {
+/** The address of a search from his words: these words, as he typed them. */
+const SEARCH = { host: "duckduckgo.com", param: "q" };
+
+/** A part of an address as a person reads it: its escapes undone, unless that would not read back. */
+const readable = (text: string): string => {
+  try {
+    return decodeURI(text);
+  } catch {
+    return text;
+  }
+};
+
+/**
+ * A page's address as the bar draws it: the host in foreground, the path muted and decoded, a loopback server always
+ * `localhost:<port>`; a search from his words is those words, `search` set; `http` marks a plain-http address.
+ */
+export function addressParts(url: string): { host: string; path: string; search?: string; http: boolean } {
   try {
     const u = new URL(url);
+    const words = u.hostname === SEARCH.host && u.pathname === "/" ? u.searchParams.get(SEARCH.param)?.trim() : undefined;
+    if (words) return { host: words, path: "", search: words, http: false };
     // a loopback server goes by one name everywhere: localhost, as the servers list says it
     const host = LOOPBACK.has(u.hostname) ? `localhost${u.port ? `:${u.port}` : ""}` : u.host;
-    return { host, path: `${u.pathname === "/" ? "" : u.pathname}${u.search}` };
+    return { host, path: readable(`${u.pathname === "/" ? "" : u.pathname}${u.search}`), http: u.protocol === "http:" };
   } catch {
-    return { host: url, path: "" };
+    return { host: url, path: "", http: false };
   }
 }

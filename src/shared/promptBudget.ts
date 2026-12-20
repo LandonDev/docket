@@ -59,11 +59,18 @@ export const PROMPT_BUDGET = {
   // And by 1 KiB when a project's ship steps gave batch_gate its `project` (docs/agents/master-threads.md): 39,951.
   'claude.appTools.master': 39_936 + RESOURCES_TOOLS,
   /**
-   * The in-app browser's four tools (browser/tools.ts) as the app server lists them on a computer with Docket's window:
+   * The in-app browser's eight tools (browser/tools.ts) as the app server lists them on a computer with Docket's window:
    * deferred behind tool search until a thread uses them or runs a dev server, so a first request carries their names.
-   * Measured 3,452 on 2026-12-19 (B1), budget that plus 10% to the next KiB; the plan's ceiling for all eleven is 6,000.
+   * Measured 3,452 on 2026-12-19 (B1, four tools); eight read 6,631 (B2) and their texts were cut to 5,924 the same
+   * day. Held at the plan's ceiling, 6,000, which is under the measure plus 10%.
    */
-  'browser.tools': 4_096,
+  'browser.tools': 6_000,
+  /**
+   * The same eight tools as the app bridge lists them (browser/bridgeTools.ts), which has no tool search to defer them:
+   * browser_open in full, the others a line each, with the note for pages on another computer. Measured 5,501 on
+   * 2026-12-19, nearly all of it the shapes (browser_act's steps); held at the plan's ceiling, 6,000, under 10% over it.
+   */
+  'bridge.browserTools': 6_000,
   /**
    * The codex and Muse bridge's tools/list (scripts/app-mcp-bridge.mjs `listedTools`), each the widest of its variants
    * (linked workspace or not, prototype, reviewer): a thread's list, and with the Mac's and the add-ons' tools.

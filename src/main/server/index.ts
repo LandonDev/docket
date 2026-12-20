@@ -7,6 +7,7 @@ import { antigravityRowName, vault, type ServiceId } from 'aliax-core'
 import { configureMuseDirs, configureMuseSkills, migrateMuseDirs, removeGivenMuseDirs } from './museConfigDirs'
 import { hubFromEnv, type HubClient } from './hub'
 import { existsSync, readFileSync } from 'node:fs'
+import { appendFile, mkdir } from 'node:fs/promises'
 import { dirname, join, resolve, basename } from 'node:path'
 import { handleM3a } from './m3a'
 import { withinRoots } from './fspaths'
@@ -253,6 +254,11 @@ import { runMacCommand } from './remote/macRunner'
 import { MAC_APPROVAL_WAIT_MS, MAC_BRIDGE_OFFER, type MacRunResult } from '@shared/contract-macbridge'
 import type { MacBridgePush, MacHeldPush } from '@shared/contract-macbridge'
 import type { MacPeerMethod } from '@shared/contract-macjobs'
+import { appBrowserCall, appBrowserTools } from './browser/bridgeTools'
+import { BrowserPlacer, placeOrder } from './browser/place'
+import { BOX_ACTS_AS, FarBrowser, farBrowserHooks } from './browser/remote'
+import { BrowserCallServer, farDownloads } from './remote/browserCall'
+import { BROWSER_PAGES_OFFER } from '@shared/contract-browsercall'
 import { MacRunCalls, MacRunLive } from './macRunLive'
 import { macBridgeLandingRoot } from './macBridgeLanding'
 import { addEnvironment, refreshEnvironmentKey, environmentKey, listEnvironments, originOf, removeEnvironment, sealEnvironmentKey, sealedEnvironmentKeys } from './remote/environments'
@@ -260,7 +266,7 @@ import { LIVE_STATUSES } from '@shared/session-lifecycle'
 import { isHeadless, personsDesktop } from '../headless'
 import type { SelfUpdateOutcome } from '../updateTrigger'
 import { RemoteAuth } from './remote/auth'
-import { readLocalTempCodeOrigins, readTempCodeOrigins } from './remote/tempcodeOrigins'
+import { isTempCodeOrigin, readLocalTempCodeOrigins, readTempCodeOrigins } from './remote/tempcodeOrigins'
 import { startRemoteListener, type RemoteListener } from './remote/listener'
 import { fenceCaller, type CallerFence } from './remote/callerFence'
 import { ownerHolds, ownerReader, ownerSecret } from './remote/ownerReads'
@@ -1320,6 +1326,7 @@ export async function startServer(
         // The box moving a thread to or from this computer on another's ask (remote/sessionMover.ts, lane N5).
         if (onMovePeerPush(push, from, { mover: sessionMover, carrier: (id) => !!peers.get(id)?.features?.includes(MOVE_FEATURE), link: peerRequest })) return
         if (addonSignInMac.onPeerPush(from, push)) return
+        if (browserCalls.onPeerPush(from, push, peerRequest(from))) return
         if (videoPublisher.onPeerPush(from, push)) return
         if (memorySync.onPeerPush(from, push)) return
         if (harnessSync.onPeerPush(from, push)) return
@@ -1341,6 +1348,19 @@ export async function startServer(
   // A link coming up registers this computer on it (the Mac bridge's peer.register), and only a registration the host
   // took starts the rest (remote/linkStart.ts): a host that refused this computer would refuse each leg, and one not
   // taken is asked again while the link stays open.
+  // A box thread's page on this computer (remote/browserCall.ts): the box asks as one of his own computers, under the
+  // Mac bridge's switch for it; a call it carried from another of his computers, under his switch for that one.
+  const browserCalls = new BrowserCallServer({
+    host: () => browserHooks.current,
+    self: () => hereTarget() as ComputerKind,
+    callerOf: (id) => (bridgeReach.carrier() === id ? BOX_ACTS_AS : null),
+    // the box drives pages here only while the Mac bridge lets it run things and his computer-use switch for it is on
+    // (stored on at his first link, remote/linkDefaults.ts): a page here is this computer's network and sign-ins, as its screen is
+    turnedOn: (id) => (bridgeReach.carrier() === id ? !['off', 'read'].includes(macBridge.policyOf(id)) && macBridge.computerOf(id) : fenceOpen.of(id)),
+    carrier: (id) => bridgeReach.carrier() === id
+  })
+  // Pages began to open here (a One Docket pane bound): the box hears the offer at once.
+  browserHooks.opened = () => macBridge.offersChanged()
   const linkStart = new LinkStart<WorkspaceSnapshot>({
     register: async (id) => {
       const registered = await macBridge.linkUp(id)
@@ -1965,7 +1985,7 @@ export async function startServer(
       const link = peers.get(id)
       return link?.connected ? (method, params, opts) => link.request(method, params, opts) : null
     },
-    offers: () => hostOffers({ addonSignIn: addonGrants.canSignIn, video: computer !== null }),
+    offers: () => hostOffers({ addonSignIn: addonGrants.canSignIn, video: computer !== null, pages: !!browserHooks.current && browserHooks.current.refusal() === null }),
     // The thread cap counts the threads a host started here that are live (crossHostThreads below).
     liveThreads: (envId) => crossHostThreads.liveThreadsOf(envId),
     // The relay's host row on the carrier: this host's name, presence and build.
@@ -2928,6 +2948,29 @@ export async function startServer(
   }
   hostRelay.setKindOf(kindHere)
   kindOfRef = (envId) => kindHere(envId)?.kind ?? null
+  // The box opens no page: a thread here drives one on his computer placement finds (browser/place.ts, remote.ts).
+  if (isHeadless()) {
+    const placer = new BrowserPlacer({
+      here: () => false,
+      bridgeMac: (root) => macTools.macPeerOf(root).macPeer,
+      macs: () => placeOrder(hostsTable.answer(), environmentId).macs,
+      pcs: () => placeOrder(hostsTable.answer(), environmentId).pcs,
+      opens: (id) => peerCalls.online(id, BROWSER_PAGES_OFFER)
+    })
+    const farTimings = join(options.dataDir ?? dirname(dbPath), 'browser', 'far-timings.jsonl')
+    farBrowserHooks.current = new FarBrowser({
+      self: () => BOX_ACTS_AS,
+      kindOf: (id) => kindHere(id)?.kind ?? null,
+      call: (id, method, params, ms) => peerCalls.call(id, method, params, ms),
+      place: (root) => placer.far(root),
+      name: (id) => hostNameOf(id) ?? id,
+      workspaceOf: (root) => registry.awayKey(root),
+      journal: (entry) => void mkdir(dirname(farTimings), { recursive: true }).then(() => appendFile(farTimings, `${JSON.stringify(entry)}\n`)).catch(() => {})
+    })
+    registry.onMeta((m) => {
+      if (m.archived) placer.forget(m.id)
+    })
+  }
   // Checkouts as a synced kind (checkouts.ts, shared/checkouts.ts): each linked checkout read every 10 minutes and
   // fetched at most every 30 where gh is signed in, said in the facts' checkouts part; his pick of projects per computer
   // is held on the box (`checkoutsAnswer` below); Pull on his press, fast-forward only.
@@ -3427,6 +3470,33 @@ export async function startServer(
   configureScreenDriven((threadId) => screenDrive.refusal(threadId))
   // Hand back on a browser page wakes its thread with one line of the app's own (browser/hooks.ts).
   browserHooks.wake = (threadId, text) => void registry.deliverAgentReport(threadId, { agentId: 'browser', title: 'Browser', status: 'notice', text })
+  // What a page's fence and files ask of the server (browser/hooks.ts): the thread's workspace names its sign-in jar,
+  // Docket's own pages are refused by name, an upload comes only from the thread's own folders (its workspace's or its
+  // project's, never a bare chat's working directory), and a download lands beside its attachments.
+  // A page's downloads land outside every project tree, where no harness reads a file as instructions.
+  const browserDownloads = (threadId: string): string => join(options.dataDir ?? dirname(dbPath), 'browser', 'downloads', threadId)
+  browserHooks.facts = {
+    workspaceKey: (threadId) => {
+      // A far thread's pages (remote/browserCall.ts): one jar per calling computer, apart from every workspace's.
+      const far = parseMacComputerKey(threadId)
+      if (far) return browserCalls.jarOf(threadId) ?? undefined
+      const m = registry.get(threadId)
+      return m ? registry.awayKeyOf?.(m) : undefined
+    },
+    own: (url) => {
+      try {
+        return isTempCodeOrigin(url, tempCodeOrigins())
+      } catch {
+        return false
+      }
+    },
+    roots: (threadId) => {
+      const m = registry.get(threadId)
+      if (!m) return []
+      return [...(m.projectId || m.workspaceId ? [m.cwd] : []), ...attachmentDirsOf(threadId), browserDownloads(threadId)].filter(Boolean)
+    },
+    downloads: (threadId) => (parseMacComputerKey(threadId) ? farDownloads(options.dataDir ?? dirname(dbPath), threadId) : registry.get(threadId) ? browserDownloads(threadId) : '')
+  }
   // An archived thread's pages close (the engine sets the hook once it has made a page).
   registry.onMeta((m) => {
     if (m.archived) browserHooks.closeThread?.(m.id)
@@ -8003,6 +8073,16 @@ export async function startServer(
           case 'app.htmlPreview': {
             const caller = callerOf(registry, req.params.sessionId)
             sendFrame({ id: req.id, ok: true, result: await appHtmlPreview(req.params, caller.id) })
+            break
+          }
+          case 'app.browserTools': {
+            const caller = callerOf(registry, req.params.sessionId)
+            sendFrame({ id: req.id, ok: true, result: appBrowserTools(caller, (id) => registry.get(id)) })
+            break
+          }
+          case 'app.browser': {
+            const caller = callerOf(registry, req.params.sessionId)
+            sendFrame({ id: req.id, ok: true, result: await appBrowserCall(caller, (id) => registry.get(id), req.params) })
             break
           }
           case 'app.htmlRender': {

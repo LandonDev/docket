@@ -1,3 +1,4 @@
+import { BROWSER_PAGES_OFFER } from '@shared/contract-browsercall'
 import { PORTS_OFFER } from '@shared/contract-ports'
 import { MOVE_FEATURE, PROJECT_MOVE_FEATURE, PROJECT_THREAD_FEATURE } from '@shared/moveFeature'
 import { addonSignInOffers } from '../addons/signInPeer'
@@ -12,13 +13,15 @@ import { relayOffers } from './relayServe'
  * test beside it can hold the fullest registration against the request's cap (contract-macbridge.ts
  * `PEER_OFFERS_MAX`). An offer added anywhere else is an offer that test never counts.
  */
-export const hostOffers = (has: { addonSignIn: boolean; video: boolean }, platform: NodeJS.Platform = process.platform): string[] => [
+export const hostOffers = (has: { addonSignIn: boolean; video: boolean; pages?: boolean }, platform: NodeJS.Platform = process.platform): string[] => [
   ...crossHostOffers(),
   ...hostDevicesOffers(platform),
   ...macPublishOffers(platform),
   ...addonSignInOffers(has.addonSignIn),
   ...relayOffers(),
   ...videoOffers(has.video),
+  // pages open here, so a box thread may drive one (docs/agents/browser.md "A page on another computer")
+  ...(has.pages ? [BROWSER_PAGES_OFFER] : []),
   PORTS_OFFER,
   MOVE_FEATURE,
   PROJECT_THREAD_FEATURE,

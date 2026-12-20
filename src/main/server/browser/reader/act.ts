@@ -15,6 +15,8 @@ export type Step =
   | { do: 'select'; ref: number; values: string[] }
   | { do: 'wait'; text?: string; gone?: string; url?: string; ms?: number }
   | { do: 'back' | 'forward' | 'reload' }
+  | { do: 'upload'; ref: number; paths: string[] }
+  | { do: 'dialog'; accept?: boolean; text?: string }
 
 export interface ActPage {
   link: CdpLink
@@ -30,6 +32,12 @@ export interface ActPage {
   pressRefusal?: (combo: string) => string | null
   /** where the agent's pointer is drawn, in the page's CSS pixels */
   pointer?: (x: number, y: number, verb: string, ref?: number) => void
+  /** the files an upload may send, each by its real path; it refuses any other (browser/files.ts) */
+  vetUpload?: (paths: string[]) => Promise<string[]>
+  /** the file chooser the page opens next, taken at the browser's gate; null when none opens in time */
+  nextChooser?: (ms: number) => Promise<{ backend: number; sid: string } | null>
+  /** the page's next confirm or prompt is answered this way (the engine's: it reports what was asked) */
+  armDialog?: (accept: boolean, text?: string) => Promise<void>
 }
 
 const WAIT_MAX_MS = 10_000
@@ -83,14 +91,20 @@ async function onNode<T>(p: ActPage, ref: number, fn: string, args: unknown[] = 
   return r.result.value as T
 }
 
-async function mouse(p: ActPage, point: [number, number], button: 'left' | 'right' | 'none', clicks: number): Promise<void> {
+/** A lone move is answered at most this late: past it the event is in flight and the act goes on. */
+const MOVE_WAIT_MS = 150
+
+export async function mouse(p: ActPage, point: [number, number], button: 'left' | 'right' | 'none', clicks: number): Promise<void> {
   const [x, y] = point
-  await p.link.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, p.sid)
-  if (button === 'none') return
+  // A page no window shows answers a lone move only when it next draws, five seconds on (measured on macOS): the move
+  // is sent, and a press goes right behind it, which the page takes at once and which carries the move with it.
+  const moved = p.link.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, p.sid).catch(() => undefined)
+  if (button === 'none') return void (await Promise.race([moved, sleep(MOVE_WAIT_MS)]))
   for (let n = 1; n <= clicks; n++) {
     await p.link.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: n }, p.sid)
     await p.link.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: n }, p.sid)
   }
+  await Promise.race([moved, sleep(MOVE_WAIT_MS)])
 }
 
 async function press(p: ActPage, combo: string): Promise<void> {
@@ -174,8 +188,9 @@ export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promis
           if (el.tagName !== 'SELECT') return null
           const picked = []
           for (const o of el.options) {
-            o.selected = wanted.includes(o.value) || wanted.includes(o.label.trim())
-            if (o.selected) picked.push(o.label.trim())
+            const hit = wanted.find((w) => w === o.value || w.trim() === o.label.trim())
+            o.selected = hit !== undefined
+            if (hit !== undefined) picked.push(hit)
           }
           el.dispatchEvent(new Event('input', { bubbles: true }))
           el.dispatchEvent(new Event('change', { bubbles: true }))
@@ -184,8 +199,13 @@ export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promis
         [s.values]
       )
       if (chosen === null) refuse('action_unsupported', `[${s.ref}] is not a native select; click it open, then click the option`, { element: s.ref })
-      if (!chosen!.length) refuse('action_unsupported', `[${s.ref}] has no option ${s.values.map((v) => quote(v)).join(', ')}`, { element: s.ref })
-      return `select [${s.ref}] ${chosen!.map((v) => quote(v)).join(', ')}`
+      // The page's own labels never reach this line (it comes before the untrusted mark): only the thread's own values
+      // that the page says it picked, quoted and cut, or their count.
+      const picked = Array.isArray(chosen) ? chosen.map(String) : []
+      const matched = s.values.filter((v) => picked.includes(v.trim()) || picked.includes(v))
+      if (!matched.length) refuse('action_unsupported', `[${s.ref}] has no option ${s.values.slice(0, 3).map((v) => quote(v)).join(', ')}`, { element: s.ref })
+      const line = `select [${s.ref}] ${matched.map((v) => quote(v)).join(', ')}`
+      return line.length <= 160 ? line : `select [${s.ref}] ${matched.length} options`
     }
     case 'wait':
       return waitFor(p, s, signal)
@@ -198,5 +218,32 @@ export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promis
     case 'reload':
       p.history.reload()
       return 'reload'
+    case 'upload': {
+      if (!p.vetUpload || !p.nextChooser) return refuse('action_unsupported', 'this page takes no upload')
+      const files = await p.vetUpload(s.paths)
+      const names = files.map((f) => quote(f.slice(f.lastIndexOf('/') + 1))).join(', ')
+      const node = nodeOf(p, s.ref)
+      const input = await onNode<boolean>(p, s.ref, `function () { ${ELEMENT} return el.tagName === 'INPUT' && el.type === 'file' }`)
+      if (input) {
+        const read = await pageFrames(p.link, p.sid, p.oopifs)
+        await p.link.send('DOM.setFileInputFiles', { files, backendNodeId: node.backend }, read.frames.find((c) => c.key === node.frame)?.sid ?? p.sid)
+        return `upload [${s.ref}] ${names}`
+      }
+      // a button that opens the chooser: pressed, and the chooser it opens is answered with these files
+      const opening = p.nextChooser(2_000)
+      const point = await centreOf(p, s.ref)
+      p.pointer?.(point[0], point[1], 'Uploaded to', s.ref)
+      await mouse(p, point, 'left', 1)
+      const chooser = await opening
+      if (!chooser) return refuse('action_unsupported', `[${s.ref}] opened no file chooser`, { element: s.ref })
+      await p.link.send('DOM.setFileInputFiles', { files, backendNodeId: chooser.backend }, chooser.sid || p.sid)
+      return `upload [${s.ref}] ${names}`
+    }
+    case 'dialog': {
+      if (!p.armDialog) return refuse('action_unsupported', 'this page answers no dialog')
+      const accept = s.accept !== false
+      await p.armDialog(accept, s.text)
+      return `dialog: the next confirm or prompt is ${accept ? 'accepted' : 'cancelled'}`
+    }
   }
 }

@@ -5,6 +5,15 @@
  */
 
 export type PageState = 'loading' | 'live' | 'failed' | 'asleep'
+/** Why a page did not load: its own dev server gone, the fence, a certificate, no such name, anything else, or a crash. */
+export type PageFailure = 'server' | 'refused' | 'certificate' | 'name' | 'unreachable' | 'crashed'
+
+export interface PageDownload {
+  name: string
+  path: string
+  bytes: number
+  state: 'saving' | 'saved' | 'failed'
+}
 
 export interface PageEntry {
   id: string
@@ -12,14 +21,22 @@ export interface PageEntry {
   threadId: string
   url: string
   title: string
-  /** the dev server it was opened on */
-  port: number
+  /** the dev server it is on now; null on the web */
+  port: number | null
+  /** the session it runs in: its workspace's jar, or a fresh one of the thread's own (session.ts) */
+  partition: string
   state: PageState
   /** why it failed, in his words */
   failure?: string
-  failedBy?: 'server' | 'page'
+  failureKind?: PageFailure
+  /** what the thread said the page needs of him (`browser_needs_you`), until he takes it or hands it back */
+  needs?: string
+  /** what the page saved, newest last */
+  downloads: PageDownload[]
   /** when the thread last read or acted on it */
   lastUse: number
+  /** the order of its last use among all pages: two uses in one millisecond still have an order */
+  used: number
   /** while a window shows it */
   shown: boolean
   /** when it was last hidden */
@@ -32,6 +49,8 @@ export const PAGE_LIMITS = {
   maxPages: 8,
   /** a thread's pages, awake or asleep: past this an open is refused until it closes one */
   maxPerThread: 16,
+  /** every awake page's memory together (`browser.maxMemoryMb`): over it, hidden pages sleep, least recently used first */
+  maxMemoryMb: 1_536,
   /** hidden and unused this long: dropped to its address, opened again on the next read or show */
   sleepMs: 10 * 60_000,
   /** unused and unseen this long: closed */
@@ -46,15 +65,16 @@ export interface Sweep {
 export class PageBook {
   private readonly pages = new Map<string, PageEntry>()
   private next = 1
+  private uses = 0
 
   constructor(
     private readonly now: () => number = Date.now,
     private readonly limits = PAGE_LIMITS
   ) {}
 
-  add(threadId: string, url: string, port: number): PageEntry {
+  add(threadId: string, url: string, port: number | null, partition = ''): PageEntry {
     const at = this.now()
-    const page: PageEntry = { id: `p${this.next++}`, threadId, url, title: '', port, state: 'loading', lastUse: at, shown: false, hiddenAt: at, opened: at }
+    const page: PageEntry = { id: `p${this.next++}`, threadId, url, title: '', port, partition, state: 'loading', downloads: [], lastUse: at, used: ++this.uses, shown: false, hiddenAt: at, opened: at }
     this.pages.set(page.id, page)
     return page
   }
@@ -83,7 +103,9 @@ export class PageBook {
 
   touch(id: string): void {
     const p = this.pages.get(id)
-    if (p) p.lastUse = this.now()
+    if (!p) return
+    p.lastUse = this.now()
+    p.used = ++this.uses
   }
 
   setShown(id: string, shown: boolean): void {
@@ -99,7 +121,7 @@ export class PageBook {
       const p = this.pages.get(id)
       return p?.threadId === threadId ? p : undefined
     }
-    return this.of(threadId).sort((a, b) => b.lastUse - a.lastUse)[0]
+    return this.of(threadId).sort((a, b) => b.used - a.used)[0]
   }
 
   /** How many pages hold a live view now. */
@@ -114,8 +136,8 @@ export class PageBook {
       .sort((a, b) => Math.max(a.lastUse, a.hiddenAt) - Math.max(b.lastUse, b.hiddenAt))[0]
   }
 
-  get max(): { pages: number; perThread: number } {
-    return { pages: this.limits.maxPages, perThread: this.limits.maxPerThread }
+  get max(): { pages: number; perThread: number; memoryMb: number } {
+    return { pages: this.limits.maxPages, perThread: this.limits.maxPerThread, memoryMb: this.limits.maxMemoryMb }
   }
 
   /**

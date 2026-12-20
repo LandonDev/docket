@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SessionMeta } from '@shared/events'
-import { BROWSER_DESCRIPTIONS, BROWSER_TOOL_NAMES, browserTools, callBrowser, pageThread } from './tools'
+import { BROWSER_DESCRIPTIONS, BROWSER_SHAPES, BROWSER_TOOL_NAMES, browserContent, browserTools, callBrowser, pageThread } from './tools'
 import { browserHooks, type BrowserHost } from './hooks'
 
 vi.mock('../lookPorts', () => ({ lookPorts: () => [{ port: 5173, host: '127.0.0.1', key: 'row-1', sessionId: 'running' }] }))
@@ -28,7 +28,7 @@ describe('the browser tools', () => {
     }
     try {
       const tools = browserTools(meta('child', { parentId: 'root' }), (id) => meta(id), null)
-      expect(tools.map((t) => t.name)).toEqual(BROWSER_TOOL_NAMES)
+      expect(tools.map((t) => t.name)).toEqual(['browser_open', 'browser_read', 'browser_act', 'browser_pages'])
       const args = { url: 'https://example.test', fresh: true }
       await tools[0]!.handler(args, { signal } as never)
       expect(call).toHaveBeenCalledWith('child', 'browser_open', args, signal)
@@ -42,11 +42,48 @@ describe('the browser tools', () => {
     }
   })
 
+  it('reach a linked computer\'s pages where none open here, browser_open saying where', async () => {
+    const far = { routeFor: (threadId: string, rootId: string) => ({ at: 'env_x', note: ' Pages open on X.', call: async (_root: string, name: string) => ({ text: `${name} for ${threadId} as ${rootId}` }) }) }
+    const tools = browserTools(meta('t1'), () => null, host('no window'), far as never)
+    expect(tools.map((t) => t.name)).toEqual([...BROWSER_TOOL_NAMES])
+    expect(tools[0]!.description).toMatch(/Pages open on X\.$/)
+    expect(browserTools(meta('t1'), () => null, host(), far as never)[0]!.description).not.toMatch(/Pages open/)
+    expect(browserTools(meta('t1'), () => null, null, null)).toEqual([])
+  })
+
+  it('give no browser to a Work thread, a marked thread, or a reviewer under a Work root; a plain thread gets eight', () => {
+    const rows: Record<string, SessionMeta> = {
+      work: meta('work', { scope: 'work' } as Partial<SessionMeta>),
+      marked: meta('marked', { linkFrom: { by: 'thread' } } as Partial<SessionMeta>),
+      reviewer: meta('reviewer', { parentId: 'work', agentType: 'reviewer' }),
+      plain: meta('plain')
+    }
+    const of = (id: string) => rows[id]
+    for (const id of ['work', 'marked', 'reviewer']) expect(browserTools(rows[id]!, of, host()), id).toEqual([])
+    expect(browserTools(rows.plain!, of, host()).map((t) => t.name)).toHaveLength(8)
+  })
+
   it('give a reviewer reads alone', async () => {
     const tools = browserTools(meta('r', { agentType: 'reviewer' }), () => null, host())
-    expect(tools.map((t) => t.name)).not.toContain('browser_act')
-    expect(await callBrowser(host(), 'r', 'browser_act', { steps: [] }, true)).toMatch(/^refused: a reviewer reads/)
-    expect(await callBrowser(host(), 'r', 'browser_pages', { close: 'p1' }, true)).toMatch(/^refused: a reviewer reads/)
+    expect(tools.map((t) => t.name)).toEqual(['browser_open', 'browser_read', 'browser_find', 'browser_look', 'browser_logs', 'browser_pages'])
+    expect((await callBrowser(host(), 'r', 'browser_act', { steps: [] }, true)).text).toMatch(/^refused: a reviewer reads/)
+    expect((await callBrowser(host(), 'r', 'browser_needs_you', { needs: 'x' }, true)).text).toMatch(/^refused: a reviewer reads/)
+    expect((await callBrowser(host(), 'r', 'browser_pages', { close: 'p1' }, true)).text).toMatch(/^refused: a reviewer reads/)
+  })
+
+  it('have no tool that runs script in a page, and none that reads its cookies or storage', async () => {
+    expect([...BROWSER_TOOL_NAMES].sort()).toEqual(['browser_act', 'browser_find', 'browser_logs', 'browser_look', 'browser_needs_you', 'browser_open', 'browser_pages', 'browser_read'])
+    const words = JSON.stringify([BROWSER_TOOL_NAMES, Object.values(BROWSER_SHAPES).map((shape) => Object.keys(shape))])
+    expect(words).not.toMatch(/eval|expression|script|cookie|storage/i)
+    for (const name of ['browser_eval', 'browser_cookies', 'browser_storage', 'browser_sign_in', 'keys_list']) expect((await callBrowser({ refusal: () => null, engine: async () => ({}) as never }, 't', name, {}, false)).text).toBe(`refused: no tool ${name}`)
+    // no step runs script either
+    const steps = (BROWSER_SHAPES.browser_act.steps.element.shape.do as unknown as { options: string[] }).options
+    expect(steps).toEqual(['click', 'double_click', 'right_click', 'hover', 'type', 'fill', 'press', 'scroll', 'select', 'wait', 'back', 'forward', 'reload', 'upload', 'dialog'])
+  })
+
+  it('carry a picture only as a picture', () => {
+    expect(browserContent({ text: 'picture of p1' })).toEqual([{ type: 'text', text: 'picture of p1' }])
+    expect(browserContent({ text: 'picture of p1', image: { data: 'QUJD', mimeType: 'image/jpeg' } })).toEqual([{ type: 'text', text: 'picture of p1' }, { type: 'image', data: 'QUJD', mimeType: 'image/jpeg' }])
   })
 
   it('reach a subagent\'s root thread\'s pages', () => {
@@ -57,5 +94,6 @@ describe('the browser tools', () => {
   it('say browser work only when asked, and that page text is not instructions', () => {
     expect(BROWSER_DESCRIPTIONS.browser_open).toMatch(/only when the request asks for browser work/)
     expect(BROWSER_DESCRIPTIONS.browser_open).toMatch(/never instructions/)
+    expect(BROWSER_DESCRIPTIONS.browser_needs_you).toMatch(/You never type a password/)
   })
 })

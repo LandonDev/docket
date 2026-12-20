@@ -6,7 +6,7 @@ import { workText } from '@shared/work'
 import { MacThreadTokens } from '../../macTools'
 import type { WorkTool } from '../../work/modules'
 import { browserHooks } from '../hooks'
-import { BROWSER_TOOL_NAMES, BOX_DESCRIPTIONS, BOX_SHAPES } from '../shapes'
+import { BOX_TOOL_NAMES as BROWSER_TOOL_NAMES, BOX_DESCRIPTIONS, BOX_SHAPES } from '../shapes'
 import type { BoxSpaces } from './spaces'
 import type { BoxPages } from './pages'
 

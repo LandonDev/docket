@@ -168,6 +168,7 @@ import { MacThreadTokens, macToolsHooks, toolUseIdOf } from './macTools'
 import { COMPUTER_APP_TOOLS, computerHooks, computerTools, eagerComputer, type ComputerHost } from './computer/mcp'
 import { browserHooks } from './browser/hooks'
 import { BROWSER_TOOL_NAMES, browserTools } from './browser/tools'
+import { browserRouteOf } from './browser/bridgeTools'
 import { computerBridgeHooks } from './computer/bridge'
 import { provenanceOf, renderComputerMechanics, wordsFor } from './computer/prompts'
 import { localComputerPlatform } from '@shared/computer/descriptions'
@@ -551,6 +552,9 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       ...(row && asksThroughBridge(row.provider) ? { TEMP_CODE_ASK: '1' } : {}),
       // A thread whose workspace has a link is listed app_linked_workspaces (docs/agents/workspace-links.md).
       ...(registry && row && hasLinks(registry, row) ? { TEMP_CODE_LINKED: '1' } : {}),
+      // The browser's tools, fixed at spawn as Claude's are: where this thread's pages can open, here or on a linked computer
+      // (browser/bridgeTools.ts). The bridge lists them from app.browserTools; a picture rides as computer pictures do.
+      ...(row && browserRouteOf(row, (id) => registry?.get(id)) ? { TEMP_CODE_BROWSER: '1', TEMP_CODE_BROWSER_IMAGES: opts.computerImages ?? 'none' } : {}),
       // The computer tools, on a Mac only: the thread's own token, so its bridge never acts as another thread (computer/rpc.ts).
       ...(computer
         ? { TEMP_CODE_COMPUTER_TOKEN: computer.tokens.tokenFor(sessionId), TEMP_CODE_COMPUTER_IMAGES: opts.computerImages ?? 'none' }
