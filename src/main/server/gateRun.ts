@@ -156,7 +156,7 @@ export const TSC_SEED_ENV = 'TEMP_CODE_TSC_SEED'
 export function gateEnv(env: NodeJS.ProcessEnv = process.env, seed = false): NodeJS.ProcessEnv {
   const out = Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith('GIT_') && k !== TSC_SEED_ENV)) as NodeJS.ProcessEnv
   // The landing's own step, in the app's checkout of a commit about to land: a green typecheck there leaves the seed
-  // new worktrees start from (scripts/lib/tscSeed.ts `leavesSeed`, docs/agents/build-cache.md). A batch's gate, a
+  // new worktrees start from (scripts/lib/tscSeed.ts `leavesSeed`, docs/agents/releases.md). A batch's gate, a
   // job's step and a thread's own detached tree leave none.
   if (seed) out[TSC_SEED_ENV] = '1'
   for (const bin of [nodeBinary(env), bunBinary(env)]) {

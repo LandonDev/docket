@@ -479,7 +479,7 @@ lib/threads/masterFacesPort.ts (`masterFacesPort`, `TO_THE_MASTER`), oneDocket/f
 master/AccountRows.tsx (`MasterSaid`), master/useTimeline.ts (`lacksLog`, `FILL_AGAIN_MS`), ChatOpts `hearer`,
 SplitShell `chatToggle={false}`.
 - **In-app browser** — src/main/server/browser/ (desktop engine, box/ pipe, tools.ts, hooks.ts), One Docket's oneDocket/features/browser/. (`docs/agents/browser.md`)
-- **A thread's folder** (docs/agents/build-cache.md, linked from Releases) — `bun run ready`
+- **A thread's folder** (docs/agents/releases.md, "A thread's folder: packages, typecheck seeds, the build in parts") — `bun run ready`
   (scripts/ready.ts: node_modules by bun.lock, `--own`, `--copy <package>`; scripts/lib/readyDeps.ts `planDeps`,
   `linkTree`, `unshare`), typecheck seeds (scripts/lib/tscSeed.ts `leavesSeed`, `warmCheckout`,
   `TEMP_CODE_TSC_SEED` from the landing's step: gateRun.ts `seed`), `bun run build:changed` (scripts/build-changed.ts,

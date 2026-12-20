@@ -473,7 +473,7 @@ a sandbox or a second user would stop that, and neither is built.
   whole check of this repo took 8 minutes and so did a recheck after
   `shared/events.ts` changed. A repo's first landing on a host, or one
   whose kept checkout was made again, starts from the seed of the nearest
-  commit behind it when there is one (docs/agents/build-cache.md); a seed
+  commit behind it when there is one (docs/agents/releases.md); a seed
   warms and decides nothing, since tsc checks again every file whose text
   differs from the seed's and every file that reads one. With no seed it
   pays the whole check once. A green check in the kept checkout leaves the
