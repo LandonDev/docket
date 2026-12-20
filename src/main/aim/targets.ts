@@ -118,16 +118,16 @@ export const PICKS_MAX = 200
 export const PICK_DAYS = 90
 
 /** His last pick for one source, dated: a pick older than `PICK_DAYS` (or one from before picks were dated) leads nowhere. */
-export interface Pick {
+export interface TargetPick {
   environmentId: string
   sessionId: string
   at: number
 }
 
-export function livePicks(picks: unknown, now: number): Record<string, Pick> {
-  const out: Record<string, Pick> = {}
+export function livePicks(picks: unknown, now: number): Record<string, TargetPick> {
+  const out: Record<string, TargetPick> = {}
   if (!picks || typeof picks !== 'object') return out
-  for (const [key, v] of Object.entries(picks as Record<string, Partial<Pick>>)) {
+  for (const [key, v] of Object.entries(picks as Record<string, Partial<TargetPick>>)) {
     if (!v || typeof v.environmentId !== 'string' || typeof v.sessionId !== 'string' || typeof v.at !== 'number') continue
     if (now - v.at > PICK_DAYS * 86_400_000) continue
     out[key] = { environmentId: v.environmentId, sessionId: v.sessionId, at: v.at }
@@ -135,7 +135,7 @@ export function livePicks(picks: unknown, now: number): Record<string, Pick> {
   return out
 }
 
-export function withPick(picks: Readonly<Record<string, Pick>>, key: string, pick: Pick): Record<string, Pick> {
+export function withPick(picks: Readonly<Record<string, TargetPick>>, key: string, pick: TargetPick): Record<string, TargetPick> {
   const { [key]: _old, ...rest } = picks
   const entries = [...Object.entries(rest), [key, pick] as const]
   return Object.fromEntries(entries.slice(-PICKS_MAX))
