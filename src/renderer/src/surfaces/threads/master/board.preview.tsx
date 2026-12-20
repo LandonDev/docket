@@ -192,7 +192,7 @@ export function BoardPreview({
 }
 
 /** The board column as MasterView draws it: the head, then the one list, at every width. */
-function BoardColumn({ board, list, foot, loaded = true, failed = false, access = "owner", view, backlog = false }: { board: FixtureBoard; list?: ReactNode; /** The selection bar, over the rows' foot. */ foot?: ReactNode; loaded?: boolean; failed?: boolean; access?: Access; view?: FixtureView; /** The end of what he has not seen is off screen: the head offers the way to it. */ backlog?: boolean }) {
+export function BoardColumn({ board, list, foot, slot, loaded = true, failed = false, access = "owner", view, backlog = false }: { board: FixtureBoard; list?: ReactNode; /** The selection bar, over the rows' foot. */ foot?: ReactNode; /** Under the head, over the list: where One Docket's page draws the run plan card (MasterView's `faces.RunPlan`). */ slot?: ReactNode; loaded?: boolean; failed?: boolean; access?: Access; view?: FixtureView; /** The end of what he has not seen is off screen: the head offers the way to it. */ backlog?: boolean }) {
   const now = board.clock ?? (board === FIXTURE_BOARD ? BOARD_FIXTURE_CLOCK : LOOK_CLOCK);
   const unseen = !!board.status && !!board.seen && updateUnseen(board.seen, board.status.at);
   // As LiveHead draws it: no finish and no figures while the master's host is out of reach, and "needs you first" by
@@ -202,6 +202,7 @@ function BoardColumn({ board, list, foot, loaded = true, failed = false, access 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <StatusHead status={board.status} now={now} finish={eta && !eta.finish && eta.heldBy ? <HeadFinish eta={eta} /> : undefined} finishLong={!!eta && !eta.finish && !!eta.heldBy} cells={eta?.finish && etaLive(eta.finish, now) ? <HeadCells eta={eta} now={now} needs={needs} /> : undefined} needs={needs} unseen={unseen} onShowUnseen={backlog ? noop : undefined} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
+      {slot}
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-board-column="all">
           {list ?? <BoardPreview board={board} access={access} view={view} />}
