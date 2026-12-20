@@ -38,6 +38,8 @@ import { loadToast } from "../../../../components/ui/toaster";
 import { ToggleGroup, ToggleGroupItem } from "../../../../components/ui/toggle-group";
 import { cn } from "../../../../lib/cn";
 import { registry } from "../../../../lib/connection";
+import { DUR } from "../../../../lib/ease";
+import { modOrCtrl } from "../../../../lib/keys";
 import { useSessionMetas } from "../../../../lib/tcserver/store";
 import { workErrorWords } from "../../../../lib/workErrorWords";
 import { FailedHost, OpenFailed } from "../../../../work/canvas/FetchState";
@@ -124,26 +126,25 @@ function Canvas({ board: open, layout, narrow, chat, onClose }: Props) {
     void loadToast().then((toast) => toast.error(workErrorWords(err) || "The board did not change"));
     return null;
   };
-  // One read out at a time, however many pushes come while it is out (model.ts `latestReads`).
-  const [load] = useState(() =>
-    latestReads(() =>
-      registry
-        .linkOf(environmentId)
-        .request<BoardAnswer>("resources.board.open", { id }, { retry: false })
-        .then(
-          (answer) => {
-            setError(null);
-            take(answer);
-            return rev.current;
-          },
-          (err: unknown) => {
-            if (rev.current < 0) setError(err);
-            else said(err);
-            return null;
-          },
-        ),
-    ),
+  const read = useEffectEvent(() =>
+    registry
+      .linkOf(environmentId)
+      .request<BoardAnswer>("resources.board.open", { id }, { retry: false })
+      .then(
+        (answer) => {
+          setError(null);
+          take(answer);
+          return rev.current;
+        },
+        (err: unknown) => {
+          if (rev.current < 0) setError(err);
+          else said(err);
+          return null;
+        },
+      ),
   );
+  // One read out at a time, however many pushes come while it is out (model.ts `latestReads`).
+  const [load] = useState(() => latestReads(() => read()));
   const reload = () => load(-Infinity);
   // A refused edit leaves what he dragged where he left it: the board as the host holds it puts it back.
   const edit = (ops: BoardOp[]) =>
@@ -176,7 +177,7 @@ function Canvas({ board: open, layout, narrow, chat, onClose }: Props) {
 
   // The pane changed shape (beside its thread, alone, narrow): the board fits it again.
   const refit = useEffectEvent(() => {
-    if (rev.current >= 0) void flow.fitView({ ...fitOf(narrow), duration: 150 });
+    if (rev.current >= 0) void flow.fitView({ ...fitOf(narrow), duration: DUR.base * 1000 });
   });
   useEffect(() => {
     if (layout !== "over") refit();
@@ -200,7 +201,7 @@ function Canvas({ board: open, layout, narrow, chat, onClose }: Props) {
   const onKeyDown = (event: KeyboardEvent) => {
     const target = event.target as HTMLElement;
     if (target.closest("input, textarea, [contenteditable=true]")) return;
-    const mod = event.metaKey || event.ctrlKey;
+    const mod = modOrCtrl(event);
     if (mod && !event.shiftKey && event.key.toLowerCase() === "z") {
       event.preventDefault();
       undo();
@@ -338,17 +339,17 @@ function Zoom({ narrow }: { narrow: boolean }) {
   return (
     <div className="flex items-center">
       <Tip label="Zoom out">
-        <Button variant="ghost" size="icon-sm" aria-label="Zoom out" className="text-muted-foreground" onClick={() => void flow.zoomOut({ duration: 150 })}>
+        <Button variant="ghost" size="icon-sm" aria-label="Zoom out" className="text-muted-foreground" onClick={() => void flow.zoomOut({ duration: DUR.base * 1000 })}>
           <Minus aria-hidden />
         </Button>
       </Tip>
       <Tip label="Fit the board">
-        <Button variant="ghost" size="sm" className="w-12 px-0 text-xs text-muted-foreground tabular-nums" onClick={() => void flow.fitView({ ...fitOf(narrow), duration: 150 })}>
+        <Button variant="ghost" size="sm" className="w-12 px-0 text-xs text-muted-foreground tabular-nums" onClick={() => void flow.fitView({ ...fitOf(narrow), duration: DUR.base * 1000 })}>
           {Math.round(zoom * 100)}%
         </Button>
       </Tip>
       <Tip label="Zoom in">
-        <Button variant="ghost" size="icon-sm" aria-label="Zoom in" className="text-muted-foreground" onClick={() => void flow.zoomIn({ duration: 150 })}>
+        <Button variant="ghost" size="icon-sm" aria-label="Zoom in" className="text-muted-foreground" onClick={() => void flow.zoomIn({ duration: DUR.base * 1000 })}>
           <Plus aria-hidden />
         </Button>
       </Tip>
@@ -412,7 +413,7 @@ function Working({ who, on, onGone }: { who: string; on: boolean; onGone: () => 
     <span
       data-on={on ? "" : undefined}
       onTransitionEnd={onGone}
-      className="pointer-events-none absolute -top-7 -left-1 flex max-w-60 items-center gap-1.5 rounded-sm bg-background px-1 text-xs whitespace-nowrap text-muted-foreground opacity-0 transition-opacity duration-150 ease-out data-on:opacity-100 data-on:starting:opacity-0"
+      className="pointer-events-none absolute -top-7 -left-1 flex max-w-60 items-center gap-1.5 rounded-sm bg-background px-1 text-xs whitespace-nowrap text-muted-foreground opacity-0 transition-opacity duration-(--dur-base) ease-(--ease-out) data-on:opacity-100 data-on:starting:opacity-0"
     >
       {meta && <ThreadMark provider={meta.provider} model={meta.model ?? ""} />}
       <span className="truncate">{nameOf(who, meta)}</span>
@@ -431,7 +432,7 @@ function BoxCard({ id, data, selected }: NodeProps<BoxNode>) {
   const box = data.item;
   const editing = acts.editing === id;
   return (
-    <div className={cn("relative flex size-full flex-col justify-center rounded-md border bg-card px-3 text-card-foreground shadow-xs", ringOf(!!selected, acts.from === id, "border-border"))}>
+    <div className={cn("relative flex size-full flex-col justify-center rounded-md border bg-card px-3 text-card-foreground", ringOf(!!selected, acts.from === id, "border-border"))}>
       <NodeResizer
         isVisible={!!selected && !editing && !acts.readOnly}
         minWidth={80}
@@ -544,7 +545,7 @@ function Editor({ id, fields }: { id: string; fields: Field[] }) {
     if (event.key === "Escape") {
       event.preventDefault();
       finish(false);
-    } else if (event.key === "Enter" && (!long || event.metaKey || event.ctrlKey)) {
+    } else if (event.key === "Enter" && (!long || modOrCtrl(event))) {
       event.preventDefault();
       finish(true);
     }
@@ -592,14 +593,17 @@ function Versions({ environmentId, id, take, onClose }: { environmentId: string;
   }, [environmentId, id]);
   const restore = async (n: number) => {
     setBusy(n);
-    try {
-      take(await registry.linkOf(environmentId).request<BoardAnswer>("resources.board.restore", { id, n }, { retry: false }));
-      onClose();
-    } catch (err) {
-      void loadToast().then((toast) => toast.error(workErrorWords(err) || "The board was not restored"));
-    } finally {
-      setBusy(null);
-    }
+    await registry
+      .linkOf(environmentId)
+      .request<BoardAnswer>("resources.board.restore", { id, n }, { retry: false })
+      .then(
+        (answer) => {
+          take(answer);
+          onClose();
+        },
+        (err: unknown) => void loadToast().then((toast) => toast.error(workErrorWords(err) || "The board was not restored")),
+      );
+    setBusy(null);
   };
   const now = Date.now();
   return (

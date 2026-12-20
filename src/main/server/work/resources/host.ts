@@ -65,7 +65,7 @@ export class ResourceHost extends FilingHost {
   /** New board from his window, in the scope's own Resources folder. */
   async makeBoard(scope: MadeScope, title: string) {
     const all = threadMap(this.deps)
-    const blank = { id: '', title: '', provider: '', model: '', reasoning: null, planPath: null, parentId: null, masterId: null, isMaster: false }
+    const blank = { id: '', title: '', provider: 'claude' as const, model: '', reasoning: 'high' as const, planPath: null, parentId: null, masterId: null, isMaster: false }
     const thread =
       'master' in scope
         ? all.get(scope.master)
