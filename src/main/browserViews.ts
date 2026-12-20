@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, session, shell, WebContentsView, type IpcMainInvokeEvent, type Rectangle, type WebContents } from 'electron'
+import { app, BrowserWindow, ipcMain, session, shell, systemPreferences, WebContentsView, type IpcMainInvokeEvent, type Rectangle, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { BROWSER_VIEW, type BrowserBounds, type BrowserPointer, type BrowserViewState } from '@shared/browserPane'
 import type { DesktopBrowser } from './server/browser/desktop/engine'
@@ -7,6 +7,9 @@ import { BROWSER_WORDS } from './server/browser/words'
 import { browserRefusal, type BrowserViewsOptions } from './server/browser/refusal'
 import { ownPage } from './server/browser/sender'
 import { isLookScheme } from './lookLive'
+import { isKeyAnswer, KEYS_VIEW, type KeyAsk } from '@shared/keys'
+import { keysHooks, makeKeys, wantsStandIn } from './keys/hooks'
+import { SignInSetting } from './keys/setting'
 
 /**
  * Main's half of the browser pane (docs/agents/browser.md): the window's IPC for a thread's pages, the pushes back,
@@ -21,6 +24,7 @@ const POINTER_MS = 1_400
 const POINTER_FADE_MS = 120
 
 let engineP: Promise<DesktopBrowser> | null = null
+
 
 /** The window that asks, when the asker is that window's own page's top frame (server/browser/sender.ts). */
 const fromWindow = (event: IpcMainInvokeEvent): BrowserWindow | null => ownPage(event, (sender) => BrowserWindow.fromWebContents(sender as WebContents))
@@ -89,6 +93,15 @@ export function registerBrowserViews(o: Pick<BrowserViewsOptions, 'headless' | '
   const pointer = new Pointer()
   /** each shown page's rectangle in its window, for the pointer */
   const placed = new Map<string, { win: BrowserWindow; bounds: Rectangle }>()
+  // His 1Password, through the keys broker on this computer: the stand-in's made-up items only in a proof or a test.
+  // His switch, off by default; a stand-in proof build starts with it on, since its items are made up.
+  const standIn = wantsStandIn(process.env, app.isPackaged)
+  const setting = new SignInSetting(join(app.getPath('userData'), 'browser', 'sign-in.json'))
+  if (standIn && !setting.enabled()) setting.set(true)
+  const keys = (keysHooks.current = makeKeys(standIn, setting))
+  keys.asks.on('changed', () => {
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(KEYS_VIEW.changed, keys.asks.shown())
+  })
   const engine = (): Promise<DesktopBrowser> =>
     (engineP ??= import('./server/browser/desktop/engine').then(({ DesktopBrowser }) => {
       const e = new DesktopBrowser(refusal, join(app.getPath('userData'), 'browser', 'timings.jsonl'), {
@@ -132,6 +145,11 @@ export function registerBrowserViews(o: Pick<BrowserViewsOptions, 'headless' | '
         if (e.pagesOf(page.threadId).find((p) => p.id === pageId)?.driver === 'agent') void e.take(pageId, viewer(at.win)).catch(() => undefined)
       })
       e.on('handedBack', (threadId: string) => browserHooks.wake?.(threadId, BROWSER_WORDS.handedBack))
+      // a page closed: its asks leave the card; a thread with no page left: its grants end
+      e.on('closed', (threadId: string, pageId: string) => {
+        keys.asks.drop((a) => a.pageId === pageId)
+        if (!e.book.of(threadId).length) keys.grants.endThread(threadId)
+      })
       browserHooks.closeThread = (threadId) => e.closeThread(threadId)
       return e
     }))
@@ -226,6 +244,29 @@ export function registerBrowserViews(o: Pick<BrowserViewsOptions, 'headless' | '
     if (!win || !str(pageId) || !engineP) return
     await (await engine()).handBack(pageId, viewer(win))
     win.webContents.focus()
+  })
+  // His sign-in card. Answered only here: a Docket window's own top frame, in front, on the computer whose 1Password
+  // holds the secret. No socket, key, thread, master or Away reaches this channel (keys/asks.ts, @shared/keys).
+  // His switch for sign-in with 1Password, read and set only from his window.
+  ipcMain.handle(KEYS_VIEW.setting, (event): { on: boolean; available: boolean } | null => (fromWindow(event) ? { on: keys.enabled(), available: setting.available() } : null))
+  ipcMain.handle(KEYS_VIEW.setSetting, (event, on: unknown): { on: boolean; available: boolean } | null => {
+    const win = fromWindow(event)
+    if (!win || typeof on !== 'boolean' || !win.isFocused()) return null
+    setting.set(on)
+    // off: every ask waiting on his card goes with it
+    if (!on) keys.asks.drop(() => true)
+    return { on: keys.enabled(), available: setting.available() }
+  })
+  ipcMain.handle(KEYS_VIEW.asks, (event): KeyAsk[] => (fromWindow(event) ? keys.asks.shown() : []))
+  // Allow waits for his Touch ID, asked here in main (keys/asks.ts `fromWindow`); no press alone frees a secret.
+  const touchId = {
+    available: () => process.platform === 'darwin' && systemPreferences.canPromptTouchID(),
+    prompt: (reason: string) => systemPreferences.promptTouchID(reason).then(() => true, () => false)
+  }
+  ipcMain.handle(KEYS_VIEW.answer, async (event, id: unknown, answer: unknown): Promise<string | null> => {
+    const win = fromWindow(event)
+    if (!win || !str(id) || !isKeyAnswer(answer)) return 'refused'
+    return keys.asks.fromWindow(id, answer, win.isFocused(), touchId)
   })
   ipcMain.handle(BROWSER_VIEW.scheme, async (event, scheme: unknown) => {
     if (!fromWindow(event) || !isLookScheme(scheme)) return

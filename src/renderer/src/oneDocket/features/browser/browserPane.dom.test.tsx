@@ -37,6 +37,9 @@ const bridge = () => ({
   onOpened: vi.fn(() => () => {}),
   onFocus: vi.fn(() => () => {}),
   onKey: vi.fn(() => () => {}),
+  signInAsks: vi.fn(async () => []),
+  answerSignIn: vi.fn(async () => null),
+  onSignInAsks: vi.fn(() => () => {}),
 });
 
 const noop = (): void => {};

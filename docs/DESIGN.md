@@ -2284,7 +2284,15 @@ The kinds, each a hand-made body built from components/ui:
   again; "example.com doesn't open here", "Pages can't reach this computer or your network.", with Open in your
   browser as `secondary`; "example.com isn't safe to open", "Its certificate is not trusted." Folded, the page is a 288px still in the thread's
   top right on the popover fill (12px radius, the overlay shadow) over a 36px row: globe, title, the grow press, the
-  verb; a bone until its first still, and in a row 960px wide or more the thread keeps 320px clear on its right for it. In a row under 680px the page takes the width and a Thread glyph stands before the verb. The agent's pointer is a
+  verb; a bone until its first still, and in a row 960px wide or more the thread keeps 320px clear on its right for it. In a row under 680px the page takes the width and a Thread glyph stands before the verb. A thread's ask to
+  sign the page in with 1Password is a band under the bar, on the bar's background with a hairline under it, so the
+  live page stays in sight below it: the amber mark on its first line, "Sign in to admin.fernhill.example" (13px
+  foreground; the site is never cut, it wraps), under it on the same edge the item and its username (12px muted),
+  then Allow once (the primary), For an hour (`secondary`) and Not now (ghost), wrapping under the words in a narrow
+  pane; the item's title gives way before the username. It does not name the thread: it shows only beside it. The
+  thread's row and the line above its composer say "Sign-in waits", the line with Show. Allow waits for Touch ID; a
+  cancelled one says nothing. Allowed, the band reads "Signing in to admin.fernhill.example…" with the spinner in the
+  mark's place, then goes, or says "Couldn't sign in. The site didn't take it." with the red mark for six seconds. The agent's pointer is a
   pointer with a few words on the dark label ("Pressed Apply") where it acted, its words fading in and out over 120ms, gone after 1.4s. Under any layer over
   its rectangle the live page gives way to its still. The Work canvas keeps its read-only
   bar above until B8.

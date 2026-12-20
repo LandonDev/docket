@@ -1628,7 +1628,8 @@ export const GUARDED_PAGES: Partial<Record<SettingPage, { previews: (keyof typeo
   // The Appshot's row is a Mac window's alone: Keybindings.dom.test.tsx holds it.
   keybindings: { previews: ["keybindings", "keybindings-work"] },
   appshots: { previews: ["appshots"] },
-  computer: { previews: ["computer", "computer-down"] },
+  // Sign in with 1Password is drawn only where the window has main's browser bridge on a Mac: Computer.signIn.dom.test.tsx holds it.
+  computer: { previews: ["computer", "computer-down"], elsewhere: ["computer.signIn"] },
   here: { previews: ["here", "here-antigravity"] },
   publish: { previews: ["publish"] },
   winvm: { previews: ["winvm"] },

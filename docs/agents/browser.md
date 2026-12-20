@@ -5,8 +5,9 @@ work, while he sees the page beside the thread, takes it over and hands it back.
 `.temp-code/plans/r7-browser.md` (slices B0–B9). This file says what is built. **B1, the preview pane**: a thread's
 own dev servers beside it. **B2, the open web**: any site, in a sign-in jar per workspace, behind a fence; find, look,
 logs, dialogs, popups, downloads and uploads; every harness; a box thread driving a page on his Mac. **B3, the box
-engine**: on Linux the same tools open, read and drive pages in the box's own Chromium (Box pages, below). 1Password
-(B4) and capture (B5) are not built yet.
+engine**: on Linux the same tools open, read and drive pages in the box's own Chromium (Box pages, below). Capture (B5) is
+not built yet. **B4, sign in with 1Password**, is built on the Mac's side, proven on a stand-in only, and lands off
+behind his setting ("Sign in with 1Password" below); the box's side is a door.
 
 ## Box pages
 
@@ -219,6 +220,58 @@ under 680px the page takes the width and the bar gains Thread, which folds the p
 layer (menu, dialog, listbox, tooltip, toast) over its rectangle the page gives way to its still. Classic reaches none
 of it: `lib/browserPanePort.ts` stays empty there and a port's Open goes to the system browser (`openPort`,
 lib/devPorts.ts).
+
+## Sign in with 1Password (B4: src/main/keys/, browser/signIn.ts)
+
+A thread names an item; Docket asks him, takes the secret from 1Password and types it. The thread hears `signed in`,
+`refused` or `needs you`, never a value. Hand-off with the walls and his steps: docs/agents/browser-b4-handoff.md.
+
+- **Off by default** (keys/setting.ts): his switch, Settings › Computer use › "Sign in with 1Password" ("Needs
+  1Password and Touch ID on this Mac."), kept in `<userData>/browser/sign-in.json` and set only from his window.
+  While it is off no thread is listed `keys_list` or `browser_sign_in`, through the app server or the bridge, and a
+  call to either is refused. It is on only on a Mac: on a PC (no Windows Hello broker yet) and on the box it stays
+  off whatever the file says, until the box's browser profiles are out of other threads' reach (its own user or an
+  encrypted jar; Linux Chromium with no keyring keeps cookies in plain text), B3's pipe has replaced every DevTools
+  port, and these walls hold there too. A far call (`browser.call`) never takes the two tools.
+- **Tools:** `keys_list {query?}` (id, title, username, saved sites, vault: never a secret) and `browser_sign_in
+  {page?, item}`. A reviewer gets neither. Any thread may ask for any item (his Personal plan has no vault per
+  workspace); his card decides each use.
+- **The broker** (keys/broker.ts) sits in main on the Mac: `OnePasswordCli`, the `op` CLI from two fixed paths, with
+  fixed arguments, the first account `op account list` gives named in every call, a bare environment, and each call
+  on a pseudo-terminal of its own that only main holds and that ends with the call (`runOnPty`), so no thread's
+  shell shares the session 1Password binds to a terminal. `StandInKeys` (made-up items) when an unpackaged build on
+  its own data sets `TEMP_CODE_KEYS_STAND_IN=1` (its switch starts on; `TEMP_CODE_KEYS_STAND_IN_SITE` adds a
+  fixture's exact origin to the shop item). Errors become fixed sentences, never a CLI's text.
+- **The site** (keys/site.ts) is the top frame's origin from Electron, checked against the item's saved sites before
+  any card: https (http only on loopback), the saved host or a name under it, punycode compared, a trailing dot
+  dropped, a saved port held. On loopback and his networks (10/8, 172.16/12, 192.168/16, `.local`, IPv6 local)
+  only the exact saved origin with its port. A saved shared suffix (`github.io`, `vercel.app`, `co.uk`:
+  `SHARED_SUFFIXES`) fills nothing. A mismatch is refused, with no card.
+- **The card** (keys/asks.ts, `SignInAsk.tsx`): a band under the pane's bar, Allow once, For an hour, Not now; and
+  the thread's need, where his needs already show: the row's amber mark and "Sign-in waits", and the line above its
+  composer with Show (lib/threads/signInNeed.ts). Answered only over `keys-view:answer`, the IPC of a Docket
+  window's own top frame while it is in front; Allow once and For an hour then wait for his Touch ID, asked in main
+  (`systemPreferences.promptTouchID`, "sign in to <site> with <item>"), and where Touch ID cannot ask nothing is
+  allowed (`NO_TOUCH_ID`). A cancelled Touch ID leaves the band as it was. `keyPressRefusal` names every other
+  presser and refuses it: Away, Full access, a thread, a master, tc-local, a key, another computer. The book reads no
+  Away switch and no permission mode. Two asks of one thread wait at most, eight in all; a Not now holds the same
+  thread, item and site off his card for an hour; an ask already up is joined. Once allowed the band says Signing
+  in… until the fill ends, then goes, or says for six seconds that it did not sign in. The call waits 60 s, then
+  tells the thread to end its turn and wakes it when he answers.
+- **Grants** (keys/grants.ts): memory only, per thread, item and exact site; `once` is used by one fill, `hour` ends
+  after an hour; `always` is a known scope the book refuses until the card offers it.
+- **The fill** (browser/signIn.ts): fields found by the debugger's DOM (visible ones only); a field's own frame must
+  be on the item's site too; before each value every frame's script is paused (`Emulation.setScriptExecutionDisabled`),
+  the field is focused, the navigation count, the origins and the field's focus are checked again, then
+  `Input.insertText`. Up to three pages of one sign-in; the item's own one-time code only. When the fill ends, in any
+  outcome, every field a value went into is emptied through its own value setter.
+- **After:** a thread's step on a field Docket filled is refused; a page whose filled field kept its value answers
+  the thread nothing until it loads another; no `browser_look` until another page loads. Every browser and keys
+  answer passes `SecretBook.scrub` on top of the page's own mask: every value typed on this computer, kept an hour,
+  raw, JSON, HTML-escaped, URL and form-encoded (once and twice), base64 at each offset, hex, and any run of six of
+  its characters.
+- `op` is on the Mac bridge's always-ask list and `~/.config/op`, `~/.op` are credential paths
+  (remote/macBridgeRules.ts).
 
 ## The bench
 

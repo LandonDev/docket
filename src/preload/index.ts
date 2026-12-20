@@ -13,6 +13,7 @@ import type { EditorChoice, EditorConfig, EditorId, EditorTarget } from '../shar
 import type { ShowAsk, ShowDisplay, ShowFrames } from '../shared/slidesShow'
 import type { LiveTicketAsk } from '../shared/work/officeLive'
 import { BROWSER_VIEW, type BrowserBounds, type BrowserNotice, type BrowserPage, type BrowserViewState } from '../shared/browserPane'
+import { KEYS_VIEW, type KeyAnswer, type KeyAsk } from '../shared/keys'
 import type { CodeUpdateStatus } from '../shared/codeUpdate'
 import type { Draft, DraftKey } from '../shared/work/drafts'
 import type { MastersState } from '../shared/mastersRules'
@@ -462,6 +463,18 @@ const browser = {
     const listener = (_e: unknown, pageId: string, focused: boolean, left?: boolean): void => cb(pageId, focused, left === true)
     ipcRenderer.on(BROWSER_VIEW.focus, listener)
     return () => void ipcRenderer.removeListener(BROWSER_VIEW.focus, listener)
+  },
+  /** His switch for sign-in with 1Password on this computer (src/main/keys/setting.ts). */
+  signInSetting: (): Promise<{ on: boolean; available: boolean } | null> => ipcRenderer.invoke(KEYS_VIEW.setting),
+  setSignInSetting: (on: boolean): Promise<{ on: boolean; available: boolean } | null> => ipcRenderer.invoke(KEYS_VIEW.setSetting, on),
+  /** His sign-in card's asks on this computer (src/main/keys/asks.ts). */
+  signInAsks: (): Promise<KeyAsk[]> => ipcRenderer.invoke(KEYS_VIEW.asks),
+  /** His press on the card: null when it took, else why not. */
+  answerSignIn: (askId: string, answer: KeyAnswer): Promise<string | null> => ipcRenderer.invoke(KEYS_VIEW.answer, askId, answer),
+  onSignInAsks: (cb: (asks: KeyAsk[]) => void): (() => void) => {
+    const listener = (_e: unknown, asks: KeyAsk[]): void => cb(asks)
+    ipcRenderer.on(KEYS_VIEW.changed, listener)
+    return () => void ipcRenderer.removeListener(KEYS_VIEW.changed, listener)
   },
   /** A key of Docket's pressed in a page, played to this window. */
   onKey: (cb: (init: KeyboardEventInit) => void): (() => void) => {

@@ -2,12 +2,17 @@ import { browserPanePort, setPageFocused } from "../../../lib/browserPanePort";
 import { isLightScheme } from "../../../lib/appearance";
 import { BrowserSeat, noticeToast, openHere } from "./BrowserSeat";
 import { browserStore } from "./store";
+import type { KeyAsk } from "@server/shared/keys";
+import { signInNeed } from "../../../lib/threads/signInNeed";
 
 /**
  * One Docket's browser pane (lib/browserPanePort.ts): the seat beside every root thread, a port's Open answered by the
  * pane, and main's pushes taken in. The root binds it at load, so the old app never reads any of it. Absent the bridge
  * (the web build), nothing binds and Open goes to the system browser.
  */
+/** An ask that waits on his press: the thread's need until he answers it. */
+const waits = (a: KeyAsk): boolean => !a.state || a.state === "waiting";
+
 export function bindBrowserPane(): () => void {
   const b = typeof window === "undefined" ? undefined : window.tcBrowser;
   if (!b) return () => {};
@@ -21,6 +26,17 @@ export function bindBrowserPane(): () => void {
     void openHere(threadId, port);
     return true;
   };
+  void b.signInAsks().then((asks) => {
+    browserStore.setAsks(asks);
+    signInNeed.set(asks.filter(waits).map((x) => x.threadId));
+  });
+  // Show on the thread's need line: its page beside it, unfolded, the band in view.
+  signInNeed.show = (threadId) => {
+    const ask = browserStore.get().asks.find((x) => x.threadId === threadId);
+    if (!ask) return;
+    browserStore.seat(threadId, { open: true, float: false, page: ask.pageId });
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-slot="browser-sign-in"] button')?.focus());
+  };
   const scheme = (): void => void b.scheme(isLightScheme() ? "light" : "dark");
   scheme();
   const themes = new MutationObserver(scheme);
@@ -29,6 +45,14 @@ export function bindBrowserPane(): () => void {
     b.onPages((threadId, pages) => browserStore.setPages(threadId, pages)),
     // what a page he holds did that a browser would show him: one toast each
     b.onNotice(noticeToast),
+    // his sign-in card's asks on this computer
+    b.onSignInAsks((asks) => {
+      // a new ask seats its page beside its thread, unfolded, so the band is in sight
+      const had = new Set(browserStore.get().asks.map((x) => x.id));
+      for (const x of asks) if (!had.has(x.id) && waits(x)) browserStore.seat(x.threadId, { open: true, float: false, page: x.pageId });
+      browserStore.setAsks(asks);
+      signInNeed.set(asks.filter(waits).map((x) => x.threadId));
+    }),
     // a thread opened a page: its pane opens beside it, on that page
     b.onOpened((threadId, pageId) => browserStore.seat(threadId, { open: true, page: pageId })),
     b.onFocus((pageId, focused, left) => {
@@ -45,5 +69,7 @@ export function bindBrowserPane(): () => void {
     for (const off of offs) off();
     browserPanePort.Seat = null;
     browserPanePort.openPort = null;
+    signInNeed.show = null;
+    signInNeed.set([]);
   };
 }

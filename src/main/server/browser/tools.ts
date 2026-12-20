@@ -5,6 +5,8 @@ import type { SessionMeta } from '@shared/events'
 import { deferredTool } from '../addons/exposure'
 import { tool } from '../claudeSdk'
 import { lookPorts } from '../lookPorts'
+import { keysHooks, type KeysState } from '../../keys/hooks'
+import { KEYS_WORDS } from '../../keys/broker'
 import { browserHooks, type BrowserHost } from './hooks'
 import { BROWSER_WORDS } from './words'
 import { farBrowserHooks, type FarBrowser } from './remote'
@@ -15,8 +17,13 @@ import { farBrowserHooks, type FarBrowser } from './remote'
  * navigation, no picture unless asked, browser work only when the request asks for it. A page opens on the web or on
  * the thread's own dev server. There is no tool that runs script in a page, and none that reads its cookies or storage.
  */
-import { BOX_DESCRIPTIONS, BOX_SHAPES, BOX_TOOL_NAMES, BROWSER_TOOL_NAMES, BROWSER_SEARCH_HINT, BROWSER_SHAPES, BROWSER_DESCRIPTIONS, READ_TOOLS, type BrowserToolName } from './shapes'
-export { BROWSER_TOOL_NAMES, BROWSER_SEARCH_HINT, BROWSER_SHAPES, BROWSER_DESCRIPTIONS, READ_TOOLS, type BrowserToolName }
+import { BOX_DESCRIPTIONS, BOX_SHAPES, BOX_TOOL_NAMES, BROWSER_TOOL_NAMES, BROWSER_SEARCH_HINT, BROWSER_SHAPES, BROWSER_DESCRIPTIONS, READ_TOOLS, SIGN_IN_TOOL_NAMES, type BrowserToolName } from './shapes'
+export { BROWSER_TOOL_NAMES, BROWSER_SEARCH_HINT, BROWSER_SHAPES, BROWSER_DESCRIPTIONS, READ_TOOLS, SIGN_IN_TOOL_NAMES, type BrowserToolName }
+
+/** Whether this computer offers sign-in with 1Password now (keys/setting.ts). */
+export const signInOn = (keys: KeysState | null = keysHooks.current): boolean => keys?.enabled() ?? false
+/** The tools a thread whose pages live here is listed. */
+export const localToolNames = (keys: KeysState | null = keysHooks.current): BrowserToolName[] => [...BROWSER_TOOL_NAMES, ...(signInOn(keys) ? SIGN_IN_TOOL_NAMES : [])]
 
 /** Threads that used the browser before: their tools load at spawn (as computer use's do, §27.11). */
 const used = new Set<string>()
@@ -62,11 +69,28 @@ export interface BrowserResult {
 }
 
 /** One call: the engine's answer, the timing kept to the journal (never the model's). */
-export async function callBrowser(host: BrowserHost, threadId: string, name: string, args: Args, reviewer: boolean): Promise<BrowserResult> {
+export async function callBrowser(host: BrowserHost, threadId: string, name: string, args: Args, reviewer: boolean, keys: KeysState | null = keysHooks.current): Promise<BrowserResult> {
+  const r = await callEngine(host, threadId, name, args, reviewer, keys)
+  // Every answer of every page, scrubbed of each value Docket typed for this thread, in every form (keys/scrub.ts).
+  return keys ? { ...r, text: keys.secrets.scrub(threadId, r.text) } : r
+}
+
+/** keys_list's answer: one line an item, never a secret. */
+async function listKeys(keys: KeysState, query: string): Promise<string> {
+  const listed = await keys.broker().list(query)
+  if (typeof listed === 'string') return listed
+  if (!listed.items.length) return query ? `no 1Password login holds ${JSON.stringify(query.slice(0, 80))}` : 'no 1Password logins'
+  const lines = listed.items.map((i) => [`${i.id} ${JSON.stringify(i.title)}`, i.username, i.sites.map((s) => s.replace(/^https?:\/\//, '')).join(', ') || 'no saved site', ...(i.vault ? [i.vault] : [])].filter(Boolean).join(' · '))
+  return `${lines.join('\n')}${listed.more ? `\n… ${listed.more} more: narrow the query` : ''}`
+}
+
+async function callEngine(host: BrowserHost, threadId: string, name: string, args: Args, reviewer: boolean, keys: KeysState | null): Promise<BrowserResult> {
   const why = host.refusal()
   if (why) return { text: why }
   if (reviewer && (!READ_TOOLS.has(name) || (name === 'browser_pages' && args['close']))) return { text: `${BROWSER_WORDS.refused}: a reviewer reads pages and does not act on them` }
   used.add(threadId)
+  if ((SIGN_IN_TOOL_NAMES as readonly string[]).includes(name) && !signInOn(keys)) return { text: KEYS_WORDS.off }
+  if (name === 'keys_list') return { text: keys ? await listKeys(keys, typeof args['query'] === 'string' ? args['query'] : '') : KEYS_WORDS.none }
   const engine = await host.engine()
   switch (name) {
     case 'browser_open':
@@ -85,6 +109,12 @@ export async function callBrowser(host: BrowserHost, threadId: string, name: str
       return engine.pagesTool(threadId, args as { close?: string })
     case 'browser_needs_you':
       return engine.needsTool(threadId, args as Parameters<typeof engine.needsTool>[1])
+    case 'browser_sign_in':
+      if (!keys) return { text: KEYS_WORDS.none }
+      return engine.signInTool(threadId, args as { page?: string; item: string }, keys, {
+        threadTitle: browserHooks.facts?.title?.(threadId) || 'A thread',
+        wake: (text) => browserHooks.wake?.(threadId, keys.secrets.scrub(threadId, text))
+      })
     default:
       return { text: `${BROWSER_WORDS.refused}: no tool ${name}` }
   }
@@ -112,7 +142,7 @@ export function browserTools(session: SessionMeta, metaOf: (id: string) => Pick<
   if (!local && !route) return []
   const eager = eagerBrowser(threadId)
   const reviewer = session.agentType === 'reviewer'
-  return BROWSER_TOOL_NAMES.filter((name) => !reviewer || READ_TOOLS.has(name)).map((name) => {
+  return (local ? localToolNames() : [...BROWSER_TOOL_NAMES]).filter((name) => !reviewer || READ_TOOLS.has(name)).map((name) => {
     const def = tool(
       name,
       BROWSER_DESCRIPTIONS[name] + (route && name === 'browser_open' ? route.note : ''),

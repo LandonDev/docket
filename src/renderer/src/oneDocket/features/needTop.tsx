@@ -42,7 +42,7 @@ function Rows({ session, onOpen }: { session: Session; onOpen: (sessionId: strin
     at: (from) => paneOf(id) ?? from,
   });
   const stopped = need.own === "stopped";
-  const other = need.own === "asks" || need.own === "failed" || !!need.ask || need.sends;
+  const other = need.signIn || need.own === "asks" || need.own === "failed" || !!need.ask || need.sends;
   if (!stopped && !other) return null;
   return (
     <>

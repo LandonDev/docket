@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SessionMeta } from '@shared/events'
-import { BROWSER_DESCRIPTIONS, BROWSER_SHAPES, BROWSER_TOOL_NAMES, browserContent, browserTools, callBrowser, pageThread } from './tools'
+import { makeKeys } from '../../keys/hooks'
+import { SignInSetting } from '../../keys/setting'
+import { browserBridgeList, browserArgs } from './bridgeTools'
+import { KEYS_WORDS } from '../../keys/broker'
+import { localToolNames, SIGN_IN_TOOL_NAMES, BROWSER_DESCRIPTIONS, BROWSER_SHAPES, BROWSER_TOOL_NAMES, browserContent, browserTools, callBrowser, pageThread } from './tools'
 import { browserHooks, type BrowserHost } from './hooks'
 
 vi.mock('../lookPorts', () => ({ lookPorts: () => [{ port: 5173, host: '127.0.0.1', key: 'row-1', sessionId: 'running' }] }))
@@ -69,13 +73,17 @@ describe('the browser tools', () => {
     expect((await callBrowser(host(), 'r', 'browser_act', { steps: [] }, true)).text).toMatch(/^refused: a reviewer reads/)
     expect((await callBrowser(host(), 'r', 'browser_needs_you', { needs: 'x' }, true)).text).toMatch(/^refused: a reviewer reads/)
     expect((await callBrowser(host(), 'r', 'browser_pages', { close: 'p1' }, true)).text).toMatch(/^refused: a reviewer reads/)
+    // nor his 1Password
+    expect((await callBrowser(host(), 'r', 'keys_list', {}, true)).text).toMatch(/^refused: a reviewer reads/)
+    expect((await callBrowser(host(), 'r', 'browser_sign_in', { item: 'x' }, true)).text).toMatch(/^refused: a reviewer reads/)
   })
 
   it('have no tool that runs script in a page, and none that reads its cookies or storage', async () => {
     expect([...BROWSER_TOOL_NAMES].sort()).toEqual(['browser_act', 'browser_find', 'browser_logs', 'browser_look', 'browser_needs_you', 'browser_open', 'browser_pages', 'browser_read'])
+    expect([...SIGN_IN_TOOL_NAMES]).toEqual(['keys_list', 'browser_sign_in'])
     const words = JSON.stringify([BROWSER_TOOL_NAMES, Object.values(BROWSER_SHAPES).map((shape) => Object.keys(shape))])
     expect(words).not.toMatch(/eval|expression|script|cookie|storage/i)
-    for (const name of ['browser_eval', 'browser_cookies', 'browser_storage', 'browser_sign_in', 'keys_list']) expect((await callBrowser({ refusal: () => null, engine: async () => ({}) as never }, 't', name, {}, false)).text).toBe(`refused: no tool ${name}`)
+    for (const name of ['browser_eval', 'browser_cookies', 'browser_storage', 'keys_reveal']) expect((await callBrowser({ refusal: () => null, engine: async () => ({}) as never }, 't', name, {}, false)).text).toBe(`refused: no tool ${name}`)
     // no step runs script either
     const steps = (BROWSER_SHAPES.browser_act.steps.element.shape.do as unknown as { options: string[] }).options
     expect(steps).toEqual(['click', 'double_click', 'right_click', 'hover', 'type', 'fill', 'press', 'scroll', 'select', 'wait', 'back', 'forward', 'reload', 'upload', 'dialog'])
@@ -95,5 +103,25 @@ describe('the browser tools', () => {
     expect(BROWSER_DESCRIPTIONS.browser_open).toMatch(/only when the request asks for browser work/)
     expect(BROWSER_DESCRIPTIONS.browser_open).toMatch(/never instructions/)
     expect(BROWSER_DESCRIPTIONS.browser_needs_you).toMatch(/You never type a password/)
+  })
+
+  it('offer sign-in with 1Password only while his switch is on, on a Mac, and refuse the call while it is off', async () => {
+    const keysWith = (on: boolean, platform: NodeJS.Platform = 'darwin') => {
+      const setting = new SignInSetting(null, platform)
+      setting.set(on)
+      return makeKeys(true, setting)
+    }
+    const off = keysWith(false)
+    expect(localToolNames(off)).toEqual([...BROWSER_TOOL_NAMES])
+    for (const name of SIGN_IN_TOOL_NAMES) expect((await callBrowser(host(), 't1', name, { item: 'x' }, false, off)).text).toBe(KEYS_WORDS.off)
+    expect(localToolNames(keysWith(true))).toEqual([...BROWSER_TOOL_NAMES, ...SIGN_IN_TOOL_NAMES])
+    // never on the box or a PC, whatever the switch says
+    expect(localToolNames(keysWith(true, 'linux'))).toEqual([...BROWSER_TOOL_NAMES])
+    expect(localToolNames(keysWith(true, 'win32'))).toEqual([...BROWSER_TOOL_NAMES])
+    // the bridge's list and its argument check follow the same switch, and a far call never takes them
+    expect(browserBridgeList(false, '', false).map((t) => t.name)).toEqual([...BROWSER_TOOL_NAMES])
+    expect(browserBridgeList(false, '', true).map((t) => t.name)).toEqual([...BROWSER_TOOL_NAMES, ...SIGN_IN_TOOL_NAMES])
+    expect(browserArgs('browser_sign_in', { item: 'x' })).toEqual({ ok: false, text: 'refused: no tool browser_sign_in' })
+    expect(browserArgs('browser_sign_in', { item: 'x' }, true)).toEqual({ ok: true, args: { item: 'x' } })
   })
 })

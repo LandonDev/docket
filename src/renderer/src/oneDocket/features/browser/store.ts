@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { BrowserPage } from "@server/shared/browserPane";
+import type { KeyAsk } from "@server/shared/keys";
 
 /**
  * The browser pane's state in this window: each thread's pages as main last pushed them, and how he left each
@@ -21,7 +22,7 @@ export type Seat = {
 const KEY = "docket.browserPane";
 const CLOSED: Seat = { open: false, float: false, page: null, split: 62 };
 
-type State = { pages: Record<string, BrowserPage[]>; servers: Record<string, number[]>; refusal: string | null; seats: Record<string, Seat>; stills: Record<string, string>; /** the page that holds the keyboard, as main says */ focused: string | null };
+type State = { pages: Record<string, BrowserPage[]>; servers: Record<string, number[]>; refusal: string | null; seats: Record<string, Seat>; stills: Record<string, string>; /** the page that holds the keyboard, as main says */ focused: string | null; /** sign-ins waiting on his card on this computer */ asks: KeyAsk[] };
 
 const readSeats = (): Record<string, Seat> => {
   try {
@@ -32,7 +33,7 @@ const readSeats = (): Record<string, Seat> => {
   }
 };
 
-let state: State = { pages: {}, servers: {}, refusal: null, seats: typeof localStorage === "undefined" ? {} : readSeats(), stills: {}, focused: null };
+let state: State = { pages: {}, servers: {}, refusal: null, seats: typeof localStorage === "undefined" ? {} : readSeats(), stills: {}, focused: null, asks: [] };
 const listeners = new Set<() => void>();
 const set = (next: Partial<State>): void => {
   state = { ...state, ...next };
@@ -53,6 +54,9 @@ export const browserStore = {
   },
   setServers(threadId: string, servers: number[], refusal: string | null): void {
     set({ servers: { ...state.servers, [threadId]: servers }, refusal });
+  },
+  setAsks(asks: KeyAsk[]): void {
+    set({ asks });
   },
   focus(pageId: string, on: boolean): void {
     if (on ? state.focused !== pageId : state.focused === pageId) set({ focused: on ? pageId : null });
@@ -80,6 +84,8 @@ export function useBrowser<T>(pick: (s: State) => T): T {
 const NONE: BrowserPage[] = [];
 export const usePages = (threadId: string): BrowserPage[] => useBrowser((s) => s.pages[threadId] ?? NONE);
 export const useSeat = (threadId: string): Seat => useBrowser((s) => s.seats[threadId] ?? CLOSED);
+/** The oldest sign-in waiting on his card for this page, if any. */
+export const usePageAsk = (pageId: string): KeyAsk | null => useBrowser((s) => s.asks.find((a) => a.pageId === pageId) ?? null);
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 

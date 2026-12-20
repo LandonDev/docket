@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { SessionMeta } from '@shared/events'
 import { browserHooks, type BrowserHost } from './hooks'
 import { farBrowserHooks } from './remote'
-import { browserBarred, BROWSER_DESCRIPTIONS, BROWSER_SHAPES, BROWSER_TOOL_NAMES, callBrowser, pageThread, READ_TOOLS, type BrowserResult, type BrowserToolName } from './tools'
+import { browserBarred, BROWSER_DESCRIPTIONS, BROWSER_SHAPES, BROWSER_TOOL_NAMES, callBrowser, pageThread, READ_TOOLS, SIGN_IN_TOOL_NAMES, signInOn, type BrowserResult, type BrowserToolName } from './tools'
 
 /**
  * The browser's tools for a Codex, Muse or Antigravity thread, through the app bridge (docs/agents/browser.md "Every
@@ -51,8 +51,13 @@ export const BROWSER_BRIDGE_LINES: Record<BrowserToolName, string> = {
   browser_look: 'A picture of the page or one `ref`, only when words will not do.',
   browser_logs: 'Console lines and errors since your last call; `kinds` adds requests.',
   browser_pages: 'Your pages; `close` closes one.',
-  browser_needs_you: 'A page needs him: a sign-in, password, second factor, captcha or payment. You never type a password; end your turn.'
+  browser_needs_you: 'A page needs him: a sign-in, password, second factor, captcha or payment. You never type a password; end your turn.',
+  keys_list: BROWSER_DESCRIPTIONS.keys_list,
+  browser_sign_in: BROWSER_DESCRIPTIONS.browser_sign_in
 }
+
+/** Sign-in with 1Password for a route: only to pages on this computer, while his setting is on here. */
+const signInFor = (route: BrowserRoute | null): boolean => route?.at === null && signInOn()
 
 export interface ListedTool {
   name: string
@@ -61,8 +66,8 @@ export interface ListedTool {
 }
 
 /** The listing itself: a reviewer's reads alone; `note` follows browser_open's text for pages on another computer. */
-export function browserBridgeList(reviewer: boolean, note = ''): ListedTool[] {
-  return BROWSER_TOOL_NAMES.filter((name) => !reviewer || READ_TOOLS.has(name)).map((name) => ({
+export function browserBridgeList(reviewer: boolean, note = '', signIn = false): ListedTool[] {
+  return [...BROWSER_TOOL_NAMES, ...(signIn ? SIGN_IN_TOOL_NAMES : [])].filter((name) => !reviewer || READ_TOOLS.has(name)).map((name) => ({
     name,
     description: BROWSER_BRIDGE_LINES[name] + (name === 'browser_open' ? note : ''),
     inputSchema: z.toJSONSchema(z.object(BROWSER_SHAPES[name] as z.ZodRawShape)) as Record<string, unknown>
@@ -72,12 +77,12 @@ export function browserBridgeList(reviewer: boolean, note = ''): ListedTool[] {
 /** app.browserTools: the thread's list, or none where its pages can open nowhere. */
 export function appBrowserTools(session: SessionMeta, metaOf: MetaOf, route: BrowserRoute | null = browserRouteOf(session, metaOf)): { tools: ListedTool[] } {
   if (browserBarred(session, metaOf as never)) return { tools: [] }
-  return { tools: route ? browserBridgeList(session.agentType === 'reviewer', route.note) : [] }
+  return { tools: route ? browserBridgeList(session.agentType === 'reviewer', route.note, signInFor(route)) : [] }
 }
 
 /** A tool's arguments, checked against its own shape: an undeclared argument (a `threadId`, a `sessionId`) is refused. */
-export function browserArgs(name: string, args: unknown): { ok: true; args: Record<string, unknown> } | { ok: false; text: string } {
-  if (!(BROWSER_TOOL_NAMES as readonly string[]).includes(name)) return { ok: false, text: `refused: no tool ${name}` }
+export function browserArgs(name: string, args: unknown, signIn = false): { ok: true; args: Record<string, unknown> } | { ok: false; text: string } {
+  if (![...BROWSER_TOOL_NAMES, ...(signIn ? SIGN_IN_TOOL_NAMES : [])].includes(name as BrowserToolName)) return { ok: false, text: `refused: no tool ${name}` }
   const shape = BROWSER_SHAPES[name as BrowserToolName] as z.ZodRawShape
   const parsed = z.object(shape).strict().safeParse(args ?? {})
   if (parsed.success) return { ok: true, args: parsed.data }
@@ -90,7 +95,7 @@ export function browserArgs(name: string, args: unknown): { ok: true; args: Reco
 export async function appBrowserCall(session: SessionMeta, metaOf: MetaOf, p: { tool: string; args: unknown }, route: BrowserRoute | null = browserRouteOf(session, metaOf)): Promise<BrowserResult> {
   // a second wall: a fenced thread's call is refused before any route is asked
   if (browserBarred(session, metaOf as never)) return { text: BROWSER_FENCED }
-  const checked = browserArgs(p.tool, p.args)
+  const checked = browserArgs(p.tool, p.args, signInFor(route))
   if (!checked.ok) return { text: checked.text }
   const reviewer = session.agentType === 'reviewer'
   if (!route) return { text: (browserHooks.current?.refusal() ?? null) || 'refused: no computer of his that opens pages is awake' }

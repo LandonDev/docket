@@ -20,6 +20,8 @@ export interface BrowserServerFacts {
   roots(threadId: string): string[]
   /** where a thread's downloads land */
   downloads(threadId: string): string
+  /** the thread's title, as his sign-in card names it */
+  title?(threadId: string): string
 }
 
 export const browserHooks: {

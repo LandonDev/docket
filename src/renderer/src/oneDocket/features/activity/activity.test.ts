@@ -53,6 +53,20 @@ const snapshot = (metas: SessionMeta[], extra: Partial<ActivityInput> = {}): Act
 }
 
 describe('activity rows', () => {
+  it("makes a sign-in waiting on his card the thread's need, with its words, and lets it go when the ask ends", () => {
+    const settled = new WeakMap()
+    const idle = meta('t', { status: 'idle', busySince: undefined })
+    const input: ActivityInput = { hosts: [host], metas: [idle], projects: [], briefs: new Map(), summaries: new Map(), digests: new Map() }
+    const quiet = projectActivity(input, now, settled)[0]!
+    expect(quiet.needsYou).toBe(false)
+    // even a settled row, kept from before, takes the ask
+    const asked = projectActivity({ ...input, signIns: new Set(['t']) }, now, settled)[0]!
+    expect(asked).toMatchObject({ needsYou: true, actionPending: true, askNeed: 'Sign-in waits' })
+    const after = projectActivity({ ...input, signIns: new Set() }, now, settled)[0]!
+    expect(after.needsYou).toBe(false)
+    expect(after.askNeed).toBeUndefined()
+  })
+
   it("uses each thread's identity on one computer and leaves missing task counts unknown", () => {
     const { rows } = snapshot([
       meta('a'),

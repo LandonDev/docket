@@ -10,6 +10,7 @@ import { sessionScopeOf } from '@shared/work/ids'
 import type { ProjectMeta, SessionMeta } from '../../../lib/tcserver/types'
 import { displayStatus } from '../displayStatus'
 import { askWords } from '../../../lib/threads/askNeed'
+import { SIGN_IN_WAITS } from '../../../lib/threads/signInNeed'
 import { isTurnActive, turnElapsed } from '../../../lib/turnClock'
 import { housedIds } from '../../../lib/workspaceSessions'
 import type { OwnNeed } from '../../../lib/threads/needLinePort'
@@ -217,6 +218,8 @@ export type ActivityInput = {
   briefs: ReadonlyMap<string, HeldMaster>
   summaries: ReadonlyMap<string, EtaSummary>
   digests: ReadonlyMap<string, BoardDigest>
+  /** threads whose sign-in waits on his card on this computer (lib/threads/signInNeed.ts) */
+  signIns?: ReadonlySet<string>
 }
 
 /** SessionStore resolves moves before publishing its index. A brief may still name the old host. */
@@ -321,7 +324,8 @@ export function projectActivity(
       !m.startedBy &&
       !m.treeHasLiveWork &&
       !m.background &&
-      !under.has(m.id)
+      !under.has(m.id) &&
+      !input.signIns?.has(m.id)
     const previous = cacheable && settled.get(m)
     if (
       previous &&
@@ -378,7 +382,10 @@ export function projectActivity(
       // Its own failed turn is its own need: the record that clears the row clears it in the brief too.
       failure: cleared
     }
+    // a sign-in waiting on his card is the thread's need until he answers it; Clear does not put it away
+    const signIn = !!input.signIns?.has(m.id)
     const needsYou =
+      signIn ||
       (ownNeed && !cleared) ||
       !!asking ||
       (!!brief &&
@@ -458,12 +465,12 @@ export function projectActivity(
         forecast,
         job: summary?.job ?? digest?.eta?.job,
         needsYou,
-        actionPending: !!asking || ((!!digest?.looks?.showing || blocksBatch) && !cleared),
+        actionPending: signIn || !!asking || ((!!digest?.looks?.showing || blocksBatch) && !cleared),
         ...(cleared ? { needCleared: true } : {}),
         ...(clear.length ? { clear } : {}),
         ...(m.clearedNeed?.sends?.length ? { clearedSends: m.clearedNeed.sends } : {}),
         ...(clearedOfMaster && (clearedOfMaster.ask || clearedOfMaster.threads.length || clearedOfMaster.failure) ? { clearedOfMaster } : {}),
-        askNeed: (m.status !== 'waiting' && askWords(askers.get(m.id) ?? [])) || undefined,
+        askNeed: signIn ? SIGN_IN_WAITS : (m.status !== 'waiting' && askWords(askers.get(m.id) ?? [])) || undefined,
         treeHasLiveWork: m.treeHasLiveWork,
         treeHasPaused: m.treeHasPaused,
         stalled: false,

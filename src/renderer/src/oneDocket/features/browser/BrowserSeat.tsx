@@ -12,7 +12,8 @@ import { loadToast } from "../../../components/ui/toaster";
 import { keyHint, modKey } from "../../../lib/keys";
 import { LEAVE_CHORD } from "../../../lib/video/videoInput";
 import { Bar, failureWords, NeedsLine } from "./Bar";
-import { addressParts, browserStore, useBrowser, usePages, useSeat } from "./store";
+import { SignInAsk } from "./SignInAsk";
+import { addressParts, browserStore, useBrowser, usePageAsk, usePages, useSeat } from "./store";
 
 /** While folded, the float's still is taken again this often. */
 const FLOAT_STILL_MS = 2_000;
@@ -115,6 +116,7 @@ function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: B
   const servers = useBrowser((s) => s.servers[threadId]) ?? NO_SERVERS;
   const [editing, setEditing] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const ask = usePageAsk(page.id);
   const b = bridge();
   // Cmd+L (Ctrl+L off the Mac) takes the address, as every browser's does: pressed in this page (main plays it to the
   // window) or in this pane.
@@ -164,7 +166,11 @@ function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: B
         onClose={() => void b?.close(page.id)}
         onDriver={driver}
       />
-      {page.needs && page.driver === "agent" ? <NeedsLine needs={page.needs} /> : null}
+      {ask ? (
+        <SignInAsk key={ask.id} ask={ask} onAnswer={(answer) => b?.answerSignIn(ask.id, answer) ?? Promise.resolve("refused")} />
+      ) : page.needs && page.driver === "agent" ? (
+        <NeedsLine needs={page.needs} />
+      ) : null}
       <PageSurface page={page} />
     </div>
   );

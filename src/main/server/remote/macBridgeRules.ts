@@ -30,7 +30,8 @@ import { insideRoots, plainWindowsPath, realSpelling } from './fence'
  */
 
 /** Programs that ask every time, under every rule. One place; docs/box.md lists them. */
-export const ALWAYS_ASK = ['sudo', 'su', 'doas', 'security', 'osascript', 'launchctl'] as const
+/** `op` is 1Password's CLI: what a thread runs with it would read his vault (plan r7-browser §5, B4). */
+export const ALWAYS_ASK = ['sudo', 'su', 'doas', 'security', 'osascript', 'launchctl', 'op'] as const
 /** Windows programs that ask every time on a Windows host: the registry, services, tasks, trust, ACLs, boot and disks. */
 export const WINDOWS_ALWAYS_ASK = [
   'runas',
@@ -82,6 +83,9 @@ export const CREDENTIAL_PATHS = [
   '.docker/config.json',
   '.kube/config',
   '.config/gh',
+  // 1Password's CLI: its config and its older folder
+  '.config/op',
+  '.op',
   '.npmrc',
   '.pypirc',
   '.claude/.credentials.json',

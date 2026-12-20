@@ -21,6 +21,10 @@ import { debuggerLink, ReaderRefusal, type CdpLink } from '../reader/link'
 import { cutTitle, readPage, type PageRead } from '../reader/read'
 import { settle } from '../reader/settle'
 import { BROWSER_WORDS } from '../words'
+import type { KeysState } from '../../../keys/hooks'
+import { matchSite } from '../../../keys/site'
+import { fillSignIn, SIGN_IN_WORDS } from '../signIn'
+import { SIGN_IN_FAILED } from '@shared/keys'
 
 /** A page's own size while no window shows it: reads and acts lay it out as a desktop window would. */
 const HIDDEN_BOUNDS: Rectangle = { x: 0, y: 0, width: 1280, height: 800 }
@@ -52,6 +56,8 @@ const FIND_MAX = 20
 /** What `browser_find` reads of a page, at most: a long page whole, a huge one cut. */
 const FIND_READ_BYTES = 2_000_000
 const FIND_LINE_CHARS = 400
+/** `browser_sign_in` waits this long for his card in the call; past it the thread is told when he answers. */
+const ASK_WAIT_MS = 60_000
 /** Notes a page can pile up for the next answer: a page that opens dialogs in a loop fills these and no more. */
 const NOTES_MAX = 12
 const DIALOG_KINDS: ReadonlySet<string> = new Set(['confirm', 'prompt'])
@@ -119,6 +125,16 @@ interface Live {
   /** pages this page opened, and downloads it began, since the act in flight started */
   opened: Promise<string | null>[]
   saving: Promise<void>[]
+  /** every navigation its frames began: a sign-in types nothing once the page has moved since its check (signIn.ts) */
+  navigations: number
+  /** a sign-in is typing into it now */
+  signing: boolean
+  /** Docket typed a secret into it: no picture of it until it loads another page after the sign-in */
+  tainted: boolean
+  /** the fields a sign-in typed into, `<frame>:<backend>`: no step of a thread acts on one */
+  filled: ReadonlySet<string>
+  /** a filled field kept its value after the clear: the page answers the thread nothing until it loads another */
+  held: boolean
 }
 
 export interface Timing {
@@ -393,7 +409,12 @@ export class DesktopBrowser extends EventEmitter {
       chooser: null,
       armed: null,
       opened: [],
-      saving: []
+      saving: [],
+      navigations: 0,
+      signing: false,
+      tainted: false,
+      filled: new Set(),
+      held: false
     }
     const owner: PageOwner = { threadId: entry.threadId, pageId: entry.id, ownerDrives: () => !!live.control.controller }
     const fenced = this.jars.adopt(entry.partition, wc, owner, {
@@ -577,10 +598,17 @@ export class DesktopBrowser extends EventEmitter {
     }
     // The first navigation is the open itself: nothing the thread read is older than it.
     let opened = false
+    wc.on('did-start-navigation', () => void live.navigations++)
     wc.on('did-navigate', (_e, url) => {
       entry.url = url
       entry.port = portOfUrl(url)
       live.armed = null
+      // the page a sign-in typed into is gone once another loads after it
+      if (!live.signing) {
+        live.tainted = false
+        live.held = false
+        live.filled = new Set()
+      }
       if (opened) renew(BROWSER_WORDS.navigated)
       opened = true
       this.changed(entry.threadId)
@@ -737,6 +765,7 @@ export class DesktopBrowser extends EventEmitter {
       void live.control.close()
       if (!live.view.webContents.isDestroyed()) live.view.webContents.close()
     }
+    this.emit('closed', entry.threadId, id)
     this.changed(entry.threadId)
   }
 
@@ -895,6 +924,8 @@ export class DesktopBrowser extends EventEmitter {
       const text = await woken.control.agent(threadId, async () => {
         t.queueMs = Math.round(performance.now() - queued)
         this.book.touch(entry.id)
+        // a field Docket filled kept its value: nothing of the page reaches the thread until it loads another
+        if (woken.held && tool !== 'browser_sign_in') return BROWSER_WORDS.heldAfterSignIn
         return run(entry, woken, t)
       })
       const masked = maskValues(text, [...woken.typed, ...woken.secrets])
@@ -1054,6 +1085,7 @@ export class DesktopBrowser extends EventEmitter {
     let image: BrowserAnswer['image']
     const answer = await this.withPage(threadId, args.page, 'browser_look', async (entry, live) => {
       if (entry.state === 'failed') return `${BROWSER_WORDS.refused}: ${entry.failure}`
+      if (live.tainted || live.signing) return BROWSER_WORDS.noPictureSignedIn
       if (!this.hosted(live, entry.id)) return BROWSER_WORDS.noPicture
       const { cssVisualViewport: v } = await live.link.send<{ cssVisualViewport: { clientWidth: number; clientHeight: number; pageX: number; pageY: number } }>('Page.getLayoutMetrics')
       let clip = { x: v.pageX, y: v.pageY, width: v.clientWidth, height: v.clientHeight }
@@ -1177,6 +1209,14 @@ export class DesktopBrowser extends EventEmitter {
           armDialog: (accept: boolean, text?: string) => this.arm(live, accept, text)
         }
         for (const [i, step] of [...args.steps, ...(args.wait ? [{ do: 'wait' as const, ...args.wait }] : [])].entries()) {
+          // A field a sign-in typed into is Docket's: no step of a thread acts on it.
+          const ref = 'ref' in step ? step.ref : undefined
+          const target = ref !== undefined ? live.book.nodes.get(ref) : undefined
+          if (ref !== undefined && target && live.filled.has(`${target.frame}:${target.backend}`)) {
+            lines.push(`✗ ${step.do}: ${BROWSER_WORDS.filledField(ref)}`)
+            if (i < args.steps.length - 1) lines.push(BROWSER_WORDS.stoppedAt(i + 1, args.steps.length))
+            break
+          }
           // What the thread types into a password field is a secret from here on, whatever the page does with it.
           if ((step.do === 'type' || step.do === 'fill') && step.ref !== undefined && step.text) {
             const node = live.book.nodes.get(step.ref)
@@ -1227,6 +1267,92 @@ export class DesktopBrowser extends EventEmitter {
       }
       return `${head}${BROWSER_WORDS.untrusted}\n${fromPage}${diff.text}${diff.kind === 'full' ? this.tail(read) : ''}`
     })
+  }
+
+  /**
+   * `browser_sign_in`: the item named, the page's site checked against it before anything else, his card when no grant
+   * of his serves, then the fill (signIn.ts) inside the page's own queue. The thread hears signed in, refused or needs
+   * you, and never a value: the answer is scrubbed of every value typed for it. `wake` tells the thread how a sign-in
+   * he answered after the call gave up waiting ended.
+   */
+  async signInTool(threadId: string, args: { page?: string; item: string }, keys: KeysState, o: { threadTitle: string; wake: (text: string) => void; askWait?: number }): Promise<BrowserAnswer> {
+    const started = performance.now()
+    const said = (text: string): BrowserAnswer => ({ text: keys.secrets.scrub(threadId, text), timing: NO_TIMING('browser_sign_in', started) })
+    const entry = this.book.pick(threadId, args.page)
+    if (!entry) return said(args.page ? BROWSER_WORDS.noSuchPage(args.page) : BROWSER_WORDS.noPage)
+    const live = await this.wake(entry)
+    if (typeof live === 'string') return said(`${BROWSER_WORDS.refused}: ${live}`)
+    if (live.control.controller) return said(BROWSER_WORDS.ownerDrives)
+    const item = await keys.broker().item(args.item)
+    if (typeof item === 'string') return said(item)
+    // The site as the browser names the top frame, before any ask: a thread asking for one site's item while another
+    // site is open is refused here, and he is never asked about it.
+    const at = matchSite(live.view.webContents.mainFrame.origin, item.sites, item.title)
+    if ('refusal' in at) return said(`${BROWSER_WORDS.refused}: ${at.refusal}`)
+    const site = at.site
+    /** The fill; `askId` is the card he answered, which shows Signing in… until it ends and then how it went. */
+    const fill = async (askId?: string): Promise<string> => {
+      let ok = false
+      const answer = await this.withPage(threadId, entry.id, 'browser_sign_in', async (e, l, t) => {
+        if (!keys.grants.take(threadId, item.id, site)) return BROWSER_WORDS.grantEnded
+        l.signing = true
+        l.tainted = true
+        try {
+          const outcome = await fillSignIn(
+            {
+              link: l.link,
+              oopifs: l.oopifs,
+              topOrigin: () => (l.view.webContents.isDestroyed() ? '' : l.view.webContents.mainFrame.origin),
+              navigations: () => l.navigations,
+              settle: () => this.settled(e, l, t, OPEN_SETTLE),
+              keep: (values) => {
+                keys.secrets.keep(threadId, values)
+                l.typed = capSecrets([...values, ...l.typed])
+              }
+            },
+            item,
+            site,
+            () => keys.broker().reveal(item)
+          )
+          l.filled = new Set(outcome.filled ?? [])
+          l.held = !!outcome.held
+          ok = outcome.kind === 'signedIn'
+          // whatever the page shows now is read anew
+          l.book.forget(`${e.id}:`)
+          l.last = null
+          return outcome.words
+        } finally {
+          l.signing = false
+        }
+      })
+      if (askId) keys.asks.settle(askId, ok ? null : answer.text === SIGN_IN_WORDS.notTaken ? SIGN_IN_FAILED.notTaken : SIGN_IN_FAILED.other)
+      return keys.secrets.scrub(threadId, answer.text)
+    }
+    if (!keys.grants.has(threadId, item.id, site)) {
+      if (keys.grants.declinedRecently(threadId, item.id, site)) return said(BROWSER_WORDS.saidNotNow)
+      const raised = keys.asks.raise({ threadId, threadTitle: o.threadTitle, pageId: entry.id, itemId: item.id, itemTitle: item.title, username: item.username, site })
+      if (typeof raised === 'string') return said(raised)
+      // his pane opens on the page the card is for
+      this.emit('opened', threadId, entry.id)
+      const decided = async (answer: Awaited<typeof raised.done>): Promise<string> => {
+        if (answer === 'gone') return BROWSER_WORDS.askGone
+        if (answer === 'notNow') {
+          keys.grants.decline(threadId, item.id, site)
+          return BROWSER_WORDS.notNow
+        }
+        keys.grants.give({ threadId, itemId: item.id, site, scope: answer })
+        return fill(raised.ask.id)
+      }
+      let timer: NodeJS.Timeout | undefined
+      const late = new Promise<'late'>((done) => (timer = setTimeout(() => done('late'), o.askWait ?? ASK_WAIT_MS)))
+      const answer = await Promise.race([raised.done, late]).finally(() => clearTimeout(timer))
+      if (answer === 'late') {
+        void raised.done.then(decided).then((words) => o.wake(BROWSER_WORDS.answered(keys.secrets.scrub(threadId, words))), () => undefined)
+        return said(BROWSER_WORDS.askWaits)
+      }
+      return said(await decided(answer))
+    }
+    return said(await fill())
   }
 
   /** `browser_pages`: every page of the thread, or one closed. */
