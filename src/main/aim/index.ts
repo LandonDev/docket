@@ -66,6 +66,12 @@ export function aimUrl(scheme: 'dark' | 'light'): string {
   return dev ? `${dev.replace(/\/$/, '')}/aim.html?scheme=${scheme}` : `${APP_SCHEME}://${APP_HOST}/aim.html?scheme=${scheme}`
 }
 
+/** The sheet wears the system's light or dark: it is in no workspace. A proof may hold it to one (TEMP_CODE_AIM_SCHEME). */
+function sheetDark(): boolean {
+  const held = process.env.TEMP_CODE_AIM_SCHEME
+  return held === 'dark' || held === 'light' ? held === 'dark' : nativeTheme.shouldUseDarkColors
+}
+
 interface AimFile {
   picks: Record<string, { environmentId: string; sessionId: string }>
 }
@@ -163,7 +169,7 @@ export function startAim(host: AimHost): void {
   const panel = new AimPanel({
     url: aimUrl,
     preload: outFile('preload', 'aim.js'),
-    dark: () => nativeTheme.shouldUseDarkColors,
+    dark: sheetDark,
     frame: (frame) => void engine?.write({ type: 'panel', ...(frame ? { frame } : {}) })
   })
 
@@ -234,7 +240,7 @@ export function startAim(host: AimHost): void {
     key.set(next.key)
     engine.restartIfChanged()
   })
-  nativeTheme.on('updated', () => panel.scheme(nativeTheme.shouldUseDarkColors))
+  nativeTheme.on('updated', () => panel.scheme(sheetDark()))
 
   const fromSheet = (e: IpcMainEvent | IpcMainInvokeEvent): boolean => panel.owns(e.sender)
   ipcMain.handle('aim:port', (e) => (fromSheet(e) ? host.port() : null))
