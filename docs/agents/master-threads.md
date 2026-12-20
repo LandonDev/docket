@@ -5,10 +5,10 @@ this is the short one.
 - **The run plan.** `plan_threads` with briefs, rounds or changes is the
   master's run plan, kept by its host; it waits for his Start, then the host
   starts each thread itself (docs/agents/run-plan.md). Titles alone stay the
-  board's list of what is coming. A master that keeps a run plan is refused
-  its own `app_start_thread` (`planFirstRefusal`): new work is an addition
-  that waits for his press, Away or not. A master with none may still start
-  threads itself until slice P3.
+  board's list of what is coming. Once turned on (`setPlanFirst`, off in
+  this build), a master that keeps a run plan is refused its own
+  `app_start_thread` (`planFirstRefusal`): new work is an addition that
+  waits for his press, Away or not.
 - **Archive and restore.** The host handles a direct archive in
   `sessions.ts` and `masterArchive.ts`. It checks each batch root, including
   sub-masters and members on other computers. The desktop and phone ask for

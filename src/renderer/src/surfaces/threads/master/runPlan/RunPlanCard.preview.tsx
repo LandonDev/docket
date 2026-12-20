@@ -3,7 +3,11 @@
 // seven with its groups shut and one open, a warning from the host, a refused press, Start pressed (a spinner in
 // place), round 1 running, and the card folded to its line. Made-up names only.
 import { TooltipProvider } from "../../../../components/ui/tooltip";
-import { OPUS, answerOf, fixtureFacts, largePlan, liveStates, planThread, smallPlan } from "./planFixture";
+import { waysNotes } from "@server/shared/runPlan";
+import type { RolePick } from "@server/shared/standingRules";
+import type { PlanReview } from "./planWire";
+import { ASTRA, FABLE, OPUS, answerOf, fixtureFacts, largePlan, liveStates, planThread, smallPlan } from "./planFixture";
+import { SendButton } from "../../../../chrome/ComposerBar";
 import { planView, readAlone, type PlanView } from "./planModel";
 import { PlanCard, PlanLine, type CardPresses } from "./RunPlanCard";
 import { MOVED_WORDS } from "./usePlan";
@@ -38,27 +42,55 @@ const settled = (() => {
   return planView(answerOf(plan, { finish: "about 11:40 PM" }), fixtureFacts({ stateOf: liveStates(plan) }))!;
 })();
 
-/** After Start: the master added a thread to the running round on a model off his recipe, and he held round 3. */
+/** His ways as the host words them (`waysNotes`), for a thread of the preview: the pictures prove the rule. */
+const notesOf = (pick: RolePick | null, own: boolean, review: PlanReview, kind: string): string[] => {
+  const facts = fixtureFacts();
+  return waysNotes(pick, own ? FABLE : null, own, review, facts.review, kind === "implementation");
+};
+
+/**
+ * After Start: the master added a thread to the running round on a model off his recipe and changed a round-3 build's
+ * model; round 3 is held; the plan names a fallback model. The foot's Start names what it starts.
+ */
 const added = (() => {
   const plan = largePlan(true);
   plan.threads.push(planThread("late", "r1", "The trail picker, second pass", "implementation", { pick: OPUS }));
+  const moved = plan.threads.find((t) => t.round === "r3")!;
+  moved.changed = { by: "master", at: 5, fields: ["pick"], was: { pick: FABLE } };
+  moved.pick = ASTRA;
   plan.rounds[2]!.holdAt = 4;
+  plan.ifLimited = OPUS;
   const alone = readAlone(plan, fixtureFacts().recipe);
   const view = {
     ...alone,
     rounds: alone.rounds.map((r) => (r.id === "r3" ? { ...r, state: "paused" as const } : r)),
-    threads: alone.threads.map((t) => (t.id === "late" ? { ...t, notes: ["Your recipe: Fable 5.2 High 1M."] } : t)),
-    waitLine: { title: "1 added thread waits for you" },
+    threads: alone.threads.map((t) =>
+      t.id === "late"
+        ? { ...t, notes: notesOf(OPUS, true, { mode: "rules" }, "implementation") }
+        : t.id === moved.id
+          ? { ...t, state: "changed" as const, pick: ASTRA }
+          : t,
+    ),
+    waitLine: { title: "1 added thread and 1 changed thread wait for you" },
   };
   return planView(answerOf(plan, { view, finish: "about 11:40 PM" }), fixtureFacts({ stateOf: liveStates(plan) }))!;
 })();
 
-/** Before Start, one row runs off his ways: the note under its name. */
+/** Before Start, rows off his ways: a build under his bar with no review, a model off his recipe. */
 const offWays = (() => {
   const plan = smallPlan();
+  const build = plan.threads.find((t) => t.threadType === "implementation")!;
+  build.review = { mode: "none" };
+  build.pick = { provider: "claude", model: "claude-opus-5-5", reasoning: "medium" };
   const alone = readAlone(plan, fixtureFacts().recipe);
-  const first = plan.threads[0]!.id;
-  const view = { ...alone, threads: alone.threads.map((t) => (t.id === first ? { ...t, notes: ["Your bar: Opus 9."] } : t)) };
+  const view = {
+    ...alone,
+    threads: alone.threads.map((t) => {
+      const thread = plan.threads.find((x) => x.id === t.id)!;
+      const notes = notesOf(t.pick, !!thread.pick, thread.review ?? { mode: "rules" }, thread.threadType);
+      return notes.length ? { ...t, notes } : t;
+    }),
+  };
   return planView(answerOf(plan, { view }), fixtureFacts())!;
 })();
 
@@ -84,7 +116,7 @@ export function RunPlanRounds() {
   return (
     <TooltipProvider>
       <div className="flex w-full max-w-[768px] flex-col gap-8 p-6">
-        <Moment label="After Start: an addition waits under its round's counts, round 3 held">
+        <Moment label="After Start: an addition and a change wait under their rounds, round 3 held, a fallback model in the foot">
           <PlanCard view={added} presses={idle} onFold={fold} />
         </Moment>
         <Moment label="Folded: what waits, in one line">
@@ -92,6 +124,12 @@ export function RunPlanRounds() {
         </Moment>
         <Moment label="Before Start: a row off his ways">
           <PlanCard view={offWays} presses={idle} onFold={fold} />
+        </Moment>
+        <Moment label="A master's composer while his words carry a go: Send is named Send and start the plan (its tip), then busy until the host answers">
+          <span className="flex items-center gap-3">
+            <SendButton intent="send" disabled={false} words="Send and start the plan" onSubmit={() => undefined} onPause={() => undefined} />
+            <SendButton intent="send" disabled busy words="Send and start the plan" onSubmit={() => undefined} onPause={() => undefined} />
+          </span>
         </Moment>
       </div>
     </TooltipProvider>

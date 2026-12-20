@@ -108,3 +108,26 @@ Run these on a copy of his real data, One Docket on, a real master with a plan o
 - P4 editing (runPlan.edit, pickers, drag), P5 warnings, P6's board line, P7 phone, P8 usage.
 - The go is not marked on his sent message, and nothing shows a kept go before the master proposes.
 - A round's rule itself (rest, landed, press) is not editable from the card. That needs runPlan.edit (P4).
+
+## Fixes after review
+
+Review: `r7-run-plan-rounds-review.md` (security 6, council 7). Every MUST, and the SHOULDs that were a few lines.
+
+| Review | Done | Test |
+|---|---|---|
+| MUST 1: the master frees later rounds by changing a round he holds | A thread he approved holds the round after it even once the master changes or drops it (`holdsRound`); a round passes through only when none of its threads was ever approved; the master's `setRound.begins` is refused after his first Start. The wait line names a round held by a dropped thread ("Round 3 waits for you"); his Start now frees it | `runPlan.test.ts` "a master cannot free a later round…" (setRound, set, drop); `runner.test.ts` "never passes a round whose approved thread the master dropped" |
+| MUST 2: `ifLimited` on a model he never saw | The foot draws "If a model is out" with the model whenever it is set; he approves what he sees | `RunPlanCard.dom` "draws the plan's fallback model in the foot…"; `planModel` "carries the plan's fallback model" |
+| MUST 3: the go not bound to the plan he saw | The window sends the rev of the plan its card shows (`shownPlan`); on `moved:` his words go back in the field with why, nothing is sent, and the card reads again | `justGo.test.ts` "sends … the rev of the plan on his screen", "on a plan that moved, gives his words back…" |
+| MUST 4: "just go ahead" read as a go | `goWords` takes "just go" only as a sentence of its own: the whole message, "just go."/"just go!" before the next sentence, a line, or "just go, …". "Just go ahead and walk me through the plan", "just go over/back/through/check…" are refused | `runPlan.test.ts` goWords; `runPlan.server.test.ts` (refused at the host); `justGo.test.ts` |
+| MUST 5: land on the host's head | Rebased onto origin/r7-run-plan-host fdd6ccd01. Its mark-bound go (`goMark`) and its `store.write` digest check stand; `goWords`, the hold case and the minute rule (`goRides`, now read by the mark-bound go) sit on top. The text match is gone. The card commits I built on (to a9f778ae0) are replayed above it; the card's later head 7d889859d is not on this Mac | `runPlan.server.test.ts` 6 green, with the host's "binds a go to its own message…" |
+| MUST 6: the foot's Start says nothing, blocks a round on his word | After Start the foot's press names what it starts ("Start 1 added thread", "Start 2 threads") and sends exactly the listed rows (`{items}`); a round on his word has Start now in its heading menu | `planModel` "is Start again for threads the master added…"; `RunPlanCard.dom` "after Start names its press…" |
+| MUST 7: changed threads approved unseen | After Start, a changed thread is listed with the additions under its round's heading ("Waits for your Start"), out of its group, with "Changed: model was Fable 5.2 High 1M" | `planModel` "shows a thread the master changed after Start…" |
+| MUST 8: no sign that a message starts the plan | Send is named "Send and start the plan" (or "Send and start what it plans" while no plan waits) while his words would carry a go; busy, with a spinner, until the host answers; his words come back on a refusal. One Docket only, through two optional fields of `SessionActions` (`sendWords`, `sendBusy`) that Classic never sets | `ComposerBar.dom` "names what a send does…"; `justGo.test.ts` "is busy until the host answers…" |
+
+SHOULDs done: the wait line on its own line in the head, in the foreground's ink; waiting rows under their own quiet line and out of the round's counts; his bar noted only on builds (`waysNotes(…, barGoverns)`); the pictures' notes drawn from `waysNotes`; no Start now on a round with nothing approved; the held menu trigger is `aria-disabled` and keeps its focus. `planFirstRefusal` is off by default (`setPlanFirst`), as the master asked.
+
+Not done: the drop or P7 way out for a phone that cannot press (doc line still owed); the menu open, Hold pressed and Classic are still not pictured (the static preview draws no open menu).
+
+Tests run alone, all green: `src/shared/runPlan.test.ts` (59), `src/main/server/runPlan/` (72), `surfaces/threads/master/runPlan/` (49), `oneDocket/features/justGo.test.ts` (9), `chrome/ComposerBar.dom.test.tsx` (18), `chrome/Composer.layout.dom.test.tsx` (16), `oneDocket/features/overview/Composer.dom.test.tsx` (7), `lib/oneDocketFence.test.ts` (6), `scripts/compilerRatchet.test.ts` (2). Typecheck and guards: left to landing.
+
+Decisions: a changed or master-dropped thread he approved holds again (reverses this build's first call); the composer's sign lives in two optional `SessionActions` fields so Classic draws nothing new; "Send and start what it plans" when no plan waits.
