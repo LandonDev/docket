@@ -18,7 +18,7 @@ const flush = async (n = 8): Promise<void> => {
   for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r))
 }
 
-function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDeps>; recipe?: Recipe; recipes?: Recipe[]; recipeFor?: ReviewsDeps['recipeFor']; head?: () => string; files?: string[] }) {
+function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDeps>; recipe?: Recipe; recipes?: Recipe[]; runRecipe?: ReviewsDeps['runRecipe']; head?: () => string; files?: string[] }) {
   const db = new DatabaseSync(':memory:')
   const store = createReviewStore(db)
   const metas = new Map<string, SessionMeta>()
@@ -98,7 +98,7 @@ function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDep
     canRun,
     treesRoot: '/trees',
     recipes: () => opts.recipes ?? [opts.recipe ?? COUNCIL],
-    recipeFor: opts.recipeFor,
+    runRecipe: opts.runRecipe,
     now: () => clock,
     git: {
       branchOf: async () => 'feature',
@@ -513,12 +513,15 @@ describe('his one-review skip and his book (slice 4)', () => {
     expect(r.engine.skip(id, 0, true)).toBe('refused: this review is over')
   })
 
-  it('takes the kind his book gives the thread when it names none, and the named one over it', async () => {
+  it('runs the recipe his book gives the thread, and takes a refusal from it in words', async () => {
     const screens = { ...COUNCIL, id: 'screens', name: 'Screens', seats: [COUNCIL.seats[0]] }
-    const asked: string[] = []
-    const r = rig({ acts: { [OPUS]: 'pass' }, recipes: [COUNCIL, screens], files: ['src/renderer/src/a.tsx'], recipeFor: (_thread, kind) => (asked.push(kind), kind === 'screens' ? 'screens' : null) })
+    const asked: [string, string | null][] = []
+    const r = rig({ acts: { [OPUS]: 'pass' }, recipes: [COUNCIL, screens], files: ['src/renderer/src/a.tsx'], runRecipe: (_thread, kind, named) => (asked.push([kind, named]), kind === 'screens' ? screens : COUNCIL) })
     await r.engine.request(r.thread, {})
-    expect(asked).toEqual(['screens'])
+    expect(asked).toEqual([['screens', null]])
     expect(r.store.newestFor('T')!.recipeId).toBe('screens')
+    const no = rig({ acts: {}, runRecipe: () => "refused: this batch's rules skip reviews (0 rounds); its master sets them with batch_rules." })
+    expect(await no.engine.request(no.thread, {})).toMatch(/skip reviews \(0 rounds\)/)
+    expect(no.store.newestFor('T')).toBeNull()
   })
 })

@@ -4386,10 +4386,12 @@ export async function startServer(
       (thread: SessionMeta) => {
         const project = thread.projectId ? registry.getProject(thread.projectId) : null
         const workspaceId = project?.workspaceId ?? thread.workspaceId ?? null
+        const master = registry.masterRules.masterOf(thread)
         return {
           project: project?.linkId ?? null,
           workspace: workspaceId ? (registry.listWorkspaces().find((w) => w.id === workspaceId)?.linkId ?? null) : null,
-          batch: thread.masterId ? (registry.masterRules.effectiveOf(thread.masterId).review.recipe ?? null) : null
+          batch: master ? (registry.masterRules.effectiveOf(master).review.recipe ?? null) : null,
+          rule: master ? registry.masterRules.ownReviewOf(master) : null
         }
       }
     )

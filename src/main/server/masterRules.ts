@@ -129,6 +129,20 @@ export class MasterRules {
     return overlayStanding(up ? this.effectiveOf(up, depth + 1) : this.baseOf(master), master.threadRules?.standing)
   }
 
+  /**
+   * The review bar a master up this one's chain set itself, laid as its threads obey it; null where every master
+   * leaves it to the defaults. A review engine lays it over the kind of review (shared/reviewBook.ts `forEngine`) only
+   * when someone set it, so his kinds' own marks stand for a batch that names none. A master kept on another host
+   * reads from its mirror.
+   */
+  ownReviewOf(masterId: string, depth = 0): EffectiveRules['review'] | null {
+    const master = this.deps.getSession(masterId)
+    if (!master) return this.mirrorOf(masterId)?.review ?? null
+    if (master.threadRules?.standing?.review) return this.effectiveOf(masterId, depth).review
+    const up = depth < CHAIN_MAX ? this.aboveOf(master) : null
+    return up ? this.ownReviewOf(up, depth + 1) : null
+  }
+
   /** What stands above a master: what its own rules are laid on (the dialog's inherited values, `batch_rules`' base). */
   inheritedBy(masterId: string): EffectiveRules {
     const master = this.deps.getSession(masterId)

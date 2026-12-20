@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { LOCAL_PRINCIPAL, requiredCapability, type Capability, type Principal } from '@shared/capabilities'
 import { OWN_ALLOWED } from '@shared/ownCaps'
-import { SEED_BOOK, withRecipe, withSeat } from '@shared/reviewBook'
-import { RECIPE_NOT_HIM, bookRefusal, bookState, recipePressRefusal } from './recipes'
+import { SEED_BOOK, withDefault, withRecipe, withSeat } from '@shared/reviewBook'
+import { roundVerdict, type Recipe } from '@shared/reviewRecipe'
+import type { ReviewRule } from '@shared/standingRules'
+import { RECIPE_NOT_HIM, bookForEngine, bookRefusal, bookState, recipePressRefusal } from './recipes'
 
 const key = (caps: Capability[], more: Partial<Principal & { kind: 'remote' }> = {}): Principal => ({ kind: 'remote', keyId: 'k1', name: 'a key', audience: 'client', caps, ...more })
 const mac = { desktop: true, peer: false }
@@ -59,23 +61,49 @@ describe('the book a host takes and answers', () => {
 })
 
 describe("the engine's doors onto his book", () => {
-  const place = { project: 'pl_set', workspace: 'wl_temp', batch: null as string | null }
+  const place = { project: 'pl_set', workspace: 'wl_temp', batch: null as string | null, rule: null as ReviewRule | null }
   it("runs today's two until he saves a book, and the kind each kind of work gets", async () => {
-    const { bookForEngine } = await import('./recipes')
     const doors = bookForEngine(() => null, () => place)
     expect(doors.recipes().map((r) => r.id)).toEqual(['council', 'screens'])
-    expect(doors.recipeFor({}, 'screens')).toBe('screens')
-    expect(doors.recipeFor({}, 'plumbing')).toBe('council')
+    expect(doors.runRecipe({}, 'screens', null)).toMatchObject({ id: 'screens' })
+    expect(doors.runRecipe({}, 'plumbing', null)).toMatchObject({ id: 'council' })
   })
 
   it("reads his book: a seat that is off never runs, a project's own kind and the batch's named kind win", async () => {
-    const { bookForEngine } = await import('./recipes')
-    const { withDefault } = await import('@shared/reviewBook')
     let book = withRecipe(SEED_BOOK, withSeat(SEED_BOOK.recipes[0]!, 3, { off: true }))
     book = withDefault(book, { scope: 'project', linkId: 'pl_set' }, 'plumbing', 'screens')
     const doors = bookForEngine(() => book, (t: { batch: string | null }) => ({ ...place, batch: t.batch }))
     expect(doors.recipes()[0]!.seats.map((s) => s.model)).toEqual(['claude-opus-5-5', 'gpt-6.3-astra', 'muse-wonder-full-1.0'])
-    expect(doors.recipeFor({ batch: null }, 'plumbing')).toBe('screens')
-    expect(doors.recipeFor({ batch: 'Council' }, 'plumbing')).toBe('council')
+    expect(doors.runRecipe({ batch: null }, 'plumbing', null)).toMatchObject({ id: 'screens' })
+    expect(doors.runRecipe({ batch: 'Council' }, 'plumbing', null)).toMatchObject({ id: 'council' })
+    expect(doors.runRecipe({ batch: null }, 'plumbing', 'Nope')).toBe('refused: no kind of review named Nope. Kinds here: Council, Screens.')
+  })
+
+  it("lays a batch's own review bar over the kind: only Opus's mark decides at {opus 9, sol 0}, and round 3 is the last", async () => {
+    const doors = bookForEngine(() => null, () => ({ ...place, rule: { opus: 9, sol: 0, rounds: 3 } }))
+    const run = doors.runRecipe({}, 'plumbing', null) as Recipe
+    expect(run.seats.map((s) => [s.model, s.passAt])).toEqual([
+      ['claude-opus-5-5', 9],
+      ['gpt-6.3-astra', 0],
+      ['muse-wonder-full-1.0', 0],
+      ['gemini-4-neon', 0]
+    ])
+    expect(run.rounds).toBe(3)
+    // Astra at 7 no longer fails the round; Opus at 8 still does.
+    const seats = (opus: number) => [
+      { state: 'scored', score: opus, passAt: 9 },
+      { state: 'scored', score: 7, passAt: 0 }
+    ]
+    expect(roundVerdict(run, seats(9), 0)).toBe('pass')
+    expect(roundVerdict(run, seats(8), 0)).toBe('not-yet')
+  })
+
+  it("refuses a review in a batch whose own rules say 0 rounds, and lays nothing when no master set a bar", async () => {
+    const off = bookForEngine(() => null, () => ({ ...place, rule: { opus: 9, sol: 8, rounds: 0 } }))
+    expect(off.runRecipe({}, 'plumbing', null)).toBe("refused: this batch's rules skip reviews (0 rounds); its master sets them with batch_rules.")
+    const book = withRecipe(SEED_BOOK, withSeat(SEED_BOOK.recipes[0]!, 1, { passAt: 6 }))
+    const left = bookForEngine(() => book, () => place).runRecipe({}, 'plumbing', null) as Recipe
+    expect(left.seats[1]!.passAt).toBe(6)
+    expect(left.rounds).toBeNull()
   })
 })

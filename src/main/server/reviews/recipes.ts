@@ -1,6 +1,7 @@
 import type { Principal } from '@shared/capabilities'
 import type { SettingsHome } from '@shared/contract'
-import { SEED_BOOK, bookProblem, forEngine, recipeFor, type ReviewBook, type ReviewBookState, type WorkKind } from '@shared/reviewBook'
+import { SEED_BOOK, bookProblem, findRecipe, forEngine, recipeFor, type ReviewBook, type ReviewBookState, type WorkKind } from '@shared/reviewBook'
+import type { ReviewRule } from '@shared/standingRules'
 import type { Recipe } from '@shared/reviewRecipe'
 import { needClearRefusal } from '../needClear'
 
@@ -38,26 +39,34 @@ export function bookState(stored: ReviewBook | null, home: SettingsHome | null):
   return { book: stored ?? SEED_BOOK, overridden: stored !== null, ...(home ? { home } : {}) }
 }
 
-/** Where a thread's review stands in his book: its project's and workspace's linkId, and its batch's named kind. */
+/** Where a thread's review stands in his book: its project's and workspace's linkId, and its batch's rules. */
 export interface BookPlaceOf {
   project: string | null
   workspace: string | null
-  /** The master's standing `review.recipe`, when its batch names one. */
+  /** The kind its batch's rules name (the master's standing `review.recipe`), when they name one. */
   batch: string | null
+  /** The review bar a master of its batch set itself (`MasterRules.ownReviewOf`); null when none did. */
+  rule: ReviewRule | null
 }
 
 /**
- * The engine's two doors onto his book (reviews/engine.ts `recipes`, `recipeFor`): every kind he keeps, as an engine
- * runs it (`forEngine`: a seat that is off left out, All pass as a count), and the kind a thread's review takes when
- * it names none, nearest first (`recipeFor`). `read` is the registry's book; null is today's ways.
+ * The engine's doors onto his book (reviews/engine.ts `recipes`, `runRecipe`): every kind he keeps as it runs, and the
+ * recipe one thread's review runs. That is the kind the thread named, else its batch's, its project's, its workspace's
+ * or everywhere's for its kind of work (`recipeFor`), with the batch's own review bar laid over (`forEngine`): Opus's
+ * mark on Claude's seats, Sol's on the rest, its rounds as the cap. A bar of 0 rounds means no reviews, and the request
+ * is refused in words. `read` is the registry's book; null is today's ways.
  */
 export function bookForEngine<T>(read: () => ReviewBook | null, placeOf: (thread: T) => BookPlaceOf) {
   const book = (): ReviewBook => read() ?? SEED_BOOK
   return {
     recipes: (): Recipe[] => book().recipes.map((r) => forEngine(r)),
-    recipeFor: (thread: T, kind: WorkKind): string => {
+    runRecipe: (thread: T, kind: WorkKind, named: string | null): Recipe | string => {
       const at = placeOf(thread)
-      return recipeFor(book(), { batch: at.batch, project: at.project, workspace: at.workspace, kind }).recipe.id
+      if (at.rule?.rounds === 0) return "refused: this batch's rules skip reviews (0 rounds); its master sets them with batch_rules."
+      const kinds = book()
+      if (named && !findRecipe(kinds, named)) return `refused: no kind of review named ${named}. Kinds here: ${kinds.recipes.map((r) => r.name).join(', ')}.`
+      const saved = recipeFor(kinds, { named, batch: at.batch, project: at.project, workspace: at.workspace, kind }).recipe
+      return forEngine(saved, at.rule)
     }
   }
 }
