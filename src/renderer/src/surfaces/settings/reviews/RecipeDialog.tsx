@@ -198,7 +198,7 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className={cn("truncate text-sm", seat.off && "text-muted-foreground")}>{name}</span>
-                    {line ? <span className="truncate text-xs text-muted-foreground">{line}</span> : null}
+                    {line ? <span className="text-xs text-pretty text-muted-foreground">{line}</span> : null}
                   </span>
                   {readOnly ? (
                     <span className="w-28 shrink-0 text-sm">{EFFORT_LABELS[seat.effort as Reasoning] ?? seat.effort}</span>
