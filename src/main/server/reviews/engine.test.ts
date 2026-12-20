@@ -524,4 +524,21 @@ describe('his one-review skip and his book (slice 4)', () => {
     expect(await no.engine.request(no.thread, {})).toMatch(/skip reviews \(0 rounds\)/)
     expect(no.store.newestFor('T')).toBeNull()
   })
+
+  it('passes an All-pass review on the seats he left in after he skips one', async () => {
+    const all = { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2), pass: { ranAtLeast: 2, mustBlocks: true } }
+    const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'hang' }, recipe: all })
+    const answer = r.engine.request(r.thread, {})
+    await flush()
+    expect(r.engine.skip(r.store.newestFor('T')!.id, 1, true)).toBeNull()
+    expect(await answer).toMatch(/^PASSED round 1/)
+    expect(r.store.newestFor('T')!.state).toBe('passed')
+  })
+
+  it('passes an All-pass review when one seat is not on this computer', async () => {
+    const all = { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2), pass: { ranAtLeast: 2, mustBlocks: true } }
+    const r = rig({ acts: { [OPUS]: 'pass' }, recipe: all, can: { offered: (p) => p !== 'codex' } })
+    expect(await r.engine.request(r.thread, {})).toMatch(/^PASSED round 1/)
+    expect(r.store.newestFor('T')!.rounds[0].seats[1]).toMatchObject({ state: 'skipped', why: 'not-installed' })
+  })
 })

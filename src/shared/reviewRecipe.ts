@@ -118,7 +118,12 @@ export type RoundVerdict = 'pass' | 'not-yet' | 'none-ran'
  */
 export function roundVerdict(recipe: Pick<Recipe, 'pass' | 'scored'>, seats: readonly { state: string; score?: number | null; passAt: number | null }[], openMusts: number): RoundVerdict {
   const ran = seats.filter((s) => s.state === 'scored')
-  if (ran.length < recipe.pass.ranAtLeast) return 'none-ran'
+  // "All pass" asks every seat on the recipe (`ranAtLeast` its count): one skipped this round (his skip, not
+  // installed, not signed in, limited) is out of that count, so the rest can still pass. A seat that started and gave
+  // no score holds the round back.
+  const need = Math.max(1, Math.min(recipe.pass.ranAtLeast, seats.filter((s) => s.state !== 'skipped').length))
+  if (ran.length === 0) return 'none-ran'
+  if (ran.length < need) return 'not-yet'
   if (recipe.pass.mustBlocks && openMusts > 0) return 'not-yet'
   if (!recipe.scored) return 'pass'
   return ran.every((s) => s.passAt === null || (typeof s.score === 'number' && s.score >= s.passAt)) ? 'pass' : 'not-yet'
