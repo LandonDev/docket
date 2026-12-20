@@ -1081,7 +1081,8 @@ export const BATCH_TOOLS = [
       type: 'object',
       properties: {
         notes: { type: 'string', description: "The release's one-line notes. Defaults to this thread's title followed by the landed children's commit subjects." },
-        release: { type: 'boolean', description: 'Tag the release after a green gate. Default true; false runs the gate alone.' }
+        release: { type: 'boolean', description: 'Tag the release after a green gate. Default true; false runs the gate alone.' },
+        project: { type: 'string', description: "Another project this batch landed in, by name: its own ship steps' gate and release, in its checkout." }
       }
     }
   },
