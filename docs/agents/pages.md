@@ -79,8 +79,8 @@ seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, s
   the app's flat table (12px quiet header in 32px, 13px cells in 40px rows, hairlines, numbers on the end edge,
   other columns in muted ink). Its first column may wrap, so a long name never pushes later columns out of the
   frame. A table whose rows run past one line (a `wrap` column, a cell with a `detail`) starts every cell on
-  the row's first line (`k-long`). Under 520px it stacks into records when it has more than three columns or a
-  `wrap` column (`k-stack`); an empty cell drops out of its record. Scores are one bounded
+  the row's first line (`k-long`). Under 520px it leaves out a `wide: true` column (`k-wide`), then stacks into
+  records when it has more than three other columns or a `wrap` column (`k-stack`); an empty cell drops out of its record. Scores are one bounded
   region with hairlines, the number at 20/28 semibold (the look's, the one size off DESIGN.md's scale, see
   below), its note in faint ink under a muted name. Under 520px four go two a row; three stay three a row when
   every value is four characters or fewer (`data-short`), else two over one whole row. The callout is the app's
