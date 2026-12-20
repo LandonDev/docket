@@ -20,6 +20,7 @@ import {
   storeHas,
   storeKey,
   FOLDER_BOUND,
+  moduleName,
   buildSurroundings,
   bundleMapText,
   changedFor,
@@ -483,6 +484,16 @@ describe("a part's files under out/", () => {
     const before = partManifest(out, 'renderer')['bundle-map.json']
     put(out, 'bundle-map.json', JSON.stringify({ chunks: { 'a.ttf': { bytes: 1 }, 'b.ttf': { bytes: 2 } }, head: { sha: 'x', clean: true } }, null, 1))
     expect(partManifest(out, 'renderer')['bundle-map.json']).toBe(before)
+  })
+
+  it('names a module in the bundle map the same from every folder: from the root, a package from its node_modules/', () => {
+    expect(moduleName('/w/a/src/renderer/src/App.tsx', '/w/a')).toBe('src/renderer/src/App.tsx')
+    // Linked to the main checkout's node_modules, and its own: one name.
+    expect(moduleName('/repo/node_modules/react/index.js', '/repo/.claude/worktrees/a')).toBe('node_modules/react/index.js')
+    expect(moduleName('/repo/.claude/worktrees/b/node_modules/react/index.js', '/repo/.claude/worktrees/b')).toBe('node_modules/react/index.js')
+    expect(moduleName('/repo/node_modules/a/node_modules/@s/b/x.js', '/elsewhere')).toBe('node_modules/a/node_modules/@s/b/x.js')
+    expect(moduleName('\0commonjsHelpers.js', '/w/a')).toBe('\0commonjsHelpers.js')
+    expect(moduleName('/outside/file.js', '/w/a')).toBe('/outside/file.js')
   })
 
   it("stores main under its folder too, since its source map names the folder; preload and the renderer under their key alone", () => {

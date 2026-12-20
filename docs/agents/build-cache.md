@@ -124,7 +124,9 @@ the parts `TEMP_CODE_BUILD_PARTS` names (all when unset).
 - **The bundle map in name order.** Rollup emits assets in the order their
   reads finish, so two whole builds of one tree listed out/bundle-map.json's
   chunks in two orders. The file is written in name order (`bundleMapText`)
-  and compared that way.
+  and compared that way, and it names a package's module from its
+  `node_modules/` (`moduleName`): a worktree linking the main checkout's
+  node_modules and one with its own read the same module at two paths.
 - **Kept, copied or built.** A part is kept when this folder's record
   (`<git-dir>/temp-code-build/parts.json`) says its files under out/ were
   built from the key the tree has now and every file still has its hash (a

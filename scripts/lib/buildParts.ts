@@ -423,6 +423,20 @@ export function buildHead(root: string = resolve('.')): { sha: string | null; cl
  */
 export const bundleMapText = (chunks: unknown, head: { sha: string | null; clean: boolean }): string => JSON.stringify({ chunks: byName(chunks), head }, null, 1)
 
+/**
+ * A module's name in the bundle map: its path from the tree's root, and a
+ * package's from its `node_modules/`. A worktree that links the main
+ * checkout's node_modules reads packages at that checkout's absolute path,
+ * one with its own at `node_modules/`, so the map would name the same module
+ * two ways and differ from folder to folder (2026-12-19).
+ */
+export function moduleName(id: string, root: string): string {
+  const own = id.startsWith(`${root}/`) ? id.slice(root.length + 1) : id
+  if (!own.startsWith('/')) return own
+  const at = own.indexOf('/node_modules/')
+  return at >= 0 ? own.slice(at + 1) : own
+}
+
 function byName(chunks: unknown): unknown {
   if (!chunks || typeof chunks !== 'object' || Array.isArray(chunks)) return chunks
   const record = chunks as Record<string, unknown>
