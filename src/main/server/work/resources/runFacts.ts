@@ -13,7 +13,6 @@ import { clockWords, durationWords, etaWords } from '@shared/etaWords'
 import { readParts } from '@shared/pageKit/schema'
 
 export const RUN_FORMAT = 1
-const MIN = 60_000
 /** At most this many timeline lines are read for one record, newest first. */
 export const RUN_TIMELINE_MAX = 4_000
 /** Up to this many threads share one table; past it, the open ones are one table and the landed another, each with a filter. */
