@@ -1,7 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { unpackBoard } from './boardFile.ts'
 import { packPage, packPictures, unpackPage, unpackPictures } from './pageFile.ts'
-import { packPage, packPictures, unpackPage } from './pageFile.ts'
 import { inflateEntry, packSet, parseSet } from './setFile.ts'
 import type { ArchiveJob } from './archiveJobs'
 
