@@ -288,10 +288,11 @@ import { SessionRegistry } from './sessions'
 import { localThreadOf, userTextByOf } from './userTextBy'
 import { markOwnWindow, needClearRefusal } from './needClear'
 import { doctorDoor, localRefusal, markOwnerKey, operatorState, OWNER_PRESSES, ownerPressRefusal, pressesAsHim, watchDoor, type OperatorDoor } from './localCaller'
+import { randomUUID } from 'node:crypto'
 import { hisPress } from './hisPress'
 import { RunPlans, RunPlanStore, setRunPlans } from './runPlan'
 import { readBriefFile } from './runPlan/tool'
-import { PLAN_GO_MS, type PlanThread, type RunFact } from '@shared/runPlan'
+import type { PlanThread, RunFact } from '@shared/runPlan'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
@@ -3974,6 +3975,8 @@ export async function startServer(
     if (plan) etas.setRunPlan(id, plan)
   }
   // A thread's meta moves many times a second while it works: one look per master a quarter second after the first move.
+  /** How long a go waits for its own message's row: a minute. */
+  const GO_SEND_MS = 60_000
   const runPlanPokes = new Map<string, ReturnType<typeof setTimeout>>()
   const offRunPlanMeta = registry.onMeta((m) => {
     // A master at rest: a go that came into the turn just ended is armed, or dropped if that turn proposed (runPlan/index.ts).
@@ -3995,17 +3998,18 @@ export async function startServer(
   })
   /**
    * A message of his sent with "go" (`runPlan.sendGo`), until its row is stored: the go is written only then, so a
-   * go never stands without his message. Every other message of his to a master takes a kept go back, by whatever
-   * road it came (a send, a queued message going, a forward, a board order).
+   * go never stands without his message. It is bound to that one message by a mark of its own (`SendArgs.goMark`),
+   * never by its words, and lives a minute: a message that sits longer in a queue, or never arrives, carries no go.
+   * Every other message of his to a master takes a kept go back, by whatever road it came (a send, a queued message
+   * going, a forward, a board order).
    */
-  const runPlanGoSends = new Map<string, { text: string; via: string; rev?: number; at: number; approved?: string[] }>()
+  const runPlanGoSends = new Map<string, { sessionId: string; via: string; rev?: number; at: number; approved?: string[] }>()
   const offRunPlanHeard = registry.onHisText((sessionId, row) => {
     try {
-      const pending = runPlanGoSends.get(sessionId)
-      if (pending && pending.text === row.text && Date.now() - pending.at <= PLAN_GO_MS) {
-        runPlanGoSends.delete(sessionId)
-        pending.approved = runPlans.go(sessionId, pending.via, { rev: pending.rev, midTurn: row.midTurn })
-      } else runPlans.heardHim(sessionId, 'message')
+      const pending = row.mark ? runPlanGoSends.get(row.mark) : undefined
+      if (pending && row.mark) runPlanGoSends.delete(row.mark)
+      if (pending && pending.sessionId === sessionId && Date.now() - pending.at <= GO_SEND_MS) pending.approved = runPlans.go(sessionId, pending.via, { rev: pending.rev, midTurn: row.midTurn })
+      else runPlans.heardHim(sessionId, 'message')
     } catch (err) {
       console.error('[run-plan] a go could not be noted:', err)
     }
@@ -6397,6 +6401,9 @@ export async function startServer(
           case 'runPlan.sendGo': {
             const press = hisPress(principal, { peer: peerCalls.environmentOf(connection) !== null, operator: localAt.operator }, req.method === 'runPlan.sendGo' ? 'A go with his message' : req.method === 'runPlan.start' ? 'Start' : 'Starting a round')
             if ('refused' in press) throw new Error(press.refused)
+            // Who pressed, in the app's log beside the plan's own (its `via`): his window, a key by its id, a copy's
+            // owner key, or the operator's door (which, while root holds it open on the box, any local socket is).
+            console.log(`[run-plan] ${req.method} by ${press.via} on ${'masterId' in req.params ? req.params.masterId : req.params.sessionId}`)
             if (req.method === 'runPlan.start') sendFrame({ id: req.id, ok: true, result: runPlans.start(req.params.masterId, req.params.rev, req.params.scope, press.via) })
             else if (req.method === 'runPlan.release') sendFrame({ id: req.id, ok: true, result: runPlans.release(req.params.masterId, req.params.rev, req.params.round, press.via) })
             else {
@@ -6405,15 +6412,18 @@ export async function startServer(
               // The plan he saw must be the plan that is, before anything is sent.
               runPlans.goCheck(target.id, req.params.rev)
               // The go is written as his row is stored (`runPlanGoSends`), never before: a send that fails leaves none.
-              const pending = { text: req.params.text, via: press.via, at: Date.now(), ...(req.params.rev !== undefined ? { rev: req.params.rev } : {}) } as { text: string; via: string; rev?: number; at: number; approved?: string[] }
-              runPlanGoSends.set(target.id, pending)
+              const mark = randomUUID()
+              const pending: { sessionId: string; via: string; rev?: number; at: number; approved?: string[] } = { sessionId: target.id, via: press.via, at: Date.now(), ...(req.params.rev !== undefined ? { rev: req.params.rev } : {}) }
+              runPlanGoSends.set(mark, pending)
+              // A minute, no more: a message still waiting in a queue by then goes as a plain message.
+              setTimeout(() => runPlanGoSends.delete(mark), GO_SEND_MS).unref?.()
               try {
-                await registry.send(target.id, req.params.text, { attachments: req.params.attachments, by: userTextByOf(principal) })
+                await registry.send(target.id, req.params.text, { attachments: req.params.attachments, by: userTextByOf(principal), goMark: mark })
               } catch (err) {
-                if (runPlanGoSends.get(target.id) === pending) runPlanGoSends.delete(target.id)
+                runPlanGoSends.delete(mark)
                 throw err
               }
-              // A message that waits in the queue keeps its go for when its row lands; `approved` is what started now.
+              // `approved` is what the go started now; a message whose row has not landed yet has approved nothing.
               sendFrame({ id: req.id, ok: true, result: { approved: pending.approved ?? [] } })
             }
             break

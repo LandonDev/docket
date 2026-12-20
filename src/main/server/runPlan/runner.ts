@@ -107,15 +107,12 @@ export class RunPlanRunner {
 
   /**
    * A recipe or a review bar that moved under the plan with no write (the master's `batch_rules`, his own rules
-   * dialog) moves the rev here: before every press, every read and every look. So the rev he names covers the model
+   * dialog) moves the rev (store.ts `sync`): before every write of any kind, every read and every look. So the rev he names covers the model
    * and the review each thread would start under, as he read them, and a press on a plan that moved is refused.
    * Answers whether it moved.
    */
   sync(masterId: string): boolean {
-    const plan = this.deps.store.get(masterId)
-    if (!plan || plan.digest === undefined || plan.digest === this.digest(plan)) return false
-    this.deps.store.write(masterId, { by: 'host', via: 'rules', op: 'The model recipe or the review bar changed under the plan: its threads read differently now' }, (p) => ({ ...p }))
-    return true
+    return this.deps.store.sync(masterId)
   }
 
   /** His press of Start (server/hisPress.ts has passed): approve what he saw, then start what is due. */

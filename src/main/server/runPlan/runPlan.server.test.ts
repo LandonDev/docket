@@ -215,3 +215,30 @@ it('writes a go only once his message is stored, starts the plan he saw, and tak
     for (const c of clients) c.close()
   }
 }, 60_000)
+
+it('binds a go to its own message: one that waits in a queue approves nothing, and a later message with the same words does not catch it', async () => {
+  const clients: ProbeClient[] = []
+  try {
+    const window = await openClient(localUrl(server), 10000, { hello: true })
+    window.say(windowText(SECRET))
+    clients.push(window)
+    const m = await planned('A go that waits in a queue')
+    // The master has a start owed already, so what he sends next waits behind it and its row is not stored yet.
+    await ask(window, 'session.send', { sessionId: m.id, text: 'first, read the code' })
+    await ask(window, 'runPlan.sendGo', { sessionId: m.id, text: 'just go', rev: m.rev })
+    expect(planOf(m.id).threads.every((t) => !t.approved)).toBe(true)
+    expect(planOf(m.id).go).toBeUndefined()
+    // A later row of his with the very same words, as a plain message's row lands: it carries no mark, so it is no go.
+    const registry = server.registry as unknown as { storeUserRow(id: string, meta: unknown, text: string, stamp: undefined, opts: unknown): void }
+    registry.storeUserRow(m.id, server.registry.get(m.id), 'just go', undefined, { by: { kind: 'owner' } })
+    expect(planOf(m.id).threads.every((t) => !t.approved)).toBe(true)
+    expect(planOf(m.id).go).toBeUndefined()
+    expect(batchOf(m.id)).toEqual([])
+    // A mark nobody gave is no go either.
+    registry.storeUserRow(m.id, server.registry.get(m.id), 'just go', undefined, { by: { kind: 'owner' }, goMark: 'a-mark-nobody-gave' })
+    expect(planOf(m.id).threads.every((t) => !t.approved)).toBe(true)
+  } finally {
+    for (const c of clients) c.close()
+  }
+}, 60_000)
+

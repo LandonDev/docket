@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { openDb } from '../db'
 import { applyOps, PlanRefused } from '@shared/runPlan'
-import { briefSha, RunPlanStore, StaleRev } from './store'
+import { briefSha, RULES_MOVED, RunPlanStore, StaleRev } from './store'
 
 const make = () => {
   let t = 100
@@ -53,6 +53,41 @@ describe('RunPlanStore', () => {
     store.digest = (plan) => `d${plan.threads.length}`
     const a = add('a')
     expect(store.write('m', { by: 'master', via: 'tool', op: 'p', briefs: a.briefs }, (p) => applyOps(p, a.ops, 'master', 1).plan).digest).toBe('d1')
+  })
+
+  it('never lets a quiet write swallow a change of the rules: the rev moves first and the log says why', () => {
+    const { store } = make()
+    let recipe = 'fable'
+    store.digest = (plan) => `${recipe}:${plan.threads.length}`
+    const a = add('a')
+    const read = store.write('m', { by: 'master', via: 'tool', op: 'p', briefs: a.briefs }, (p) => applyOps(p, a.ops, 'master', 1).plan).rev
+    recipe = 'opus'
+    const quiet = store.write('m', { by: 'host', via: 'runner', quiet: true, op: 'Starting "A"' }, (p) => ({ ...p }))
+    expect(quiet.rev).toBe(read + 1)
+    expect(quiet.digest).toBe('opus:1')
+    expect(store.changes('m').map((c) => [c.rev, c.by, c.via, c.op])).toEqual([
+      [read, 'master', 'tool', 'p'],
+      [read + 1, 'host', 'rules', RULES_MOVED],
+      [read + 1, 'host', 'runner', 'Starting "A"']
+    ])
+    // A press that named the rev he read is refused; one on the new rev stands. Nothing moved the rev twice.
+    expect(() => store.write('m', { by: 'him', via: 'window', op: 'Start all', rev: read }, (p) => ({ ...p }))).toThrow(StaleRev)
+    expect(store.sync('m')).toBe(false)
+    expect(store.write('m', { by: 'him', via: 'window', op: 'Start all', rev: read + 1 }, (p) => ({ ...p })).rev).toBe(read + 2)
+  })
+
+  it('refuses a press on the rev he read when the rules moved since, even with no other write between', () => {
+    const { store } = make()
+    let recipe = 'fable'
+    store.digest = (plan) => `${recipe}:${plan.threads.length}`
+    const a = add('a')
+    const read = store.write('m', { by: 'master', via: 'tool', op: 'p', briefs: a.briefs }, (p) => applyOps(p, a.ops, 'master', 1).plan).rev
+    recipe = 'opus'
+    expect(() => store.write('m', { by: 'him', via: 'window', op: 'Start all', rev: read }, (p) => ({ ...p }))).toThrow(/^moved:/)
+    // The refusal kept the rules change: the rev moved for good, and the next press on the old rev is refused again.
+    expect(store.get('m')!.rev).toBe(read + 1)
+    expect(() => store.write('m', { by: 'him', via: 'window', op: 'Start all', rev: read }, (p) => ({ ...p }))).toThrow(/^moved:/)
+    expect(store.changes('m').filter((c) => c.via === 'rules')).toHaveLength(1)
   })
 
   it('remembers nothing for a thread that has no plan', () => {
