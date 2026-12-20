@@ -123,6 +123,20 @@ export async function loadAppshotSettings(): Promise<void> {
   }
 }
 
+/**
+ * The key of his own that starts an aim (src/main/aim/triggers.ts). Main holds it and keeps it only when this
+ * computer could: the settings here are read again after a set, so a later write of another setting carries the key
+ * main kept, never the one this window last knew.
+ */
+export const aimKey = {
+  get: () => bridge.key.get(),
+  set: async (key: string | null) => {
+    const next = await bridge.key.set(key)
+    await loadAppshotSettings()
+    return next
+  }
+}
+
 /** Test seam. */
 export function resetAppshotSettingsForTests(): void {
   settings = DEFAULT_APPSHOT_SETTINGS

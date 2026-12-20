@@ -5,6 +5,7 @@ import { EDITOR_KEY_IDS, EMPTY_MENU_STATE, MENU_TREE, resolveMenu, runsInMain, s
 import { createWindow } from './windows'
 import { windowsGate } from './windowGate'
 import { hostProfileRunning, profileHost } from './server/doctorProfile'
+import { beginAim } from './aim'
 
 /** Only set while a dev-only synthetic click runs: a menu can be clicked
  *  from CDP while the app is not frontmost, when nothing is focused. */
@@ -31,6 +32,11 @@ function dispatch(id: string): void {
   }
   if (id === 'quit') {
     app.quit()
+    return
+  }
+  if (id === 'capture') {
+    // Capture's aim, as the double ⌘ starts it: no window is asked and none comes forward.
+    beginAim()
     return
   }
   if (id === 'force_reload') {
@@ -66,6 +72,7 @@ function toItem(node: MenuNode): MenuItemConstructorOptions {
     // dropped (its Ctrl or ⌘; Return on the item from menu navigation is also "by accelerator" and still runs).
     ...(node.pageKey ? { registerAccelerator: false } : {}),
     ...(node.enabled === false ? { enabled: false } : {}),
+    ...(node.macOnly && process.platform !== 'darwin' ? { visible: false } : {}),
     ...(node.checkbox ? { type: 'checkbox' as const, checked: node.checked === true } : {}),
     click: (_item, _window, event) => {
       if (node.pageKey && event?.triggeredByAccelerator && (event.ctrlKey || event.metaKey)) return

@@ -87,6 +87,7 @@ describe('menu tree', () => {
       '—',
       ['Open Project…', 'Cmd+O'],
       ['Open File…'],
+      ['Capture'],
       ['Open Beside Chat…', 'Alt+Cmd+O'],
       '—',
       ['Save', 'Cmd+S'],
@@ -243,8 +244,8 @@ describe('menu tree', () => {
     }
   })
 
-  it('keeps quit, the logs, profiling and Force Reload in main', () => {
-    expect(MAIN_MENU_IDS).toEqual(['quit', 'profile_host', 'show_logs', 'force_reload'])
+  it('keeps quit, the logs, profiling, Force Reload and Capture in main', () => {
+    expect(MAIN_MENU_IDS).toEqual(['quit', 'profile_host', 'show_logs', 'force_reload', 'capture'])
     expect(RENDERER_MENU_IDS).toContain('whats_new')
     expect(RENDERER_MENU_IDS).toContain('new_window')
     for (const id of MAIN_MENU_IDS) expect(RENDERER_MENU_IDS).not.toContain(id)
@@ -461,8 +462,15 @@ describe("inAppMenus in a Windows desktop window", () => {
     expect(label(['toggle_sidebar'], 'toggle_panel')).toBe('Show Panel')
   })
 
+  it("offers Capture in the Mac's File menu and in no in-app bar, which no Mac draws", () => {
+    const file = MENU_TREE.find((m) => m.label === 'File')!
+    expect(file.items.find((i) => i.kind === 'command' && i.id === 'capture')).toMatchObject({ label: 'Capture', macOnly: true, desktopOnly: true })
+    expect(ids).not.toContain('capture')
+    expect(inAppMenus(MENU_TREE, 'web').flatMap((m) => m.items.flatMap((i) => (i.kind === 'item' ? [i.id] : [])))).not.toContain('capture')
+  })
+
   it("names main's rows a window may ask for: all of them but Quit", () => {
-    expect(MAIN_MENU_IDS.filter(runsInMain)).toEqual(['profile_host', 'show_logs', 'force_reload'])
+    expect(MAIN_MENU_IDS.filter(runsInMain)).toEqual(['profile_host', 'show_logs', 'force_reload', 'capture'])
     expect(runsInMain('toggle_sidebar')).toBe(false)
   })
 })

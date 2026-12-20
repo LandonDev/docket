@@ -701,6 +701,12 @@ describe('trayMenu', () => {
     ])
   })
 
+  it('puts Capture over the door where this computer has it, with the masters setting off too', () => {
+    expect(trayMenu(rows, { app: 'Docket', capture: true }).slice(-2)).toEqual([{ kind: 'capture', label: 'Capture' }, { kind: 'open', label: 'Open Docket' }])
+    expect(trayMenu(rows, { app: 'Docket', masters: false, capture: true })).toEqual([{ kind: 'capture', label: 'Capture' }, { kind: 'open', label: 'Open Docket' }])
+    expect(trayMenu(rows, { app: 'Docket' }).some((i) => i.kind === 'capture')).toBe(false)
+  })
+
   it('says so with no masters at work, and a down host in its one state', () => {
     expect(trayMenu([], { app: 'Docket', away: ['The box is offline', 'Mac mini no longer lets this computer in'] })).toEqual([
       { kind: 'note', label: 'No masters at work' },
