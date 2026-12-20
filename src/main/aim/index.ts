@@ -143,9 +143,11 @@ export function beginAim(): boolean {
   }
   if (!r.engine) return false
   if (!r.engine.ready) {
-    // A dev copy starts its engine at the first ask; the aim begins when the engine says it is up.
+    // A dev copy starts its engine at the first ask; the aim begins when the engine says it is up. Its sheet is made
+    // now too, hidden, so the first mark shows a page that is already painted, as in the installed app.
     r.pendingBegin = true
     r.engine.start()
+    r.panel.warm(0)
     return true
   }
   return r.session.begin()
