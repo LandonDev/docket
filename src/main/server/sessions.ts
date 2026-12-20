@@ -8881,6 +8881,7 @@ export class SessionRegistry {
       this.toolHolds.delete(id)
       this.forgetRuns(id)
       this.notices.delete(id)
+      this.floorNotes.delete(id)
       this.notesReminded.delete(id)
       this.turnCommitted.delete(id)
       this.turnNoted.delete(id)
