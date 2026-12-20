@@ -76,7 +76,7 @@ const SHARED = {
     "focus_up", "focus_down", "force_reload", "zoom_in", "zoom_out", "zoom_reset", "full_screen", "open_search", "back_tab", "forward_tab", "prev_tab",
     "next_tab", "prev_environment", "next_environment", "open_inbox", "open_masters", "open_computers", "open_screens", "open_notes", "open_model_picker", "mark_all_read",
     "away", "away_all", "pause_all_threads", "resume_all_threads", "stop_all_threads", "archive_done_threads", "whats_new", "show_logs",
-    "profile_host",
+    "profile_host", "capture",
   ],
 } as const;
 
