@@ -852,7 +852,15 @@ routed to (aliax-core's `forward`). Two listeners:
     `ProviderAccounts.routing` (accounts.ts `withVerdicts`): the models
     judged, and per account `out` or the models with no room, by `eligible`.
     `modelMeter` reads `limited` from it (`closedFor`); an older host or an
-    unjudged model falls back to the bars.
+    unjudged model falls back to the bars. A thread's account is the one its
+    last request went out on, side calls on other models included
+    (`forwardScoped` scans each body's model; `onRouted` restamps the row), so
+    a Fable thread can name an account closed to Fable. On 2026-12-20 his
+    Fable and Opus lines drew empty with a warning-coloured reset for that
+    reason, with Fable room on four accounts. A line reads a model with no
+    room on the named account where routing sends it, the open account with
+    the most room (usageLines.ts `spendsAt`); the named account stands only
+    when none is open.
   - *Spent Claude credits do not close an account.* A Claude `Credits`
     window is the extra-usage balance; core counted it full as no room for
     every model, so an account at Fable 0% took no thread from 12-12 while
