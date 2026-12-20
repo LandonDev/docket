@@ -196,7 +196,7 @@ describe('approve and release', () => {
     const { plan: next, approved } = approve(p, 'all', hashIn(p), 5, 'him', 'window')
     expect(approved).toEqual(['a', 'b', 'c'])
     expect(next.rounds.map((r) => [r.releasedAt, r.releasedBy])).toEqual([[5, 'him'], [undefined, undefined], [undefined, undefined]])
-    expect(of(next, 'a').approved).toEqual({ hash: hashIn(p)(of(p, 'a')), at: 5, by: 'him', via: 'window' })
+    expect(of(next, 'a').approved).toEqual({ hash: hashIn(p)(of(p, 'a')), at: 5, by: 'him', via: 'window', round: 'r1' })
   })
 
   it('Start this round approves that round alone, and lets it go only where the press is its rule', () => {
@@ -447,6 +447,23 @@ describe('rounds', () => {
     const r2 = release(added, 'r2', 9, 'host')
     expect(roundsToRelease(r2, rest)).toEqual(['r3'])
     expect(dueItems(release(r2, 'r3', 9, 'host'), rest)).toEqual(['c'])
+  })
+
+  it('a master cannot free a later round by moving its threads out: to the next round, or to a new last round', () => {
+    const p = ran(start(plan([['r1', 'rest'], ['r2', 'press'], ['r3', 'rest']], [['a', 'r1'], ['b', 'r2'], ['c', 'r3']])), 'a')
+    expect(of(p, 'b').approved?.round).toBe('r2')
+    // The master's move of a thread he approved is refused, whichever round it names.
+    expect(() => applyOps(p, [{ op: 'move', id: 'b', round: 'r3' }], 'master', 8)).toThrow(/is his to change now/)
+    expect(() => applyOps(p, [{ op: 'addRound', id: 'r4' }, { op: 'move', id: 'b', round: 'r4' }], 'master', 8)).toThrow(/is his to change now/)
+    // And should a document carry such a move (his own, or one made before this rule), b holds r2's place still.
+    for (const to of ['r3', 'r4']) {
+      const base = to === 'r4' ? applyOps(p, [{ op: 'addRound', id: 'r4' }], 'master', 8).plan : p
+      const moved = { ...base, threads: base.threads.map((t) => (t.id === 'b' ? { ...t, round: to } : t)) }
+      const rest = facts({ 's-a': { at: 'rest' } }, moved)
+      expect(roundsToRelease(moved, rest)).toEqual([])
+      expect(roundsToRelease(release(moved, 'r2', 9, 'host'), rest)).toEqual([])
+      expect(roundRule(release(moved, 'r2', 9, 'host'), 'r3', rest).holding).toEqual(['b'])
+    }
   })
 
   it('a master cannot free a later round by changing a round he approved: setRound, set and drop each leave it held', () => {
