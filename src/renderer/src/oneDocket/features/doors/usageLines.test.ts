@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyAccounts, type AccountsSnapshot } from "@server/shared/accounts";
+import { REAL_KEYS, realShape } from "./usageShape.fixtures";
 import { foldLines, lineSaid, lineWords, modelName, resetWords, runningKeys, runningLines, shortNames, type RunningLine } from "./usageLines";
 
 const NOW = Date.UTC(2026, 11, 19, 18, 0);
@@ -95,6 +96,29 @@ describe("runningLines", () => {
     const lines = runningLines([key("box", FABLE, "one"), key("mac", FABLE, "one")], snapshots, NOW);
     expect(lines).toHaveLength(1);
     expect(lines[0]!.share).toBeCloseTo(0.35);
+  });
+
+  it("reads a model where routing sends it, not on an account its row names where the model has no room (2026-12-20)", () => {
+    // His shape: two Fable rows, one on an account whose Fable cap is spent and closed to Fable; three Opus rows, one
+    // on an account its provider limits for under an hour. Both lines once drew empty with a warning-coloured reset.
+    const snapshots = new Map([["mac", { snapshot: realShape(NOW) }], ["box", { snapshot: realShape(NOW) }]]);
+    const lines = runningLines(REAL_KEYS, snapshots, NOW);
+    expect(lines.map(line => [line.model, Math.round(line.share * 100), line.limited, lineWords(line, NOW).warn])).toEqual([
+      ["Fable 5.2", 36, false, false],
+      ["Opus 5.5", 39, false, false],
+    ]);
+    // The spent account stands in no line: each spends from the accounts with room, the one with the most among them.
+    expect(lines.map(line => line.accounts.map(row => row.account))).toEqual([["b", "d"], ["c", "d"]]);
+  });
+
+  it("keeps a model limited, in the warning tone, when no account has room for it", () => {
+    const made = realShape(NOW);
+    const closed = made.providers.claude.routing!.closed;
+    for (const name of ["b", "d", "f"]) closed[name] = { models: ["claude-fable-5-2"] };
+    const [fable] = runningLines([REAL_KEYS[0]!], new Map([["mac", { snapshot: made }]]), NOW);
+    expect(fable).toMatchObject({ model: "Fable 5.2", share: 0, limited: true });
+    expect(fable!.accounts.map(row => row.account)).toEqual(["a"]);
+    expect(lineWords(fable!, NOW)).toEqual({ words: "resets in 5d", warn: true });
   });
 
   it("draws nothing for an account no computer has read", () => {

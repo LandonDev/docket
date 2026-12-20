@@ -63,11 +63,34 @@ export interface RunningLine extends ModelMeter {
 /** Limited first, then the least room. */
 const tightness = (meter: ModelMeter): number => (meter.limited ? -1 : meter.share);
 
+const noRoom = (meter: ModelMeter): boolean => meter.limited || meter.share <= 0;
+
+/**
+ * Where a model's turns spend while its thread names `account`. A thread's
+ * account is the one its last request went out on, and that may have been a
+ * side call on another model: a Fable thread can name an account whose Fable
+ * cap is spent and that routing no longer sends Fable to. Where the model has
+ * no room on the named account, routing sends it to an open account, likeliest
+ * the one with the most room for it; the named account stands only when no
+ * account has room, and then it truly is limited.
+ */
+export function spendsAt(provider: AccountProvider, accounts: AccountsSnapshot["providers"][AccountProvider], account: string, model: string, now: number): LineAccount | null {
+  const own = modelMeter(provider, accounts, account, model, now);
+  if (!own || !noRoom(own)) return own && { account, ...own };
+  let best: LineAccount | null = null;
+  for (const { name } of accounts?.profiles ?? []) {
+    const meter = name === account ? null : modelMeter(provider, accounts, name, model, now);
+    if (meter && !noRoom(meter) && (!best || meter.share > best.share)) best = { account: name, ...meter };
+  }
+  return best ?? { account, ...own };
+}
+
 /**
  * One line per model at work, tightest first. Each account its threads spend
- * from is read from the newest snapshot among the hosts running it, else the
- * newest of any host that knows it; the line shows the tightest of them, the
- * one that stops work first. A model with nothing to draw has no line.
+ * from (`spendsAt`) is read from the newest snapshot among the hosts running
+ * it, else the newest of any host that knows it; the line shows the tightest
+ * of them, the one that stops work first. A model with nothing to draw has no
+ * line.
  */
 export function runningLines(keys: readonly string[], snapshots: ReadonlyMap<string, { snapshot: AccountsSnapshot }>, now: number): RunningLine[] {
   const spends = new Map<string, { provider: AccountProvider; name: string; model: string; account: string; hosts: string[] }>();
@@ -80,23 +103,23 @@ export function runningLines(keys: readonly string[], snapshots: ReadonlyMap<str
   }
   const lines = new Map<string, RunningLine>();
   for (const { provider, name, model, account, hosts } of spends.values()) {
-    const newest = (ids: Iterable<string>): ModelMeter | null => {
-      let best: { at: number; meter: ModelMeter } | null = null;
+    const newest = (ids: Iterable<string>): LineAccount | null => {
+      let best: { at: number; row: LineAccount } | null = null;
       for (const id of ids) {
         const snapshot = snapshots.get(id)?.snapshot;
-        const meter = snapshot ? modelMeter(provider, snapshot.providers[provider], account, model, now) : null;
-        if (meter && (!best || snapshot!.updatedAt > best.at)) best = { at: snapshot!.updatedAt, meter };
+        const row = snapshot ? spendsAt(provider, snapshot.providers[provider], account, model, now) : null;
+        if (row && (!best || snapshot!.updatedAt > best.at)) best = { at: snapshot!.updatedAt, row };
       }
-      return best?.meter ?? null;
+      return best?.row ?? null;
     };
-    const meter = newest(hosts) ?? newest(snapshots.keys());
-    if (!meter) continue;
+    const row = newest(hosts) ?? newest(snapshots.keys());
+    if (!row) continue;
     const id = provider + SEP + name;
-    const line = lines.get(id) ?? { provider, model: name, accounts: [], ...meter };
-    // Two ids of one name (a variant) on one account: the tighter reading stands.
-    const at = line.accounts.findIndex(row => row.account === account);
-    if (at < 0) line.accounts.push({ account, ...meter });
-    else if (tightness(meter) < tightness(line.accounts[at]!)) line.accounts[at] = { account, ...meter };
+    const line = lines.get(id) ?? { provider, model: name, accounts: [], ...row };
+    // Two ids of one name (a variant), or two named accounts routed to one: the tighter reading stands.
+    const at = line.accounts.findIndex(other => other.account === row.account);
+    if (at < 0) line.accounts.push(row);
+    else if (tightness(row) < tightness(line.accounts[at]!)) line.accounts[at] = row;
     lines.set(id, line);
   }
   return [...lines.values()]
