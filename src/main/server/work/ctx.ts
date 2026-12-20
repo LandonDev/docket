@@ -1,6 +1,6 @@
 import { projectsPart } from './projects/host'
 import { toolNotice } from './toolNotice'
-import { mustPressOneKind } from './oneKind'
+import { mustPressOneKind, ONE_KIND_ASK_MS, ONE_KIND_WITHHELD, ONE_KIND_WITHHELD_WORDS } from './oneKind'
 import { maskDeep, maskGuestAddresses } from '@shared/work/guestChip'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
@@ -327,8 +327,17 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   // His flip for a job, read at its home when this host holds a stand-in (home/calls.ts `withJobSettings`; a home
   // that does not answer reads as off), else here. Asked once, at a thread's birth (sessions.ts `oneKindJob`).
   deps.registry.oneKindAt = async (job) => {
+    if (ONE_KIND_WITHHELD.includes(job.sector ?? '')) return false
     const read = (): boolean => settings.workspace(job.id).oneKind === true
-    return job.home && deps.registry.withJobSettings ? deps.registry.withJobSettings(job, read) : read()
+    if (!job.home || !deps.registry.withJobSettings) return read()
+    // A slow home holds no start: past the wait it reads as off.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), ONE_KIND_ASK_MS)))
+    try {
+      return await Promise.race([deps.registry.withJobSettings(job, read), late])
+    } finally {
+      clearTimeout(timer)
+    }
   }
   const sinks = new Map<(p: WorkPush) => void, SocketPrincipal>()
   const reaches = reachesOf(deps.remoteFence)
@@ -728,7 +737,11 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
           const { workspaceId, patch } = req.params
           if (knownWorkspace(workspaceId).kind !== 'work') throw new Error('refused: only a Work workspace has Work settings')
           // One kind of thread is his setting alone (oneKind.ts): no thread, script, peer or bare socket sets it.
-          if (patch.oneKind !== undefined) mustPressOneKind({ ...callerOf(principal), ...(socket?.peer ? { peer: socket.peer } : {}) })
+          if (patch.oneKind !== undefined) {
+            // A peer socket that has not registered yet is a peer all the same (`peer: null`).
+            mustPressOneKind({ ...callerOf(principal), ...(socket?.peer !== undefined ? { peer: socket.peer ?? 'unregistered' } : {}) })
+            if (patch.oneKind && ONE_KIND_WITHHELD.includes(knownWorkspace(workspaceId).sector ?? '')) throw new Error(ONE_KIND_WITHHELD_WORDS)
+          }
           // null clears a model back to the Work default; absent keeps what is set.
           const { model, reasoning, ...rest } = patch
           settings.setWorkspace(workspaceId, {

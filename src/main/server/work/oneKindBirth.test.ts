@@ -89,6 +89,17 @@ describe('his flip, through the Work mount', () => {
   })
 })
 
+describe("Purdue's rules", () => {
+  it('his flip on is refused there, and a flip stored before is never read: its threads are born the older kind', async () => {
+    const purdue = await job('purdue')
+    await expect(flip(purdue, true)).rejects.toThrow(/keeps its own rules/)
+    expect(await flip(purdue, false)).toMatchObject({ oneKind: false })
+    store.setWorkspaceWorkSettings(purdue, JSON.stringify({ mayUseDesktop: [], voice: false, oneKind: true }))
+    const s = await registry.create({ threadType: 'chat', workspaceId: purdue })
+    expect(store.isOneKind(s.id)).toBe(false)
+  })
+})
+
 describe('the kind a thread is born with', () => {
   it('a Work thread of a flipped job is the one kind; of a job he did not flip, the older kind', async () => {
     const cosmic = await job('cosmic')
@@ -123,6 +134,22 @@ describe('the kind a thread is born with', () => {
     const parent = await registry.create({ threadType: 'chat', workspaceId: cosmic })
     const reviewer = await registry.create({ parentId: parent.id, cwd: parent.cwd, agentType: 'reviewer' })
     expect([chat, code, reviewer].map((s) => store.isOneKind(s.id))).toEqual([false, false, false])
+  })
+
+  it('a home that answers late leaves the thread the older kind, and the start goes on', async () => {
+    const cosmic = await job('cosmic')
+    await flip(cosmic, true)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const row = registry.listWorkspaces().find((w) => w.id === cosmic)!
+      ;(row as { home?: string }).home = 'far-home'
+      registry.withJobSettings = () => new Promise(() => {})
+      const asked = registry.oneKindAt!(row)
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(await asked).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a home that cannot say leaves the thread the older kind: the fence is the same, nothing is given', async () => {

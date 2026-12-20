@@ -56,6 +56,9 @@ export interface WorkspaceWorkSettings {
    */
   oneKind?: boolean
 }
+/** The jobs whose threads are never born the one kind, and whose flip is refused and not offered: in Purdue only his own
+ *  press makes a project thread (main work/scope.ts, the `fromJob` start), and the kind would let a thread start one. */
+export const ONE_KIND_WITHHELD: readonly string[] = ['purdue']
 export const WorkspaceWorkSettingsSchema = z.object({
   mayUseDesktop: z.array(z.string()).default([]),
   model: z.string().optional(),
