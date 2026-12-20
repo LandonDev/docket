@@ -83,9 +83,11 @@ export function SisterOptions({
   const runs = shown && shown.from.pick === view.pick && shown.from.runsOn === view.runsOn ? shown.runs : view;
   const values = valuesOf(runs.runsOn);
   const choose = (pick: SisterPick) => {
-    setShown({ from: view, runs: runsOfPick(pick, runs) });
+    const next = { from: view, runs: runsOfPick(pick, runs) };
+    setShown(next);
     void call(environmentId, masterId, pick).catch((err: unknown) => {
-      setShown(null);
+      // Only this pick goes back: a later one still in flight stays shown.
+      setShown((cur) => (cur === next ? null : cur));
       void loadToast().then((toast) => toast.error("Her model did not change", { description: err instanceof Error ? err.message : String(err) }));
     });
   };

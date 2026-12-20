@@ -148,6 +148,22 @@ it("a pick the host refuses goes back and says why", async () => {
   expect(screen.getByRole("button", { name: "Claude Opus 5.5, High effort" })).toBeTruthy();
 });
 
+it("a refusal of an earlier pick leaves a later one in flight shown", async () => {
+  let refuse!: (err: Error) => void;
+  const call = vi
+    .fn(async (_env: string, _master: string, _pick: SisterPick): Promise<unknown> => ({ ok: true }))
+    .mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)))
+    .mockImplementationOnce(() => new Promise(() => {}));
+  draw(following, call);
+  let menu = await openPicker(/Opus 5\.5/);
+  await choose(menu, "Effort", "Low");
+  menu = screen.queryByRole("dialog", { name: "Model picker" }) ?? (await openPicker(/Opus 5\.5/));
+  await choose(menu, "Effort", "Max");
+  await act(async () => refuse(new Error("No.")));
+  expect(h.toast.error).toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Claude Opus 5.5, Max effort" })).toBeTruthy();
+});
+
 it("a host that names no window or speed is offered neither: its pick asks for the model and effort alone", async () => {
   const older = { pick: { same: false, model: "claude-fable-5-2", reasoning: "high" }, runsOn: { provider: "claude", model: "claude-fable-5-2", reasoning: "high" } } as unknown as Runs;
   expect(omitOf(older.runsOn)).toEqual(["context", "fast", "ultrafast"]);
