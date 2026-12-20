@@ -461,3 +461,7 @@ Word, Excel and PowerPoint draw through it as well, and for them:
 A pillar maps `NotReadyError` to `NotInReach` for the Preview frame, and keeps
 LibreOffice's picture when Office is not in reach. The five Office converters
 themselves are the slides build's (SLD2), in the office pillar.
+
+## Resources in a batch
+
+When a thread under a master names no place, `doc_create`, `sheet_create` and `slides_new` use the master’s [Resources](resources.md) folder. Files keeps the maker’s mark. An explicit project or save path still wins.

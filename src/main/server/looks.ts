@@ -565,7 +565,7 @@ export class Looks {
    * though never in another worktree there nor in another thread's
    * attachments.
    */
-  private async ownFile(session: SessionMeta, path: string): Promise<boolean> {
+  async ownFile(session: SessionMeta, path: string): Promise<boolean> {
     // Its attachments, wherever they may sit.
     for (const dir of this.deps.attachmentDirs?.(session) ?? [this.deps.attachmentDir(session)]) {
       const mine = await real(dir)

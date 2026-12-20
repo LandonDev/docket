@@ -1,3 +1,4 @@
+import { PageAction } from "./pageAction";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { assetHref } from "../lib/nativeWeb";
 import {
@@ -60,6 +61,7 @@ export const HtmlRenderRow = memo(function HtmlRenderRow({
         onContentHeight={setContentHeight}
       />
       <span className={`absolute right-2 top-2 flex ${reveal("html-render")}`}>
+        {PageAction && <PageAction reference={reference} host={host} />}
         <Tip label="Open page">
           <Button
             variant="ghost"

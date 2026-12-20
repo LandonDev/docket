@@ -3845,6 +3845,43 @@ export async function startServer(
   })
   threadLooks.attach()
   setLooks(threadLooks)
+  let resourceHome: Promise<import('./work/resources/host').ResourceHost> | undefined
+  const resourceHost = () =>
+    (resourceHome ??= import('./work/resources/host').then(
+      ({ ResourceHost }) =>
+        new ResourceHost(
+          {
+            db,
+            host: environmentId,
+            dataDir: options.dataDir ?? dirname(dbPath),
+            get lifeos() {
+              return work?.ctx.lifeos
+            }
+          },
+          {
+            sessions: () => registry.listRaw({ archived: undefined }),
+            pagesRoot: htmlRenderRoot,
+            pageTitles: (id) => madeTitles.of(id),
+            attachments: (id) => attachmentDirsOf(id),
+            looks: (id) => threadLooks.get(id),
+            ownFile: (id, path) => threadLooks.ownFile(callerOf(registry, id), path),
+            today: madeToday.rowsOf,
+            work: async () => (work ?? (await workUp)).ctx
+          }
+        )
+    ))
+  registry.resourceHost = resourceHost
+  const saveLooks = (id: string) =>
+    void resourceHost()
+      .then((host) => host.looks(id, undefined, true))
+      .catch(() => console.warn('[resources] Could not keep pinned pictures.'))
+  threadLooks.onChange((doc) => {
+    if (doc.looks.length) saveLooks(doc.sessionId)
+  })
+  registry.onMeta((s) => {
+    if (s.threadType === 'prototype' && s.status === 'idle' && threadLooks.get(s.id).looks.length) saveLooks(s.id)
+  })
+
   // A master's board in one answer (batch.board) and its pushes, only to
   // the sockets watching that master (boardDigest.ts, boardWatch.ts).
   const boardWatch = new BoardWatch(focus)
@@ -6398,9 +6435,21 @@ export async function startServer(
               sendFrame({ id: req.id, ok: true, result: reviewPins.list() })
             }
             break
-          case 'resources.made.list':
-            sendFrame({ id: req.id, ok: true, result: await madeToday.list(req.params) })
+          case 'app.resource': {
+            const caller = callerOf(registry, req.params.sessionId)
+            sendFrame({ id: req.id, ok: true, result: await (await resourceHost()).tool(caller, req.params.call) })
             break
+          }
+          case 'resources.made.list':
+          case 'resources.made.change': {
+            if (needClearRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null })) {
+              throw new Error('Only your window can open or change Resources.')
+            }
+            const home = await resourceHost()
+            const result = req.method === 'resources.made.list' ? await home.list(req.params) : await home.change(req.params)
+            sendFrame({ id: req.id, ok: true, result })
+            break
+          }
           case 'reviewPins.set':
             sendFrame({ id: req.id, ok: true, result: reviewPins.set(req.params) })
             break

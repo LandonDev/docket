@@ -1,0 +1,27 @@
+import { useState } from "react";
+import { Button } from "../../../components/ui/button";
+import { useSessionMeta } from "../../../lib/tcserver/store";
+import { registry } from "../../../lib/connection";
+import { loadToast } from "../../../components/ui/toaster";
+import type { PageProps } from "../../../surfaces/pageAction";
+
+export function Keep({ reference, host }: PageProps) {
+  const thread = useSessionMeta(reference.sessionId);
+  const [state, setState] = useState<"ready" | "saving" | "kept">("ready");
+  if (!thread?.workspaceId || thread.isMaster || thread.masterId || thread.projectId || thread.parentId) return null;
+  async function keep() {
+    setState("saving");
+    try {
+      await registry.linkOf(host ?? thread!.environmentId).request("resources.made.change", { act: "keep", sessionId: reference.sessionId, pageId: reference.pageId }, { retry: false });
+      setState("kept");
+    } catch {
+      setState("ready");
+      (await loadToast()).error("Could not keep this page");
+    }
+  }
+  return (
+    <Button variant="ghost" size="sm" className="bg-background/80 text-muted-foreground hover:bg-background" disabled={state !== "ready"} onClick={() => void keep()}>
+      {state === "kept" ? "Kept" : state === "saving" ? "Keeping…" : "Keep"}
+    </Button>
+  );
+}
