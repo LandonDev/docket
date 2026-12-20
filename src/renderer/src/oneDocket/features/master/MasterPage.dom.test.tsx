@@ -127,12 +127,12 @@ describe("the master page", () => {
     expect(pane(view).querySelector("[aria-busy=true]")).toBeTruthy();
   });
 
-  it("narrow, names the board's tab for the work log while it shows and Board while it is hidden, on every master", () => {
+  it("narrow, names the board's tab Board whether the work log shows or not, on every master", () => {
     const real = Element.prototype.getBoundingClientRect;
     Element.prototype.getBoundingClientRect = () => ({ width: 390, height: 760, x: 0, y: 0, top: 0, left: 0, right: 390, bottom: 760, toJSON: () => ({}) });
     try {
       render(<Page />);
-      expect(screen.getAllByRole("tab", { name: "Work log" }).length).toBeGreaterThan(0);
+      expect(screen.getAllByRole("tab", { name: "Board" }).length).toBeGreaterThan(0);
       act(() => setWorkLogShown(false));
       expect(screen.queryByRole("tab", { name: "Work log" })).toBeNull();
       expect(screen.getAllByRole("tab", { name: "Board" }).length).toBeGreaterThan(0);

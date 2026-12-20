@@ -8,7 +8,7 @@ import { ConfirmDialog } from "../../chrome/ConfirmDialog";
 import { RowsContextMenu, RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { HeldTip } from "../../components/heldTip";
 import { useThreadMenu } from "../../chrome/useThreadMenu";
-import { Clock, MoreHorizontal, PanelLeft, Plus } from "../../chrome/icons";
+import { ListView, MoreHorizontal, PanelLeft, Plus } from "../../chrome/icons";
 import { masterFacesPort, TO_THE_MASTER } from "../../lib/threads/masterFacesPort";
 import { openHtmlRenderOverlay } from "../htmlRenderOverlayStore";
 import { HTML_RENDER_MAX_HEIGHT } from "@shared/htmlRenderReference";
@@ -990,7 +990,7 @@ function MasterBoardView(props: ThreadViewProps) {
   const timelineStore = timeline.store;
   // The head's red line is up (a refresh that failed, or no read at all): its one Retry asks the updates too.
   const boardStale = useSyncExternalStore(batch.subscribe, () => batch.answered().stale || (batch.answered().loaded && batch.answered().failed));
-  const retryBoard = useCallback(() => Promise.all([batch.retry(), timelineLive ? timelineStore.head() : undefined]).then(() => undefined), [batch, timelineStore, timelineLive]);
+  const retryBoard = useCallback(() => Promise.all([batch.retry(), !faces || logShown ? timelineStore.head() : undefined]).then(() => undefined), [batch, timelineStore, faces, logShown]);
   // Its folds start closed again (the thread lines are a way of reading and stay): a fold left open would make the
   // next long absence a wall.
   const onVisit = useCallback(() => {
@@ -998,7 +998,8 @@ function MasterBoardView(props: ThreadViewProps) {
     const host = batch.seenOf();
     if (host && updateTimes(timelineStore.get().pages.entries, batch.statusOf()?.at ?? null).some((at) => updateUnseen(host, at))) scroller.current?.scrollTo({ top: 0 });
   }, [batch, timelineStore, setBoardView]);
-  const feed = useFeedSeen(batch, session.id, masterHost, rowsShown, mayMarkSeen, onVisit);
+  // With the work log hidden his looks are not counted: the master's words to him stay new until the log is before him.
+  const feed = useFeedSeen(batch, session.id, masterHost, rowsShown && (!faces || logShown), mayMarkSeen, onVisit);
   const seenAt = feed.seen?.at ?? null;
   // One mark for the whole board: a thread's line and a landing are new when they came after his last look.
   const looked = feed.seen ? Math.max(feed.seen.at, feed.seen.lookedAt) : null;
@@ -1367,7 +1368,7 @@ function MasterBoardView(props: ThreadViewProps) {
         {faces ? (
           <Tooltip>
             <TooltipTrigger render={<Toggle size="sm" aria-label="Work log" pressed={logShown} onPressedChange={setWorkLogShown} />}>
-              <Clock />
+              <ListView />
             </TooltipTrigger>
             <TooltipContent>Work log</TooltipContent>
           </Tooltip>

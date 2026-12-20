@@ -10,7 +10,7 @@ vi.mock("../../lib/platform", () => ({ IS_MAC: true }));
 import type { BatchState, BoardDigest } from "@server/shared/contract-batch";
 import type { AgentEvent, EventRow } from "@server/shared/events";
 import type { Session } from "../../lib/session";
-import { resetWorkLog, WORK_LOG_KEY } from "../../lib/threads/workLog";
+import { resetWorkLog, setWorkLogShown, WORK_LOG_KEY } from "../../lib/threads/workLog";
 import { masterFacesPort, type MasterPageProps } from "../../lib/threads/masterFacesPort";
 import type { Link } from "../../lib/tcserver/store";
 import type { SessionMeta, ServerPush } from "../../lib/tcserver/types";
@@ -3536,6 +3536,31 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     act(() => link.push({ push: "board-status", masterId: "m", status: status("Home is in review.", 0) } as unknown as ServerPush));
     await settle(600);
     expect(logReads()).toBe(2);
+  });
+
+  it("on One Docket's page counts no look while the work log is hidden, so the master's words to him stay new", async () => {
+    const view = onOneDocket();
+    const seenCalls = () => link.calls.filter((c) => c.method === "batch.seen").length;
+    await attend();
+    link.seen = { at: 0, lookedAt: 0 };
+    // Shown, a look of more than the dwell is told to the host as he leaves.
+    view();
+    await flush();
+    await settle(1_600);
+    fireEvent.pointerMove(document.body);
+    cleanup();
+    await flush();
+    expect(seenCalls()).toBeGreaterThan(0);
+    // Hidden, the same look tells it nothing.
+    act(() => setWorkLogShown(false));
+    link.calls = [];
+    view();
+    await flush();
+    await settle(1_600);
+    fireEvent.pointerMove(document.body);
+    cleanup();
+    await flush();
+    expect(seenCalls()).toBe(0);
   });
 
   it("the timeline is read again once the batch moves, after its settle, and never for a step's log line", async () => {

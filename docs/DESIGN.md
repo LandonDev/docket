@@ -6949,8 +6949,8 @@ holds the faces: Sister and Resources once bound, then Transcript, the
 master's own transcript to watch, mounted only while it is in front. They
 sit under one segmented `Tabs` at the header's 36px, its pill gliding, the
 pane a third of the page to start and dragged by the sash. Narrow, the pane
-lies over the board's body and one row of tabs (Work log first, Board while
-the log is hidden) is the one control. A face's mark sits on its tab only
+lies over the board's body and one row of tabs (Board first) is the one
+control. A face's mark sits on its tab only
 while another face is in front; bones of a sample stand in while a face's
 code loads.
 

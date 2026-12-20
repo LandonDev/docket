@@ -4,7 +4,6 @@ import { Bones } from "../../../components/bones";
 import { Tabs, TabsIndicator, TabsList, TabsTrigger, TABS_PILL_TRIGGER } from "../../../components/ui/tabs";
 import { cn } from "../../../lib/cn";
 import type { MasterPageProps } from "../../../lib/threads/masterFacesPort";
-import { useWorkLogShown } from "../../../lib/threads/workLog";
 import { NARROW_FOLD, SplitShell, useShellWidth } from "../../../surfaces/threads/SplitShell";
 import { faceOf, keepFace, type FaceId, type MasterFace } from "./faceMemory";
 import { useBoundFaces, type SideFace } from "./faces";
@@ -18,7 +17,7 @@ import { useBoundFaces, type SideFace } from "./faces";
  *
  * Wide, the pane folds from the header's toggle, at once, as the chat beside any board does (SplitShell), and the
  * faces share one segmented toggle at its head. Under SplitShell's narrow width the pane lies over the board's body
- * and one row of tabs heads the page instead: the board (Work log while the log shows), then each face. That row is
+ * and one row of tabs heads the page instead: Board, then each face. That row is
  * the one control there; the header has no toggle. Folded wide, no tab shows, so a face's unseen dot (the sister's new
  * answer) sits in the fold control's corner instead (`SideFace.Unseen`). The page keeps the face he left for this
  * window (faceMemory.ts).
@@ -100,7 +99,6 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
   // A face he left that is no longer bound reads as the first that is.
   const shown = faces.find((f) => f.id === remembered.face) ?? faces[0]!;
   const face: MasterFace = { ...remembered, face: shown.id };
-  const logShown = useWorkLogShown();
   const shellWidth = useShellWidth(split.rootRef, true);
   const narrow = shellWidth > 0 && shellWidth < NARROW_FOLD;
   const covered = face.open && narrow;
@@ -119,7 +117,7 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
   };
   // Narrow, one row of tabs heads the page, over the board and over the pane that lies on it: the board first, named
   // for its log while the log shows.
-  const narrowTabs = (value: string) => <FaceTabs label="Master page" tabs={[{ id: "log", label: logShown ? "Work log" : "Board" }, ...faces]} value={value} onChange={pick} marks={marks} />;
+  const narrowTabs = (value: string) => <FaceTabs label="Master page" tabs={[{ id: "log", label: "Board" }, ...faces]} value={value} onChange={pick} marks={marks} />;
   const shownFace = shown.id === "transcript" ? null : bound[shown.id];
   // Folded on a wide window no tab shows: what a face holds unseen goes on the fold control, once.
   const Unseen = faces.map(({ id }) => (id === "transcript" ? undefined : bound[id]?.Unseen)).find(Boolean);

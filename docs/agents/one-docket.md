@@ -1212,7 +1212,7 @@ this section is drawn or read.
   page", "Raised", "Cleared", "Run plan"), all history in muted ink: what
   still waits on him stands in Needs you, never twice in the warning tone.
   A card opens the transcript at the card; a page opens over the window.
-- **Work log in the header** (a toggle, the clock) hides that section and
+- **Work log in the header** (a toggle, the list glyph) hides that section and
   shows it again, for every master at once (his words of 2026-12-20:
   "completely hide the work log and just show the board"). Hidden, the
   section is not mounted and `batch.log` is not read (`useTimeline` goes
@@ -1240,7 +1240,7 @@ this section is drawn or read.
   kit's `UnreadMark` in that toggle's top corner, once, and the toggle's
   name gains ": a new answer" (SplitShell's `ChatToggleWords.mark`).
   Under SplitShell's narrow width it lies over the board's body, and one row
-  of tabs (Work log, or Board while the log is hidden, then each face) heads
+  of tabs (Board, then each face) heads
   the page as the one control: the header has no pane toggle there. While a
   face's code loads the pane draws bones of a sample.
 - **The run plan card** binds into the slot under the board's head
