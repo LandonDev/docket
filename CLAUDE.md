@@ -44,7 +44,8 @@ env -u ELECTRON_RUN_AS_NODE \
 
 - **Releases** — `bun run gate` (commit and publish tiers); a hook tags `release-N`
   on each green master commit; `bun run release:publish` ships it; Update and
-  Publish are his buttons. No AI attribution trailers in commits.
+  Publish are his buttons. No AI attribution trailers in commits. A batch's publish reads the feed
+  before it says failed and waits for a Mac that can sign (shared/releaseFeed.ts, publishLock.ts).
   [releases.md](docs/agents/releases.md)
 - **Code-only updates** — a green commit's `out/` in his Mac app in minutes. Paths go
   through `appRoot()`, never `app.getAppPath()` or `__dirname`; every `app.relaunch`
