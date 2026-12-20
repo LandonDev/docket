@@ -1,18 +1,25 @@
 import type { SisterExchange } from "@shared/contract-sister";
+import { Clock, MoreHorizontal, Plus } from "../../../chrome/icons";
+import { Button } from "../../../components/ui/button";
 import { UnreadMark } from "../../../components/ui/status";
+import { Toggle } from "../../../components/ui/toggle";
+import { resetWorkLog, WORK_LOG_KEY } from "../../../lib/threads/workLog";
+import { BoardColumn } from "../../../surfaces/threads/master/board.preview";
+import { SMALL_BOARD } from "../../../surfaces/threads/master/boardFixture";
 import { useSplit } from "../../../surfaces/threads/SplitShell";
 import type { FramePorts } from "../../ports";
 import { holdPorts } from "../resources/place";
 import ResourcesFace from "../resources/ResourcesFace";
 import { Loaded } from "../sister/SisterFace";
-import { keepFace, type MasterFace } from "./faceMemory";
-import { bindSideFace, type SideFaceId } from "./faces";
+import { keepFace, type FaceId, type MasterFace } from "./faceMemory";
+import { bindSideFace } from "./faces";
 import { MasterPage } from "./MasterPage";
 
 /**
- * A master's page with both faces bound, as OneApp binds them: open on the sister, open on Resources, and folded with
- * her unseen answer on the fold control. Made-up words (a trail guide's batch). The board is a stand-in log; Resources
- * draws its first frame, its bones, since its rows come from the hosts.
+ * A master's page with both faces bound, as OneApp binds them: open on the sister, on Resources and on the master's
+ * transcript, folded with her unseen answer on the fold control, and the board with its work log hidden. Made-up words
+ * (a trail guide's batch) beside the board's own fixture; Resources draws its first frame, its bones, since its rows
+ * come from the hosts.
  */
 const clock = new Date(2026, 11, 19, 14, 40).getTime();
 export const previewClock = clock;
@@ -42,29 +49,35 @@ bindSideFace("sister", {
 });
 bindSideFace("resources", { Body: ResourcesFace });
 
-const LOG = [
-  ["2:31 PM", "Check the map links", "Landed"],
-  ["2:12 PM", "Redraw the ridge map", "Round 2 started"],
-  ["1:58 PM", "Review the captions", "Sent back with two findings"],
-  ["1:20 PM", "Translate the safety page", "Started"],
-  ["12:47 PM", "Choose a cover photo", "Needs you"],
-] as const;
-const Board = () => (
-  <div className="flex flex-col gap-1 px-6 py-4">
-    {LOG.map(([at, name, what]) => (
-      <div key={name} className="grid grid-cols-[72px_1fr] gap-3 py-1.5 text-sm">
-        <span className="text-muted-foreground tabular-nums">{at}</span>
-        <span>
-          <span className="font-medium text-foreground">{name}</span>
-          <span className="block text-muted-foreground">{what}</span>
-        </span>
-      </div>
-    ))}
+/** The title bar's controls on One Docket: the batch's menu, Add thread and the work log's switch. */
+function Actions({ log }: { log: boolean }) {
+  return (
+    <>
+      <Button variant="ghost" size="icon-sm" aria-label="Batch actions">
+        <MoreHorizontal />
+      </Button>
+      <Button variant="ghost" size="icon-sm" aria-label="Add thread">
+        <Plus />
+      </Button>
+      <Toggle size="sm" aria-label="Work log" pressed={log}>
+        <Clock />
+      </Toggle>
+    </>
+  );
+}
+
+/** A stand-in for the master's transcript: what he asked and what it is doing. */
+const Transcript = () => (
+  <div className="flex min-h-0 flex-1 flex-col justify-end gap-5 overflow-hidden px-6 pb-5">
+    <div className="max-w-[80%] self-end rounded-2xl bg-muted px-3.5 py-2 text-sm leading-[22px] text-foreground">Land the captions once the review passes, then start the safety page.</div>
+    <div className="text-sm leading-[22px] text-foreground">The captions passed round 2. Landing them now, then I start the safety page on its own thread and watch the map links.</div>
   </div>
 );
 
-function Page({ id, face, width }: { id: string; face: MasterFace; width?: number }) {
+function Page({ id, face, width, log = true }: { id: string; face: MasterFace; width?: number; log?: boolean }) {
   keepFace("w", id, face);
+  localStorage.setItem(WORK_LOG_KEY, String(log));
+  resetWorkLog();
   const split = useSplit(64);
   return (
     <div ref={split.rootRef} className="flex h-[760px] flex-col bg-background" style={{ width }}>
@@ -73,20 +86,23 @@ function Page({ id, face, width }: { id: string; face: MasterFace; width?: numbe
         environmentId="preview"
         workspaceId="w"
         title="Publish the guide"
-        actions={null}
+        actions={<Actions log={log} />}
         held={null}
         split={split}
-        board={<Board />}
-        chat={null}
-        showBoard
+        board={<BoardColumn board={log ? SMALL_BOARD : { ...SMALL_BOARD, timeline: [] }} />}
+        transcript={<Transcript />}
+        toTranscript={0}
         onCovered={() => {}}
       />
     </div>
   );
 }
 
-const open = (face: SideFaceId): MasterFace => ({ open: true, face });
+const open = (face: FaceId): MasterFace => ({ open: true, face });
 export const OpenOnSister = () => <Page id="m-sister" face={open("sister")} />;
+export const OpenOnTranscript = () => <Page id="m-transcript" face={open("transcript")} />;
+export const LogHidden = () => <Page id="m-hidden" face={{ open: false, face: "sister" }} log={false} />;
+export const LogHiddenOnTranscript = () => <Page id="m-hidden-transcript" face={open("transcript")} log={false} />;
 export const OpenOnResources = () => <Page id="m-resources" face={open("resources")} />;
 export const FoldedWithHerMark = () => <Page id="m-folded" face={{ open: false, face: "sister" }} />;
 /** At 390 the page is narrow: jsdom measures nothing, so the shell reports the phone-width window's 390px here. */
@@ -100,4 +116,12 @@ export const NarrowOnSister = () => {
 export const NarrowOnResources = () => {
   narrow();
   return <Page id="m-narrow-resources" face={open("resources")} />;
+};
+export const NarrowOnTranscript = () => {
+  narrow();
+  return <Page id="m-narrow-transcript" face={open("transcript")} />;
+};
+export const NarrowLogHidden = () => {
+  narrow();
+  return <Page id="m-narrow-hidden" face={{ open: false, face: "sister" }} log={false} />;
 };
