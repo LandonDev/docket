@@ -156,6 +156,8 @@ env -u ELECTRON_RUN_AS_NODE \
 - **Review before merge** — `merge_branch`: review, then the typecheck and the repo's
   `guards` in the app's own checkout of the commit, then a ref-bound fast-forward.
   [review-before-merge.md](docs/agents/review-before-merge.md)
+- **Reviews** — `review_request` runs a recipe's seats (Council) beside the thread, fenced, kept on its
+  host (server/reviews/, contract-reviews.ts). [reviews.md](docs/agents/reviews.md)
 - **The desktop transcript** — a viewport window (AgentTranscript.tsx), streaming
   reveal, the remote tail cache. [desktop-transcript.md](docs/agents/desktop-transcript.md)
 - **Send to thread** — a message into another thread; Report to Docket.
