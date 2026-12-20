@@ -332,8 +332,8 @@ export function strayReads(part: BuildPart, ids: readonly string[], root: string
     // "\0virtual", "electron", "node:fs": no file. A query names how a file is read, not which.
     if (id.startsWith('\0') || !isAbsolute(id)) continue
     const path = id.replace(/[?#].*$/, '')
-    if (path.includes('/node_modules/')) continue
-    const rel = relative(base, realOr(path)).split('\\').join('/')
+    if (slashed(path).includes('/node_modules/')) continue
+    const rel = slashed(relative(base, realOr(path)))
     if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) stray.add(path)
     else if (isBlind(part, rel)) stray.add(rel)
     else if (!files.has(rel) && !isFolder(path)) stray.add(rel)
@@ -364,12 +364,41 @@ export function packageReads(ids: readonly string[], root: string): PackageReads
   for (const id of ids) {
     if (id.startsWith('\0') || !isAbsolute(id)) continue
     const path = realOr(id.replace(/[?#].*$/, ''))
-    if (!path.includes('/node_modules/') || isFolder(path)) continue
-    const rel = relative(modules, path).split('\\').join('/')
-    const name = rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : path
+    const name = packageFileName(path, modules)
+    if (name === null || isFolder(path)) continue
     reads[name] = hashOr(path)
   }
   return reads
+}
+
+/** A path with `/` between its parts, whatever the platform wrote: Windows' realpath gives `C:\\…\\node_modules\\…`. */
+export const slashed = (path: string): string => path.split('\\').join('/')
+
+/**
+ * A package file's name in a part's reads: its path under the folder's
+ * node_modules, with `/`, or its own path (with `/`) when it lies elsewhere.
+ * Null for a file under no node_modules. `paths` is the platform's path
+ * module (tests pass `path.win32`).
+ */
+export function packageFileName(file: string, modules: string, paths: Pick<typeof import('node:path'), 'relative' | 'isAbsolute'> = { relative, isAbsolute }): string | null {
+  const whole = slashed(file)
+  if (!whole.includes('/node_modules/')) return null
+  const rel = slashed(paths.relative(modules, file))
+  return rel && !rel.startsWith('..') && !paths.isAbsolute(rel) ? rel : whole
+}
+
+/**
+ * The parts that bundle packages and so always read some: main (aliax-core,
+ * work-kit, @muse-code/sdk) and the renderer. Preload keeps every package
+ * external and reads none. A record of one of these with no package reads
+ * comes from a reading that failed (a path form not understood), so it is
+ * never current, never stored and never taken.
+ */
+export const PACKAGE_PARTS: ReadonlySet<BuildPart> = new Set<BuildPart>(['main', 'renderer'])
+
+/** True when `reads` can stand for what the part read: present, and not empty for a part that bundles packages. */
+export function readsWhole(part: BuildPart, reads: PackageReads | null | undefined): reads is PackageReads {
+  return !!reads && (!PACKAGE_PARTS.has(part) || Object.keys(reads).length > 0)
 }
 
 /** The package files of `reads` that are not as they were in this folder's node_modules now: empty when all are. */
@@ -533,7 +562,7 @@ export function writeRecord(file: string, record: PartsRecord): void {
  */
 export function partIsCurrent(outDir: string, part: BuildPart, key: string, record: PartsRecord, root: string): boolean {
   const kept = record[part]
-  return !!kept && kept.key === key && !!kept.reads && sameManifest(kept.files, partManifest(outDir, part)) && packagesMoved(kept.reads, root).length === 0
+  return !!kept && kept.key === key && readsWhole(part, kept.reads) && sameManifest(kept.files, partManifest(outDir, part)) && packagesMoved(kept.reads, root).length === 0
 }
 
 // ------------------------------------------------------------- the store
@@ -576,7 +605,7 @@ const sameReads = (a: PackageReads, b: PackageReads): boolean => {
  * package installed otherwise than bun.lock names (`offLock`) is not stored.
  */
 export function storePart(store: string, part: BuildPart, key: string, outDir: string, files: Record<string, string>, reads: PackageReads, offLock: readonly string[] = [], kept: number = STORE_KEPT, now: number = Date.now()): boolean {
-  if (offLock.length) return false
+  if (offLock.length || !readsWhole(part, reads)) return false
   const dir = join(store, part, key)
   const there = readsOf(dir)
   if (existsSync(join(dir, 'files.json')) && there && sameReads(there, reads)) {
@@ -629,7 +658,7 @@ export function pruneStore(partDir: string, kept: number = STORE_KEPT, now: numb
 export function storeHas(store: string, part: BuildPart, key: string, root: string): boolean {
   const dir = join(store, part, key)
   const reads = readsOf(dir)
-  return existsSync(join(dir, 'files.json')) && !!reads && packagesMoved(reads, root).length === 0
+  return existsSync(join(dir, 'files.json')) && readsWhole(part, reads) && packagesMoved(reads, root).length === 0
 }
 
 /**
@@ -640,11 +669,11 @@ export function storeHas(store: string, part: BuildPart, key: string, root: stri
  * package files (out/ is then untouched), or the copy does not match (out/
  * may then hold neither): the caller builds the part.
  */
-export function takePart(store: string, part: BuildPart, key: string, outDir: string, root: string): { files: Record<string, string>; reads: PackageReads } | null {
+export function takePart(store: string, part: BuildPart, key: string, outDir: string, root: string, copied: () => void = () => {}): { files: Record<string, string>; reads: PackageReads } | null {
   const dir = join(store, part, key)
   let files: Record<string, string>
   const reads = readsOf(dir)
-  if (!reads || packagesMoved(reads, root).length) return null
+  if (!readsWhole(part, reads) || packagesMoved(reads, root).length) return null
   try {
     files = JSON.parse(readFileSync(join(dir, 'files.json'), 'utf8')) as Record<string, string>
   } catch {
@@ -658,5 +687,10 @@ export function takePart(store: string, part: BuildPart, key: string, outDir: st
   } catch {
     return null
   }
+  copied()
+  // Another folder may have replaced the entry while it was read (storePart: other package files, newest wins): the
+  // files copied would then be the new entry's, and the reads checked above the old one's. Read them again.
+  const after = readsOf(dir)
+  if (!after || !sameReads(after, reads)) return null
   return sameManifest(files, partManifest(outDir, part)) ? { files, reads } : null
 }

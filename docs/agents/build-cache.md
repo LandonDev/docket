@@ -57,10 +57,12 @@ A checkout with no build info starts from a **seed** (scripts/lib/tscSeed.ts):
   as the seed of HEAD's tree, under the repo's common git dir
   (`temp-code-tsc-seeds/<tree>/`, the newest 16 kept, about 3 MB each), when
   HEAD is on the project branch, or in the app's own detached checkout of a
-  commit about to land (`treeAt`): the landing step says so with
-  `TEMP_CODE_TSC_SEED=1` (src/main/server/gateRun.ts `gateEnv`). A thread's
-  branch and a thread's own detached tree leave none: their commits reach
-  master through a landing, whose check leaves theirs.
+  commit about to land (`treeAt`): the landing's own step says so with
+  `TEMP_CODE_TSC_SEED=1` (mergeReview.ts passes `seed` to `runGateStep`,
+  gateRun.ts `gateEnv` sets it and drops one inherited from outside). A
+  batch's gate, a job's step, a thread's branch and a thread's own detached
+  tree leave none: their commits reach master through a landing, whose
+  check leaves theirs.
 - A checkout's first check takes the seed of HEAD's tree, or of the nearest
   first-parent commit behind it (200 back), made by the same TypeScript. tsc
   writes each file name as a path from the build info's folder, so the names
@@ -100,8 +102,14 @@ the parts `TEMP_CODE_BUILD_PARTS` names (all when unset).
   only while every one still hashes the same in this folder
   (`packagesMoved`); a part that read a package installed otherwise than
   bun.lock names is not stored at all, and a store entry built from other
-  package files is replaced by the newest build. A package file written
-  while the build read it fails the run, as a source file does. A key names
+  package files is replaced by the newest build; a taker reads the entry's
+  `reads.json` again after its copy and takes nothing if it changed. A
+  package file written while the build read it fails the run, as a source
+  file does. Names are written with `/` on every platform (`packageFileName`:
+  Windows' realpath gives backslashes). Main and the renderer bundle
+  packages and always read some (`PACKAGE_PARTS`), so a record of theirs
+  with no package reads (a reading that failed) is never current, stored or
+  taken; preload keeps every package external and reads none. A key names
   what a part is blind to (`PART_BLIND`), never what it reads, so a new
   folder is in every key until someone says otherwise: main is blind to
   src/renderer, src/hosted and src/preload; preload to those and src/main;
@@ -145,8 +153,11 @@ the parts `TEMP_CODE_BUILD_PARTS` names (all when unset).
   build; a part whose files moved in between is not recorded, and the run
   fails naming them.
 - One build writes a folder's out/ at a time: a lock in the git dir, made
-  with O_EXCL so of two runs started together one gets it, and taken over
-  from a holder that died.
+  with O_EXCL so of two runs started together one gets it. It holds the
+  run's pid and start (`processStart`), and is taken over from a holder that
+  died, from a pid that now names another process (a crash, a reboot), and
+  when it has read empty for 5 s (a run killed between making and writing
+  it). A refusal names the lock file.
 - **Never partial by accident.** electron.vite.config.ts builds the parts
   `TEMP_CODE_BUILD_PARTS` names only while `TEMP_CODE_BUILD_SOURCES` names a
   folder that exists, which build:changed makes for its build and removes

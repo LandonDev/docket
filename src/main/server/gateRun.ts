@@ -93,6 +93,9 @@ export interface GateRunOptions {
   boxVersion?: string | null
   onLine?: (line: string) => void
   env?: NodeJS.ProcessEnv
+  /** the landing's own step, in the app's checkout of a commit about to land: a green typecheck there leaves the seed
+   *  new worktrees start from (scripts/lib/tscSeed.ts `leavesSeed`); every other step leaves none */
+  seed?: boolean
   stub?: string | null
   timeoutMs?: number
   /** aborting ends the run: the step's whole process group is told to stop (SIGTERM, SIGKILL after STOP_GRACE_MS) and the run answers red with a "cancelled" line (a stopped landing, mergeReview.ts) */
@@ -150,11 +153,12 @@ export const TSC_SEED_ENV = 'TEMP_CODE_TSC_SEED'
  *  vitest under Bun when no node is on the PATH (the installed Mac app,
  *  launched by Finder or ShipIt, has only /usr/bin:/bin:/usr/sbin:/sbin),
  *  where the DOM suites fail by the hundreds. */
-export function gateEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const out = Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith('GIT_'))) as NodeJS.ProcessEnv
-  // The app's own checkout of a commit about to land: a green typecheck there leaves the seed new worktrees start
-  // from (scripts/lib/tscSeed.ts `leavesSeed`, docs/agents/build-cache.md). A thread's detached tree leaves none.
-  out[TSC_SEED_ENV] = '1'
+export function gateEnv(env: NodeJS.ProcessEnv = process.env, seed = false): NodeJS.ProcessEnv {
+  const out = Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith('GIT_') && k !== TSC_SEED_ENV)) as NodeJS.ProcessEnv
+  // The landing's own step, in the app's checkout of a commit about to land: a green typecheck there leaves the seed
+  // new worktrees start from (scripts/lib/tscSeed.ts `leavesSeed`, docs/agents/build-cache.md). A batch's gate, a
+  // job's step and a thread's own detached tree leave none.
+  if (seed) out[TSC_SEED_ENV] = '1'
   for (const bin of [nodeBinary(env), bunBinary(env)]) {
     if (!bin?.startsWith('/')) continue
     const dir = dirname(bin)
@@ -216,7 +220,7 @@ export function runGateStep(opts: GateRunOptions): Promise<GateRunResult> {
   if (rules) return Promise.resolve(stubbed(rules, opts))
   return new Promise((resolve) => {
     const started = Date.now()
-    const env = gateEnv(opts.env ?? process.env)
+    const env = gateEnv(opts.env ?? process.env, opts.seed === true)
     const lines: string[] = []
     let firstError: string | null = null
     let partial = ''

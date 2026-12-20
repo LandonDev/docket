@@ -1,11 +1,11 @@
 // The build in parts (scripts/lib/buildParts.ts, scripts/build-changed.ts): what moves a part's key, when a part under
 // out/ is kept, and what the store hands another worktree.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import path, { dirname, join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { packagesTouchedSince, planParts, takeLock, whyBuilt } from '../build-changed'
+import { EMPTY_LOCK_MS, packagesTouchedSince, planParts, processStart, takeLock, whyBuilt } from '../build-changed'
 import { plainEnv } from '../gate'
 import {
   BUILD_PARTS,
@@ -21,6 +21,10 @@ import {
   storeKey,
   FOLDER_BOUND,
   moduleName,
+  packageFileName,
+  slashed,
+  PACKAGE_PARTS,
+  readsWhole,
   buildSurroundings,
   bundleMapText,
   changedFor,
@@ -464,6 +468,40 @@ describe("a part's files under out/", () => {
     expect(packagesMoved(record.main.reads, root)).toEqual(['aliax-core/src/index.ts'])
   })
 
+  it('names a package file read through a Windows path, whose realpath has backslashes', () => {
+    const modules = 'C:\\Users\\o\\docket\\node_modules'
+    const file = 'C:\\Users\\o\\docket\\node_modules\\aliax-core\\src\\index.ts'
+    expect(packageFileName(file, modules, path.win32)).toBe('aliax-core/src/index.ts')
+    // A worktree linking the main checkout's: the file lies outside its own node_modules, named by its whole path.
+    expect(packageFileName(file, 'C:\\Users\\o\\docket\\.claude\\worktrees\\a\\node_modules', path.win32)).toBe('C:/Users/o/docket/node_modules/aliax-core/src/index.ts')
+    expect(packageFileName('C:\\Users\\o\\docket\\src\\main\\index.ts', modules, path.win32)).toBeNull()
+    expect(packageFileName('/repo/node_modules/react/index.js', '/repo/node_modules')).toBe('react/index.js')
+    expect(slashed('C:\\a\\node_modules\\b')).toBe('C:/a/node_modules/b')
+  })
+
+  it('never takes an empty record of package reads as current, stored or taken for a part that bundles packages', () => {
+    const out = built('empty-reads')
+    const root = dirname(out)
+    bundled(root, 'core')
+    const files = { main: partManifest(out, 'main'), preload: partManifest(out, 'preload') }
+    expect(partIsCurrent(out, 'main', 'k1', { main: { key: 'k1', files: files.main, reads: {}, at: 1 } }, root)).toBe(false)
+    // Preload keeps every package external and reads none: its empty record is a true one.
+    expect(partIsCurrent(out, 'preload', 'k1', { preload: { key: 'k1', files: files.preload, reads: {}, at: 1 } }, root)).toBe(true)
+    expect([...PACKAGE_PARTS].sort()).toEqual(['main', 'renderer'])
+    expect(readsWhole('renderer', {})).toBe(false)
+    expect(readsWhole('renderer', null)).toBe(false)
+    const store = join(scratch, 'empty-store')
+    expect(storePart(store, 'main', 'k1', out, files.main, {})).toBe(false)
+    expect(existsSync(join(store, 'main', 'k1'))).toBe(false)
+    // An entry already in a store with empty reads (written by an older build) is not taken.
+    expect(storePart(store, 'preload', 'k1', out, files.preload, {})).toBe(true)
+    mkdirSync(join(store, 'main'), { recursive: true })
+    cpSync(join(store, 'preload', 'k1'), join(store, 'main', 'k1'), { recursive: true })
+    writeFileSync(join(store, 'main', 'k1', 'files.json'), JSON.stringify(files.main))
+    expect(storeHas(store, 'main', 'k1', root)).toBe(false)
+    expect(takePart(store, 'main', 'k1', join(scratch, 'empty-to', 'out'), root)).toBeNull()
+  })
+
   it('names the packages a part read that node_modules holds otherwise than bun.lock names', () => {
     const reads = { 'aliax-core/src/index.ts': 'h', 'react/index.js': 'h', '/elsewhere/node_modules/x/y.js': 'h' }
     expect(readsOffLock(reads, [{ place: 'aliax-core', words: '' }, { place: 'work-kit', words: '' }, { place: 'react-dom', words: '' }])).toEqual(['aliax-core'])
@@ -577,6 +615,17 @@ describe("a part's files under out/", () => {
       expect(storeHas(store, 'main', 'key-core', fromRoot)).toBe(false)
     })
 
+    it("takes nothing when another folder replaced the entry while it was copied: the reads checked are no longer the entry's", () => {
+      const files = partManifest(from, 'renderer')
+      expect(storePart(store, 'renderer', 'key-race', from, files, fromReads)).toBe(true)
+      const to = other('store-race')
+      const replaced = (): void => writeFileSync(join(store, 'renderer', 'key-race', 'reads.json'), JSON.stringify({ 'aliax-core/src/index.ts': 'another folder' }))
+      expect(takePart(store, 'renderer', 'key-race', to.out, to.root, replaced)).toBeNull()
+      // Untouched, the same entry is taken.
+      expect(storePart(store, 'renderer', 'key-race2', from, files, fromReads)).toBe(true)
+      expect(takePart(store, 'renderer', 'key-race2', to.out, to.root)).toEqual({ files, reads: fromReads })
+    })
+
     it('stores no part that read a package installed otherwise than bun.lock names', () => {
       expect(storePart(store, 'main', 'key-off', from, partManifest(from, 'main'), fromReads, ['aliax-core'])).toBe(false)
       expect(existsSync(join(store, 'main', 'key-off'))).toBe(false)
@@ -644,17 +693,39 @@ describe("the folder's build lock", () => {
 
   it('goes to one of two runs, and is taken over from a holder that is dead', () => {
     const lock = join(dir, 'building')
-    expect(takeLock(lock, () => true)).toBeNull()
-    expect(readFileSync(lock, 'utf8')).toBe(String(process.pid))
+    const start = (): string => 'started-at-1'
+    expect(takeLock(lock, () => true, start)).toBeNull()
+    expect(readFileSync(lock, 'utf8')).toBe(`${process.pid} started-at-1`)
     // A second run while the first lives: refused, naming the holder.
-    expect(takeLock(lock, () => true)).toBe(process.pid)
+    expect(takeLock(lock, () => true, start)).toBe(process.pid)
     // The holder died without its unlock.
-    expect(takeLock(lock, () => false)).toBeNull()
+    expect(takeLock(lock, () => false, start)).toBeNull()
+  })
+
+  it('is taken over when its pid now names another process: a crash, a reboot, the pid used again', () => {
+    const lock = join(dir, 'reused')
+    writeFileSync(lock, '4242 started-before-the-reboot')
+    expect(takeLock(lock, () => true, (pid) => (pid === 4242 ? 'started-after-the-reboot' : 'me'))).toBeNull()
+    expect(readFileSync(lock, 'utf8')).toBe(`${process.pid} me`)
+  })
+
+  it('reads an empty lock as being written for a few seconds, then as left by a run killed before it wrote', () => {
+    const lock = join(dir, 'empty')
+    writeFileSync(lock, '')
+    const made = statSync(lock).mtimeMs
+    expect(takeLock(lock, () => true, () => 'me', () => made + 1_000)).toBe(-1)
+    expect(takeLock(lock, () => true, () => 'me', () => made + EMPTY_LOCK_MS + 1)).toBeNull()
+  })
+
+  it("tells this process's start, the same twice", () => {
+    const start = processStart(process.pid)
+    expect(start).toBeTruthy()
+    expect(processStart(process.pid)).toBe(start)
   })
 
   it('is made with O_EXCL: of many runs started at once, one takes it', async () => {
     const lock = join(dir, 'together')
-    const script = `import { takeLock } from ${JSON.stringify(resolve(__dirname, '../build-changed.ts'))}; console.log(takeLock(${JSON.stringify(lock)}, () => true) === null ? 'took' : 'refused')`
+    const script = `import { takeLock } from ${JSON.stringify(resolve(__dirname, '../build-changed.ts'))}; console.log(takeLock(${JSON.stringify(lock)}, () => true, () => 'same') === null ? 'took' : 'refused')`
     const { spawn } = await import('node:child_process')
     const runs = await Promise.all(
       Array.from({ length: 6 }, () => new Promise<string>((done) => {
