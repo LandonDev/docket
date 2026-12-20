@@ -307,7 +307,7 @@ import { readBriefFile } from './runPlan/tool'
 import type { PlanThread, RunFact } from '@shared/runPlan'
 import { writePlaybook } from './playbook/write'
 import { PlaybookSuggestions } from './playbook/suggestions'
-import { bookForEngine, bookRefusal, bookState, recipePressRefusal } from './reviews/recipes'
+import { bookForEngine, bookRefusal, bookState, nextRevision, recipePressRefusal, staleRefusal } from './reviews/recipes'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { htmlRenderRoot, readPage } from './htmlRender'
@@ -7107,9 +7107,11 @@ export async function startServer(
             break
           case 'reviewRecipes.set': {
             // His press alone, and a book that can run: a thread or a master reads recipes and names one (reviews/recipes.ts).
-            const refusal = recipePressRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null }) ?? bookRefusal(req.params.book)
+            const stored = registry.getReviewBook()
+            const refusal = recipePressRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null }) ?? bookRefusal(req.params.book) ?? staleRefusal(stored, req.params.book)
             if (refusal) throw new Error(refusal)
-            if (!(await rulesSync.forward(req.method, null, req.params.book))) registry.setReviewBook(req.params.book)
+            // The home checks the revision again and moves it on; a follower takes the home's answer back.
+            if (!(await rulesSync.forward(req.method, null, req.params.book))) registry.setReviewBook(nextRevision(stored, req.params.book))
             sendFrame({ id: req.id, ok: true, result: null })
             break
           }

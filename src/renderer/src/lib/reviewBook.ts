@@ -64,10 +64,25 @@ export function useReviewBook(environmentId: string) {
   useRecheckWhileOffline(state?.home, () => {
     if (!pending.current) retry();
   });
-  /** Saves the whole book; the answer replaces the one held, and a refusal throws with the book kept as it was. */
+  // Another computer may have changed the book: read it again when the window comes forward.
+  useEffect(() => {
+    const again = (): void => {
+      if (!pending.current) setAttempt((n) => n + 1);
+    };
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, []);
+  /** Saves the whole book on the revision it was read at; the host's book is read back. A refusal throws, and one that
+   *  says the book moved on reads it again so the page shows it as it stands. */
   const save = async (book: ReviewBook): Promise<void> => {
-    await saveBook(environmentId, book);
-    if (state) setState({ ...state, book, overridden: true });
+    try {
+      await saveBook(environmentId, book);
+    } catch (err) {
+      if (/changed on another computer/.test(err instanceof Error ? err.message : String(err))) retry();
+      throw err;
+    }
+    if (state) setState({ ...state, book: { ...book, rev: book.rev + 1 }, overridden: true });
+    retry();
   };
   return { state, error, retry, save };
 }

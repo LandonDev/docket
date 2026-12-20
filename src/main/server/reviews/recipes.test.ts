@@ -107,3 +107,19 @@ describe("the engine's doors onto his book", () => {
     expect(left.rounds).toBeNull()
   })
 })
+
+describe('a save never writes over another computer change', () => {
+  it('lands on the revision it was read at, and moves the revision on', async () => {
+    const { staleRefusal, nextRevision, STALE_BOOK } = await import('./recipes')
+    const kept = { ...SEED_BOOK, rev: 4 }
+    expect(staleRefusal(kept, { ...kept })).toBeNull()
+    expect(nextRevision(kept, { ...kept })!.rev).toBe(5)
+    // Read at 3, the book is at 4 now: refused in his words, nothing written.
+    expect(staleRefusal(kept, { ...kept, rev: 3 })).toBe(STALE_BOOK)
+    expect(STALE_BOOK).toBe('refused: Kinds of review changed on another computer since you opened them. They show as they stand now.')
+    // A first book and a clear always land.
+    expect(staleRefusal(null, { ...SEED_BOOK, rev: 9 })).toBeNull()
+    expect(nextRevision(null, { ...SEED_BOOK, rev: 9 })!.rev).toBe(10)
+    expect(staleRefusal(kept, null)).toBeNull()
+  })
+})
