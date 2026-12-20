@@ -161,3 +161,31 @@ Not changed: the box's relay serves `computer.drive` for keys relayed to a Mac's
 - No debug port on his data from the environment or the command line; `dev:prod` drops its port.
 - `mac.*` stays bound by macTools' token check.
 - Typecheck and guards are left to landing, by the owner's rule.
+
+## Fixes after review, round 2
+
+The second look (17cf2b26a) scored 8/10 with one new MUST. Fixes in e30a00347 and the commit that carries this section.
+
+| Finding | Fix | Test |
+|---|---|---|
+| MUST 5: SIGUSR1, `--inspect` and NODE_OPTIONS still opened a debugger into the main process | The fuses `enableNodeCliInspectArguments: false` and `enableNodeOptionsEnvironmentVariable: false` beside `runAsNode: false`, in electron-builder.yml and build/electron-builder.win.yml. Nothing of ours needs them in a packaged app: the build's 8 GB re-run (scripts/lib/buildHeap.ts) runs at build time; `doctorProfile.ts` uses an in-process `node:inspector` Session, which is no flag; the utility processes pass `NODE_COMPILE_CACHE`, not NODE_OPTIONS; nothing in the app reads NODE_EXTRA_CA_CERTS; the updater proofs drive the window through Chromium's debug port, which no fuse touches; the box runs Electron unpacked, so its fuses are Electron's own. | scripts/fuses.test.ts reads both files; the packaged proof below |
+| The loop watchdog signals itself (a consequence of MUST 5) | In a packaged app the watchdog sets up no SIGUSR1 port and reads no JavaScript stack (`signalStack`, from `process.defaultApp`, which Electron sets only when it runs an unpacked app); it still writes the kernel's line. The box's service and dev builds keep the stack. | loopWatch.test.ts (no port with `signalStack` off, a port with it on) |
+| SHOULD: Take over on a relayed lane | The relay's `computer.drive` asks `ownerPressRefusal` of the lane's key, as the door does. | localCaller.test.ts covers the rule; the relay leg is unproven live |
+| SHOULD: `ownerReader`, `ownerCaller` | Both refuse a bare local socket. Every local socket keeps the secret-path check on file previews, so a bare socket loses no check it had. | ownerReads.test.ts |
+| SHOULD: a key a bare socket made lives for ever | It ends after a day: a settings row (`remote.shortKeys`) lists each read key or pairing a bare socket made (a pairing until its key appears), and the host's minute sweep ends what is due (remote/shortKeys.ts). The key table's shape is unchanged. The deploy probe makes, uses and ends its pairing within a minute. | shortKeys.test.ts |
+| SHOULD: say what /proc shows | Added to section 5 below. | — |
+
+**The packaged proof** (the Mac mini; the branch built, packed by electron-builder as an unsigned copy with its own bundle id `dev.landon.tempcode.fusee2e` and product name, signed ad hoc so it runs, its own data folder, vault, ports and owner key, an emptied environment; never the installed app):
+
+- `@electron/fuses read` on the copy: `RunAsNode`, `EnableNodeOptionsEnvironmentVariable` and `EnableNodeCliInspectArguments` all Disabled.
+- `kill -USR1 <its main pid>`: the copy stayed up; nothing listened on 9229; its only listeners were the proof's debug port, its local socket and its remote port.
+- A launch with `--inspect=9343 --inspect-brk=9345` and `NODE_OPTIONS=--inspect=9344`: nothing listened on 9229, 9343, 9344 or 9345; the copy booted, opened its window and pressed.
+- In Classic and in One Docket (relaunched by its stored choice), `scripts/proof-local-socket.mjs` gave the same rows as the dev instance's proof in section 2: the window's secret over IPC; `session.create`, `session.send` (stamped `{"kind":"owner"}`), `session.approve`, `session.setThreadRules`, `away.set`, `work.set`, `work.outbox.decide`, `userServers.set` and `remote.keys.create` answered; a key the window made pressed; a bare script was refused every press and could still read; a read key it made was refused; a wrong owner key was refused; the copy's owner key pressed.
+
+Not proved: the watchdog in a stuck packaged app (no seam stops the main loop; the unit test and the SIGUSR1 run, which shows a stray signal no longer ends or opens anything, stand in); the relay's Take over live; Windows (the same fuses by test only).
+
+**When it reaches him:** the fuses are written into the binary at packing, so this wall reaches his Mac and PCs only with the next signed release (`bun run release:publish`). A code-only update does not carry it.
+
+**Added to section 5:** on Linux a shell of the same user reads another process's environment in `/proc/<pid>/environ`, so a thread on the box can read a sibling thread's app token there and call `app.*` as that thread. The socket's wall does not stop that; the strict shell (slice A3) does. A packaged app's watchdog now loses the JavaScript stack of a stuck loop and keeps the kernel's line.
+
+Decisions this round: the fuses in both configs; the packaged watchdog reads no stack by signal; a bare socket's read keys and pairings end after a day, by a settings row and the minute sweep, with no change to the key table; `ownerReader` and `ownerCaller` refuse a bare socket while local sockets keep the secret-path check. Typecheck and guards: left to landing.

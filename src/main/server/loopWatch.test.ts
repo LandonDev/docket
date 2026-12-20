@@ -174,3 +174,19 @@ else setTimeout(() => process.exit(0), 7000)
     expect(code).toBe(0)
   }, 30_000)
 })
+
+describe('the watchdog in a packaged app (signalStack off)', () => {
+  it('sets up no inspector port for SIGUSR1, which the fuses turn off', async () => {
+    const file = join(tmpdir(), `loop-watch-${process.pid}-off.log`)
+    const before = process.debugPort
+    const stop = startLoopWatch(() => {}, { watchdog: { file, kill: false, signalStack: false } })
+    await new Promise((r) => setTimeout(r, 100))
+    expect(process.debugPort).toBe(before)
+    stop()
+    const on = startLoopWatch(() => {}, { watchdog: { file, kill: false } })
+    await new Promise((r) => setTimeout(r, 100))
+    expect(process.debugPort).not.toBe(before)
+    on()
+    process.debugPort = before
+  })
+})
