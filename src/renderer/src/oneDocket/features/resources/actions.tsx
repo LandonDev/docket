@@ -206,17 +206,7 @@ export function SavedReader({ title, value, close }: { title: string; value: Res
         <iframe className="mt-4 min-h-0 w-full flex-1 border-0" title={title} sandbox="" referrerPolicy="no-referrer" srcDoc={value.html} />
       ) : (
         <ModalBody>
-          {"pictures" in value ? (
-            value.pictures.map((p, i) => (
-              <figure key={i}>
-                <img src={p.src} alt={p.caption} className="mx-auto max-h-[68vh] max-w-full rounded-lg outline-1 -outline-offset-1 outline-(--image-outline)" />
-                <figcaption className="mt-2 text-[13px]">
-                  {p.caption}
-                  {p.note && <p className="text-muted-foreground">{p.note}</p>}
-                </figcaption>
-              </figure>
-            ))
-          ) : "text" in value ? (
+          {"text" in value ? (
             <pre className="whitespace-pre-wrap break-words text-[13px]">{value.text}</pre>
           ) : null}
         </ModalBody>
