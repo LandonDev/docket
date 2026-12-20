@@ -163,7 +163,49 @@ named no thread, on a computer with his desktop), or a client key of his that ma
 computer's link passes: it relays a write its own host judged (RulesSync's forward and seed). A thread's shell, a
 script, a tool and an MCP key are refused. No tool writes the page; `batch_rules` cannot. `playbook.addLine` adds his
 words (or a part of them) at the end of the page, reach `batch` unless named, with the message it came from; the
-same text twice is one line. The screen and the press in the transcript are slice 4.
+same text twice is one line. The press in the transcript is still to build.
+
+## His page in the window
+
+"Your ways", One Docket's page of his playbook (`src/renderer/src/oneDocket/features/playbook/`; look A of
+`.temp-code/reports/r7-playbook-looks.md` with look C's side column). The old layout has no screen for it.
+
+- **Where.** Pages lists "Your ways" once: with the workspace in front, else among Docket's pages
+  (`features/pages/directory.ts`, `useDirectory`). Settings → New threads → Masters has the one row that opens it
+  (`surfaces/settings/Ways.tsx`, map row `defaults.ways`, need `oneDocket`): Settings keeps none of its values. Both
+  go through `lib/yourWaysPort.ts`, so the old layout draws no row and imports no One Docket; a row listens for the
+  page mounting (`useYourWaysMounted`).
+  The page covers the frame's content rows as Away history does (`YourWays.tsx`); Back, Escape with nothing above it
+  and a press in the top row close it, and the pane under it keeps its thread and drafts.
+- **Its parts** (`ways.ts` `levelsOf`): Everywhere, then each member of the workspace in front, its job first, then
+  each repo, each named as the workspace names it. A master reads everywhere's part and the part of the member it
+  starts in. Opened outside a workspace the page has everywhere's part alone.
+- **Which computer it asks** (`useWays.ts`): the home of his playbook, the box when this window has its own link to
+  it, else this window's own server, which forwards a write to the box. A member with no row there is asked on the
+  first computer in reach that has one. Every write answers the part as the computer now holds it, which replaces
+  that part alone on the page.
+- **A line** is a row that opens its dialog (`LineDialog.tsx`): its words, where it is read, and by whom (masters and
+  threads, or masters). Under a line the row says only what differs: "Masters only", and the thread it was kept from.
+  The row's menu has Edit…, Move up, Move down, Move to another part and Remove. A move between parts writes the part
+  it goes to first, then the part it left. Remove is at once, with Undo on its toast. A new line is added by the
+  computer (`playbook.addLine`); an edit, a move and a reorder write the part whole (`playbook.set`). A refusal is
+  said under the part, or in the dialog, in the computer's words.
+- **Lowest effort** is the page's one setting, read from everywhere's part: Off, Medium, High, Extra high.
+- **A new master reads** (`carryOf`): one row per workspace part, with its lines and the bytes of the block against
+  the 2,048 share; a press shows the block itself, as `masterPlaybookBlock` makes it. Past the share a line in the
+  list says where the cut falls ("A new master reads the lines below as a count"), so he orders what is always read.
+- **Noticed here** and **Before here** come through one file, `learnedPort.ts`, from the same computer. Before here
+  is `playbook.facts` by the workspace's key (`code:<linkId>`, `job:<sector>`; the page has no master's thread to
+  name): the facts as the sentences a master reads, never the Now lines, with how many days and which computer.
+  Noticed here is "Suggestions from past work" below: `playbook.suggestions.list` for each part the home computer
+  holds (`offeredParts`, ways.ts), each line with its evidence's words and, where the workspace has several parts,
+  the part it is for. Add is `playbook.suggestions.accept` and Dismiss `.dismiss`, by the preview's id, for that
+  part alone: a part kept on another computer is offered nothing here, and no offered line is put in Everywhere.
+  A window that may not press asks for no offer.
+- **A window that may not write** (`capsMay` on `playbook.set`) reads the page alone: no menu, no Add…, the setting as
+  a word.
+- At 1,200px of window and wider the three learned sections sit in a 320px column beside the list; under it they
+  follow the list.
 
 ## Lowest effort
 
@@ -208,7 +250,7 @@ batch reads the same table; this is its one writer.
   sentences and 1,280 bytes (`firstMessage.playbookFacts`), whole sentences dropped from the end; `''` for a workspace
   with no past batches. Only a top master. The "Now" line (limits and computers now) is the caller's to give
   (`factsFor`'s `now`); none is given yet.
-- **A card reads them** with `playbook.facts { sessionId }` (`read`): every fact of that master's workspace on this
+- **A card reads them** with `playbook.facts { sessionId }` (`read`), his page with `{ workspaceKey }`: every fact of that master's workspace on this
   computer.
 - Rows stay on the computer that ran the thread: a master on the box reads the box's. Sending other computers' rows
   to the box is slice 9.

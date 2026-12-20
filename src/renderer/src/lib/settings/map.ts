@@ -17,7 +17,7 @@ const [MAC_COMMAND] = keyCaps("mod", true);
  */
 
 /** The page a row is on: a fixed page, any other computer's page, any job's or any code workspace's. */
-export type SettingNeed = "desktop" | "mac" | "work" | "workHere" | "workMany" | "placesDiffer" | "reviewsDiffer";
+export type SettingNeed = "desktop" | "mac" | "work" | "workHere" | "workMany" | "placesDiffer" | "reviewsDiffer" | "oneDocket";
 
 export type SettingPage = StaticSettingsSectionId | "computer:*" | "job" | "workspace";
 
@@ -193,6 +193,8 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("plans.effort", "defaults", "Builds from plans", "Build effort", "every", "box", ["Thread defaults › Plans › Build reasoning"]),
   e("plans.context", "defaults", "Builds from plans", "Build context", "every", "box", ["Thread defaults › Plans › Build context"]),
   e("defaults.reportTo", "defaults", "Report to Docket", "Master", "every", "box", [], "open"),
+  // His playbook page is One Docket's (oneDocket/features/playbook): the row opens it, and is drawn in that layout alone.
+  ...(layoutAvailable ? [e("defaults.ways", "defaults", "Masters", "Your ways", "every", "box", [], "open")] : []),
   e("defaults.computerOrder", "defaults", "Computers", "Order of computers", "every", "box", [], "open"),
   e("defaults.releaseMac", "defaults", "Computers", "Releases run on", "every", "box"),
 
@@ -398,6 +400,7 @@ const NEEDS: Record<string, readonly SettingNeed[]> = {
   "pc.forget": ["desktop"],
   "pc.devSites": ["desktop"],
   "pc.devSitesOpen": ["desktop"],
+  "defaults.ways": ["oneDocket"],
 };
 for (const entry of SETTINGS_MAP as SettingEntry[]) if (NEEDS[entry.id]) entry.needs = NEEDS[entry.id];
 

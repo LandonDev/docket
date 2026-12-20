@@ -10851,9 +10851,9 @@ export class SessionRegistry {
     return key ? beforeHereFor(key) : ''
   }
 
-  /** Every fact the ledger counts for a master's workspace, for a card beside the run plan's rows. */
-  playbookFacts(sessionId: string): Fact[] {
-    const key = this.awayKey(sessionId)
+  /** Every fact the ledger counts for a workspace, named by a master's thread (a card beside the run plan's rows) or by its key (his page). */
+  playbookFacts(of: { sessionId?: string; workspaceKey?: string }): Fact[] {
+    const key = of.workspaceKey ?? (of.sessionId ? this.awayKey(of.sessionId) : undefined)
     return key ? factsOfWorkspace(key) : []
   }
 

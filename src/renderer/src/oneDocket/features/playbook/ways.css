@@ -1,0 +1,4 @@
+/* The page covers the frame's content rows; what it covers stays mounted, out of sight and out of the tab order. */
+.one-window[data-show-ways] > :is(.app-shell, .one-side, [aria-label="Overview"], .row-start-3) {
+  visibility: hidden;
+}

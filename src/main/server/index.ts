@@ -6994,7 +6994,7 @@ export async function startServer(
             break
           }
           case 'playbook.facts':
-            sendFrame({ id: req.id, ok: true, result: { facts: registry.playbookFacts(req.params.sessionId) } })
+            sendFrame({ id: req.id, ok: true, result: { facts: registry.playbookFacts(req.params) } })
             break
           case 'playbook.suggestions.list':
           case 'playbook.suggestions.accept':

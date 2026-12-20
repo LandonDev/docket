@@ -448,7 +448,7 @@ the set the computer last confirmed on a refusal.
   Sync row (`pc.sync`). several-computers.md "One status a kind" and "Sync options".
 - **AI accounts** (page `accounts`). The Accounts page (`@aliax/pages`, DOCKET's) in its own chunk, changed in nothing,
   and after it, in its column, one open row, "LifeOS, Office and Google sign-ins", to Connections
-  (`AccountsFoot.tsx`), while some computer has Work on.
+  (`AccountsFoot.tsx`), while some computer has Work on. In One Docket a section Masters follows it with one row, Your ways (`Ways.tsx`, `defaults.ways`, need `oneDocket`): it opens his playbook page and holds none of its values (master-playbook.md "His page in the window").
 
 ## The pages: Work
 

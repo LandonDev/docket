@@ -17,6 +17,7 @@ import { ComputerOrderDialog } from "./ComputerOrderDialog";
 import { ManagedLine } from "./parts/ManagedLine";
 import { usePageHome } from "../../lib/settings/pageHome";
 import { ReportToSection } from "./ReportTo";
+import { WaysSection } from "./Ways";
 
 /**
  * New threads: what every new thread starts with, what a finished plan's build does, the master that takes
@@ -42,6 +43,7 @@ export function ThreadDefaultsPage() {
       <ThreadDefaultsEditor workspaceId={null} />
       <PlanSettingsEditor quiet={both} />
       <ReportToSection environmentId={environmentId} />
+      <WaysSection />
       <ComputersSection />
     </>
   );
