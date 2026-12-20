@@ -10,6 +10,8 @@ import { VIDEO_CLOSE, type VideoOpenAnswer, type VideoSizeAnswer } from '@shared
 import type { KeyClient } from '@shared/contract-remote'
 import { guestSizeFor } from '@shared/video/guestSize'
 import { encodeAck, encodeInput, parseFrame } from '@shared/video/nsl1'
+import { windowText } from '@shared/windowProof'
+import { notHisWords } from '../localCaller'
 import type { RunningServer } from '../index'
 import { findChromium } from '../browser/box/chromium'
 import { FakeFeed } from './feed'
@@ -21,6 +23,7 @@ import type { VideoSource } from './rpc'
  * its own socket. A fake feed stands for the source; the contract, `mayWatch`,
  * the ticket and the `/video/<stream>` upgrade are the real ones.
  */
+const WINDOW_SECRET = 'isolated-video-test-window'
 let root: string
 let box: RunningServer
 let desk: RunningServer
@@ -81,8 +84,8 @@ beforeAll(async () => {
   const { startServer } = await import('../index')
   mkdirSync(join(root, 'box'))
   mkdirSync(join(root, 'desk'))
-  box = await startServer(join(root, 'box', 'app.db'), { claimShim: false, remotePort: 0, appPath: root, desktop: false })
-  desk = await startServer(join(root, 'desk', 'app.db'), { claimShim: false, remotePort: 0, appPath: root, desktop: true })
+  box = await startServer(join(root, 'box', 'app.db'), { claimShim: false, remotePort: 0, appPath: root, desktop: false, operator: () => false })
+  desk = await startServer(join(root, 'desk', 'app.db'), { claimShim: false, remotePort: 0, appPath: root, desktop: true, windowSecret: WINDOW_SECRET, operator: () => false })
   box.video.rpc.addSource(testSource(box))
   desk.video.rpc.addSource(testSource(desk))
   box.video.rpc.addSource(sizingSource(box))
@@ -120,7 +123,11 @@ function open(url: string): Promise<Rpc> {
     )
   })
 }
-const local = (server: RunningServer): Promise<Rpc> => open(`ws://127.0.0.1:${server.port}`)
+async function local(server: RunningServer): Promise<Rpc> {
+  const rpc = await open(`ws://127.0.0.1:${server.port}`)
+  if (server === desk) rpc.ws.send(windowText(WINDOW_SECRET))
+  return rpc
+}
 async function keyed(server: RunningServer, caps: Capability[], audience: 'client' | 'mcp' = 'client', client?: KeyClient): Promise<{ rpc: Rpc; keyId: string }> {
   const { token, key } = await server.remoteAuth.createKey({ name: `key-${caps.join('-')}`, audience, caps, createdBy: 'local', ...(client ? { client } : {}) })
   const ticket = await new Promise<string>((resolve, reject) => {
@@ -206,9 +213,9 @@ describe('live video on a host with no desktop, over keys', () => {
     const stream = box.video.relay.open({ thread: 'live', scope: 'watch', holder: { keyId: bot.key.id }, connection: {}, feed: new FakeFeed() })
     const ticket = box.remoteAuth.mintStreamTicket({ stream, scope: 'watch', holder: { keyId: bot.key.id } }).ticket
     await expect(view(box.remote!.port, stream, ticket)).rejects.toThrow('refused 401')
-    // the box's own socket: any process of its user reaches it as admin, so it gets no stream
+    // The box has no window. A bare local socket fails before the stream opens.
     const me = await local(box)
-    expect((await me.request('video.open', ASK)).result).toEqual({ ok: false, reason: 'refused' })
+    expect(await me.request('video.open', ASK)).toMatchObject({ ok: false, error: notHisWords('video.open') })
     me.ws.close()
   })
 
@@ -371,7 +378,7 @@ describe('the JPEG preview of the box’s browser, under the same rule', () => {
     expect(await reader.rpc.request('computer.preview.start', START)).toMatchObject({ ok: false, error: 'forbidden: computer.preview.start needs approve' })
     reader.rpc.ws.close()
     const me = await local(box)
-    expect(await me.request('computer.preview.start', START)).toMatchObject({ ok: false, error: "forbidden: computer.preview.start is not served on this host's own socket" })
+    expect(await me.request('computer.preview.start', START)).toMatchObject({ ok: false, error: notHisWords('computer.preview.start') })
     me.ws.close()
   })
 
