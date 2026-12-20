@@ -374,6 +374,44 @@ describe('the scheduler alone: who goes first', () => {
     expect(started).toEqual(['root'])
   })
 
+  it('short memory with nothing at work: one helper starts at a time, so waiting harnesses never lock their helpers out', async () => {
+    const rows = [row('p1', 1, 'running'), row('root', 2), row('kid-a', 3, 'queued', 'p1'), row('kid-b', 4, 'queued', 'p1')]
+    const { reg, started, lines } = fake(rows, 2)
+    reg.blocked = () => new Set(['p1'])
+    reg.memoryLow = () => true
+    const scheduler = new ThreadScheduler(reg)
+    await scheduler.tick()
+    expect(started).toEqual(['kid-a'])
+    expect(lines.get('root')).toBe('Waiting for memory')
+    // The one started is at work (its start reserved): nothing more until memory clears or it ends.
+    await scheduler.tick()
+    expect(started).toEqual(['kid-a'])
+    // With a thread at work, short memory holds every start, helpers too, as before.
+    rows.push(row('w', 5, 'running'))
+    const again = fake(rows, 2)
+    again.reg.blocked = () => new Set(['p1'])
+    again.reg.memoryLow = () => true
+    await new ThreadScheduler(again.reg).tick()
+    expect(again.started).toEqual([])
+  })
+
+  it('a row that moves from the cap to the waiting room takes its new words at once, not after the place limit', async () => {
+    const rows = [row('p1', 1, 'running'), row('w', 2, 'running'), row('root', 3)]
+    const { reg, lines } = fake(rows, 2)
+    let blocked = new Set<string>()
+    reg.blocked = () => blocked
+    const scheduler = new ThreadScheduler(reg)
+    scheduler.lineGapMs = 60_000
+    await scheduler.tick()
+    expect(lines.get('root')).toBe('2 of 2 running, next in line')
+    // p1 now waits on helpers and w ends: a slot is free, and one waits at a cap of one.
+    rows[1] = row('w', 2, 'idle')
+    reg.cap = () => 1
+    blocked = new Set(['p1'])
+    await scheduler.tick()
+    expect(lines.get('root')).toBe('0 of 1 running, 1 waiting on helpers')
+  })
+
   it('a wait that cannot return holds no place in the waiting room: the root starts at once', async () => {
     const rows = [row('p1', 1, 'running'), row('p2', 2, 'running'), row('root', 3)]
     const { reg, started } = fake(rows, 2)
@@ -665,7 +703,8 @@ describe('on a real registry', () => {
   })
 
   it('a wait whose every child is paused cannot return: it is stuck, and one on a child at work is not', async () => {
-    cap = 1
+    // Room for the paused child's harness and one more helper.
+    cap = 2
     const p = await thread('parent')
     const kid = await thread('helper', { parentId: p })
     registry.setAwaiting(p, [kid], true)
@@ -677,6 +716,13 @@ describe('on a real registry', () => {
     emits.get(kid)!({ type: 'status', status: 'paused' })
     await settle()
     expect([p, kid].map(status)).toEqual(['running', 'paused'])
+    expect(registry.stuckOnHelpers().has(p)).toBe(true)
+    // An `all` wait whose other agents are done and one paused cannot return either; one with every agent done is
+    // not stuck (it returns).
+    const done = await thread('done helper', { parentId: p })
+    idle(done)
+    await settle()
+    registry.setAwaiting(p, [done], true)
     expect(registry.stuckOnHelpers().has(p)).toBe(true)
     // A wait that also names an agent this host does not hold (another host's) may still answer.
     registry.setAwaiting(p, ['env_mac:far-agent'], true)
