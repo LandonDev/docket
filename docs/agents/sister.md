@@ -141,8 +141,10 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
   master's own composer row (`ComposerBar`) and model picker (`ModelPicker`, Claude's tab alone): the same models,
   Effort, Context and Speed rows, and **Follow the master** as a switch in the picker's foot (its `foot` rows); "Answers
   only" with a lock sits in the access picker's seat (`ComposerBar`'s `mode`). A pick shows at once and goes back
-  with the host's reason if refused (features/sister/SisterOptions.tsx). `sister.model` pushes `{ pick, runsOn }` to
-  every socket watching her master, and again when a master she follows changes its model or options.
+  with the host's reason if refused (features/sister/SisterOptions.tsx). `sister.model` pushes `sister.runs`
+  (`{ masterId, pick, runsOn }`, its own name so an older window ignores it) to every socket watching her master, and
+  again when a master she follows changes its model or options; only a master whose view a window read is weighed.
+  Her picker claims no ⌘. (the master's composer owns it).
 - A failure reads in his words. An older Docket that does not know the calls says to update Docket on that computer,
   only for that refusal's exact shape (`olderDocket`: `bad request:` with the issue on the path `["method"]`); any
   other failure is the host's own sentence.
