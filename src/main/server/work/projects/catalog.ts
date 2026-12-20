@@ -27,7 +27,7 @@ export function ensureCatalog(db: DatabaseSync): void {
       retry_key TEXT NOT NULL, repo TEXT, code_link TEXT, owner TEXT
     );
     CREATE TABLE IF NOT EXISTS workspace_project_receipts (
-      id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, retry_key TEXT NOT NULL, owner TEXT
+      id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, retry_key TEXT, owner TEXT
     );
     CREATE TABLE IF NOT EXISTS workspace_project_reviews (
       sector TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(sector, revision)
@@ -89,10 +89,10 @@ export function inventory(db: DatabaseSync, job: Job): Inventory {
 
   const members = db.prepare(`SELECT m.* FROM workspace_project_members m JOIN workspace_projects p
     ON m.project_id=p.id WHERE p.sector=? ORDER BY m.rowid`).all(sector) as { project_id: string; kind: ProjectMember['kind']; ref: string; origins: string | null }[]
-  const saved = db.prepare(`SELECT p.*, w.repo FROM workspace_projects p LEFT JOIN workspace_project_writes w
+  const saved = db.prepare(`SELECT p.*, w.repo, w.code_link FROM workspace_projects p LEFT JOIN workspace_project_writes w
     ON w.id=p.id WHERE p.sector=? ORDER BY p.rowid`).all(sector) as {
     id: string; name: string; lifeos_project_id: string | null; home_link_id: string | null; branch: string | null
-    state: WorkspaceProject['state']; steps: string; rules: string; updated_at: number; repo: string | null
+    state: WorkspaceProject['state']; steps: string; rules: string; updated_at: number; repo: string | null; code_link: string | null
   }[]
   const projects = saved.map((p): WorkspaceProject => {
     const project: WorkspaceProject = {
@@ -106,7 +106,13 @@ export function inventory(db: DatabaseSync, job: Job): Inventory {
       })
     }
     if (!p.lifeos_project_id && p.state === 'active') project.pending.push('lifeos')
-    if (p.repo) project.pending.push('repo')
+    if (p.repo) {
+      project.pending.push('repo')
+      // The checkout can finish after our wait. Its reserved link already
+      // belongs here, so a concurrent review cannot draft a second group.
+      const ready = rows.find(m => m.kind === 'code' && m.ref === p.code_link && m.homeLinkId === project.homeLinkId)
+      if (ready && !project.members.some(m => m.kind === 'code' && m.ref === ready.ref)) project.members.push(ready)
+    }
     project.threads = count(project)
     return project
   })

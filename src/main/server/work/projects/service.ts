@@ -82,8 +82,9 @@ export class WorkspaceProjects {
       if (!next || next.state === 'archived') {
         // Keep the request identity, never an executable job. A late replay
         // must not resurrect an archived or merged project.
-        this.db.prepare(`INSERT OR IGNORE INTO workspace_project_receipts
-          SELECT id,fingerprint,retry_key,owner FROM workspace_project_writes WHERE id=?`).run(old.id)
+        this.db.prepare(`INSERT OR REPLACE INTO workspace_project_receipts
+          SELECT id,fingerprint,CASE WHEN ? THEN retry_key END,owner FROM workspace_project_writes WHERE id=?`)
+          .run(+old.pending.includes('lifeos'), old.id)
         this.db.prepare('DELETE FROM workspace_project_writes WHERE id=?').run(old.id)
       }
       if (next) continue
@@ -114,7 +115,13 @@ export class WorkspaceProjects {
           this.db.prepare('INSERT INTO workspace_project_reviews VALUES (?,?)').run(job.sector, revision)
         })
       }
-      for (const id of newWrites) await this.finish(job, id)
+      // A stalled service must not charge the same wait for every row.
+      // All remaining writes are durable and the regular retry picks them up.
+      const deadline = Date.now() + 3000
+      for (const id of newWrites) {
+        if (Date.now() >= deadline) break
+        await this.finish(job, id)
+      }
       return this.read(job)
     })
   }
@@ -171,63 +178,71 @@ export class WorkspaceProjects {
   }
 
   private async finish(job: Job, only: string): Promise<void> {
-    const writes = this.db.prepare(`SELECT w.* FROM workspace_project_writes w JOIN workspace_projects p ON p.id=w.id
-      WHERE w.workspace_id=? AND p.sector=? AND w.id=? AND (w.repo IS NOT NULL OR p.lifeos_project_id IS NULL)`).all(job.workspaceId, job.sector, only) as Write[]
-    for (const w of writes) {
+    const w = this.db.prepare(`SELECT w.* FROM workspace_project_writes w JOIN workspace_projects p ON p.id=w.id
+      WHERE w.workspace_id=? AND p.sector=? AND w.id=? AND (w.repo IS NOT NULL OR p.lifeos_project_id IS NULL)`).get(job.workspaceId, job.sector, only) as Write | undefined
+    if (!w) return
+    await this.confirm(job)
+    const p = inventory(this.db, job).projects.find(row => row.id === w.id)
+    if (!p) return
+    const account = this.ports.account()
+    if (w.owner && account && account !== w.owner) return
+    if (!p.lifeosProjectId && account) {
+      if (!w.owner) this.db.prepare('UPDATE workspace_project_writes SET owner=? WHERE id=?').run(account, p.id)
+      let lifeId: string | null | undefined
+      try { lifeId = await bounded(this.ports.add(job, p.name, w.retry_key)) }
+      catch { /* Even a lost response is retried with this same key. */ }
       await this.confirm(job)
-      const p = inventory(this.db, job).projects.find(row => row.id === w.id)
-      if (!p) continue
-      const account = this.ports.account()
-      if (w.owner && account && account !== w.owner) continue
-      if (!p.lifeosProjectId && account) {
-        if (!w.owner) this.db.prepare('UPDATE workspace_project_writes SET owner=? WHERE id=?').run(account, p.id)
-        let lifeId: string | null | undefined
-        try { lifeId = await bounded(this.ports.add(job, p.name, w.retry_key)) }
-        catch { /* Even a lost response is retried with this same key. */ }
-        await this.confirm(job)
-        if (lifeId && this.ports.account() === account) {
-          // Store the code row's stamp in the same transaction as the retry
-          // receipt. If the repo was unlinked, keep the write pending.
-          const code = w.code_link && !w.repo
-            ? inventory(this.db, job).rows.find(m => m.kind === 'code' && m.ref === w.code_link)
-            : undefined
-          if (w.code_link && !w.repo && !code?.rowId) continue
-          p.lifeosProjectId = lifeId
-          p.members.push(emptyMember('lifeos', lifeId, p.name))
-          atomic(this.db, () => {
-            if (code?.rowId) this.ports.file(code.rowId, lifeId)
-            saveProject(this.db, job.sector, p)
-          })
-        }
+      if (lifeId && this.ports.account() === account) {
+        // Store the code row's stamp in the same transaction as the retry
+        // receipt. If the repo was unlinked, keep the write pending.
+        const code = w.code_link && !w.repo
+          ? inventory(this.db, job).rows.find(m => m.kind === 'code' && m.ref === w.code_link)
+          : undefined
+        if (w.code_link && !w.repo && !code?.rowId) return
+        // An intervening Apply may have put a newly visible mirror in
+        // Earlier. Only a keyed reply can now bind it to this project.
+        const holder = inventory(this.db, job).projects.find(other =>
+          other.members.some(m => m.kind === 'lifeos' && m.ref === lifeId))
+        if (holder && (holder.state !== 'earlier' || holder.members.length !== 1)) return
+        p.lifeosProjectId = lifeId
+        p.members.push(emptyMember('lifeos', lifeId, p.name))
+        atomic(this.db, () => {
+          if (holder) {
+            this.db.prepare('DELETE FROM workspace_project_members WHERE project_id=?').run(holder.id)
+            this.db.prepare('DELETE FROM workspace_projects WHERE id=? AND sector=?').run(holder.id, job.sector)
+          }
+          if (code?.rowId) this.ports.file(code.rowId, lifeId)
+          saveProject(this.db, job.sector, p)
+        })
       }
-      if (!w.code_link || !w.repo) continue
-      const current = inventory(this.db, job)
-      const repo = current.repos.find(r => r.homeLinkId === p.homeLinkId)
-      if (!repo?.workspaceId) continue
-      // The registry may already have inserted the row before a crash.
-      let member = current.rows.find(m => m.kind === 'code' && m.ref === w.code_link)
-      if (!member) {
-        try {
-          // A slow checkout may still finish after the wait. Join it on retry.
-          const link = w.code_link
-          const checkout = this.checkouts.get(link) ??
-            this.ports.code(repo.workspaceId, p.name, JSON.parse(w.repo), link, p.lifeosProjectId)
-              .finally(() => this.checkouts.delete(link))
-          this.checkouts.set(link, checkout)
-          if (!await bounded(checkout)) continue
-        } catch { continue }
-        await this.confirm(job)
-        member = inventory(this.db, job).rows.find(m => m.kind === 'code' && m.ref === w.code_link)
-      }
-      if (!member?.rowId || member.homeLinkId !== repo.homeLinkId) continue
-      const rowId = member.rowId
-      if (!p.members.some(m => m.kind === 'code' && m.ref === w.code_link)) p.members.push(member)
-      p.branch = member.branch
-      atomic(this.db, () => {
-        if (p.lifeosProjectId) this.ports.file(rowId, p.lifeosProjectId)
-        saveProject(this.db, job.sector, p)
-        this.db.prepare('UPDATE workspace_project_writes SET repo=NULL WHERE id=?').run(p.id)
-      })
     }
+    if (!w.code_link || !w.repo) return
+    const current = inventory(this.db, job)
+    const repo = current.repos.find(r => r.homeLinkId === p.homeLinkId)
+    if (!repo?.workspaceId) return
+    // The registry may already have inserted the row before a crash.
+    let member = current.rows.find(m => m.kind === 'code' && m.ref === w.code_link)
+    if (!member) {
+      try {
+        // A slow checkout may still finish after the wait. Join it on retry.
+        const link = w.code_link
+        const checkout = this.checkouts.get(link) ??
+          this.ports.code(repo.workspaceId, p.name, JSON.parse(w.repo), link, p.lifeosProjectId)
+            .finally(() => this.checkouts.delete(link))
+        this.checkouts.set(link, checkout)
+        if (!await bounded(checkout)) return
+      } catch { return }
+      await this.confirm(job)
+      member = inventory(this.db, job).rows.find(m => m.kind === 'code' && m.ref === w.code_link)
+    }
+    if (!member?.rowId || member.homeLinkId !== repo.homeLinkId) return
+    const rowId = member.rowId
+    if (!p.members.some(m => m.kind === 'code' && m.ref === w.code_link)) p.members.push(member)
+    p.branch = member.branch
+    atomic(this.db, () => {
+      if (p.lifeosProjectId) this.ports.file(rowId, p.lifeosProjectId)
+      saveProject(this.db, job.sector, p)
+      this.db.prepare('UPDATE workspace_project_writes SET repo=NULL WHERE id=?').run(p.id)
+    })
   }
 }
