@@ -5,7 +5,7 @@ import type { OutboxItem } from '@shared/contract-work-outbox'
 import { errorText, needsHim, WORK_HOME, workspaceKindOf, type ActKind, type HeldItem, type LifeosOrigin } from '@shared/work'
 import { errorResult } from '../../addons/downstream'
 import { fencedSession } from '@shared/work/ids'
-import { LINKED_SCOPE, visibleAddons, workspaceIdOf } from '../../addons/scope'
+import { LINKED_SCOPE, visibleAddons, workspaceIdOf, WORK_UNSCOPED } from '../../addons/scope'
 import { configureLifeosRow, specDigest } from '../../addonStore'
 import { configureComputerHold, heldComputer, HELD_STALE, type HeldComputerCall } from '../../computer/run'
 import type { ComputerToolOutcome } from '../../computer/result'
@@ -185,6 +185,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       const session = rowOf(deps.registry, sessionId)
       if (!session) throw new Error('Cannot verify this thread for an add-on call.')
       const scope = workspaceIdOf(deps.registry, session)
+      if (scope === WORK_UNSCOPED) throw new Error('Cannot verify this workspace.')
       if (!work && !fencedSession(session) && !(scope && (isWorkScope(scope) || scope.startsWith(LINKED_SCOPE)))) return
       if (session.agentType === 'reviewer') throw new Error('Reviewers cannot use workspace grants.')
       const id = scope?.startsWith(LINKED_SCOPE) ? scope.slice(LINKED_SCOPE.length) : scope

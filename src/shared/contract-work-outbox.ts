@@ -149,7 +149,10 @@ const jobServer = z.object({ workspaceId: z.string().min(1), addonId: z.string()
 export interface WorkspaceServer extends Omit<ToolRulesCard, 'tools'> {
   enabled: boolean
   granted: boolean
-  tools: ToolRuleRow[]
+  state: import('./contract-addons').AddonState
+  waiting: number
+  sharedWith: string[]
+  tools: (ToolRuleRow & { effective: 'runs' | 'held' | 'off' })[]
 }
 export interface ToolProposal {
   tool: string

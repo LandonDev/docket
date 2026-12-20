@@ -38,6 +38,7 @@ it('runs reads, holds writes for one press even under Away and refuses Off on bo
   await call(id, 'echo')
   expect(await call(id, 'whoami')).toMatchObject({ isError: true })
   expect(rig.downstream.map((d) => d.tool)).toEqual(['read'])
+  expect((await list()).servers[0]).toMatchObject({ waiting: 1, state: 'ready' })
   const [item] = await rig.waiting()
   expect(item).toMatchObject({ state: 'held', pressOnly: true })
   expect(await rig.rpc('work.outbox.send', { ref: item.ref })).toMatchObject({ state: 'sent' })
@@ -177,7 +178,9 @@ it.each(['off', 'held', 'runs'] as const)('cannot replace %s with a server’s n
   expect(rig.downstream).toEqual([])
   if (rule === 'off') expect(result).toMatchObject({ isError: true })
   expect(await rig.waiting()).toHaveLength(rule === 'off' ? 0 : 1)
-  expect((await list()).servers[0].tools.find(t => t.tool === 'echo')?.changed).toBe(true)
+  expect((await list()).servers[0].tools.find(t => t.tool === 'echo')).toMatchObject({
+    changed: true, effective: rule === 'off' ? 'off' : 'held'
+  })
 })
 
 it('voids a grant when the key changes and never revives it by restoring the old value', async () => {
@@ -201,4 +204,14 @@ it('rejects a stdio proxy using a personal LifeOS credential even under another 
   }))
   await expect(grant(alias.id)).rejects.toThrow('cannot be granted')
   expect((await list()).servers).toEqual([])
+})
+
+it('names other jobs sharing the rules and reports a failed host without its private errors', async () => {
+  const { id } = await rig.addon('tracker', null)
+  rig.workspace('other', { name: 'Other job', kind: 'work', sector: 'cosmic' })
+  await rig.rpc('work.addons.grant', { workspaceId: 'other', addonId: id })
+  rig.addons.setStatus(id, { state: 'failed', tools: 0, at: 1, detail: 'private' })
+  const answer = await list()
+  expect(answer.servers[0]).toMatchObject({ sharedWith: ['Other job'], state: 'failed', waiting: 0 })
+  expect(JSON.stringify(answer)).not.toContain('private')
 })

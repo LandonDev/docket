@@ -149,6 +149,10 @@ beforeAll(async () => {
 
   const before = firstGrant(false)
   const granted = firstGrant(true)
+  const combined = firstGrant(true, true)
+  expect(combined.deferred).toBe(165)
+  expect(combined.bridge).toBe(granted.bridge)
+  measured.set('grant.bytesPerName', Math.ceil(combined.claudeNames / combined.deferred))
   expect([before.deferred, granted.deferred]).toEqual([0, 140])
   measured.set('grant.claudeNames', granted.claudeNames)
   measured.set('grant.bridge', Math.max(granted.bridge - before.bridge, granted.master - before.master))
