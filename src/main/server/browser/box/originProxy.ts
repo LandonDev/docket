@@ -5,10 +5,17 @@ import type { TempCodeOrigins } from '../../remote/tempcodeOrigins'
 
 /** Chromium sends HTTP, HTTPS and WebSocket connections through this local SOCKS5 proxy. */
 export async function startOriginProxy(
-  origins: () => TempCodeOrigins,
+  readOrigins: () => TempCodeOrigins,
   refused: () => void,
-  grant?: PreviewGrant
+  grant?: PreviewGrant,
+  resolve = (host: string) => lookup(host, { all: true })
 ): Promise<{ port: number; refresh(): void; close(): void }> {
+  // Keep the launch addresses denied across interface churn. Re-read before each dial and first byte.
+  const initial = readOrigins().lanAddresses
+  const origins = (): TempCodeOrigins => {
+    const current = readOrigins()
+    return { ...current, lanAddresses: [...new Set([...initial, ...current.lanAddresses])] }
+  }
   const sockets = new Set<Socket>()
   const openRoutes = new Map<Socket, { hosts: string[]; port: number }>()
   const track = (socket: Socket): void => {
@@ -74,7 +81,7 @@ export async function startOriginProxy(
       if (denied(host, port, origins(), grant)) return reject()
       const addresses = isIP(host)
         ? [host]
-        : (await lookup(host, { all: true })).map((row) => row.address)
+        : (await resolve(host)).map((row) => row.address)
       if (grant && !(await grant.verify())) return reject()
       const current = origins()
       if (!addresses.length || [host, ...addresses].some((address) => denied(address, port, current, grant))) return reject()
@@ -101,7 +108,9 @@ export async function startOriginProxy(
       upstream.once('connect', () => {
         // A listener can change while connect is in flight. Check again before passing the first byte.
         void (async () => {
-          if ((grant && !(await grant.verify())) || denied(upstream.remoteAddress ?? '', port, origins(), grant)) {
+          const valid = !grant || await grant.verify()
+          const live = origins()
+          if (!valid || !upstream.remoteAddress || denied(host, port, live, grant) || denied(upstream.remoteAddress, port, live, grant)) {
             upstream.destroy()
             return reject()
           }

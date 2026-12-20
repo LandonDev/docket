@@ -21,8 +21,14 @@ describe('workspace browser boundaries', () => {
       listWorkspaces: () => [{ id: 'repo', linkId: 'sync', createdAt: 1 }, { id: 'job', kind: 'work', sector: 'lab', createdAt: 2 }],
       getProject: (id: string) => id === 'p' ? { workspaceId: 'repo' } : null
     }
-    expect(browserWorkspace({ projectId: 'p', workspaceId: 'job', linkFrom: { host: 'h', workspaceId: 'job' } }, 'h', store)).toBe('code:sync')
-    expect(browserWorkspace({ workspaceId: 'job' }, 'h', store)).toBe('job:lab')
+    expect(browserWorkspace({ projectId: 'p', workspaceId: 'job', linkFrom: { by: 'owner', host: 'h', workspaceId: 'job' } }, 'h', store)).toBe('code:sync')
+    const project = { projectId: 'p', linkFrom: { by: 'thread' as const, host: 'h', workspaceId: 'job', projectSector: 'lab' } }
+    const fenced = browserWorkspace(project, 'h', store)!
+    expect(fenced).toMatch(/^fenced:/)
+    expect(profileRoot('/dir', fenced)).not.toBe(profileRoot('/dir', 'code:sync'))
+    expect(browserWorkspace({ ...project, linkFrom: { ...project.linkFrom, workspaceId: 'another' } }, 'h', store)).not.toBe(fenced)
+    expect(browserWorkspace({ workspaceId: 'job', scope: 'work' }, 'h', store)).toBe('job:lab')
+    expect(browserWorkspace({ workspaceId: 'job' }, 'h', store)).toBeUndefined()
     expect(browserWorkspace({ projectId: 'gone', workspaceId: 'job' }, 'h', store)).toBeUndefined()
     expect(browserWorkspace({ workspaceId: 'gone' }, 'h', store)).toBeUndefined()
   })
@@ -52,6 +58,39 @@ describe('workspace browser boundaries', () => {
       expect(denied('127.0.0.1', port, origins(), grant)).toBe(false)
       expect(denied('127.0.0.1', port + 1, origins(), grant)).toBe(true)
     }
+  })
+
+  it('blocks all ports on the box’s public interfaces including mapped IPv4, IPv6 and DNS answers', async () => {
+    const local = { ...origins(), lanAddresses: ['203.0.113.7', '2606:4700::7', '127.0.0.1'] }
+    for (const host of ['203.0.113.7', '::ffff:203.0.113.7', '::FFFF:CB00:7107', '2606:4700:0:0:0:0:0:7']) {
+      expect(denied(host, 3091, local)).toBe(true)
+    }
+    expect(denied('93.184.216.34', 443, local)).toBe(false)
+    const grant = { port: { host: '127.0.0.1' as const, key: 'dev', port: 3091, sessionId: 'root' }, current: () => true, verify: async () => true }
+    expect(denied('127.0.0.1', 3091, local, grant)).toBe(false)
+    expect(denied('203.0.113.7', 3091, local, grant)).toBe(true)
+    let addresses = ['203.0.113.7']
+    const proxy = await startOriginProxy(() => ({ ...origins(), lanAddresses: addresses }), () => {}, undefined, async (host) => {
+      if (host === 'box.example.org') return [{ address: '203.0.113.7', family: 4 }]
+      addresses = ['203.0.113.8']
+      return [{ address: '203.0.113.8', family: 4 }]
+    })
+    const refused = async (destination: number[]) => {
+      const socket = createConnection(proxy.port, '127.0.0.1')
+      try {
+        socket.write(Buffer.from([5, 1, 0, 5, 1, 0, ...destination, 12, 19]))
+        const reply: Buffer[] = []
+        for await (const chunk of socket) reply.push(chunk)
+        expect(Buffer.concat(reply)[3]).toBe(2)
+      } finally { socket.destroy() }
+    }
+    try {
+      for (const name of ['box.example.org', 'new.example.org']) {
+        await refused([3, name.length, ...Buffer.from(name)])
+      }
+      await refused([1, 203, 0, 113, 7])
+      await refused([4, ...Array(10).fill(0), 255, 255, 203, 0, 113, 7])
+    } finally { proxy.close() }
   })
 
   it('checks the live app-tools port even if the ledger were to offer it, and cuts a connection when a port becomes private', async () => {
@@ -151,7 +190,9 @@ describe('workspace browser boundaries', () => {
       expect(a.scope.belongs('a')).toBe(false)
       await spaces.get('c').browser.endpoint()
       await expect(spaces.get('d').browser.endpoint()).rejects.toThrow(/Three/)
-      await expect(carrier.browser.endpoint()).rejects.toThrow(/Three/)
+      await carrier.browser.endpoint()
+      expect(carrier.browser.running).toBe(true)
+      await expect(spaces.get('d').browser.endpoint()).rejects.toThrow(/Three/)
       await a.browser.stop()
       await spaces.get('d').browser.endpoint()
     } finally {

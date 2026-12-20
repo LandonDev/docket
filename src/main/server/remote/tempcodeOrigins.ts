@@ -12,7 +12,7 @@ export interface TempCodeOrigins extends BrowserEndpoints {
   linkedEndpoints?: readonly BrowserEndpoints[]
 }
 
-function address(host: string): string {
+export function address(host: string): string {
   let bare = host
     .replace(/^\[|\]$/g, '')
     .replace(/\.$/, '')
@@ -104,7 +104,8 @@ export function isTempCodeBrowserHost(
 export function readLocalTempCodeOrigins(
   store: Pick<EnvironmentsStore, 'getSetting'>,
   listenerPort: number | null,
-  boundPort?: number
+  boundPort?: number,
+  includeInternal = false
 ): TempCodeOrigins {
   const settings = readRemoteSettings(store)
   const name = hostname()
@@ -120,7 +121,7 @@ export function readLocalTempCodeOrigins(
       name,
       short,
       `${short}.local`,
-      ...Object.values(networkInterfaces()).flatMap((rows) => rows?.filter((row) => !row.internal).map((row) => row.address) ?? [])
+      ...Object.values(networkInterfaces()).flatMap((rows) => rows?.filter((row) => includeInternal || !row.internal).map((row) => row.address) ?? [])
     ],
     tunnelHosts,
     remoteRoutes: publicRoutes
@@ -132,7 +133,8 @@ export function readTempCodeOrigins(
   listenerPort: number | null,
   boundPort?: number
 ): TempCodeOrigins {
-  const local = readLocalTempCodeOrigins(store, listenerPort, boundPort)
+  // Only the box proxy uses this view. Never advertise internal interfaces to peers.
+  const local = readLocalTempCodeOrigins(store, listenerPort, boundPort, true)
   return {
     ...local,
     remoteRoutes: [

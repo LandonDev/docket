@@ -504,6 +504,10 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
   const row = registry?.get(sessionId)
   // Here where computer use runs, else a box thread whose Mac bridge offers it (computer/bridge.ts).
   const desktop = farDesktopOk(sessionId)
+  const box = browserHooks.box
+  const browserEnv = !box?.offered(sessionId) ? {}
+    : !box.viaWork(sessionId) ? { TEMP_CODE_BROWSER_TOKEN: box.tokenFor(sessionId) }
+    : row?.agentType === 'reviewer' ? { TEMP_CODE_BROWSER_REVIEW: '1' } : {}
   // A marked code thread is given no desktop, here or on a Mac (docs/agents/workspace-links.md).
   const computer = markedId(sessionId)
     ? null
@@ -529,7 +533,7 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       ...(addons?.hasAddons(sessionId) ? { TEMP_CODE_ADDONS: '1' } : {}),
       // Work's tools, fixed at spawn like the rest: only a thread whose scope has them carries the token (work/ctx.ts).
       ...workBridgeEnv(sessionId),
-      ...(browserHooks.box?.offered(sessionId) && !browserHooks.box.viaWork(sessionId) ? { TEMP_CODE_BROWSER_TOKEN: browserHooks.box.tokenFor(sessionId) } : {}),
+      ...browserEnv,
       // A Work thread says so to its bridge, which lists less for it (the code tools: merge, plan, batch gate); a marked
       // code thread keeps the code tools but the gate early (docs/agents/workspace-links.md).
       ...workScopeEnv(row),

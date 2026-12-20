@@ -1,6 +1,7 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { z } from 'zod'
 import { computerToolJsonSchema } from '@shared/computer/tools'
-import { projectThread } from '@shared/work/ids'
+import { fencedSession } from '@shared/work/ids'
 import { workText } from '@shared/work'
 import { MacThreadTokens } from '../../macTools'
 import type { WorkTool } from '../../work/modules'
@@ -10,6 +11,9 @@ import type { BoxSpaces } from './spaces'
 import type { BoxPages } from './pages'
 
 type Name = typeof BROWSER_TOOL_NAMES[number]
+
+// Carry the reviewer check through Work without adding an argument a tool caller can supply.
+const reviewAccess = new AsyncLocalStorage<() => boolean>()
 
 function call(pages: BoxPages, thread: string, tool: string, args: unknown, signal?: AbortSignal): Promise<string> {
   if (!BROWSER_TOOL_NAMES.includes(tool as Name)) return Promise.resolve('refused: unknown browser tool')
@@ -23,7 +27,7 @@ function call(pages: BoxPages, thread: string, tool: string, args: unknown, sign
       }
     }
   }
-  return pages.call(thread, tool, parsed.data as Parameters<BoxPages['call']>[2], signal)
+  return pages.call(thread, tool, parsed.data as Parameters<BoxPages['call']>[2], signal, reviewAccess.getStore())
 }
 
 /** The app bridge already transports tool schemas, text and cancellation. Its browser token cannot
@@ -31,26 +35,67 @@ function call(pages: BoxPages, thread: string, tool: string, args: unknown, sign
 export function installBoxTools(spaces: BoxSpaces, pages: BoxPages): void {
   const tokens = new MacThreadTokens(null, 'browser')
   const meta = (id: string) => spaces.wiring.registry.get(id)
+  const review = (id: string) => {
+    const row = meta(id)
+    if (row?.agentType !== 'reviewer') return false
+    const root = meta(spaces.wiring.registry.rootSessionOf(id))
+    return fencedSession(row) || (!!root && fencedSession(root))
+  }
   const viaWork = (id: string) => {
     const row = meta(id)
-    return !!row && row.agentType !== 'reviewer' && (row.scope === 'work' || projectThread(row))
+    return !!row && (review(id) || fencedSession(row))
+  }
+  const workCaller = (id: string) => {
+    const row = meta(id)
+    if (!row || !spaces.key(id)) return null
+    if (!review(id)) return row
+    const root = meta(spaces.wiring.registry.rootSessionOf(id))
+    if (!root || root.id === id || root.archived || root.agentType === 'reviewer' || !viaWork(root.id)) return null
+    return root
   }
   const offered = (id: string) => {
-    const row = meta(id)
-    if (!row || row.archived) return false
-    return !viaWork(id) || !!spaces.wiring.workTools?.()?.of(row)?.tools.some((t) => t.name === 'browser_open')
+    const row = workCaller(id)
+    if (!row) return false
+    if (!viaWork(id)) return true
+    const mount = spaces.wiring.workTools?.()
+    const tools = mount?.of(row)?.tools
+    const has = (name: Name) => !!tools?.some((t) => t.name === name) && !mount?.refusal?.(row.id, name)
+    return has('browser_open') && (!review(id) || has('browser_read'))
   }
   browserHooks.box = {
     offered, viaWork,
-    tokenFor: (id) => tokens.tokenFor(id),
-    check: (id, token) => tokens.check(id, token),
-    list: (id) => BROWSER_TOOL_NAMES.filter((name) => name !== 'browser_act' || meta(id)?.agentType !== 'reviewer').map((name) => ({
-      name, description: BOX_DESCRIPTIONS[name], inputSchema: computerToolJsonSchema(z.object(BOX_SHAPES[name]))
-    })),
+    tokenFor(id) {
+      if (viaWork(id) || !offered(id)) throw new Error('No direct browser token for this thread.')
+      return tokens.tokenFor(id)
+    },
+    check(id, token) {
+      if (review(id)) return !!spaces.wiring.reviewCaller?.(id, token)
+      return !viaWork(id) && tokens.check(id, token)
+    },
+    list(id) {
+      if (!offered(id)) return []
+      const readOnly = review(id)
+      return BROWSER_TOOL_NAMES.filter((name) => readOnly
+        ? name === 'browser_read' || name === 'browser_pages'
+        : name !== 'browser_act' || meta(id)?.agentType !== 'reviewer').map((name) => ({
+        name, description: readOnly && name === 'browser_pages' ? 'List the pages your root already has open.' : BOX_DESCRIPTIONS[name],
+        inputSchema: computerToolJsonSchema(z.object(readOnly && name === 'browser_pages' ? {} : BOX_SHAPES[name]))
+      }))
+    },
     async call(id, name, args, signal) {
-      if (!offered(id) || !BROWSER_TOOL_NAMES.includes(name as Name)) return 'refused: browser access changed'
+      const caller = workCaller(id)
+      if (!caller || !offered(id) || !BROWSER_TOOL_NAMES.includes(name as Name)) return 'refused: browser access changed'
       if (!viaWork(id)) return call(pages, id, name, args, signal)
-      const result = await spaces.wiring.workTools?.()?.call(meta(id)!, name, args, signal ?? new AbortController().signal)
+      if (review(id)) {
+        // Validate before calling as the root. In particular, browser_pages must never carry close.
+        if (name !== 'browser_read' && name !== 'browser_pages') return 'refused: a Work reviewer only reads open pages'
+        const input = z.object(name === 'browser_read' ? BOX_SHAPES.browser_read : {}).strict().safeParse(args)
+        if (!input.success) return 'refused: a Work reviewer only reads open pages'
+        args = input.data
+      }
+      const invoke = () => spaces.wiring.workTools?.()?.call(caller, name, args, signal ?? new AbortController().signal)
+      const stillAllowed = () => review(id) && spaces.wiring.registry.rootSessionOf(id) === caller.id && offered(id)
+      const result = await (review(id) ? reviewAccess.run(stillAllowed, invoke) : invoke())
       if (!result) return 'refused: Work is unavailable'
       const text = result.content.map((p) => p.type === 'text' ? p.text : '').join('\n')
       return result.isError && !text.startsWith('refused:') ? 'refused: ' + text : text

@@ -51,7 +51,7 @@ it.each(['headless', 'headed'] as const)(
     const site = await serveTestSite({ '/': '<title>Ordinary site</title><h1>Ordinary site</h1>' })
     const origins: TempCodeOrigins = {
       listenerPorts: [],
-      lanAddresses: ['127.0.0.1'],
+      lanAddresses: [],
       remoteRoutes: [linked.url]
     }
     // This test isolates the dynamic Docket listener rule. Its public site stand-ins are all on loopback.

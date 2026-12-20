@@ -279,6 +279,8 @@ function failing(why: string): never {
 export interface WorkToolMount {
   /** The thread's Work tools and scope, or null while Work is off or the thread has no grant. */
   of(session: Pick<SessionMeta, 'id' | 'scope'>): { scope: WorkScope; tools: WorkTool[] } | null
+  /** Check the live narrowing rule before lending a root's read access to a reviewer. */
+  refusal?(sessionId: string, name: string): string | null
   /** The same tools as the bridge lists them. */
   listing(session: Pick<SessionMeta, 'id' | 'scope'>): WorkToolListing[]
   /** Runs one tool for the thread. Arguments that do not fit its input, and a Work thread's call of a tool it does not have, come back as the tool's error in words (inputWords.ts), never a throw. The tool's signal aborts on the caller's `signal` or when Work turns off. */
@@ -514,7 +516,10 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     if (!parsed.success) return { content: [{ type: 'text', text: inputProblemWords(toolName, tool.input, args, parsed.error.issues) }], isError: true }
     return tool.run(parsed.data, linkToolCtx({ ...ctx, scope, sessionId, signal: AbortSignal.any([signal, period.signal]) }, scope))
   })
+  const refusalFor = (sessionId: string, tool: string) =>
+    callRefusalOf(sound, ctx, { sessionId, via: 'work', server: WORK_TOOL_SERVER, tool })
   const tools: WorkToolMount = {
+    refusal: refusalFor,
     of(session) {
       if (!settings.enabled()) return null
       // Always read the stored mark. After unlink, never fall back to reads of the repo's other jobs.
@@ -550,7 +555,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
         return { content: [{ type: 'text', text: words }], isError: true }
       }
       // A pillar may narrow one thread (a mail chat): asked before the arguments are read, whichever harness called.
-      const refusal = callRefusalOf(sound, ctx, { sessionId: session.id, via: 'work', server: WORK_TOOL_SERVER, tool: name })
+      const refusal = refusalFor(session.id, name)
       if (refusal) return { content: [{ type: 'text', text: refusal }], isError: true }
       const parsed = tool.input.safeParse(args ?? {})
       if (!parsed.success) return { content: [{ type: 'text', text: zoneWords(Date.now())(inputProblemWords(name, tool.input, args ?? {}, parsed.error.issues)) }], isError: true }
