@@ -516,7 +516,7 @@ describe('the host answers for an away person, in a Work thread', () => {
     await expect(ctx(id).requestApproval({ toolName: 'mcp__app__computer_act', input: {}, title: 'Type into a password field', awayDenies: true })).resolves.toBe(false)
   })
 
-  it('at the flip to away, denies an addon_add card that was already waiting, and a code thread\'s is allowed as before', async () => {
+  it('denies waiting addon_add cards in both code and Work when Away starts', async () => {
     const work = await startWorkThread()
     const code = await startThread()
     running(work)
@@ -527,9 +527,11 @@ describe('the host answers for an away person, in a Work thread', () => {
     away.enabled = true
     registry.awayChanged(BOTH)
     await expect(fromWork).resolves.toBe(false)
-    await expect(fromCode).resolves.toBe(true)
+    await expect(fromCode).resolves.toBe(false)
     expect(noticeKinds(work)).toEqual(['approval'])
-    expect(noticeKinds(code)).toEqual(['allowed'])
+    expect(noticeKinds(code)).toEqual(['approval'])
+    for (const toolName of ['addon_add', 'addon_remove', 'addon_key', 'addon_edit', 'mcp__app__addon_sign_in'])
+      await expect(ctx(code).requestApproval({ toolName, title: toolName, input: {} })).resolves.toBe(false)
   })
 
   it('while he is here, asks the card as for any thread', async () => {
@@ -929,14 +931,22 @@ describe('Full access decides as Away does, with Away off', () => {
     })
   }
 
-  it('allows a requestApproval card at once (computer confirm, Run now, add-on, skill), quietly', async () => {
+  it('allows a requestApproval card at once (computer confirm, Run now, skill), quietly', async () => {
     const id = await startWith('auto')
     await expect(ctx(id).requestApproval({ toolName: 'mcp__app__computer_act', input: {}, title: 'Click Delete?' })).resolves.toBe(true)
     await expect(ctx(id).requestApproval({ toolName: 'mcp__app__computer_act', input: {}, title: 'Use the pointer?', choices: 'run-skip' })).resolves.toBe(true)
-    await expect(ctx(id).requestApproval({ toolName: 'addon_add', input: {}, title: 'Add the add-on github' })).resolves.toBe(true)
     await expect(ctx(id).requestApproval({ toolName: 'mcp__app__skill_write', input: {}, title: 'Write the skill x' })).resolves.toBe(true)
     expect(rows(id).some((e) => e.type === 'approval-request' || e.type === 'notice')).toBe(false)
     expect(away.count).not.toHaveBeenCalled()
+  })
+
+  it('Full access leaves a code thread’s add-on card for the owner', async () => {
+    const id = await startWith('auto')
+    const answer = ctx(id).requestApproval({ requestId: 'add', toolName: 'addon_add', input: {}, title: 'Add the server' })
+    await flush()
+    expect(cards(id)).toBe(1)
+    await registry.approve(id, 'add', false)
+    await expect(answer).resolves.toBe(false)
   })
 
   it('still asks him a money act (awayDenies), as a card, never a silent deny', async () => {

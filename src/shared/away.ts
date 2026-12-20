@@ -128,7 +128,7 @@ export const decidedTotal = (decided: AwayDecided): number =>
 /** Flagged computer acts Away still denies: they spend money. Everything else that would ask the person is allowed while away, in a code thread. */
 export const AWAY_DENIED_KINDS = ['pay', 'subscribe'] as const
 
-/** Tool cards Away never answers for a Work thread: each changes which servers a thread can reach, or what they may do, which only the owner decides. */
+/** Tool cards Away refuses in every thread: each changes which servers a thread can reach, or what they may do, which only the owner decides. */
 export const AWAY_WORK_DENIED_TOOLS = ['addon_add', 'addon_remove', 'addon_edit', 'addon_sign_in', 'addon_key'] as const
 
 /** What Away does with something that would ask the person: allow it, deny it, or hold it for the owner's press. */
@@ -153,8 +153,8 @@ const bare = (tool: string): string => tool.replace(/^mcp__app__/, '')
 /**
  * Away's answer, by the scope of the thread that asks (`sessions.scope`).
  *
- * A code thread, as before Work: every card is allowed but a computer act
- * the model flagged `pay` or `subscribe`.
+ * Every thread needs a person to manage servers. Code also refuses
+ * computer acts the model flagged `pay` or `subscribe`.
  *
  * A Work thread decides and carries on, and nothing it does leaves: a
  * computer act the host reads as outward, or the model flagged at all, is
@@ -165,8 +165,8 @@ const bare = (tool: string): string => tool.replace(/^mcp__app__/, '')
  * is a card, so neither is asked here.
  */
 export function awayVerdict(ask: AwayAsk, scope: 'code' | 'work' | null | undefined): AwayVerdict {
-  if (scope !== 'work') return ask.what === 'computer' && (AWAY_DENIED_KINDS as readonly string[]).includes(ask.kind ?? '') ? 'deny' : 'allow'
   if (ask.what === 'tool') return (AWAY_WORK_DENIED_TOOLS as readonly string[]).includes(bare(ask.tool)) ? 'deny' : 'allow'
+  if (scope !== 'work') return (AWAY_DENIED_KINDS as readonly string[]).includes(ask.kind ?? '') ? 'deny' : 'allow'
   if (ask.outward || ask.kind) return 'hold'
   if (ask.password) return 'deny'
   return 'allow'

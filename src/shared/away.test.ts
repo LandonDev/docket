@@ -19,12 +19,12 @@ describe('awayVerdict', () => {
       expect(awayVerdict({ what: 'computer', outward: true }, 'code')).toBe('allow')
     })
 
-    it('allows every tool card, the add-on cards included (the host stands in for the admin)', () => {
-      for (const tool of ['Bash', 'Edit', 'addon_add', 'mcp__app__addon_add', 'addon_remove', 'mcp__app__slack__post_message', 'computer_session'])
+    it('requires the owner for server changes even without a workspace', () => {
+      for (const tool of ['Bash', 'Edit', 'mcp__app__slack__post_message', 'computer_session'])
         expect(awayVerdict({ what: 'tool', tool }, 'code'), tool).toBe('allow')
-      expect(awayVerdict({ what: 'tool', tool: 'addon_add' }, null)).toBe('allow')
-      // A code thread's sign-in goes on under Away; the person's own browser page still waits for them.
-      expect(awayVerdict({ what: 'tool', tool: 'mcp__app__addon_sign_in' }, null)).toBe('allow')
+      for (const tool of ['addon_add', 'mcp__app__addon_remove', 'addon_key', 'addon_edit', 'mcp__app__addon_sign_in'])
+        for (const scope of ['code', null, undefined] as const)
+          expect(awayVerdict({ what: 'tool', tool }, scope)).toBe('deny')
     })
   })
 

@@ -11446,17 +11446,10 @@ export class SessionRegistry {
   }
 
   /**
-   * Whether Away answers a tool's card with Allow, by the scope of the
-   * thread that raised it (@shared/away awayVerdict). A code thread's card
-   * is allowed, as it always was. A Work thread's is too, but for the cards
-   * that change which servers it can reach (`addon_add`, `addon_remove`):
-   * those wait for the owner, so an away agent cannot add a server of its
-   * own choosing. A held act is no card and never comes here: Away does not
-   * release one.
+   * No thread can let Away or Full access approve a server change.
    */
   private awayAllows(sessionId: string, toolName: string): boolean {
-    const row = this.get(sessionId)
-    return awayVerdict({ what: 'tool', tool: toolName }, row && fencedSession(row) ? 'work' : row?.scope) === 'allow'
+    return awayVerdict({ what: 'tool', tool: toolName }, this.get(sessionId)?.scope) === 'allow'
   }
 
   /**

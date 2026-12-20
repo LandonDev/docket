@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { vaultGrantSource } from '../../addons/grants'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { OutboxItem, ToolProposal, WorkspaceServer } from '@shared/contract-work-outbox'
 import { visibleAddons, workspaceIdOf, WORK_UNSCOPED } from '../../addons/scope'
 import { addLink, allLinks, dropLink, ensureLinksRows } from '../links/store'
@@ -21,6 +22,7 @@ beforeEach(async () => {
   cast(rig)
 })
 afterEach(async () => {
+  vi.restoreAllMocks()
   await rig.close()
 })
 
@@ -61,6 +63,8 @@ it('does not offer another sector a server or honor a stale binding or pending c
 it('excludes reviewers even under a granted root and refuses a call with a forged work flag', async () => {
   const { id } = await rig.addon('tracker', null)
   await grant(id)
+  const classic = rig.thread('classic-review', { agentType: 'reviewer', parentId: 't-code' })
+  expect(workspaceIdOf({ get: k => rig.sessions.get(k) ?? null, getProject: () => null }, classic)).toBe('ws-code')
   const reviewer = rig.thread('review', { agentType: 'reviewer', parentId: 't-work' })
   expect(workspaceIdOf({ get: (key) => rig.sessions.get(key) ?? null, getProject: () => null }, reviewer)).toBe(WORK_UNSCOPED)
   expect(await rig.claudeCall('review', id, 'read', {})).toMatchObject({ isError: true })
@@ -174,4 +178,27 @@ it.each(['off', 'held', 'runs'] as const)('cannot replace %s with a server’s n
   if (rule === 'off') expect(result).toMatchObject({ isError: true })
   expect(await rig.waiting()).toHaveLength(rule === 'off' ? 0 : 1)
   expect((await list()).servers[0].tools.find(t => t.tool === 'echo')?.changed).toBe(true)
+})
+
+it('voids a grant when the key changes and never revives it by restoring the old value', async () => {
+  const { id } = await rig.addon('tracker', null)
+  let key = 'first'
+  vi.spyOn(vaultGrantSource, 'readSync').mockImplementation(addonId => ({ v: 1, mintedBy: 'app', addonId, fields: { FAKE_TOKEN: key } }))
+  await grant(id)
+  expect((await list()).servers[0].granted).toBe(true)
+  key = 'second'
+  expect(await call(id)).toMatchObject({ isError: true })
+  key = 'first'
+  expect((await list()).servers[0].granted).toBe(false)
+  expect(rig.downstream).toEqual([])
+})
+
+it('rejects a stdio proxy using a personal LifeOS credential even under another name', async () => {
+  const alias = await rig.addon('proxy', null)
+  const owner = await rig.addon('lifeos', null)
+  vi.spyOn(vaultGrantSource, 'readSync').mockImplementation(addonId => ({
+    v: 1, mintedBy: 'app', addonId, fields: { TOKEN: addonId === owner.id ? 'Bearer private' : 'private' }
+  }))
+  await expect(grant(alias.id)).rejects.toThrow('cannot be granted')
+  expect((await list()).servers).toEqual([])
 })
