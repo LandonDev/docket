@@ -2324,8 +2324,9 @@ stub('startQueued', async (sessionId) => {
   registry.append(sessionId, { type: 'status', status: 'running' })
   return true
 })
-stub('create', async (raw) => {
-  const meta = await realCreate(raw)
+// The internal options pass through: a phone's own create is his pick (`hisPick`), which his lowest effort leaves alone.
+stub('create', async (raw, internal) => {
+  const meta = await realCreate(raw, internal)
   record('create', meta.id, {
     threadType: raw.threadType ?? null,
     agentType: raw.agentType ?? null,
