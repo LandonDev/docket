@@ -116,9 +116,10 @@ describe('the host code around Work', () => {
   const source = (file: string): string => readFileSync(resolve(import.meta.dirname, '..', file), 'utf8')
   /**
    * The files under work/ a host file may load when it loads: the guarded door, the helper that imports nothing of Work,
-   * and the PC's folder reader (the Windows helper the host hands the remote listener, which imports only procTree).
+   * the PC's folder reader (the Windows helper the host hands the remote listener, which imports only procTree), and
+   * the links' rows (Away's places read them), which import only types.
    */
-  const SAFE = ['./work/load', './work/toolInput', './work/files/places/winDir']
+  const SAFE = ['./work/load', './work/toolInput', './work/files/places/winDir', './work/links/rows']
   it('imports nothing of Work that could load a pillar: only types, the guarded loader and the input helper', () => {
     for (const file of ['index.ts', 'apptools.ts']) {
       const eager = [...source(file).matchAll(/^import (type )?[^\n]*? from '(\.\/work\/[^']+)'/gm)].filter((m) => !m[1] && !SAFE.includes(m[2])).map((m) => m[2])
@@ -126,6 +127,8 @@ describe('the host code around Work', () => {
     }
     // the folder reader stays a leaf: nothing of Work loads through it
     expect([...source('work/files/places/winDir.ts').matchAll(/^import [^\n]*? from '(\.[^']+)'/gm)].map((m) => m[1])).toEqual(['../../../procTree'])
+    // nor through the links' rows
+    expect([...source('work/links/rows.ts').matchAll(/^import (type )?[^\n]*? from '(\.[^']+)'/gm)].filter((m) => !m[1]).map((m) => m[2])).toEqual([])
   })
   it('the registry, the loader and the helper import no pillar when they load', () => {
     for (const file of ['work/modules.ts', 'work/load.ts', 'work/toolInput.ts']) {
