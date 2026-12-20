@@ -1,12 +1,13 @@
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
+import { threadStateOf } from "../../../../components/ui/status";
 import type { BatchStepSpec } from "@server/shared/contract-batch";
 import { useEnvironments } from "../../../../lib/connection/status";
 import { hostKind } from "../../../../lib/hostPlatform";
 import { sessionStore } from "../../../../lib/tcserver/store";
-import type { SessionMeta } from "../../../../lib/tcserver/types";
+import type { SessionMeta, SessionStatus } from "../../../../lib/tcserver/types";
 import { ChatFooter, ColumnBand, type ChatOpts, type ChatSource } from "../../chatSlots";
 import { effectiveOf } from "../standingEdit";
-import type { Computer, PlanFacts } from "./planModel";
+import { liveOf, type Computer, type PlanFacts } from "./planModel";
 import { RunPlanCard } from "./RunPlanCard";
 import { usePlan } from "./usePlan";
 
@@ -33,10 +34,19 @@ export function MasterPlan({ master, masterHost, steps, held, expected }: { mast
   const masterId = master?.id ?? "";
   const store = usePlan(masterId, masterHost);
   const environments = useEnvironments();
+  // The plan's started threads as this window's rows have them: a thread that failed counts as failed, one that asks
+  // as needing him, though the host's word for both is that they are not at rest. Redrawn when one of them moves.
+  const sessions = useMemo(() => (store.answer?.plan?.threads ?? []).flatMap((t) => t.runs.slice(-1).map((run) => run.sessionId)), [store.answer]);
+  const states = useSyncExternalStore(sessionStore.subscribe, () => sessions.map((id) => sessionStore.metaOf(id)?.status ?? "").join(","));
   const facts = useMemo((): PlanFacts => {
     const rules = master ? effectiveOf(master, (id) => sessionStore.metaOf(id)) : null;
-    return { recipe: rules?.recipe ?? {}, review: rules?.review ?? null, steps, computerOf: computerNamer(masterHost, environments) };
-  }, [master, steps, masterHost, environments]);
+    const statusOf = new Map(sessions.map((id, at) => [id, states.split(",")[at] ?? ""]));
+    const stateOf = (sessionId: string) => {
+      const status = statusOf.get(sessionId);
+      return status ? liveOf(threadStateOf(status as SessionStatus, { settled: true })) : null;
+    };
+    return { recipe: rules?.recipe ?? {}, review: rules?.review ?? null, steps, computerOf: computerNamer(masterHost, environments), stateOf };
+  }, [master, steps, masterHost, environments, sessions, states]);
   if (!master) return null;
   return <RunPlanCard store={store} facts={facts} held={held} expected={expected} />;
 }

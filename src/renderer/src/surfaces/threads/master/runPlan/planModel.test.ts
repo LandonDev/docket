@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ASTRA, FABLE, OPUS, answerOf, fixtureFacts, largePlan, liveStates, oneRoundPlan, openRoundPlan, planThread, smallPlan } from "./planFixture";
-import { GROUPED_OVER, planView, shownRows, type PlanRow } from "./planModel";
+import { GROUPED_OVER, liveOf, planView, shownRows, type PlanRow } from "./planModel";
 import { afterWords, inSentence, reviewInSentence, reviewWords, startsWords } from "./planWords";
 
 const view = (...args: Parameters<typeof planView>) => planView(...args)!;
@@ -155,12 +155,19 @@ describe("the press that is next", () => {
   it("counts a started round's states and says where the plan stands", () => {
     const plan = largePlan(true);
     const v = view(answerOf(plan), fixtureFacts({ stateOf: liveStates(plan) }));
-    expect(v.rounds[0]).toMatchObject({ started: true, tally: { needs: 1, working: 6, review: 4, done: 21, total: 32 } });
+    expect(v.rounds[0]).toMatchObject({ started: true, tally: { needs: 1, failed: 0, working: 6, review: 4, done: 21, total: 32 } });
     expect(v.rounds[1]!.started).toBe(false);
     // The round says its own count over its bar: the head names where the plan is, and the folded line says the whole.
     expect(v.facts).toEqual(["Round 1 of 3"]);
     expect(v.done).toBe("21 of 86 done");
-    expect(v.tally).toEqual({ needs: 1, working: 6, review: 4, done: 21, total: 32 });
+    expect(v.tally).toEqual({ needs: 1, failed: 0, working: 6, review: 4, done: 21, total: 32 });
+  });
+
+  it("counts a started thread that failed as failed, never as working, by the window's own rows", () => {
+    const plan = largePlan(true);
+    const v = view(answerOf(plan), fixtureFacts({ stateOf: (id) => (id === `s-${plan.threads[0]!.id}` ? liveOf("failed") : liveOf("working")) }));
+    expect(v.rounds[0]!.tally).toMatchObject({ failed: 1, working: 31, done: 0 });
+    expect([liveOf("waiting"), liveOf("watching"), liveOf("queued"), liveOf("idle"), liveOf("stopped")]).toEqual(["needs", "review", "working", "done", "done"]);
   });
 });
 

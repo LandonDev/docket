@@ -1,4 +1,5 @@
 import { roleOfStart, type RolePick } from "@server/shared/standingRules";
+import type { ThreadState } from "../../../../components/ui/status";
 import type { ThreadType } from "../../../../lib/tcserver/types";
 import type { HostRound, HostThread, HostThreadState, HostView, PlanAnswer, PlanRound, PlanRules, PlanThread, PlanWarning, RunPlan, StartScope } from "./planWire";
 import { KIND_ORDER, afterWords, count, inSentence, kindCount, reviewWords, roundWord, startsWords, type PlanKind } from "./planWords";
@@ -22,8 +23,8 @@ export const GROUPED_OVER = 8;
 /** A computer as a row names it: its name, and the kind of machine for its glyph (none where Docket picks). */
 export type Computer = { key: string; name: string; glyph: "mac" | "pc" | "server" | null };
 
-/** Where a started thread stands, in the card's four counts. */
-export type LiveState = "needs" | "working" | "review" | "done";
+/** Where a started thread stands, in the card's counts. */
+export type LiveState = "needs" | "failed" | "working" | "review" | "done";
 
 /** What the card reads beside the plan itself. */
 export type PlanFacts = PlanRules & {
@@ -67,7 +68,7 @@ export type GroupRow = {
 /** A round's line of the table: one thread, or a group of threads that run the same way. */
 export type PlanRow = { is: "thread"; thread: ThreadRow; key: string } | { is: "group"; group: GroupRow; key: string };
 
-export type Tally = { needs: number; working: number; review: number; done: number; total: number };
+export type Tally = { needs: number; failed: number; working: number; review: number; done: number; total: number };
 
 export type RoundView = {
   id: string;
@@ -193,7 +194,7 @@ function kindsOf(threads: readonly ThreadRow[]): string[] {
 const HOST_COUNTS: Partial<Record<HostThreadState, LiveState>> = { starting: "working", queued: "working", running: "working", rest: "done", landed: "done" };
 
 function tallyOf(threads: readonly ThreadRow[], stateOf: PlanFacts["stateOf"]): Tally {
-  const tally: Tally = { needs: 0, working: 0, review: 0, done: 0, total: threads.length };
+  const tally: Tally = { needs: 0, failed: 0, working: 0, review: 0, done: 0, total: threads.length };
   for (const thread of threads) {
     const state = (thread.sessionId ? stateOf?.(thread.sessionId) : null) ?? HOST_COUNTS[thread.state];
     if (state) tally[state] += 1;
@@ -201,7 +202,33 @@ function tallyOf(threads: readonly ThreadRow[], stateOf: PlanFacts["stateOf"]): 
   return tally;
 }
 
-const sum = (tallies: readonly Tally[]): Tally => tallies.reduce((a, b) => ({ needs: a.needs + b.needs, working: a.working + b.working, review: a.review + b.review, done: a.done + b.done, total: a.total + b.total }), { needs: 0, working: 0, review: 0, done: 0, total: 0 });
+const sum = (tallies: readonly Tally[]): Tally =>
+  tallies.reduce((a, b) => ({ needs: a.needs + b.needs, failed: a.failed + b.failed, working: a.working + b.working, review: a.review + b.review, done: a.done + b.done, total: a.total + b.total }), {
+    needs: 0,
+    failed: 0,
+    working: 0,
+    review: 0,
+    done: 0,
+    total: 0,
+  });
+
+/** A started thread's state as the window's rows have it (`threadStateOf`), in the card's counts. */
+export function liveOf(state: ThreadState): LiveState {
+  switch (state) {
+    case "waiting":
+      return "needs";
+    case "failed":
+      return "failed";
+    case "watching":
+      return "review";
+    case "working":
+    case "queued":
+    case "paused":
+      return "working";
+    default:
+      return "done";
+  }
+}
 
 /** The presses: Start for everything that waits and, while several rounds wait, the first of them alone; else the next round that waits on his word. */
 function pressesOf(host: HostView, rounds: readonly RoundView[]): Pick<PlanView, "press" | "roundOnly"> {
