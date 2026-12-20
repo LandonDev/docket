@@ -652,8 +652,10 @@ a sandbox or a second user would stop that, and neither is built.
 
 A batch thread's landing used to check types and nothing else. The tests
 that hold a repo rule (`GUARD_TESTS` in scripts/gate.ts: the CLAUDE.md byte
-budget, the React Compiler ratchet, the entry graphs, the One Docket fence
-and the rest) first ran at the batch's end, on the merged tree, after
+budget, the React Compiler ratchet, the entry graphs, the One Docket fence,
+the walls a new contract method must be named at, which are the path
+fence's tables, his own computers' table, the manage table and the Work
+fence, and the rest) first ran at the batch's end, on the merged tree, after
 siblings and other batches had landed. Measured over 13 days: the project
 branch sat broken for 22.6 hours in 29 spells, 16 of 30 failed batch ends
 were a guard, and each held every batch's release until someone fixed and
