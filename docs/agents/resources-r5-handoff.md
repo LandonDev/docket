@@ -114,4 +114,10 @@ they wait.
 
 ## Pictures
 
-`.handoff-pictures/board.{dark,light}.{1440,390}.png`, made-up content ("Garden shed rebuild").
+- `.handoff-pictures/board-beside.dark.1440.png` and `board-beside.light.1440.png`: the board beside its
+  thread, with the thread's mark over the box it is changing.
+- `.handoff-pictures/board.dark.390.png`: the board alone in a phone-width window.
+
+The board is the real component in headless Chromium with stubbed requests and made-up content ("Garden
+shed rebuild"). The thread on the right is a stand-in the harness draws, and the harness turns transitions
+off so the shot does not catch a fade.
