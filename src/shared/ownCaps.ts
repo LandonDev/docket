@@ -15,7 +15,10 @@
  *   public origins and Windows VM (`mayAct` gives `own` nothing to manage on the box);
  * - the giver's claim; `give` rows are never `own`'s (it holds no `give`);
  * - the giver's hold on harness config (`harness.take`): pressed at the giver alone;
- * - the Work rows whose pillar asks for admin itself: the outbox's grants, a job's links, mail's waiting rule.
+ * - the Work rows whose pillar asks for admin itself: the outbox's grants, a job's links, mail's waiting rule;
+ * - model tests' writes (docs/agents/model-tests.md): a task names commands the host runs and a run spends his
+ *   limits, so each is his press at his window or a full client key of his, never a computer's key
+ *   (modelTests/rpc.ts `testsWriteRefusal` refuses it again). Its reads are `read` rows and stay open.
  */
 
 export const OWN_DENIED: ReadonlySet<string> = new Set([
@@ -130,7 +133,17 @@ export const OWN_DENIED: ReadonlySet<string> = new Set([
   'identity.replace.allow',
   'identity.replace.decline',
   // harness config: the files held on the giver wait for his press there (lane C3)
-  'harness.take'
+  'harness.take',
+  // model tests: tasks (commands the host runs), runs (his limits), his judgement and the reveal are his press alone
+  'tests.tasks.set',
+  'tests.tasks.remove',
+  'tests.settings.set',
+  'tests.run.start',
+  'tests.run.stop',
+  'tests.run.skip',
+  'tests.run.remove',
+  'tests.judge.set',
+  'tests.reveal'
 ])
 
 /** Every other admin row: what his own computer may call on the box, as his desktop does. */

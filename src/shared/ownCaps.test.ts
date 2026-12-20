@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CAPABILITIES, DEVICE_REFUSED, METHOD_CAPABILITY, accessCeiling, capabilityRefusal, normalizeCaps, requiredCapability, type Capability } from './capabilities'
 import type { ClientRequest } from './contract'
+import { MODEL_TESTS_CAPS, MODEL_TESTS_WRITES } from './contract-modelTests'
 import { OWN_ALLOWED, OWN_DENIED } from './ownCaps'
 
 const DEVICE: Capability[] = ['approve', 'device', 'operate', 'read']
@@ -45,6 +46,19 @@ describe('own: capabilityRefusal', () => {
       expect(capabilityRefusal(['read', 'approve', 'admin'], { method })).toBeNull()
     }
   )
+
+  it("refuses every write of the model tests, to his own computer's key and a given one's: a task's commands and a run are his press alone", () => {
+    // every admin row of the model tests is a write, so none is left for a lane to name allowed by oversight
+    expect(Object.entries(MODEL_TESTS_CAPS).filter(([, cap]) => cap === 'admin').map(([m]) => m).sort()).toEqual([...MODEL_TESTS_WRITES].sort())
+    for (const m of MODEL_TESTS_WRITES) {
+      expect(OWN_DENIED.has(m), m).toBe(true)
+      expect(ask(m), m).toBe(`forbidden: ${m} is not for one of his own computers`)
+      expect(capabilityRefusal(DEVICE, { method: m }), m).toBe(`forbidden: ${m} needs admin`)
+    }
+    // its reads stay a reader's
+    expect(ask('tests.tasks.list')).toBeNull()
+    expect(ask('tests.run.list')).toBeNull()
+  })
 
   it('allows every allowed admin row a device key is refused', () => {
     for (const m of OWN_ALLOWED) {
