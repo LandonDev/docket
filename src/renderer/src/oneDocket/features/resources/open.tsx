@@ -13,6 +13,7 @@ import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
 import { openHtmlRenderOverlay } from "../../../surfaces/htmlRenderOverlayStore";
 import { openInFiles } from "../../../work/files/openFrom";
 import type { FramePorts } from "../../ports";
+import { openBoard } from "./board/store";
 import { bodyOf, type Made } from "./model";
 
 /**
@@ -21,6 +22,7 @@ import { bodyOf, type Made } from "./model";
  * job's Files. R2's files open beside their thread; R1 keeps every viewer as it is.
  */
 export function openMade(row: Made, ports: Pick<FramePorts, "openThread" | "identity">): void {
+  if (row.kind === "board") return openBoard({ environmentId: row.environmentId, id: row.id, title: row.title });
   const open = row.open;
   switch (open.at) {
     case "saved":

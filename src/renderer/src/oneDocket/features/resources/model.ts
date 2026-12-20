@@ -11,7 +11,7 @@ export type Made = MadeRow & { environmentId: string };
 /** Who to ask: one computer and the scope as that computer names it. */
 export type Ask = { environmentId: string; scope: MadeScope };
 
-export const KIND_ORDER: readonly MadeKind[] = ["page", "looks", "plan", "report", "document", "sheet", "deck", "file"];
+export const KIND_ORDER: readonly MadeKind[] = ["page", "looks", "plan", "report", "document", "sheet", "deck", "board", "file"];
 
 export const KIND_WORD: Record<MadeKind, { one: string; many: string }> = {
   file: { one: "File", many: "Files" },
@@ -22,6 +22,7 @@ export const KIND_WORD: Record<MadeKind, { one: string; many: string }> = {
   document: { one: "Document", many: "Documents" },
   sheet: { one: "Sheet", many: "Sheets" },
   deck: { one: "Deck", many: "Decks" },
+  board: { one: "Board", many: "Boards" },
 };
 
 /** The kind and what it holds, the row's second line: "Looks, 4 looks" reads twice, so a count that repeats the kind's word stands alone. */

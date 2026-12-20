@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Backfill, ResourceActions, RowActions } from "./actions";
+import { NewBoard } from "./board/Cover";
 import { useColorScheme } from "../../../hooks/useColorScheme";
 import type { MadeKind } from "@shared/contract-resources-made";
 import type { SessionMeta } from "@shared/events";
 import { htmlRenderPageUrl } from "@shared/htmlRender";
-import { Columns2, FileText, GridView, ListChecks, ListFilter, ListView, Search, Telescope } from "../../../chrome/icons";
+import { Columns2, FileText, GridView, ListChecks, ListFilter, ListView, Search, Telescope, Workflow } from "../../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { Region } from "../../../components/bones";
 import { Tip } from "../../../components/tip";
@@ -41,6 +42,7 @@ export const KIND_GLYPH: Record<MadeKind, ComponentType<{ className?: string }>>
   document: Doc,
   sheet: Table,
   deck: Slides,
+  board: Workflow,
   file: FileText,
 };
 
@@ -410,6 +412,7 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf }: Resour
             </ToggleGroupItem>
           </Tip>
         </ToggleGroup>
+        <NewBoard asks={asks} refresh={made.retry} />
         <Backfill asks={asks} refresh={made.retry} />
         {trail}
       </div>

@@ -8,6 +8,8 @@ import type { FramePorts } from "../../ports";
 import { houseKey, houseOfKey, placeAsks } from "./houses";
 import { closeResources, holdPorts, placeNow, subscribePlace } from "./place";
 import { Resources } from "./Resources";
+import { BoardCover } from "./board/Cover";
+import { boardNow, closeBoard, subscribeBoard } from "./board/store";
 
 /**
  * A tab's Resources (docs/agents/resources.md "Where it opens"), over the pane the way Overview covers the window:
@@ -22,12 +24,20 @@ export function ResourcesPage({ ports }: { ports: FramePorts }) {
   const place = useSyncExternalStore(subscribePlace, placeNow);
   const route = JSON.stringify(ports.getRoute());
   const shown = place && place.owner === route ? place : null;
+  const board = useSyncExternalStore(subscribeBoard, boardNow);
+  const boardShown = board && board.owner === route ? board : null;
   useEffect(() => {
     if (place && !shown) closeResources();
-  }, [place, shown]);
-  useEffect(() => (shown ? coverFrame(closeResources) : undefined), [shown]);
-  if (!shown) return null;
-  return <Page ports={ports} place={shown} />;
+    if (board && !boardShown) closeBoard();
+  }, [place, shown, board, boardShown]);
+  // A board opened from a thread's row covers the pane alone; over Resources, a move of the route takes both away.
+  useEffect(() => (shown ? coverFrame(() => (closeBoard(), closeResources())) : boardShown ? coverFrame(closeBoard) : undefined), [shown, boardShown]);
+  return (
+    <>
+      {shown && <Page ports={ports} place={shown} />}
+      {boardShown && <BoardCover board={boardShown} />}
+    </>
+  );
 }
 
 function Page({ ports, place }: { ports: FramePorts; place: NonNullable<ReturnType<typeof placeNow>> }) {
