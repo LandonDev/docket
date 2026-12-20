@@ -27,21 +27,26 @@ The host files below live in `src/main/server/work/projects/`.
   archived ones. Use the returned host ID when matching its local rows.
   `projectOfRow` also matches other copies by code link ID or LifeOS ID.
 - `work.projects.propose` reads the linked repo rows, their last root activity
-  and the sector’s LifeOS list. The default window spans 120 days. Pass
-  `days: 60` for the shorter review. A sole live row takes its repo’s name.
+  and the sector’s LifeOS list. The default window spans 60 days. Pass
+  `days: 120` for the longer review. A sole live row takes its repo’s name.
   Only an unambiguous name joins an active LifeOS project to a row or repo.
   A matching archived release suggests Done. Earlier holds idle and archived
   code rows and finished mirrors. Apply keeps their membership for search.
 - Preview any edits in order. Send the same input and the returned revision
   to `work.projects.apply`. The host checks the membership and the list of
   LifeOS projects to create again. A stale sheet needs a new review.
-  Replaying an accepted revision can finish pending work.
+  Replaying an accepted revision returns the current list. When
+  `lifeosUnavailable` is true, show the partial list and disable Apply.
+  Show “Still being made” when `pending.length` is positive. To stop setup,
+  send the archive edit with `archived: true` and the proposal’s `savedRevision`.
+  Archiving cancels retries. It keeps any row the other side already created.
 - `work.projects.edit` takes the saved list revision and one edit. Rename,
   merge, moveOut, setHome, archive and rules change the grouping here.
   A change that needs a new LifeOS project goes through preview and Apply.
   A merge keeps all member IDs. The target keeps its own settings.
-  To undo it, pass the original code member and its LifeOS member in
-  `moveOut.with`. The host keeps that LifeOS project and its tasks.
+  To undo it, send `moveOut` with one member that has `undo`. The host
+  restores its whole source group, including settings and LifeOS identity.
+  A split without history can still supply `name` and companions in `with`.
 - `work.projects.create` takes a fresh request UUID for each press. Keep it
   for retries. Omit repo for a project without code. Local uses the checkout’s
   current branch. Worktree takes a branch and optional base ref.
@@ -51,10 +56,16 @@ The host files below live in `src/main/server/work/projects/`.
 `catalog.ts` stores `workspace_projects` and `workspace_project_members`.
 A code member uses its project link ID. A local row awaiting a link uses its
 host and row ID. A Work member uses its LifeOS ID, even before its first thread.
-The home repo uses the workspace link ID. The host stores steps without
-running them. `proposal.ts` drops repeated workspace lines and checks the
+The home repo uses the workspace link ID. The host stores `BatchStepSpec[]` without
+running the steps. The wire limits rule input to 8,192 characters. `proposal.ts` drops repeated workspace lines and checks the
 2,048-byte limit in UTF-8. `filing.ts` checks membership and the current link
-before supplying rules for a new thread.
+before supplying rules for a new thread. On another computer the first
+message asks the confirmed home. Code needs the repo and project links,
+Work mirrors need the LifeOS ID. The usual first-message stamp holds the
+result. Stand-ins keep no list offline. If the home cannot answer, omit
+the project rules and show that the list is unavailable. Folding a copy
+leaves its groups in that computer’s database. The previous-settings view
+does not offer these groups. Only the current home supplies the list.
 
 `service.ts` saves the accepted review and pending writes before making
 outside calls. `host.ts` uses the job’s LifeOS add-on and the journal key of
@@ -62,6 +73,9 @@ outside calls. `host.ts` uses the job’s LifeOS add-on and the journal key of
 LifeOS cannot answer. The registry stores the LifeOS ID on that new row.
 A retry can find the row by its reserved link ID. While Work runs, the host
 checks pending writes at startup, when keys change and once a minute.
+The host waits up to three seconds per list, add or checkout. An unfinished
+checkout keeps its reserved link. Archive and merge remove the old write,
+keeping the receipt so an old create press cannot bring the project back.
 Tests cover this in `workspaceProjects.test.ts` and `../home/standIn.test.ts`.
 
 ## The Projects view

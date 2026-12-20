@@ -5,6 +5,9 @@ import { allLinks } from '../links/rows'
 import { codeSideIs } from '../links/rule'
 import { activeRules } from '../rules/store'
 
+type Origin = Pick<WorkspaceProject, 'id' | 'name' | 'lifeosProjectId' | 'homeLinkId' | 'branch' | 'state' | 'steps' | 'rules'>
+export type StoredMember = ProjectMember & { origins?: Origin[] }
+
 export type Job = { host: string; workspaceId: string; sector: string; sectorOwner?: string }
 export type Inventory = ProjectList & { rows: ProjectMember[]; workspaceRules: string[] }
 
@@ -17,7 +20,7 @@ export function ensureCatalog(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS workspace_projects_sector ON workspace_projects(sector);
     CREATE TABLE IF NOT EXISTS workspace_project_members (
       project_id TEXT NOT NULL REFERENCES workspace_projects(id) ON DELETE CASCADE,
-      kind TEXT NOT NULL, ref TEXT NOT NULL, PRIMARY KEY(project_id, kind, ref)
+      kind TEXT NOT NULL, ref TEXT NOT NULL, origins TEXT, PRIMARY KEY(project_id, kind, ref)
     );
     CREATE TABLE IF NOT EXISTS workspace_project_writes (
       id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
@@ -30,6 +33,8 @@ export function ensureCatalog(db: DatabaseSync): void {
       sector TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(sector, revision)
     );
   `)
+  if (!db.prepare('PRAGMA table_info(workspace_project_members)').all().some(c => c.name === 'origins'))
+    db.exec('ALTER TABLE workspace_project_members ADD COLUMN origins TEXT')
 }
 
 export const digest = (data: unknown) => createHash('sha256').update(JSON.stringify(data)).digest('hex')
@@ -83,7 +88,7 @@ export function inventory(db: DatabaseSync, job: Job): Inventory {
   }
 
   const members = db.prepare(`SELECT m.* FROM workspace_project_members m JOIN workspace_projects p
-    ON m.project_id=p.id WHERE p.sector=? ORDER BY m.rowid`).all(sector) as { project_id: string; kind: ProjectMember['kind']; ref: string }[]
+    ON m.project_id=p.id WHERE p.sector=? ORDER BY m.rowid`).all(sector) as { project_id: string; kind: ProjectMember['kind']; ref: string; origins: string | null }[]
   const saved = db.prepare(`SELECT p.*, w.repo FROM workspace_projects p LEFT JOIN workspace_project_writes w
     ON w.id=p.id WHERE p.sector=? ORDER BY p.rowid`).all(sector) as {
     id: string; name: string; lifeos_project_id: string | null; home_link_id: string | null; branch: string | null
@@ -94,9 +99,11 @@ export function inventory(db: DatabaseSync, job: Job): Inventory {
       id: p.id, name: p.name, lifeosProjectId: p.lifeos_project_id, state: p.state,
       homeLinkId: p.home_link_id && (aliases.get(p.home_link_id) ?? p.home_link_id), branch: p.branch,
       steps: JSON.parse(p.steps), rules: p.rules, updatedAt: p.updated_at, threads: 0,
-      pending: [], members: members.filter(m => m.project_id === p.id).map(m =>
-        rows.find(r => r.kind === m.kind && (r.ref === m.ref || (r.kind === 'code' && r.rowId && localRef(host, r.rowId) === m.ref)))
-          ?? emptyMember(m.kind, m.ref, p.name))
+      pending: [], members: members.filter(m => m.project_id === p.id).map((m): StoredMember => {
+        const live = rows.find(r => r.kind === m.kind && (r.ref === m.ref || (r.kind === 'code' && r.rowId && localRef(host, r.rowId) === m.ref)))
+          ?? emptyMember(m.kind, m.ref, p.name)
+        return m.origins ? { ...live, origins: JSON.parse(m.origins) } : live
+      })
     }
     if (!p.lifeos_project_id && p.state === 'active') project.pending.push('lifeos')
     if (p.repo) project.pending.push('repo')
@@ -110,7 +117,17 @@ export function inventory(db: DatabaseSync, job: Job): Inventory {
 }
 
 export function listOf({ rows: _rows, workspaceRules: _rules, ...list }: Inventory): ProjectList {
-  return list
+  return publicList(list)
+}
+
+/** Never send the source project's saved rules or commands along with a member. */
+export function publicList<T extends ProjectList>(list: T): T {
+  return { ...list, projects: list.projects.map(p => ({
+    ...p, members: p.members.map(({ origins, ...member }: StoredMember) => {
+      const source = origins?.at(-1)
+      return source ? { ...member, undo: { id: source.id, name: source.name } } : member
+    })
+  })) }
 }
 
 export function saveProject(db: DatabaseSync, sector: string, p: WorkspaceProject): void {
@@ -120,8 +137,8 @@ export function saveProject(db: DatabaseSync, sector: string, p: WorkspaceProjec
       rules=excluded.rules, updated_at=excluded.updated_at WHERE sector=excluded.sector`)
     .run(p.id, sector, p.name, p.lifeosProjectId, p.homeLinkId, p.branch, p.state, JSON.stringify(p.steps), p.rules, Date.now())
   db.prepare('DELETE FROM workspace_project_members WHERE project_id=?').run(p.id)
-  const add = db.prepare('INSERT INTO workspace_project_members (project_id,kind,ref) VALUES (?,?,?)')
-  for (const m of p.members) add.run(p.id, m.kind, m.ref)
+  const add = db.prepare('INSERT INTO workspace_project_members (project_id,kind,ref,origins) VALUES (?,?,?,?)')
+  for (const m of p.members as StoredMember[]) add.run(p.id, m.kind, m.ref, m.origins?.length ? JSON.stringify(m.origins) : null)
 }
 
 export function atomic(db: DatabaseSync, write: () => void): void {
