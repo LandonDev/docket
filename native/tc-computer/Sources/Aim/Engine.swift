@@ -141,8 +141,8 @@ public final class AimEngine {
         let accept = options.acceptPosted
         // a program's ⌘ ⌘ starts no aim (§32.4): only the keyboard's own events are heard
         let posted = { (ev: NSEvent) -> Bool in
-            guard let cg = ev.cgEvent else { return false }
-            return !Posted.heard(sourcePid: cg.getIntegerValueField(.eventSourceUnixProcessID), userData: cg.getIntegerValueField(.eventSourceUserData), acceptPosted: accept)
+            let source = ev.cgEvent.map { (pid: $0.getIntegerValueField(.eventSourceUnixProcessID), userData: $0.getIntegerValueField(.eventSourceUserData)) }
+            return !Posted.heard(source: source, acceptPosted: accept)
         }
         let keys = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { ev in
             let skip = posted(ev)

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { COMPUTER_WAIT, type Observation } from '@shared/computer/protocol'
 import { tierVerdictSetting } from '@shared/computer/tools'
+import { setAimLive } from './aimLive'
 import { hostErrorLine } from '@shared/computer/hostErrors'
 import { frontFallLine } from '@shared/computer/frontFall'
 import { LOCAL_CARD_WORDS, READER_WAIT_WORDS, UNREAD_WORDS } from '@shared/computer/heldCalls'
@@ -1569,6 +1570,27 @@ describe('fewer calls (§27)', () => {
       return (await h.history!.read(['t1']))[0].calls.at(-1)!.steps.map((s) => [s.verb, s.state, s.reason])
     }
     const twoRequests = [{ action: 'left_click', named: 'Search' }, { action: 'type', text: 'hello' }]
+
+    it('a call already running when Capture aims posts nothing more: the next request stops before it goes out', async () => {
+      const h = make({ gate: admitAll(), history: { pictures: () => false } })
+      verdict(h, 'dev.fake.splitty', { key: 'session', type: 'session' })
+      await h.run('computer_observe', { app: 'Splitty' })
+      // he aims while the click's request is out
+      const send = h.service.request.bind(h.service) as (...a: unknown[]) => Promise<unknown>
+      h.service.request = ((method: string, ...rest: unknown[]) => {
+        const answer = send(method, ...rest)
+        if (method === 'action.batch' || method === 'action.run') setAimLive(true)
+        return answer
+      }) as typeof h.service.request
+      try {
+        const o = await h.run('computer_batch', { app: 'Splitty', actions: twoRequests })
+        expect(o.isError).toBe(true)
+        expect(JSON.stringify(o)).toContain("Docket's own window is off limits")
+        expect(batches(h)).toHaveLength(1)
+      } finally {
+        setAimLive(false)
+      }
+    })
 
     it('a later request that fails leaves the journal the steps the service already answered, as they ran', async () => {
       const h = make({ gate: admitAll(), history: { pictures: () => false } })
