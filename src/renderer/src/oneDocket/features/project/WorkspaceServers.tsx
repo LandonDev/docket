@@ -28,6 +28,15 @@ export function WorkspaceServers(home: Home) {
   return may ? <ServerList {...home} /> : null;
 }
 
+async function requestAccess(environmentId: string, workspaceId: string, addonId: string, granted: boolean) {
+  const result = await homeLink(environmentId).request<{ granted: boolean }>(
+    granted ? "work.addons.grant" : "work.addons.revoke",
+    { workspaceId, addonId },
+    { retry: false },
+  );
+  return result.granted === granted;
+}
+
 function ServerList({ environmentId, workspaceId }: Home) {
   const [servers, set] = useState<WorkspaceServer[]>();
   const [error, fail] = useState(false);
@@ -56,17 +65,9 @@ function ServerList({ environmentId, workspaceId }: Home) {
 
   async function change(addonId: string, granted: boolean) {
     wait(addonId);
-    try {
-      const result = await homeLink(environmentId).request<{ granted: boolean }>(
-        granted ? "work.addons.grant" : "work.addons.revoke",
-        { workspaceId, addonId },
-        { retry: false },
-      );
-      if (result.granted !== granted) fail(true);
-      else set((rows) => rows?.map((row) => (row.addonId === addonId ? { ...row, granted } : row)));
-    } catch {
-      fail(true);
-    }
+    const confirmed = await requestAccess(environmentId, workspaceId, addonId, granted).catch(() => false);
+    if (confirmed) set((rows) => rows?.map((row) => (row.addonId === addonId ? { ...row, granted } : row)));
+    else fail(true);
     wait(undefined);
   }
 
