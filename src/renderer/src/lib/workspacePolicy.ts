@@ -16,6 +16,9 @@ export type WorkspacePolicy = {
   origin(draft: Pick<Session, "id" | "projectId" | "workspaceId">, environmentId: string): { host: string; workspaceId: string } | undefined;
   /** A job's own thread or draft, or a Work Chat's, takes every thread type and may be a master with no project. The host has the last word. */
   everyType?(row: Place): boolean;
+  /** One Docket, in a workspace with one kind of thread: the project a thread lives in, for its head's crumb. */
+  projectName?(id: string): string | undefined;
+  subscribePlace?(listener: () => void): () => void;
 };
 
 /** Where a thread or draft stands, as much as a policy needs to say whose it is. */

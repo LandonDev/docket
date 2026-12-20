@@ -37,6 +37,7 @@ import type { ActivitySnapshot } from "../features/activity/activity";
 import { ownWork } from "@shared/mastersRules";
 import { needCleared } from "@shared/needEnds";
 import { activityRoots } from "../features/sidebar/scope";
+import { oneDoor } from "../features/project/door";
 import { placeAlive, restorePlace } from "../../stores/placeVisits";
 import { bringThreadForward } from "../../lib/openWorkChild";
 import { useShownSubagent } from "../../lib/shownSubagent";
@@ -496,7 +497,8 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
       cancelLookup();
       clearFailure();
       shell.closeOverlays();
-      actions.newThread();
+      // A flipped workspace starts in the project of the thread on screen, no kind asked (features/project/door.ts).
+      if (!oneDoor(identity, route)) actions.newThread();
     });
   const ports: FramePorts = {
     ...providers,

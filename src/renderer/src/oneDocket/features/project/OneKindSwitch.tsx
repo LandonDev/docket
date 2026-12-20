@@ -9,8 +9,11 @@ import { useLinkMay } from "../../../lib/linkMay";
 import { PROJECT_ONE_KIND } from "../../../lib/settings/map";
 import { SaveMark } from "../../../surfaces/settings/parts/SaveMark";
 import { useSaved } from "../../../surfaces/settings/parts/useSaved";
+import type { JobKey } from "../../identity";
+import { putOneKind } from "./oneKind";
 
-type Home = { environmentId: string; workspaceId: string };
+/** `jobKey` names the job whose screens follow the flip (oneKind.ts). */
+type Home = { environmentId: string; workspaceId: string; jobKey?: JobKey };
 
 function homeLink(env: string) {
   const link = registry.link(env);
@@ -28,7 +31,7 @@ export function OneKindSwitch(home: Home) {
   return may ? <OneKindRow {...home} /> : null;
 }
 
-function OneKindRow({ environmentId, workspaceId }: Home) {
+function OneKindRow({ environmentId, workspaceId, jobKey }: Home) {
   const [on, set] = useState<boolean>();
   const [failed, fail] = useState(false);
   const [attempt, retry] = useState(0);
@@ -37,9 +40,13 @@ function OneKindRow({ environmentId, workspaceId }: Home) {
     let current = true;
     fail(false);
     homeLink(environmentId).request<WorkspaceWorkSettings>("work.workspace.get", { workspaceId }, { retry: false })
-      .then(s => { if (current) set(s?.oneKind === true); }, () => { if (current) fail(true); });
+      .then(s => {
+        if (!current) return;
+        set(s?.oneKind === true);
+        if (jobKey) putOneKind(jobKey, s?.oneKind === true);
+      }, () => { if (current) fail(true); });
     return () => { current = false; };
-  }, [environmentId, workspaceId, attempt]);
+  }, [environmentId, workspaceId, jobKey, attempt]);
 
   async function change(next: boolean) {
     const was = on;
@@ -49,6 +56,7 @@ function OneKindRow({ environmentId, workspaceId }: Home) {
         "work.workspace.set", { workspaceId, patch: { oneKind: next } }, { retry: false });
       return result?.oneKind === next;
     });
+    if (ok && jobKey) putOneKind(jobKey, next);
     if (!ok) set(was);
   }
 

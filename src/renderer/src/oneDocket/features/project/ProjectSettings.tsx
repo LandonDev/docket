@@ -40,7 +40,7 @@ export function ProjectSettings(props: Props) {
           <>
             {!ONE_KIND_WITHHELD.includes(props.sector) && (
               <OneKindSwitch key={"kind" + JSON.stringify([job.home.environmentId, job.home.id])}
-                environmentId={job.home.environmentId} workspaceId={job.home.id} />
+                environmentId={job.home.environmentId} workspaceId={job.home.id} jobKey={job.key} />
             )}
             <WorkspaceServers key={JSON.stringify([job.home.environmentId, job.home.id])}
               environmentId={job.home.environmentId} workspaceId={job.home.id} />

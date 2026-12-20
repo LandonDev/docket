@@ -1,6 +1,6 @@
 import { dialogErrorWords } from "../../../lib/dialogErrorWords";
 import { useId, useRef, useState, type RefObject } from "react";
-import { DEFAULT_BATCH_RULES, type BatchStepKind, type BatchStepSpec } from "@server/shared/contract-batch";
+import { DEFAULT_BATCH_RULES, type BatchStepSpec } from "@server/shared/contract-batch";
 import { pickLabel, sameStanding, type EffectiveRules, type RolePick, type RuleRole } from "@server/shared/standingRules";
 import { WORK_PROVIDERS } from "@server/shared/work/providers";
 import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
@@ -8,10 +8,9 @@ import { Field, FieldRow } from "../../../chrome/DialogField";
 import { HarnessIcon } from "../../../chrome/HarnessIcon";
 import { ModelPicker } from "../../../chrome/ModelPicker";
 import { Tip, TruncateTip } from "../../../components/tip";
-import { ChevronDown, ChevronUp, X } from "../../../chrome/icons";
+import { X } from "../../../chrome/icons";
 import { Modal, useModalClose } from "../../../chrome/Modal";
 import { Region } from "../../../components/bones";
-import { ChoiceSelect } from "../../../components/choice-select";
 import { ChoiceToggle } from "../../../components/choice-toggle";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
@@ -21,8 +20,9 @@ import { Textarea } from "../../../components/ui/textarea";
 import { cn } from "../../../lib/cn";
 import type { HarnessId } from "../../../lib/session";
 import type { SessionMeta } from "../../../lib/tcserver/types";
-import { addableKinds, addStep, moveStep, normalizeSteps, pinned, removeStep, renameStep, shellDraftValid, stepLine, stepsValid, type ShellDraft } from "./rulesEdit";
+import { normalizeSteps, stepsValid, type ShellDraft } from "./rulesEdit";
 import { pickOf, pickerOf } from "./recipePick";
+import { StepList } from "./StepList";
 import { ROLE_ROWS, formOf, linesProblem, roundChoices, rulesOfForm, scoreOf, type StandingForm } from "./standingEdit";
 import { stepsOf } from "./steps";
 import type { Rules } from "./useMasterModel";
@@ -54,8 +54,6 @@ import type { Rules } from "./useMasterModel";
  * as it always has; one with the standing rules alone (a host that does
  * not answer for the steps) the first.
  */
-
-const NO_KIND = "";
 
 export type RulesTab = "threads" | "done";
 
@@ -458,17 +456,6 @@ function StepsFields({
   const setSteps = (next: BatchStepSpec[]) => set("steps", next);
   const merges = steps.some((s) => s.kind === "land");
 
-  const pickKind = (kind: string) => {
-    if (kind === NO_KIND) return;
-    if (kind === "shell") setShell({ name: "", run: "", cwd: "" });
-    else setSteps(addStep(steps, kind as BatchStepKind));
-  };
-  const addShell = () => {
-    if (!shell || !shellDraftValid(shell)) return;
-    setSteps(addStep(steps, "shell", shell));
-    setShell(null);
-  };
-
   return (
     <div className="flex flex-col gap-4">
       {merges ? (
@@ -485,103 +472,7 @@ function StepsFields({
         </FieldRow>
       ) : null}
 
-      <section aria-labelledby="rules-steps" className="flex flex-col gap-1">
-        <h3 id="rules-steps" className="text-xs font-medium text-muted-foreground">
-          Steps, in order
-        </h3>
-        {/* Under 26rem the detail takes a line of its own under the name; move and remove stay on the first. */}
-        <ol className="@container/steps flex flex-col" aria-label="Steps">
-          {steps.map((step, i) => {
-            const name = step.name || "step";
-            return (
-              <Item key={step.id} size="xs" render={<li />} className="flex-nowrap px-0 @max-[26rem]/steps:flex-wrap @max-[26rem]/steps:gap-y-1" data-rule-step={step.id} data-rule-kind={step.kind}>
-                <span className="w-4 shrink-0 text-end text-xs tabular-nums text-muted-foreground">{i + 1}</span>
-                <Input
-                  aria-label={`Step ${i + 1} name`}
-                  value={step.name}
-                  onChange={(e) => setSteps(renameStep(steps, i, e.target.value))}
-                  placeholder="Name"
-                  className="h-7 w-40 shrink-0"
-                />
-                <ItemContent className="min-w-0 @max-[26rem]/steps:order-last @max-[26rem]/steps:basis-full @max-[26rem]/steps:ps-6 @max-[26rem]/steps:empty:hidden">
-                  {/* What the step does, unless its name already says it word for word. */}
-                  {sameWords(step.name, stepLine(step)) ? null : (
-                    <span className={cn("truncate text-xs text-muted-foreground @max-[26rem]/steps:whitespace-normal @max-[26rem]/steps:break-words", step.kind === "shell" && "font-mono text-xs")} data-rule-line>
-                      {stepLine(step)}
-                    </span>
-                  )}
-                </ItemContent>
-                {pinned(step) ? null : (
-                  <ItemActions className="gap-0 @max-[26rem]/steps:ms-auto">
-                    <Tip label="Move up">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={`Move ${name} up`}
-                        disabled={i === 0 || pinned(steps[i - 1])}
-                        onClick={() => setSteps(moveStep(steps, i, -1))}
-                      >
-                        <ChevronUp />
-                      </Button>
-                    </Tip>
-                    <Tip label="Move down">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={`Move ${name} down`}
-                        disabled={i === steps.length - 1}
-                        onClick={() => setSteps(moveStep(steps, i, 1))}
-                      >
-                        <ChevronDown />
-                      </Button>
-                    </Tip>
-                    <Tip label="Remove">
-                      <Button type="button" variant="ghost" size="icon-xs" aria-label={`Remove ${name}`} onClick={() => setSteps(removeStep(steps, i))}>
-                        <X />
-                      </Button>
-                    </Tip>
-                  </ItemActions>
-                )}
-              </Item>
-            );
-          })}
-        </ol>
-        {shell ? (
-          <div className="mt-1 flex flex-col gap-2" data-shell-draft>
-            <div className="flex gap-2">
-              <Field label="Name" className="w-44 shrink-0">
-                <Input value={shell.name} onChange={(e) => setShell({ ...shell, name: e.target.value })} placeholder="Smoke test" autoFocus />
-              </Field>
-              <Field label="Folder" className="flex-1">
-                {/* Empty runs in the project's folder: the placeholder is that default. */}
-                <Input value={shell.cwd ?? ""} onChange={(e) => setShell({ ...shell, cwd: e.target.value })} placeholder="The project" className={shell.cwd ? "font-mono text-xs" : undefined} />
-              </Field>
-            </div>
-            <Field label="Command" hint="Passes when it exits with 0">
-              <Input value={shell.run} onChange={(e) => setShell({ ...shell, run: e.target.value })} placeholder="bun test" className="font-mono text-xs" />
-            </Field>
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="ghost" size="sm" onClick={() => setShell(null)}>
-                Discard
-              </Button>
-              <Button type="button" variant="secondary" size="sm" onClick={addShell} disabled={!shellDraftValid(shell)}>
-                Add step
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <ChoiceSelect
-            label="Add a step"
-            size="sm"
-            value={NO_KIND}
-            options={[{ value: NO_KIND, label: "Add a step…" }, ...addableKinds(steps)]}
-            onChange={pickKind}
-            className="mt-1 min-w-40 self-start"
-          />
-        )}
-      </section>
+      <StepList steps={steps} setSteps={setSteps} shell={shell} setShell={setShell} />
 
       <FieldRow label="Then" className="-my-2">
         <ChoiceToggle
@@ -601,4 +492,3 @@ function StepsFields({
   );
 }
 
-const sameWords = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();

@@ -12,18 +12,23 @@ import { openWorkView } from "../lib/workSwitch";
  * Chat files in no job and has none. A sent thread's type glyph ends it, 6px
  * from the title, as a code thread's chip leads with its type. It is the
  * shared Breadcrumb (components/ui/breadcrumb.tsx), a trail of one place, set
- * at the title bar's 4px rhythm; it rides the work-head chunk with it.
+ * at the title bar's 4px rhythm; it rides the work-head chunk with it. In a
+ * workspace with one kind of thread, `project` names the project the thread
+ * lives in (One Docket's policy), in place of the job's name.
  */
 export function WorkCrumb({
   thread,
   last = false,
   type,
+  project: lives,
 }: {
   thread: { projectId?: string | null; workspaceId?: string | null; environmentId?: string };
   /** Nothing follows it (an unsent draft has no title yet): no chevron. */
   last?: boolean;
   /** The thread's type, drawn just before its title; a draft has none yet. */
   type?: ThreadType | null;
+  /** The project the thread lives in, where its workspace has one kind of thread. */
+  project?: string;
 }) {
   const catalog = useWorkspaceCatalog();
   const project = thread.projectId ? catalog.projects.find((p) => p.id === thread.projectId && (!thread.environmentId || p.environmentId === thread.environmentId)) : undefined;
@@ -31,8 +36,8 @@ export function WorkCrumb({
   const workspace = workspaceId ? catalog.workspaces.find((w) => w.id === workspaceId && (!thread.environmentId || w.environmentId === thread.environmentId)) : undefined;
   const glyph = type === undefined ? null : <TypeGlyph type={type} className="me-0.5 size-3.5" />;
   if (!workspace) return glyph ? <span data-work-crumb className="flex shrink-0 items-center ps-3">{glyph}</span> : null;
-  const lifeos = project?.lifeosProjectId;
-  const name = project?.name ?? workspace.name;
+  const lifeos = lives ? undefined : project?.lifeosProjectId;
+  const name = lives ?? project?.name ?? workspace.name;
   return (
     <Breadcrumb data-work-crumb aria-label="Filed under" className="flex shrink ps-3">
       <BreadcrumbList className="min-h-0 flex-nowrap gap-1 leading-5">

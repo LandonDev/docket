@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Activity, ChevronDown, ChevronRight, ChevronUp, FoldVertical, MoreHorizontal, Plus, UnfoldVertical } from "../../../chrome/icons";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Activity, ChevronDown, ChevronRight, ChevronUp, FoldVertical, MoreHorizontal, Plus, Settings, UnfoldVertical } from "../../../chrome/icons";
 import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
 import { saveFinished, showsFinished } from "../activity/reveal";
 import { visibleByDefault } from "../activity/membership";
@@ -25,8 +25,11 @@ import type { ResultsSnapshot } from "../results/entry";
 import { dormant, scope, section as stateOf, type Item } from "./scope";
 import { applied, filer, type Band } from "../projects/filing";
 import { projectSide } from "../projects/side";
-import { listed as savedList, useProjects } from "../projects/store";
+import { listed as savedList, listed as listedProjects, useProjects } from "../projects/store";
 import { beginInProject } from "../projects/begin";
+import { startable, startThread } from "../project/door";
+import { useOneKind } from "../project/oneKind";
+import { ProjectSheet } from "../project/ProjectSheet";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { batchRows, column, defaultFold, FOLD_WORDS, FOLDS, movePlace, nextFold, orderPlaces, type Fold } from "./column";
 import { RunningMark } from "../../RunningMark";
@@ -213,6 +216,9 @@ function List({
   const col = nested && !chats ? column(groups) : null;
   const lifted = col?.lifted ?? NONE;
   const tab = ports.identity.tabs.find(each => each.key === workspace);
+  // A flipped workspace's heading starts a thread in its place and opens a project's sheet (new-shape-handoff.md).
+  const oneKind = useOneKind(tab?.job);
+  const [sheet, setSheet] = useState<string | null>(null);
   // A master with nothing at work and nothing owed has no fold: its row says what it ended on, and its board
   // holds its threads. One that holds the open thread keeps its fold, so the open row has a place.
   const folds_ = (item: Item, key: string) =>
@@ -388,10 +394,12 @@ function List({
   const rowsOf = ({ name, group }: Heading): MenuRow[] => {
     const customize = layout.confirmed && !layout.follow;
     const own = tab && group ? projectMenu(tab, group, ports.workspaceLinks, customize, current()) : [];
-    if (!placed) return own;
+    const shape = shapeRows(name);
+    if (!placed) return [...shape, ...(shape.length && own.length ? [{ kind: "sep" } as MenuRow] : []), ...own];
     const fold = foldOf(name);
     const at = dragNames.indexOf(name);
     return [
+      ...(shape.length ? [...shape, { kind: "sep" } as MenuRow] : []),
       ...FOLDS.map((each): MenuRow => ({ kind: "item", id: "fold:" + each, label: FOLD_WORDS[each], checked: fold === each })),
       { kind: "sep" },
       { kind: "item", id: "place:up", label: "Move up", icon: ChevronUp, disabled: at <= 0 },
@@ -399,6 +407,20 @@ function List({
       ...(own.length ? [{ kind: "sep" } as MenuRow, ...own] : []),
     ];
   };
+  // A flipped workspace's project: the one door into it, and its sheet. The workspace's own section starts at the
+  // workspace. With the flip off the menu is today's.
+  const projectNamed = (name: string) => listedProjects(tab?.job?.key ?? "job:").list?.projects.find(each => each.id === name);
+  function shapeRows(name: string): MenuRow[] {
+    const job = tab?.job;
+    if (!oneKind || !filed || !job) return [];
+    if (name === workspace) return [{ kind: "item", id: "one:new", label: "New thread", icon: Plus }];
+    const project = projectNamed(name);
+    if (!project) return [];
+    return [
+      ...(startable(ports.identity, job, project) ? [{ kind: "item", id: "one:new", label: "New thread", icon: Plus } as MenuRow] : []),
+      { kind: "item", id: "one:settings", label: "Project settings…", icon: Settings },
+    ];
+  }
   function options(place: Heading, origin: HTMLElement) {
     // A project this computer may change nothing about opens no empty menu.
     if (!rowsOf(place).length) return;
@@ -406,9 +428,16 @@ function List({
     menuOrigin.current = origin;
     setMenu({ place, left, top: bottom, open: true });
   }
+  const closeSheet = useCallback(() => setSheet(null), []);
   const projectRows = () => menu ? rowsOf(menu.place) : [];
   function pick(id: string, place?: Heading) {
     if (id === "finished") reveal(!showFinished);
+    else if (place && id === "one:settings") setSheet(place.name);
+    else if (place && id === "one:new") {
+      const job = tab?.job;
+      const project = place.name === workspace ? undefined : projectNamed(place.name);
+      if (!job || !startThread(ports.identity, job, project)) ports.newThread?.();
+    }
     else if (id.startsWith("folds:")) saveFolds(Object.fromEntries(names.map(name => [name, id.slice(6) as Fold])));
     else if (place && id.startsWith("fold:")) saveFolds({ [place.name]: id.slice(5) as Fold });
     else if (place && id.startsWith("place:")) {
@@ -662,6 +691,7 @@ function List({
           onPick={id => pick(id, menu.place)}
         />
       )}
+      {sheet && tab?.job && <ProjectSheet job={tab.job} projectId={sheet} identity={ports.identity} close={closeSheet} />}
       {intent && ports.rail && (
         <WorkspaceDialog intent={intent} rail={ports.rail} model={ports.workspaceLinks} onAdded={NO_ADD} close={() => setIntent(null)} />
       )}

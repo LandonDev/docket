@@ -1,3 +1,4 @@
+import type { BatchStepSpec } from "@shared/contract-batch";
 import type { ProjectEdit, ProjectList, ProjectProposal, ProjectReview } from "@shared/work/workspaceProjects";
 import { useEffect, useSyncExternalStore } from "react";
 import { registry, useEnvironmentStatuses } from "../../../lib/connection";
@@ -118,6 +119,13 @@ export async function applyProjects(job: JobGroup, review: Review, revision: str
 
 export async function editProject(job: JobGroup, revision: string, edit: ProjectEdit) {
   const list = await ask<ProjectList>(job, "work.projects.edit", { revision, edit });
+  putProjects(job.key, list);
+  return list;
+}
+
+/** His project's whole list of ship steps (docs/agents/ship-steps.md), against the list revision he read. */
+export async function setSteps(job: JobGroup, revision: string, projectId: string, steps: BatchStepSpec[]) {
+  const list = await ask<ProjectList>(job, "work.projects.setSteps", { revision, projectId, steps });
   putProjects(job.key, list);
   return list;
 }
