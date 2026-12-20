@@ -30,7 +30,7 @@ const base = (exchanges: SisterExchange[], over: Partial<SisterView> = {}): Sist
   masterId: "m1", exists: exchanges.length > 0, refusal: null, pick: { same: true }, runsOn: { provider: "claude", model: "claude-opus-5-5", reasoning: "high", context1m: false, fast: false }, exchanges, more: false, seenTo: 0, ...over,
 });
 const ex = (over: Partial<SisterExchange>): SisterExchange => ({
-  id: 1, question: "Where is the log at?", askedAt: Date.UTC(2026, 11, 19, 20), answer: "", state: "done", firstWordAt: null, endedAt: null, model: null, sources: [], unknown: null, reading: null, error: null, ...over,
+  id: 1, question: "Where is the log at?", askedAt: today(0), answer: "", state: "done", firstWordAt: null, endedAt: null, model: null, sources: [], unknown: null, reading: null, error: null, ...over,
 });
 const draw = (onTold?: () => void, onReturn?: () => void) => render(<TooltipProvider><SisterFace masterId="m1" environmentId="env" onTold={onTold} onReturn={onReturn} /></TooltipProvider>);
 
