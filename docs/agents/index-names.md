@@ -502,3 +502,9 @@ SplitShell `chatToggle={false}`.
   `sealRepoText`, `REPO_INSTRUCTION_FILES`, `REPO_INSTRUCTION_MAX`; budget `oneKind.standing`.
 - sessions.ts `kindLive`, `kindLiveNow`, `registry.oneKindNow`; db.ts `oneKindJobOf`; settings.ts `setOneKind`;
   preamble.ts `linkPreambleHead` `fromThread`.
+- The new shape in view (`docs/agents/new-shape-handoff.md`): oneDocket/features/project/oneKind.ts (`readOneKind`,
+  `putOneKind`, `useOneKind`), door.ts (`oneDoor`, `startThread`, `projectOf`, `flippedJob`, `startable`),
+  ProjectSheet.tsx; Sidebar.tsx `shapeRows` (`one:new`, `one:settings`); projects/store.ts `setSteps`;
+  surfaces/threads/master/StepList.tsx; WorkspacePolicy `projectName`, `subscribePlace`; WorkCrumb `project`.
+- drivers/claude.ts `withRepoInstructions`; work/oneKind.ts `repoInstructions`, `REPO_INSTRUCTION_FILES`,
+  `REPO_INSTRUCTION_MAX`; budget `oneKind.standing`.
