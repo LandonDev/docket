@@ -75,7 +75,7 @@ light one is built is "The light theme".
 | `sidebar` | the rail and the title bar | oklch 0.17 | oklch(0.962 0.004 264) |
 | `background` | content | oklch 0.195 | white |
 | `card` | a bounded region inside content (a card, a transcript action list, the person's bubble, the composer) | oklch 0.225 | oklch(0.974 0.003 264) |
-| `popover` | every floating layer: menu, popover, dialog, sheet, the editors' widgets | oklch 0.24 | white |
+| `popover` | every floating layer: menu, popover, dialog, sheet, the editors' widgets; not the page reader, which takes `background`, the ground its page paints | oklch 0.24 | white |
 | `muted` | a hovered or highlighted row, a track, a key cap | oklch 0.275 | oklch(0.948 0.004 264) |
 | `sidebar-group` | a group's resting fill in the chrome (a project card in the workspace column) | oklch 0.213 | oklch(0.948 0.004 264) |
 | `sidebar-group-hover` | that group hovered | oklch 0.244 | oklch(0.936 0.005 264) |

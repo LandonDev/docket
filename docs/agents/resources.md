@@ -67,9 +67,11 @@ kind filter can say what each holds.
   reader's height, so it never jumps), its title and its maker and time in the head. The page sits in the 768
   column it was drawn for, inside the dialog's 20px inset, on the app's background (the page paints that ground
   too, so it has no edge of its own). The frame fills the room; a taller page takes the height it reports and
-  the dialog's one scroller scrolls it, and a page whose height follows its frame stops at the first repeat.
-  Bones hold the room until the frame loads; a page that never loads says it is out of reach after 15 s. The
-  stored file is drawn as it is: no rule is added to it, and the frame, its sandbox and a kit page's CSP are the
+  the dialog's one scroller scrolls it, measured again when the dialog's size changes; a page whose height
+  answers each resize of its frame (100vh and a margin) stops at the first answer. One bone holds the room until the page reports its size, which its bootstrap does
+  before the frame's load; a frame that loads with no report holds only the protocol's words for a page gone or
+  on a computer away, and that one, or a frame not loaded in 15 s, says "This page cannot be reached right now"
+  with Retry. The stored file is drawn as it is: no rule is added to it, and the frame, its sandbox and a kit page's CSP are the
   shared `HtmlRenderDocument`'s, unchanged (`page.dom.test.tsx`). What an author chose stays theirs: a page
   that paints itself dark in the light look, an image wider than 768. Resources opens pages here; Classic, and
   One Docket's transcript Open page and a master's run page, keep `openHtmlRenderOverlay`.

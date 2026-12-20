@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { htmlRenderPageUrl } from "@shared/htmlRender";
 import { HTML_RENDER_COLUMN_WIDTH } from "@shared/htmlRenderReference";
 import { Modal, useModalClose } from "../../../chrome/Modal";
-import { Bones } from "../../../components/bones";
+import { Bone, Bones } from "../../../components/bones";
+import { Button } from "../../../components/ui/button";
 import { assetHref } from "../../../lib/nativeWeb";
-import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
 import { HtmlRenderDocument } from "../../../surfaces/HtmlRenderFrame";
 
 /**
@@ -14,10 +14,21 @@ import { HtmlRenderDocument } from "../../../surfaces/HtmlRenderFrame";
  */
 export const PAGE_COLUMN = HTML_RENDER_COLUMN_WIDTH;
 export const PAGE_INSET = 20;
+/** The room's padding over and under the page, under the dialog's head and over its foot. */
+const PAGE_TOP = 16;
+const PAGE_BOTTOM = 20;
 /** The room's width: the column and its inset on each side. */
 export const PAGE_ROOM = PAGE_COLUMN + 2 * PAGE_INSET;
-/** A page whose frame has not loaded by now is out of reach (a computer that is away, a page that is gone). */
+/** A frame that has not loaded by now cannot be reached. */
 export const REACH_WAIT_MS = 15_000;
+/**
+ * A page's bootstrap reports its size before the frame's load (at DOMContentLoaded and at load): a frame that has
+ * loaded with no report by now holds no page, only the protocol's words for one that is gone or on a computer that
+ * is away (main/assets.ts).
+ */
+export const ANSWER_WAIT_MS = 1_000;
+/** A height reported this soon after the reader's own resize of the frame answers that resize. */
+const FOLLOW_MS = 200;
 /** Taller than any page: no frame grows past it. */
 const MAX_PAGE_HEIGHT = 40_000;
 
@@ -48,6 +59,7 @@ function closePage(): void {
 /** A page made for him, read in the app's large dialog. Mounted once by the Resources screen. */
 export function PageReader() {
   const page = useSyncExternalStore(subscribe, () => shown);
+  const [attempt, setAttempt] = useState(0);
   if (!page) return null;
   return (
     <Modal
@@ -61,12 +73,12 @@ export function PageReader() {
       className="h-[calc(100vh-4rem)] bg-background sm:max-w-[min(808px,calc(100%-2rem))]"
       data-page-reader=""
     >
-      <PageBody key={page.environmentId + page.sessionId + page.pageId} page={page} />
+      <PageBody key={`${page.environmentId}/${page.sessionId}/${page.pageId}/${attempt}`} page={page} retry={() => setAttempt((n) => n + 1)} />
     </Modal>
   );
 }
 
-function PageBody({ page }: { page: PageShown }) {
+function PageBody({ page, retry }: { page: PageShown; retry: () => void }) {
   const close = useModalClose();
   const room = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -74,49 +86,68 @@ function PageBody({ page }: { page: PageShown }) {
   // measure, and one no taller than the room stays so. A number: the page is taller, the frame takes its height and
   // the dialog's one scroller scrolls it.
   const [tall, setTall] = useState<number | null>(null);
+  const held = useRef<number | null>(null);
+  const resizedAt = useRef(-Infinity);
+  const last = useRef<number | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [reach, setReach] = useState<"loading" | "shown" | "gone">("loading");
-  const step = useRef(0);
   useEffect(() => {
     if (reach !== "loading") return;
-    const timer = setTimeout(() => setReach("gone"), REACH_WAIT_MS);
+    const timer = setTimeout(() => setReach("gone"), loaded ? ANSWER_WAIT_MS : REACH_WAIT_MS);
     return () => clearTimeout(timer);
-  }, [reach]);
+  }, [reach, loaded]);
+  // The frame for a page `want` tall: the dialog's scroller less the room's padding is what it fills while not tall.
+  const size = useCallback((want: number) => {
+    const scroller = room.current?.parentElement;
+    if (!scroller) return;
+    const space = scroller.clientHeight - PAGE_TOP - PAGE_BOTTOM;
+    const next = want > space ? want : null;
+    if (next === held.current) return;
+    held.current = next;
+    resizedAt.current = Date.now();
+    setTall(next);
+  }, []);
+  // A page reports before the dialog has its height, and the window can change it: the room sizes the page again.
+  useEffect(() => {
+    const scroller = room.current?.parentElement;
+    if (!scroller) return;
+    const watch = new ResizeObserver(() => last.current !== null && size(last.current));
+    watch.observe(scroller);
+    return () => watch.disconnect();
+  }, [size]);
   const fit = (reported: number) => {
     setReach("shown");
-    const r = room.current;
-    const now = box.current?.clientHeight ?? 0;
-    if (!r) return;
-    // The room's height less its own padding: what the frame fills while it is not tall.
-    const space = (r.parentElement?.clientHeight ?? 0) - (r.offsetHeight - (box.current?.offsetHeight ?? 0));
     const want = Math.min(MAX_PAGE_HEIGHT, Math.ceil(reported));
-    const grew = want - now;
-    // A page whose height follows its frame's (min-height:100vh and a margin) reports the frame plus the same step
-    // each time it grows: it stops at the first repeat, one step past the room.
-    const follows = grew > 1 && step.current > 1 && Math.abs(grew - step.current) <= 1;
-    step.current = grew;
-    if (!follows) setTall(want > space ? want : null);
+    // A page whose height follows its frame's (min-height:100vh and a margin, or 120vh) answers each resize at once
+    // with a taller height: it stops there, one step past the room. A page that grows later is growing.
+    if (want - (box.current?.clientHeight ?? 0) > 1 && Date.now() - resizedAt.current < FOLLOW_MS) return;
+    last.current = want;
+    size(want);
   };
   return (
-    <div ref={room} data-page-room="" className="relative flex flex-1 flex-col pt-4 pb-5" style={{ paddingInline: PAGE_INSET }}>
+    <div ref={room} data-page-room="" className="relative flex flex-1 flex-col" style={{ padding: `${PAGE_TOP}px ${PAGE_INSET}px ${PAGE_BOTTOM}px` }}>
       <div ref={box} className={tall === null ? "flex-1" : undefined} style={{ height: tall ?? undefined, opacity: reach === "shown" ? 1 : 0 }}>
         <HtmlRenderDocument
           src={assetHref(htmlRenderPageUrl({ sessionId: page.sessionId, pageId: page.pageId }, page.environmentId))}
           title={page.title}
           kit={page.kit}
           className="block size-full"
-          onLoad={() => setReach("shown")}
+          onLoad={() => setLoaded(true)}
           onContentHeight={fit}
           onEscape={() => (close ? close(closePage) : closePage())}
         />
       </div>
       {reach === "shown" ? null : (
-        <div className="absolute inset-x-5 top-4">
+        <div className="absolute inset-x-5 top-4 bottom-5 flex flex-col">
           {reach === "loading" ? (
-            <Bones label="Loading">
-              <AgentMarkdown text={"A first paragraph of the page, long enough to wrap onto a second line of the dialog.\n\n## A section\n\nMore words."} />
+            <Bones label="Loading the page" fill>
+              <Bone className="w-full flex-1 rounded-lg" />
             </Bones>
           ) : (
-            <p className="text-[13px] text-muted-foreground">This page is out of reach.</p>
+            <div className="flex items-center justify-between gap-2">
+              <p role="alert" className="text-[13px] text-muted-foreground">This page cannot be reached right now.</p>
+              <Button size="sm" variant="secondary" onClick={retry}>Retry</Button>
+            </div>
           )}
         </div>
       )}
