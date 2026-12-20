@@ -12,8 +12,8 @@ import {
   useEdgesState,
   useInternalNode,
   useNodesState,
+  useOptionsStore,
   useReactFlow,
-  useStore,
   useViewport,
   ViewportPortal,
   type EdgeProps,
@@ -359,7 +359,7 @@ function Zoom({ narrow }: { narrow: boolean }) {
 /** While the arrow tool waits for its second end: a dashed line from the chosen box to the pointer. */
 function PendingArrow({ from }: { from: string }) {
   const flow = useReactFlow();
-  const dom = useStore((s) => s.domNode);
+  const dom = useOptionsStore((s) => s.domNode);
   const a = useInternalNode<BoardNode>(from);
   const [to, setTo] = useState<{ x: number; y: number } | null>(null);
   useEffect(() => {
@@ -431,7 +431,7 @@ function BoxCard({ id, data, selected }: NodeProps<BoxNode>) {
   const box = data.item;
   const editing = acts.editing === id;
   return (
-    <div className={cn("relative flex size-full flex-col justify-center overflow-hidden rounded-md border bg-card px-3 text-card-foreground shadow-xs", ringOf(!!selected, acts.from === id, "border-border"))}>
+    <div className={cn("relative flex size-full flex-col justify-center rounded-md border bg-card px-3 text-card-foreground shadow-xs", ringOf(!!selected, acts.from === id, "border-border"))}>
       <NodeResizer
         isVisible={!!selected && !editing && !acts.readOnly}
         minWidth={80}
