@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { constants, createReadStream, type Stats } from 'node:fs'
+import { constants, createReadStream, lstatSync, realpathSync, type Stats } from 'node:fs'
 import { link, lstat, mkdir, open, readdir, realpath, rename, rm, rmdir, stat, unlink } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { nameProblem } from '@shared/work/files'
+import { handles } from '../../taskLog'
 import { driveOf } from '../office/files/reach'
 import { renameBound, renameExclusive, type RenameBinding } from './exclusiveRename'
 
@@ -327,15 +328,27 @@ async function makeAt(fence: WriteFence, dir: string, name: string, data: Uint8A
     else if (data instanceof Uint8Array) {
       const out = await open(to, 'wx')
       try {
-        if (fence.bindWrite) created = await out.stat()
-        fence.bindWrite?.(admitted)
+        if (fence.bindWrite) {
+          // The parent may have been redirected only for the wx open. Before writing,
+          // require the new descriptor and the checked house entry to be the same file.
+          created = await out.stat()
+          fence.bindWrite(admitted)
+          const expected = realpathSync.native(admitted)
+          const entry = lstatSync(expected)
+          if (expected !== admitted || !entry.isFile() || entry.nlink !== 1 ||
+              entry.dev !== created.dev || entry.ino !== created.ino) throw changed()
+          fence.bindWrite(admitted)
+        }
         await out.writeFile(data)
         await out.sync()
         const made = await out.stat()
         wrote = { size: made.size, mtimeMs: made.mtimeMs, ...(made.size <= HASH_MAX && !driveOf(to) ? { sha256: createHash('sha256').update(data).digest('hex') } : {}) }
       } catch (e) {
-        if (created) await removeIfSame(created)(to).catch(() => {})
-        else if (!fence.bindWrite) await unlink(to).catch(() => {})
+        if (created) {
+          // Resolve the descriptor while open. The original path may now name someone else's file.
+          const actual = await handles.pathOf(out.fd).catch(() => null)
+          await removeIfSame(created)(actual ?? to).catch(() => {})
+        } else if (!fence.bindWrite) await unlink(to).catch(() => {})
         throw e
       } finally {
         await out.close()

@@ -23,5 +23,4 @@ export function reserveDaily(db: DatabaseSync, session: string, bytes: number) {
     )
     .run(session, today, bytes, DAILY_BYTES)
   if (!result.changes) throw full()
-  return () => db.prepare('UPDATE resource_daily SET bytes=bytes-? WHERE session=? AND day=?').run(bytes, session, today)
 }
