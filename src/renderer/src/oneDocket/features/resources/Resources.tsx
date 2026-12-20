@@ -362,8 +362,9 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf }: Resour
     })),
   ];
   const filtered = kind !== null || text.trim() !== "";
-  // No computer answered: there is nothing to find or to narrow, so the head offers neither.
-  const unread = made.rows !== null && made.answered === 0;
+  // No computer answered, or the scope holds nothing at all: there is nothing to find, narrow or view another way,
+  // so the head offers none of it.
+  const unread = made.rows !== null && (made.answered === 0 || (made.rows.length === 0 && !filtered));
   const List = view === "previews" ? Previews : ByDay;
   const inset = cn(INSET, MEASURE[view]);
   return (
@@ -406,20 +407,20 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf }: Resour
                 </Button>
               }
             />
+            <ToggleGroup value={[view]} onValueChange={(next: unknown[]) => next[0] && pick(next[0] as MadeView)} aria-label="View" size="sm">
+              <Tip label="List">
+                <ToggleGroupItem value="list" aria-label="List">
+                  <ListView aria-hidden />
+                </ToggleGroupItem>
+              </Tip>
+              <Tip label="Previews">
+                <ToggleGroupItem value="previews" aria-label="Previews">
+                  <GridView aria-hidden />
+                </ToggleGroupItem>
+              </Tip>
+            </ToggleGroup>
           </>
         )}
-        <ToggleGroup value={[view]} onValueChange={(next: unknown[]) => next[0] && pick(next[0] as MadeView)} aria-label="View" size="sm">
-          <Tip label="List">
-            <ToggleGroupItem value="list" aria-label="List">
-              <ListView aria-hidden />
-            </ToggleGroupItem>
-          </Tip>
-          <Tip label="Previews">
-            <ToggleGroupItem value="previews" aria-label="Previews">
-              <GridView aria-hidden />
-            </ToggleGroupItem>
-          </Tip>
-        </ToggleGroup>
         <NewBoard asks={asks} refresh={made.retry} />
         <NewPictureSet asks={asks} refresh={made.retry} />
         <Backfill asks={asks} refresh={made.retry} />
@@ -450,7 +451,7 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf }: Resour
                 )}
               </div>
             ) : made.answered > 0 ? (
-              <p className="px-2 py-6 text-[13px] text-muted-foreground">{filtered ? "Nothing matches" : "Nothing made yet"}</p>
+              <p className="px-2 py-6 text-[13px] text-muted-foreground">{filtered ? "Nothing matches" : "Nothing made for you yet"}</p>
             ) : null}
           </Region>
         </div>

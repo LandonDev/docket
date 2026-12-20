@@ -28,9 +28,13 @@ it("waits in bones with no ports held, then draws its body when the slot holds t
   );
   expect(container.childElementCount).toBeGreaterThan(0);
   expect(container.querySelector("[aria-busy=true]")).toBeTruthy();
-  expect(screen.queryByText("Nothing made yet")).toBeNull();
+  expect(screen.queryByText("Nothing made for you yet")).toBeNull();
 
   act(() => holdPorts({ getRoute: () => ({}) } as unknown as FramePorts));
-  expect(screen.getByText("Nothing made yet")).toBeTruthy();
+  expect(screen.getByText("Nothing made for you yet")).toBeTruthy();
   expect(container.querySelector("[aria-busy=true]")).toBeNull();
+  // Nothing to find, narrow or view another way: the head offers none of it.
+  expect(screen.queryByLabelText("Find in Resources")).toBeNull();
+  expect(screen.queryByLabelText("All kinds")).toBeNull();
+  expect(screen.queryByRole("group", { name: "View" })).toBeNull();
 });

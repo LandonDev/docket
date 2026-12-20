@@ -66,7 +66,9 @@ kind filter can say what each holds.
   answer on screen, with a spinner in the find field, until the new one lands.
 - **Who did not answer.** One line with Retry: "X did not answer" for a computer out of reach, "X needs an
   update to list these" for one a release behind. When no computer answered, that line is all the screen
-  says: "Nothing made yet" needs one answer, and the head offers no find and no kinds.
+  says: "Nothing made for you yet" needs one answer, and the head offers no find and no kinds.
+- **Nothing yet.** A scope with nothing in it at all says "Nothing made for you yet", and the head drops the find
+  field, the kind menu and the List and Previews switch: there is nothing to find, narrow or view another way.
 - **The head** never scrolls: what leads it, the find field, the kind menu with each kind's count, the List
   and Previews switch, and what ends it. The list's column header sticks under it.
 - **The list** (look A): day headings (Today, Yesterday, Earlier this week, Earlier this month, then the month),
