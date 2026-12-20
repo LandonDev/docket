@@ -11,13 +11,16 @@ export function Keep({ reference, host }: PageProps) {
   if (!thread?.workspaceId || thread.isMaster || thread.masterId || thread.projectId || thread.parentId) return null;
   async function keep() {
     setState("saving");
-    try {
-      await registry.linkOf(host ?? thread!.environmentId).request("resources.made.change", { act: "keep", sessionId: reference.sessionId, pageId: reference.pageId }, { retry: false });
+    // A promise, not try/catch: the React Compiler refuses a component whose try holds `??`.
+    const kept = await Promise.resolve()
+      .then(() => registry.linkOf(host ?? thread!.environmentId).request("resources.made.change", { act: "keep", sessionId: reference.sessionId, pageId: reference.pageId }, { retry: false }))
+      .then(() => true, () => false);
+    if (kept) {
       setState("kept");
-    } catch {
-      setState("ready");
-      (await loadToast()).error("Could not keep this page");
+      return;
     }
+    setState("ready");
+    (await loadToast()).error("Could not keep this page");
   }
   return (
     <Button variant="ghost" size="sm" className="bg-background/80 text-muted-foreground hover:bg-background" disabled={state !== "ready"} onClick={() => void keep()}>
