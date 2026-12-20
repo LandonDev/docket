@@ -52,9 +52,9 @@ export function RowActions({ row }: { row: Made }) {
       }
     } catch (e) {
       failed(e);
-    } finally {
-      setBusy(false);
     }
+    // No finally: the React Compiler refuses a component that holds one, and the catch never throws.
+    setBusy(false);
   }
   function pick(key: string) {
     if (key === "rename") {
@@ -125,37 +125,39 @@ export function RowActions({ row }: { row: Made }) {
 
 type Estimate = ResourceEstimate & { host: string; master?: string };
 const size = (n: number) => (n < 1024 * 1024 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+async function fileAll(listed: readonly Estimate[], refresh: () => void): Promise<void> {
+  const results = await Promise.allSettled(listed.filter((e) => e.count).map((e) => change<ResourceEstimate>(e.host, { act: "backfill", master: e.master, confirm: e.token })));
+  const toast = await loadToast();
+  if (results.some((r) => r.status === "rejected" || r.value.failed)) toast.error("Some files remain. Review the list again.");
+  else toast("Filed in Resources");
+  refresh();
+}
+
 export function Backfill({ asks, refresh }: { asks: readonly Ask[]; refresh: () => void }) {
   const [listed, setListed] = useState<Estimate[] | null>(null);
   const [busy, setBusy] = useState(false);
   const count = listed?.reduce((n, e) => n + e.count, 0) ?? 0;
   async function review() {
     setBusy(true);
+    // Outside the try, and no finally: the React Compiler refuses a component whose try holds `?.` or a finally.
+    const hosts = new Set(asks.map((a) => a.environmentId));
+    const scope = asks[0]?.scope;
+    const master = scope && "master" in scope ? scope.master : undefined;
     try {
-      const hosts = new Set(asks.map((a) => a.environmentId));
-      const scope = asks[0]?.scope;
-      const master = scope && "master" in scope ? scope.master : undefined;
       const estimates = await Promise.all([...hosts].map(async (host) => ({ host, master, ...(await change<ResourceEstimate>(host, { act: "backfill", master })) })));
       setListed(estimates);
     } catch (e) {
       failed(e);
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   }
   async function keep() {
     if (!listed) return;
     setBusy(true);
-    try {
-      const results = await Promise.allSettled(listed.filter((e) => e.count).map((e) => change<ResourceEstimate>(e.host, { act: "backfill", master: e.master, confirm: e.token })));
-      const toast = await loadToast();
-      if (results.some((r) => r.status === "rejected" || r.value.failed)) toast.error("Some files remain. Review the list again.");
-      else toast("Filed in Resources");
-      refresh();
-    } finally {
+    await fileAll(listed, refresh).finally(() => {
       setBusy(false);
       setListed(null);
-    }
+    });
   }
   return (
     <>
