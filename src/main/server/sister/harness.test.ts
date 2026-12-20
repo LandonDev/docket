@@ -45,6 +45,49 @@ describe('sisterClaudeOptions', () => {
     expect(settings.autoCompactEnabled).toBe(true)
   })
 
+  it('starts in the default permission mode whatever access her row holds: his default for new threads never reaches her', () => {
+    // Her create names no access (the new-thread access guard), so her row takes his New threads default, which may be
+    // Full access. The driver maps each to a mode; her options, applied last, put `default` back and drop the bypass.
+    const modes = { safe: 'default', edits: 'acceptEdits', auto: 'bypassPermissions' } as const
+    for (const access of ['safe', 'edits', 'auto'] as const) {
+      const o = sisterClaudeOptions({ ...dirty(), permissionMode: modes[access], ...(access === 'auto' ? { allowDangerouslySkipPermissions: true } : {}) }, server, 'p')
+      expect(o.permissionMode, access).toBe('default')
+      expect(o.allowDangerouslySkipPermissions, access).toBeUndefined()
+    }
+  })
+
+  it('her process is started with --permission-mode default and tool search alone, from a row in Full access', async () => {
+    const sdk = await import('@anthropic-ai/claude-agent-sdk')
+    const real = sdk.createSdkMcpServer({ name: 'sister', version: '0', tools: [] })
+    const abort = new AbortController()
+    let argv: string[] = []
+    const options = sisterClaudeOptions({ ...dirty(), permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true }, real, 'p')
+    try {
+      // The spawn is where the SDK hands over the command line: read it, and start nothing.
+      const run = sdk.query({
+        prompt: 'x',
+        options: {
+          ...options,
+          abortController: abort,
+          spawnClaudeCodeProcess: (spawn: { args: string[] }) => {
+            argv = spawn.args
+            abort.abort()
+            throw new Error('read, not started')
+          }
+        } as never
+      })
+      for await (const _ of run) break
+    } catch {
+      // The spawn was refused on purpose.
+    }
+    const line = argv.join(' ')
+    expect(line).toMatch(/--permission-mode[= ]default\b/)
+    expect(line).not.toMatch(/bypassPermissions|dangerously-skip-permissions/)
+    expect(line).toMatch(/--tools[= ]ToolSearch\b/)
+    expect(line).toMatch(/--setting-sources[= ]( |$|--)/)
+    expect(line).toContain('--strict-mcp-config')
+  })
+
   it('refuses at the hook and at canUseTool, whatever the permission mode', async () => {
     const o = sisterClaudeOptions(dirty(), server, 'p')
     const deny = (r: unknown) => (r as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput?.permissionDecision

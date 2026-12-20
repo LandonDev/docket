@@ -1,12 +1,13 @@
 import type { SisterExchange, SisterView } from "@shared/contract-sister";
 import { visibleModels } from "@shared/catalog";
 import type { ThreadType } from "@shared/domain";
-import type { SisterPick, SisterSource } from "@shared/sister";
+import { SISTER_QUESTION_MAX, type SisterPick, type SisterSource } from "@shared/sister";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { COMPOSER_SURFACE } from "../../../chrome/ComposerBar";
 import { ArrowUp, Forward, Lock, Square, X } from "../../../chrome/icons";
 import { ChoiceSelect } from "../../../components/choice-select";
 import { BusyLabel, Button } from "../../../components/ui/button";
+import { loadToast } from "../../../components/ui/toaster";
 import { WorkingMark } from "../../../components/ui/working-mark";
 import { cn } from "../../../lib/cn";
 import { clockTime } from "../../../lib/duration";
@@ -16,7 +17,7 @@ import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
 import { LinksOutContext } from "../../../surfaces/markdownContext";
 import { EmptyState, SurfaceSkeleton } from "../../../surfaces/SurfaceSkeleton";
 import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
-import { sisterCalls, sisterFailureWords, useSister } from "./client";
+import { sisterBusy, sisterCalls, sisterFailureWords, useSister } from "./client";
 import { sisterMarkdown } from "./markdown";
 import { tellMaster } from "./tell";
 
@@ -32,6 +33,31 @@ export type SisterFaceProps = { masterId: string; environmentId: string; onTold?
 
 const SAME = "same";
 const errorWords = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/**
+ * Start over: her session goes to the archive on the host, and a toast offers Undo, the one way back to her answers
+ * (no list holds an archived sister). `done` loads the face again; `settled` ends the button's wait.
+ */
+function startOver(environmentId: string, masterId: string, done: () => void, settled: () => void): void {
+  void loadToast().then((toast) =>
+    sisterCalls.startOver(environmentId, masterId).then(
+      () => {
+        settled();
+        done();
+        toast("Started over", {
+          action: {
+            label: "Undo",
+            onClick: () => void sisterCalls.restore(environmentId, masterId).then(done, (err: unknown) => toast.error(errorWords(err))),
+          },
+        });
+      },
+      () => {
+        settled();
+        toast.error("Could not start over");
+      },
+    ),
+  );
+}
 
 export default SisterFace;
 
@@ -90,6 +116,13 @@ export function Loaded({
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [startingOver, setStartingOver] = useState(false);
 
+  // A master she may not answer for, with nothing asked yet: one state that says why, with no invitation and no field.
+  if (view.refusal && view.exchanges.length === 0)
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col justify-center" data-sister-face>
+        <EmptyState title="No sister here" line={view.refusal} />
+      </div>
+    );
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-sister-face>
       <div
@@ -131,11 +164,7 @@ export function Loaded({
                   disabled={startingOver}
                   onClick={() => {
                     setStartingOver(true);
-                    void sisterCalls
-                      .startOver(environmentId, masterId)
-                      .then(() => onStartedOver?.())
-                      .catch(() => {})
-                      .finally(() => setStartingOver(false));
+                    startOver(environmentId, masterId, () => onStartedOver?.(), () => setStartingOver(false));
                   }}
                 >
                   <BusyLabel busy={startingOver} label="Start over" align="end" />
@@ -263,6 +292,9 @@ function Field({ view, masterId, environmentId, busy, onAsked }: { view: SisterV
   const [failure, setFailure] = useState<string | null>(null);
   // A question asked while she answers waits here, and goes the moment she is done: she takes one at a time.
   const [next, setNext] = useState<string | null>(null);
+  // The host said she is answering while this window thought her free: the question waits for the next push, the
+  // view this one was sent under being the mark (a push makes a new view), so nothing is sent twice at one state.
+  const [heldAt, setHeldAt] = useState<SisterView | null>(null);
   const host = useHostLabel(environmentId);
   // Two plain callbacks, never a try with a condition inside: the React Compiler refuses that shape.
   const ask = (question: string) => {
@@ -273,13 +305,19 @@ function Field({ view, masterId, environmentId, busy, onAsked }: { view: SisterV
       () => setSending(false),
       (err: unknown) => {
         setSending(false);
-        setFailure(sisterFailureWords(errorWords(err), host));
+        const words = errorWords(err);
+        if (sisterBusy(words)) {
+          setHeldAt(view);
+          setNext(question);
+          return;
+        }
+        setFailure(sisterFailureWords(words, host));
         setText((now) => now || question);
       },
     );
   };
   useEffect(() => {
-    if (busy || sending || next === null) return;
+    if (busy || sending || next === null || heldAt === view) return;
     const question = next;
     setNext(null);
     ask(question);
@@ -330,6 +368,7 @@ function Field({ view, masterId, environmentId, busy, onAsked }: { view: SisterV
             rows={1}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKeyDown}
+            maxLength={SISTER_QUESTION_MAX}
             className="field-sizing-content max-h-40 min-h-7 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[3px] text-[14px]/[22px] outline-none placeholder:text-muted-foreground"
           />
           {busy && !text.trim() ? (

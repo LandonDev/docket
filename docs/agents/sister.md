@@ -83,7 +83,8 @@ master.
 - `sister.get { masterId, before?, limit? }` → `SisterView`: whether she exists, why not (`refusal`), his pick, what she
   runs on, the newest exchanges, his seen mark. The socket hears the `sister` push for that master from then on, and
   no other socket does (index.ts `sisterWatch`).
-- `sister.open`, `sister.model`, `sister.stop`, `sister.startOver`, `sister.seen`.
+- `sister.open`, `sister.model`, `sister.stop`, `sister.startOver`, `sister.restore` (Undo of Start over: her newest
+  archived session comes back while no newer one took her place), `sister.seen`.
 - An exchange is folded from her own rows (sister/answers.ts `foldExchanges`): his `user-text` row, her text after it,
   the sources from her tool results' host lines, what her newest read is on, `cannot_know`'s words. No new event type,
   no table.
@@ -103,10 +104,16 @@ page's `bindSideFace("sister", …)` (oneDocket/features/master/faces.tsx). Clas
   screen reader). Send turns into Stop.
 - Her field docked at the foot, 12px under the list: Enter asks, Shift+Enter breaks the line. A question asked while
   she answers waits above the field as **Next** (with a way to drop it) and goes when she is done; the host refuses a
-  second question into her live turn (`SISTER_BUSY`). His own question brings the list to its foot. Under the field a
+  second question into her live turn (`SISTER_BUSY`), and a question it refuses that way waits as Next too and goes
+  at the next push, never as an error. His own question brings the list to its foot. Under the field a
   lock and "Answers only" at the left, her model at the right ("Opus 5.5, the master's" first).
-- A failure reads in his words: an older Docket that does not know the calls says to update Docket on that computer
-  (`sisterFailureWords`), never the raw error.
+- A failure reads in his words. An older Docket that does not know the calls says to update Docket on that computer,
+  only for that refusal's exact shape (`olderDocket`: `bad request:` with the issue on the path `["method"]`); any
+  other failure is the host's own sentence.
+- A master she may not answer for, with nothing asked: one empty state, "No sister here" and the reason, with no
+  invitation and no field.
+- **Start over** archives her and a toast offers **Undo** (`sister.restore`), the one way back to her answers, since
+  no list holds an archived sister.
 - **No web picture and no link out** in her words, by two walls: `sisterMarkdown` turns a picture into its words and
   address as code, a link into its words and its address as code, a bare address (with a scheme or `www.`) into code,
   a raw tag into code; and her face sets `LinksOutContext` off, so the markdown's link component draws every href but

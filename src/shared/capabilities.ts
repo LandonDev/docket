@@ -471,6 +471,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'sister.model': 'operate',
   'sister.stop': 'operate',
   'sister.startOver': 'operate',
+  'sister.restore': 'operate',
   'sister.seen': 'operate',
   'batch.seen': 'operate',
   'batch.summarize': 'operate',

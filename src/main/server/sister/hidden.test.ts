@@ -82,6 +82,10 @@ async function masterThread(): Promise<SessionMeta> {
   const m = await registry.create({ threadType: 'chat', workspaceId: ws.id, provider: 'claude', model: 'claude-opus-5-5', title: 'Ship it', master: true })
   return registry.get(m.id)!
 }
+async function masterThread2(): Promise<SessionMeta> {
+  const m = await registry.create({ threadType: 'chat', provider: 'claude', model: 'claude-opus-5-5', title: 'Another', master: true })
+  return registry.get(m.id)!
+}
 async function ask(master: SessionMeta, text = 'Where is the build at?'): Promise<string> {
   // She takes one question at a time: the one before is over first.
   const was = store.sisterFor(master.id)
@@ -248,6 +252,20 @@ describe('the sister follows her master', () => {
     await registry.delete(master.id)
     await settle(60)
     expect(store.rowExists(id)).toBe(false)
+  })
+
+  it('Undo of Start over brings her answers back, unless a newer sister took her place', async () => {
+    const master = await masterThread()
+    const first = await ask(master)
+    emits.get(first)!({ type: 'status', status: 'idle' })
+    await sisters.startOver(master.id)
+    expect(sisters.view(master.id).exists).toBe(false)
+    await sisters.restore(master.id)
+    expect(store.sisterFor(master.id)).toBe(first)
+    expect(sisters.view(master.id).exchanges).toHaveLength(1)
+    await expect(sisters.restore(master.id)).rejects.toThrow(/newer answers/)
+    const other = await masterThread2()
+    await expect(sisters.restore(other.id)).rejects.toThrow(/nothing to bring back/)
   })
 
   it('Start over archives her; the next question makes a new one', async () => {

@@ -218,6 +218,14 @@ export class Sisters {
     if (id) await this.deps.registry.setArchived(id, true)
   }
 
+  /** Undo of Start over: her newest archived session comes back, unless a newer one has taken her place. No list holds an archived sister, so this is the one way back. */
+  async restore(masterId: string): Promise<void> {
+    if (this.deps.store.sisterFor(masterId)) throw new Error('She has newer answers now; the earlier ones stay in the archive.')
+    const newest = this.deps.store.sistersOf(masterId)[0]
+    if (!newest) throw new Error('There is nothing to bring back.')
+    await this.deps.registry.setArchived(newest, false)
+  }
+
   seen(masterId: string, to: number): void {
     const was = Number(this.deps.store.getSetting(seenKey(masterId)) ?? 0) || 0
     if (to > was) this.deps.store.setSetting(seenKey(masterId), String(to))

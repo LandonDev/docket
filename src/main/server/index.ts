@@ -5779,6 +5779,9 @@ export async function startServer(
             case 'sister.startOver':
               await sisters.startOver(req.params.masterId)
               return sendFrame({ id: req.id, ok: true, result: { ok: true } })
+            case 'sister.restore':
+              await sisters.restore(req.params.masterId)
+              return sendFrame({ id: req.id, ok: true, result: { ok: true } })
             case 'sister.seen':
               sisters.seen(req.params.masterId, req.params.to)
               return sendFrame({ id: req.id, ok: true, result: { ok: true } })

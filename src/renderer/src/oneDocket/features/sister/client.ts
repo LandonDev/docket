@@ -11,7 +11,7 @@ export type SisterState = { phase: 'loading' } | { phase: 'failed'; error: strin
 
 const call = <T,>(environmentId: string, method: string, params: Record<string, unknown>): Promise<T> => {
   const link = registry.link(environmentId)
-  return link ? link.request<T>(method as never, params as never, { retry: false }) : Promise.reject(new Error('Its computer is out of reach.'))
+  return link ? link.request<T>(method as never, params as never, { retry: false }) : Promise.reject(new Error(OUT_OF_REACH))
 }
 
 /** One exchange into the view: replaced by id, or added at the end. */
@@ -32,11 +32,22 @@ export function withEarlier(view: SisterView, page: SisterView): SisterView {
  * so and what to do, never the raw error. Any other is the host's own sentence.
  */
 export function sisterFailureWords(error: string, host: string | null): string {
-  if (/invalid|unknown method|unrecognized|no such method|expected one of|discriminator|parse/i.test(error))
-    return `Update Docket on ${host ?? "the master's computer"} to ask its sister.`
-  if (/out of reach|offline|not connected|closed/i.test(error)) return `${host ?? "The master's computer"} is out of reach.`
+  if (olderDocket(error)) return `Update Docket on ${host ?? "the master's computer"} to ask its sister.`
+  if (error === OUT_OF_REACH) return `${host ?? "The master's computer"} is out of reach.`
   return error
 }
+
+/**
+ * The one shape that means an older Docket: its request schema refused the method itself. The host answers
+ * `bad request: <the schema's issues>` (src/main/server/index.ts), and the issue sits on the path `["method"]`. A bad
+ * parameter of a call the host does know has another path, and any other error is the host's own sentence.
+ */
+export const olderDocket = (error: string): boolean => /^bad request:/.test(error) && /"path":\s*\[\s*"method"\s*\]/.test(error)
+
+const OUT_OF_REACH = 'Its computer is out of reach.'
+
+/** The host's refusal of a question sent while she answers (src/main/server/sister/open.ts `SISTER_BUSY`): the question waits, it is no failure. */
+export const sisterBusy = (error: string): boolean => error.startsWith('She is answering')
 
 export function useSister(masterId: string, environmentId: string): { state: SisterState; reload: () => void; earlier: () => Promise<void> } {
   const [state, setState] = useState<SisterState>({ phase: 'loading' })
@@ -72,6 +83,7 @@ export const sisterCalls = {
   open: (environmentId: string, masterId: string, text: string) => call<{ ok: true }>(environmentId, 'sister.open', { masterId, text }),
   stop: (environmentId: string, masterId: string) => call<{ ok: true }>(environmentId, 'sister.stop', { masterId }),
   startOver: (environmentId: string, masterId: string) => call<{ ok: true }>(environmentId, 'sister.startOver', { masterId }),
+  restore: (environmentId: string, masterId: string) => call<{ ok: true }>(environmentId, 'sister.restore', { masterId }),
   model: (environmentId: string, masterId: string, pick: SisterPick) => call<{ ok: true }>(environmentId, 'sister.model', { masterId, pick }),
   seen: (environmentId: string, masterId: string, to: number) => call<{ ok: true }>(environmentId, 'sister.seen', { masterId, to })
 }

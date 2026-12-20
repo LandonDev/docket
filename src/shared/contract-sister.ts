@@ -74,6 +74,8 @@ export const SisterRequestSchemas = [
   request('sister.stop', z.object({ masterId: id })),
   /** → { ok: true }. Archives her session; his next question makes a new one. */
   request('sister.startOver', z.object({ masterId: id })),
+  /** → { ok: true }. Undo of Start over: her newest archived session comes back, while no newer one took her place. */
+  request('sister.restore', z.object({ masterId: id })),
   /** → { ok: true }. He has seen her answers up to this exchange. */
   request('sister.seen', z.object({ masterId: id, to: z.number().int().min(0) }))
 ] as const
