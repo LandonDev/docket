@@ -26,8 +26,7 @@ const CLAUDE = `WITH first_job AS (
  SELECT session_id, born_provider, COALESCE(born_reasoning, substr(tier,1,instr(tier,'/')-1)) AS effort,
  context_1m, ended_at, ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY started_at,env_id) AS position
  FROM batch_ledger WHERE master_id=? AND workspace_key=? AND ended_at BETWEEN ? AND ?
- ) SELECT COUNT(*) AS count, COUNT(*) FILTER (WHERE effort='high' AND context_1m=1) AS high1m,
- COALESCE(MAX(ended_at) FILTER (WHERE effort='high' AND context_1m=1),0) AS latest
+ ) SELECT ended_at AS at, CASE WHEN effort='high' AND context_1m=1 THEN 1 ELSE 0 END AS high1m
  FROM first_job WHERE position=1 AND born_provider='claude'`
 
 function stepsOf(raw: string | null): string[] | undefined {
@@ -50,7 +49,7 @@ interface MessageRow {
 }
 
 /** Range over the turn index (turnIndex.ts), never the full event log. While it fills, use a bounded tail. */
-function messageReader(db: DatabaseSync) {
+function messageReader(db: DatabaseSync, desktop: boolean) {
   const cold = db
     .prepare('PRAGMA database_list')
     .all()
@@ -81,7 +80,9 @@ function messageReader(db: DatabaseSync) {
         const m = JSON.parse(payload)
         if (m.forward || m.ask || m.order || m.orderId || m.parentCallId || typeof m.text !== 'string') continue
         const by = UserTextBySchema.safeParse(m.by)
-        if (by.success && writtenByOwner(by.data) && m.text.length <= 2000) out.push({ text: m.text, at: ts })
+        // A bare local sender can carry the historical owner stamp even on a headless host.
+        if (by.success && (desktop || by.data.kind === 'key') && writtenByOwner(by.data) && m.text.length <= 2000)
+          out.push({ text: m.text, at: ts })
         if (out.length === 256) return out
       }
     }
@@ -89,7 +90,13 @@ function messageReader(db: DatabaseSync) {
   }
 }
 
-export async function evidenceFor(db: DatabaseSync, workspaceId: string, key: string, now: number): Promise<BatchEvidence[]> {
+export async function evidenceFor(
+  db: DatabaseSync,
+  workspaceId: string,
+  key: string,
+  now: number,
+  desktop: boolean
+): Promise<BatchEvidence[]> {
   const since = now - FACT_DAYS * DAY
   const rows = db.prepare(MASTERS).all(key, since, now, workspaceId) as unknown as {
     id: string
@@ -98,7 +105,7 @@ export async function evidenceFor(db: DatabaseSync, workspaceId: string, key: st
     ending: string | null
   }[]
   if (!rows.length) return []
-  const messages = messageReader(db)
+  const messages = messageReader(db, desktop)
   const changes = db.prepare(CHANGES)
   const claude = db.prepare(CLAUDE)
   const batches: BatchEvidence[] = []
@@ -111,7 +118,7 @@ export async function evidenceFor(db: DatabaseSync, workspaceId: string, key: st
       steps: stepsOf(row.ending),
       messages: messages(id, since, now),
       changes: changes.all(id, now - CHANGE_DAYS * DAY, now, now, key, since, now) as unknown as BatchEvidence['changes'],
-      claude: claude.get(id, key, since, now) as unknown as BatchEvidence['claude']
+      claude: claude.all(id, key, since, now) as unknown as BatchEvidence['claude']
     })
     await yieldTurn()
   }

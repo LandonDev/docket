@@ -58,7 +58,7 @@ export class PlaybookSuggestions {
     const key = this.keyOf(workspaceId)
     if (!key) throw new Error('This workspace is no longer here.')
     const now = this.clock()
-    const batches = await evidenceFor(this.db, workspaceId, key, now)
+    const batches = await evidenceFor(this.db, workspaceId, key, now, at.desktop)
     if (key !== this.keyOf(workspaceId)) throw new Error('The workspace changed. Open its suggestions again.')
 
     // Read every mutable field after the last await. Two concurrent presses append to the current page in turn.
@@ -86,6 +86,8 @@ export class PlaybookSuggestions {
       page = added
     }
     const hash = textKey(proposal.text)
+    // server/index.ts gives us the same openDb handle that backs the registry's Store.
+    // setPlaybook writes synchronously on it, so a failed page write rolls back both rows.
     this.db.exec('SAVEPOINT playbook_decision')
     try {
       this.db.prepare('DELETE FROM playbook_suggestions WHERE workspace_id=? AND decided_at<?').run(workspaceId, now - FACT_DAYS * DAY)

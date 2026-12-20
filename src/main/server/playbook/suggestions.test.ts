@@ -25,7 +25,12 @@ let service: PlaybookSuggestions
 let now: number
 const call = (req: SuggestionRequest) => service.handle(req, window, here, sync)
 function write(master: string, seq: number, text: string, at: number) {
-  db.prepare('INSERT INTO events VALUES (?,?,?,?)').run(master, seq, at, JSON.stringify({ type: 'user-text', by: { kind: 'owner' }, text }))
+  db.prepare('INSERT INTO events VALUES (?,?,?,?)').run(
+    master,
+    seq,
+    at,
+    JSON.stringify({ type: 'user-text', by: { kind: 'key', keyId: 'k', owner: true }, text })
+  )
 }
 beforeEach(() => {
   now = 100 * DAY
@@ -94,17 +99,18 @@ it('cannot submit a line, fake evidence or a stale id, and changes no prompt unt
     expect(ClientRequestSchema.safeParse({ ...req, params: { ...req.params, ...patch } }).success).toBe(false)
   }
   write('a', 3, more, now)
-  await expect(call(req)).rejects.toThrow(/changed/)
-  expect(masterPlaybookBlock(null, registry.getPlaybook(ws))).toBe('')
   const next = (await call(list)).suggestions[0]
-  await call(accept(next.id))
+  expect(next.id).toBe(id)
+  expect(next.evidence.count).toBe(4)
+  expect(masterPlaybookBlock(null, registry.getPlaybook(ws))).toBe('')
+  await call(req)
   expect(registry.getPlaybook(ws)?.lines).toMatchObject([{ text: more, reach: 'master' }])
   expect(pageBase(null, registry.getPlaybook(ws)).his).toEqual([])
   expect(masterPlaybookBlock(null, registry.getPlaybook(ws))).toContain(more)
   await expect(call(accept(next.id))).rejects.toThrow(/changed/)
 })
 
-it('keeps separate decisions across reopen and older page writes, until a new matching event', async () => {
+it('keeps separate decisions across reopen and older page writes, until a full set of new matches', async () => {
   const [a, b] = (await call(list)).suggestions
   await Promise.all([call(dismiss(a.id)), call(dismiss(b.id))])
   expect(registry.getPlaybook(ws)).toBeNull()
@@ -118,7 +124,10 @@ it('keeps separate decisions across reopen and older page writes, until a new ma
   expect((await call(list)).suggestions).toEqual([])
   expect(JSON.stringify(db.prepare('SELECT * FROM playbook_suggestions').all())).not.toContain(words)
   write('b', 3, a.text, ++now)
-  expect((await call(list)).suggestions).toMatchObject([{ text: a.text, evidence: { count: 4 } }])
+  expect((await call(list)).suggestions).toEqual([])
+  write('b', 4, a.text, ++now)
+  write('c', 3, a.text, ++now)
+  expect((await call(list)).suggestions).toMatchObject([{ text: a.text, evidence: { count: 3 } }])
 })
 
 it('appends two simultaneous presses without replacing a page edit and keeps both prompt budgets', async () => {
@@ -143,5 +152,26 @@ it('leaves a refused suggestion open when the page is full', async () => {
     lines: Array.from({ length: PLAYBOOK_LINES_MAX }, (_, i) => ({ id: String(i), text: 'Line ' + i, reach: 'master', addedAt: 1 }))
   })
   await expect(call(accept(id))).rejects.toThrow(/already/)
+  expect((await call(list)).suggestions[0].id).toBe(id)
+})
+
+it('rejects a preview that no longer meets its threshold', async () => {
+  const [{ id }] = (await call(list)).suggestions
+  db.prepare("DELETE FROM events WHERE session_id='a'").run()
+  await expect(call(accept(id))).rejects.toThrow(/changed/)
+  expect(registry.getPlaybook(ws)).toBeNull()
+})
+
+it('rolls the mark and page back together if the registry fails after writing', async () => {
+  const [{ id }] = (await call(list)).suggestions
+  const set = registry.setPlaybook.bind(registry)
+  registry.setPlaybook = (workspaceId, page) => {
+    set(workspaceId, page)
+    expect(registry.getPlaybook(ws)?.lines).toHaveLength(1)
+    throw new Error('failed after save')
+  }
+  await expect(call(accept(id))).rejects.toThrow('failed after save')
+  expect(registry.getPlaybook(ws)).toBeNull()
+  expect(db.prepare('SELECT * FROM playbook_suggestions').all()).toEqual([])
   expect((await call(list)).suggestions[0].id).toBe(id)
 })
