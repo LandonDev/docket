@@ -9,6 +9,24 @@ import type { Recipe } from '@shared/reviewRecipe'
  * what goes back to the thread: a short list built by the host with no model.
  */
 
+/**
+ * A reviewer's words as the builder reads them: quoted data on one line. Angle brackets become their look-alikes, so
+ * no tag of the host's (`<review-report>`, `<user-steer>`) can form in them, and every run of space or line break is
+ * one space. `lines`: keep line breaks (a finding's body, read alone).
+ */
+export function quoted(text: string, lines = false): string {
+  const plain = text.replace(/</g, '‹').replace(/>/g, '›').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ')
+  return lines ? plain.replace(/\r\n?/g, '\n').replace(/[ \t]+/g, ' ').trim() : plain.replace(/\s+/g, ' ').trim()
+}
+
+/** A finding's file, kept only when it is a path inside the repo: no leading slash or home, no `..`, plain characters. */
+export function repoPath(file: string | undefined | null): string | null {
+  if (!file) return null
+  const f = file.trim().replace(/^\.\//, '')
+  if (!f || f.length > 400 || /^[/~\\]/.test(f) || !/^[\w@+.\-][\w@+.\-/ ]*$/.test(f) || f.split('/').some((part) => part === '..')) return null
+  return f
+}
+
 /** The report, or why it is refused. A scored recipe needs a score. */
 export function checkReport(raw: unknown, recipe: Pick<Recipe, 'scored'>): { ok: true; report: ReportReview } | { ok: false; why: string } {
   const parsed = ReportReviewSchema.safeParse(raw)
@@ -32,7 +50,7 @@ export function numberFindings(existing: readonly Pick<ReviewFinding, 'id'>[], r
       title: f.title,
       body: f.body,
       fix: f.fix ?? null,
-      file: f.file ?? null,
+      file: repoPath(f.file),
       line: f.line ?? null,
       category: f.category ?? null,
       round,
@@ -65,8 +83,9 @@ export function applyEarlier(findings: readonly ReviewFinding[], report: ReportR
 /** One finding as the short list reads it: id, kind, place, claim and fix, under 300 characters. */
 export const FINDING_LINE_MAX = 300
 export function findingLine(f: Pick<ReviewFinding, 'id' | 'kind' | 'title' | 'fix' | 'file' | 'line'>): string {
-  const place = f.file ? ` ${f.file}${f.line ? `:${f.line}` : ''}` : ''
-  const line = `${f.id} ${f.kind.toUpperCase()}${place}: ${f.title}${f.fix ? ` Fix: ${f.fix}` : ''}`
+  const file = repoPath(f.file)
+  const place = file ? ` ${file}${f.line ? `:${f.line}` : ''}` : ''
+  const line = `${f.id} ${f.kind.toUpperCase()}${place}: ${quoted(f.title)}${f.fix ? ` Fix: ${quoted(f.fix)}` : ''}`
   return line.length > FINDING_LINE_MAX ? `${line.slice(0, FINDING_LINE_MAX - 1)}…` : line
 }
 
@@ -106,7 +125,7 @@ export function roundResult(review: Pick<Review, 'id' | 'state' | 'until' | 'rou
   if (!round) return `Review ${review.id} has no round yet.`
   const ran = round.seats.filter((s) => s.state === 'scored')
   const didNot = round.seats.filter((s) => s.state === 'skipped' || s.state === 'failed')
-  const scores = named(ran.map((s) => (s.score !== null ? `${s.label} ${s.score}` : s.label)))
+  const scores = named(ran.map((s) => `${s.score !== null ? `${s.label} ${s.score}` : s.label}${s.fence === 'by-rule' ? ' (read-only by its own word)' : ''}`))
   const head =
     review.state === 'passed'
       ? `PASSED round ${round.n} on ${scores}.`

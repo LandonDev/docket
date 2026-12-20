@@ -10,7 +10,7 @@ import { givenOf, reviewBrief, REPORT_REVIEW_TOOL_NAME } from './brief'
 import { seatCanRun, type CanRunDeps } from './canRun'
 import { applyEarlier, checkReport, findingLine, numberFindings, roundResult } from './report'
 import { setSeatCheck } from './seats'
-import type { ReviewStore } from './store'
+import { REVIEW_KEEP_MS, type ReviewStore } from './store'
 
 /*
  * The reviews engine (docs/agents/reviews.md). A thread asks with
@@ -29,6 +29,8 @@ const TASK_ROWS = 500
 const MAX_TIMER_MS = 2 ** 31 - 1
 /** The failures that mean no sign-in works for the model here (shared/events.ts FailureKind). */
 const SIGN_IN_FAILURES: ReadonlySet<string> = new Set(['account_unknown', 'oauth_expired', 'token_expired', 'key_invalid', 'model_not_on_plan'])
+const TRIM_TIMER = '\0trim'
+const TRIM_EVERY_MS = 24 * 60 * 60_000
 /** A reviewer that ends without its report is asked once more. */
 const NUDGE = `You ended without calling ${REPORT_REVIEW_TOOL_NAME}, so your review counts for nothing. Call ${REPORT_REVIEW_TOOL_NAME} once now with your score, your line and your findings (an empty list if the change is sound), then stop.`
 
@@ -117,6 +119,8 @@ export class Reviews {
   private readonly live = new Map<string, Live>()
   private readonly timers = new Map<string, { cancel(): void }>()
   private readonly seats = new Set<string>()
+  /** review_request calls of one thread, one after the other (S6). */
+  private readonly asking = new Map<string, Promise<void>>()
   private readonly now: () => number
   private readonly setTimer: NonNullable<ReviewsDeps['setTimer']>
   private closed = false
@@ -134,6 +138,7 @@ export class Reviews {
 
   /** At boot: a round cut by a restart has no reviewers left; it closes on what was reported. A waiting review waits again. */
   boot(): void {
+    this.trimNow()
     for (const review of this.deps.store.openAll()) {
       if (review.state === 'waiting') this.armWait(review)
       if (review.state !== 'reading') continue
@@ -143,6 +148,14 @@ export class Reviews {
       for (const s of round.seats) if (s.state === 'reading' || s.state === 'queued') this.endSeat(review.id, s, { state: 'failed', why: 'no-report', said: 'the host restarted while it read' })
       this.closeRound(review.id, round.n)
     }
+  }
+
+  /** Rows of reviews that ended more than REVIEW_KEEP_MS ago go, now and once a day. */
+  private trimNow(): void {
+    if (this.closed) return
+    this.deps.store.trim(this.now() - REVIEW_KEEP_MS)
+    this.timers.get(TRIM_TIMER)?.cancel()
+    this.timers.set(TRIM_TIMER, this.setTimer(() => this.trimNow(), TRIM_EVERY_MS))
   }
 
   /** Whether a session is a reviewer seat: it is offered `report_review` and nothing else. */
@@ -182,17 +195,37 @@ export class Reviews {
       if (why) return why
       thread = child
     }
+    // One call at a time per thread from here to its review's start: two at once make one review, never two.
+    const before = this.asking.get(thread.id) ?? Promise.resolve()
+    let release!: () => void
+    const mine = new Promise<void>((r) => (release = r))
+    const queue = before.then(() => mine)
+    this.asking.set(thread.id, queue)
+    await before
+    let started: Awaited<ReturnType<Reviews['begin']>> | { joined: string } | { said: string }
+    try {
+      started = await this.startOrJoin(caller, thread, args)
+    } finally {
+      release()
+      if (this.asking.get(thread.id) === queue) this.asking.delete(thread.id)
+    }
+    if (typeof started === 'string') return started
+    if ('said' in started) return started.said
+    if ('joined' in started) return this.attend(thread, started.joined, signal, true)
+    return this.attend(thread, started, signal, false)
+  }
+
+  /** Under the thread's turn: stop, join, wait, or start a review or its next round. */
+  private async startOrJoin(caller: SessionMeta, thread: SessionMeta, args: ReviewRequest): Promise<string | { reviewId: string; round: number; bundle: MergeBundle; repo: string } | { joined: string } | { said: string }> {
     const open = this.deps.store.openFor(thread.id)
     if (args.cancel) {
-      if (!open) return 'Nothing to stop: this thread has no review open.'
+      if (!open) return { said: 'Nothing to stop: this thread has no review open.' }
       this.stop(open.id)
-      return `Stopped review ${open.id}. Nothing it found is lost; call ${REVIEW_REQUEST_TOOL_NAME} again for a fresh one.`
+      return { said: `Stopped review ${open.id}. Nothing it found is lost; call ${REVIEW_REQUEST_TOOL_NAME} again for a fresh one.` }
     }
-    if (open?.state === 'reading') return this.attend(thread, open.id, signal, true)
-    if (open?.state === 'waiting') return roundResult(open, this.now())
-    const started = open?.state === 'fixing' ? await this.again(thread, open, args) : await this.begin(caller, thread, args)
-    if (typeof started === 'string') return started
-    return this.attend(thread, started, signal, false)
+    if (open?.state === 'reading') return { joined: open.id }
+    if (open?.state === 'waiting') return { said: roundResult(open, this.now()) }
+    return open?.state === 'fixing' ? this.again(thread, open, args) : this.begin(caller, thread, args)
   }
 
   /** `report_review`: a seat's whole answer, once a round, from its own reviewer session alone. */
@@ -210,7 +243,8 @@ export class Reviews {
     const parsed = ReviewReadSchema.safeParse(raw ?? {})
     if (!parsed.success) return 'refused: give the finding\'s id, as `id` (M1, S2)'
     const review = parsed.data.review ? this.deps.store.get(parsed.data.review) : this.deps.store.newestFor(caller.id)
-    if (!review || (review.sessionId !== caller.id && review.masterId !== caller.id)) return 'refused: no review of yours by that id.'
+    const mine = review && (review.sessionId === caller.id || review.masterId === caller.id || this.deps.registry.get(review.sessionId)?.parentId === caller.id)
+    if (!review || !mine) return 'refused: no review of yours by that id.'
     const f = review.findings.find((x) => x.id.toLowerCase() === parsed.data.id.toLowerCase())
     if (!f) return `No finding ${parsed.data.id} in review ${review.id}. It has: ${review.findings.map((x) => x.id).join(', ') || 'none'}.`
     const by = f.by.map((i) => review.rounds[0]?.seats.find((s) => s.seat === i)?.label ?? seatLabel(review.recipe.seats[i]?.model ?? '')).join(', ')
@@ -249,7 +283,12 @@ export class Reviews {
     const repo = project?.cwd ?? thread.cwd
     const target = project?.branch ?? (await this.deps.git.defaultBranchOf(repo))
     if (!target) return `refused: ${repo} has no project branch and no master or main to review against.`
-    const branch = branchAsked?.trim() || (await this.deps.git.branchOf(thread.cwd))
+    const own = await this.deps.git.branchOf(thread.cwd)
+    const asked = branchAsked?.trim()
+    // A thread's review is of its own branch: a thread on a branch of its own names no other. One that sits on the
+    // project branch (it has none of its own) names the branch it built.
+    if (asked && own && own !== target && asked !== own) return `refused: this thread works on ${own}; review_request reviews that branch, not ${asked}.`
+    const branch = asked || own
     if (!branch) return `refused: ${thread.cwd} is not on a branch; pass \`branch\`.`
     try {
       const bundle = await this.deps.git.buildMergeBundle(repo, branch, target)
@@ -647,7 +686,9 @@ export class Reviews {
   private letGo(reviewId: string, joined: boolean): string {
     const review = this.deps.store.get(reviewId)!
     const round = review.rounds[review.rounds.length - 1]
-    const seats = (round?.seats ?? []).map((s) => `${s.label} ${s.state === 'scored' ? s.score : s.state}`).join(', ')
+    const now = this.now()
+    const minutes = (from: number | null): string => (from === null ? '' : ` ${Math.max(0, Math.round((now - from) / 60_000))} min`)
+    const seats = (round?.seats ?? []).map((s) => `${s.label} ${s.state === 'scored' ? s.score : s.state === 'reading' ? `reading${minutes(s.beganAt)}` : s.state}`).join(', ')
     return `NOT REVIEWED YET${joined ? ' (joined the review in flight)' : ''}: ${review.recipe.name} round ${round?.n ?? 1}, ${seats}. The review goes on; its result comes to you as a <review-report>.`
   }
 

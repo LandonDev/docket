@@ -127,7 +127,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   const facts: SessionFacts = {
     cwd: session.cwd,
     model: session.model,
-    permission: session.permission,
+    // A review seat rides the narrowest profile (`:ask-me`): whatever it then asks is denied by the registry (reviews/seats.ts).
+    permission: isReviewSeat(session.id) ? 'safe' : session.permission,
     // Served by the app's own HTTP endpoint (appMcpHttp.ts), else by the stdio bridge child muse starts.
     bridge: appTools ? { url: appTools.url, headers: { Authorization: `Bearer ${appTools.token}` } } : stdioEntry,
     ...(roots ? { roots } : {})
