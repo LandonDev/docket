@@ -1,6 +1,5 @@
 import { CircleAlert, X } from "../../../chrome/icons";
 import { HarnessIcon } from "../../../chrome/HarnessIcon";
-import { Kbd } from "../../../components/ui/kbd";
 import { cn } from "../../../lib/cn";
 import { asHarness } from "../../../lib/tcserver/store";
 import { modelVendor } from "../../../lib/threads/agents";
@@ -49,20 +48,6 @@ export function RankMark({ mark, failed, className }: { mark: Mark; failed?: boo
 /** What a mark says to a screen reader. */
 export const markWords = (mark: Mark, failed: boolean): string =>
   mark === "unusable" ? "unusable" : mark ? `ranked ${mark.rank}` : failed ? "did not finish, not ranked" : "not ranked";
-
-/** Keys he can press, as caps and their words on one muted line. */
-export function Keys({ keys, className }: { keys: readonly (readonly [string, string])[]; className?: string }) {
-  return (
-    <div className={cn("flex items-center gap-4 text-xs text-muted-foreground", className)}>
-      {keys.map(([cap, word]) => (
-        <span key={cap} className="flex items-center gap-1.5 whitespace-nowrap">
-          <Kbd size="md">{cap}</Kbd>
-          {word}
-        </span>
-      ))}
-    </div>
-  );
-}
 
 /** Tokens as a short number: "840k", "1.2M". */
 export function tokenWords(tokens: { input: number; output: number } | null): string {

@@ -9,7 +9,7 @@ import { ChoiceSelect } from "../../../components/choice-select";
 import { clockTime } from "../../../lib/duration";
 import { cn } from "../../../lib/cn";
 import { refusalWords } from "../../../lib/settingsHome";
-import { keepLineup, offeredSeats, savedLineup } from "./lineup";
+import { keepLineup, savedLineup, useOfferedSeats } from "./lineup";
 import { ModelName } from "./parts";
 import { ask, estimate, startRun } from "./store";
 
@@ -22,15 +22,23 @@ const AT_ONCE = ["1", "2", "3", "4", "5", "6"] as const;
  * the room it has now.
  */
 export function RunSheet({ taskIds, onClose, onStarted }: { taskIds: string[]; onClose: () => void; onStarted: () => void }) {
-  const offered = useMemo(offeredSeats, []);
-  const [lineup, setLineup] = useState<Seat[]>(() => savedLineup(offered));
+  const offered = useOfferedSeats();
+  // His picks by seat; the lineup is the offered seats he picked, so his rules arriving late never seat a model he turned off.
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(savedLineup(offered).map(seatKey)));
+  const lineup = useMemo(() => offered.filter((s) => picked.has(seatKey(s))), [offered, picked]);
+  const pick = (seat: Seat, on: boolean) => {
+    const next = new Set(picked);
+    if (on) next.add(seatKey(seat));
+    else next.delete(seatKey(seat));
+    setPicked(next);
+  };
   const [atOnce, setAtOnce] = useState("3");
   /** His saved default for attempts at once, until he picks another here. */
-  const picked = useRef(false);
+  const chose = useRef(false);
   useEffect(() => {
     let live = true;
     ask<SettingsAnswer>("tests.settings.get").then(
-      ({ settings }) => live && !picked.current && setAtOnce(String(Math.min(6, settings.atOnce))),
+      ({ settings }) => live && !chose.current && setAtOnce(String(Math.min(6, settings.atOnce))),
       () => undefined,
     );
     return () => {
@@ -82,7 +90,7 @@ export function RunSheet({ taskIds, onClose, onStarted }: { taskIds: string[]; o
                 <div key={seatKey(seat)} className="grid min-h-7 grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
                   <CheckRow
                     checked={on}
-                    onCheckedChange={(next) => setLineup(next ? [...lineup, seat] : lineup.filter((s) => seatKey(s) !== seatKey(seat)))}
+                    onCheckedChange={(next) => pick(seat, next)}
                     label={<ModelName provider={seat.provider} model={seat.model} />}
                   />
                   {on && row ? <span className={cn("py-1 text-xs leading-5 tabular-nums", row.room.limited ? "text-warning" : "text-muted-foreground")}>{roomWords(row.room)}</span> : null}
@@ -92,7 +100,7 @@ export function RunSheet({ taskIds, onClose, onStarted }: { taskIds: string[]; o
           </div>
         </div>
         <Field label="At once">
-          <ChoiceSelect label="At once" className="w-24" value={atOnce} onChange={(n) => ((picked.current = true), setAtOnce(n))} options={AT_ONCE.map((n) => ({ value: n, label: n }))} />
+          <ChoiceSelect label="At once" className="w-24" value={atOnce} onChange={(n) => ((chose.current = true), setAtOnce(n))} options={AT_ONCE.map((n) => ({ value: n, label: n }))} />
         </Field>
         {lineup.length ? (
           <Loaded data={guess} sample={SAMPLE} label="Reading what the run will take">

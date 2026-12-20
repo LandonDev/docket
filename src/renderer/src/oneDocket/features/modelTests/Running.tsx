@@ -7,6 +7,7 @@ import { StatusMark } from "../../../components/ui/status";
 import { cn } from "../../../lib/cn";
 import { clockTime } from "../../../lib/duration";
 import { modelMarkName } from "../../../surfaces/threads/ModelMark";
+import { useConfirm } from "../../../chrome/confirmQueue";
 import { ModelName } from "./parts";
 import { ask, stopRun } from "./store";
 
@@ -30,8 +31,8 @@ export function Running({ runs, tasks, where }: { runs: RunsAnswer["runs"]; task
 
 function RunBlock({ runId, title, stamp, tasks, where }: { runId: string; title: string; stamp: string; tasks: readonly TestTask[]; where: (task: TestTask) => string }) {
   const [answer, setAnswer] = useState<RunAnswer | null>(null);
-  const [stopping, setStopping] = useState(false);
   const [failed, setFailed] = useState(false);
+  const confirm = useConfirm();
   // The page reads every run's counts again on its push (`stamp`); the block reads its attempts when they move.
   useEffect(() => {
     let live = true;
@@ -54,13 +55,17 @@ function RunBlock({ runId, title, stamp, tasks, where }: { runId: string; title:
           variant="ghost"
           size="sm"
           className="-me-2.5"
-          disabled={stopping}
-          onClick={() => {
-            setStopping(true);
-            void stopRun(runId).finally(() => setStopping(false));
-          }}
+          onClick={() =>
+            void confirm({
+              title: `Stop “${title}”?`,
+              body: "What has finished stays to judge. What is at work or waiting ends.",
+              action: "Stop",
+              danger: true,
+              run: () => stopRun(runId),
+            })
+          }
         >
-          Stop
+          Stop…
         </Button>
       </div>
       <Loaded data={answer} sample={SAMPLE} label="Loading the run" failed={failed && !answer ? <p className="m-0 mt-3 text-muted-foreground">This run could not be read.</p> : null}>

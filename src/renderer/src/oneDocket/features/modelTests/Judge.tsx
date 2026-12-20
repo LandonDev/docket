@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import type { JudgeTask } from "@shared/contract-modelTests";
 import { judgmentComplete, type JudgmentInput } from "@shared/modelTests";
 import { ArrowLeft } from "../../../chrome/icons";
@@ -12,9 +12,9 @@ import { ToggleGroup, ToggleGroupItem } from "../../../components/ui/toggle-grou
 import { cn } from "../../../lib/cn";
 import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
 import { clear, judgmentOf, keyMove, markOf, ordinal, rank, step, unusable } from "./judgeKeys";
-import { Keys, LetterTile, ModelName, RankMark, markWords, minutesWords, tokenWords } from "./parts";
+import { LetterTile, ModelName, RankMark, markWords, minutesWords, tokenWords } from "./parts";
 import { ResultView } from "./ResultView";
-import { changeJudgment, reveal, useJudged, useJudgeProblem, type JudgeProblem, type JudgeRow } from "./store";
+import { changeJudgment, readAgain, reveal, useJudged, useJudgeProblem, useUnread, type JudgeProblem, type JudgeRow } from "./store";
 
 /**
  * The judging table (his pick, look A): every test that waits is a row and
@@ -43,8 +43,12 @@ export type JudgeProps = {
 
 const keyOf = (row: Pick<JudgeRow, "runId" | "taskId">) => `${row.runId}/${row.taskId}`;
 type Change = (now: JudgmentInput) => JudgmentInput;
+
+/** The table's keys in one sentence, for Reveal's tip: the number keys reach the ninth result at most. */
+export const keysWords = (letters: number): string =>
+  `Arrows move, 1–${Math.min(9, letters)} rank, X marks unusable, Backspace clears, R writes the reason, Enter reveals.`;
 /** A test's name, then a column per letter; the cells keep their size at every width. */
-const GRID = "grid grid-cols-[minmax(0,1fr)_repeat(var(--letters),2.5rem)] items-center gap-x-1 max-sm:grid-cols-[minmax(0,1fr)_repeat(var(--letters),2.25rem)]";
+const GRID = "grid grid-cols-[minmax(0,1fr)_repeat(var(--letters),2.5rem)] items-center gap-x-1 max-sm:grid-cols-[minmax(7rem,1fr)_repeat(var(--letters),minmax(1.25rem,2.25rem))] max-sm:gap-x-0";
 
 export function Judge({ rows, where, judged = false, onRevealed, onDone, initial }: JudgeProps) {
   const read = useJudged(rows);
@@ -86,6 +90,7 @@ export function Judge({ rows, where, judged = false, onRevealed, onDone, initial
     if (row && task) void changeJudgment(row.runId, row.taskId, (j) => ({ ...change(j), reason: draftRef.current ?? j.reason }));
   };
   const problem = useJudgeProblem(row);
+  const unread = useUnread(row);
 
   const show = () => {
     if (!row) return;
@@ -118,6 +123,7 @@ export function Judge({ rows, where, judged = false, onRevealed, onDone, initial
           role="grid"
           aria-label={judged ? "Judged tests" : "Tests to judge"}
           aria-rowcount={rows.length + 1}
+          aria-keyshortcuts={`ArrowLeft ArrowRight ArrowUp ArrowDown ${Array.from({ length: Math.min(9, width) }, (_, i) => i + 1).join(" ")} X Backspace R Enter`}
           onKeyDown={onKey}
           style={{ "--letters": width } as CSSProperties}
           className="flex flex-col"
@@ -169,7 +175,7 @@ export function Judge({ rows, where, judged = false, onRevealed, onDone, initial
                         setOpen(true);
                       }}
                       className={cn(
-                        "flex size-8 items-center justify-center justify-self-center rounded-md outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring",
+                        "flex size-8 items-center justify-center justify-self-center rounded-md outline-none max-sm:w-full max-sm:max-w-8 hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring",
                         cursor ? "bg-background ring-2 ring-ring" : null,
                       )}
                     >
@@ -190,8 +196,15 @@ export function Judge({ rows, where, judged = false, onRevealed, onDone, initial
             </Button>
             <span className="min-w-0 flex-1 truncate font-medium">{row.title}</span>
           </div>
-          <Region loading={!task} label="Loading the results" bones={() => <PaneBones />} fill>
-            {task ? (
+          <Region loading={!task && unread === null} label="Loading the results" bones={() => <PaneBones />} fill>
+            {!task && unread !== null ? (
+              <div role="alert" className="flex flex-col items-start gap-2 p-4">
+                <StatusMark state="failed" word="These results could not be read" detail={unread || undefined} wrap />
+                <Button variant="secondary" size="sm" onClick={() => readAgain(row.runId, row.taskId)}>
+                  Retry
+                </Button>
+              </div>
+            ) : task ? (
               task.revealed && !again.has(keyOf(row)) ? (
                 <Revealed task={task} letters={letters} onAgain={() => setAgain(new Set([...again, keyOf(row)]))} onNext={() => {
                   onDone?.(row);
@@ -251,6 +264,7 @@ function Pane({
   backToGrid: () => void;
 }) {
   const [brief, setBrief] = useState(false);
+  const reasonId = useId();
   const [draft, setDraft] = useState(judgment.reason);
   const result = task.results.find((r) => r.letter === letter);
   const complete = judgmentComplete(judgment, letters);
@@ -268,7 +282,10 @@ function Pane({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-11 shrink-0 items-center gap-3 px-4">
-        <ChoiceToggle label="Result" value={brief ? "" : letter} onChange={(l) => (setBrief(false), onLetter(l))} options={letters.map((l) => ({ value: l, label: l }))} />
+        {/* On a desktop the table's ring says which letter is in front; a phone has no table beside the pane. */}
+        <div className="lg:hidden">
+          <ChoiceToggle label="Result" value={brief ? "" : letter} onChange={(l) => (setBrief(false), onLetter(l))} options={letters.map((l) => ({ value: l, label: l }))} />
+        </div>
         <Button variant="ghost" size="sm" className="ms-auto -me-2" aria-pressed={brief} onClick={() => setBrief(!brief)}>
           Brief
         </Button>
@@ -315,11 +332,16 @@ function Pane({
             </ToggleGroupItem>
           </ToggleGroup>
         </div>
+        {/* The reason is the test's, not the letter's: its own label on the rank's column. */}
+        <div className="flex items-start gap-3 max-sm:flex-col max-sm:gap-1">
+          <label htmlFor={reasonId} className="w-14 shrink-0 pt-1.5 text-xs font-medium text-muted-foreground max-sm:pt-0">
+            Reason
+          </label>
         <Textarea
+          id={reasonId}
           ref={reasonRef}
           rows={2}
-          aria-label="Reason"
-          placeholder="Why"
+          className="min-w-0 flex-1 max-sm:w-full"
           value={draft}
           onChange={(event) => {
             const text = event.target.value;
@@ -338,14 +360,16 @@ function Pane({
             }
           }}
         />
+        </div>
         <div className="flex items-center gap-3">
-          <Keys className="max-lg:hidden" keys={[["← →", "Result"], ["↑ ↓", "Test"], [`1–${letters.length}`, "Rank"], ["X", "Unusable"]]} />
           {complete ? (
-            <Button className="ms-auto max-sm:h-11 max-sm:flex-1" onClick={onReveal}>
-              Reveal
-            </Button>
+            <Tip label={keysWords(letters.length)}>
+              <Button className="ms-auto max-sm:h-11 max-sm:flex-1" aria-keyshortcuts="Enter" onClick={onReveal}>
+                Reveal
+              </Button>
+            </Tip>
           ) : (
-            <Tip label="Rank every result, or mark it unusable, first">
+            <Tip label={`Rank every result, or mark it unusable, first. ${keysWords(letters.length)}`}>
               <span className="ms-auto max-sm:flex-1">
                 <Button disabled className="max-sm:h-11 max-sm:w-full">
                   Reveal

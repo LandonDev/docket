@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { EstimateAnswer, JudgeListAnswer, JudgeTask, RunAnswer, RunsAnswer, TasksAnswer } from "@shared/contract-modelTests";
 import type { JudgmentInput, Seat, TestTask, TestTaskInput } from "@shared/modelTests";
 import { registry } from "../../../lib/connection";
@@ -48,6 +48,16 @@ export function answerWith(answer: Asker | null): void {
   resetModelTests();
 }
 
+/** A run's judging rows as read, each kept as the object it was while it did not change, so a push redraws only what moved. */
+function rowsOf(runId: string, list: JudgeListAnswer["tasks"]): JudgeRow[] {
+  const was = new Map((snapshot.judging.get(runId) ?? []).map((row) => [row.taskId, row]));
+  return list.map((task) => {
+    const row = { ...task, runId };
+    const old = was.get(task.taskId);
+    return old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
+  });
+}
+
 /** Reads tasks, runs and each run's judging list again. A newer read drops an older one's answer. */
 export async function reload(): Promise<void> {
   const mine = ++generation;
@@ -55,7 +65,7 @@ export async function reload(): Promise<void> {
     const [{ tasks }, { runs }] = await Promise.all([ask<TasksAnswer>("tests.tasks.list"), ask<RunsAnswer>("tests.run.list")]);
     const lists = await Promise.all(runs.map((run) => ask<JudgeListAnswer>("tests.judge.list", { runId: run.id })));
     if (mine !== generation) return;
-    const judging = new Map(lists.map((list) => [list.runId, list.tasks.map((task) => ({ ...task, runId: list.runId }))]));
+    const judging = new Map(lists.map((list) => [list.runId, rowsOf(list.runId, list.tasks)]));
     publish({ tasks, runs, judging, error: null });
   } catch (err) {
     if (mine !== generation) return;
@@ -70,7 +80,7 @@ async function reloadRun(runId: string): Promise<void> {
     const [{ runs }, list] = await Promise.all([ask<RunsAnswer>("tests.run.list"), ask<JudgeListAnswer>("tests.judge.list", { runId })]);
     if (mine !== generation) return;
     const judging = new Map(snapshot.judging);
-    judging.set(runId, list.tasks.map((task) => ({ ...task, runId })));
+    judging.set(runId, rowsOf(runId, list.tasks));
     publish({ runs, judging });
   } catch {
     void reload();
@@ -162,6 +172,8 @@ type Held = {
   reading: boolean;
   /** A read was dropped or skipped: read once more when the lane is quiet. */
   dirty: boolean;
+  /** The first read failed, in the host's words (or ""), and nothing has been read since. */
+  unread: string | null;
 };
 
 const held = new Map<string, Held>();
@@ -172,7 +184,7 @@ const judgeKey = (runId: string, taskId: string) => `${runId}/${taskId}`;
 function heldOf(key: string): Held {
   let h = held.get(key);
   if (!h) {
-    h = { read: null, shown: null, stamp: 0, writing: 0, chain: Promise.resolve(), failed: null, problem: null, reading: false, dirty: false };
+    h = { read: null, shown: null, stamp: 0, writing: 0, chain: Promise.resolve(), failed: null, problem: null, reading: false, dirty: false, unread: null };
     held.set(key, h);
   }
   return h;
@@ -199,8 +211,16 @@ export async function readJudge(runId: string, taskId: string, again = false): P
     const answer = await ask<JudgeTask>("tests.judge.get", { runId, taskId });
     if (h.stamp === stamp && !h.writing) {
       h.read = h.shown = answer;
+      h.unread = null;
       judgedChanged();
     } else h.dirty = true;
+  } catch (err) {
+    // A test he has on screen keeps what it shows; one never read says why, with Retry.
+    if (!h.shown) {
+      h.unread = refusalWords(err);
+      judgedChanged();
+    }
+    return;
   } finally {
     h.reading = false;
   }
@@ -208,7 +228,7 @@ export async function readJudge(runId: string, taskId: string, again = false): P
 }
 
 /** Puts one write in the test's lane. When the lane empties: a failure goes back to the last read and says so; else the test is read again. */
-function write(runId: string, taskId: string, send: () => Promise<unknown>, failedWords: string, again: () => void): Promise<void> {
+function write(runId: string, taskId: string, send: () => Promise<unknown>, failedWords: string, again: () => void, moves = false): Promise<void> {
   const h = heldOf(judgeKey(runId, taskId));
   h.stamp++;
   h.writing++;
@@ -236,7 +256,8 @@ function write(runId: string, taskId: string, send: () => Promise<unknown>, fail
     }
     // After a failure too: an earlier press of the same burst may have held.
     void readJudge(runId, taskId, true).catch(() => undefined);
-    void reloadRun(runId);
+    // A Reveal moves the test to Judged at once; a save changes no list he sees, and the host's push follows either way.
+    if (moves) void reloadRun(runId);
   });
   return h.chain;
 }
@@ -264,7 +285,7 @@ export function changeJudgment(runId: string, taskId: string, change: (now: Judg
 
 /** Reveals who made what on a test, after the writes before it. */
 export function reveal(runId: string, taskId: string): Promise<void> {
-  return write(runId, taskId, () => ask("tests.reveal", { runId, taskId }), "Not revealed", () => void reveal(runId, taskId));
+  return write(runId, taskId, () => ask("tests.reveal", { runId, taskId }), "Not revealed", () => void reveal(runId, taskId), true);
 }
 
 /** A test as the judge holds it now: the last read with every press since. */
@@ -278,15 +299,19 @@ const subscribeJudged = (listener: () => void) => {
 /** The judge's reads by task, each asked once and kept while the page stands. */
 export function useJudged(rows: readonly JudgeRow[]): (row: Pick<JudgeRow, "runId" | "taskId">) => JudgeTask | undefined {
   const version = useSyncExternalStore(subscribeJudged, () => judgedVersion);
-  const [failed, setFailed] = useState(0);
+  // Asked again only when the set of tests changes, not on every push that rebuilds the rows.
+  const keys = rows.map((row) => judgeKey(row.runId, row.taskId)).join(",");
   useEffect(() => {
     let live = true;
-    // Two at a time, in the table's order: the row in front first.
-    const queue = rows.filter((row) => !held.get(judgeKey(row.runId, row.taskId))?.shown);
+    // Two at a time, in the table's order: the row in front first. A test whose read failed waits for his Retry.
+    const queue = rows.filter((row) => {
+      const h = held.get(judgeKey(row.runId, row.taskId));
+      return !h?.shown && h?.unread == null;
+    });
     const next = async (): Promise<void> => {
       const row = queue.shift();
       if (!row || !live) return;
-      await readJudge(row.runId, row.taskId).catch(() => live && setFailed((n) => n + 1));
+      await readJudge(row.runId, row.taskId);
       return next();
     };
     void next();
@@ -294,11 +319,25 @@ export function useJudged(rows: readonly JudgeRow[]): (row: Pick<JudgeRow, "runI
     return () => {
       live = false;
     };
-  }, [rows, failed > 3 ? 3 : failed]);
+  }, [keys]);
   return useMemo(() => {
     void version;
     return (row) => judgeOf(row.runId, row.taskId);
   }, [version]);
+}
+
+/** Why a test's results could not be read ("" when the host gave no reason); null while they are read or on their way. */
+export function useUnread(row: Pick<JudgeRow, "runId" | "taskId"> | undefined): string | null {
+  useSyncExternalStore(subscribeJudged, () => judgedVersion);
+  return row ? (held.get(judgeKey(row.runId, row.taskId))?.unread ?? null) : null;
+}
+
+/** His Retry on a test whose results could not be read. */
+export function readAgain(runId: string, taskId: string): void {
+  const h = heldOf(judgeKey(runId, taskId));
+  h.unread = null;
+  judgedChanged();
+  void readJudge(runId, taskId, true);
 }
 
 /** Why the test's last save or Reveal did not hold; null while all he pressed is kept. */

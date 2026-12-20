@@ -1,7 +1,10 @@
+import { useMemo } from "react";
 import { clampReasoning, visibleModels, type ProviderId } from "@shared/catalog";
 import { TRIAL_PROVIDERS, seatKey, type Seat } from "@shared/modelTests";
+import { registry } from "../../../lib/connection";
+import { useRulesScope } from "../../../lib/tcserver/rules";
 
-/** The models in use now, each on one harness: the catalog keeps older rows for threads that ran on them. */
+/** Until his rules are read: the models in use as this was written, each on one harness. */
 const CURRENT: Record<string, (typeof TRIAL_PROVIDERS)[number]> = {
   "claude-fable-5-2": "claude",
   "claude-opus-5-5": "claude",
@@ -11,16 +14,26 @@ const CURRENT: Record<string, (typeof TRIAL_PROVIDERS)[number]> = {
 };
 
 /**
- * The models a run may seat: the current ones this window's catalog offers on
- * the harnesses a trial is fenced on (Claude Code and Codex), each at high
- * effort or the nearest its model has. His last lineup is kept on this computer.
+ * The models a run may seat: those he allows threads to use (Settings, Orchestration: `rules.models`, any model
+ * not turned off) that this window's catalog offers on the harnesses a trial is fenced on, Claude Code then Codex.
+ * A model both harnesses serve is seated once, on the first. Each runs at high effort or the nearest its model has.
+ * Before his rules are read, the models in use when this was written.
  */
-export function offeredSeats(): Seat[] {
+export function offeredSeats(allowed?: Readonly<Record<string, { approved?: boolean | "orchestrators" }>>): Seat[] {
+  const seen = new Set<string>();
   return TRIAL_PROVIDERS.flatMap((provider) =>
     visibleModels(provider as ProviderId)
-      .filter((m) => CURRENT[m.id] === provider)
+      .filter((m) => (allowed ? (allowed[`${provider}:${m.id}`]?.approved ?? false) !== false : CURRENT[m.id] === provider))
+      .filter((m) => !seen.has(m.id) && (seen.add(m.id), true))
       .map((m) => ({ provider, model: m.id, reasoning: clampReasoning(provider as ProviderId, m.id, "high") })),
   );
+}
+
+/** `offeredSeats` from his rules as this window's host reads them, live. */
+export function useOfferedSeats(): Seat[] {
+  const { scope } = useRulesScope(registry.primary().environmentId, null);
+  const allowed = scope?.rules.models;
+  return useMemo(() => offeredSeats(allowed), [allowed]);
 }
 
 /** The first version's three: Fable 5.2, Opus 5.5 and GPT-6.3 Astra, where offered. */

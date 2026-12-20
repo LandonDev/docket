@@ -1,7 +1,9 @@
 # Model tests: the Models page and judging (slices 3 and 4): hand-off
 
 Thread YzgRzqDn10k3. Branch `r7-model-tests-screens`, on top of
-`model-tests-tasks-and-fenced-attempts` at `eb5e59b42` (the host slice; this lands after it). Not landed.
+`model-tests-tasks-and-fenced-attempts` at `7519a358d` (the host slice; this lands after it). Not landed.
+Council: round one 7/10 (four MUSTs, fixed), second look 9/10 (may land after its base). This round does the
+first review's SHOULDs.
 What the page is and how it works: [model-tests-screens.md](model-tests-screens.md).
 This file is for the review and goes when the branch lands.
 
@@ -34,18 +36,43 @@ Round one: Opus council 7 of 10, four MUSTs. All four are fixed.
    confirm, so a refusal stays in it.
    Test: `Models.dom.test.tsx` "asks before it removes a test" (the confirm is queued, nothing is removed).
 
-SHOULDs: the review's own list did not reach this Mac (only the master's four MUSTs did), so these are the ones
-from my own pass.
+## SHOULDs, after the second look
 
-- Done: the run sheet's "At once" starts at his saved default (`tests.settings.get`), until he picks another.
-- Not done: asking for a setup's host keys (`setupKeys`) in the test dialog. It needs a field and words of its own.
-- Not done: Judge again is kept only while the page stands. After a reload a revealed test shows who made what,
-  with Judge again one press away.
+The first review's SHOULD list, in its order, and the master's network ruling:
 
-## What changed in this round
+- **A failed pane read loaded forever.** Done: a test whose results cannot be read holds its reason
+  (`useUnread`), and the pane shows "These results could not be read", the reason and Retry (`readAgain`).
+  The store no longer retries on its own.
+- **A push redrew the whole table.** Done: rows that did not change keep their objects across a read
+  (`rowsOf`); the pane's reads run once per set of tests, not once per push; a save no longer reads the run's
+  lists (the host's push does), a Reveal still does.
+- **The letter showed three times on desktop.** Done: the pane's letter toggle is `lg:hidden`; the table's
+  ring and "Rank C" say it.
+- **The reason read as the letter's.** Done: "Reason" has its own label on the rank's column.
+- **The key line was incomplete.** Done: dropped. The keys are on the grid's `aria-keyshortcuts` and in
+  Reveal's tip, with Backspace, R and Enter.
+- **Ten results.** Done: the tip says "1–9" at most; on a phone the cells shrink to 1.25rem and the title
+  keeps 7rem.
+- **Stop had no confirm.** Done: "Stop…" through `useConfirm()`; what has finished stays to judge.
+- **A disabled "Run…" in the Tests header.** Done: the verb shows from the first tick.
+- **Words.** Done: "What it left is below." and the dialog's title and brief placeholders are gone.
+- **A diff of several files lost its names.** Done: each file shows its name and counts, then its own lines
+  (`diffLines`); the separate file list is gone, so no name shows twice.
+- **`lineup.ts` hard-coded the model ids.** Done: the seats are the models his rules allow (`rules.models`,
+  any not turned off) on the two fenced harnesses, one seat per model; the old list stands only until his
+  rules are read. Picks are kept by seat, so his rules arriving late never seat a model he turned off.
+- **Allow network (the master's ruling).** Done: drawn off, unticked, with "Not yet: every test runs with no
+  network."; the dialog sends no `network`.
+- **The hand-off was stale.** This file.
+- Not done: asking for a setup's host keys (`setupKeys`); Judge again kept across a reload.
 
-`Running.tsx`, `store.ts`, `store.test.ts` (new), `Judge.tsx`, `TaskDialog.tsx`, `RunSheet.tsx`, `fixtures.ts`
-(moments `onetest`, `refused`), `Models.preview.tsx`, `Models.dom.test.tsx`, `docs/agents/model-tests-screens.md`.
+## What changed in these rounds
+
+Round one: `Running.tsx`, `store.ts`, `store.test.ts` (new), `Judge.tsx`, `TaskDialog.tsx`, `RunSheet.tsx`,
+`fixtures.ts` (moments `onetest`, `refused`), `Models.preview.tsx`, `Models.dom.test.tsx`.
+The SHOULDs: `store.ts`, `Judge.tsx`, `ResultView.tsx`, `Running.tsx`, `Tasks.tsx`, `TaskDialog.tsx`, `RunSheet.tsx`,
+`lineup.ts`, `parts.tsx` (the key line's part gone), `result.test.ts` (new), `Models.dom.test.tsx`,
+`docs/agents/model-tests-screens.md`.
 
 ## Pictures
 
@@ -67,8 +94,8 @@ from my own pass.
 
 ## Proved
 
-On the Mac, touched tests only: `features/modelTests` (three files, 19 tests), `Pages.dom.test.tsx` and
-`pilot.dom.test.tsx`: 72 of 72 pass on this commit.
+On the Mac, touched tests only: `features/modelTests` (four files, 25 tests), `Pages.dom.test.tsx` and
+`pilot.dom.test.tsx` (53): 78 of 78 pass on the head before the pictures.
 
 ## Not proved
 
@@ -76,13 +103,15 @@ On the Mac, touched tests only: `features/modelTests` (three files, 19 tests), `
 - **His real data and the real host.** Every picture and test talks to the made-up host (`fixtures.ts`). To
   picture on the box after both branches land: Pages → Models empty; New test… with a repo start and three
   models, Start test; the Running view of that one-test run; To judge when it ends (rank by keys, a tie, one
-  unusable, a reason, Reveal, Next test); the Judged view; Remove… on a test.
+  unusable, a reason, Reveal, Next test); four letters ranked in under a second, then Enter, then the page
+  closed and opened again; ten attempts at 390 wide; the Judged view; Remove… and Stop…; the Claude and Codex
+  marks (missing in the preview).
 - The confirm's own dialog is not drawn in a picture (it rides its own chunk); the test checks what it asks.
 
 ## Choices
 
 Look A without its time and cost before Reveal. One page, four views, no Runbook tab until slice 5. Ranks with
 ties, Unusable and one reason; Reveal waits for a whole judgement. Current models only, at high. A repo start is
-the box's checkout at one of its last 20 commits. "Allow network" is one unticked box. This round: a failed save
+the box's checkout at one of its last 20 commits. "Allow network" is drawn off until the host allows it. Round one: a failed save
 goes back to the host's last answer (never a half-kept press); a one-test run shows no counts by model at all,
 blind or not; Remove keeps a test's runs and judgements, as the host does.
