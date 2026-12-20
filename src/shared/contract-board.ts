@@ -1,0 +1,28 @@
+import { z } from 'zod'
+import { BoardOps, type Board } from './board'
+import { MadeScopeSchema } from './contract-resources-made'
+
+// Boards (`.tcboard`) in Resources: his window's calls. A thread edits through `board_edit` (app.resource).
+// Only his window may call these (needClear), like resources.made.*.
+
+const id = z.string().min(1).max(256)
+
+/** What an open, an edit and an undo answer: the board as it now stands, and what was refused in words. */
+export interface BoardAnswer {
+  id: string
+  board: Board
+  refused: string[]
+  /** Ids the edit made, in op order. */
+  ids: string[]
+}
+
+/** Sent to every window that opened a board when anyone changes it. `by` is the thread's id, or '' for him. */
+export type BoardPush = { push: 'board-changed'; id: string; rev: number; by: string; changed: string[] }
+
+export const BoardRequestSchemas = [
+  z.object({ id: z.string(), method: z.literal('resources.board.open'), params: z.object({ id }) }),
+  z.object({ id: z.string(), method: z.literal('resources.board.edit'), params: z.object({ id, ops: BoardOps }) }),
+  z.object({ id: z.string(), method: z.literal('resources.board.undo'), params: z.object({ id }) }),
+  // → { id }: a new empty board in the scope's Resources folder.
+  z.object({ id: z.string(), method: z.literal('resources.board.make'), params: z.object({ scope: MadeScopeSchema, title: z.string().trim().min(1).max(200) }) })
+] as const

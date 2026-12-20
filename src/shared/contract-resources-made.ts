@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { BoardOps } from './board'
 
 // Resources: what a master and its threads made for him (docs/agents/resources.md). Each host reads its saved
 // files and the plans, reports, pages, looks and Work documents still in place,
@@ -6,7 +7,7 @@ import { z } from 'zod'
 
 const id = z.string().min(1).max(256)
 
-export const MADE_KINDS = ['page', 'looks', 'plan', 'report', 'document', 'sheet', 'deck', 'run', 'file'] as const
+export const MADE_KINDS = ['page', 'looks', 'plan', 'report', 'document', 'sheet', 'deck', 'run', 'file', 'board'] as const
 export type MadeKind = (typeof MADE_KINDS)[number]
 
 /** Rows a page holds at most; the host reads at most this many per source and scope. */
@@ -81,10 +82,15 @@ export const ResourceInput = z
     note: z.string().optional()
   })
   .strict()
+// board_edit: no board and a title makes one; `rev` is the one last seen, and a newer board comes back whole as text.
+export const BoardEditInput = z
+  .object({ board: id.optional(), title: z.string().max(200).optional(), rev: z.number().int().min(0).optional(), ops: BoardOps.optional(), undo: z.boolean().optional() })
+  .strict()
 export const ResourceCall = z.discriminatedUnion('tool', [
   z.object({ tool: z.literal('resource_file'), args: ResourceInput }),
   z.object({ tool: z.literal('resources_list'), args: z.object({ text: z.string().max(MADE_TEXT_MAX).optional() }).strict() }),
-  z.object({ tool: z.literal('resource_read'), args: z.object({ id }).strict() })
+  z.object({ tool: z.literal('resource_read'), args: z.object({ id }).strict() }),
+  z.object({ tool: z.literal('board_edit'), args: BoardEditInput })
 ])
 export type ResourceCall = z.infer<typeof ResourceCall>
 export const ResourceAction = z.discriminatedUnion('act', [

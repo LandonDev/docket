@@ -58,6 +58,7 @@ export function kindOf(path: string): MadeKind {
     '.tcdoc': 'document',
     '.tcsheet': 'sheet',
     '.tcrun': 'run',
+    '.tcboard': 'board',
     '.pptx': 'deck',
     '.md': 'report'
   }

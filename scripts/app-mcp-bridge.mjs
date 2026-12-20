@@ -535,7 +535,9 @@ export const TOOLS = [
   ...[
     ['resource_file','Keep a file or a set of pictures in this thread’s Resources.',{path:{type:'string'},paths:{type:'array',minItems:1,maxItems:50,items:{type:'string'}},title:{type:'string'},kind:{type:'string',enum:['file','pictures','page','report','plan']},note:{type:'string'}}],
     ['resources_list','List files in this thread’s Resources.',{text:{type:'string'}}],
-    ['resource_read','Read a resource by id.',{id:{type:'string'}}]
+    ['resource_read','Read a resource by id.',{id:{type:'string'}}],
+    // board_edit (contract-resources-made.ts BoardEditInput): ops are checked whole by the host.
+    ['board_edit','Make or change a board in Resources: boxes, arrows, notes. The user edits it too.',{board:{type:'string'},title:{type:'string'},rev:{type:'integer'},undo:{type:'boolean'},ops:{type:'array',items:{type:'object',properties:{op:{type:'string',enum:['add','note','connect','move','size','rename','remove']},id:{type:'string'},x:{type:'number'},y:{type:'number'},w:{type:'number'},h:{type:'number'},name:{type:'string'},line:{type:'string'},text:{type:'string'},from:{type:'string'},to:{type:'string'},label:{type:'string'},dashed:{type:'boolean'}},required:['op']}}}]
   ].map(([name,description,properties])=>({name,description,inputSchema:{type:'object',properties,...(name==='resource_read'?{required:['id']}:{})},_meta:{'anthropic/alwaysLoad':false}})),
   // ── the skills store (src/shared/skills.ts; app-bridge.test.ts keeps these equal) ──
   {
@@ -1515,6 +1517,7 @@ export const METHOD_FOR = {
   resource_file: 'app.resource',
   resources_list: 'app.resource',
   resource_read: 'app.resource',
+  board_edit: 'app.resource',
   skill_list: 'app.skillList',
   skill_write: 'app.skillWrite',
   skill_remove: 'app.skillRemove',

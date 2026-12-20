@@ -94,7 +94,7 @@ export function entriesOf(bytes: Uint8Array, previewOnly = false) {
   let size = 0
   return unzipSync(bytes, {
     filter: (e) => {
-      if (e.name !== 'preview.md' && (previewOnly || (e.name !== 'page.json' && e.name !== 'set.json' && !imageEntry.test(e.name))))
+      if (e.name !== 'preview.md' && (previewOnly || (e.name !== 'page.json' && e.name !== 'set.json' && e.name !== 'board.json' && e.name !== 'ops.jsonl' && !imageEntry.test(e.name))))
         return false
       size += e.originalSize
       if (size > (previewOnly ? 2 : 128) * 1024 * 1024) throw new Error('This archive is too large to preview.')
