@@ -63,6 +63,10 @@ thread's preamble.
 
 ## The desktop: the key and the window
 
+In words this window is "Quick add" (its title, its field's hint, the row "Open quick add" under Settings →
+Shortcuts): "Capture" now names the point-and-mark tool that grew from the appshot (docs/agents/capture.md). The
+key, the code, the file names and the LifeOS channel `Capture` are as they were.
+
 A frame change in the main process, kept small:
 
 - `src/main/capture.ts`: the global key (`globalShortcut`), held only while

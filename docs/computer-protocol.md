@@ -3379,7 +3379,7 @@ A failed step's answer carries the tier it was trying (`StepFailedSchema.tier`, 
 
 ## 32. Capture's aim: `tc-computer aim`
 
-Capture grows the appshot (resources/native/appshot-helper.swift, src/main/appshots.ts) into a point-and-mark tool: he presses ⌘ twice anywhere, the screen holds still, and he clicks things or drags areas to mark them. The aim runs native, in one long-lived process, with no hop to Electron in the hover loop. Its rules are the `AimKit` target (Foundation only, tested on the box and the Mac); its live parts are the `Aim` target; `aim-measure` is S0's harness, never shipped. The old helper stays until slice S2 shows parity.
+Capture grows the appshot (resources/native/appshot-helper.swift, src/main/appshots.ts) into a point-and-mark tool: he presses ⌘ twice anywhere, the screen holds still, and he clicks things or drags areas to mark them. The aim runs native, in one long-lived process, with no hop to Electron in the hover loop. Its rules are the `AimKit` target (Foundation only, tested on the box and the Mac); its live parts are the `Aim` target; `aim-measure` is S0's harness, never shipped. Electron's side is src/main/aim (docs/agents/capture.md). The old helper stays for a base built before the engine.
 
 ### 32.1 The process
 
@@ -3441,7 +3441,7 @@ In: `begin` · `answer {id, frame?, what?, where?, source?}` · `panel {frame?}`
 
 ### 32.8 Time
 
-Stamped from the key event's own time. S0's numbers on the Mac mini (one 1920×1080 pt display at 1x) are in docs/agents/capture-aim-handoff.md: the window outline p95 under 11 ms, the element under 22 ms, the frozen screen under 60 ms, against budgets of 50, 120 and 150 ms.
+Stamped from the key event's own time. S0's numbers on the Mac mini (one 1920×1080 pt display at 1x) are in docs/agents/capture.md: the window outline p95 under 11 ms, the element under 22 ms, the frozen screen under 60 ms, against budgets of 50, 120 and 150 ms.
 
 ## The unattended proof modes
 

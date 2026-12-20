@@ -6655,7 +6655,7 @@ reduced motion uses `--dur-fast`. No position or size transition.
 ### The capture window
 
 The main process's capture window (src/main/capture.ts, page
-work/capture/CaptureView.tsx) is an Operate surface he opens many times a
+work/capture/CaptureView.tsx; in words "Quick add", since Capture names the marks sheet below) is an Operate surface he opens many times a
 day with one key, so it has no open or close motion: it is made hidden
 once the key is held and shown already painted, and it hides the moment
 Return is pressed. It is 680px wide, a fifth of the way down the display
@@ -6663,7 +6663,7 @@ under the pointer, as tall as its page (no height transition). The window
 is the surface, on the `popover` fill of Work's theme (its page's body
 too, so the window shows no other fill), with the system's
 corners and shadow and no card inside it: the field (14/22 on 22px lines,
-16px inset, `faint-foreground` placeholder "Capture…", one line empty and
+16px inset, `faint-foreground` placeholder "Quick add…", one line empty and
 22px more a line, growing to twelve lines; the empty window is 92px), the
 files he added as 28px rows (the file's glyph, its name, a
 ghost Remove), a red 12px line when something stops it, then a 48px row
@@ -6692,6 +6692,37 @@ and both buttons held, Return asking again and filing nothing. Retry spins
 while its read is out, the line kept until the answer replaces it. A drag of
 a file over it shows the drop wash of the document surface ("Drop to
 add"). It wears Work's theme and follows it.
+
+### The marks sheet
+
+Capture's sheet (src/main/aim/panel.ts, page oneDocket/features/capture/SheetView.tsx; docs/agents/capture.md) follows
+the quick add window's rule: an Operate surface he opens with a key many times a day, so it has no open or close
+motion, is made hidden after launch and shown already painted, and hides the moment he sends. It is 344px wide and as
+tall as its page (no height transition), beside what he marked and never over a mark. The window is the surface, on
+the `popover` fill of the system's light or dark (it is in no workspace), with the system's corners and shadow and no
+card inside it.
+
+A row per mark, parted by hairlines, 12px in: the mark's number in a 20px ink circle (11px semibold tabular, the
+surface's colour: the mark as it is drawn on the screen), 8px, then on one edge what was under it (12px muted on a
+20px line, one line, cut with an ellipsis) over his words (14/22, `faint-foreground` hint "Describe…", one line empty
+and growing to five). A whole window's row has the window glyph in the number's place. Past four rows the rows
+scroll and the foot stays. A password field reads "A password field"; an area reads by its size ("Area 240 × 96").
+
+Then one 48px row under a hairline: the close (a ghost icon, centred under the numbers), where it goes (a ghost
+button whose glyph starts on the notes' edge: the thread's type glyph and its title cut with an ellipsis, or a plus
+and "New thread in Harbor" or "New chat", a small chevron after it; bones in its place until this computer has said
+where it can go, Send held meanwhile), and Send (primary) at the end. Return sends and Escape cancels, so neither
+shows a key cap. A send that failed adds one red 12px line over the foot on the notes' edge ("Not sent. The box did
+not answer."), his words still in their rows.
+
+One press on the destination opens the list under the foot, in the same surface (the window grows): the picker's
+field and rule (`PickerFrame`, "Find a thread"), then 28px rows: glyph, title, and at the row's end why it leads in
+12px muted ("Open now", "Master", "Last time"), a muted check on the chosen one; an 11px "Recent" label before the
+recent ones; then the two new ones. ↑ and ↓ move, Return picks, Escape closes the list and leaves the sheet. Nothing
+found is one muted line, "No thread by that name".
+
+An aim he asked for that a missing grant refused is the sheet with one 13px line ("Capture needs Screen Recording to
+see other apps") over a foot with the close and Open Settings (secondary).
 
 ## One Docket
 
