@@ -92,7 +92,7 @@ export function Loaded({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-sister-face>
       <div
         ref={scroller}
-        className="min-h-0 flex-1 overflow-y-auto px-4"
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4"
         onScroll={(e) => {
           const el = e.currentTarget;
           pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
@@ -315,7 +315,7 @@ function Field({ view, masterId, environmentId, busy, onAsked }: { view: SisterV
             </Button>
           </div>
         ) : null}
-        <div className="flex items-end gap-2 rounded-xl border border-input px-1.5 py-2 focus-within:border-ring">
+        <div className="flex items-end gap-2">
           <Textarea
             aria-label="Ask the sister"
             placeholder={busy ? "Ask next" : "Ask about this batch"}
@@ -323,7 +323,7 @@ function Field({ view, masterId, environmentId, busy, onAsked }: { view: SisterV
             rows={1}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKeyDown}
-            className="max-h-40 min-h-7 flex-1 resize-none border-0 bg-transparent px-1.5 py-1 text-[14px]/[22px] focus-visible:ring-0"
+            className="max-h-40 min-h-9 flex-1 resize-none text-[14px]/[22px]"
           />
           {busy && !text.trim() ? (
             <Button size="icon-sm" rounded aria-label="Stop" onClick={() => void sisterCalls.stop(environmentId, masterId).catch(() => {})}>

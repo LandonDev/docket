@@ -188,7 +188,6 @@ export class Sisters {
           provider: runsOn.provider,
           model: runsOn.model,
           ...(runsOn.reasoning ? { reasoning: runsOn.reasoning } : {}),
-          permission: 'safe',
           context1m: false,
           projectId: master.projectId ?? null,
           ...(master.projectId ? {} : { workspaceId: master.workspaceId ?? null })
