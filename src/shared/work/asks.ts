@@ -46,6 +46,8 @@ export const WORK_ASKS: readonly Ask[] = [
   ["computer.stop", "operate", ok, ok, refused, refused],
   ["defaults.set", "admin", ok, hidden("work/shell/settings.tsx"), hidden("work/shell/settings.tsx"), hidden("work/shell/settings.tsx")],
   ["doctor.get", "read", ok, ok, ok, ok],
+  ["drain.settings", "read", ok, ok, ok, ok],
+  ["drain.settings.set", "admin", ok, hidden("surfaces/settings/computers/ThreadsRows.tsx"), hidden("surfaces/settings/computers/ThreadsRows.tsx"), hidden("surfaces/settings/computers/ThreadsRows.tsx")],
   ["eta.report", "read", ok, ok, ok, ok],
   ["harness.settings.set", "admin", ok, hidden("surfaces/computers/SyncView.tsx"), hidden("surfaces/computers/SyncView.tsx"), hidden("surfaces/computers/SyncView.tsx")],
   ["harness.status", "admin", ok, hidden("surfaces/settings/hosts/rpc.ts"), hidden("surfaces/settings/hosts/rpc.ts"), refused],
@@ -538,6 +540,7 @@ const FORM_ID = "Ob0wQVN8nEGx5YdY1tY_IQaWFXVrVqJAiq2zrvrFVrNURDVET1gyWlpLNkJXOUs
 // Omitted params pass the schema as-is. The path examples use fake files on fake hosts.
 export const ASK_PARAMS: Partial<Record<ClientRequest["method"], unknown>> = {
   "admission.set": {"cap": null},
+  "drain.settings.set": {"windowMinutes": 5},
   "antigravity.path.set": {"path": null},
   "attachment.abort": {"uploadId": "x"},
   "attachment.begin": {"sessionId": "session", "name": "x", "size": 0, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},

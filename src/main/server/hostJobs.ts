@@ -326,8 +326,9 @@ export class DeployTrigger {
 
   /** `commit`: the commit the ref must be when the runner fetches it (a batch's deploy, the one it released), written
    *  beside the request as `want`; without one an earlier `want` is taken away, and the ref deploys as it stands. */
-  /** `now`: restart without the drain (box-update's `BOX_DRAIN=0`), written beside the request as `now`. */
-  async deploy(ref: string, id: string = randomUUID(), commit?: string, now = false): Promise<DeployStatus> {
+  /** `_live`: the batch's check before a plain retry (DeployLike); the box asks no retry of its own, so it is unused here.
+   *  `now`: restart without the drain (box-update's `BOX_DRAIN=0`), written beside the request as `now`. */
+  async deploy(ref: string, id: string = randomUUID(), commit?: string, _live?: () => void, now = false): Promise<DeployStatus> {
     if (!DEPLOY_REF.test(ref)) throw new Error(`refused ref '${ref}': master or a v1.0.N tag only`)
     if (!this.installed()) throw new Error(DEPLOY_NOT_INSTALLED)
     // A deploy bound to a commit is bound only where the root helpers that run it refuse any other. Where one is older
@@ -859,7 +860,7 @@ export async function handleHost(req: ClientRequest, jobs: HostJobs, caller: Hos
     {
       // `master@<sha>`: master, bound to that commit.
       const bound = DEPLOY_BOUND_REF.exec(req.params.ref)
-      return done(await jobs.deploy.deploy(bound ? 'master' : req.params.ref, req.params.id, bound?.[1], req.params.now === true))
+      return done(await jobs.deploy.deploy(bound ? 'master' : req.params.ref, req.params.id, bound?.[1], undefined, req.params.now === true))
     }
     case 'host.publishStatus':
       return done(await jobs.publish.status())

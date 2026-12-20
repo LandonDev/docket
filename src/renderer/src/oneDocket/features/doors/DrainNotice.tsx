@@ -5,7 +5,9 @@ import { drainLine, drainOf, drainShort } from "@shared/updateDrain";
 import { RefreshCw } from "../../../chrome/icons";
 import { RailRow } from "../../../chrome/RailRow";
 import { Button } from "../../../components/ui/button";
+import { useEnvironmentStatus } from "../../../lib/connection";
 import { LOCAL_ENVIRONMENT_ID, registry } from "../../../lib/connection/registry";
+import { capsMay } from "../../../lib/linkMay";
 import { ensureHostFeed, hostFactsStore } from "../../../lib/hostFacts";
 import { hostStateNow } from "../../../lib/hostState";
 import { shell } from "../../../stores/shell";
@@ -46,6 +48,9 @@ export function DrainNotices() {
 
 function DrainRow({ row }: { row: DrainRowFact }) {
   const [going, setGoing] = useState(false);
+  // Restart now is an admin's press: a key that may not make it sees the line alone.
+  const hello = useEnvironmentStatus(row.linkId === LOCAL_ENVIRONMENT_ID ? registry.primaryEnvironmentId : row.linkId).lastHello;
+  const may = row.waiting && capsMay(hello, "host.drainNow");
   const now = (): void => {
     setGoing(true);
     // The computer's facts say the end (the line turns to "now"); a refusal leaves the row as it was.
@@ -60,9 +65,9 @@ function DrainRow({ row }: { row: DrainRowFact }) {
       tooltip={row.line}
       ariaLabel={row.line}
       onClick={() => shell.openComputers("overview")}
-      trailingInteractive={row.waiting}
+      trailingInteractive={may}
       trailing={
-        row.waiting ? (
+        may ? (
           <Button variant="ghost" size="xs" className="me-1 shrink-0 text-muted-foreground" disabled={going} onClick={now} data-drain-now="">
             Restart now
           </Button>
