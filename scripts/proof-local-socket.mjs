@@ -45,7 +45,8 @@ function socket(url, first) {
 
 // The window, over CDP: its own link (`__docket.registry.primary()`), which said the secret it got over IPC.
 const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json`)).json()
-const page = targets.find((t) => t.type === 'page' && /^(tempcode-app|http):/.test(t.url) && !t.url.includes('devtools'))
+// The main window's page: never the capture window's or a devtools page.
+const page = targets.find((t) => t.type === 'page' && /^(tempcode-app|http):/.test(t.url) && /\/index\.html/.test(t.url))
 const cdp = new WebSocket(page.webSocketDebuggerUrl)
 await new Promise((r) => (cdp.onopen = r))
 let cid = 0
