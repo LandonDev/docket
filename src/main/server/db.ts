@@ -98,6 +98,7 @@ export function openDb(path: string): DatabaseSync {
     CREATE TABLE IF NOT EXISTS session_one_kind (
       session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
       workspace_id TEXT NOT NULL,
+      instructions TEXT,
       created_at INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS session_repos (
@@ -1434,9 +1435,16 @@ export class Store {
     return meta
   }
 
-  /** Stamp a thread the one kind, at its birth (work/oneKind.ts). `workspaceId` is the job whose flip it was born under. */
-  markOneKind(sessionId: string, workspaceId: string): void {
-    this.stmt('INSERT OR IGNORE INTO session_one_kind (session_id, workspace_id, created_at) VALUES (?, ?, ?)').run(sessionId, workspaceId, Date.now())
+  /** Stamp a thread the one kind, at its birth (work/oneKind.ts). `workspaceId` is the job whose flip it was born under;
+   *  `instructions` its repo's instruction files as its fresh checkout held them. */
+  markOneKind(sessionId: string, workspaceId: string, instructions: string | null = null): void {
+    this.stmt('INSERT OR IGNORE INTO session_one_kind (session_id, workspace_id, instructions, created_at) VALUES (?, ?, ?, ?)')
+      .run(sessionId, workspaceId, instructions || null, Date.now())
+  }
+
+  /** The repo instructions a thread of the one kind was born with, or null. */
+  oneKindInstructions(sessionId: string): string | null {
+    return (this.stmt('SELECT instructions FROM session_one_kind WHERE session_id = ?').get(sessionId) as { instructions: string | null } | undefined)?.instructions ?? null
   }
 
   /** Whether the thread was born the one kind. */

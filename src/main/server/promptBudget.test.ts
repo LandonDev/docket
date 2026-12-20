@@ -3,7 +3,7 @@ import { beforeHere } from './playbook/facts'
 import { FACT_IDS } from '@shared/playbook/facts'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { withRepoInstructions } from './drivers/claude'
-import { setOneKindSource } from './work/oneKind'
+import { repoInstructions, setOneKindSource } from './work/oneKind'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -175,16 +175,18 @@ beforeAll(async () => {
   // else; with none in its checkout, nothing at all.
   {
     const repo = mkdtempSync(join(tmpdir(), 'tc-budget-kind-'))
-    const row = { id: 'kind', cwd: repo, scope: 'code' as const, linkFrom: { host: 'h', workspaceId: 'j', by: 'thread', projectSector: 'cosmic' } }
+    const row = { id: 'kind', scope: 'code' as const, linkFrom: { host: 'h', workspaceId: 'j', by: 'thread', projectSector: 'cosmic' } }
+    let born: string | null = repoInstructions(repo)
+    setOneKindSource({ kind: (id) => id === 'kind', instructions: () => born })
     const appended = (): number => bytes((withRepoInstructions({}, row).systemPrompt as { append?: string } | undefined)?.append ?? '')
-    setOneKindSource((id) => id === 'kind')
     expect(appended()).toBe(0)
     const file = 'Run the tests.'
     writeFileSync(join(repo, 'CLAUDE.md'), file)
     mkdirSync(join(repo, '.claude'))
     writeFileSync(join(repo, '.claude', 'CLAUDE.md'), file)
+    born = repoInstructions(repo)
     measured.set('oneKind.standing', appended() - 2 * bytes(file))
-    setOneKindSource(() => false)
+    setOneKindSource({ kind: () => false, instructions: () => null })
     rmSync(repo, { recursive: true, force: true })
   }
 
