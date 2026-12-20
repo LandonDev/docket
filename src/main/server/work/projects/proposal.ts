@@ -1,4 +1,4 @@
-import type { ProjectEdit, ProjectMember, ProjectProposal, ProjectReview, WorkspaceProject } from '@shared/work/workspaceProjects'
+import type { MemberKey, ProjectEdit, ProjectMember, ProjectProposal, ProjectReview, WorkspaceProject } from '@shared/work/workspaceProjects'
 import type { LifeosProject } from './mirrors'
 import { count, digest, emptyMember, listOf, revision, type Inventory, type StoredMember } from './catalog'
 
@@ -10,7 +10,7 @@ export function projectRules(text: string, workspace: string[]): string {
 }
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
-const byKey = (a: ProjectMember, b: ProjectMember) => a.kind === b.kind && a.ref === b.ref
+const byKey = (a: MemberKey, b: MemberKey) => a.kind === b.kind && a.ref === b.ref
 const lifeId = (members: ProjectMember[]) => members.find(m => m.kind === 'lifeos')?.ref ?? null
 
 function draft(sector: string, name: string, m: ProjectMember): WorkspaceProject {
