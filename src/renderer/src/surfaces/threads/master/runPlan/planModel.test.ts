@@ -97,6 +97,13 @@ describe("planView", () => {
     expect(v.roundOnly).toBeNull();
   });
 
+  it("says after its name that the host could not start a thread", () => {
+    const plan = smallPlan();
+    plan.threads[0]!.held = { why: "the model is gone from the catalog", at: 2 };
+    const row = view(answerOf(plan), fixtureFacts()).rounds[0]!.rows[0]!;
+    expect(row.is === "thread" && [row.thread.notes, row.thread.held, row.thread.state]).toEqual([["could not start"], "the model is gone from the catalog", "held"]);
+  });
+
   it("leaves a dropped thread out of the rows and the counts", () => {
     const plan = smallPlan();
     plan.threads[1]!.dropped = { by: "him", at: 1 };
@@ -174,6 +181,8 @@ describe("the words", () => {
     expect(reviewWords({ mode: "own", recipe: "council" }, bar)).toBe("Council");
     expect(reviewWords({ mode: "own", opus: 8.5 }, bar)).toBe("Opus at 8.5");
     expect(reviewWords(undefined, null)).toBe("No review");
+    // The host's resolved bar wins over the window's.
+    expect(reviewWords({ mode: "rules", opus: 8, sol: 0, rounds: 3 }, bar)).toBe("Opus at 8");
   });
 
   it("lowers a step's first letter inside the sentence, never an acronym's", () => {

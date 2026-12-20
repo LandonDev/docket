@@ -67,6 +67,7 @@ export function smallPlan(): RunPlan {
   return {
     masterId: "m1",
     rev: 4,
+    seq: 4,
     rounds,
     threads: [thread("r1", "The trail picker", "prototype", NONE), thread("r1", "How other guides sell maps", "research", NONE), thread("r2", "The trail picker", "implementation")],
   };
@@ -120,6 +121,7 @@ export function largePlan(live = false): RunPlan {
   return {
     masterId: "m1",
     rev: live ? 9 : 7,
+    seq: live ? 12 : 7,
     rounds: [
       { id: "r1", begins: "landed", ...(live ? { releasedAt: 2, releasedBy: "him" as const } : {}) },
       { id: "r2", begins: "press" },
@@ -138,7 +140,7 @@ export function liveStates(plan: RunPlan): (sessionId: string) => LiveState | nu
 /** One round, five threads: no round heading. */
 export function oneRoundPlan(): RunPlan {
   seq = 0;
-  return { masterId: "m1", rev: 1, rounds: [{ id: "r1", begins: "landed" }], threads: [...many("r1", ["Map tiles cache", "Fix the ferry times", "Error pages"], "implementation"), ...many("r1", ["Offline maps", "Trail ratings"], "planning", { ...NONE, thenBuild: true })] };
+  return { masterId: "m1", rev: 1, seq: 1, rounds: [{ id: "r1", begins: "landed" }], threads: [...many("r1", ["Map tiles cache", "Fix the ferry times", "Error pages"], "implementation"), ...many("r1", ["Offline maps", "Trail ratings"], "planning", { ...NONE, thenBuild: true })] };
 }
 
 /** Round two is named later: a note and no threads yet. */
