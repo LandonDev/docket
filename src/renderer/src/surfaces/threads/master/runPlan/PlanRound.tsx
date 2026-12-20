@@ -18,6 +18,7 @@ export function TallyMarks({ tally, className }: { tally: Tally; className?: str
   return (
     <span className={cn("flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1", className)}>
       {tally.needs ? <StatusMark state="waiting" detail={String(tally.needs)} /> : null}
+      {tally.failed ? <StatusMark state="failed" detail={String(tally.failed)} /> : null}
       {tally.working ? <StatusMark state="working" still detail={String(tally.working)} /> : null}
       {tally.review ? <StatusMark state="watching" word="In review" detail={String(tally.review)} /> : null}
     </span>
