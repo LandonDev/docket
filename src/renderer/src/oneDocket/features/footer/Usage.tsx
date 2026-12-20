@@ -10,7 +10,7 @@ import { sessionStore, useSessionMeta } from "../../../lib/tcserver/store";
 import { useSlowClock } from "../../../lib/turnClock";
 import { accountsStore, useAccounts } from "../../../stores/accounts";
 import { LINE_COLUMNS, ModelLine, RunningUsage, useRunningLines } from "../doors/RunningUsage";
-import { foldLines } from "../doors/usageLines";
+import { foldLines, type RunningLine } from "../doors/usageLines";
 
 // UsageMeter includes its own LimitStrip. Keep the same meter and details here while the only Resume controls live
 // above the pane.
@@ -20,7 +20,7 @@ function Meter(props: { provider: AccountProvider; meter: UsageMeter; now: numbe
 }
 
 /** The usage of every provider on one computer, for the view a press opens. */
-const metersOf = (read: AccountsSnapshot, now: number) =>
+export const metersOf = (read: AccountsSnapshot, now: number) =>
   ACCOUNT_PROVIDERS.flatMap(provider => {
     const meter = meterFor(provider, read, now);
     return meter ? [{ provider, meter, now }] : [];
@@ -49,27 +49,34 @@ export function LineUsage({ sessionId }: { sessionId?: string }) {
     }
   }
   if (lines.length === 0 && meters.length === 0) return null;
-  const { folded } = foldLines(lines);
   return (
     <Popover>
       <PopoverTrigger
         render={lines.length > 0 ? <RunningUsage lines={lines} now={now} /> : <Button variant="ghost" size="xs" className="shrink-0 px-2 font-normal text-muted-foreground">Usage</Button>}
       />
-      <PopoverContent side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-72 gap-0 overflow-x-hidden overflow-y-auto px-3 py-0">
-        {folded.length > 0 && (
-          <div data-folded className={`${LINE_COLUMNS} border-b border-border py-3`}>
-            {folded.map(line => <ModelLine key={`${line.provider}:${line.model}`} line={line} now={now} />)}
-          </div>
-        )}
-        {/* The folded lines above count the accounts their threads spend from; what follows pools every account. With
-            nothing above it, the label would head the view alone, so it goes. */}
-        {folded.length > 0 && meters.length > 0 && <p data-pooled className="pt-3 text-xs text-muted-foreground">All accounts</p>}
-        {meters.map(row => (
-          <div key={row.provider} className="grid gap-3 border-b border-border py-3 last:border-0">
-            <Meter {...row} />
-          </div>
-        ))}
-      </PopoverContent>
+      <UsageView lines={lines} meters={meters} now={now} />
     </Popover>
+  );
+}
+
+/** The Usage view a press on the line opens: the folded lines first, then every account's meters. */
+export function UsageView({ lines, meters, now }: { lines: readonly RunningLine[]; meters: ReturnType<typeof metersOf>; now: number }) {
+  const { folded } = foldLines(lines);
+  return (
+    <PopoverContent side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-72 gap-0 overflow-x-hidden overflow-y-auto px-3 py-0">
+      {folded.length > 0 && (
+        <div data-folded className={`${LINE_COLUMNS} border-b border-border py-3`}>
+          {folded.map(line => <ModelLine key={`${line.provider}:${line.model}`} line={line} now={now} />)}
+        </div>
+      )}
+      {/* The folded lines above count the accounts their threads spend from; what follows pools every account. With
+          nothing above it, the label would head the view alone, so it goes. */}
+      {folded.length > 0 && meters.length > 0 && <p data-pooled className="pt-3 text-xs text-muted-foreground">All accounts</p>}
+      {meters.map(row => (
+        <div key={row.provider} className="grid gap-3 border-b border-border py-3 last:border-0">
+          <Meter {...row} />
+        </div>
+      ))}
+    </PopoverContent>
   );
 }
