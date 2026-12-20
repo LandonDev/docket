@@ -53,6 +53,6 @@ it("lists a workspace's Reviews only while a Reviews page is mounted to open it"
   const solo = identity.tabs.find(t => !t.job)!;
   expect(projectPages(solo, false).some(p => p.id === "reviews")).toBe(false);
   const off = onReviewsDoor(() => {});
-  expect(projectPages(solo, false).map(p => p.id)).toEqual(["changes", "files", "terminal", "plan", "reviews", "loose"]);
+  expect(projectPages(solo, false).map(p => p.id)).toEqual(["changes", "files", "terminal", "plan", "resources", "reviews", "loose"]);
   off();
 });
