@@ -203,7 +203,7 @@ export function SavedReader({ title, value, close }: { title: string; value: Res
   return (
     <Modal title={title} onClose={close} size="lg" className="h-[calc(100vh-4rem)] sm:max-w-[min(1080px,calc(100%-2rem))]">
       {"html" in value ? (
-        <iframe className="mt-4 min-h-0 w-full flex-1 border-0" title={title} sandbox="" referrerPolicy="no-referrer" srcDoc={value.html} />
+        <iframe className="mt-4 min-h-0 w-full flex-1 border-0 bg-background px-5 pt-4" title={title} sandbox="" referrerPolicy="no-referrer" srcDoc={value.html} />
       ) : (
         <ModalBody>
           {"text" in value ? (
