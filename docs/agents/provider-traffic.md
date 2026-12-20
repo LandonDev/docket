@@ -858,9 +858,10 @@ routed to (aliax-core's `forward`). Two listeners:
     a Fable thread can name an account closed to Fable. On 2026-12-20 his
     Fable and Opus lines drew empty with a warning-coloured reset for that
     reason, with Fable room on four accounts. A line reads a model with no
-    room on the named account where routing sends it, the open account with
-    the most room (usageLines.ts `spendsAt`); the named account stands only
-    when none is open.
+    room on the named account on the open account with the most room
+    (usageLines.ts `spendsAt`): routing's score weighs more than room
+    (accountScore.ts), so this is close, not exact. The named account stands
+    only when none is open.
   - *Spent Claude credits do not close an account.* A Claude `Credits`
     window is the extra-usage balance; core counted it full as no room for
     every model, so an account at Fable 0% took no thread from 12-12 while

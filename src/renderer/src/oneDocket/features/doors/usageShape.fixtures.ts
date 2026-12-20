@@ -31,7 +31,7 @@ export function realShape(now: number): AccountsSnapshot {
   made.updatedAt = now;
   const names = Object.keys(ROWS);
   const claude = made.providers.claude;
-  claude.profiles = names.map((name) => ({ name, email: "", createdAt: 1, active: true })) as never;
+  claude.profiles = names.map((name) => ({ name, email: "", createdAt: 1, active: true }));
   claude.reports = names.map((name) => {
     const row = ROWS[name]!;
     return {

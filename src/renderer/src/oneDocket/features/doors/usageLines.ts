@@ -70,8 +70,9 @@ const noRoom = (meter: ModelMeter): boolean => meter.limited || meter.share <= 0
  * account is the one its last request went out on, and that may have been a
  * side call on another model: a Fable thread can name an account whose Fable
  * cap is spent and that routing no longer sends Fable to. Where the model has
- * no room on the named account, routing sends it to an open account, likeliest
- * the one with the most room for it; the named account stands only when no
+ * no room on the named account, routing sends it to an open account; the
+ * line reads the one with the most room for it, close to routing's pick
+ * (whose score weighs more than room). The named account stands only when no
  * account has room, and then it truly is limited.
  */
 export function spendsAt(provider: AccountProvider, accounts: AccountsSnapshot["providers"][AccountProvider], account: string, model: string, now: number): LineAccount | null {
