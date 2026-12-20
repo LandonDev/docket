@@ -156,6 +156,10 @@ import { joinRounds, reviewView, watchReviews, type ReviewsDeps } from './review
 import { createPageTitles } from './resources/pageTitles'
 import { createToday, type CanvasItemRow } from './resources/today'
 import { claudeConfigDir, codexHomeDir, registerMoveModule, tableMoveModule } from './sessionMove'
+import { AskBook, askLanded, askReleased, ASKS_REFUSED, askWindowRefusal, keepAskPicture, noteAsks, pressAsk, setAskTools, type AskCaller } from './askList'
+import { readNoteAsks } from '@shared/contract-askList'
+import { CHATS_KEY, WORK_CHATS_KEY } from '@shared/workspaceKey'
+import { AskListSync } from './remote/askListSync'
 import { limitMoveModule } from './limitMove'
 import { firstRulesMoveModule } from './firstRulesMove'
 import type { BrowserEndpoints } from '@shared/browserEndpoints'
@@ -1291,6 +1295,7 @@ export async function startServer(
         if (awaySync.onPeerPush(from, push)) return
         if (appearanceSync.onPeerPush(from, push)) return
         if (layoutSync.onPeerPush(from, push)) return
+        if (askSync.onPeerPush(from, push)) return
         if (syncPolicyHere.onPeerPush(from, push)) return
         if (convergeRef?.onPeerPush(push)) return
         // A linked host's dev servers, forwarded here (remote/macPorts.ts).
@@ -1358,6 +1363,7 @@ export async function startServer(
     void claimGiverOn(id).finally(() => {
       void accountSync.syncWith(id)
       void layoutSync.linkUp(id)
+      void askSync.linkUp(id)
     })
     void accountSync.pushHeadroom(id)
     void harnessSync.syncWith(id, 'link-up')
@@ -1486,8 +1492,9 @@ export async function startServer(
       hostFacts.syncMoved()
       appearanceSync.policyMoved()
       layoutSync.policyMoved()
+      askSync.policyMoved()
       layoutBook.announce()
-      for (const link of peers.all()) if (link.connected) void layoutSync.linkUp(link.id)
+      for (const link of peers.all()) if (link.connected) { void layoutSync.linkUp(link.id); void askSync.linkUp(link.id) }
     }
   })
   const policyOf = (kind: SyncPolicyKind) => () => syncPolicyHere.value(kind)
@@ -1784,6 +1791,16 @@ export async function startServer(
     accepts: id => givenHost.current() ? !!given?.isBox(id) : givesOn(id) && !!peers.get(id)?.build?.headless
   })
   layoutSync.start()
+  // What he asked for (askList.ts): events this host keeps, merged with his other computers' under the layout's own
+  // fence (his computers alone) and the `shared` sync option.
+  const askBook = new AskBook(db)
+  const askSync = new AskListSync({
+    book: askBook,
+    peers,
+    policy: () => layoutAccess() === 'allowed' ? syncPolicyHere.value('shared') : 'off',
+    accepts: id => givenHost.current() ? !!given?.isBox(id) : givesOn(id) && !!peers.get(id)?.build?.headless
+  })
+  askSync.start()
   // Moving one thread between this host and a peer (remote/sessionMover.ts); its stop on a usage limit goes with it (limitMove.ts).
   registerMoveModule(db, limitMoveModule())
   // The first message's rules his Stop left owed go with it too; an older host refuses by name (firstRulesMove.ts).
@@ -3147,6 +3164,7 @@ export async function startServer(
         // The link may have come up before the box could offer code.
         codeUpdates.linkUp(box)
         void layoutSync.linkUp(box)
+        void askSync.linkUp(box)
         const taken = takeOwnBridge(store, box, extra.bridge)
         if (taken.length) console.log(`[devices] one of his own computers: took the giver's ${taken.join(', ')} for ${box}`)
       } else if (kind === 'manifest' && typeof extra?.kind === 'string' && box) {
@@ -3771,6 +3789,8 @@ export async function startServer(
       batchLog.need(masterId, item.id, true, item.title)
       needsNotifier.current?.needsYou(masterId, item.title, item.id)
     },
+    // A release of the batch: the landed asks of the threads it landed shipped in it (askList.ts).
+    released: (version, landed) => void askReleased(askBook, landed.map(askThreadOf).filter((t): t is NonNullable<typeof t> => !!t), version),
     checkPick: recipePickProblem,
     deploy: onMac && !hostJobs.deploy.installed() ? peerDeploy : hostJobs.deploy,
     publish: onMac ? localPublish : peerPublish,
@@ -4322,6 +4342,8 @@ export async function startServer(
       onLanded: (l) => {
         // The turn it landed in, noted on the host that runs it, before anyone counts what it owes next.
         etasNow()?.landed(l.session.id, l.askedAt)
+        // The asks this thread has are landed (askList.ts); a thread that recorded none writes nothing.
+        askLanded(askBook, { host: environmentId, sessionId: l.session.id, title: l.session.title })
         // Kept on this host before it is reported: a report lost on the way is read back by its owner (thread.list).
         crossHostThreads.keepLanded(l.session, l)
         if (!crossHostThreads.landingDone(l.session, l)) batchRuns.landed(l)
@@ -4562,6 +4584,34 @@ export async function startServer(
   const playbookSuggestions = new PlaybookSuggestions(db, registry, (workspaceId) => registry.awayKeyOf?.({ workspaceId }))
   // What Away says of each workspace here (`away.get` with `places`), and the record of one that lived here alone.
   const awayPlaces = { environmentId, workspaces: () => store.listWorkspaces(), links: () => allLinks(db) }
+  // A thread another names for an ask: its own id here, or `<host>:<session>` on another computer (a batch's key).
+  function askThreadOf(id: string) {
+    const local = registry.get(id)
+    if (local) return { host: environmentId, sessionId: local.id, title: local.title }
+    const cut = id.indexOf(':')
+    return cut > 0 && cut < id.length - 1 ? { host: id.slice(0, cut), sessionId: id.slice(cut + 1) } : null
+  }
+  // Who records an ask: the thread, its workspace by the key every computer agrees on, and its project by its link.
+  const askCallerOf = (session: SessionMeta): AskCaller => {
+    const project = session.projectId ? store.getProject(session.projectId) : null
+    const workspaceId = project?.workspaceId ?? session.workspaceId ?? null
+    const key = registry.awayKeyOf?.(session)
+    const name = key === CHATS_KEY || key === WORK_CHATS_KEY ? 'Chats' : (placesOf(awayPlaces).find((p) => p.workspaceId === workspaceId)?.name ?? '')
+    return {
+      thread: { host: environmentId, sessionId: session.id, title: session.title },
+      ...(key ? { place: { key, name, ...(project ? { project: { id: project.linkId ?? `${environmentId}:${project.id}`, name: project.name } } : {}) } } : {}),
+      batch: !!session.masterId
+    }
+  }
+  const noteAsksFor = async (session: SessionMeta, given: unknown): Promise<string> => {
+    const args = readNoteAsks(given)
+    if (typeof args === 'string') return args
+    return noteAsks(askBook, askCallerOf(session), args, {
+      threadOf: askThreadOf,
+      keep: (path, kind) => keepAskPicture({ host: environmentId, roots: [session.cwd, ...attachmentDirsOf(session)], attachments: attachmentDir(session) }, path, kind)
+    })
+  }
+  setAskTools({ note: noteAsksFor })
   registry.workspaceGoing = (workspaceId) => {
     const key = soleKeyOf(awayPlaces, workspaceId)
     return key ? () => away.forget(key) : undefined
@@ -5358,6 +5408,7 @@ export async function startServer(
     const offBootResume = bootResumer.onDone((notice) => sendFrame({ push: 'boot-resume', ...notice }))
     let offReviewPins: (() => void) | undefined
     let offReviews: (() => void) | undefined
+    let offAsks: (() => void) | undefined
     // Away from computer: every change of the state or the tally, to every client.
     const offAway = away.onChange((snapshot) => sendFrame({ push: 'away', ...snapshot }))
     const offAppearance = appearanceBook.onChange((appearance) => sendFrame({ push: 'appearance', appearance }))
@@ -6437,6 +6488,40 @@ export async function startServer(
               return summary ? reviewsEngine.get(summary.id) : null
             }
             sendFrame({ id: req.id, ok: true, result: reviewView(reviewsDeps, req.params.sessionId, { newest }) })
+            break
+          }
+          // What he asked for (askList.ts). His own window on this computer reads the list and presses on it: a
+          // local socket must carry the window's mark, since a thread's shell can open the port too and would read
+          // his words from every workspace. Another computer reads and merges only as one of his (the layout's
+          // fence), over its registered link. No key presses, his phone's included, until the phone's plan.
+          case 'askList.get': {
+            const peer = peerCalls.environmentOf(connection) !== null
+            if (principal.kind === 'local' ? askWindowRefusal(principal, { desktop: hasDesktop(), peer }) !== null : !layoutReader()) throw new Error(ASKS_REFUSED)
+            if (req.params?.watch === false) {
+              offAsks?.()
+              offAsks = undefined
+            } else if (req.params?.watch) offAsks ??= askBook.onChange((askList) => sendFrame({ push: 'askList', askList }))
+            sendFrame({ id: req.id, ok: true, result: { askList: askBook.get() } })
+            break
+          }
+          case 'askList.set': {
+            const from = peerCalls.environmentOf(connection)
+            if (from === null || !layoutReader()) throw new Error(ASKS_REFUSED)
+            askBook.take(req.params.askList, peers.get(from)?.env.name ?? from)
+            sendFrame({ id: req.id, ok: true, result: { askList: [] } })
+            break
+          }
+          case 'askList.press': {
+            const refusal = askWindowRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null })
+            if (refusal) throw new Error(refusal)
+            sendFrame({ id: req.id, ok: true, result: { askList: pressAsk(askBook, req.params) } })
+            break
+          }
+          case 'app.noteAsks': {
+            const caller = registry.get(req.params.sessionId)
+            if (!caller) throw new Error(`unknown session: ${req.params.sessionId}`)
+            const { sessionId: _session, ...args } = req.params
+            sendFrame({ id: req.id, ok: true, result: await noteAsksFor(caller, args) })
             break
           }
           case 'session.markRead':
@@ -8282,6 +8367,7 @@ export async function startServer(
       offMoved()
       offReviewPins?.()
       offReviews?.()
+      offAsks?.()
       unsubscribeAccounts?.()
       offMacBridge?.()
       if (localSink) localSinks.delete(localSink)

@@ -117,7 +117,8 @@ export const POLICY_WRITES: Readonly<Record<string, SyncPolicyKind>> = {
   'memory.exchange': 'memory',
   'memory.files': 'memory',
   'appearance.set': 'looks',
-  'workspaceLayout.set': 'looks'
+  'workspaceLayout.set': 'looks',
+  'askList.set': 'shared'
 }
 
 /** The kinds in his words. */

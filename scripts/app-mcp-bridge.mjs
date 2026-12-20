@@ -1073,6 +1073,22 @@ const MARKED_HIDDEN = new Set(['batch_gate', 'deploy_watch', 'move_thread', 'rev
  */
 export const BATCH_TOOLS = [
   {
+    // A copy of src/shared/contract-askList.ts's NOTE_ASKS_DESCRIPTION and
+    // NOTE_ASKS_PARAMS; app-bridge.test.ts keeps them equal. The items are
+    // loose on purpose: the app checks them (readNoteAsks). Listed with the
+    // batch's tools: the threads that take his notes.
+    name: 'note_asks',
+    description:
+      "Keep the person's list of what they asked for (their Asks page). `asks` records what their message asks for, one short line each; `moves` says where an ask of this workspace stands. With neither, it lists this workspace's asks and their ids. The app marks an ask landed when its thread's branch lands, and shipped when the batch releases.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        asks: { type: 'array', items: { type: 'object' }, description: "Each: `words` (one short line, theirs), `said` (their exact words), `id` (the ask it repeats), `picture` (a file of yours that shows it)." },
+        moves: { type: 'array', items: { type: 'object' }, description: "Each: `id`, `state` (heard, building, review, or dropped: a proposal they confirm), `why` (dropped), `score` (a review, 0 to 10), `thread` (who has it now), `picture` (the proof)." }
+      }
+    }
+  },
+  {
     // A copy of src/shared/gate.ts's BATCH_GATE_TOOL_DESCRIPTION and BATCH_GATE_PARAMS; app-bridge.test.ts keeps them equal.
     name: 'batch_gate',
     description:
@@ -1470,6 +1486,7 @@ export const METHOD_FOR = {
   update_notes: 'app.updateNotes',
   post_status: 'app.postStatus',
   note_decision: 'app.noteDecision',
+  note_asks: 'app.noteAsks',
   plan_threads: 'app.planThreads',
   merge_branch: 'app.mergeBranch',
   report_findings: 'app.reportFindings',

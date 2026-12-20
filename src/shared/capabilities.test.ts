@@ -24,6 +24,8 @@ describe('METHOD_CAPABILITY', () => {
     expect(withCap('local')).toEqual(
       [
         ...methods.filter((m) => m.startsWith('app.')),
+        // A press on the list of what he asked for is his own window's on this computer; no key makes one (server/askList.ts)
+        'askList.press',
         'stall.report',
         'work.home.fold',
         'work.home.removeAddon',
@@ -213,6 +215,9 @@ describe('METHOD_CAPABILITY', () => {
         'appearance.set',
         'workspaceLayout.get',
         'workspaceLayout.set',
+        // what he asked for crosses only between his own computers (remote/askListSync.ts)
+        'askList.get',
+        'askList.set',
         // A stored agent page, read by another host's main process over the peer link.
         'page.read',
         // A forwarded dev server's binding and streams, from the Mac's main process (contract-ports.ts).

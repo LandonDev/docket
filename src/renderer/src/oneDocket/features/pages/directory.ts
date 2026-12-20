@@ -3,6 +3,7 @@ import {
   ChartBar,
   Desktop,
   FileText,
+  Flag,
   Folder,
   FolderLibrary,
   GitCompare,
@@ -25,12 +26,13 @@ import {
 import { isWebMode } from "../../../lib/native";
 import { awayHistoryMounted } from "../awayHistory/door";
 import { allChatsMounted } from "../footer/door";
+import { asksMounted } from "../asks/door";
 import { workPlaceRows } from "../../../lib/workPlaces";
 import { rowOfView, workColumnViews, workViewRows, WORK_VIEWS } from "../../../work/views/registry";
 import { type Route, type Utility, type TabKey } from "../../navigation/routes";
 
 export type RepoAction = "files" | "goToFile" | "terminal" | "plan";
-type Action = RepoAction | "resources" | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes" | "awayHistory" | "allChats";
+type Action = RepoAction | "resources" | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes" | "awayHistory" | "allChats" | "asks";
 export type Item = {
   id: string;
   label: string;
@@ -79,7 +81,7 @@ export function jobPages(workspaceKey: TabKey): Item[] {
   }));
 }
 
-export function directory(work: boolean, web = isWebMode(), away = awayHistoryMounted(), all = allChatsMounted()): Group[] {
+export function directory(work: boolean, web = isWebMode(), away = awayHistoryMounted(), all = allChatsMounted(), asks = asksMounted()): Group[] {
   const groups: Group[] = [];
   if (work) {
     const places = workPlaceRows().map(({ id, label, icon }) => ({
@@ -101,6 +103,8 @@ export function directory(work: boolean, web = isWebMode(), away = awayHistoryMo
   groups.push({
     name: "Docket",
     items: [
+      // What he asked for leads the list: it is the page he opens to see whether a note was heard.
+      ...(asks ? [action("asks", "Asks", Flag)] : []),
       utility("search", "Search threads", Search),
       // The status line's chat picker, listed while a thread's route mounts it.
       ...(all ? [action("allChats", "All chats", MessageMultiple)] : []),

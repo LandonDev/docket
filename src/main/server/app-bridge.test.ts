@@ -20,6 +20,7 @@ import { NOTE_DECISION_DESCRIPTION, NOTE_DECISION_PARAMS, NOTE_DECISION_TOOL_NAM
 import { PLAN_THREADS_DESCRIPTION, PLAN_THREADS_PARAMS, PLAN_THREADS_TOOL } from '@shared/contract-eta'
 import { AppPlanThreadsRequestSchema } from '@shared/contract-runplan'
 import { PLAN_THREADS_MAX } from '@shared/runPlan'
+import { NOTE_ASKS_DESCRIPTION, NOTE_ASKS_PARAMS, NOTE_ASKS_TOOL_NAME } from '@shared/contract-askList'
 import {
   ADOPT_THREAD_PARAMS,
   ADOPT_THREAD_TOOL_DESCRIPTION,
@@ -45,7 +46,7 @@ import {
   RESTART_ELSEWHERE_TOOL_DESCRIPTION,
   RESTART_ELSEWHERE_TOOL_NAME
 } from '@shared/gate'
-import { PLAN_THREADS_SHAPE, NOTE_DECISION_SHAPE, POST_STATUS_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, MOVE_THREAD_SHAPE, NEEDS_YOU_SHAPE, RESTART_ELSEWHERE_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, PAGE_GUIDE_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
+import { PLAN_THREADS_SHAPE, NOTE_DECISION_SHAPE, NOTE_ASKS_SHAPE, POST_STATUS_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, MOVE_THREAD_SHAPE, NEEDS_YOU_SHAPE, RESTART_ELSEWHERE_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, PAGE_GUIDE_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
 import * as addons from '@shared/addons'
 import { offeredProviders } from '@shared/catalog'
 import { setAntigravityHost } from '@shared/antigravity'
@@ -558,6 +559,21 @@ describe('app-mcp-bridge note_decision', () => {
     expect(Object.keys(tool.inputSchema.properties)).toEqual(Object.keys(NOTE_DECISION_SHAPE))
     expect(tool.inputSchema.properties.decision.description).toBe(NOTE_DECISION_PARAMS.decision)
     expect(tool.inputSchema.required).toEqual(['decision'])
+  })
+})
+
+describe('app-mcp-bridge note_asks', () => {
+  it('carries the shared description and parameter text, and is listed to a master and a chat that may pin alone', () => {
+    const tool = bridge.BATCH_TOOLS.find((t) => t.name === NOTE_ASKS_TOOL_NAME)!
+    expect(tool.description).toBe(NOTE_ASKS_DESCRIPTION)
+    expect(Object.keys(tool.inputSchema.properties)).toEqual(Object.keys(NOTE_ASKS_SHAPE))
+    expect(tool.inputSchema.properties.asks.description).toBe(NOTE_ASKS_PARAMS.asks)
+    expect(tool.inputSchema.properties.moves.description).toBe(NOTE_ASKS_PARAMS.moves)
+    expect(tool.inputSchema.required).toBeUndefined()
+    expect(bridge.METHOD_FOR.note_asks).toBe('app.noteAsks')
+    expect(bridge.TOOLS.some((t) => t.name === NOTE_ASKS_TOOL_NAME)).toBe(false)
+    const lists = (master: boolean, mayPin: boolean): boolean => bridge.listedTools('', false, false, false, master, false, false, mayPin, false).some((t) => t.name === NOTE_ASKS_TOOL_NAME)
+    expect([lists(false, false), lists(true, false), lists(false, true)]).toEqual([false, true, true])
   })
 })
 

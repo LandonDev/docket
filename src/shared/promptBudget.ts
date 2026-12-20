@@ -27,8 +27,10 @@ export const PROMPT_BUDGET = {
    * The app MCP server's tools/list as a claude implementation thread sees it (apptools.ts).
    * Raised from 19 KiB on 2026-12-05 for addon_sign_in, addon_key, addon_edit and addon_recipe:
    * all four are deferred, so a first request carries their names alone until tool search loads them.
+   * Raised by 512 on 2026-12-19 for note_asks (the ask list's tool), measured 22,563: the list holds its words, but
+   * a build thread's request carries its name alone (it is deferred, and `claude.appTools.loaded` stays 4,419).
    */
-  'claude.appTools': 22_528,
+  'claude.appTools': 23_040,
   /**
    * The part of that list a request carries whole: the tools not marked for tool search (addons/exposure.ts
    * `deferredTool`). A thread that builds, plans or researches finds app_start_thread, html_preview, html_render and
@@ -44,9 +46,10 @@ export const PROMPT_BUDGET = {
    * The same server as a master lists it, every batch tool loaded (apptools.ts). 35,305 before the playbook; 32,797 on
    * 2026-12-19 with the playbook tool, once batch_rules' standing listed as an open object and its words moved to a chapter.
    * Held under what it weighed before. Raised by 3 KiB on 2026-12-19 when plan_threads became the run plan's tool
-   * (docs/agents/run-plan.md), as bridge.tools.master was: 37,496 with it.
+   * (docs/agents/run-plan.md), as bridge.tools.master was: 37,496 with it. Raised by 1 KiB on 2026-12-20 for
+   * note_asks, the ask list's tool, which a master carries loaded: 38,620 with it.
    */
-  'claude.appTools.master': 37_888,
+  'claude.appTools.master': 38_912,
   /**
    * The in-app browser's four tools (browser/tools.ts) as the app server lists them on a computer with Docket's window:
    * deferred behind tool search until a thread uses them or runs a dev server, so a first request carries their names.
@@ -71,11 +74,12 @@ export const PROMPT_BUDGET = {
    * 2026-12-10 for agy's ask_user_question, and by 1.5 KiB each the same day for restart_elsewhere and move_thread
    * (lanes N8 and N5, 964 and 393 bytes). And by 1 KiB each on 2026-12-19 for review_request and review_read. Raised by
    * 1 KiB each on 2026-12-19: plan_threads became the run plan's tool, with rounds, briefs and changes
-   * (docs/agents/run-plan.md); 37,622 and 46,316 after its words were cut.
+   * (docs/agents/run-plan.md); 37,622 and 46,316 after its words were cut. Raised by 1 KiB each on 2026-12-20 for
+   * note_asks (docs/agents/asks-list.md), listed to a master and a chat that may pin alone: 38,364 and 47,058.
    */
-  'bridge.tools.master': 37_888,
+  'bridge.tools.master': 38_912,
   // And with N3's `host` too: 45,410.
-  'bridge.tools.master.macAndAddons': 46_592,
+  'bridge.tools.master.macAndAddons': 47_616,
   /**
    * agy's system-prompt append per thread (`_meta.antigravity.systemPrompt.append`, threads.ts systemPromptMechanics):
    * the notes, steer, away and computer mechanics and a master's block. Measured 2026-12-08.

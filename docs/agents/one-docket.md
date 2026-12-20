@@ -121,6 +121,17 @@ includes overflow and hidden tabs, with a mark on each matching row.
 To preview the row with sample names, run
 `bun run ui:preview src/renderer/src/oneDocket/frame/WorkspaceRow.preview.tsx#WorkspaceRowPreview --fresh --shot`.
 
+### Asks
+
+Pages lists **Asks** first under Docket: one list of what he asked for, for
+the workspace in front or for all of them, as a timeline by release. The
+host keeps it as events that every one of his computers merges
+(`src/shared/askList.ts`, `src/main/server/askList.ts`); a thread may record
+and move asks with `note_asks` and never has to; only his window presses
+Still wrong, rewords, merges or deletes. The page is
+`features/asks/`, mounted in its own slot and covering the pane as Away
+history does. The long account is [asks-list.md](asks-list.md).
+
 `navigation/routes.ts` defines version 2. A workspace or page carries
 `workspaceKey`. A workspace can also name a code project by `projectId`.
 A `repoKey` on a job must still belong to that job. A thread keeps its

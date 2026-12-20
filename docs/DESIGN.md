@@ -6948,6 +6948,42 @@ press is drawn off with the reason in its tip, never hidden. Below 560px
 the act and Clear take their own line. Empty views say one plain line:
 “Nothing running”, “Nothing needs you”.
 
+Asks is a page under Pages (docs/agents/asks-list.md), first in its
+Docket group. Its head is one 40px row: Back, the name, the workspace
+picker where more than one workspace has asks, and at its end Said more
+than once (a filter, never beside the name) and the search. It reads as a timeline by release: Not out yet,
+each release newest first, Dropped, each under a heading on the rows' own
+columns. Every row and heading shares one set of columns, so a fact is in
+the same place on every line: a 96px lead (the ask's state as a
+`StatusMark` with its own word, or the picture that proves a shipped ask),
+his words, Project (Workspace across all, with the workspace's mark),
+Thread, Asked ("Twice", "3 times", nothing for once, medium weight, at the
+end), and a 96px end (Since, a release's day, Still wrong). The first
+heading names the columns in 12px muted; the names are for the eye and
+hidden from a screen reader. His words keep the room: under 840px of list
+the thread gives way, under 620px the place, and under 520px a row is two
+lines with each fact on its left or right edge, Still wrong at the end of
+the second. A release's heading holds its name in semibold tabular
+figures, how many came back under it, and its day at the end; the jump
+list names the release alone, so the day is said once. Still wrong stands at rest on a workspace's newest release
+and shows under the pointer or the keyboard on older ones. An ask opens in
+a 400px pane beside the list (360px under 1360px) and as a page with a
+return line under 760px: his words at 16/24 semibold, its state with what
+it is about, the proof, then Thread, Score (“9 of 10, by its thread”)
+and Project as a `dl`, then
+You said, each time in a soft bubble under its time and the thread it was
+said to, with Shipped, Still wrong (the failed mark) and Dropped between.
+A thread's word that an ask should be dropped is his to
+confirm: the row keeps its state and says “<thread> says drop it:” in the
+attention tone under his words, the reason muted after the colon, and the
+opened ask says it under its state with the reason on its own line, then
+Drop and Keep. A row's open control is
+named by its facts in order (his words, the state, the release, the
+count), and what the row shows is hidden from a screen reader.
+Edits are a dialog: Ask, Same as, and Delete… which asks once more. An
+empty list says “No asks yet” and one line; a first read is bones of the
+list's own heading and four sample rows.
+
 An Overview result adds a 36px return line and hairline. Back and the
 thread title come first, with the type glyph beside the title. Leave
 workspace, computer and model details to the thread.

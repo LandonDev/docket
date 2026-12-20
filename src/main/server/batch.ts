@@ -546,6 +546,8 @@ export interface BatchesDeps {
   looks?: (sessionId: string) => LooksDoc
   /** the master raised a thing only he can do (needs_you): one notice to his phone (remote/notifier.ts needsYou) */
   needCleared?: (masterId: string, id: string) => void
+  /** A release step named its version: the batch's landed threads, as `landed` keys them (`<session>`, or `<host>:<session>`). The ask list's (askList.ts). */
+  released?: (version: string, landed: readonly string[]) => void
   needsYou?: (masterId: string, item: NeedsYou) => void
   /** the master's timeline (batchTimeline.ts): each landing, and each step that began or ended */
   timeline?: { landed(masterId: string, sessionId: string, title: string): void; step(masterId: string, step: BatchStep): void }
@@ -5044,6 +5046,7 @@ export class Batches {
     if (!release.ok) return { ok: false, text: `${passed}, but the release FAILED: ${lastLine(release.log)}\n\n${logTail(release.log, GATE_TEXT_TAIL)}` }
     const out = releaseOutcome(release.log)
     row.version = out ? versionOf(out.tag) : null
+    if (row.version) this.deps.released?.(row.version, row.landed)
     this.save(row)
     return { ok: true, text: `${passed}, ${!out ? lastLine(release.log) : out.fresh ? (releaseReach(release.log) ?? `${out.tag} tagged`) : `nothing to release since ${out.tag}`}` }
   }
@@ -5242,6 +5245,7 @@ export class Batches {
     // names none, and neither step guesses one). A batch_gate's release keeps its version itself (gateAndRelease).
     if (kind === 'release' && result.ok && this.ending.has(master.id)) {
       row.version = unchanged ? versionOf(unchanged.tag) : null
+      if (row.version) this.deps.released?.(row.version, row.landed)
       const released = releasedCommit(result.log)
       if (released) row.released = released
       else delete row.released

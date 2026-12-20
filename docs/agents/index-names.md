@@ -416,6 +416,9 @@ Read the file a task touches before changing that subject.
   line.ts (`lineMaster`, `masterProgress`, `firstNeed`), Usage.tsx (`LineUsage`), Away.tsx (`LineAway`), AllChats.tsx
   and door.ts (`useAllChatsMounted`); usage lines from doors/RunningUsage.tsx (`RunningUsage`, `ModelLine`) and
   usageLines.ts (`shortNames`); one dataset with Overview (`sharedDataset`, `masterNeeds`, overview/model.ts).
+  Asks (`docs/agents/asks-list.md`): the list of what he asked for as events (`src/shared/askList.ts` `foldAsks`, `askTimeline`),
+  the host's book and tool (`src/main/server/askList.ts` `AskBook`, `noteAsks`, `pressAsk`, `askLanded`, `askReleased`, `askPointed`; `note_asks`,
+  `askList.get`, `.set`, `.press`), its sync (`remote/askListSync.ts`), the page (`oneDocket/features/asks/`).
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.
