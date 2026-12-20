@@ -109,6 +109,7 @@ export function ReviewProjectsPreview({ scene = "proposed" }: { scene?: Scene })
       onReload={() => {}}
       mayApply={scene !== "readOnly"}
       dirty={scene === "staged"}
+      lastEdit={scene === "staged" ? { op: "rename", projectId: "p_glossary", name: "Map glossary" } : null}
       idle={scene === "saved" || scene === "empty"}
       busy={null}
       error={scene === "staged" ? "The project list changed. Review it again before applying." : null}

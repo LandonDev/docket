@@ -2,12 +2,13 @@ import type { ProjectEdit, ProjectProposal, WorkspaceProject } from "@shared/wor
 import { useState, type FormEvent, type ReactNode } from "react";
 import { ConfirmDialog, DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
 import { CheckRow, Field } from "../../../chrome/DialogField";
-import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
+import { ModalBody, ModalPanel, useClosingDialog } from "../../../chrome/Modal";
 import { ChoiceSelect } from "../../../components/choice-select";
+import { Dialog, DialogOverlay, DialogPortal } from "../../../components/ui/dialog";
 import { Input } from "../../../components/ui/input";
 import { RadioChoice, RadioGroup } from "../../../components/ui/radio-group";
 import { dialogErrorWords } from "../../../lib/dialogErrorWords";
-import { homeEdit, mayMoveOut, memberId, mergeEdit, moveOutEdit, renameEdit, repoLine } from "./reviewRules";
+import { heldMembers, homeEdit, mayMoveOut, memberId, mergeEdit, moveOutEdit, renameEdit, repoLine } from "./reviewRules";
 
 // The sheet's four edits, each a form dialog. A dialog stages nothing itself: its verb asks the sheet to preview
 // the list with the edit added, spins until the host answers, and closes only on a preview that took it. A
@@ -48,26 +49,35 @@ function Shell({ title, description, confirmLabel, disabled, edit, onEdit, onClo
   [data: `data-${string}`]: string;
 }) {
   const [pending, setPending] = useState(false);
+  const { root, closeThen } = useClosingDialog(onClose, pending);
   return (
-    <Modal onClose={onClose} busy={pending} title={title} description={description} size="sm" {...data}>
-      <Form confirmLabel={confirmLabel} disabled={disabled} edit={edit} onEdit={onEdit} onClose={onClose} pending={pending} onPending={setPending}>
-        {children}
-      </Form>
-    </Modal>
+    // Modal's own shape in a root of the dialog's own, for one thing more: inside the sheet, Base UI draws no
+    // backdrop for a nested dialog, so the kit's scrim is forced here and the dialog is the one thing in front.
+    <Dialog {...root}>
+      <DialogPortal>
+        <DialogOverlay forceRender data-review-scrim="" />
+      </DialogPortal>
+      <ModalPanel busy={pending} title={title} description={description} size="sm" {...data}>
+        <Form confirmLabel={confirmLabel} disabled={disabled} edit={edit} onEdit={onEdit} close={closeThen} onClose={onClose} pending={pending} onPending={setPending}>
+          {children}
+        </Form>
+      </ModalPanel>
+    </Dialog>
   );
 }
 
-function Form({ confirmLabel, disabled, edit, onEdit, onClose, pending, onPending, children }: {
+function Form({ confirmLabel, disabled, edit, onEdit, close, onClose, pending, onPending, children }: {
   confirmLabel: string;
   disabled: boolean;
   edit: () => ProjectEdit;
   onEdit: Stage;
+  /** Plays the dialog's exit, then runs what it is given. */
+  close: (then: () => void) => void;
   onClose: () => void;
   pending: boolean;
   onPending: (pending: boolean) => void;
   children: ReactNode;
 }) {
-  const close = useModalClose();
   const [error, setError] = useState<string | null>(null);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -77,8 +87,7 @@ function Form({ confirmLabel, disabled, edit, onEdit, onClose, pending, onPendin
     try {
       await onEdit(edit());
       // The verb spins on through the exit, so it cannot be pressed twice.
-      if (close) close(onClose);
-      else onClose();
+      close(onClose);
     } catch (err) {
       setError(dialogErrorWords(err));
       onPending(false);
@@ -94,7 +103,7 @@ function Form({ confirmLabel, disabled, edit, onEdit, onClose, pending, onPendin
           </div>
         ) : null}
       </ModalBody>
-      <DialogFooter onCancel={onClose} confirmLabel={confirmLabel} pending={pending} disabled={disabled} />
+      <DialogFooter onCancel={() => close(onClose)} confirmLabel={confirmLabel} pending={pending} disabled={disabled} />
     </form>
   );
 }
@@ -138,8 +147,12 @@ function MoveOut({ project, proposal, onEdit, onClose }: Shared) {
   const moving = project.members.filter(member => ticked.includes(memberId(member)));
   const name = typed ?? moving[0]?.name ?? "";
   const all = moving.length === project.members.length;
-  // A first member that came from a merge brings back the project it came from, whole, under its own name.
-  const restores = moving[0]?.undo;
+  const held = heldMembers(project.members, ticked);
+  // A member that came from a merge brings back the project it came from, whole: a choice of its own.
+  const restoring = moving.find(member => member.undo);
+  const restores = restoring?.undo;
+  const apart = project.members.find(member => member.undo && held.has(memberId(member)));
+  const why = restoring ? `${restoring.name} moves alone.` : apart ? `${apart.name} moves alone, to restore ${apart.undo!.name}.` : all ? `Leave at least one in ${project.name}.` : null;
   return (
     <Shell
       title="Move out"
@@ -159,6 +172,7 @@ function MoveOut({ project, proposal, onEdit, onClose }: Shared) {
             <CheckRow
               key={id}
               checked={ticked.includes(id)}
+              disabled={held.has(id)}
               onCheckedChange={(checked) => setTicked(checked ? [...ticked, id] : ticked.filter(each => each !== id))}
               label={
                 <span className="flex flex-col">
@@ -169,7 +183,7 @@ function MoveOut({ project, proposal, onEdit, onClose }: Shared) {
             />
           );
         })}
-        {all ? <p className="text-xs text-muted-foreground">Leave at least one in {project.name}.</p> : null}
+        {why ? <p data-move-why="" className="text-xs text-muted-foreground">{why}</p> : null}
       </fieldset>
       {restores ? (
         <p data-restores="" className="text-[13px] leading-5 text-foreground">

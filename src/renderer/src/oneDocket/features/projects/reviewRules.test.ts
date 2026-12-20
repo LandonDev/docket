@@ -2,7 +2,7 @@ import type { ProjectMember, ProjectProposal, WorkspaceProject } from "@shared/w
 import { describe, expect, it } from "vitest";
 import {
   archiveEdit, cameFrom, earlierReason, homeEdit, listChanged, mayMoveOut, mergeEdit, moveOutEdit, nothingToApply,
-  originLine, renameEdit, repoLine, reviewed, stateWord, threadsWords,
+  originLine, renameEdit, repoLine, reviewed, stateWord, threadsWords, heldMembers, memberId, undoWords,
 } from "./reviewRules";
 
 const member = (name: string, kind: ProjectMember["kind"] = "code", partial: Partial<ProjectMember> = {}): ProjectMember => ({
@@ -122,12 +122,34 @@ describe("the edits", () => {
 
   it("restores a merged member's project whole: that member alone, no name", () => {
     const merged = member("Maps 2", "code", { undo: { id: "p2", name: "Spring maps 2" } });
+    expect(moveOutEdit("p", [merged], "Ignored")).toEqual({ op: "moveOut", projectId: "p", member: { kind: "code", ref: "code-Maps 2" } });
+  });
+
+  it("drops nothing he ticked: with a merged member among others, a plain one leads and the rest go with it", () => {
+    const merged = member("Maps 2", "code", { undo: { id: "p2", name: "Spring maps 2" } });
     const other = member("Spring atlas", "lifeos");
-    expect(moveOutEdit("p", [merged, other], "Ignored")).toEqual({ op: "moveOut", projectId: "p", member: { kind: "code", ref: "code-Maps 2" } });
-    // Only the first ticked decides: a merged member second goes as a plain companion.
-    expect(moveOutEdit("p", [other, merged], "Atlas")).toEqual({
-      op: "moveOut", projectId: "p", member: { kind: "lifeos", ref: "lifeos-Spring atlas" }, with: [{ kind: "code", ref: "code-Maps 2" }], name: "Atlas",
-    });
+    for (const ticked of [[merged, other], [other, merged]]) {
+      expect(moveOutEdit("p", ticked, "Atlas")).toEqual({
+        op: "moveOut", projectId: "p", member: { kind: "lifeos", ref: "lifeos-Spring atlas" }, with: [{ kind: "code", ref: "code-Maps 2" }], name: "Atlas",
+      });
+    }
+  });
+
+  it("makes a restore a choice of its own", () => {
+    const members = [member("Maps"), member("Maps 2", "code", { undo: { id: "p2", name: "Spring maps 2" } }), member("Spring atlas", "lifeos")];
+    const ids = members.map(memberId);
+    expect([...heldMembers(members, [])]).toEqual([]);
+    // The merged one ticked holds every other box.
+    expect([...heldMembers(members, [ids[1]!])]).toEqual([ids[0], ids[2]]);
+    // A plain one ticked holds the merged one.
+    expect([...heldMembers(members, [ids[2]!])]).toEqual([ids[1]]);
+  });
+
+  it("names Undo from the last edit", () => {
+    expect([
+      renameEdit("p", "A"), mergeEdit("p", "q"), moveOutEdit("p", [member("Maps")], "Maps"), homeEdit("p", null, ""),
+      archiveEdit({ id: "p", state: "active" }), archiveEdit({ id: "p", state: "archived" }),
+    ].map(undoWords)).toEqual(["Undo rename", "Undo merge", "Undo move out", "Undo home repo", "Undo archive", "Undo restore"]);
   });
 
   it("asks for at least one member and never all", () => {

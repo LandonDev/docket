@@ -74,6 +74,9 @@ async function rename(from: string, to: string) {
   return dialog;
 }
 
+/** A Base UI checkbox that takes no press. */
+const isHeld = (box: HTMLElement) => box.getAttribute("aria-disabled") === "true" || box.hasAttribute("data-disabled");
+
 const footer = () => document.querySelector<HTMLElement>("[data-review-projects] > [data-slot=dialog-footer]")!;
 
 it("opens on the host's preview with no edits and draws it", async () => {
@@ -86,12 +89,20 @@ it("opens on the host's preview with no edits and draws it", async () => {
   const maps = document.querySelector<HTMLElement>("[data-project=maps]")!;
   expect(within(maps).getByText("Maps repo, main")).toBeTruthy();
   expect(within(maps).getByText("From Maps 2 and Spring atlas in LifeOS")).toBeTruthy();
-  expect(within(maps).getByText("6 threads")).toBeTruthy();
+  // The count is a number under the list's one Threads label; a reader hears "6 threads".
+  const count = maps.querySelector<HTMLElement>(".tabular-nums")!;
+  expect(count.textContent).toBe("6 threads");
+  expect(count.querySelector(".sr-only")?.textContent).toBe(" threads");
+  expect(count.firstChild?.textContent).toBe("6");
+  expect(within(screen.getByRole("region", { name: "Projects" })).getByText("Threads")).toBeTruthy();
   expect(within(document.querySelector<HTMLElement>("[data-project=weather]")!).getByText("Still being made")).toBeTruthy();
-  expect(within(screen.getByRole("region", { name: "New in LifeOS on Apply" })).getByText("Print")).toBeTruthy();
+  // What Apply makes in LifeOS is marked on its own row, in the count's column, with no list of its own.
+  expect(within(document.querySelector<HTMLElement>("[data-project=print]")!).getByText("New in LifeOS")).toBeTruthy();
+  expect(within(maps).queryByText("New in LifeOS")).toBeNull();
+  expect(screen.queryByRole("region", { name: "New in LifeOS on Apply" })).toBeNull();
   expect(within(screen.getByRole("region", { name: "Earlier" })).getByText("Archived")).toBeTruthy();
   expect(within(footer()).getByRole("button", { name: "Apply" })).toBeTruthy();
-  expect(within(footer()).queryByRole("button", { name: "Undo" })).toBeNull();
+  expect(within(footer()).queryByRole("button", { name: /^Undo/ })).toBeNull();
 });
 
 it("previews again with the edits so far after each edit", async () => {
@@ -118,10 +129,10 @@ it("keeps a dialog open on a preview the host refuses, and stages nothing", asyn
   calls.propose.mockRejectedValueOnce(new Error("A project needs a name of its own."));
   const dialog = await rename("Maps", "Print");
   expect(await within(dialog).findByText("A project needs a name of its own.")).toBeTruthy();
-  expect(within(footer()).queryByRole("button", { name: "Undo" })).toBeNull();
+  expect(within(footer()).queryByRole("button", { name: /^Undo/ })).toBeNull();
   // His words stand; the next press stages them.
   fireEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
-  await waitFor(() => expect(within(footer()).getByRole("button", { name: "Undo" })).toBeTruthy());
+  await waitFor(() => expect(within(footer()).getByRole("button", { name: "Undo rename" })).toBeTruthy());
 });
 
 it("applies the edits with the preview's revision, then clears them and shows the saved list", async () => {
@@ -132,7 +143,7 @@ it("applies the edits with the preview's revision, then clears them and shows th
   fireEvent.click(within(footer()).getByRole("button", { name: "Apply" }));
   await waitFor(() => expect(calls.apply).toHaveBeenCalledWith(job, { edits: [{ op: "rename", projectId: "maps", name: "Spring maps" }] }, "r2"));
   await waitFor(() => expect(calls.propose).toHaveBeenLastCalledWith(job, { edits: [] }));
-  await waitFor(() => expect(within(footer()).queryByRole("button", { name: "Undo" })).toBeNull());
+  await waitFor(() => expect(within(footer()).queryByRole("button", { name: /^Undo/ })).toBeNull());
 });
 
 it("ends in Done alone once nothing is left to apply", async () => {
@@ -167,10 +178,11 @@ it("Undo drops the last edit and previews again", async () => {
   mount(calls);
   await rename("Maps", "Spring maps");
   await screen.findByText("Spring maps");
-  fireEvent.click(within(footer()).getByRole("button", { name: "Undo" }));
+  // Undo names what it takes back.
+  fireEvent.click(within(footer()).getByRole("button", { name: "Undo rename" }));
   await waitFor(() => expect(calls.propose).toHaveBeenLastCalledWith(job, { edits: [] }));
   expect(await screen.findByText("Maps")).toBeTruthy();
-  await waitFor(() => expect(within(footer()).queryByRole("button", { name: "Undo" })).toBeNull());
+  await waitFor(() => expect(within(footer()).queryByRole("button", { name: /^Undo/ })).toBeNull());
 });
 
 it("asks once before closing over staged edits, and closes at once with none", async () => {
@@ -209,13 +221,17 @@ it("says a failed first preview in the host's words, and Retry asks again", asyn
   calls.propose.mockRejectedValueOnce(new Error("not connected"));
   mount(calls);
   expect(await screen.findByText("Atlas is not connected. Try again once it is back.")).toBeTruthy();
+  // Nothing was read: Close alone, no Apply to hold.
+  expect(within(footer()).getAllByRole("button").map(button => button.textContent)).toEqual(["Close"]);
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByText("Maps")).toBeTruthy();
   expect(screen.queryByText(/not connected/)).toBeNull();
 });
 
 it("moves out the ticked members under the first one's name, never all of them", async () => {
-  const calls = host();
+  // A Maps with no member from a merge, so every box can be ticked.
+  const plain = { ...base, projects: base.projects.map(each => ({ ...each, members: each.members.map(({ undo: _undo, ...rest }) => rest) })) };
+  const calls = host({ propose: vi.fn(async () => plain) });
   mount(calls);
   fireEvent.click(await menuRow("Maps", "Move out…"));
   const dialog = await screen.findByRole("dialog", { name: "Move out" });
@@ -226,15 +242,34 @@ it("moves out the ticked members under the first one's name, never all of them",
   expect(name.value).toBe("Spring atlas");
   // The first ticked in the list's order leads.
   fireEvent.click(within(dialog).getByRole("checkbox", { name: /^Maps\s*Maps repo/ }));
-  expect((within(dialog).getByLabelText("New project name") as HTMLInputElement).value).toBe("Maps");
+  expect(name.value).toBe("Maps");
   fireEvent.click(within(dialog).getByRole("checkbox", { name: /Maps 2/ }));
   expect(verb.hasAttribute("disabled")).toBe(true);
   expect(within(dialog).getByText("Leave at least one in Maps.")).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("checkbox", { name: /Maps 2/ }));
-  fireEvent.change(within(dialog).getByLabelText("New project name"), { target: { value: "Atlas maps" } });
+  fireEvent.change(name, { target: { value: "Atlas maps" } });
   fireEvent.click(verb);
   await waitFor(() => expect(calls.propose).toHaveBeenLastCalledWith(job, {
     edits: [{ op: "moveOut", projectId: "maps", member: { kind: "code", ref: "code-Maps" }, with: [{ kind: "lifeos", ref: "lifeos-Spring atlas" }], name: "Atlas maps" }],
+  }));
+});
+
+it("holds a merged member while plain members are ticked, saying why", async () => {
+  const calls = host();
+  mount(calls);
+  fireEvent.click(await menuRow("Maps", "Move out…"));
+  const dialog = await screen.findByRole("dialog", { name: "Move out" });
+  const merged = within(dialog).getByRole("checkbox", { name: /Maps 2/ });
+  expect(isHeld(merged)).toBe(false);
+  fireEvent.click(within(dialog).getByRole("checkbox", { name: /Spring atlas/ }));
+  expect(isHeld(merged)).toBe(true);
+  expect(within(dialog).getByText("Maps 2 moves alone, to restore Spring maps.")).toBeTruthy();
+  // A press on the held box ticks nothing: what moves is what he can see ticked.
+  fireEvent.click(merged);
+  expect(merged.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Move out" }));
+  await waitFor(() => expect(calls.propose).toHaveBeenLastCalledWith(job, {
+    edits: [{ op: "moveOut", projectId: "maps", member: { kind: "lifeos", ref: "lifeos-Spring atlas" }, name: "Spring atlas" }],
   }));
 });
 
@@ -301,7 +336,7 @@ it("holds Apply on a preview LifeOS did not answer, with the reason and a Retry"
   calls.propose.mockImplementationOnce(async (j, review) => ({ ...(await partial(j, review)), lifeosUnavailable: true }));
   mount(calls, { savedIds: PROJECTS.map(each => each.id) });
   expect(await screen.findByText("Maps")).toBeTruthy();
-  expect(within(footer()).getByText("LifeOS isn't answering. Review again to apply.")).toBeTruthy();
+  expect(within(footer()).getByText("LifeOS isn't answering.")).toBeTruthy();
   // Never Done on a partial list, even with every project saved: Apply stays, held.
   expect(within(footer()).getByRole("button", { name: "Apply" }).hasAttribute("disabled")).toBe(true);
   fireEvent.click(within(footer()).getByRole("button", { name: "Retry" }));
@@ -318,8 +353,33 @@ it("restores the project a merged member came from in place of naming a new one"
   fireEvent.click(within(dialog).getByRole("checkbox", { name: /Maps 2/ }));
   expect(within(dialog).getByText("Restores Spring maps")).toBeTruthy();
   expect(within(dialog).queryByLabelText("New project name")).toBeNull();
+  // A restore is a choice of its own: every other box is held, and the line says why.
+  for (const other of [/^Maps\s*Maps repo/, /Spring atlas/]) expect(isHeld(within(dialog).getByRole("checkbox", { name: other }))).toBe(true);
+  expect(within(dialog).getByText("Maps 2 moves alone.")).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "Move out" }));
   await waitFor(() => expect(calls.propose).toHaveBeenLastCalledWith(job, {
     edits: [{ op: "moveOut", projectId: "maps", member: { kind: "code", ref: "code-Maps 2" } }],
   }));
+});
+
+it("dims the sheet behind an edit dialog with the kit's scrim, and lifts it on close", async () => {
+  mount(host());
+  fireEvent.click(await menuRow("Maps", "Rename…"));
+  const dialog = await screen.findByRole("dialog", { name: "Rename project" });
+  const scrim = document.querySelector<HTMLElement>("[data-review-scrim]");
+  expect(scrim?.getAttribute("data-slot")).toBe("dialog-overlay");
+  // Under the dialog, over the sheet.
+  expect(scrim!.compareDocumentPosition(dialog) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Rename project" })).toBeNull());
+  expect(document.querySelector("[data-review-scrim]")).toBeNull();
+});
+
+it("marks a LifeOS project with no row of its own on a plain row", async () => {
+  const calls = host({ propose: vi.fn(async () => ({ ...base, toCreate: [...base.toCreate, { projectId: "ghost", name: "Harbour walk" }] })) });
+  mount(calls);
+  const row = (await screen.findByText("Harbour walk")).closest<HTMLElement>("[data-project=ghost]")!;
+  expect(within(row).getByText("Harbour walk")).toBeTruthy();
+  expect(within(row).getByText("New in LifeOS")).toBeTruthy();
+  expect(within(row).queryByRole("button")).toBeNull();
 });

@@ -132,6 +132,7 @@ export function ReviewProjects({ job, label, identity, savedIds, mayApply, onClo
       onReload={() => void reload()}
       mayApply={mayApply}
       dirty={edits.length > 0}
+      lastEdit={edits[edits.length - 1] ?? null}
       idle={proposal ? nothingToApply(edits, proposal, [...savedIds, ...landed]) : savedIds.length > 0}
       busy={busy}
       error={error}
