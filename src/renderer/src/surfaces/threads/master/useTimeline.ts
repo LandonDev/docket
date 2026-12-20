@@ -2,6 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { BatchTimeline, FeedSummary } from "@server/shared/contract-batch";
 import { usePaneVisible } from "../../../hooks/paneVisibility";
 import { registry } from "../../../lib/connection";
+import { masterFacesPort } from "../../../lib/threads/masterFacesPort";
 import { mayHaveReached } from "../../../lib/connection/transport";
 import { NO_PAGES, accountLines, wantsMore, wantsReach, withHead, withOlder, type TimelinePages } from "./timelineModel";
 import { BOARD_RENEW_MS, type BatchHolder } from "./useMasterModel";
@@ -43,6 +44,9 @@ const ASK_SLACK_MS = 1_500;
 /** How long until the next such read when that one still says a summary is asked (this clock runs ahead of the host's). */
 const ASK_AGAIN_MS = 10_000;
 
+/** How soon the head is read again while the host fills a master's work log (`filling`). */
+export const FILL_AGAIN_MS = 800;
+
 /** How many lines one press of Earlier tries to add. */
 export const EARLIER_LINES = 10;
 
@@ -63,6 +67,8 @@ export class TimelineStore {
   private drawn: number | null = null;
   /** The read that follows the end of the host's wait for a summary. */
   private askTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The read that follows an answer saying the host is still filling the work log. */
+  private fillTimer: ReturnType<typeof setTimeout> | undefined;
   /** How many presses on Summarize the host has answered: a read sent before one is stale after it. */
   private presses = 0;
   /** His press on Summarize, from the click until the host has taken it or said where it stands: a second joins it. */
@@ -128,6 +134,13 @@ export class TimelineStore {
     const stale = pressed !== this.presses;
     this.took(page.summary, stale);
     if (page.summary && !stale) this.heard?.();
+    // The host is still reading an older master's turns into its work log (`batch.log`'s `filling`): the head is read
+    // again shortly, until an answer no longer says so, so a master at rest gets its whole log with no reload.
+    if ((page as { filling?: boolean }).filling && this.fillTimer === undefined)
+      this.fillTimer = setTimeout(() => {
+        this.fillTimer = undefined;
+        if (!this.resting) void this.head();
+      }, FILL_AGAIN_MS);
     return page;
   }
 
@@ -298,6 +311,9 @@ function movedSig(holder: BatchHolder): string {
 /** How long the batch must hold still before the newest page is read again. */
 const SETTLE_MS = 400;
 
+/** A host that has no work log: it cannot parse the request (`bad request`) or names the method unknown. */
+export const lacksLog = (err: unknown): boolean => /^bad request\b|\bunknown method\b/i.test(err instanceof Error ? err.message : String(err));
+
 /** One store per board, kept with its batch's holder: the switch to Threads and back shows what was held and starts no second read beside one that is out. */
 const STORES = new WeakMap<BatchHolder, { key: string; store: TimelineStore }>();
 
@@ -305,11 +321,23 @@ export function timelineOf(holder: BatchHolder, masterId: string, environmentId:
   const key = `${environmentId}:${masterId}`;
   const kept = STORES.get(holder);
   if (kept?.key === key) return kept.store;
+  // On One Docket's master page the account is the work log (`batch.log`, contract-log.ts): every line the timeline
+  // answers and the lines only the log holds. The layout is chosen at launch. A host older than the log refuses the
+  // read as a request it cannot parse: the board reads its timeline, as Classic does, for as long as this store lives.
+  let older = !masterFacesPort.faces;
   const store = new TimelineStore(
-    (before) => {
+    async (before) => {
       const link = registry.link(environmentId);
-      if (!link) return Promise.reject(new Error("The master's host is not connected"));
-      return link.request<BatchTimeline>("batch.timeline", { masterId, ...(before !== undefined ? { before } : {}) });
+      if (!link) throw new Error("The master's host is not connected");
+      const params = { masterId, ...(before !== undefined ? { before } : {}) };
+      if (older) return link.request<BatchTimeline>("batch.timeline", params);
+      try {
+        return await link.request<BatchTimeline>("batch.log", params);
+      } catch (err) {
+        if (!lacksLog(err)) throw err;
+        older = true;
+        return link.request<BatchTimeline>("batch.timeline", params);
+      }
     },
     { take: (seen) => holder.setSeen(seen), at: () => holder.seenOf()?.at ?? null },
     () => holder.statusOf()?.at ?? null,

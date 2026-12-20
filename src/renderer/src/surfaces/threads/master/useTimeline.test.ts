@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BatchTimeline, FeedSummary, TimelineEntry } from "@server/shared/contract-batch";
 import { ConnectionLostError, TimeoutError } from "../../../lib/connection/transport";
 import { TIMELINE_FILL, TIMELINE_FILL_PAGES, TIMELINE_REACH_PAGES } from "./timelineModel";
-import { EARLIER_LINES, TimelineStore } from "./useTimeline";
+import { EARLIER_LINES, FILL_AGAIN_MS, TimelineStore } from "./useTimeline";
 
 const NOW = new Date(2026, 11, 6, 21, 33).getTime();
 const sec = (n: number) => NOW - n * 1000;
@@ -1155,5 +1155,34 @@ describe("Summarize", () => {
       await vi.advanceTimersByTimeAsync(2 * WAIT - WAIT / 2);
       expect(ask).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe("a work log the host is still filling", () => {
+  afterEach(() => vi.useRealTimers());
+  it("reads the head again while an answer says filling, and stops once it does not; a timeline that rests asks no more", async () => {
+    vi.useFakeTimers();
+    const said = { kind: "said", at: sec(30), text: "Two landed." } as unknown as TimelineEntry;
+    let filled = false;
+    const ask = vi.fn(async (): Promise<BatchTimeline> => (filled ? { entries: [status(sec(10)), said], before: null } : ({ entries: [status(sec(10))], before: null, filling: true } as BatchTimeline)));
+    const store = new TimelineStore(ask);
+    await store.head();
+    expect(ask).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(FILL_AGAIN_MS);
+    expect(ask).toHaveBeenCalledTimes(2);
+    filled = true;
+    await vi.advanceTimersByTimeAsync(FILL_AGAIN_MS);
+    expect(ask).toHaveBeenCalledTimes(3);
+    expect(store.get().pages.entries.map((e) => e.kind)).toEqual(["status", "said"]);
+    await vi.advanceTimersByTimeAsync(FILL_AGAIN_MS * 4);
+    expect(ask).toHaveBeenCalledTimes(3);
+
+    filled = false;
+    const resting = new TimelineStore(ask);
+    await resting.head();
+    resting.rest();
+    const calls = ask.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(FILL_AGAIN_MS * 4);
+    expect(ask).toHaveBeenCalledTimes(calls);
   });
 });

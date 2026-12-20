@@ -193,6 +193,8 @@ type Props = {
   blocked?: string | null
   /** The block is said in the connection line over the box (a Work thread): the field keeps its own placeholder, send still waits. */
   blockedSaid?: boolean
+  /** Who hears what he types, said in the empty field (One Docket's master page: "Tell the master what to do"); a refusal or a card's own words come first. */
+  hearer?: string
   /** A preview's seed: the box starts with a file dragged over it, so a still picture can show the drop wash. */
   fileDragSeed?: boolean
   /** What kind of thread this is; absent hides the chip (subagent children). */
@@ -229,6 +231,7 @@ export function Composer({
   enabled = true,
   blocked = null,
   blockedSaid = false,
+  hearer,
   fileDragSeed = false,
   focused,
   hotkeys = false,
@@ -1264,6 +1267,8 @@ export function Composer({
                       ? 'Add a message, or send…'
                       : handoffCard
                         ? 'Add context, or send to continue…'
+                        : hearer
+                        ? hearer
                         : work
                           ? draft
                             ? 'What should it do?'

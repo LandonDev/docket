@@ -482,6 +482,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'batch.board': 'read',
   'batch.done': 'read',
   'batch.timeline': 'read',
+  'batch.log': 'read',
   // Expected times (contract-eta.ts): reads.
   'eta.get': 'read',
   'eta.summaries': 'read',

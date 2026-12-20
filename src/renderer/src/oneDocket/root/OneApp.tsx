@@ -6,6 +6,8 @@ import { settingsChunk } from "../../surfaces/chunks";
 import { shell, useShell } from "../../stores/shell";
 import { bindNeedLine } from "../features/clearNeed";
 import { bindReviews } from "../features/reviews/bind";
+import { bindMasterPage } from "../features/master/faces";
+import { MasterPage } from "../features/master/MasterPage";
 import { bindActivityCommand } from "../features/doors/activityCommand";
 import Frame from "../frame/Frame";
 
@@ -79,6 +81,8 @@ const releaseNeedLine = bindNeedLine();
 import.meta.hot?.dispose(releaseNeedLine);
 const releaseReviews = bindReviews();
 import.meta.hot?.dispose(releaseReviews);
+const releaseMasterPage = bindMasterPage(MasterPage);
+import.meta.hot?.dispose(releaseMasterPage);
 
 export default function OneApp() {
   return <AppShell Layout={OneLayout} />;

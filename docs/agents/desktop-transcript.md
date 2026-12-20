@@ -92,6 +92,8 @@
   20,000-block live turn reads at most twice its own blocks;
   transcriptRows.tail.test.ts keeps the old path as its oracle and checks
   the seeded 30,000-row thread's rows against it delta by delta.
+- On One Docket's master page the master's transcript is the header's Transcript, in the board's place, never mounted beside
+  its work log (docs/agents/one-docket.md "The master page").
 - A master thread draws no message list at its left (docs/LAYOUT.md "Chat"): its board's timeline lists his
   messages, and a jump to one from outside the transcript is `requestTranscriptJump(sessionId, seq)`
   (lib/transcriptJump.ts), the call a search hit makes.

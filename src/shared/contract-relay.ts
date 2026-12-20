@@ -234,6 +234,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   // the phone's Masters page: a Mac reached through the box tells its own masters
   'batch.masters': 'link',
   'batch.timeline': 'link',
+  'batch.log': 'link',
   'eta.get': 'link',
   'eta.summaries': 'link',
   'eta.board': 'link',

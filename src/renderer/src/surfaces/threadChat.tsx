@@ -150,6 +150,8 @@ type ThreadComposerProps = {
   quoteRequest?: QuoteRequest;
   onQuoteRequestConsumed?: (id: number) => void;
   topSlot?: ReactNode;
+  /** Who hears what he types, said in the empty field (ChatOpts `hearer`). */
+  hearer?: string;
   /** The next send opens a new round on the implementation board. */
   newPass?: boolean;
   onFocus: () => void;
@@ -177,6 +179,7 @@ export const ThreadComposer = memo(function ThreadComposer({
   quoteRequest,
   onQuoteRequestConsumed,
   topSlot,
+  hearer,
   newPass = false,
   onFocus,
   onOpenDiff,
@@ -230,6 +233,7 @@ export const ThreadComposer = memo(function ThreadComposer({
       blocked={block.text}
       // The connection line over the box says why once; the field keeps its own words.
       blockedSaid={!!block.degraded}
+      hearer={hearer}
       focused={focused}
       hotkeys={hotkeys}
       shell={shell}
@@ -466,6 +470,7 @@ export function useThreadChat({
         quoteRequest={quoteRequest}
         onQuoteRequestConsumed={acknowledgeQuote}
         topSlot={opts?.topSlot}
+        hearer={opts?.hearer}
         newPass={newPassArmed}
         onFocus={onFocusPane}
         onOpenDiff={onOpenDiff}
