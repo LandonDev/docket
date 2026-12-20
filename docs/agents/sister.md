@@ -3,7 +3,8 @@
 A master thread works on its own; asking it a question breaks into its work. The sister is a second session tied to
 one master that only answers: where a thread is at, what landed, what needs him. She reads the batch and can do
 nothing to it. Plan: `.temp-code/plans/r7-sister-and-work-log.md` (part M of round seven). Slice S2 is built: her
-session, her reads of the board, the log and the batch's threads, her prompt, and a plain face in One Docket.
+session, her reads of the board, the log and the batch's threads, her prompt, and her face in One Docket. Of S4, the
+living page (look B, without Keep and Update) and Tell the master are built.
 
 ## What she is
 
@@ -95,17 +96,32 @@ master.
 a dot for an answer he has not seen), bound into the master page's side pane by `sisterFace` (index.ts) through the
 page's `bindSideFace("sister", …)` (oneDocket/features/master/faces.tsx). Classic shows nothing.
 
-- His question as a heading (`h3`, 15/22 semibold) with its time under it; her answer as markdown in the 768px column;
-  under it "From" and each thing she read by a tool (a thread, with its type's glyph, opens on press), or "Looked in"
-  and what would settle it; Tell the master. An answer drawn from the `<batch-now>` lead alone has no From line.
-- At the head of the list, one quiet row: **Earlier answers** while the host says older ones exist (`sister.get`
-  with `before`, the page put in front, his place kept) and **Start over** while she is not answering.
+**The living page** (look B of `.temp-code/reports/r7-sister-answers-looks.md`): one page that grows, oldest first.
+
+- Each question a heading (`h3`, 15/22 semibold) with its time on the right edge; her answer under it in the 768px
+  column; under that "From" and each thing she read by a tool (a thread, with its type's glyph, opens on press), or
+  "Looked in" and what would settle it; then Tell the master. An answer from the `<batch-now>` lead alone has no From.
+- By day (living.ts): today's newest three answers stand open; today's older ones fold to two lines (his question with
+  its time, her answer in one line, `leadOf`), a press opens one and Fold closes it again; an earlier day is one row
+  ("Yesterday", "6 answers") until he opens it. His opens and folds are kept per window and master (`keepFolds`).
+- His questions as a list by day: beside the page when the pane is 1,056px or wider (`JumpList`, a container query on
+  the face, the field keeping the page's column), behind **On this page** at the page's head when narrower. A press
+  opens the answer and its day and brings it to the top; the row she is reading for wears the working mark.
+- At the head: **Start over** while she is not answering; under it **Earlier answers** while the host says older
+  ones exist (`sister.get` with `before`, the page put in front, his place kept).
+- **The form that fits** (answer.ts, page.ts): words and markdown tables as markdown; a page as a ```page fence of
+  JSON in the house kit's part shapes (text, heading, table, facts, scores, bars, timeline), checked field by field and
+  drawn by the window from plain parts in the app's type (SisterPage.tsx): words and numbers only, never markup or
+  an address, so it fetches nothing and links nowhere. Data that is no such page shows as code. In the flow a page is
+  capped at 360px with a faded cut edge; Open page shows it whole in a dialog. While it streams: "Drawing the page".
+  No pictures until S3 gives her a picture read. When the house kit lands it binds its drawing of the same parts
+  (`pageKitPort.set`). Her prompt names the forms (sister/prompt.ts).
 - While she reads: one line, the working mark, "Reading" and what (the live region), and the seconds (hidden from a
   screen reader). Send turns into Stop.
-- Her field docked at the foot, 12px under the list: Enter asks, Shift+Enter breaks the line. A question asked while
+- Her field docked at the foot: Enter asks, Shift+Enter breaks the line. A question asked while
   she answers waits above the field as **Next** (with a way to drop it) and goes when she is done; the host refuses a
   second question into her live turn (`SISTER_BUSY`), and a question it refuses that way waits as Next too and goes
-  at the next push, never as an error. His own question brings the list to its foot. Under the field a
+  at the next push, never as an error. His own question brings the page to its foot. Under the field a
   lock and "Answers only" at the left, her model at the right ("Opus 5.5, the master's" first).
 - A failure reads in his words. An older Docket that does not know the calls says to update Docket on that computer,
   only for that refusal's exact shape (`olderDocket`: `bad request:` with the issue on the path `["method"]`); any
@@ -114,14 +130,28 @@ page's `bindSideFace("sister", …)` (oneDocket/features/master/faces.tsx). Clas
   invitation and no field.
 - **Start over** archives her and a toast offers **Undo** (`sister.restore`), the one way back to her answers, since
   no list holds an archived sister.
+- Loading draws the page's own bones (`PageBones`): two folded answers over an open one.
 - **No web picture and no link out** in her words, by two walls: `sisterMarkdown` turns a picture into its words and
   address as code, a link into its words and its address as code, a bare address (with a scheme or `www.`) into code,
   a raw tag into code; and her face sets `LinksOutContext` off, so the markdown's link component draws every href but
   a thread's as its words alone, whatever the parser made of them (surfaces/AgentMarkdownBody.tsx `MarkdownLink`).
-- **Tell the master** (`tellMaster`): her answer goes into the master's field as a forwarded quote from "Sister", after
-  what he had typed, and the page shows the master's field. It never sends.
 
-The answer page of look B (sections, the list of questions, Keep, Update, a page's frame) is slice S4.
+**Tell the master** (tell.ts): one press drafts an instruction in the master's own field, for him to read, edit and
+send. The draft: "From the sister, asked “<question>” at <time>:", the first paragraph of her answer as a quote (cut
+at a sentence, a table line by line), then the order she would give in his voice when she wrote one (a ```tell fence
+at her answer's end, kept off the page), else nothing for his own. It goes after what he had typed there, chips and
+files kept (`draftField`, else the kept draft). The face then calls `onTold` (the page shows the master's field). When
+he sends a message that still carries the draft's head line, the composer's `noteComposerSent` (lib/composerDrafts.ts)
+calls the face's `onReturn` once, and her page opens on that answer; another Tell or an hour ends the wait.
+Her words in the draft (the quote, her order, the question) pass through `sealed` (shared/forward.ts), so a host
+tag a thread planted can never end his steer or pass for the host's framing, and a line that opens with "just go"
+gets the words in quotes (`breakGo`), so no draft can start a run plan. A second press leaves one draft. While the draft
+waits, the answer's quiet line says "In the master's field"; her order shows on the control before the press. The
+wait ends at the send, an hour, or with the face when no page binds `onReturn`.
+It never sends: tell.ts writes a draft and nothing else, and her face's one call (`call`, client.ts) refuses every
+method but her seven (`SISTER_WINDOW_METHODS`) before any link (tell.test.ts holds both).
+
+Not built of S4: Keep and "In Resources" (the Resources filing call), "has moved since" and Update (`sister.moved`).
 
 ## Tests
 
@@ -129,4 +159,5 @@ src/shared/sister.test.ts (the allow-lists, sources), sister/harness.test.ts (he
 reads, quoting, the block's size, the fold), sister/hidden.test.ts (on a real registry: made once, hidden from every
 list, listener, search and read, quiet, refused doors and providers, following her master, her model),
 promptBudget.test.ts (her three rows), surfaces/AgentMarkdownBody.linksOut.dom.test.tsx (no link out), and in
-oneDocket/features/sister/ the face, the markdown and Tell the master.
+oneDocket/features/sister/ the face (SisterFace.dom), the page's shape by day (living), her answer's blocks and a
+page's parts (answer), the markdown, and Tell the master with its wall (tell); sister/prompt.test.ts (the forms named).
