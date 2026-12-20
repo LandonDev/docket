@@ -71,7 +71,8 @@ RulesDialog and MasterRulesDialog tests rerun.
 
 ## Not proven
 
-- No window proof: pictures are `ui:preview` fixtures with made-up names. A live start through each door (row,
+- No window proof: pictures are `ui:preview` fixtures with made-up names, of the project sheet (ProjectSheet.preview)
+  and a thread's head naming its project (WorkCrumb.preview's last row, cropped). The New thread door has tests, no picture. A live start through each door (row,
   repo, mirror) and the head's project name on a running thread want a pass on the mini.
 - The flip is read when a sidebar or the settings sheet mounts; a flip changed on another computer shows on the
   next read (the column mounting again, or the link reopening), not at once.
