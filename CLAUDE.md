@@ -103,7 +103,7 @@ env -u ELECTRON_RUN_AS_NODE \
   [Several computers](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities, pairing,
   `/ui`, the path fence. [remote-access.md](docs/agents/remote-access.md)
-- **The Linux agent host (the box)** — headless mode, `box-update`, sync, dev servers,
+- **The Linux agent host (the box)** — headless mode, `box-update` and its drain (updateDrain.ts), sync, dev servers,
   the process guard, restart resume, backups; children start through `spawnLowered`.
   [linux-agent-host.md](docs/agents/linux-agent-host.md)
   [Box proof](scripts/one-docket-proof/README.md)
