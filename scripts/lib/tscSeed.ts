@@ -1,5 +1,5 @@
 /**
- * Seeds for tsc's build info (docs/agents/build-cache.md). A checkout keeps
+ * Seeds for tsc's build info (docs/agents/releases.md). A checkout keeps
  * its own build info in its git dir (scripts/typecheck.ts), so a new
  * worktree's first check read every file: 52 s and 3.7 GB for the renderer,
  * more for main. A seed is the build info of a green check of a clean tree,

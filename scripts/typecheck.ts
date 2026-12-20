@@ -15,7 +15,7 @@
  * A checkout with no build info (a new worktree, one of the app's own
  * checkouts made again) starts from a seed: the build info of a green check
  * of the nearest commit behind it, kept by tree under the repo's common git
- * dir (scripts/lib/tscSeed.ts, docs/agents/build-cache.md). A seed warms and
+ * dir (scripts/lib/tscSeed.ts, docs/agents/releases.md). A seed warms and
  * decides nothing: tsc runs on the files as they are, and checks again every
  * file whose text differs from the seed's and every file that reads one. A
  * green check of a clean tree, in a detached checkout or on the project's

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * `bun run build:changed`: the app's build, making only the parts whose
- * sources changed (docs/agents/build-cache.md). It leaves the same `out/` a
+ * sources changed (docs/agents/releases.md). It leaves the same `out/` a
  * whole `electron-vite build` of this tree would: a part is kept when its
  * files under out/ were built from the key the tree has now, copied in when
  * another worktree of this repo built it from that key, and built otherwise.

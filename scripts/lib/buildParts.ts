@@ -1,5 +1,5 @@
 /**
- * The build in parts (docs/agents/build-cache.md). `electron-vite build`
+ * The build in parts (docs/agents/releases.md). `electron-vite build`
  * makes main, preload and the renderer one after another, every time, and a
  * proof of one changed renderer file waited for all three. Here each part
  * has a key: a hash of every file of the tree the part can read, of the

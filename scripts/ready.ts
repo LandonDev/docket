@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * `bun run ready`: makes a thread's folder ready to work in, in one place
- * (docs/agents/build-cache.md). Run it in a new worktree before the first
+ * (docs/agents/releases.md). Run it in a new worktree before the first
  * check; run it again whenever, it does only what is missing.
  *
  *   packages   node_modules: a link to the main checkout's while that holds

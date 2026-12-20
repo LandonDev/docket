@@ -1,5 +1,5 @@
 /**
- * A worktree's packages (docs/agents/build-cache.md). A thread's folder has
+ * A worktree's packages (docs/agents/releases.md). A thread's folder has
  * no node_modules of its own: it links the main checkout's while that holds
  * what the folder's own bun.lock names, and gets its own only when it does
  * not, or when asked (a proof that rebuilds native modules must not write
