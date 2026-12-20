@@ -1,6 +1,6 @@
 import { clipVisible } from '@shared/computer/diff'
 import type { ObservationLine } from '@shared/computer/observation'
-import { observationText, readTree, type IndexBook, type ReadTree } from '../box/ax'
+import { observationText, readTree, type AxNode, type IndexBook, type ReadTree } from '../box/ax'
 import { capSecrets, maskValues, SECRET_FIELDS_MAX, SECRET_MAX_CHARS } from '../mask'
 import { frameNodes, pageFrames, type PageFrames } from './frames'
 import type { CdpLink } from './link'
@@ -88,30 +88,46 @@ export const cutTitle = (title: string): string => (title.length > TITLE_MAX ? `
  */
 export async function readPage(link: CdpLink, sid: string, oopifs: ReadonlyMap<string, string>, book: IndexBook, o: ReadOptions): Promise<PageRead> {
   const started = performance.now()
-  const frames = await pageFrames(link, sid, oopifs)
   const clip = o.root === undefined && !o.full
-  const [nodes, metrics, state, rects, secrets] = await Promise.all([
-    frameNodes(link, frames.frames),
+  // Start all main-frame reads (including DOMSnapshot when clipping) simultaneously instead of serially.
+  const [frames, mainAx, metrics, state, rects] = await Promise.all([
+    pageFrames(link, sid, oopifs),
+    link.send<{ nodes: AxNode[] }>('Accessibility.getFullAXTree', {}, sid).catch(() => ({ nodes: [] as AxNode[] })),
     link.send<{ cssVisualViewport: { clientWidth: number; clientHeight: number; pageY: number } }>('Page.getLayoutMetrics', {}, sid),
-    link.send<{ result: { value?: { ready: string; title: string; url: string } } }>('Runtime.evaluate', { expression: '({ready: document.readyState, title: document.title, url: location.href})', returnByValue: true }, sid),
-    clip ? rectsOf(link, sid) : Promise.resolve(new Map<number, { y: number; h: number }>()),
-    passwordValues(link, frames)
+    link.send<{ result: { value?: { ready: string; title: string; url: string } } }>(
+      'Runtime.evaluate',
+      { expression: '({ready: document.readyState, title: document.title, url: location.href})', returnByValue: true },
+      sid
+    ),
+    clip ? rectsOf(link, sid) : Promise.resolve(new Map<number, { y: number; h: number }>())
   ])
-  const raw = state.result.value ?? { ready: 'complete', title: '', url: '' }
-  const facts = { ready: raw.ready, title: cutTitle(String(raw.title ?? '')), url: String(raw.url ?? '').slice(0, 2_000) }
-  let tree = readTree(nodes, book, { page: o.page, passwords: frames.passwords, ...(o.root !== undefined ? { root: o.root } : {}) })
   const width = Math.max(1, Math.round(metrics.cssVisualViewport.clientWidth))
   const height = Math.max(1, Math.round(metrics.cssVisualViewport.clientHeight))
+  const pageY = metrics.cssVisualViewport.pageY
+  const raw = state.result.value ?? { ready: 'complete', title: '', url: '' }
+  const [nodes, secrets] = await Promise.all([
+    frameNodes(link, frames.frames, mainAx.nodes),
+    frames.passwords.size > 0 ? passwordValues(link, frames) : Promise.resolve([] as string[])
+  ])
+  const facts = { ready: raw.ready, title: cutTitle(String(raw.title ?? '')), url: String(raw.url ?? '').slice(0, 2_000) }
+  let tree = readTree(nodes, book, { page: o.page, passwords: frames.passwords, ...(o.root !== undefined ? { root: o.root } : {}) })
   let below = 0
-  if (clip) {
+  if (clip && rects.size > 0) {
     const byIndex = new Map<number, { y: number; h: number }>()
-    for (const k of tree.kept) {
-      const r = k.frame === '' && k.backend !== null ? rects.get(k.backend) : undefined
-      if (r) byIndex.set(k.line.index, r)
+    for (let i = 0; i < tree.kept.length; i++) {
+      const k = tree.kept[i]!
+      if (k.frame === '' && k.backend !== null) {
+        const r = rects.get(k.backend)
+        if (r) byIndex.set(k.line.index, r)
+      }
     }
     const lines: ObservationLine[] = tree.kept.map((k) => ({ type: 'element' as const, ...k.line }))
-    const cut = clipVisible(lines, byIndex, { top: metrics.cssVisualViewport.pageY, height })
-    const keep = new Set(cut.lines.flatMap((l) => (l.type === 'element' ? [l.index] : [])))
+    const cut = clipVisible(lines, byIndex, { top: pageY, height })
+    const keep = new Set<number>()
+    for (let i = 0; i < cut.lines.length; i++) {
+      const l = cut.lines[i]!
+      if (l.type === 'element') keep.add(l.index)
+    }
     below = cut.below
     tree = { kept: tree.kept.filter((k) => keep.has(k.line.index)), focused: tree.focused !== null && keep.has(tree.focused) ? tree.focused : null }
   }

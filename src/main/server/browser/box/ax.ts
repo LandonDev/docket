@@ -1,5 +1,5 @@
 import { OBSERVATION_TEXT } from '@shared/computer/protocol'
-import { cutName, cutValue, formatObservation, hasRoleDefault, sortStates, STRUCTURAL_ROLES, TOGGLE_ROLES, type ElementLine, type LineFrame, type ObservationLine, type StateWord } from '@shared/computer/observation'
+import { cutName, cutValue, formatHeader, formatLine, formatOthers, hasRoleDefault, sortStates, STRUCTURAL_ROLES, TOGGLE_ROLES, type ElementLine, type LineFrame, type StateWord } from '@shared/computer/observation'
 
 /**
  * Chromium's accessibility tree, as DevTools gives it
@@ -124,6 +124,12 @@ const rawText = (v: AxValue | undefined): string => (v?.value === undefined || v
 const text = (v: AxValue | undefined): string => rawText(v).trim()
 /** Roles whose value is what a send would carry: always printed, raw (outward.ts `screenMark` binds them). */
 const EDITABLE_ROLES: ReadonlySet<string> = new Set(['input', 'text area', 'combo box', 'search', 'pop up', 'stepper', 'slider'])
+const NO_VALUE_ROLES: ReadonlySet<string> = new Set(['password', 'checkbox', 'switch', 'radio'])
+const DROP_VALUE_ROLES: ReadonlySet<string> = new Set(['group', 'heading', 'row', 'cell', 'tabs', 'toolbar', 'menu bar'])
+const COLLAPSIBLE_ROLES: ReadonlySet<string> = new Set(['row', 'cell', 'disclosure'])
+const READONLY_ROLES: ReadonlySet<string> = new Set(['input', 'search', 'text area', 'combo box', 'date'])
+const EMPTY_STATES: StateWord[] = []
+const EMPTY_ACTIONS: string[] = []
 
 export interface ReadOptions {
   /** the page's key in the book: its target id */
@@ -150,28 +156,40 @@ export interface ReadTree {
 
 /** The tree in reading order, with what §4.3 keeps; children of a dropped node rise to its parent's depth. */
 export function readTree(nodes: readonly AxNode[], book: IndexBook, o: ReadOptions): ReadTree {
-  const byId = new Map(nodes.map((n) => [n.nodeId, n]))
-  const childOf = new Set(nodes.flatMap((n) => n.childIds ?? []))
-  const roots = nodes.filter((n) => !childOf.has(n.nodeId))
+  const byId = new Map<string, AxNode>()
+  const childOf = new Set<string>()
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i]!
+    byId.set(n.nodeId, n)
+    const kids = n.childIds
+    if (kids) for (let j = 0; j < kids.length; j++) childOf.add(kids[j]!)
+  }
+  const hasPasswords = o.passwords.size > 0
+  const hasRoot = o.root !== undefined
   const kept: Kept[] = []
   let focused: number | null = null
-  const visit = (n: AxNode, depth: number, parent: number | null, parentText: readonly string[], rooted: boolean): void => {
+  const visit = (n: AxNode, depth: number, parent: number | null, pName: string, pVal: string, rooted: boolean): void => {
     const raw = text(n.role)
     let role = n.ignored ? undefined : ROLES[raw]
     const backend = n.backendDOMNodeId ?? null
     const frame = n.frame ?? ''
-    if (role === 'input' && backend !== null && o.passwords.has(`${frame}:${backend}`)) role = 'password'
-    if (role === 'input' && prop(n, 'multiline') === true) role = 'text area'
+    let states: StateWord[] = EMPTY_STATES
+    if (role) {
+      if (role === 'input') {
+        if (hasPasswords && backend !== null && o.passwords.has(`${frame}:${backend}`)) role = 'password'
+        if (role === 'input' && n.properties && prop(n, 'multiline') === true) role = 'text area'
+      }
+      if (role !== 'text' && (n.properties?.length || TOGGLE_ROLES.has(role))) states = statesOf(n, role)
+    }
     const name = text(n.name)
     // A field's value is what would go: printed raw, never trimmed, and even when it repeats the field's name (a
     // composer named by its own text), so a change anywhere in it is seen and a long one is read again whole.
     const editable = !!role && EDITABLE_ROLES.has(role)
-    let value = role && !['password', 'checkbox', 'switch', 'radio'].includes(role) ? (editable ? rawText(n.value) : text(n.value)) : ''
-    if (value && !editable && (STRUCTURAL_ROLES.has(role!) || ['group', 'heading', 'row', 'cell', 'tabs', 'toolbar', 'menu bar'].includes(role!) || value === name)) value = ''
-    const states = role ? statesOf(n, role) : []
+    let value = role && !NO_VALUE_ROLES.has(role) ? (editable ? rawText(n.value) : text(n.value)) : ''
+    if (value && !editable && (STRUCTURAL_ROLES.has(role!) || DROP_VALUE_ROLES.has(role!) || value === name)) value = ''
     const keep =
       !!role &&
-      !(role === 'text' && (!name || parentText.includes(name))) &&
+      !(role === 'text' && (!name || name === pName || name === pVal)) &&
       !(role === 'group' && !name && !states.length) &&
       (!!name || !!value || hasRoleDefault(role) || states.length > 0 || STRUCTURAL_ROLES.has(role))
     let here = parent
@@ -183,30 +201,39 @@ export function readTree(nodes: readonly AxNode[], book: IndexBook, o: ReadOptio
       inside = rooted || index === o.root
       if (inside) {
         const line: ElementLine = {
-          depth: Math.min(depth, OBSERVATION_TEXT.maxDepth),
+          depth: depth < OBSERVATION_TEXT.maxDepth ? depth : OBSERVATION_TEXT.maxDepth,
           index,
           role: role!,
           ...(name ? { name: cutName(name) } : {}),
           // An element read (`root`) answers its values uncut (§4.4): the hold binds a long field by what it holds whole.
-          ...(value ? { value: o.root !== undefined ? value : cutValue(value) } : {}),
-          states,
-          actions: []
+          ...(value ? { value: hasRoot ? value : cutValue(value) } : {}),
+          states: states === EMPTY_STATES ? [] : states,
+          actions: EMPTY_ACTIONS as ElementLine['actions']
         }
         kept.push({ line, backend, frame, parent })
-        if (states.includes('focused')) focused = index
+        if (states.length && states.includes('focused')) focused = index
         nextDepth = depth + 1
       }
       here = index
     }
-    for (const id of n.childIds ?? []) {
-      const c = byId.get(id)
-      if (c) visit(c, inside ? nextDepth : depth, here, keep ? [name, text(n.value)].filter(Boolean) : parentText, inside)
+    const kids = n.childIds
+    if (kids && kids.length) {
+      const nextPName = keep ? name : pName
+      const nextPVal = keep ? text(n.value) : pVal
+      const childDepth = inside ? nextDepth : depth
+      for (let i = 0; i < kids.length; i++) {
+        const c = byId.get(kids[i]!)
+        if (c) visit(c, childDepth, here, nextPName, nextPVal, inside)
+      }
     }
   }
-  for (const r of roots) visit(r, 0, null, [], o.root === undefined)
-  if (o.root !== undefined && kept.length) {
+  for (let i = 0; i < nodes.length; i++) {
+    const r = nodes[i]!
+    if (!childOf.has(r.nodeId)) visit(r, 0, null, '', '', !hasRoot)
+  }
+  if (hasRoot && kept.length) {
     const top = kept[0]!.line.depth
-    for (const k of kept) k.line.depth -= top
+    for (let i = 0; i < kept.length; i++) kept[i]!.line.depth -= top
   }
   return { kept, focused }
 }
@@ -235,22 +262,48 @@ export function withChrome(tree: ReadTree, book: IndexBook, page: string, title:
 
 function statesOf(n: AxNode, role: string): StateWord[] {
   const s: StateWord[] = []
-  if (prop(n, 'focused') === true) s.push('focused')
-  if (prop(n, 'selected') === true) s.push('selected')
-  if (prop(n, 'disabled') === true) s.push('disabled')
-  if (TOGGLE_ROLES.has(role)) {
-    const c = prop(n, 'checked')
-    s.push(c === 'mixed' ? 'mixed' : c === true || c === 'true' ? 'checked' : 'unchecked')
+  let checked: unknown
+  const props = n.properties
+  if (props) {
+    for (let i = 0; i < props.length; i++) {
+      const p = props[i]!
+      const v = p.value.value
+      switch (p.name) {
+        case 'focused':
+          if (v === true) s.push('focused')
+          break
+        case 'selected':
+          if (v === true) s.push('selected')
+          break
+        case 'disabled':
+          if (v === true) s.push('disabled')
+          break
+        case 'checked':
+          checked = v
+          break
+        case 'expanded':
+          if (v === true) s.push('expanded')
+          else if (v === false && COLLAPSIBLE_ROLES.has(role)) s.push('collapsed')
+          break
+        case 'required':
+          if (v === true) s.push('required')
+          break
+        case 'invalid':
+          if (v !== undefined && v !== 'false' && v !== false) s.push('invalid')
+          break
+        case 'modal':
+          if (v === true) s.push('modal')
+          break
+        case 'readonly':
+          if (v === true && READONLY_ROLES.has(role)) s.push('read-only')
+          break
+      }
+    }
   }
-  const e = prop(n, 'expanded')
-  if (e === true) s.push('expanded')
-  else if (e === false && ['row', 'cell', 'disclosure'].includes(role)) s.push('collapsed')
-  if (prop(n, 'required') === true) s.push('required')
-  const inv = prop(n, 'invalid')
-  if (inv !== undefined && inv !== 'false' && inv !== false) s.push('invalid')
-  if (prop(n, 'modal') === true) s.push('modal')
-  if (prop(n, 'readonly') === true && ['input', 'search', 'text area', 'combo box', 'date'].includes(role)) s.push('read-only')
-  return sortStates(s)
+  if (TOGGLE_ROLES.has(role)) {
+    s.push(checked === 'mixed' ? 'mixed' : checked === true || checked === 'true' ? 'checked' : 'unchecked')
+  }
+  return s.length > 1 ? sortStates(s) : s
 }
 
 export interface Header {
@@ -264,9 +317,18 @@ export interface Header {
 
 /** Too poor to act from (§4.5): fewer than three elements with a role-default action and under 200 bytes of names and values. */
 export function thinTree(tree: ReadTree): boolean {
-  const actionable = tree.kept.filter((k) => !['window', 'web area'].includes(k.line.role) && hasRoleDefault(k.line.role)).length
-  const bytes = tree.kept.reduce((n, k) => n + Buffer.byteLength((k.line.name ?? '') + (k.line.value ?? '')), 0)
-  return actionable < OBSERVATION_TEXT.thinActionable && bytes < 200
+  let actionable = 0
+  let bytes = 0
+  for (let i = 0; i < tree.kept.length; i++) {
+    const line = tree.kept[i]!.line
+    if (line.role !== 'window' && line.role !== 'web area' && hasRoleDefault(line.role)) {
+      if (++actionable >= OBSERVATION_TEXT.thinActionable) return false
+    }
+    if (line.name) bytes += Buffer.byteLength(line.name)
+    if (line.value) bytes += Buffer.byteLength(line.value)
+    if (bytes >= 200) return false
+  }
+  return true
 }
 
 /**
@@ -275,32 +337,67 @@ export function thinTree(tree: ReadTree): boolean {
  * the walk's tail goes first (a page's footer before its form).
  */
 export function observationText(h: Header, tree: ReadTree, frames: ReadonlyMap<number, LineFrame> | null, budget: number = 24_000): { text: string; omitted: number; lines: number; thin: boolean } {
-  const lines: ObservationLine[] = tree.kept.map((k) => ({ type: 'element' as const, ...k.line, ...(frames?.get(k.line.index) ? { frame: frames.get(k.line.index)! } : {}) }))
   const thin = thinTree(tree)
-  const base = {
-    header: { app: h.app, window: h.window, width: h.width, height: h.height, loading: h.loading, change: null, thin, ...(tree.focused !== null ? { focused: tree.focused } : {}) },
-    others: h.others.map((title) => ({ title }))
+  const header = { app: h.app, window: h.window, width: h.width, height: h.height, loading: h.loading, change: null, thin, ...(tree.focused !== null ? { focused: tree.focused } : {}) }
+  const others = h.others.map((title) => ({ title }))
+  const headLine = formatHeader(header)
+  const othersLine = others.length ? formatOthers(others) : null
+  const prefix = othersLine ? `${headLine}\n${othersLine}` : headLine
+  const prefixLines = othersLine ? 2 : 1
+  const n = tree.kept.length
+  if (n === 0) return { text: prefix, omitted: 0, lines: prefixLines, thin }
+  // Format each line once and compute cumulative UTF-8 bytes so budget truncation is O(1) instead of reformatting N times.
+  const formatted = new Array<string>(n)
+  const cumBytes = new Array<number>(n)
+  let totalLineBytes = 0
+  let focusedPos = -1
+  for (let i = 0; i < n; i++) {
+    const k = tree.kept[i]!
+    const frame = frames?.get(k.line.index)
+    const str = formatLine(frame ? { type: 'element', ...k.line, frame } : { type: 'element', ...k.line })
+    formatted[i] = str
+    totalLineBytes += 1 + Buffer.byteLength(str)
+    cumBytes[i] = totalLineBytes
+    if (tree.focused !== null && k.line.index === tree.focused) focusedPos = i
   }
-  let text = formatObservation({ ...base, lines })
-  let omitted = 0
-  if (Buffer.byteLength(text) > budget && lines.length > 1) {
-    const root = tree.kept[0]!.line.index
-    // the focused element's line is never the one cut
-    let keep = lines.length
-    while (keep > 1) {
-      keep = Math.max(1, Math.floor(keep * 0.9))
-      const cut = lines.slice(0, keep)
-      if (tree.focused !== null && !cut.some((l) => l.type === 'element' && l.index === tree.focused)) {
-        const f = lines.find((l) => l.type === 'element' && l.index === tree.focused)
-        if (f) cut.push({ ...f, depth: Math.min((f as ElementLine).depth, (cut[cut.length - 1] as ElementLine).depth + 1) } as ObservationLine)
-      }
-      omitted = lines.length - cut.length
-      text = formatObservation({ ...base, lines: [...cut, { type: 'truncated', omitted, element: root }] })
-      if (Buffer.byteLength(text) <= budget) {
-        lines.splice(0, lines.length, ...cut)
-        break
-      }
+  const prefixBytes = Buffer.byteLength(prefix)
+  if (prefixBytes + totalLineBytes <= budget || n <= 1) {
+    return { text: `${prefix}\n${formatted.join('\n')}`, omitted: 0, lines: n + prefixLines, thin }
+  }
+  const root = tree.kept[0]!.line.index
+  let keep = n
+  let chosenKeep = 1
+  let chosenFocusLine: string | null = null
+  let chosenTruncLine = ''
+  let omitted = n - 1
+  while (keep > 1) {
+    keep = Math.max(1, Math.floor(keep * 0.9))
+    let extraFocusLine: string | null = null
+    let extraFocusBytes = 0
+    if (focusedPos >= keep) {
+      const fk = tree.kept[focusedPos]!
+      const prevDepth = tree.kept[keep - 1]!.line.depth
+      const frame = frames?.get(fk.line.index)
+      extraFocusLine = formatLine({
+        type: 'element',
+        ...fk.line,
+        depth: Math.min(fk.line.depth, prevDepth + 1),
+        ...(frame ? { frame } : {})
+      })
+      extraFocusBytes = 1 + Buffer.byteLength(extraFocusLine)
     }
+    const cutLen = keep + (extraFocusLine ? 1 : 0)
+    const candOmitted = n - cutLen
+    const truncLine = formatLine({ type: 'truncated', omitted: candOmitted, element: root })
+    const candBytes = prefixBytes + cumBytes[keep - 1]! + extraFocusBytes + 1 + Buffer.byteLength(truncLine)
+    chosenKeep = keep
+    chosenFocusLine = extraFocusLine
+    chosenTruncLine = truncLine
+    omitted = candOmitted
+    if (candBytes <= budget) break
   }
-  return { text, omitted, lines: text.split('\n').length, thin }
+  const out = formatted.slice(0, chosenKeep)
+  if (chosenFocusLine) out.push(chosenFocusLine)
+  out.push(chosenTruncLine)
+  return { text: `${prefix}\n${out.join('\n')}`, omitted, lines: out.length + prefixLines, thin }
 }

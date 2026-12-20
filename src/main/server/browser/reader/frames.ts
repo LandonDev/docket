@@ -62,7 +62,9 @@ export async function pageFrames(link: CdpLink, sid: string, oopifs: ReadonlyMap
           walk(n.contentDocument, n.frameId, null)
         } else if (oopifs.has(n.frameId)) remote.push({ frame: n.frameId, owner: n.backendNodeId, parent: at })
       }
-      for (const c of [...(n.children ?? []), ...(n.shadowRoots ?? []), ...(n.pseudoElements ?? [])]) walk(c, at, n.backendNodeId)
+      if (n.children) for (const c of n.children) walk(c, at, n.backendNodeId)
+      if (n.shadowRoots) for (const c of n.shadowRoots) walk(c, at, n.backendNodeId)
+      if (n.pseudoElements) for (const c of n.pseudoElements) walk(c, at, n.backendNodeId)
     }
     walk(root, key, null)
     if (depth >= 3) return
@@ -75,19 +77,52 @@ export async function pageFrames(link: CdpLink, sid: string, oopifs: ReadonlyMap
   return { frames, passwords, parents }
 }
 
-/** The page's tree with each frame's own read in under the element that owns it. */
-export async function frameNodes(link: CdpLink, frames: readonly FrameCtx[]): Promise<AxNode[]> {
+/** The page's tree with each frame's own read in under the element that owns it. Optionally reuses an already-fetched main-frame AX tree. */
+export async function frameNodes(link: CdpLink, frames: readonly FrameCtx[], preMain?: AxNode[]): Promise<AxNode[]> {
+  if (frames.length === 1 && preMain) {
+    // Fast path: single-frame page with main AX tree already fetched in parallel with pageFrames
+    return preMain.map((n) => (n.frame === '' ? n : { ...n, frame: '' }))
+  }
   const all: AxNode[] = []
-  const reads = await Promise.all(frames.map((f) => link.send<{ nodes: AxNode[] }>('Accessibility.getFullAXTree', f.axFrame ? { frameId: f.axFrame } : {}, f.sid).catch(() => ({ nodes: [] as AxNode[] }))))
+  const reads = await Promise.all(
+    frames.map((f, i) =>
+      i === 0 && preMain
+        ? Promise.resolve({ nodes: preMain })
+        : link.send<{ nodes: AxNode[] }>('Accessibility.getFullAXTree', f.axFrame ? { frameId: f.axFrame } : {}, f.sid).catch(() => ({ nodes: [] as AxNode[] }))
+    )
+  )
   for (const [i, f] of frames.entries()) {
-    const id = (n: string): string => (f.key ? `${f.key}|${n}` : n)
-    const nodes = reads[i]!.nodes.map((n) => ({ ...n, nodeId: id(n.nodeId), childIds: (n.childIds ?? []).map(id), frame: f.key }))
-    if (f.owner !== null) {
-      const inner = new Set(nodes.flatMap((n) => n.childIds))
-      const owner = all.find((n) => n.frame === f.parent && n.backendDOMNodeId === f.owner)
-      if (owner) owner.childIds = [...(owner.childIds ?? []), ...nodes.filter((n) => !inner.has(n.nodeId)).map((n) => n.nodeId)]
+    const prefix = f.key ? `${f.key}|` : ''
+    const raw = reads[i]!.nodes
+    const nodes: AxNode[] = new Array(raw.length)
+    for (let j = 0; j < raw.length; j++) {
+      const n = raw[j]!
+      if (!prefix) {
+        nodes[j] = { ...n, frame: '' }
+      } else {
+        const kids = n.childIds
+        const mappedKids = kids ? new Array<string>(kids.length) : []
+        if (kids) for (let k = 0; k < kids.length; k++) mappedKids[k] = `${prefix}${kids[k]}`
+        nodes[j] = { ...n, nodeId: `${prefix}${n.nodeId}`, childIds: mappedKids, frame: f.key }
+      }
     }
-    all.push(...nodes)
+    if (f.owner !== null) {
+      const inner = new Set<string>()
+      for (let j = 0; j < nodes.length; j++) {
+        const kids = nodes[j]!.childIds
+        if (kids) for (let k = 0; k < kids.length; k++) inner.add(kids[k]!)
+      }
+      const owner = all.find((n) => n.frame === f.parent && n.backendDOMNodeId === f.owner)
+      if (owner) {
+        const top: string[] = []
+        for (let j = 0; j < nodes.length; j++) {
+          const nid = nodes[j]!.nodeId
+          if (!inner.has(nid)) top.push(nid)
+        }
+        owner.childIds = [...(owner.childIds ?? []), ...top]
+      }
+    }
+    for (let j = 0; j < nodes.length; j++) all.push(nodes[j]!)
   }
   return all
 }
