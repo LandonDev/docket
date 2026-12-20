@@ -10,7 +10,7 @@ import { HeldStore } from '../outbox/store'
 import { execFileSync } from 'node:child_process'
 import { loadClaudeSdk } from '../../claudeSdk'
 import { appToolsMcp, withWorkTools, setAppWork, setAppToolsRegistry, workBridgeRefusal, workScopeEnv } from '../../apptools'
-import { addLink, dropLink } from '../links/store'
+import { addLink, dropLink, replaceCopies } from '../links/store'
 import { PROJECT_MATERIAL_RULE } from '../preamble'
 import { SessionMetaSchema } from '@shared/wireSchemas'
 import { AddonStore } from '../../addonStore'
@@ -1311,6 +1311,7 @@ it('reads rules on linked code and relayed Work starts and stops at unlink', asy
     const copy = await repo(peer, 'peer-tree')
     const link = addLink(box.db, { workHost: 'box', workWorkspaceId: owner.id, workSector: job.sector,
       workName: owner.name, codeHost: 'box', codeWorkspaceId: home.id, codeName: 'Trees', codeLinkId: linkId })
+    replaceCopies(peer.db, 'peer', 'box', [link])
     const rules = 'Preserve the old growth.'
     const params = { workspaceId: owner.id, name: 'Autumn', rules, requestId: 'f9942378-c8da-4074-86af-2d4e33f5d123',
       repo: { mode: 'local' as const, homeLinkId: linkId } }
@@ -1318,7 +1319,9 @@ it('reads rules on linked code and relayed Work starts and stops at unlink', asy
     const original = box.registry.listProjects().find(p => p.workspaceId === home.id)!
     const member = await peer.registry.createProject(copy.id, 'Local', 'local', { linkId: original.linkId! })
     const input = { threadType: 'chat' as const, provider: 'codex' as const, projectId: member.id }
+    ask.mockClear()
     await peer.registry.startWith(input, 'First.')
+    expect(ask.mock.calls).toEqual([['work.standIn.ensure', { job, read: 'projects' }, { timeoutMs: 400 }]])
     expect(sent.mock.calls.at(-1)?.[0]).toContain(rules)
     const relayed = await peer.registry.startWith({ ...input, scope: 'work', fromJob: { host: 'box', workspaceId: owner.id } }, 'Second.')
     expect(relayed.linkFrom?.projectSector).toBe(job.sector)
@@ -1327,4 +1330,62 @@ it('reads rules on linked code and relayed Work starts and stops at unlink', asy
     await peer.registry.startWith(input, 'Third.')
     expect(sent.mock.calls.at(-1)?.[0]).not.toContain(rules)
   } finally { vi.unstubAllEnvs() }
+})
+
+async function codeStart() {
+  const tree = join(root, 'peer-repo')
+  mkdirSync(tree)
+  localGit(tree, 'init', '-q', '-b', 'main')
+  localGit(tree, 'commit', '--allow-empty', '-qm', 'first')
+  const repo = await peer.registry.createWorkspace(tree, 'Site', { linkId: 'wl_us6SyCKUcKhm' })
+  const member = await peer.registry.createProject(repo.id, 'Local', 'local', { linkId: 'pl_us6SyCKUcKhm' })
+  const thread = await peer.registry.create({ provider: 'codex', threadType: 'chat', projectId: member.id }, { eager: false })
+  return { thread, repo }
+}
+
+it('stores the first send without a remote request or wait when the repo has no job link', async () => {
+  const { thread } = await codeStart()
+  const lookup = vi.fn(peer.registry.remoteProjectRules!)
+  peer.registry.remoteProjectRules = lookup
+  ask.mockClear()
+  await peer.registry.send(thread.id, 'Start here.')
+  expect(lookup).toHaveReturnedWith(undefined)
+  expect(ask).not.toHaveBeenCalled()
+  expect(peer.store.hasUserText(thread.id)).toBe(true)
+  expect(sent.mock.calls[0]?.[0]).toContain('Start here.')
+})
+
+it('silently sends after 400 ms when the single linked home never replies', async () => {
+  const { thread, repo } = await codeStart()
+  const link = addLink(box.db, { workHost: 'box', workWorkspaceId: box.store.listWorkspaces()[0]!.id,
+    workSector: job.sector, workName: 'Workshop', codeHost: 'peer', codeWorkspaceId: repo.id,
+    codeName: repo.name, codeLinkId: repo.linkId! })
+  replaceCopies(peer.db, 'peer', 'box', [link])
+  ask.mockClear()
+  ask.mockImplementationOnce(() => new Promise(() => {}))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const sending = peer.registry.send(thread.id, 'Go ahead.')
+    await vi.advanceTimersByTimeAsync(399)
+    expect(ask.mock.calls).toEqual([['work.standIn.ensure', { job, read: 'projects' }, { timeoutMs: 400 }]])
+    expect(peer.store.hasUserText(thread.id)).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    vi.useRealTimers()
+    await sending
+    expect(peer.store.hasUserText(thread.id)).toBe(true)
+    expect(peer.store.firstUserPreamble(thread.id)).toBeNull()
+    expect(sent.mock.calls[0]?.[0]).toContain('Go ahead.')
+    expect(sent.mock.calls[0]?.[0]).not.toMatch(/could not read|cannot reach|timed out/i)
+  } finally { vi.useRealTimers() }
+})
+
+it('does not guess which remote job owns an ordinary code start', async () => {
+  const { thread, repo } = await codeStart()
+  for (const host of ['box', 'other']) {
+    addLink(peer.db, { workHost: host, workWorkspaceId: 'job', workSector: job.sector, workName: 'Workshop',
+      codeHost: 'peer', codeWorkspaceId: repo.id, codeName: repo.name, codeLinkId: repo.linkId! })
+  }
+  ask.mockClear()
+  await peer.registry.send(thread.id, 'Start.')
+  expect(ask).not.toHaveBeenCalled()
 })

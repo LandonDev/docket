@@ -5,6 +5,8 @@ import { builtInSector, handled, NOT_HANDLED } from '@shared/work'
 import { mustBePerson } from '../../ownerAccess'
 import type { WorkPartDeps } from '../ctx'
 import { standIns } from '../home/standIn'
+import { allLinks } from '../links/rows'
+import { linksOfCode } from '../links/rule'
 import { ownerTag } from '../lifeos/bindings'
 import { isLifeosRow } from '../outbox/rules'
 import { localJobs } from '../home/store'
@@ -30,15 +32,24 @@ export function projectsPart(ctx: WorkCtx, deps: WorkPartDeps): void {
     const spaces = deps.registry.listWorkspaces()
     const space = spaces.find(w => w.id === row.workspaceId)
     if (!space) return
-    const work = space.kind === 'work'
-    if (work ? !row.lifeosProjectId : !row.linkId || !space.linkId) return
+    if (space.kind === 'work') {
+      if (!row.lifeosProjectId || !space.home || space.home === ctx.host) return
+      return standIns(ctx).projectRulesFor(row, space, space).catch(() => undefined)
+    }
+    if (!row.linkId || !space.linkId) return
+    // Decide synchronously from the local copies. No link means no promise,
+    // timer or request on the path to storing the first user message.
     const from = session.linkFrom
-    const source = work ? space : from?.projectSector
+    const job = from?.projectSector
       ? spaces.find(w => w.kind === 'work' && w.id === from.workspaceId && w.sector === from.projectSector)
       : undefined
-    if ((work || from?.projectSector) && !source?.home) return
-    if (!source && filing(ctx, spaces, row, session)) return
-    return standIns(ctx).projectRulesFor(row, space, source).catch(() => undefined)
+    if (from?.projectSector && !job?.home) return
+    const links = linksOfCode(allLinks(ctx.db), { host: ctx.host, workspaceId: space.id, linkId: space.linkId })
+      .filter(l => job ? l.workHost === job.home && l.workSector === job.sector
+        : !from || (l.workHost === from.host && l.workWorkspaceId === from.workspaceId))
+    const link = links[0]
+    if (links.length !== 1 || !link?.workSector || link.workHost === ctx.host) return
+    return standIns(ctx).projectRulesFor(row, space, job ?? link).catch(() => undefined)
   }
   const life = () => lifeosHostOf(ctx)
   const service = new WorkspaceProjects(ctx.db, {

@@ -35,6 +35,9 @@ export {
 } from '@shared/preamble'
 export type { PreambleVars } from '@shared/preamble'
 
+/** Remote rules may delay storing a first message only this long. */
+export const PROJECT_RULE_WAIT_MS = 400
+
 export interface DecideInput {
   store: Pick<Store, 'getProject' | 'listWorkspaces' | 'getSession' | 'firstUserPreamble'>
   session: SessionMeta
