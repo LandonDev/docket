@@ -165,7 +165,11 @@ export function Loaded({
   // pressed: it grows down under his eye, and the page stops following until he is at the foot again.
   const content = useRef<HTMLDivElement>(null);
   const pressedAt = useRef(-Infinity);
-  const pressed = () => void (pressedAt.current = performance.now());
+  // Only a press on what opens or folds (a disclosure, `aria-expanded`): a drag, a key back to the foot or a click in
+  // her words is no growth of his.
+  const pressed = (e: { target: EventTarget }) => {
+    if (e.target instanceof Element && e.target.closest("[aria-expanded]")) pressedAt.current = performance.now();
+  };
   const empty = view.exchanges.length === 0;
   useLayoutEffect(() => {
     const el = scroller.current;

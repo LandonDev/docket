@@ -357,11 +357,15 @@ it("at the foot the page follows growth she makes, and growth his press makes gr
     fireEvent.scroll(el);
     grow(100);
     expect(top).toBe(1100);
+    // A click in her words opens nothing: growth after it is still hers, and followed.
+    fireEvent.pointerDown(document.querySelector("[data-exchange] p")!);
+    grow(100);
+    expect(top).toBe(1200);
     const line = document.querySelector<HTMLElement>("[data-history-line]")!;
     fireEvent.pointerDown(line);
     fireEvent.click(line);
     grow(160);
-    expect(top).toBe(1100);
+    expect(top).toBe(1200);
   } finally {
     vi.unstubAllGlobals();
   }
