@@ -597,7 +597,7 @@ export const TOOLS = [
   {
     name: 'merge_branch',
     description:
-      "Land this thread's branch on the project branch: a fast-forward merge in the project checkout, then a push when the repo has an origin. When the project reviews before merge, a second model reviews the branch's diff first and this call answers merged, or HELD with the findings to address (a head that passed is not reviewed twice). Call it when your gate is green instead of running git merge or git push yourself; a refusal names what to fix. A message into your turn makes the call answer NOT LANDED YET; the landing goes on and its outcome comes as a <merge-report>.",
+      "When your gate passes, use this instead of git merge or push. It fast-forwards the project branch and pushes to origin if present. With review on, a second model checks each new head first. HELD gives findings to fix. A message during the call returns NOT LANDED YET. The landing continues and sends a <merge-report>.",
     inputSchema: {
       type: 'object',
       properties: {

@@ -499,7 +499,6 @@ export const SessionMetaSchema = z.object({
   routineRunId: z.string().nullable().optional(),
   projectPress: z.literal(true).optional(),
   openedRepo: OpenedRepoSchema.optional(),
-  openedRepos: z.array(OpenedRepoSchema.extend({ mode: z.enum(['read', 'write']), branch: z.string().nullable() })).optional(),
   farStarter: z.enum(['clean', 'no-project', 'project', 'unknown']).optional(),
   linkFrom: z.object({ host: z.string(), workspaceId: z.string(), by: z.enum(['thread', 'owner']), projectSector: z.string().optional(), projectPress: z.literal(true).optional() }).optional(),
   workOutcome: ThreadOutcomeSchema.nullable().optional(),
@@ -508,8 +507,8 @@ export const SessionMetaSchema = z.object({
   updatedAt: z.number().int()
 })
 
-/** SessionMeta as a remote client reads it: `threadRules` opaque. */
-export type WireSessionMeta = Opaque<SessionMeta, 'threadRules'>
+/** Remote clients read the first checkout. Only the host needs the full list. */
+export type WireSessionMeta = Opaque<Omit<SessionMeta, 'openedRepos'>, 'threadRules'>
 
 export const SessionPageSchema = z.object({
   sessions: z.array(SessionMetaSchema),
