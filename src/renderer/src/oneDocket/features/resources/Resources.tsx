@@ -1,4 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { Backfill, ResourceActions, RowActions } from "./actions";
+import { useColorScheme } from "../../../hooks/useColorScheme";
 import type { MadeKind } from "@shared/contract-resources-made";
 import type { SessionMeta } from "@shared/events";
 import { htmlRenderPageUrl } from "@shared/htmlRender";
@@ -39,6 +41,7 @@ export const KIND_GLYPH: Record<MadeKind, ComponentType<{ className?: string }>>
   document: Doc,
   sheet: Table,
   deck: Slides,
+  file: FileText,
 };
 
 /** Where a row is housed, in words: stable across pushes, so a push that names no house redraws no row. */
@@ -68,34 +71,62 @@ const whenOf = (row: Made, group: string): string => (clockGroup(group) ? clockT
 /** Where it is housed, unless that is its maker's own name: a master's own page says the master once. */
 const placeOf = (row: Made, houseOf?: HouseOf): string | null => {
   const place = houseOf?.(row) ?? null;
+  if (row.archived) return place ? place + " (archived)" : "Archived";
   return place && place !== row.by.title ? place : null;
 };
 
 /* ---------------------------------------------------------------- the list by day */
 
-const ListRow = memo(function ListRow({ row, when, place, housed, columns, onOpen }: { row: Made; when: string; place: string | null; housed: boolean; columns: string; onOpen: (row: Made) => void }) {
+const ListRow = memo(function ListRow({
+  row,
+  when,
+  place,
+  housed,
+  columns,
+  onOpen,
+}: {
+  row: Made;
+  when: string;
+  place: string | null;
+  housed: boolean;
+  columns: string;
+  onOpen: (row: Made) => void;
+}) {
   const Glyph = KIND_GLYPH[row.kind];
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(row)}
-      className={cn("grid w-full gap-x-4 rounded-md px-2 py-1.5 text-start outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring", columns, ROW_HOVER)}
-    >
-      <span className="grid min-w-0 grid-cols-[16px_minmax(0,1fr)] gap-x-3">
-        <Glyph className="mt-0.5 size-4 text-muted-foreground" />
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate text-[13px] leading-5 text-foreground">{row.title}</span>
-          <span className="truncate text-xs leading-4 text-muted-foreground @max-[640px]/pane:hidden">{kindFact(row)}</span>
-          <span className="truncate text-xs leading-4 text-muted-foreground @min-[641px]/pane:hidden">{`${KIND_WORD[row.kind].one}, ${row.by.title}`}</span>
+    <div className="grid grid-cols-[minmax(0,1fr)_32px] items-center">
+      <button
+        type="button"
+        onClick={() => onOpen(row)}
+        className={cn(
+          "grid w-full gap-x-4 rounded-md px-2 py-1.5 text-start outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          columns,
+          ROW_HOVER,
+        )}
+      >
+        <span className="grid min-w-0 grid-cols-[16px_minmax(0,1fr)] gap-x-3">
+          <Glyph className="mt-0.5 size-4 text-muted-foreground" />
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate text-[13px] leading-5 text-foreground">{row.title}</span>
+            <span className="truncate text-xs leading-4 text-muted-foreground @max-[640px]/pane:hidden">{kindFact(row)}</span>
+            <span className="truncate text-xs leading-4 text-muted-foreground @min-[641px]/pane:hidden">{`${KIND_WORD[row.kind].one}, ${row.by.title}`}</span>
+          </span>
         </span>
-      </span>
-      <span className="flex min-w-0 flex-col @max-[640px]/pane:hidden">
-        <span className="truncate text-[13px] leading-5 text-muted-foreground">{row.by.title}</span>
-        <ModelMark meta={{ provider: row.by.provider as SessionMeta["provider"], model: row.by.model, reasoning: (row.by.reasoning ?? undefined) as SessionMeta["reasoning"] | undefined }} effort className="leading-4" />
-      </span>
-      {housed && <span className="truncate text-[13px] leading-5 text-muted-foreground @max-[640px]/pane:hidden">{place}</span>}
-      <span className="h-5 text-end text-xs leading-5 text-muted-foreground tabular-nums">{when}</span>
-    </button>
+        <span className="flex min-w-0 flex-col @max-[640px]/pane:hidden">
+          <span className="truncate text-[13px] leading-5 text-muted-foreground">{row.by.title}</span>
+          {row.by.model && (
+            <ModelMark
+              meta={{ provider: row.by.provider as SessionMeta["provider"], model: row.by.model, reasoning: (row.by.reasoning ?? undefined) as SessionMeta["reasoning"] | undefined }}
+              effort
+              className="leading-4"
+            />
+          )}
+        </span>
+        {housed && <span className="truncate text-[13px] leading-5 text-muted-foreground @max-[640px]/pane:hidden">{place}</span>}
+        <span className="h-5 text-end text-xs leading-5 text-muted-foreground tabular-nums">{when}</span>
+      </button>
+      <RowActions row={row} />
+    </div>
   );
 });
 
@@ -106,7 +137,7 @@ function ByDay({ rows, onOpen, houseOf }: { rows: readonly Made[]; onOpen: (row:
   const days = useMemo(() => byDay(rows), [rows]);
   return (
     <div className="flex flex-col">
-      <div className={cn("sticky top-0 z-[1] grid gap-x-4 border-b border-border bg-background px-2 text-xs font-medium text-muted-foreground", columns)}>
+      <div className={cn("sticky top-0 z-[1] me-8 grid gap-x-4 border-b border-border bg-background px-2 text-xs font-medium text-muted-foreground", columns)}>
         <span className="flex h-8 items-center ps-7">Name</span>
         <span className="flex h-8 items-center @max-[640px]/pane:hidden">Made by</span>
         {housed && <span className="flex h-8 items-center @max-[640px]/pane:hidden">In</span>}
@@ -176,6 +207,7 @@ function Picture({ row }: { row: Made }) {
   const [ref, near, width] = useNear<HTMLDivElement>();
   const words = useWords(row, near);
   const Glyph = KIND_GLYPH[row.kind];
+  const scheme = useColorScheme();
   const open = row.open;
   const glyph = (
     <span className="flex size-full items-center justify-center text-muted-foreground">
@@ -184,10 +216,16 @@ function Picture({ row }: { row: Made }) {
   );
   return (
     <div ref={ref} className="pointer-events-none relative aspect-[16/10] overflow-hidden rounded-lg bg-(--stage) outline-1 -outline-offset-1 outline-(--image-outline)" aria-hidden>
-      {open.at === "page" ? (
+      {row.previews ? (
+        <img alt="" src={row.previews[scheme]} className="size-full object-cover object-top" loading="lazy" />
+      ) : open.at === "page" ? (
         near && width > 0 ? (
           <div className="absolute start-0 top-0 origin-top-left" style={{ width: PAGE_WIDTH, height: (PAGE_WIDTH * 10) / 16, transform: `scale(${width / PAGE_WIDTH})` }}>
-            <HtmlRenderDocument src={assetHref(htmlRenderPageUrl({ sessionId: open.sessionId, pageId: open.pageId }, row.environmentId))} title={row.title} className="block size-full bg-background" />
+            <HtmlRenderDocument
+              src={assetHref(htmlRenderPageUrl({ sessionId: open.sessionId, pageId: open.pageId }, row.environmentId))}
+              title={row.title}
+              className="block size-full bg-background"
+            />
           </div>
         ) : null
       ) : open.at === "looks" && row.thumb ? (
@@ -211,21 +249,26 @@ const Tile = memo(function Tile({ row, when, place, onOpen }: { row: Made; when:
   const Glyph = KIND_GLYPH[row.kind];
   const who = place ? `${row.by.title}, ${place}` : row.by.title;
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(row)}
-      aria-label={`${row.title}, ${kindFact(row)}, ${who}, ${when}`}
-      className="group/tile flex min-w-0 flex-col rounded-lg text-start outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-    >
-      <Picture row={row} />
-      <span className="mt-2 grid grid-cols-[16px_minmax(0,1fr)_auto] gap-x-2" aria-hidden>
-        <Glyph className="mt-0.5 size-4 text-muted-foreground" />
-        <span className="truncate text-[13px] leading-5 text-foreground group-hover/tile:underline group-hover/tile:underline-offset-2">{row.title}</span>
-        <span className="text-xs leading-5 text-muted-foreground tabular-nums @max-[640px]/pane:hidden">{when}</span>
-        <span className="col-span-2 col-start-2 truncate text-xs leading-4 text-muted-foreground @max-[640px]/pane:hidden">{who}</span>
-        <span className="col-span-2 col-start-2 truncate text-xs leading-4 text-muted-foreground tabular-nums @min-[641px]/pane:hidden">{`${when}, ${row.by.title}`}</span>
-      </span>
-    </button>
+    <div className="relative min-w-0">
+      <button
+        type="button"
+        onClick={() => onOpen(row)}
+        aria-label={`${row.title}, ${kindFact(row)}, ${who}, ${when}`}
+        className="group/tile flex w-full min-w-0 flex-col rounded-lg text-start outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        <Picture row={row} />
+        <span className="mt-2 grid w-full grid-cols-[16px_minmax(0,1fr)_auto] gap-x-2 pe-8" aria-hidden>
+          <Glyph className="mt-0.5 size-4 text-muted-foreground" />
+          <span className="truncate text-[13px] leading-5 text-foreground group-hover/tile:underline group-hover/tile:underline-offset-2">{row.title}</span>
+          <span className="text-xs leading-5 text-muted-foreground tabular-nums @max-[640px]/pane:hidden">{when}</span>
+          <span className="col-span-2 col-start-2 truncate text-xs leading-4 text-muted-foreground @max-[640px]/pane:hidden">{who}</span>
+          <span className="col-span-2 col-start-2 truncate text-xs leading-4 text-muted-foreground tabular-nums @min-[641px]/pane:hidden">{`${when}, ${row.by.title}`}</span>
+        </span>
+      </button>
+      <div className="absolute end-0 bottom-1">
+        <RowActions row={row} />
+      </div>
+    </div>
   );
 });
 
@@ -265,7 +308,11 @@ const SAMPLE: Made[] = (["page", "plan", "looks"] as const).map((kind, i) => ({
 
 /** Who gave no list, in one line: a computer that did not answer, and one that runs a Docket from before Resources. */
 function unansweredWords(unanswered: readonly Unanswered[]): string {
-  const names = (why: Unanswered["why"]) => unanswered.filter((u) => u.why === why).map((u) => hostName(u.environmentId)).join(", ");
+  const names = (why: Unanswered["why"]) =>
+    unanswered
+      .filter((u) => u.why === why)
+      .map((u) => hostName(u.environmentId))
+      .join(", ");
   const off = names("offline");
   const behind = names("behind");
   return [off && `${off} did not answer`, behind && `${behind} needs an update to list these`].filter(Boolean).join(". ");
@@ -296,9 +343,13 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf }: Resour
   const kindRows = (): MenuRow[] => [
     { kind: "item", id: "all", label: "All kinds", checked: kind === null },
     { kind: "sep" },
-    ...KIND_ORDER.filter((each) => made.counts[each] || each === kind).map(
-      (each): MenuRow => ({ kind: "item", id: each, label: KIND_WORD[each].many, checked: kind === each, hint: String(made.counts[each] ?? 0) }),
-    ),
+    ...KIND_ORDER.filter((each) => made.counts[each] || each === kind).map((each): MenuRow => ({
+      kind: "item",
+      id: each,
+      label: KIND_WORD[each].many,
+      checked: kind === each,
+      hint: String(made.counts[each] ?? 0),
+    })),
   ];
   const filtered = kind !== null || text.trim() !== "";
   // No computer answered: there is nothing to find or to narrow, so the head offers neither.
@@ -359,6 +410,7 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf }: Resour
             </ToggleGroupItem>
           </Tip>
         </ToggleGroup>
+        <Backfill asks={asks} refresh={made.retry} />
         {trail}
       </div>
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
@@ -374,7 +426,9 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf }: Resour
           <Region id={`resources:${view}`} loading={!made.rows} label="Loading resources" bones={<List rows={SAMPLE} onOpen={() => {}} houseOf={houseOf} />}>
             {made.rows && made.rows.length > 0 ? (
               <div aria-busy={made.pending || undefined}>
-                <List rows={made.rows} onOpen={onOpen} houseOf={houseOf} />
+                <ResourceActions refresh={made.retry}>
+                  <List rows={made.rows} onOpen={onOpen} houseOf={houseOf} />
+                </ResourceActions>
                 {made.more && (
                   <div className="mt-3 flex justify-center">
                     <Button variant="ghost" size="sm" className="text-muted-foreground" disabled={made.loadingMore} onClick={made.loadMore}>

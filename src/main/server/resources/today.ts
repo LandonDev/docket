@@ -324,20 +324,22 @@ export function createToday(deps: TodayDeps) {
   }
 
   return {
+    rowsOf,
     async list(params: MadeListParams): Promise<MadeList> {
       return pageOf(await rowsOf(params.scope), params)
     }
   }
 }
 
-export const newestFirst = (a: MadeRow, b: MadeRow): number => b.changedAt - a.changedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+export const newestFirst = (a: MadeRow, b: MadeRow): number => Number(!!b.pinned) - Number(!!a.pinned) || b.changedAt - a.changedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
 /** `<changedAt>|<id>` of the last row a page held. */
-export const cursorOf = (row: Pick<MadeRow, 'changedAt' | 'id'>): string => `${row.changedAt}|${row.id}`
+export const cursorOf = (row: Pick<MadeRow, 'changedAt' | 'id' | 'pinned'>): string => `${row.pinned ? 'p' : ''}${row.changedAt}|${row.id}`
 
 /** Filter, count and page rows already newest first. */
 export function pageOf(rows: readonly MadeRow[], params: Omit<MadeListParams, 'scope'>): MadeList {
   const text = params.text?.trim().toLowerCase()
+  if (params.pinned !== undefined) rows = rows.filter((row) => !!row.pinned === params.pinned)
   const named = text ? rows.filter((row) => row.title.toLowerCase().includes(text) || row.by.title.toLowerCase().includes(text)) : rows
   const counts: MadeList['counts'] = {}
   for (const row of named) counts[row.kind] = (counts[row.kind] ?? 0) + 1
@@ -345,7 +347,7 @@ export function pageOf(rows: readonly MadeRow[], params: Omit<MadeListParams, 's
   let shown = kinds ? named.filter((row) => kinds.has(row.kind)) : named
   if (params.cursor) {
     const at = params.cursor.indexOf('|')
-    const after = { changedAt: Number(params.cursor.slice(0, at)), id: params.cursor.slice(at + 1) } as MadeRow
+    const after = { pinned: params.cursor.startsWith('p'), changedAt: Number(params.cursor.slice(0, at).replace(/^p/, '')), id: params.cursor.slice(at + 1) } as MadeRow
     if (at > 0 && Number.isFinite(after.changedAt)) shown = shown.filter((row) => newestFirst(after, row) < 0)
   }
   const limit = params.limit ?? 50

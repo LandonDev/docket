@@ -1,7 +1,6 @@
 # Resources: what threads made for him
 
-The plan is `.temp-code/plans/r7-resources.md`. This file says what is built. R1 is built: a list of what
-already exists. Nothing is stored yet. Files of their own, pins, renames and the four new kinds come in R2 to R5.
+The plan is `.temp-code/plans/r7-resources.md`. This file says what is built. R2 adds real files to the original list. The host keeps the original plans, reports and Work files where they are.
 
 ## What counts
 
@@ -32,18 +31,16 @@ Files' made-by marks keep a thread's name, not its id, so they are not read.
 
 `resources.made.list` (`src/shared/contract-resources-made.ts`, read, relay `link`, host feature
 `resources.made`) takes `{ master } | { project } | { workspace }`, an optional kind list, words to find in a
-title or a maker's name, and a cursor. `src/main/server/resources/today.ts` answers it (R2 moves it into the
-`resources` pillar; the server's entry graph holds only named Work helpers until then).
+title or a maker's name, and a cursor. `src/main/server/work/resources/host.ts` merges the durable rows with the existing sources in `src/main/server/resources/today.ts`.
 
 - **master**: the master, every root thread that carries its id, a sub-master's threads, and every subagent
   under them.
 - **project**: the threads of a code `projects` row, and their subagents.
 - **workspace**: the threads whose workspace, or whose project's workspace, is that row.
 
-Rows come newest first by `changedAt`. A cursor is `<changedAt>|<id>` of the last row. Each source keeps 500
-rows a scope; pages are weighed by their time before that cut, so the newest are never the ones left out. A
-scope's rows are kept 30 seconds. `counts` gives every kind's count under the same words, so the kind menu can
-say what each holds.
+Pinned rows come first, then newest first by `changedAt`. A cursor is `<changedAt>|<id>`, prefixed with p for a pin. Each original source reads at
+most 500 rows. A scope's rows are kept 30 seconds. `counts` gives every kind's count under the same words, so the
+kind filter can say what each holds.
 
 ## The window
 
@@ -69,8 +66,8 @@ say what each holds.
 - **Previews** (look C): the same days as tiles. A page draws its own first screen in the sandboxed page
   frame, scaled, and only while its tile is within 600px of the screen; a look shows its thumb; a plan or a
   report draws its first lines (a 40-line head read, `fs.readPreview`) without the heading its caption says;
-  a Work file shows its kind's glyph. R2 keeps a small picture of every file in both themes and redraws it
-  on change (`MadeRow.thumb`).
+  a Work file shows its kind's glyph. Filed rows store light and dark previews. Pages use the isolated
+  preview window when available. Headless hosts keep a text preview. Private files keep no thumbnail.
 - **A push redraws only what it changed.** The house names are one string of the masters' and projects' names
   (`houseKey`), equal across pushes that rename none, so `houseOf` and every memoized row and tile stay. The
   merged list and the day groups are memoized on the lists, and `onOpen` is one function for the screen's life.
@@ -87,7 +84,45 @@ say what each holds.
   `lib/threadMenu.ts`, set in `oneDocket/root/OneApp.tsx`), so "Resources" means one thing there. Classic keeps
   "Resources…".
 
+## Real files
+
+The Resources pillar (68) owns `resources`, `resource_houses`, `resource_folders`, `resource_thumbs` and the
+`resource_words` full-text index. The host loads the list and tools on demand even with Work off. A house
+belongs to one workspace and one master, project or workspace root. Subagents inherit the root thread’s
+house. A sub-master has its own folder under its parent. The host fixes each folder name when it first
+assigns it. Code projects keep the repo link and project id. Work projects use their LifeOS id when present.
+
+On the job’s home the folder is `Resources/<project>/<master>/` in the job. A repo with no job uses
+`.temp-code/resources/`. The host checks the current link, job, path components, Files sharing rules
+and git ignore status before writing. If the host cannot verify one local job home it refuses
+filing. A thread never supplies a destination. The folder watcher and
+each list read pick up files that arrive there. Files marks hold pins and read state. The move hook follows
+a Files rename. Resources offers changes only for filed rows. Delete uses the job’s Trash. Undo restores
+the file. A tombstone keeps the original transcript from bringing a deleted copy back.
+
+`html_render` files project and batch pages at publish. Chats wait for **Keep**. The transcript keeps its
+own copy. A .tcpage zip holds page.json, preview.md and picture entries keyed by content. The host seals
+the HTML before storage and again before display. The saved copy drops scripts, remote images, frames,
+refresh and external links. Its first meta rule denies all network loads. The reader uses an empty sandbox.
+There is no guest link. Pinned looks become a .tcpics zip with captions and notes. Current looks open on the prototype stage.
+The saved reader works without the thread. The full picture editor comes later.
+
+Archiving and deletion file outstanding pages and pictures before the thread loses them. **Review older
+files** in the tab lists batches and source sizes. Only the owner’s second press files that list. A change
+to its contents calls for another review. The scan has no display page limit. The backup script
+`scripts/box/restic-backup.sh` includes /srv/agents, and `70-backups.sh` leaves the job folders in it.
+
+## Access
+
+The window uses `resources.made.change` with the same owner check as Clear. All three deferred thread
+tools use the app bridge’s own thread identity. `resource_file` copies an owned path or several pictures.
+`resources_list` and `resource_read` offer the caller’s house only. The latter returns words, never a
+host path. A thread may file proof pictures only from its own directory under ~/.one-docket-proof, into a
+code project in an unshared location. Private files have no search words or saved thumbnails.
+
 ## Tests
+
+`resources.test.ts` covers the host, archive, sweep and refusals. `actions.dom.test.tsx` covers window controls.
 
 `today.test.ts` (each source, the scopes, paging, the cut, the cache), `pageTitles.test.ts`, `model.test.ts`
 (days, merging, the view kept, `bodyOf`), `houses.test.ts` (who is asked, where a row is housed, the key that

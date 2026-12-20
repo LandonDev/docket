@@ -1,0 +1,185 @@
+import { randomUUID } from 'node:crypto'
+import { basename, extname, join } from 'node:path'
+import type { MadeListParams, MadeRow, MadeScope, ResourceAction, ResourceCall, ResourceView } from '@shared/contract-resources-made'
+import type { SessionMeta } from '@shared/events'
+import type { WorkCtx, Caller } from '../modules'
+import { newestFirst, pageOf, scopeThreads } from '../../resources/today'
+import { restoreRows, trashFiles } from '../files/trash'
+import { renameVerb, moveVerb } from '../files/verbs'
+import { workspaceHere } from '../files/policy'
+import { FilingHost, threadMap } from './filing'
+import { fileRef, isIn, Store, type RecordOf } from './store'
+import { fenced, houseOf, leaf, short, type Host, type House } from './house'
+import { FolderWatch } from './watch'
+import { resourceTool, type ToolInputs } from './tools'
+import { previewWords, readBytes } from './file'
+import { unpackPage, unpackPictures } from './pageFile'
+import { textThumbs } from './thumbs'
+
+export type HostInputs = ToolInputs & { today(scope: MadeScope): Promise<MadeRow[]>; work(): Promise<WorkCtx> }
+export class ResourceHost extends FilingHost {
+  readonly watch: FolderWatch
+  constructor(
+    ctx: Host,
+    readonly deps: HostInputs
+  ) {
+    super(new Store(ctx), deps)
+    this.watch = new FolderWatch(this.store)
+  }
+  tool(s: SessionMeta, call: ResourceCall) {
+    return resourceTool(this.store, this.watch, this.deps, s, call)
+  }
+  houses(scope: MadeScope) {
+    const all = threadMap(this.deps)
+    const houses = new Map(
+      this.store
+        .houses()
+        .filter((h) => isIn(h, scope))
+        .map((h) => [h.key, h])
+    )
+    const seen = new Set<string>()
+    const workspace = (id: string) =>
+      String(this.store.db.prepare('SELECT workspace_id FROM projects WHERE id=?').get(id)?.workspace_id ?? '')
+    for (const s of scopeThreads(scope, [...all.values()], workspace).values()) {
+      if (s.parentId) continue
+      const identity = JSON.stringify([s.workspaceId, s.projectId, s.isMaster ? s.id : s.masterId])
+      if (seen.has(identity)) continue
+      seen.add(identity)
+      try {
+        const h = houseOf(this.store.ctx, s, all)
+        if (isIn(h, scope)) houses.set(h.key, h)
+      } catch {
+        /* A far job is listed by its home. */
+      }
+    }
+    return [...houses.values()]
+  }
+  async list(p: MadeListParams) {
+    const all = threadMap(this.deps)
+    const houses = this.houses(p.scope)
+    for (const h of houses) await this.watch.scan(h)
+    const kept = this.store.all()
+    const known = new Set(kept.map((r) => r.row.id))
+    const paths = new Set(kept.map((r) => r.path))
+    const rows = (await this.deps.today(p.scope)).filter((m) => {
+      if (known.has(m.id)) return false
+      const at = m.open
+      return at.at !== 'work' || !paths.has((at.source as { path?: string })?.path ?? '')
+    })
+    for (const r of kept) {
+      if (!isIn(r.house, p.scope) || !this.store.visible(r)) continue
+      const m = this.store.marked(r)
+      m.archived = !!(r.house.masterId && all.get(r.house.masterId)?.archived)
+      if (
+        r.source === 'looks' &&
+        !m.archived &&
+        all.has(m.by.sessionId) &&
+        !all.get(m.by.sessionId)?.archived &&
+        this.inputs.looks(m.by.sessionId).looks.length
+      )
+        m.open = { at: 'looks', sessionId: m.by.sessionId }
+      rows.push(m)
+    }
+    const page = pageOf(rows.sort(newestFirst), p)
+    page.rows = page.rows.map((m) => {
+      if (m.private || !m.filed) return m
+      let previews = this.store.previews(m)
+      if (!previews) {
+        previews = textThumbs(m, m.by.title)
+        this.store.savePreviews(m, previews)
+      }
+      return { ...m, previews }
+    })
+    return page
+  }
+  private async open(r: RecordOf): Promise<ResourceView> {
+    const { row: m, path } = r
+    this.store.mark(r, 'seen')
+    if (m.kind === 'page') return { html: unpackPage(await readBytes(this.store, r)) }
+    if (m.kind === 'looks') return { pictures: unpackPictures(await readBytes(this.store, r)) }
+    if (/\.(txt|md|json|csv|log|xml|tsv)$/i.test(path)) return { text: previewWords(path, await readBytes(this.store, r)) }
+    return { workspaceId: r.house.job, source: fileRef(this.store.ctx, path) }
+  }
+  private destinations(r: RecordOf) {
+    const { house: h } = r
+    const all = threadMap(this.deps)
+    const choices = this.houses({ workspace: h.workspaceId })
+    const current = all.get(r.row.by.sessionId)
+    if (current && h.masterId) {
+      choices.push(
+        houseOf(
+          this.store.ctx,
+          { ...current, workspaceId: h.workspaceId, projectId: h.projectId, isMaster: false, parentId: null, masterId: null },
+          all
+        )
+      )
+    }
+    const unique = new Map<string, House>()
+    for (const dest of choices) {
+      if (dest.key === h.key || dest.workspaceId !== h.workspaceId || dest.job !== h.job || (r.row.private && !dest.projectId))
+        continue
+      unique.set(short(dest.key), dest)
+    }
+    return [...unique].map(([id, house]) => ({
+      id,
+      house,
+      title: (house.masterId && all.get(house.masterId)?.title) || basename(house.folder)
+    }))
+  }
+  async change(a: ResourceAction) {
+    if (a.act === 'backfill') return this.backfill(a.master, a.confirm)
+    if (a.act === 'keep') {
+      const key = 'page:' + a.sessionId + ':' + a.pageId
+      await this.page(a.sessionId, a.pageId, undefined, true)
+      const r = this.store.get(key)
+      if (!r || !this.store.visible(r)) throw new Error('This page is unavailable or in Trash.')
+      return { id: key }
+    }
+    const r = this.store.get(a.id)
+    if (!r || (a.act !== 'undo' && !this.store.visible(r))) throw new Error('This resource has moved or is in Trash.')
+    if (a.act === 'open') return this.open(r)
+    if (a.act === 'pin') {
+      this.store.mark(r, a.on)
+      return null
+    }
+    if (a.act === 'destinations') return this.destinations(r).map(({ id, title }) => ({ id, title }))
+    const ctx = await this.deps.work()
+    const by: Caller = { kind: 'local', caps: [], ownerPress: true }
+    const workspaceId = r.house.job
+    const ws = workspaceHere(ctx.db, workspaceId)
+    if (!ws) throw new Error('This action needs a job folder.')
+    const op = randomUUID()
+    if (a.act === 'undo') {
+      if (!r.trash || r.trash === 'outside') throw new Error('This item is no longer in Trash.')
+      if (fenced(ctx, r.house, r.path, r.row.private, true)) throw new Error('A file now uses this name.')
+      const done = await restoreRows(ctx, by, ws, [r.trash], op)
+      if (done.refused.length) throw new Error(done.refused[0].text)
+      r.trash = undefined
+      this.store.put(r, previewWords(r.path, await readBytes(this.store, r)))
+      return null
+    }
+    fenced(ctx, r.house, r.path, r.row.private)
+    const ref = fileRef(ctx, r.path)
+    if (a.act === 'trash') {
+      const done = await trashFiles(ctx, by, workspaceId, [ref], op)
+      if (!done.trashed?.length) throw new Error(done.refused[0]?.text ?? 'Could not move this file to Trash.')
+      r.trash = done.trashed[0]
+      this.store.put(r)
+      return null
+    }
+    const dest = a.act === 'rename' ? r.house : this.destinations(r).find((d) => d.id === a.to)?.house
+    if (!dest) throw new Error('Choose a house of this workspace.')
+    const name = a.act === 'rename' ? leaf(a.title) + extname(r.path) : basename(r.path)
+    const path = join(dest.folder, name)
+    if (path === r.path) return null
+    if (fenced(ctx, dest, path, r.row.private, true)) throw new Error('A file already uses this name.')
+    this.store.remember(dest)
+    const done =
+      a.act === 'rename'
+        ? await renameVerb(ctx, by, { workspaceId, op, ref, name }, 'work.files.rename')
+        : await moveVerb(ctx, by, { workspaceId, op, refs: [ref], to: fileRef(ctx, dest.folder) }, 'work.files.move')
+    if (done.refused.length) throw new Error(done.refused[0].text)
+    this.store.moved(r.path, path)
+    return null
+  }
+}

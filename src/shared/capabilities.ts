@@ -330,6 +330,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'resources.listAll': 'read',
   // What threads made for him (contract-resources-made.ts): a read of what the host already holds.
   'resources.made.list': 'read',
+  'resources.made.change': 'approve',
+  'app.resource': 'local',
   'resources.remove': 'operate',
   // Admission control (contract-admission.ts): read the cap and its sizing; only an admin pins it.
   'admission.get': 'read',

@@ -1095,6 +1095,7 @@ function keepsWiderWindow(provider: ProviderId, model: string): boolean {
 }
 
 export class SessionRegistry {
+  resourceHost?:()=>Promise<import('./work/resources/host').ResourceHost>
   private catalogListeners = new Set<(kind: 'workspaces' | 'projects') => void>()
 
   onCatalog(listener: (kind: 'workspaces' | 'projects') => void): () => void {
@@ -8376,6 +8377,14 @@ export class SessionRegistry {
         throw err
       }
     }
+    if (archived && this.resourceHost) {
+      try {
+        await (await this.resourceHost()).archive(sessionId, !!this.row(sessionId)?.isMaster)
+      } catch (e) {
+        this.archiving.delete(sessionId)
+        throw e
+      }
+    }
     if (!archived) await this.warmForUnarchive(sessionId)
     const next = this.store.updateSession(sessionId, { archived })
     this.archiving.delete(sessionId)
@@ -8612,6 +8621,7 @@ export class SessionRegistry {
     this.passActive.delete(sessionId)
     const all = this.store.listSessions()
     const root = all.find((s) => s.id === sessionId)
+    if (root && this.resourceHost) await (await this.resourceHost()).archive(sessionId, !!root.isMaster)
     const ids = this.store.deleteSessionTree(sessionId)
     this.store.clearResumeAfterBoot(ids)
     this.store.setSetting(masterDeclinedKey(sessionId), null)
