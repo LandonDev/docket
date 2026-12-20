@@ -86,6 +86,7 @@ export const owners = {
   pages: ["pages", "favorites"],
   sidebar: ["sidebar"],
   overview: ["overview"],
+  resources: ["resources"],
   returnControls: ["returnControls"],
   awayHistory: ["awayHistory"],
   search: ["search"],
