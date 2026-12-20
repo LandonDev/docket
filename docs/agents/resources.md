@@ -149,23 +149,47 @@ A board (`.tcboard`) is a free canvas of boxes, arrows and notes that he and a t
 a zip of `board.json` (the board as it stands, with `rev`) and `ops.jsonl` (who did what, newest last). The
 shape, the ops and the merge live in `src/shared/board.ts`; the host side is `work/resources/boards.ts`.
 Every op names its fields, and the last writer wins per field, so his drag and a thread's rename of the same
-box both land. Each side's Undo reverts only its own ops, and leaves a field someone else changed since.
-Words are text: no op carries markup, and the window draws them as text nodes.
+box both land. A thread's Undo takes back only its own ops, and is refused when he has changed one of its items
+since. His Undo also takes back what a thread did to his items, with the arrows that went with his boxes; the
+log keeps his newest 100 entries however many a thread writes. Words are text on one line: no op carries
+markup, line breaks or invisible characters, ids such as `__proto__` are refused, and the window draws words as
+text nodes. A writer the log cannot vouch for reads as "~" (Someone), never as him.
 
-His window calls `resources.board.open`, `.edit`, `.undo` and `.make` (New board); each is `approve` and
-refused to any socket but his window. A thread calls the deferred `board_edit` (`app.resource`): no board
-and a title makes one in its house; a `rev` older than the board's brings the whole board back as words.
-Every change sends `board-changed` (`rev`, `by`, the ids changed); an open window reads the board again and
-shows a thread's change under its name for a few seconds.
+His window calls `resources.board.open`, `.edit`, `.undo`, `.versions`, `.restore` and `.make` (New board);
+each is `approve` and goes through `boardCall` (`work/resources/boardCalls.ts`), which refuses any socket but
+his window (`needClearRefusal`). A thread calls the deferred `board_edit` (`app.resource`): no board and a
+title makes one in its house; a `rev` older than the board's brings the whole board back as words, every other
+thread named `Thread "<title>"`. Every change sends `board-changed` (`rev`, `by`, the ids changed).
+
+Reading: the zip's directory is checked on the server loop without inflating a byte (`checkBoard`,
+`zipRead.ts`: no zip64, at most 3 entries, sizes and ratios checked); the inflating and parsing run in the
+resource worker under their own lock (`readBoard` job). A worker that fails throws; it never marks a file
+damaged. A file that does not read opens empty and read-only, and nothing is ever saved over it.
+
+Docket keeps each board's last good bytes and up to 30 versions in its own data
+(`<dataDir>/resource-boards/<short id>/`), where no thread can write. A torn or damaged file opens from the
+good copy, which is written back. A thread's save keeps the board as it stood first (one version per thread
+per 5 minutes); his restore keeps the current board too, so a restore can be taken back.
 
 The save follows the walls in Real files: on Linux through the job folder's open handle, elsewhere written
-in place after the open file's inode is checked, never renamed over. A board holds at most 400 boxes, 800
-arrows and 200 notes; its `board.json` at most 1 MB (past it the board refuses edits until something goes);
-its log keeps the newest 1 MB of lines; a file over 4 MB, packed or unpacked, is refused before it is read.
-A thread's edits count against its day in `resource_daily`. Boards have no share action yet.
+in place through a descriptor whose inode, link count and bytes (hashed through that descriptor) were checked
+to be the board read, never renamed over. A board holds at most 400 boxes, 800 arrows and 200 notes; its
+`board.json` at most 1 MB (past it the board refuses edits until something goes); its log keeps the newest
+1 MB of lines; a file over 4 MB, packed or unpacked, opens read-only. `rev` is held to a safe integer. A
+thread's edits count against its day in `resource_daily`. Boards have no share action yet.
 
 The window side is `oneDocket/features/resources/board/`, on xyflow (`@xyflow/react`) in its own chunk:
 xyflow gives pan, zoom, select, drag and resize; arrows and the rest are ours.
+A board a thread made opens beside that thread, the way the Work canvas opens a file: the row routes to the
+thread first and the board keeps to the thread's route (`board/store.ts`). The board takes the pane's left
+70%, the thread stays live on the right, never under 360 px: the cover publishes `beside` or `over` and
+OneLayout gives the thread that room (`data-board` on `app-shell`). The conversation toggle folds the thread;
+under 840 px the board is alone and the toggle shows the thread under the board's header. His own board
+covers the pane. One header row (glyph, the row's title, renamed in place through `resources.made.change`,
+who made it and when, close, More, the toggle), a 32 px bar (Select, Box, Arrow, Note in words, who is on
+the board, the zoom), a read-only answer's reason as one quiet line under it. More holds Undo and
+"Restore an earlier version…" (`resources.board.versions`, `.restore`). A thread's name always wears its
+mark; "~" reads "Someone". Reads go one at a time (`latestReads`).
 
 ## Access
 
@@ -217,8 +241,10 @@ the byte cap. `actions.dom.test.tsx` covers window controls; `SearchView.dom.tes
 stays equal), `threadMenu.test.ts` (the clean-up word).
 
 Boards: `shared/board.test.ts` (ops, merge, undo, words, the strict read, caps), `boards.test.ts` (the file,
-the calls, both sides at once, the house, the bounds), `board/model.test.ts` (nodes, edges, arrow paths),
-`board/firstPaint.test.ts` (xyflow stays out of the entry), `promptBudget.test.ts` (`board.tool`).
+the calls and who may make them, both sides at once, the house, the bounds, lying zips, a torn save, a
+swapped file, versions and restore), `board/model.test.ts` (nodes, edges, arrow paths),
+`board/firstPaint.test.ts` (xyflow stays out of One Docket's root and the Resources entry),
+`board/store.test.ts` (a board keeps to its thread), `board/Header.dom.test.tsx` (rename in place, the maker), `promptBudget.test.ts` (`board.tool`).
 
 ## Proof
 

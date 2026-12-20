@@ -9,7 +9,7 @@ import { houseKey, houseOfKey, placeAsks } from "./houses";
 import { closeResources, holdPorts, placeNow, subscribePlace } from "./place";
 import { Resources } from "./Resources";
 import { BoardCover } from "./board/Cover";
-import { boardNow, closeBoard, subscribeBoard } from "./board/store";
+import { adoptBoard, atBoardThread, boardLayoutNow, boardNow, closeBoard, subscribeBoard } from "./board/store";
 
 /**
  * A tab's Resources (docs/agents/resources.md "Where it opens"), over the pane the way Overview covers the window:
@@ -22,20 +22,26 @@ export function ResourcesPage({ ports }: { ports: FramePorts }) {
     return () => holdPorts(null);
   }, [ports]);
   const place = useSyncExternalStore(subscribePlace, placeNow);
-  const route = JSON.stringify(ports.getRoute());
+  const now = ports.getRoute();
+  const route = JSON.stringify(now);
   const shown = place && place.owner === route ? place : null;
   const board = useSyncExternalStore(subscribeBoard, boardNow);
-  const boardShown = board && board.owner === route ? board : null;
+  const layout = useSyncExternalStore(subscribeBoard, boardLayoutNow);
+  // A thread's board keeps to the move that reaches its thread, and from then on belongs to the thread's route.
+  const boardShown = board && (board.owner === route || atBoardThread(board, now)) ? board : null;
   useEffect(() => {
     if (place && !shown) closeResources();
     if (board && !boardShown) closeBoard();
-  }, [place, shown, board, boardShown]);
-  // A board opened from a thread's row covers the pane alone; over Resources, a move of the route takes both away.
-  useEffect(() => (shown ? coverFrame(() => (closeBoard(), closeResources())) : boardShown ? coverFrame(closeBoard) : undefined), [shown, boardShown]);
+    if (boardShown && boardShown.owner !== route) adoptBoard(route);
+  }, [place, shown, board, boardShown, route]);
+  // Over Resources a move of the route takes both away. A board alone covers the pane; beside its thread, or with
+  // the thread shown over it, the thread stays live and reads as seen.
+  const alone = !!boardShown && !layout;
+  useEffect(() => (shown ? coverFrame(() => (closeBoard(), closeResources())) : alone ? coverFrame(closeBoard) : undefined), [shown, alone]);
   return (
     <>
       {shown && <Page ports={ports} place={shown} />}
-      {boardShown && <BoardCover board={boardShown} />}
+      {boardShown && <BoardCover key={`${boardShown.environmentId}:${boardShown.id}`} board={boardShown} atThread={atBoardThread(boardShown, now)} />}
     </>
   );
 }

@@ -19,10 +19,16 @@ import { bodyOf, type Made } from "./model";
 /**
  * A row opens in the viewer its kind has today (docs/agents/resources.md "Opening"): a page in the page viewer, looks
  * in their prototype thread, a plan or a report in the markdown reader below, a Work document, sheet or deck in its
- * job's Files. R2's files open beside their thread; R1 keeps every viewer as it is.
+ * job's Files. A board a thread made opens beside that thread: the route moves to the thread first, and the board
+ * keeps to it (board/store.ts); his own board covers the pane.
  */
 export function openMade(row: Made, ports: Pick<FramePorts, "openThread" | "identity">): void {
-  if (row.kind === "board") return openBoard({ environmentId: row.environmentId, id: row.id, title: row.title });
+  if (row.kind === "board") {
+    const { sessionId, title, provider, model } = row.by;
+    openBoard({ environmentId: row.environmentId, id: row.id, title: row.title, madeAt: row.madeAt, ...(sessionId ? { thread: { sessionId, title, provider, model } } : {}) });
+    if (sessionId) ports.openThread({ host: ports.identity.wireHost(row.environmentId), sessionId });
+    return;
+  }
   const open = row.open;
   switch (open.at) {
     case "saved":

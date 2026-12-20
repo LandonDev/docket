@@ -13,7 +13,9 @@ import {
   useInternalNode,
   useNodesState,
   useReactFlow,
+  useStore,
   useViewport,
+  ViewportPortal,
   type EdgeProps,
   type InternalNode,
   type NodeProps,
@@ -21,30 +23,35 @@ import {
 import Cursor01Icon from "@hugeicons/core-free-icons/Cursor01Icon";
 import ArrowUpRight01Icon from "@hugeicons/core-free-icons/ArrowUpRight01Icon";
 import type { Board as BoardData, BoardOp } from "@shared/board";
-import type { BoardAnswer } from "@shared/contract-board";
+import type { BoardAnswer, BoardVersion } from "@shared/contract-board";
 import type { ServerPush } from "@shared/contract";
 import type { SessionMeta } from "@shared/events";
-import { HarnessIcon } from "../../../../chrome/HarnessIcon";
-import { Minus, Plus, Square, StickyNote, Undo2, X } from "../../../../chrome/icons";
+import { clockWords } from "@shared/etaWords";
+import { Modal, ModalBody } from "../../../../chrome/Modal";
+import { Minus, Plus, Square, StickyNote } from "../../../../chrome/icons";
 import { wrap } from "../../../../chrome/iconWrap";
-import { IconButton } from "../../../../chrome/TitleBar";
 import { Region } from "../../../../components/bones";
 import { Tip } from "../../../../components/tip";
-import { Button } from "../../../../components/ui/button";
+import { Avatar } from "../../../../components/ui/avatar";
+import { BusyLabel, Button } from "../../../../components/ui/button";
 import { loadToast } from "../../../../components/ui/toaster";
 import { ToggleGroup, ToggleGroupItem } from "../../../../components/ui/toggle-group";
 import { cn } from "../../../../lib/cn";
 import { registry } from "../../../../lib/connection";
-import { asHarness, useSessionMetas } from "../../../../lib/tcserver/store";
-import { modelVendor } from "../../../../lib/threads/agents";
+import { useSessionMetas } from "../../../../lib/tcserver/store";
 import { workErrorWords } from "../../../../lib/workErrorWords";
-import { BoardBones } from "./BoardBones";
-import { arrowPath, toEdges, toNodes, type ArrowEdge, type BoardNode, type BoxNode, type NoteNode, type Rect } from "./model";
+import { FailedHost, OpenFailed } from "../../../../work/canvas/FetchState";
+import { BoardBones, bodyClass } from "./BoardBones";
+import { BoardHeader, type ChatFold } from "./Header";
+import { ThreadMark } from "./marks";
+import { arrowPath, exit, fitOf, latestReads, recentThreads, SOMEONE, toEdges, toNodes, type ArrowEdge, type BoardNode, type BoxNode, type NoteNode, type Rect } from "./model";
+import type { BoardLayout, OpenBoard } from "./store";
 
 /**
  * A board (docs/agents/resources.md "Boards"): boxes, arrows and notes on a free canvas that he and a thread both
  * edit. Every change goes to the host as ops and the board comes back whole; a thread's change arrives as a push, and
- * what it touched carries the thread's name for a few seconds. Every word is drawn as React text, never as markup.
+ * what it touched carries the thread's mark and name for a few seconds. Every word is drawn as React text, never as
+ * markup.
  */
 
 const Pointer = wrap(Cursor01Icon, "Pointer");
@@ -65,31 +72,38 @@ type Acts = {
   editing: string | null;
   setEditing: (id: string | null) => void;
   edit: (ops: BoardOp[]) => Promise<BoardAnswer | null>;
-  working: Record<string, string>;
+  /** Item id → the thread at work on it. A Map: an id is never read off an object's prototype. */
+  working: ReadonlyMap<string, string>;
   from: string | null;
+  readOnly: boolean;
   metaOf: (id: string) => SessionMeta | undefined;
 };
 const BoardActs = createContext<Acts | null>(null);
 const useActs = (): Acts => useContext(BoardActs)!;
 
-export function Board({ environmentId, id, title, onClose }: { environmentId: string; id: string; title: string; onClose: () => void }) {
+type Props = { board: OpenBoard; layout: BoardLayout; narrow: boolean; chat: ChatFold | null; onClose: () => void };
+
+export function Board(props: Props) {
   return (
     <ReactFlowProvider>
-      <Canvas environmentId={environmentId} id={id} title={title} onClose={onClose} />
+      <Canvas {...props} />
     </ReactFlowProvider>
   );
 }
 
-function Canvas({ environmentId, id, title, onClose }: { environmentId: string; id: string; title: string; onClose: () => void }) {
+function Canvas({ board: open, layout, narrow, chat, onClose }: Props) {
+  const { environmentId, id } = open;
   const link = registry.linkOf(environmentId);
   const flow = useReactFlow<BoardNode, ArrowEdge>();
   const metas = useSessionMetas();
   const [board, setBoard] = useState<BoardData | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [readOnly, setReadOnly] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>("select");
   const [from, setFrom] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [working, setWorking] = useState<Record<string, string>>({});
+  const [working, setWorking] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [versions, setVersions] = useState(false);
   const [nodes, setNodes, onNodesChange] = useNodesState<BoardNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<ArrowEdge>([]);
   const rev = useRef(-1);
@@ -99,42 +113,56 @@ function Canvas({ environmentId, id, title, onClose }: { environmentId: string; 
     if (answer.board.rev >= rev.current) {
       rev.current = answer.board.rev;
       setBoard(answer.board);
+      setReadOnly(answer.readOnly || null);
       setNodes((prev) => toNodes(answer.board, prev));
       setEdges((prev) => toEdges(answer.board, prev));
     }
     if (answer.refused.length) void loadToast().then((toast) => toast(answer.refused.join(" ")));
     return answer;
   };
-  const load = () =>
-    link.request<BoardAnswer>("resources.board.open", { id }, { retry: false }).then(
-      (answer) => {
-        setError(null);
-        take(answer);
-      },
-      (err: unknown) => (rev.current < 0 ? setError(err) : said(err)),
-    );
   const said = (err: unknown): null => {
     void loadToast().then((toast) => toast.error(workErrorWords(err) || "The board did not change"));
     return null;
   };
+  // One read out at a time, however many pushes come while it is out (model.ts `latestReads`).
+  const [load] = useState(() =>
+    latestReads(() =>
+      registry
+        .linkOf(environmentId)
+        .request<BoardAnswer>("resources.board.open", { id }, { retry: false })
+        .then(
+          (answer) => {
+            setError(null);
+            take(answer);
+            return rev.current;
+          },
+          (err: unknown) => {
+            if (rev.current < 0) setError(err);
+            else said(err);
+            return null;
+          },
+        ),
+    ),
+  );
+  const reload = () => load(-Infinity);
   // A refused edit leaves what he dragged where he left it: the board as the host holds it puts it back.
   const edit = (ops: BoardOp[]) =>
-    link.request<BoardAnswer>("resources.board.edit", { id, ops }, { retry: false }).then(take, (err: unknown) => (void load(), said(err)));
-  const undo = () => void link.request<BoardAnswer>("resources.board.undo", { id }, { retry: false }).then(take, said);
+    readOnly ? Promise.resolve(null) : link.request<BoardAnswer>("resources.board.edit", { id, ops }, { retry: false }).then(take, (err: unknown) => (void reload(), said(err)));
+  const undo = () => void (readOnly || link.request<BoardAnswer>("resources.board.undo", { id }, { retry: false }).then(take, said));
 
-  const opened = useEffectEvent(() => void load());
+  const opened = useEffectEvent(() => void reload());
   const pushed = useEffectEvent((push: ServerPush) => {
     if (push.push !== "board-changed" || push.id !== id) return;
     if (push.by && push.changed.length) {
       const { by, changed } = push;
-      setWorking((w) => ({ ...w, ...Object.fromEntries(changed.map((each) => [each, by])) }));
+      setWorking((w) => new Map([...w, ...changed.map((each): [string, string] => [each, by])]));
       const timer = setTimeout(() => {
         timers.current.delete(timer);
-        setWorking((w) => Object.fromEntries(Object.entries(w).filter(([each, who]) => !(changed.includes(each) && who === by))));
+        setWorking((w) => new Map([...w].filter(([each, who]) => !(changed.includes(each) && who === by))));
       }, WORKING_MS);
       timers.current.add(timer);
     }
-    if (push.rev > rev.current) void load();
+    if (push.rev > rev.current) void load(push.rev);
   });
   useEffect(() => {
     opened();
@@ -146,7 +174,15 @@ function Canvas({ environmentId, id, title, onClose }: { environmentId: string; 
     };
   }, [environmentId, id]);
 
-  const acts: Acts = { editing, setEditing, edit, working, from, metaOf: (thread) => metas.find((m) => m.id === thread) };
+  // The pane changed shape (beside its thread, alone, narrow): the board fits it again.
+  const refit = useEffectEvent(() => {
+    if (rev.current >= 0) void flow.fitView({ ...fitOf(narrow), duration: 150 });
+  });
+  useEffect(() => {
+    if (layout !== "over") refit();
+  }, [layout, narrow]);
+
+  const acts: Acts = { editing, setEditing, edit, working, from, readOnly: !!readOnly, metaOf: (thread) => metas.find((m) => m.id === thread) };
 
   const place = (x: number, y: number) => {
     const at = flow.screenToFlowPosition({ x, y });
@@ -171,7 +207,7 @@ function Canvas({ environmentId, id, title, onClose }: { environmentId: string; 
     } else if (event.key === "Escape" && (tool !== "select" || from)) {
       event.preventDefault();
       pick("select");
-    } else if (!mod && !event.altKey) {
+    } else if (!mod && !event.altKey && !readOnly) {
       const hit = TOOLS.find((t) => t.key === event.key.toUpperCase());
       if (hit) pick(hit.tool);
     }
@@ -179,91 +215,90 @@ function Canvas({ environmentId, id, title, onClose }: { environmentId: string; 
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" onKeyDown={onKeyDown}>
-      <div className="@container/board flex h-12 shrink-0 items-center gap-2 border-b border-border ps-5 pe-2 @max-[640px]/board:ps-3">
-        <h1 className="min-w-0 flex-1 truncate text-[13px] font-medium">{board?.title ?? title}</h1>
-        <ToggleGroup value={[tool]} onValueChange={(next: unknown[]) => next[0] && pick(next[0] as Tool)} aria-label="Tool" size="sm" disabled={!board}>
-          {TOOLS.map(({ tool: each, label, key, Icon }) => (
-            <Tip key={each} label={label} shortcut={key}>
-              <ToggleGroupItem value={each} aria-label={label}>
-                <Icon aria-hidden />
-              </ToggleGroupItem>
-            </Tip>
-          ))}
-        </ToggleGroup>
-        <Zoom />
-        <Tip label="Undo your last change" shortcut="⌘Z">
-          <Button variant="ghost" size="icon-sm" aria-label="Undo" className="text-muted-foreground" disabled={!board} onClick={undo}>
-            <Undo2 aria-hidden />
-          </Button>
-        </Tip>
-        <IconButton label="Close board" onClick={onClose}>
-          <X />
-        </IconButton>
-      </div>
-      <BoardActs.Provider value={acts}>
-        <div className="relative min-h-0 flex-1">
-          {error ? (
-            <div className="flex size-full flex-col items-center justify-center gap-3">
-              <p className="text-[13px] text-muted-foreground">{workErrorWords(error) || "The board did not open."}</p>
-              <Button variant="secondary" size="sm" onClick={() => void load()}>
-                Try again
-              </Button>
-            </div>
-          ) : (
-            <Region loading={!board} label="Loading board" className="size-full" bones={<BoardBones />}>
-              <ReactFlow<BoardNode, ArrowEdge>
-                nodes={nodes}
-                edges={edges}
-                onNodesChange={onNodesChange}
-                onEdgesChange={onEdgesChange}
-                nodeTypes={NODE_TYPES}
-                edgeTypes={EDGE_TYPES}
-                nodesConnectable={false}
-                zoomOnDoubleClick={false}
-                deleteKeyCode={editing ? null : ["Backspace", "Delete"]}
-                fitView
-                fitViewOptions={FIT}
-                minZoom={0.2}
-                maxZoom={2}
-                proOptions={{ hideAttribution: true }}
-                className={cn(tool !== "select" && "[&_.react-flow__pane]:cursor-crosshair")}
-                style={FLOW_STYLE}
-                onPaneClick={(event) => {
-                  if (tool === "box" || tool === "note") place(event.clientX, event.clientY);
-                  else setFrom(null);
-                }}
-                onNodeClick={(_, node) => {
-                  if (tool !== "arrow") return;
-                  if (!from) return setFrom(node.id);
-                  if (from !== node.id) void edit([{ op: "connect", from, to: node.id }]);
-                  pick("select");
-                }}
-                onNodeDoubleClick={(_, node) => setEditing(node.id)}
-                onEdgeDoubleClick={(_, edge) => setEditing(edge.id)}
-                onNodeDragStop={(_, __, dragged) => {
-                  const ops = dragged.map((n): BoardOp => ({ op: "move", id: n.id, x: Math.round(n.position.x), y: Math.round(n.position.y) }));
-                  if (ops.length) void edit(ops);
-                }}
-                onBeforeDelete={async ({ nodes: gone, edges: cut }) => {
-                  const ids = new Set(gone.map((n) => n.id));
-                  // A box's own arrows go with it on the host; only arrows between boxes that stay are named.
-                  const ops = [...gone.map((n) => n.id), ...cut.filter((e) => !ids.has(e.source) && !ids.has(e.target)).map((e) => e.id)].map((each): BoardOp => ({ op: "remove", id: each }));
-                  if (ops.length) void edit(ops);
-                  return false;
-                }}
-              >
-                <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="color-mix(in oklab, var(--muted-foreground) 30%, transparent)" />
-              </ReactFlow>
-            </Region>
-          )}
+      <BoardHeader board={open} acts={{ undo, versions: () => setVersions(true), readOnly: !!readOnly }} chat={chat} onClose={onClose} />
+      <div className={bodyClass(layout)}>
+        <div className="@container/bar flex h-8 shrink-0 items-center gap-2 border-b border-border ps-3 pe-2">
+          <ToggleGroup value={[tool]} onValueChange={(next: unknown[]) => next[0] && pick(next[0] as Tool)} aria-label="Tool" size="sm" disabled={!board || !!readOnly}>
+            {TOOLS.map(({ tool: each, label, key, Icon }) => (
+              <Tip key={each} label={label} shortcut={key}>
+                <ToggleGroupItem value={each} aria-label={label}>
+                  <Icon aria-hidden />
+                  <span className="@max-[560px]/bar:hidden">{label}</span>
+                </ToggleGroupItem>
+              </Tip>
+            ))}
+          </ToggleGroup>
+          <div className="ms-auto flex shrink-0 items-center gap-3">
+            {board && <OnBoard board={board} working={working} metaOf={acts.metaOf} />}
+            <Zoom narrow={narrow} />
+          </div>
         </div>
-      </BoardActs.Provider>
+        {readOnly && <p className="shrink-0 border-b border-border px-3 py-1.5 text-xs leading-4 text-muted-foreground">{readOnly}</p>}
+        <BoardActs.Provider value={acts}>
+          <div className="relative min-h-0 flex-1">
+            {error ? (
+              <div className="flex size-full flex-col">
+                <FailedHost.Provider value={environmentId}>
+                  <OpenFailed kind="file" name="this board" why={error instanceof Error ? error.message : String(error)} onRetry={reload} />
+                </FailedHost.Provider>
+              </div>
+            ) : (
+              <Region loading={!board} label="Loading board" className="size-full" bones={<BoardBones />}>
+                <ReactFlow<BoardNode, ArrowEdge>
+                  nodes={nodes}
+                  edges={edges}
+                  onNodesChange={onNodesChange}
+                  onEdgesChange={onEdgesChange}
+                  nodeTypes={NODE_TYPES}
+                  edgeTypes={EDGE_TYPES}
+                  nodesConnectable={false}
+                  nodesDraggable={!readOnly}
+                  zoomOnDoubleClick={false}
+                  deleteKeyCode={editing || readOnly ? null : ["Backspace", "Delete"]}
+                  fitView
+                  fitViewOptions={fitOf(narrow)}
+                  minZoom={0.2}
+                  maxZoom={2}
+                  proOptions={{ hideAttribution: true }}
+                  className={cn(tool !== "select" && "[&_.react-flow__pane]:cursor-crosshair")}
+                  style={FLOW_STYLE}
+                  onPaneClick={(event) => {
+                    if (tool === "box" || tool === "note") place(event.clientX, event.clientY);
+                    else setFrom(null);
+                  }}
+                  onNodeClick={(_, node) => {
+                    if (tool !== "arrow") return;
+                    if (!from) return setFrom(node.id);
+                    if (from !== node.id) void edit([{ op: "connect", from, to: node.id }]);
+                    pick("select");
+                  }}
+                  onNodeDoubleClick={(_, node) => !readOnly && setEditing(node.id)}
+                  onEdgeDoubleClick={(_, edge) => !readOnly && setEditing(edge.id)}
+                  onNodeDragStop={(_, __, dragged) => {
+                    const ops = dragged.map((n): BoardOp => ({ op: "move", id: n.id, x: Math.round(n.position.x), y: Math.round(n.position.y) }));
+                    if (ops.length) void edit(ops);
+                  }}
+                  onBeforeDelete={async ({ nodes: gone, edges: cut }) => {
+                    const ids = new Set(gone.map((n) => n.id));
+                    // A box's own arrows go with it on the host; only arrows between boxes that stay are named.
+                    const ops = [...gone.map((n) => n.id), ...cut.filter((e) => !ids.has(e.source) && !ids.has(e.target)).map((e) => e.id)].map((each): BoardOp => ({ op: "remove", id: each }));
+                    if (ops.length) void edit(ops);
+                    return false;
+                  }}
+                >
+                  <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="color-mix(in oklab, var(--muted-foreground) 30%, transparent)" />
+                  {tool === "arrow" && from && <PendingArrow from={from} />}
+                </ReactFlow>
+              </Region>
+            )}
+          </div>
+        </BoardActs.Provider>
+      </div>
+      {versions && <Versions environmentId={environmentId} id={id} take={take} onClose={() => setVersions(false)} />}
     </div>
   );
 }
 
-/** xyflow reads a number here as pixels. A wide board on a narrow window opens readable, its middle in view. */
-const FIT = { padding: 48, minZoom: 0.6, maxZoom: 1 };
 const FLOW_STYLE = {
   "--xy-background-color": "transparent",
   "--xy-selection-background-color": "color-mix(in oklab, var(--ring) 8%, transparent)",
@@ -271,20 +306,46 @@ const FLOW_STYLE = {
   "--xy-resize-background-color": "var(--background)",
 } as CSSProperties;
 
-function Zoom() {
+/** Who is on the board: him, then the threads at work on it or that touched it within the hour. */
+function OnBoard({ board, working, metaOf }: { board: BoardData; working: ReadonlyMap<string, string>; metaOf: (id: string) => SessionMeta | undefined }) {
+  const threads = recentThreads(board, working, Date.now()).slice(0, 3);
+  return (
+    <div className="flex items-center [&>*+*]:-ms-1.5">
+      <Tip label="You">
+        <span className="inline-flex rounded-full ring-2 ring-background">
+          <Avatar name="You" size={20} />
+        </span>
+      </Tip>
+      {threads.map((thread) => {
+        const meta = metaOf(thread);
+        return (
+          <Tip key={thread} label={meta?.title || "A thread"}>
+            <span className="inline-flex rounded-full ring-2 ring-background">
+              <Avatar name={meta?.title || "A thread"} size={20}>
+                {meta ? <ThreadMark provider={meta.provider} model={meta.model ?? ""} /> : null}
+              </Avatar>
+            </span>
+          </Tip>
+        );
+      })}
+    </div>
+  );
+}
+
+function Zoom({ narrow }: { narrow: boolean }) {
   const flow = useReactFlow();
   const { zoom } = useViewport();
   return (
-    <div className="flex items-center @max-[640px]/board:hidden">
+    <div className="flex items-center">
       <Tip label="Zoom out">
         <Button variant="ghost" size="icon-sm" aria-label="Zoom out" className="text-muted-foreground" onClick={() => void flow.zoomOut({ duration: 150 })}>
           <Minus aria-hidden />
         </Button>
       </Tip>
       <Tip label="Fit the board">
-        <button type="button" className="h-7 w-11 rounded-md text-center text-xs text-muted-foreground tabular-nums hover:bg-accent hover:text-accent-foreground" onClick={() => void flow.fitView({ ...FIT, duration: 150 })}>
+        <Button variant="ghost" size="sm" className="w-12 px-0 text-xs text-muted-foreground tabular-nums" onClick={() => void flow.fitView({ ...fitOf(narrow), duration: 150 })}>
           {Math.round(zoom * 100)}%
-        </button>
+        </Button>
       </Tip>
       <Tip label="Zoom in">
         <Button variant="ghost" size="icon-sm" aria-label="Zoom in" className="text-muted-foreground" onClick={() => void flow.zoomIn({ duration: 150 })}>
@@ -292,6 +353,29 @@ function Zoom() {
         </Button>
       </Tip>
     </div>
+  );
+}
+
+/** While the arrow tool waits for its second end: a dashed line from the chosen box to the pointer. */
+function PendingArrow({ from }: { from: string }) {
+  const flow = useReactFlow();
+  const dom = useStore((s) => s.domNode);
+  const a = useInternalNode<BoardNode>(from);
+  const [to, setTo] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!dom) return;
+    const move = (event: PointerEvent) => setTo(flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+    dom.addEventListener("pointermove", move);
+    return () => dom.removeEventListener("pointermove", move);
+  }, [dom, flow]);
+  if (!a || !to) return null;
+  const start = exit(rectOf(a), to);
+  return (
+    <ViewportPortal>
+      <svg aria-hidden className="pointer-events-none absolute top-0 left-0 overflow-visible" width={1} height={1}>
+        <path d={`M ${start.x} ${start.y} L ${to.x} ${to.y}`} fill="none" stroke="var(--muted-foreground)" strokeWidth={1.25} strokeDasharray="5 4" />
+      </svg>
+    </ViewportPortal>
   );
 }
 
@@ -306,26 +390,50 @@ function Ends() {
   );
 }
 
-/** Whose change this was, over the item for a few seconds after a thread made it. */
-function Working({ by }: { by: string }) {
-  const meta = useActs().metaOf(by);
-  const harness = meta ? (modelVendor(meta.provider, meta.model) ?? asHarness(meta.provider)) : null;
+/** The thread at work on an item, kept through the mark's fade out: who to draw, and the call that lets it go. */
+function useLinger(by: string | undefined): [string | undefined, () => void] {
+  const [last, setLast] = useState(by);
+  if (by && by !== last) setLast(by);
+  return [last, () => !by && setLast(undefined)];
+}
+
+function WorkingMark({ by }: { by: string | undefined }) {
+  const [who, gone] = useLinger(by);
+  return who ? <Working who={who} on={!!by} onGone={gone} /> : null;
+}
+
+/**
+ * Whose change this was, over the item for a few seconds after a thread made it: the thread's mark and title, faded
+ * in and out over 150 ms, opacity alone.
+ */
+function Working({ who, on, onGone }: { who: string; on: boolean; onGone: () => void }) {
+  const meta = useActs().metaOf(who);
   return (
-    <span className="pointer-events-none absolute -top-7 -left-1 flex max-w-60 items-center gap-1.5 rounded-sm bg-background px-1 text-xs whitespace-nowrap text-muted-foreground">
-      {harness && <HarnessIcon harness={harness} className="size-3 shrink-0" />}
-      <span className="truncate">{meta?.title || "A thread"}</span>
+    <span
+      data-on={on ? "" : undefined}
+      onTransitionEnd={onGone}
+      className="pointer-events-none absolute -top-7 -left-1 flex max-w-60 items-center gap-1.5 rounded-sm bg-background px-1 text-xs whitespace-nowrap text-muted-foreground opacity-0 transition-opacity duration-150 ease-out data-on:opacity-100 data-on:starting:opacity-0"
+    >
+      {meta && <ThreadMark provider={meta.provider} model={meta.model ?? ""} />}
+      <span className="truncate">{nameOf(who, meta)}</span>
     </span>
   );
 }
+
+/** Who wrote an item, in words: "You" for him (""), "Someone" for a writer no window can name ("~"), else the thread's title. */
+const nameOf = (by: string, meta: SessionMeta | undefined): string => (by === "" ? "You" : by === SOMEONE ? "Someone" : meta?.title || "A thread");
+
+/** A chosen first end is drawn dashed: it is not a selection, and reads as waiting for its other end. */
+const ringOf = (selected: boolean, first: boolean, rest: string) => (first ? "border-dashed border-ring" : selected ? "border-ring" : rest);
 
 function BoxCard({ id, data, selected }: NodeProps<BoxNode>) {
   const acts = useActs();
   const box = data.item;
   const editing = acts.editing === id;
   return (
-    <div className={cn("relative flex size-full flex-col justify-center rounded-md border bg-card px-3 text-card-foreground shadow-xs", selected || acts.from === id ? "border-ring" : "border-border")}>
+    <div className={cn("relative flex size-full flex-col justify-center overflow-hidden rounded-md border bg-card px-3 text-card-foreground shadow-xs", ringOf(!!selected, acts.from === id, "border-border"))}>
       <NodeResizer
-        isVisible={!!selected && !editing}
+        isVisible={!!selected && !editing && !acts.readOnly}
         minWidth={80}
         minHeight={40}
         color="var(--ring)"
@@ -333,7 +441,7 @@ function BoxCard({ id, data, selected }: NodeProps<BoxNode>) {
         onResizeEnd={(_, p) => void acts.edit([{ op: "move", id, x: Math.round(p.x), y: Math.round(p.y) }, { op: "size", id, w: Math.round(p.width), h: Math.round(p.height) }])}
       />
       <Ends />
-      {acts.working[id] && <Working by={acts.working[id]} />}
+      <WorkingMark by={acts.working.get(id)} />
       {editing ? (
         <Editor
           id={id}
@@ -344,7 +452,9 @@ function BoxCard({ id, data, selected }: NodeProps<BoxNode>) {
         />
       ) : (
         <>
-          <span className={cn("truncate text-[13px] font-medium", !box.name && "text-muted-foreground")}>{box.name || "Untitled"}</span>
+          <span title={box.name || undefined} className={cn("line-clamp-2 text-[13px] leading-[18px] font-medium break-words", !box.name && "text-muted-foreground")}>
+            {box.name || "Untitled"}
+          </span>
           {box.line && <span className="truncate text-xs text-muted-foreground">{box.line}</span>}
         </>
       )}
@@ -356,18 +466,23 @@ function NoteCard({ id, data, selected }: NodeProps<NoteNode>) {
   const acts = useActs();
   const note = data.item;
   const editing = acts.editing === id;
-  const author = note.by ? acts.metaOf(note.by)?.title || "A thread" : "You";
+  const meta = note.by && note.by !== SOMEONE ? acts.metaOf(note.by) : undefined;
+  const at = acts.working.get(id);
   return (
-    <div className={cn("relative flex min-h-16 w-full flex-col gap-1.5 rounded-md border bg-muted px-3 py-2.5", selected || acts.from === id ? "border-ring" : "border-transparent")}>
-      <NodeResizer isVisible={!!selected && !editing} minWidth={120} minHeight={40} color="var(--ring)" handleClassName="size-2! rounded-[2px]!" onResizeEnd={(_, p) => void acts.edit([{ op: "move", id, x: Math.round(p.x), y: Math.round(p.y) }, { op: "size", id, w: Math.round(p.width) }])} />
+    <div className={cn("relative flex min-h-16 w-full flex-col gap-1.5 rounded-md border bg-muted px-3 py-2.5", ringOf(!!selected, acts.from === id, "border-transparent"))}>
+      <NodeResizer isVisible={!!selected && !editing && !acts.readOnly} minWidth={120} minHeight={40} color="var(--ring)" handleClassName="size-2! rounded-[2px]!" onResizeEnd={(_, p) => void acts.edit([{ op: "move", id, x: Math.round(p.x), y: Math.round(p.y) }, { op: "size", id, w: Math.round(p.width) }])} />
       <Ends />
-      {acts.working[id] && <Working by={acts.working[id]} />}
+      {/* A thread's own note already says whose it is: no mark over it says it again. */}
+      <WorkingMark by={at && at !== note.by ? at : undefined} />
       {editing ? (
         <Editor id={id} fields={[{ key: "text", value: note.text, placeholder: "Write a note", long: true }]} />
       ) : (
         <p className={cn("text-[13px] break-words whitespace-pre-wrap", !note.text && "text-muted-foreground")}>{note.text || "Empty note"}</p>
       )}
-      <span className="truncate text-xs text-muted-foreground">{author}</span>
+      <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+        {meta && <ThreadMark provider={meta.provider} model={meta.model ?? ""} />}
+        <span className="truncate">{nameOf(note.by, meta)}</span>
+      </span>
     </div>
   );
 }
@@ -376,6 +491,7 @@ function ArrowLine({ id, source, target, data, selected }: EdgeProps<ArrowEdge>)
   const acts = useActs();
   const a = useInternalNode<BoardNode>(source);
   const b = useInternalNode<BoardNode>(target);
+  const [who, gone] = useLinger(acts.working.get(id));
   if (!a || !b || !data) return null;
   const { line, head, mid } = arrowPath(rectOf(a), rectOf(b));
   const arrow = data.item;
@@ -386,10 +502,10 @@ function ArrowLine({ id, source, target, data, selected }: EdgeProps<ArrowEdge>)
       <path d={line} fill="none" stroke="transparent" strokeWidth={16} className="react-flow__edge-interaction" />
       <path d={line} fill="none" stroke={ink} strokeWidth={1.25} strokeDasharray={arrow.dashed ? "5 4" : undefined} />
       <path d={head} fill={ink} />
-      {(arrow.label || editing || acts.working[id]) && (
+      {(arrow.label || editing || who) && (
         <EdgeLabelRenderer>
           <div className="nodrag nopan absolute" style={{ transform: `translate(-50%, -50%) translate(${mid.x}px, ${mid.y}px)`, pointerEvents: "all" }}>
-            {acts.working[id] && <Working by={acts.working[id]} />}
+            {who && <Working who={who} on={!!acts.working.get(id)} onGone={gone} />}
             {editing ? (
               <Editor id={id} fields={[{ key: "label", value: arrow.label ?? "", placeholder: "Label" }]} />
             ) : (
@@ -456,6 +572,72 @@ function Editor({ id, fields }: { id: string; fields: Field[] }) {
   );
 }
 
+/** "Restore an earlier version…": the board as it stood before each thread's save, newest first, each with Restore. */
+function Versions({ environmentId, id, take, onClose }: { environmentId: string; id: string; take: (answer: BoardAnswer) => BoardAnswer; onClose: () => void }) {
+  const [list, setList] = useState<BoardVersion[] | null>(null);
+  const [why, setWhy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    registry
+      .linkOf(environmentId)
+      .request<{ versions: BoardVersion[] }>("resources.board.versions", { id }, { retry: false })
+      .then(
+        (answer) => alive && setList(answer.versions),
+        (err: unknown) => alive && setWhy(workErrorWords(err) || "The earlier versions did not load."),
+      );
+    return () => {
+      alive = false;
+    };
+  }, [environmentId, id]);
+  const restore = async (n: number) => {
+    setBusy(n);
+    try {
+      take(await registry.linkOf(environmentId).request<BoardAnswer>("resources.board.restore", { id, n }, { retry: false }));
+      onClose();
+    } catch (err) {
+      void loadToast().then((toast) => toast.error(workErrorWords(err) || "The board was not restored"));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const now = Date.now();
+  return (
+    <Modal title="Restore an earlier version" onClose={onClose} busy={busy !== null}>
+      <ModalBody className="gap-1">
+        {why ? (
+          <p className="text-sm text-muted-foreground">{why}</p>
+        ) : (
+          <Region loading={!list} label="Loading versions" bones={<VersionRow title="Before a thread's change" when="11:05 AM" />}>
+            {list?.length ? (
+              list.map((v) => (
+                <VersionRow key={v.n} title={`Before ${v.byTitle}'s change`} when={clockWords(v.at, now)}>
+                  <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => void restore(v.n)}>
+                    <BusyLabel busy={busy === v.n} label="Restore" />
+                  </Button>
+                </VersionRow>
+              ))
+            ) : (
+              <p className="text-sm text-muted-foreground">No thread has changed this board yet.</p>
+            )}
+          </Region>
+        )}
+      </ModalBody>
+    </Modal>
+  );
+}
+
+function VersionRow({ title, when, children }: { title: string; when: string; children?: ReactNode }) {
+  return (
+    <div className="flex min-h-11 items-center gap-3">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-sm leading-5">{title}</span>
+        <span className="text-xs leading-4 text-muted-foreground tabular-nums">{when}</span>
+      </div>
+      {children}
+    </div>
+  );
+}
+
 const NODE_TYPES = { box: BoxCard, note: NoteCard };
 const EDGE_TYPES = { arrow: ArrowLine };
-

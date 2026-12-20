@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { emptyBoard, type Board } from "@shared/board";
-import { arrowPath, exit, NOTE_WIDTH, toEdges, toNodes, type ArrowEdge, type BoardNode } from "./model";
+import { arrowPath, exit, fitOf, latestReads, NOTE_WIDTH, RECENT_MS, recentThreads, toEdges, toNodes, type ArrowEdge, type BoardNode } from "./model";
 
 const board: Board = {
   ...emptyBoard("Launch plan"),
@@ -58,5 +58,79 @@ describe("where an arrow meets its ends", () => {
     expect(arrowPath(r, { x: 40, y: 200, w: 100, h: 40 }).line).toBe("M 70 40 L 70 188");
     // Boxes that face neither way run centre to centre.
     expect(arrowPath(r, { x: 300, y: 300, w: 100, h: 40 }).line).toMatch(/^M 70 40 L /);
+  });
+});
+
+describe("the board's reads", () => {
+  /** A read that waits for the test to answer it with the rev the window then holds. */
+  function reads() {
+    const answers: ((rev: number | null) => void)[] = [];
+    const read = vi.fn(() => new Promise<number | null>((done) => answers.push(done)));
+    return { read, answer: async (rev: number | null) => (answers.shift()!(rev), await Promise.resolve(), await Promise.resolve()) };
+  }
+
+  it("keeps one read out however many pushes come, and reads once more only for a newer rev", async () => {
+    const { read, answer } = reads();
+    const want = latestReads(read);
+    void want(-Infinity);
+    void want(3);
+    void want(5);
+    void want(4);
+    expect(read).toHaveBeenCalledTimes(1);
+    // The first read came back at rev 2: rev 5 was named meanwhile, so one more read, and only one.
+    await answer(2);
+    expect(read).toHaveBeenCalledTimes(2);
+    await answer(5);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads no more when the read that was out already holds the newest rev, or failed", async () => {
+    const { read, answer } = reads();
+    const want = latestReads(read);
+    void want(-Infinity);
+    void want(6);
+    await answer(6);
+    expect(read).toHaveBeenCalledTimes(1);
+    void want(9);
+    void want(10);
+    await answer(null);
+    expect(read).toHaveBeenCalledTimes(2);
+    // Idle again: the next push reads at once.
+    void want(11);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("who is on the board", () => {
+  const now = 10 * RECENT_MS;
+  const on: Board = {
+    ...board,
+    boxes: [
+      { id: "a", x: 0, y: 0, w: 1, h: 1, name: "", by: "old", at: now - RECENT_MS - 1 },
+      { id: "b", x: 0, y: 0, w: 1, h: 1, name: "", by: "t1", at: now - 100 },
+      { id: "c", x: 0, y: 0, w: 1, h: 1, name: "", by: "", at: now },
+    ],
+    arrows: [{ id: "r", from: "b", to: "c", by: "t2", at: now - 10 }],
+    notes: [],
+  };
+
+  it("names the threads at work now first, then those that touched it within the hour, newest first, never him", () => {
+    expect(recentThreads(on, new Map(), now)).toEqual(["t2", "t1"]);
+    expect(recentThreads(on, new Map([["b", "t9"]]), now)).toEqual(["t9", "t2", "t1"]);
+  });
+
+  it("leaves out a writer no window can name", () => {
+    expect(recentThreads({ ...on, notes: [{ id: "n", x: 0, y: 0, text: "", by: "~", at: now }] }, new Map([["c", "~"]]), now)).toEqual(["t2", "t1"]);
+  });
+
+  it("reads ids as keys, never off an object's prototype", () => {
+    expect(recentThreads({ ...on, boxes: [], arrows: [] }, new Map([["constructor", "t3"]]), now)).toEqual(["t3"]);
+  });
+});
+
+describe("how the board fits", () => {
+  it("never fits a narrow pane under 75%", () => {
+    expect(fitOf(true).minZoom).toBe(0.75);
+    expect(fitOf(false).minZoom).toBe(0.6);
   });
 });
