@@ -1,6 +1,9 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { beforeHere } from './playbook/facts'
 import { FACT_IDS } from '@shared/playbook/facts'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { withRepoInstructions } from './drivers/claude'
+import { setOneKindSource } from './work/oneKind'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -167,6 +170,23 @@ beforeAll(async () => {
   const browserListed = browserTools(impl, () => null, host).map((t) => ({ name: t.name, description: t.description, inputSchema: z.toJSONSchema(z.object(t.inputSchema as z.ZodRawShape)) }))
   measured.set('browser.tools', bytes(JSON.stringify(browserListed)))
   void browserHooks
+
+  // One kind of thread: a project thread of the kind carries its repo's instruction files and their headings, nothing
+  // else; with none in its checkout, nothing at all.
+  {
+    const repo = mkdtempSync(join(tmpdir(), 'tc-budget-kind-'))
+    const row = { id: 'kind', cwd: repo, scope: 'code' as const, linkFrom: { host: 'h', workspaceId: 'j', by: 'thread', projectSector: 'cosmic' } }
+    const appended = (): number => bytes((withRepoInstructions({}, row).systemPrompt as { append?: string } | undefined)?.append ?? '')
+    setOneKindSource((id) => id === 'kind')
+    expect(appended()).toBe(0)
+    const file = 'Run the tests.'
+    writeFileSync(join(repo, 'CLAUDE.md'), file)
+    mkdirSync(join(repo, '.claude'))
+    writeFileSync(join(repo, '.claude', 'CLAUDE.md'), file)
+    measured.set('oneKind.standing', appended() - 2 * bytes(file))
+    setOneKindSource(() => false)
+    rmSync(repo, { recursive: true, force: true })
+  }
 
   // Every list the bridge ships (listedTools' flags), each part the widest of its variants: Work and marked threads list less.
   // `ask`: agy's threads list ask_user_question too (apptools.ts asksThroughBridge).
