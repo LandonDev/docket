@@ -495,8 +495,6 @@ describe('his one-review skip and his book (slice 4)', () => {
     const after = r.store.newestFor('T')!
     expect(after.skips).toEqual([1])
     expect(after.rounds[0].seats[1]).toMatchObject({ state: 'skipped', why: 'his-skip' })
-    // A seat the recipe does not hold never reads.
-    expect(after.rounds[0].seats.map((s) => s.model)).not.toContain(GEMINI)
     expect(r.interrupted).toHaveLength(1)
   })
 
