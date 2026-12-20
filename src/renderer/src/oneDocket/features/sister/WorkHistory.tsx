@@ -159,7 +159,7 @@ export const StepRow = memo(
         object={s.name}
         title={s.name}
         label={`${verb} ${s.name}`}
-        tally={s.kind === "find" && s.found !== null ? foundWords(s.found) : undefined}
+        tally={s.kind === "find" && s.found !== null && s.endedAt !== null ? foundWords(s.found) : undefined}
         onObject={thread ? () => workOpenPort.get()?.(thread.id) : undefined}
         objectLabel={thread ? `Open ${s.name}` : undefined}
       />

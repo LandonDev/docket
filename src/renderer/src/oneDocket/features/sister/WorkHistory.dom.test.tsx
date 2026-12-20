@@ -113,6 +113,14 @@ it("waits to start in words alone, and counts the reads that fell off the front"
   expect(line()!.textContent).toBe("Working for 14s · 51 reads");
 });
 
+it("a search tells how many threads it found once it has ended, not while it runs", () => {
+  const find = (over: Partial<SisterStep>) => step("f", { kind: "find", name: "“needs you”", found: 3, ...over });
+  const { rerender } = render(view(ex({ steps: [find({ endedAt: null })] })));
+  expect(rows()[0]!.textContent).not.toContain("3 threads");
+  rerender(view(ex({ steps: [find({})] })));
+  expect(rows()[0]!.textContent).toContain("in 3 threads");
+});
+
 it("an older host's one read stands as the live row", () => {
   render(view(ex({ reading: { name: "the board", since: AT } })));
   expect(rows().map((r) => r.querySelector(".sr-only")!.textContent)).toEqual(["Reading the board"]);

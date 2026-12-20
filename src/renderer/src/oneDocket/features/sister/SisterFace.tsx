@@ -24,8 +24,8 @@ import { endTell, tellMaster, tellWaiting } from "./tell";
 /**
  * The master's sister, her living page (docs/agents/sister.md "The living page"): one page that grows, each of his
  * questions a heading with her answer under it in the form that fits (words, a table, a page of the app's parts),
- * what she read under each, one line while she reads, and her own field docked at the foot with "Answers only" and
- * her model. Today's newest three answers stand open, older ones fold to a line, an earlier day to one row; the
+ * each read of hers kept as a row while she works and folded to one line when she ends (WorkHistory.tsx), and her
+ * own field docked at the foot with "Answers only" and her model. Today's newest three answers stand open, older ones fold to a line, an earlier day to one row; the
  * questions are a list beside the page on a wide pane and behind "On this page" on a narrow one. She starts and
  * changes nothing; Tell the master drafts an instruction in the master's field for him to send. Her words draw no
  * link out of the app: only a thread's link is a link (`LinksOutContext` off, and `sisterMarkdown` before it).
@@ -290,23 +290,24 @@ export function Loaded({
         ) : (
           <div className={cn("mx-auto flex max-w-[768px] items-start gap-8", count > 1 && "@min-[1056px]/sister:max-w-[1032px]")}>
             <div className="flex min-w-0 max-w-[768px] flex-1 flex-col pt-3 pb-6">
-              {/* The head holds Start over while she is not answering, and On this page where the list is not beside
-                  the page: never an empty row. */}
-              <div className={cn("-mx-2 h-6 items-center justify-between gap-2", !busy ? "flex" : count > 1 ? "hidden @max-[1055px]/sister:flex" : "hidden")}>
+              {/* The head holds On this page where the list is not beside the page, and Start over: kept in its
+                  place while she answers, unseen, so the page never drops when she ends. */}
+              <div className="-mx-2 flex h-6 items-center justify-between gap-2">
                 {count > 1 ? <OnThisPage groups={groups} count={count} active={active} onJump={(id) => jumpTo(id, true)} /> : <span />}
-                {busy ? null : (
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    disabled={startingOver}
-                    onClick={() => {
-                      setStartingOver(true);
-                      startOver(environmentId, masterId, () => onStartedOver?.(), () => setStartingOver(false));
-                    }}
-                  >
-                    <BusyLabel busy={startingOver} label="Start over" align="end" />
-                  </Button>
-                )}
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className={busy ? "invisible" : undefined}
+                  aria-hidden={busy || undefined}
+                  inert={busy}
+                  disabled={startingOver}
+                  onClick={() => {
+                    setStartingOver(true);
+                    startOver(environmentId, masterId, () => onStartedOver?.(), () => setStartingOver(false));
+                  }}
+                >
+                  <BusyLabel busy={startingOver} label="Start over" align="end" />
+                </Button>
               </div>
               {view.more && onEarlier ? (
                 <div className="-mx-2 mt-2 flex">

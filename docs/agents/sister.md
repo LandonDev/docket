@@ -113,8 +113,8 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
 **The living page** (look B of `.temp-code/reports/r7-sister-answers-looks.md`): one page that grows, oldest first.
 
 - Each question a heading (`h3`, 15/22 semibold) with its time on the right edge; her answer under it in the 768px
-  column; under that "From" and each thing she read by a tool (a thread, with its type's glyph, opens on press), or
-  "Looked in" and what would settle it; then Tell the master. An answer from the `<batch-now>` lead alone has no From.
+  column. Between the two, her working history (WorkHistory.tsx); after her words, when she could not know, one muted
+  line "Would settle it: …"; then Tell the master. No foot lists where she looked.
 - By day (living.ts): today's newest three answers stand open; today's older ones fold to two lines (his question with
   its time, her answer in one line, `leadOf`), a press opens one and Fold closes it again; an earlier day is one row
   ("Yesterday", "6 answers") until he opens it. His opens and folds are kept per window and master (`keepFolds`).
@@ -132,8 +132,18 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
   capped at 360px with a faded cut edge; Open page shows it whole in a dialog. While it streams: "Drawing the page".
   No pictures until S3 gives her a picture read. When the house kit lands it binds its drawing of the same parts
   (`pageKitPort.set`). Her prompt names the forms (sister/prompt.ts).
-- While she reads: one line, the working mark, "Reading" and what (the live region), and the seconds (hidden from a
-  screen reader). Send turns into Stop.
+- **Her working history**: each read a row of the transcript's own (`ActionLine`, the kind's glyph or a thread's
+  type), in order, kept: the host folds a step per tool call (`SisterExchange.steps`, the newest `SISTER_STEPS_MAX`
+  with `stepsBefore` counting the rest) and settles it in place on its result, so a push redraws one row (`StepRow`
+  is memoed by value). The running read wears the spinner and a present verb ("Reading"), a settled one the past
+  ("Read", "Searched … in 3 threads"), a failed one "Could not read". Over the rows one line, "Working for 14s · 5
+  reads", that shimmers only while no read runs (one moving mark at a time); her words stream under the rows. An
+  older host's single `reading` shows as one live row. Queued: "Waiting to start" alone. Send turns into Stop.
+- When she ends, the rows hold `FOLD_HOLD_MS` and fold to that line in the past ("Worked for 14s · 5 reads"), a
+  press opens them again; a failed exchange keeps them open over its failure. Motion: a row lands with
+  `.step-land` (fade and 4px rise, staggered only in a burst), the verb morphs as it settles, the fold rides
+  `.collapsible-auto` and the table's height glides on the layout spring; nothing he reads moves (the page holds
+  its foot, the browser anchors the rest). Reduced motion keeps the fades and drops every move.
 - Her field docked at the foot: Enter asks, Shift+Enter breaks the line. A question asked while
   she answers waits above the field as **Next** (with a way to drop it) and goes when she is done; the host refuses a
   second question into her live turn (`SISTER_BUSY`), and a question it refuses that way waits as Next too and goes
