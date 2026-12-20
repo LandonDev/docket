@@ -121,6 +121,10 @@ export type SessionActions = {
   /** The right panel's file tree moved or deleted a path: open tabs follow it. */
   onFileMoved?: (from: string, to: string) => void;
   onFileDeleted?: (path: string) => void;
+  /** What Send does with this text beyond sending (One Docket's "just go"); absent or null for a plain send. */
+  sendWords?: (sessionId: string, text: string) => string | null;
+  /** Sends that still wait for the host's answer, by thread: the Send button turns busy. */
+  sendBusy?: { subscribe: (listener: () => void) => () => void; has: (sessionId: string) => boolean };
 };
 
 export const SessionActionsContext = createContext<SessionActions | null>(null);
@@ -222,6 +226,12 @@ export const ThreadComposer = memo(function ThreadComposer({
       />
     ) : null;
   const bound = useMemo(() => boundTo(actions, id), [actions, id]);
+  const sendWords = useMemo(() => (actions.sendWords ? (text: string) => actions.sendWords!(id, text) : undefined), [actions, id]);
+  const busySource = actions.sendBusy;
+  const sendBusy = useSyncExternalStore(
+    useCallback((listener: () => void) => busySource?.subscribe(listener) ?? (() => {}), [busySource]),
+    () => busySource?.has(id) ?? false,
+  );
   const submit = (text: string, attachments: Attachment[], intent: ComposerIntent, extra?: ComposerExtra) => {
     const taken = actions.onSubmit(id, text, attachments, { ...(newPass ? { newPass: true } : {}), intent, ...(extra?.alsoTo?.length ? { alsoTo: extra.alsoTo } : {}) });
     if (taken === false || typeof taken === "string") return taken;
@@ -229,6 +239,8 @@ export const ThreadComposer = memo(function ThreadComposer({
   };
   return (
     <Composer
+      sendWords={sendWords}
+      sendBusy={sendBusy}
       enabled={visible}
       blocked={block.text}
       // The connection line over the box says why once; the field keeps its own words.

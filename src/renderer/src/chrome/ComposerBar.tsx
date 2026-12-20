@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/lazy-menus";
 import { Kbd } from "../components/ui/kbd";
+import { Spinner } from "../components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { compactFirstHint, composerActionHint, composerActionLabel, type ComposerIntent } from "../lib/composerAction";
 import { SwapIcon } from "../motion/IconSwap";
@@ -195,11 +196,17 @@ export function SendButton({
   disabled,
   compactable = false,
   command = false,
+  words = null,
+  busy = false,
   onSubmit,
   onPause,
 }: {
   intent: ComposerIntent;
   disabled: boolean;
+  /** What this send does beyond sending, as the button's name and tip ("Send and start the plan"); null for the intent's own. */
+  words?: string | null;
+  /** The send waits for the host's answer: a spinner in the glyph's place. */
+  busy?: boolean;
   /** The thread can compact: the tooltip names ⌥⏎ (Compact, then send). */
   compactable?: boolean;
   /** The box holds /compact: both Enters queue it, so no other key is named. */
@@ -212,7 +219,7 @@ export function SendButton({
   // keys each glyph apart, so four intents swap the same way two would.
   const [side, setSide] = useState({ intent, swapped: false });
   if (side.intent !== intent) setSide({ intent, swapped: !side.swapped });
-  const label = composerActionLabel(intent);
+  const label = words ?? composerActionLabel(intent);
   const hints = [command ? undefined : composerActionHint(intent), !command && intent !== "pause" && compactable ? compactFirstHint() : undefined].filter(
     (h): h is { keys: string; verb: string } => !!h,
   );
@@ -230,6 +237,7 @@ export function SendButton({
             size="icon-sm"
             rounded
             aria-label={label}
+            aria-busy={busy || undefined}
             data-intent={intent}
             disabled={disabled}
             onClick={onClick}
@@ -239,7 +247,7 @@ export function SendButton({
       >
         {/* The clip for the swap sits inside, so the raise's shadow is not clipped. */}
         <span className="flex size-full items-center justify-center overflow-hidden rounded-[inherit]">
-          <SwapIcon swapped={side.swapped} from={glyph} to={glyph} />
+          {busy ? <Spinner className="size-3.5" /> : <SwapIcon swapped={side.swapped} from={glyph} to={glyph} />}
         </span>
       </TooltipTrigger>
       <TooltipContent className="flex-col items-start gap-0.5">

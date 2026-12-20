@@ -31,6 +31,20 @@ export type PlanStore = {
   may: boolean;
 };
 
+/**
+ * The plan this window shows for each master, as last read: the rev he saw and whether something waits for his Start.
+ * One Docket's "just go" sends this rev with the go, so the go starts the plan on his screen and nothing the master
+ * changed after it (oneDocket/features/justGo.tsx).
+ */
+const shown = new Map<string, { rev: number; waits: boolean }>();
+export const shownPlan = (masterId: string): { rev: number; waits: boolean } | null => shown.get(masterId) ?? null;
+
+/** Ask the card of a master to read its plan again (a go the host refused as moved). */
+const rereads = new Map<string, Set<() => void>>();
+export function rereadPlan(masterId: string): void {
+  for (const read of rereads.get(masterId) ?? []) read();
+}
+
 /** The words a moved plan leaves in the card: the plan he sees now is not the one he pressed on. */
 export const MOVED_WORDS = "The plan changed while you looked. Check it and press again.";
 
@@ -57,11 +71,13 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
   const may = useMayPress(environmentId);
 
   const take = useCallback((next: PlanAnswer) => {
+    if (next.plan) shown.set(masterId, { rev: next.plan.rev, waits: (next.view?.toApprove ?? 0) > 0 });
+    else shown.delete(masterId);
     rev.current = next.plan?.rev ?? null;
     seq.current = next.plan?.seq ?? null;
     setAnswer({ plan: next.plan ?? null, view: next.view ?? null, warnings: next.warnings, finish: next.finish });
     setRead("ready");
-  }, []);
+  }, [masterId]);
 
   useEffect(() => {
     let alive = true;
@@ -86,6 +102,10 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
       );
     ask.current = get;
     void get();
+    const readers = rereads.get(masterId) ?? new Set<() => void>();
+    const reread = () => void get();
+    readers.add(reread);
+    rereads.set(masterId, readers);
     const offOpen = link.onOpen(() => void get());
     const offPush = link.onPush((push) => {
       const moved = alive ? planPush(push, masterId) : null;
@@ -94,6 +114,7 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
     });
     return () => {
       alive = false;
+      readers.delete(reread);
       offOpen();
       offPush();
     };
