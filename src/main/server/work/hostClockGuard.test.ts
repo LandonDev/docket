@@ -19,6 +19,7 @@ const allowed: { file: string; call: RegExp; reason: string }[] = [
   { file: 'google/grid.ts', call: /^GOOGLE_MAX_CELLS\.toLocaleString\('en-US'\)$/, reason: 'Google cell limit' },
   { file: 'office/excel.ts', call: /^EXCEL_MAX_CELLS\.toLocaleString\('en-US'\)$/, reason: 'Excel read cell limit' },
   { file: 'office/tools.ts', call: /^EXCEL_MAX_CELLS\.toLocaleString\('en-US'\)$/, reason: 'Excel read and write cell limits' },
+  { file: 'resources/runFacts.ts', call: /^RUN_TIMELINE_MAX\.toLocaleString\('en-US'\)$/, reason: 'Run record timeline limit' },
   { file: 'sheets/compose.ts', call: /^FORMAT_MAX_CELLS\.toLocaleString\('en'\)$/, reason: 'Format cell limit' },
   { file: 'sheets/excelWaits.ts', call: /^n\.toLocaleString\('en-US'\)$/, reason: 'Count of unsupported changes' },
   { file: 'sheets/host/guest.ts', call: /^(ROWS|COLUMNS|GUEST_CELLS_MAX|AUTO_ROWS_MAX|GUEST_SPAN_MAX)\.toLocaleString\('en'\)$/, reason: 'Guest sheet size and edit limits' },

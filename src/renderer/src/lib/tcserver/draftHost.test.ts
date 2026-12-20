@@ -95,6 +95,8 @@ const CREATE_PATHS: Record<string, string> = {
   "lib/appshots.ts": "project?.environmentId",
   // The sidecar smoke: a loose chat on the host it is handed.
   "lib/tcserver/smoke.ts": "registry.linkOf(environmentId)",
+  // A capture's new thread: the host its target names (its project's); a new chat outside every workspace, here.
+  "oneDocket/features/capture/send.ts": 'target.kind === "new-chat" ? HERE : target.environmentId',
 };
 
 describe("the window's session.create paths", () => {

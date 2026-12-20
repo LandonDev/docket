@@ -16,7 +16,7 @@ afterAll(() => rmSync(out, { recursive: true, force: true }))
 
 describe('the Work service entry', () => {
   it('is an input of the main bundle, beside the gateway and the add-on host, and its file exists', () => {
-    expect(Object.keys(MAIN_INPUTS)).toEqual(['index', 'boot', 'gateway', 'statsWorker', 'execBroker', 'addonHost', 'workService', 'sheetWorker'])
+    expect(Object.keys(MAIN_INPUTS)).toEqual(['index', 'boot', 'gateway', 'statsWorker', 'execBroker', 'addonHost', 'workService', 'resourceWorker', 'sheetWorker'])
     expect(MAIN_INPUTS.workService).toBe(resolve('src/main/workServiceProcess.ts'))
     for (const file of Object.values(MAIN_INPUTS)) expect(existsSync(file), file).toBe(true)
     const main = (config as { main: { build: { rollupOptions: { input: unknown } } } }).main

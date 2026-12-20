@@ -25,7 +25,9 @@ const COMPILED_IN: Record<string, string> = {
   fflate: 'plain JS, bundled',
   yjs: 'plain JS, bundled',
   '@univerjs/core': 'plain JS, bundled into the sheet worker',
-  '@univerjs/sheets-table': 'plain JS, bundled into the sheet worker'
+  '@univerjs/sheets-table': 'plain JS, bundled into the sheet worker',
+  // Not in package.json: it comes in under jsdom and hast-util-raw (8.0.1 at the top of node_modules).
+  parse5: 'plain JS, bundled into the resource worker'
 }
 
 /** Requires inside compiled-in code that sit in try/catch and work without the package. */
