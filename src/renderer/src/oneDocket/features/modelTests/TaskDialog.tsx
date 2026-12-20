@@ -13,7 +13,7 @@ import { dayShort } from "../../../lib/duration";
 import { gitLog, type GitLogEntry } from "../../../lib/fs";
 import { refusalWords } from "../../../lib/settingsHome";
 import type { WorkspaceIdentity } from "../../identity";
-import { keepLineup, offeredSeats, savedLineup } from "./lineup";
+import { keepLineup, savedLineup, useOfferedSeats } from "./lineup";
 import { ModelName } from "./parts";
 import { removeTask, saveTask, startRun } from "./store";
 
@@ -43,9 +43,16 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
   const [from, setFrom] = useState<"nothing" | "repo">(task?.start.kind ?? "nothing");
   const [commit, setCommit] = useState(task?.start.kind === "repo" ? task.start.commit : "");
   const [setup, setSetup] = useState(task?.setup ?? "");
-  const [network, setNetwork] = useState(task?.network ?? false);
-  const offered = useMemo(offeredSeats, []);
-  const [lineup, setLineup] = useState<Seat[]>(() => savedLineup(offered));
+  const offered = useOfferedSeats();
+  // His picks by seat; the lineup is the offered seats he picked, so his rules arriving late never seat a model he turned off.
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(savedLineup(offered).map(seatKey)));
+  const lineup = useMemo(() => offered.filter((s) => picked.has(seatKey(s))), [offered, picked]);
+  const pick = (seat: Seat, on: boolean) => {
+    const next = new Set(picked);
+    if (on) next.add(seatKey(seat));
+    else next.delete(seatKey(seat));
+    setPicked(next);
+  };
   const [pending, setPending] = useState<"save" | "start" | null>(null);
   const confirm = useConfirm();
   const [error, setError] = useState("");
@@ -75,7 +82,6 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
       start: repo ? { kind: "repo", repo: copy.path, commit } : { kind: "nothing" },
       result: repo ? (task?.result ?? d.result) : { ...(task?.result ?? d.result), diff: false, check: undefined },
       setup: repo && setup.trim() ? setup.trim() : null,
-      network,
     };
   };
   const problem = !title.trim() || !kind || !brief.trim() ? "" : from === "repo" && !copy ? "That workspace has no checkout on the box." : from === "repo" && !commit ? "Pick a commit." : null;
@@ -110,7 +116,7 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
     <Modal title={task ? "Edit test" : "New test"} size="md" busy={pending !== null} onClose={onClose}>
       <ModalBody>
         <Field label="Title">
-          <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What the models are asked to make" autoFocus={!task} />
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus={!task} />
         </Field>
         <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
           <Field label="Workspace">
@@ -127,7 +133,7 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
           </Field>
         </div>
         <Field label="Brief">
-          <Textarea rows={4} className="max-sm:max-h-[7.5rem]" value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="The words every model gets, and nothing else" />
+          <Textarea rows={4} className="max-sm:max-h-[7.5rem]" value={brief} onChange={(e) => setBrief(e.target.value)} />
         </Field>
         <Field label="Starts from">
           <ChoiceToggle
@@ -149,10 +155,22 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
               onChange={setCommit}
               options={commits === null ? [{ value: commit, label: "Reading commits…" }] : commits.map((c) => ({ value: c.hash, label: `${c.subject}, ${dayShort(Date.parse(c.date))}` }))}
             />
-            <Input aria-label="Before it starts" value={setup} onChange={(e) => setSetup(e.target.value)} placeholder="Run first, like bun install" />
+            <Input aria-label="Before it starts" value={setup} onChange={(e) => setSetup(e.target.value)} placeholder="Run first" />
           </div>
         ) : null}
-        <CheckRow className="-mt-2" checked={network} onCheckedChange={setNetwork} label="Allow network" />
+        {/* The host refuses the network to every attempt until an outward-only network is built: the box is drawn off, never a working switch. */}
+        <CheckRow
+          className="-mt-2"
+          disabled
+          checked={false}
+          onCheckedChange={() => undefined}
+          label={
+            <>
+              <span className="block">Allow network</span>
+              <span className="block text-xs text-muted-foreground">Not yet: every test runs with no network.</span>
+            </>
+          }
+        />
         {task ? null : (
           <div className="flex flex-col">
             <span className="text-xs font-medium text-muted-foreground">Models</span>
@@ -161,7 +179,7 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
                 <CheckRow
                   key={seatKey(seat)}
                   checked={lineup.some((s) => seatKey(s) === seatKey(seat))}
-                  onCheckedChange={(on) => setLineup(on ? [...lineup, seat] : lineup.filter((s) => seatKey(s) !== seatKey(seat)))}
+                  onCheckedChange={(on) => pick(seat, on)}
                   label={<ModelName provider={seat.provider} model={seat.model} />}
                 />
               ))}

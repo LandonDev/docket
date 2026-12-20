@@ -41,9 +41,12 @@ export function Tasks({
         <div className="flex h-10 items-center gap-3 px-2">
           <Checkbox aria-label="Pick every test" checked={all} indeterminate={live.length > 0 && !all} onCheckedChange={(on) => setPicked(on ? new Set(ordered.map((t) => t.id)) : new Set())} />
           <span className="flex-1 text-xs font-medium text-muted-foreground">Test</span>
-          <Button size="sm" variant={live.length ? "default" : "ghost"} disabled={!live.length} onClick={() => setSheet(true)} className="-me-2.5">
-            {live.length ? `Run ${live.length === 1 ? "1 test" : `${live.length} tests`}…` : "Run…"}
-          </Button>
+          {/* The verb comes with the first tick; the row keeps its height either way. */}
+          {live.length ? (
+            <Button size="sm" onClick={() => setSheet(true)}>
+              {`Run ${live.length === 1 ? "1 test" : `${live.length} tests`}…`}
+            </Button>
+          ) : null}
         </div>
         {ordered.map((task) => (
           <div

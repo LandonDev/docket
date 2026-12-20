@@ -11,11 +11,11 @@ import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
  * the host scrubbed the words before they left it.
  */
 export function ResultView({ result, className }: { result: BlindResult; className?: string }) {
-  const { reply, file, diff, check, diffStat, unfinished, cut } = result;
+  const { reply, file, diff, check, unfinished, cut } = result;
   const empty = !reply && !file && !diff && !check;
   return (
     <div className={cn("flex min-w-0 flex-col gap-5", className)}>
-      {unfinished ? <StatusMark state="failed" word="Did not finish" detail={empty ? undefined : "What it left is below."} /> : null}
+      {unfinished ? <StatusMark state="failed" word="Did not finish" /> : null}
       {check ? <StatusMark state={check.exit === 0 ? "done" : "failed"} word={check.exit === 0 ? "Check passed" : "Check failed"} /> : null}
       {check && check.exit !== 0 && check.tail ? <pre className={cn(CONSOLE, "overflow-x-auto whitespace-pre")}>{check.tail}</pre> : null}
       {reply ? (
@@ -28,40 +28,53 @@ export function ResultView({ result, className }: { result: BlindResult; classNa
           <AgentMarkdown text={file} />
         </div>
       ) : null}
-      {diff ? <DiffText diff={diff} stat={diffStat} /> : null}
+      {diff ? <DiffText diff={diff} /> : null}
       {empty && !unfinished ? <p className="m-0 text-muted-foreground">Nothing was captured.</p> : null}
       {cut ? <p className="m-0 text-xs text-muted-foreground">Cut at 512 KB.</p> : null}
     </div>
   );
 }
 
-/** The change against the starting commit: its files with their counts, then the lines. */
-function DiffText({ diff, stat }: { diff: string; stat: BlindResult["diffStat"] }) {
-  const files = filesOf(diff);
+/** The change against the starting commit: each file's name with its counts, then its lines. */
+function DiffText({ diff }: { diff: string }) {
+  const counts = new Map(filesOf(diff).map((f) => [f.name, f]));
+  const files: { name: string | null; lines: string[] }[] = [];
+  for (const line of diffLines(diff)) {
+    if (line.file !== undefined) files.push({ name: line.file, lines: [] });
+    else (files.at(-1) ?? files[files.push({ name: null, lines: [] }) - 1]!).lines.push(line.text);
+  }
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      {stat ? (
-        <div className="flex flex-col">
-          {files.map(({ name, added, removed }) => (
-            <div key={name} className="flex h-7 items-center gap-2 border-t border-border first:border-t-0">
+    <div className="flex min-w-0 flex-col gap-4">
+      {files.map(({ name, lines }, index) => (
+        <div key={index} className="flex min-w-0 flex-col gap-1">
+          {name ? (
+            <div className="flex h-7 items-center gap-2">
               <span className="min-w-0 flex-1 truncate">{name}</span>
-              <Counts added={added} removed={removed} className="text-xs" />
+              <Counts added={counts.get(name)?.added ?? 0} removed={counts.get(name)?.removed ?? 0} className="text-xs" />
             </div>
-          ))}
+          ) : null}
+          <pre className={cn(CONSOLE, "overflow-x-auto whitespace-pre")}>
+            {lines.map((text, n) => (
+              <span key={n} className={cn("block", text.startsWith("+") ? "text-success" : text.startsWith("-") ? "text-destructive" : null)}>
+                {text || " "}
+              </span>
+            ))}
+          </pre>
         </div>
-      ) : null}
-      <pre className={cn(CONSOLE, "overflow-x-auto whitespace-pre")}>
-        {diff
-          .split("\n")
-          .filter((line) => !/^(diff --git |index |--- |\+\+\+ )/.test(line))
-          .map((line, index) => (
-          <span key={index} className={cn("block", line.startsWith("+") && !line.startsWith("+++") ? "text-success" : line.startsWith("-") && !line.startsWith("---") ? "text-destructive" : null)}>
-            {line || " "}
-          </span>
-        ))}
-      </pre>
+      ))}
     </div>
   );
+}
+
+/** A unified diff as it is drawn: a file's name in place of its four header lines, then its hunks. */
+export function diffLines(diff: string): ({ file: string; text?: undefined } | { file?: undefined; text: string })[] {
+  const out: ({ file: string; text?: undefined } | { file?: undefined; text: string })[] = [];
+  for (const line of diff.split("\n")) {
+    const head = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
+    if (head) out.push({ file: head[2]! });
+    else if (!/^(index |--- |\+\+\+ |new file mode|deleted file mode|similarity index|rename (from|to) )/.test(line)) out.push({ text: line });
+  }
+  return out;
 }
 
 /** Each file a unified diff touches, with its added and removed lines. */

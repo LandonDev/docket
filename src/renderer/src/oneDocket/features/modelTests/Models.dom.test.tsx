@@ -166,6 +166,42 @@ it("asks before it removes a test", async () => {
   cancelConfirms();
 });
 
+it("says when a test's results cannot be read, and reads them again on Retry", async () => {
+  const host = fixtureHost("twelve");
+  let refuse = true;
+  answerWith((method, params) => (method === "tests.judge.get" && params.taskId === "pricing" && refuse ? Promise.reject(new Error("refused: the box is out of reach")) : host(method, params)));
+  render(
+    <TooltipProvider>
+      <Live />
+    </TooltipProvider>,
+  );
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("These results could not be read");
+  expect(alert.textContent).toContain("The box is out of reach");
+  refuse = false;
+  fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText(/The pricing page now leads/)).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("asks before it stops a run", async () => {
+  const calls = open("running", "running");
+  fireEvent.click(await screen.findByRole("button", { name: "Stop…" }));
+  await waitFor(() => expect(headConfirm()?.title).toBe("Stop “Twelve tests, four models”?"));
+  expect(headConfirm()).toMatchObject({ action: "Stop", danger: true });
+  expect(calls.mock.calls.some(([method]) => method === "tests.run.stop")).toBe(false);
+  cancelConfirms();
+});
+
+it("draws Allow network off, and a new test sends no network", async () => {
+  open("twelve", "tests");
+  fireEvent.click((await screen.findAllByRole("button", { name: "New test…" }))[0]!);
+  const box = await screen.findByRole("checkbox", { name: /Allow network/ });
+  expect(box.getAttribute("aria-checked")).toBe("false");
+  expect(box.hasAttribute("data-disabled") || box.getAttribute("aria-disabled") === "true").toBe(true);
+  expect(screen.getByText("Not yet: every test runs with no network.")).toBeTruthy();
+});
+
 it("is listed under Pages only while a view answers the door", () => {
   const ids = () => directory(false, true, false).flatMap((g) => g.items.map((i) => i.id));
   expect(ids()).not.toContain("modelTests");
