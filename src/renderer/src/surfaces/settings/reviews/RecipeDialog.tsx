@@ -27,6 +27,7 @@ import { HARNESS_LABEL, type HarnessId } from "../../../lib/session";
 import { EFFORT_LABELS, type Reasoning } from "../../../lib/tcserver/defaults";
 import { useRulesScope } from "../../../lib/tcserver/rules";
 import { useAccounts } from "../../../stores/accounts";
+import { ValueWords } from "../parts/ValueWords";
 
 /** The apps a reviewer can sit in: the four of today's council. */
 const REVIEWER_APPS: HarnessId[] = ["claude", "codex", "muse", "antigravity"];
@@ -46,8 +47,10 @@ type Props = {
   /** A kind made by New kind…: Cancel drops it, and it has no Remove. */
   fresh?: boolean;
   environmentId: string;
-  /** A key that may read the book but not change it: the kind as it stands, and Done. */
+  /** A key that may read the book but not change it: the kind as it stands, as words, and Done. */
   readOnly?: boolean;
+  /** Why it reads only, said once under the title. */
+  why?: string;
   onSave: (book: ReviewBook) => Promise<void>;
   onClose: () => void;
 };
@@ -62,7 +65,7 @@ export function RecipeDialog(props: Props): ReactNode {
   const recipe = props.book.recipes.find((r) => r.id === props.recipeId);
   if (!recipe) return null;
   return (
-    <Modal onClose={props.onClose} busy={pending} title={props.fresh ? "New kind of review" : recipe.name} size="md">
+    <Modal onClose={props.onClose} busy={pending} title={props.fresh ? "New kind of review" : recipe.name} description={props.readOnly ? props.why : undefined} size="md">
       <Body {...props} start={recipe} pending={pending} setPending={setPending} />
     </Modal>
   );
@@ -128,7 +131,7 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
       <ModalBody className="gap-6">
         <PageSection>
           <PageRow title="Name">
-            <Input ref={nameRef} aria-label="Name" value={draft.name} disabled={held} maxLength={40} autoFocus={fresh} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className="w-48" />
+            {readOnly ? <ValueWords>{draft.name}</ValueWords> : <Input ref={nameRef} aria-label="Name" value={draft.name} disabled={held} maxLength={40} autoFocus={fresh} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className="w-48" />}
           </PageRow>
         </PageSection>
         <PageSection title="Reviewers">
@@ -197,16 +200,21 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
                     <span className={cn("truncate text-sm", seat.off && "text-muted-foreground")}>{name}</span>
                     {line ? <span className="truncate text-xs text-muted-foreground">{line}</span> : null}
                   </span>
-                  <ChoiceSelect
-                    label={`${name} effort`}
-                    size="sm"
-                    disabled={held}
-                    value={seat.effort}
-                    options={efforts.map((e) => ({ value: e, label: EFFORT_LABELS[e] ?? e }))}
-                    onChange={(v) => setDraft(withSeat(draft, i, { effort: v as Reasoning }))}
-                    className="w-28"
-                  />
-                  {draft.scored ? (
+                  {readOnly ? (
+                    <span className="w-28 shrink-0 text-sm">{EFFORT_LABELS[seat.effort as Reasoning] ?? seat.effort}</span>
+                  ) : (
+                    <ChoiceSelect
+                      label={`${name} effort`}
+                      size="sm"
+                      disabled={held}
+                      value={seat.effort}
+                      options={efforts.map((e) => ({ value: e, label: EFFORT_LABELS[e] ?? e }))}
+                      onChange={(v) => setDraft(withSeat(draft, i, { effort: v as Reasoning }))}
+                      className="w-28"
+                    />
+                  )}
+                  {draft.scored && readOnly ? <span className="w-16 shrink-0 text-sm tabular-nums">{seat.passAt ?? "Any"}</span> : null}
+                  {draft.scored && !readOnly ? (
                     <ChoiceSelect
                       label={`${name} passes at`}
                       size="sm"
@@ -217,7 +225,11 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
                       className="w-16"
                     />
                   ) : null}
-                  <SettingSwitch label={`${name} reviews`} disabled={held} on={!seat.off} onChange={(on) => setDraft(withSeat(draft, i, { off: !on }))} />
+                  {readOnly ? (
+                    <span className="w-8 shrink-0 text-xs text-muted-foreground">{seat.off ? "Off" : ""}</span>
+                  ) : (
+                    <SettingSwitch label={`${name} reviews`} disabled={held} on={!seat.off} onChange={(on) => setDraft(withSeat(draft, i, { off: !on }))} />
+                  )}
                   {readOnly ? null : (
                     <Button
                       type="button"
@@ -248,25 +260,29 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
         </PageSection>
         <PageSection title="Rules">
           <PageRow title="It passes when">
-            <ChoiceToggle label="It passes when" disabled={held} value={draft.all ? "all" : "ran"} options={PASS_RULE} onChange={(v) => setDraft({ ...draft, all: v === "all" })} />
+            {readOnly ? (
+              <ValueWords>{draft.all ? "All pass" : "Any that ran pass"}</ValueWords>
+            ) : (
+              <ChoiceToggle label="It passes when" disabled={held} value={draft.all ? "all" : "ran"} options={PASS_RULE} onChange={(v) => setDraft({ ...draft, all: v === "all" })} />
+            )}
           </PageRow>
           <PageRow title="Skip a silent reviewer after">
-            <ChoiceSelect
+            {readOnly ? <ValueWords>{draft.seatMinutes === null ? "Never" : `${draft.seatMinutes} min`}</ValueWords> : <ChoiceSelect
               label="Skip a silent reviewer after"
               disabled={held}
               value={draft.seatMinutes === null ? "never" : String(draft.seatMinutes)}
               options={draft.seatMinutes === null || SILENT.some((o) => o.value === String(draft.seatMinutes)) ? SILENT : [...SILENT, { value: String(draft.seatMinutes), label: `${draft.seatMinutes} min` }]}
               onChange={(v) => setDraft({ ...draft, seatMinutes: v === "never" ? null : Number(v) })}
-            />
+            />}
           </PageRow>
           <PageRow title="Stop after" description="Then it asks you to waive it or keep going">
-            <ChoiceSelect
+            {readOnly ? <ValueWords>{draft.rounds === null ? "No limit" : `${draft.rounds} rounds`}</ValueWords> : <ChoiceSelect
               label="Stop after"
               disabled={held}
               value={draft.rounds === null ? "none" : String(draft.rounds)}
               options={draft.rounds === null || ROUNDS.some((r) => r.value === String(draft.rounds)) ? ROUNDS : [...ROUNDS, { value: String(draft.rounds), label: `${draft.rounds} rounds` }]}
               onChange={(v) => setDraft({ ...draft, rounds: v === "none" ? null : Number(v) })}
-            />
+            />}
           </PageRow>
         </PageSection>
         <ErrorLine error={error ?? (changed && !readOnly ? problem : null)} />
