@@ -82,6 +82,8 @@ const e = (
 
 // The project sheet owns this list. Classic has no destination for it in Settings search.
 export const PROJECT_SERVERS = e("job.servers", "job", "Servers", "Servers", "workspace", "host", [], "list");
+// His flip for one kind of thread (docs/agents/one-kind-of-thread.md), on the same sheet and kept off Classic's search the same way.
+export const PROJECT_ONE_KIND = e("job.oneKind", "job", "New threads", "One kind of thread", "workspace", "ws");
 
 export const SETTINGS_MAP: readonly SettingEntry[] = [
   // ── This Mac ─────────────────────────────────────────────────────────
