@@ -2261,11 +2261,13 @@ press that starts it. The host keeps the plan and decides what starts
 (docs/agents/run-plan.md); the card reads and presses, nothing more.
 
 - **Where.** A shared part of the master's page, so Classic and One Docket
-  draw the same card: surfaces/threads/master/runPlan/, mounted by
-  MasterView through `MasterPlan` and `withPlanHead`. Until the work log's
-  head slot lands, it sits at the head of the master's transcript, on the
-  transcript's column. A pane that did not split its chat gives it the
-  composer's top edge instead. Nothing under oneDocket/ is imported.
+  draw the same card: surfaces/threads/master/runPlan/. One Docket's page
+  draws it in its slot under the board's head: OneApp binds `MasterPlanSlot`
+  with `bindRunPlan`, and MasterView hands the slot the batch's facts
+  (`PlanSlotContext`). Classic draws it at the head of the master's
+  transcript, on the transcript's column (`withPlanHead`); a pane that did
+  not split its chat gives it the composer's top edge instead. Classic
+  imports nothing from oneDocket/.
 - **What it reads.** `runPlan.get` on mount and on each new link session,
   again on a `run-plan` push that names another rev (usePlan.ts). The
   answer's `view` holds the host's states; a host that sends none leaves
