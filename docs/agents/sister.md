@@ -144,7 +144,8 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
   with the host's reason if refused (features/sister/SisterOptions.tsx). `sister.model` pushes `sister.runs`
   (`{ masterId, pick, runsOn }`, its own name so an older window ignores it) to every socket watching her master, and
   again when a master she follows changes its model or options; only a master whose view a window read is weighed.
-  Her picker claims no ⌘. (the master's composer owns it).
+  Her picker claims no ⌘. (the master's composer owns it). An older host's `runsOn` names no `context1m` or `fast`
+  and ignores both, so against it the picker draws no Context or Speed row (`ModelPicker`'s `settings.omit`).
 - A failure reads in his words. An older Docket that does not know the calls says to update Docket on that computer,
   only for that refusal's exact shape (`olderDocket`: `bad request:` with the issue on the path `["method"]`); any
   other failure is the host's own sentence.
