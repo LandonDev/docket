@@ -176,7 +176,8 @@ export const BATCH_GATE_TOOL_DESCRIPTION =
   "Run the batch's gate once now on the merged tree, then its release. Master threads only, after children landed through merge_branch (unlanded ones are left out). The gate (`bun run gate --tier commit`) waits in the host's gate queue; when green, the release train tags release-N. It answers at once: end your turn, and a <batch-report> says how it ended (\"passed in 4m 12s, release-N tagged\", or \"FAILED at <step>\" with the log tail: fix on a child branch, land it, call again). A call while it runs answers where it stands. Refused when your steps name no gate."
 export const BATCH_GATE_PARAMS = {
   notes: "The release's one-line notes. Defaults to this thread's title followed by the landed children's commit subjects.",
-  release: 'Tag the release after a green gate. Default true; false runs the gate alone.'
+  release: 'Tag the release after a green gate. Default true; false runs the gate alone.',
+  project: "Another project this batch landed in, by name: its own ship steps' gate and release, in its checkout."
 }
 
 export const DEPLOY_WATCH_TOOL_NAME = 'deploy_watch'
