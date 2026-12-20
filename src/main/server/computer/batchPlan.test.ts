@@ -33,6 +33,15 @@ describe('planBatch', () => {
       [4, 2, true]
     ])
   })
+  it('ends a request at a held click and at a drag that dwells', () => {
+    const steps = [{ action: 'left_click', element: 3, duration: 2 }, A('type'), { action: 'left_click_drag', start: [1, 1], end: [9, 9], dwell: 1 }, A('key')] as ComputerAction[]
+    const segs = planBatch(steps, () => ['ax', 'process'])
+    expect(segs.map((s) => [s.from, s.actions.length])).toEqual([
+      [0, 1],
+      [1, 2],
+      [3, 1]
+    ])
+  })
 })
 
 describe('mergeBatch', () => {
