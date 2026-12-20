@@ -3311,7 +3311,11 @@ export async function startServer(
       await lifeosReaderOff(windowsInstallDeps(), lifeosAddress().url)
     }
   // After Work's own load, never beside it (work/load.ts: two loads into one cycle of Work's modules hang the tests).
-  void workLoading.then(() => import('./work/files/across')).then(({ setLiveBinding }) => setLiveBinding((envId) => deviceBindings.mayRoute(envId)))
+  // Work mounts only once this is set (mountWork), so no cross-host file call meets the open default.
+  const acrossBound = workLoading
+    .then(() => import('./work/files/across'))
+    .then(({ setLiveBinding }) => setLiveBinding((envId) => deviceBindings.mayRoute(envId)))
+  acrossBound.catch(() => {})
   given.start()
   updateLayoutAccess()
   setupThisPc.resume()
@@ -5131,6 +5135,7 @@ export async function startServer(
   workUp.catch(() => {})
   const mountWork = async (): Promise<void> => {
     workLoader = await workLoading
+    await acrossBound
     if (closing) throw new Error('the server closed before Work mounted')
     bootMark('work-loaded')
     const started = workLoader.start({
