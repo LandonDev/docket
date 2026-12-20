@@ -57,7 +57,7 @@ export function nothingLine(tag: string): string {
 
 /** The commits in `tag..HEAD` with the files each touched, oldest first; null when the tag does not exist. */
 export function commitsSince(tag: string, cwd: string, env: NodeJS.ProcessEnv = process.env): CommitSummary[] | null {
-  const git = (args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const git = (args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env, stdio: ['ignore', 'pipe', 'pipe'] })
   try {
     git(['rev-parse', '-q', '--verify', `${tag}^{commit}`])
   } catch {

@@ -873,7 +873,11 @@ export function plainEnv(env: NodeJS.ProcessEnv = process.env): Record<string, s
 }
 
 function git(repo: string, args: string[]): string {
-  return execFileSync('git', args, { cwd: repo, encoding: 'utf8', env: plainEnv(), stdio: ['ignore', 'pipe', 'inherit'] })
+  // The full index alone exceeds Node's default 1 MiB output limit.
+  return execFileSync('git', args, {
+    cwd: repo, encoding: 'utf8', env: plainEnv(), stdio: ['ignore', 'pipe', 'inherit'],
+    maxBuffer: 256 * 1024 * 1024
+  })
 }
 
 /** The per-worktree state dir: <git-dir>/temp-code-gate. */

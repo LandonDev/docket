@@ -183,7 +183,7 @@ if (args.mode !== 'reference') process.env.TEMP_CODE_CODEX_PLUGINS = 'off'
 mkdirSync(WORK, { recursive: true })
 const baseline = loadBaseline()
 
-const git = (...a: string[]): string => execFileSync('git', ['-C', ROOT, ...a], { encoding: 'utf8' }).trim()
+const git = (...a: string[]): string => execFileSync('git', ['-C', ROOT, ...a], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim()
 const sh = (cmd: string, a: string[]): string => {
   try {
     return execFileSync(cmd, a, { encoding: 'utf8' }).trim()

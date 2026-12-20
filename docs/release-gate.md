@@ -652,7 +652,8 @@ bun run gate [--tier commit|publish|all] [--since <ref>] [--full]
   Generated/` (the Swift contract check compares against them): the index's
   blob id for a clean file, the file's own hash for a modified one, the path
   for a deleted one. `--full` runs it regardless, and the hash is stored
-  only when typecheck itself passed.
+  only when typecheck itself passed. The gate allows 256 MiB of output per
+  Git read because the full index already exceeds Node's 1 MiB default.
 - **vitest**, when asked for, runs one bounded forks pool (vitest.config.ts: four forks on
   Linux, half the cores on the Mac): the box shares one pids budget, counted
   in threads, across every thread's test runs, and the default pool (a fork

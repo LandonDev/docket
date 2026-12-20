@@ -107,7 +107,7 @@ async function cached<T>(cache: Map<string, CacheEntry<T>>, cwd: string, run: ()
 function run(cwd: string, args: string[], input?: string, extraEnv: Record<string, string> = {}): Promise<Buffer> {
   return new Promise((resolveOutput, reject) => {
     void execFileChildBudgeted('git', ['--no-pager', '-C', rootPath(cwd), ...args], {
-      encoding: 'buffer', maxBuffer: 32 * 1024 * 1024, timeout: 120_000,
+      encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: 120_000,
       env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', ...(args.includes('--') && !args.includes(APP_DIR_PATHSPEC) ? { GIT_LITERAL_PATHSPECS: '1' } : {}), ...extraEnv }
     }, (error, stdout, stderr) => {
       if (error) reject(new Error(stderr.toString().trim() || stdout.toString().trim() || error.message))

@@ -5,6 +5,7 @@ import { isAbsolute, join, sep } from 'node:path'
 import { APP_DIR } from './appDir'
 import type { CommitInfo, CompareResult, FileChange, MergeResult } from '@shared/domain'
 
+const largeOutput = { maxBuffer: 64 * 1024 * 1024 }
 
 export async function isGitRepo(dir: string): Promise<boolean> {
   try {
@@ -49,7 +50,7 @@ export async function branchExists(repoPath: string, branch: string): Promise<bo
  *  branch it holds (null when detached). */
 export async function checkouts(dir: string): Promise<{ dir: string; branch: string | null }[]> {
   try {
-    const { stdout } = await execFileP('git', ['-C', dir, 'worktree', 'list', '--porcelain'])
+    const { stdout } = await execFileP('git', ['-C', dir, 'worktree', 'list', '--porcelain'], largeOutput)
     const all: { dir: string; branch: string | null }[] = []
     let cur: { dir: string; branch: string | null } | null = null
     for (const line of stdout.split('\n')) {
@@ -197,7 +198,7 @@ export async function switchBranch(
     ? ['checkout', local]
     : ['checkout', '-b', local, ...(opts.baseRef ? [opts.baseRef] : [])]
   try {
-    await execFileP('git', ['-C', dir, ...args])
+    await execFileP('git', ['-C', dir, ...args], largeOutput)
   } catch (err) {
     throw surfacing(err)
   }
@@ -267,7 +268,7 @@ export async function ensureLocalExclude(dir: string): Promise<void> {
 export async function workingTreeChanges(dir: string): Promise<FileChange[]> {
   if (!(await isGitRepo(dir))) return []
   const changes = new Map<string, FileChange>()
-  const { stdout: numstat } = await execFileP('git', ['-C', dir, 'diff', 'HEAD', '--numstat'])
+  const { stdout: numstat } = await execFileP('git', ['-C', dir, 'diff', 'HEAD', '--numstat'], largeOutput)
   for (const line of numstat.split('\n')) {
     const m = line.match(/^(\d+|-)\t(\d+|-)\t(.+)$/)
     if (!m) continue
@@ -278,7 +279,7 @@ export async function workingTreeChanges(dir: string): Promise<FileChange[]> {
       status: 'modified'
     })
   }
-  const { stdout: status } = await execFileP('git', ['-C', dir, 'status', '--porcelain'])
+  const { stdout: status } = await execFileP('git', ['-C', dir, 'status', '--porcelain'], largeOutput)
   for (const line of status.split('\n')) {
     if (!line) continue
     const code = line.slice(0, 2)
@@ -312,7 +313,7 @@ export async function listFiles(dir: string, cap = 5000): Promise<string[]> {
     const { stdout } = await execFileP(
       'git',
       ['-C', dir, 'ls-files', '--cached', '--others', '--exclude-standard'],
-      { maxBuffer: 8 * 1024 * 1024 }
+      largeOutput
     )
     return stdout
       .split('\n')
@@ -339,10 +340,10 @@ export async function commit(
     // -A limited to pathspecs stages edits, adds, AND deletions of just
     // those paths — the checkbox list is the commit.
     await execFileP('git', ['-C', dir, 'add', '-A', '--', ...paths])
-    await execFileP('git', ['-C', dir, 'commit', '-m', message, '--', ...paths])
+    await execFileP('git', ['-C', dir, 'commit', '-m', message, '--', ...paths], largeOutput)
   } else {
     await execFileP('git', ['-C', dir, 'add', '-A'])
-    await execFileP('git', ['-C', dir, 'commit', '-m', message])
+    await execFileP('git', ['-C', dir, 'commit', '-m', message], largeOutput)
   }
   const { stdout } = await execFileP('git', ['-C', dir, 'log', '-1', '--format=%H%x00%s'])
   const [sha, summary] = stdout.trim().split('\0')
@@ -404,14 +405,14 @@ export async function branches(
     'for-each-ref',
     '--format=%(refname:short)',
     'refs/heads'
-  ])
+  ], largeOutput)
   const { stdout: rem } = await execFileP('git', [
     '-C',
     dir,
     'for-each-ref',
     '--format=%(refname:short)',
     'refs/remotes'
-  ])
+  ], largeOutput)
   return {
     locals: loc.split('\n').filter(Boolean),
     remotes: rem.split('\n').filter((b) => b && !b.endsWith('/HEAD')),
@@ -439,9 +440,7 @@ export async function aheadCount(dir: string): Promise<number | null> {
  *  path is absent there (untracked/added): the diff renders against empty. */
 export async function showRef(dir: string, path: string, ref = 'HEAD'): Promise<string | null> {
   try {
-    const { stdout } = await execFileP('git', ['-C', dir, 'show', `${ref}:${path}`], {
-      maxBuffer: 8 * 1024 * 1024
-    })
+    const { stdout } = await execFileP('git', ['-C', dir, 'show', `${ref}:${path}`], largeOutput)
     return stdout
   } catch {
     return null
@@ -451,15 +450,13 @@ export async function showRef(dir: string, path: string, ref = 'HEAD'): Promise<
 export async function fileDiff(dir: string, path: string): Promise<string> {
   if (!(await isGitRepo(dir))) return ''
   try {
-    const { stdout } = await execFileP('git', ['-C', dir, 'diff', 'HEAD', '--', path], {
-      maxBuffer: 4 * 1024 * 1024
-    })
+    const { stdout } = await execFileP('git', ['-C', dir, 'diff', 'HEAD', '--', path], largeOutput)
     if (stdout.trim()) return stdout
     // Untracked file: synthesize an all-adds diff.
     const { stdout: untracked } = await execFileP(
       'git',
       ['-C', dir, 'diff', '--no-index', '--', '/dev/null', path],
-      { maxBuffer: 4 * 1024 * 1024 }
+      largeOutput
     ).catch((err: { stdout?: string }) => ({ stdout: err.stdout ?? '' }))
     return untracked
   } catch {
@@ -512,7 +509,7 @@ export async function blameRange(
 
 /** Never let git open an editor or prompt for credentials under the app. */
 const quietGit = { GIT_EDITOR: 'true', GIT_TERMINAL_PROMPT: '0' }
-const gitOpts = { maxBuffer: 8 * 1024 * 1024, env: { ...process.env, ...quietGit } }
+const gitOpts = { ...largeOutput, env: { ...process.env, ...quietGit } }
 
 const rev = async (dir: string, ref: string): Promise<string> =>
   (await execFileP('git', ['-C', dir, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`]))
@@ -562,7 +559,7 @@ export async function isClean(dir: string): Promise<boolean> {
     'status',
     '--porcelain',
     '--untracked-files=no'
-  ])
+  ], largeOutput)
   return stdout.split('\n').every((l) => !l || isAppPath(l.slice(3).replace(/^"|"$/g, '')))
 }
 
@@ -671,7 +668,7 @@ async function conflictedFiles(dir: string): Promise<string[]> {
     'diff',
     '--name-only',
     '--diff-filter=U'
-  ]).catch(() => ({ stdout: '' }))
+  ], largeOutput).catch(() => ({ stdout: '' }))
   return stdout.split('\n').filter(Boolean)
 }
 

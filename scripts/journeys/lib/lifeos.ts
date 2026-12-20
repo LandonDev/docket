@@ -55,7 +55,7 @@ async function checkoutCopy(folder: string, runs: string, env: NodeJS.ProcessEnv
   mkdirSync(root, { recursive: true })
   if (realpathSync(root) !== root) throw new Error('The sandbox cache must be inside the journeys directory')
   const options = { cwd: folder, env, signal, timeout: 30_000 }
-  const git = (repo: string, args: string[]) => exec('git', ['-C', repo, ...args], options).then(({ stdout }) => stdout.trim())
+  const git = (repo: string, args: string[]) => exec('git', ['-C', repo, ...args], { ...options, maxBuffer: 64 * 1024 * 1024 }).then(({ stdout }) => stdout.trim())
   const revision = await git(SOURCE, ['rev-parse', 'origin/main'])
   const cached = join(root, 'v4-' + revision)
   if (!existsSync(cached)) {

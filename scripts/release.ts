@@ -46,7 +46,7 @@ const env = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))
 )
 const run = (cmd: string, args: string[]): string =>
-  execFileSync(cmd, args, { encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'], env })
+  execFileSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['inherit', 'pipe', 'inherit'], env })
 
 const { notes, full, push, expect, greenFrom, boxVersion } = parseReleaseArgs(process.argv.slice(2), (path) => readFileSync(path, 'utf8'))
 if (!notes) {

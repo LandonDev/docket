@@ -785,7 +785,7 @@ export class Publisher {
 
 function gitThroughShell(shell: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(shell, ['-lc', withToolPath('exec git "$@"'), 'git', ...args], { cwd, env, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    execFile(shell, ['-lc', withToolPath('exec git "$@"'), 'git', ...args], { cwd, env, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
       if (err) reject(new Error(String(stderr || err.message).trim()))
       else resolve(String(stdout))
     })

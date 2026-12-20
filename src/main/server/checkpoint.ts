@@ -627,10 +627,10 @@ const exists = async (path: string): Promise<boolean> => (await stat(path).catch
 const isFile = async (path: string): Promise<boolean> => (await stat(path).catch(() => null))?.isFile() ?? false
 const isDir = async (path: string): Promise<boolean> => (await stat(path).catch(() => null))?.isDirectory() ?? false
 
-async function git(root: string, args: string[], maxBuffer = 8 * 1024 * 1024): Promise<string> {
+async function git(root: string, args: string[]): Promise<string> {
   try {
     const { stdout } = await execFileBudgeted('git', ['--no-pager', '-C', root, ...args], {
-      maxBuffer,
+      maxBuffer: 64 * 1024 * 1024,
       timeout: 120_000,
       env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1' }
     })
@@ -650,7 +650,7 @@ export async function inHeadMany(root: string, relatives: string[]): Promise<Set
 
 /** Every path the index tracks under `root`, from one git child; none outside a repo. */
 export async function listTracked(root: string): Promise<Set<string>> {
-  const out = await git(root, ['ls-files', '-z'], 64 * 1024 * 1024).catch(() => '')
+  const out = await git(root, ['ls-files', '-z']).catch(() => '')
   return new Set(out.split('\0').filter(Boolean))
 }
 

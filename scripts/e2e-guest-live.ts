@@ -1177,7 +1177,7 @@ try {
   await rig.line?.close()
   if (failures && existsSync(appLog)) copyFileSync(appLog, join(OUT, 'instance.log'))
   const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).stdout.trim()
-  const dirty = spawnSync('git', ['status', '--porcelain'], { cwd: REPO, encoding: 'utf8' }).stdout.split('\n').filter(Boolean).length
+  const dirty = spawnSync('git', ['status', '--porcelain'], { cwd: REPO, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout.split('\n').filter(Boolean).length
   const pictures = readdirSync(OUT).filter((f) => /^\d\d-.*\.png$/.test(f)).sort()
   const report = [
     `# Live editing by guest link: the milestone ${RESTART ? '2' : SHEET ? '3' : '1'} proof${RESTART ? ' (--restart)' : SHEET ? ' (--sheet)' : ''}`,
