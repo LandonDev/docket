@@ -9,6 +9,10 @@ import { generateDeviceKeys, signBytes } from '@shared/devices/keys'
 import { deviceBindingsHook, proofBytes } from '../devices/binding'
 import type { RunningServer } from '../index'
 import { IDENTITY_ENFORCE_KEY } from './peerIdentity'
+import { ownerText } from '@shared/windowProof'
+
+/** What an isolated copy's launcher names (src/main/ownerKey.ts): the test's own socket says it. */
+const OWNER_KEY = 'this-copy-owner-key-0123456789'
 
 /**
  * `peers.identity.enforce` against a real startServer, on the two links a computer has today: a Mac's (or the Purdue
@@ -33,12 +37,15 @@ beforeAll(async () => {
   mkdirSync(join(root, 'out', 'renderer'), { recursive: true })
   writeFileSync(join(root, 'out', 'renderer', 'index.html'), '<!doctype html><html><body></body></html>')
   const { startServer } = await import('../index')
-  server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, appPath: root })
+  // Work never loaded (its boot is no part of this and holds the start on a host with no window), and this copy's
+  // owner key: the box's own socket asks `identity.check` and sets the switch, which a socket that proved nothing may
+  // not since the local socket was closed (localCaller.ts).
+  server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, appPath: root, ownerKey: OWNER_KEY, workAfter: new Promise<void>(() => {}) })
   base = `http://127.0.0.1:${server.remote!.port}`
   await server.remotePublished
 }, 60_000)
 afterAll(async () => {
-  await server.close()
+  await server?.close()
   rmSync(root, { recursive: true, force: true })
 })
 
@@ -78,7 +85,11 @@ async function peer(token: string): Promise<Socket> {
   const { ticket } = (await res.json()) as { ticket: string }
   return open(`ws://127.0.0.1:${server.remote!.port}/ws?ticket=${ticket}`)
 }
-const local = (): Promise<Socket> => open(`ws://127.0.0.1:${server.port}/`)
+const local = async (): Promise<Socket> => {
+  const socket = await open(`ws://127.0.0.1:${server.port}/`)
+  socket.ws.send(ownerText(OWNER_KEY))
+  return socket
+}
 const key = async (name: string, caps: Parameters<RunningServer['remoteAuth']['createKey']>[0]['caps']) => server.remoteAuth.createKey({ name, audience: 'client', caps, createdBy: 'local' })
 const enforce = (on: boolean): void => server.store.setSetting(IDENTITY_ENFORCE_KEY, on ? 'on' : 'off')
 

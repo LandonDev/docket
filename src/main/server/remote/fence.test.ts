@@ -8,7 +8,7 @@ import { ATTACHMENT_PARAMS, FENCED_PARAMS, FenceError, attachmentPaths, elsewher
 } from './fence'
 import { isWorkMethod } from '@shared/work/wire'
 import { OWNER_READ_METHODS } from './ownerReads'
-import { DEVICE_METHODS, requiredCapability } from '@shared/capabilities'
+import { capabilityRefusal, DEVICE_METHODS, requiredCapability, type Capability } from '@shared/capabilities'
 import { mayAct, TARGETS, type Caller } from '@shared/computerKind'
 import { isManageMethod, manageRefusal, PROGRAM_ROWS, type ManageMethod } from '@shared/manage'
 
@@ -107,6 +107,11 @@ describe('FENCED_PARAMS', () => {
       if (!(method in FENCED_PARAMS) && !(method in ATTACHMENT_PARAMS)) missing.push(method)
     }
     expect(missing).toEqual([])
+  })
+  it('a local-only path method is refused every key before its handler: a full key, his own computer, a given one', () => {
+    for (const method of LOCAL_ONLY)
+      for (const caps of [['admin', 'approve', 'operate', 'read'], ['approve', 'device', 'operate', 'own', 'read'], ['device', 'operate', 'read']] as Capability[][])
+        expect(capabilityRefusal(caps, { method } as ClientRequest), `${method} ${caps}`).toBe(`forbidden: ${method} is local-only`)
   })
   it('a row that names a program is an admin row, and from afar only a caller who may answer an ask there sets it', () => {
     for (const method of NAMES_A_PROGRAM) {
