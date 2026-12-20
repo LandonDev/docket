@@ -978,6 +978,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       reach: z.enum(['master', 'batch']).optional(),
       from: z.object({ sessionId: z.string(), seq: z.number().int(), at: z.number() }).optional()
     })
+  }),
   // His kinds of review and which each kind of work gets (shared/reviewBook.ts): one book homed on the box. Only a
   // press of his saves it (server/reviews/recipes.ts).
   z.object({

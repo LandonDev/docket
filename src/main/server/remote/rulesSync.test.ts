@@ -276,8 +276,7 @@ describe('one copy on the box', () => {
     w.mac.setOrchestrationRules(null, mine)
     await w.sync.syncWith(BOX)
     expect(w.box.getOrchestrationRules(null)).toEqual(mine)
-    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'playbook.get:global', 'global', `playbook.get:${WS_LINK}`, WS_LINK])
-    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'reviewRecipes.get', 'global', WS_LINK])
+    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'playbook.get:global', 'reviewRecipes.get', 'global', `playbook.get:${WS_LINK}`, WS_LINK])
     // From then on the box's edit wins.
     const theirs = withModel(mine, 'muse:muse-spark-1.3', { approved: true })
     w.box.setOrchestrationRules(null, theirs)
@@ -297,10 +296,8 @@ describe('one copy on the box', () => {
     expect(w.box.getOrchestrationRules(null)).toBeNull()
     release()
     await pulling
-    expect(w.link.calls.slice(6)).toEqual(['rules.set', 'hosts.get', 'playbook.get', 'rules.get', 'defaults.get', 'rules.set', 'playbook.get'])
-    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'playbook.get:global', 'global', `playbook.get:${WS_LINK}`, WS_LINK])
-    expect(w.link.calls.slice(6)).toEqual(['rules.set', 'hosts.get', 'reviewRecipes.get', 'rules.get', 'defaults.get', 'rules.set'])
-    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'reviewRecipes.get', 'global', WS_LINK])
+    expect(w.link.calls.slice(6)).toEqual(['rules.set', 'hosts.get', 'playbook.get', 'reviewRecipes.get', 'rules.get', 'rules.set', 'defaults.get', 'playbook.get'])
+    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'playbook.get:global', 'reviewRecipes.get', 'global', `playbook.get:${WS_LINK}`, WS_LINK])
   })
 
   it('a rule for a model only the Mac runs is stored on the box and read back here', async () => {

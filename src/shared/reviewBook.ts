@@ -140,7 +140,8 @@ const kept = (tables: Record<string, KindTable>): Record<string, KindTable> => O
 /** A kind of review taken out, with every kind of work that named it: those follow the table above again. */
 export function removeRecipe(book: ReviewBook, id: string): ReviewBook {
   const over = (tables: Record<string, KindTable>) => kept(Object.fromEntries(Object.entries(tables).map(([k, t]) => [k, without(t, id)])))
-  return { recipes: book.recipes.filter((r) => r.id !== id), defaults: without(book.defaults, id), workspaces: over(book.workspaces), projects: over(book.projects) }
+  // The revision it was read at rides along, so the host checks and moves it on as for every other save.
+  return { ...book, recipes: book.recipes.filter((r) => r.id !== id), defaults: without(book.defaults, id), workspaces: over(book.workspaces), projects: over(book.projects) }
 }
 
 /** Whose table: everywhere, one workspace's or one project's (by linkId). */

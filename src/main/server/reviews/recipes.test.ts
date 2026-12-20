@@ -123,3 +123,18 @@ describe('a save never writes over another computer change', () => {
     expect(staleRefusal(kept, null)).toBeNull()
   })
 })
+
+describe('a removed kind of review is a save like any other', () => {
+  it('keeps the revision it was read at, so the host checks it and moves it on', async () => {
+    const { removeRecipe } = await import('@shared/reviewBook')
+    const { staleRefusal, nextRevision } = await import('./recipes')
+    const kept = { ...SEED_BOOK, rev: 6 }
+    const removed = removeRecipe(kept, 'screens')
+    expect(removed.rev).toBe(6)
+    expect(removed.recipes.map((r) => r.id)).toEqual(['council'])
+    expect(staleRefusal(kept, removed)).toBeNull()
+    expect(nextRevision(kept, removed)!.rev).toBe(7)
+    // Read at an older revision, the removal is refused like any other save.
+    expect(staleRefusal({ ...kept, rev: 7 }, removed)).not.toBeNull()
+  })
+})
