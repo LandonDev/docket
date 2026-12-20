@@ -541,7 +541,8 @@ export class Runner {
     }
     rmSync(join(this.deps.dataDir, 'trials', runId), { recursive: true, force: true })
     const root = scratchRootOf(this.deps.dataDir)
-    for (const a of this.deps.store.attempts(runId)) dropAttemptTraces(root, a.id, this.scratchOf(a.id))
+    // The folder its thread ran in, as recorded when it was made: its transcripts are named after that path.
+    for (const a of this.deps.store.attempts(runId)) dropAttemptTraces(root, a.id, a.scratch ?? this.scratchOf(a.id))
     this.deps.store.removeRun(runId)
     this.deps.push(runId)
   }
