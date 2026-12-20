@@ -261,7 +261,8 @@ describe('Claude: the driver\'s spawn', () => {
       expect(await fence({ tool_name: 'mcp__app__no_such_tool' } as never, undefined, { signal: new AbortController().signal })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
       expect(await fence({ tool_name: 'mcp__lifeos__send_mail' } as never, undefined, { signal: new AbortController().signal })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
     }
-  })
+    // The file's first Work spawn loads Work's modules: 6 s on a quiet box, and the guards row runs it at every landing on a loaded one.
+  }, 90_000)
 
   // A window may send any type (stale, or not his): the type picks the thread's words and its own app tools, and nothing of the fence.
   it('the type a Work thread takes moves none of the fence: the same servers, allowed and denied tools and Work tools for every type', async () => {
