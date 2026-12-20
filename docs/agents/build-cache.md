@@ -115,6 +115,16 @@ the parts `TEMP_CODE_BUILD_PARTS` names (all when unset).
   the tree, or one git ignores is built but not kept, and the run names the
   file (`strayReads`). So a wrong `PART_BLIND` costs a rebuild, never a
   stale part.
+- **Folder-bound parts.** Main's source map holds electron-vite's
+  placeholder for an imported resource (`?asset`), a hash of the file's
+  absolute path, so a main built in another worktree differs from this one's
+  in `index.js.map` (not in `index.js`). Main is stored under its key and
+  its folder (`FOLDER_BOUND`, `storeKey`): shared only with the folder that
+  built it. Preload and the renderer were shown the same across folders.
+- **The bundle map in name order.** Rollup emits assets in the order their
+  reads finish, so two whole builds of one tree listed out/bundle-map.json's
+  chunks in two orders. The file is written in name order (`bundleMapText`)
+  and compared that way.
 - **Kept, copied or built.** A part is kept when this folder's record
   (`<git-dir>/temp-code-build/parts.json`) says its files under out/ were
   built from the key the tree has now and every file still has its hash (a

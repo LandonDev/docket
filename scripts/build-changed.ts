@@ -43,6 +43,7 @@ import {
   restampBundleMap,
   storeDirOf,
   storeHas,
+  storeKey,
   storePart,
   strayReads,
   takePart,
@@ -168,7 +169,7 @@ if (import.meta.main) {
   const plan = planParts({
     keys,
     current: (part) => partIsCurrent(outDir, part, keys[part], record, root),
-    inStore: (part) => storeHas(store, part, keys[part], root),
+    inStore: (part) => storeHas(store, part, storeKey(part, keys[part], root), root),
     all: args.has('--all'),
     noStore
   })
@@ -209,7 +210,7 @@ if (import.meta.main) {
   for (const part of BUILD_PARTS) {
     if (plan[part] === 'kept') done[part] = 'kept'
     else if (plan[part] === 'store') {
-      const taken = takePart(store, part, keys[part], outDir, root)
+      const taken = takePart(store, part, storeKey(part, keys[part], root), outDir, root)
       if (taken) {
         record[part] = { key: keys[part], files: taken.files, reads: taken.reads, at: Date.now() }
         trees[part] = partTree(part, before)
@@ -279,7 +280,7 @@ if (import.meta.main) {
       if (!kept?.reads || plan[part] === 'store') continue
       const off = readsOffLock(kept.reads, drift)
       if (off.length) console.log(`build:changed: ${part} is not shared with other worktrees: it read ${off.join(', ')}, installed otherwise than bun.lock names`)
-      storePart(store, part, keys[part], outDir, kept.files, kept.reads, off)
+      storePart(store, part, storeKey(part, keys[part], root), outDir, kept.files, kept.reads, off)
     }
   }
 
