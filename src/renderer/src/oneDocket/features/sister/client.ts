@@ -79,7 +79,7 @@ export function useSister(masterId: string, environmentId: string): { state: Sis
     const link = registry.link(environmentId)
     const off = link?.onPush((push) => {
       const p = push as SisterPush | { push: string }
-      if (p.push !== 'sister' || !('masterId' in p) || p.masterId !== masterId) return
+      if ((p.push !== 'sister' && p.push !== 'sister.runs') || !('masterId' in p) || p.masterId !== masterId) return
       if ('view' in p) keep(key, p.view)
       else recent.delete(key)
       setState((now) =>
@@ -87,7 +87,7 @@ export function useSister(masterId: string, environmentId: string): { state: Sis
           ? now
           : 'view' in p
             ? { phase: 'ready', view: p.view }
-            : 'runsOn' in p
+            : p.push === 'sister.runs'
               ? { phase: 'ready', view: { ...now.view, pick: p.pick, runsOn: p.runsOn } }
               : { phase: 'ready', view: withExchange(now.view, p.exchange) }
       )

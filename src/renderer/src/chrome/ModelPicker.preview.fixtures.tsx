@@ -2,7 +2,7 @@
 // Static capture opens the picker. Search and choosing a model are covered by DOM tests.
 import { previewClick } from "../lib/previewHost.preview";
 
-const prepare = (root: HTMLElement) => previewClick(root, 'button[aria-keyshortcuts]');
+const prepare = (root: HTMLElement) => previewClick(root, '[data-model-picker]');
 /** The menu, then its Effort select: the menu lands a turn after the press, the select's body a chunk later. */
 const openEffort = async (root: HTMLElement) => {
   prepare(root);

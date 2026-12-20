@@ -5587,7 +5587,7 @@ export async function startServer(
       if (sisterWatch.get(connection)?.has(masterId)) emitPush({ push: 'sister', masterId, exchange })
     })
     const offSisterRuns = sisters.onRuns((masterId, runs) => {
-      if (sisterWatch.get(connection)?.has(masterId)) emitPush({ push: 'sister', masterId, ...runs })
+      if (sisterWatch.get(connection)?.has(masterId)) emitPush({ push: 'sister.runs', masterId, ...runs })
     })
     // A master's batch moved a step, or one child's digest moved: the
     // sockets watching that master's board hear the delta (boardWatch.ts);

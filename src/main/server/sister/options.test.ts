@@ -137,6 +137,27 @@ describe('her options', () => {
     expect(await ask(master)).toMatchObject({ model: 'claude-fable-5-2', context1m: true, fast: true })
   })
 
+  it('the first change of his model after a boot reaches a window that only read her view', async () => {
+    const master = await masterThread()
+    // A fresh host: nothing picked, the window reads her view and nothing else.
+    expect(sisters.view(master.id).runsOn.model).toBe('claude-opus-5-5')
+    await registry.tune(master.id, { model: 'claude-fable-5-2' })
+    await settle()
+    expect(heard.map(([id, runs]) => [id, runs.runsOn.model])).toEqual([[master.id, 'claude-fable-5-2']])
+    // His title moving is not hers.
+    heard = []
+    await registry.rename(master.id, 'Ship it now')
+    await settle()
+    expect(heard).toEqual([])
+  })
+
+  it('a master no window has read is not weighed', async () => {
+    const master = await masterThread()
+    await registry.tune(master.id, { model: 'claude-fable-5-2' })
+    await settle()
+    expect(heard).toEqual([])
+  })
+
   it('an option her model does not serve is refused, and the pick before it stays', async () => {
     const master = await masterThread()
     sisters.setPick(master.id, { same: false, model: 'claude-fable-5-2', reasoning: 'high' })

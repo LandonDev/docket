@@ -106,7 +106,7 @@ export function sourcesOf(output: string): SisterSource[] {
 export const sisterPickKey = (masterId: string): string => `sister:${masterId}`
 
 /** Her model: the master's (following it when it changes), or one he named with its options: effort, the 1M
- *  window, fast mode. An option left out follows the master where his model serves it, else stays off. */
+ *  window, fast mode. An effort left out is the master's; a window or speed left out is 200k and standard. */
 export type SisterPick = { same: true } | { same: false; model: string; reasoning?: string; context1m?: boolean; fast?: boolean }
 
 export const SISTER_PICK_SAME: SisterPick = { same: true }

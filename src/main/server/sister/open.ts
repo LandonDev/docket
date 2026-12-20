@@ -74,7 +74,7 @@ export function sisterPickRefusal(pick: SisterPick): string | null {
 export class Sisters {
   private readonly listeners = new Set<(masterId: string, exchange: SisterExchange) => void>()
   private readonly runsListeners = new Set<(masterId: string, runs: SisterRuns) => void>()
-  /** What each master's sister was last told she runs on, while she follows him: a change of his is pushed once. */
+  /** Each master whose sister a window has read, with his model and options as last seen: a change of his is pushed once. */
   private readonly followed = new Map<string, string>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly offs: (() => void)[] = []
@@ -138,19 +138,24 @@ export class Sisters {
   }
 
   private tellRuns(masterId: string, runs: SisterRuns): void {
-    this.followed.set(masterId, JSON.stringify(runs.runsOn))
     for (const l of this.runsListeners) l(masterId, runs)
   }
 
-  /** A master's row moved: while she follows him, a change of his model or its options is hers too. */
+  /** A master's model and its options, as one key: his row moving any other way is not hers. */
+  private static masterKey(meta: SessionMeta): string {
+    return JSON.stringify([meta.provider, meta.model, meta.reasoning ?? null, !!meta.context1m, !!meta.fast])
+  }
+
+  /** A master's row moved: while she follows him, a change of his model or its options is hers too. Only masters
+   *  whose sister a window has read are weighed, and the pick is read only when his model or its options moved. */
   private followMaster(meta: SessionMeta): void {
-    if (!this.runsListeners.size || meta.parentId) return
-    const pick = this.pick(meta.id)
-    if (!pick.same) return void this.followed.delete(meta.id)
-    const runsOn = this.runsOn(meta, pick)
     const was = this.followed.get(meta.id)
-    if (was === undefined) return void this.followed.set(meta.id, JSON.stringify(runsOn))
-    if (was !== JSON.stringify(runsOn)) this.tellRuns(meta.id, { pick, runsOn })
+    if (was === undefined) return
+    const key = Sisters.masterKey(meta)
+    if (was === key) return
+    this.followed.set(meta.id, key)
+    const pick = this.pick(meta.id)
+    if (pick.same) this.tellRuns(meta.id, { pick, runsOn: this.runsOn(meta, pick) })
   }
 
   /** Coalesced: a stream of deltas folds once per 120 ms. */
@@ -210,6 +215,7 @@ export class Sisters {
     const id = this.deps.store.sisterFor(masterId)
     const exchanges = id ? this.fold(id, before) : []
     const page = exchanges.slice(-limit)
+    if ('master' in got) this.followed.set(masterId, Sisters.masterKey(got.master))
     const runsOn = 'master' in got ? this.runsOn(got.master, pick) : { provider: 'claude', model: '', reasoning: null, context1m: false, fast: false }
     return {
       masterId,
@@ -266,7 +272,9 @@ export class Sisters {
     if (refused) throw new Error(refused)
     this.deps.store.setSetting(sisterPickKey(masterId), pick.same ? null : JSON.stringify(pick))
     const got = this.masterOrRefusal(masterId)
-    if ('master' in got) this.tellRuns(masterId, { pick, runsOn: this.runsOn(got.master, pick) })
+    if (!('master' in got)) return
+    this.followed.set(masterId, Sisters.masterKey(got.master))
+    this.tellRuns(masterId, { pick, runsOn: this.runsOn(got.master, pick) })
   }
 
   async stop(masterId: string): Promise<void> {

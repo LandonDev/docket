@@ -375,7 +375,8 @@ export function ModelPicker({
                 <Button
                   variant="ghost"
                   aria-label={triggerLabel(current, effort)}
-                  aria-keyshortcuts={keyHint("mod+.")}
+                  aria-keyshortcuts={hotkeys ? keyHint("mod+.") : undefined}
+                  data-model-picker=""
                   size={quiet ? "xs" : "sm"}
                   // One recipe in every placement (ModelMark's): the logo 6px from the name,
                   // the effort 4px after it, the chevron 8px after the last word. Each gap is
@@ -393,7 +394,7 @@ export function ModelPicker({
           <ChevronDown className="ms-2 size-3 shrink-0 text-muted-foreground" />
         </TooltipTrigger>
         <TooltipContent>
-          Model <Kbd>{keyHint("mod+.")}</Kbd>
+          Model{hotkeys ? <> <Kbd>{keyHint("mod+.")}</Kbd></> : null}
         </TooltipContent>
       </Tooltip>
       <PopoverContent

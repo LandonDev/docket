@@ -94,5 +94,6 @@ export const SisterRequestSchemas = [
 export type SisterPush =
   | { push: 'sister'; masterId: string; exchange: SisterExchange }
   | { push: 'sister'; masterId: string; view: SisterView }
-  /** His pick moved, or the master's model while she follows it: what she runs on from her next answer. */
-  | ({ push: 'sister'; masterId: string } & SisterRuns)
+  /** His pick moved, or the master's model while she follows it: what she runs on from her next answer. A name of
+   *  its own, so a window older than it, which reads every `sister` push as an exchange or a view, never sees it. */
+  | ({ push: 'sister.runs'; masterId: string } & SisterRuns)

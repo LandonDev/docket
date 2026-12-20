@@ -184,7 +184,8 @@ it("a thread source wears its type's glyph", () => {
 it("draws no web picture and no web link from her words", () => {
   h.view = base([ex({ answer: "See ![x](https://evil.example/p.png) and [here](https://evil.example/q)." })]);
   draw();
-  expect(document.querySelector('[data-sister-face] img[src^="http"]')).toBeNull();
+  // Her answer rows hold no picture at all (the field's picker wears its provider's mark).
+  expect(document.querySelector("[data-sister-face] [data-exchange] img")).toBeNull();
   expect(document.querySelector('[data-sister-face] a[href^="http"]')).toBeNull();
 });
 

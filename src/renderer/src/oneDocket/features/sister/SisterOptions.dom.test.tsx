@@ -82,6 +82,8 @@ it("is the master's row: the model and effort on the button, Answers only in the
   draw(following);
   const button = screen.getByRole("button", { name: "Claude Opus 5.5, High effort" });
   expect(button.textContent).toContain("Opus 5.5");
+  // The master's ⌘. opens the master's picker: hers claims no shortcut.
+  expect(button.getAttribute("aria-keyshortcuts")).toBeNull();
   expect(screen.getByText("Answers only")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /access/i })).toBeNull();
 });

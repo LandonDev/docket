@@ -201,7 +201,7 @@ describe("the row under the box gives way at a narrow box", () => {
     const { bar } = parts(render(<Composer {...props({ modelSettings: { effort: "high" } })} />).container);
     const meter = bar.querySelector<HTMLElement>("[data-context-meter]")!;
     const mode = within(bar).getByRole("combobox");
-    const model = bar.querySelector<HTMLElement>("[aria-keyshortcuts]")!;
+    const model = bar.querySelector<HTMLElement>("[data-model-picker]")!;
     const rem = (el: Element) => Number(/@max-\[(\d+)rem\]/.exec(el.className)![1]);
     const percent = within(meter).getByText("42%");
     const [name, effort] = [...model.querySelectorAll<HTMLElement>("[class*='/composer-bar:hidden']")];

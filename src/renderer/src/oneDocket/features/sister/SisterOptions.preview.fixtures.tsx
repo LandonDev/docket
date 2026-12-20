@@ -3,7 +3,7 @@ import { previewClick } from "../../../lib/previewHost.preview";
 
 /** The picker, opened by its own button in her row; the menu lands a turn after the press. */
 const prepare = async (root: HTMLElement) => {
-  previewClick(root, "[data-composer-bar] button[aria-keyshortcuts]");
+  previewClick(root, "[data-composer-bar] [data-model-picker]");
   for (let i = 0; i < 40 && !root.ownerDocument.querySelector("[data-model-picker]"); i++) await new Promise((r) => setTimeout(r, 25));
 };
 export default [
