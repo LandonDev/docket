@@ -8,16 +8,18 @@
  * keeps a mount from throwing.
  */
 
-import { afterEach, beforeAll } from 'vitest'
+import { afterEach } from 'vitest'
 import { bonesReady } from '../components/bones'
 import { forgetReturnWindow } from '../work/shell/returnRecord'
 import { markdownBodyReady } from '../surfaces/markdownBody'
 
 // Skullet rides a chunk of its own (components/bones.tsx): in hand before a file's first test, as it is in the
 // window before any bones are due, so a region draws its bones in the commit that mounts it.
-beforeAll(() => bonesReady())
 // The markdown renderer too (surfaces/markdownBody.ts), so a row draws its markdown in the commit that mounts it.
-beforeAll(() => markdownBodyReady())
+// Both land here, before the test file loads: markdownBody asks for its chunk as it loads, and that import running
+// beside the file's own walks the tabGroups <-> tcserver/workspaces cycle from the other end, where vitest's module
+// runner waits on each half forever (17 dom files hung at collection).
+await Promise.all([bonesReady(), markdownBodyReady()])
 
 type Listener = (event: Event) => void
 
