@@ -62,8 +62,11 @@ describe("liveLine: what the master is doing, from the host's record", () => {
     expect(liveLine(meta({ status: "error" }), NOW)).toBeNull();
   });
 
-  it("never says the status's own words again", () => {
+  it("stays away while the status already says it, whatever its case, small words and stops", () => {
     expect(liveLine(meta({ busyWith: { line: "Running the whole suite" } }), NOW, "Running the whole suite.")).toBeNull();
-    expect(liveLine(meta({ busyWith: { line: "Running the whole suite" } }), NOW, "The phone fix is in; running the whole suite on it.")).toBe("Running the whole suite");
+    expect(liveLine(meta({ busyWith: { line: "Running the whole suite" } }), NOW, "The phone fix is in; running the whole suite on it.")).toBeNull();
+    expect(liveLine(meta({ activity: "Waiting on Phone fix" }), NOW, "Waiting on the phone fix; the slow first load is next.")).toBeNull();
+    expect(liveLine(meta({ activity: "Waiting on Phone fix" }), NOW, "Sign-in works on the phone; left: the slow first load.")).toBe("Waiting on Phone fix");
+    expect(liveLine(meta({ busyWith: { line: "Running the whole suite" } }), NOW, "")).toBe("Running the whole suite");
   });
 });

@@ -8,8 +8,8 @@ import { dayLabel } from "./timelineModel";
  * the tool in hand in the app's words ("Reading a report", "Thinking"), else "Idle since 3:40 PM". It costs the master
  * nothing: the master writes the why in its status, and the host fills the minutes between. Never a path, a command
  * or an id: a line that names one says its verb with a plain object in place of the name. Null when the master is in
- * no state worth a line (a thread not yet started, one stopped or failed: the board says those), and when the line
- * would only say the status's own words again. Pure, so the head and its tests read the same rules.
+ * no state worth a line (a thread not yet started, one stopped or failed: the board says those), and when the
+ * status already says it. Pure, so the head and its tests read the same rules.
  */
 export type LiveMeta = Pick<SessionMeta, "status" | "updatedAt"> & Partial<Pick<SessionMeta, "activity" | "statusDetail" | "busyWith" | "lastEventAt">>;
 
@@ -52,12 +52,18 @@ export function livesOn(status: LiveMeta["status"]): boolean {
   return ["running", "starting", "watching", "waiting", "paused", "idle", "done"].includes(status);
 }
 
-/** The live line for a master's meta at `now`; `said` is its newest status, which the line never repeats. */
+/** Words too small to tell two sentences apart. */
+const SMALL = new Set(["a", "an", "the", "on", "of", "to", "in", "for", "and", "its", "it", "is"]);
+const wordsOf = (text: string): string[] => text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !SMALL.has(w));
+
+/** The live line for a master's meta at `now`; `said` is its newest status. The line stays away while the status
+ *  already holds every word of it ("Waiting on Phone fix" under "Waiting on the phone fix; the slow load is next."). */
 export function liveLine(meta: LiveMeta, now: number, said?: string | null, locale?: string): string | null {
   const line = lineOf(meta, now, locale);
   if (!line) return null;
-  const same = (said ?? "").trim().replace(/[.!]$/, "").toLowerCase();
-  return same && same === line.replace(/[.!]$/, "").toLowerCase() ? null : line;
+  const status = new Set(wordsOf(said ?? ""));
+  const words = wordsOf(line);
+  return words.length > 0 && words.every((w) => status.has(w)) ? null : line;
 }
 
 function lineOf(meta: LiveMeta, now: number, locale?: string): string | null {

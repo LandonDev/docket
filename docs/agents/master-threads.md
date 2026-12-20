@@ -1570,7 +1570,9 @@ this is the short one.
   (sessions.ts, `statusChange`), and a batch thread's is an entry of its
   master's timeline too (`thread-status`, from another host by
   `crossHost.status`). The master is the gatekeeper: its own update marks
-  it unread and sends one notice, a thread's marks nothing, and the master
+  it unread, a thread's marks nothing; a master posts at nearly every reply,
+  so a plain post tells no one and only the summary he asked for sends a
+  notice (notifier.ts `masterPost`), and the master
   reads what its threads said and did as one `<batch-news>` block at its
   next wake (`BatchTimeline.news`). What he has seen of the account is the
   host's `FeedSeen` (`batch.seen`, `board-seen`). A needs-you

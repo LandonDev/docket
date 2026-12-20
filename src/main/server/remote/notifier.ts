@@ -99,8 +99,9 @@ export interface NotifierRegistry {
   lastActivityAt(id: string): number
   /** Who started the thread's turn (quietWakes.ts); absent, every finish is told. */
   turnStartedBy?(id: string): TurnBy
-  /** A master posted an update of its own (sessions.ts, the notes listener: a tool's post, never his edit of its notes). */
-  onMasterPost?(listener: (masterId: string, line: string) => void): () => void
+  /** A master posted an update of its own (sessions.ts, the notes listener: a tool's post, never his edit of its notes);
+   *  `summary`: the summary he asked for. */
+  onMasterPost?(listener: (masterId: string, line: string, summary: boolean) => void): () => void
 }
 
 export interface NotifierOptions {
@@ -269,7 +270,7 @@ export class Notifier {
     this.unsubscribe = [
       reg.onMeta((meta) => this.onMeta(meta)),
       reg.onEvent((row) => this.onRow(row)),
-      ...(reg.onMasterPost ? [reg.onMasterPost((masterId, line) => this.masterPost(masterId, line))] : [])
+      ...(reg.onMasterPost ? [reg.onMasterPost((masterId, line, summary) => this.masterPost(masterId, line, summary))] : [])
     ]
     this.sweeper = setInterval(() => this.sweep(), this.sweepMs)
     this.sweeper.unref?.()
@@ -548,11 +549,13 @@ export class Notifier {
   }
 
   /**
-   * A master posted an update of its own: his one account of the batch (docs/master-threads.md "The master is the
-   * gatekeeper"), so one notice a post, in its words. A thread's status never comes here, nor a sub-master's, nor
-   * his own edit of the master's notes.
+   * A master posted an update of its own (docs/master-threads.md "The master is the gatekeeper"). A master posts at
+   * nearly every reply, so a plain post tells no one: its row and the board say it. The summary he asked for is his
+   * answer, one notice in its words. A thread's status never comes here, nor a sub-master's, nor his own edit of the
+   * master's notes.
    */
-  masterPost(threadId: string, line: string): void {
+  masterPost(threadId: string, line: string, summary: boolean): void {
+    if (!summary) return
     const body = cut(oneLine(line), BODY_CHARS)
     const meta = this.options.registry.get(threadId)
     if (!body || !meta?.isMaster || meta.parentId || meta.archived || (meta.masterId && meta.masterId !== meta.id)) return

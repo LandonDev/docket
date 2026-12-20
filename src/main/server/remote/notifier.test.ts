@@ -676,14 +676,16 @@ describe('the finished body', () => {
   })
 })
 
-describe("the master's own update is the one status that tells him", () => {
-  it('one notice a post, in its words', () => {
+describe("the master's own update", () => {
+  it('tells no one as a plain post, made at nearly every reply; the summary he asked for is one notice, in its words', () => {
     reg.add('m', { title: 'Offline mode', threadType: 'chat', isMaster: true, status: 'running' })
     notifier.start()
-    notifier.masterPost('m', 'The outbox is done; the tests are next.')
+    notifier.masterPost('m', 'Waiting on the phone fix; the slow first load is next.', false)
+    expect(notices).toEqual([])
+    notifier.masterPost('m', 'The outbox is done; the tests are next.', true)
     expect(notices).toEqual([expect.objectContaining({ event: 'finished', kind: 'batch', threadId: 'm', title: 'Offline mode', body: 'The outbox is done; the tests are next.' })])
-    notifier.masterPost('m', 'The tests passed.')
-    notifier.masterPost('m', '  ')
+    notifier.masterPost('m', 'The tests passed.', true)
+    notifier.masterPost('m', '  ', true)
     expect(notices.map((n) => n.body)).toEqual(['The outbox is done; the tests are next.', 'The tests passed.'])
   })
   it("a status row tells no one by itself (his own edit of a master's notes writes one too), nor does a post by anything but a master of its own", () => {
@@ -694,7 +696,7 @@ describe("the master's own update is the one status that tells him", () => {
     reg.add('agent', { parentId: 'm', status: 'running' })
     notifier.start()
     for (const id of ['m', 'k', 'sub', 'plain', 'agent']) reg.row(id, { type: 'status-update', line: 'Wiring the rows.' })
-    for (const id of ['k', 'sub', 'plain', 'agent', 'nobody']) notifier.masterPost(id, 'Wiring the rows.')
+    for (const id of ['k', 'sub', 'plain', 'agent', 'nobody']) notifier.masterPost(id, 'Wiring the rows.', true)
     settle()
     expect(notices).toEqual([])
   })
@@ -1003,8 +1005,8 @@ describe("a summary he asked for on a phone (quietPost)", () => {
     notifier.start()
     quiet.add('m')
     quiet.add('r')
-    notifier.masterPost('m', 'Both built; the gate runs.')
-    notifier.masterPost('m', 'The gate passed.')
+    notifier.masterPost('m', 'Both built; the gate runs.', true)
+    notifier.masterPost('m', 'The gate passed.', true)
     reg.row('r', { type: 'approval-request', requestId: 'a', toolName: 'Bash', input: { command: 'bun test' } })
     reg.status('r', 'waiting')
     settle()

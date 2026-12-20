@@ -344,7 +344,8 @@ it('wired as the host wires it: the press, the answer, the archive, and a phone 
   const { summaries, sent, seen, off, orderId } = wired()
   // What the notifier asks when the master's post goes out.
   const quiet: boolean[] = []
-  registry.onMasterPost((id) => void quiet.push(summaries.askedOnPhone(id)))
+  const told: boolean[] = []
+  registry.onMasterPost((id, _line, summary) => void (told.push(summary), summary && quiet.push(summaries.askedOnPhone(id))))
 
   expect(post(m.id, 'Outbox built.')).toBe('posted')
   await tickMs()
@@ -357,8 +358,9 @@ it('wired as the host wires it: the press, the answer, the archive, and a phone 
   expect(seen).toEqual([newest])
   await tickMs()
   expect(post(m.id, 'The gate passed.')).toBe('posted')
-  // The summary's notice alone is quiet: the plain post after it tells the phone.
-  expect(quiet).toEqual([false, false, true, false])
+  // The summary alone is told, and quietly: he asked for it on the phone. A plain post tells no one.
+  expect(told).toEqual([false, false, true, false])
+  expect(quiet).toEqual([true])
   expect(history(m.id)).toEqual(['Outbox built.', 'Search built.', 'Both built; the gate runs.', 'The gate passed.'])
   // A restart reads the edge from the rows.
   const again = new StatusSummaries({ store, meta: (id) => registry.get(id), paused: () => false, statuses: async () => [], lastSummary: lastSummaryOf, send: () => {}, markSeen: () => {} })

@@ -44,9 +44,9 @@
   a master's prompt asks for a post at nearly every reply: what it does
   now and why, or what it just found. After two replies with no post the
   app whispers `STATUS_QUIET_LINE` (`QuietReplies`, statusWake.ts), again
-  after every second silent reply, in place of a stale line still held; it
-  leaves no way out, since a master always has something to say. A post
-  resets it. A post counts as a note for the notes streak
+  after every second silent reply, in place of a stale line still held. A
+  status that still holds is posted again: the same words write no row and
+  tell no one, but the post resets the count. A post counts as a note for the notes streak
   and the commit reminder. Proof: postStatus.test.ts.
 - The app reminds the thread twice: a `<notes-reminder reason="context">`
   whispered into the live turn when the context meter passes 0.7 of the

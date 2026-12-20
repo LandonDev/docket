@@ -123,17 +123,17 @@ describe("the board's head", () => {
     const figures = probe.parentElement!;
     expect(figures.hasAttribute("data-head-figures")).toBe(true);
     const grid = figures.parentElement!;
-    // One grid of three: the sentence, the figures, the age's line.
-    expect(classes(grid)).toEqual(expect.arrayContaining(["grid", "items-start", "grid-cols-[minmax(0,1fr)_auto]", "gap-x-6", "@max-[28rem]/head:grid-cols-1", "grid-rows-[auto_1fr]"]));
+    // One grid: the sentence, the figures, the age's line, and the live line's row under it.
+    expect(classes(grid)).toEqual(expect.arrayContaining(["grid", "items-start", "grid-cols-[minmax(0,1fr)_auto]", "gap-x-6", "@max-[28rem]/head:grid-cols-1", "grid-rows-[auto_auto_1fr]"]));
     expect(grid.firstElementChild!.contains(words())).toBe(true);
     expect(words()!.compareDocumentPosition(probe) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Beside the sentence; under 40rem the sentence has the width and the figures the second row's end; under 28rem a row of their own, last.
     expect(classes(grid.firstElementChild)).toEqual(expect.arrayContaining(["col-start-1", "row-start-1", "min-w-0", "@max-[40rem]/head:col-span-full"]));
-    expect(classes(figures)).toEqual(expect.arrayContaining(["col-start-2", "row-start-1", "@max-[40rem]/head:row-start-2", "@max-[28rem]/head:col-start-1", "@max-[28rem]/head:row-start-3"]));
-    // From 40rem the figures span the sentence's row and the age's, and the age's row takes what they need past the
-    // sentence (`1fr`): however tall the figures stand ("needs you first" under a late finish), the age is 6px under
-    // its sentence, never pushed down to the figures' foot.
-    expect(classes(figures)).toContain("@min-[40rem]/head:row-[1/span_2]");
+    expect(classes(figures)).toEqual(expect.arrayContaining(["col-start-2", "row-start-1", "@max-[40rem]/head:row-start-2", "@max-[28rem]/head:col-start-1", "@max-[28rem]/head:row-start-4"]));
+    // From 40rem the figures span the sentence's row, the age's and the live line's, and the last row takes what they
+    // need past the sentence (`1fr`): however tall the figures stand ("needs you first" under a late finish), the age
+    // is 6px under its sentence, never pushed down to the figures' foot.
+    expect(classes(figures)).toContain("@min-[40rem]/head:row-[1/span_3]");
     // The age is on the line under the sentence at every width, in the sentence's column.
     const line = age()!.parentElement!;
     expect(line.parentElement).toBe(grid);
@@ -1169,11 +1169,13 @@ describe("the head when a new update arrives", () => {
 describe("the head's live line", () => {
   const live = () => document.querySelector("[data-live-line]") as HTMLElement | null;
 
-  it("stands under the master's sentence in the same cell, quieter: the age's size and tone, one line", () => {
+  it("stands under the age that dates the sentence, quieter: the age's size and tone, one line", () => {
     draw(<StatusHead status={fresh()} now={NOW} live="Waiting on a thread" />);
     expect(live()?.textContent).toBe("Waiting on a thread");
-    expect(live()!.parentElement).toBe(words()!.parentElement);
-    expect(words()!.compareDocumentPosition(live()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const age = document.querySelector("[data-head-line]")!;
+    expect(words()!.compareDocumentPosition(age) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(age.compareDocumentPosition(live()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(classes(live())).toContain("mt-1");
     expect(classes(live())).toEqual(expect.arrayContaining(["text-xs", "text-muted-foreground", "h-5"]));
     expect(classes(live()!.firstElementChild)).toContain("truncate");
   });

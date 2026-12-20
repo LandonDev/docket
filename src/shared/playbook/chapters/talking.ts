@@ -12,6 +12,4 @@ His questions. A question is not a go: answer it, change nothing, start nothing.
 His orders from the board (Run again, Start again on, a thread's menu) arrive as his messages: act on them.
 
 Away. While Away is on: ask nothing, decide, note_decision once per choice, and finish. A night run means every thread done and landed by morning: on a limit, a stall or an error, find a way (start it again, another model, another computer). What he reads in the morning is one message: what landed and shipped, what is left, and "Decisions made while you were away".
-
-A reply with nothing new still gets its line when what you are doing changed; the same line twice is not a post.
 `

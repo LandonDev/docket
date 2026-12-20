@@ -280,21 +280,19 @@ function headClamp(cells: boolean): string {
 /**
  * The head's grid, for the answer and for its bones alike. The sentence leads; the batch's two figures stand beside
  * it on the columns the rows keep, so the eye runs down from the batch's percent and finish to each row's. From 40rem
- * the figures span the sentence's row and the age's, and the age's row takes what the figures need past the
- * sentence (`1fr`): the age stands 6px under its sentence however tall the figures are (a late finish that waits on
+ * the figures span the sentence's row, the age's and the live line's, and the last row takes what the figures need
+ * past the sentence (`1fr`): the age stands 6px under its sentence however tall the figures are (a late finish that waits on
  * him is four lines). Under 40rem the sentence has the width: the figures go under it, still on the rows' two
  * columns, beside the age's line. Under 28rem, where the rows have no Done column, they are the last line, the
- * percent on the left edge and the finish on the right. The age is under the sentence at every width.
+ * percent on the left edge and the finish on the right. The age is under the sentence at every width, and the live
+ * line under the age: the age dates the sentence, never what the master does this moment.
  */
 function HeadGrid({ sentence, live, age, cells }: { sentence: ReactNode; live?: ReactNode; age: ReactNode; cells?: ReactNode }) {
   return (
-    <div className={cn("grid min-w-0 grid-rows-[auto_1fr] items-start", cells ? "grid-cols-[minmax(0,1fr)_auto] gap-x-6 @max-[28rem]/head:grid-cols-1" : "grid-cols-1")} data-head-grid>
-      <div className="col-start-1 row-start-1 min-w-0 @max-[40rem]/head:col-span-full">
-        {sentence}
-        {live}
-      </div>
+    <div className={cn("grid min-w-0 grid-rows-[auto_auto_1fr] items-start", cells ? "grid-cols-[minmax(0,1fr)_auto] gap-x-6 @max-[28rem]/head:grid-cols-1" : "grid-cols-1")} data-head-grid>
+      <div className="col-start-1 row-start-1 min-w-0 @max-[40rem]/head:col-span-full">{sentence}</div>
       {cells ? (
-        <div className="col-start-2 row-start-1 flex min-w-0 @min-[40rem]/head:row-[1/span_2] @max-[40rem]/head:row-start-2 @max-[40rem]/head:mt-2 @max-[28rem]/head:col-start-1 @max-[28rem]/head:row-start-3 @max-[28rem]/head:mt-1.5" data-head-figures>
+        <div className="col-start-2 row-start-1 flex min-w-0 @min-[40rem]/head:row-[1/span_3] @max-[40rem]/head:row-start-2 @max-[40rem]/head:mt-2 @max-[28rem]/head:col-start-1 @max-[28rem]/head:row-start-4 @max-[28rem]/head:mt-1.5" data-head-figures>
           {cells}
         </div>
       ) : null}
@@ -302,16 +300,18 @@ function HeadGrid({ sentence, live, age, cells }: { sentence: ReactNode; live?: 
           figures beside it, between 28rem and 40rem), they wrap under it in the track, which takes their height:
           nothing runs into the figures. */}
       {age ? <div className={cn("row-start-2 mt-1.5 flex min-h-5 min-w-0 flex-wrap items-center gap-x-3 gap-y-1", cells ? "col-span-1 col-start-1" : "col-span-full")} data-head-line>{age}</div> : null}
+      {live ? <div className={cn("row-start-3 min-w-0", cells ? "col-span-1 col-start-1" : "col-span-full")}>{live}</div> : null}
     </div>
   );
 }
 
 /**
- * The master's live line under its sentence: what it does this moment, in the host's words (liveLine.ts). The status
- * says what and why in the master's own words; this line fills the minutes between them at no cost to the master, so
- * it is the quieter of the two: the age's size and tone, one line, on the sentence's left edge. A line once drawn
+ * The master's live line under its sentence's age: what it does this moment, in the host's words (liveLine.ts). The
+ * status says what and why in the master's own words; this line fills the minutes between them at no cost to the
+ * master, so it is the quieter of the two: the age's size and tone, one line, on the sentence's left edge, 4px under
+ * the age as a secondary line stands under its detail. A line once drawn
  * stays LIVE_HOLD_MS, so a tool call of a moment never flashes past, and the next takes its place where it stands
- * (MorphText): the head never jumps. The line keeps its height with nothing to say, so the age under it stays put.
+ * (MorphText): the head never jumps. The line keeps its height with nothing to say, so what is under the head stays put.
  */
 function LiveLine({ line }: { line: string | null }) {
   const held = useHeldWord(line ?? "", LIVE_HOLD_MS);
@@ -320,7 +320,7 @@ function LiveLine({ line }: { line: string | null }) {
 
 function LiveWords({ line }: { line: string }) {
   return (
-    <div className="mt-0.5 flex h-5 min-w-0 max-w-[768px] text-xs leading-5 text-muted-foreground" data-live-line>
+    <div className="mt-1 flex h-5 min-w-0 max-w-[768px] text-xs leading-5 text-muted-foreground" data-live-line>
       <MorphText state={line} className="min-w-0 truncate">
         {line}
       </MorphText>

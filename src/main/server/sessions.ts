@@ -1711,7 +1711,7 @@ export class SessionRegistry {
       // A line from an edit no tool refused (his panel, the file) is held to the cap at a word; the notes keep it whole.
       if (row && line !== null) this.append(sessionId, { type: 'status-update', line: fitLine(line, STATUS_MAX_CHARS), ...(span ? { summary: span } : {}) })
       if (source !== 'tool') return
-      if (row && line) this.masterPosted(row, line)
+      if (row && line) this.masterPosted(row, line, !!span)
       this.turnNoted.add(sessionId)
       this.lastNotesAt.set(sessionId, Date.now())
     })
@@ -10726,12 +10726,13 @@ export class SessionRegistry {
     return () => set.delete(listener)
   }
 
-  /** A master posted an update of its own (a tool's post that moved its State line): what the notifier tells him. */
-  onMasterPost(listener: (masterId: string, line: string) => void): () => void {
+  /** A master posted an update of its own (a tool's post that moved its State line); `summary`: it is the summary he
+   *  asked for. The notifier tells him of that one alone. */
+  onMasterPost(listener: (masterId: string, line: string, summary: boolean) => void): () => void {
     this.masterPostListeners.add(listener)
     return () => this.masterPostListeners.delete(listener)
   }
-  private masterPostListeners = new Set<(masterId: string, line: string) => void>()
+  private masterPostListeners = new Set<(masterId: string, line: string, summary: boolean) => void>()
 
   /** Every persisted row, any session: one listener for the whole registry. */
   /** `trials`: this listener hears model-test attempts too (modelTests/fence.ts); every other one never does. */
@@ -10866,10 +10867,10 @@ export class SessionRegistry {
 
   /** The master's own post is news of its batch, the one status that is: its row reads unread until he looks
    *  (docs/agents/read-and-unread.md "A master's batch"). A sub-master's is its master's to pass on. */
-  private masterPosted(row: SessionMeta, line: string): void {
+  private masterPosted(row: SessionMeta, line: string, summary: boolean): void {
     if (!row.isMaster || row.parentId || row.archived || (row.masterId && row.masterId !== row.id)) return
     this.markUnread([row.id])
-    for (const listener of this.masterPostListeners) listener(row.id, line)
+    for (const listener of this.masterPostListeners) listener(row.id, line, summary)
   }
 
   /** What a master's post that names an order to summarize stands for, while that order stands (statusSummary.ts `claim`). */
@@ -10899,7 +10900,7 @@ export class SessionRegistry {
     // No change of the State line wrote the row: it is written here.
     if (this.summarySpans.delete(sessionId)) {
       this.append(sessionId, { type: 'status-update', line: fitLine(line, STATUS_MAX_CHARS), summary: span })
-      this.masterPosted(row, line)
+      this.masterPosted(row, line, true)
     }
     return true
   }
