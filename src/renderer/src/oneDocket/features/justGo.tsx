@@ -1,5 +1,5 @@
 import { useContext, useMemo, type ReactNode } from "react";
-import type { Attachment } from "@server/shared/events";
+import type { Attachment } from "../../lib/session";
 import { goWords } from "@server/shared/runPlan";
 import { draftField, saveComposerDraft, takeWrittenDraft } from "../../lib/composerDrafts";
 import { registry } from "../../lib/connection";
