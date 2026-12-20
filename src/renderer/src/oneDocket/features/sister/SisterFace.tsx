@@ -1,30 +1,24 @@
 import type { SisterExchange, SisterView } from "@shared/contract-sister";
-import type { ThreadType } from "@shared/domain";
-import { SISTER_QUESTION_MAX, type SisterSource } from "@shared/sister";
+import { SISTER_QUESTION_MAX } from "@shared/sister";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { COMPOSER_SURFACE } from "../../../chrome/ComposerBar";
 import { JumpList, type JumpGroup } from "../../../chrome/JumpList";
-import { ArrowUp, ChevronRight, Forward, Square, X } from "../../../chrome/icons";
+import { ArrowUp, Square, X } from "../../../chrome/icons";
 import { BusyLabel, Button } from "../../../components/ui/button";
 import { loadToast } from "../../../components/ui/toaster";
-import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../components/ui/popover";
 import { WorkingMark } from "../../../components/ui/working-mark";
 import { cn } from "../../../lib/cn";
 import { clockTime } from "../../../lib/duration";
 import { useHostLabel } from "../../../lib/hostState";
-import { workOpenPort } from "../../../lib/workSwitch";
-import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
-import { LinksOutContext } from "../../../surfaces/markdownContext";
+import { reducedMotion } from "../../../lib/motion";
 import { Bones } from "../../../components/bones";
 import { EmptyState } from "../../../surfaces/SurfaceSkeleton";
-import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
-import { answerParts, leadOf } from "./answer";
 import { sisterBusy, sisterCalls, sisterFailureWords, useSister } from "./client";
-import { dayShown, daysOf, foldsOf, isOpen, keepFolds, OPEN_NEWEST, opening, pageNow, toggled, type Day, type Folds } from "./living";
-import { sisterMarkdown } from "./markdown";
+import { daysOf, foldsOf, keepFolds, opening, pageNow, type Day, type Folds } from "./living";
+import { DaySection } from "./Exchange";
 import { SisterOptions } from "./SisterOptions";
-import { SisterPageBlock } from "./SisterPage";
+import { isLive } from "./WorkHistory";
 import { endTell, tellMaster, tellWaiting } from "./tell";
 
 /**
@@ -121,7 +115,7 @@ const toldFrom = new Map<string, number>();
 /** A mounted page's own way to bring an answer into view. */
 const shownPages = new Map<string, (id: number) => void>();
 
-const busyState = (e: SisterExchange | undefined) => !!e && (e.state === "queued" || e.state === "reading" || e.state === "answering");
+const busyState = (e: SisterExchange | undefined) => !!e && isLive(e);
 
 /** The face over a view as the host gave it: what the preview draws, and the loaded face. */
 export function Loaded({
@@ -162,7 +156,7 @@ export function Loaded({
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [last?.id, last?.answer.length, last?.state]);
+  }, [last?.id, last?.answer.length, last?.state, last?.steps?.length, last?.endedAt]);
   // An older page put in front keeps what he was reading where it was.
   const firstId = view.exchanges[0]?.id;
   const heightBefore = useRef<number | null>(null);
@@ -192,8 +186,7 @@ export function Loaded({
   useLayoutEffect(() => {
     if (!jump) return;
     const el = scroller.current?.querySelector<HTMLElement>(`[data-exchange="${jump.id}"]`);
-    const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el?.scrollIntoView?.({ block: "start", behavior: jump.glide && !reduce ? "smooth" : "auto" });
+    el?.scrollIntoView?.({ block: "start", behavior: jump.glide && !reducedMotion() ? "smooth" : "auto" });
     setActive(jump.id);
     setJump(null);
   }, [jump]);
@@ -409,177 +402,6 @@ function OnThisPage({ groups, count, active, onJump }: { groups: JumpGroup[]; co
         </PopoverContent>
       </Popover>
     </span>
-  );
-}
-
-/** One day of the page: today's answers, or an earlier day behind one row until he opens it. */
-function DaySection({ day, alone, folds, onFolds, onTell, told = null }: { day: Day; alone: boolean; folds: Folds; onFolds: (f: Folds) => void; onTell: (e: SisterExchange) => void; told?: number | null }) {
-  const shown = dayShown(day, folds);
-  const n = day.exchanges.length;
-  return (
-    <section className="flex flex-col gap-2" aria-label={day.label}>
-      {day.today ? (
-        alone ? null : <p className="text-xs font-medium text-muted-foreground">{day.label}</p>
-      ) : (
-        <div className="-mx-2 flex">
-          <Button variant="ghost" size="xs" aria-expanded={shown} onClick={() => onFolds({ ...folds, days: toggled(folds.days, day.key, !shown) })}>
-            <ChevronRight className={cn("size-3", DISCLOSURE_CHEVRON, shown && "rotate-90")} />
-            <span className="font-medium">{day.label}</span>
-            <span className="text-muted-foreground tabular-nums">
-              {n} {n === 1 ? "answer" : "answers"}
-            </span>
-          </Button>
-        </div>
-      )}
-      {shown ? (
-        <ol className="flex flex-col gap-2">
-          {day.exchanges.map((e, i) => {
-            const rank = day.today ? n - 1 - i : Number.POSITIVE_INFINITY;
-            const open = isOpen(e, rank, folds);
-            const foldable = rank >= OPEN_NEWEST;
-            const set = (on: boolean) => onFolds({ ...folds, opened: toggled(folds.opened, e.id, on), folded: toggled(folds.folded, e.id, !on) });
-            return open ? (
-              <Answer key={e.id} exchange={e} told={told === e.id} onFold={foldable ? () => set(false) : undefined} onTell={onTell} />
-            ) : (
-              <Folded key={e.id} exchange={e} onOpen={() => set(true)} />
-            );
-          })}
-        </ol>
-      ) : null}
-    </section>
-  );
-}
-
-/** An answer folded to two lines: his question, and her answer in one line. A press opens it. */
-function Folded({ exchange: e, onOpen }: { exchange: SisterExchange; onOpen: () => void }) {
-  const line = e.state === "failed" ? "She could not answer." : e.state === "stopped" && !e.answer ? "Stopped before she answered." : e.unknown ? "Not known" : leadOf(e.answer);
-  return (
-    <li data-exchange={e.id} className="scroll-mt-3">
-      <h3>
-        <Button variant="ghost" aria-expanded={false} className="-mx-2 grid h-auto w-[calc(100%+1rem)] grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-0 px-2 py-1.5 text-start font-normal" onClick={onOpen}>
-          <span className="min-w-0 truncate text-[13px]/[20px] font-medium text-foreground">{e.question}</span>
-          <span className="text-xs/5 text-muted-foreground tabular-nums">{clockTime(e.askedAt)}</span>
-          <span className="col-span-2 min-w-0 truncate text-[13px]/[20px] text-muted-foreground">{line}</span>
-        </Button>
-      </h3>
-    </li>
-  );
-}
-
-/** One open section: his question as its heading with the time on the right edge, her answer in its forms under it. */
-function Answer({ exchange: e, told, onFold, onTell }: { exchange: SisterExchange; told: boolean; onFold?: () => void; onTell: (e: SisterExchange) => void }) {
-  const ended = e.state === "done" || e.state === "stopped" || e.state === "failed";
-  const { blocks, tell } = answerParts(e.answer, ended);
-  const lastWords = blocks.findLastIndex((b) => b.kind === "words");
-  return (
-    <li className="flex scroll-mt-3 flex-col gap-3 py-3 first:pt-0" data-exchange={e.id}>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4">
-        <h3 className="min-w-0 text-[15px]/[22px] font-semibold text-pretty text-foreground">{e.question}</h3>
-        <span className="text-xs text-muted-foreground tabular-nums">{clockTime(e.askedAt)}</span>
-      </div>
-      {blocks.length > 0 ? (
-        <LinksOutContext.Provider value={false}>
-          {blocks.map((b, i) =>
-            b.kind === "words" ? (
-              <AgentMarkdown key={i} text={sisterMarkdown(b.text)} streaming={e.state === "answering" && i === lastWords} />
-            ) : b.kind === "page" ? (
-              <SisterPageBlock key={i} page={b.page} />
-            ) : (
-              <p key={i} className="flex items-center gap-2 text-[13px]/[20px] text-muted-foreground">
-                <WorkingMark />
-                <span>Drawing the page</span>
-              </p>
-            ),
-          )}
-        </LinksOutContext.Provider>
-      ) : !ended ? (
-        <Reading exchange={e} />
-      ) : null}
-      {e.state === "stopped" && !e.answer ? <p className="text-[13px]/[20px] text-muted-foreground">Stopped before she answered.</p> : null}
-      {e.state === "failed" ? (
-        <p className="text-[13px]/[20px] text-destructive" role="alert">
-          {e.error ?? "She could not answer."}
-        </p>
-      ) : null}
-      {ended && (e.sources.length > 0 || e.unknown) ? <Sources exchange={e} /> : null}
-      {(e.state === "done" && blocks.length > 0) || (ended && onFold) ? (
-        <div className="-mx-2 flex min-w-0 items-center justify-between gap-2">
-          {e.state === "done" && blocks.length > 0 ? (
-            // What it will draft is on the control before the press: her order for the master, when she wrote one.
-            <Button variant="ghost" size="xs" className="min-w-0 shrink" aria-label={tell ? `Tell the master: ${tell}` : undefined} onClick={() => onTell(e)}>
-              <Forward />
-              <span className="shrink-0">Tell the master</span>
-              {tell && !told ? (
-                <span className="min-w-0 truncate font-normal text-muted-foreground" data-tell aria-hidden>
-                  {tell}
-                </span>
-              ) : null}
-            </Button>
-          ) : (
-            <span />
-          )}
-          {told ? (
-            <span role="status" className="min-w-0 flex-1 truncate text-xs text-muted-foreground" data-told>
-              In the master's field
-            </span>
-          ) : null}
-          {ended && onFold ? (
-            <Button variant="ghost" size="xs" className="shrink-0 text-muted-foreground aria-expanded:bg-transparent hover:aria-expanded:bg-foreground/7" aria-expanded aria-label={`Fold ${e.question}`} onClick={onFold}>
-              Fold
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-    </li>
-  );
-}
-
-/** One quiet line where the answer will be: what her newest read is on (said to a screen reader), and the seconds (not). */
-function Reading({ exchange: e }: { exchange: SisterExchange }) {
-  const since = e.reading?.since ?? e.askedAt;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const seconds = Math.max(0, Math.round((now - since) / 1000));
-  const words = e.state === "queued" ? "Waiting to start" : e.reading ? `Reading ${e.reading.name}` : "Reading";
-  return (
-    <p className="flex items-center gap-2 text-[13px]/[20px] text-muted-foreground">
-      <WorkingMark />
-      <span className="min-w-0 truncate" aria-live="polite">
-        {words}
-      </span>
-      <span className="shrink-0 tabular-nums" aria-hidden>
-        {seconds}s
-      </span>
-    </p>
-  );
-}
-
-/** What she read, as the host recorded it: a thread opens on press, with its type's glyph. "Looked in" when she could not know. */
-function Sources({ exchange: e }: { exchange: SisterExchange }) {
-  const open = (s: SisterSource) => {
-    if (s.kind === "thread" && !s.id.includes(":")) workOpenPort.get()?.(s.id);
-  };
-  return (
-    <div className="flex flex-wrap items-baseline gap-x-1 text-xs text-muted-foreground" data-sources>
-      <span className="shrink-0">{e.unknown ? "Looked in" : "From"}</span>
-      {e.sources.map((s, i) => (
-        <span key={`${s.kind}:${s.id}`} className="inline-flex items-baseline">
-          {s.kind === "thread" ? (
-            <Button variant="link" size="xs" className="h-auto gap-1 p-0 text-xs text-muted-foreground hover:text-foreground" onClick={() => open(s)}>
-              <TypeGlyph type={(s.type ?? null) as ThreadType | null} className="size-3 shrink-0 self-center" />
-              {s.name}
-            </Button>
-          ) : (
-            <span>{s.name}</span>
-          )}
-          {i < e.sources.length - 1 ? <span aria-hidden>,</span> : null}
-        </span>
-      ))}
-      {e.unknown?.settle ? <span className="basis-full">Would settle it: {e.unknown.settle}</span> : null}
-    </div>
   );
 }
 

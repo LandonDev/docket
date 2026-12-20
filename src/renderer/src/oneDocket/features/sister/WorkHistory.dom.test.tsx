@@ -1,0 +1,132 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import type { SisterExchange, SisterStep } from "@shared/contract-sister";
+import { MotionGlobalConfig } from "motion/react";
+import { createElement } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { TooltipProvider } from "../../../components/ui/tooltip";
+import { FOLD_HOLD_MS } from "../../../lib/ease";
+import { saveMotionPreference } from "../../../lib/motion";
+import { WorkHistory } from "./WorkHistory";
+
+// Every row the history draws, by its words: a push that changes one read must draw that row alone.
+const drawn = vi.hoisted(() => [] as string[]);
+vi.mock("../../../surfaces/transcript/ActionLine", async (original) => {
+  const real = await original<typeof import("../../../surfaces/transcript/ActionLine")>();
+  return {
+    ...real,
+    ActionLine: (props: Parameters<typeof real.ActionLine>[0]) => {
+      drawn.push(props.label);
+      return createElement(real.ActionLine, props);
+    },
+  };
+});
+
+const AT = Date.UTC(2026, 11, 19, 21);
+const step = (id: string, over: Partial<SisterStep> = {}): SisterStep => ({ id, kind: "board", name: `read ${id}`, thread: null, since: AT, endedAt: AT + 1000, found: null, failed: false, ...over });
+const ex = (over: Partial<SisterExchange>): SisterExchange => ({
+  id: 1, question: "Where is it?", askedAt: AT - 14_000, answer: "", state: "reading", firstWordAt: null, endedAt: null, model: null, sources: [], unknown: null, reading: null, error: null, ...over,
+});
+const view = (e: SisterExchange) => (
+  <TooltipProvider>
+    <WorkHistory exchange={e} />
+  </TooltipProvider>
+);
+const rows = () => [...document.querySelectorAll<HTMLElement>("[data-step]")];
+const line = () => document.querySelector<HTMLElement>("[data-history-line]");
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(AT);
+  drawn.length = 0;
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  saveMotionPreference("system");
+  MotionGlobalConfig.skipAnimations = false;
+});
+
+it("keeps each read as its own row: a new one lands after the rest, and none is drawn again or replaced", () => {
+  const { rerender } = render(view(ex({ steps: [step("a"), step("b", { endedAt: null })] })));
+  const [a, b] = rows();
+  expect(a!.className).not.toContain("step-land");
+  rerender(view(ex({ steps: [step("a"), step("b"), step("c", { endedAt: null })] })));
+  const now = rows();
+  expect(now.map((r) => r.dataset.step)).toEqual(["a", "b", "c"]);
+  expect(now[0]).toBe(a);
+  expect(now[1]).toBe(b);
+  // Only the row that landed after mount rises in.
+  expect(now[2]!.className).toContain("step-land");
+  expect(now[1]!.querySelector(".sr-only")!.textContent).toBe("Read read b");
+  expect(now[2]!.querySelector(".sr-only")!.textContent).toBe("Reading read c");
+});
+
+it("a push redraws only the row it changed", () => {
+  const steps = [step("a"), step("b"), step("c", { endedAt: null })];
+  const { rerender } = render(view(ex({ steps })));
+  drawn.length = 0;
+  // The host refolds every push: new objects with the same facts.
+  rerender(view(ex({ steps: steps.map((s) => ({ ...s })) })));
+  expect(drawn).toEqual([]);
+  rerender(view(ex({ steps: [...steps.slice(0, 2).map((s) => ({ ...s })), step("c"), step("d", { endedAt: null })] })));
+  expect(drawn).toEqual(["Read read c", "Reading read d"]);
+});
+
+it("folds to one line when she ends, after the hold, and opens again on a press", async () => {
+  // jsdom runs no animations: the old tense would never leave.
+  MotionGlobalConfig.skipAnimations = true;
+  const steps = [step("a"), step("b"), step("c", { endedAt: null })];
+  const { rerender } = render(view(ex({ steps })));
+  expect(line()!.getAttribute("aria-expanded")).toBe("true");
+  rerender(view(ex({ state: "done", answer: "Done.", endedAt: AT + 6000, steps: [...steps.slice(0, 2), step("c")] })));
+  // Held open a moment, so the last read is seen to settle before the fold; the line changes tense in place.
+  expect(line()!.getAttribute("aria-expanded")).toBe("true");
+  await waitFor(() => expect(line()!.textContent).toBe("Worked for 20s · 3 reads"));
+  await waitFor(() => expect(line()!.getAttribute("aria-expanded")).toBe("false"), { timeout: FOLD_HOLD_MS + 500 });
+  fireEvent.click(line()!);
+  expect(line()!.getAttribute("aria-expanded")).toBe("true");
+  expect(rows().map((r) => r.dataset.step)).toEqual(["a", "b", "c"]);
+});
+
+it("an answer drawn once she has ended starts folded", () => {
+  render(view(ex({ state: "done", answer: "Done.", endedAt: AT, steps: [step("a")] })));
+  expect(line()!.getAttribute("aria-expanded")).toBe("false");
+  expect(line()!.textContent).toBe("Worked for 14s · 1 read");
+});
+
+it("a failed answer keeps its history open, its failed read marked", async () => {
+  const steps = [step("a"), step("b", { endedAt: null })];
+  const { rerender } = render(view(ex({ steps })));
+  rerender(view(ex({ state: "failed", error: "The read failed.", endedAt: AT, steps: [step("a"), step("b", { failed: true })] })));
+  await act(() => new Promise((r) => setTimeout(r, FOLD_HOLD_MS + 100)));
+  expect(line()!.getAttribute("aria-expanded")).toBe("true");
+  expect(rows()[1]!.querySelector('[data-slot="status-mark"][data-state="failed"]')).not.toBeNull();
+  expect(rows()[1]!.querySelector(".sr-only")!.textContent).toBe("Could not read read b");
+});
+
+it("waits to start in words alone, and counts the reads that fell off the front", () => {
+  const { rerender } = render(view(ex({ state: "queued" })));
+  expect(document.querySelector("[data-work-history]")).toBeNull();
+  expect(document.body.textContent).toBe("Waiting to start");
+  rerender(view(ex({ steps: [step("a", { endedAt: null })], stepsBefore: 50 })));
+  expect(line()!.textContent).toBe("Working for 14s · 51 reads");
+});
+
+it("an older host's one read stands as the live row", () => {
+  render(view(ex({ reading: { name: "the board", since: AT } })));
+  expect(rows().map((r) => r.querySelector(".sr-only")!.textContent)).toEqual(["Reading the board"]);
+});
+
+it("under reduced motion a read still lands and the table does not glide", () => {
+  saveMotionPreference("reduced");
+  const animate = vi.fn();
+  const { rerender } = render(view(ex({ steps: [step("a", { endedAt: null })] })));
+  const table = document.querySelector<HTMLElement>("[data-table]")!;
+  table.animate = animate;
+  rerender(view(ex({ steps: [step("a"), step("b", { endedAt: null })] })));
+  expect(rows().map((r) => r.dataset.step)).toEqual(["a", "b"]);
+  expect(table.style.height).toBe("");
+  expect(table.dataset.heightGlide).toBeUndefined();
+  expect(animate).not.toHaveBeenCalled();
+});

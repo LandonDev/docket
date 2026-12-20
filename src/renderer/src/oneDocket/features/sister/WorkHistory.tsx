@@ -1,0 +1,190 @@
+import type { SisterExchange, SisterStep } from "@shared/contract-sister";
+import type { ThreadType } from "@shared/domain";
+import { memo, useId, useRef, useState, type CSSProperties } from "react";
+import { ChevronRight, Columns2, FileText, ListView, Search } from "../../../chrome/icons";
+import { Button } from "../../../components/ui/button";
+import { Collapsible, CollapsibleContent } from "../../../components/ui/collapsible";
+import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
+import { StatusMark } from "../../../components/ui/status";
+import { WorkingText } from "../../../components/ui/working-text";
+import { cn } from "../../../lib/cn";
+import { STAGGER } from "../../../lib/ease";
+import { useFoldHold } from "../../../lib/foldHold";
+import { useHeightGlide } from "../../../lib/heightGlide";
+import { useClock } from "../../../lib/turnClock";
+import { workOpenPort } from "../../../lib/workSwitch";
+import { SwapIcon } from "../../../motion/IconSwap";
+import { MorphText } from "../../../motion/MorphText";
+import { GROUP_LINE } from "../../../surfaces/transcript/ActionGroup";
+import { ActionLine } from "../../../surfaces/transcript/ActionLine";
+import { GLYPH_SLOT } from "../../../surfaces/transcript/stepLine";
+import { formatWorkingDuration } from "../../../surfaces/transcript/TurnEnd";
+import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
+
+export const isLive = (e: SisterExchange): boolean => e.state === "queued" || e.state === "reading" || e.state === "answering";
+
+/**
+ * Her reads for one answer, as the host recorded them; a host older than steps gives her newest read alone, while
+ * she reads.
+ */
+export function stepsOf(e: SisterExchange): SisterStep[] {
+  if (e.steps) return e.steps;
+  if (!e.reading || !isLive(e)) return [];
+  return [{ id: "reading", kind: "other", name: e.reading.name, thread: null, since: e.reading.since, endedAt: null, found: null, failed: false }];
+}
+
+/** How long she worked on an answer, in ms: to now while she works, to her end once she ended; null when unknown. */
+export function workedMs(e: SisterExchange, now: number): number | null {
+  if (isLive(e)) return now ? Math.max(0, now - e.askedAt) : null;
+  const end = e.endedAt ?? stepsOf(e).reduce<number | null>((at, s) => Math.max(at ?? 0, s.endedAt ?? s.since), null);
+  return end === null ? null : Math.max(0, end - e.askedAt);
+}
+
+/** The line over her reads, in the words of a folded turn: "Working for 14s · 3 reads", then "Worked for …". */
+export function historyWords(e: SisterExchange, now: number, steps: number, before = 0): string {
+  if (e.state === "queued") return "Waiting to start";
+  const worked = formatWorkingDuration(workedMs(e, now), !isLive(e));
+  const n = steps + before;
+  return n ? `${worked} · ${n} ${n === 1 ? "read" : "reads"}` : worked;
+}
+
+/**
+ * Her working history (docs/agents/sister.md "The face"): one quiet line, and under it each read she made as its own
+ * row in the transcript's table, oldest first. A read lands as a new row and stays; the one in progress wears the
+ * working mark and says it in the present ("Reading the board"), then settles in place ("Read the board"). While no
+ * read runs (she is starting, or writing) the line itself shimmers, so one thing moves at a time.
+ *
+ * It opens on its own while she works and, once she ends, holds FOLD_HOLD_MS and folds to the line, which he can
+ * open again. A failed answer keeps it open. His press decides it from then on. Mounted ended it is folded and
+ * nothing moves; mounted at work it is open and nothing moves.
+ */
+export function WorkHistory({ exchange: e }: { exchange: SisterExchange }) {
+  const live = isLive(e);
+  const steps = stepsOf(e);
+  const before = e.stepsBefore ?? 0;
+  const now = useClock(live);
+  const [saved, setSaved] = useState<boolean | null>(null);
+  const held = useFoldHold(live);
+  const auto = saved === null;
+  const open = steps.length > 0 && (auto ? held || e.state === "failed" : saved);
+  const running = live && steps.some((s) => s.endedAt === null);
+  const panelId = useId();
+
+  // Rows he has seen: those drawn at mount, and every row when he opens it by hand. Any other row landed while it
+  // was open and rises in, STAGGER.stepMs after the one before it in its batch, the fourth and later together.
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set(steps.map((s) => s.id)));
+  const [stagger, setStagger] = useState<ReadonlyMap<string, number>>(() => new Map(steps.map((s) => [s.id, 0])));
+  const landing = steps.filter((s) => !stagger.has(s.id));
+  if (landing.length > 0) {
+    const next = new Map(stagger);
+    landing.forEach((s, i) => next.set(s.id, Math.min(i, STAGGER.max)));
+    setStagger(next);
+  }
+  const toggle = () => {
+    if (!open) setSeen(new Set(steps.map((s) => s.id)));
+    setSaved(!open);
+  };
+
+  // The open table glides to its new height as a row lands; a fold or his press has motion of its own.
+  const tableRef = useRef<HTMLDivElement>(null);
+  useHeightGlide(tableRef, steps.map((s) => s.id).join("|"), { enabled: open, curve: "layout", hold: `${open}|${saved}` });
+
+  if (e.state === "queued" || (steps.length === 0 && !live)) {
+    if (!live) return null;
+    return <p className={cn(GROUP_LINE, "flex items-center")}><WorkingText>{historyWords(e, now, 0)}</WorkingText></p>;
+  }
+
+  const words = historyWords(e, now, steps.length, before);
+  const phrase = live && !running ? <WorkingText words={words}>{words}</WorkingText> : words;
+  return (
+    <div data-work-history className="flex min-w-0 flex-col">
+      {steps.length > 0 ? (
+        <Button variant="ghost" data-history-line aria-expanded={open} aria-controls={panelId} onClick={toggle} className={GROUP_LINE}>
+          {/* Changes tense in place when she ends; a count or a second that grows under one tense draws at once. */}
+          <MorphText state={live ? "live" : "settled"} className="min-w-0">
+            {phrase}
+          </MorphText>
+          <ChevronRight aria-hidden className={cn("ms-1 size-3 shrink-0", DISCLOSURE_CHEVRON, open && "rotate-90")} />
+        </Button>
+      ) : (
+        <p className={cn(GROUP_LINE, "flex items-center")}>{phrase}</p>
+      )}
+      <Collapsible open={open}>
+        <CollapsibleContent id={panelId} className={auto ? "collapsible-auto" : undefined}>
+          {/* The transcript's table (stepLine.ts): a hairline frame with a 12px radius drawn over the rows' edges, 32px
+              rows with a rule between two. */}
+          <div ref={tableRef} data-table="" className="relative flex min-w-0 flex-col overflow-clip rounded-xl">
+            {/* A read that lands while she works is said once, in its own words; its settling is not. */}
+            <ol data-history-rows aria-live={live ? "polite" : undefined} aria-relevant="additions" className="flex min-w-0 flex-col divide-y divide-border">
+              {steps.map((s) => (
+                <li
+                  key={s.id}
+                  data-step={s.id}
+                  className={seen.has(s.id) ? "min-w-0" : "step-land min-w-0"}
+                  style={seen.has(s.id) ? undefined : ({ "--stagger": stagger.get(s.id) ?? 0 } as CSSProperties)}
+                >
+                  <StepRow step={s} live={live} />
+                </li>
+              ))}
+            </ol>
+            <span aria-hidden className="pointer-events-none absolute inset-0 rounded-xl border border-border" />
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
+  );
+}
+
+const PRESENT: Record<SisterStep["kind"], string> = { board: "Reading", log: "Reading", thread: "Reading", find: "Searching", other: "Reading" };
+const PAST: Record<SisterStep["kind"], string> = { board: "Read", log: "Read", thread: "Read", find: "Searched", other: "Read" };
+const ICON = { board: Columns2, log: ListView, find: Search, other: FileText } as const;
+
+/** What a search found, after its words: "in 2 threads", "nothing found". */
+const foundWords = (n: number): string => (n === 0 ? "nothing found" : `in ${n} ${n === 1 ? "thread" : "threads"}`);
+
+/** Two reads draw the same: a push that changes none of a row's facts draws that row again not at all. */
+const sameStep = (a: SisterStep, b: SisterStep): boolean =>
+  a.id === b.id && a.kind === b.kind && a.name === b.name && a.endedAt === b.endedAt && a.found === b.found && a.failed === b.failed && a.thread?.id === b.thread?.id && a.thread?.type === b.thread?.type;
+
+/** One read: the transcript's step line (ActionLine), its glyph the working mark while it runs. A thread's title opens it. */
+export const StepRow = memo(
+  function StepRow({ step: s, live }: { step: SisterStep; live: boolean }) {
+    const running = live && s.endedAt === null;
+    const verb = running ? PRESENT[s.kind] : s.failed ? "Could not read" : PAST[s.kind];
+    const thread = s.kind === "thread" && s.thread && !s.thread.id.includes(":") ? s.thread : null;
+    return (
+      <ActionLine
+        glyph={<StepGlyph step={s} running={running} />}
+        verb={verb}
+        object={s.name}
+        title={s.name}
+        label={`${verb} ${s.name}`}
+        tally={s.kind === "find" && s.found !== null ? foundWords(s.found) : undefined}
+        onObject={thread ? () => workOpenPort.get()?.(thread.id) : undefined}
+        objectLabel={thread ? `Open ${s.name}` : undefined}
+      />
+    );
+  },
+  (a, b) => a.live === b.live && sameStep(a.step, b.step),
+);
+
+/** The row's one 14px glyph (ToolGlyph's order): the working mark while it runs, the failed mark, else its kind's icon. */
+function StepGlyph({ step: s, running }: { step: SisterStep; running: boolean }) {
+  const face = running ? "working" : s.failed ? "failed" : "icon";
+  const Icon = s.kind === "thread" ? null : ICON[s.kind];
+  return (
+    <span className={GLYPH_SLOT} data-glyph>
+      <SwapIcon state={face}>
+        {face === "working" ? (
+          <StatusMark state="working" word={false} />
+        ) : face === "failed" ? (
+          <StatusMark state="failed" word={false} />
+        ) : Icon ? (
+          <Icon className="size-3.5" />
+        ) : (
+          <TypeGlyph type={(s.thread?.type ?? null) as ThreadType | null} className="size-3.5" />
+        )}
+      </SwapIcon>
+    </span>
+  );
+}

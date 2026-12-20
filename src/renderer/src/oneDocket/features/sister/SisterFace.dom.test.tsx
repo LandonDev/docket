@@ -35,12 +35,16 @@ const ex = (over: Partial<SisterExchange>): SisterExchange => ({
 const draw = (onTold?: () => void, onReturn?: () => void) => render(<TooltipProvider><SisterFace masterId="m1" environmentId="env" onTold={onTold} onReturn={onReturn} /></TooltipProvider>);
 
 beforeEach(() => {
+  // The page is read against the day it is drawn on: these answers are today's.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.UTC(2026, 11, 19, 21));
   h.failed = null;
   for (const f of [h.open, h.stop, h.startOver, h.restore, h.earlier, h.reload, h.toast, h.toast.error]) f.mockClear();
   h.open.mockImplementation(async () => ({ ok: true }));
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   keepFolds("m1", NO_FOLDS);
   takeComposerDraft("m1");
 });
@@ -62,13 +66,11 @@ it("asks on Enter and sends nothing but the question to her", async () => {
   await waitFor(() => expect(h.open).toHaveBeenCalledWith("env", "m1", "What needs me?"));
 });
 
-it("an answer says what she read, from the host's record, and offers Tell the master", () => {
+it("an answer offers Tell the master, and no foot lists where she looked", () => {
   h.view = base([ex({ answer: "It is on **review**.", sources: [{ kind: "thread", id: "t1", name: "Build the log", changedAt: 1 }, { kind: "board", id: "m1", name: "The board", changedAt: null }] })]);
   const told = vi.fn();
   draw(told);
-  const from = document.querySelector("[data-sources]")!;
-  expect(from.textContent).toContain("From");
-  expect(from.textContent).toContain("Build the log");
+  expect(document.querySelector("[data-sister-face]")!.textContent).not.toMatch(/From|Looked in|Build the log/);
   fireEvent.click(screen.getByRole("button", { name: /Tell the master/ }));
   expect(told).toHaveBeenCalled();
   const draft = takeComposerDraft("m1");
@@ -77,21 +79,31 @@ it("an answer says what she read, from the host's record, and offers Tell the ma
   expect(h.open).not.toHaveBeenCalled();
 });
 
-it("says Looked in, and what would settle it, when she could not know", () => {
+it("when she could not know, one quiet line says what would settle it", () => {
   h.view = base([ex({ answer: "I could not find out.", unknown: { settle: "The review file" }, sources: [{ kind: "log", id: "m1", name: "The work log", changedAt: 1 }] })]);
   draw();
-  const line = document.querySelector("[data-sources]")!.textContent ?? "";
-  expect(line).toContain("Looked in");
-  expect(line).toContain("The review file");
+  expect(document.querySelector("[data-unknown]")!.textContent).toBe("Would settle it: The review file");
 });
 
-it("while she reads: one line, its words the live region and its seconds hidden, and Stop in place of Ask", () => {
-  h.view = base([ex({ state: "reading", reading: { name: "the board", since: Date.now() } })]);
+it("while she reads: each read its own row, the live one working, and Stop in place of Ask", () => {
+  const at = Date.now();
+  h.view = base([
+    ex({
+      state: "reading",
+      askedAt: at - 14_000,
+      reading: { name: "Build the log", since: at - 2000 },
+      steps: [
+        { id: "c1", kind: "board", name: "the board", thread: null, since: at - 12_000, endedAt: at - 11_000, found: null, failed: false },
+        { id: "c2", kind: "thread", name: "Build the log", thread: { id: "t1", type: "implementation" }, since: at - 2000, endedAt: null, found: null, failed: false },
+      ],
+    }),
+  ]);
   draw();
-  const words = screen.getByText("Reading the board");
-  expect(words.getAttribute("aria-live")).toBe("polite");
-  expect(words.textContent).not.toMatch(/\ds/);
-  expect(screen.getByText(/^\d+s$/).getAttribute("aria-hidden")).toBe("true");
+  const rows = [...document.querySelectorAll("[data-step]")];
+  expect(rows.map((r) => r.querySelector(".sr-only")?.textContent)).toEqual(["Read the board", "Reading Build the log"]);
+  expect(rows[1]!.querySelector('[data-slot="status-mark"][data-state="working"]')).not.toBeNull();
+  expect(document.querySelector("[data-history-line]")!.textContent).toContain("Working for 14s · 2 reads");
+  expect(document.querySelector("[data-history-rows]")!.getAttribute("aria-live")).toBe("polite");
   fireEvent.click(screen.getByRole("button", { name: "Stop" }));
   expect(h.stop).toHaveBeenCalledWith("env", "m1");
 });
@@ -175,10 +187,12 @@ it("any other failure is the host's own sentence, whatever words it holds", () =
   }
 });
 
-it("a thread source wears its type's glyph", () => {
-  h.view = base([ex({ answer: "a", sources: [{ kind: "thread", id: "t1", name: "Build the log", changedAt: 1, type: "implementation" }] })]);
+it("a thread she read wears its type's glyph and opens on a press of its title", () => {
+  h.view = base([ex({ answer: "a", endedAt: Date.now(), steps: [{ id: "c1", kind: "thread", name: "Build the log", thread: { id: "t1", type: "implementation" }, since: 1, endedAt: 2, found: null, failed: false }] })]);
   draw();
-  expect(document.querySelector("[data-sources] svg")).not.toBeNull();
+  fireEvent.click(document.querySelector("[data-history-line]")!);
+  expect(document.querySelector('[data-step="c1"] [data-glyph] svg')).not.toBeNull();
+  expect(screen.getByRole("button", { name: "Open Build the log" })).toBeTruthy();
 });
 
 it("draws no web picture and no web link from her words", () => {
