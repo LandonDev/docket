@@ -158,9 +158,31 @@ packing off the server loop. Existing transcript pages keep the publisher’s si
 The allowance covers thread filing, automatic publish and updates to pinned looks. Owner Keep, archive
 and backfill can recover older material independently.
 
+## Find
+
+Each resource's words go into `resource_words` (FTS5: title, words) as it is filed or changed, at every road:
+a page, a look, a tool's file, a picture set filed whole (its captions and notes, `packPictures`; never a private set's), a plan or report
+filed. A private set and a resource in Trash keep no words. `Store.find` asks with every term quoted and a prefix,
+so a search carries no operator (`ftsQuery`, words.ts).
+
+The seam for picture sets (R4): an edited set's words come from R4's `packSet` (labels, captions, notes and
+answers) and reach `resource_words` through the same `file()` road, so nothing here changes when R4 lands.
+
+- **Search.** One Work source, `resources.made` (kind `made`, instant, search.ts): a hit stands in its job and
+  sector, so the frame's fence shows a fenced thread or a job filter only what it may read. It opens in Files.
+  ⌘⇧K, the picker and `work_search` all read it; its group is "Resources".
+- **The tab's find.** `resources.made.list`'s `text` holds a row by its title, its thread's title, or its words:
+  a filed row from `resource_words`, a plan or report kept in place read here from its first 256 KB, 200 files a
+  search at most (`PLACE_WORDS_BYTES`, `PLACE_FILES_MAX`).
+
+Guest links for kit pages and picture sets are built on branch `r7-resources-r6-share`, unreviewed, for the
+next release.
+
 ## Tests
 
-`resources.test.ts` covers the host, archive, sweep and refusals. `actions.dom.test.tsx` covers window controls.
+`resources.test.ts` covers the host, archive, sweep and refusals, and "find (R6)" the words at each filing road,
+the search source's job and sector, private and trashed rows, and a plan read in place. `actions.dom.test.tsx`
+covers window controls.
 
 `today.test.ts` (each source, the scopes, paging, the cut, the cache), `pageTitles.test.ts`, `model.test.ts`
 (days, merging, the view kept, `bodyOf`), `houses.test.ts` (who is asked, where a row is housed, the key that
