@@ -120,7 +120,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
   const [reviewing, setReviewing] = useState<JobKey | null>(null);
   const reviewJob = reviewing && ports.identity.groups.get(reviewing);
   const blocked = (item: Item) => item.to !== "reviewProjects" ? model.unavailable(item)
-    : inView && reviewsProjects(inView) ? undefined : "This workspace’s home is out of reach.";
+    : inView && reviewsProjects(inView) ? undefined : "This workspace is out of reach.";
   function visit(item: Item) {
     if (blocked(item)) return;
     setOpen(false);
