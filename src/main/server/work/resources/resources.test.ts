@@ -819,7 +819,7 @@ describe("the sister's one act: a page of her words into her master's Resources"
     expect(drawn).not.toContain('href="https://example.com')
     // Rewritten on disk with a picture, a link, or parts no kit reads: sealed, never thrown.
     const path = host.store.get(made.id)!.path
-    for (const wire of [[{ pictures: [{ path: '/etc/hosts' }] }], [{ text: '[x](https://example.com/x)' }], [{ nope: 1 }]]) {
+    for (const wire of [[{ pictures: [['/srv/x/shot.png', 'At rest']] }], [{ text: '[x](https://example.com/x)' }], [{ nope: 1 }]]) {
       writeFileSync(path, packPage('Linked', '<p>Sealed</p>', wire).bytes)
       const view = (await host.change({ act: 'open', id: made.id })) as { html?: string; page?: { sessionId: string; pageId: string } }
       if (view.page) expect(readFileSync(join(pages, view.page.sessionId, view.page.pageId + '.html'), 'utf8')).not.toContain('href="https://example.com')
