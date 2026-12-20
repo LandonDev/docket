@@ -150,6 +150,21 @@ export async function refreshAppshotPermissions(prompt = false): Promise<Appshot
 /** SessionPane reports the focused, visible session; "automatic" lands there. */
 export function noteActiveSession(id: string | null): void {
   activeSessionId = id
+  tellFront()
+}
+
+/** Main hears which thread this window has in front, and his Report to master as this window knows it: what
+ *  Capture proposes first when he aims from another app (src/main/aim/targets.ts). */
+function tellFront(): void {
+  const meta = activeSessionId ? sessionStore.metaOf(activeSessionId) : null
+  if (!meta || meta.archived) return bridge.front?.(null)
+  const to = workspaceStore.defaultsAt(registry.primaryEnvironmentId, null)?.defaults.reportTo
+  const master = to ? sessionStore.metaOf(to.sessionId) : null
+  bridge.front?.({
+    environmentId: meta.environmentId,
+    sessionId: meta.id,
+    reportTo: master && master.isMaster && !master.archived ? { environmentId: master.environmentId, sessionId: master.id } : null
+  })
 }
 
 function liveChats(): SessionMeta[] {

@@ -15,6 +15,10 @@ export interface AimThread {
   environmentId: string
   sessionId: string
   title: string
+  /** its thread type, for its glyph */
+  type?: string | null
+  /** what it is doing: running, paused, idle… */
+  status?: string | null
   workspaceId: string | null
   projectId: string | null
   /** a master thread (it runs a batch) */
@@ -61,7 +65,7 @@ export function proposeTargets(context: AimContext): ProposedTarget[] {
     if (!out.some((t) => sameTarget(t, target))) out.push(target)
   }
   const thread = (t: AimThread | undefined, why: TargetWhy): void => {
-    if (t) add({ kind: 'thread', environmentId: t.environmentId, sessionId: t.sessionId, title: t.title, why })
+    if (t) add({ kind: 'thread', environmentId: t.environmentId, sessionId: t.sessionId, title: t.title, ...(t.type ? { type: t.type } : {}), ...(t.status ? { status: t.status } : {}), why })
   }
   const newest = [...context.threads].sort((a, b) => b.updatedAt - a.updatedAt)
   const newThread: ProposedTarget | null = context.workspace

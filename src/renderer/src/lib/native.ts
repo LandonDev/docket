@@ -719,7 +719,17 @@ export const appshots = {
     api().appshots.onError(cb),
   permissions: (prompt?: boolean): Promise<AppshotPermissions> =>
     api().appshots.permissions(prompt),
+  /** Capture's door (src/main/aim): aim now, as the double ⌘ does. */
+  aim: (): Promise<boolean> => api().appshots.aim(),
+  /** The thread this window has in front, for capture's target rule. */
+  front: (front: Parameters<typeof window.api.appshots.front>[0]): void => api().appshots.front?.(front),
+  /** The key of his own that starts an aim, as this computer holds it. */
+  key: {
+    get: (): Promise<AimKeyState> => api().appshots.key.get(),
+    set: (key: string | null): Promise<AimKeyState> => api().appshots.key.set(key),
+  },
 };
+export type AimKeyState = Awaited<ReturnType<typeof window.api.appshots.key.get>>;
 
 /** The menu bar item (src/main/tray.ts): its setting on this Mac, and the master a press on a row asks this window to open. */
 export type TrayState = Awaited<ReturnType<typeof window.api.tray.get>>;
