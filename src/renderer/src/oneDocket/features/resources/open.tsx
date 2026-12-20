@@ -1,3 +1,5 @@
+import { change, failed, SavedReader } from "./actions";
+import type { ResourceView } from "@shared/contract-resources-made";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { HTML_RENDER_MAX_HEIGHT } from "@shared/htmlRenderReference";
 import type { CanvasSource } from "@shared/work";
@@ -21,6 +23,12 @@ import { bodyOf, type Made } from "./model";
 export function openMade(row: Made, ports: Pick<FramePorts, "openThread" | "identity">): void {
   const open = row.open;
   switch (open.at) {
+    case "saved":
+      void change<ResourceView>(row.environmentId, { act: "open", id: row.id }).then((value) => {
+        if ("workspaceId" in value) openMade({ ...row, open: { at: "work", ...value } }, ports);
+        else showMarkdown({ environmentId: row.environmentId, path: row.id, title: row.title, value });
+      }, failed);
+      return;
     case "page":
       return openHtmlRenderOverlay({ sessionId: open.sessionId, pageId: open.pageId, title: row.title, height: HTML_RENDER_MAX_HEIGHT }, row.environmentId);
     case "looks":
@@ -38,7 +46,7 @@ export function openMade(row: Made, ports: Pick<FramePorts, "openThread" | "iden
 
 /* ---------------------------------------------------------------- the markdown reader */
 
-type Reading = { environmentId: string; path: string; title: string };
+type Reading = { environmentId: string; path: string; title: string; value?: ResourceView };
 let reading: Reading | null = null;
 const listeners = new Set<() => void>();
 const emit = (): void => listeners.forEach((f) => f());
@@ -58,7 +66,7 @@ export function MarkdownReader() {
   const shown = useSyncExternalStore(subscribe, () => reading);
   const [text, setText] = useState<{ path: string; text: string | null } | null>(null);
   useEffect(() => {
-    if (!shown) return;
+    if (!shown || shown.value) return;
     let alive = true;
     void readFile(shown.environmentId, shown.path).then(
       (content) => alive && setText({ path: shown.path, text: content }),
@@ -69,6 +77,7 @@ export function MarkdownReader() {
     };
   }, [shown]);
   if (!shown) return null;
+  if (shown.value) return <SavedReader title={shown.title} value={shown.value} close={closeMarkdown} />;
   const read = text?.path === shown.path ? text : null;
   return (
     <Modal onClose={closeMarkdown} title={shown.title} size="lg" className="h-[calc(100vh-4rem)] sm:max-w-[min(960px,calc(100%-2rem))]">

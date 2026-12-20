@@ -1,3 +1,4 @@
+import { ResourceInput, type ResourceCall } from '@shared/contract-resources-made'
 import { LinkedTaskSchema, type LinkedTask, type LinkedTaskReceipt } from '@shared/contract-work-links'
 import { sisterMethodRefusal } from '@shared/sister'
 import type { TaskBinding } from './work/links/task'
@@ -1631,7 +1632,15 @@ export async function appHtmlRender(
   args: HtmlRenderArgs
 ): Promise<{ htmlRender: HtmlRenderReference; message: string; findings?: readonly string[]; guide?: string }> {
   const { reference, findings } = await publishHtml({ sessionId, ...args, ...pagePathReach(sessionId) })
-  return { htmlRender: reference, message: HTML_RENDER_SHOWN_MESSAGE, ...(findings ? { findings } : {}), ...guideOnce(sessionId, args) }
+  let message = HTML_RENDER_SHOWN_MESSAGE
+  if (registry?.resourceHost) {
+    try {
+      await (await registry.resourceHost()).page(sessionId, reference.pageId, reference.title)
+    } catch {
+      message += ' The page remains in this thread. Its Resources folder was unavailable.'
+    }
+  }
+  return { htmlRender: reference, message, ...(findings ? { findings } : {}), ...guideOnce(sessionId, args) }
 }
 
 /** The MCP content parts of a preview: the metrics as JSON, then the screenshot. */
@@ -1784,6 +1793,10 @@ export const SKILL_REMOVE_SHAPE = {
 }
 
 const SKILLS_NOT_READY = 'error: the skills store is not ready on this host'
+async function resourceCall(s: SessionMeta, call: ResourceCall) {
+  if (!registry?.resourceHost) throw new Error('Resources are unavailable.')
+  return text(JSON.stringify(await (await registry.resourceHost()).tool(liveCaller(s), call)))
+}
 /** The caller as the registry holds it now: its title and workspace may have moved since the harness booted. */
 const liveCaller = (session: SessionMeta): SessionMeta => registry?.get(session.id) ?? session
 
@@ -2122,6 +2135,12 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
       tool(POST_STATUS_TOOL_NAME, POST_STATUS_DESCRIPTION, POST_STATUS_SHAPE, async (args) =>
         text(registry ? appPostStatus(registry, session, args) : 'app registry not ready')
       ),
+      deferredTool(tool('resource_file', 'Keep a file or a set of pictures in this thread’s Resources.', ResourceInput.shape,
+        async (args) => resourceCall(session, { tool: 'resource_file', args }))),
+      deferredTool(tool('resources_list', 'List files in this thread’s Resources.', { text: z.string().optional() },
+        async (args) => resourceCall(session, { tool: 'resources_list', args }))),
+      deferredTool(tool('resource_read', 'Read a resource by id.', { id: z.string() },
+        async (args) => resourceCall(session, { tool: 'resource_read', args }))),
       // The skill tools on every thread, deferred: found by tool search. A change to a person's skill raises a card on the call's own row.
       deferredTool(tool(SKILL_LIST_TOOL, SKILL_LIST_DESCRIPTION, {}, async () => text(skillTools ? await skillList(skillTools, liveCaller(session)) : SKILLS_NOT_READY))),
       deferredTool(
@@ -2437,6 +2456,9 @@ export const APP_TOOLS = [
   `mcp__app__${PLAYBOOK_TOOL_NAME}`,
   `mcp__app__${PIN_LOOK_TOOL_NAME}`,
   `mcp__app__${BUILD_LOOK_TOOL_NAME}`,
+  'mcp__app__resource_file',
+  'mcp__app__resource_read',
+  'mcp__app__resources_list',
   `mcp__app__${SKILL_LIST_TOOL}`,
   `mcp__app__${SKILL_WRITE_TOOL}`,
   `mcp__app__${SKILL_REMOVE_TOOL}`,

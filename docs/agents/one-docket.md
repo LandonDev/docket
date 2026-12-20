@@ -1312,7 +1312,7 @@ or `registry.holds` before using it.
 
 Pages lists **Resources** for the tab in front: what its threads made, by day or as previews. It covers the
 pane and keeps the side column; pin it to head the column. A master's Resources is its page's third face. The
-thread menu's clean-up row reads **Clean up…** here. See [Resources](resources.md).
+thread menu's clean-up row reads **Clean up…** here. The More menu on a filed row offers Pin, Rename, Move and Delete. Undo puts a file back from Trash. Keep on a chat page files it. See [Resources](resources.md).
 
 ## Checks
 

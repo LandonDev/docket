@@ -91,3 +91,13 @@ describe("bodyOf", () => {
     expect(bodyOf("Words only.", "The plan")).toBe("Words only.");
   });
 });
+
+it("keeps pinned files first across computers and draws only one Pinned group", () => {
+  const pinned = row("old", 1, { pinned: true });
+  const rows = merge([
+    { environmentId: "one", list: { rows: [row("new", NOW)] } },
+    { environmentId: "two", list: { rows: [pinned] } },
+  ]);
+  expect(rows.map((r) => r.id)).toEqual(["old", "new"]);
+  expect(byDay(rows, NOW).map((g) => g.name)).toEqual(["Pinned", "Today"]);
+});

@@ -11,9 +11,10 @@ export type Made = MadeRow & { environmentId: string };
 /** Who to ask: one computer and the scope as that computer names it. */
 export type Ask = { environmentId: string; scope: MadeScope };
 
-export const KIND_ORDER: readonly MadeKind[] = ["page", "looks", "plan", "report", "document", "sheet", "deck"];
+export const KIND_ORDER: readonly MadeKind[] = ["page", "looks", "plan", "report", "document", "sheet", "deck", "file"];
 
 export const KIND_WORD: Record<MadeKind, { one: string; many: string }> = {
+  file: { one: "File", many: "Files" },
   page: { one: "Page", many: "Pages" },
   looks: { one: "Looks", many: "Looks" },
   plan: { one: "Plan", many: "Plans" },
@@ -31,7 +32,7 @@ export function kindFact(row: Pick<MadeRow, "kind" | "count">): string {
   return row.count.noun.toLowerCase().startsWith(word.toLowerCase()) ? count : `${word}, ${count}`;
 }
 
-const newest = (a: Made, b: Made): number => b.changedAt - a.changedAt || (a.environmentId + a.id < b.environmentId + b.id ? -1 : 1);
+const newest = (a: Made, b: Made): number => Number(!!b.pinned) - Number(!!a.pinned) || b.changedAt - a.changedAt || (a.environmentId + a.id < b.environmentId + b.id ? -1 : 1);
 
 /**
  * Every list's pages as one list, newest first, no row twice. A list with a page left has read only down to its last
@@ -39,17 +40,18 @@ const newest = (a: Made, b: Made): number => b.changedAt - a.changedAt || (a.env
  * would break the order (a list's older day shown while another's newer one waits).
  */
 export function merge(lists: readonly { environmentId: string; list: Pick<MadeList, "rows" | "next"> }[]): Made[] {
+  const stamp = (m: MadeRow) => m.changedAt + (m.pinned ? 1e15 : 0);
   let edge = -Infinity;
   for (const { list } of lists) {
     const last = list.rows[list.rows.length - 1];
-    if (list.next && last) edge = Math.max(edge, last.changedAt);
+    if (list.next && last) edge = Math.max(edge, stamp(last));
   }
   const seen = new Set<string>();
   const out: Made[] = [];
   for (const { environmentId, list } of lists) {
     for (const row of list.rows) {
       const key = environmentId + "\u0000" + row.id;
-      if (seen.has(key) || row.changedAt < edge) continue;
+      if (seen.has(key) || stamp(row) < edge) continue;
       seen.add(key);
       out.push({ ...row, environmentId });
     }
@@ -100,10 +102,10 @@ export function dayGroup(t: number, now = Date.now(), locale?: string): string {
 }
 
 /** Rows under their day headings, in order. A heading with no row is not drawn. */
-export function byDay<T extends Pick<MadeRow, "changedAt">>(rows: readonly T[], now = Date.now(), locale?: string): { name: string; rows: T[] }[] {
+export function byDay<T extends Pick<MadeRow, "changedAt" | "pinned">>(rows: readonly T[], now = Date.now(), locale?: string): { name: string; rows: T[] }[] {
   const groups: { name: string; rows: T[] }[] = [];
   for (const row of rows) {
-    const name = dayGroup(row.changedAt, now, locale);
+    const name = row.pinned ? "Pinned" : dayGroup(row.changedAt, now, locale);
     const last = groups[groups.length - 1];
     if (last?.name === name) last.rows.push(row);
     else groups.push({ name, rows: [row] });

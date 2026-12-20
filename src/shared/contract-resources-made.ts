@@ -1,12 +1,12 @@
 import { z } from 'zod'
 
-// Resources: what a master and its threads made for him (docs/agents/resources.md). In R1 nothing is stored: each
-// host answers from what it already holds (pages, looks, plans, reports, Work documents) for the threads of a scope,
+// Resources: what a master and its threads made for him (docs/agents/resources.md). Each host reads its saved
+// files and the plans, reports, pages, looks and Work documents still in place,
 // and the window merges the hosts' answers. `resources.list` is the thread clean-up ledger's (contract-resources.ts).
 
 const id = z.string().min(1).max(256)
 
-export const MADE_KINDS = ['page', 'looks', 'plan', 'report', 'document', 'sheet', 'deck'] as const
+export const MADE_KINDS = ['page', 'looks', 'plan', 'report', 'document', 'sheet', 'deck', 'file'] as const
 export type MadeKind = (typeof MADE_KINDS)[number]
 
 /** Rows a page holds at most; the host reads at most this many per source and scope. */
@@ -14,15 +14,12 @@ export const MADE_PAGE_MAX = 100
 export const MADE_SOURCE_MAX = 500
 export const MADE_TEXT_MAX = 200
 
-export const MadeScopeSchema = z.union([
-  z.object({ master: id }),
-  z.object({ project: id }),
-  z.object({ workspace: id })
-])
+export const MadeScopeSchema = z.union([z.object({ master: id }), z.object({ project: id }), z.object({ workspace: id })])
 export type MadeScope = z.infer<typeof MadeScopeSchema>
 
 /** How a row opens, in the viewer each kind has today. */
 export type MadeOpen =
+  | { at: 'saved' }
   /** An `html_render` page of a thread (HtmlRenderViewer). */
   | { at: 'page'; sessionId: string; pageId: string }
   /** A prototype thread's pinned looks (its stage). */
@@ -47,6 +44,12 @@ export interface MadeRow {
   count?: { n: number; noun: string }
   /** A small picture of it that already exists on its host (a look's thumb), for the previews view. */
   thumb?: string
+  previews?: { light: string; dark: string }
+  filed?: boolean
+  pinned?: boolean
+  seen?: boolean
+  archived?: boolean
+  private?: boolean
   open: MadeOpen
 }
 
@@ -62,12 +65,55 @@ export const MadeListParamsSchema = z.object({
   scope: MadeScopeSchema,
   kind: z.array(z.enum(MADE_KINDS)).max(MADE_KINDS.length).optional(),
   text: z.string().max(MADE_TEXT_MAX).optional(),
-  cursor: z.string().max(512).optional(),
+  pinned: z.boolean().optional(),
+  cursor: z.string().max(8192).optional(),
   limit: z.number().int().min(1).max(MADE_PAGE_MAX).optional()
 })
 export type MadeListParams = z.infer<typeof MadeListParamsSchema>
 
+export const ResourceInput = z
+  .object({
+    path: z.string().min(1).optional(),
+    paths: z.array(z.string().min(1)).min(1).optional(),
+    title: z.string().optional(),
+    kind: z.enum(['file', 'pictures', 'page', 'report', 'plan']).optional(),
+    note: z.string().optional()
+  })
+  .strict()
+export const ResourceCall = z.discriminatedUnion('tool', [
+  z.object({ tool: z.literal('resource_file'), args: ResourceInput }),
+  z.object({ tool: z.literal('resources_list'), args: z.object({ text: z.string().optional() }).strict() }),
+  z.object({ tool: z.literal('resource_read'), args: z.object({ id }).strict() })
+])
+export type ResourceCall = z.infer<typeof ResourceCall>
+export const ResourceAction = z.discriminatedUnion('act', [
+  z.object({ act: z.literal('open'), id }),
+  z.object({ act: z.literal('pin'), id, on: z.boolean() }),
+  z.object({ act: z.literal('rename'), id, title: z.string().trim().min(1).max(200) }),
+  z.object({ act: z.literal('destinations'), id }),
+  z.object({ act: z.literal('move'), id, to: id }),
+  z.object({ act: z.literal('trash'), id }),
+  z.object({ act: z.literal('undo'), id }),
+  z.object({ act: z.literal('keep'), sessionId: id, pageId: id }),
+  z.object({ act: z.literal('backfill'), master: id.optional(), confirm: id.optional() })
+])
+export type ResourceAction = z.infer<typeof ResourceAction>
+export type ResourceEstimate = {
+  token: string
+  groups: { title: string; count: number; bytes: number }[]
+  count: number
+  bytes: number
+  filed: number
+  failed: number
+}
+export type ResourceView =
+  | { html: string }
+  | { pictures: { caption: string; src: string; note?: string }[] }
+  | { text: string }
+  | { workspaceId: string; source: unknown }
 export const ResourcesMadeRequestSchemas = [
+  z.object({ id: z.string(), method: z.literal('app.resource'), params: z.object({ sessionId: id, call: ResourceCall }) }),
+  z.object({ id: z.string(), method: z.literal('resources.made.change'), params: ResourceAction }),
   // → MadeList: the scope's resources on this host, newest first, paged by `cursor`.
   z.object({ id: z.string(), method: z.literal('resources.made.list'), params: MadeListParamsSchema })
 ] as const
