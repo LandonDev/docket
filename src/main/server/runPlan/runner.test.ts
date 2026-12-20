@@ -21,12 +21,16 @@ interface World {
   answer: Map<string, StartOutcome | 'throw' | 'hang'>
   recipe: { model: string }
   ended: boolean
+  /** models out on every account now */
+  outs: Set<string>
+  /** the model a start was asked to use in place of the approved one */
+  picks: Map<string, string>
   deps: RunnerDeps
 }
 
 function world(db = openDb(':memory:')): World {
   let t = 1_000
-  const w = { calls: [], sessions: new Map(), told: [], woke: [], needs: [], bar: { opus: 9, sol: 0, rounds: 10 }, answer: new Map(), recipe: { model: 'fable' }, ended: false } as unknown as World
+  const w = { calls: [], sessions: new Map(), told: [], woke: [], needs: [], bar: { opus: 9, sol: 0, rounds: 10 }, answer: new Map(), recipe: { model: 'fable' }, ended: false, outs: new Set(), picks: new Map() } as unknown as World
   w.store = new RunPlanStore(db, () => ++t)
   w.deps = {
     store: w.store,
@@ -40,8 +44,9 @@ function world(db = openDb(':memory:')): World {
       const s = w.sessions.get(id)
       return s && s.briefed ? { host: s.host } : null
     },
-    start: async (_m, th: PlanThread, brief, sessionId) => {
+    start: async (_m, th: PlanThread, brief, sessionId, pick) => {
       const a = w.answer.get(th.title)
+      if (pick) w.picks.set(th.title, pick.model)
       w.calls.push([th.title, sessionId, th.computer])
       if (a === 'throw') throw new Error('the database is locked')
       if (a === 'hang') return new Promise<StartOutcome>(() => {})
@@ -54,7 +59,8 @@ function world(db = openDb(':memory:')): World {
     barOf: () => w.bar,
     tell: (_m, line) => w.told.push(line),
     wake: (_m, line) => w.woke.push(line),
-    need: (_m, need) => w.needs.push(need)
+    need: (_m, need) => w.needs.push(need),
+    out: (pick) => w.outs.has(pick.model)
   }
   w.runner = new RunPlanRunner(w.deps)
   w.store.digest = (plan) => w.runner.digest(plan)
@@ -286,6 +292,23 @@ describe('RunPlanRunner', () => {
     // One look lets r2 go (nothing of his in it) and r3 after it, and starts C; Late waits for his press.
     expect(w.calls.map(([t]) => t)).toEqual(['A', 'C'])
     expect(w.store.get('m')!.rounds.map((r) => r.releasedBy)).toEqual(['him', 'host', 'host'])
+  })
+
+  it('starts on his "if a model is out" pick when the approved model is out, and on the approved one otherwise; no press needed', async () => {
+    const w = world()
+    propose(w, [['r1', 'rest']], [['A', 'r1'], ['B', 'r1']])
+    w.store.write('m', { by: 'master', via: 'tool', op: 'if out' }, (p) => applyOps(p, [{ op: 'plan', ifLimited: { model: 'opus' } }], 'master', 2).plan)
+    w.outs.add('fable')
+    w.runner.start('m', rev(w), { items: ['A'] }, 'window')
+    await w.runner.tick('m')
+    expect(w.picks.get('A')).toBe('opus')
+    expect(w.told.join('\n')).toMatch(/on opus: fable is out/)
+    // The fallback out too: the approved model is asked for, as before.
+    w.outs.add('opus')
+    w.runner.start('m', rev(w), { items: ['B'] }, 'window')
+    await w.runner.tick('m')
+    expect(w.picks.has('B')).toBe(false)
+    expect(w.calls.map(([t]) => t)).toEqual(['A', 'B'])
   })
 
   it('a round he held waits past its rule until he lets it go', async () => {
