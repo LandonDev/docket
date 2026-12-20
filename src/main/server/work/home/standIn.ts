@@ -1,5 +1,6 @@
+import { projectRules } from '../projects/proposal'
 import { inventory, listOf } from '../projects/catalog'
-import type { ProjectList } from '@shared/work/workspaceProjects'
+import { projectOfRow, type ProjectList } from '@shared/work/workspaceProjects'
 import { foldCopy, localOwner, previous } from './fold'
 import { activeRules } from '../rules/store'
 import { outboxHostOf } from '../outbox/ctx'
@@ -11,7 +12,7 @@ import { LOCAL_PRINCIPAL, type Principal } from '@shared/capabilities'
 import { StandInRequest, type Fold, type Home, type Job } from '@shared/contract-work-home'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import { codeSideIs, type LinkSide } from '../links/rule'
-import type { WorkspaceMeta } from '@shared/domain'
+import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import { builtInSector, type WorkspaceWorkSettings } from '@shared/work'
 import type { WorkDeps } from '../ctx'
 import { bindingMatches, ownerTag, saveBinding } from '../lifeos/bindings'
@@ -170,7 +171,12 @@ export class StandIns {
     const row = this.row(job.sector)
     if (!this.ctx.enabled() || !this.route.ownHost?.() || !row || row.home || read === 'claim' || read === 'locate') throw new Error(denied)
     if (!builtInSector(job.sector) && this.ctx.lifeos.sectorGrant?.(row.id, job.sector) !== job.sectorOwner) throw new Error(wrong)
-    if (read === 'projects') return { projects: listOf(inventory(this.ctx.db, { ...job, workspaceId: row.id, host: this.ctx.host })) }
+    if (read === 'projects') {
+      const data = inventory(this.ctx.db, { ...job, workspaceId: row.id, host: this.ctx.host })
+      const projects = listOf(data)
+      for (const p of projects.projects) p.rules = projectRules(p.rules, data.workspaceRules)
+      return { projects }
+    }
     if (read === 'rules') return { rules: activeRules(this.ctx.db, row.id) }
     if (read === 'settings') return { settings: this.ctx.settings.workspace(row.id) }
     return { links: allLinks(this.ctx.db).filter(l => l.workHost === this.ctx.host && l.workWorkspaceId === row.id &&
@@ -222,6 +228,40 @@ export class StandIns {
       if (read !== 'rules') this.cleanup.touch(now)
       return answer
     } catch { throw unavailable(jobName(this.ctx.db, row.home)) }
+  }
+
+  /** A Work start already names its job. A plain linked code start may
+   * precede the first stand-in here. Look up homes without creating a copy. */
+  async projectRulesFor(row: ProjectMeta, space: WorkspaceMeta, source?: WorkspaceMeta): Promise<string | undefined> {
+    this.ready()
+    const work = space.kind === 'work'
+    const match = (list?: ProjectList) => {
+      if (!list) return
+      const group = projectOfRow(list, this.ctx.host, row, work ? 'work' : 'code')
+      if (!group) return
+      if (!work && !group.members.some(m => m.kind === 'code' && m.ref === row.linkId &&
+          m.homeLinkId === space.linkId && list.repos.some(r => r.homeLinkId === m.homeLinkId))) return
+      return projectRules(group.rules, [space.preamble ?? '', row.preamble ?? ''])
+    }
+    if (source) {
+      const { projects } = await this.read(source, 'projects')
+      if (projects && projects.host === source.home && projects.sector === source.sector) return match(projects)
+      return
+    }
+    const { homes } = await this.homes.list(LOCAL_PRINCIPAL)
+    const account = lifeosHostOf(this.ctx)?.directory.account()
+    const results = await Promise.all(homes.map(async home => {
+      if (home.home === this.ctx.host || (!builtInSector(home.sector) &&
+          (!account || home.sectorOwner !== ownerTag(account)))) return
+      const job: Job = { sector: home.sector, ...(home.sectorOwner ? { sectorOwner: home.sectorOwner } : {}) }
+      const answer = await this.ask({ job, read: 'projects' }).catch(() => null)
+      if (answer?.claim.home === home.home && answer.projects?.host === home.home &&
+          answer.projects.sector === job.sector) return match(answer.projects)
+      return
+    }))
+    this.ready()
+    const hits = results.filter(r => r !== undefined)
+    return hits.length === 1 ? hits[0] : undefined
   }
 
   /** A private checkout needs the live home even on a computer with its own job row. */

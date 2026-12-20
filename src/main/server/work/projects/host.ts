@@ -25,6 +25,21 @@ export function addedProject(result: { content: unknown[]; isError?: boolean }, 
 export function projectsPart(ctx: WorkCtx, deps: WorkPartDeps): void {
   if (!ctx.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspace_projects'").get()) return
   deps.registry.workspaceProject = (row, session) => filing(ctx, deps.registry.listWorkspaces(), row, session)
+  if (deps.homeRoute) deps.registry.remoteProjectRules = (row, session) => {
+    if (!ctx.enabled() || row.preambleEnabled === false) return
+    const spaces = deps.registry.listWorkspaces()
+    const space = spaces.find(w => w.id === row.workspaceId)
+    if (!space) return
+    const work = space.kind === 'work'
+    if (work ? !row.lifeosProjectId : !row.linkId || !space.linkId) return
+    const from = session.linkFrom
+    const source = work ? space : from?.projectSector
+      ? spaces.find(w => w.kind === 'work' && w.id === from.workspaceId && w.sector === from.projectSector)
+      : undefined
+    if ((work || from?.projectSector) && !source?.home) return
+    if (!source && filing(ctx, spaces, row, session)) return
+    return standIns(ctx).projectRulesFor(row, space, source).catch(() => undefined)
+  }
   const life = () => lifeosHostOf(ctx)
   const service = new WorkspaceProjects(ctx.db, {
     async check(workspaceId) {
