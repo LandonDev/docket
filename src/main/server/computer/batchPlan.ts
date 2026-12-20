@@ -31,8 +31,12 @@ export interface BatchSegment {
 
 const sameTiers = (a: Tier[], b: Tier[]): boolean => a.length === b.length && a.every((t, i) => t === b[i])
 
-/** A step that pauses inside its request: a timed wait, or a key held for a while. */
-const pauses = (a: ComputerAction): boolean => (a.action === 'wait' || a.action === 'hold_key') && !!(a as { duration?: number }).duration
+/** A step that pauses inside its request: any step with a duration or a dwell (a timed wait, a held key, a held click,
+ *  a slow drag). */
+const pauses = (a: ComputerAction): boolean => {
+  const timed = a as { duration?: number; dwell?: number }
+  return !!timed.duration || !!timed.dwell
+}
 
 /**
  * Consecutive steps with equal tier lists form one segment, and a step that pauses ends its segment: the host checks
