@@ -377,6 +377,8 @@ Read the file a task touches before changing that subject.
   `MASTER_TOOLS`, `app.playbook`); a batch report's chapter (`pointer`, `withPointer`, batch.ts); budgets
   `playbook.core`, `playbook.chapter`, `claude.appTools.master`, `firstMessage.codex.master`; the measure
   `scripts/measure-first-request.ts --master`. (`docs/agents/master-playbook.md`)
+  Playbook ways, ledger, suggestions (`docs/agents/master-playbook.md`). The page calls
+  `playbook.suggestions.list`, `playbook.suggestions.accept` and `playbook.suggestions.dismiss`.
 - **Work editors** — what the document, sheet and deck kinds share: who hears a key (`data-editor-keys`,
   `MenuState.editing`), File → Print… and Export… as one `work:command` event a kind's Body answers
   (`useWorkCommands`), the Preview contract (`work/formats/preview.ts`, `previewProblems`), Print (`printOut.ts`), a file's
