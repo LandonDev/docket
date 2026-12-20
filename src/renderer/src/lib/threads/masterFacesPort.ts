@@ -18,12 +18,13 @@ export type MasterPageProps = {
   held: ReactNode;
   /** The split the page keeps across a trip into a child. */
   split: SplitState;
-  /** The board's column: its head, its list with the work log as a section, the master's field docked under it. */
+  /** The board's column: its head, its list with the work log as a section (while he shows it), the master's field
+   *  docked under it. */
   board: ReactNode;
-  /** The master's whole chat (Transcript): drawn in the board's place while the board is folded. */
-  chat: ReactNode;
-  /** The board is shown (else the transcript). */
-  showBoard: boolean;
+  /** The master's transcript, for watching: the pane's Transcript face, mounted only while that face is in front. */
+  transcript: ReactNode;
+  /** Bumped when a press asks for a moment of the master's transcript: the page brings the Transcript face forward. */
+  toTranscript: number;
   /** Whether the pane beside the board lies over it (a narrow pane): the board's rows are then not before him. */
   onCovered: (covered: boolean) => void;
 };

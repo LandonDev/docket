@@ -8,7 +8,7 @@ import { ConfirmDialog } from "../../chrome/ConfirmDialog";
 import { RowsContextMenu, RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { HeldTip } from "../../components/heldTip";
 import { useThreadMenu } from "../../chrome/useThreadMenu";
-import { FileText, MoreHorizontal, PanelLeft, Plus } from "../../chrome/icons";
+import { Clock, MoreHorizontal, PanelLeft, Plus } from "../../chrome/icons";
 import { masterFacesPort, TO_THE_MASTER } from "../../lib/threads/masterFacesPort";
 import { openHtmlRenderOverlay } from "../htmlRenderOverlayStore";
 import { HTML_RENDER_MAX_HEIGHT } from "@shared/htmlRenderReference";
@@ -42,6 +42,7 @@ import { accountItems, linesWant, updateTimes, type AccountInput } from "./maste
 import { AccountRow, type AccountPresses } from "./master/AccountRows";
 import { useFeedSeen, type RuleSight } from "./master/feedSeen";
 import { requestTranscriptJump, takeTranscriptJump } from "../../lib/transcriptJump";
+import { setWorkLogShown, useWorkLogShown } from "../../lib/threads/workLog";
 import { limitLinesOf, limitPressLabel, type LimitPress } from "@server/shared/limitStrip";
 import { limitHostOf, runLimitPressAt } from "../../lib/limitPress";
 import { useSessionMetasWhere } from "../../lib/tcserver/metaSelect";
@@ -851,7 +852,14 @@ function MasterBoardView(props: ThreadViewProps) {
   // How he left this board: its reading, its fold, the two folds he opened, and when he last looked at its rows.
   const [boardView, setBoardView] = useBoardView(session.id);
   useBoardMotion();
-  const showBoard = hasBoard && boardView.board;
+  // On One Docket's page the board never folds: the master's transcript reads beside it (its Transcript face), and its
+  // work log shows while he wants it, the one choice for every master (lib/threads/workLog.ts). Classic keeps this
+  // board's own fold and Updates choice.
+  const showBoard = hasBoard && (faces ? true : boardView.board);
+  const logShown = useWorkLogShown();
+  const updatesShown = faces ? logShown : boardView.updates;
+  // A press that asks for a moment of the master's transcript: on One Docket's page it brings the Transcript face forward.
+  const [toTranscript, setToTranscript] = useState(0);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
   const openMeta = useMetaById(openId);
@@ -971,7 +979,9 @@ function MasterBoardView(props: ThreadViewProps) {
   // visit, feedSeen.ts), and how he left the section (its three folds).
   // On One Docket's page the account is the work log (`batch.log`): the timeline with what the master said to him,
   // the cards that waited on him, its pages, its needs and run plans.
-  const timeline = useTimeline(batch, session.id, masterHost, rowsShown);
+  // Hidden on One Docket's page, the work log reads nothing (Classic's hidden Updates still read: its head keeps them).
+  const timelineLive = rowsShown && (!faces || logShown);
+  const timeline = useTimeline(batch, session.id, masterHost, timelineLive);
   const headAt = status?.at ?? null;
   const entries = timeline.state.pages.entries;
   const mayMarkSeen = useLinkMay(masterHost, "batch.seen");
@@ -980,7 +990,7 @@ function MasterBoardView(props: ThreadViewProps) {
   const timelineStore = timeline.store;
   // The head's red line is up (a refresh that failed, or no read at all): its one Retry asks the updates too.
   const boardStale = useSyncExternalStore(batch.subscribe, () => batch.answered().stale || (batch.answered().loaded && batch.answered().failed));
-  const retryBoard = useCallback(() => Promise.all([batch.retry(), timelineStore.head()]).then(() => undefined), [batch, timelineStore]);
+  const retryBoard = useCallback(() => Promise.all([batch.retry(), timelineLive ? timelineStore.head() : undefined]).then(() => undefined), [batch, timelineStore, timelineLive]);
   // Its folds start closed again (the thread lines are a way of reading and stay): a fold left open would make the
   // next long absence a wall.
   const onVisit = useCallback(() => {
@@ -1027,7 +1037,7 @@ function MasterBoardView(props: ThreadViewProps) {
     [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, boardView.messages, timeline.state.summary, timeline.state.pages, timeline.state.busy, timeline.state.olderFailed, timeline.state.loading, timeline.state.failed, timeline.state.stale, boardStale, hostHeld, faces],
   );
   // Keep the timeline to confirm the visible status. Only rows on screen can count as read.
-  const account = useMemo(() => boardView.updates ? accountItems(accountInput) : [], [boardView.updates, accountInput]);
+  const account = useMemo(() => (updatesShown ? accountItems(accountInput) : []), [updatesShown, accountInput]);
   const accountRef = useRef(account);
   accountRef.current = account;
   const savedScroll = useRef(0);
@@ -1337,7 +1347,7 @@ function MasterBoardView(props: ThreadViewProps) {
             label="Batch actions"
             icon={<MoreHorizontal />}
             held={hostHeld}
-            rows={() => boardMenuItems({ pausable: pausableCount, paused: pausedCount, done: doneCount, all: rowCount }, { rules: mayEditRules }, boardView.updates)}
+            rows={() => boardMenuItems({ pausable: pausableCount, paused: pausedCount, done: doneCount, all: rowCount }, { rules: mayEditRules }, faces ? null : boardView.updates)}
             onPick={pick}
             onOpenChange={(open) => setMenu(open ? "board" : null)}
           />
@@ -1353,13 +1363,13 @@ function MasterBoardView(props: ThreadViewProps) {
           />
         ) : null}
         {/* The board's own fold, beside the conversation's: folded, the chat has the pane and the status sits above its
-            composer. On One Docket's page the chat is not beside the board: Transcript shows it in the board's place. */}
+            composer. On One Docket's page the board stays and its work log shows or hides, for every master. */}
         {faces ? (
           <Tooltip>
-            <TooltipTrigger render={<Toggle size="sm" aria-label="Transcript" pressed={!boardView.board} onPressedChange={(on) => setBoardView({ board: !on })} />}>
-              <FileText />
+            <TooltipTrigger render={<Toggle size="sm" aria-label="Work log" pressed={logShown} onPressedChange={setWorkLogShown} />}>
+              <Clock />
             </TooltipTrigger>
-            <TooltipContent>Transcript</TooltipContent>
+            <TooltipContent>Work log</TooltipContent>
           </Tooltip>
         ) : (
           <Tooltip>
@@ -1371,7 +1381,7 @@ function MasterBoardView(props: ThreadViewProps) {
         )}
       </>
     ),
-    [candidateCount, doneCount, pausableCount, pausedCount, pick, rowCount, mayBatch, mayCreate, mayAdopt, maySend, mayEditRules, hostHeld, foldBoard, boardView.updates, boardView.board, faces, setBoardView],
+    [candidateCount, doneCount, pausableCount, pausedCount, pick, rowCount, mayBatch, mayCreate, mayAdopt, maySend, mayEditRules, hostHeld, foldBoard, boardView.updates, faces, logShown],
   );
 
   // The presses of the rows that are not threads, stable across board renders: all go to the master's host.
@@ -1641,15 +1651,15 @@ function MasterBoardView(props: ThreadViewProps) {
       onOpen: openFromTimeline,
       opens: (id) => openableRef.current.has(id),
       onJump: (seq) => {
-        // On One Docket's page the transcript takes the board's place (Transcript).
-        if (faces) setBoardView({ board: false });
+        // On One Docket's page the transcript reads beside the board (its Transcript face).
+        if (faces) setToTranscript((n) => n + 1);
         else setChatOpen(true);
         requestTranscriptJump(masterId, seq);
       },
       // The master's update: its chat goes to where it was posted (the chat opens if he had folded it; in a narrow
       // window it lies over the board), and the update he pressed counts as seen.
       onUpdate: (seq, at) => {
-        if (faces) setBoardView({ board: false });
+        if (faces) setToTranscript((n) => n + 1);
         else setChatOpen(true);
         requestTranscriptJump(masterId, seq);
         see(at);
@@ -1707,14 +1717,17 @@ function MasterBoardView(props: ThreadViewProps) {
   const planHead = useMemo(() => (faces ? null : <MasterPlan master={meta ?? null} masterHost={masterHost} steps={endSteps ?? DEFAULT_BATCH_STEPS} held={hostHeld} expected={planned} />), [faces, meta, masterHost, endSteps, hostHeld, planned]);
   const planSlot = useMemo(() => ({ master: meta ?? null, steps: endSteps ?? DEFAULT_BATCH_STEPS, held: hostHeld, expected: planned }), [meta, endSteps, hostHeld, planned]);
   const chat = useMemo(() => (faces ? null : withPlanHead({ renderSlots, renderChat }, strip ? { topSlot: strip } : undefined, planHead)), [faces, renderSlots, renderChat, strip, planHead]);
-  // One Docket's page builds the chat's slots once: the field docks under the board column while the board shows, and
-  // the whole chat (Transcript) takes the board's place while it is folded. Only one of them is mounted.
+  // One Docket's page builds the chat's slots once: the field docks under the board column, and the transcript reads
+  // in the pane's Transcript face, mounted only while that face is in front. A master with no board is its whole chat.
   const facesChat = useMemo(() => {
     if (!faces) return null;
     const opts: ChatOpts = { hearer: TO_THE_MASTER, ...(strip ? { topSlot: strip } : {}) };
-    if (!renderSlots) return { whole: renderChat(opts), foot: null };
+    if (!renderSlots) {
+      const whole = renderChat(opts);
+      return { whole, transcript: whole, foot: null };
+    }
     const slots = renderSlots(opts);
-    return { whole: <ChatColumn slots={slots} />, foot: <BoardFoot slots={slots} /> };
+    return { whole: <ChatColumn slots={slots} />, transcript: slots.transcript, foot: <BoardFoot slots={slots} /> };
   }, [faces, renderSlots, renderChat, strip]);
   // A row, or a subagent opened from a row's agent lines (it lives on its own host).
   const openHost = shownHost;
@@ -1805,8 +1818,8 @@ function MasterBoardView(props: ThreadViewProps) {
               {facesChat?.foot}
             </div>
           }
-          chat={facesChat?.whole}
-          showBoard={showBoard}
+          transcript={facesChat?.transcript}
+          toTranscript={toTranscript}
           onCovered={setFacesCover}
         />
       ) : (

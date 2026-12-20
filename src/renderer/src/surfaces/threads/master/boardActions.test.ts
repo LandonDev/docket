@@ -62,6 +62,13 @@ describe("the board's menus", () => {
     expect(ids()).toEqual(["pause", "resume", "sep", "archive-done", "archive-all", "sep", "updates"]);
   });
 
+  it("leaves Hide updates out on One Docket's page, whose header holds the work log's one control, and no rule after the archives with nothing under it", () => {
+    const counts = { pausable: 1, paused: 1, done: 1, all: 1 };
+    const ids = (may: { rules?: boolean }) => boardMenuItems(counts, may, null).map((i) => (i.kind === "item" ? i.id : i.kind));
+    expect(ids({ rules: true })).toEqual(["pause", "resume", "sep", "archive-done", "archive-all", "sep", "rules"]);
+    expect(ids({ rules: false })).toEqual(["pause", "resume", "sep", "archive-done", "archive-all"]);
+  });
+
   it("draws no + row the key may not use, and names the new one as the thread menu does", () => {
     const ids = (may: { create: boolean; adopt: boolean }) => addMenuItems(2, may).map((i) => (i.kind === "item" ? i.id : ""));
     expect(ids({ create: true, adopt: false })).toEqual(["new"]);

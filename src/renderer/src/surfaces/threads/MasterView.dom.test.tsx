@@ -9,7 +9,9 @@ vi.mock("../../lib/platform", () => ({ IS_MAC: true }));
 import type { BatchState, BoardDigest } from "@server/shared/contract-batch";
 import type { AgentEvent, EventRow } from "@server/shared/events";
 import type { Session } from "../../lib/session";
-import { masterFacesPort } from "../../lib/threads/masterFacesPort";
+import { resetWorkLog, WORK_LOG_KEY } from "../../lib/threads/workLog";
+import { bindMasterPage, bindRunPlan } from "../../oneDocket/features/master/faces";
+import { MasterPage } from "../../oneDocket/features/master/MasterPage";
 import type { Link } from "../../lib/tcserver/store";
 import type { SessionMeta, ServerPush } from "../../lib/tcserver/types";
 
@@ -3412,18 +3414,15 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(list.querySelector("[data-account='older']")).toBeNull();
   });
 
-  it("on One Docket's page reads the work log, heads it Work log, lists what the master said, and swaps the board for the transcript on Transcript", async () => {
-    // The layout's frame through the port, as One Docket binds it at load: the board column or Everything, and the actions.
-    masterFacesPort.faces = {
-      Page: ({ board, chat, showBoard, actions }) => (
-        <div data-test-page>
-          <div>{actions}</div>
-          {showBoard ? board : chat}
-        </div>
-      ),
-      RunPlan: () => <div data-test-run-plan />,
-    };
-    onTestFinished(() => void (masterFacesPort.faces = null));
+  // One Docket's page as it binds at load (oneDocket/features/master/faces.tsx), its slots drawn apart so the transcript
+  // and the field each show where they mount.
+  const onOneDocket = () => {
+    onTestFinished(bindMasterPage(MasterPage));
+    onTestFinished(bindRunPlan(() => <div data-test-run-plan />));
+    onTestFinished(() => {
+      localStorage.removeItem(WORK_LOG_KEY);
+      resetWorkLog();
+    });
     seed([meta({ id: "c-run", title: "Home", status: "running" })]);
     const shown = status("Home is half done.", 60_000);
     link.status = shown;
@@ -3435,22 +3434,95 @@ describe("the board's head, its timeline, its fold and what the master raises", 
       ],
       before: null,
     } as never);
-    renderWithComposer();
+    return () =>
+      render(
+        <SessionActionsContext.Provider value={actions}>
+          <MasterView
+            {...props}
+            renderSlots={() => ({ transcript: <div data-testid="master-transcript" />, strip: null, composer: <textarea data-composer-input aria-label="Master's message" /> })}
+          />
+        </SessionActionsContext.Provider>,
+      );
+  };
+  const logReads = () => link.calls.filter((c) => c.method === "batch.log").length;
+  const column = () => document.querySelector<HTMLElement>("[data-board-column='all']")!;
+
+  it("on One Docket's page reads the work log under Work log, with the master's transcript beside the board only while its face is in front", async () => {
+    const view = onOneDocket();
+    view();
     await flush();
     await flush();
     expect(link.calls.filter((c) => c.method === "batch.log").map((c) => c.params)).toEqual([{ masterId: "m" }]);
     expect(timelineReads()).toEqual([]);
-    const list = document.querySelector<HTMLElement>("[data-board-column='all']")!;
-    expect(list.textContent).toContain("Work log");
-    expect(list.querySelector("[data-line='said']")?.textContent).toContain("Two threads landed; the third waits on review.");
-    expect(list.querySelector("[data-line='asked']")?.textContent).toContain("Asked you");
+    expect(column().textContent).toContain("Work log");
+    expect(column().querySelector("[data-line='said']")?.textContent).toContain("Two threads landed; the third waits on review.");
+    expect(column().querySelector("[data-line='asked']")?.textContent).toContain("Asked you");
     expect(document.querySelector("[data-test-run-plan]")).toBeTruthy();
-    // The chat is not beside the board: Transcript shows it in the board's place, and never both.
-    expect(screen.queryByTestId("chat")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Transcript" }));
+    // The field docks under the board; the transcript is not mounted while its face is folded away.
+    expect(screen.getByRole("textbox", { name: "Master's message" })).toBeTruthy();
+    expect(screen.queryByTestId("master-transcript")).toBeNull();
+    // The board's old fold is gone: the pane's fold (this suite's stand-in names it Conversation) opens the transcript
+    // beside the board, which stays.
+    expect(screen.queryByRole("button", { name: "Transcript" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Conversation" }));
     await flush();
-    expect(screen.getByTestId("chat")).toBeTruthy();
-    expect(document.querySelector("[data-board-column='all']")).toBeNull();
+    expect(screen.getByTestId("master-transcript")).toBeTruthy();
+    expect(column()).toBeTruthy();
+    // The header's Work log is the log's one control (the ⋯ menu leaves Hide updates out: boardActions.test.ts).
+    expect(screen.getByRole("button", { name: "Work log" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("on One Docket's page a line of the log that asks for the master's transcript brings its face forward", async () => {
+    onTestFinished(() => void takeTranscriptJump("m"));
+    const view = onOneDocket();
+    view();
+    await flush();
+    await flush();
+    expect(screen.queryByTestId("master-transcript")).toBeNull();
+    const asked = column().querySelector<HTMLElement>("[data-line='asked']")!;
+    fireEvent.click(asked.closest("button") ?? asked.querySelector("button")!);
+    await flush();
+    expect(screen.getByTestId("master-transcript")).toBeTruthy();
+    expect(pendingTranscriptJump("m")).toEqual({ sessionId: "m", seq: 9 });
+    expect(column()).toBeTruthy();
+  });
+
+  it("on One Docket's page hides the work log from the header: the section is gone, its reads stop, and the choice outlasts the page", async () => {
+    const view = onOneDocket();
+    view();
+    await flush();
+    await flush();
+    expect(logReads()).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Work log" }));
+    await flush();
+    expect(screen.getByRole("button", { name: "Work log" }).getAttribute("aria-pressed")).toBe("false");
+    expect(column().textContent).not.toContain("Work log");
+    expect(column().querySelector("[data-account]")).toBeNull();
+    expect(localStorage.getItem(WORK_LOG_KEY)).toBe("false");
+    // The batch moves: the log would be read again after its settle, and is not.
+    act(() => link.push({ push: "board-status", masterId: "m", status: status("Home landed.", 0) } as unknown as ServerPush));
+    await settle(600);
+    expect(logReads()).toBe(1);
+    // The board's head still says the master's status.
+    expect(head().querySelector("[data-status-words]")?.textContent).toBe("Home landed.");
+    // A new page, as after a restart: hidden from its first frame, read nothing.
+    cleanup();
+    link.calls = [];
+    view();
+    await flush();
+    await flush();
+    expect(logReads()).toBe(0);
+    expect(column().querySelector("[data-account]")).toBeNull();
+    // Shown again, it reads at once.
+    fireEvent.click(screen.getByRole("button", { name: "Work log" }));
+    await flush();
+    await flush();
+    expect(logReads()).toBe(1);
+    expect(column().textContent).toContain("Work log");
+    // Shown, the same move is read.
+    act(() => link.push({ push: "board-status", masterId: "m", status: status("Home is in review.", 0) } as unknown as ServerPush));
+    await settle(600);
+    expect(logReads()).toBe(2);
   });
 
   it("the timeline is read again once the batch moves, after its settle, and never for a step's log line", async () => {
