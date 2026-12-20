@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import { emptyBoard } from '@shared/board'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { BoardRequestSchemas, type BoardPush } from '@shared/contract-board'
 import { ResourceCall } from '@shared/contract-resources-made'
@@ -7,6 +8,7 @@ import { noLooks } from '@shared/looks'
 import type { SessionMeta } from '@shared/events'
 import { makeRig, type Rig, WS } from '../files/testkit'
 import { closeFilesState } from '../files/handle'
+import { BOARD_FILE, LOG_BYTES, packBoard } from './boards'
 import { ResourceHost } from './host'
 
 let rig: Rig, host: ResourceHost, threads: SessionMeta[], pushes: BoardPush[]
@@ -107,4 +109,29 @@ it('New board from his window lands in the scope’s folder; only his window may
   expect(host.store.get(id)!.path).toMatch(/Resources\/_Workspace\/Seating\.tcboard$/)
   await expect(host.makeBoard({ master: 'child' }, 'x')).rejects.toThrow('No such master.')
   expect(BoardRequestSchemas.map((s) => s.shape.method.value)).toEqual(['resources.board.open', 'resources.board.edit', 'resources.board.undo', 'resources.board.make'])
+})
+
+it('bounds a board: a full one refuses edits, its log drops the oldest lines, an oversized file is refused before it is read', async () => {
+  // The log keeps its newest lines within LOG_BYTES.
+  const change = { kind: 'notes' as const, id: 'n', before: null, after: { text: 'x'.repeat(1000) } }
+  const log = Array.from({ length: 2000 }, (_, i) => ({ rev: i + 1, by: '', at: 0, changes: [change] }))
+  const kept = strFromU8(unzipSync(packBoard(emptyBoard('T'), log).bytes)['ops.jsonl']).split('\n')
+  expect(kept.join('\n').length).toBeLessThanOrEqual(LOG_BYTES)
+  expect(JSON.parse(kept.at(-1)!).rev).toBe(2000)
+  // Past BOARD_JSON a board is full.
+  const big = { ...emptyBoard('T'), notes: [{ id: 'n', x: 0, y: 0, text: 'é'.repeat(600 * 1024), by: '', at: 0 }] }
+  expect(packBoard(big as never, []).full).toBe(true)
+
+  const { id } = await edit(threads[0], { title: 'Plan', ops: [{ op: 'add', id: 'a', x: 0, y: 0, name: 'Start' }] })
+  const path = host.store.get(id)!.path
+  // A thread's edit counts against its daily bytes.
+  const used = rig.ctx.db.prepare('SELECT bytes FROM resource_daily WHERE session=?').get('master01') as { bytes: number }
+  expect(used.bytes).toBeGreaterThan(0)
+  // A zip that would inflate past BOARD_FILE is refused before it is inflated.
+  writeFileSync(path, zipSync({ 'board.json': new Uint8Array(BOARD_FILE + 1) }))
+  await expect(host.boards.open(id)).rejects.toThrow('This board is too large to open.')
+  // A file past BOARD_FILE on disk is refused before a byte is read.
+  writeFileSync(path, new Uint8Array(BOARD_FILE + 1))
+  await expect(host.boards.open(id)).rejects.toThrow()
+  await expect(host.boards.edit(id, '', [{ op: 'move', id: 'a', x: 1, y: 1 }])).rejects.toThrow()
 })

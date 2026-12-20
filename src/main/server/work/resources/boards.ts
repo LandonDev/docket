@@ -1,34 +1,52 @@
 import { randomBytes } from 'node:crypto'
-import { strFromU8, strToU8, zipSync } from 'fflate'
+import { constants, fstatSync, lstatSync, realpathSync } from 'node:fs'
+import { open } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { applyOps, boardText, emptyBoard, readBoard, undoOps, type Board, type BoardEdit, type BoardLogEntry, type BoardOp } from '@shared/board'
 import type { BoardAnswer, BoardPush } from '@shared/contract-board'
 import type { MadeRow } from '@shared/contract-resources-made'
 import { refKey } from '@shared/work/files'
-import { saveFile } from '../files/save'
+import { fileWritten, sameWord, saveFile, versionWord } from '../files/save'
 import { versionOf, withFileLocks } from '../files/write'
-import { versionWord } from '../files/save'
-import { fenced, type House } from './house'
+import { fenced, folderOf, type House } from './house'
 import { file, readBytes } from './file'
-import { entriesOf } from './pageFile'
+import { reserveDaily } from './limits'
 import { fileRef, type RecordOf, type Store } from './store'
 import { textThumbs } from './thumbs'
 
 // A `.tcboard` is a zip: board.json (the board), ops.jsonl (the last 500 changes, for each side's Undo) and
 // preview.md (the board as words, for search and `resource_read`). Edits are written in place under the
-// resource's lock, in the order they arrive.
+// resource's lock, in the order they arrive. Every size is bounded, so reading and writing one stays small work.
+
+const KB = 1024
+/** The most a board may hold as board.json; an edit past it is refused. */
+export const BOARD_JSON = 1024 * KB
+/** The most of its log a board keeps: the oldest changes go first. */
+export const LOG_BYTES = 1024 * KB
+/** The most a .tcboard may be on disk, and unpacked, before a byte of it is read or inflated. */
+export const BOARD_FILE = 4096 * KB
 
 const KINDS = new Set(['boxes', 'arrows', 'notes'])
 export function packBoard(board: Board, log: BoardLogEntry[]) {
   const words = boardText(board)
-  const bytes = zipSync(
-    {
-      'board.json': strToU8(JSON.stringify(board)),
-      'ops.jsonl': strToU8(log.map((e) => JSON.stringify(e)).join('\n')),
-      'preview.md': strToU8(words)
-    },
-    { level: 1 }
-  )
-  return { bytes, words }
+  const lines = log.map((e) => JSON.stringify(e))
+  let size = lines.reduce((n, l) => n + Buffer.byteLength(l) + 1, 0)
+  while (size > LOG_BYTES && lines.length) size -= Buffer.byteLength(lines.shift()!) + 1
+  const json = strToU8(JSON.stringify(board))
+  const bytes = zipSync({ 'board.json': json, 'ops.jsonl': strToU8(lines.join('\n')), 'preview.md': strToU8(words) }, { level: 1 })
+  return { bytes, words, full: json.length > BOARD_JSON }
+}
+function entriesOf(bytes: Uint8Array) {
+  let size = 0
+  return unzipSync(bytes, {
+    filter: (e) => {
+      if (e.name !== 'board.json' && e.name !== 'ops.jsonl') return false
+      size += e.originalSize
+      if (size > BOARD_FILE) throw new Error('This board is too large to open.')
+      return true
+    }
+  })
 }
 export function unpackBoard(bytes: Uint8Array, title: string) {
   const e = entriesOf(bytes)
@@ -82,11 +100,14 @@ export class Boards {
     if (!r || !this.store.visible(r) || !/\.tcboard$/i.test(r.path)) throw new Error('This board has moved or is in Trash.')
     return r
   }
-  async open(id: string): Promise<BoardAnswer> {
-    const r = this.get(id)
-    this.store.mark(r, 'seen')
-    const { board } = unpackBoard(await readBytes(this.store, r), r.row.title)
-    return { id, board, refused: [], ids: [] }
+  /** Read under the board's lock: off Linux a save writes in place, and a read beside it would see half a file. */
+  open(id: string): Promise<BoardAnswer> {
+    return withFileLocks(['resource:' + id], async () => {
+      const r = this.get(id)
+      this.store.mark(r, 'seen')
+      const { board } = unpackBoard(await readBytes(this.store, r, BOARD_FILE), r.row.title)
+      return { id, board, refused: [], ids: [] }
+    })
   }
   edit(id: string, by: string, ops: readonly BoardOp[]) {
     return this.change(id, by, (board, log, at) => applyOps(board, log, ops, by, at, newId))
@@ -97,7 +118,7 @@ export class Boards {
   private change(id: string, by: string, run: (b: Board, log: BoardLogEntry[], at: number) => BoardEdit) {
     return withFileLocks(['resource:' + id], async (): Promise<BoardAnswer & { before: number }> => {
       const r = this.get(id)
-      const bytes = await readBytes(this.store, r)
+      const bytes = await readBytes(this.store, r, BOARD_FILE)
       const expect = versionWord(await versionOf(r.path))
       const was = unpackBoard(bytes, r.row.title)
       const at = Date.now()
@@ -105,10 +126,12 @@ export class Boards {
       if (done.board === was.board) return { id, board: was.board, refused: done.refused, ids: [], before: was.board.rev }
       // Whatever an undo puts back passes the same reader as a stored board.
       const board = readBoard(done.board, r.row.title)
-      const { bytes: next, words } = packBoard(board, done.log)
+      const { bytes: next, words, full } = packBoard(board, done.log)
+      if (full) return { id, board: was.board, refused: ['This board is full. Remove something first.'], ids: [], before: was.board.rev }
+      // A thread's saves count toward its filing for the day, as its other resources do.
+      if (by) reserveDaily(this.store.ctx.db, by, next.length)
       fenced(this.store.ctx, r.house, r.path, r.row.private)
-      const saved = await saveFile({ roots: [r.house.folder] }, refKey(fileRef(this.store.ctx, r.path)), r.path, next, expect)
-      if ('conflict' in saved) throw new Error('The board changed while saving. Try again.')
+      await writeBoard(this.store, r, next, expect)
       await this.saved(r, at, words)
       const last = done.log[done.log.length - 1]
       const changed = [...new Set(last?.rev === board.rev ? last.changes.map((c) => c.id) : [])]
@@ -122,4 +145,48 @@ export class Boards {
     this.store.put(next, words)
     this.store.savePreviews(next.row, textThumbs(next.row, words))
   }
+}
+
+const moved = () => new Error('The board changed while saving. Try again.')
+
+/**
+ * A board's bytes onto its file, bound to the house the way Resources binds every write (docs/agents/resources.md):
+ * on Linux through the held Resources folder, which the replacing rename is relative to; elsewhere nothing is renamed
+ * over the board, and the bytes go through a descriptor whose file was checked to be the board before one is written.
+ */
+async function writeBoard(store: Store, r: RecordOf, bytes: Uint8Array, expect: string) {
+  const { ctx } = store
+  const h = r.house
+  if (process.platform === 'linux') {
+    const dir = await open(h.folder, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
+    try {
+      const held = fstatSync(dir.fd)
+      const bindWrite = (admitted: string) => {
+        const current = lstatSync(folderOf(ctx, h))
+        if (admitted !== r.path || held.ino !== current.ino || held.dev !== current.dev) throw new Error('The Resources folder changed while saving.')
+        const pinned = '/proc/self/fd/' + dir.fd
+        if (realpathSync(pinned) !== h.folder) throw new Error('The Resources folder moved.')
+        return join(pinned, basename(r.path))
+      }
+      const saved = await saveFile({ roots: [h.root], bindWrite }, refKey(fileRef(ctx, r.path)), r.path, bytes, expect)
+      if ('conflict' in saved) throw moved()
+      bindWrite(r.path)
+    } finally {
+      await dir.close()
+    }
+    return
+  }
+  const fh = await open(r.path, constants.O_RDWR | constants.O_NOFOLLOW)
+  try {
+    const st = await fh.stat()
+    const info = fenced(ctx, h, r.path, r.row.private)
+    if (!info || !st.isFile() || st.nlink !== 1 || st.ino !== info.ino || st.dev !== info.dev) throw moved()
+    if (!sameWord(versionWord(await versionOf(r.path)), expect)) throw moved()
+    await fh.write(bytes, 0, bytes.length, 0)
+    await fh.truncate(bytes.length)
+    await fh.sync()
+  } finally {
+    await fh.close()
+  }
+  fileWritten(r.path)
 }
