@@ -3,7 +3,7 @@
 He writes tasks, runs each by a lineup of models, and judges the results blind. The plan is
 .temp-code/plans/r7-model-tests.md. This page covers the host (slices 1 and 2) and the judge's host side.
 The Models page and the judging screen are One Docket's (`oneDocket/features/modelTests/`) and are built
-against this contract.
+against this contract: [model-tests-screens.md](model-tests-screens.md).
 
 ## The contract
 
