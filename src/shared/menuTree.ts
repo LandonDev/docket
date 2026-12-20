@@ -32,6 +32,8 @@ export interface MenuCommand {
   toggle?: { show: string; hide: string }
   /** A checkbox row, ticked while the window names the id true in `MenuState.checked`. */
   checkbox?: true
+  /** A row only a Mac has (Capture's aim): hidden from the native menu elsewhere, and never in the in-app bar, which no Mac draws. */
+  macOnly?: true
   /** A row of Work's: drawn only while some host has Work on (the window names it in `MenuState.hidden` otherwise). */
   workOnly?: true
   /** The key this row shows and is off a Mac, where its own needs a key a PC's keyboard does not have. */
@@ -76,7 +78,7 @@ const cmd = (
   id: string,
   label: string,
   accelerator?: string,
-  extra: Pick<MenuCommand, 'pageKey' | 'desktopOnly' | 'checkbox' | 'workOnly'> = {}
+  extra: Pick<MenuCommand, 'pageKey' | 'desktopOnly' | 'checkbox' | 'workOnly' | 'macOnly'> = {}
 ): MenuCommand => ({ kind: 'command', id, label, ...(accelerator ? { accelerator } : {}), ...extra })
 const toggle = (id: string, what: string, accelerator: string, extra: Pick<MenuCommand, 'desktopOnly'> = {}): MenuCommand => ({
   ...cmd(id, `Show ${what}`, accelerator, extra),
@@ -111,6 +113,8 @@ export const MENU_TREE: MenuSection[] = [
       sep,
       cmd('open_project', 'Open Project…', 'CmdOrCtrl+O'),
       cmd('open_file', 'Open File…', undefined, { desktopOnly: true }),
+      // Capture's aim (docs/agents/capture.md): as the double ⌘, from the menu. It acts in main: no window need be open.
+      cmd('capture', 'Capture', undefined, { desktopOnly: true, macOnly: true }),
       // A Work thread's pane takes a thing of its job (work/beside): the page owns the key, the row shows it.
       cmd('open_beside', 'Open Beside Chat…', 'Alt+CmdOrCtrl+O', { pageKey: true, workOnly: true }),
       sep,
@@ -253,7 +257,7 @@ export const MENU_COMMANDS: MenuCommand[] = MENU_TREE.flatMap((section) => comma
 /** Quit, the logs, profiling and Force Reload act in main (a hung renderer
  *  cannot reload itself); other commands go to the focused renderer (New
  *  Window falls back to main only when no window is there to take it). */
-export const MAIN_MENU_IDS = ['quit', 'profile_host', 'show_logs', 'force_reload'] as const
+export const MAIN_MENU_IDS = ['quit', 'profile_host', 'show_logs', 'force_reload', 'capture'] as const
 
 /** Main's rows a window's own menu bar may ask main to run (`menu:run`): all of them but Quit. */
 export function runsInMain(id: string): boolean {
@@ -319,7 +323,7 @@ export interface InAppMenu {
 export function inAppMenus(tree: MenuSection[], where: 'web' | 'desktop' = 'web', open: readonly string[] = []): InAppMenu[] {
   const main = MAIN_MENU_IDS as readonly string[]
   const left = (item: MenuCommand): boolean =>
-    where === 'desktop' ? item.id === 'quit' : main.includes(item.id) || item.desktopOnly === true
+    item.macOnly === true || (where === 'desktop' ? item.id === 'quit' : main.includes(item.id) || item.desktopOnly === true)
   const rows = (items: MenuNode[], prefix = ''): InAppItem[] =>
     items.flatMap((item): InAppItem[] => {
       if (item.kind === 'separator') return [item]

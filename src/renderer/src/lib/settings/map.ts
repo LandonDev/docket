@@ -110,8 +110,8 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("editor.intellij", "editor", "Java on {mac}", "IntelliJ engine", "here", "host", ["Editor › Java › IntelliJ engine", "Editor › Language servers"]),
 
   e("keys.find", "keybindings", "", "Find a shortcut", "app", "none", ["Keybindings › Filter"], "act"),
-  e("keys.capture", "keybindings", "From any app", "Open capture", "here", "host", ["Work › Capture › Capture key"]),
-  e("keys.appshot", "keybindings", "From any app", "Appshot", "here", "none", [], "fact"),
+  e("keys.capture", "keybindings", "From any app", "Open quick add", "here", "host", ["Work › Capture › Capture key", "Shortcuts › Open capture"]),
+  e("keys.appshot", "keybindings", "From any app", "Capture", "here", "none", ["Shortcuts › Appshot"], "fact"),
   e("keys.groups", "keybindings", "", "Shortcuts", "app", "none", ["Keybindings"], "list"),
 
   e("updates.version", "updates", "", "Docket {version}", "here", "none", ["General › About"], "act"),
@@ -121,7 +121,8 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   // Every computer's Docket and agent apps are the Computers place's Updates view: this row opens it.
   e("updates.others", "updates", "", "Every computer", "computer", "none", ["Updates › Other computers"], "open"),
 
-  e("appshots.on", "appshots", "", "Appshots", "here", "host", [`Appshots › Double-${MAC_COMMAND} capture`]),
+  e("appshots.on", "appshots", "", `A double ${MAC_COMMAND}`, "here", "host", [`Appshots › Double-${MAC_COMMAND} capture`, "Appshots › Appshots"]),
+  e("appshots.key", "appshots", "", "Capture key", "here", "host", []),
   e("appshots.into", "appshots", "", "Add the window to", "here", "host", ["Appshots › Destination"]),
   e("appshots.sound", "appshots", "", "Shutter sound", "here", "host", ["Appshots › Shutter sound"]),
 

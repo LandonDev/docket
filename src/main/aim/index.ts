@@ -122,6 +122,11 @@ function setKey(key: unknown): KeyState & { available: boolean } {
   return keyState()
 }
 
+/** Whether capture runs on this computer: what offers it in the menu bar item. */
+export function aimAvailable(): boolean {
+  return running !== null && (running.engine !== null || running.unsupported)
+}
+
 /** Aim now. False when capture is not on this computer. */
 export function beginAim(): boolean {
   const r = running

@@ -48,29 +48,29 @@ describe("Shortcuts", () => {
     expect(row("Find a setting")?.textContent).toContain("In Settings");
   });
 
-  it("says the Appshot's double ⌘ is turned on in Appshots, on a Mac only", () => {
+  it("says Capture's double ⌘ is turned on in Capture, on a Mac only", () => {
     render(<KeybindingsPage />);
-    expect(row("Appshot")?.textContent).toContain("Turned on in Appshots");
-    expect(row("Appshot")?.querySelectorAll("kbd[data-slot=kbd]")).toHaveLength(2);
+    expect(row("Capture")?.textContent).toContain("Turned on in Capture");
+    expect(row("Capture")?.querySelectorAll("kbd[data-slot=kbd]")).toHaveLength(2);
     cleanup();
     mac.on = false;
     render(<KeybindingsPage />);
-    expect(row("Appshot")).toBeUndefined();
+    expect(row("Capture")).toBeUndefined();
   });
 
   it("records the capture key while Work is on for this computer, and saves it with the mark", async () => {
     render(<KeybindingsPage />);
-    expect(row("Open capture")).toBeUndefined();
+    expect(row("Open quick add")).toBeUndefined();
     cleanup();
     act(() => setWorkOn("local", true));
     render(<KeybindingsPage />);
     await act(async () => {});
-    const button = row("Open capture")!.querySelector("button")!;
+    const button = row("Open quick add")!.querySelector("button")!;
     fireEvent.click(button);
     fireEvent.keyDown(button, { key: "k", code: "KeyK", ctrlKey: true, altKey: true });
     await act(async () => {});
     expect(capture.set).toHaveBeenCalledWith("Control+Alt+K");
-    expect(row("Open capture")?.querySelector("[data-slot=save-mark]")?.getAttribute("data-state")).toBe("saved");
+    expect(row("Open quick add")?.querySelector("[data-slot=save-mark]")?.getAttribute("data-state")).toBe("saved");
   });
 
   it("holds the capture key's shape until main answers, never Off, and says a failed read with Retry", async () => {
@@ -81,18 +81,18 @@ describe("Shortcuts", () => {
     capture.get = () => new Promise((resolve) => (answer = resolve));
     render(<KeybindingsPage />);
     await act(async () => {});
-    expect(row("Open capture")?.querySelector("[data-capture-key=loading]")).toBeTruthy();
-    expect(row("Open capture")?.textContent).not.toContain("Off");
+    expect(row("Open quick add")?.querySelector("[data-capture-key=loading]")).toBeTruthy();
+    expect(row("Open quick add")?.textContent).not.toContain("Off");
     await act(async () => answer(state));
-    expect(row("Open capture")?.querySelector("kbd")).toBeTruthy();
+    expect(row("Open quick add")?.querySelector("kbd")).toBeTruthy();
     cleanup();
     capture.get = () => (refuse ? Promise.reject(new Error("Main did not answer")) : Promise.resolve(state));
     render(<KeybindingsPage />);
     await act(async () => {});
-    expect(row("Open capture")?.textContent).toContain("Main did not answer");
+    expect(row("Open quick add")?.textContent).toContain("Main did not answer");
     refuse = false;
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Retry" })));
-    expect(row("Open capture")?.querySelector("kbd")).toBeTruthy();
+    expect(row("Open quick add")?.querySelector("kbd")).toBeTruthy();
   });
 
   it("says a refused capture key on its row", async () => {
@@ -100,11 +100,11 @@ describe("Shortcuts", () => {
     capture.set.mockImplementation(async () => ({ ...state, error: "Another app holds that key." }));
     render(<KeybindingsPage />);
     await act(async () => {});
-    const button = row("Open capture")!.querySelector("button")!;
+    const button = row("Open quick add")!.querySelector("button")!;
     fireEvent.click(button);
     fireEvent.keyDown(button, { key: "k", code: "KeyK", ctrlKey: true, altKey: true });
     await act(async () => {});
-    expect(row("Open capture")?.textContent).toContain("Another app holds that key.");
+    expect(row("Open quick add")?.textContent).toContain("Another app holds that key.");
   });
 
   it("leaves From any app and the terminal's group out at /ui", () => {
@@ -137,7 +137,7 @@ describe("Shortcuts", () => {
     const find = screen.getByRole("textbox", { name: "Find a shortcut" });
     fireEvent.change(find, { target: { value: "show or hide" } });
     expect(headings()).toEqual(["Terminal"]);
-    fireEvent.change(find, { target: { value: "appshot" } });
+    fireEvent.change(find, { target: { value: "capture" } });
     expect(headings()).toEqual(["From any app"]);
     fireEvent.change(find, { target: { value: "zzz" } });
     expect(screen.getByText("No shortcut matches")).toBeTruthy();
