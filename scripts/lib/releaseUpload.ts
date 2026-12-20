@@ -9,6 +9,9 @@
  *      (2 s, 4 s, 8 s … to a minute), six tries a file, any half-sent file of that name removed first;
  *   4. is read back: the size and the sha256 GitHub holds must be the file's, else it is removed and sent again.
  *
+ * With `recentMs`, a file of another pass (not sent by this run) that went up less than that long ago is never
+ * removed: that pass may still be uploading (the Mac's own Windows pass overlapping the box's), so the run stops.
+ *
  * The feed file goes last, after every file it names is there and checked, so no install reads a feed whose
  * installer is missing. Any other answer (401, 403, 404, 422 that is not "already there") fails at once with
  * GitHub's own words: trying again would not change it.
@@ -42,6 +45,8 @@ interface Asset {
   state?: string
   /** "sha256:<hex>", on GitHub since 2025; absent on an older answer */
   digest?: string | null
+  /** when the file was added to the release, ISO 8601 */
+  created_at?: string
 }
 
 interface Release {
@@ -217,12 +222,35 @@ export async function publishedRelease(repo: string, tag: string, deps: UploadDe
  * `files` onto the release `tag` names, in the order given, then `last` (the feed file), each alone and checked.
  * Throws an UploadError that names the file and what GitHub said.
  */
-export async function uploadFiles(opts: { repo: string; tag: string; files: readonly string[]; last?: readonly string[] }, deps: UploadDeps = {}): Promise<Uploaded[]> {
+export async function uploadFiles(
+  opts: {
+    repo: string
+    tag: string
+    files: readonly string[]
+    last?: readonly string[]
+    /** Another pass's file (not sent by this run) added to the release less than this long ago is never removed:
+     *  that pass may still be uploading, so this one stops. Unset, any file may be replaced. */
+    recentMs?: number
+  },
+  deps: UploadDeps = {}
+): Promise<Uploaded[]> {
   const gh = new Github(opts.repo, deps)
   const log = deps.log ?? (() => {})
   const tries = deps.tries ?? UPLOAD_TRIES
   const release = await gh.release(opts.tag)
   const done: Uploaded[] = []
+  /** what this run sent: its own files, and the names it tried (a timed-out try leaves a part of that name) */
+  const mine = new Set<number>()
+  const tried = new Set<string>()
+  const remove = async (asset: Asset): Promise<void> => {
+    if (opts.recentMs !== undefined && !mine.has(asset.id) && !(asset.state === 'starter' && tried.has(asset.name))) {
+      const at = Date.parse(asset.created_at ?? '')
+      const ago = Number.isFinite(at) ? Date.now() - at : 0
+      if (ago < opts.recentMs)
+        throw new UploadError(`${asset.name} was added to the release ${Math.max(0, Math.round(ago / 1000))} s ago by another pass, which may still be uploading: stopped, and nothing of that pass removed`)
+    }
+    await gh.remove(asset)
+  }
   // A feed file already on the release names files of another build: while one of them is replaced, that feed would
   // offer an installer whose checksum no longer matches. So it goes first, and up again last.
   const feedNames = new Set((opts.last ?? []).map((f) => basename(f)))
@@ -239,8 +267,8 @@ export async function uploadFiles(opts: { repo: string; tag: string; files: read
     }
     if (replacing)
       for (const asset of feedHeld) {
+        await remove(asset)
         log(`${asset.name}: removed first, since a file it names is sent again; it goes up last`)
-        await gh.remove(asset)
       }
   }
   for (const file of [...opts.files, ...(opts.last ?? [])]) {
@@ -256,10 +284,12 @@ export async function uploadFiles(opts: { repo: string; tag: string; files: read
         done.push({ name, size, sha256, tries: n - 1 })
         break
       }
-      if (there) await gh.remove(there)
+      if (there) await remove(there)
+      tried.add(name)
       const sent = await gh.send(release, name, file)
       let why: string
       if ('id' in sent) {
+        mine.add(sent.id)
         const held = sent.size === size ? await gh.held(sent) : null
         if (sent.size === size && held === sha256) {
           log(`${name}: uploaded and checked (${size} bytes, sha256 ${sha256.slice(0, 12)}${n > 1 ? `, try ${n}` : ''})`)

@@ -265,9 +265,10 @@ describe('release-publish.sh, run against a fake gh', () => {
     const dir = mkdtempSync(join(tmpdir(), 'tc-publish-run-'))
     made.push(dir)
     const repo = join(dir, 'repo')
-    const bin = join(dir, 'bin')
+    // The script puts $HOME/.bun/bin first on PATH (then /opt/homebrew/bin): the fakes live there, under the scratch HOME.
+    const bin = join(dir, '.bun', 'bin')
     mkdirSync(repo)
-    mkdirSync(bin)
+    mkdirSync(bin, { recursive: true })
     const ghLog = join(dir, 'gh.log')
     writeFileSync(join(repo, 'package.json'), '{\n  "name": "docket",\n  "version": "1.0.9",\n  "private": true\n}\n')
     writeFileSync(join(repo, 'release.json'), '{\n  "n": 9,\n  "notes": []\n}\n')

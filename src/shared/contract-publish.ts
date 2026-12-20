@@ -63,3 +63,14 @@ export class MacWentOffline extends Error {
     this.name = 'MacWentOffline'
   }
 }
+
+/** A Mac's refusal while it already runs a publish, naming that publish's version when it knows it: the batch's step
+ *  follows the feed when it is its own version, and asks again (or stands down for a later one) when it is not. */
+export const alreadyRunning = (version: string | null | undefined): string =>
+  version ? `a publish of v${version.replace(/^v/, '')} is already running` : 'a publish is already running'
+
+/** The refusal above, read: whether it is one, and the version it names (null when it names none). */
+export function readAlreadyRunning(text: string): { version: string | null } | null {
+  const m = /a publish (?:of v(1\.0\.\d+) )?is already running/.exec(text)
+  return m ? { version: m[1] ?? null } : null
+}

@@ -18,6 +18,7 @@ import {
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { ClientRequest } from '@shared/contract'
+import { alreadyRunning } from '@shared/contract-publish'
 import {
   DEPLOY_BOUND_REF,
   DEPLOY_HELPERS_HINT,
@@ -662,7 +663,7 @@ export class Publisher {
   }
 
   private refusalFor(status: PublishStatus): string | null {
-    if (this.log.status.phase === 'running') return 'a publish is already running'
+    if (this.log.status.phase === 'running') return alreadyRunning(this.log.status.target)
     if (status.dirty) return 'the tree has uncommitted changes; commit first'
     if (status.branch !== 'master') return `the checkout is on ${status.branch ?? 'no branch'}, not master`
     const n = releaseNumber(status.version)

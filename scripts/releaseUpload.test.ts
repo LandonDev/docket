@@ -180,6 +180,40 @@ describe('the upload of a release file', () => {
     expect(server.asked.filter((line) => /^(POST upload|DELETE) /.test(line))).toEqual([])
   })
 
+  it("stops, removing nothing, when another pass's file appears on the release while this one uploads", async () => {
+    const d = dist()
+    const server = await standIn()
+    // The Mac's own pass puts its zip up just after this run's installer.
+    server.afterUpload = (name) => {
+      if (name !== names.installer) return
+      server.files.set(names.zip, { id: 950, name: names.zip, bytes: Buffer.from('PK another build'), state: 'uploaded', digest: true, at: Date.now() })
+    }
+    await expect(uploadFiles({ repo: REPO, tag: TAG, files: [d.installer, d.blockmap, d.zip], last: [d.feed] }, { ...quick(server) }).then(() => 'went on')).resolves.toBe('went on')
+    // Without the guard it replaced that zip; with it, the run stops and the zip stays the other pass's.
+    await gh!.close()
+    const guarded = await standIn()
+    guarded.afterUpload = (name) => {
+      if (name !== names.installer) return
+      guarded.files.set(names.zip, { id: 950, name: names.zip, bytes: Buffer.from('PK another build'), state: 'uploaded', digest: true, at: Date.now() })
+    }
+    await expect(uploadFiles({ repo: REPO, tag: TAG, files: [d.installer, d.blockmap, d.zip], last: [d.feed], recentMs: 600_000 }, quick(guarded))).rejects.toThrow(
+      new RegExp(`^${names.zip.replaceAll('.', '\\.')} was added to the release \\d+ s ago by another pass, which may still be uploading: stopped, and nothing of that pass removed$`)
+    )
+    expect(guarded.asked.filter((line) => line.startsWith('DELETE '))).toEqual([])
+    expect(guarded.files.get(names.zip)!.bytes.toString()).toBe('PK another build')
+    expect(guarded.files.has(names.feed)).toBe(false)
+  })
+
+  it('still removes its own half-sent part, and an old file of another pass, under the guard', async () => {
+    const d = dist()
+    const server = await standIn()
+    server.faults.set(names.installer, ['partial'])
+    server.files.set(names.zip, { id: 960, name: names.zip, bytes: Buffer.from('PK old'), state: 'uploaded', digest: true, at: Date.now() - 3_600_000 })
+    const done = await uploadFiles({ repo: REPO, tag: TAG, files: [d.installer, d.zip], recentMs: 600_000 }, quick(server))
+    expect(done.map((f) => f.tries)).toEqual([2, 1])
+    expect(server.asked.filter((line) => line.startsWith('DELETE '))).toEqual([`DELETE ${names.installer}`, `DELETE ${names.zip}`])
+  })
+
   it('puts Latest back when adding files moved it', async () => {
     const d = dist()
     const server = await standIn({ latest: 'v1.0.10' })
