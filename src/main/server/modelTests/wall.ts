@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { trialAttemptOf, trialNetwork, trialWall } from './fence'
@@ -166,8 +166,11 @@ export function writeShellPrefix(prefixDir: string, attemptId: string, bwrap: st
   mkdirSync(prefixDir, { recursive: true })
   const path = join(prefixDir, `${attemptId.replace(/[^A-Za-z0-9_-]/g, '')}.sh`)
   const argv = [bwrap, ...innerWallArgs(own, network), '--', '/bin/bash', '-c'].map(shellQuote).join(' ')
-  writeFileSync(path, `#!/bin/sh\n# A model-test attempt's shell command, walled (src/main/server/modelTests/wall.ts).\nexec ${argv} "$1"\n`)
-  chmodSync(path, 0o555)
+  // Written beside and moved in place: the script is read-only, and a spawn again (a resume) writes it anew.
+  const next = `${path}.${process.pid}.${Date.now()}`
+  writeFileSync(next, `#!/bin/sh\n# A model-test attempt's shell command, walled (src/main/server/modelTests/wall.ts).\nexec ${argv} "$1"\n`)
+  chmodSync(next, 0o555)
+  renameSync(next, path)
   return path
 }
 

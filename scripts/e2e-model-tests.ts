@@ -25,7 +25,9 @@ import { setOrchestrationRegistry } from '../src/main/server/orchestration'
 import { setAppToolsRegistry } from '../src/main/server/apptools'
 import { harnessEnv } from '../src/main/server/drivers/binaries'
 import { configureTrials, isTrial, loadTrialMarks } from '../src/main/server/modelTests/fence'
-import { Runner, type RunnerRegistry } from '../src/main/server/modelTests/runner'
+import { Runner, trialWallHost, type RunnerRegistry } from '../src/main/server/modelTests/runner'
+import { findBwrap } from '../src/main/server/modelTests/wall'
+import { resolveBinary } from '../src/main/server/drivers/binaries'
 import { Judge } from '../src/main/server/modelTests/judge'
 import { emptyConfigOf, makeScratch, scratchRootOf } from '../src/main/server/modelTests/scratch'
 import { TestStore } from '../src/main/server/modelTests/store'
@@ -50,7 +52,12 @@ const registry = new SessionRegistry(store)
 setOrchestrationRegistry(registry)
 setAppToolsRegistry(registry)
 registry.hostName = () => 'e2e-model-tests'
-configureTrials({ empty: emptyConfigOf(scratchRootOf(dataDir)), addons: () => [] })
+// The wall as the host builds it. This host has no gateway, so the CLIs keep their own sign-in files in view
+// (`signInVisible`): the one way this proof differs from the app, where they are hidden too.
+const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
+const bwrap = findBwrap(await resolveBinary('codex'))
+if (!bwrap) throw new Error('no bubblewrap here: attempts are refused, and so is this proof')
+configureTrials({ empty: emptyConfigOf(scratchRootOf(dataDir)), addons: () => [], wall: trialWallHost(tests, { bwrap, dataDir, workspaces: () => [repoRoot, join(root, 'his')], signInVisible: true }) })
 
 let failures = 0
 const check = (name: string, ok: boolean, detail = ''): void => {
