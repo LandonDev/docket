@@ -255,11 +255,14 @@ describe("SendButton", () => {
 
   it("names what a send does beyond sending, and turns busy while its answer is out", () => {
     const { rerender } = render(<SendButton intent="send" disabled={false} words="Send and start the plan" onSubmit={() => {}} onPause={() => {}} />);
-    const button = screen.getByRole("button", { name: "Send and start the plan" });
+    const button = screen.getByRole("button", { name: /Send and start the plan/ });
     expect(button.getAttribute("aria-busy")).toBeNull();
     rerender(<SendButton intent="send" disabled words="Send and start the plan" busy onSubmit={() => {}} onPause={() => {}} />);
-    expect(screen.getByRole("button", { name: "Send and start the plan" }).getAttribute("aria-busy")).toBe("true");
-    expect(screen.getByRole("button", { name: "Send and start the plan" }).querySelector("[data-slot=spinner]")).not.toBeNull();
+    const busy = screen.getByRole("button", { name: /Send and start the plan/ });
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.querySelector("[data-slot=busy-label]")?.getAttribute("data-busy")).toBe("true");
+    // The words are on the button itself, not only in a tip.
+    expect(busy.textContent).toContain("Send and start the plan");
   });
 
   it("an empty box mid-turn is Pause", () => {
