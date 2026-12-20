@@ -10,6 +10,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { HTML_RENDER_COLUMN_WIDTH } from "@shared/htmlRenderReference";
 import { KIT_PAGE_POLICY } from "@shared/pageKit/render";
 import { KIT_SCRIPT_HASH } from "@shared/pageKit/runtime";
+vi.mock("../../../lib/hostState", async (real) => ({
+  ...(await real<object>()),
+  hostStateNow: (id: string) => (id === "box1" ? { own: false, name: "The box" } : null),
+}));
+
 import { ANSWER_WAIT_MS, PAGE_COLUMN, PAGE_INSET, PAGE_ROOM, PageReader, PageThumb, REACH_WAIT_MS, showPage } from "./page";
 
 const page = { environmentId: "local", sessionId: "sess", pageId: "page1234567890ab", title: "Build times", made: "Ship it, 8:20 AM", kit: false };
@@ -140,7 +145,7 @@ describe("PageReader", () => {
     }
   });
 
-  it("stops a page whose height answers each resize of its frame with a taller one", () => {
+  it("stops a page whose height answers each resize of its frame with a taller one, by a margin or a ratio", () => {
     vi.useFakeTimers();
     render(<PageReader />);
     act(() => showPage(page));
@@ -151,10 +156,64 @@ describe("PageReader", () => {
     act(() => void vi.advanceTimersByTime(16));
     say(frameOf(), sizeChanged(812 + 48));
     expect(box.style.height).toBe("812px");
+    // 120vh: each answer is the same ratio over its frame.
+    act(() => void vi.advanceTimersByTime(1_000));
+    say(frameOf(), sizeChanged(500));
+    act(() => void vi.advanceTimersByTime(1_000));
+    say(frameOf(), sizeChanged(764 * 1.2));
+    expect(box.style.height).toBe("917px");
+    act(() => void vi.advanceTimersByTime(16));
+    say(frameOf(), sizeChanged(917 * 1.2));
+    expect(box.style.height).toBe("917px");
     vi.useRealTimers();
   });
 
-  it("follows a page that grows the same step twice, apart in time", () => {
+  it("follows a page that grows by another step right after a resize: its pictures decoding, a table built", () => {
+    vi.useFakeTimers();
+    render(<PageReader />);
+    act(() => showPage(page));
+    lay(800);
+    const box = frameOf().parentElement!;
+    say(frameOf(), sizeChanged(1000));
+    expect(box.style.height).toBe("1000px");
+    act(() => void vi.advanceTimersByTime(60));
+    say(frameOf(), sizeChanged(3200));
+    expect(box.style.height).toBe("3200px");
+    vi.useRealTimers();
+  });
+
+  it("gives a page that follows its frame its margin again after the room grows", () => {
+    vi.useFakeTimers();
+    const watched: { target: Element; fire: () => void }[] = [];
+    const Real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(private readonly f: ResizeObserverCallback) {}
+      observe(target: Element) { watched.push({ target, fire: () => this.f([], this as unknown as ResizeObserver) }); }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      render(<PageReader />);
+      act(() => showPage(page));
+      lay(800);
+      const box = frameOf().parentElement!;
+      say(frameOf(), sizeChanged(764 + 48));
+      expect(box.style.height).toBe("812px");
+      act(() => void vi.advanceTimersByTime(1_000));
+      lay(1000);
+      act(() => watched.find((w) => w.target === box.parentElement!.parentElement)!.fire());
+      expect(box.style.height).toBe("");
+      say(frameOf(), sizeChanged(964 + 48));
+      expect(box.style.height).toBe("1012px");
+      say(frameOf(), sizeChanged(1012 + 48));
+      expect(box.style.height).toBe("1012px");
+    } finally {
+      globalThis.ResizeObserver = Real;
+      vi.useRealTimers();
+    }
+  });
+
+  it("follows the same step twice, apart in time", () => {
     vi.useFakeTimers();
     render(<PageReader />);
     act(() => showPage(page));
@@ -182,14 +241,26 @@ describe("PageReader", () => {
     vi.useRealTimers();
   });
 
-  it("says a frame that loads with no page in it (gone, or its computer away) cannot be reached", () => {
+  it("says a page here that loads with no page in it is gone, with nothing to retry", () => {
     vi.useFakeTimers();
     render(<PageReader />);
     act(() => showPage(page));
     fireEvent.load(frameOf());
     act(() => void vi.advanceTimersByTime(ANSWER_WAIT_MS));
-    expect(screen.getByRole("alert").textContent).toBe("This page cannot be reached right now.");
+    expect(screen.getByRole("alert").textContent).toBe("This page is gone.");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(frameOf().parentElement!.style.opacity).toBe("0");
+    vi.useRealTimers();
+  });
+
+  it("names another computer that does not answer for its page, with Retry", () => {
+    vi.useFakeTimers();
+    render(<PageReader />);
+    act(() => showPage({ ...page, environmentId: "box1" }));
+    fireEvent.load(frameOf());
+    act(() => void vi.advanceTimersByTime(ANSWER_WAIT_MS));
+    expect(screen.getByRole("alert").textContent).toBe("The box did not answer.");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
     vi.useRealTimers();
   });
 

@@ -4,6 +4,7 @@ import { HTML_RENDER_COLUMN_WIDTH } from "@shared/htmlRenderReference";
 import { Modal, useModalClose } from "../../../chrome/Modal";
 import { Bone, Bones } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
+import { hostStateNow } from "../../../lib/hostState";
 import { assetHref } from "../../../lib/nativeWeb";
 import { HtmlRenderDocument } from "../../../surfaces/HtmlRenderFrame";
 
@@ -27,7 +28,10 @@ export const REACH_WAIT_MS = 15_000;
  * is away (main/assets.ts).
  */
 export const ANSWER_WAIT_MS = 1_000;
-/** A height reported this soon after the reader's own resize of the frame answers that resize. */
+/**
+ * A height reported this soon after the reader's own resize of the frame, past the new frame by what the last one
+ * was past the old (100vh and a margin) or in the same ratio (120vh), answers that resize.
+ */
 const FOLLOW_MS = 200;
 /** Taller than any page: no frame grows past it. */
 const MAX_PAGE_HEIGHT = 40_000;
@@ -87,7 +91,8 @@ function PageBody({ page, retry }: { page: PageShown; retry: () => void }) {
   // the dialog's one scroller scrolls it.
   const [tall, setTall] = useState<number | null>(null);
   const held = useRef<number | null>(null);
-  const resizedAt = useRef(-Infinity);
+  // The reader's last resize for a page taller than its frame: when, and by how much and in what ratio it was over.
+  const echo = useRef<{ at: number; over: number; ratio: number } | null>(null);
   const last = useRef<number | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [reach, setReach] = useState<"loading" | "shown" | "gone">("loading");
@@ -97,32 +102,37 @@ function PageBody({ page, retry }: { page: PageShown; retry: () => void }) {
     return () => clearTimeout(timer);
   }, [reach, loaded]);
   // The frame for a page `want` tall: the dialog's scroller less the room's padding is what it fills while not tall.
-  const size = useCallback((want: number) => {
+  const size = useCallback((want: number): boolean => {
     const scroller = room.current?.parentElement;
-    if (!scroller) return;
+    if (!scroller) return false;
     const space = scroller.clientHeight - PAGE_TOP - PAGE_BOTTOM;
     const next = want > space ? want : null;
-    if (next === held.current) return;
+    if (next === held.current) return false;
     held.current = next;
-    resizedAt.current = Date.now();
     setTall(next);
+    return true;
   }, []);
   // A page reports before the dialog has its height, and the window can change it: the room sizes the page again.
   useEffect(() => {
     const scroller = room.current?.parentElement;
     if (!scroller) return;
-    const watch = new ResizeObserver(() => last.current !== null && size(last.current));
+    const watch = new ResizeObserver(() => {
+      if (last.current !== null && size(last.current)) echo.current = null;
+    });
     watch.observe(scroller);
     return () => watch.disconnect();
   }, [size]);
   const fit = (reported: number) => {
     setReach("shown");
     const want = Math.min(MAX_PAGE_HEIGHT, Math.ceil(reported));
-    // A page whose height follows its frame's (min-height:100vh and a margin, or 120vh) answers each resize at once
-    // with a taller height: it stops there, one step past the room. A page that grows later is growing.
-    if (want - (box.current?.clientHeight ?? 0) > 1 && Date.now() - resizedAt.current < FOLLOW_MS) return;
+    // A page whose height follows its frame's answers each resize at once, over the new frame as it was over the
+    // old: it stops there, one step past the room. Any other report, a picture decoded or a table built, is growth.
+    const frame = box.current?.clientHeight ?? 0;
+    const over = want - frame;
+    const e = echo.current;
+    if (over > 1 && e && Date.now() - e.at < FOLLOW_MS && (Math.abs(over - e.over) <= 1 || Math.abs(want / frame - e.ratio) < 0.005)) return;
     last.current = want;
-    size(want);
+    if (size(want)) echo.current = over > 1 && frame > 0 ? { at: Date.now(), over, ratio: want / frame } : null;
   };
   return (
     <div ref={room} data-page-room="" className="relative flex flex-1 flex-col" style={{ padding: `${PAGE_TOP}px ${PAGE_INSET}px ${PAGE_BOTTOM}px` }}>
@@ -144,13 +154,26 @@ function PageBody({ page, retry }: { page: PageShown; retry: () => void }) {
               <Bone className="w-full flex-1 rounded-lg" />
             </Bones>
           ) : (
-            <div className="flex items-center justify-between gap-2">
-              <p role="alert" className="text-[13px] text-muted-foreground">This page cannot be reached right now.</p>
-              <Button size="sm" variant="secondary" onClick={retry}>Retry</Button>
-            </div>
+            <Unreached environmentId={page.environmentId} loaded={loaded} retry={retry} />
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Why a page is not shown. A frame here that loaded with no size report holds the protocol's "not found": the page
+ * is gone. On another computer it holds that or the computer's silence, and Retry asks again.
+ */
+function Unreached({ environmentId, loaded, retry }: { environmentId: string; loaded: boolean; retry: () => void }) {
+  const host = hostStateNow(environmentId);
+  const here = !host || host.own;
+  const words = here ? (loaded ? "This page is gone." : "This page cannot be reached right now.") : `${host.name} did not answer.`;
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <p role="alert" className="text-[13px] text-muted-foreground">{words}</p>
+      {here && loaded ? null : <Button size="sm" variant="secondary" onClick={retry}>Retry</Button>}
     </div>
   );
 }
