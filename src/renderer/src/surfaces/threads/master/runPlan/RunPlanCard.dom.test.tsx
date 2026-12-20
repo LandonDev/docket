@@ -45,6 +45,8 @@ import { TooltipProvider } from "../../../../components/ui/tooltip";
 import { answerOf, fixtureFacts, largePlan, oneRoundPlan, smallPlan } from "./planFixture";
 import { readAlone } from "./planModel";
 import { RunPlanCard } from "./RunPlanCard";
+import { MasterPlanSlot, PlanSlotContext } from "./MasterPlan";
+import { shownPlan } from "./usePlan";
 import { MOVED_WORDS, usePlan } from "./usePlan";
 import { MasterPlanSlot, PlanSlotContext } from "./MasterPlan";
 import type { SessionMeta } from "../../../../lib/tcserver/types";
@@ -285,6 +287,26 @@ describe("the run plan card", () => {
     await settle();
     expect(document.querySelector("[data-run-plan]")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Start 2 threads" })).toBeTruthy();
+  });
+
+  it("in One Docket's slot under the board's head, presses the same and names the rev a go sends", async () => {
+    const plan = largePlan(true);
+    plan.rounds[1]!.releasedAt = 3;
+    plan.threads.push({ ...plan.threads[0]!, id: "late", title: "One more page", runs: [], approved: undefined });
+    answering({ "runPlan.get": answerOf(plan), "runPlan.start": { ...answerOf(plan), approved: ["late"] } });
+    const master = { id: "m1", isMaster: true, environmentId: "box", title: "Master" } as never;
+    render(
+      <TooltipProvider>
+        <PlanSlotContext.Provider value={{ master, steps: [], held: null, expected: true }}>
+          <MasterPlanSlot masterId="m1" environmentId="box" />
+        </PlanSlotContext.Provider>
+      </TooltipProvider>,
+    );
+    await settle();
+    // The composer's go sends the rev of the plan this slot shows.
+    expect(shownPlan("m1")?.rev).toBe(plan.rev);
+    fireEvent.click(screen.getByRole("button", { name: "Start 1 added thread" }));
+    expect(h.request).toHaveBeenLastCalledWith("runPlan.start", { masterId: "m1", rev: plan.rev, scope: { items: ["late"] } });
   });
 
   it("folds to one line once nothing waits for him, and opens again on a press", async () => {

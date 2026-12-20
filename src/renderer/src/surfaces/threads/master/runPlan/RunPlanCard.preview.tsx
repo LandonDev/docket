@@ -52,7 +52,7 @@ const notesOf = (pick: RolePick | null, own: boolean, review: PlanReview, kind: 
  * After Start: the master added a thread to the running round on a model off his recipe and changed a round-3 build's
  * model; round 3 is held; the plan names a fallback model. The foot's Start names what it starts.
  */
-const added = (() => {
+export const added = (() => {
   const plan = largePlan(true);
   plan.threads.push(planThread("late", "r1", "The trail picker, second pass", "implementation", { pick: OPUS }));
   const moved = plan.threads.find((t) => t.round === "r3")!;

@@ -149,3 +149,12 @@ master or a new addition renames the foot's Start ("Start 2 threads") and opens 
 | Pictures cut off the composer | The go's words are on the Send button's face, not only in a tip; the kit's `BusyLabel` while the host answers. New preview `oneDocket/features/justGo.preview.tsx#GoComposer`, dark and light, 1440 and 390 | `ComposerBar.dom` "names what a send does…" |
 
 Base: origin/r7-run-plan-card did not move (25368d169), so no rebase.
+
+### Third rebase (onto the card in One Docket's slot)
+
+Rebased onto origin/r7-run-plan-card 778e8a4ec. In One Docket the card fills the master page's slot under the board's
+head (`MasterPlanSlot`); it is the same card and the same `usePlan`, so the presses and the go's rev work there
+unchanged, and the composer is the master page's own, under `GoActions`. Test: `RunPlanCard.dom` "in One Docket's slot
+under the board's head, presses the same and names the rev a go sends". Picture: `oneDocket/features/master/
+RunPlanRoundsSlot.preview.tsx#RoundsOnMasterPage`. CLAUDE.md is master's whole. The compiler ratchet is over by one
+(232 against 231) on the card base itself, before any commit of mine; none of my files adds a refused function.
