@@ -16,18 +16,33 @@ master's own `app_start_thread` (P3) come later. Until P3 a master may still sta
 
 One document per master, kept by the master's own host in `run_plans`, with a rev that goes up on every change.
 Briefs sit apart in `run_plan_briefs`: the host's copy, which is what a start sends. A brief file edited later changes
-nothing. Every change is a row of `run_plan_changes`: the rev, when, who (`master`, `him`, `host`), through what
-(`tool`, `window`, `key:<id>`, `go:<via>`, `runner`, `boot`) and the change in words. The log is kept for good.
+nothing. Every change is a row of `run_plan_changes`: its `seq`, the rev it left, when, who (`master`, `him`,
+`host`), through what (`tool`, `window`, `key:<id>`, `go:<via>`, `rules`, `runner`, `boot`) and the change in words.
+A plan, its briefs and its log go with their master when it is deleted for good (`RunPlans.forget`).
 
 **State is read, never stored.** `planStateOf` gives *proposed*, *edited*, *started*, *running* or *done*.
 `threadStateOf` gives *proposed*, *changed*, *waiting*, *due*, *starting*, *held*, *queued*, *running*, *rest*,
 *landed* or *dropped*. Both read the document's facts and the host's facts about sessions (`PlanFacts`).
 
 **He approves content, not a name.** Start stores, on each thread, the sha256 of `contentOf`: title, kind, the
-model as resolved (its own pick, else its role's recipe row), review, computer, needs, waits, round, how the round
-begins and which round comes before, and the brief's sha. A thread starts only while its content still hashes to
-that. So a change by the master, a recipe change that moves its model, or a change to its round takes the approval
-away until he presses again. The master's change also leaves a `changed` mark holding the values he approved.
+model as resolved (its own pick, else its role's recipe row), the review as resolved (its own scores, none, or the
+batch's bar as it stands), computer, needs, waits, round, how the round begins and which round comes before, and the
+brief's sha. A thread starts only while its content still hashes to that. So a change by the master, a recipe or a
+review bar changed under the plan, or a change to its round takes the approval away until he presses again. The
+master's change also leaves a `changed` mark holding the values he approved.
+
+Not covered by his approval, and so the master's to change after Start: the batch's tests rule and standing lines,
+and the plan's proposed `end` (which waits for a press of its own, slice P4).
+
+**The rev is what he presses against.** `rev` goes up with every change to what the plan says or what he approved:
+the master's proposal, his edit, his press. The host's own bookkeeping (a start, a held start, a round let go by its
+rule, a go kept or taken back) is a `quiet` write: it moves `seq` and the log, never the rev, so his Start on an
+addition is not refused because a thread started meanwhile. Each write also keeps `digest`, the hash of what the
+plan would start as things stand (`planDigest`: each thread not begun with its content hash, the rounds, the plan's
+bounds). A recipe or a review bar changed under the plan makes no write, so the host checks the digest before every
+read, every press and every look (`runner.ts sync`): when it no longer matches, the rev moves, the log says so
+(`host`, `rules`) and the card is pushed. A press that names the rev he read is then refused `moved:`. He never
+approves a model or a review he did not see.
 
 ## The master's side: `plan_threads`
 
@@ -39,7 +54,9 @@ else is the run plan:
   are added. Ones it leaves out are dropped, unless they have begun.
 - `changes`: `add`, `drop`, `set`, `move`, `addRound`, `setRound`, `dropRound`, by the ids the last answer gave.
 - A brief is its text or a `briefPath` the host reads once, only as a plain file inside the master's own folder
-  with every link resolved (`readBriefFile`). Every thread of a run plan needs one.
+  with every link resolved (`readBriefFile`). A folder that holds keys or the app's data (a home folder, `/`) reads
+  nothing, and neither does a file that is a key or a sign-in by its name (`ownerHolds`, `ownerSecret`). Every
+  thread of a run plan needs one.
 - `after` names ids or titles: any number, in the same or an earlier round, on any computer. A name that matches
   nothing is refused at once, never left to wait forever, and so is a loop.
 - Each thread is checked at the proposal as its start would check it: `startRefusal` in apptools.ts (the catalog of
@@ -66,37 +83,58 @@ scripts/app-mcp-bridge.mjs is a copy; app-bridge.test.ts keeps the keys, words a
 | `runPlan.start {masterId, rev, scope}` | approve | `hisPress` |
 | `runPlan.release {masterId, rev, round}` | approve | `hisPress` |
 | `runPlan.sendGo {sessionId, text, attachments?}` | approve | `hisPress` |
-| push `run-plan {masterId, rev, state, toApprove}` | | every socket |
+| push `run-plan {masterId, rev, seq, state, toApprove}` | | every socket |
 
 `scope` is `'all'`, `{round}` or `{items}` (an addition). Start names the rev he saw. A plan that moved since is
-refused with words that start `moved:`; the window reads it again and he presses again. Start all approves every
+refused with words that start `moved:`; the window reads it again and he presses again. `since` is a change's
+`seq`. A window reads again whenever a push's `seq` moves, whatever its rev says. The view gives each thread's
+resolved `pick` and `review`, and `held`, the count of starts the host could not make. Start all approves every
 thread not begun and lets the first round begin. A later round begins by its rule, or by `runPlan.release`.
 
-**Only his press** (`src/main/server/hisPress.ts`, the body of `needClearRefusal` under a general name):
+**Only his press** (`src/main/server/hisPress.ts`, on the local socket's proof of slice A1, `localCaller.ts`):
 
-- On the local socket, only his window after it said this start's window secret, on a computer with his desktop.
-  The isolated copy's owner key passes too (slice A1's `ownerKey`, read loosely until it lands).
-- A paired key passes only if it is a client's, holds `approve` and is not pending. MCP facade keys never pass.
-- A peer link never passes, and nor does a socket that names a thread (`tc-local` from a thread's shell).
+- The three presses are approve rows, so a bare local socket (any process of the machine, a thread's shell among
+  them) is refused them at the door, before the request is read (`localRefusal`).
+- A local socket passes only once it proved it: his window said this start's window secret; on an isolated copy a
+  proof's script said the copy's owner key; on a host with no window root opened the operator's door.
+- A socket that names a thread (`tc-local` from a thread's shell) never passes, whatever else it says.
+- A paired key passes only if it is a client's, holds `approve` and is not waiting for Allow: his phone, his window
+  on another computer. A bare local socket mints no key above read and operate (`BARE_MINT`), so no shell makes
+  itself such a key. The MCP facade's keys cannot hold `approve` at all.
+- A socket that registered as another computer's link never passes.
 - A thread's tools run in process as the thread and never reach these calls.
+- `runPlan/runPlan.server.test.ts` drives each of these on real sockets of a real server, and checks that nothing a
+  refused caller did approved, released, kept a go, stored a message or made a thread.
 
-What it does not close: on the box a thread runs as the same Unix user as the app and can write the database itself.
-The press is a wall on the socket and a rule on the disk (the model plan's slice A3).
+Rules, not walls:
+
+- On the box a thread runs as the same Unix user as the app. It can write `run_plans` in the database itself, or
+  read a saved key of his from disk and press as that key (the model plan's slice A3).
+- A press relayed from his phone through the box to a master on a Mac is the box's word on who pressed
+  (`remote/relayServe.ts`): the Mac trusts the principal the box hands it.
+- A far thread's state is the last one its computer told this host.
 
 ## "Just go" (his answer 10)
 
 His message may carry a go, which skips the Start. The host accepts it only as a control on the send, never from the
-message's words and never from a thread: `runPlan.sendGo` is a send and a go in one call, behind `hisPress`, and the
-message is stamped his (`userTextByOf`).
+message's words and never from a thread: `runPlan.sendGo` is a send and a go in one call, behind `hisPress`.
 
-- If a plan waits for his Start, the go is Start all on the plan as it stands. The window passes the `rev` he saw;
-  a plan that moved since is refused `moved:` and the message is not sent.
-- If nothing waits, the go is kept on the plan (`RunPlan.go`). The master's next proposal is approved by it and the
+- **Written only once his message is stored.** The handler first checks the rev he named (`goCheck`: a plan that
+  moved is refused `moved:` and nothing is sent), then sends. The go is written when the registry notes his row on
+  the master's record (`SessionRegistry.onHisText`). A send that fails before its row leaves no go and no approval.
+- **A plan waits for his Start:** the go is Start all on the rev he saw.
+- **Nothing waits:** the go is kept on the plan (`RunPlan.go`). The master's next proposal is approved by it and the
   go is spent. The log says `go:<via>`.
-- His next message without the go (`session.send` that passes `hisPress`) takes a kept go back (`heardHim`).
-- A kept go lapses after an hour (`PLAN_GO_MS`): a later proposal waits for his Start, and the log says so.
+- **Into a running turn:** a go that lands while the master is mid-turn is kept unarmed. That turn's proposal may
+  have been written before the master read his words, so it waits for his Start. When the turn ends (`rested`),
+  the go is dropped if that turn proposed, else armed for the next turn's proposal.
+- **Taken back** by his next message to that master without it, by whatever road it comes (a send, a queued
+  message going, a forward, a board order): `onHisText` hears every row the host stamps as his.
+- **It lapses** after an hour (`PLAN_GO_MS`): a later proposal waits for his Start, and the log says so.
+- A go moves no rev by being kept, armed or taken back. Only what it approves does.
 
-The window's half is the composer's control. It is not built yet: the card's build or a later slice adds it.
+The window's half is the composer's control: a toggle beside Send on a master's composer that calls
+`runPlan.sendGo` in place of `session.send`, with the rev of the plan on screen. It is not built yet.
 
 ## The runner
 
@@ -112,10 +150,11 @@ another computer all apply. Past the running cap a thread is made queued, as tod
 | `landed` | as `rest`, and each thread that lands has landed (`owesChecks`; a far thread's `landedSha`) |
 | `press` | he presses (`runPlan.release`, or Start this round) |
 
-A round with no thread he approved never begins by its rule. A far thread's state is its record in
-`crossHost.children(masterId)`; while its computer is out of reach the last state heard stands (`stale` in its
-fact). A run with no row here and no record there is gone, and counts as at rest: the batch holds it no more.
-`atOnce` bounds the plan's threads live at once.
+A round with no thread he approved never begins by its rule. A thread he never approved and that has not begun
+holds no round: an addition that waits for his press stalls nothing after it. A far thread's state is its record
+in `crossHost.children(masterId)`; while its computer is out of reach the last state heard stands (`stale` in its
+fact). A thread of this host with no row is deleted, and counts as at rest. A thread started on another computer
+with no record here is not known gone, and never frees a wait. `atOnce` bounds the plan's threads live at once.
 
 A thread's meta moves many times a second while it works, so the host asks for one look per master a quarter second
 after the first move, and looks asked for while one waits its turn are that one (`tick`).
@@ -132,8 +171,15 @@ resume ends as the scheduler is, `reconcile` settles each mark left behind:
 - A start whose path cannot name an id (across a workspace link, a linked task) is held with "may have gone
   through", never started twice.
 
-`runner.test.ts` proves each case. A refusal at start puts `held` on the thread and tells the master. Nothing is
-retried in a loop; his next press, or the master's fix, clears it.
+`runner.test.ts` proves each case. A look also settles a start left open (its closing write failed) from what it
+left, at its head, where no start can be in flight.
+
+**Nothing strands silently.** A refusal at start puts `held` on the thread. The host then wakes the master with a
+`<plan-held>` report that starts a turn of its own (`deliverAgentReport`: a whisper would wait for a turn nobody
+starts), naming each thread, its id and why. And it shows him one Needs you on the master while any start is held
+(`Batches.planNeed`, id `plan`: not one of the master's five, not the master's to clear), so he sees that the batch
+waits whether or not the master's turn fixes it. A round held by a held thread is the same thread and the same
+need. Nothing is retried in a loop: the master's fix, a drop, or his next press ends it, and the need with it.
 
 ## Every kind of master
 
@@ -156,5 +202,8 @@ pick times its length (`plannedLength`). A started thread leaves the list and ha
   plan items.
 - The outlook does not yet chain a round to the round before for its times; it reads `after` alone.
 - `ifLimited` and `end` are stored and shown, not acted on.
-- A far start its computer refuses while placing it drops its record, so its plan thread reads as at rest, not held.
-- `<plan-started>` is read at the master's next turn; it does not wake a master at rest.
+- A far start its computer refuses while placing it drops its record here. Its plan thread then reads as running
+  with a stale state, and what waits for it waits: the master hears the refusal from the batch and drops the thread.
+- `<plan-started>` is read at the master's next turn; it does not wake a master at rest. `<plan-held>` does.
+- A recipe changed by the master's own `batch_rules` moves the rev at the host's next look (20 s at most) and
+  always before a read or a press; a change through his rules dialog moves it at once.

@@ -7168,6 +7168,8 @@ export async function startServer(
             break
           case 'session.setThreadRules': {
             await registry.setThreadRules(req.params.sessionId, req.params.threadRules)
+            // A recipe or a review bar may have moved under a run plan: each plan is looked at now (runner.ts `sync`).
+            for (const id of runPlans.store.masters()) void runPlans.runner.tick(id)
             sendFrame({ id: req.id, ok: true, result: null })
             break
           }
