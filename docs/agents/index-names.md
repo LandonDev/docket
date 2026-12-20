@@ -359,6 +359,8 @@ Read the file a task touches before changing that subject.
   still the pin; a chat pins itself at its first `app_start_thread` (`selfPin`); a master edits until
   a batch thread is live (`masterEditRefusal`); a sub-master lands only; `restart_elsewhere` (startAgain.ts); "New master from this…" carries rules,
   steps, notes and folder (masterSuccessor.ts); the end waits for a far host; `<batch-context>` (batchContext.ts). docs/agents/master-threads.md (`docs/agents/master-threads.md`)
+  Playbook ways, ledger, suggestions (`docs/agents/master-playbook.md`). The page calls
+  `playbook.suggestions.list`, `playbook.suggestions.accept` and `playbook.suggestions.dismiss`.
 - **Work editors** — what the document, sheet and deck kinds share: who hears a key (`data-editor-keys`,
   `MenuState.editing`), File → Print… and Export… as one `work:command` event a kind's Body answers
   (`useWorkCommands`), the Preview contract (`work/formats/preview.ts`, `previewProblems`), Print (`printOut.ts`), a file's
