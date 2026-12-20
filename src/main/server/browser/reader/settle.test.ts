@@ -46,6 +46,12 @@ d('settle and hit-test walls on real Chromium', () => {
         res.end(`<!doctype html><title>Slow subresource</title><main><p id="out">loading</p><img src="/slow.gif" onload="document.getElementById('out').textContent='Slow image ready'"></main>`)
         return
       }
+      if (path === '/post-load-banner') {
+        res.writeHead(200, { 'content-type': 'text/html' })
+        res.end(`<!doctype html><title>Post-load banner</title><main><h1>Welcome</h1></main>
+<script>window.addEventListener('load', () => { setTimeout(() => { const d = document.createElement('div'); d.textContent = 'Cookie banner ready'; document.querySelector('main').appendChild(d); }, 100); });</script>`)
+        return
+      }
       if (path === '/slow.gif') {
         setTimeout(() => {
           res.writeHead(200, { 'content-type': 'image/gif', 'cache-control': 'no-store' })
@@ -210,6 +216,20 @@ d('settle and hit-test walls on real Chromium', () => {
       expect(elapsed).toBeGreaterThanOrEqual(200)
       const read = await readPage(cdp as CdpLink, tab.sid, new Map(), new IndexBook(), { page: 'p1', label: () => 'p1', others: [] })
       expect(read.text).toContain('Slow image ready')
+    } finally {
+      await tab.close()
+    }
+  }, 15_000)
+
+  it('waits for a banner appended 100 ms after window.load on open', async () => {
+    const tab = await openTab()
+    try {
+      await cdp.send('Page.navigate', { url: `${baseUrl}/post-load-banner` }, tab.sid)
+      const rep = await settle(cdp as CdpLink, tab.sid, { minMs: 0, quietMs: 150, maxMs: 8_000, justLoaded: true })
+      expect(rep.settled).toBe(true)
+      expect(rep.reason).toBe('quiet')
+      const read = await readPage(cdp as CdpLink, tab.sid, new Map(), new IndexBook(), { page: 'p1', label: () => 'p1', others: [] })
+      expect(read.text).toContain('Cookie banner ready')
     } finally {
       await tab.close()
     }
