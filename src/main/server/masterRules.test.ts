@@ -434,3 +434,17 @@ describe('a master on another host', () => {
     expect(w.rules.effectiveOf('gone')).toEqual(DEFAULT_STANDING)
   })
 })
+
+describe('the review bar a master set itself (reviews/recipes.ts lays it over a kind of review)', () => {
+  it('is null while every master leaves it to the defaults, and the nearest own bar, laid as threads obey it, once one sets it', () => {
+    const w = world()
+    expect(w.rules.ownReviewOf('m')).toBeNull()
+    expect(w.rules.ownReviewOf('s')).toBeNull()
+    w.set('m', { review: { opus: 9, sol: 0, rounds: 3 } })
+    expect(w.rules.ownReviewOf('m')).toEqual({ opus: 9, sol: 0, rounds: 3 })
+    // A sub-master with no bar of its own takes its master's.
+    expect(w.rules.ownReviewOf('s')).toEqual({ opus: 9, sol: 0, rounds: 3 })
+    w.set('s', { review: { opus: 10, sol: 0, rounds: 3, recipe: 'Screens' } })
+    expect(w.rules.ownReviewOf('s')).toEqual({ opus: 10, sol: 0, rounds: 3, recipe: 'Screens' })
+  })
+})

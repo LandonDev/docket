@@ -55,9 +55,10 @@ export interface ReviewsDeps {
   canRun: CanRunDeps | ((thread: SessionMeta | undefined) => CanRunDeps)
   /** His recipes beside the built-in ones (slice 4); the built-in ones until then. */
   recipes?: () => readonly Recipe[]
-  /** The kind of review a thread's review gets when it names none: his book's tables for its project, workspace and
-   *  kind of work (reviews/recipes.ts `bookRecipes`). Absent: the first recipe. */
-  recipeFor?: (thread: SessionMeta, kind: WorkKind) => string | null
+  /** The recipe a thread's review runs (reviews/recipes.ts `bookForEngine`): the kind it named, else the one his book
+   *  gives its batch, project, workspace and kind of work, with its batch's own review bar laid over; a string is a
+   *  refusal in words. Absent: the named or first recipe as it stands. */
+  runRecipe?: (thread: SessionMeta, kind: WorkKind, named: string | null) => Recipe | string
   /** Where each round's checkout goes: this instance's own. */
   treesRoot: string
   now?: () => number
@@ -334,7 +335,8 @@ export class Reviews {
     if (typeof subject === 'string') return subject
     const { bundle, repo } = subject
     const workKind = args.kind ?? workKindOf(bundle.files)
-    const recipe = recipeNamed(args.recipe ?? this.deps.recipeFor?.(thread, workKind) ?? DEFAULT_RECIPE_ID, this.recipes())
+    const recipe = this.deps.runRecipe ? this.deps.runRecipe(thread, workKind, args.recipe ?? null) : recipeNamed(args.recipe ?? DEFAULT_RECIPE_ID, this.recipes())
+    if (typeof recipe === 'string') return recipe
     if (!recipe) return `refused: no recipe named ${args.recipe}. Recipes here: ${this.recipes().map((r) => r.name).join(', ')}.`
     const problems = recipeProblems(recipe)
     if (problems.length) return `refused: the ${recipe.name} recipe cannot run: ${problems.join('; ')}.`
