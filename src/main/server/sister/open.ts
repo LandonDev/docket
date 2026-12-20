@@ -208,9 +208,9 @@ export class Sisters {
     return parseSisterPick(this.deps.store.getSetting(sisterPickKey(masterId)))
   }
 
-  /** The master's workspace: its project's for a project thread. */
+  /** The master's workspace: its project's, else its own, as `SessionRegistry.create` reads it. */
   private workspaceOf(master: SessionMeta): string | null {
-    return master.projectId ? (this.deps.registry.getProject(master.projectId)?.workspaceId ?? null) : (master.workspaceId ?? null)
+    return (master.projectId ? this.deps.registry.getProject(master.projectId)?.workspaceId : null) ?? master.workspaceId ?? null
   }
 
   /** What she runs on: his pick, else the master's model and options, else (a master on a harness she cannot use)
