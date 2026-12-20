@@ -5,6 +5,7 @@ import { AppWindow, Check, ChevronDown, Plus, X } from "../../../chrome/icons";
 import { ErrorLine } from "../../../chrome/ConfirmDialog";
 import { PickerFrame, PickerNote, pickerRowClass } from "../../../chrome/PickerDialog";
 import { Loaded } from "../../../components/bones";
+import { OVERFLOW_FADE_Y_EDGE, useOverflowEdges } from "../../../hooks/useOverflowEdges";
 import { Button } from "../../../components/ui/button";
 import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
 import type { ThreadType } from "../../../lib/tcserver/types";
@@ -81,6 +82,7 @@ const ROW = "grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2 border-t border-bord
 
 export function SheetView(p: SheetViewProps) {
   const listId = useId();
+  const marksEdges = useOverflowEdges<HTMLOListElement>("y");
   if (p.phase === "refused") {
     const said = refusedWords(p.refused ?? "");
     return (
@@ -106,7 +108,7 @@ export function SheetView(p: SheetViewProps) {
   return (
     <div data-aim-sheet className="flex flex-col bg-popover text-popover-foreground">
       {/* Past four marks the rows scroll; the foot stays where it is. */}
-      <ol aria-label="Marks" className="flex max-h-[17rem] flex-col overflow-y-auto">
+      <ol ref={marksEdges} aria-label="Marks" className={`flex max-h-[17rem] flex-col overflow-y-auto ${OVERFLOW_FADE_Y_EDGE}`}>
         {p.window ? (
           <li className={ROW}>
             <span className="grid size-5 place-items-center">
@@ -152,12 +154,12 @@ export function SheetView(p: SheetViewProps) {
           onClick={() => p.onList(!p.listOpen)}
           className="min-w-0 shrink justify-start gap-2 ps-1.5 pe-2 font-normal"
         >
-          <Loaded data={p.target} sample={SAMPLE_TARGET}>
+          <Loaded data={p.target} sample={SAMPLE_TARGET} inline label="Where it goes">
             {(target) => (
-              <>
+              <span className="flex min-w-0 items-center gap-2">
                 <TargetGlyph target={target} />
                 <span className="min-w-0 truncate">{targetWords(target)}</span>
-              </>
+              </span>
             )}
           </Loaded>
           <ChevronDown aria-hidden className="size-3 shrink-0 text-muted-foreground" />
