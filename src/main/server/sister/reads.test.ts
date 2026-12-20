@@ -130,7 +130,7 @@ describe('her answers as exchanges', () => {
       call(10, 'k', 'cannot_know', { settle: 'The review' }),
       call(11, 'l', 'log', {})
     ]
-    const steps = foldExchanges(rows, 'running', (id) => (id === 'a' ? 'Build' : null))[0]!.steps
+    const steps = foldExchanges(rows, 'running', (id) => (id === 'a' ? 'Build' : null))[0]!.steps!
     expect(steps.map((s) => [s.id, s.kind, s.name, s.endedAt, s.failed])).toEqual([
       ['b', 'board', 'the board', 3000, false],
       ['f', 'find', '“gate”', 5000, false],
@@ -143,20 +143,20 @@ describe('her answers as exchanges', () => {
     // A read around one row a search found says so; a whole read carries no such mark.
     expect([steps[2]!.around, steps[3]!.around]).toEqual([undefined, true])
     // A step that settled keeps its object: a later row adds a step and changes none before it.
-    const earlier = foldExchanges(rows.slice(0, 9), 'running', () => null)[0]!.steps
+    const earlier = foldExchanges(rows.slice(0, 9), 'running', () => null)[0]!.steps!
     expect(steps.slice(0, 2)).toEqual(earlier.slice(0, 2))
     // Her answer's end closes a read still open.
     const done = foldExchanges([...rows, row(12, { type: 'turn-complete' } as EventRow['event'])], 'idle', () => null)[0]!
-    expect(done.steps.at(-1)!.endedAt).toBe(12_000)
+    expect(done.steps!.at(-1)!.endedAt).toBe(12_000)
   })
 
   it('keeps the newest reads and counts the rest', () => {
     const rows: EventRow[] = [row(1, { type: 'user-text', text: 'q' })]
     for (let i = 0; i < 60; i++) rows.push(row(2 + i, { type: 'tool-call', callId: `c${i}`, name: 'mcp__sister__log', input: {} }))
     const ex = foldExchanges(rows, 'running', () => null)[0]!
-    expect(ex.steps).toHaveLength(50)
+    expect(ex.steps!).toHaveLength(50)
     expect(ex.stepsBefore).toBe(10)
-    expect(ex.steps[0]!.id).toBe('c10')
+    expect(ex.steps![0]!.id).toBe('c10')
   })
 
   it('says Looked in when she could not know', () => {
