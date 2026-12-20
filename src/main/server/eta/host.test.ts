@@ -1,4 +1,4 @@
-import type { PlanThread, RunPlan } from '@shared/runPlan'
+import type { PlanRound, PlanThread, RunPlan } from '@shared/runPlan'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import type { BatchStep } from '@shared/contract-batch'
@@ -677,9 +677,10 @@ describe('a batch on the host', () => {
   })
 
   describe('a run plan as the planned list', () => {
-    const plan = (threads: Partial<PlanThread>[], rounds = [{ id: 'r1', begins: 'rest' as const }]): RunPlan => ({
+    const plan = (threads: Partial<PlanThread>[], rounds: PlanRound[] = [{ id: 'r1', begins: 'rest' }]): RunPlan => ({
       masterId: 'm',
       rev: 1,
+      seq: 1,
       rounds,
       threads: threads.map((t, i) => ({ id: `t${i}`, round: 'r1', title: `T${i}`, threadType: 'implementation', brief: { sha: 's', chars: 1, by: 'master' }, by: 'master', at: 1, runs: [], ...t }) as PlanThread)
     })

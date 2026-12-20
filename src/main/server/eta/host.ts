@@ -2668,7 +2668,8 @@ export class Etas {
   private plannedLength(p: PlannedThread, master: SessionMeta | null) {
     const type = p.threadType ?? 'implementation'
     // A run plan's thread that names its own model is timed on it; the rest on the recipe's row.
-    const pick = p.pick ?? recipeFor(type, master, id => this.deps.meta(id))
+    // (The wire keeps the effort as a word; it was a `Reasoning` when the plan took it.)
+    const pick = (p.pick as Parameters<typeof jobLength>[2]) ?? recipeFor(type, master, id => this.deps.meta(id))
     const history = jobLength(this.model, type, pick)
     if (p.minutes) return { whole: this.masterLength(type, p.minutes, history), from: 'master' as const }
     const whole = history ?? this.classOf(type) ?? this.model.read(`runAll/${type}`)
