@@ -56,7 +56,8 @@ export const PROMPT_BUDGET = {
    * note_asks, the ask list's tool, which a master carries loaded: 38,620 with it.
    */
   // The master lists the same three deferred Resources tools (38,604 bytes with them, before note_asks).
-  'claude.appTools.master': 38_912 + RESOURCES_TOOLS,
+  // And by 1 KiB when a project's ship steps gave batch_gate its `project` (docs/agents/master-threads.md): 39,951.
+  'claude.appTools.master': 39_936 + RESOURCES_TOOLS,
   /**
    * The in-app browser's four tools (browser/tools.ts) as the app server lists them on a computer with Docket's window:
    * deferred behind tool search until a thread uses them or runs a dev server, so a first request carries their names.
