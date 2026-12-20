@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { SEARCH_TEXT_MAX, searchLabel, type SearchHit } from "@shared/work/search";
 import { FileTypeIcon } from "../../chrome/FileTypeIcon";
-import { ChevronDown, Clock, Layers, ListChecks, MessageMultiple, MessageSquare, Outbox, type IconComponent } from "../../chrome/icons";
+import { ChevronDown, Clock, FolderLibrary, Layers, ListChecks, MessageMultiple, MessageSquare, Outbox, type IconComponent } from "../../chrome/icons";
 import { MatchText } from "../../chrome/MatchText";
 import { RowsContextMenu, RowsMenu, type MenuIcon, type MenuRow } from "../../chrome/menuRows";
 import { PickerDialog, PickerNote, pickerRowClass } from "../../chrome/PickerDialog";
@@ -58,6 +58,8 @@ const GLYPH: Record<string, IconComponent> = {
   money: Table,
   // a Microsoft form: the composer chip's own glyph
   msform: ListChecks,
+  // what threads made: the Resources library
+  made: FolderLibrary,
 };
 
 /** A sector's dot as a menu row's glyph, one stable component a sector. */

@@ -3,7 +3,7 @@ import { basename, extname, join } from 'node:path'
 import type { MadeListParams, MadeRow, MadeScope, ResourceAction, ResourceCall, ResourceView } from '@shared/contract-resources-made'
 import type { SessionMeta } from '@shared/events'
 import type { WorkCtx, Caller } from '../modules'
-import { newestFirst, pageOf, scopeThreads } from '../../resources/today'
+import { head, mapLimit, newestFirst, pageOf, scopeThreads } from '../../resources/today'
 import { restoreRows, trashFiles } from '../files/trash'
 import { renameVerb, moveVerb } from '../files/verbs'
 import { workspaceHere } from '../files/policy'
@@ -16,6 +16,7 @@ import { previewWords, readBytes } from './file'
 import { archiveJob } from './archiveJobs'
 import { dropRunPage, runPage } from './runPage'
 import { textThumbs } from './thumbs'
+import { PLACE_FILES_MAX, PLACE_WORDS_BYTES, wordsHold } from './words'
 
 export type HostInputs = ToolInputs & { today(scope: MadeScope): Promise<MadeRow[]>; work(): Promise<WorkCtx> }
 export class ResourceHost extends FilingHost {
@@ -81,7 +82,7 @@ export class ResourceHost extends FilingHost {
         m.open = { at: 'looks', sessionId: m.by.sessionId }
       rows.push(m)
     }
-    const page = pageOf(rows.sort(newestFirst), p)
+    const page = pageOf(rows.sort(newestFirst), p, p.text ? await this.inside(rows, p.text) : undefined)
     page.rows = page.rows.map((m) => {
       if (m.private || !m.filed) return m
       let previews = this.store.previews(m)
@@ -92,6 +93,14 @@ export class ResourceHost extends FilingHost {
       return { ...m, previews }
     })
     return page
+  }
+  /** Which rows' own words hold the text: a filed one's from its words, a plan or report kept in place read here, its start alone. */
+  private async inside(rows: readonly MadeRow[], text: string) {
+    const found = new Set(this.store.find(text).keys())
+    const places = rows.flatMap((m) => (m.open.at === 'markdown' && !found.has(m.id) ? [{ id: m.id, path: m.open.path }] : [])).slice(0, PLACE_FILES_MAX)
+    for (const hit of await mapLimit(places, 8, async (m) => wordsHold(text, await head(m.path, PLACE_WORDS_BYTES).catch(() => '')) && m.id))
+      if (hit) found.add(hit)
+    return (m: MadeRow) => found.has(m.id)
   }
   private async open(r: RecordOf): Promise<ResourceView> {
     const { row: m, path } = r
