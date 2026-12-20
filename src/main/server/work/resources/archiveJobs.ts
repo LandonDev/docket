@@ -3,14 +3,13 @@ import { Worker } from 'node:worker_threads'
 import { outFile } from '../../appRoot'
 import { withFileLocks } from '../files/write'
 import type { Unpacked } from './boardFile'
-import type { Picture, packPage, unpackPictures } from './pageFile'
+import type { Picture, packPage } from './pageFile'
 import type { PictureSetDoc } from '@shared/contract-resources-pictures'
 import type { packSet, parseSet } from './setFile'
 
 export type ArchiveJob =
   | { kind: 'page'; title: string; html: string }
   | { kind: 'pictures'; title: string; by: string; items: Picture[]; notes?: readonly unknown[]; private?: boolean }
-  | { kind: 'readPage' | 'readPictures'; bytes: Uint8Array }
   | { kind: 'readBoard'; bytes: Uint8Array; title: string }
   | { kind: 'readPage'; bytes: Uint8Array }
   | { kind: 'readSet'; raw: Uint8Array; method: 0 | 8; size: number }

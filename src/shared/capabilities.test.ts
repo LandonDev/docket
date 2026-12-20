@@ -123,6 +123,9 @@ describe('METHOD_CAPABILITY', () => {
         'away.set',
         'macBridge.thread.set',
         'resources.made.change',
+        // his press on a picture set (resources.pictures.*, contract-resources-pictures.ts)
+        'resources.pictures.edit',
+        'resources.pictures.new',
         'review.override',
         // his press on one seat of one review (reviews/recipes.ts)
         'reviews.skip',

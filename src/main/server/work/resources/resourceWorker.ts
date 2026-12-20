@@ -1,6 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { unpackBoard } from './boardFile.ts'
-import { packPage, packPictures, unpackPage, unpackPictures } from './pageFile.ts'
+import { packPage, packPictures, unpackPage } from './pageFile.ts'
 import { inflateEntry, packSet, parseSet } from './setFile.ts'
 import type { ArchiveJob } from './archiveJobs'
 
@@ -23,9 +23,6 @@ try {
       break
     case 'readBoard':
       parentPort!.postMessage({ result: unpackBoard(job.bytes, job.title) })
-      break
-    case 'readPictures':
-      parentPort!.postMessage({ result: unpackPictures(job.bytes) })
       break
     case 'readSet':
       parentPort!.postMessage({ result: parseSet(inflateEntry(job.raw, job.method, job.size)) })
