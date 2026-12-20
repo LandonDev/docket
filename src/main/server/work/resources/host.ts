@@ -215,15 +215,24 @@ export class ResourceHost extends FilingHost {
     const found = new Set(this.store.find(text).keys())
     return (m: MadeRow) => found.has(m.id)
   }
+  /** Filed by a sister through her act (sisterPage.ts): a page a thread or a hand put in the folder is never hers. */
+  private hers(r: RecordOf): boolean {
+    if (r.source !== 'tool') return false
+    try {
+      return !!this.store.ctx.db.prepare('SELECT 1 FROM sessions WHERE id=? AND sister_of IS NOT NULL').get(r.row.by.sessionId)
+    } catch {
+      return false
+    }
+  }
   private async open(r: RecordOf): Promise<ResourceView> {
     const { row: m, path } = r
     this.store.mark(r, 'seen')
     if (m.kind === 'page') {
       const bytes = await readBytes(this.store, r)
-      // A kit page (its parts read in the worker, with the sealed copy) opens as the kit drew it, with its script and the kit's wall; any other page opens sealed.
+      // The sister's page (its parts read in the worker, with the sealed copy) opens as the kit drew it, with its script and the kit's wall; any other page opens sealed, parts or not.
       const { html, parts } = await archiveJob({ kind: 'readPage', bytes })
       const root = this.inputs.pagesRoot()
-      if (parts !== undefined && root) return { page: await filedKitPage(root, r, bytes, parts) }
+      if (parts !== undefined && root && this.hers(r)) return { page: await filedKitPage(root, r, bytes, parts) }
       return { html }
     }
     if (isSet(r)) return { set: m.id }

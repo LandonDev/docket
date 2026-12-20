@@ -112,6 +112,7 @@ describe("the empty state", () => {
     draw();
     Object.assign(answer, { rows: [] });
     fireEvent.change(screen.getAllByLabelText("Find in Resources")[0], { target: { value: "zzz" } });
+    expect(screen.getByText("Narrowed to “zzz”")).toBeTruthy();
     fireEvent.click(screen.getByText("Clear filters"));
     expect(screen.getByText("Nothing made for you yet")).toBeTruthy();
     expect(screen.queryByText("Clear filters")).toBeNull();

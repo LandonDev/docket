@@ -179,7 +179,7 @@ export function Backfill({ asks, refresh }: { asks: readonly Ask[]; refresh: () 
               <p className="text-sm text-muted-foreground">No older files to save.</p>
             ) : (
               <>
-                <p className="text-sm">Save a copy of {size(listed.reduce((n, e) => n + e.bytes, 0))} across the batches below. Copies stay out of this list until you keep one.</p>
+                <p className="text-sm">Save a copy of {size(listed.reduce((n, e) => n + e.bytes, 0))} across the batches below. Copies stay out of this list; keep a page from its thread to list it.</p>
                 {listed.flatMap((e) =>
                   e.groups.map((g, i) => (
                     <div key={e.host + i} className="grid grid-cols-[minmax(0,1fr)_auto_6rem] gap-3 text-[13px] tabular-nums">

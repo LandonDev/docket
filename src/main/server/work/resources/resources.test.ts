@@ -790,6 +790,7 @@ describe("the sister's one act: a page of her words into her master's Resources"
     expect(host.store.db.prepare('SELECT COUNT(*) n FROM resources').get()?.n).toBe(0)
   })
   it('files the page fence she is taught, and it opens as a kit page drawn from its parts in the house theme', async () => {
+    rig.db.exec(`CREATE TABLE sessions(id,sister_of); INSERT INTO sessions VALUES('sister01','master01')`)
     const made = await host.sisterPage(threads[0], sister, 'Shapes', [{ bars: [['Building', 3], ['Waiting', 1]], unit: 'h' }, { scores: [{ value: '4 of 6', label: 'Landed' }] }])
     const { page } = (await host.change({ act: 'open', id: made.id })) as { page: { sessionId: string; pageId: string; title: string; kit: number } }
     expect(page).toMatchObject({ title: 'Shapes', kit: KIT })
@@ -800,6 +801,13 @@ describe("the sister's one act: a page of her words into her master's Resources"
     expect(unpackPage(readFileSync(host.store.get(made.id)!.path)).html).toContain('4 of 6')
     await host.change({ act: 'trash', id: made.id })
     expect(existsSync(dir)).toBe(false)
+  })
+  it('opens a page with parts that she did not file sealed: a folder page, or a thread named like her', async () => {
+    rig.db.exec(`CREATE TABLE sessions(id,sister_of); INSERT INTO sessions VALUES('sister01','master01'),('t9',NULL)`)
+    const wire = [{ text: 'Planted' }]
+    const placed = await file(host.store, { house: house(0), source: 'folder', by: { ...maker(threads[1]), sessionId: 'sister01' }, title: 'Placed', ext: '.tcpage', ...packPage('Placed', '<p>Placed</p>', wire) })
+    const named = await file(host.store, { house: house(0), source: 'tool', by: { ...maker(threads[1]), sessionId: 't9', title: 'Sister' }, title: 'Named', ext: '.tcpage', ...packPage('Named', '<p>Named</p>', wire) })
+    for (const r of [placed, named]) expect(await host.change({ act: 'open', id: r.row.id })).toHaveProperty('html')
   })
   it('opens a page that keeps no parts sealed, as before', async () => {
     const plain = await file(host.store, { house: house(0), source: 'tool', by: maker(threads[1]), title: 'Plain', ext: '.tcpage', ...packPage('Plain', '<p>Hello</p><script>x()</script>') })

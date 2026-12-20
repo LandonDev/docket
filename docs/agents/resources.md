@@ -89,7 +89,7 @@ kind filter can say what each holds.
   frame not loaded in 15 s says "This page cannot be reached right now", with Retry. The stored file is drawn as
   it is: no rule is added to it, and the frame, its sandbox and a kit page's CSP are the shared
   `HtmlRenderDocument`'s, unchanged (`page.dom.test.tsx`). What an author chose stays theirs: a page
-  that paints itself dark in the light look, an image wider than 768. A filed page that keeps kit parts (the sister's) opens here as a kit page, drawn from its parts the way a run record is (`filedKitPage`); a filed page without parts opens sealed in the saved reader. Resources opens pages here; Classic, and
+  that paints itself dark in the light look, an image wider than 768. A page the sister filed through her act (source `tool`, maker a session with `sister_of`, host.ts `hers`) opens here as a kit page, drawn from its parts the way a run record is (`filedKitPage`); every other filed page, parts or not, opens sealed in the saved reader. Resources opens pages here; Classic, and
   One Docket's transcript Open page and a master's run page, keep `openHtmlRenderOverlay`.
 - **Previews** (look C): the same days as tiles. A page draws its own first screen in the sandboxed page
   frame, in the reader's room (808 wide, the same 20px inset) scaled to the tile, so its text keeps a margin

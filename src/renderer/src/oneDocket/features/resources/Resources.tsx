@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Backfill, ResourceActions, RowActions } from "./actions";
-import { Empty, EmptyHeader, EmptyTitle } from "../../../components/ui/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../../../components/ui/empty";
 import { NewBoard } from "./board/Cover";
 import { useColorScheme } from "../../../hooks/useColorScheme";
 import type { MadeKind } from "@shared/contract-resources-made";
@@ -459,6 +459,7 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf }: Resour
               <Empty className="py-12">
                 <EmptyHeader>
                   <EmptyTitle>{filtered ? "Nothing matches" : "Nothing made for you yet"}</EmptyTitle>
+                  <EmptyDescription>{filtered ? `Narrowed to ${[kind && KIND_WORD[kind].many, text.trim() && `“${text.trim()}”`].filter(Boolean).join(" and ")}` : "What a thread or the sister files for you, and pages you keep"}</EmptyDescription>
                 </EmptyHeader>
                 {filtered && (
                   <Button
