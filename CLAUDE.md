@@ -85,7 +85,7 @@ env -u ELECTRON_RUN_AS_NODE \
   [app-bridge.md](docs/agents/app-bridge.md)
 - **Pages** — `html_render` draws a page from `parts` in the house kit, or from HTML
   the host styles and checks. A part's words never become markup; a kit page reaches
-  nothing. [pages.md](docs/agents/pages.md)
+  nothing and runs one script, the kit's own, by its hash. [pages.md](docs/agents/pages.md)
 - **Prompt overhead** — what a thread's first request carries, by part
   and its budgets.
   Every thread pays for a new tool, prompt line or index word on every request.

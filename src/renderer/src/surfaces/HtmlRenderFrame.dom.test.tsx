@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { HTML_RENDER_MAX_HEIGHT } from "@shared/htmlRender";
 import { SCHEME_CHANGE_EVENT } from "../lib/appearance";
 import { HtmlRenderDocument, HtmlRenderRow } from "./HtmlRenderFrame";
+import * as clipboard from "../lib/clipboard";
+import * as lightbox from "../chrome/lightboxStore";
 
 const reference = {
   sessionId: "sess",
@@ -12,7 +14,7 @@ const reference = {
   height: HTML_RENDER_MAX_HEIGHT,
   heights: [
     [320, 500],
-    [864, 410],
+    [768, 410],
   ] as const,
 };
 
@@ -89,5 +91,61 @@ describe("HtmlRenderDocument", () => {
       window.dispatchEvent(new MessageEvent("message", { data: escape, source: frame.contentWindow }));
     });
     expect(onEscape).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a kit page's asks", () => {
+  const copy = { jsonrpc: "2.0", id: "tc-kit-1", method: "tc/copy", params: { text: "bun run gate" } };
+  const picture = {
+    jsonrpc: "2.0",
+    id: "tc-kit-2",
+    method: "tc/open-picture",
+    params: { pictures: [{ src: "data:image/png;base64,AAAA", name: "At rest" }, { src: "data:image/png;base64,BBBB", name: "Open" }], index: 1, rect: { x: 10, y: 20, width: 100, height: 50 } },
+  };
+  const mount = () => {
+    const { container } = render(<HtmlRenderDocument src="tempcode-asset://page/s/p.html" title="Page" />);
+    const frame = container.querySelector("iframe")!;
+    const answers = vi.spyOn(frame.contentWindow!, "postMessage");
+    return { frame, answers };
+  };
+
+  it("copies a code block and opens pictures only when he pressed in this frame, and answers either way", async () => {
+    const copied = vi.spyOn(clipboard, "copyText").mockResolvedValue();
+    const opened = vi.spyOn(lightbox, "openLightbox").mockImplementation(() => {});
+    const { frame, answers } = mount();
+    // Not focused: nothing happens, and the page hears no.
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", { data: copy, source: frame.contentWindow }));
+      window.dispatchEvent(new MessageEvent("message", { data: picture, source: frame.contentWindow }));
+    });
+    expect(copied).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
+    expect(answers.mock.calls.map(([m]) => (m as { error?: unknown }).error !== undefined)).toEqual([true, true]);
+    // Pressed: the frame has focus.
+    frame.focus();
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { data: copy, source: frame.contentWindow }));
+      window.dispatchEvent(new MessageEvent("message", { data: picture, source: frame.contentWindow }));
+    });
+    expect(copied).toHaveBeenCalledWith("bun run gate");
+    expect(opened).toHaveBeenCalledTimes(1);
+    const [items, index] = opened.mock.calls[0]!;
+    expect(items.map((i) => [i.name, i.src])).toEqual([["At rest", "data:image/png;base64,AAAA"], ["Open", "data:image/png;base64,BBBB"]]);
+    expect(index).toBe(1);
+    expect(answers.mock.calls.slice(2).map(([m]) => (m as { id: string; result?: unknown }).result !== undefined)).toEqual([true, true]);
+    copied.mockRestore();
+    opened.mockRestore();
+  });
+
+  it("ignores an ask from another window, and a picture that is no picture's data", () => {
+    const opened = vi.spyOn(lightbox, "openLightbox").mockImplementation(() => {});
+    const { frame } = mount();
+    frame.focus();
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", { data: picture, source: window }));
+      window.dispatchEvent(new MessageEvent("message", { data: { ...picture, params: { pictures: [{ src: "https://example.com/x.png" }] } }, source: frame.contentWindow }));
+    });
+    expect(opened).not.toHaveBeenCalled();
+    opened.mockRestore();
   });
 });

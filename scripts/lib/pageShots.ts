@@ -14,11 +14,14 @@ import { LINT_SCRIPT, type PageFacts } from '../../src/shared/pageKit/lint'
 
 export function chromePath(): string | null {
   if (process.env.TEMP_CODE_CHROME) return existsSync(process.env.TEMP_CODE_CHROME) ? process.env.TEMP_CODE_CHROME : null
-  const cache = join(homedir(), '.cache/ms-playwright')
-  if (!existsSync(cache)) return null
+  // Playwright's cache: ~/.cache on Linux, ~/Library/Caches on a Mac.
+  const cache = [join(homedir(), '.cache/ms-playwright'), join(homedir(), 'Library/Caches/ms-playwright')].find((dir) => existsSync(dir))
+  if (!cache) return null
   for (const build of readdirSync(cache).filter((d) => d.startsWith('chromium_headless_shell-')).sort().reverse()) {
-    const binary = join(cache, build, 'chrome-headless-shell-linux64/chrome-headless-shell')
-    if (existsSync(binary)) return binary
+    for (const os of ['linux64', 'mac-arm64', 'mac-x64']) {
+      const binary = join(cache, build, `chrome-headless-shell-${os}/chrome-headless-shell`)
+      if (existsSync(binary)) return binary
+    }
   }
   return null
 }

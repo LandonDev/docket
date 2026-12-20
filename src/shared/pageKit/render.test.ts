@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { KIT_PAGE_POLICY, renderKitDocument, renderParts } from './render'
+import { KIT_SCRIPT, KIT_SCRIPT_HASH } from './runtime'
 import { PartError, readParts } from './schema'
 import { pageGuide, PART_GUIDES, PARTS_GUIDE } from './guide'
 import { ticks } from './chart'
@@ -145,7 +146,10 @@ describe('a part\'s words never become markup', () => {
     expect(doc).toMatch(/^<!doctype html><html lang="en" data-kit="1"><head><meta http-equiv="Content-Security-Policy"/)
     expect(doc).toContain('&lt;/title&gt;&lt;script&gt;')
     expect(KIT_PAGE_POLICY).toContain("default-src 'none'")
-    expect(KIT_PAGE_POLICY).toContain("script-src 'none'")
+    expect(KIT_PAGE_POLICY).toContain(`script-src '${KIT_SCRIPT_HASH}'`)
+    // One script, the kit's own, after the parts.
+    expect(doc.match(/<script>/g)).toHaveLength(1)
+    expect(doc).toContain(`<script>${KIT_SCRIPT}</script></body>`)
     expect(KIT_PAGE_POLICY).toContain("img-src data:")
   })
 })
@@ -170,7 +174,19 @@ describe('an error names the part, the field and the shape wanted', () => {
     expect(error([{ callout: 'x', tone: 'loud' }])).toBe('part 1 (callout): tone must be "ok", "warn", "bad" or "info"; got "loud"')
     expect(error([{ pictures: [['shot.png']] }])).toMatch(/^part 1 \(pictures\): picture 1 must be the absolute path of a picture file/)
     expect(error([{ chart: { rows: [['a', 'x']] } }])).toMatch(/^part 1 \(chart\): row 1 must be \[name, number\]/)
-    expect(error([{ steps: [] }])).toMatch(/^part 1: "steps" comes in a later kit/)
+    expect(error([{ html: '<b>x</b>' }])).toMatch(/^part 1: "html" comes in a later kit/)
+    expect(error([{ steps: [] }])).toMatch(/^part 1 \(steps\) must be 2 to 30 steps, each \[title, detail\?, state\?\], e\.g\. /)
+    expect(error([{ timeline: [['9:02 AM']] }])).toMatch(/^part 1 \(timeline\): moment 1 must be \[time, title, detail\?, tone\?\]/)
+    expect(error([{ compare: { before: 5, after: 'x' } }])).toMatch(/^part 1 \(compare\): before must be one of /)
+    expect(error([{ checklist: [['x', 'yes']] }])).toBe('part 1 (checklist): line 1\'s done must be true or false; got "yes"')
+    expect(error([{ board: [{ lane: 'a' }] }])).toMatch(/^part 1 \(board\): lane 1 must be \{lane, items\}/)
+    expect(error([{ diff: 5 }])).toMatch(/^part 1 \(diff\) must be a unified diff or \{before, after\}/)
+    expect(error([{ chart: { kind: 'line', x: ['a', 'b'], series: { A: [1] } } }])).toBe('part 1 (chart): series "A" must be 2 numbers, one a point of x; got 1')
+    expect(error([{ chart: { kind: 'columns', x: ['a'], series: { A: [-1] } } }])).toMatch(/^part 1 \(chart\): series "A", point 1 must be a number 0 or more; got -1$/)
+    expect(error([{ chart: { kind: 'pie', rows: [] } }])).toMatch(/^part 1 \(chart\): kind must be "bars", "columns" or "line"/)
+    expect(error([{ tabs: [{ tab: 'a', parts: ['x'] }] }])).toMatch(/^part 1 \(tabs\) must be two to eight of \{tab, parts\}/)
+    expect(error([{ fold: 'x', parts: [{ tabs: [] }] }])).toBe('part 1 (fold), part 1 (tabs): a fold or tabs cannot hold another fold or tabs; put its parts in this one.')
+    expect(error([{ table: { columns: ['a'], rows: [['x']], sort: 'yes' } }])).toBe('part 1 (table): sort must be true or false; got "yes"')
     for (const message of [error({}), error([{ tabel: 1 }]), error([{ facts: 'x' }])]) expect(message).not.toContain('\n')
   })
 })
@@ -243,7 +259,128 @@ describe('page_guide', () => {
   })
 
   it('stays the size the plan gives it', () => {
-    expect(new TextEncoder().encode(PARTS_GUIDE).length).toBeLessThan(2_000)
+    // Seventeen parts, one line each; it loads only when a thread asks, never in a first request.
+    expect(new TextEncoder().encode(PARTS_GUIDE).length).toBeLessThan(3_600)
     expect(readFileSync(new URL('./guide.ts', import.meta.url), 'utf8')).toContain('FREE_PAGE_GUIDE')
+  })
+})
+
+describe('the rest of the parts', () => {
+  const EVIL = '<img src=x onerror=alert(1)>"\'&'
+  const SAFE = '&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&amp;'
+
+  it('every word of every new part is escaped: none becomes markup', () => {
+    const html = draw([
+      { steps: [[EVIL, EVIL, 'done'], [EVIL]] },
+      { timeline: [[EVIL, EVIL, EVIL, 'ok']] },
+      { compare: { before: { facts: [[EVIL, EVIL]] }, after: { code: EVIL }, labels: [EVIL, EVIL] } },
+      { compare: { before: EVIL, after: { text: EVIL } } },
+      { checklist: [[EVIL, true], EVIL] },
+      { board: [{ lane: EVIL, items: [[EVIL, EVIL]] }] },
+      { code: EVIL, lang: EVIL, file: EVIL },
+      { diff: `--- a/x\n+++ b/${EVIL}\n@@ -1 +1 @@ ${EVIL}\n-${EVIL}\n+${EVIL}` },
+      { diff: { before: EVIL, after: `${EVIL}\nmore`, file: EVIL } },
+      { fold: EVIL, parts: [EVIL] },
+      { tabs: [{ tab: EVIL, parts: [EVIL] }, { tab: 'b', parts: ['c'] }] },
+      { chart: { kind: 'line', x: [EVIL, 'b'], series: { [EVIL]: [1, 2] }, unit: EVIL, caption: EVIL } },
+      { chart: { kind: 'columns', x: [EVIL], series: { [EVIL]: [3] }, caption: EVIL } },
+      { table: { columns: [EVIL], rows: [[EVIL]], sort: true, filter: true } }
+    ])
+    expect(html).not.toMatch(/<img|onerror=alert\(1\)>|<script/)
+    expect(html).toContain(SAFE)
+  })
+
+  it('steps: five or fewer in a row, more down the page; a done step shows a check, a state its ink and its word', () => {
+    const html = draw([{ steps: [['Plan', null, 'done'], ['Build', 'In its own worktree', 'now'], ['Land', null, 'failed']] }])
+    expect(html).toMatch(/^<main class="k-page"><ol class="k-steps" data-part="steps-1"><li data-item="1"><span class="k-n k-ok"><svg/)
+    expect(html).toContain('<span class="k-t"><span class="k-sr">Done: </span>Plan</span>')
+    expect(html).toContain('<span class="k-n k-info">2</span><span class="k-t"><span class="k-sr">Now: </span>Build</span><span class="k-d">In its own worktree</span>')
+    expect(html).toContain('<span class="k-n k-bad">3</span>')
+    expect(draw([{ steps: ['1', '2', '3', '4', '5', '6'] }])).toContain('<ol class="k-steps k-down"')
+  })
+
+  it('timeline: the time, a dot in its tone, what happened', () => {
+    expect(draw([{ timeline: [['9:02 AM', 'Batch started', 'Six threads'], ['11:40 AM', 'Landed', null, 'ok']] }])).toBe(
+      '<main class="k-page"><ol class="k-time" data-part="timeline-1">' +
+        '<li data-item="1"><span class="k-when">9:02 AM</span><span class="k-dot" aria-hidden="true"></span><span class="k-what"><span class="k-t">Batch started</span><span class="k-d">Six threads</span></span></li>' +
+        '<li data-item="2"><span class="k-when">11:40 AM</span><span class="k-dot k-ok" aria-hidden="true"></span><span class="k-what"><span class="k-t">Landed</span></span></li></ol></main>'
+    )
+  })
+
+  it('compare: two labelled columns, or one picture each as a line to drag', () => {
+    const pair = draw([{ compare: { before: { facts: [['Wait', '48 min']] }, after: { facts: [['Wait', '9 min']] } } }])
+    expect(pair).toContain('<div class="k-pair" data-part="compare-1"><div><h3 class="k-label">Before</h3><dl class="k-facts"><dt>Wait</dt><dd>48 min</dd></dl></div><div><h3 class="k-label">After</h3>')
+    const slide = draw([{ compare: { before: { pictures: ['/a/b.png'] }, after: { pictures: [['/a/c.png', 'Open']] }, labels: ['Then', 'Now'] } }])
+    expect(slide).toContain('<figure class="k-slide" data-part="compare-1"><div class="k-stage" style="--at:50%"><img src="/a/b.png" alt="Then"><img class="k-after" src="/a/c.png" alt="Now: Open">')
+    expect(slide).toContain('<input type="range" min="0" max="100" value="50" aria-label="Then and Now">')
+  })
+
+  it('checklist, board, code and fold', () => {
+    expect(draw([{ checklist: [['Land', true], 'Pick'] }])).toContain('<li data-item="1" class="k-done"><svg')
+    const board = draw([{ board: [{ lane: 'Waiting', items: [['Overview', 'Needs a pick']] }, { lane: 'Landed', items: ['Side column'] }] }])
+    expect(board).toContain('<div class="k-board" data-part="board-1"><section><h3 class="k-label">Waiting<span class="k-count">1</span></h3><ul><li data-item="1"><span class="k-t">Overview</span><span class="k-d">Needs a pick</span></li></ul></section>')
+    const code = draw([{ code: 'bun run gate', file: 'scripts/gate.ts' }])
+    expect(code).toMatch(/^<main class="k-page"><div class="k-box k-codebox" data-part="code-1"><div class="k-file"><span class="k-path">scripts\/gate\.ts<\/span><\/div><pre class="k-code">bun run gate<\/pre><button type="button" class="k-copy" aria-label="Copy">/)
+    const fold = draw([{ fold: 'Every run', parts: ['Inside', { facts: [['a', 'b']] }] }, 'After'])
+    expect(fold).toContain('<details class="k-fold" data-part="fold-1"><summary><svg')
+    expect(fold).toContain('Every run</summary><div class="k-body"><div class="k-text" data-part="text-1"><p>Inside</p></div><dl class="k-facts" data-part="facts-1">')
+    expect(draw([{ fold: 'x', parts: ['y'], open: true }])).toContain('data-part="fold-1" open>')
+  })
+
+  it('tabs: the first panel open, the others hidden, each tab naming its panel', () => {
+    const html = draw([{ tabs: [{ tab: 'Dark', parts: ['One'] }, { tab: 'Light', parts: ['Two'] }] }])
+    expect(html).toContain('<div class="k-tablist" role="tablist"><button type="button" role="tab" id="tabs-1-t0" aria-controls="tabs-1-p0" aria-selected="true" tabindex="0">Dark</button><button type="button" role="tab" id="tabs-1-t1" aria-controls="tabs-1-p1" aria-selected="false" tabindex="-1">Light</button></div>')
+    expect(html).toContain('<div class="k-panel" role="tabpanel" id="tabs-1-p0" aria-labelledby="tabs-1-t0" tabindex="0"><div class="k-text" data-part="text-1"><p>One</p></div></div>')
+    expect(html).toContain('id="tabs-1-p1" aria-labelledby="tabs-1-t1" tabindex="0" hidden>')
+  })
+
+  it('diff: a unified diff by file with counts and numbers, or a before and an after', () => {
+    const html = draw([{ diff: '--- a/x.ts\n+++ b/x.ts\n@@ -41,3 +41,3 @@\n keep\n-old\n+new\n@@ -90,1 +90,1 @@ fn\n-a\n+b' }])
+    expect(html).toContain('<div class="k-file"><span class="k-path">x.ts</span><span class="k-counts"><span class="k-ok">+2</span><span class="k-bad">−2</span></span></div>')
+    expect(html).toContain('<div><span>41</span><span></span><span>keep</span></div><div class="k-del"><span>42</span><span>−</span><span>old</span></div><div class="k-add"><span>42</span><span>+</span><span>new</span></div><div class="k-hunk"><span></span><span></span><span>fn</span></div>')
+    const pair = draw([{ diff: { before: 'a\nb\nc', after: 'a\nc\nd', file: 'x.ts' } }])
+    expect(pair).toContain('<span class="k-ok">+1</span><span class="k-bad">−1</span>')
+    expect(pair).toContain('<div><span>1</span><span></span><span>a</span></div><div class="k-del"><span>2</span><span>−</span><span>b</span></div><div><span>2</span><span></span><span>c</span></div><div class="k-add"><span>3</span><span>+</span><span>d</span></div>')
+    // Two files, two blocks.
+    expect(draw([{ diff: '+++ b/a\n@@ -1 +1 @@\n+x\n+++ b/b\n@@ -1 +1 @@\n-y' }])).toMatch(/^<main class="k-page"><div class="k-diffs" data-part="diff-1"><div class="k-box">.*<div class="k-box">/)
+  })
+
+  it('a sortable table keeps a key where words would sort wrong, and a filtered one a field above it', () => {
+    const html = draw([{ table: { columns: ['Build', { name: 'Waited', end: true }, 'Score'], rows: [['Side', '1 hr 5 min', 9.5], ['Usage', '12 min', null]], sort: true, filter: true } }])
+    expect(html).toMatch(/^<main class="k-page"><div class="k-filtered" data-part="table-1"><label class="k-filter"><svg[^>]*>.*<\/svg><input type="search" placeholder="Filter" aria-label="Filter" autocomplete="off"><\/label><div class="k-scroll"><table class="k-table k-sort">/)
+    expect(html).toContain('<th scope="col" class="k-end"><button type="button">Waited<svg')
+    expect(html).toContain('<td class="k-end" data-v="3900" data-h="Waited">1 hr 5 min</td>')
+    expect(html).toContain('<td data-v="9.5" data-h="Score">9.5</td>')
+    expect(html).toContain('<td data-h="Score"></td>')
+    expect(html).toContain('<p class="k-none" hidden>Nothing matches.</p></div></main>')
+  })
+
+  it('line and columns: three hairlines over the data, ticks thinned, figures at each point, a table for a screen reader', () => {
+    const line = draw([{ chart: { kind: 'line', x: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], series: { Claude: [12, 18, 16, 28, 31, 26], Codex: [4, 7, 14, 12, 21, 19] } } }])
+    // 31 tops out at 40: three lines at 0, 20 and 40.
+    expect(line.match(/<i style="--y:[\d.]+%"><\/i>/g)).toHaveLength(3)
+    expect(line).toContain('<span style="--y:0%">40</span>')
+    // The ends sit apart, so each line is named at its end with its last figure, and there is no legend.
+    expect(line).toContain('<div class="k-ends" aria-hidden="true"><span style="--y:35%"><i style="--c:var(--chart-1)"></i><span>Claude</span><b>26</b></span>')
+    expect(line).not.toContain('k-legend')
+    expect(line).toContain('<title>Wed: Claude 16, Codex 14</title>')
+    expect(line).toContain('<table class="k-sr"><thead><tr><th></th><th>Claude</th><th>Codex</th></tr></thead><tbody><tr><th>Mon</th><td>12</td><td>4</td></tr>')
+    // Six names: every other one goes in a narrow frame.
+    expect(line).toContain('<span class="k-xn" style="--x:20%">Tue</span>')
+    // Ends close together are nudged apart, no label more than 10px off its line; three on one point cannot be, so
+    // a legend names them instead.
+    expect(draw([{ chart: { kind: 'line', x: ['a', 'b'], series: { A: [1, 10], B: [2, 10.2] } } }])).toContain('<div class="k-ends"')
+    expect(draw([{ chart: { kind: 'line', x: ['a', 'b'], series: { A: [1, 10], B: [2, 10.1], C: [3, 10.2] } } }])).toContain('<ul class="k-legend">')
+    // A null breaks a line in two.
+    expect(draw([{ chart: { kind: 'line', x: ['a', 'b', 'c', 'd', 'e'], series: { A: [1, 2, null, 4, 5] } } }]).match(/<polyline /g)).toHaveLength(2)
+    const cols = draw([{ chart: { kind: 'columns', unit: 'min', x: ['W1', 'W2'], series: { Claude: [12, 18], Codex: [4, 7] } } }])
+    expect(cols).toContain('<span class="k-col" title="W2: Claude 18 min, Codex 7 min"><span class="k-colbar" style="--h:83.33%"><b>25</b><i style="--f:18;--c:var(--chart-1)"></i><i style="--f:7;--c:var(--chart-2)"></i></span></span>')
+    expect(cols).toContain('<span style="--y:0%">30 min</span>')
+  })
+
+  it('a fifth series folds into Other, so colour stays four hues in a fixed order', () => {
+    const parts = readParts([{ chart: { kind: 'line', x: ['a', 'b'], series: { A: [1, 1], B: [1, 1], C: [1, 1], D: [1, 2], E: [3, null] } } }])
+    const chart = parts[0] as Extract<(typeof parts)[number], { kind: 'line' }>
+    expect(chart.series.map((s) => [s.name, s.values])).toEqual([['A', [1, 1]], ['B', [1, 1]], ['C', [1, 1]], ['Other', [4, 2]]])
   })
 })
