@@ -1,6 +1,6 @@
 # R5 hand-off: boards (`.tcboard`) in Resources
 
-Branch `r7-resources-r5`, on `origin/r7-resources-r2` (46b4e85a4). Rebase onto origin/master once R2 lands.
+Branch `r7-resources-r5`, on origin/master, which holds R2.
 
 ## What is built
 
