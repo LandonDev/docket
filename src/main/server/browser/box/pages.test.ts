@@ -246,7 +246,7 @@ describe.runIf(process.platform === 'linux' && !!findChromium())('the tools on a
       const file = join(dir, 'logins.json')
       writeFileSync(file, '{"cookies":[]}')
       const read = await h.sessions.run({ threadId, permission: () => 'auto' }, 'computer_observe', { app: 'Chromium', screenshot: false })
-      expect(read.isError, read.body).toBe(false)
+      expect(read.isError, read.body ?? undefined).toBe(false)
       expect(existsSync(file)).toBe(true)
       return spaces.previews.start(viewer, { threadId, maxEdge: 640 })
     }
