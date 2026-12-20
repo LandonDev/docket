@@ -473,6 +473,9 @@ describe('ship steps', () => {
     db.prepare("UPDATE workspace_projects SET steps='[{\"id\":\"x\"}]'").run()
     expect(shipOf(ctx, spaces, code)).toBeNull()
     db.prepare('UPDATE workspace_projects SET steps=?').run(JSON.stringify([gate]))
+    // A thread born from another job is never given this job's steps, as for its rules.
+    expect(shipOf(ctx, spaces, code, { linkFrom: { projectSector: 'other' } } as SessionMeta)).toBeNull()
+    expect(shipOf(ctx, spaces, code, { linkFrom: { projectSector: 'life' } } as SessionMeta)).toMatchObject({ steps: [gate] })
     db.exec('DELETE FROM work_links_rows')
     expect(shipOf(ctx, spaces, code)).toBeNull()
   })

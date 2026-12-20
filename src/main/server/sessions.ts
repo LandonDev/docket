@@ -6767,7 +6767,7 @@ export class SessionRegistry {
   remoteProjectRules?: (row: ProjectMeta, session: SessionMeta) => Promise<string | undefined> | undefined
   workspaceProject?: (row: ProjectMeta, session?: SessionMeta) => { fromJob?: { host: string; workspaceId: string }; rules: string } | undefined
   /** The ship steps of the workspace project a row files under, read on the job's home (work/projects/filing.ts `shipOf`). */
-  workspaceShip?: (row: ProjectMeta) => ProjectShip | null
+  workspaceShip?: (row: ProjectMeta, session?: SessionMeta) => ProjectShip | null
   workPreambleParts: ((session: SessionMeta) => string[]) | null = null
 
   /** A Work thread's preamble (work/preamble.ts): the fixed head for its workspace, then the modules' parts. Null for a code thread. */

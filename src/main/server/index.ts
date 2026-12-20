@@ -3786,9 +3786,9 @@ export async function startServer(
     // A batch's gate judges its commit in the app's own clean checkout of it, under the landings' lock (mergeReview.ts).
     gateTree: (cwd, sha) => mergeReviews()?.gateTree(cwd, sha) ?? Promise.reject(new Error('the landing engine is not running')),
     // A project's ship steps, his alone, read on the job's home (work/projects/filing.ts `shipOf`, docs/agents/ship-steps.md).
-    ship: (projectId) => {
+    ship: (projectId, session) => {
       const project = registry.getProject(projectId)
-      return project ? (registry.workspaceShip?.(project) ?? null) : null
+      return project ? (registry.workspaceShip?.(project, session) ?? null) : null
     },
     landHeld: (thread, hold, opts) => mergeReviews()?.landHeld(thread, hold, opts) ?? (opts.atTurn?.(), fastForwardMerge(hold.cwd, hold.branch, hold.target, hold.push, hold.head, atFirstWrite(opts.live)).then((r) => ({ ...r, rebased: false }))),
     // A prototype's looks: one that watches only its preview has stopped, and Archive done leaves one showing unpicked looks (looks.ts).
