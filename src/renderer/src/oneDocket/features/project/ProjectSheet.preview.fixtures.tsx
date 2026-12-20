@@ -12,6 +12,7 @@ const edit = async (root: HTMLElement) => {
 
 export default [
   { name: "Loading", props: { scene: "loading" } },
+  { name: "Failed", props: { scene: "failed" } },
   { name: "Repo and ship steps", props: { scene: "steps" } },
   { name: "No repo, no steps", props: { scene: "none" } },
   { name: "Editing ship steps", props: { scene: "steps" }, prepare: edit },

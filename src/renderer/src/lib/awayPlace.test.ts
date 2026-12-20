@@ -44,16 +44,16 @@ afterEach(() => {
 });
 
 describe("the workspaces Away can name, and the one in front", () => {
-  it("is Chats or Work chats by their own keys; Work chats is listed only where some computer has Work", () => {
+  it("is Chats or Work Chats by their own keys; Work Chats is listed only where some computer has Work", () => {
     wire();
     catalog([]);
     watchAwayPlace();
     expect(awayPlace()).toEqual({ key: "chats", label: "Chats" });
     expect(awaySpaces()).toEqual([{ key: "chats", label: "Chats" }]);
     setWorkOn(registry.primaryEnvironmentId, true);
-    expect(awaySpaces()).toEqual([{ key: "chats", label: "Chats" }, { key: "workChats", label: "Work chats" }]);
+    expect(awaySpaces()).toEqual([{ key: "chats", label: "Chats" }, { key: "workChats", label: "Work Chats" }]);
     at(WORK_CHATS);
-    expect(awayPlace()).toEqual({ key: "workChats", label: "Work chats" });
+    expect(awayPlace()).toEqual({ key: "workChats", label: "Work Chats" });
   });
 
   it("names a workspace by the key its own computer answers, with no switch until it has", async () => {

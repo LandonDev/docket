@@ -24,7 +24,7 @@ vi.mock("./UpdateRow", () => ({ UpdateRow: () => null, useUpdateRowState: () => 
 vi.mock("./SignInRow", () => ({ SignInRow: () => null, useSignInTarget: () => null }));
 const REPO = "code:link-a";
 const OTHER = "job:studio";
-const SPACES = [{ key: "chats", label: "Chats" }, { key: REPO, label: "Atlas" }, { key: OTHER, label: "Studio" }, { key: "workChats", label: "Work chats" }];
+const SPACES = [{ key: "chats", label: "Chats" }, { key: REPO, label: "Atlas" }, { key: OTHER, label: "Studio" }, { key: "workChats", label: "Work Chats" }];
 const ALL = { code: true, work: true };
 
 /** A state with these workspaces' own switches over the kinds'. */

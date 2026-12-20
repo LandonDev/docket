@@ -145,7 +145,8 @@ function RulesForm({
   // The part that holds Save: where it is the one on screen the button rests, else a press goes to it.
   const fault: RulesTab | null = rules && !stepsValid(steps) ? "done" : form && edited === null ? "threads" : null;
   const waiting = hasSteps && !rules && tab === "done";
-  const held = pending || waiting || (fault !== null && (!both || fault === tab));
+  // A shell step still being typed holds Save too: it is not in the steps yet.
+  const held = pending || waiting || shell !== null || (fault !== null && (!both || fault === tab));
 
   const save = async () => {
     if (held) return;
