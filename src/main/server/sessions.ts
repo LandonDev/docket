@@ -1,6 +1,7 @@
 import { withAudioKind } from '@shared/contract-attachments'
 import { isReviewSeat } from './reviews/seats'
 import { beforeHereFor, currentLedger, factsOfWorkspace } from './playbook/ledger'
+import { setOneKindSource } from './work/oneKind'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import type { EventsPage } from '@shared/wire'
 import type { EventWindow, RemoteEventRead } from './wire'
@@ -1639,6 +1640,8 @@ export class SessionRegistry {
   private notedDecisions = new Map<string, Set<string>>()
 
   constructor(private store: Store) {
+    // The birth kind, for the harnesses (work/oneKind.ts): this host's rows alone.
+    setOneKindSource((id) => store.isOneKind?.(id) ?? false)
     this.masterArchive = new MasterArchive(store, {
       get: id => this.get(id),
       children: id => this.batchChildren(id),
@@ -5288,11 +5291,37 @@ export class SessionRegistry {
   }
 
   /** The rows Work's scope rule reads (work/scope.ts). */
+  /**
+   * The job a new thread is born the one kind under, or null (docs/agents/one-kind-of-thread.md): a Work thread of a
+   * job, or a project thread whose job is on this host, while his flip for that job is on; a subagent is its parent's
+   * kind. Never a reviewer, a Work Chat, a free code thread or an owner's own thread from a
+   * job (`by: 'owner'`), which loads his servers: none of those has the fence the kind grows from.
+   */
+  private async oneKindJob(meta: SessionMeta, workHome: WorkspaceMeta | null): Promise<string | null> {
+    if (meta.agentType === 'reviewer' || !fencedSession(meta)) return null
+    const facts = this.scopeFacts()
+    const job = sessionScopeOf(meta) === 'work'
+      ? workHome
+      : projectThread(meta) && meta.linkFrom!.host === hostOf(facts)
+        ? this.store.listWorkspaces().find((w) => w.id === meta.linkFrom!.workspaceId && workspaceKindOf(w) === 'work') ?? null
+        : null
+    if (!job) return null
+    // A subagent is its parent's kind, whatever the flip says now.
+    if (meta.parentId) return this.store.isOneKind(meta.parentId) ? job.id : null
+    try {
+      return (await this.oneKindAt?.(job)) ? job.id : null
+    } catch {
+      // A home that cannot say leaves the thread the older walled kind: the fence is the same, the code tools are not given.
+      return null
+    }
+  }
+
   private scopeFacts(): ScopeFacts {
     return {
       workspaces: () => this.store.listWorkspaces(),
       project: (id) => this.store.getProject(id),
-      session: (id) => this.store.getSession(id)
+      session: (id) => this.store.getSession(id),
+      oneKind: (id) => this.store.isOneKind(id)
     }
   }
 
@@ -5664,7 +5693,10 @@ export class SessionRegistry {
     const writer = internal.writer?.kind === 'thread' ? internal.writer : null
     const sources = writer?.environmentId || internal.farWork ? [] : [writer?.sessionId, meta.parentId, meta.startedBy]
     if (internal.projectPress || [...sources, planner?.id].some(key => key && this.store.getSession(key) && this.writerNeedsPress(key))) meta.projectPress = true
+    // One kind of thread (work/oneKind.ts): read once, before the insert, and kept until the thread is archived.
+    const kindJob = await this.oneKindJob(meta, stamp?.workspace ?? null)
     this.store.insertSession(meta)
+    if (kindJob) this.store.markOneKind(id, kindJob)
     if (internal.sisterOf) this.store.setSisterOf(id, internal.sisterOf)
     // A start his lowest effort raised: the thread hears it ahead of its first message, and its starter reads `floorNoteOf`.
     if (floored.note) {
@@ -8554,6 +8586,8 @@ export class SessionRegistry {
   jobGuidance?: Pick<import('./work/home/guidance').StandInGuidance, 'prepare' | 'changed'>
   withJobSettings?: <T>(row: WorkspaceMeta, run: () => T | Promise<T>) => Promise<T>
   checkStandIn?: (row: WorkspaceMeta) => Promise<void>
+  /** Whether his flip is on for this job now, read at its home (work/oneKind.ts); absent: no thread is born the one kind. */
+  oneKindAt?: (job: WorkspaceMeta) => Promise<boolean>
   projectMovePeer?: (id: string) => { name: string; allowed: boolean; relay: boolean }
   projectSites?: Pick<import('./work/repoOpen').JobRepos, 'birth' | 'confirm' | 'departure' | 'arrival'>
   prepareRepoTools?: (sessionId: string) => Promise<void>

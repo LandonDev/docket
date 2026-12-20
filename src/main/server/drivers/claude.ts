@@ -51,7 +51,8 @@ import { masterEditRefusal } from '../batch'
 import { macToolsHooks, withMacTools } from '../macTools'
 import { computerHooks } from '../computer/mcp'
 import { confirmFarDesktop, mayUseFarDesktop } from '../work/scope'
-import { fencedSession } from '@shared/work/ids'
+import { fencedSession, projectThread } from '@shared/work/ids'
+import { oneKindOf, repoInstructions } from '../work/oneKind'
 import { WORK_STANDING_RULE } from '../work/preamble'
 import { harnessDeniedOf, narrowedToolRefusal } from '../work/narrowing'
 import { isReviewSeat } from '../reviews/seats'
@@ -834,6 +835,21 @@ export function fenceReviewSeat(options: Options, seat: boolean): Options {
     return { continue: true }
   }
   options.hooks = { ...(options.hooks ?? {}), PreToolUse: [{ hooks: [fence] }, ...(options.hooks?.PreToolUse ?? [])] }
+  return options
+}
+
+/**
+ * The repo's own instruction files for a project thread born the one kind (docs/agents/one-kind-of-thread.md), on
+ * the system prompt as a code thread's Claude Code reads them. Nothing of the repo's settings tier comes with them: no
+ * hooks, no `.mcp.json`, no plugins. Any other thread's options are left as they were.
+ */
+export function withRepoInstructions(options: Options, session: { id: string; cwd: string; scope?: 'code' | 'work'; linkFrom?: { by: string; projectSector?: string } | null; agentType?: string | null }): Options {
+  if (session.agentType === 'reviewer' || !projectThread(session) || !oneKindOf(session.id)) return options
+  const text = repoInstructions(session.cwd)
+  if (!text) return options
+  const prompt = options.systemPrompt
+  if (prompt && typeof prompt === 'object' && !Array.isArray(prompt) && 'preset' in prompt) options.systemPrompt = { ...prompt, append: prompt.append ? `${prompt.append}\n\n${text}` : text }
+  else if (prompt === undefined) options.systemPrompt = { type: 'preset', preset: 'claude_code', append: text }
   return options
 }
 
@@ -2274,6 +2290,9 @@ export const claudeDriver: HarnessDriver = {
       const held = userServersHeldBack('claude', session).filter((name) => !Object.hasOwn(options.mcpServers ?? {}, name))
       if (held.length) options.extraArgs = claudeExtraArgs(session, held)
     }
+    // A project thread born the one kind reads its repo's CLAUDE.md, which the fence's user-only tier never loads
+    // (work/oneKind.ts). Before the fence, so the standing rule stays last.
+    withRepoInstructions(options, session)
     // The fence around a Work thread, last: every server it mounts is in the options by now.
     fenceWorkOptions(options, session, skillRoot, async (toolName) => {
       // The Mac bridge's tools, and computer use when this host has none of its own and carries it to a Mac:
