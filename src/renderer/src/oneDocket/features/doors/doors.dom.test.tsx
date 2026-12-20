@@ -218,7 +218,10 @@ it("draws a line for each model a thread runs now, on any computer, names no acc
   expect(lines[1]!.lastElementChild!.textContent).toBe("70% left");
   expect(screen.queryByRole("button", { name: "Usage" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /^Usage: Codex GPT-6\.3 Astra, resets .+, account second\. Claude Fable 5\.2, 70% left, account first$/ }));
-  expect((await screen.findByRole("dialog", { name: "Usage" })).textContent).toContain("Claude");
+  const view2 = await screen.findByRole("dialog", { name: "Usage" });
+  expect(view2.textContent).toContain("Claude");
+  // Nothing folded above the meters: no "All accounts" heading the view alone.
+  expect(view2.querySelector("[data-pooled]")).toBeNull();
   // The turns end, as the hosts push it: the lines go and the quiet word keeps the door.
   act(() => {
     for (const id of ["a", "b"]) sessionStore.injectPush({ push: "session", session: thread(id, { status: "idle", environmentId: "local" }) }, "local");

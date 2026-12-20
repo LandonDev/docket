@@ -200,7 +200,10 @@ if (process.argv[1] === import.meta.filename) {
     if (action === 'eval') console.log(JSON.stringify(await cdp.evaluate(expression)))
     else
       try {
-        for (const width of [1440, 864, 390]) {
+        // OD_SHOT_WIDTHS picks other widths ("1440,1100,864,390"); each is 320 to 3840 px.
+        const widths = (process.env.OD_SHOT_WIDTHS || '1440,864,390').split(',').map(Number)
+        if (!widths.length || widths.some((w) => !Number.isInteger(w) || w < 320 || w > 3840)) throw Error('Bad OD_SHOT_WIDTHS')
+        for (const width of widths) {
           await cdp.call('Emulation.setDeviceMetricsOverride', {
             width,
             height: 900,

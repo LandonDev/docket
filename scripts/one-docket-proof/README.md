@@ -357,7 +357,8 @@ cat "$W/evidence.json" "$W/revoked.json"
 ```
 
 Shots overwrite `1440.png`, `864.png` and `390.png` in the run directory. Each
-uses a 900 px viewport height. Copy the files you need before cleaning.
+uses a 900 px viewport height. `OD_SHOT_WIDTHS=1440,1100,864,390` takes other
+widths, each 320 to 3840 px, written under their own numbers. Copy the files you need before cleaning.
 
 ```bash
 E=$(mktemp -d "$R/shots-XXXXXX")

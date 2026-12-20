@@ -61,8 +61,9 @@ export function LineUsage({ sessionId }: { sessionId?: string }) {
             {folded.map(line => <ModelLine key={`${line.provider}:${line.model}`} line={line} now={now} />)}
           </div>
         )}
-        {/* The lines above count the accounts their threads spend from; what follows pools every account. */}
-        {lines.length > 0 && meters.length > 0 && <p data-pooled className="pt-3 text-xs text-muted-foreground">All accounts</p>}
+        {/* The folded lines above count the accounts their threads spend from; what follows pools every account. With
+            nothing above it, the label would head the view alone, so it goes. */}
+        {folded.length > 0 && meters.length > 0 && <p data-pooled className="pt-3 text-xs text-muted-foreground">All accounts</p>}
         {meters.map(row => (
           <div key={row.provider} className="grid gap-3 border-b border-border py-3 last:border-0">
             <Meter {...row} />

@@ -183,7 +183,8 @@ it('uses the registered frame slots and live result and activity stores for an a
   const percent = await within(sidebar).findByText(/\d+%/)
   const estimate = percent.textContent!.match(/\d+%/)![0]
   // The status line counts what the page lists first: the threads at work. Unread is the tabs' to say.
-  await waitFor(() => expect(document.querySelector('.one-status')!.textContent).toMatch(/Working\s*2/))
+  // The line reads activity at most once a second (`sampled`, footer/StatusLine.tsx).
+  await waitFor(() => expect(document.querySelector('.one-status')!.textContent).toMatch(/Working\s*2/), { timeout: 3000 })
   // The line says the tabs' counts summed: the one tab's two threads at work.
   expect(within(screen.getByRole('navigation', { name: 'Workspaces' })).getAllByText('2').length).toBeGreaterThan(0)
   // The page's chunk may land after the button: a visit before it shows the plain list, and the next one the page.

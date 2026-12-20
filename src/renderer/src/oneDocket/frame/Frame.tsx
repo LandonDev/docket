@@ -572,6 +572,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     }
     items.push({ kind: "sep" });
     if (slots.awayHistory) items.push({ kind: "item", id: "awayHistory", label: "Away history" });
+    // Read as the menu opens, never in render: Pages (features/pages) subscribes through `useAllChatsMounted`.
     if (allChatsMounted()) items.push({ kind: "item", id: "allChats", label: "All chats" });
     items.push(
       ...(["inbox", "notes", "masters", "computers", "settings"] as const)
