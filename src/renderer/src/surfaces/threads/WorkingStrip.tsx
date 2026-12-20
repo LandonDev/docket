@@ -190,7 +190,7 @@ export const WorkingStrip = memo(function WorkingStrip({
   // scope. None of it while the top of the pane says it (read still: a stop's words move up only while it is a need).
   const atTop = useNeedAtTop(session.id);
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const { own, ask, sends, mine, line } = useThreadNeed({
+  const { own, ask, sends, signIn, mine, line } = useThreadNeed({
     session,
     state,
     detail: shownStatus.detail,
@@ -203,7 +203,7 @@ export const WorkingStrip = memo(function WorkingStrip({
   // A stop's row is the strip's own (Stopped, Resume), so its Clear joins whatever else the line names.
   const also: readonly LineNeed[] = own === "stopped" ? mine : [];
   const need = (turn: boolean): ReactNode => (atTop ? null : line(turn, also));
-  const needs = (own === "failed" || !!ask || sends) && !view && !atTop;
+  const needs = (own === "failed" || !!ask || sends || signIn) && !view && !atTop;
   const stopAtTop = atTop && own === "stopped";
 
   // The running time starts on a held row's word column (`HELD_WORD`), so a pause or a continue never moves it,

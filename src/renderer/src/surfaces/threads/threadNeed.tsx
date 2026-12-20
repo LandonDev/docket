@@ -7,6 +7,7 @@ import { subagentPort } from "../../lib/subagentPort";
 import { useAskNeed, useHoldsSend, useOwnNeed, type AskNeed } from "../../lib/threads/agents";
 import { ownAskWords } from "../../lib/threads/askNeed";
 import { needLinePort, type LineNeed, type OwnNeed } from "../../lib/threads/needLinePort";
+import { SIGN_IN_WAITS, signInNeed, useSignInNeed } from "../../lib/threads/signInNeed";
 import { workHeadChunk } from "../chunks";
 import { useOpenAgentDetail } from "../agentDetailContext";
 import { goToFailure, goToQuestion } from "../transcript/goToCard";
@@ -50,6 +51,8 @@ export type ThreadNeed = {
   own: OwnNeed | null;
   ask: AskNeed | null;
   sends: boolean;
+  /** a sign-in of its page waits on his card (lib/threads/signInNeed.ts): said first */
+  signIn: boolean;
   /** Its own need's targets, for a Clear. */
   mine: readonly LineNeed[];
   /** A Clear for these needs, or nothing in a layout without one. */
@@ -90,6 +93,7 @@ export function useThreadNeed({
   const id = on ? session.id : null;
   const ask = useAskNeed(id);
   const sends = useHoldsSend(id);
+  const signIn = useSignInNeed(id);
   const ownNeed = useOwnNeed(id);
   const openDetail = useOpenAgentDetail();
   const Clear = needLinePort.adds?.Clear;
@@ -102,7 +106,19 @@ export function useThreadNeed({
     Clear && needs.length > 0 ? <Clear needs={needs} title={session.title || "this thread"} /> : undefined;
   const show = (go: NeedPress): NeedPress => (from, keyboard) => go(at(from), keyboard);
   const line = (turn: boolean, also: readonly LineNeed[]): ReactNode =>
-    own === "asks" ? (
+    signIn ? (
+      // a sign-in waiting on his card for this thread's page: the first thing the line says, since it waits on him
+      <NeedLine
+        tone="asks"
+        words={SIGN_IN_WAITS}
+        label="Show the sign-in"
+        press="Show"
+        onOpen={() => signInNeed.show?.(session.id)}
+        turn={turn}
+        named={named}
+        axis={axis}
+      />
+    ) : own === "asks" ? (
       <NeedLine
         tone="asks"
         words={ownAskWords(session, card)}
@@ -143,5 +159,5 @@ export function useThreadNeed({
     ) : (
       clearOf(also)
     );
-  return { own, ask, sends, mine, clearOf, line };
+  return { own, ask, sends, signIn, mine, clearOf, line };
 }

@@ -54,7 +54,10 @@ export function ComputerPage() {
       <PageSection className={HIDES_EMPTY}>
         <HelperRow link={link} service={service} />
         {settings.value ? (
-          <SettingsRows link={link} value={settings.value} onSaved={set} />
+          <>
+            <SettingsRows link={link} value={settings.value} onSaved={set} />
+            <SignInRow />
+          </>
         ) : settings.error ? (
           <ReadFailure computer={link.environmentId} error={settings.error} retry={settings.retry} />
         ) : (
@@ -122,6 +125,35 @@ function SettingsRows({ link, value, onSaved }: { link: Link; value: ComputerSet
         </SettingRow>
       ) : null}
     </>
+  );
+}
+
+/**
+ * His switch for sign-in with 1Password, kept by this Mac's main process and set only from his window (src/main/keys/
+ * setting.ts). Off by default. Drawn only where this computer can have it: a Mac with Docket's window.
+ */
+export function SignInRow() {
+  const b = typeof window === "undefined" ? undefined : window.tcBrowser;
+  const [value, setValue] = useState<{ on: boolean; available: boolean } | null>(null);
+  const saved = useSaved();
+  useEffect(() => {
+    void b?.signInSetting?.().then(setValue);
+  }, [b]);
+  if (!b?.setSignInSetting || !value?.available) return null;
+  return (
+    <SettingRow id="computer.signIn" saved={saved} description="Needs 1Password and Touch ID on this Mac.">
+      <SettingSwitch
+        label="Sign in with 1Password"
+        on={value.on}
+        onChange={(on) =>
+          saved.run(async () => {
+            const next = await b.setSignInSetting(on);
+            if (!next || next.on !== on) throw new Error("This Mac didn't take the change");
+            setValue(next);
+          })
+        }
+      />
+    </SettingRow>
   );
 }
 

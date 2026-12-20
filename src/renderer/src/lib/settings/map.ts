@@ -129,6 +129,8 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("computer.pictures", "computer", "", "Keep pictures of each step", "here", "host", ["Computer use › Keep pictures of the window"]),
   e("computer.watch", "computer", "", "Let my other devices watch", "here", "host", ["Computer use › Watch from my other devices"]),
   e("computer.takeover", "computer", "", "Allow Take over while I'm using it", "here", "host", ["Computer use › Take over while I'm using it"]),
+  // Off by default: threads ask to sign a browser page in with one of his 1Password items (docs/agents/browser.md).
+  e("computer.signIn", "computer", "", "Sign in with 1Password", "here", "host"),
   e("computer.own", "computer", "Who may use {mac}'s apps", "Threads on {mac}", "here", "none", [], "fact"),
   e("computer.others", "computer", "Who may use {mac}'s apps", "Other computers", "here", "none", ["Hosts › Mac bridge › Computer use"], "list"),
   e("computer.accessibility", "computer", "macOS permissions", "Accessibility", "here", "none", ["Computer use › Permissions", "Appshots › Permissions"], "act"),
@@ -365,6 +367,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
 const NEEDS: Record<string, readonly SettingNeed[]> = {
   "general.awake": ["desktop"],
   "general.menuBar": ["desktop", "mac"],
+  "computer.signIn": ["desktop", "mac"],
   "editor.openIn": ["desktop"],
   "keys.capture": ["desktop", "workHere"],
   "keys.appshot": ["desktop", "mac"],

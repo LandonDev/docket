@@ -69,7 +69,13 @@ export const BOX_DESCRIPTIONS = {
 
 /** The desktop's eight tools (desktop/engine.ts): the web and the thread's own dev servers. */
 export const BROWSER_TOOL_NAMES = ['browser_open', 'browser_read', 'browser_find', 'browser_act', 'browser_look', 'browser_logs', 'browser_pages', 'browser_needs_you'] as const
-export type BrowserToolName = (typeof BROWSER_TOOL_NAMES)[number]
+/**
+ * Sign in with 1Password (B4): listed, and answered, only while his setting is on (keys/setting.ts: off by default, a
+ * Mac only, never the box), and only for a thread whose pages are on this computer, where the card and 1Password are.
+ * Neither is a read: a reviewer has neither (`READ_TOOLS` is the eight's).
+ */
+export const SIGN_IN_TOOL_NAMES = ['keys_list', 'browser_sign_in'] as const
+export type BrowserToolName = (typeof BROWSER_TOOL_NAMES)[number] | (typeof SIGN_IN_TOOL_NAMES)[number]
 /** The tools that change a page or what he sees of it: a reviewer has none of them. */
 const ACTING: ReadonlySet<string> = new Set(['browser_act', 'browser_needs_you'])
 /** The tools a reviewer is listed: every one that only reads. */
@@ -133,6 +139,13 @@ export const BROWSER_SHAPES = {
   },
   browser_pages: {
     close: z.string().max(20).optional().describe('A page id to close.')
+  },
+  keys_list: {
+    query: z.string().max(200).optional()
+  },
+  browser_sign_in: {
+    page,
+    item: z.string().min(1).max(64).describe('An id from keys_list.')
   }
 } as const
 
@@ -147,5 +160,7 @@ export const BROWSER_DESCRIPTIONS: Record<BrowserToolName, string> = {
   browser_logs: 'Console lines and errors since your last call; `kinds` adds requests (method, status, address; no header or body).',
   browser_pages: 'Your pages: id, title, address, state, who drives, files saved. `close` closes one.',
   browser_needs_you:
-    'A page needs him: a sign-in, password, second factor, captcha or payment. You never type a password. The pane asks him to take over; end your turn, and you hear when he hands back.'
+    'A page needs him: a sign-in, password, second factor, captcha or payment. You never type a password. The pane asks him to take over; end your turn, and you hear when he hands back.',
+  keys_list: 'His 1Password logins (id, title, username, sites), never a secret.',
+  browser_sign_in: 'Sign the page in with a keys_list item on a site it is saved for: he approves, Docket types it. Answers signed in, refused or needs you.'
 }

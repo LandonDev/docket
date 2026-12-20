@@ -3494,7 +3494,8 @@ export async function startServer(
       if (!m) return []
       return [...(m.projectId || m.workspaceId ? [m.cwd] : []), ...attachmentDirsOf(threadId), browserDownloads(threadId)].filter(Boolean)
     },
-    downloads: (threadId) => (parseMacComputerKey(threadId) ? farDownloads(options.dataDir ?? dirname(dbPath), threadId) : registry.get(threadId) ? browserDownloads(threadId) : '')
+    downloads: (threadId) => (parseMacComputerKey(threadId) ? farDownloads(options.dataDir ?? dirname(dbPath), threadId) : registry.get(threadId) ? browserDownloads(threadId) : ''),
+    title: (threadId) => registry.get(threadId)?.title ?? ''
   }
   // An archived thread's pages close (the engine sets the hook once it has made a page).
   registry.onMeta((m) => {

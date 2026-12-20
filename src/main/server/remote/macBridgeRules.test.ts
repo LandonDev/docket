@@ -98,6 +98,10 @@ describe('the always-ask floor', () => {
   it('a credential path in argv, command text or cwd', () => {
     expect(ask({ argv: ['cat', `${home}/.ssh/id_ed25519`] })).toMatch(/\.ssh/)
     expect(ask({ command: 'cp ~/.aws/credentials /tmp' })).toMatch(/\.aws/)
+    // 1Password's CLI and its folders (browser B4)
+    expect(ask({ argv: ['op', 'item', 'get', 'x', '--reveal'] })).toBe('op')
+    expect(ask({ argv: ['ls', `${home}/.config/op/config.json`] })).not.toBeNull()
+    expect(ask({ command: 'cat ~/.op/config' })).toMatch(/\.op/)
     expect(ask({ command: 'ls ~/.gnupg' })).toMatch(/\.gnupg/)
     expect(ask({ command: 'tar c ~/.aliax' })).toMatch(/\.aliax/)
     expect(ask({ argv: ['ls', `${home}/Library/Keychains`] })).toMatch(/Keychains/)

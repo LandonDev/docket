@@ -73,6 +73,23 @@ const OWN = JSON.stringify([{ sessionId: "chat" }]);
 const TURNS: Partial<Session>[] = [{ status: "running", busy: true, busySince: Date.now() }, { status: "paused", frozenActiveElapsed: 1000 }, { status: "queued" }];
 
 describe("WorkingStrip: what the thread needs from him", () => {
+  it("says first that a sign-in waits on his card, with Show, and nothing once the ask ends", async () => {
+    const { signInNeed } = await import("../../lib/threads/signInNeed");
+    const show = vi.fn();
+    signInNeed.show = show;
+    signInNeed.set(["chat"]);
+    h.ask = { words: "An agent needs approval", ids: ["kid"] };
+    const view = strip({ status: "idle" });
+    expect(screen.getByText("Sign-in waits")).toBeTruthy();
+    expect(screen.queryByText("An agent needs approval")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show the sign-in" }));
+    expect(show).toHaveBeenCalledWith("chat");
+    signInNeed.set([]);
+    view.rerender(<WorkingStrip session={{ ...newSession("box"), id: "chat", status: "idle" } as Session} onStop={() => {}} onResume={() => {}} />);
+    expect(screen.queryByText("Sign-in waits")).toBeNull();
+    signInNeed.show = null;
+  });
+
   it("names the tree's waiting sends in the empty slot of a thread at rest, on the strip's glyph axis", () => {
     strip({ status: "idle" });
     expect(need()?.getAttribute("data-session")).toBe("chat");

@@ -1,4 +1,5 @@
 import type { BoardDigest } from '@shared/contract-batch'
+import { signInNeed } from '../../../lib/threads/signInNeed'
 import type { EtaSummary } from '@shared/contract-eta'
 import { masterLive, threadOut, type HeldMaster } from '@shared/mastersRules'
 import {
@@ -196,6 +197,7 @@ export function createActivityStore(): ActivityStore {
         briefs,
         summaries,
         digests,
+        signIns: signInNeed.ids(),
         metas,
         projects: workspaceStore.getSnapshot().projects
       },
@@ -259,7 +261,8 @@ export function createActivityStore(): ActivityStore {
     registry.subscribe(schedule),
     sessionStore.onMetaChange(schedule),
     workspaceStore.subscribe(schedule),
-    masterFeed.subscribe(schedule)
+    masterFeed.subscribe(schedule),
+    signInNeed.subscribe(schedule)
   ]
   refresh()
   return {

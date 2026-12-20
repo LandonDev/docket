@@ -7,9 +7,25 @@ import { TooltipProvider } from "../../../components/ui/tooltip";
 import type { Session } from "../../../lib/session";
 import { BrowserSeat } from "./BrowserSeat";
 import { browserStore } from "./store";
-import { SamplePage, STILL } from "./BrowserPane.preview.fixtures";
+import { SamplePage, SignInPage, STILL } from "./BrowserPane.preview.fixtures";
+import type { KeyAsk } from "@server/shared/keys";
 
-type Scene = "beside" | "owner" | "pages" | "servers" | "failed" | "loading" | "float" | "narrow" | "narrowFloat" | "web" | "address" | "needs" | "refused" | "crashed" | "saved" | "search" | "missing" | "http";
+type Scene = "beside" | "owner" | "pages" | "servers" | "failed" | "loading" | "float" | "narrow" | "narrowFloat" | "web" | "address" | "needs" | "refused" | "crashed" | "saved" | "search" | "missing" | "http" | "signIn" | "signInLong" | "narrowSignIn" | "signInSigning" | "signInFailed";
+
+const SIGN_IN: Scene[] = ["signIn", "signInLong", "narrowSignIn", "signInSigning", "signInFailed"];
+/** A thread's ask on his card, as main pushes it: made-up names only. */
+const askOf = (scene: Scene): KeyAsk => ({
+  id: "k1",
+  threadId: "preview",
+  threadTitle: "Check the admin's coupon list",
+  pageId: "p1",
+  itemId: "fern1",
+  itemTitle: scene === "signInLong" ? "Fernhill Admin (staging, the shared operations login)" : "Fernhill Admin",
+  username: "admin@fernhill.example",
+  site: scene === "signInLong" ? "https://admin.eu-west-staging.operations.fernhill.example" : "https://admin.fernhill.example",
+  raisedAt: 0,
+  ...(scene === "signInSigning" ? { state: "signing" as const } : scene === "signInFailed" ? { state: "failed" as const, outcome: "Couldn't sign in. The site didn't take it." } : {}),
+});
 
 const page = (more: Partial<BrowserPage> = {}): BrowserPage => ({ id: "p1", threadId: "preview", url: "http://localhost:5173/checkout", title: "Checkout", port: 5173, state: "live", driver: "agent", ...more });
 
@@ -33,6 +49,9 @@ const fake = (pages: BrowserPage[]) => ({
   onOpened: () => () => {},
   onFocus: () => () => {},
   onKey: () => () => {},
+  signInAsks: async () => [],
+  answerSignIn: async () => null,
+  onSignInAsks: () => () => {},
 });
 
 function Thread() {
@@ -52,7 +71,9 @@ export function BrowserPanePreview({ scene = "beside" }: { scene?: Scene }) {
   const pages =
     scene === "pages"
       ? [page(), page({ id: "p2", title: "Coupons", url: "http://localhost:6006/coupons", port: 6006 })]
-      : scene === "web" || scene === "address"
+      : SIGN_IN.includes(scene)
+        ? [page({ url: `${askOf(scene).site}/login`, title: "Sign in", port: null })]
+        : scene === "web" || scene === "address"
         ? [page(web)]
         : scene === "needs"
           ? [page({ url: "https://accounts.example.com/sign-in", title: "Sign in", port: null, needs: "Example wants you to sign in" })]
@@ -73,6 +94,7 @@ export function BrowserPanePreview({ scene = "beside" }: { scene?: Scene }) {
   useLayoutEffect(() => {
     window.tcBrowser = fake(pages) as never;
     browserStore.setPages("preview", pages);
+    browserStore.setAsks(SIGN_IN.includes(scene) ? [askOf(scene)] : []);
     browserStore.focus("p1", scene === "owner");
     browserStore.seat("preview", { open: true, float: scene === "float" || scene === "narrowFloat", page: "p1" });
     if (scene === "float" || scene === "narrowFloat") browserStore.still("p1", STILL);
@@ -88,11 +110,11 @@ export function BrowserPanePreview({ scene = "beside" }: { scene?: Scene }) {
   return (
     <TooltipProvider>
       <div className="flex bg-background text-foreground" style={{ height: 720 }}>
-        <BrowserSeat session={{ id: "preview" } as Session} narrow={scene === "narrow" || scene === "narrowFloat"}>
+        <BrowserSeat session={{ id: "preview" } as Session} narrow={scene === "narrow" || scene === "narrowFloat" || scene === "narrowSignIn"}>
           <Thread />
         </BrowserSeat>
       </div>
-      {surface && !failed && scene !== "loading" ? createPortal(<SamplePage />, surface) : null}
+      {surface && !failed && scene !== "loading" ? createPortal(SIGN_IN.includes(scene) ? <SignInPage /> : <SamplePage />, surface) : null}
     </TooltipProvider>
   );
 }
