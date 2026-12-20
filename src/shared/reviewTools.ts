@@ -9,18 +9,18 @@ export const REVIEW_READ_TOOL = 'review_read'
 export const REPORT_REVIEW_TOOL = 'report_review'
 
 export const REVIEW_REQUEST_DESCRIPTION =
-  "Ask the host to review your branch: a recipe's reviewers (Council by default) read it side by side, read-only, and it answers each score and the findings. Call again after committing fixes for the second look."
+  "Ask the host to review your branch: a recipe's reviewers (Council by default) read it, read-only, and it answers each score and the findings. Call again after committing fixes."
 export const REVIEW_REQUEST_PARAMS = {
   recipe: 'Recipe name; default Council.',
-  kind: 'Kind of work; read from the paths if left out.',
-  branch: "Defaults to your folder's branch.",
-  note: 'Your words to the reviewers on what changed.',
-  thread: 'A master: one of its threads to review.',
+  kind: 'Kind of work; else read from the paths.',
+  branch: "Default: your folder's branch.",
+  note: 'Your words to the reviewers.',
+  thread: 'A master: its thread to review.',
   cancel: 'true: stop the open review.'
 } as const
 
-export const REVIEW_READ_DESCRIPTION = 'One finding of your newest review in full.'
-export const REVIEW_READ_PARAMS = { id: 'The finding: M1, S2.', review: 'Review id; default your newest.' } as const
+export const REVIEW_READ_DESCRIPTION = 'One finding in full.'
+export const REVIEW_READ_PARAMS = { id: 'The finding: M1, S2.', review: 'Review id; else your newest.' } as const
 
 export const REPORT_REVIEW_DESCRIPTION =
   'Your whole review, once, when you are done: your score out of 10, one line, every finding, and what you checked and could not. Only this call counts; prose in your reply is not read.'
