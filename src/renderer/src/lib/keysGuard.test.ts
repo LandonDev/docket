@@ -13,8 +13,6 @@ const root = resolve(__dirname, "..");
 /* Glyphs that stay, each for a reason. The list only shrinks. */
 const GLYPHS_ALLOWED: Record<string, string> = {
   "lib/keys.ts": "the map itself",
-  // Appshots is a Mac-only feature (its settings page shows on a Mac alone); its name is its key.
-  "lib/settings.ts": "Appshots: double-tap ⌘, on macOS only",
   "surfaces/AppshotsSettings.tsx": "Appshots: double-⌘, on macOS only",
 };
 
