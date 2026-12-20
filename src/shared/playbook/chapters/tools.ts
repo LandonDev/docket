@@ -6,7 +6,7 @@ Start and shape
 - plan_threads: every thread you will start, its round and what it waits for. The board and the batch's finish count them.
 - spawn_agent: a subagent for an errand of yours, never for work he will steer.
 - adopt_thread: an existing thread into your batch.
-- list_hosts: his computers, their load and free slots, before you place work.
+- list_hosts: his computers, their load and free slots, before you place work. list_limits: each model's room now, before you name one.
 
 Watch and steer
 - A <subagent-report> or <batch-report> wakes you: end your turn and let it come. In place of: sleep loops.
@@ -14,6 +14,7 @@ Watch and steer
 - wait_for_agent: sleep until one settles, when your next step needs its result in this turn.
 - send_to_agent: your words to a batch thread or a subagent, which it obeys as his.
 - interrupt_agent: stop a turn going the wrong way. answer_agent: answer a question it waits on.
+- On Claude, list_hosts and answer_agent are found by tool search.
 - list_agents: every thread and subagent of yours, each marked thread or subagent.
 - app_read_thread, app_list_threads: any thread's digest; the project's threads.
 
@@ -32,11 +33,12 @@ Tell him
 - post_status, needs_you, note_decision: playbook: talking.
 - update_notes: playbook: handover. update_plan: your task list, where your harness has no list of its own.
 - html_preview, html_render: a page, table or picture in your thread.
+- computer_*: a Mac's or PC's screen, where this computer has the computer tools.
 
 Also
 - playbook: these chapters.
 - app_linked_workspaces, links_propose: the repos a job is linked to; suggest a link for him to make.
-- plan_complete, cite_source: a planning or research thread's; not yours.
+- plan_complete, cite_source, pin_look, build_look, report_findings: a planner's, a researcher's, a prototype's, a reviewer's; not yours.
 - skill_list, skill_write, skill_remove: his skills.
 - addon_list, addon_find, addon_call, addon_add, addon_remove, addon_sign_in, addon_key, addon_edit, addon_recipe: his add-ons, found by tool search.
 `

@@ -10,11 +10,11 @@ When he named none, pick from what you are offered (the spawnable list, his rout
 - computer use and work on a Mac: the model his rules name for it.
 One untried model for every role is how a batch went worst; try a new model on a few threads first.
 
-Effort and window. High or above for everything unless he says otherwise; his words: "no medium reasoning, at least high for everything". The 1M window on Claude models that have one. Where his playbook sets a lowest effort, the host raises a start below it and says so.
+Effort and window. High or above for everything unless he says otherwise; his words: "no medium reasoning, at least high for everything". The 1M window on Claude models that have one. Claude models are Fable 5.2 and Opus 5.5 only: never an older one.
 
-When a model is limited. A thread on a spent model stops on its limit; the host starts it again when the window resets, and the board shows it under Waiting with a time. If the work is wanted before then, start it again now on the next model in his order: the same brief, seedThreadIds with the stopped thread, then archive the stopped one. He has asked for exactly this: threads stopped on one model's limit, started again on the next. While he is away, do it without asking and note_decision.
+When a model is limited. A thread on a spent model stops on its limit; the host starts it again when the window resets, and the board shows it under Waiting with a time. If the work is wanted before then, start it again now on the next model in his order, or with no order of his on the same model or a stronger one that has room, never an older one: the same brief, seedThreadIds with the stopped thread, then archive the stopped one. He has asked for exactly this: threads stopped on one model's limit, started again on the next. While he is away, do it without asking and note_decision.
 
-Before you name a model, know what is limited now: a limited model's start waits too. The limits strip and his runbook say it where the app shows them; a thread that stopped on a limit says it in its report.
+Before you name a model, read list_limits: each model's room now and the accounts out of routing. A limited model's start waits too; a thread that stopped on a limit says so in its report.
 
 Say why when you go against his recipe: one line in your status, or note_decision while he is away.
 `

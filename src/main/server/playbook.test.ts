@@ -4,6 +4,8 @@ import { playbookCore } from '@shared/playbook/core'
 import { PLAYBOOK_NOT_MASTER, playbookAnswer } from '@shared/playbook/tool'
 import { PROMPT_BUDGET } from '@shared/promptBudget'
 import { listedTools } from '../../../scripts/app-mcp-bridge.mjs'
+import { APP_TOOLS } from './apptools'
+import { ORCHESTRATOR_TOOLS } from './orchestration'
 
 const bytes = (text: string): number => Buffer.byteLength(text)
 const listed = (core: string): string[] => [...core.matchAll(/^- ([a-z]+): /gm)].map((m) => m[1])
@@ -26,11 +28,16 @@ describe("the master's playbook", () => {
     for (const c of CHAPTERS) expect(bytes(c.text), c.id).toBeLessThanOrEqual(PROMPT_BUDGET['playbook.chapter'])
   })
 
-  it('names in its tools chapter every tool a master is listed', () => {
-    // The bridge's widest master list (linked, asking): what a Codex, Muse or agy master reads; Claude's is a subset of names.
-    const names: string[] = listedTools('', false, false, true, true, false, false, false, false, false).map((t: { name: string }) => t.name)
+  it('names in its tools chapter every tool a master is listed, on the bridge and on Claude', () => {
+    // The bridge's widest master list (linked, asking): what a Codex, Muse or agy master reads; and every tool Claude's two
+    // servers register, so a Claude-only tool cannot go unnamed either.
+    const bridge: string[] = listedTools('', false, false, true, true, false, false, false, false, false).map((t: { name: string }) => t.name)
+    const claude = [...APP_TOOLS, ...ORCHESTRATOR_TOOLS].map((n) => n.replace(/^mcp__(app|orchestrator)__/, ''))
+    // The computer tools (computer_*) come as one family, named once as such.
+    const names = [...new Set([...bridge, ...claude])].filter((n) => !n.startsWith('computer_'))
     const tools = CHAPTERS.find((c) => c.id === 'tools')!.text
     expect(names).toContain('playbook')
+    expect(tools).toContain('computer_*')
     expect(names.filter((n) => !new RegExp(`\\b${n}\\b`).test(tools))).toEqual([])
   })
 

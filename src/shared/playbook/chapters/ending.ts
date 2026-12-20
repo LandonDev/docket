@@ -14,7 +14,9 @@ The workspace's own way comes first. Read its rules (the project's preamble, CLA
 - A web app with its own deploy: land, then the deploy its rules name; some deploys are his alone.
 - A project that pushes a branch by hand as its way: that is its rule, not a gap.
 
-Never by hand. A gate, merge or release run in your shell skips the queue and the review the steps hold. Masters ran the gate by hand 196 times and polled a deploy 342 times. batch_gate runs the gate and release now and reports by <batch-report>; deploy_watch reports how a box deploy you started ends. End your turn after each.
+Never by hand, and never by a thread. A gate, merge or release run in a shell skips the queue and the review the steps hold: do not run the gate or the release from here, or ask a thread to. Masters ran the gate by hand 196 times and polled a deploy 342 times. batch_gate runs the gate and release now and reports by <batch-report>; deploy_watch reports how a box deploy you started ends. End your turn after each.
+
+The landing checks. merge_branch reviews, typechecks and runs the repo's guards in the app's own checkout of the commit. So a thread builds and runs only the tests it touched; never tell threads to typecheck or run the whole suite: on 2026-12-19 every thread's typecheck at once overloaded the box.
 
 A batch that came from a job ends on the land step alone (playbook: work).
 

@@ -369,6 +369,13 @@ Read the file a task touches before changing that subject.
   still the pin; a chat pins itself at its first `app_start_thread` (`selfPin`); a master edits until
   a batch thread is live (`masterEditRefusal`); a sub-master lands only; `restart_elsewhere` (startAgain.ts); "New master from this…" carries rules,
   steps, notes and folder (masterSuccessor.ts); the end waits for a far host; `<batch-context>` (batchContext.ts). docs/agents/master-threads.md (`docs/agents/master-threads.md`)
+- **The master's playbook** — the core (`playbookCore`, src/shared/playbook/core.ts) is `MASTER_MECHANICS` and
+  `masterMechanicsFor` (orchestration.ts), read before the subagent block on Claude; the chapters (`CHAPTERS`,
+  `chaptersFor`, src/shared/playbook/chapters.ts and chapters/*.ts); the tool (`playbookAnswer`, `PLAYBOOK_TOOL_NAME`,
+  src/shared/playbook/tool.ts; `playbookFor`, orchestration.ts; `PLAYBOOK_SHAPE`, apptools.ts; the bridge's
+  `MASTER_TOOLS`, `app.playbook`); a batch report's chapter (`pointer`, `withPointer`, batch.ts); budgets
+  `playbook.core`, `playbook.chapter`, `claude.appTools.master`, `firstMessage.codex.master`; the measure
+  `scripts/measure-first-request.ts --master`. (`docs/agents/master-playbook.md`)
 - **Work editors** — what the document, sheet and deck kinds share: who hears a key (`data-editor-keys`,
   `MenuState.editing`), File → Print… and Export… as one `work:command` event a kind's Body answers
   (`useWorkCommands`), the Preview contract (`work/formats/preview.ts`, `previewProblems`), Print (`printOut.ts`), a file's

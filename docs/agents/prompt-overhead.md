@@ -324,7 +324,10 @@ an isolated copy: its CLI refused the copied sign-in ("selected workspace missin
 master's first message is the part the host writes, measured in process by promptBudget.test.ts
 (`firstMessage.codex.master`): 5,737 bytes before, 5,385 after. In process, the Claude master's system-prompt
 append went from 11,409 to 11,057 bytes, agy's from 6,113 to 5,761, and the `app` server's full master list (every
-tool loaded, `claude.appTools.master`) from 35,305 to 32,797 with the `playbook` tool in it.
+tool loaded, `claude.appTools.master`) from 35,305 to 32,797 with the `playbook` tool in it. After the review
+(steering by id, what `plan_threads` takes, the two lines of what he likes) the core grew by 242 bytes: the Claude
+append is 11,299, agy's 6,003, Codex's first message 5,627, all still under before; the live rows above are from
+before that change and were not run again.
 
 **Sizing an entry.** The index grew back to 39,998 of its 40,000 bytes by 2026-12-06 and was cut to about 29.6 KB by
 moving the Work entry's pillar detail into the pillars' own work-*.md files. An entry holds what a thread must

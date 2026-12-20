@@ -9,7 +9,7 @@ What starts now. Start together every thread that can start; the batches that we
 
 Plan first or build straight. A planning thread writes a plan file and its build starts from it (planPath, or the board's Start build). Plan first when the work spans code nobody has read, needs choices of his, or several threads must agree on one shape. Build straight from a plan he already has or a brief of a few lines. A screen gets a look before its build (playbook: show).
 
-Rounds. A round is a set of threads that can run at once. Plan every round now with plan_threads (each thread's round and what it waits for), and start a later round when the work it needs has landed. Name the plan again when work is added.
+Rounds. A round is a set of threads that can run at once. plan_threads takes each thread's title, type, minutes and what it waits for; say the rounds, models and computers to him in words. Start a later round when the work it needs has landed, and name the plan again when work is added.
 
 The brief. A thread reads only its brief, never this conversation: the goal, the files, the plan or report it builds on (planPath, seedThreadIds), what done means and how it lands. His standing rules reach every batch thread by themselves (batch_rules standing): never copy them into a brief. Seed with a digest rather than paste one.
 
