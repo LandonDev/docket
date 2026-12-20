@@ -63,6 +63,8 @@ export function reviewWords(review: PlanReview | undefined, bar: ReviewRule | nu
     if (review.recipe) return capital(review.recipe.replace(/[-_]+/g, " "));
     return barWords({ opus: review.opus ?? bar?.opus ?? 0, sol: review.sol ?? bar?.sol ?? 0, rounds: review.rounds ?? bar?.rounds ?? 1 });
   }
+  // The host resolves the batch's bar onto the thread (`ThreadView.review`): its numbers win over the window's read.
+  if (review?.mode === "rules" && review.opus !== undefined) return barWords({ opus: review.opus, sol: review.sol ?? 0, rounds: review.rounds ?? 1 });
   return barWords(bar);
 }
 

@@ -190,15 +190,16 @@ describe("the run plan card", () => {
     expect((screen.getByRole("button", { name: "Start" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("reads again on a push that names another rev, and not on one that names its own", async () => {
+  it("reads again on a push that names another seq or rev, and not on one that names its own", async () => {
     answering({ "runPlan.get": answerOf(smallPlan()) });
     draw();
     await settle();
     const reads = () => h.request.mock.calls.filter(([method]) => method === "runPlan.get").length;
-    act(() => h.push?.({ push: "run-plan", masterId: "m1", rev: 4, state: "proposed", toApprove: 3 }));
-    act(() => h.push?.({ push: "run-plan", masterId: "other", rev: 8, state: "proposed", toApprove: 3 }));
+    act(() => h.push?.({ push: "run-plan", masterId: "m1", rev: 4, seq: 4, state: "proposed", toApprove: 3 }));
+    act(() => h.push?.({ push: "run-plan", masterId: "other", rev: 8, seq: 8, state: "proposed", toApprove: 3 }));
     expect(reads()).toBe(1);
-    act(() => h.push?.({ push: "run-plan", masterId: "m1", rev: 5, state: "proposed", toApprove: 3 }));
+    // The host's own write (a start) moves the seq alone.
+    act(() => h.push?.({ push: "run-plan", masterId: "m1", rev: 4, seq: 5, state: "running", toApprove: 0 }));
     expect(reads()).toBe(2);
   });
 
@@ -238,7 +239,7 @@ describe("the run plan card", () => {
     });
     draw();
     await settle();
-    act(() => h.push?.({ push: "run-plan", masterId: "m1", rev: 6, state: "proposed", toApprove: 3 }));
+    act(() => h.push?.({ push: "run-plan", masterId: "m1", rev: 6, seq: 6, state: "proposed", toApprove: 3 }));
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Fold the run plan" }));
     fireEvent.click(screen.getByRole("button", { name: "Open the run plan" }));

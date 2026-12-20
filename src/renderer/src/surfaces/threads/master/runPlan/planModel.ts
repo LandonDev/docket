@@ -128,12 +128,19 @@ export function readAlone(plan: RunPlan, recipe: PlanRules["recipe"]): HostView 
     const role = roleOfStart(thread.threadType, thread.role);
     const run = thread.runs?.at(-1) ?? thread.starting;
     const state: HostThreadState = thread.dropped ? "dropped" : thread.runs?.length ? "running" : thread.starting ? "starting" : thread.held ? "held" : thread.approved ? "waiting" : "proposed";
-    return { id: thread.id, state, pick: thread.runs?.at(-1)?.pick ?? thread.pick ?? (role ? (recipe[role] ?? null) : null), ownPick: !!thread.pick, ...(run ? { sessionId: run.sessionId, host: run.host } : {}) };
+    return {
+      id: thread.id,
+      state,
+      pick: thread.runs?.at(-1)?.pick ?? thread.pick ?? (role ? (recipe[role] ?? null) : null),
+      ownPick: !!thread.pick,
+      review: thread.review ?? { mode: "rules" },
+      ...(run ? { sessionId: run.sessionId, host: run.host } : {}),
+    };
   });
   const waits = (roundId: string): number => plan.threads.filter((thread, at) => thread.round === roundId && threads[at]!.state === "proposed").length;
   const rounds = plan.rounds.map((round, at): HostRound => ({ id: round.id, state: round.releasedAt != null ? "released" : at > 0 && round.begins === "press" ? "press" : "held", holding: [], toApprove: waits(round.id) }));
   const begun = threads.some((thread) => thread.state !== "proposed" && thread.state !== "dropped");
-  return { state: begun ? "started" : "proposed", threads, rounds, toApprove: rounds.reduce((n, round) => n + round.toApprove, 0) };
+  return { state: begun ? "started" : "proposed", threads, rounds, toApprove: rounds.reduce((n, round) => n + round.toApprove, 0), held: threads.filter((thread) => thread.state === "held").length };
 }
 
 function threadRow(thread: PlanThread, host: HostThread | undefined, byId: ReadonlyMap<string, PlanThread>, facts: PlanFacts): ThreadRow {
@@ -148,9 +155,10 @@ function threadRow(thread: PlanThread, host: HostThread | undefined, byId: Reado
     kind: kindOf(thread),
     type: thread.threadType,
     model: host?.pick ?? null,
-    review: reviewWords(thread.review, facts.review),
+    review: reviewWords(host?.review ?? thread.review, facts.review),
     computer: facts.computerOf(thread.computer),
-    notes: [...(after ? [after] : []), ...(thread.thenBuild ? ["then its build"] : [])],
+    // A start the host could not make says so after the name; its reason is the name's tip (`held`).
+    notes: [...(after ? [after] : []), ...(thread.thenBuild ? ["then its build"] : []), ...(thread.held ? ["could not start"] : [])],
     minutes: thread.minutes ?? null,
     state: host?.state ?? "proposed",
     held: thread.held?.why ?? null,

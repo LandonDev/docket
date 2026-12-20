@@ -7,7 +7,7 @@ import { PLAN_MOVED, RUN_PLAN_GET, RUN_PLAN_RELEASE, RUN_PLAN_START, type PlanAn
 
 /**
  * One master's run plan from its host (plans/r7-run-plan.md "Your side"): `runPlan.get` on mount and on each new
- * session of the link, again on each `run-plan` push that names a rev other than the one held, and a press that
+ * session of the link, again on each `run-plan` push that names a seq or rev other than the one held, and a press that
  * names the rev he saw. A press the host refuses because the plan moved reads the plan again and says so; any
  * other refusal is said in the card, in the host's words. Nothing here decides what starts: the host does.
  */
@@ -50,12 +50,15 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
   const [read, setRead] = useState<PlanRead>("loading");
   const [pressing, setPressing] = useState<string | null>(null);
   const [refused, setRefused] = useState<Refusal | null>(null);
+  // The rev a press names (what he saw) and the seq a push is read against (every write, the host's own too).
   const rev = useRef<number | null>(null);
+  const seq = useRef<number | null>(null);
   const ask = useRef<() => Promise<void>>(() => Promise.resolve());
   const may = useMayPress(environmentId);
 
   const take = useCallback((next: PlanAnswer) => {
     rev.current = next.plan?.rev ?? null;
+    seq.current = next.plan?.seq ?? null;
     setAnswer({ plan: next.plan ?? null, view: next.view ?? null, warnings: next.warnings, finish: next.finish });
     setRead("ready");
   }, []);
@@ -63,6 +66,7 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
   useEffect(() => {
     let alive = true;
     rev.current = null;
+    seq.current = null;
     setAnswer(null);
     setRead("loading");
     setRefused(null);
@@ -85,7 +89,8 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
     const offOpen = link.onOpen(() => void get());
     const offPush = link.onPush((push) => {
       const moved = alive ? planPush(push, masterId) : null;
-      if (moved && moved.rev !== rev.current) void get();
+      // A start or a round let go moves the seq alone: the card reads again to show it.
+      if (moved && (moved.seq !== seq.current || moved.rev !== rev.current)) void get();
     });
     return () => {
       alive = false;
