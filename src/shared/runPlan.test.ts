@@ -604,8 +604,9 @@ describe('waysNotes', () => {
     expect(waysNotes({ ...fable, reasoning: 'medium' }, null, false, rules, bar)).toEqual(['Below your lowest effort (High).'])
     expect(waysNotes(fable, null, false, { mode: 'none' }, bar)).toEqual(['Your bar: Opus 9.'])
     expect(waysNotes(fable, null, false, { mode: 'own', opus: 7 }, bar)).toEqual(['Your bar: Opus 9.'])
-    // With no bar of his, no review is his way too.
+    // With no bar of his, no review is his way too; so it is on a kind his bar does not govern (a look, a plan, research).
     expect(waysNotes(fable, null, false, { mode: 'none' }, null)).toEqual([])
+    expect(waysNotes(fable, null, false, { mode: 'none' }, bar, false)).toEqual([])
   })
 
   it('reaches the view only for a row still to start', () => {

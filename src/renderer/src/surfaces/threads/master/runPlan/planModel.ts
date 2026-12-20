@@ -1,8 +1,8 @@
-import { roleOfStart, type RolePick } from "@server/shared/standingRules";
+import { pickLabel, roleOfStart, type RolePick } from "@server/shared/standingRules";
 import type { ThreadState } from "../../../../components/ui/status";
 import type { ThreadType } from "../../../../lib/tcserver/types";
 import type { HostRound, HostThread, HostThreadState, HostView, PlanAnswer, PlanRound, PlanRules, PlanThread, PlanWarning, RunPlan, StartScope } from "./planWire";
-import { KIND_ORDER, afterWords, count, inSentence, kindCount, reviewWords, roundWord, startsWords, type PlanKind } from "./planWords";
+import { KIND_ORDER, afterWords, count, inSentence, kindCount, kindWord, reviewWords, roundWord, startsWords, type PlanKind } from "./planWords";
 
 /**
  * The run plan as the card draws it (look A, "Table of rounds"): rounds as headed groups, each saying when it
@@ -55,6 +55,8 @@ export type ThreadRow = {
   sessionId: string | null;
   /** Where it differs from his ways (his recipe, the High floor, his review bar), in the host's words; empty when it runs his way. */
   ways: string[];
+  /** What the master changed since he approved it, each with the value he approved: "model was Fable 5.2 High". */
+  changed: string[];
 };
 
 export type GroupRow = {
@@ -90,7 +92,8 @@ export type RoundView = {
   tally: Tally | null;
   rows: PlanRow[];
   threads: number;
-  /** A started round's threads that wait for his press: what the master added or changed after Start. */
+  /** After his first Start, the round's threads that wait for his press (what the master added, or changed since he
+   *  approved it), listed one by one under the heading and out of the round's groups and counts. */
   waiting: ThreadRow[];
   /** His presses on a round not yet begun: begin it now, past its rule; hold it, or give it back to its rule. */
   release: Press | null;
@@ -123,6 +126,8 @@ export type PlanView = {
   note: string | null;
   /** What waits for him, in one plain line (the host's `waitLine`): the folded card says it, and his Needs you too. */
   waitLine: string | null;
+  /** The plan's "If a model is out, use …", as he approves it with Start: the model's words, or null when unset. */
+  ifLimited: RolePick | null;
 };
 
 const kindOf = (thread: PlanThread): PlanKind => (thread.master ? "master" : thread.threadType);
@@ -174,7 +179,38 @@ function threadRow(thread: PlanThread, host: HostThread | undefined, byId: Reado
     held: thread.held?.why ?? null,
     sessionId: host?.sessionId ?? null,
     ways: host?.notes ?? [],
+    changed: host?.state === "changed" ? changedWords(thread, facts) : [],
   };
+}
+
+/** What a master's change moved on a thread he approved, each with the value he approved, in words. */
+function changedWords(thread: PlanThread, facts: PlanFacts): string[] {
+  const mark = thread.changed;
+  if (!mark) return ["changed since your Start"];
+  const was = mark.was as Record<string, unknown>;
+  return mark.fields.map((field) => {
+    const old = was[field];
+    switch (field) {
+      case "pick":
+        return old ? `model was ${pickLabel(old as RolePick)}` : "model was the recipe's";
+      case "review":
+        return `review was ${inSentence(reviewWords((old ?? undefined) as PlanThread["review"], facts.review))}`;
+      case "computer":
+        return `computer was ${inSentence(facts.computerOf((old ?? undefined) as string | undefined).name)}`;
+      case "title":
+        return typeof old === "string" ? `was "${old}"` : "renamed";
+      case "threadType":
+        return typeof old === "string" ? `was a ${kindWord(old as PlanKind).toLowerCase()}` : "kind changed";
+      case "brief":
+        return "brief changed";
+      case "round":
+        return "moved from another round";
+      case "after":
+        return "what it waits for changed";
+      default:
+        return `${field} changed`;
+    }
+  });
 }
 
 /** Threads of one round that run the same way, in the order of kinds; a thread alone in its way stays a thread. */
@@ -203,7 +239,9 @@ function kindsOf(threads: readonly ThreadRow[]): string[] {
 /** The host's state of a thread that began, in the card's counts; one that has not begun is in none. */
 const HOST_COUNTS: Partial<Record<HostThreadState, LiveState>> = { starting: "working", queued: "working", running: "working", rest: "done", landed: "done" };
 
-function tallyOf(threads: readonly ThreadRow[], stateOf: PlanFacts["stateOf"]): Tally {
+function tallyOf(all: readonly ThreadRow[], stateOf: PlanFacts["stateOf"]): Tally {
+  // What waits for his press is no part of the round's counts until he starts it.
+  const threads = all.filter((thread) => !waitsForHim(thread));
   const tally: Tally = { needs: 0, failed: 0, working: 0, review: 0, done: 0, total: threads.length };
   for (const thread of threads) {
     const state = (thread.sessionId ? stateOf?.(thread.sessionId) : null) ?? HOST_COUNTS[thread.state];
@@ -240,10 +278,21 @@ export function liveOf(state: ThreadState): LiveState {
   }
 }
 
-/** The presses: Start for everything that waits and, while several rounds wait, the first of them alone; else the next round that waits on his word. */
-function pressesOf(host: HostView, rounds: readonly RoundView[]): Pick<PlanView, "press" | "roundOnly"> {
+/**
+ * The presses. Before his first Start: Start for everything and, while several rounds wait, the first of them alone.
+ * After it: Start for exactly the rows the card lists as waiting, named by what they are ("Start 1 added thread"); else
+ * the next round that waits on his word. A round on his word also has Start now in its heading's menu.
+ */
+function pressesOf(host: HostView, rounds: readonly RoundView[], planStarted: boolean): Pick<PlanView, "press" | "roundOnly"> {
   const indexOf = (id: string): number => rounds.find((round) => round.id === id)?.index ?? 0;
-  if (host.toApprove > 0) {
+  const waiting = rounds.flatMap((round) => round.waiting);
+  if (planStarted && waiting.length) {
+    const changed = waiting.filter((row) => row.state === "changed").length;
+    const added = waiting.length - changed;
+    const what = !changed ? count(added, "added thread", "added threads") : !added ? count(changed, "changed thread", "changed threads") : count(waiting.length, "thread", "threads");
+    return { press: { label: `Start ${what}`, call: { do: "start", scope: { items: waiting.map((row) => row.id) } } }, roundOnly: null };
+  }
+  if (!planStarted && host.toApprove > 0) {
     const held = host.rounds.filter((round) => round.toApprove > 0);
     const first = held[0];
     return {
@@ -258,7 +307,7 @@ function pressesOf(host: HostView, rounds: readonly RoundView[]): Pick<PlanView,
 }
 
 /** A thread that waits for his press: one he has not approved, or one the master changed since. */
-const waitsForHim = (row: ThreadRow): boolean => row.state === "proposed" || row.state === "changed";
+const waitsForHim = (row: Pick<ThreadRow, "state">): boolean => row.state === "proposed" || row.state === "changed";
 
 function roundView(round: PlanRound, index: number, rows: readonly ThreadRow[], host: HostRound | undefined, facts: PlanFacts, planStarted: boolean): RoundView {
   const started = host?.state === "released";
@@ -266,6 +315,9 @@ function roundView(round: PlanRound, index: number, rows: readonly ThreadRow[], 
   // A later round of a started plan is his to begin now or to hold; the first begins with Start, and one that waits on
   // his word already offers its Start in the foot.
   const his = planStarted && index > 0 && !started && rows.length > 0;
+  const waiting = planStarted ? rows.filter(waitsForHim) : [];
+  // Start now lets the round begin; it starts only what he approved, so a round with none of that offers no Start now.
+  const approvedWork = rows.some((row) => !waitsForHim(row) && row.state !== "dropped");
   return {
     id: round.id,
     index,
@@ -277,10 +329,10 @@ function roundView(round: PlanRound, index: number, rows: readonly ThreadRow[], 
     starts: paused ? "On hold" : startsWords(round.begins, index),
     started,
     tally: started ? tallyOf(rows, facts.stateOf) : null,
-    rows: rowsOf(round.id, rows),
+    rows: rowsOf(round.id, planStarted ? rows.filter((row) => !waitsForHim(row)) : rows),
     threads: rows.length,
-    waiting: started ? rows.filter(waitsForHim) : [],
-    release: his && (paused || round.begins !== "press") ? { label: "Start now", call: { do: "release", round: round.id } } : null,
+    waiting,
+    release: his && approvedWork ? { label: "Start now", call: { do: "release", round: round.id } } : null,
     hold: his && round.begins !== "press" ? (paused ? { label: "Follow its rule", call: { do: "hold", round: round.id, on: false } } : { label: "Hold", call: { do: "hold", round: round.id, on: true } }) : null,
   };
 }
@@ -313,18 +365,19 @@ export function planView(answer: PlanAnswer | null | undefined, facts: PlanFacts
   return {
     rev: plan.rev,
     facts: tally
-      ? [`${roundWord(startedRounds.length - 1)} of ${rounds.length}`, ...(host.waitLine ? [host.waitLine.title] : []), ...(answer.finish ? [answer.finish] : [])]
+      ? [`${roundWord(startedRounds.length - 1)} of ${rounds.length}`, ...(answer.finish ? [answer.finish] : [])]
       : [total, ...(rounds.length > 1 ? [count(rounds.length, "round", "rounds")] : []), ...(answer.finish ? [`done ${answer.finish}`] : [])],
     headed: rounds.length > 1,
     rounds,
     end: steps.map((name, i) => (i === 0 ? name : inSentence(name))),
     warnings: answer.warnings ?? [],
-    ...pressesOf(host, rounds),
+    ...pressesOf(host, rounds, planStarted),
     started: startedRounds.length > 0,
     tally,
     done: tally ? `${tally.done} of ${threads.length} done` : null,
     note: plan.note?.trim() || null,
     waitLine: host.waitLine?.title ?? null,
+    ifLimited: plan.ifLimited ?? null,
   };
 }
 

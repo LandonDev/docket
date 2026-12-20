@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ASTRA, FABLE, OPUS, answerOf, fixtureFacts, largePlan, liveStates, oneRoundPlan, openRoundPlan, planThread, smallPlan } from "./planFixture";
-import { GROUPED_OVER, liveOf, planView, shownRows, type PlanRow } from "./planModel";
+import { GROUPED_OVER, liveOf, planView, readAlone, shownRows, type PlanRow } from "./planModel";
 import { afterWords, inSentence, reviewInSentence, reviewWords, startsWords } from "./planWords";
 
 const view = (...args: Parameters<typeof planView>) => planView(...args)!;
@@ -148,16 +148,20 @@ describe("the press that is next", () => {
     const plan = largePlan(true);
     plan.threads.push(planThread("new", "r3", "One more page", "implementation"));
     const v = view(answerOf(plan), fixtureFacts());
-    expect(v.press?.call).toEqual({ do: "start", scope: "all" });
+    // Named by what it starts and scoped to the rows the card lists, never the whole plan.
+    expect(v.press).toEqual({ label: "Start 1 added thread", call: { do: "start", scope: { items: ["new"] } } });
     expect(v.roundOnly).toBeNull();
+    // The addition sits under its round's heading, one by one, out of the round's groups.
+    expect(v.rounds[2]!.waiting.map((row) => row.id)).toEqual(["new"]);
+    expect(names(v.rounds[2]!.rows)).not.toContain("One more page");
   });
 
   it("gives a later round of a started plan his Start now and Hold, Follow its rule once held, and none before Start", () => {
     expect(view(answerOf(largePlan()), fixtureFacts()).rounds.map((r) => [r.release, r.hold])).toEqual([[null, null], [null, null], [null, null]]);
     const plan = largePlan(true);
     const v = view(answerOf(plan), fixtureFacts({ stateOf: liveStates(plan) }));
-    // Round 2 begins on his word: its Start is the foot's. Round 3 follows its rule, so he may begin or hold it.
-    expect([v.rounds[1]!.release, v.rounds[1]!.hold]).toEqual([null, null]);
+    // Round 2 begins on his word: Start now in its menu too (the foot may be busy with an addition), and no Hold.
+    expect([v.rounds[1]!.release, v.rounds[1]!.hold]).toEqual([{ label: "Start now", call: { do: "release", round: "r2" } }, null]);
     expect(v.rounds[2]!.release).toEqual({ label: "Start now", call: { do: "release", round: "r3" } });
     expect(v.rounds[2]!.hold).toEqual({ label: "Hold", call: { do: "hold", round: "r3", on: true } });
     plan.rounds[2]!.holdAt = 4;
@@ -176,6 +180,32 @@ describe("the press that is next", () => {
     const host = view(answerOf(plan, { view: { state: "running", threads: [{ id: "late", state: "proposed", pick: OPUS, ownPick: true, review: { mode: "none" }, notes: ["Your recipe: Fable 5.2 High 1M."] }], rounds: [{ id: "r1", state: "released", holding: [], toApprove: 1 }], toApprove: 1, held: 0, waitLine: { title: "1 added thread waits for you", detail: "One more page" } } }), fixtureFacts());
     expect(host.waitLine).toBe("1 added thread waits for you");
     expect(host.rounds[0]!.waiting.find((row) => row.id === "late")!.ways).toEqual(["Your recipe: Fable 5.2 High 1M."]);
+  });
+
+  it("shows a thread the master changed after Start with the value he approved, and leaves a round of only new threads no Start now", () => {
+    const plan = largePlan(true);
+    const target = plan.threads.find((t) => t.round === "r3")!;
+    target.approved = { hash: "old", at: 2, by: "him" };
+    target.changed = { by: "master", at: 5, fields: ["pick", "brief"], was: { pick: FABLE } };
+    target.pick = OPUS;
+    const alone = readAlone(plan, fixtureFacts().recipe);
+    const hostView = { ...alone, threads: alone.threads.map((t) => (t.id === target.id ? { ...t, state: "changed" as const } : t)) };
+    const v = view(answerOf(plan, { view: hostView }), fixtureFacts());
+    const row = v.rounds[2]!.waiting.find((r) => r.id === target.id)!;
+    expect(row.changed).toEqual(["model was Fable 5.2 High 1M", "brief changed"]);
+    expect(v.press).toEqual({ label: "Start 1 changed thread", call: { do: "start", scope: { items: [target.id] } } });
+    // A round whose every thread waits for him has no approved work: Start now would start nothing.
+    const fresh = largePlan(true);
+    for (const t of fresh.threads) if (t.round === "r3") delete t.approved;
+    const all = readAlone(fresh, fixtureFacts().recipe);
+    expect(view(answerOf(fresh, { view: all }), fixtureFacts()).rounds[2]!.release).toBeNull();
+  });
+
+  it("carries the plan's fallback model to the card", () => {
+    const plan = largePlan();
+    expect(view(answerOf(plan), fixtureFacts()).ifLimited).toBeNull();
+    plan.ifLimited = OPUS;
+    expect(view(answerOf(plan), fixtureFacts()).ifLimited).toEqual(OPUS);
   });
 
   it("counts a started round's states and says where the plan stands", () => {

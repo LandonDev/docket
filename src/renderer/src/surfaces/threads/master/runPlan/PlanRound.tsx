@@ -57,13 +57,17 @@ export type RoundPresses = { press: (press: Press) => void; pressing: string | n
  */
 function Starts({ round, presses }: { round: RoundView; presses?: RoundPresses }) {
   const items = [round.release, round.hold].filter((p): p is Press => !!p);
+  const [open, setOpen] = useState(false);
   if (!presses || !items.length) return <span className="ms-auto shrink-0 text-muted-foreground">{round.starts}</span>;
+  const blocked = !!presses.held || !!presses.pressing;
   return (
     <span className="ms-auto shrink-0">
-      <DropdownMenu>
+      <DropdownMenu open={open} onOpenChange={(next) => setOpen(next && !blocked)}>
         <HeldTip held={presses.held}>
           <DropdownMenuTrigger
-            render={<Button variant="ghost" size="xs" disabled={!!presses.held || !!presses.pressing} aria-label={`${round.title}: ${round.starts}`} className="-me-1.5 gap-1 px-1.5 text-[13px] font-normal text-muted-foreground" />}
+            // aria-disabled, not disabled: a held trigger keeps its focus, so a keyboard reaches the tip that says why.
+            aria-disabled={blocked || undefined}
+            render={<Button variant="ghost" size="xs" aria-label={`${round.title}: ${round.starts}`} className="-me-1.5 gap-1 px-1.5 text-[13px] font-normal text-muted-foreground aria-disabled:opacity-50" />}
           >
             {round.starts}
             <ChevronDown aria-hidden className="size-3" />
@@ -116,10 +120,21 @@ const listsGroups = (round: RoundView): boolean => round.rows.some((row) => row.
 export function RoundRows({ round, headed, folds, presses }: { round: RoundView; headed: boolean; folds: Folds; presses?: RoundPresses }) {
   const began = useBeganHere(round.started);
   const aligned = listsGroups(round);
-  // A started round is its counts; what the master added to it since, or changed, waits for his press under them.
+  // What the master added or changed since his Start waits for his press: first, one by one, under its own quiet line.
+  // A started round is then its counts; one not begun lists the rest of its threads, grouped.
+  const waiting: ReactNode[] = round.waiting.length
+    ? [
+        <TableRow key="waits" data-plan-waiting-head className="hover:bg-transparent">
+          <TableCell colSpan={4} className="h-7 pt-2 pr-4 pb-0 pl-4 text-xs text-muted-foreground first:pl-4 last:pr-4">
+            Waits for your Start
+          </TableCell>
+        </TableRow>,
+        ...round.waiting.map((row) => <ThreadLine key={row.id} row={row} aligned={aligned} />),
+      ]
+    : [];
   const lines: ReactNode[] = round.started
-    ? round.waiting.map((row) => <ThreadLine key={row.id} row={row} />)
-    : round.rows.map((row) =>
+    ? waiting
+    : [...waiting, ...round.rows.map((row) =>
         row.is === "thread" ? (
           <ThreadLine key={row.key} row={row.thread} aligned={aligned} />
         ) : (
@@ -128,7 +143,7 @@ export function RoundRows({ round, headed, folds, presses }: { round: RoundView;
             {folds.open.has(row.key) ? row.group.threads.map((thread) => <ThreadLine key={thread.id} row={thread} inGroup />) : null}
           </Fragment>
         ),
-      );
+      )];
   return (
     <>
       {headed || round.started ? (
@@ -164,8 +179,14 @@ export function RoundList({ round, headed, folds, presses }: { round: RoundView;
           )}
         </div>
       ) : null}
+      {round.waiting.length ? (
+        <>
+          <p data-plan-waiting-head className="px-4 pt-1 text-xs text-muted-foreground">Waits for your Start</p>
+          {round.waiting.map((row) => <ThreadItem key={row.id} row={row} aligned={aligned} />)}
+        </>
+      ) : null}
       {round.started
-        ? round.waiting.map((row) => <ThreadItem key={row.id} row={row} />)
+        ? null
         : round.rows.map((row) =>
             row.is === "thread" ? (
               <ThreadItem key={row.key} row={row.thread} aligned={aligned} />
