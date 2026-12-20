@@ -60,7 +60,8 @@ export const PROMPT_BUDGET = {
    */
   // The master lists the same three deferred Resources tools (38,604 bytes with them, before note_asks).
   // And by 1 KiB when a project's ship steps gave batch_gate its `project` (docs/agents/master-threads.md): 39,951.
-  'claude.appTools.master': 39_936 + RESOURCES_TOOLS,
+  // And board_edit (R5), deferred: 42,615 with it.
+  'claude.appTools.master': 39_936 + RESOURCES_TOOLS + BOARD_TOOL,
   /**
    * The in-app browser's eight tools (browser/tools.ts) as the app server lists them on a computer with Docket's window:
    * deferred behind tool search until a thread uses them or runs a dev server, so a first request carries their names.
@@ -95,9 +96,9 @@ export const PROMPT_BUDGET = {
    * (docs/agents/run-plan.md); 37,622 and 46,316 after its words were cut. Raised by 1 KiB each on 2026-12-20 for
    * note_asks (docs/agents/asks-list.md), listed to a master and a chat that may pin alone: 38,364 and 47,058.
    */
-  'bridge.tools.master': 38_912 + RESOURCES_TOOLS,
+  'bridge.tools.master': 38_912 + RESOURCES_TOOLS + BOARD_TOOL,
   // And with N3's `host` too: 45,410.
-  'bridge.tools.master.macAndAddons': 47_616 + RESOURCES_TOOLS,
+  'bridge.tools.master.macAndAddons': 47_616 + RESOURCES_TOOLS + BOARD_TOOL,
   /**
    * agy's system-prompt append per thread (`_meta.antigravity.systemPrompt.append`, threads.ts systemPromptMechanics):
    * the notes, steer, away and computer mechanics and a master's block. Measured 2026-12-08.
