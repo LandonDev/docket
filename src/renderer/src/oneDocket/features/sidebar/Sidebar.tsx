@@ -340,7 +340,7 @@ function List({
     }
     const count = working.length + rest.length;
     if (!count && (!home || term)) continue;
-    // A paused or finished project stands with the live ones while a thread of it works or is the one he has open.
+    // A paused or finished project stands with the live ones while a thread of it works, is unread or is open.
     const band = term || working.length > 0 || rest.some(item => item.unread || holdsOpen(item)) ? "live" : filed?.get(name)?.band ?? "live";
     if (band === "paused") paused++;
     if (band === "finished" && !showFinished) {
