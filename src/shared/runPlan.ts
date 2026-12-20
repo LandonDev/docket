@@ -1,6 +1,7 @@
 import type { ThreadType } from './domain'
 import { pickLabel, type RolePick, type RuleRole } from './standingRules'
 import type { BatchStepSpec } from './contract-batch'
+import { parseForward } from './forward'
 
 /**
  * The run plan (docs/agents/run-plan.md): what a master means to start, kept by the master's host as one document
@@ -142,6 +143,26 @@ export interface PlanEnd {
  */
 /** How long a kept go is good for: a proposal later than this after it waits for his press as any other. */
 export const PLAN_GO_MS = 60 * 60_000
+
+/** A go his message carried counts only if that message reaches the master within this: a queued message older goes as a plain one. */
+export const GO_QUEUE_MS = 60_000
+
+/**
+ * Whether a message of his may carry a go (his answer 10), read strictly: its first words, as he typed them, are
+ * "just go", and nothing in it is someone else's words: no quoted line (`>`, as a draft the sister writes carries her
+ * words), no forwarded block. The host refuses a go on any other text; the window never asks for one.
+ */
+export function goWords(text: string): boolean {
+  if (!/^just\s+go(?=$|[\s.,!;:)—–-])/i.test(text.replace(/^\s+/, ''))) return false
+  if (text.split('\n').some((line) => /^\s*>/.test(line))) return false
+  return parseForward(text) === null && !/<forwarded-message[\s>]/i.test(text)
+}
+
+/** Whether a go still rides on his message as it lands on the master's record: within `GO_QUEUE_MS` of his send. */
+export const goRides = (sentAt: number, landedAt: number): boolean => landedAt - sentAt <= GO_QUEUE_MS
+
+/** What a go on other words hears: nothing is sent. */
+export const GO_WORDS_REFUSAL = 'refused: a go is his own message whose first words are "just go", with nothing quoted or forwarded in it'
 
 export interface PlanGo {
   at: number

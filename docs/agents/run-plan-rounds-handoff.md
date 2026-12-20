@@ -44,11 +44,16 @@ Walls (a refusal in code, each with a test):
 | A begun round cannot be held | `runPlan.test.ts` "his Hold…" |
 | The fallback model is used only when the approved one is out and the fallback is not | `runner.test.ts` "starts on his if a model is out pick…" |
 | The window sends a go only for a master, only for words that open the message, never with Also send to, a new pass, a pause or a compaction | `justGo.test.ts` |
+| Strict words (`goWords`): the host refuses `sendGo` unless the first words are "just go" with no quoted line and no forwarded block; a Tell draft that begins with "just go" (her words quoted under it) and one that quotes "just go" are both refused, nothing sent | `runPlan.test.ts` "goWords…"; `runPlan.server.test.ts` "writes a go only once…" |
+| A draft a tool wrote into his composer (`noteWrittenDraft`) never carries a go on its send, even one that opens with "just go" | `justGo.test.ts` "never sends a go for his Send of a draft a tool wrote…" |
+| A go on a message that sat in the queue over a minute does not ride: it lands plain and takes a kept go back | `runPlan.test.ts` "goRides" (pure); the server's `onHisText` reads it |
 
 Rules, not walls:
 
-- The window decides which of his words are "just go". The host trusts that his window chose to send the go. That is the
-  same trust any press from his window gets.
+- The window decides that a message was typed by him and not written into his composer by a tool. The host checks the
+  words (`goWords`) but cannot see who typed them. The draft mark holds only if whatever writes a draft calls
+  `noteWrittenDraft` as it writes: **the sister's "Tell the master" build must call it** (master: please tell that
+  build). Her drafts quote her words with `>`, so the host's quote rule refuses them even without the mark.
 - `planFirstRefusal` reads the plan store of the master's own host. A master with no run plan is not refused (P3).
 - `session.create {masterId}` from a shell is still the side door (P3).
 - Everything in P1's "Rules, not walls" stands: the database on disk on the box, the box's word on a relayed press,
