@@ -90,7 +90,7 @@ async function gitGrep(
     const { stdout } = await execFileP('git', args, {
       encoding: 'buffer',
       timeout: 10_000,
-      maxBuffer: 32 * 1024 * 1024,
+      maxBuffer: 64 * 1024 * 1024,
       ...(signal ? { signal } : {})
     })
     return parseGrep(stdout, root, query, options)
@@ -120,7 +120,7 @@ async function indexedFiles(root: string, options: ProjectSearchOptions): Promis
         ...tokens(options.include),
         ...tokens(options.exclude).map((s) => `:(exclude)${s}`)
       ],
-      { timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }
+      { timeout: 10_000, maxBuffer: 64 * 1024 * 1024 }
     )
     return [...new Set(stdout.split('\0').filter(Boolean))].sort()
   } catch {

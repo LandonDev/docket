@@ -124,7 +124,7 @@ async function bundle(root: string, before: string): Promise<Map<string, string>
           name: 'viewer-before',
           setup(build) {
             build.onLoad({ filter: /[/\\]lib[/\\]video[/\\](video\.worker|pacing|player|videoInput|messages)\.ts$/ }, ({ path }) => ({
-              contents: execFileSync('git', ['show', `${before}:${relative(root, path)}`], { cwd: root, encoding: 'utf8' }),
+              contents: execFileSync('git', ['show', `${before}:${relative(root, path)}`], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }),
               loader: 'ts'
             }))
           },

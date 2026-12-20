@@ -164,7 +164,7 @@ export async function inspectBranch(cwd: string, git: GitRunner = runGit): Promi
   const commonAbs = common ? (isAbsolute(common) ? common : resolve(cwd, common)) : gitDir
   const worktree = !!gitDir && !!commonAbs && !same(gitDir, commonAbs)
   // The main checkout is the common dir's parent (a `.git` dir), as `git worktree list` lists it first.
-  const list = (await tryGit(git, cwd, ['worktree', 'list', '--porcelain'])) ?? ''
+  const list = (await tryGit(git, cwd, ['worktree', 'list', '--porcelain'], { maxBuffer: 64 * 1024 * 1024 })) ?? ''
   const first = list.split('\n').find((l) => l.startsWith('worktree '))
   const mainCheckout = first ? first.slice('worktree '.length) : worktree ? dirname(commonAbs) : cwd
   const hasOrigin = (await tryGit(git, cwd, ['remote', 'get-url', 'origin'])) !== null
@@ -400,7 +400,7 @@ export class BlobLanding {
 /** Every checkout of the repo at `projectCwd`: path and branch (null when detached), the main one first. */
 async function checkoutsOf(git: GitRunner, projectCwd: string): Promise<{ dir: string; branch: string | null; head: string | null }[]> {
   const out: { dir: string; branch: string | null; head: string | null }[] = []
-  const list = (await tryGit(git, projectCwd, ['worktree', 'list', '--porcelain'])) ?? ''
+  const list = (await tryGit(git, projectCwd, ['worktree', 'list', '--porcelain'], { maxBuffer: 64 * 1024 * 1024 })) ?? ''
   let cur: { dir: string; branch: string | null; head: string | null } | null = null
   for (const line of list.split('\n')) {
     if (line.startsWith('worktree ')) {

@@ -324,7 +324,7 @@ async function startWatch(cwd: string, sessionId: string): Promise<void> {
   }
   try {
     const { stdout } = await execFileP('git', ['-C', root, 'ls-files'], {
-      maxBuffer: 32 * 1024 * 1024
+      maxBuffer: 64 * 1024 * 1024
     })
     let files = 0
     for (let i = 0; i < stdout.length; i++) if (stdout.charCodeAt(i) === 10) files++
@@ -372,7 +372,7 @@ async function startWatch(cwd: string, sessionId: string): Promise<void> {
   if (git) {
     try {
       const { stdout } = await execFileP('git', ['-C', root, 'status', '--porcelain'], {
-        maxBuffer: 4 * 1024 * 1024
+        maxBuffer: 64 * 1024 * 1024
       })
       for (const line of stdout.split('\n')) {
         if (!line) continue

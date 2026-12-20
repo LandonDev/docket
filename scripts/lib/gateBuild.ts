@@ -45,7 +45,7 @@ export function readBuildStamp(tree: string): BuildStamp {
 }
 
 export function treeHead(tree: string): { head: string; clean: boolean } {
-  const git = (...a: string[]): string => execFileSync('git', ['-C', tree, ...a], { encoding: 'utf8' }).trim()
+  const git = (...a: string[]): string => execFileSync('git', ['-C', tree, ...a], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim()
   return { head: git('rev-parse', 'HEAD'), clean: git('status', '--porcelain', '--untracked-files=no') === '' }
 }
 

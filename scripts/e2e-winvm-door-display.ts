@@ -56,7 +56,7 @@ const arg = (name: string, d: string): string => {
 const ROOT = resolve(import.meta.dirname, '..')
 const log = (m: string) => console.log(`[e2e-winvm-door-display ${new Date().toISOString().slice(11, 19)}] ${m}`)
 const sha256 = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex')
-const git = (...args: string[]) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' })
+const git = (...args: string[]) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
 
 /** The size the proof asks: the MacBook's screen at 200%, §29.9's own example. */
 const BIG = { width: 3456, height: 2234, scale: 200 }

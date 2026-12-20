@@ -412,7 +412,7 @@ export function htmlDirOf(dataDir: string, sessionId: string): string {
 
 const defaultGitDirty = (cwd: string): Promise<string[]> =>
   new Promise((resolve) => {
-    execFile('git', ['-C', cwd, 'status', '--porcelain'], { timeout: 15_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+    execFile('git', ['-C', cwd, 'status', '--porcelain'], { timeout: 15_000, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
       if (err) return resolve([])
       resolve(
         String(stdout)

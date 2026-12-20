@@ -515,6 +515,25 @@ describe('the typecheck hash skip', () => {
     expect(shouldSkipTypecheck({ full: false, hash: 'a', stored: undefined })).toBe(false)
   })
 
+  it('hashes a checkout whose index and status each exceed 1 MiB', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'tc-gate-'))
+    const git = (args: string[], input?: string): string =>
+      execFileSync('git', args, { cwd: repo, encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024 })
+    try {
+      git(['init', '-q'])
+      // Stage one empty blob under many names. Missing worktree files also give us a large status.
+      const blob = git(['hash-object', '-w', '--stdin'], '').trim()
+      const prefix = 'src/' + 'x'.repeat(180)
+      const entries = Array.from({ length: 6000 }, (_, i) => `100644 ${blob}\t${prefix}-${i}.ts\n`)
+      git(['update-index', '--index-info'], entries.join(''))
+      expect(Buffer.byteLength(git(['ls-files', '-s']))).toBeGreaterThan(1024 * 1024)
+      expect(Buffer.byteLength(git(['status', '--porcelain', '--untracked-files=all']))).toBeGreaterThan(1024 * 1024)
+      expect(typecheckHash(repo)).toMatch(/^[a-f0-9]{64}$/)
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
+  })
+
   it('changes with a committed, a modified, an untracked and a deleted .ts or .json file, and not with a .md', () => {
     const repo = mkdtempSync(join(tmpdir(), 'tc-gate-'))
     const git = (...args: string[]): string =>
@@ -893,7 +912,7 @@ describe('the guards row', () => {
   it('names files that exist, and every guard test the tree holds', () => {
     const root = join(__dirname, '..')
     for (const f of GUARD_TESTS) expect(existsSync(join(root, f)), f).toBe(true)
-    const tracked = execFileSync('git', ['ls-files', ':(glob)src/renderer/src/lib/*Guard.test.ts', ':(glob)src/renderer/src/lib/*Fence.test.ts', ':(glob)scripts/*guard*.test.ts', ':(glob)scripts/*Guard*.test.ts'], { cwd: root, encoding: 'utf8' })
+    const tracked = execFileSync('git', ['ls-files', ':(glob)src/renderer/src/lib/*Guard.test.ts', ':(glob)src/renderer/src/lib/*Fence.test.ts', ':(glob)scripts/*guard*.test.ts', ':(glob)scripts/*Guard*.test.ts'], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
       .split('\n')
       .filter(Boolean)
     expect(tracked.filter((f) => !(GUARD_TESTS as readonly string[]).includes(f))).toEqual([])
