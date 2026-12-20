@@ -77,6 +77,14 @@ ends `(playbook: trouble)`, a thread whose host dropped `(playbook: computers)`,
 create (`session.create { master: true }`) and runs it on its own copy of the host's vault (deleted after), with
 the hub's and phone's keys stripped. The numbers are in prompt-overhead.md "A master's first request".
 
+## Proof (2026-12-19)
+
+Real Fable 5.2 High 1M masters on isolated instances, three on today's tree and three on this one, the same ask,
+their started threads held in the queue (handoff: `.temp-code/reports/r7-playbook-core-handoff.md`). Every playbook
+master opened five or six chapters unprompted before its first plan. With a plan file in the ask both sides planned
+the same batch; with an open ask the playbook masters planned first and put a look round before each screen build
+(3 of 3), where today's did neither (planned first 1 of 3, looks 0 of 3).
+
 ## Tests
 
 src/main/server/playbook.test.ts (the list equals the table; a job's chapter only for a job; the core and each
