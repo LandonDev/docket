@@ -10,7 +10,7 @@ import { directIconImports } from './scripts/lib/iconImports'
 import { buildTcComputer } from './scripts/lib/tcComputerBuild'
 import { BUILD_HEAP_ENV, buildHeapHold } from './scripts/lib/buildHeap'
 import { buildAppshotHelper } from './scripts/lib/appshotBuild'
-import { buildHead, bundleMapText, onlyParts, partSources, partsAsked, writeCodeBase } from './scripts/lib/buildParts'
+import { buildHead, bundleMapText, moduleName, onlyParts, partSources, partsAsked, writeCodeBase } from './scripts/lib/buildParts'
 import { asciiOutput } from './scripts/lib/asciiOutput'
 import { badJsxTags } from './scripts/lib/badJsxTags'
 
@@ -86,7 +86,7 @@ export function bundleMap(path = resolve('out/bundle-map.json')): Plugin {
           continue
         }
         const modules: Record<string, number> = {}
-        for (const [id, m] of Object.entries(out.modules)) modules[id.replace(resolve('.') + '/', '')] = m.renderedLength
+        for (const [id, m] of Object.entries(out.modules)) modules[moduleName(id, resolve('.'))] = m.renderedLength
         chunks[file] = {
           type: 'chunk',
           entry: out.isEntry,
