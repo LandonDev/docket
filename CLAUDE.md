@@ -68,7 +68,7 @@ env -u ELECTRON_RUN_AS_NODE \
   `clockWords`; no prettier on the renderer; `ui:preview` for parts.
   [ui-standard.md](docs/agents/ui-standard.md)
 - **Appearance** — light or dark per workspace; no `dark:`, `.theme-light`, black or
-  white by name; dark is held (`lib/darkHeld.test.ts`).
+  white by name; dark is held.
   [appearance.md](docs/agents/appearance.md); phone:
   [appearance-phone.md](docs/agents/appearance-phone.md)
 - **Loading bones** — every skeleton is Skullet's (`Region`, `Loaded`, `Bones`),
@@ -87,7 +87,7 @@ env -u ELECTRON_RUN_AS_NODE \
   the host styles and checks. A part's words never become markup; a kit page reaches
   nothing. [pages.md](docs/agents/pages.md)
 - **Prompt overhead** — what a thread's first request carries, by part
-  (`script:measure-real-first-request`), and its budgets (src/shared/promptBudget.ts).
+  and its budgets.
   Every thread pays for a new tool, prompt line or index word on every request.
   [prompt-overhead.md](docs/agents/prompt-overhead.md)
 - **Muse Code** — provider `muse`, one `muse serve` per thread (drivers/muse.ts).
@@ -137,7 +137,7 @@ env -u ELECTRON_RUN_AS_NODE \
   line never starts a turn. [thread-notes.md](docs/agents/thread-notes.md)
 - [ETAs](docs/agents/etas.md), [jobs](docs/agents/etas-jobs.md),
   [briefs](docs/agents/etas-briefs.md), [forecast](docs/agents/etas-forecast.md) —
-  expected time and percent (src/main/server/eta/).
+  expected time and percent.
 - [Away](docs/agents/away-from-computer.md) — by host and workspace; decisions shown inline.
 - **Add-ons** — MCP servers every harness reaches through `app`, grants in aliax-core;
   he grants a server per job.
@@ -149,6 +149,8 @@ env -u ELECTRON_RUN_AS_NODE \
   confirmations. A one-time code is his and never in a record; screen proofs run at
   night under Away. No browser page is refused (§25.12).
   [computer-use.md](docs/agents/computer-use.md), [capture's aim](docs/agents/capture-aim-handoff.md)
+- **In-app browser** — a thread's pages beside it, on his desktop or the box.
+  [browser.md](docs/agents/browser.md)
 - **Live video** — the computer an agent drives as H.264 on the NSL1 wire: `video.*`,
   who may watch (`mayWatch`). [live-video.md](docs/agents/live-video.md)
 - **Load** — each computer's CPU and memory, Docket's part (`load.get`), each thread's things (`running.get`); host facts.

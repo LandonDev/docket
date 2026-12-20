@@ -129,6 +129,7 @@ Read the file a task touches before changing that subject.
   frozen): a look light changes is a token with a value per theme
   (index.css "Held in dark"). docs/agents/appearance.md (`docs/agents/appearance.md`);
   phone: appearance-phone.md (`docs/agents/appearance-phone.md`)
+  Dark held: lib/darkHeld.test.ts.
 - **Loading bones** — every skeleton is Skullet's, from a sample: `Region`,
   `Loaded`, `Bones` (components/bones.tsx); `lib/bonesGuard.test.ts` fails a
   bone by hand. docs/agents/loading-bones.md (`docs/agents/loading-bones.md`)
@@ -167,6 +168,7 @@ Read the file a task touches before changing that subject.
   per model by `bun run script:measure-first-request`; prompt byte budgets
   (src/shared/promptBudget.ts) and the thrash guard (`context_thrash`).
   docs/agents/prompt-overhead.md (`docs/agents/prompt-overhead.md`)
+  Measured by `script:measure-real-first-request`; budgets in src/shared/promptBudget.ts.
 - **Muse Code** — provider `muse`, one `muse serve` per thread over the Muse
   Session Protocol (src/main/server/drivers/muse.ts), config dirs per account
   and skills scope. docs/agents/muse-code.md (`docs/agents/muse-code.md`)
@@ -285,7 +287,7 @@ Read the file a task touches before changing that subject.
   posted in plain words as a thing happens), the reminders, host
   lines that never start a turn (src/main/server/threadNotes.ts,
   notesPrompts.ts). docs/agents/thread-notes.md (`docs/agents/thread-notes.md`)
-- ETAs (`docs/agents/etas.md`), jobs (`docs/agents/etas-jobs.md`), briefs (`docs/agents/etas-briefs.md`), forecast (`docs/agents/etas-forecast.md`) — src/main/server/eta/between.ts decides which builds still await review. See scripts/eta-report.ts.
+- ETAs (`docs/agents/etas.md`), jobs (`docs/agents/etas-jobs.md`), briefs (`docs/agents/etas-briefs.md`), forecast (`docs/agents/etas-forecast.md`) — src/main/server/eta/; between.ts decides which builds still await review. See scripts/eta-report.ts.
 - Away (`docs/agents/away-from-computer.md`) by host and workspace. The desktop shows
   decisions inline. A provider without `note_decision` keeps its report.
 - **Add-ons** — MCP servers every harness reaches through `app`, one copy
@@ -466,3 +468,5 @@ lib/threads/masterFacesPort.ts (`masterFacesPort`, `TO_THE_MASTER`), oneDocket/f
 `keepFace`), surfaces/threads/MasterView.tsx (`BoardFoot`), master/accountModel.ts (`logOf`, `gapAtRest`),
 master/AccountRows.tsx (`MasterSaid`), master/useTimeline.ts (`lacksLog`, `FILL_AGAIN_MS`), ChatOpts `hearer`,
 SplitShell `chatToggle={false}`.
+
+- **In-app browser** — src/main/server/browser/ (desktop engine, box/ pipe, tools.ts, hooks.ts), One Docket's oneDocket/features/browser/. (`docs/agents/browser.md`)
