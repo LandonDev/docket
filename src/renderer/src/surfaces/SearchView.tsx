@@ -8,7 +8,7 @@ import { searchFrame, useSearchCatalog } from "../lib/search/bridge";
 import { checkoutPairs, permitted, projectResults, type SearchLocation, type WorkResult } from "../lib/search/scope";
 import { useWorkResults } from "../lib/search/useWorkResults";
 import { modOrCtrl } from "../lib/keys";
-import { CircleCheck, File, Folder, MessageSquare, Search, StickyNote } from "../chrome/icons";
+import { CircleCheck, File, Folder, FolderLibrary, MessageSquare, Search, StickyNote } from "../chrome/icons";
 import {
   useCallback,
   useEffect,
@@ -929,7 +929,7 @@ export function leadToMatch(text: string, query: string): string {
  *  and a folder no workspace is by its own name. */
 function rowCopy(hit: Result, query: string, workspaceNameAt: (path: string) => string | null): RowCopy {
   if (hit.kind === "work") {
-    const Icon = hit.hit.kind === "mail" ? Mail : hit.hit.kind === "task" ? CircleCheck : hit.hit.kind === "project" ? Folder : File;
+    const Icon = hit.hit.kind === "mail" ? Mail : hit.hit.kind === "task" ? CircleCheck : hit.hit.kind === "project" ? Folder : hit.hit.kind === "made" ? FolderLibrary : File;
     return { icon: <Icon className="size-3.5" />, title: <MatchText text={hit.hit.title} query={query} />, meta: hit.workspace.name, mono: false };
   }
   if (hit.kind === "conversation") {

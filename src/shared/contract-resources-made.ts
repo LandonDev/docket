@@ -84,7 +84,7 @@ export const ResourceInput = z
   .strict()
 export const ResourceCall = z.discriminatedUnion('tool', [
   z.object({ tool: z.literal('resource_file'), args: ResourceInput }),
-  z.object({ tool: z.literal('resources_list'), args: z.object({ text: z.string().optional() }).strict() }),
+  z.object({ tool: z.literal('resources_list'), args: z.object({ text: z.string().max(MADE_TEXT_MAX).optional() }).strict() }),
   z.object({ tool: z.literal('resource_read'), args: z.object({ id }).strict() }),
   z.object({ tool: z.literal('pictures_edit'), args: z.object({ set: id, ops: PictureOps }).strict() })
 ])

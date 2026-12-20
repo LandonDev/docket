@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { open, rename } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ResourceAction, ResourceCall } from '@shared/contract-resources-made'
 import { noLooks, type ThreadLooks } from '@shared/looks'
 import type { SessionMeta } from '@shared/events'
@@ -19,6 +19,10 @@ import { entriesOf, packPage, unpackPage, PAGE_CSP } from './pageFile'
 import { file } from './file'
 import { maker, threadMap } from './filing'
 import { defaultResource, markCreated } from './defaults'
+import { resourceSearch } from './search'
+import { ftsQuery, wordsHold } from './words'
+import type { SearchAsk } from '../search/source'
+import type { WorkCtx } from '../modules'
 
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>()
@@ -677,3 +681,43 @@ for (const platform of ['darwin', 'win32'] as const) {
     }
   })
 }
+
+describe('find (R6)', () => {
+  const reach = (workspaces: { id: string; sector: string | null }[]) =>
+    ({ text: '', reach: { workspaces: workspaces.map((w) => ({ ...w, name: w.id })), chats: false, sessionId: null }, limit: 10, by: { kind: 'window' }, signal: new AbortController().signal }) as unknown as SearchAsk
+  const find = (text: string, workspaces = [{ id: WS, sector: 'purdue' }]) => resourceSearch.search({ ...reach(workspaces), text }, rig.ctx as unknown as WorkCtx)
+  it('files the words of a tool file, a page and a picture set, and finds them by a word inside', async () => {
+    await file(host.store, { house: house(), source: 'tool', by: maker(threads[1]), title: 'Notes', ext: '.md', bytes: Buffer.from('tangerine'), words: 'tangerine harbour' })
+    write(join(pages, 'child', 'p.html'), '<h1>Plan</h1><p>The marmalade budget</p><script>secret()</script>')
+    await host.page('child', 'p')
+    const { packPictures } = await import('./pageFile')
+    write(join(house().folder, 'Shots.tcpics'), Buffer.from(packPictures('Shots', 'child', [{ id: 'a', caption: 'Lobby', note: 'periwinkle wall', at: 1, data: png }]).bytes))
+    await host.watch.scan(house())
+    expect([...host.store.find('harb').keys()]).toHaveLength(1)
+    expect([...host.store.find('marmalade').keys()]).toEqual(['page:child:p'])
+    expect(host.store.find('secret').size).toBe(0)
+    expect(host.store.find('periwinkle').size).toBe(1)
+    expect((await host.list({ scope: { workspace: WS }, text: 'marmalade' })).rows.map((r) => r.id)).toEqual(['page:child:p'])
+    expect(await host.tool(threads[1], { tool: 'resources_list', args: { text: 'periwinkle' } } as ResourceCall)).toMatchObject([{ title: 'Shots' }])
+  })
+  it('answers resources.made in its own job and sector only', async () => {
+    await file(host.store, { house: house(), source: 'tool', by: maker(threads[1]), title: 'Brief', ext: '.md', bytes: Buffer.from('x'), words: 'quokka census' })
+    const hits = await find('quokka')
+    expect(hits).toMatchObject([{ kind: 'made', title: 'Brief', workspaceId: WS, open: { to: 'file' } }])
+    expect(hits[0].snippet).toContain('quokka')
+    expect(await find('quokka', [{ id: 'w2', sector: 'ref' }])).toEqual([])
+    expect(await find('quokka', [{ id: WS, sector: 'ref' }])).toEqual([])
+  })
+  it('never finds a private set or a trashed resource', async () => {
+    const saved = await file(host.store, { house: house(), source: 'tool', by: maker(threads[1]), title: 'Old', ext: '.md', bytes: Buffer.from('x'), words: 'wombat' })
+    expect(await find('wombat')).toHaveLength(1)
+    await host.change({ act: 'trash', id: saved.row.id })
+    expect(await find('wombat')).toEqual([])
+    expect(host.store.find('wombat').size).toBe(0)
+  })
+  it('reads a plan kept in place by its words at list time', async () => {
+    expect(wordsHold('qui bro', 'The Quick brown')).toBe(true)
+    expect(wordsHold('uick', 'The Quick brown')).toBe(false)
+    expect(ftsQuery('a "b" OR c*')).toBe('"a"* "b"* "or"* "c"*')
+  })
+})

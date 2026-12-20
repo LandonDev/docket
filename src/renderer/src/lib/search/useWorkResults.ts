@@ -10,10 +10,11 @@ import { connectingWords } from "../../work/shell/lifeosWords";
 import { asksNetwork, busy, rowsOf, withLifeosLine } from "../../work/search/model";
 import type { WorkResult } from "./scope";
 
-const kinds = ["task", "mail", "project", "file", "doc"];
+// `made`: what threads made (Resources), a kind of file as Files keeps it.
+const kinds = ["task", "mail", "project", "file", "doc", "made"];
 export function workKinds({ project, types }: ParsedQuery) {
   if (project) return [];
-  return kinds.filter((k) => !types || types.some((type) => type === k || (type === "file" && k === "doc")));
+  return kinds.filter((k) => !types || types.some((type) => type === k || (type === "file" && (k === "doc" || k === "made"))));
 }
 
 // A controller per scope keeps even the first render of a new query free

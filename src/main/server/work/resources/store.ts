@@ -5,6 +5,7 @@ import { refKey } from '@shared/work/files'
 import { MarkStore } from '../files/marks'
 import { ensureFilesTables } from '../files/tables'
 import { fenced, type Host, type House } from './house'
+import { ftsQuery } from './words'
 
 export function ensureResources(db: DatabaseSync) {
   db.exec(`
@@ -124,6 +125,17 @@ export class Store {
       this.db.exec('ROLLBACK TO save_resource; RELEASE save_resource')
       throw e
     }
+  }
+  /** Ids whose title or words hold every term, best first, with the words around the first hit. */
+  find(text: string, limit = 500): Map<string, string> {
+    const q = ftsQuery(text)
+    if (!q) return new Map()
+    const rows = this.db
+      .prepare(
+        "SELECT id, snippet(resource_words, 2, '', '', '…', 16) AS snip FROM resource_words WHERE resource_words MATCH ? ORDER BY bm25(resource_words, 0, 4, 1) LIMIT ?"
+      )
+      .all(q, limit)
+    return new Map(rows.map((r) => [String(r.id), String(r.snip ?? '')]))
   }
   visible(r: RecordOf) {
     if (r.trash) return false

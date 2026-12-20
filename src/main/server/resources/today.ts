@@ -104,11 +104,12 @@ function rootOf(s: MadeSession, byId: ReadonlyMap<string, MadeSession>): MadeSes
   return at
 }
 
-async function head(path: string): Promise<string> {
+/** A file's first `bytes`, never more, whatever its size. */
+export async function head(path: string, bytes = HEAD_BYTES): Promise<string> {
   const file = await openFile(path, 'r')
   try {
-    const buf = Buffer.alloc(HEAD_BYTES)
-    const { bytesRead } = await file.read(buf, 0, HEAD_BYTES, 0)
+    const buf = Buffer.alloc(bytes)
+    const { bytesRead } = await file.read(buf, 0, bytes, 0)
     return buf.subarray(0, bytesRead).toString('utf8')
   } finally {
     await file.close()
@@ -151,7 +152,7 @@ export function frontmatterThread(text: string): string | null {
 const isReport = (path: string): boolean => path.includes('/.temp-code/reports/') || path.includes('\\.temp-code\\reports\\')
 
 /** Run `fn` over `items`, `limit` at a time. */
-async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length)
   let next = 0
   await Promise.all(
@@ -336,11 +337,11 @@ export const newestFirst = (a: MadeRow, b: MadeRow): number => Number(!!b.pinned
 /** `<changedAt>|<id>` of the last row a page held. */
 export const cursorOf = (row: Pick<MadeRow, 'changedAt' | 'id' | 'pinned'>): string => `${row.pinned ? 'p' : ''}${row.changedAt}|${row.id}`
 
-/** Filter, count and page rows already newest first. */
-export function pageOf(rows: readonly MadeRow[], params: Omit<MadeListParams, 'scope'>): MadeList {
+/** Filter, count and page rows already newest first. `inside` says a row's own words hold the text. */
+export function pageOf(rows: readonly MadeRow[], params: Omit<MadeListParams, 'scope'>, inside?: (row: MadeRow) => boolean): MadeList {
   const text = params.text?.trim().toLowerCase()
   if (params.pinned !== undefined) rows = rows.filter((row) => !!row.pinned === params.pinned)
-  const named = text ? rows.filter((row) => row.title.toLowerCase().includes(text) || row.by.title.toLowerCase().includes(text)) : rows
+  const named = text ? rows.filter((row) => row.title.toLowerCase().includes(text) || row.by.title.toLowerCase().includes(text) || !!inside?.(row)) : rows
   const counts: MadeList['counts'] = {}
   for (const row of named) counts[row.kind] = (counts[row.kind] ?? 0) + 1
   const kinds = params.kind?.length ? new Set(params.kind) : null
