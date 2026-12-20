@@ -18,7 +18,7 @@ import { DraftStore } from './drafts'
 import { AimEngine } from './engine'
 import { AimPanel } from './panel'
 import { AimSession } from './session'
-import { livePicks, offered, targetList, withPick, type Front, type Pick, type TargetList } from './targets'
+import { livePicks, offered, targetList, withPick, type Front, type TargetPick, type TargetList } from './targets'
 import { KeyHold, type KeyState } from './triggers'
 
 const exec = promisify(execFile)
@@ -74,7 +74,7 @@ function sheetDark(): boolean {
 }
 
 interface AimFile {
-  picks: Record<string, Pick>
+  picks: Record<string, TargetPick>
 }
 
 const aimFilePath = (): string => join(app.getPath('userData'), 'aim.json')

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { LaunchMirrorSnapshot } from '@shared/launchMirror'
-import { livePicks, offered, PICK_DAYS, PICKS_MAX, targetList, threadsOf, withPick, workspaceOf, type Pick } from './targets'
+import { livePicks, offered, PICK_DAYS, PICKS_MAX, targetList, threadsOf, withPick, workspaceOf, type TargetPick } from './targets'
 
 const mirror: LaunchMirrorSnapshot = {
   environments: [{ id: 'box', name: 'The box', routes: [{ url: 'wss://box.example', kind: 'tunnel' }] }],
@@ -61,7 +61,7 @@ describe('capture targets from the launch mirror', () => {
   })
 
   it('keeps the newest picks and replaces one for the same source', () => {
-    let picks: Record<string, Pick> = {}
+    let picks: Record<string, TargetPick> = {}
     for (let i = 0; i < PICKS_MAX + 5; i += 1) picks = withPick(picks, `app-${i}`, { environmentId: 'box', sessionId: `s${i}`, at: i })
     expect(Object.keys(picks)).toHaveLength(PICKS_MAX)
     expect(picks['app-0']).toBeUndefined()
