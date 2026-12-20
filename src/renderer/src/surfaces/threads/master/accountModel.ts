@@ -407,16 +407,19 @@ export const STRETCH_GAP_MS = 30 * 60_000;
 const STRETCH_FOLDS = 2;
 
 /**
- * The stretches among what he has seen (newest first): runs of updates with nothing listed between them, each within
- * `STRETCH_GAP_MS` of the one after it, none archived. The newest of a run stands and the rest fold, so the log at
- * rest always shows what the master said last. A run folds only when it hides `STRETCH_FOLDS` or more. Each folded row maps to its
- * fold, keyed by the run's oldest row so the key holds as new updates join it; the run's first folded row carries
- * the count. Updates he has not seen never fold: they are what the rule and "N more" are for.
+ * The stretches among what he has seen (newest first): runs of the master's own words, its updates and what it said
+ * between them, with nothing else between them, each within `STRETCH_GAP_MS` of the one after it, none archived. The
+ * newest of a run stands and the rest fold, so the log at rest always shows what the master said last. A run folds
+ * only when it hides `STRETCH_FOLDS` or more. Each folded row maps to its fold, keyed by the run's oldest row so the
+ * key holds as new rows join it; the run's first folded row carries the count. What he has not seen never folds: it
+ * is what the rule and "N more" are for.
  */
 type Fold = { key: string; count: number; first: boolean };
 function stretchesOf(old: readonly Timed[], archived: (t: Timed) => boolean): Map<string, Fold> {
   const out = new Map<string, Fold>();
-  const foldable = (t: Timed): boolean => t.kind === "update" && !t.unseen && !archived(t);
+  // The master's own words: its updates and what it said between them. His messages, its questions, pages, needs and
+  // plans break a run: each is something he answers or opens.
+  const foldable = (t: Timed): boolean => (t.kind === "update" || (t.kind === "log" && t.line === "said")) && !t.unseen && !archived(t);
   let i = 0;
   while (i < old.length) {
     if (!foldable(old[i]!)) {

@@ -1206,8 +1206,8 @@ this section is drawn or read.
   pages held stop short of his seen mark and hold no update new to him (a
   long master), the log is laid out as at rest, the newest few in view and
   Load older updates at its foot (`gapAtRest`), never as a rule over one
-  fold. Classic keeps its split. A stretch of seen updates folds under its
-  newest, and the head's live line says what the master does between posts
+  fold. Classic keeps its split. A stretch of the master's seen words folds
+  under its newest, and the head's live line says what the master does between posts
   (master-threads.md, the board's head and Updates). A card that
   waited on him, a page, a need and a run plan are one line each on the
   thread lines' grid, the word in the name's column ("Asked you", "Made a

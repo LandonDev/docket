@@ -1851,12 +1851,14 @@ this is the short one.
   unseen the newest three he has seen stay in view; the rest behind
   Earlier updates with his messages (a press lands in the chat), and every
   thread's line in its place in time behind Show thread lines. On One Docket's
-  page (`foldStretches`; Classic shows every update) a stretch of seen
-  updates, each within 30 minutes of the next (`STRETCH_GAP_MS`,
-  `stretchesOf`), keeps its newest in view and folds the rest under one
-  line ("9 earlier", `stretchWords`). A fold hides two
+  page (`foldStretches`; Classic shows every update) a stretch of the
+  master's own seen words, its updates and what it said between them, each
+  within 30 minutes of the next (`STRETCH_GAP_MS`, `stretchesOf`), keeps its
+  newest in view and folds the rest under one line ("9 earlier",
+  `stretchWords`); his messages, its questions, pages, needs and plans end
+  a stretch. A fold hides two
   or more, opens in place, keeps its key as new posts join, and closes on
-  a new visit (`BoardView.stretches`). Unseen updates never fold. The
+  a new visit (`BoardView.stretches`). What he has not seen never folds. The
   mark is the host's (`FeedSeen`), one for the whole board (Updates, a
   row's new line, a new landing); the split holds still for a visit, and
   an update is seen once its own row has been readable on screen 1.5 s in

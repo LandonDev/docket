@@ -651,6 +651,15 @@ describe("a stretch of updates", () => {
     expect(rows(folding({ entries: [update(HEAD, "head"), note, ...ten().slice(0, 2)], seen: CAUGHT }))).toEqual(["head", "you", "seen Step 0", "seen Step 1"]);
   });
 
+  it("takes in what the master said between its updates, as a master that posts at every reply leaves them", () => {
+    // Each reply: what it said, then its update a minute later. Its question breaks the run: he answers it.
+    const replies = ten().flatMap((u, i) => [u, { kind: "said", at: u.at - 60_000, text: `Reply ${String(i)}`, seq: 100 - i } as TimelineEntry]);
+    const words = (list: AccountItem[]) => rows(list).map((r, i) => (list[i]!.kind === "log" ? `log ${(list[i] as { line: string }).line}` : r));
+    expect(words(folding({ entries: [update(HEAD, "head"), ...replies], seen: CAUGHT }))).toEqual(["head", "seen Step 0", "stretch 19"]);
+    const asked = { kind: "asked", at: HEAD - 2 * 60_000, text: "Which look?", requestId: "q1", seq: 200 } as TimelineEntry;
+    expect(words(folding({ entries: [update(HEAD, "head"), asked, ...replies.slice(0, 4)], seen: CAUGHT }))).toEqual(["head", "log asked", "seen Step 0", "stretch 3"]);
+  });
+
   it("folds two, never one", () => {
     expect(rows(folding({ entries: [update(HEAD, "head"), ...ten().slice(0, 2)], seen: CAUGHT }))).toEqual(["head", "seen Step 0", "seen Step 1"]);
     expect(rows(folding({ entries: [update(HEAD, "head"), ...ten().slice(0, 3)], seen: CAUGHT }))).toEqual(["head", "seen Step 0", "stretch 2"]);
