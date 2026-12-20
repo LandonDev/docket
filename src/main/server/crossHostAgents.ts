@@ -240,7 +240,7 @@ export interface RemoteLanding {
   masterId: string
   environmentId: string
   sessionId: string
-  phase: 'ask' | 'landed' | 'hold' | 'confirm'
+  phase: CrossHostLanding['phase']
   branch: string
   target: string
   subjects: string[]

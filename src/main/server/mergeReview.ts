@@ -1902,7 +1902,7 @@ ${bundle.diff}
     if (stop.aborted) return { kind: 'cancelled' }
     // A marked thread's landing pushes none of his: a project branch ahead of origin is his to push, so a landing
     // that would push (the merge's own, or a far batch thread's branch) waits for him.
-    if (isMarked && (run.push || this.deps.pushesFirst?.(session))) {
+    if (isMarked && (run.push || (!session.openedRepo && this.deps.pushesFirst?.(session)))) {
       try {
         const ahead = await this.git.unpushedOn(run.cwd, run.target)
         if (ahead) return { kind: 'refused', why: markedUnpushedWords(run.target, ahead).replace(/^refused: /, ''), gate: null, rebased }
@@ -1954,8 +1954,6 @@ ${bundle.diff}
     let held: string | null
     try {
       // A hold records the commit that was checked: the batch's end merges that one, never whatever the branch has become.
-      if (session.openedRepo && this.deps.pushesFirst?.(session))
-        throw new MergeRefusal('The batch owner on another host cannot verify this private checkout for a held merge.')
       held = (await this.deps.hold?.(session, { cwd: run.cwd, branch: run.branch, target: run.target, push: run.push, subjects: run.subjects ?? [], head: run.head }, stop)) ?? null
     } catch (err) {
       // The batch could not be asked (the master's host out of reach, the push refused): the review stands, the merge does not.

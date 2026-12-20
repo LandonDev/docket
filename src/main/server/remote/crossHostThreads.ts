@@ -1863,7 +1863,7 @@ export class CrossHostThreads {
   keepLanded(session: SessionMeta, landed: CrossHostLanded): void {
     if (!this.batchOwnerOf(session)) return
     // Where it landed is kept with the receipt, read now: the report and a read of it after a lost report agree.
-    const repo = this.withRepo({ sessionId: session.id }).repo
+    const repo = this.withRepo({ sessionId: session.id, branch: landed.branch }).repo
     this.deps.store.setSetting(`${LANDED_PREFIX}${session.id}`, JSON.stringify({ sha: landed.sha, branch: landed.branch, target: landed.target, subjects: landed.subjects, at: Date.now(), ...(repo ? { repo } : {}) }))
   }
 
@@ -2301,11 +2301,12 @@ export class CrossHostThreads {
     return request(method, params, { timeoutMs: CROSS_HOST_CALL_MS }) as Promise<T>
   }
 
-  private withRepo<P extends { sessionId?: string }>(params: P): P & { repo?: string } {
+  private withRepo<P extends { sessionId?: string; branch?: string }>(params: P): P & { repo?: string } {
     const meta = params.sessionId ? this.deps.registry.get(params.sessionId) : null
     const project = meta?.projectId ? this.deps.registry.listProjects().find((p) => p.id === meta.projectId) : null
     // A thread at a workspace's own folder has no project: its workspace still names the repository it lands in.
-    const workspaceId = project?.workspaceId ?? meta?.workspaceId
+    const selected = params.branch && meta?.openedRepos?.find(r => r.branch === params.branch)
+    const workspaceId = selected ? selected.workspaceId : project?.workspaceId ?? meta?.workspaceId
     const repo = workspaceId ? this.deps.registry.listWorkspaces?.().find((w) => w.id === workspaceId)?.githubRepo : null
     return repo ? { ...params, repo } : params
   }
@@ -2403,6 +2404,17 @@ export class CrossHostThreads {
     // A branch that IS the project branch has nothing to hold: pushing it to origin for the owner to merge later would
     // be the landing itself, done before the batch's word and whatever `push` says. It lands by its own push, and the owner hears it landed.
     if (landing.branch === landing.target) return null
+    if (session.openedRepo) {
+      // The owner cannot recheck a private checkout at its batch end.
+      // Older hosts reject this phase without recording anything.
+      const check: CrossHostLanding = {
+        from: this.deps.environmentId, sessionId: session.id, masterId: session.masterId!,
+        phase: 'check', branch: landing.branch, target: landing.target, subjects: []
+      }
+      const answer = await this.reportTo<CrossHostLandingResult>(owner, 'crossHost.landing', check)
+      if (answer?.hold !== false) throw new Error('This batch holds landings on another computer that cannot verify the private checkout.')
+      return null
+    }
     // A marked thread's landing is one checked commit (`head`): origin's branch takes that commit, and the owner is told which.
     await (this.deps.pushBranch ?? pushBranchToOrigin)(landing.cwd, landing.branch, landing.head)
     if (signal?.aborted) return null

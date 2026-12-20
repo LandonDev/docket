@@ -28,11 +28,10 @@ function checkouts(row: SessionMeta): SessionRepo[] {
 const own = 'Only your own computers can open a job repo.'
 const changed = 'The job, its repo link or the checkout changed. Check the link before continuing.'
 
-
 /** Only the presence of a link informs discovery. Opening and landing always ask the home. */
 export class JobRepos {
   private readonly linked = new Set<string>()
-  private readonly opening = new Set<string>()
+  private readonly opening = new Map<string, Promise<SessionRepo>>()
   constructor(private work: Work, private deps: WorkDeps, private homes: Pick<StandIns, 'repoLinks' | 'projectJob'>) {}
 
   /** Resolve a remote job first. Only its home may name a checkout to fetch.
@@ -235,7 +234,9 @@ export class JobRepos {
     const newest = this.deps.db.prepare(`SELECT max(created_at) AS at FROM sessions
       WHERE project_id = ? AND parent_id IS NULL AND (master_id IS NULL OR is_master = 1)
       AND moved_to IS NULL AND moving_from IS NULL`)
-    const ranked = roots.map(p => ({ p, at: Number(newest.get(p.id)?.at ?? 0), key: p.linkId || p.id }))
+    const ranked = roots.map(p => ({
+      p, at: Number(newest.get(p.id)?.at ?? 0), key: p.linkId ? `link:${p.linkId}` : `${this.deps.environmentId}:${p.id}`
+    }))
     return ranked.sort((a, b) => b.at - a.at || a.p.createdAt - b.p.createdAt || (a.key < b.key ? -1 : 1))[0].p.id
   }
 
@@ -246,7 +247,9 @@ export class JobRepos {
       const tree = await worktreeOf(repo.base, branch)
       if (!tree || realpathSync(tree) !== realpathSync(repo.cwd) || realpathSync(repo.cwd) === realpathSync(repo.base) ||
           await branchOf(repo.cwd) !== branch) throw new Error('This thread no longer has its private checkout on its own branch.')
-    } else if (await branchOf(repo.cwd) || !realpathSync(repo.cwd)) throw new Error(changed)
+    } else {
+      if (realpathSync(repo.cwd) === realpathSync(repo.base) || await branchOf(repo.cwd)) throw new Error(changed)
+    }
     const fallback = await defaultBranchOf(repo.base)
     const { job, links } = await this.grants(id)
     const code = this.deps.registry.listWorkspaces().find(w => w.id === repo.workspaceId)
@@ -259,59 +262,71 @@ export class JobRepos {
     const row = this.deps.registry.rowOf(session.id)
     const selected = session.openedRepo
     const saved = row && checkouts(row).find(r => r.linkId === selected?.linkId)
-    if (!saved || !selected || saved.mode !== 'write' || selected.workspaceId !== saved.workspaceId ||
+    const requested = checkouts(session).find(r => r.linkId === selected?.linkId)
+    if (!saved || !selected || saved.mode !== 'write' || requested?.branch !== saved.branch ||
+        selected.workspaceId !== saved.workspaceId ||
         selected.projectId !== saved.projectId || selected.cwd !== saved.cwd || selected.base !== saved.base ||
         selected.target !== saved.target || selected.sector !== saved.sector) throw new Error(changed)
     await this.verify(session.id, saved)
   }
 
   async open(id: string, asked: Asked, signal: AbortSignal): Promise<SessionRepo> {
-    if (!/^[\w-]+$/.test(id) || this.opening.has(id)) throw new Error('This thread cannot open another repo now.')
-    this.opening.add(id)
-    try {
-      const { registry, store, homeRoute } = this.deps
-      const { job, links } = await this.grants(id)
-      const workspaces = () => registry.listWorkspaces().filter(w => w.kind !== 'work')
-      const named = workspaces().find(w => w.id === asked.workspaceId)
-      const candidates = links.filter(l => named ? this.matches(l, named) : l.codeWorkspaceId === asked.workspaceId)
-      if (!candidates.length) throw new Error(notLinkedWords(named?.name ?? asked.workspaceId, job.name))
-      const link = candidates[0]
-      if (candidates.length !== 1 || !/^[\w-]+$/.test(link.id)) throw new Error(changed)
-      const row = registry.rowOf(id)!
-      const saved = checkouts(row).find(r => r.linkId === link.id)
-      const mode = asked.mode ?? 'write'
-      if (saved) {
-        if ((named && named.id !== saved.workspaceId) || (asked.projectId && asked.projectId !== saved.projectId)) throw new Error(changed)
-        await this.verify(id, saved)
-        if (saved.mode === mode) return saved
-        if (saved.mode === 'write') throw new Error('This repo already has a private write checkout.')
-      }
-      let code = named ?? workspaces().find(w => this.matches(link, w))
-      if (!code && !asked.projectId && link.codeLinkId && this.deps.fetchJobRepo &&
-          (homeRoute?.box ? homeRoute.ownedPeer?.(link.codeHost) : homeRoute?.link?.()?.id === link.codeHost)) {
-        const local = await this.deps.fetchJobRepo(link.codeHost, link.codeLinkId)
-        code = workspaces().find(w => w.id === local && this.matches(link, w))
-      }
-      if (!code) throw new Error(`No linked copy of ${link.codeName} is available on this computer.`)
-      if (!saved && checkouts(row).some(r => r.workspaceId === code.id)) throw new Error(changed)
-      const projectId = saved ? saved.projectId : asked.projectId ?? this.homeProject(code, row)
-      const { base, branch } = this.checkout(code, projectId)
-      const target = branch ?? await defaultBranchOf(base)
-      const assigned = linkBranch(id, link.id)
-      if (!target || target === assigned) throw new Error('The linked checkout has no separate project branch.')
-      signal.throwIfAborted()
-      const cwd = mode === 'read' ? await readWorktreeFor(base, `read-${id}-${link.id}`)
-        : await linkWorktreeFor(base, target, assigned.slice(3))
-      if (!cwd) throw new Error(`Could not create a private worktree for ${code.name} from ${target}.`)
-      const repo = { linkId: link.id, sector: job.sector!, workspaceId: code.id, projectId, target, base, cwd,
-        mode, branch: mode === 'read' ? null : assigned }
-      // Record the stricter policy before yielding, even after cancellation.
-      store.openJobRepo(id, repo)
-      await this.verify(id, repo)
-      signal.throwIfAborted()
-      return repo
-    } finally {
-      this.opening.delete(id)
+    if (!/^[\w-]+$/.test(id)) throw new Error(changed)
+    // Simultaneous calls must see the same first checkout. A failed call
+    // does not take the next request with it.
+    const next = () => this.openNow(id, asked, signal)
+    const pending = this.opening.get(id)
+    const opening = pending ? pending.then(next, next) : next()
+    this.opening.set(id, opening)
+    try { return await opening }
+    finally { if (this.opening.get(id) === opening) this.opening.delete(id) }
+  }
+
+  private async openNow(id: string, asked: Asked, signal: AbortSignal): Promise<SessionRepo> {
+    signal.throwIfAborted()
+    const { registry, store, homeRoute } = this.deps
+    const { job, links } = await this.grants(id)
+    const workspaces = () => registry.listWorkspaces().filter(w => w.kind !== 'work')
+    const named = workspaces().find(w => w.id === asked.workspaceId)
+    const candidates = links.filter(l => named ? this.matches(l, named) : l.codeWorkspaceId === asked.workspaceId)
+    if (!candidates.length) throw new Error(notLinkedWords(named?.name ?? asked.workspaceId, job.name))
+    const link = candidates[0]
+    if (candidates.length !== 1 || !/^[\w-]+$/.test(link.id)) throw new Error(changed)
+    const row = registry.rowOf(id)!
+    const saved = checkouts(row).find(r => r.linkId === link.id)
+    const mode = asked.mode ?? 'write'
+    if (saved) {
+      if ((named && named.id !== saved.workspaceId) || (asked.projectId && asked.projectId !== saved.projectId)) throw new Error(changed)
+      await this.verify(id, saved)
+      if (saved.mode === mode) return saved
+      if (saved.mode === 'write') throw new Error('This repo already has a private write checkout.')
     }
+    let code = named ?? workspaces().find(w => this.matches(link, w))
+    if (!code && !asked.projectId && link.codeLinkId && this.deps.fetchJobRepo &&
+        (homeRoute?.box ? homeRoute.ownedPeer?.(link.codeHost) : homeRoute?.link?.()?.id === link.codeHost)) {
+      const local = await this.deps.fetchJobRepo(link.codeHost, link.codeLinkId)
+      code = workspaces().find(w => w.id === local && this.matches(link, w))
+    }
+    if (!code) throw new Error(`No linked copy of ${link.codeName} is available on this computer.`)
+    if (!saved && checkouts(row).some(r => r.workspaceId === code.id)) throw new Error(changed)
+    const projectId = saved ? saved.projectId : asked.projectId ?? this.homeProject(code, row)
+    const { base, branch } = this.checkout(code, projectId)
+    const target = branch ?? await defaultBranchOf(base)
+    const assigned = linkBranch(id, link.id)
+    if (!target || target === assigned) throw new Error('The linked checkout has no separate project branch.')
+    signal.throwIfAborted()
+    // A fetch or project lookup can outlive the grant used to start it.
+    if (!(await this.grants(id)).links.some(l => l.id === link.id && this.matches(l, code))) throw new Error(changed)
+    signal.throwIfAborted()
+    const cwd = mode === 'read' ? await readWorktreeFor(base, `read-${id}-${link.id}`)
+      : await linkWorktreeFor(base, target, assigned.slice(3))
+    if (!cwd) throw new Error(`Could not create a private worktree for ${code.name} from ${target}.`)
+    const repo = { linkId: link.id, sector: job.sector!, workspaceId: code.id, projectId, target, base, cwd,
+      mode, branch: mode === 'read' ? null : assigned }
+    // Record the stricter policy before yielding, even after cancellation.
+    store.openJobRepo(id, repo)
+    await this.verify(id, repo)
+    signal.throwIfAborted()
+    return repo
   }
 }

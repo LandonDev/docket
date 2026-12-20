@@ -3433,6 +3433,18 @@ describe('a marked thread lands only while it may: its access and its link, read
     expect(runs).toHaveLength(1)
   })
 
+  it('keeps an existing repo-side landing separate from an opened checkout', async () => {
+    const { git, calls } = fakeGit()
+    const impl = reg.add({ status: 'running', cwd: '/wt', openedRepo: {
+      linkId: 'other', workspaceId: 'two', projectId: 'p2', sector: 'unify', cwd: '/side', base: '/other', target: 'release'
+    } })
+    impl.openedRepos = [{ ...impl.openedRepo!, mode: 'write', branch: `tc/link-${impl.id}-other` }]
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue: new GateQueue() })
+    expect(await reviews.mergeBranch(impl, { branch: impl.openedRepos[0].branch! })).toContain('repo ID')
+    expect(await reviews.mergeBranch(impl, {})).toContain('pushed to origin')
+    expect(calls).toEqual(['merge feature->master@/repo push'])
+  })
+
   it('uses the selected repo for review, concurrent calls, and the later override', async () => {
     reg.setReview(ON)
     const { reviews, impl, check, settings, calls } = twoRepos()

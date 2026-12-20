@@ -503,12 +503,35 @@ describe('Batches: land', () => {
     expect(w.pushes).toHaveLength(1)
   })
 
+  it('keeps a thread out of the archive when only its second checkout has commits to land', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'batch-shelf-'))
+    try {
+      const git = (...args: string[]) => execFileSync('git', ['-C', root, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args])
+      git('init', '-q', '-b', 'main')
+      git('commit', '--allow-empty', '-qm', 'base')
+      git('checkout', '-qb', 'side')
+      git('commit', '--allow-empty', '-qm', 'fix')
+      const batch = world().make()
+      const first = { linkId: 'a', workspaceId: 'a', projectId: null, sector: 'job', base: '/missing', cwd: '/missing', target: 'main' }
+      const thread = meta('a', { scope: 'work', openedRepo: first, openedRepos: [
+        { ...first, mode: 'read', branch: null },
+        { ...first, linkId: 'b', workspaceId: 'b', base: root, cwd: root, mode: 'write', branch: 'side' }
+      ] })
+      expect(await batch.branchState(thread)).toBe('ahead')
+      git('branch', '-f', 'main', 'side')
+      expect(await batch.branchState(thread)).toBe('landed')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
   it('all at once: merge_branch is held with the text, the branch recorded; as-they-finish holds nothing', () => {
     const w = world()
     const b = w.make()
     const a = w.sessions.get('a')!
     expect(b.hold(a, { cwd: '/repo', branch: 'feat-a', target: 'master', push: true, subjects: ['a: one'] })).toBeNull()
     b.setRules('m', { land: 'all-at-once' })
+    const probe = { masterId: 'm', environmentId: MACID, sessionId: 'x1', phase: 'check' as const, branch: 'private', target: 'master', subjects: [] }
+    expect(b.remoteLanding(probe)).toEqual({ hold: true })
+    expect(b.get('m').held).toEqual([])
     const text = b.hold(a, { cwd: '/repo', branch: 'feat-a', target: 'master', push: true, subjects: ['a: one'] })
     expect(text).toBe('HELD: the batch lands all at once; the master will merge feat-a when every thread is done. Your work is recorded; you are done with it.')
     const state = b.get('m')
