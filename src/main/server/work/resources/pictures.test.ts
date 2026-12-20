@@ -234,7 +234,7 @@ it('holds a set to 100 MB, counted before it is packed', () => {
 })
 
 linux('adds newly pinned looks to a looks set without undoing his edits', async () => {
-  const look = (id: string, at: number) => ({ id, title: 'Look ' + id, round: 1, at, picture: write(join(rig.base, 'attachments', 'child', 'looks', id + '.png'), png(at, 1)) })
+  const look = (id: string, at: number) => ({ id, title: 'Look ' + id, note: '', round: 1, at, picture: write(join(rig.base, 'attachments', 'child', 'looks', id + '.png'), png(at, 1)) })
   looks.looks.push(look('a', 100))
   await host.looks('child', undefined, true)
   const id = 'looks:child'
