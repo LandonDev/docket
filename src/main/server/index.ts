@@ -5469,6 +5469,7 @@ export async function startServer(
     let offReviewPins: (() => void) | undefined
     let offReviews: (() => void) | undefined
     let offAsks: (() => void) | undefined
+    let offBoards: (() => void) | undefined
     // Away from computer: every change of the state or the tally, to every client.
     const offAway = away.onChange((snapshot) => sendFrame({ push: 'away', ...snapshot }))
     const offAppearance = appearanceBook.onChange((appearance) => sendFrame({ push: 'appearance', appearance }))
@@ -6528,6 +6529,25 @@ export async function startServer(
             }
             const home = await resourceHost()
             const result = req.method === 'resources.made.list' ? await home.list(req.params) : await home.change(req.params)
+            sendFrame({ id: req.id, ok: true, result })
+            break
+          }
+          case 'resources.board.open':
+          case 'resources.board.edit':
+          case 'resources.board.undo':
+          case 'resources.board.make': {
+            if (needClearRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null })) {
+              throw new Error('Only your window can open or change Resources.')
+            }
+            const home = await resourceHost()
+            // Every window that opened a board hears each change to any board it may open, from him or a thread.
+            offBoards ??= home.boards.onChange((p) => emitPush(p))
+            const answer =
+              req.method === 'resources.board.make' ? await home.makeBoard(req.params.scope, req.params.title)
+              : req.method === 'resources.board.open' ? await home.boards.open(req.params.id)
+              : req.method === 'resources.board.edit' ? await home.boards.edit(req.params.id, '', req.params.ops)
+              : await home.boards.undo(req.params.id, '')
+            const { before: _before, ...result } = answer as typeof answer & { before?: number }
             sendFrame({ id: req.id, ok: true, result })
             break
           }
@@ -8445,6 +8465,7 @@ export async function startServer(
       offReviewPins?.()
       offReviews?.()
       offAsks?.()
+      offBoards?.()
       unsubscribeAccounts?.()
       offMacBridge?.()
       if (localSink) localSinks.delete(localSink)

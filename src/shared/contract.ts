@@ -45,6 +45,7 @@ import { HostDevicesRequestSchemas } from './contract-hostdevices'
 import { ResourcesRequestSchemas } from './contract-resources'
 import { SisterRequestSchemas } from './contract-sister'
 import { ResourcesMadeRequestSchemas } from './contract-resources-made'
+import { BoardRequestSchemas, type BoardPush } from './contract-board'
 import { PortsRequestSchemas } from './contract-ports'
 import { WipRequestSchemas } from './contract-wip'
 import { DevServerRequestSchemas } from './contract-devservers'
@@ -343,6 +344,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...SisterRequestSchemas,
   // What threads made for him (contract-resources-made.ts): the Resources tab's list.
   ...ResourcesMadeRequestSchemas,
+  ...BoardRequestSchemas,
   ...PortsRequestSchemas,
   // Work in progress kept on the box (contract-wip.ts): a host's batch threads, at each settle.
   ...WipRequestSchemas,
@@ -1978,6 +1980,7 @@ export type ServerPush =
   | ReviewPinsPush
   | ReviewsPush
   | AskListPush
+  | BoardPush
   // A slow socket dropped background pushes; resume lists and mounted logs.
   | { push: 'resync' }
   // First frame on every socket: which environment answered, the contract

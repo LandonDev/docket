@@ -148,7 +148,9 @@ describe('METHOD_CAPABILITY', () => {
         'work.reveal',
         // What a Work thread left him: a read, held to approve so a read-only pairing (/ui, a reader key) never sees
         // what his threads hold or did. The tracker's work.projects.overview is the same, and counts as its pillar's.
-        'work.threads.record'
+        'work.threads.record',
+        // What threads made for him, and his boards: only his window opens or changes them (server/needClear.ts)
+        'resources.made.change', 'resources.board.open', 'resources.board.edit', 'resources.board.undo', 'resources.board.make'
       ].sort()
     )
   })

@@ -8,6 +8,8 @@
  */
 // Three deferred Resources schemas, measured as part of each tools/list.
 const RESOURCES_TOOLS = 1024
+// board_edit's deferred schema (R5), measured 2,971 on 2026-12-19: its ops are spelled out so a thread writes them right the first time.
+const BOARD_TOOL = 4096
 export const PROMPT_BUDGET = {
   /** A 140-tool workspace grant, deferred names on Claude and the two bridge tools. */
   'grant.claudeNames': 6_144,
@@ -17,6 +19,7 @@ export const PROMPT_BUDGET = {
    *  headings alone (work/oneKind.ts `repoInstructions`). No new standing text (docs/agents/workspace-links.md). */
   'oneKind.standing': 256,
   'resources.tools': 1536,
+  'board.tool': BOARD_TOOL,
   /** The claude system-prompt append per thread type (orchestration.ts, mechanicsFor and the type's words). */
   'claude.chat': 9_216,
   'claude.planning': 10_240,
@@ -36,7 +39,7 @@ export const PROMPT_BUDGET = {
    * Raised by 512 on 2026-12-19 for note_asks (the ask list's tool), measured 22,563: the list holds its words, but
    * a build thread's request carries its name alone (it is deferred, and `claude.appTools.loaded` stays 4,419).
    */
-  'claude.appTools': 23_040 + RESOURCES_TOOLS,
+  'claude.appTools': 23_040 + RESOURCES_TOOLS + BOARD_TOOL,
   /**
    * The part of that list a request carries whole: the tools not marked for tool search (addons/exposure.ts
    * `deferredTool`). A thread that builds, plans or researches finds app_start_thread, html_preview, html_render and

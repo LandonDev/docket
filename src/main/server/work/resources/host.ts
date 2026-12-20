@@ -11,7 +11,10 @@ import { FilingHost, threadMap } from './filing'
 import { fileRef, isIn, Store, type RecordOf } from './store'
 import { fenced, houseOf, leaf, short, type Host, type House } from './house'
 import { FolderWatch } from './watch'
-import { resourceTool, type ToolInputs } from './tools'
+import { resourceTool, toolHouse, type ToolInputs } from './tools'
+import { Boards } from './boards'
+import { boardText } from '@shared/board'
+import { maker } from './filing'
 import { previewWords, readBytes } from './file'
 import { archiveJob } from './archiveJobs'
 import { textThumbs } from './thumbs'
@@ -19,15 +22,58 @@ import { textThumbs } from './thumbs'
 export type HostInputs = ToolInputs & { today(scope: MadeScope): Promise<MadeRow[]>; work(): Promise<WorkCtx> }
 export class ResourceHost extends FilingHost {
   readonly watch: FolderWatch
+  readonly boards: Boards
   constructor(
     ctx: Host,
     readonly deps: HostInputs
   ) {
     super(new Store(ctx), deps)
     this.watch = new FolderWatch(this.store)
+    this.boards = new Boards(this.store)
   }
   tool(s: SessionMeta, call: ResourceCall) {
+    if (call.tool === 'board_edit') return this.boardTool(s, call.args)
     return resourceTool(this.store, this.watch, this.deps, s, call)
+  }
+  /** `board_edit`: a board of the thread's own house. The answer carries the board as words when someone else changed it since `rev`. */
+  private async boardTool(s: SessionMeta, a: Extract<ResourceCall, { tool: 'board_edit' }>['args']) {
+    const h = toolHouse(this.store, this.deps, s)
+    let id = a.board
+    if (!id) {
+      if (!a.title?.trim()) throw new Error('Pass board, or title to make a new board.')
+      id = (await this.boards.make(h, a.title, maker(s))).row.id
+    }
+    const r = this.store.get(id)
+    if (!r || r.house.key !== h.key) throw new Error('No such board in this house.')
+    if (a.undo && a.ops) throw new Error('Pass ops or undo, not both.')
+    const done = a.undo
+      ? await this.boards.undo(id, s.id)
+      : a.ops
+        ? await this.boards.edit(id, s.id, a.ops)
+        : { ...(await this.boards.open(id)), before: -1 }
+    const all = threadMap(this.deps)
+    const who = (by: string) => (!by ? 'The owner' : by === s.id ? 'You' : (all.get(by)?.title ?? 'A thread'))
+    return {
+      id,
+      rev: done.board.rev,
+      ...(done.ids.length ? { ids: done.ids } : {}),
+      ...(done.refused.length ? { refused: done.refused } : {}),
+      ...(a.rev !== done.before ? { board: boardText(done.board, who) } : {})
+    }
+  }
+  /** New board from his window, in the scope's own Resources folder. */
+  async makeBoard(scope: MadeScope, title: string) {
+    const all = threadMap(this.deps)
+    const blank = { id: '', title: '', provider: '', model: '', reasoning: null, planPath: null, parentId: null, masterId: null, isMaster: false }
+    const thread =
+      'master' in scope
+        ? all.get(scope.master)
+        : 'project' in scope
+          ? { ...blank, projectId: scope.project, workspaceId: null }
+          : { ...blank, projectId: null, workspaceId: scope.workspace }
+    if (!thread || ('master' in scope && !thread.isMaster)) throw new Error('No such master.')
+    const house = houseOf(this.store.ctx, thread, all)
+    return { id: (await this.boards.make(house, title)).row.id }
   }
   houses(scope: MadeScope) {
     const all = threadMap(this.deps)
