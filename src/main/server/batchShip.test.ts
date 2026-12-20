@@ -120,6 +120,20 @@ describe("a project's ship steps: the master's own project", () => {
     for (const file of ['TITLE-RAN', 'ROW-RAN', 'BRANCH-RAN']) expect(existsSync(join(p1, file)) || existsSync(join(p1, 'app', file)) || existsSync(join('/', file))).toBe(false)
   })
 
+  it("a step he runs on each landing takes his command too, not the row's", async () => {
+    const p1 = repo('own')
+    const ship: ProjectShip = { id: 'wp1', name: 'Docket', order: 1, steps: [{ ...shell('dev', 'echo deployed'), when: 'each-landing' }] }
+    const w = world([meta('a', { masterId: 'm', status: 'running' })], { p1 }, { p1: ship })
+    w.settings.set('batch:m', JSON.stringify({ masterId: 'm', steps: [], rules: { land: 'as-they-finish', then: 'notify', steps: [{ ...shell('dev', 'touch ROW-RAN'), when: 'each-landing' }] } }))
+    const b = w.make()
+    b.landed(w.landed('a'))
+    await new Promise<void>((r) => {
+      const t = setInterval(() => w.shells.length && b.get('m').steps.find((s) => s.id === 'dev')?.status === 'passed' && (clearInterval(t), r()), 5)
+    })
+    expect(w.shells).toEqual([{ run: 'echo deployed', cwd: p1 }])
+    expect(existsSync(join(p1, 'ROW-RAN'))).toBe(false)
+  })
+
   it('refuses a folder a link inside the checkout leads out of, and starts nothing', async () => {
     const p1 = repo('own')
     const outside = repo('outside')
