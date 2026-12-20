@@ -27,6 +27,12 @@ export interface Picture {
   readonly caption?: string
 }
 
+/** One series of a chart: its name, and a tone when the series itself means good, his, or bad. */
+export interface Series {
+  readonly name: string
+  readonly tone?: Tone
+}
+
 export interface Bar {
   readonly name: string
   readonly values: readonly number[]
@@ -41,7 +47,7 @@ export type Part = { readonly id: string } & (
   | { readonly kind: 'facts'; readonly facts: readonly (readonly [string, string])[] }
   | { readonly kind: 'scores'; readonly scores: ReadonlyArray<{ readonly value: string; readonly label: string; readonly note?: string; readonly tone?: Tone }> }
   | { readonly kind: 'callout'; readonly callout: string; readonly text?: string; readonly tone: Tone }
-  | { readonly kind: 'bars'; readonly rows: readonly Bar[]; readonly series: readonly string[]; readonly unit?: string; readonly caption?: string }
+  | { readonly kind: 'bars'; readonly rows: readonly Bar[]; readonly series: readonly Series[]; readonly share?: boolean; readonly unit?: string; readonly caption?: string }
 )
 
 export type PartKind = Part['kind']
@@ -235,15 +241,24 @@ function readChart(chart: unknown, at: string): Bare<Part> {
   if (!isObject(chart)) throw new PartError(`${at} must be {kind: "bars", rows}, e.g. ${example}`)
   const kind = chart.kind === undefined ? 'bars' : chart.kind
   if (kind !== 'bars') throw new PartError(`${at}: kind ${quiet ? 'named' : `"${String(kind)}"`} comes in a later kit; "bars" is drawn now, e.g. ${example}`)
-  const series = chart.series === undefined ? [] : chart.series
-  if (!Array.isArray(series) || series.length > 4 || series.some((s) => typeof s !== 'string'))
-    throw new PartError(`${at}: series must be up to four names of the numbers in each row, e.g. "series": ["Work", "Waiting"]`)
+  const named = chart.series === undefined ? [] : chart.series
+  const seriesExample = '"series": ["Solved", {"name": "Failed", "tone": "bad"}]'
+  if (!Array.isArray(named) || named.length > 4)
+    throw new PartError(`${at}: series must be up to four names of the numbers in each row, each a name or {name, tone?}, e.g. ${seriesExample}`)
+  const series = named.map((one, i): Series => {
+    if (typeof one === 'string' && one.trim()) return { name: one }
+    if (isObject(one) && typeof one.name === 'string' && one.name.trim()) return { name: one.name, tone: tone(one.tone, `${at}: series ${i + 1}'s tone`) }
+    throw new PartError(`${at}: series ${i + 1} must be a name or {name, tone?}, e.g. ${seriesExample}; got ${shown(one)}`)
+  })
+  if (chart.share !== undefined && typeof chart.share !== 'boolean') throw new PartError(`${at}: share must be true or false; got ${shown(chart.share)}`)
+  if (chart.share === true && series.length < 2) throw new PartError(`${at}: share draws each row as its split of 100%, so it needs two or more series, e.g. ${seriesExample}`)
   const width = Math.max(1, series.length)
   const rows = chart.rows
   if (!Array.isArray(rows) || rows.length === 0 || rows.length > 60) throw new PartError(`${at}: rows must be a list of 1 to 60 [name, number], e.g. ${example}`)
   return {
     kind: 'bars',
-    series: series as string[],
+    series,
+    ...(chart.share === true ? { share: true } : {}),
     unit: optionalWords(chart.unit, `${at}: unit`, '"min"'),
     caption: optionalWords(chart.caption, `${at}: caption`, '"Hours for one chapter."'),
     rows: rows.map((row, r) => {
@@ -252,7 +267,7 @@ function readChart(chart: unknown, at: string): Bare<Part> {
       const toneOf = isObject(row) ? row.tone : undefined
       const values = rest.filter((v) => typeof v === 'number')
       if (values.length !== width || values.some((v) => !Number.isFinite(v) || v < 0))
-        throw new PartError(`${where} must be [name, ${series.length > 1 ? series.map((s) => `${s} number`).join(', ') : 'number'}] with numbers 0 or more; got ${shown(row)}`)
+        throw new PartError(`${where} must be [name, ${series.length > 1 ? series.map((s) => `${s.name} number`).join(', ') : 'number'}] with numbers 0 or more; got ${shown(row)}`)
       return { name: words(name, `${where}'s name`, '"Building"', 200), values, tone: tone(toneOf ?? rest.find((v) => typeof v === 'string'), `${where}'s tone`) }
     })
   }

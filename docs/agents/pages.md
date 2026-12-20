@@ -18,7 +18,10 @@ seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, s
 - **A fenced thread's `path` stays in its own folders.** A Work thread or a marked code thread
   (`fencedSession`) may name only a file in its own folder or its attachments, never another thread's
   attachments, judged on the resolved path so a link cannot lead out (`pagePathReach` in apptools.ts,
-  `fencedPageReach` in htmlRender.ts). Else `path` would bring in any .html or .json on the host, another
+  `fencedPageReach` in htmlRender.ts). The same rule judges every local picture its page names (a `pictures`
+  part, an `<img>` or `url()` of a free page: `inlineLocalImages(html, mayRead)`); one outside is reported as
+  a missing picture is, before its size is asked. When its attachment folders cannot be listed it reads
+  nothing by path, rather than its whole folder, where a sibling's attachments could not be told from its own. Else `path` would bring in any .html or .json on the host, another
   job's among them, and hand it back as a picture. A file outside is answered as a missing one is. Any other
   thread reads the host's files with its own tools, so `path` gives it nothing new and is not held.
 - **An error never repeats a file's text.** Parts read from a file are refused by field name and the kind of
@@ -82,11 +85,16 @@ seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, s
   Alert, `role="note"`: it is there when the page loads, so it is no live region. Bars lie down, as the look's chart: grid lines on
   `--border`, 12px muted ticks, bars rounded on their data end, one series in `--chart-neutral`, a row of his in
   amber, more series in `--chart-1..4` with a legend over the plot, and each row's figure (a stacked row's total)
-  on the right edge of its own column. A toned row of a stacked chart keeps each
-  segment its series' colour, so the split and the legend stay true; the tone marks the row's name. Pictures are one row at one height (160, 240
+  on the right edge of its own column. A series is a name or `{name, tone}`: one
+  that means good, his or bad takes its tone for its segments and its legend dot, so "Failed" is never a chart
+  green. A toned row of a stacked chart keeps each segment its series' colour, so the split and the legend stay
+  true; the tone marks the row's name. `share: true` draws each row as its own split of 100% on a percent axis
+  (taller bars, the total still on the right edge), for a chart that sets a total beside its parts, whose
+  smaller rows would else be slivers. Pictures are one row at one height (160, 240
   or 360px), numbered, each with the image hairline. A row that does not fit wraps, and no picture is wider than
-  half the column, so wide screenshots pair up and none is hidden; under 520px the row scrolls on its own and
-  snaps. One picture takes the column.
+  half the column, so wide screenshots pair up and none is hidden; under 520px they stack one a row at the
+  column's width (the phone's inline frame takes no touches, so nothing may hide behind a scroll). One picture
+  takes the column.
 
 ## The free page (slice 1)
 

@@ -74,7 +74,7 @@ describe.skipIf(!chromePath())('kit pages in headless Chrome', () => {
     expect(narrow[0]).toBe(narrow[1] + 96 + 12)
   }, 30_000)
 
-  it('wraps pictures that do not fit a wide frame so none is hidden, and scrolls them in a narrow one', async () => {
+  it('wraps pictures that do not fit a wide frame so none is hidden, and stacks them in a narrow one', async () => {
     // Four wide pictures, as his screenshots are: 800 by 500, drawn as SVG data.
     const svg = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="gray"/></svg>')}`
     const body = renderKitDocument(readParts([{ pictures: ['/tmp/a.png', '/tmp/b.png', '/tmp/c.png', '/tmp/d.png'] }]), 'Pictures').replaceAll(/\/tmp\/[a-d]\.png/g, svg)
@@ -83,9 +83,10 @@ describe.skipIf(!chromePath())('kit pages in headless Chrome', () => {
     const wide = await browser.eval<number[]>(`[...document.querySelectorAll('.k-pics img')].map((i) => Math.round(i.getBoundingClientRect().right))`)
     expect(Math.max(...wide)).toBeLessThanOrEqual(768)
     expect(new Set(await browser.eval<number[]>(`[...document.querySelectorAll('.k-pics img')].map((i) => Math.round(i.getBoundingClientRect().top))`)).size).toBe(2)
+    // Narrow: one a row at the column's width, nothing behind a sideways scroll.
     await browser.load(doc, 320, dark)
-    const narrow = await browser.eval<[number, number, number]>(`(() => { const u = document.querySelector('.k-pics'); return [u.scrollWidth > u.clientWidth ? 1 : 0, document.documentElement.scrollWidth, new Set([...u.querySelectorAll('img')].map((i) => Math.round(i.getBoundingClientRect().top))).size] })()`)
-    expect(narrow).toEqual([1, 320, 1])
+    const narrow = await browser.eval<[number, number, number, number]>(`(() => { const u = document.querySelector('.k-pics'); const imgs = [...u.querySelectorAll('img')].map((i) => i.getBoundingClientRect()); return [u.scrollWidth > u.clientWidth ? 1 : 0, document.documentElement.scrollWidth, new Set(imgs.map((r) => Math.round(r.top))).size, Math.round(imgs[0].width)] })()`)
+    expect(narrow).toEqual([0, 320, 4, 320])
   }, 30_000)
 
   it('lays scores two a row and stacks the wide table into records under 520px', async () => {

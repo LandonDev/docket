@@ -69,6 +69,25 @@ describe('each part from its data', () => {
     expect(one).toContain('<span class="k-bar-name" style=')
   })
 
+  it('a series may carry a tone: its segments and its legend dot take it, so "Failed" is never a chart green', () => {
+    const html = draw([{ chart: { series: [{ name: 'Solved', tone: 'ok' }, 'Partly', { name: 'Failed', tone: 'bad' }], rows: [['All', 149, 52, 67]] } }])
+    expect(html).toContain('<ul class="k-legend"><li><i style="--c:var(--success)"></i>Solved</li><li><i style="--c:var(--chart-2)"></i>Partly</li><li><i style="--c:var(--destructive)"></i>Failed</li></ul>')
+    expect(html).toContain('<i style="--f:149;--c:var(--success)"></i><i style="--f:52;--c:var(--chart-2)"></i><i style="--f:67;--c:var(--destructive)"></i>')
+    expect(html).toContain('aria-label="All: Solved 149, Partly 52, Failed 67"')
+    expect(() => readParts([{ chart: { series: [{ name: 'x', tone: 'loud' }, 'y'], rows: [['a', 1, 2]] } }])).toThrow('part 1 (chart): series 1\'s tone must be "ok", "warn", "bad" or "info"; got "loud"')
+    expect(() => readParts([{ chart: { series: [7, 'y'], rows: [['a', 1, 2]] } }])).toThrow(/^part 1 \(chart\): series 1 must be a name or \{name, tone\?\}/)
+  })
+
+  it('share: each row is its own split of 100% on a percent axis, its total still on the right edge', () => {
+    const html = draw([{ chart: { share: true, series: ['Solved', 'Failed'], rows: [['All', 201, 67], ['Nov 14 – 17', 43, 11], ['None', 0, 0]] } }])
+    expect(html).toContain('<div class="k-bars k-share">')
+    expect(html.match(/--w:100\.00%/g)).toHaveLength(2)
+    expect(html).toContain('style="--w:0.00%"')
+    expect(html).toContain('<span style="--x:50.00%">50%</span>')
+    expect(html).toContain('<span class="k-bar-val" style="grid-row:2" aria-hidden="true">54</span>')
+    expect(() => readParts([{ chart: { share: true, rows: [['a', 1]] } }])).toThrow(/share draws each row as its split of 100%, so it needs two or more series/)
+  })
+
   it('bars: each row carries its figure on the right edge, the total of a stacked row', () => {
     expect(draw([{ chart: { unit: 'min', rows: [['Reviews', 220]] } }])).toContain('<span class="k-bar-val" style="grid-row:1" aria-hidden="true">220 min</span>')
     expect(draw([{ chart: { series: ['a', 'b'], rows: [['All', 149, 52]] } }])).toContain('<span class="k-bar-val" style="grid-row:1" aria-hidden="true">201</span>')

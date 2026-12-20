@@ -1571,18 +1571,26 @@ function guideOnce(sessionId: string | undefined, args: { parts?: unknown; path?
 /**
  * What a page's `path` may name for this caller. A thread held inside a fence (a Work thread, a marked code
  * thread: `fencedSession`) reads only its own folder and attachments, since `path` would else bring in any
- * .html or .json on the host, another job's among them, and hand it back as a picture. Any other thread reads
+ * .html or .json on the host, another job's among them, and hand it back as a picture. The same rule judges
+ * every local picture its page names. Any other thread reads
  * the host's files with its own tools, so `path` gives it nothing new.
  */
-export function pagePathReach(sessionId: string | undefined, sessions: Pick<SessionRegistry, 'get'> | null = registry): { mayRead?: (realPath: string) => Promise<boolean> } {
+export function pagePathReach(
+  sessionId: string | undefined,
+  sessions: Pick<SessionRegistry, 'get'> | null = registry,
+  attachments: (session: SessionMeta) => string[] = attachmentDirsOf
+): { mayRead?: (realPath: string) => Promise<boolean> } {
   const session = sessionId ? sessions?.get(sessionId) : undefined
   if (!session || !fencedSession(session)) return {}
   let own: string[] = []
   try {
-    own = attachmentDirsOf(session)
+    own = attachments(session)
   } catch {
-    // no attachment folders known: its own folder alone
+    // not known: refused below
   }
+  // Its attachment folders are not known, so a sibling thread's could not be told from its own: it reads nothing
+  // by path, rather than its whole folder.
+  if (own.length === 0) return { mayRead: async () => false }
   return { mayRead: fencedPageReach({ folder: session.cwd, own }) }
 }
 

@@ -26,14 +26,14 @@ export const PART_GUIDES: Readonly<Record<string, string>> = {
   facts: 'facts: {"facts": [["Waited", "42 min"], ["Rounds", "2"]]}',
   scores: 'scores: {"scores": [{"value": "4 of 6", "label": "Landed", "note"?: "…"}, {"value": "1", "label": "Needs you", "tone"?: "warn"}]}: two to four numbers that carry the page.',
   callout: 'callout: {"callout": "The one sentence not to miss", "text"?: "…", "tone": "warn"|"info"|"bad"|"ok"}: warn for a call that is his.',
-  chart: 'chart: {"chart": {"kind": "bars", "rows": [["Building", 156], ["Waiting on him", 84, "warn"]], "unit"?: "min", "caption"?: "…"}}. With "series": ["Work", "Waiting"] each row has a number per series, stacked.'
+  chart: 'chart: {"chart": {"kind": "bars", "rows": [["Building", 156], ["Waiting on him", 84, "warn"]], "unit"?: "min", "caption"?: "…"}}. "series": ["Solved", {"name": "Failed", "tone": "bad"}] stacks a number per series in each row; a series that means good, his or bad takes a tone. "share": true: each row as its split of 100%.'
 }
 
 /** The part list, about 1.6 KB: what `page_guide` answers with nothing asked. */
 export const PARTS_GUIDE = [
   'A page is a list of parts in one column, drawn by the host in Docket\'s look, light and dark, 320 to 768px wide. A part is an object with one key, its kind; a bare string is text. Add "id" to name a part.',
   ...Object.values(PART_GUIDES).map((line) => `- ${line}`),
-  'Tones: ok, warn, bad, info. Say each fact once; colour only where it means something. A wrong part is refused with the shape it wants.',
+  'Tones: ok, warn, bad, info. Say each fact once; colour only where it means something. A wrong part is refused with its shape.',
   'Later kits add steps, timeline, compare, checklist, board, code, diff, fold, tabs and line charts; until then draw them as a table or text, or write the page as html (page_guide with free: true).'
 ].join('\n')
 

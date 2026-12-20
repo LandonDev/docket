@@ -243,6 +243,38 @@ describe('a page named by path, for a thread held inside a fence', () => {
     expect(await preview({ path: join(other, 'page.html') }).then((r) => r.consoleMessages[0]!.text)).toContain('another job')
   })
 
+  it('reads only its own pictures: a kit page\'s pictures part and a free page\'s img alike', async () => {
+    stub()
+    const job = join(dir, 'job-pics')
+    const mine = join(job, '.temp-code', 'attachments', 'me')
+    const theirs = join(job, '.temp-code', 'attachments', 'them')
+    const other = join(dir, 'other-pics')
+    for (const folder of [mine, theirs, other]) mkdirSync(folder, { recursive: true })
+    for (const file of [join(job, 'own.png'), join(mine, 'shot.png'), join(theirs, 'shot.png'), join(other, 'shot.png')]) writeFileSync(file, PNG)
+    symlinkSync(join(other, 'shot.png'), join(job, 'link.png'))
+    const mayRead = fencedPageReach({ folder: job, own: [mine] })
+    const outside = [join(theirs, 'shot.png'), join(other, 'shot.png'), join(job, 'link.png')]
+
+    // Its own pictures are inlined, as a kit page and as a free page.
+    setHtmlRenderRoot(join(dir, 'renders-pics'))
+    const kit = await publish({ sessionId: 'sp1', parts: [{ pictures: [join(job, 'own.png'), join(mine, 'shot.png')] }], title: 'T', mayRead })
+    expect((await readPage('sp1', kit.reference.pageId))!.match(/src="data:image\/png;base64,/g)).toHaveLength(2)
+    expect((await inlineLocalImages(`<img src="${join(mine, 'shot.png')}">`, mayRead)).missing).toEqual([])
+
+    for (const path of outside) {
+      // Refused with the words a missing picture gets, for both kinds of page, and never inlined.
+      const missing = `These local images could not be read: ${path}. Use absolute paths to existing image files, or remove them.`
+      await expect(publish({ sessionId: 'sp1', parts: [{ pictures: [path] }], title: 'T', mayRead })).rejects.toThrow(missing)
+      await expect(publish({ sessionId: 'sp1', html: `<img src="${path}">`, title: 'T', mayRead })).rejects.toThrow(missing)
+      const shown = await preview({ html: `<img src="${path}"><div style="background:url(${path})"></div>`, mayRead })
+      expect(shown.missingImages).toEqual([path])
+      expect(shown.consoleMessages[0]!.text).not.toContain('data:image')
+    }
+    // A thread with no fence reads them, as before.
+    expect((await inlineLocalImages(`<img src="${join(other, 'shot.png')}">`)).missing).toEqual([])
+    await removePages(['sp1'])
+  })
+
   it('a parts file that is not one says so without quoting it', async () => {
     stub()
     writeFileSync(join(dir, 'torn.json'), '{"password": "SECRET-hunter2"')

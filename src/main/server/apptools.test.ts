@@ -380,7 +380,7 @@ const {
 const { setHtmlPreviewer, setHtmlRenderRoot } = await import('./htmlRender')
 const { FREE_PAGE_GUIDE } = await import('@shared/pageKit/guide')
 const { HTML_RENDER_SHOWN_MESSAGE } = await import('@shared/htmlRender')
-const { mkdtempSync, realpathSync, rmSync } = await import('node:fs')
+const { mkdirSync, mkdtempSync, realpathSync, rmSync } = await import('node:fs')
 const { tmpdir } = await import('node:os')
 
 it('APP_TOOLS lists plan_complete under the app server prefix', () => {
@@ -481,14 +481,26 @@ it('html_render draws parts into one self-contained page with its rule, keeps th
 
 it('a fenced thread\'s page path is held to its own folders; any other thread\'s is not', async () => {
   const { pagePathReach } = await import('./apptools')
-  const job = mkdtempSync(join(tmpdir(), 'tc-reach-'))
+  const job = realpathSync(mkdtempSync(join(tmpdir(), 'tc-reach-')))
   const sessions = { get: (id: string) => ({ work: { id, cwd: job, scope: 'work' }, marked: { id, cwd: job, scope: 'code', linkFrom: { by: 'thread' } }, code: { id, cwd: job, scope: 'code' } })[id] } as never
-  expect(pagePathReach('code', sessions).mayRead).toBeUndefined()
-  expect(pagePathReach(undefined, sessions).mayRead).toBeUndefined()
+  const attachments = (session: { id: string }) => [join(job, '.temp-code', 'attachments', session.id)]
+  // The folders are there, as they are once any thread of the job has an attachment.
+  for (const id of ['work', 'marked', 'sibling']) mkdirSync(join(job, '.temp-code', 'attachments', id), { recursive: true })
+  expect(pagePathReach('code', sessions, attachments).mayRead).toBeUndefined()
+  expect(pagePathReach(undefined, sessions, attachments).mayRead).toBeUndefined()
   for (const id of ['work', 'marked']) {
-    const mayRead = pagePathReach(id, sessions).mayRead!
-    expect(await mayRead(join(realpathSync(job), 'page.html'))).toBe(true)
+    const mayRead = pagePathReach(id, sessions, attachments).mayRead!
+    expect(await mayRead(join(job, 'page.html'))).toBe(true)
+    expect(await mayRead(join(job, '.temp-code', 'attachments', id, 'page.html'))).toBe(true)
+    expect(await mayRead(join(job, '.temp-code', 'attachments', 'sibling', 'page.html'))).toBe(false)
     expect(await mayRead('/etc/hosts.html')).toBe(false)
+  }
+  // Its attachment folders unknown (the lookup throws, or names none): refused, never widened to its whole folder,
+  // where a sibling's attachments could not be told from its own.
+  for (const unknown of [() => { throw new Error('not configured') }, () => []]) {
+    const mayRead = pagePathReach('work', sessions, unknown).mayRead!
+    expect(await mayRead(join(job, 'page.html'))).toBe(false)
+    expect(await mayRead(join(job, '.temp-code', 'attachments', 'sibling', 'page.html'))).toBe(false)
   }
   rmSync(job, { recursive: true, force: true })
 })

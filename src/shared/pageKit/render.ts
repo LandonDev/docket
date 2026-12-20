@@ -86,30 +86,40 @@ function table(part: Extract<Part, { kind: 'table' }>): string {
 
 function bars(part: Extract<Part, { kind: 'bars' }>): string {
   const totals = part.rows.map((row) => row.values.reduce((sum, v) => sum + v, 0))
-  const scale = ticks(Math.max(...totals))
-  const top = scale.at(-1)!
   const many = part.series.length > 1
-  // One series: its bars are neutral, and a toned row's bar takes the tone. More than one: every segment keeps its
-  // series' colour, so the split and the legend stay true, and the tone marks the row's name instead.
+  // `share`: each row is its own split of 100%, for a chart that sets a total beside its parts. Else one scale
+  // from 0 to a round top for every row.
+  const share = part.share === true
+  const scale = share ? [0, 25, 50, 75, 100] : ticks(Math.max(...totals))
+  const top = scale.at(-1)!
+  const tick = (t: number) => (share ? `${t}%` : withUnit(t, part.unit))
   const toneColour = (tone: Tone) => `var(--${tone === 'ok' ? 'success' : tone === 'warn' ? 'warning' : tone === 'bad' ? 'destructive' : 'info'})`
-  const colour = (i: number, tone?: Tone) => (many ? `var(--chart-${i + 1})` : tone ? toneColour(tone) : 'var(--chart-neutral)')
-  const legend = many ? `<ul class="k-legend">${part.series.map((name, i) => `<li><i style="--c:${colour(i)}"></i>${escapeHtml(name)}</li>`).join('')}</ul>` : ''
+  // One series: its bars are neutral, and a toned row's bar takes the tone. More than one: a segment is its
+  // series' colour (the series' own tone when it has one, so "Failed" is never green), which keeps the split and
+  // the legend true; a row's tone then marks its name.
+  const colour = (i: number, rowTone?: Tone) => {
+    if (!many) return rowTone ? toneColour(rowTone) : 'var(--chart-neutral)'
+    const tone = part.series[i]!.tone
+    return tone ? toneColour(tone) : `var(--chart-${i + 1})`
+  }
+  const legend = many ? `<ul class="k-legend">${part.series.map((one, i) => `<li><i style="--c:${colour(i)}"></i>${escapeHtml(one.name)}</li>`).join('')}</ul>` : ''
   const rows = part.rows
     .map((row, r) => {
-      const label = `${row.name}: ${many ? row.values.map((v, i) => `${part.series[i]} ${withUnit(v, part.unit)}`).join(', ') : withUnit(row.values[0]!, part.unit)}`
+      const label = `${row.name}: ${many ? row.values.map((v, i) => `${part.series[i]!.name} ${withUnit(v, part.unit)}`).join(', ') : withUnit(row.values[0]!, part.unit)}`
       const segments = row.values.map((v, i) => (v > 0 ? `<i style="--f:${v};--c:${colour(i, row.tone)}"></i>` : '')).join('')
       const named = many && row.tone ? ` k-${row.tone}` : ''
+      const width = share ? (totals[r]! > 0 ? 100 : 0) : (totals[r]! / top) * 100
       return (
         `<span class="k-bar-name${named}" style="grid-row:${r + 1}" title="${attr(row.name)}">${escapeHtml(row.name)}</span>` +
-        `<span class="k-bar-plot" style="grid-row:${r + 1}"><span class="k-bar" role="img" aria-label="${attr(label)}" title="${attr(label)}" style="--w:${((totals[r]! / top) * 100).toFixed(2)}%">${segments}</span></span>` +
+        `<span class="k-bar-plot" style="grid-row:${r + 1}"><span class="k-bar" role="img" aria-label="${attr(label)}" title="${attr(label)}" style="--w:${width.toFixed(2)}%">${segments}</span></span>` +
         `<span class="k-bar-val" style="grid-row:${r + 1}" aria-hidden="true">${escapeHtml(withUnit(totals[r]!, part.unit))}</span>`
       )
     })
     .join('')
   const grid = `<span class="k-grid" aria-hidden="true" style="--end:${part.rows.length + 1}">${scale.map((t) => `<i style="--x:${((t / top) * 100).toFixed(2)}%"></i>`).join('')}</span>`
-  const axis = `<span class="k-axis" aria-hidden="true" style="grid-row:${part.rows.length + 1}">${scale.map((t) => `<span style="--x:${((t / top) * 100).toFixed(2)}%">${escapeHtml(withUnit(t, part.unit))}</span>`).join('')}</span>`
+  const axis = `<span class="k-axis" aria-hidden="true" style="grid-row:${part.rows.length + 1}">${scale.map((t) => `<span style="--x:${((t / top) * 100).toFixed(2)}%">${escapeHtml(tick(t))}</span>`).join('')}</span>`
   return (
-    `<figure class="k-chart" data-part="${attr(part.id)}">${legend}<div class="k-bars">${grid}${rows}${axis}</div>` +
+    `<figure class="k-chart" data-part="${attr(part.id)}">${legend}<div class="k-bars${share ? ' k-share' : ''}">${grid}${rows}${axis}</div>` +
     `${part.caption ? `<figcaption class="k-cap">${inline(part.caption)}</figcaption>` : ''}</figure>`
   )
 }

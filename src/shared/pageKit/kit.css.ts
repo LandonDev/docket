@@ -105,6 +105,8 @@ export const KIT_CSS = [
   // Each row's number on the right edge of its own column: the axis gives the scale, this the figure.
   '.k-bar-val{grid-column:3;padding-block:6px;text-align:end;white-space:nowrap}',
   '.k-bar{display:flex;height:10px;width:var(--w);border-radius:0 4px 4px 0;overflow:hidden}',
+  // A row drawn as its split of 100% is a little taller, since its segments are what is read.
+  '.k-share .k-bar{height:12px}',
   '.k-bar>i{flex:var(--f) 0 0;background:var(--c)}',
   '.k-grid{grid-column:2;grid-row:1/var(--end);position:relative}',
   '.k-grid>i{position:absolute;top:0;bottom:0;left:var(--x);width:1px;background:var(--border)}',
@@ -119,15 +121,16 @@ export const KIT_CSS = [
 
   // Pictures: one height in a row, numbered under each with its caption, each with the image's hairline. A row
   // that does not fit wraps, and no picture is wider than half the column, so wide screenshots pair up and none
-  // is hidden; in a narrow frame the row scrolls on its own and snaps, the next picture showing at the edge.
-  // One picture alone takes the column.
+  // is hidden. One picture alone takes the column.
   '.k-pics{display:flex;flex-wrap:wrap;gap:16px;margin:0;padding:0;list-style:none}',
   '.k-pics figure{width:min-content;margin:0}',
   '.k-pics img{display:block;width:auto;height:auto;max-width:calc(50cqw - 8px);max-height:var(--h);border-radius:8px;outline:1px solid var(--image-outline);outline-offset:-1px}',
   '.k-pics figcaption{display:flex;gap:6px;margin-top:8px;font-size:12px;line-height:16px;color:var(--muted-foreground)}',
   '.k-pics figcaption b{font-weight:500;color:var(--foreground)}',
   '.k-pics figcaption strong{font-weight:500;color:var(--foreground)}',
-  '@container kit (max-width:520px){.k-pics:not(.k-one){flex-wrap:nowrap;padding-bottom:4px;overflow-x:auto;scroll-snap-type:x mandatory}.k-pics:not(.k-one) li{flex:none;scroll-snap-align:start}.k-pics:not(.k-one) img{max-width:85cqw}}',
+  // Narrow: one picture a row at the column's width, so every picture and caption is there without a sideways
+  // scroll (the phone's inline frame takes no touches).
+  '@container kit (max-width:520px){.k-pics{flex-direction:column;flex-wrap:nowrap}.k-pics figure{width:auto}.k-pics img{max-width:100%;max-height:none}}',
   '.k-pics.k-one figure{width:auto;max-width:100%}',
   '.k-pics.k-one img{max-width:100%;max-height:none}',
 

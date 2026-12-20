@@ -251,14 +251,31 @@ async function readCapped(path: string, limit: number): Promise<Uint8Array | nul
   }
 }
 
-/** Replaces every local image reference with a data URI; unreadable paths stay as written. */
+/**
+ * Replaces every local image reference with a data URI; unreadable paths stay as written. For a caller held
+ * inside a fence, `mayRead` judges each picture by its resolved path, as it judges a page's own file: one outside
+ * the thread's folders is left unread and reported exactly as a missing one is, before its size is even asked.
+ */
 export async function inlineLocalImages(
-  html: string
+  html: string,
+  mayRead?: (realPath: string) => Promise<boolean>
 ): Promise<{ html: string; missing: string[] }> {
   const references = findLocalImages(html)
   const files: Array<{ path: string; size: number | undefined }> = []
+  // Where each picture is read from: the path as written, or where it leads for a fenced caller.
+  const readFrom = new Map<string, string>()
   for (const path of new Set(references.map((reference) => reference.path))) {
-    const info = await stat(filePathFor(path)).catch(() => null)
+    let file: string | null = filePathFor(path)
+    if (mayRead) {
+      file = await realpath(file).catch(() => null)
+      if (file !== null && !(await mayRead(file))) file = null
+    }
+    if (file === null) {
+      files.push({ path, size: undefined })
+      continue
+    }
+    readFrom.set(path, file)
+    const info = await stat(file).catch(() => null)
     files.push({ path, size: info?.isFile() ? info.size : undefined })
   }
   const oversized = files.find((file) => file.size !== undefined && file.size > MAX_IMAGE_BYTES)
@@ -282,7 +299,7 @@ export async function inlineLocalImages(
   const dataUris = new Map<string, string>()
   for (const file of files) {
     if (file.size === undefined) continue
-    const bytes = await readCapped(filePathFor(file.path), MAX_IMAGE_BYTES + 1)
+    const bytes = await readCapped(readFrom.get(file.path)!, MAX_IMAGE_BYTES + 1)
     if (bytes === null || !isImageBytes(bytes)) continue
     if (bytes.byteLength > MAX_IMAGE_BYTES) {
       throw new HtmlRenderImageTooLargeError(file.path, bytes.byteLength)
@@ -322,7 +339,9 @@ export interface PageSource {
   readonly path?: string
   /**
    * For a caller held inside a fence (a Work thread, a marked code thread): whether a file, by its resolved
-   * path, is one it may read. Absent for a thread that reads the host's files with its own tools anyway.
+   * path, is one it may read. It judges the page's own file and every local picture the page names (a `pictures`
+   * part, an `<img>` or `url()` of a free page). Absent for a thread that reads the host's files with its own
+   * tools anyway.
    */
   readonly mayRead?: (realPath: string) => Promise<boolean>
 }
@@ -453,11 +472,11 @@ const MIN_PREVIEW_WIDTH = 240
 const MAX_PREVIEW_WIDTH = 1_600
 
 // The bootstrap goes in first so its head scan never runs over inlined image data.
-const inline = (html: string) => inlineLocalImages(injectHtmlRenderBootstrap(html))
+const inline = (html: string, mayRead?: PageSource['mayRead']) => inlineLocalImages(injectHtmlRenderBootstrap(html), mayRead)
 
 /** The self-contained page that gets stored: local images inlined, theme bootstrap injected. */
-export async function prepare(html: string): Promise<string> {
-  const inlined = await inline(html)
+export async function prepare(html: string, mayRead?: PageSource['mayRead']): Promise<string> {
+  const inlined = await inline(html, mayRead)
   if (inlined.missing.length > 0) throw new HtmlRenderImagesNotFoundError(inlined.missing)
   return inlined.html
 }
@@ -476,7 +495,7 @@ export async function preview(
     Math.max(MIN_PREVIEW_WIDTH, Math.round(input.width ?? HTML_RENDER_COLUMN_WIDTH))
   )
   const page = await pageSource(input)
-  const inlined = await inline(documentOf(page, 'Preview'))
+  const inlined = await inline(documentOf(page, 'Preview'), input.mayRead)
   const shot = await previewer.preview({
     html: inlined.html,
     width,
@@ -524,7 +543,7 @@ export async function publish(
 ): Promise<Published> {
   const page = await pageSource(input)
   const title = input.title.trim().slice(0, HTML_RENDER_MAX_TITLE_LENGTH) || 'HTML'
-  const html = await prepare(documentOf(page, title))
+  const html = await prepare(documentOf(page, title), input.mayRead)
   const dir = pagesDir(input.sessionId)
   const pageId = nanoid(16)
   const filePath = join(dir, `${pageId}.html`)
