@@ -77,11 +77,13 @@ it("the app's own tools are always loaded; the add-on management and skill tools
   expect(app.skill_remove).toBe(false)
 })
 
-it('the orchestrator and Mac servers list every tool always loaded', async () => {
+it('the orchestrator and Mac servers list every tool always loaded but the two found by search', async () => {
+  // answer_agent and list_hosts are rarely asked, so search finds them (04e138277, docs/agents/prompt-overhead.md).
+  const searched = ['answer_agent', 'list_hosts']
   for (const server of [orchestratorMcp(session({ agentType: 'orchestrator' })), macToolsMcp(session(), '/Users/me')]) {
     const all = await loads(server)
     expect(Object.keys(all).length).toBeGreaterThan(0)
-    expect(Object.values(all).every((v) => v === true)).toBe(true)
+    for (const [name, always] of Object.entries(all)) expect([name, always]).toEqual([name, !searched.includes(name)])
   }
 })
 

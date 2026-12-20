@@ -109,10 +109,13 @@ describe('listCommands: claude', () => {
     expect(names).not.toMatch(/gone|not-on-disk|too-deep|last-complete|bucket-/)
   })
 
-  it('expands a mid-message /anthropic-skills:<name> to the Skill tool', async () => {
+  it("expands a mid-message /anthropic-skills:<name> to its file, or to the Skill tool where the thread has it", async () => {
     const cwd = freshCwd()
+    // A pointer to the synced file (04e138277): the body is never inlined.
     const out = await expandSlashRefs('claude', cwd, 'make it a /anthropic-skills:pdf please')
-    expect(out).toContain('invoke your "anthropic-skills:pdf" skill')
+    expect(out).toContain(`open your "anthropic-skills:pdf" skill (${join(home, '.claude', 'skills', 'synced', BUCKET, 'pdf', 'SKILL.md')})`)
+    const viaTool = await expandSlashRefs('claude', cwd, 'make it a /anthropic-skills:pdf please', { skillTool: true })
+    expect(viaTool).toContain('invoke your "anthropic-skills:pdf" skill')
   })
 })
 

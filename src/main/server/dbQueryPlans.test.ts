@@ -184,8 +184,9 @@ it('batch_timeline: every read starts at the master\'s own facts', async () => {
 // ── the turn index ──────────────────────────────────────────────────────
 
 it('the turn index: a search matches in FTS and reaches each hit\'s row by key', async () => {
-  // From a match: its session by ordinal, its row by (session_id, seq), its session's row by id.
-  const hit = ['ti USING INTEGER PRIMARY KEY (rowid=?)', `e USING INDEX ${PK} (session_id=? AND seq=?)`, 's USING COVERING INDEX sqlite_autoindex_sessions_1 (id=?)']
+  // From a match: its session by ordinal, its row by (session_id, seq), its session's row by id (read, not covered: a
+  // sister's hits are left out by `s.sister_of`, 660c579c5).
+  const hit = ['ti USING INTEGER PRIMARY KEY (rowid=?)', `e USING INDEX ${PK} (session_id=? AND seq=?)`, 's USING INDEX sqlite_autoindex_sessions_1 (id=?)']
   // The two `SCAN`s are FTS5's MATCH, one a file; the sort ranks the hits.
   expect(await planOf((s) => s.searchEvents({ query: 'zebra', archived: true }), /events_fts MATCH/)).toEqual({
     seeks: [...hit, ...hit],
@@ -211,7 +212,7 @@ it('the turn index: what is not indexed yet is found by a walk of the sessions, 
 })
 
 it('search with sessions not indexed yet scans only their rows; with no FTS5 it scans events whole', async () => {
-  const pendingRows = ['s USING COVERING INDEX sqlite_autoindex_sessions_1 (id=?)', 'ti USING INDEX sqlite_autoindex_turn_index_1 (session_id=?) LEFT-JOIN', `e USING INDEX ${PK} (session_id=?)`]
+  const pendingRows = ['s USING INDEX sqlite_autoindex_sessions_1 (id=?)', 'ti USING INDEX sqlite_autoindex_turn_index_1 (session_id=?) LEFT-JOIN', `e USING INDEX ${PK} (session_id=?)`]
   const some = await planOf((s) => {
     s.turnIndex.forget(['b'])
     return s.searchEvents({ query: 'zebra', archived: true })
@@ -225,5 +226,5 @@ it('search with sessions not indexed yet scans only their rows; with no FTS5 it 
     ;(s.turnIndex as unknown as { available: boolean }).available = false
     return s.searchEvents({ query: 'zebra', archived: true })
   }, /FROM events e JOIN sessions s/)
-  expect(none).toEqual({ seeks: ['s USING COVERING INDEX sqlite_autoindex_sessions_1 (id=?)', 's USING COVERING INDEX sqlite_autoindex_sessions_1 (id=?)'], scans: ['e', 'e'], sorts: true })
+  expect(none).toEqual({ seeks: ['s USING INDEX sqlite_autoindex_sessions_1 (id=?)', 's USING INDEX sqlite_autoindex_sessions_1 (id=?)'], scans: ['e', 'e'], sorts: true })
 })
