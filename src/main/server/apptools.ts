@@ -2305,7 +2305,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
       tool(POST_STATUS_TOOL_NAME, POST_STATUS_DESCRIPTION, POST_STATUS_SHAPE, async (args) =>
         text(registry ? appPostStatus(registry, session, args) : 'app registry not ready')
       ),
-      deferredTool(tool('resource_file', 'Keep a file or a set of pictures in this thread’s Resources.', ResourceInput.shape,
+      deferredTool(tool('resource_file', 'File a finished thing for him to read or use in this thread’s Resources: a file, pictures, a page. Never a by-product.', ResourceInput.shape,
         async (args) => resourceCall(session, { tool: 'resource_file', args }))),
       deferredTool(tool('resources_list', 'List files in this thread’s Resources.', { text: z.string().optional() },
         async (args) => resourceCall(session, { tool: 'resources_list', args }))),
