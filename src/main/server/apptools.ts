@@ -1136,24 +1136,28 @@ async function startThreadAs(
   const view = hostCatalogView(caller.id, asked.environmentId)
   if (typeof view === 'string') return view
   const recipe = recipeFill(reg, caller, asked, view)
-  const held = floorHeld(reg, recipe.args, view)
+  // A start here is held by the registry's create, which tells the thread; one sent to another computer is raised
+  // here too, since that computer may be older than his lowest effort (its create raises it again on receipt).
+  const held = recipe.args.environmentId ? floorHeld(reg, recipe.args, view) : { args: recipe.args, note: null }
   const started = placed(await startThread(reg, caller, held.args, view, binding))
   if (typeof started === 'string') return started
-  const raised = held.note ? { ...started, floor: held.note } : started
+  const note = held.note ?? (reg.floorNoteOf?.(started.threadId) || null)
+  const raised = note ? { ...started, floor: `effort ${note}` } : started
   if (!recipe.note) return raised
   // A pending start's recipe note says what was asked, never that it started.
   return { ...raised, recipe: started.pending || started.starting ? recipe.note.replace(/started as called$/, 'asked for as called') : recipe.note }
 }
 
 /** A start held to his playbook's lowest effort (shared/playbook/floor.ts): raised, never refused, and told so. */
-function floorHeld(reg: SessionRegistry, args: StartThreadArgs, view: Exclude<ReturnType<typeof hostCatalogView>, string>): { args: StartThreadArgs; note: string | null } {
+export function floorHeld(reg: Pick<SessionRegistry, "playbookFloor">, args: StartThreadArgs, view: Exclude<ReturnType<typeof hostCatalogView>, string>): { args: StartThreadArgs; note: string | null } {
   const floor = reg.playbookFloor?.() ?? 'off'
   if (floor === 'off') return { args, note: null }
   const requested = args.model || view.providers[args.provider]?.defaultModel || CATALOG[args.provider].defaultModel
   const routed = resolveModel(args.provider, requested, (p, id) => !!view.info(p, id))
   const info = view.info(routed.provider, routed.model)
   if (!info) return { args, note: null }
-  const raised = raiseStart((args.reasoning ?? info.defaultReasoning) as Reasoning | undefined, info.reasoning, floor)
+  // The same default startThread takes when the call names none, so a model with no default of its own is held too.
+  const raised = raiseStart((args.reasoning ?? info.defaultReasoning ?? 'medium') as Reasoning, info.reasoning, floor)
   return raised.note ? { args: { ...args, reasoning: raised.reasoning }, note: raised.note } : { args, note: null }
 }
 

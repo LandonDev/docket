@@ -454,6 +454,7 @@ let current: Ledger | null = null
  */
 export function startLedger(db: DatabaseSync, deps: LedgerDeps & { jobs: Pick<Jobs, 'onClosed'>; fillAfterMs?: number }): Ledger {
   const ledger = new Ledger(db, deps)
+  // Every close, a given-up job's too, on purpose: "given-up" is one of the ends a row records (facts.ts LEDGER_ENDS).
   deps.jobs.onClosed((job) => ledger.heard(job))
   const t = setTimeout(
     () =>

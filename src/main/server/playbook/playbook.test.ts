@@ -9,6 +9,7 @@ import { floorStep, raiseStart, withFloor } from '@shared/playbook/floor'
 import { MasterRules } from '../masterRules'
 import { HEARD_PREFIX, PlaybookPages } from './pages'
 import { PLAYBOOK_NOT_HIM, playbookPressRefusal } from './press'
+import { policyRefusal, policyRow } from '@shared/syncPolicy'
 
 const line = (text: string, reach: 'master' | 'batch' = 'batch', id = text): PlaybookPage['lines'][number] => ({ id, text, reach, addedAt: 1 })
 const page = (lines: PlaybookPage['lines'], rest: Partial<PlaybookPage> = {}): PlaybookPage => ({ lines, ...rest })
@@ -152,9 +153,20 @@ describe('a master hears its page once', () => {
     const second = p.catchUp(master)!
     expect(second.text).toContain('He changed his playbook')
     expect(second.text).toContain('Here only.')
-    // A prompt built with the block marks it read: a fresh harness is not told again.
+    // A prompt built with the block carries it: the send that goes with it tells nothing more, and marks it read once
+    // handed over. A prompt built and never sent leaves the page owed.
+    p.set(null, page([line('UI gets a look first.'), line('Second.')]))
     p.block(master)
+    const withPrompt = p.catchUp(master)!
+    expect(withPrompt.text).toBe('')
+    expect(p.catchUp(master)!.text).toBe('')
+    withPrompt.heard()
     expect(p.catchUp(master)).toBeNull()
+    p.set(null, page([line('Third.')]))
+    p.block(master)
+    // The prompt was never sent; the page moved again: the next send tells it whole.
+    p.set(null, page([line('Fourth.')]))
+    expect(p.catchUp(master)!.text).toContain('Fourth.')
     p.forget('m')
     expect(p.catchUp(master)!.text).toContain('as it stands')
   })
@@ -168,6 +180,14 @@ describe('a master hears its page once', () => {
 })
 
 describe('only his press writes it', () => {
+  it("a given or managed computer's link can never write it: the box's sync options hold no edit for them", () => {
+    for (const method of ['playbook.set', 'playbook.addLine']) {
+      expect(policyRefusal(method, policyRow('given', { shared: 'edit' }))).toMatch(/^forbidden: .* follow only/)
+      expect(policyRefusal(method, policyRow('managed'))).toMatch(/^forbidden: .* off/)
+      expect(policyRefusal(method, policyRow('own'))).toBeNull()
+    }
+  })
+
   const at = { desktop: true, peer: false }
   it('takes his window and his client key, and refuses a thread, a bare socket, the box\'s socket and an agent\'s key', () => {
     expect(playbookPressRefusal({ kind: 'local', ownWindow: true }, at)).toBeNull()
@@ -212,7 +232,7 @@ describe('his lowest effort', () => {
   })
 
   it('raises a start below it and says so; a start at or above it runs as asked', () => {
-    expect(raiseStart('medium', [...ladder], 'high')).toEqual({ reasoning: 'high', note: "effort raised from medium to high: his playbook's lowest effort is high" })
+    expect(raiseStart('medium', [...ladder], 'high')).toEqual({ reasoning: 'high', note: "raised from medium to high: his playbook's lowest effort is high" })
     expect(raiseStart('xhigh', [...ladder], 'high')).toEqual({ reasoning: 'xhigh', note: null })
     expect(raiseStart('low', [...ladder], 'off')).toEqual({ reasoning: 'low', note: null })
     expect(raiseStart('persistent', ['high', 'persistent'], 'high')).toEqual({ reasoning: 'persistent', note: null })

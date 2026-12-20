@@ -41,5 +41,5 @@ export function withFloor(rules: OrchestrationRules, floor: Floor, ladderOf: (pr
 export function raiseStart(asked: Reasoning | undefined, ladder: readonly Reasoning[], floor: Floor): { reasoning: Reasoning | undefined; note: string | null } {
   const step = floorStep(ladder, floor)
   if (!step || !asked || stepRungs([asked]).length === 0 || rank(asked) >= rank(step)) return { reasoning: asked, note: null }
-  return { reasoning: step, note: `effort raised from ${asked} to ${step}: his playbook's lowest effort is ${floor}` }
+  return { reasoning: step, note: `raised from ${asked} to ${step}: his playbook's lowest effort is ${floor}` }
 }

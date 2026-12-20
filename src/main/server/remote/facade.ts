@@ -15,6 +15,7 @@ import { isOmittedBody } from '@shared/wire'
 import { currentBranch, fileDiff, workingTreeChanges } from '../git'
 import type { SessionRegistry } from '../sessions'
 import { userTextByOf } from '../userTextBy'
+import { writtenByOwner } from '@shared/events'
 import type { RelayFacadeHosts } from './relay'
 import { eventsPage, sessionPage } from '../wire'
 
@@ -852,7 +853,8 @@ export async function startSession(
     workspaceId: project ? null : (repo?.id ?? null),
     threadType: input.type ?? (repo ? 'implementation' : 'chat'),
     title: input.title
-  }, { ceiling })
+    // His own device's start (a client key that may approve) is his pick: his lowest effort leaves it as he made it.
+  }, { ceiling, ...(writtenByOwner(userTextByOf(ctx.principal)) ? { hisPick: true as const } : {}) })
   await reg.send(meta.id, input.prompt, { by: userTextByOf(ctx.principal) })
   const now = reg.get(meta.id) ?? meta
   return { ...rowOf(ctx, now, []), cwd: now.cwd }

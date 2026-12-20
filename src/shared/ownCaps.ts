@@ -19,8 +19,6 @@
  */
 
 export const OWN_DENIED: ReadonlySet<string> = new Set([
-  // His press on his playbook (playbook/press.ts): a computer forwards his page whole, as playbook.set, never the press.
-  'playbook.addLine',
   // credentials (DEVICE_REFUSED, ownCaps.test.ts holds it inside)
   'work.lifeos.setToken',
   'work.lifeos.jwt',
@@ -140,7 +138,7 @@ export const OWN_ALLOWED: ReadonlySet<string> = new Set([
   'harness.pull.file', 'harness.status', 'harness.sync', 'harness.warm',
   'host.deployStatus', 'host.readiness', 'hosts.set', 'identity.replace.request', 'identity.replace.state', 'memory.exchange', 'memory.files', 'memory.status', 'memory.sync',
   'page.read', 'peer.chunk', 'peer.presence', 'peer.progress', 'peer.pull', 'peer.register', 'peer.reply',
-  'plans.set', 'playbook.set', 'ports.bound', 'ports.close', 'ports.data', 'ports.offer', 'ports.open', 'project.setAccounts',
+  'plans.set', 'playbook.addLine', 'playbook.set', 'ports.bound', 'ports.close', 'ports.data', 'ports.offer', 'ports.open', 'project.setAccounts',
   'project.setPreamble', 'project.setStartOn', 'project.settings.set', 'relay.browserEndpoints', 'relay.closed',
   'relay.frames', 'relay.notice', 'release.announce', 'review.set', 'rules.set', 'session.export.abort', 'session.export.begin',
   'session.export.branch.begin', 'session.export.branch.chunk', 'session.export.commit', 'session.export.part',

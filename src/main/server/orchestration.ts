@@ -1,6 +1,6 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { isReviewSeat } from './reviews/seats'
-import { withFloor } from '@shared/playbook/floor'
+import { raiseStart, withFloor } from '@shared/playbook/floor'
 import { gaveUpReport } from '@shared/limitResume'
 import { deliverAsPerson, queuedNote } from './deliver'
 import { execFileBudgeted as execFileP } from './spawnBudget'
@@ -32,7 +32,8 @@ import {
   visibleCatalog,
   type ModelInfo,
   type ProviderId,
-  type ProviderInfo
+  type ProviderInfo,
+  type Reasoning
 } from '@shared/catalog'
 import {
   DEFAULT_RULES,
@@ -1130,6 +1131,8 @@ export interface ResolvedSpawn {
   useWorktree: boolean
   /** false = the spawner opted out of the project preamble */
   preamble: boolean
+  /** His lowest effort raised the effort the spawner named: the words (shared/playbook/floor.ts raiseStart). */
+  floor?: string
 }
 
 /** The longest agent title kept, cut at the last word boundary before it. */
@@ -1204,16 +1207,20 @@ export function resolveSpawnSpecs(
     // A mode asked for where it is not open is refused, never fitted: the caller meant a day-long turn.
     const mode = modeRefusal(target.model, spec.reasoning, info?.reasoning ?? [], sliceLadder(rules, target.provider, target.model, info?.reasoning ?? []))
     if (mode) return `refused: ${where(i)}${mode}`
+    // Fitted to the approved range, then held to his lowest effort on the ladder of the host that runs it (a probed
+    // row, another computer's row): the policy's floor knows only the rows this host can read. What the spawner
+    // named, or the model's default where it named none, is what a raise is told against.
+    const fitted = fitReasoning(rules, target.provider, target.model, spec.reasoning, info)
+    const held = raiseStart(fitted, info?.reasoning ?? [], registry?.playbookFloor?.() ?? 'off')
+    const asked = (spec.reasoning ?? info?.defaultReasoning) as Reasoning | undefined
+    const floor = asked && held.reasoning !== asked && REASONING_LEVELS.indexOf(held.reasoning ?? fitted) > REASONING_LEVELS.indexOf(asked)
+      ? raiseStart(asked, info?.reasoning ?? [], registry?.playbookFloor?.() ?? 'off').note ?? undefined
+      : undefined
     resolved.push({
       provider: target.provider,
       model: target.model,
-      reasoning: fitReasoning(
-        rules,
-        target.provider,
-        target.model,
-        spec.reasoning,
-        info
-      ) as SessionMeta['reasoning'],
+      reasoning: (held.reasoning ?? fitted) as SessionMeta['reasoning'],
+      ...(floor ? { floor } : {}),
       context1m: spec.context1m ?? supportsContext1m(target.provider, target.model, info),
       agentType: (AGENT_TYPES as readonly string[]).includes(spec.agentType ?? '')
         ? (spec.agentType as (typeof AGENT_TYPES)[number])
@@ -1278,7 +1285,9 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
   const resolved = checked.resolved.map((r) => {
     const minutes = r.title ? minutesIn(r.title) : null
     const brief = subBrief(r, minutes)
-    return { ...r, ...(r.title && minutes ? { title: stripEstimate(r.title) || r.title } : {}), minutes, asked: r.task, task: brief ? `${r.task}\n\n${brief}` : r.task }
+    // A raise by his lowest effort is told to the child in its task, on this host and on any other alike.
+    const told = r.floor ? `${r.task}\n\nYour effort was ${r.floor}.` : r.task
+    return { ...r, ...(r.title && minutes ? { title: stripEstimate(r.title) || r.title } : {}), minutes, asked: r.task, task: brief ? `${told}\n\n${brief}` : told }
   })
   const live = { length: checked.live }
   const n = resolved.length
@@ -1296,11 +1305,13 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
     } catch (err) {
       return `refused: ${err instanceof Error ? err.message : String(err)}`
     }
-    if (n === 1) return JSON.stringify({ ...started[0], ...placed, ...parallel, note: 'working on that host — use wait_for_agent to collect the result' })
-    return JSON.stringify({ agents: started, ...placed, ...parallel, note: `${n} agents working on ${started[0]?.host} — wait_for_agent with agentIds and mode "any" collects them in completion order` })
+    // Each answer row says what his lowest effort did to its start.
+    const told = started.map((s, i) => (resolved[i]?.floor ? { ...s, floor: `effort ${resolved[i]!.floor}` } : s))
+    if (n === 1) return JSON.stringify({ ...told[0], ...placed, ...parallel, note: 'working on that host — use wait_for_agent to collect the result' })
+    return JSON.stringify({ agents: told, ...placed, ...parallel, note: `${n} agents working on ${started[0]?.host} — wait_for_agent with agentIds and mode "any" collects them in completion order` })
   }
   const stamp = Date.now() % 100000
-  const started: { agentId: string; title: string; cwd: string; findingsFile?: string; status?: string }[] = []
+  const started: { agentId: string; title: string; cwd: string; findingsFile?: string; status?: string; floor?: string }[] = []
   for (const [i, r] of resolved.entries()) {
     const writer = r.agentType === 'implementer' && !researchRoot
     // Worktrees are added one after another: parallel `git worktree add`
@@ -1351,7 +1362,8 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
       title: child.title,
       cwd,
       ...(anglePath ? { findingsFile: anglePath } : {}),
-      ...(queued ? { status: queued } : {})
+      ...(queued ? { status: queued } : {}),
+      ...(r.floor ? { floor: `effort ${r.floor}` } : {})
     })
   }
   const anyQueued = started.some((s) => s.status)
@@ -2284,8 +2296,12 @@ function savedRulesOf(session: SessionMeta): OrchestrationRules | null {
   return (workspaceId ? registry?.getOrchestrationRules(workspaceId) : null) ?? registry?.getOrchestrationRules(null) ?? null
 }
 
+/** A model's effort ladder as this host knows it: the catalog's row, else a probed row of this host's own. */
+const hostLadder = (provider: ProviderId, model: string): Reasoning[] =>
+  modelInfo(provider, model)?.reasoning ?? visibleCatalog()[provider]?.models.find((m) => m.id === model)?.reasoning ?? []
+
 const rulesFrom = (saved: OrchestrationRules | null, session: SessionMeta): OrchestrationRules => {
   const rules = mergeThreadRules(withProbedDefaults(saved ?? DEFAULT_RULES, peerCatalogs?.probedRows() ?? []), session.threadRules)
   // His playbook's lowest effort (shared/playbook/floor.ts): every approved model held at it or above.
-  return withFloor(rules, registry?.playbookFloor?.() ?? 'off', (p, m) => modelInfo(p, m)?.reasoning ?? [])
+  return withFloor(rules, registry?.playbookFloor?.() ?? 'off', hostLadder)
 }

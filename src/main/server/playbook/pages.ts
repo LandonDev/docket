@@ -12,8 +12,9 @@ import type { EffectiveRules } from '@shared/standingRules'
  * top master reads after its own (`block`, orchestration.ts masterMechanicsFor), and as what a running master is
  * told once when the page moved since it last read it (`catchUp`, SessionRegistry.takeNotices).
  *
- * What a master last read is kept as a digest, `playbookHeard:<masterId>`: written when its prompt is built with the
- * block (a harness's start, a Codex or Muse master's first message) and when a notice carrying it was handed over.
+ * What a master last read is kept as a digest, `playbookHeard:<masterId>`, written once a send was handed over that
+ * carried the page: in a prompt built with the block (a harness's start, a Codex or Muse master's first message), or
+ * as the notice. A prompt built and never sent leaves it unread.
  */
 
 export const PAGE_KEY = 'playbook'
@@ -64,12 +65,19 @@ export class PlaybookPages {
     return pageBase(...this.pagesOf(master))
   }
 
-  /** The block a top master reads after its own; '' for an empty page. Building it marks it read. */
+  /**
+   * The block a top master reads after its own; '' for an empty page. Built is not yet read: the prompt it rides may
+   * never be sent. It is read once the next send that carries what is owed was handed over (`catchUp`'s `heard`), and
+   * that send tells nothing more of it, the prompt having carried it.
+   */
   block(master: SessionMeta): string {
     const text = this.text(master)
-    this.markHeard(master.id, text)
+    if (text || this.deps.getSetting(`${HEARD_PREFIX}${master.id}`) !== null) this.built.set(master.id, digest(text))
     return text
   }
+
+  /** What a prompt built for each master carried, until a send of it was handed over. */
+  private readonly built = new Map<string, string>()
 
   private text(master: SessionMeta): string {
     return masterPlaybookBlock(...this.pagesOf(master), { work: this.deps.isWork(master) })
@@ -81,6 +89,9 @@ export class PlaybookPages {
    */
   catchUp(master: SessionMeta): { text: string; heard: () => void } | null {
     const now = this.text(master)
+    const built = this.built.get(master.id)
+    // The prompt this send goes with carries the page as it stands: nothing to tell, and it is read once handed over.
+    if (built === digest(now)) return { text: '', heard: () => this.markHeard(master.id, now) }
     const was = this.deps.getSetting(`${HEARD_PREFIX}${master.id}`)
     if (was === digest(now) || (was === null && !now)) return null
     const text = now
@@ -91,10 +102,12 @@ export class PlaybookPages {
 
   /** Its window was squeezed and its first message is gone (Codex, Muse): it reads the page whole again next time. */
   forget(masterId: string): void {
+    this.built.delete(masterId)
     if (this.deps.getSetting(`${HEARD_PREFIX}${masterId}`) !== null) this.deps.setSetting(`${HEARD_PREFIX}${masterId}`, null)
   }
 
   private markHeard(masterId: string, text: string): void {
+    this.built.delete(masterId)
     const kept = this.deps.getSetting(`${HEARD_PREFIX}${masterId}`)
     // A master that never read a page and reads none now keeps no row.
     if (!text && kept === null) return
