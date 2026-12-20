@@ -143,7 +143,7 @@ env -u ELECTRON_RUN_AS_NODE \
   [computer-use.md](docs/agents/computer-use.md), [capture's aim](docs/agents/capture-aim-handoff.md)
 - **Live video** — the computer an agent drives as H.264 on the NSL1 wire: `video.*`,
   who may watch (`mayWatch`). [live-video.md](docs/agents/live-video.md)
-- **Load** — each computer's CPU and memory, Docket's part (`load.get`); host facts.
+- **Load** — each computer's CPU and memory, Docket's part (`load.get`), each thread's things (`running.get`); host facts.
   [host-load.md](docs/agents/host-load.md)
 - **Keep awake** — the Mac's display held awake while threads work.
   [docs/box.md](docs/box.md) "Keep awake"
