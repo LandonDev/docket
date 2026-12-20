@@ -6,19 +6,30 @@
   gap: 8px;
   min-width: 0;
   height: calc(32px + 1px);
-  padding-inline: 4px;
+  /* With a button's own 8px, the first glyph stands on the side column's 16px edge, and "…" under the top bar's last. */
+  padding-inline: 8px;
   border-top: 1px solid var(--border);
   background: var(--sidebar);
   font-size: var(--text-xs);
   line-height: var(--text-xs--line-height);
   white-space: nowrap;
 }
+/* The facts give way to the tools: the master's title is cut first, then the master goes whole, and Needs you and
+   Working are never covered. The clip leaves room for a focus ring. */
 .one-status-facts {
   display: flex;
   flex: 1;
   align-items: center;
   gap: 4px;
   min-width: 0;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+  container-type: inline-size;
+}
+@container (max-width: 420px) {
+  .one-master {
+    display: none;
+  }
 }
 .one-status-tools {
   display: flex;
@@ -30,7 +41,16 @@
 .one-status .one-usage-line [data-slot="line-name"] {
   font-size: inherit;
 }
-/* As the window narrows the least fact goes first, and whole: Away's word and track, then (below) every word. */
+/* As the window narrows the least fact goes first, and whole: each model's name (its mark, the tip and the label
+   still name it), then Away's word and track, then at 760px every word. */
+@media (max-width: 1280px) {
+  .one-status [data-slot="line-name"] {
+    display: none;
+  }
+  .one-status .one-usage-line {
+    grid-template-columns: 1rem 2.5rem auto;
+  }
+}
 @media (max-width: 1100px) {
   .one-status :is(.one-away-word, [data-slot="away-track"]) {
     display: none;

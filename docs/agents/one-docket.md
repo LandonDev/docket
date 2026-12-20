@@ -428,37 +428,48 @@ job key and a current membership.
 
 One line runs across the foot of the window on every route
 (features/footer/StatusLine.tsx, the `footer` slot): 32px and its hairline,
-44px at 760px and below or under a coarse pointer, every word 12px. It says
-three things with no press, from the stores Overview reads and through
-Overview's own rules, so the two never differ:
+44px at 760px and below or under a coarse pointer, every word 12px, 8px in
+from each edge. It says three things with no press, from the stores
+Overview reads and through Overview's own rules, so the two never differ:
 
 - **Needs you N**: Overview's Needs you list (`needing`, with a master's
   raised needs from `masterNeeds`). A press opens the first of them.
 - **Working N**: the threads at work, the tabs' counts summed
-  (`threadsAtWork`). A press opens Overview; on Overview it goes back.
-- **A master at work elsewhere**: its title, its count, its percent and
-  about-time, read through activity/progress.tsx (`estimatedPercent`,
-  `passPercent`, `finishOf`, `FinishWords`; "No finish yet" with why in its
-  tip). It names only a master whose card is not on screen (`lineMaster`,
-  footer/line.ts): none on Overview, where every master is a block; on a
-  page with no side column, the first Overview's Running lists; elsewhere
-  the first outside the tab in front, whose own the side column draws. A
-  press opens it.
+  (`threadsAtWork`). A press opens Overview.
+- **A master whose card is not on screen**: its title, its count, then its
+  percent and about-time, or "No finish yet" with why in its tip, read
+  through activity/progress.tsx (`estimatedPercent`, `passPercent`,
+  `finishOf`, `FinishWords`); with neither from its host, nothing there.
+  `lineMaster` (footer/line.ts) names none on Overview, where every master
+  is a block; on a page with no side column, the first Overview's Running
+  lists; elsewhere the first outside the tab in front, whose own the side
+  column draws. A press opens it.
 
-With nothing that needs him and nothing at work it says **Nothing
-running**. Until activity arrives it says nothing: no count is made up.
-Its right end holds usage, Away and the thread's menu, which the side
-column's foot held before; the foot is gone and usage shows once. The
-notice rows under the top bar keep limits and a computer out of reach:
-the line does not say them again. As the window narrows, Away's word and
-track go first (1100px), then at 760px every word: each fact keeps its
-mark and number, each model its mark and bar, and the master goes.
+Each count's button is named its word and number ("Needs you, 2"), so a
+narrow window that hides the words still names it. On Overview the line
+says neither count, since the page's tabs say them. With nothing that
+needs him and nothing at work it says **Nothing running**. Until activity
+arrives it says nothing: no count is made up. Its right end holds usage,
+Away and the thread's menu, which the side column's foot held before; the
+foot is gone and usage shows once. The notice rows under the top bar keep
+limits and a computer out of reach: the line does not say them again.
 
-Overview and the line ask for one dataset (`sharedDataset`,
-overview/model.ts): the second reader takes what the first made. The
-line seats the toasts on every route when no pane has, so a toast never
-covers it. On a thread's route it holds All chats (footer/AllChats.tsx:
-⌘⇧J, or Pages → All chats through footer/door.ts).
+As the window narrows the least fact goes first, and whole: below 1280px
+each model's name; below 1100px Away's word and track; when the facts run
+short (a container query at 420px on `.one-status-facts`) the master's
+title is cut, then the master goes; below 760px every word, each fact
+keeping its mark and number, each model its mark and bar. Needs you and
+Working are never covered.
+
+The line reads activity at most once a second (`sampled`,
+footer/StatusLine.tsx): the first push after a quiet spell at once, a
+burst's last at its end, so its walk over every row never runs per push.
+Each turn takes the store's current snapshot, the one Overview has just
+read, and Overview and the line ask for one dataset (`sharedDataset`,
+overview/model.ts): the second reader takes what the first made. The line
+seats the toasts on every route when no pane has, so a toast never covers
+it. On a thread's route it holds All chats (footer/AllChats.tsx: ⌘⇧J, or
+Pages → All chats through footer/door.ts, which Pages subscribes to).
 
 What the old bar did and where it went: the chat tabs are gone (the side
 column lists the threads, All chats finds any by title); **New thread in**

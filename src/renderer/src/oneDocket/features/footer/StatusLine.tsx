@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { needWords } from "@shared/mastersRules";
 import { Button } from "../../../components/ui/button";
 import { StatusMark } from "../../../components/ui/status";
-import { Tip } from "../../../components/tip";
 import { registry } from "../../../lib/connection";
 import { masterFeed } from "../../../lib/masters";
 import { useReducedMotion } from "../../../lib/motion";
@@ -29,10 +28,65 @@ import { LineUsage } from "./Usage";
 
 const absent = () => undefined;
 const noop = () => absent;
-function useSnapshot<T>(store: Store<T> | null) {
+function useSnapshot<T>(store: Pick<Store<T>, "getSnapshot" | "subscribe"> | null) {
   return useSyncExternalStore(store?.subscribe ?? noop, store?.getSnapshot ?? absent);
 }
+
 const OVERVIEW = { version: 2, kind: "overview" } as const;
+
+/** How often, at most, the line reads a new activity snapshot: a status line can be a second behind. */
+export const LINE_SAMPLE_MS = 1000;
+
+type Readable<T> = Pick<Store<T>, "getSnapshot" | "subscribe">;
+const samplers = new WeakMap<Readable<unknown>, Readable<unknown>>();
+
+/**
+ * A store read at most once per `ms`: the first push after a quiet spell at once, a burst's last at its end. The
+ * line's facts walk every row, so it never walks them per push. Each turn takes the store's current snapshot, the
+ * one Overview has just read, so the two share one pass while both are mounted (`sharedDataset`).
+ */
+export function sampled<T>(store: Readable<T>, ms = LINE_SAMPLE_MS): Readable<T> {
+  const known = samplers.get(store as Readable<unknown>);
+  if (known) return known as Readable<T>;
+  let value = store.getSnapshot();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let last = 0;
+  let stop: (() => void) | null = null;
+  const listeners = new Set<() => void>();
+  const take = () => {
+    timer = undefined;
+    last = Date.now();
+    const next = store.getSnapshot();
+    if (next === value) return;
+    value = next;
+    for (const listener of listeners) listener();
+  };
+  const reader: Readable<T> = {
+    getSnapshot: () => value,
+    subscribe(listener) {
+      if (!listeners.size) {
+        value = store.getSnapshot();
+        stop = store.subscribe(() => {
+          if (timer) return;
+          const wait = last + ms - Date.now();
+          if (wait <= 0) take();
+          else timer = setTimeout(take, wait);
+        });
+      }
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size) return;
+        stop?.();
+        stop = null;
+        if (timer) clearTimeout(timer);
+        timer = undefined;
+      };
+    },
+  };
+  samplers.set(store as Readable<unknown>, reader as Readable<unknown>);
+  return reader;
+}
 
 /**
  * What the line says without a press, read from the stores Overview reads and through the same rules, so the two
@@ -40,7 +94,7 @@ const OVERVIEW = { version: 2, kind: "overview" } as const;
  * `threadsAtWork`) and a master the screen does not already show. Null until activity has arrived: no count is made up.
  */
 function useLineFacts(ports: FramePorts, front: string | undefined, route: Route) {
-  const activity = useSnapshot(ports.activity) as ActivitySnapshot | undefined;
+  const activity = useSnapshot(ports.activity && sampled(ports.activity)) as ActivitySnapshot | undefined;
   const results = useSnapshot(ports.results) as ResultsSnapshot | undefined;
   const projects = useProjects();
   const hosts = useWorkHosts();
@@ -96,7 +150,7 @@ function Master({ item, now, open }: { item: Item; now: number; open: () => void
   const { count, percent, finish } = masterProgress(item, now);
   const title = item.row.title || "Untitled thread";
   return (
-    <Button variant="ghost" size="xs" className="one-master min-w-0 gap-2 px-2 font-normal" onClick={open}>
+    <Button variant="ghost" size="xs" className="one-master min-w-0 shrink gap-2 px-2 font-normal" onClick={open}>
       <span className="truncate text-foreground">{title}</span>
       <span className="shrink-0 text-muted-foreground tabular-nums">{count}</span>
       {finish && <FinishWords finish={finish} percent={percent} className="inline-flex shrink-0 gap-2 text-muted-foreground tabular-nums" />}
@@ -109,7 +163,7 @@ function Master({ item, now, open }: { item: Item; now: number; open: () => void
  * what is at work and a master at work elsewhere with its progress and finish; its right holds the usage of the models at
  * work, Away and the thread's menu. Each fact is a press to where it is worked on.
  */
-export function StatusLine({ ports }: { ports: FramePorts }) {
+export function StatusLine({ ports, tools }: { ports: FramePorts; /** Its right end, where a preview draws fixed usage and Away. */ tools?: ReactNode }) {
   const route = ports.getRoute();
   const thread = route.kind === "thread" ? route.thread : undefined;
   const front = thread ?? ports.openRef;
@@ -120,33 +174,31 @@ export function StatusLine({ ports }: { ports: FramePorts }) {
   const menu = ports.titleActions && !overview && route.kind !== "utility";
   const open = (ref: ThreadRef) => ports.openThread(ref);
   const need = facts && firstNeed(facts.needs);
+  // Overview's own tabs say both counts and are their presses: the line says neither there, as it names no master.
+  const counts = overview ? null : facts;
   return (
     <footer ref={holdToasts} className="one-status col-span-full row-start-3" aria-label="Status">
       <div className="one-status-facts">
-        {facts && need && (
-          <Tip side="top" label="Open the first">
-            <Button variant="ghost" size="xs" className="shrink-0 gap-1 px-2 font-normal" onClick={() => open(need)}>
-              <StatusMark state="waiting" wordClassName="one-status-word" detail={<span className="text-foreground tabular-nums">{facts.needs.length}</span>} />
-            </Button>
-          </Tip>
+        {counts && need && (
+          <Button variant="ghost" size="xs" className="shrink-0 gap-1 px-2 font-normal" aria-label={`Needs you, ${counts.needs.length}`} onClick={() => open(need)}>
+            <StatusMark state="waiting" wordClassName="one-status-word" detail={<span className="text-foreground tabular-nums">{counts.needs.length}</span>} />
+          </Button>
         )}
-        {facts && facts.atWork > 0 && (
-          <Button
-            variant="ghost"
-            size="xs"
-            className="shrink-0 gap-1 px-2 font-normal"
-            aria-current={overview || undefined}
-            onClick={() => (overview ? ports.back() : ports.navigate(OVERVIEW))}
-          >
-            <StatusMark state="working" still={still} wordClassName="one-status-word" detail={<span className="text-foreground tabular-nums">{facts.atWork}</span>} />
+        {counts && counts.atWork > 0 && (
+          <Button variant="ghost" size="xs" className="shrink-0 gap-1 px-2 font-normal" aria-label={`Working, ${counts.atWork}`} onClick={() => ports.navigate(OVERVIEW)}>
+            <StatusMark state="working" still={still} wordClassName="one-status-word" detail={<span className="text-foreground tabular-nums">{counts.atWork}</span>} />
           </Button>
         )}
         {facts?.master && <Master item={facts.master} now={facts.now} open={() => open(facts.master!.row.ref)} />}
-        {facts && !need && !facts.atWork && <span className="shrink-0 px-2 text-muted-foreground">Nothing running</span>}
+        {counts && !need && !counts.atWork && <span className="shrink-0 px-2 text-muted-foreground">Nothing running</span>}
       </div>
       <div className="one-status-tools">
-        <LineUsage sessionId={thread?.sessionId} />
-        <LineAway />
+        {tools ?? (
+          <>
+            <LineUsage sessionId={thread?.sessionId} />
+            <LineAway />
+          </>
+        )}
         {menu && <FootMenu actions={ports.titleActions!} />}
       </div>
       {thread && <AllChats ports={ports} />}
