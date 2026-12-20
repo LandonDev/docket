@@ -1,0 +1,3 @@
+.one-window[data-show-reviews] > :is(.app-shell, .one-side, [aria-label="Overview"], .row-start-3) {
+  visibility: hidden;
+}

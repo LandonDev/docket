@@ -47,3 +47,12 @@ it("keeps the project directory when the old solo tab folds into a job", () => {
   expect(current?.key).toBe(key);
   expect(current?.w.id).toBe("b");
 });
+
+it("lists a workspace's Reviews only while a Reviews page is mounted to open it", async () => {
+  const { onReviewsDoor } = await import("../reviews/door");
+  const solo = identity.tabs.find(t => !t.job)!;
+  expect(projectPages(solo, false).some(p => p.id === "reviews")).toBe(false);
+  const off = onReviewsDoor(() => {});
+  expect(projectPages(solo, false).map(p => p.id)).toEqual(["changes", "files", "terminal", "plan", "reviews", "loose"]);
+  off();
+});

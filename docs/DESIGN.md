@@ -6741,7 +6741,9 @@ or Settings covers the pane, clear the workspace selection. Only the
 cover’s own control reads as selected. Away history opens from Pages and has
 no control in the top row. It keeps its own Back and hides the top row’s
 navigation buttons in place. A thread opened from it shows **Away history** in
-the top row as the way back, until he leaves that thread. Keep the Panel toggle
+the top row as the way back, until he leaves that thread. A workspace's Reviews opens from Pages the same way (a 672px column of
+flat rows, its sums as plain tables in a dialog; docs/agents/reviews.md).
+Keep the Panel toggle
 at the pane’s top right. Native pages keep Back.
 
 Show Update, Watched, Sign in and Limits below the top row when needed.

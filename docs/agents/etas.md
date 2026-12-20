@@ -87,6 +87,9 @@ uninterrupted first review needs both four examples and 20 minutes of
 work before review. A request alone changes nothing. The effect fades as
 work continues. Skip short remainders, work near its end, open-ended
 reviews, landings, Persistent, subagents and turns without open steps.
+A review the host runs (`review_request`) writes its rounds to `eta_rounds`
+exact, each with its `review_id` (reviews/toRounds.ts), so it counts here as
+an observed round does (docs/agents/reviews.md).
 
 **What Settings measures.** `eta/accuracy.ts` and `eta/report.ts` supply
 the 7 and 30 day views and the report command. Compare the first forecast,

@@ -18,6 +18,7 @@ import type { FramePorts, RailActions } from "../../ports";
 import { openAwayHistory } from "../awayHistory/door";
 import { openResources } from "../resources/place";
 import { openAllChats, useAllChatsMounted } from "../footer/door";
+import { openReviews } from "../reviews/door";
 import { directory, projectPages, type Group, type Item } from "./directory";
 import { inWorkspaceOrder } from "../../frame/rows";
 import { projectChoices } from "./project";
@@ -85,6 +86,7 @@ export function useDirectory(ports: FramePorts) {
     if (to === "resources") return void (current && openResources(ports, current.tab.key));
     if (to === "awayHistory") return openAwayHistory();
     if (to === "allChats") return openAllChats();
+    if (to === "reviews") return current && openReviews(current.tab.key);
     if (to === "changes" || to === "files" || to === "goToFile" || to === "terminal" || to === "plan") {
       const code = item.repo && identity.groups.get(item.repo);
       if (!code || code.kind !== "code") return;

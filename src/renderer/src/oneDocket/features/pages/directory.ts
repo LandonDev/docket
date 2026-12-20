@@ -1,5 +1,6 @@
 import type { CodeKey, WorkspaceTab } from "../../identity";
 import {
+  BadgeCheck,
   ChartBar,
   Desktop,
   FileText,
@@ -25,12 +26,13 @@ import {
 import { isWebMode } from "../../../lib/native";
 import { awayHistoryMounted } from "../awayHistory/door";
 import { allChatsMounted } from "../footer/door";
+import { reviewsMounted } from "../reviews/door";
 import { workPlaceRows } from "../../../lib/workPlaces";
 import { rowOfView, workColumnViews, workViewRows, WORK_VIEWS } from "../../../work/views/registry";
 import { type Route, type Utility, type TabKey } from "../../navigation/routes";
 
 export type RepoAction = "files" | "goToFile" | "terminal" | "plan";
-type Action = RepoAction | "resources" | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes" | "awayHistory" | "allChats";
+type Action = RepoAction | "resources" | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes" | "awayHistory" | "allChats" | "reviews";
 export type Item = {
   id: string;
   label: string;
@@ -166,5 +168,7 @@ export function projectPages(tab: WorkspaceTab, web = isWebMode()): Item[] {
       });
     }
   }
-  return [...items, resources, workspaceChats(tab.key)];
+  // A workspace's Reviews, while a page is mounted to answer it.
+  const reviews = reviewsMounted() ? [action("reviews", "Reviews", BadgeCheck)] : [];
+  return [...items, resources, ...reviews, workspaceChats(tab.key)];
 }

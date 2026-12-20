@@ -156,6 +156,10 @@ import { joinRounds, reviewView, watchReviews, type ReviewsDeps } from './review
 import { createPageTitles } from './resources/pageTitles'
 import { createToday, type CanvasItemRow } from './resources/today'
 import { claudeConfigDir, codexHomeDir, registerMoveModule, tableMoveModule } from './sessionMove'
+import { reviewHistory } from './reviews/history'
+import { recordKept } from './reviews/toRounds'
+import { recordRound } from './eta/rounds'
+import { REVIEW_HISTORY_LIMIT } from '@shared/contract-reviewHistory'
 import { limitMoveModule } from './limitMove'
 import { firstRulesMoveModule } from './firstRulesMove'
 import type { BrowserEndpoints } from '@shared/browserEndpoints'
@@ -4145,7 +4149,12 @@ export async function startServer(
     db,
     now: () => Date.now(),
     meta: (id) => registry.get(id),
-    threads: (scope, id) => (scope === 'master' ? registry.batchChildren(id) : registry.listRaw(scope === 'project' ? { archived: false, projectId: id } : { archived: false }).filter((m) => scope === 'project' || m.workspaceId === id)),
+    threads: (scope, id, archived) => {
+      if (scope === 'master') return registry.batchChildren(id)
+      // The Reviews page reads archived threads too: a build is often archived once it lands.
+      const all = registry.listRaw(archived ? {} : { archived: false })
+      return all.filter((m) => (scope === 'project' ? m.projectId === id : m.workspaceId === id))
+    },
     notes: (id) => store.getSessionNotes(id)?.text ?? null,
     reviewing: (meta) => etas.reviewing(meta)
   }
@@ -4383,6 +4392,12 @@ export async function startServer(
       ...(forcedLimited ? { forcedLimited } : {})
     }),
     changed: (p) => {
+      // Each kept round feeds the forecast as a recorded one does (reviews/toRounds.ts).
+      for (const id of p.ids) {
+        const review = reviewStore.get(id)
+        const meta = review && registry.get(review.sessionId)
+        if (review && meta) recordRound(db, (rounds) => recordKept(rounds, meta, review))
+      }
       for (const w of reviewsWatchers) w(p)
     }
   })
@@ -6431,6 +6446,11 @@ export async function startServer(
           case 'reviews.get':
             sendFrame({ id: req.id, ok: true, result: reviewsEngine.get(req.params.id) })
             break
+          case 'reviews.history': {
+            const kept = reviewStore.list({ scope: 'workspace', id: req.params.workspaceId, limit: req.params.limit ?? REVIEW_HISTORY_LIMIT })
+            sendFrame({ id: req.id, ok: true, result: reviewHistory(reviewsDeps, kept, req.params) })
+            break
+          }
           case 'reviews.view': {
             const newest = (sessionId: string) => {
               const summary = reviewsEngine.list({ scope: 'thread', id: sessionId, limit: 1 })[0]
