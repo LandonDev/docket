@@ -1,4 +1,4 @@
-import { lstatSync, openSync, readSync, closeSync, constants } from 'node:fs'
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { NOT_A_PERSON, mustBePerson } from '../ownerAccess'
 import type { Caller } from './modules'
@@ -51,11 +51,13 @@ export function repoInstructions(cwd: string): string {
 function readPlain(root: string, rel: string): string | null {
   const segments = rel.split(sep)
   let path = root
+  let checked: { dev: number; ino: number } | null = null
   for (const [i, part] of segments.entries()) {
     path = join(path, part)
     try {
       const stat = lstatSync(path)
       if (stat.isSymbolicLink() || (i < segments.length - 1 ? !stat.isDirectory() : !stat.isFile())) return null
+      checked = stat
     } catch {
       return null
     }
@@ -63,6 +65,9 @@ function readPlain(root: string, rel: string): string | null {
   let fd: number | null = null
   try {
     fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    // A folder swapped for a link between the check and the open names another file: read only the one checked.
+    const opened = fstatSync(fd)
+    if (!checked || opened.dev !== checked.dev || opened.ino !== checked.ino || !opened.isFile()) return null
     const buf = Buffer.alloc(REPO_INSTRUCTION_MAX)
     const n = readSync(fd, buf, 0, REPO_INSTRUCTION_MAX, 0)
     return buf.subarray(0, n).toString('utf8').trim() || null
