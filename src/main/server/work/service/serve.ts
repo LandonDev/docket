@@ -35,7 +35,7 @@ import { hostOf } from './routes/public'
 // By its path, as every module this process reaches: the service's bundle and its boundary test follow relative imports.
 import { projectionLists } from '../../../../shared/work/guestProjection'
 import { guestOf } from '../../../../shared/work/guestAccess'
-import type { DocRevision, GuestAsk, ServiceConfig, ServiceLink, ServiceOrigins, ServiceProject, SheetCommit, SheetPresent } from './wire'
+import type { DocRevision, GuestAsk, ServiceConfig, ServiceLink, ServiceOrigins, ServiceProject, ServiceResource, SheetCommit, SheetPresent } from './wire'
 import { queuedHistory } from '../history/hostQueue'
 
 /**
@@ -76,6 +76,7 @@ export interface RunningService {
   /** the minute's compaction tick, run now (a test's) */
   compactTick(): Promise<void>
   setProject(linkId: string, project: ServiceProject | null): void
+  setResource(linkId: string, view: ServiceResource | null): void
   setTrusted(trusted: TrustedIssuer[]): void
   setZone(zone: string): void
   stop(): Promise<void>
@@ -155,6 +156,7 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
   const notServed = config.lifeos.here ? null : notServedWords(config.lifeos.host)
 
   const projects = new Map<string, ServiceProject>()
+  const resources = new Map<string, ServiceResource>()
   const linkLive = (id: string): boolean => {
     const link = links.get(id)
     return !!link && link.revokedAt === null && Date.now() < link.expiresAt
@@ -190,6 +192,8 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
     // A file link opens the file it was made for: another file saved over its path since opens for nobody (fileIdent.ts).
     const file = (link as { guest?: { file?: { path: string; uid: string } } }).guest?.file
     if (file && fileUid(file.path) !== file.uid) return false
+    // A page or picture set's link signs no token: one that names it is not of ours.
+    if ('resource' in link.item) return false
     if (!('project' in link.item)) return true
     const shown = projects.get(claims.link)?.projection
     if (!shown) return false
@@ -285,7 +289,7 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
   compacting.unref()
   // Yjs updates are small; an import's bulk comes through the internal routes, never a socket.
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 })
-  const ctx: RouteCtx = { config: () => config, collab, history, fileBranches: fileVersions, convex, links: () => links, projects: () => projects, claimLive, wss, mark, settled: () => settled, origins: () => origins, docLeft: (doc) => compaction.left(doc), ...(io.guestAsk ? { guestAsk: io.guestAsk } : {}), stores, overrule: (name, on) => boundFiles.overrule(name, on), log: io.log }
+  const ctx: RouteCtx = { config: () => config, collab, history, fileBranches: fileVersions, convex, links: () => links, projects: () => projects, resources: () => resources, claimLive, wss, mark, settled: () => settled, origins: () => origins, docLeft: (doc) => compaction.left(doc), ...(io.guestAsk ? { guestAsk: io.guestAsk } : {}), stores, overrule: (name, on) => boundFiles.overrule(name, on), log: io.log }
 
   // Every op that lands on a sheet, whoever wrote it, is told to main: his open desktop grid on that sheet asks for it.
   if (io.sheetCommit) {
@@ -466,6 +470,10 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
       else projects.delete(linkId)
       // No document socket ever stands on a project's link; were one to, it closes here.
       collab.closeWhere((c, name) => c.link === linkId && !claimLive({ link: c.link, doc: name, iat: STANDING }), 'the link no longer shows this')
+    },
+    setResource(linkId, view) {
+      if (view) resources.set(linkId, view)
+      else resources.delete(linkId)
     },
     setTrusted(next) {
       trusted = next

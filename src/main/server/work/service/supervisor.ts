@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createCollabSigner, generateCollabKeys, TEMPCODE_COLLAB_AUDIENCE, type CollabSigner, type TrustedIssuer } from 'work-kit/collab-server'
-import type { DocRevision, FromService, GuestAsk, LifeosServer, ServiceConfig, ServiceLink, ServiceOrigins, ServiceProject, SheetCommit, SheetPresent, ToService } from './wire'
+import type { DocRevision, FromService, GuestAsk, LifeosServer, ServiceConfig, ServiceLink, ServiceOrigins, ServiceProject, ServiceResource, SheetCommit, SheetPresent, ToService } from './wire'
 
 /**
  * Main's side of the Work service (docs/agents/work-service.md): forks the
@@ -63,6 +63,7 @@ export class ServiceSupervisor {
   private linksSettled = false
   private markNow: string | null = null
   private readonly projects = new Map<string, ServiceProject>()
+  private readonly resources = new Map<string, ServiceResource>()
   private secret = ''
   private backoff: number
   private retry: ReturnType<typeof setTimeout> | null = null
@@ -268,6 +269,7 @@ export class ServiceSupervisor {
       child.post({ t: 'config', config })
       // A fresh child knows no projection: each goes again, in its own message.
       for (const [linkId, project] of this.projects) child.post({ t: 'project', linkId, project })
+      for (const [linkId, view] of this.resources) child.post({ t: 'resource', linkId, view })
     } catch (err) {
       this.deps.log(`[work-service] could not be configured: ${(err as Error).message}`)
       child.kill()
@@ -302,6 +304,13 @@ export class ServiceSupervisor {
   /** The origins changed (`work.guests.setOrigin`): the running service holds sockets to the new list. */
   refreshOrigins(): void {
     if (this.deps.origins) this.child?.post({ t: 'origins', origins: this.deps.origins() })
+  }
+
+  /** What a page or picture set's link shows (null: nothing any more), kept as a project's is. */
+  setResource(linkId: string, view: ServiceResource | null): void {
+    if (view) this.resources.set(linkId, view)
+    else this.resources.delete(linkId)
+    this.child?.post({ t: 'resource', linkId, view })
   }
 
   /** What a project link shows (null: nothing any more): kept here so a restarted service is told again. */

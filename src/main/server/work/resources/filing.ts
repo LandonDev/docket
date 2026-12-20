@@ -4,12 +4,13 @@ import { readdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { MadeRow } from '@shared/contract-resources-made'
 import type { ThreadLooks } from '@shared/looks'
+import { KIT, PAGE_FORMAT } from '@shared/pageKit/schema'
 import { pageTitle, scopeThreads, type MadeSession } from '../../resources/today'
 import { houseOf } from './house'
 import { checkedBytes, file } from './file'
 import type { Picture } from './pageFile'
 import { archiveJob } from './archiveJobs'
-import { FILE_BYTES, CALL_BYTES, checkDaily } from './limits'
+import { FILE_BYTES, CALL_BYTES, PAGE_BYTES, checkDaily } from './limits'
 import { addLooks } from './pictures'
 import { Store } from './store'
 
@@ -113,8 +114,18 @@ export class FilingHost {
       source: 'publish',
       at: info.mtimeMs,
       sourceBytes,
-      ...(await archiveJob({ kind: 'page', title: name, html }))
+      ...(await archiveJob({ kind: 'page', title: name, html, parts: await this.pageParts(path) }))
     })
+  }
+  /** A kit page's parts, kept beside its file by `html_render`; a free page has none, so it is never shared. */
+  private async pageParts(path: string) {
+    try {
+      const data = path.slice(0, -'.html'.length) + '.page.json'
+      const doc = JSON.parse((await checkedBytes(data, (real) => real === data, PAGE_BYTES)).toString('utf8'))
+      return doc?.kit === KIT && doc?.format === PAGE_FORMAT && Array.isArray(doc.parts) ? (doc.parts as unknown[]) : undefined
+    } catch {
+      return undefined
+    }
   }
   async looks(id: string, all = threadMap(this.inputs), replace = false) {
     const s = all.get(id)

@@ -1,5 +1,6 @@
 import type { TrustedIssuer } from 'work-kit/collab-server'
 import type { GuestProjection } from '@shared/work/guestProjection'
+import type { GuestResourceView } from '@shared/work/guestResource'
 import type { GuestDownload } from '@shared/work/guestDownloads'
 import type { SigninWay } from '@shared/work/guestSignin'
 
@@ -13,7 +14,7 @@ import type { SigninWay } from '@shared/work/guestSignin'
 /** A guest link as the service checks it (rows are main's; milestone 31 makes them). */
 export interface ServiceLink {
   linkId: string
-  item: { doc: string } | { sheet: string } | { project: string }
+  item: { doc: string } | { sheet: string } | { project: string } | { resource: string }
   role: 'view' | 'comment' | 'edit'
   expiresAt: number
   revokedAt: number | null
@@ -29,6 +30,12 @@ export interface ServiceProject {
   projection: GuestProjection
   tokens: Record<string, { token: string; exp: number }>
 }
+
+/**
+ * What a page or picture set's link shows (docs/agents/resources.md "Share"), sent in a message of its own as a
+ * project's is: drawn by main, pictures inline. Its link has no token and opens no socket.
+ */
+export type ServiceResource = GuestResourceView
 
 /**
  * Which pages may open a socket on the public listener (routes/route.ts `originAllowed`): a browser
@@ -91,6 +98,8 @@ export type ToService =
   | { t: 'links'; links: ServiceLink[] }
   /** one project link's projection; null takes it away */
   | { t: 'project'; linkId: string; project: ServiceProject | null }
+  /** one page or picture set link's view; null takes it away */
+  | { t: 'resource'; linkId: string; view: ServiceResource | null }
   | { t: 'trusted'; trusted: TrustedIssuer[] }
   | { t: 'origins'; origins: ServiceOrigins }
   | { t: 'jwt'; id: number; jwt?: string; error?: string }

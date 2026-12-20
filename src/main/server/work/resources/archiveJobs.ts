@@ -2,14 +2,15 @@ import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { outFile } from '../../appRoot'
 import { withFileLocks } from '../files/write'
-import type { Picture, packPage } from './pageFile'
+import type { Picture, packPage, shareEntries } from './pageFile'
 
 export type ArchiveJob =
-  | { kind: 'page'; title: string; html: string }
+  | { kind: 'page'; title: string; html: string; parts?: unknown }
   | { kind: 'pictures'; title: string; by: string; items: Picture[]; notes?: readonly unknown[]; private?: boolean }
   | { kind: 'readPage'; bytes: Uint8Array }
+  | { kind: 'share'; bytes: Uint8Array; of: 'page' | 'pictures'; max: number }
 
-type Answer<T extends ArchiveJob> = T extends { kind: 'readPage' } ? string : ReturnType<typeof packPage>
+type Answer<T extends ArchiveJob> = T extends { kind: 'readPage' } ? string : T extends { kind: 'share' } ? ReturnType<typeof shareEntries> : ReturnType<typeof packPage>
 
 // Use the built entry on the desktop and box. In Vitest, Node loads the same worker from source.
 export function archiveJob<T extends ArchiveJob>(job: T): Promise<Answer<T>> {

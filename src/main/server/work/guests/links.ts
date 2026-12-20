@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
-import { SHARE_REFUSALS } from '@shared/work/guestRoles'
+import { isResourceTable, SHARE_REFUSALS } from '@shared/work/guestRoles'
 import { downloadsRefusal, type GuestDownload } from '@shared/work/guestDownloads'
 import { accessRefusal, EMAILS_MAX, fits, gated, gateFacts, GATE_WORDS, guestPrincipal, personKey, PEOPLE_MAX, PURDUE_SECTOR, sameAccess, tidyAccess, type GuestAccess } from '@shared/work/guestAccess'
 import type { GuestWay, ProvenVisitor } from '@shared/work/guestProof'
@@ -20,7 +20,8 @@ import { BOX_PUBLIC_ORIGIN, GUEST_ORIGIN_SETTING, isIsolatedInstance, servesPubl
 import { canonicalPath, serviceOf, ServedElsewhere } from '../service/ctx'
 import type { ServiceSupervisor } from '../service/supervisor'
 import type { LinkSeen } from '../service/routes/seen'
-import type { GuestAsk, GuestFace, GuestWhoOpened, ServiceProject } from '../service/wire'
+import type { GuestAsk, GuestFace, GuestWhoOpened, ServiceProject, ServiceResource } from '../service/wire'
+import { sharedResource, shareRefusal, shareView } from '../resources/share'
 import { askCode, checkCode, codeState, pruneCodes, type CodeDeps, type CodeMailer, type NoCodeWhy } from './codes'
 import { answerGuestAsk } from './comments'
 import { answerDownload } from './downloads'
@@ -212,6 +213,8 @@ export class GuestRuntime {
   private readonly watched = new Map<string, { stop(): void; since: number; projection: GuestProjection | null | undefined }>()
   /** what the service was last sent for each project link, to send it again only when it changed, and the documents and sheets it named */
   private readonly sent = new Map<string, { json: string; items: Set<string> }>()
+  /** what the service was last sent for each page or picture set link, by the file as it stood; `ok` false when it could not be drawn */
+  private readonly sentViews = new Map<string, { key: string; ok: boolean }>()
   /** the links that were live at the last tick: one gone from them since is told to his windows */
   private liveWas: Set<string> | null = null
   /** since when LifeOS has not been reachable; null while it is */
@@ -253,7 +256,7 @@ export class GuestRuntime {
   constructor(
     private readonly ctx: WorkCtx,
     /** the host's Work service; a test hands in its own */
-    private readonly service: () => (Pick<ServiceSupervisor, 'tokenSigner' | 'setLinks' | 'setProject'> & Partial<Pick<ServiceSupervisor, 'mark' | 'refreshOrigins'>>) | undefined = () => serviceOf(ctx),
+    private readonly service: () => (Pick<ServiceSupervisor, 'tokenSigner' | 'setLinks' | 'setProject'> & Partial<Pick<ServiceSupervisor, 'mark' | 'refreshOrigins' | 'setResource'>>) | undefined = () => serviceOf(ctx),
     /** how an origin is asked for its health mark (a test's own) */
     private readonly fetchFn: typeof fetch = (input, init) => fetch(input, init),
     /** what seals each link's secret in its row (a test's own) */
@@ -540,7 +543,7 @@ export class GuestRuntime {
   resolve(source: GuestSource, by?: Caller, method = 'work.guests.create', role?: GuestRole): GuestLinkSource {
     if (source.at === 'lifeos') return source
     const table = guestTableOf(source)
-    if (table !== 'docs' && table !== 'sheets') throw new Error(SHARE_REFUSALS.other)
+    if (table !== 'docs' && table !== 'sheets' && table !== 'pages' && table !== 'pictures') throw new Error(SHARE_REFUSALS.other)
     // A file is shared by the host that has it (§19), named by its whole path there.
     if (source.host !== this.ctx.host) throw new Error(`served elsewhere: ${source.host}`)
     if (!isAbsolute(source.path)) throw new Error(SHARE_REFUSALS.gone)
@@ -554,6 +557,9 @@ export class GuestRuntime {
     if (sharedOf(this.ctx, { at: 'file', host: source.host, path: source.path }) || sharedOf(this.ctx, { at: 'file', host: source.host, path: real })) throw new Error(SHARE_REFUSALS.shared)
     // A document kept for a Word file in a library, or read from one, is a copy: the truth is the Teams file.
     if (table === 'docs' && madeFromShared(this.ctx, { at: 'file', host: source.host, path: real })) throw new Error(SHARE_REFUSALS.teamsCopy)
+    // A page or picture set is shared only as a resource filed here, in reach, never private (resources/share.ts).
+    const refused = isResourceTable(table) && shareRefusal(this.ctx, real)
+    if (refused) throw new Error(refused)
     if (!servesPublic()) throw new Error(SHARE_REFUSALS.noPage)
     // Save As writes a linked document's edits to another file after each pause: a guest's edits would reach it.
     if (role === 'edit' && table === 'docs' && linkedOut(this.ctx, real)) throw new Error(SHARE_REFUSALS.linkedOut)
@@ -566,6 +572,12 @@ export class GuestRuntime {
    * asked by its spelling, as the service names its workbook; a document by its resolved path.
    */
   async identOf(source: Extract<GuestLinkSource, { at: 'file' }>): Promise<string> {
+    // A page or picture set is known by its resource's id: the service never writes it.
+    if (isResourceTable(source.table)) {
+      const r = sharedResource(this.ctx, source.path)
+      if (!r) throw new Error(SHARE_REFUSALS.notResource)
+      return r.row.id
+    }
     const path = source.table === 'sheets' ? source.path : canonicalPath(source.path)
     const got = (await this.ctx.service.internal('/internal/guests/ident', { path })) as { uid?: unknown }
     if (typeof got?.uid !== 'string' || !got.uid) throw new Error('The Work service did not name that file. Nothing was made.')
@@ -591,6 +603,8 @@ export class GuestRuntime {
       const real = canonicalPath(s.path)
       if (fileLinkId(real) !== s.id) return false
       // The same file still: one moved or saved over the path carries another id, or none (fileIdent.ts).
+      // A page or picture set: still the resource it was made for, in reach, never private since.
+      if (isResourceTable(s.table)) return l.fileUid !== null && sharedResource(this.ctx, real)?.row.id === l.fileUid
       if (l.fileUid !== null && fileUid(real) !== l.fileUid) return false
       if (l.role === 'edit' && s.table === 'docs' && linkedOut(this.ctx, real)) return false
       return !(s.table === 'docs' ? madeFromShared : sharedOf)(this.ctx, { at: 'file', host: s.host, path: real })
@@ -1279,6 +1293,7 @@ export class GuestRuntime {
     const out: GuestServiceLink[] = []
     const signin = this.signinFacts()
     const projects = new Map<string, ServiceProject>()
+    const views = new Map<string, ServiceResource | null>()
     const keep = new Set<string>()
     for (const l of this.store.live(now)) {
       // Not before LifeOS reads its item shared: until then every write guard takes the item for private.
@@ -1303,6 +1318,12 @@ export class GuestRuntime {
         // LifeOS out of reach for a minute: the read may be old (a document moved out, a task changed), so the link shows nothing until it answers.
         if (!stale) projects.set(l.id, await this.projectFacts(l.id, shown, keep, !!gate))
         out.push({ linkId: l.id, item: { project: l.source.id }, role: 'view', expiresAt: l.expiresAt, revokedAt: null, guest: { secretHash: l.secretHash, name: l.name, title: l.title, owner, token: '', tokenExp: 0, keyedAt: this.keyedAt.get(l.id) ?? 0, ...gate } })
+        continue
+      }
+      if (l.source.at === 'file' && isResourceTable(l.source.table)) {
+        // A page or picture set goes with the view main drew of it (resources/share.ts), and no token.
+        if (!(await this.resourceView(l, views))) continue
+        out.push({ linkId: l.id, item: { resource: l.id }, role: 'view', expiresAt: l.expiresAt, revokedAt: null, guest: { secretHash: l.secretHash, name: l.name, title: l.title, owner, token: '', tokenExp: 0, keyedAt: this.keyedAt.get(l.id) ?? 0, ...gate } })
         continue
       }
       // A link that cannot be signed is left out, never left as it was: the service then refuses it.
@@ -1363,6 +1384,7 @@ export class GuestRuntime {
       supervisor.setProject(linkId, project)
       this.sent.set(linkId, { json, items: new Set(projectionItems(project.projection)) })
     }
+    for (const [linkId, view] of views) if (fresh.has(linkId) && view) supervisor.setResource?.(linkId, view)
     supervisor.setLinks(
       out.flatMap((x): GuestServiceLink[] => {
         if (x.pass) return [x]
@@ -1376,6 +1398,38 @@ export class GuestRuntime {
       if (projects.has(linkId) && fresh.has(linkId)) continue
       supervisor.setProject(linkId, null)
       this.sent.delete(linkId)
+    }
+    for (const linkId of [...this.sentViews.keys()]) {
+      if (views.has(linkId) && fresh.has(linkId)) continue
+      supervisor.setResource?.(linkId, null)
+      this.sentViews.delete(linkId)
+    }
+  }
+
+  /**
+   * Whether a page or picture set's link has a view the service holds, drawn again only when its file changed: a new
+   * view goes into `views` to be sent, an unchanged one is marked kept (null). One that cannot be drawn is not sent.
+   */
+  private async resourceView(l: StoredLink & { source: Extract<GuestLinkSource, { at: 'file' }> }, views: Map<string, ServiceResource | null>): Promise<boolean> {
+    const r = sharedResource(this.ctx, l.source.path)
+    if (!r) return false
+    const st = statSync(r.path)
+    const key = `${r.row.id}:${r.row.changedAt}:${st.mtimeMs}:${st.size}`
+    const was = this.sentViews.get(l.id)
+    if (was?.key === key) {
+      views.set(l.id, null)
+      return was.ok
+    }
+    try {
+      views.set(l.id, await shareView(this.ctx, r))
+      this.sentViews.set(l.id, { key, ok: true })
+      return true
+    } catch (err) {
+      this.ctx.log(`guests: ${l.id}'s view was not drawn: ${(err as Error).message}`)
+      if (was?.ok) this.service()?.setResource?.(l.id, null)
+      views.set(l.id, null)
+      this.sentViews.set(l.id, { key, ok: false })
+      return false
     }
   }
 

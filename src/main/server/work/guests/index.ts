@@ -3,12 +3,12 @@ import { basename } from 'node:path'
 import { GUEST_DEFAULT_DAYS, GUEST_ROLES, GuestLinkActSchema, guestRefusal, GuestsRequestSchemas, type GuestLinkAct, type GuestLinkRow, type GuestLinkSource, type GuestSource, type LifeosGuestSource } from '@shared/contract-work-guests'
 import { chipOf } from '@shared/work/guestChip'
 import { defaultDownloads, downloadKindOf, downloadsRefusal, GUEST_DOWNLOADS, type GuestDownload } from '@shared/work/guestDownloads'
-import { guestTableOf } from '@shared/work/guestRoles'
+import { guestTableOf, isResourceTable, SHARE_REFUSALS } from '@shared/work/guestRoles'
 import { provingWords, type GuestWay } from '@shared/work/guestProof'
 import { accessWords, gated, PURDUE_SECTOR, purdueLine, THREAD_EMAILS_MAX, type GuestAccess } from '@shared/work/guestAccess'
 import { handled, NOT_HANDLED, workText, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
-import type { ActKindDef, Caller, WorkCtx, WorkModule, WorkTool } from '../modules'
+import type { ActKindDef, Caller, ToolCtx, WorkCtx, WorkModule, WorkTool } from '../modules'
 import { ActStale } from '../outbox/kinds'
 import { serviceOf } from '../service/ctx'
 import { GuestRuntime, TICK_MS } from './links'
@@ -20,6 +20,8 @@ import { ensureGuestCodeTables } from './codes'
 import { askOf, ensureGuestAttemptsTable, guestAttemptOf, makeOnce, rekeyOnce } from './attempts'
 import { guestsHealth } from './health'
 import { hisZone } from '../clock'
+import { heldReceipt } from '../outbox/words'
+import { sharedResource } from '../resources/share'
 
 /**
  * The guests pillar's server module (docs/agents/work-guests.md): one named
@@ -72,6 +74,23 @@ export const guestLinkKind: ActKindDef<GuestLinkAct, never> = {
 
 const fail = (text: string): WorkToolResult => ({ ...workText(text), isError: true })
 
+type Ask = { source: GuestSource; title: string; name: string; role: GuestLinkAct['role']; expiresAt: number; access?: GuestAccess }
+
+/**
+ * A thread's share of a page or picture set: checked as his press will check it, then held for that press alone
+ * (`waits`: no grant, no asked thread, no automatic approval). It names the file and the resource it is now, so
+ * another one put at the same path later is not what he approves. The thread never completes it.
+ */
+async function proposeResource(ctx: ToolCtx, rt: GuestRuntime, by: Caller, ask: Ask): Promise<WorkToolResult> {
+  const source = rt.resolve(ask.source, by, 'guest_link', ask.role)
+  if (source.at !== 'file') return fail(SHARE_REFUSALS.other)
+  const fileUid = await rt.identOf(source)
+  const title = (sharedResource(ctx, source.path)?.row.title ?? ask.title).slice(0, 200) || ask.title
+  const payload: GuestLinkAct = { ...ask, title, fileId: source.id, fileUid, downloads: [] }
+  const held = ctx.held.create({ kind: 'share.guestLink', sessionId: ctx.sessionId, payload, waits: true })
+  return { ...workText(heldReceipt({ ...held, summary: `a guest link for ${payload.name} to view ${title}` }, 'No link exists yet.')), structuredContent: { held: held.ref.id } }
+}
+
 /** A LifeOS id this job cannot share: said with what to give instead (a canvas item's id is not a LifeOS id). */
 const NO_SUCH = "LifeOS has no document, sheet or project of this job with that id. Give the item's id as `item` (from sheet_create, doc_create or canvas_open), or the LifeOS id from its source."
 
@@ -82,7 +101,8 @@ export const CHIP_USE =
 
 const FORMAT_WORDS: Record<GuestDownload, string> = { docx: 'Word', pdf: 'PDF', md: 'Markdown', xlsx: 'Excel', csv: 'CSV' }
 
-const thing = (source: GuestLinkSource): string => (source.at === 'file' ? (source.table === 'sheets' ? 'sheet' : 'document') : source.table === 'sheets' ? 'sheet' : source.table === 'projects' ? 'project' : 'document')
+const FILE_THING = { docs: 'document', sheets: 'sheet', pages: 'page', pictures: 'picture set' } as const
+const thing = (source: GuestLinkSource): string => (source.at === 'file' ? FILE_THING[source.table] : source.table === 'sheets' ? 'sheet' : source.table === 'projects' ? 'project' : 'document')
 
 /** One link as a thread may read it: who, what, what they can do, until when, whether opened. Never its address. */
 function linkLine(l: GuestLinkRow, zone: string, now = Date.now()): string {
@@ -130,8 +150,8 @@ export const guestsTools: WorkTool[] = [
         const src = it.source
         if (src.at === 'lifeos' && src.table === 'docs') a.docId = src.id
         else if (src.at === 'lifeos' && src.table === 'sheets') a.sheetId = src.id
-        else if (src.at === 'file' && /\.tc(doc|sheet)$/i.test(src.path)) a.path = src.path
-        else return fail('A guest link takes a LifeOS document or sheet, or a .tcdoc or .tcsheet: that item is none of these.')
+        else if (src.at === 'file' && /\.tc(doc|sheet|page|pics)$/i.test(src.path)) a.path = src.path
+        else return fail('A guest link takes a LifeOS document or sheet, a .tcdoc or .tcsheet, or a page or picture set: that item is none of these.')
       }
       const named = ([['docs', a.docId], ['sheets', a.sheetId], ['projects', a.projectId], ['file', a.path]] as const).filter(([, id]) => !!id)
       if (named.length !== 1) return fail('Give one of item, docId, sheetId, projectId and path.')
@@ -144,7 +164,7 @@ export const guestsTools: WorkTool[] = [
           source = { at: 'file', host: ctx.host, path: a.path }
           // A file outside this thread's own workspace is not its to share; the rest is checked as for the owner's own.
           rt.threadFile(a.path, ctx.scope.workspaceId)
-          title = basename(a.path).replace(/\.tc(doc|sheet)$/i, '') || 'Untitled'
+          title = basename(a.path).replace(/\.tc(doc|sheet|page|pics)$/i, '') || 'Untitled'
         } else {
           const [table, id] = named[0] as [LifeosGuestSource['table'], string]
           if (!/^[A-Za-z0-9]{1,64}$/.test(id)) return fail(NO_SUCH)
@@ -160,6 +180,8 @@ export const guestsTools: WorkTool[] = [
         const ask = { source, title: title.slice(0, 200), name: a.name.trim(), role: a.role, expiresAt: Date.now() + a.days * 24 * 60 * 60_000, ...(access ? { access } : {}) }
         const refused = guestRefusal({ ...ask, thread: true }) ?? downloadsRefusal(table, downloads)
         if (refused) return fail(refused)
+        // A page or picture set is only ever proposed: his press makes the link (resources.md "Share").
+        if (isResourceTable(table)) return await proposeResource(ctx, rt, by, ask)
         // Made at once: a link lets nobody in until its address reaches them, and only his Send carries it (the hold).
         const { link } = await rt.create({ ...ask, bySession: ctx.sessionId, by, downloads })
         // Its own tree's old request for this same link, still held from before threads made links, is withdrawn.

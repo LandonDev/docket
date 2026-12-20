@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { CollabServer, ConvexCall, VersionStore } from 'work-kit/collab-server'
 import type { WebSocketServer } from 'ws'
-import type { GuestAsk, ServiceConfig, ServiceLink, ServiceOrigins, ServiceProject } from '../wire'
+import type { GuestAsk, ServiceConfig, ServiceLink, ServiceOrigins, ServiceProject, ServiceResource } from '../wire'
 import type { QueuedHistory } from '../../history/hostQueue'
 import type { StoreBook } from '../../docs/storeBook'
 
@@ -24,6 +24,8 @@ export interface RouteCtx {
   links(): ReadonlyMap<string, ServiceLink>
   /** what each project link shows, by link id, as main last pushed it */
   projects(): ReadonlyMap<string, ServiceProject>
+  /** what each page or picture set link shows, by link id, as main last pushed it */
+  resources(): ReadonlyMap<string, ServiceResource>
   /**
    * Whether a token's link still stands and, for a project's link, still lists the token's document or sheet. Given
    * the token's `principal`, also whether it is one the link takes now: its one guest's, or under a link that asks who

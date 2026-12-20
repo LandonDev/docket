@@ -30,6 +30,7 @@ let heldTrusted: Extract<ToService, { t: 'trusted' }>['trusted'] | null = null
 let heldZone: string | null = null
 let heldOrigins: Extract<ToService, { t: 'origins' }>['origins'] | null = null
 const heldProjects = new Map<string, Extract<ToService, { t: 'project' }>['project']>()
+const heldResources = new Map<string, Extract<ToService, { t: 'resource' }>['view']>()
 
 const jwt = (): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -75,6 +76,8 @@ parent.on('message', (event: { data: unknown }) => {
         if (heldOrigins) service.setOrigins(heldOrigins)
         for (const [linkId, project] of heldProjects) service.setProject(linkId, project)
         heldProjects.clear()
+        for (const [linkId, view] of heldResources) service.setResource(linkId, view)
+        heldResources.clear()
         heldLinks = heldTrusted = heldZone = heldOrigins = null
         send({ t: 'ready', port: service.port, mark: service.mark })
       },
@@ -89,6 +92,9 @@ parent.on('message', (event: { data: unknown }) => {
   } else if (m.t === 'project') {
     if (running) running.setProject(m.linkId, m.project)
     else heldProjects.set(m.linkId, m.project)
+  } else if (m.t === 'resource') {
+    if (running) running.setResource(m.linkId, m.view)
+    else heldResources.set(m.linkId, m.view)
   } else if (m.t === 'origins') {
     if (running) running.setOrigins(m.origins)
     else heldOrigins = m.origins

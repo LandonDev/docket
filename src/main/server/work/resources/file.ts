@@ -78,6 +78,8 @@ export interface Filing {
   at?: number
   private?: boolean
   count?: MadeRow['count']
+  /** A page drawn from kit parts kept with it: the only kind of page a guest link may show. */
+  kit?: boolean
 }
 export async function file(store: Store, input: Filing) {
   const { ctx } = store
@@ -156,7 +158,7 @@ export async function file(store: Store, input: Filing) {
       private: input.private,
       count: input.count
     }
-    const r: RecordOf = { house: h, row, path: target, stamp, source: input.source }
+    const r: RecordOf = { house: h, row, path: target, stamp, source: input.source, ...(input.kit ? { kit: true } : {}) }
     store.put(r, input.words)
     store.mark(r, 'made')
     if (!row.private) {

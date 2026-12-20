@@ -2,6 +2,7 @@ import type { GuestProjection } from "@shared/work/guestProjection";
 import { DOWNLOAD_REFUSALS, type GuestDownload } from "@shared/work/guestDownloads";
 import type { GuestGateFacts } from "@shared/work/guestAccess";
 import { SIGNIN_CALLBACK, SIGNIN_MS, SIGNIN_STATE } from "@shared/work/guestSignin";
+import type { GuestPicture } from "@shared/work/guestResource";
 
 /**
  * The hosted page's side of the Work service (docs/agents/work-guests.md "The
@@ -47,7 +48,7 @@ export function modeOf(pathname: string, hash: string): Mode {
 export type Role = "view" | "comment" | "edit";
 
 export interface Opened {
-  kind: "doc" | "sheet" | "project";
+  kind: "doc" | "sheet" | "project" | "page" | "pictures";
   role: Role;
   title: string;
   /** the guest's name; absent for the owner */
@@ -70,6 +71,10 @@ export interface Opened {
   comments?: false;
   /** the owner's hosted editor: his own name, for his caret on a guest's page */
   self?: string;
+  /** a page shared from Resources: the kit's sealed markup the host drew (ResourcePage.tsx) */
+  html?: string;
+  /** a picture set shared from Resources: its pictures inline, with their labels and captions */
+  pictures?: GuestPicture[];
   /** the formats the guest may download the item as; none drawn when empty or absent */
   downloads?: GuestDownload[];
 }

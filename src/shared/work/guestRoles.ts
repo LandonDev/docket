@@ -6,12 +6,16 @@
 export const GUEST_ROLES = ['view', 'comment', 'edit'] as const
 export type GuestRole = (typeof GUEST_ROLES)[number]
 
-/** What kind of item a source is: a file by its name, null for a file no link can be for. */
-export function guestTableOf(source: { at: 'lifeos'; table: 'docs' | 'sheets' | 'projects' } | { at: 'file'; path: string }): 'docs' | 'sheets' | 'projects' | null {
+/** What kind of item a source is: a file by its name, null for a file no link can be for. A page (`.tcpage`) and a
+ *  picture set (`.tcpics`) are resources a thread made (docs/agents/resources.md "Share"): view only. */
+export function guestTableOf(source: { at: 'lifeos'; table: 'docs' | 'sheets' | 'projects' } | { at: 'file'; path: string }): 'docs' | 'sheets' | 'projects' | 'pages' | 'pictures' | null {
   if (source.at === 'lifeos') return source.table
   const name = source.path.toLowerCase()
-  return name.endsWith('.tcdoc') ? 'docs' : name.endsWith('.tcsheet') ? 'sheets' : null
+  return name.endsWith('.tcdoc') ? 'docs' : name.endsWith('.tcsheet') ? 'sheets' : name.endsWith('.tcpage') ? 'pages' : name.endsWith('.tcpics') ? 'pictures' : null
 }
+
+/** Whether a table is a resource's: a page or a picture set, drawn by the host and shown to view. */
+export const isResourceTable = (table: string | null | undefined): table is 'pages' | 'pictures' => table === 'pages' || table === 'pictures'
 
 /**
  * The roles a link to this item can have: a project's views; a sheet's view or edit (sheets keep no comments); a
@@ -20,7 +24,7 @@ export function guestTableOf(source: { at: 'lifeos'; table: 'docs' | 'sheets' | 
  */
 export function guestRolesOf(source: Parameters<typeof guestTableOf>[0]): readonly GuestRole[] {
   const table = guestTableOf(source)
-  if (table === 'projects') return ['view']
+  if (table === 'projects' || isResourceTable(table)) return ['view']
   if (table === 'sheets') return ['view', 'edit']
   return GUEST_ROLES
 }
@@ -41,6 +45,10 @@ export const SHARE_REFUSALS = {
   linkedOut: 'This document is saved to another file as it changes, so a guest can view it but not edit it.',
   moved: 'That file is not the one the thread asked to share any more. Nothing was made.',
   noPage: 'Guests reach files on the box only. Keep this file in a workspace on the box to share it.',
+  freePage: 'Only a page drawn from parts can be shared. A page a thread wrote as HTML stays here.',
+  privateSet: 'This picture set is private, so it is never shared.',
+  tooLarge: 'This is too large to share by link.',
+  notResource: 'This file is not one of the resources here, so it cannot be shared.',
   other: 'Guest links open Docket documents and sheets only.'
 } as const
 

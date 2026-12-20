@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { request, type CapsOf, type RelayOf } from './work/wire'
-import { GUEST_ROLES, guestTableOf, SHARE_REFUSALS, type GuestRole } from './work/guestRoles'
+import { GUEST_ROLES, guestTableOf, isResourceTable, SHARE_REFUSALS, type GuestRole } from './work/guestRoles'
 import { downloadsRefusal, GUEST_DOWNLOADS, type GuestDownload } from './work/guestDownloads'
 import { accessRefusal, type GuestAccess } from './work/guestAccess'
 import type { GuestWay } from './work/guestProof'
@@ -42,7 +42,7 @@ export type FileGuestSource = z.infer<typeof FileGuestSourceSchema>
  * A link's item as its row keeps it: a file's with its kind and an id of its own (a digest of the path, so a list
  * can key it and the phone, which reads `at`, `table` and `id`, reads it as any other row).
  */
-export type GuestLinkSource = LifeosGuestSource | (FileGuestSource & { table: 'docs' | 'sheets'; id: string })
+export type GuestLinkSource = LifeosGuestSource | (FileGuestSource & { table: 'docs' | 'sheets' | 'pages' | 'pictures'; id: string })
 
 export { guestRolesOf, guestTableOf } from './work/guestRoles'
 
@@ -269,6 +269,10 @@ export type GuestLinkAct = z.infer<typeof GuestLinkActSchema>
 export function guestRefusal(p: { source: GuestSource; role: GuestRole; expiresAt: number; downloads?: readonly string[]; access?: GuestAccess | null; thread?: boolean }, now = Date.now()): string | null {
   const table = guestTableOf(p.source)
   if (!table) return SHARE_REFUSALS.other
+  if (isResourceTable(table)) {
+    if (p.role !== 'view') return 'A page or picture set link can view.'
+    if (p.downloads?.length) return 'A page or picture set link takes no downloads.'
+  }
   const downloads = downloadsRefusal(table, p.downloads)
   if (downloads) return downloads
   if (table === 'projects' && p.role !== 'view') return 'A project link can view.'

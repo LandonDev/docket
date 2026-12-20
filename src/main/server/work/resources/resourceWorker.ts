@@ -1,5 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads'
-import { packPage, packPictures, unpackPage } from './pageFile.ts'
+import { packPage, packPictures, shareEntries, unpackPage } from './pageFile.ts'
 import type { ArchiveJob } from './archiveJobs'
 
 // One job. Never accept a path or a module name from the sender.
@@ -7,7 +7,7 @@ const job: ArchiveJob = workerData
 try {
   switch (job.kind) {
     case 'page': {
-      const result = packPage(job.title, job.html)
+      const result = packPage(job.title, job.html, job.parts)
       parentPort!.postMessage({ result }, [result.bytes.buffer as ArrayBuffer])
       break
     }
@@ -18,6 +18,9 @@ try {
     }
     case 'readPage':
       parentPort!.postMessage({ result: unpackPage(job.bytes) })
+      break
+    case 'share':
+      parentPort!.postMessage({ result: shareEntries(job.bytes, job.of, job.max) })
       break
   }
 } catch {

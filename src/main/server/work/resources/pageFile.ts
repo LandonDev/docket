@@ -54,7 +54,7 @@ export function sealedPage(html: string) {
 }
 
 const pictureKey = (bytes: Uint8Array, ext: string) => 'pictures/' + createHash('sha256').update(bytes).digest('hex') + '.' + ext
-export function packPage(title: string, source: string) {
+export function packPage(title: string, source: string, parts?: unknown) {
   const entries: Record<string, Uint8Array> = {}
   const { html, words } = sealedPage(source)
   const body = html.replace(/data:image\/(png|jpeg|gif|webp|avif);base64,([a-z0-9+/=]+)/gi, (_, ext: string, data: string) => {
@@ -63,10 +63,72 @@ export function packPage(title: string, source: string) {
     entries[key] = bytes
     return 'tc-entry:' + key
   })
-  entries['page.json'] = strToU8(JSON.stringify({ format: 1, title, html: body }))
+  const kit = partsWithEntries(parts, body)
+  entries['page.json'] = strToU8(JSON.stringify({ format: 1, title, html: body, ...(kit ? { parts: kit } : {}) }))
   entries['preview.md'] = strToU8(words)
-  return { bytes: zipSync(entries, { level: 1 }), words }
+  return { bytes: zipSync(entries, { level: 1 }), words, kit: kit !== null }
 }
+/**
+ * A kit page's parts kept with it, so a guest link can draw the page again from them and never from markup a model
+ * wrote (docs/agents/resources.md "Share"). Each picture's path becomes its entry (`/tc-entry/pictures/<sha>.<ext>`),
+ * taken in order from the drawn page's own pictures; a page whose pictures do not line up keeps no parts.
+ */
+function partsWithEntries(parts: unknown, body: string): unknown[] | null {
+  if (!Array.isArray(parts)) return null
+  const keys = [...body.matchAll(/<img src="tc-entry:(pictures\/[a-f0-9]{64}\.(?:png|jpeg|gif|webp|avif))"/g)].map((m) => m[1])
+  const drawn = (body.match(/<img\b/g) ?? []).length
+  let i = 0
+  try {
+    const out = structuredClone(parts) as unknown[]
+    for (const part of out) {
+      const pictures = (part as { kind?: unknown; pictures?: unknown })?.kind === 'pictures' ? (part as { pictures: unknown }).pictures : null
+      if (!Array.isArray(pictures)) continue
+      for (const p of pictures) {
+        if (!p || typeof p !== 'object' || i >= keys.length) return null
+        ;(p as { src: string }).src = '/tc-entry/' + keys[i++]
+      }
+    }
+    return i === keys.length && i === drawn ? out : null
+  } catch {
+    return null
+  }
+}
+
+/** A picture of a kit page's parts, by its entry. */
+export const PART_ENTRY = /^\/tc-entry\/(pictures\/[a-f0-9]{64}\.(?:png|jpeg|gif|webp|avif))$/
+
+/**
+ * What a guest link needs of a page or picture set, read in the archive worker: its own JSON and the pictures it
+ * names, refused as too large past `max` bytes of pictures. Nothing else of the file leaves the worker.
+ */
+export function shareEntries(bytes: Uint8Array, kind: 'page' | 'pictures', max: number): { json: string; images: Record<string, Uint8Array> } | { tooLarge: true } {
+  const entries = entriesOf(bytes)
+  const raw = entries[kind === 'page' ? 'page.json' : 'set.json']
+  if (!raw) throw new Error('This file cannot be read.')
+  const json = strFromU8(raw)
+  const doc = JSON.parse(json)
+  const named = new Set<string>()
+  if (kind === 'pictures') {
+    for (const p of Array.isArray(doc?.pictures) ? doc.pictures : []) if (typeof p?.entry === 'string' && imageEntry.test(p.entry)) named.add(p.entry)
+  } else {
+    for (const part of Array.isArray(doc?.parts) ? doc.parts : [])
+      for (const p of part?.kind === 'pictures' && Array.isArray(part.pictures) ? part.pictures : []) {
+        const m = typeof p?.src === 'string' ? PART_ENTRY.exec(p.src) : null
+        if (m) named.add(m[1])
+      }
+  }
+  const images: Record<string, Uint8Array> = {}
+  let size = 0
+  for (const key of named) {
+    const got = entries[key]
+    if (!got) continue
+    size += got.byteLength
+    if (size > max) return { tooLarge: true }
+    images[key] = got
+  }
+  return { json, images }
+}
+
 export type Picture = { data: Uint8Array; caption: string; note?: string; id: string; at: number; w?: number; h?: number }
 export function pictureType(b: Uint8Array) {
   const h = Buffer.from(b.subarray(0, 12)).toString('hex')

@@ -36,6 +36,8 @@ export interface RecordOf {
   stamp: number
   source: 'publish' | 'looks' | 'tool' | 'folder'
   trash?: string
+  /** Set at filing for a page whose kit parts were kept (resources/share.ts). */
+  kit?: true
 }
 export const homeRow = (h: House) => ({ masterId: h.masterId, projectId: h.projectId, workspaceId: h.workspaceId })
 export const isIn = (h: House, s: MadeScope) =>

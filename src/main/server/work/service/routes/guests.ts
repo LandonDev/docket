@@ -336,7 +336,7 @@ async function bearer(req: IncomingMessage, ctx: RouteCtx, id: string): Promise<
     // guest's, or a person's who still stands under it.
     if (!ctx.claimLive(claims)) return null
     // A project's link has no token of its own: its items' tokens open their sockets and nothing here.
-    if ('project' in link.item) return null
+    if ('project' in link.item || 'resource' in link.item) return null
     if ('doc' in link.item ? claims.doc !== link.item.doc : claims.sheet !== link.item.sheet) return null
     return { link, claims }
   } catch {
@@ -394,6 +394,12 @@ async function open(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx, id
     const shown = ctx.projects().get(id)
     if (!shown) return json(res, 503, { error: 'This page cannot be reached right now.' })
     return json(res, 200, { kind: 'project', role: 'view', name, title: shown.projection.project.name, owner: link.guest.owner, expiresAt: link.expiresAt, me, projection: shown.projection })
+  }
+  if ('resource' in link.item) {
+    // A page or picture set as main drew it (resources/share.ts): no token, no socket, nothing else to fetch.
+    const view = ctx.resources().get(id)
+    if (!view) return json(res, 503, { error: 'This page cannot be reached right now.' })
+    return json(res, 200, { ...view, role: 'view', name, owner: link.guest.owner, expiresAt: link.expiresAt, me })
   }
   json(res, 200, {
     kind: 'doc' in link.item ? 'doc' : 'sheet',
@@ -893,7 +899,7 @@ function upgrade(req: IncomingMessage, socket: import('node:stream').Duplex, hea
     if (!sheet || !shown || !projectionLists(shown, 'sheets', sheet)) return refuseUpgrade(socket, 404, 'gone')
     item = { sheet }
   } else {
-    if (sheet) return refuseUpgrade(socket, 404, 'gone')
+    if (sheet || 'resource' in link.item) return refuseUpgrade(socket, 404, 'gone')
     item = link.item
   }
   // A link holds a few sockets at a time, and none while it waits out what it overdrew (budget.ts). One that asks

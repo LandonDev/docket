@@ -62,7 +62,13 @@ export function readSet(bytes: Uint8Array) {
   const entries = entriesOf(bytes)
   const json = entries['set.json']
   if (!json) throw new Error('This picture set cannot be read.')
-  const raw = JSON.parse(strFromU8(json))
+  const doc = setDocOf(JSON.parse(strFromU8(json)))
+  for (const p of doc.pictures) if (!entries[p.entry]) throw new Error('A picture of this set is missing.')
+  return { doc, entries }
+}
+
+/** A set's own JSON as today's doc, R2's format read as the new one. */
+export function setDocOf(raw: any) {
   if (raw?.format === 1) {
     // R2's sets: a picture's caption is its label and its note its caption; a prototype's notes are not notes on a spot.
     raw.format = 2
@@ -78,8 +84,7 @@ export function readSet(bytes: Uint8Array) {
   }
   const parsed = PictureSetDoc.safeParse(raw)
   if (!parsed.success) throw new Error('This picture set cannot be read.')
-  for (const p of parsed.data.pictures) if (!entries[p.entry]) throw new Error('A picture of this set is missing.')
-  return { doc: parsed.data, entries }
+  return parsed.data
 }
 
 const gonePicture = 'That picture is no longer in this set.'
