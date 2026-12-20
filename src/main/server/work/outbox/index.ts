@@ -5,7 +5,7 @@ import type { FileAct } from '@shared/contract-work-files'
 import type { OutboxItem, ToolRulesCard } from '@shared/contract-work-outbox'
 import { handled, NOT_HANDLED } from '@shared/work'
 import type { Caller, WorkCtx, WorkModule } from '../modules'
-import { mustBePerson, person } from './person'
+import { mustBePerson, NOT_A_PERSON, person } from './person'
 import { outboxHostOf, type OutboxHost } from './ctx'
 import { OUTBOX_TELLS } from './tells'
 import { ensureResults, resultsOf } from './results'
@@ -235,6 +235,7 @@ export const outbox: WorkModule = {
       }
       case 'work.outbox.setRules': {
         mustBePerson(by, 'admin')
+        if (by.fromThread) throw new Error(NOT_A_PERSON)
         const row = host.addons?.get(req.params.addonId)
         if (!row || !host.addons) throw new Error(`no add-on ${req.params.addonId} on this host`)
         const card = rulesCard(host.store, host.addons, row, host.mcpUrl())
@@ -246,6 +247,7 @@ export const outbox: WorkModule = {
       }
       case 'work.outbox.setForWork': {
         mustBePerson(by, 'admin')
+        if (by.fromThread) throw new Error(NOT_A_PERSON)
         const row = host.addons?.get(req.params.addonId)
         if (!row || !host.addons) throw new Error(`no add-on ${req.params.addonId} on this host`)
         if (row.workspaceId !== null) throw new Error('refused: only a global add-on is marked for Work; a workspace add-on is already its workspace\'s')

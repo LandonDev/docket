@@ -9,12 +9,17 @@ import type { AddonRow } from '../../src/shared/contract-addons'
 export function firstGrant(granted: boolean) {
   const row = { name: 'tracker', id: 'stand-in', enabled: true, workspaceId: null } as AddonRow
   const tools = Array.from({ length: 140 }, (_, i) => ({
-    name: 'get_record_' + i, exposed: 'tracker__get_record_' + i, description: 'read'.repeat(1000), inputSchema: { type: 'object' }
+    name: 'get_record_' + i,
+    exposed: 'tracker__get_record_' + i,
+    description: 'read'.repeat(1000),
+    inputSchema: { type: 'object' }
   }))
   const off = () => () => {}
   const store: ScopeStore & { onChange: typeof off } = {
-    list: () => [row], status: () => ({ [row.id]: { state: 'ready', tools: tools.length, at: 1 } }),
-    tools: () => ({ tools }), onChange: off
+    list: () => [row],
+    status: () => ({ [row.id]: { state: 'ready', tools: tools.length, at: 1 } }),
+    tools: () => ({ tools }),
+    onChange: off
   }
   configureAddonScope({ scopeOf: () => 'job', isWork: () => true, forWork: () => false, granted: () => granted })
   const exposure = new AddonExposure({ store, host: store, workspaceOf: () => 'job', call: async () => ({ content: [] }) })
@@ -27,7 +32,8 @@ export function firstGrant(granted: boolean) {
         return { remove() {} }
       }
     })
-    const bridge = (master: boolean) => Buffer.byteLength(JSON.stringify(listedTools('token', hasAddons(store, 'job'), true, false, master, false, false, false, false, true)))
+    const bridge = (master: boolean) =>
+      Buffer.byteLength(JSON.stringify(listedTools('token', hasAddons(store, 'job'), true, false, master, false, false, false, false, true)))
     return { deferred: names.length, claudeNames: Buffer.byteLength(names.join('\n')), bridge: bridge(false), master: bridge(true) }
   } finally {
     exposure.dispose()

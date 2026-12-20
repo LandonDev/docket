@@ -2,11 +2,10 @@ import type { AddonRow } from '@shared/contract-addons'
 import type { ToolProposal, WorkspaceServer } from '@shared/contract-work-outbox'
 import type { WorkspaceMeta } from '@shared/domain'
 import { specDigest } from '../../addonStore'
-import type { WorkCtx } from '../modules'
+import type { Caller, WorkCtx } from '../modules'
 import { standIns } from '../home/standIn'
 import type { WorkDeps } from '../ctx'
 import { allLinks } from '../links/rows'
-import type { Caller } from '../modules'
 import { rulesCard, toolDigest } from './rules'
 import type { HeldStore } from './store'
 
@@ -26,24 +25,38 @@ export function personalServer(row: AddonRow, address: string): boolean {
   if (row.spec.transport !== 'http') return false
   try {
     return new URL(row.spec.url).hostname.replace(/\.$/, '') === new URL(address).hostname.replace(/\.$/, '')
-  } catch { return true }
+  } catch {
+    return true
+  }
 }
 
 export class WorkspaceServers {
   // Discovery only. Dispatch always reads the home again.
   private advertised = new Map<string, ServerAccess[]>()
 
-  constructor(private ctx: WorkCtx, private deps: WorkDeps, private store: HeldStore, private address: () => string) {}
+  constructor(
+    private ctx: WorkCtx,
+    private deps: WorkDeps,
+    private store: HeldStore,
+    private address: () => string
+  ) {}
 
   private job(id: string, by: Caller): Job {
     const route = this.deps.homeRoute
-    const job = this.deps.registry.listWorkspaces().find(w => w.id === id)
+    const job = this.deps.registry.listWorkspaces().find((w) => w.id === id)
     if (!route?.ownHost?.() || by.fromThread || !job || job.kind !== 'work' || !job.sector || job.home) throw new Error(denied)
     if (by.kind === 'remote') {
       const kind = by.keyId && route.kind?.(by.keyId)
-      if (by.client === 'phone' || !(kind === 'giver' || kind === 'own' ||
-        (by.ownerLane && by.via === route.link?.()?.id && by.via) ||
-        (!route.box && by.ownerPress && by.keyId && route.unbound?.(by.keyId)))) throw new Error(denied)
+      if (
+        by.client === 'phone' ||
+        !(
+          kind === 'giver' ||
+          kind === 'own' ||
+          (by.ownerLane && by.via === route.link?.()?.id && by.via) ||
+          (!route.box && by.ownerPress && by.keyId && route.unbound?.(by.keyId))
+        )
+      )
+        throw new Error(denied)
     }
     this.store.requireHome(id)
     return { ...job, sector: job.sector }
@@ -55,12 +68,20 @@ export class WorkspaceServers {
 
   visible(job: WorkspaceMeta, row: AddonRow): boolean {
     if (!job.home) return this.granted(job, row)
-    return !!this.deps.homeRoute?.ownHost?.() && this.eligible(row) &&
-      !!this.advertised.get(job.id)?.some(s => s.id === row.id && s.spec === specDigest(row.spec))
+    return (
+      !!this.deps.homeRoute?.ownHost?.() &&
+      this.eligible(row) &&
+      !!this.advertised.get(job.id)?.some((s) => s.id === row.id && s.spec === specDigest(row.spec))
+    )
   }
 
   async refresh(job: WorkspaceMeta): Promise<ServerAccess[]> {
-    const rows = await standIns(this.ctx).read(job, 'servers').then(r => r.servers ?? [], () => [])
+    const rows = await standIns(this.ctx)
+      .read(job, 'servers')
+      .then(
+        (r) => r.servers ?? [],
+        () => []
+      )
     const previous = this.advertised.get(job.id)
     this.advertised.set(job.id, rows)
     if (JSON.stringify(previous ?? []) !== JSON.stringify(rows)) this.deps.addons?.scopeChanged()
@@ -74,9 +95,9 @@ export class WorkspaceServers {
       return
     }
     const servers = await this.refresh(job)
-    const server = servers.find(s => s.id === row.id && s.spec === specDigest(row.spec))
-    const local = this.deps.addons?.tools(row.id)?.tools.find(t => t.name === tool)
-    const rule = server?.tools.find(t => t.name === tool && local && t.digest === toolDigest(local))?.rule
+    const server = servers.find((s) => s.id === row.id && s.spec === specDigest(row.spec))
+    const local = this.deps.addons?.tools(row.id)?.tools.find((t) => t.name === tool)
+    const rule = server?.tools.find((t) => t.name === tool && local && t.digest === toolDigest(local))?.rule
     if (!rule || !this.visible(job, row)) throw refused
     return rule
   }
@@ -87,7 +108,8 @@ export class WorkspaceServers {
 
   granted(job: WorkspaceMeta, row: AddonRow): boolean {
     if (!this.deps.homeRoute?.ownHost?.() || !job.sector || job.kind !== 'work' || job.home || !this.eligible(row)) return false
-    const grant = this.deps.db.prepare('SELECT spec_digest FROM work_addon_grants WHERE sector=? AND workspace_id=? AND addon_id=?')
+    const grant = this.deps.db
+      .prepare('SELECT spec_digest FROM work_addon_grants WHERE sector=? AND workspace_id=? AND addon_id=?')
       .get(job.sector, job.id, row.id) as { spec_digest: string } | undefined
     return !!grant && grant.spec_digest === specDigest(row.spec)
   }
@@ -96,8 +118,10 @@ export class WorkspaceServers {
     const job = this.job(id, by)
     const addons = this.deps.addons
     if (!addons) return []
-    return addons.list().filter(row => this.eligible(row) || (row.workspaceId === id && !addons.workMarks(row.id)?.role && !personalServer(row, this.address())))
-      .map(row => ({ ...rulesCard(this.store, addons, row, this.address()), enabled: row.enabled, granted: this.granted(job, row) }))
+    return addons
+      .list()
+      .filter((row) => this.eligible(row) || (row.workspaceId === id && !addons.workMarks(row.id)?.role && !personalServer(row, this.address())))
+      .map((row) => ({ ...rulesCard(this.store, addons, row, this.address()), enabled: row.enabled, granted: this.granted(job, row) }))
   }
 
   change(id: string, addonId: string, grant: boolean, by: Caller): void {
@@ -106,8 +130,13 @@ export class WorkspaceServers {
     const row = addons?.get(addonId)
     if (grant) {
       if (!row || !this.eligible(row) || addons?.workMarks(row.id)?.forWork || addons?.byName(job.id, row.name)) throw new Error(unavailable)
-      db.prepare('INSERT OR REPLACE INTO work_addon_grants(sector,addon_id,granted_at,workspace_id,spec_digest) VALUES(?,?,?,?,?)')
-        .run(job.sector, addonId, Date.now(), id, specDigest(row.spec))
+      db.prepare('INSERT OR REPLACE INTO work_addon_grants(sector,addon_id,granted_at,workspace_id,spec_digest) VALUES(?,?,?,?,?)').run(
+        job.sector,
+        addonId,
+        Date.now(),
+        id,
+        specDigest(row.spec)
+      )
     } else {
       db.prepare('DELETE FROM work_addon_grants WHERE sector=? AND workspace_id=? AND addon_id=?').run(job.sector, id, addonId)
     }
@@ -123,28 +152,47 @@ export class WorkspaceServers {
   access(job: WorkspaceMeta): ServerAccess[] {
     const addons = this.deps.addons
     if (!addons) return []
-    return addons.list().filter(row => row.enabled && this.granted(job, row)).map(row => {
-      const card = rulesCard(this.store, addons, row, this.address())
-      const tools = addons.tools(row.id)?.tools ?? []
-      return { id: row.id, spec: specDigest(row.spec), tools: card.tools.map((t, i) => ({
-        name: t.tool, digest: toolDigest(tools[i]), rule: t.rule ?? t.suggested
-      })) }
-    })
+    return addons
+      .list()
+      .filter((row) => row.enabled && this.granted(job, row))
+      .map((row) => {
+        const card = rulesCard(this.store, addons, row, this.address())
+        const tools = addons.tools(row.id)?.tools ?? []
+        return {
+          id: row.id,
+          spec: specDigest(row.spec),
+          tools: card.tools.map((t, i) => ({
+            name: t.tool,
+            digest: toolDigest(tools[i]),
+            rule: t.rule ?? t.suggested
+          }))
+        }
+      })
   }
 
   async propose(id: string, addonId: string, by: Caller, signal?: AbortSignal): Promise<ToolProposal[]> {
-    const card = this.list(id, by).find(c => c.addonId === addonId)
+    const card = this.list(id, by).find((c) => c.addonId === addonId)
     if (!card) throw new Error(unavailable)
     const { db, environmentId } = this.deps
-    const ids = new Set([id, ...allLinks(db).filter(l => l.workHost === environmentId && l.workWorkspaceId === id &&
-      l.codeHost === environmentId).map(l => l.codeWorkspaceId)])
+    const ids = new Set([
+      id,
+      ...allLinks(db)
+        .filter((l) => l.workHost === environmentId && l.workWorkspaceId === id && l.codeHost === environmentId)
+        .map((l) => l.codeWorkspaceId)
+    ])
     const counts = new Map<string, number>()
+    const exposed = new Map(this.deps.addons?.tools(addonId)?.tools.map((tool) => [tool.exposed, tool.name]))
     const since = Date.now() - 60 * 86400000
     const tables = db.prepare("SELECT 1 FROM pragma_database_list WHERE name='cold'").get() ? ['events', 'cold.events'] : ['events']
     // Read one page at a time. Never return the input or retain a cursor over an await.
-    const threads = db.prepare(`SELECT s.id, coalesce(p.workspace_id,s.workspace_id) AS workspace,
+    const threads = db
+      .prepare(
+        `SELECT s.id, coalesce(p.workspace_id,s.workspace_id) AS workspace,
       json_extract(s.link_from,'$.workspaceId') AS job FROM sessions s LEFT JOIN projects p ON p.id=s.project_id
-      WHERE s.updated_at>=?`).all(since)
+      WHERE s.updated_at>=?`
+      )
+      .all(since)
+    let pages = 0
     for (const thread of threads) {
       if (thread.job ? thread.job !== id : !ids.has(String(thread.workspace))) continue
       const seen = new Set<string>()
@@ -166,16 +214,18 @@ export class WorkspaceServers {
             const prefix = card.name + '__'
             if (typeof tool !== 'string' || !tool.startsWith(prefix)) continue
             seen.add(key)
-            const raw = tool.slice(prefix.length)
+            const raw = exposed.get(tool) ?? tool.slice(prefix.length)
             counts.set(raw, (counts.get(raw) ?? 0) + 1)
           }
+          if (++pages % 8 === 0 || rows.length === 256) await new Promise<void>((resolve) => setImmediate(resolve))
           if (rows.length < 256) break
-          await new Promise<void>(resolve => setImmediate(resolve))
         }
       }
     }
     this.job(id, by)
-    return card.tools.map(t => ({ tool: t.tool, calls: counts.get(t.tool) ?? 0, proposed: proposal(t.tool, t.suggested) }))
+    return card.tools
+      .map((t) => ({ tool: t.tool, calls: counts.get(t.tool) ?? 0, proposed: proposal(t.tool, t.suggested) }))
+      .sort((a, b) => b.calls - a.calls)
   }
 }
 
