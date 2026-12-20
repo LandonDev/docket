@@ -42,7 +42,7 @@ export function repoInstructions(cwd: string): string {
   const parts: string[] = []
   for (const name of REPO_INSTRUCTION_FILES) {
     const text = readPlain(cwd, name)
-    if (text) parts.push(`Contents of ${join(cwd, name)} (the repo's instructions, as a code thread here reads them):\n\n${text}`)
+    if (text) parts.push(`Contents of ${name} (this repo's instructions):\n\n${text}`)
   }
   return parts.join('\n\n')
 }
