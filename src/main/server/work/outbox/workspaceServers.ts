@@ -10,7 +10,7 @@ import { standIns } from '../home/standIn'
 import type { WorkDeps } from '../ctx'
 import { allLinks } from '../links/rows'
 import { effectiveRule, rulesCard, toolDigest } from './rules'
-import type { HeldStore } from './store'
+import { HELD_TABLE, type HeldStore } from './store'
 
 type Job = WorkspaceMeta & { sector: string }
 export type ServerAccess = {
@@ -155,10 +155,24 @@ export class WorkspaceServers {
     const job = this.job(id, by)
     const addons = this.deps.addons
     if (!addons) return []
+    const states = addons.status()
+    const others = this.deps.registry.listWorkspaces().filter(w => w.id !== id && w.kind === 'work' && !w.home)
+    const counts = this.deps.db.prepare(`SELECT json_extract(payload,'$.addonId') AS addon, count(*) AS waiting
+      FROM ${HELD_TABLE} WHERE kind='addon.call' AND state='held' AND workspace_id=? GROUP BY addon`).all(id)
+    const waiting = new Map(counts.map(r => [String(r.addon), Number(r.waiting)]))
     return addons
       .list()
       .filter((row) => this.eligible(row) || (row.workspaceId === id && !addons.workMarks(row.id)?.role && this.safe(row)))
-      .map((row) => ({ ...rulesCard(this.store, addons, row, this.address()), enabled: row.enabled, granted: this.granted(job, row) }))
+      .map(row => {
+        const card = rulesCard(this.store, addons, row, this.address())
+        return {
+          ...card, enabled: row.enabled, granted: this.granted(job, row),
+          state: row.enabled ? states[row.id]?.state ?? 'starting' : 'off' as const,
+          waiting: waiting.get(row.id) ?? 0,
+          sharedWith: row.workspaceId ? [] : others.filter(w => card.forWork || this.granted(w, row)).map(w => w.name),
+          tools: card.tools.map(t => ({ ...t, effective: t.rule ?? (t.changed ? effectiveRule(this.store, addons, row, t.tool) : null) ?? t.suggested }))
+        }
+      })
   }
 
   change(id: string, addonId: string, grant: boolean, by: Caller): void {
@@ -201,7 +215,7 @@ export class WorkspaceServers {
           tools: card.tools.map((t, i) => ({
             name: t.tool,
             digest: toolDigest(tools[i]),
-            rule: effectiveRule(this.store, addons, row, t.tool) ?? t.suggested
+            rule: t.rule ?? (t.changed ? effectiveRule(this.store, addons, row, t.tool) : null) ?? t.suggested
           }))
         }
       })

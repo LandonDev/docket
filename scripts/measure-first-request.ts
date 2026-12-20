@@ -41,7 +41,7 @@ import { stopTree } from './lib/processTree'
 
 if (process.argv.includes('--workspace-grants')) {
   const { firstGrant } = await import('./lib/firstGrant')
-  console.log(JSON.stringify({ bytes: { before: firstGrant(false), after: firstGrant(true) } }))
+  console.log(JSON.stringify({ bytes: { before: firstGrant(false), after: firstGrant(true), combined: firstGrant(true, true) } }))
   process.exit(0)
 }
 prepareEnv()

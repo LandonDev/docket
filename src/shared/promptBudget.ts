@@ -9,6 +9,7 @@
 export const PROMPT_BUDGET = {
   /** A 140-tool workspace grant, deferred names on Claude and the two bridge tools. */
   'grant.claudeNames': 6_144,
+  'grant.bytesPerName': 43,
   'grant.bridge': 1_024,
   /** The claude system-prompt append per thread type (orchestration.ts, mechanicsFor and the type's words). */
   'claude.chat': 9_216,

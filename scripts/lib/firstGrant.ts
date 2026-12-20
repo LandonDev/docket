@@ -6,19 +6,20 @@ import type { AddonRow } from '../../src/shared/contract-addons'
 
 /** Offline, just the part a grant can change. Exercise registration with schemas
  * much larger than the whole budget. No model, credentials or app data. */
-export function firstGrant(granted: boolean) {
-  const row = { name: 'tracker', id: 'stand-in', enabled: true, workspaceId: null } as AddonRow
-  const tools = Array.from({ length: 140 }, (_, i) => ({
-    name: 'get_record_' + i,
-    exposed: 'tracker__get_record_' + i,
+export function firstGrant(granted: boolean, multiple = false) {
+  const catalogs = [{ name: 'cosmic-admin', count: 140 }, ...(multiple ? [{ name: 'slack', count: 25 }] : [])]
+  const rows = catalogs.map(({ name }) => ({ name, id: name, enabled: true, workspaceId: null } as AddonRow))
+  const sets = catalogs.map(({ name, count }) => Array.from({ length: count }, (_, i) => ({
+    name: 'tracker_lookup_' + i,
+    exposed: name + '__tracker_lookup_' + i,
     description: 'read'.repeat(1000),
     inputSchema: { type: 'object' }
-  }))
+  })))
   const off = () => () => {}
   const store: ScopeStore & { onChange: typeof off } = {
-    list: () => [row],
-    status: () => ({ [row.id]: { state: 'ready', tools: tools.length, at: 1 } }),
-    tools: () => ({ tools }),
+    list: () => rows,
+    status: () => Object.fromEntries(rows.map((row, i) => [row.id, { state: 'ready' as const, tools: sets[i].length, at: 1 }])),
+    tools: id => ({ tools: sets[rows.findIndex(r => r.id === id)] }),
     onChange: off
   }
   configureAddonScope({ scopeOf: () => 'job', isWork: () => true, forWork: () => false, granted: () => granted })
