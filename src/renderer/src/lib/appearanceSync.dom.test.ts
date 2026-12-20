@@ -109,3 +109,15 @@ describe("startAppearanceSync", () => {
     expect(JSON.parse(localStorage.getItem("docket.favoriteModels")!)).toEqual(["p"]);
   });
 });
+
+describe("the master page's Work log", () => {
+  it("sends his choice stamped, and takes a newer one from the record into every page that reads it", async () => {
+    const { setWorkLogShown, workLogShown, resetWorkLog, WORK_LOG_KEY } = await import("./threads/workLog");
+    resetWorkLog();
+    setWorkLogShown(false);
+    expect(localAppearance().workLog).toEqual({ value: false, at: loadStamps().workLog });
+    expect(takeAppearance({ workLog: { value: true, at: Date.now() + 1000 } })).toEqual(["workLog"]);
+    expect(localStorage.getItem(WORK_LOG_KEY)).toBe("true");
+    expect(workLogShown()).toBe(true);
+  });
+});

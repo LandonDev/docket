@@ -1,10 +1,11 @@
 import { z } from 'zod'
 
 /**
- * Themes and the composer's models, the same on every computer
- * (docs/agents/appearance.md "On every computer"; plan one's decision 13).
- * Four fields, each with the time it was chosen: the Code and Work themes,
- * the default model per provider and the favourite models. Newest wins field
+ * Themes, the composer's models and the master page's Work log, the same on
+ * every computer (docs/agents/appearance.md "On every computer"; plan one's
+ * decision 13). Five fields, each with the time it was chosen: the Code and
+ * Work themes, the default model per provider, the favourite models and
+ * whether the Work log shows. Newest wins field
  * by field, so a theme chosen on one Mac while another chose a favourite
  * keeps both. Each host keeps one record (remote/appearanceSync.ts) and its
  * windows keep theirs in localStorage, which boot paints from.
@@ -20,11 +21,13 @@ export const AppearanceSchema = z.object({
   work: stamped(z.enum(THEME_PREFERENCES)).optional(),
   /** Provider id → model id; a provider a build does not know is dropped on its read. */
   defaultModels: stamped(z.record(z.string(), z.string())).optional(),
-  favorites: stamped(z.array(z.string())).optional()
+  favorites: stamped(z.array(z.string())).optional(),
+  /** One Docket's master page shows the Work log (docs/agents/one-docket.md "The master page"); absent is shown. */
+  workLog: stamped(z.boolean()).optional()
 })
 export type Appearance = z.infer<typeof AppearanceSchema>
 export type AppearanceField = keyof Appearance
-export const APPEARANCE_FIELDS: readonly AppearanceField[] = ['code', 'work', 'defaultModels', 'favorites']
+export const APPEARANCE_FIELDS: readonly AppearanceField[] = ['code', 'work', 'defaultModels', 'favorites', 'workLog']
 
 /**
  * The stamp of a value a window held before its choices were stamped: older
