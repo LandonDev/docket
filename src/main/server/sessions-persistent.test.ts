@@ -71,6 +71,8 @@ function open(): void {
   db = openDb(join(root, 'test.db'))
   store = new Store(db)
   registry = new SessionRegistry(store)
+  // His lowest effort would raise these starts and tell each in its first message; this file tests other things.
+  registry.setPlaybook(null, { lines: [], floor: 'off' })
   registry.idleScan = async () => ({ listeners: [], parents: new Map(), args: new Map() })
   registry.limitClock = () => now
   registry.limits = gateway()

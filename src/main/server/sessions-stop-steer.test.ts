@@ -69,6 +69,8 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'tc-stop-steer-'))
   db = openDb(join(root, 'test.db'))
   registry = new SessionRegistry(new Store(db))
+  // His lowest effort would raise these starts and tell each in its first message; this file tests other things.
+  registry.setPlaybook(null, { lines: [], floor: 'off' })
   emits.clear()
   sends.clear()
   interrupts.clear()

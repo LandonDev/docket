@@ -48,6 +48,8 @@ beforeEach(async () => {
   db = openDb(join(root, 'test.db'))
   const store = new Store(db)
   registry = new SessionRegistry(store)
+  // His lowest effort would raise these starts and tell each in its first message; this file tests other things.
+  registry.setPlaybook(null, { lines: [], floor: 'off' })
   registry.checkpoints = { ensure: async () => {} } as unknown as CheckpointStore
   store.insertWorkspace({ id: 'w', name: 'w', path: root, git: true, createdAt: 1 } as never)
   store.insertProject({ id: 'p', workspaceId: 'w', name: 'Rail', mode: 'local', branch: null, cwd: root, archived: false, createdAt: 1 })

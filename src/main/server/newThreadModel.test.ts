@@ -21,6 +21,8 @@ let registry: SessionRegistry
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'tc-model-'))
   registry = new SessionRegistry(new Store(openDb(join(root, 'app.db'))))
+  // His lowest effort would raise these starts and tell each in its first message; this file tests other things.
+  registry.setPlaybook(null, { lines: [], floor: 'off' })
   registry.setThreadDefaults(null, D({ provider: 'codex', model: 'gpt-5.5', reasoning: 'high' }))
 })
 afterEach(async () => {

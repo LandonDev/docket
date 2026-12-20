@@ -93,6 +93,8 @@ beforeEach(async () => {
   db = openDb(join(root, 'test.db'))
   store = new Store(db)
   registry = new SessionRegistry(store)
+  // His lowest effort would raise these starts and tell each in its first message; this file tests other things.
+  registry.setPlaybook(null, { lines: [], floor: 'off' })
   const ws = join(root, 'repo')
   await mkdir(ws)
   store.insertWorkspace({ id: 'ws1', name: 'repo', path: ws, git: false, createdAt: 1 })

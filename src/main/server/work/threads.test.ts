@@ -66,6 +66,8 @@ beforeEach(() => {
   store.setSetting('workspace.root', root)
   store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: true }))
   registry = new SessionRegistry(store)
+  // His lowest effort would raise these starts and tell each in its first message; this file tests other things.
+  registry.setPlaybook(null, { lines: [], floor: 'off' })
   // The parts read the loaded registry (work/modules.ts WORK_MODULES), one array for the life of the process: the test's pillar goes in it.
   WORK_MODULES.splice(0, WORK_MODULES.length, rules)
   work = startWork({ db, store, registry, environmentId: 'env_box', dataDir: root, log: () => {} }, [...WORK_MODULES])
