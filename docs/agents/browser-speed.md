@@ -2,6 +2,8 @@
 
 Honest headline ratio (measured on the expanded bench with three real async chores): **2.07×** on the box engine across the five browser-tool chores (**1.52×** across all six chores including the 600 ms server POST under `COMPUTER_WAIT.action`) and **1.92×** on the desktop engine under Linux `xvfb-run -a` across all five chores. The earlier 3.5× figure came from capping `settle`'s quiet wait to 28 ms (shorter than callers asked for), which missed slow fetches and no-network timers; after fixing `settle` to honour caller waits and track in-flight network requests, the remaining gains are real engine, reader, parallel-CDP, and event-driven wins (up to **4.40×** on `actDispatch` and **3.33×** on `openToFirstRead`).
 
+After the review's last three fixes the wait after an act and after a page load is the old length again, so the ratio on open and on act is lower than the tables show; it was not measured again, on the owner's word.
+
 Branch: `r7-browser-speed`, rebased onto `origin/master` (`b00e14cb5`).
 
 Environment note:
