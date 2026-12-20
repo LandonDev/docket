@@ -6738,7 +6738,10 @@ It never draws the classic sidebar. Start the top row with Back, then
 Forward when available, then Activity on wide screens. Keep Activity’s
 28px slot even when there is no list. While Overview, Search, Away history
 or Settings covers the pane, clear the workspace selection. Only the
-cover’s own control reads as selected. Away history opens from Pages and has
+cover’s own control reads as selected. Your ways (his playbook page) opens from Pages the same way: a 40px line
+with Back, its name and its one verb, Add…, then a 672px column of sections; from 1,200px of window what the app
+learned sits beside it in a 320px column, 48px away. A line is a row that opens its dialog and is never edited in
+place. Away history opens from Pages and has
 no control in the top row. It keeps its own Back and hides the top row’s
 navigation buttons in place. A thread opened from it shows **Away history** in
 the top row as the way back, until he leaves that thread. Keep the Panel toggle

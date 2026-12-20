@@ -18,7 +18,8 @@ import type { FramePorts, RailActions } from "../../ports";
 import { openAwayHistory } from "../awayHistory/door";
 import { openResources } from "../resources/place";
 import { openAllChats, useAllChatsMounted } from "../footer/door";
-import { directory, projectPages, type Group, type Item } from "./directory";
+import { openYourWays, useYourWaysMounted } from "../../../lib/yourWaysPort";
+import { directory, projectPages, yourWays, type Group, type Item } from "./directory";
 import { inWorkspaceOrder } from "../../frame/rows";
 import { projectChoices } from "./project";
 import { useRepoPage, terminalTarget } from "../doors/useRepoPage";
@@ -61,9 +62,11 @@ export function useDirectory(ports: FramePorts) {
     ? { repo, checkout: review.checkout, close: () => setReview(null), beside, returnToThread: !!session }
     : undefined;
   const groups: Group[] = [];
-  if (current) groups.push({ name: current.name, items: projectPages(current.tab) });
+  // Your ways opens on the workspace in front, so it is listed with that workspace's pages; with none, among Docket's.
+  const ways = useYourWaysMounted();
+  if (current) groups.push({ name: current.name, items: [...projectPages(current.tab), ...(ways ? [yourWays] : [])] });
   const allChats = useAllChatsMounted();
-  groups.push(...directory(hosts.size > 0, undefined, undefined, allChats));
+  groups.push(...directory(hosts.size > 0, undefined, undefined, allChats, ways && !current));
 
   function unavailable(item: Item) {
     if (item.to !== "terminal") return;
@@ -85,6 +88,7 @@ export function useDirectory(ports: FramePorts) {
     if (to === "resources") return void (current && openResources(ports, current.tab.key));
     if (to === "awayHistory") return openAwayHistory();
     if (to === "allChats") return openAllChats();
+    if (to === "yourWays") return openYourWays(current?.tab.key ?? null);
     if (to === "changes" || to === "files" || to === "goToFile" || to === "terminal" || to === "plan") {
       const code = item.repo && identity.groups.get(item.repo);
       if (!code || code.kind !== "code") return;

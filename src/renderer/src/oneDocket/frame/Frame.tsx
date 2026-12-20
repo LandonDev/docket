@@ -5,6 +5,7 @@ import { tabFor } from "../navigation/workspaces";
 import { registerDrawer } from "../features/doors/activityCommand";
 import { openAwayHistory } from "../features/awayHistory/door";
 import { allChatsMounted, openAllChats } from "../features/footer/door";
+import { openYourWays } from "../../lib/yourWaysPort";
 import { shell, useShell } from "../../stores/shell";
 import { useVisitNav } from "../../hooks/useVisitNav";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -574,6 +575,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     if (slots.awayHistory) items.push({ kind: "item", id: "awayHistory", label: "Away history" });
     // Read as the menu opens, never in render: Pages (features/pages) subscribes through `useAllChatsMounted`.
     if (allChatsMounted()) items.push({ kind: "item", id: "allChats", label: "All chats" });
+    if (slots.yourWays) items.push({ kind: "item", id: "yourWays", label: "Your ways" });
     items.push(
       ...(["inbox", "notes", "masters", "computers", "settings"] as const)
         .filter((id) => id !== "masters" || !isWebMode())
@@ -589,6 +591,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     if (id.startsWith("view:")) openPage(id.slice(5));
     else if (id === "awayHistory") openAwayHistory();
     else if (id === "allChats") openAllChats();
+    else if (id === "yourWays") openYourWays(active ?? null);
     else if (id === "workChats") navigate({ version: 2, kind: "chats", workspaceKey: "workChats" });
     else if (id === "loose" && active) navigate({ version: 2, kind: "chats", workspaceKey: active });
     else navigate(utility(id as Utility));
@@ -701,6 +704,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
               />,
             )}
             {slot("awayHistory")}
+            {slot("yourWays")}
             <Button
               size="sm"
               variant="ghost"

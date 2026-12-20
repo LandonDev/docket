@@ -89,6 +89,7 @@ export const owners = {
   resources: ["resources"],
   returnControls: ["returnControls"],
   awayHistory: ["awayHistory"],
+  playbook: ["yourWays"],
   search: ["search"],
 } as const;
 export type SlotName = (typeof owners)[keyof typeof owners][number];

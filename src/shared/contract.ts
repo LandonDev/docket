@@ -938,12 +938,13 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     method: z.literal('playbook.set'),
     params: z.object({ workspaceId: z.string().nullable().default(null), page: PlaybookPageSchema.nullable() })
   }),
-  // What past batches in a master's workspace did on this computer, as counted facts (playbook/facts.ts): for a card
-  // beside the run plan's rows. Counts and plain sentences; none under eight cases.
+  // What past batches in a workspace did on this computer, as counted facts (playbook/facts.ts): by a master's thread
+  // for a card beside the run plan's rows, or by the workspace's key (`code:<linkId>`, `job:<sector>`) for his page,
+  // which has no thread. Counts and plain sentences; none under eight cases.
   z.object({
     id: z.string(),
     method: z.literal('playbook.facts'),
-    params: z.object({ sessionId: z.string() })
+    params: z.object({ sessionId: z.string().optional(), workspaceKey: z.string().min(1).max(256).optional() })
   }),
   // The home computes the text and its evidence. A press names the preview it showed, never a proposed line.
   z.object({

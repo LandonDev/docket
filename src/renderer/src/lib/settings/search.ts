@@ -86,7 +86,7 @@ const computersOf = (groups: readonly ListGroup[]): ListRow[] => listPages(group
 /** `jobsOn`: the computers (environment ids) with Work on that hold a job, whose pages list their jobs. */
 /** `workCount`: how many linked computers have Work on; `placesDiffer`: a place may keep its own start set (New
  *  threads draws its overrides row). */
-export type SearchWindow = { web?: boolean; mac?: boolean; work?: boolean; workHere?: boolean; jobsOn?: readonly string[]; workCount?: number; placesDiffer?: boolean; reviewsDiffer?: boolean };
+export type SearchWindow = { web?: boolean; mac?: boolean; work?: boolean; workHere?: boolean; jobsOn?: readonly string[]; workCount?: number; placesDiffer?: boolean; reviewsDiffer?: boolean; oneDocket?: boolean };
 
 const drawn = (entry: SettingEntry, window: SearchWindow): boolean =>
   !entry.needs || entry.needs.every((need) =>
@@ -102,7 +102,9 @@ const drawn = (entry: SettingEntry, window: SearchWindow): boolean =>
               ? window.placesDiffer !== false
               : need === "reviewsDiffer"
                 ? window.reviewsDiffer === true
-                : window.work !== false,
+                : need === "oneDocket"
+                  ? window.oneDocket === true
+                  : window.work !== false,
   );
 
 function index(groups: readonly ListGroup[], vars: SettingVars, extras: readonly SearchExtra[], window: SearchWindow): Indexed[] {
