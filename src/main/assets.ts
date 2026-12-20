@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { ASSET_SCHEME, HTML_RENDERS_DIR, logoAssetUrl } from '@shared/assets'
 import { APP_SCHEME } from './appScheme'
 import { previewPageHtml } from './htmlPreviewPages'
-import { MEDIA_READ_CHUNK_BYTES, parseRange, serveMedia } from './server/media'
+import { MEDIA_READ_CHUNK_BYTES, parseRange, serveFileAsset } from './server/media'
 import type { MediaRange } from '@shared/contract-fsgit'
 
 export { logoAssetUrl }
@@ -217,7 +217,7 @@ export async function handleAssetRequest(request: Request): Promise<Response> {
     // A thread of another host: its token lives there, not in this process's table.
     const host = url.searchParams.get('host')
     if (remoteMedia && isOtherHost(host, remoteMedia.environmentId)) return serveRemoteMedia(host!, url, request)
-    return serveMedia(request)
+    return serveFileAsset(request)
   }
   if (url.host === 'page') {
     // A page the hidden preview window is looking at, held in memory.

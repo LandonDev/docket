@@ -10,6 +10,7 @@ import { checkedBytes, file } from './file'
 import type { Picture } from './pageFile'
 import { archiveJob } from './archiveJobs'
 import { FILE_BYTES, CALL_BYTES, checkDaily } from './limits'
+import { addLooks } from './pictures'
 import { Store } from './store'
 
 export type Thread = MadeSession & { archived?: boolean; threadType?: string | null }
@@ -134,6 +135,10 @@ export class FilingHost {
       pictures.push({ id: look.id, caption: look.title, note: look.note, w: look.width, h: look.height, at: look.at, data })
     }
     if (!pictures.length) return
+    if (old) {
+      const looks = pictures.map((p) => ({ id: p.id, label: p.caption, caption: p.note, at: p.at, data: p.data }))
+      return (await addLooks(this.store, key, id, looks)).r
+    }
     const house = houseOf(this.store.ctx, s, all)
     return file(this.store, {
       id: key,

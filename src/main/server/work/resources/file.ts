@@ -1,4 +1,4 @@
-import { constants, fstatSync, lstatSync, realpathSync } from 'node:fs'
+import { constants, fstatSync, lstatSync, realpathSync, type Stats } from 'node:fs'
 import { open, type FileHandle } from 'node:fs/promises'
 import { CALL_BYTES, reserveDaily } from './limits'
 import { randomUUID } from 'node:crypto'
@@ -7,7 +7,7 @@ import type { MadeKind, MadeRow } from '@shared/contract-resources-made'
 import { refKey } from '@shared/work/files'
 import { openChecked } from '../../taskLog'
 import { journal } from '../files/jobHistory'
-import { saveFile, versionWord } from '../files/save'
+import { fileWritten, saveFile, versionWord } from '../files/save'
 import { makeFile, versionOf, withFileLocks } from '../files/write'
 import { fenced, folderOf, leaf, type House } from './house'
 import { fileRef, homeRow, type RecordOf, Store } from './store'
@@ -64,6 +64,27 @@ export function kindOf(path: string): MadeKind {
   return types[extname(path).toLowerCase()] ?? 'file'
 }
 
+/**
+ * The write off Linux: no rename over a path. The open file must be the fenced file (one link, the same inode) and
+ * still the version read; the old bytes are already staged in the Files journal, so a torn write restores.
+ */
+async function writeInPlace(fence: () => Stats | undefined, path: string, bytes: Uint8Array, expect: string) {
+  const fh = await open(path, constants.O_RDWR | constants.O_NOFOLLOW)
+  try {
+    const st = await fh.stat()
+    const info = fence()
+    if (!info || !st.isFile() || st.nlink !== 1 || st.ino !== info.ino || st.dev !== info.dev) return { conflict: true } as const
+    if (versionWord(await versionOf(path)) !== expect) return { conflict: true } as const
+    await fh.write(bytes, 0, bytes.length, 0)
+    await fh.truncate(bytes.length)
+    await fh.sync()
+  } finally {
+    await fh.close()
+  }
+  fileWritten(path)
+  return { version: versionWord(await versionOf(path)) }
+}
+
 export interface Filing {
   id?: string
   kind?: 'report' | 'plan'
@@ -79,7 +100,11 @@ export interface Filing {
   at?: number
   private?: boolean
   count?: MadeRow['count']
+  /** A picture set: where no folder handle can address the write (off Linux), write it in place. */
+  inPlace?: boolean
 }
+/** Off Linux no directory handle addresses a replace; a test turns this on to run that path anywhere. */
+export const writes = { inPlace: process.platform !== 'linux' }
 export async function file(store: Store, input: Filing) {
   const { ctx } = store
   const id = input.id ?? randomUUID()
@@ -97,7 +122,7 @@ export async function file(store: Store, input: Filing) {
     // race the folder check indefinitely by rolling back a failed reservation.
     if (input.sourceBytes !== undefined || input.source === 'tool')
       reserveDaily(ctx.db, input.by.sessionId, Math.max(1, input.sourceBytes ?? input.bytes.length))
-    if (old && process.platform !== 'linux') throw new Error('Cannot safely replace this resource on this computer.')
+    if (old && writes.inPlace && !input.inPlace) throw new Error('Cannot safely replace this resource on this computer.')
     const info = fenced(ctx, h, path, input.private, true)
     // Open once, compare the directory identity after every await at the Files boundary,
     // and on Linux address the write through that descriptor even across a parent swap.
@@ -124,7 +149,9 @@ export async function file(store: Store, input: Filing) {
         const history = await journal({ ...ctx, sessionId: input.by.sessionId, scope: { workspaceId: h.job } }).stage(before)
         try {
           fenced(ctx, h, path, input.private)
-          const saved = await saveFile(fence, refKey(fileRef(ctx, path)), path, input.bytes, expect)
+          const saved = writes.inPlace
+            ? await writeInPlace(() => fenced(ctx, h, path, input.private), path, input.bytes, expect)
+            : await saveFile(fence, refKey(fileRef(ctx, path)), path, input.bytes, expect)
           if ('conflict' in saved) throw new Error('The file changed during filing.')
           bindWrite(path)
           fenced(ctx, h, path, input.private)

@@ -533,7 +533,8 @@ export const TOOLS = [
   ...[
     ['resource_file','Keep a file or a set of pictures in this thread’s Resources.',{path:{type:'string'},paths:{type:'array',minItems:1,maxItems:50,items:{type:'string'}},title:{type:'string'},kind:{type:'string',enum:['file','pictures','page','report','plan']},note:{type:'string'}}],
     ['resources_list','List files in this thread’s Resources.',{text:{type:'string'}}],
-    ['resource_read','Read a resource by id.',{id:{type:'string'}}]
+    ['resource_read','Read a resource by id.',{id:{type:'string'}}],
+    ['pictures_edit','Change a picture set. ops: add{path,label?,caption?,at?} remove{picture|note} order{pictures} caption{picture,label?,caption?} layout{layout:one|pair|walk} note{picture,x,y,text} (x,y 0-1) answer{note,text} done{note,done}.',{set:{type:'string'},ops:{type:'array',items:{type:'object'}}}]
   ].map(([name,description,properties])=>({name,description,inputSchema:{type:'object',properties,...(name==='resource_read'?{required:['id']}:{})},_meta:{'anthropic/alwaysLoad':false}})),
   // ── the skills store (src/shared/skills.ts; app-bridge.test.ts keeps these equal) ──
   {
@@ -1513,6 +1514,7 @@ export const METHOD_FOR = {
   resource_file: 'app.resource',
   resources_list: 'app.resource',
   resource_read: 'app.resource',
+  pictures_edit: 'app.resource',
   skill_list: 'app.skillList',
   skill_write: 'app.skillWrite',
   skill_remove: 'app.skillRemove',
