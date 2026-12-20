@@ -98,9 +98,9 @@ The turn that just ended committed or merged work but did not update the notes. 
 
 /** Whispered once to a master whose status went stale (boardDigest.ts tellStale): read at its next wake. It starts no
  *  turn; a master left settled with news past STATUS_FRESH_MS is woken with `statusFreshLine` in its place.
- *  It asks for a post only when there is something to say: a status is added as a thing happens, never rewritten to look fresh. */
+ *  A status that still holds is posted again, as the quiet line asks (STATUS_QUIET_LINE). */
 export const STATUS_STALE_LINE = `<notes-reminder reason="status">
-Your batch has moved since your last status. Say with ${POST_STATUS_TOOL_NAME} before this turn ends what you are doing now and why, or what just happened: one plain sentence. If your status still says it, post nothing.
+Your batch has moved since your last status. Say with ${POST_STATUS_TOOL_NAME} before this turn ends what you are doing now and why, or what just happened: one plain sentence. When it still holds, post it again.
 </notes-reminder>`
 
 /** Whispered to a top master whose last QUIET_REPLIES replies posted no status (statusWake.ts QuietReplies): its status

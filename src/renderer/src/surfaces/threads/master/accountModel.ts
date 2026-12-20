@@ -52,7 +52,7 @@ export type AccountItem =
   /** The unseen updates past the newest few. */
   | { kind: "more"; key: string; count: number; open: boolean }
   /** A stretch of his seen updates posted close together: the newest stands, the rest fold to their count,
-   *  "4 earlier", and he opens them (`stretchesOf`). */
+   *  "4 before this", and he opens them (`stretchesOf`). */
   | { kind: "stretch"; key: string; count: number; open: boolean }
   /** Where what he has seen begins. `newest` is the newest update the board holds: what Mark seen marks seen.
    *  `lookedAt`: when he last looked, said only when that was before everything above the rule (0 otherwise: a
@@ -403,7 +403,7 @@ function accountRows(input: AccountInput): AccountItem[] {
 
 /** How close two updates are to be one stretch: a master posts at nearly every reply, minutes apart while it works. */
 export const STRETCH_GAP_MS = 30 * 60_000;
-/** The fewest updates a fold hides: one row folded to "1 earlier" saves nothing. */
+/** The fewest updates a fold hides: one row folded to "1 before this" saves nothing. */
 const STRETCH_FOLDS = 2;
 
 /**

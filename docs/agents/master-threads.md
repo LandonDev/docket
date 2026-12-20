@@ -1580,8 +1580,8 @@ this is the short one.
   `MasterStatus { line, at, movedAt, stale }` and pushes `board-status`;
   `statusStale` and `STATUS_STALE_MS` (10 min) are the rule, and a stale
   master hears `STATUS_STALE_LINE` once at its next wake
-  (`BoardDigests.tellStale`): post if something he should know happened,
-  else nothing. The watch reads facts, never transcripts: each thread's
+  (`BoardDigests.tellStale`): post what it does now, or post a status
+  that still holds again, as the quiet line asks. The watch reads facts, never transcripts: each thread's
   newest post and newest state are kept as their rows are written
   (`status_facts`, db.ts `keepStatusFacts` in the flush), and a thread
   whose facts are not whole (older than the table) is filled from its

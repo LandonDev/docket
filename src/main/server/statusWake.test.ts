@@ -527,8 +527,10 @@ describe('a master that replies without a status (QuietReplies, STATUS_QUIET_LIN
       expect(line).toContain('what you are doing now and why')
       expect(line).toContain('one plain sentence')
     }
-    // The stale line may find the status still true; the quiet line asks at every second silent reply, with no way out.
-    expect(STATUS_STALE_LINE).toContain('post nothing')
-    expect(STATUS_QUIET_LINE).not.toContain('post nothing')
+    // Both say one rule: a status that still holds is posted again, never left unsaid.
+    for (const line of [STATUS_QUIET_LINE, STATUS_STALE_LINE]) {
+      expect(line).toContain('When it still holds, post it again.')
+      expect(line).not.toContain('post nothing')
+    }
   })
 })

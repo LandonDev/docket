@@ -162,7 +162,7 @@ it('the words about a status ask for a post in plain words, never a rewrite at e
   for (const text of [NOTES_MECHANICS, WORK_NOTES_MECHANICS]) expect(text).toContain('Its first line is your status: post_status sets it')
   for (const line of [STATUS_STALE_LINE, STATUS_BACK_LINE]) {
     expect(line).toContain('post_status')
-    expect(line).toContain('post nothing')
+    expect(line).toContain(line === STATUS_STALE_LINE ? 'post it again' : 'post nothing')
     expect(line).not.toMatch(/rewrite|update_notes/)
   }
   expect(MASTER_MECHANICS).toContain('You are his one account of it.')
