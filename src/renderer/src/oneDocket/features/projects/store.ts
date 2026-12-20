@@ -41,6 +41,12 @@ export function listed(key: JobKey): Listed {
   return read;
 }
 
+/** Tests: forget every list this window holds. */
+export function resetProjectsForTest() {
+  reads.clear();
+  flights.clear();
+}
+
 export function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => void listeners.delete(listener);
@@ -73,7 +79,8 @@ export function readProjects(job: JobGroup): Promise<void> {
 }
 
 /** The workspace's saved list, read while the caller is mounted. Undefined for a tab with no job. */
-export function useProjects(job: JobGroup | null | undefined): Listed | undefined {
+/** `reading`: the home is in reach and its first answer is on its way, with nothing kept from before. */
+export function useProjects(job: JobGroup | null | undefined): (Listed & { reading: boolean }) | undefined {
   const env = job?.home?.environmentId;
   const statuses = useEnvironmentStatuses();
   const open = !!env && statuses.get(env)?.transport === "open";
@@ -86,7 +93,8 @@ export function useProjects(job: JobGroup | null | undefined): Listed | undefine
     // The job's identity changes on every catalog push: its home is what a read depends on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [job?.key, env, job?.home?.id, open]);
-  return useSyncExternalStore(subscribe, () => (job ? listed(job.key) : undefined));
+  const read = useSyncExternalStore(subscribe, () => (job ? listed(job.key) : undefined));
+  return read && { ...read, reading: open && read.state === "loading" && !read.list };
 }
 
 // His press alone: only a control in his own window calls these (the host checks `mustBePerson`).
