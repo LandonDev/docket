@@ -55,7 +55,8 @@ import { AWAY_APPROVAL_REPLY, AWAY_MECHANICS, AWAY_QUESTION_REPLY, MESSAGE_QUEST
 import { decidedLine, recommendedOf } from '@shared/questions'
 import { approvalLine } from '@shared/approvalLine'
 import { CODE_CARD_TOOL, codeCardTitle, isCode, type CodeCardInput } from '@shared/computer/codeCard'
-import { CATALOG, clampReasoning, isModeRung, modelInfo, offersWiderWindow, resolveModel, visibleModels, type ProviderId } from '@shared/catalog'
+import { CATALOG, clampReasoning, isModeRung, modelInfo, offersWiderWindow, resolveModel, visibleCatalog, visibleModels, type ProviderId, type Reasoning } from '@shared/catalog'
+import { raiseStart } from '@shared/playbook/floor'
 import type {
   AgentEvent,
   Attachment,
@@ -1578,6 +1579,8 @@ export class SessionRegistry {
   /** Lines from the app to the harness outside any user message, waiting
    *  for the next message when no turn was live to take them (whisper). */
   private notices = new Map<string, string[]>()
+  /** What his lowest effort did to a start, by the thread it made: the starter's answer says it (`floorNoteOf`). */
+  private readonly floorNotes = new Map<string, string>()
   /** Threads reminded to write notes in the current context window. */
   private notesReminded = new Set<string>()
   /** The running turn committed or merged / called update_notes. */
@@ -4848,6 +4851,7 @@ export class SessionRegistry {
       hostName: () => this.hostName(),
       workspaceOf: (x) => this.workspaceIdOf(x),
       buildRow: (masterId) => this.masterRules.pickFor(masterId, 'implementer'),
+      floorHeld: (provider, model, asked) => this.floorHeld(provider, model, asked),
       log: (line) => console.log(line)
     }
   }
@@ -5103,7 +5107,7 @@ export class SessionRegistry {
     // A draft whose first message rides the steps (`send`) is owed it from its row's write, as a `startWith` thread is:
     // a host that exits during the steps removes the empty thread at its next boot. Once the steps ran (the message
     // stored, or a step's reported failure that keeps the draft for his retry) nothing is owed.
-    const created = await this.create(spec, { ceiling, eager: !before, ...(_send ? { owesBrief: true } : {}) })
+    const created = await this.create(spec, { ceiling, eager: !before, ...(by && writtenByOwner(by) ? { hisPick: true as const } : {}), ...(_send ? { owesBrief: true } : {}) })
     if (!before) return created
     try {
       await before(created)
@@ -5116,7 +5120,7 @@ export class SessionRegistry {
     return after
   }
 
-  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; farStarter?: SessionMeta['farStarter']; projectPress?: true; writer?: UserTextBy; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string; owesBrief?: boolean } = {}): Promise<SessionMeta> {
+  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; farStarter?: SessionMeta['farStarter']; projectPress?: true; writer?: UserTextBy; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string; owesBrief?: boolean; hisPick?: true } = {}): Promise<SessionMeta> {
     if (raw.id && this.store.getSession(raw.id)) throw new Error(`session id already taken: ${raw.id}`)
     // "New master from this…": pinned, in the old project or the next folder, with the old rules (masterSuccessor.ts).
     const successor = raw.successor ? await successorCreate(this.successorDeps(), SuccessorPickSchema.parse(raw.successor), raw) : null
@@ -5249,6 +5253,8 @@ export class SessionRegistry {
     // A Work thread runs only on a harness the fence was proven for.
     const unfenced = stamp || linkFrom?.by === 'thread' ? workProviderRefusal(provider) : null
     if (unfenced) throw new WorkRefused(unfenced)
+    // His own settings stand as he set them: his create, a review's effort (`hisPick`), a routine's model (`routineRunId`).
+    const floored = this.floorHeld(provider, model, clampReasoning(provider, model, params.reasoning ?? d.reasoning), internal.hisPick || internal.routineRunId ? { kind: 'owner' } : internal.writer)
     const meta: SessionMeta = {
       id,
       parentId: params.parentId,
@@ -5270,8 +5276,9 @@ export class SessionRegistry {
               : (params.planPath ?? null),
       provider,
       model,
-      // An effort the model it resolved to serves (another provider's model may not take his default's).
-      reasoning: clampReasoning(provider, model, params.reasoning ?? d.reasoning),
+      // An effort the model it resolved to serves (another provider's model may not take his default's), held to his
+      // playbook's lowest effort unless he picked it himself (`floorHeld` below).
+      reasoning: floored.reasoning as Reasoning,
       // Orchestration threads ARE orchestrator sessions (MCP toolset attaches).
       agentType: params.threadType === 'orchestration' ? 'orchestrator' : params.agentType,
       title:
@@ -5331,6 +5338,11 @@ export class SessionRegistry {
     const sources = writer?.environmentId || internal.farWork ? [] : [writer?.sessionId, meta.parentId, meta.startedBy]
     if (internal.projectPress || [...sources, planner?.id].some(key => key && this.store.getSession(key) && this.writerNeedsPress(key))) meta.projectPress = true
     this.store.insertSession(meta)
+    // A start his lowest effort raised: the thread hears it ahead of its first message, and its starter reads `floorNoteOf`.
+    if (floored.note) {
+      this.floorNotes.set(id, floored.note)
+      this.holdNotice(id, `Your effort was ${floored.note}.`)
+    }
     if (params.quietAway) this.store.setSetting(QUIET_AWAY_PREFIX + id, '1')
     // Made with its first message (`startWith`): owed it from the row's write, so a host that exits before the brief
     // is stored, even inside the far join below, removes the thread at its next boot (`dropUnbriefed`).
@@ -10293,7 +10305,6 @@ export class SessionRegistry {
     return this.store.hasUserText(sessionId)
   }
 
-  /** Is the thread a master (the pin on its row)? */
   /** A master no master above holds: it reads his playbook as its own block. */
   topMaster(sessionId: string): boolean {
     const meta = this.store.getSession(sessionId)
@@ -10323,6 +10334,26 @@ export class SessionRegistry {
     return floorOf(this.playbook.get(null))
   }
 
+  /**
+   * Every start on this host held to his playbook's lowest effort (shared/playbook/floor.ts): a plan's build, a restart
+   * elsewhere, a start another computer relayed here, a spawn, an app_start_thread. Raised, never lowered, never
+   * refused. His own pick (a window's or a device's create, `writtenByOwner`) stands as he made it. The model's ladder is
+   * this host's row for it, a probed one included.
+   */
+  floorHeld(provider: ProviderId, model: string, asked: Reasoning, writer?: UserTextBy): { reasoning: Reasoning; note: string | null } {
+    if (writer && writtenByOwner(writer)) return { reasoning: asked, note: null }
+    const ladder = modelInfo(provider, model)?.reasoning ?? visibleCatalog()[provider]?.models.find((m) => m.id === model)?.reasoning ?? []
+    const held = raiseStart(asked, ladder, this.playbookFloor())
+    return { reasoning: held.reasoning ?? asked, note: held.note }
+  }
+
+  /** What his lowest effort did to this thread's start, once ('' when nothing): a starter's answer says it. */
+  floorNoteOf(sessionId: string): string {
+    const note = this.floorNotes.get(sessionId) ?? ''
+    this.floorNotes.delete(sessionId)
+    return note
+  }
+
   /** His page for a scope as stored here (null: nothing set there). */
   getPlaybook(workspaceId: string | null): PlaybookPage | null {
     return this.playbook.get(workspaceId)
@@ -10334,6 +10365,7 @@ export class SessionRegistry {
     this.masterRules.pageChanged(() => this.playbook.set(workspaceId, page), masters)
   }
 
+  /** Is the thread a master (the pin on its row)? */
   isMaster(sessionId: string): boolean {
     const meta = this.store.getSession(sessionId)
     return !!meta && isMasterSession(meta, null)

@@ -9,6 +9,12 @@ import { NO_HOST_SETTINGS } from '@shared/hostOrder'
 import { DEFAULT_RULES, type OrchestrationRules } from '@shared/rules'
 import { RULES_STATUS_KEY, RulesSync, SEEDED_KEY, refusal } from './rulesSync'
 import { followRefusal, type SyncPolicyValue } from '@shared/syncPolicy'
+import { addLine } from '@shared/playbook/page'
+import { writePlaybook } from '../playbook/write'
+import type { Principal } from '@shared/capabilities'
+
+/** The Mac's link as the box sees it: a computer's key, never his press, judged by the box's sync options. */
+const PEER: Principal = { kind: 'remote', keyId: 'mac-key', audience: 'peer', caps: ['read', 'operate', 'admin'] } as unknown as Principal
 
 // Two real registries: the Mac (this host, the follower) and the box (the
 // settings home), joined by a fake peer link that answers the box's RPCs the
@@ -67,6 +73,8 @@ function world(opts: { macLinked?: boolean; me?: string; platform?: string; head
   const mac = host(me, '/Users/me/IdeaProjects/temp-code', opts.macLinked !== false)
   const box = host(BOX, '/srv/agents/work/temp-code', true)
   const b = box.registry
+  // The box's own RulesSync: it is the home, so a write there stays there (forward and forwardAddLine answer false).
+  const boxSync = new RulesSync({ environmentId: BOX, platform: 'linux', headless: true, registry: b, store: box.store, peers: { get: () => undefined, all: () => [] } as never, log: () => {} })
   const link: World['link'] = {
     id: BOX,
     env: { id: BOX, name: 'box' },
@@ -136,8 +144,10 @@ function world(opts: { macLinked?: boolean; me?: string; platform?: string; head
         const page = b.getPlaybook(p.workspaceId)
         return { page, overridden: page !== null }
       }
+      // The box's own write path (playbook/write.ts), on a computer's link: its press check, its RulesSync, its append.
       case 'playbook.set':
-        return b.setPlaybook(p.workspaceId, p.page)
+      case 'playbook.addLine':
+        return writePlaybook({ method, params: p } as never, PEER, { desktop: false, peer: true }, { registry: b, rulesSync: boxSync })
     }
     throw new Error(`unexpected ${method}`)
   }
@@ -612,6 +622,20 @@ describe('his playbook page', () => {
     w.link.connected = false
     await expect(w.sync.forward('playbook.set', null, page('Never.'))).rejects.toThrow(refusal('box', 'playbook.set'))
     expect(w.mac.getPlaybook(null)).toBeNull()
+  })
+
+  it('two computers pressing close together keep both lines: each line is appended where the one copy lives', async () => {
+    await w.sync.syncWith(BOX)
+    // Another computer's press reached the box; this one has not followed it yet.
+    const other = addLine(w.box.getPlaybook(`w-${BOX}`), { text: 'Pressed on the PC.' }, { id: 'pc-1', now: 1 })
+    w.box.setPlaybook(`w-${BOX}`, other as never)
+    expect(w.mac.getPlaybook(`w-${MAC}`)).toBeNull()
+    expect(await w.sync.forwardAddLine(`w-${MAC}`, { text: 'Pressed on the Mac.' })).toBe(true)
+    const texts = (page: ReturnType<typeof w.box.getPlaybook>): string[] => (page?.lines ?? []).map((l) => l.text)
+    expect(texts(w.box.getPlaybook(`w-${BOX}`))).toEqual(['Pressed on the PC.', 'Pressed on the Mac.'])
+    expect(texts(w.mac.getPlaybook(`w-${MAC}`))).toEqual(['Pressed on the PC.', 'Pressed on the Mac.'])
+    w.link.connected = false
+    await expect(w.sync.forwardAddLine(null, { text: 'Never.' })).rejects.toThrow(refusal('box', 'playbook.set'))
   })
 
   it('a box older than the page is never asked for it, and the rest still syncs', async () => {

@@ -315,6 +315,21 @@ describe('StartAgain, on the master', () => {
     expect(answer).toBe(`Started "Parser" again on Gaming PC as pc:${claim.by.thread} (Gaming PC is free), from the box's copy of its work. mac:t1 left your batch; when MacBook is back it stops, and what it had not sent is saved there as a patch.`)
   })
 
+  it("holds the thread it starts again to his playbook's lowest effort, by the tool and by its tick, and says so", async () => {
+    const f = fleet({ records: [rec({ reasoning: 'medium' })] })
+    ;(f.engine as unknown as { deps: StartAgainDeps }).deps.floorHeld = (_p, _m, asked) =>
+      asked === 'medium' ? { reasoning: 'high', note: "raised from medium to high: his playbook's lowest effort is high" } : { reasoning: asked, note: null }
+    const answer = await f.engine.restart(master, 'mac:t1')
+    expect(f.starts[0].args).toMatchObject({ reasoning: 'high' })
+    expect(String(f.starts[0].args.firstMessage)).toMatch(/Your effort was raised from medium to high: his playbook's lowest effort is high\.$/)
+    expect(answer).toContain("its raised from medium to high: his playbook's lowest effort is high")
+    const g = fleet({ records: [rec({ reasoning: 'low' })] })
+    ;(g.engine as unknown as { deps: StartAgainDeps }).deps.floorHeld = (_p, _m, asked) => ({ reasoning: 'high', note: `raised from ${asked} to high: his playbook's lowest effort is high` })
+    await g.engine.tick(master, 1)
+    expect(g.starts[0].args).toMatchObject({ reasoning: 'high' })
+    expect(g.told[0]).toContain('raised from low to high')
+  })
+
   it('starts it on this host when placement picks it', async () => {
     const f = fleet({ here: true })
     await f.engine.restart(master, 'mac:t1')

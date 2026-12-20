@@ -69,6 +69,8 @@ export interface PlanFlowRegistry {
   workspaceOf?(session: SessionMeta): string | null
   /** The implementer row of a master's model recipe (masterRules.ts pickFor), when it has one. */
   buildRow?(masterId: string): RolePick | undefined
+  /** His playbook's lowest effort on a start (SessionRegistry.floorHeld): the effort it runs at, and the words when raised. */
+  floorHeld?(provider: ProviderId, model: string, asked: Reasoning): { reasoning: Reasoning; note: string | null }
   log?(line: string): void
 }
 
@@ -338,6 +340,9 @@ export async function implementPlan(
   if (info && info.reasoning.length && !info.reasoning.includes(reasoning)) {
     reasoning = (info.defaultReasoning ?? info.reasoning[0]) as Reasoning
   }
+  // Held to his lowest effort (a plan's auto-start and Start build alike); the build reads why in its brief.
+  const floor = reg.floorHeld?.(routed.provider, routed.model, reasoning)
+  if (floor) reasoning = floor.reasoning
   const context1m = (opts.context1m ?? (row ? !!row.context1m : spec.context1m)) && supportsContext1m(routed.provider, routed.model)
   const title = buildTitleFor(plan.title, planHeadingOf(doc))
   if (how === 'auto') autoStarts.add(plan.id)
@@ -367,7 +372,7 @@ export async function implementPlan(
         ...(plan.startedBy ? { startedBy: plan.startedBy } : {}),
         parentId: null
       },
-      IMPLEMENT_BRIEF(title),
+      floor?.note ? `${IMPLEMENT_BRIEF(title)}\n\nYour effort was ${floor.note}.` : IMPLEMENT_BRIEF(title),
       {
         attachments: [{ path: `thread:${plan.id}`, name: plan.title, kind: 'thread', sessionId: plan.id }],
         // Started by the host on the plan's own completion, the build never has more than the plan thread had.

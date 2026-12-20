@@ -6,7 +6,9 @@ export const PLAYBOOK_NOT_HIM =
 /**
  * Whether this caller may write his playbook page (`playbook.set`, `playbook.addLine`). Null when it may.
  * - A computer's link (`peer`) relays a write its own host already judged, as RulesSync's forward and seed do; the
- *   link is host code, and its key is his own computer's (ownCaps.ts, syncPolicy.ts judge the rest).
+ *   link is host code. Which computer may write is the box's sync options' to say before this runs
+ *   (syncPolicy.ts `policyRefusal`: a given computer holds at most follow and a managed one off, so neither link can
+ *   write his page), and ownCaps.ts names the two writes for his own computers.
  * - The local socket is his only when it said this boot's window secret on a computer with his desktop
  *   (`Principal.ownWindow`, src/shared/windowProof.ts), and named no thread: any process on the machine can open the
  *   port, a thread's shell among them. The rule is needClear.ts's, for the same reason.

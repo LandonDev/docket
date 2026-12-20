@@ -558,6 +558,42 @@ export class RulesSync {
     return true
   }
 
+  /**
+   * One line of his added to his playbook where its one copy lives: the press goes to the home as itself
+   * (`playbook.addLine`), which appends to the page it holds, and this host follows the result. A whole page sent from
+   * here could be older than the home's and drop a line pressed on another computer meanwhile. `false` when this
+   * host's copy is the one (the caller appends here); throws the refusal when the home is out of reach.
+   */
+  async forwardAddLine(workspaceId: string | null, line: { text: string; reach?: 'master' | 'batch'; from?: { sessionId: string; seq: number; at: number } }): Promise<boolean> {
+    const kind = this.kinds.find((k) => k.get === 'playbook.get')
+    if (!kind) return false
+    const home = this.homeOf()
+    if (home === this.deps.environmentId) return false
+    const link = this.deps.peers.get(home)
+    if (!link) return false
+    const scope = this.sharedScopes(home).find((s) => s.local === workspaceId)
+    if (!scope || !this.supports(link, kind)) return false
+    this.mayWrite('playbook.addLine')
+    if (!link.connected) throw new Error(refusal(link.env.name, 'playbook.set'))
+    const key = this.writeKey(kind, scope)
+    this.writes.set(key, (this.writes.get(key) ?? 0) + 1)
+    try {
+      await link.request('playbook.addLine', { workspaceId: scope.peer, ...line })
+    } catch (err) {
+      if (!link.connected) throw new Error(refusal(link.env.name, 'playbook.set'))
+      throw err
+    }
+    this.writes.set(key, (this.writes.get(key) ?? 0) + 1)
+    this.markSeeded(link, this.seedKey(kind, scope))
+    try {
+      await this.follow(link, kind, scope)
+    } catch (err) {
+      // The home has it; the next pull brings it here.
+      this.log(`${link.env.name}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    return true
+  }
+
   /** The home's link when another host keeps this kind's one copy and answers now: `hosts.get` asks it for the
    *  computers only it knows. Null when this host's copy is the one, or the home is out of reach. */
   homeLink(method: Kind['get']): Link | null {
