@@ -19,4 +19,4 @@ Only an owner window on the stand-in’s own computer can ask to remove it. The 
 With his flip for one kind of thread on (`oneKind.ts`), New thread goes through `door.ts`: the project of the thread
 on screen, or the workspace, with no kind asked. `ProjectSheet.tsx` shows a project's repo and ship steps; only his
 press saves steps. `start.ts`'s policy names the project in a thread's head. See
-[new-shape-handoff.md](../../../../../../docs/agents/one-docket.md).
+[one-docket.md](../../../../../../docs/agents/one-docket.md), "A8 hand-off: the new shape in view".

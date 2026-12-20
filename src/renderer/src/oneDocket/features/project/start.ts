@@ -75,7 +75,7 @@ export function projectPolicy({ identity, workspaceLinks, activity }: Context, a
       const tab = tabOf(id);
       return tab?.job?.home ?? tab?.job?.copies[0];
     },
-    // A flipped workspace's thread names its project, none outside every project (new-shape-handoff.md).
+    // A flipped workspace's thread names its project, none outside every project (docs/agents/one-docket.md, "A8 hand-off").
     projectName(id) {
       const job = tabOf(id)?.job;
       const row = sessionStore.metaOf(id) ?? sessionStore.get(id);
