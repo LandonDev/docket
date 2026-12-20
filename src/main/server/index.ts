@@ -6897,6 +6897,8 @@ export async function startServer(
             const notHis = ownerPressRefusal(principal, req.method, localAt)
             if (notHis) throw new Error(notHis)
             await registry.setThreadRules(req.params.sessionId, req.params.threadRules)
+            // A recipe or a review bar may have moved under a run plan: each plan is looked at now (runner.ts `sync`).
+            for (const id of runPlans.store.masters()) void runPlans.runner.tick(id)
             sendFrame({ id: req.id, ok: true, result: null })
             break
           }

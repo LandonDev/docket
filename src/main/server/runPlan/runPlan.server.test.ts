@@ -1,0 +1,217 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { configure } from 'aliax-core'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { localUrl, openClient, remoteSocketUrl, type ProbeClient } from '../../../../scripts/lib/connectProbe'
+import type { Capability } from '@shared/capabilities'
+import { ownerText, windowText } from '@shared/windowProof'
+import { PlanThreadsArgsSchema, type RunPlanPress, type RunPlanResult } from '@shared/contract-runplan'
+import type { RunningServer } from '../index'
+import { notHisWords } from '../localCaller'
+import { notHisPress } from '../hisPress'
+import { runPlans } from './index'
+
+/**
+ * The run plan's presses on real sockets of a real server (docs/agents/run-plan.md "Only his press"): who is refused
+ * Start, a round's release and a go, who passes, and that nothing a refused caller does starts or approves anything.
+ */
+const SECRET = 'this-boot-window-secret'
+const OWNER_KEY = 'this-copy-owner-key-0123456789'
+
+let server: RunningServer
+let root: string
+beforeAll(async () => {
+  root = mkdtempSync(join(tmpdir(), 'run-plan-server-'))
+  vi.stubEnv('TEMP_CODE_WARM_HARNESS', '0')
+  configure({
+    dataDir: join(root, 'aliax'),
+    fetch: async () => {
+      throw new Error('no network in tests')
+    },
+    secrets: { mode: 'chromiumKey', keychainItem: 'Test Safe Storage' },
+    appName: 'temp-code-test'
+  })
+  mkdirSync(join(root, 'out', 'renderer'), { recursive: true })
+  writeFileSync(join(root, 'out', 'renderer', 'index.html'), '<!doctype html>')
+  const { startServer } = await import('../index')
+  server = await startServer(join(root, 'app.db'), {
+    claimShim: false, remotePort: 0, appPath: root, desktop: true, windowSecret: SECRET, ownerKey: OWNER_KEY, operator: () => false, workAfter: new Promise<void>(() => {})
+  })
+  // No harness behind any thread: a planned thread is made and queued, never booted; a message is stored, never run.
+  const registry = server.registry as unknown as Record<string, unknown>
+  registry.handleFor = () => Promise.reject(new Error('this test host runs no harness'))
+  registry.whisper = () => {}
+  const scheduler = server.registry.scheduler as unknown as { schedule: () => void; admit: () => string }
+  scheduler.schedule = () => {}
+  scheduler.admit = () => 'queue'
+}, 60_000)
+
+afterAll(async () => {
+  await server?.close()
+  vi.unstubAllEnvs()
+  if (root) rmSync(root, { recursive: true, force: true })
+})
+
+type Answer = { ok?: boolean; error?: unknown; result?: unknown } | null
+const errorOf = (a: Answer): string => String(a?.error ?? '')
+const ask = async (c: ProbeClient, method: string, params: unknown): Promise<Answer> => (await c.request(method, params, 5000)).frame as Answer
+
+/** A master with a two-round plan it proposed through its own tool: `a` in round one, `b` in round two on his press. */
+async function planned(title: string): Promise<{ id: string; rev: number }> {
+  const master = await server.registry.create({ cwd: root, master: true, title }, { eager: false })
+  const said = runPlans()!.propose(server.registry.get(master.id)!, PlanThreadsArgsSchema.parse({
+    rounds: [{ id: 'r1' }, { id: 'r2', begins: 'press' }],
+    threads: [{ id: 'a', title: 'Thread A', threadType: 'research', brief: 'do A' }, { id: 'b', title: 'Thread B', threadType: 'research', round: 'r2', brief: 'do B' }]
+  }))
+  expect(said).toMatch(/^noted: run plan rev 1/)
+  return { id: master.id, rev: runPlans()!.store.get(master.id)!.rev }
+}
+const planOf = (id: string) => runPlans()!.store.get(id)!
+const batchOf = (id: string) => server.registry.list().filter((s) => s.masterId === id)
+
+it('refuses Start, a round and a go to every caller that is not him, and nothing they do starts or approves a thing', async () => {
+  const m = await planned('Refused presses')
+  const clients: ProbeClient[] = []
+  const open = async (path = '', word?: string): Promise<ProbeClient> => {
+    const c = await openClient(`${localUrl(server)}${path}`, 10000, { hello: true })
+    if (word) c.say(word)
+    clients.push(c)
+    return c
+  }
+  const keyed = async (token: string): Promise<ProbeClient> => {
+    const c = await openClient(await remoteSocketUrl(`http://127.0.0.1:${server.remote!.port}`, token), 10000, { hello: true })
+    clients.push(c)
+    return c
+  }
+  const presses: [string, unknown][] = [
+    ['runPlan.start', { masterId: m.id, rev: m.rev, scope: 'all' }],
+    ['runPlan.start', { masterId: m.id, rev: m.rev, scope: { items: ['a'] } }],
+    ['runPlan.release', { masterId: m.id, rev: m.rev, round: 'r2' }],
+    ['runPlan.sendGo', { sessionId: m.id, text: 'just go' }]
+  ]
+  try {
+    // A bare local socket and a thread's shell (`?thread=`): refused at the door, before the request is read.
+    const bare = await open()
+    const shell = await open(`/?thread=${m.id}`)
+    shell.say(windowText(SECRET))
+    for (const c of [bare, shell]) for (const [method, params] of presses) expect(errorOf(await ask(c, method, params)), method).toBe(notHisWords(method))
+
+    // A bare socket cannot make itself a key that presses: the strongest it mints reads and operates, and that key starts nothing.
+    expect(errorOf(await ask(bare, 'remote.keys.create', { name: 'mine', audience: 'client', caps: ['read', 'operate', 'approve'] }))).toBe(notHisWords('remote.keys.create'))
+    const minted = (await ask(bare, 'remote.keys.create', { name: 'mine', audience: 'client', caps: ['read', 'operate'] }))?.result as { token: string }
+    expect(typeof minted?.token).toBe('string')
+    const weak = await keyed(minted.token)
+    for (const [method, params] of presses) expect(errorOf(await ask(weak, method, params)), method).toMatch(/^forbidden/)
+    // It reads the plan, as the card on a device that cannot press does.
+    expect(((await ask(weak, 'runPlan.get', { masterId: m.id }))?.result as RunPlanResult).view).toMatchObject({ state: 'proposed', toApprove: 2 })
+
+    // An agent's key (the MCP facade's) holds no approve and opens no window socket; whatever it reaches, it presses nothing.
+    await expect(server.remoteAuth.createKey({ name: 'agent', audience: 'mcp', caps: ['read', 'operate', 'approve'], createdBy: 'local' })).rejects.toThrow(/mcp keys cannot hold approve/)
+    const agent = await server.remoteAuth.createKey({ name: 'agent', audience: 'mcp', caps: ['read', 'operate'], createdBy: 'local' })
+    const agentSocket = await keyed(agent.token).catch(() => null)
+    if (agentSocket) for (const [method, params] of presses) expect(errorOf(await ask(agentSocket, method, params)), method).toMatch(/^forbidden/)
+
+    // A key waiting for Allow is not yet his.
+    const waiting = await keyed((await server.remoteAuth.createKey({ name: 'pending', audience: 'client', caps: ['read', 'operate', 'approve', 'pending'] as Capability[], createdBy: 'local' })).token).catch(() => null)
+    if (waiting) for (const [method, params] of presses) expect(errorOf(await ask(waiting, method, params)), method).toMatch(/^forbidden/)
+
+    // Another computer's link: a full key that registered as a peer is host code, never a press.
+    const link = await keyed((await server.remoteAuth.createKey({ name: 'a Mac', audience: 'client', caps: ['read', 'operate', 'approve', 'admin'], createdBy: 'local' })).token)
+    expect(await ask(link, 'peer.register', { from: 'env_peerpeerpeerpeerpeer01', offers: ['mac-bridge'] })).toMatchObject({ ok: true })
+    for (const [method, params] of presses) expect(errorOf(await ask(link, method, params)), method).toBe(notHisPress(method === 'runPlan.sendGo' ? 'A go with his message' : method === 'runPlan.start' ? 'Start' : 'Starting a round'))
+
+    // After all of it: nothing approved, no round let go, no go kept, no message stored, no thread made.
+    const plan = planOf(m.id)
+    expect(plan.threads.every((t) => !t.approved && !t.starting && t.runs.length === 0)).toBe(true)
+    expect(plan.rounds.every((r) => !r.releasedAt)).toBe(true)
+    expect(plan.go).toBeUndefined()
+    expect(plan.rev).toBe(m.rev)
+    expect(server.registry.hasUserText(m.id)).toBe(false)
+    expect(batchOf(m.id)).toEqual([])
+  } finally {
+    for (const c of clients) c.close()
+  }
+}, 60_000)
+
+it('starts his plan on his window\'s press, on a paired key of his, and on a copy\'s owner key; a stale rev starts nothing', async () => {
+  const clients: ProbeClient[] = []
+  const open = async (word: string): Promise<ProbeClient> => {
+    const c = await openClient(localUrl(server), 10000, { hello: true })
+    c.say(word)
+    clients.push(c)
+    return c
+  }
+  try {
+    // His window: Start all starts round one, in the plan's order, under the id the host named first.
+    const m = await planned('His window')
+    const window = await open(windowText(SECRET))
+    expect(errorOf(await ask(window, 'runPlan.start', { masterId: m.id, rev: m.rev + 7, scope: 'all' }))).toMatch(/moved:/)
+    expect(planOf(m.id).threads.every((t) => !t.approved)).toBe(true)
+    const press = (await ask(window, 'runPlan.start', { masterId: m.id, rev: m.rev, scope: 'all' }))?.result as RunPlanPress
+    expect(press.approved).toEqual(['a', 'b'])
+    await runPlans()!.runner.tick(m.id)
+    const a = planOf(m.id).threads.find((t) => t.id === 'a')!
+    expect(a.approved).toMatchObject({ by: 'him', via: 'window' })
+    expect(a.runs).toHaveLength(1)
+    expect(batchOf(m.id).map((s) => [s.id, s.title, s.threadType])).toEqual([[a.runs[0].sessionId, 'Thread A', 'research']])
+    // Round two is his press alone: nothing of it started, and the rev he read still stands for it.
+    expect(planOf(m.id).threads.find((t) => t.id === 'b')!.runs).toEqual([])
+    const read = ((await ask(window, 'runPlan.get', { masterId: m.id }))?.result as RunPlanResult).plan!.rev
+    expect(((await ask(window, 'runPlan.release', { masterId: m.id, rev: read, round: 'r2' }))?.result as RunPlanPress).plan!.rounds[1].releasedBy).toBe('him')
+    await runPlans()!.runner.tick(m.id)
+    expect(batchOf(m.id).map((s) => s.title).sort()).toEqual(['Thread A', 'Thread B'])
+
+    // The phone: a client key of his that may approve.
+    const p = await planned('His phone')
+    const phone = await openClient(await remoteSocketUrl(`http://127.0.0.1:${server.remote!.port}`, (await server.remoteAuth.createKey({ name: 'phone', audience: 'client', caps: ['read', 'operate', 'approve'], createdBy: 'local' })).token), 10000, { hello: true })
+    clients.push(phone)
+    expect(((await ask(phone, 'runPlan.start', { masterId: p.id, rev: p.rev, scope: { round: 'r1' } }))?.result as RunPlanPress).approved).toEqual(['a'])
+    expect(planOf(p.id).threads[0].approved?.via).toMatch(/^key:/)
+
+    // A proof on an isolated copy: the copy's owner key.
+    const o = await planned('A copy\'s owner')
+    const owner = await open(ownerText(OWNER_KEY))
+    expect(((await ask(owner, 'runPlan.start', { masterId: o.id, rev: o.rev, scope: 'all' }))?.result as RunPlanPress).approved).toEqual(['a', 'b'])
+    expect(planOf(o.id).threads[0].approved?.via).toBe('owner-key')
+  } finally {
+    for (const c of clients) c.close()
+  }
+}, 60_000)
+
+it('writes a go only once his message is stored, starts the plan he saw, and takes a kept go back at his next plain message', async () => {
+  const clients: ProbeClient[] = []
+  // Here a message goes at once (its row is stored) and its harness fails to boot: the send may answer with that error.
+  const scheduler = server.registry.scheduler as unknown as { admit: () => string }
+  scheduler.admit = () => 'start'
+  try {
+    const window = await openClient(localUrl(server), 10000, { hello: true })
+    window.say(windowText(SECRET))
+    clients.push(window)
+
+    // A plan waits: his message with go is Start all on the rev he saw.
+    const m = await planned('Go on a waiting plan')
+    expect(errorOf(await ask(window, 'runPlan.sendGo', { sessionId: m.id, text: 'go, but on an old plan', rev: m.rev + 3 }))).toMatch(/moved:/)
+    expect(server.registry.hasUserText(m.id)).toBe(false)
+    expect(planOf(m.id).threads.every((t) => !t.approved)).toBe(true)
+    await ask(window, 'runPlan.sendGo', { sessionId: m.id, text: 'just go', rev: m.rev })
+    expect(server.registry.hasUserText(m.id)).toBe(true)
+    expect(planOf(m.id).threads.map((t) => t.approved?.via)).toEqual(['go:window', 'go:window'])
+    expect(planOf(m.id).go).toBeUndefined()
+
+    // No plan yet: the go is kept for the master's next proposal, and his next plain message takes it back.
+    const later = await server.registry.create({ cwd: root, master: true, title: 'Go kept' }, { eager: false })
+    await ask(window, 'runPlan.sendGo', { sessionId: later.id, text: 'plan it and just go' })
+    expect(runPlans()!.store.get(later.id)?.go).toMatchObject({ via: 'window', armed: true })
+    await ask(window, 'session.send', { sessionId: later.id, text: 'wait, show me first' })
+    expect(runPlans()!.store.get(later.id)?.go).toBeUndefined()
+
+    // A go to a thread that is no master is refused, and a message that is not stored leaves no go.
+    const plain = await server.registry.create({ cwd: root }, { eager: false })
+    expect(errorOf(await ask(window, 'runPlan.sendGo', { sessionId: plain.id, text: 'go' }))).toMatch(/a go goes with a message to a master/)
+    expect(runPlans()!.store.has(plain.id)).toBe(false)
+  } finally {
+    scheduler.admit = () => 'queue'
+    for (const c of clients) c.close()
+  }
+}, 60_000)
