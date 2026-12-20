@@ -1268,7 +1268,7 @@ it('creates a real worktree offline, then files Work in that row through the che
     // Simulate a confirmed LifeOS write. The service tests cover the retry itself.
     box.work.ctx.lifeos.connected = () => true
     box.registry.fileCodeProject(row.id, 'lp')
-    box.db.exec("INSERT INTO workspace_project_members SELECT id,'lifeos','lp' FROM workspace_projects")
+    box.db.exec("INSERT INTO workspace_project_members(project_id,kind,ref) SELECT id,'lifeos','lp' FROM workspace_projects")
     const start = () => box.registry.create({ projectId: row.id, scope: 'work', threadType: 'chat' }, { eager: false })
     const thread = await start()
     expect(thread.linkFrom).toMatchObject({ workspaceId: owner.id, projectSector: job.sector, by: 'thread' })
@@ -1276,5 +1276,55 @@ it('creates a real worktree offline, then files Work in that row through the che
     expect(thread.cwd).not.toBe(row.cwd)
     dropLink(box.db, link)
     await expect(start()).rejects.toThrow()
+  } finally { vi.unstubAllEnvs() }
+})
+
+it('opens a mirror on a stand-in with only the home’s project rules, once and inside the byte cap', async () => {
+  const row = await peer.service.ensure(job, 'box')
+  const owner = box.store.listWorkspaces()[0]!
+  const mirror = await peer.registry.createProject(row.id, 'Spring', 'local', { lifeosProjectId: 'spring' })
+  const rules = '🌿'.repeat(512)
+  const params = { workspaceId: owner.id, name: 'Spring', rules, requestId: 'fe139491-7aca-4346-80ee-46205c898f77' }
+  await box.work.handle({ id: 'a', method: 'work.projects.create', params }, LOCAL_PRINCIPAL)
+  box.db.exec("INSERT INTO workspace_project_members(project_id,kind,ref) SELECT id,'lifeos','spring' FROM workspace_projects")
+  const thread = await peer.registry.startWith({ threadType: 'chat', provider: 'codex', projectId: mirror.id }, 'Draft a reply.')
+  const prompt = sent.mock.calls[0]![0] as string
+  expect(prompt.split(rules)).toHaveLength(2)
+  expect(prompt.indexOf(rules)).toBeLessThan(prompt.indexOf('Draft a reply.'))
+  expect(peer.store.firstUserPreamble(thread.id)?.text).toContain(rules)
+  expect(peer.db.prepare('SELECT * FROM workspace_projects').all()).toEqual([])
+})
+
+it('reads rules on linked code and relayed Work starts and stops at unlink', async () => {
+  vi.stubEnv('HOME', root)
+  try {
+    const owner = box.store.listWorkspaces()[0]!
+    const linkId = 'wl_us6SyCKUcKhm'
+    const repo = async (h: typeof box, path: string) => {
+      const tree = join(root, path)
+      mkdirSync(tree)
+      localGit(tree, 'init', '-q', '-b', 'main')
+      localGit(tree, 'commit', '--allow-empty', '-qm', 'first')
+      return h.registry.createWorkspace(tree, 'Trees', { linkId })
+    }
+    const home = await repo(box, 'home-tree')
+    const copy = await repo(peer, 'peer-tree')
+    const link = addLink(box.db, { workHost: 'box', workWorkspaceId: owner.id, workSector: job.sector,
+      workName: owner.name, codeHost: 'box', codeWorkspaceId: home.id, codeName: 'Trees', codeLinkId: linkId })
+    const rules = 'Preserve the old growth.'
+    const params = { workspaceId: owner.id, name: 'Autumn', rules, requestId: 'f9942378-c8da-4074-86af-2d4e33f5d123',
+      repo: { mode: 'local' as const, homeLinkId: linkId } }
+    await box.work.handle({ id: 'a', method: 'work.projects.create', params }, LOCAL_PRINCIPAL)
+    const original = box.registry.listProjects().find(p => p.workspaceId === home.id)!
+    const member = await peer.registry.createProject(copy.id, 'Local', 'local', { linkId: original.linkId! })
+    const input = { threadType: 'chat' as const, provider: 'codex' as const, projectId: member.id }
+    await peer.registry.startWith(input, 'First.')
+    expect(sent.mock.calls.at(-1)?.[0]).toContain(rules)
+    const relayed = await peer.registry.startWith({ ...input, scope: 'work', fromJob: { host: 'box', workspaceId: owner.id } }, 'Second.')
+    expect(relayed.linkFrom?.projectSector).toBe(job.sector)
+    expect(sent.mock.calls.at(-1)?.[0]).toContain(rules)
+    dropLink(box.db, link)
+    await peer.registry.startWith(input, 'Third.')
+    expect(sent.mock.calls.at(-1)?.[0]).not.toContain(rules)
   } finally { vi.unstubAllEnvs() }
 })

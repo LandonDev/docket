@@ -92,14 +92,18 @@ function projectPreamble(input: DecideInput): string | null {
   }
   const workspace = store.listWorkspaces().find((w) => w.id === project.workspaceId) ?? null
   const extra = project.preambleEnabled === false ? undefined : input.workspaceProjectRules?.(project)
-  const template = [effectivePreamble(project, workspace), extra].filter(Boolean).join('\n')
-  if (!template) return null
+  const template = effectivePreamble(project, workspace)
+  if (!template && !extra) return null
   const title = session.title.trim() || input.text.trim().split('\n')[0]
-  return substitutePreamble(template, {
+  const vars = {
     worktree: worktreeSlug(title),
     project: project.name,
     host: input.host ?? hostname()
-  })
+  }
+  const expanded = extra && substitutePreamble(extra, vars)
+  // Keep the saved text if expanding a placeholder would exceed the budget.
+  const rules = expanded && Buffer.byteLength(expanded) > 2048 ? extra : expanded
+  return [template && substitutePreamble(template, vars), rules].filter(Boolean).join('\n')
 }
 
 /** The house rules as first seeded: every thread ran typecheck, the tests
