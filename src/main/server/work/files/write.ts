@@ -40,6 +40,8 @@ export class FileRefused extends Error {
 /** The roots a change may touch: real paths of folders on this host (the workspace's folder, a library). */
 export interface WriteFence {
   roots: readonly string[]
+  /** A caller holding a directory open can bind byte writes to that directory after path admission. */
+  bindWrite?: (admitted: string) => string
 }
 
 /**
@@ -316,19 +318,24 @@ export async function makeFileReceipt(fence: WriteFence, dir: string, name: stri
 }
 
 async function makeAt(fence: WriteFence, dir: string, name: string, data: Uint8Array | { from: string; aside?: true }): Promise<{ to: string; wrote?: Version }> {
-  const { parent, to } = await targetOf(fence, dir, name)
+  const { parent, to: admitted } = await targetOf(fence, dir, name)
+  const to = fence.bindWrite?.(admitted) ?? admitted
+  let created: Stats | undefined
   let wrote: Version | undefined
   try {
     if (!(data instanceof Uint8Array) && data.aside) await copyAside(data.from, parent, to)
     else if (data instanceof Uint8Array) {
       const out = await open(to, 'wx')
       try {
+        if (fence.bindWrite) created = await out.stat()
+        fence.bindWrite?.(admitted)
         await out.writeFile(data)
         await out.sync()
         const made = await out.stat()
         wrote = { size: made.size, mtimeMs: made.mtimeMs, ...(made.size <= HASH_MAX && !driveOf(to) ? { sha256: createHash('sha256').update(data).digest('hex') } : {}) }
       } catch (e) {
-        await unlink(to).catch(() => {})
+        if (created) await removeIfSame(created)(to).catch(() => {})
+        else if (!fence.bindWrite) await unlink(to).catch(() => {})
         throw e
       } finally {
         await out.close()
@@ -337,9 +344,9 @@ async function makeAt(fence: WriteFence, dir: string, name: string, data: Uint8A
   } catch (e) {
     throw codeOf(e) === 'EEXIST' ? await taken(name, to) : e
   }
-  await landed(parent, to, removeIfSame(await lstat(to)))
-  await writeSeams.afterMake?.(to)
-  return { to, wrote }
+  await landed(parent, to, removeIfSame(created ?? (await lstat(to))))
+  await writeSeams.afterMake?.(admitted)
+  return { to: admitted, wrote }
 }
 
 /**

@@ -158,6 +158,7 @@ export const MAIN_INPUTS = {
   execBroker: resolve('src/main/execBrokerProcess.ts'),
   addonHost: resolve('src/main/addonHostProcess.ts'),
   workService: resolve('src/main/workServiceProcess.ts'),
+  resourceWorker: resolve('src/main/server/work/resources/resourceWorker.ts'),
   sheetWorker: resolve('src/main/server/work/sheets/worker.ts')
 }
 
