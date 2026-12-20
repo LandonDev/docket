@@ -14,7 +14,7 @@ import { FolderWatch } from './watch'
 import { resourceTool, type ToolInputs } from './tools'
 import { previewWords, readBytes } from './file'
 import { unpackPage, unpackPictures } from './pageFile'
-import { runPage } from './runPage'
+import { dropRunPage, runPage } from './runPage'
 import { textThumbs } from './thumbs'
 
 export type HostInputs = ToolInputs & { today(scope: MadeScope): Promise<MadeRow[]>; work(): Promise<WorkCtx> }
@@ -169,6 +169,7 @@ export class ResourceHost extends FilingHost {
       if (!done.trashed?.length) throw new Error(done.refused[0]?.text ?? 'Could not move this file to Trash.')
       r.trash = done.trashed[0]
       this.store.put(r)
+      if (r.row.kind === 'run') await dropRunPage(this.inputs.pagesRoot(), r)
       return null
     }
     const dest = a.act === 'rename' ? r.house : this.destinations(r).find((d) => d.id === a.to)?.house
