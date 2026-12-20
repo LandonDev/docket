@@ -78,6 +78,35 @@ d('settle and hit-test walls on real Chromium', () => {
 </main>`)
         return
       }
+      if (path === '/disable-then-timer') {
+        res.writeHead(200, { 'content-type': 'text/html' })
+        res.end(`<!doctype html><title>Disable then timer</title><main>
+  <button id="go" type="button" onclick="this.disabled=true;this.textContent='Saving...';setTimeout(()=>{const p=document.createElement('p');p.textContent='Saved after 80';document.querySelector('main').appendChild(p)},80)">Save item</button>
+</main>`)
+        return
+      }
+      if (path === '/fetch-then-timer') {
+        res.writeHead(200, { 'content-type': 'text/html' })
+        res.end(`<!doctype html><title>Fetch then timer</title><main>
+  <button id="go" type="button" onclick="fetch('/slow-json?ms=20').then(r=>r.text()).then(()=>{setTimeout(()=>{document.getElementById('out').textContent='Delayed after fetch'},80)})">Fetch then render</button>
+  <p id="out">idle</p>
+</main>`)
+        return
+      }
+      if (path === '/subframe-child') {
+        res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' })
+        res.end('<!doctype html><p>child frame</p>')
+        return
+      }
+      if (path === '/iframe-reload-act') {
+        res.writeHead(200, { 'content-type': 'text/html' })
+        res.end(`<!doctype html><title>Iframe reload act</title><main>
+  <button id="go" type="button" onclick="document.getElementById('f').src='/subframe-child?r=2';setTimeout(()=>{document.getElementById('out').textContent='Main updated at 80'},80)">Reload frame</button>
+  <iframe id="f" src="/subframe-child?r=1" style="width:120px;height:40px"></iframe>
+  <p id="out">idle</p>
+</main>`)
+        return
+      }
       if (path === '/post-form') {
         res.writeHead(200, { 'content-type': 'text/html' })
         res.end(`<!doctype html><title>Post form</title><main>
@@ -221,6 +250,63 @@ d('settle and hit-test walls on real Chromium', () => {
       expect(rep.settled).toBe(true)
       const after = await readPage(cdp as CdpLink, tab.sid, new Map(), book, { page: 'p1', label: () => 'p1', others: [] })
       expect(after.text).toContain('Timer reply 80')
+    } finally {
+      await tab.close()
+    }
+  }, 15_000)
+
+  it('waits full ACT quiet after an immediate disabled change followed by an 80 ms result', async () => {
+    const tab = await openTab()
+    try {
+      await cdp.send('Page.navigate', { url: `${baseUrl}/disable-then-timer` }, tab.sid)
+      await settle(cdp as CdpLink, tab.sid, { minMs: 0, quietMs: 150, maxMs: 4_000 })
+      const book = new IndexBook()
+      const first = await readPage(cdp as CdpLink, tab.sid, new Map(), book, { page: 'p1', label: () => 'p1', others: [] })
+      const btn = parseObservation(first.text).lines.find((l) => l.type === 'element' && l.name === 'Save item') as { index: number }
+      const page: ActPage = { link: cdp as CdpLink, sid: tab.sid, oopifs: new Map(), book, page: 'p1', history: { back: () => false, forward: () => false, reload: () => {} } }
+      await runStep(page, { do: 'click', ref: btn.index })
+      const rep = await settle(cdp as CdpLink, tab.sid, { minMs: 0, quietMs: 120, maxMs: 1_500 })
+      expect(rep.settled).toBe(true)
+      const after = await readPage(cdp as CdpLink, tab.sid, new Map(), book, { page: 'p1', label: () => 'p1', others: [] })
+      expect(after.text).toContain('Saved after 80')
+    } finally {
+      await tab.close()
+    }
+  }, 15_000)
+
+  it('waits full ACT quiet after a 20 ms fetch followed by an 80 ms timer render', async () => {
+    const tab = await openTab()
+    try {
+      await cdp.send('Page.navigate', { url: `${baseUrl}/fetch-then-timer` }, tab.sid)
+      await settle(cdp as CdpLink, tab.sid, { minMs: 0, quietMs: 150, maxMs: 4_000 })
+      const book = new IndexBook()
+      const first = await readPage(cdp as CdpLink, tab.sid, new Map(), book, { page: 'p1', label: () => 'p1', others: [] })
+      const btn = parseObservation(first.text).lines.find((l) => l.type === 'element' && l.name === 'Fetch then render') as { index: number }
+      const page: ActPage = { link: cdp as CdpLink, sid: tab.sid, oopifs: new Map(), book, page: 'p1', history: { back: () => false, forward: () => false, reload: () => {} } }
+      await runStep(page, { do: 'click', ref: btn.index })
+      const rep = await settle(cdp as CdpLink, tab.sid, { minMs: 0, quietMs: 120, maxMs: 1_500 })
+      expect(rep.settled).toBe(true)
+      const after = await readPage(cdp as CdpLink, tab.sid, new Map(), book, { page: 'p1', label: () => 'p1', others: [] })
+      expect(after.text).toContain('Delayed after fetch')
+    } finally {
+      await tab.close()
+    }
+  }, 15_000)
+
+  it('does not let an iframe reload during an act shorten the quiet wait', async () => {
+    const tab = await openTab()
+    try {
+      await cdp.send('Page.navigate', { url: `${baseUrl}/iframe-reload-act` }, tab.sid)
+      await settle(cdp as CdpLink, tab.sid, { minMs: 0, quietMs: 150, maxMs: 4_000 })
+      const book = new IndexBook()
+      const first = await readPage(cdp as CdpLink, tab.sid, new Map(), book, { page: 'p1', label: () => 'p1', others: [] })
+      const btn = parseObservation(first.text).lines.find((l) => l.type === 'element' && l.name === 'Reload frame') as { index: number }
+      const page: ActPage = { link: cdp as CdpLink, sid: tab.sid, oopifs: new Map(), book, page: 'p1', history: { back: () => false, forward: () => false, reload: () => {} } }
+      await runStep(page, { do: 'click', ref: btn.index })
+      const rep = await settle(cdp as CdpLink, tab.sid, { minMs: 0, quietMs: 120, maxMs: 1_500 })
+      expect(rep.settled).toBe(true)
+      const after = await readPage(cdp as CdpLink, tab.sid, new Map(), book, { page: 'p1', label: () => 'p1', others: [] })
+      expect(after.text).toContain('Main updated at 80')
     } finally {
       await tab.close()
     }
