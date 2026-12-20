@@ -9593,11 +9593,29 @@ describe('Batches: a publish that checks before it says failed', () => {
       'batch:m',
       JSON.stringify({ masterId: 'm', rules: { land: 'as-they-finish', steps: [S.land, S.gate, S.release, S.publish], then: 'notify' }, version: '1.0.9', steps: [{ id: 'publish', status: 'running', detail: 'v1.0.9 on the Mac', at: 1, log: [] }], landed: ['a'] })
     )
-    const b2 = w2.make({ ...quick, releaseState: fakeFeed().releaseState })
+    const late = fakeFeed({ feed: '1.0.8' })
+    const b2 = w2.make({ ...quick, releaseState: late.releaseState })
     await b2.resumeAfterBoot()
+    // Not out yet: the Mac's run may go on, so the feed is read each minute to the publish's deadline.
+    await until(() => /reading the feed each minute/.test(steps(b2.get('m')).publish[1] as string))
+    expect(steps(b2.get('m')).publish).toEqual(['running', 'this host restarted during the publish; reading the feed each minute, 90 min left'])
+    w2.tick(91 * 60_000)
     await until(() => steps(b2.get('m')).publish[0] !== 'running')
     expect(steps(b2.get('m')).publish).toEqual(['failed', 'the host restarted during the publish; its outcome is on the Mac'])
-    expect(w2.reports.at(-1)).toMatchObject({ status: 'failed', text: expect.stringContaining('v1.0.9 is not out (Mac files not there') })
+    expect(w2.reports.at(-1)).toMatchObject({ status: 'failed', text: expect.stringContaining("v1.0.9 is not out by the publish's deadline (Mac files not there") })
+
+    // Out a few minutes after the restart: passed.
+    const w3 = world()
+    w3.store.setSetting(
+      'batch:m',
+      JSON.stringify({ masterId: 'm', rules: { land: 'as-they-finish', steps: [S.land, S.gate, S.release, S.publish], then: 'notify' }, version: '1.0.9', steps: [{ id: 'publish', status: 'running', detail: 'v1.0.9 on the Mac', at: 1, log: [] }], landed: ['a'] })
+    )
+    const soon = fakeFeed({ feed: '1.0.8' })
+    let reads = 0
+    const b3 = w3.make({ ...quick, releaseState: async (v: string) => (++reads === 4 && soon.live('1.0.9'), soon.releaseState(v)) })
+    await b3.resumeAfterBoot()
+    await until(() => steps(b3.get('m')).publish[0] !== 'running')
+    expect(steps(b3.get('m')).publish[0]).toBe('passed')
   })
 
   it('waits for the Mac that can publish, under one line that names it, and starts by itself when it is back', async () => {
@@ -9666,10 +9684,31 @@ describe('Batches: a publish that checks before it says failed', () => {
     const { w, b, review } = ending({ releaseState })
     const run = review()
     await until(() => w.publish.calls.length === 1)
-    w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'a publish is already running' })
+    w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'a publish of v1.0.277 is already running' })
     await run
     expect(w.publish.calls).toHaveLength(1)
     expect(steps(b.get('m')).publish[0]).toBe('passed')
+  })
+
+  it('a Mac busy with an earlier version is asked again, the same Mac, when that ends; one busy with a later version stands this step down', async () => {
+    const feed = fakeFeed()
+    const { w, b, review } = ending({ releaseState: feed.releaseState })
+    const run = review()
+    await until(() => w.publish.calls.length === 1)
+    w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'a publish of v1.0.276 is already running' })
+    await until(() => w.publish.calls.length === 2)
+    expect(b.get('m').steps[3].log).toContain('== the Mac is publishing v1.0.276: v1.0.277 is asked of it again when that ends')
+    w.publish.line('phase ✓ total 4m12s 1.0.277')
+    await run
+    expect(steps(b.get('m')).publish[0]).toBe('passed')
+
+    const later = ending({ releaseState: fakeFeed().releaseState })
+    const run2 = later.review()
+    await until(() => later.w.publish.calls.length === 1)
+    later.w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'a publish of v1.0.278 is already running' })
+    await run2
+    expect(later.w.publish.calls).toHaveLength(1)
+    expect(steps(later.b.get('m')).publish).toEqual(['skipped', 'not published: the Mac is publishing v1.0.278, a later release that holds everything v1.0.277 has'])
   })
 
   it("a followed run fails only at the publish's own deadline, saying what the feed serves", async () => {

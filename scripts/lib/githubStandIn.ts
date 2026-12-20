@@ -27,6 +27,8 @@ interface Held {
   bytes: Buffer
   state: 'uploaded' | 'starter'
   digest: boolean
+  /** when it was added (ms); now, unless a proof sets it */
+  at?: number
 }
 
 export interface StandIn {
@@ -43,6 +45,8 @@ export interface StandIn {
   madeLatest: string[]
   /** move Latest when a file named this is uploaded (the 2026-11-23 fault) */
   movesLatestOn?: string
+  /** told each file's upload once it is answered: a proof acts between two uploads */
+  afterUpload?: (name: string) => void
   /** told each public read once it is answered ("GET download latest.yml"): a proof acts between two reads */
   afterPublic?: (line: string) => void
   /** the public side answers 503: the release cannot be read */
@@ -64,6 +68,7 @@ export async function githubStandIn(opts: { tag: string; draft?: boolean; latest
     name: held.name,
     size: held.bytes.length,
     state: held.state,
+    created_at: new Date(held.at ?? Date.now()).toISOString(),
     ...(held.digest ? { digest: `sha256:${createHash('sha256').update(held.bytes).digest('hex')}` } : {})
   })
   const body = (req: IncomingMessage): Promise<Buffer> =>
@@ -125,14 +130,16 @@ export async function githubStandIn(opts: { tag: string; draft?: boolean; latest
         if (fault === 'drop') return void req.socket.destroy()
         if (typeof fault === 'number') return json(fault, { message: SAID[fault] ?? 'Server Error' })
         if (fault === 'partial') {
-          state.files.set(name, { id: nextId++, name, bytes: Buffer.alloc(0), state: 'starter', digest: false })
+          state.files.set(name, { id: nextId++, name, bytes: Buffer.alloc(0), state: 'starter', digest: false, at: Date.now() })
           return json(408, { message: 'Request Timeout' })
         }
         if (state.files.has(name)) return json(422, { message: 'Validation Failed', errors: [{ resource: 'ReleaseAsset', code: 'already_exists', field: 'name' }] })
         const held: Held = { id: nextId++, name, bytes: fault === 'short' ? bytes.subarray(0, bytes.length >> 1) : bytes, state: 'uploaded', digest: fault !== 'no-digest' }
+        held.at = Date.now()
         state.files.set(name, held)
         if (state.movesLatestOn === name) state.latest = opts.tag
-        return json(201, asset(held))
+        json(201, asset(held))
+        return void state.afterUpload?.(name)
       }
       // The public side: what an install, and the publish step, read.
       const own = new RegExp(`^${WEB}/download/([^/]+)/(.+)$`).exec(path)

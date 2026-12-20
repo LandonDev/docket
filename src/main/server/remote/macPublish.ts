@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ServerPush } from '@shared/contract'
 import {
+  alreadyRunning,
   PUBLISH_DEADLINE_MS,
   PUBLISH_OFFER,
   PublishCallerSchema,
@@ -31,6 +32,8 @@ export interface MacPublishDeps {
 /** The Mac half of the publish offer; the box has already cut and pushed the release. */
 export class MacPublish {
   private active = false
+  /** the version the job holding the slot publishes */
+  private activeVersion: string | null = null
   private connection = -1
 
   constructor(private readonly deps: MacPublishDeps) {}
@@ -80,8 +83,9 @@ export class MacPublish {
     const publisher = this.deps.publisher
     // Hold this slot through the pull, so a second peer cannot move the checkout beneath a job.
     if (this.active || publisher.log.status.phase === 'running')
-      throw new Error('a publish is already running')
+      throw new Error(alreadyRunning(this.active ? this.activeVersion : publisher.log.status.target))
     this.active = true
+    this.activeVersion = args.version
     try {
       const cwd = publisher.checkout()
       if (!hasReleaseCheckout(cwd))
@@ -148,6 +152,7 @@ export class MacPublish {
       }
     } finally {
       this.active = false
+      this.activeVersion = null
     }
   }
 }

@@ -186,8 +186,9 @@ describe('MacPublish', () => {
     expect(publisher.git).not.toHaveBeenCalled()
     finish(0)
     const first = mac.handle('publish.start', params, context())
+    // The slot's holder names its version: the batch's step reads whether it is its own.
     await expect(mac.handle('publish.start', params, context())).rejects.toThrow(
-      'a publish is already running'
+      'a publish of v1.0.277 is already running'
     )
     await vi.waitFor(() => expect(publisher.publish).toHaveBeenCalled())
     finish(0)

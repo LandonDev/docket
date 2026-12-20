@@ -25,6 +25,8 @@ describe('a feed file', () => {
   it('gives its version, the file it names and that file size', () => {
     expect(parseFeedFile(MAC_YML('1.0.537', 164_000_000))).toEqual({ version: '1.0.537', path: 'Docket-1.0.537-arm64.zip', size: 164_000_000, sha512: 'abc==' })
     expect(parseFeedFile('nothing here')).toEqual({ version: null, path: null, size: null, sha512: null })
+    // No top-level path or sha512: both from the files: entry.
+    expect(parseFeedFile('version: 1.0.537\nfiles:\n  - url: temp-code-1.0.537-setup.exe\n    sha512: def==\n    size: 900\n')).toEqual({ version: '1.0.537', path: 'temp-code-1.0.537-setup.exe', size: 900, sha512: 'def==' })
   })
 })
 
