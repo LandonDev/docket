@@ -281,6 +281,7 @@ Read the file a task touches before changing that subject.
   `houseKey`, `bodyOf`, `openMade`), the tab's page from Pages (the frame's `resources` slot, place.ts), a
   master page face (ResourcesFace.tsx, `bindSideFace`); there the thread menu's clean-up row is "Clean up…"
   (`nameCleanUp`, lib/threadMenu.ts). `docs/agents/resources.md`
+- **Finding resources** — `resource_words` (store.ts `put`, `find`), server/work/resources/words.ts (`termsOf`, `ftsQuery`, `wordsHold`, `PLACE_WORDS_BYTES`), the `resources.made` search source (server/work/resources/search.ts `resourceSearch`, kind `made`), the tab's find (host.ts `inside`, today.ts `pageOf`). `docs/agents/resources.md` "Find"
 - **Picture sets** — `.tcpics` (src/shared/contract-resources-pictures.ts, server/work/resources/pictures.ts: `changeSet`, `addLooks`, `pictureReader`), `resources.pictures.get/edit/new`, the `resources-pictures` push, `bytesUrl`/`serveFileAsset` (server/media.ts), the `pictures_edit` tool, the viewer (oneDocket/features/resources/pictures/: `PictureSet`, `NewPictureSet`). `docs/agents/resources.md` "Picture sets"
 - **Thread notes** — `notes.md` per thread, `update_notes`, `post_status` (a status
   posted in plain words as a thing happens), the reminders, host

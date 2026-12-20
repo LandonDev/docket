@@ -14,7 +14,7 @@ import { FieldEnd, Results } from "./Picker";
  * Rendered by nothing in the app.
  */
 
-export type PreviewState = "recent" | "across" | "moved" | "one-job" | "one-kind" | "waiting" | "lifeos" | "lifeos-dropped" | "nothing" | "nothing-in-job";
+export type PreviewState = "recent" | "across" | "moved" | "one-job" | "one-kind" | "waiting" | "lifeos" | "lifeos-dropped" | "nothing" | "nothing-in-job" | "made";
 
 const box: SearchHost = { id: "box", name: "MacBook", home: true };
 const JOBS: Job[] = [
@@ -49,6 +49,11 @@ const EVENTS = group("event", "Agenda", [
   hit("e3", "event", "Budget kickoff for FY27", { detail: "Córdova Center", workspaceId: "w-unify", at: NOW + 50 * DAY }),
 ]);
 const FILES = group("file", "Files", [hit("f1", "file", "Budget FY27.xlsx", { detail: "Esports › Finance", cloud: true, at: NOW - 7 * DAY, open: { to: "file", ref: null, name: "Budget FY27.xlsx" } })]);
+// What threads made (Resources): found by a word inside it, the thread that made it underneath.
+const MADE = group("made", "Resources", [
+  hit("r1", "made", "Spring LAN budget plan", { detail: "Plan the spring LAN", snippet: "…the venue takes most of the budget, prizes the rest…", at: NOW - 2 * DAY, open: { to: "file", ref: null, name: "Spring LAN budget plan.tcpage" } }),
+  hit("r2", "made", "Bracket screens", { detail: "Build the bracket page", snippet: "…budget seats in the second row…", at: NOW - 5 * DAY, open: { to: "file", ref: null, name: "Bracket screens.tcpics" } }),
+]);
 const THREADS = group("thread", "Threads", [hit("th1", "thread", "Budget review for the LAN", { snippet: "…the budget lines for the venue and the prizes…", at: NOW - 3 * DAY })]);
 
 function modelOf(state: PreviewState): { model: SearchModel; job: Job | null } {
@@ -70,6 +75,10 @@ function modelOf(state: PreviewState): { model: SearchModel; job: Job | null } {
       m = landInstant(m, m.gen, "box", answer([PEOPLE, MAIL, TASKS, EVENTS, FILES, THREADS])).model;
       if (state === "moved") for (let i = 0; i < 6; i++) m = step(m, rowsOf(m), 1);
       return { model: m, job: null };
+    }
+    case "made": {
+      const m = typed("budget");
+      return { model: landInstant(m, m.gen, "box", answer([FILES, MADE, THREADS])).model, job: null };
     }
     case "one-job": {
       const m = typed("budget");
