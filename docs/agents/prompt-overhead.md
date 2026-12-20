@@ -309,7 +309,7 @@ saw no first request on either tree.
 
 **A master's first request** (2026-12-19, [master-playbook.md](master-playbook.md)). Measured with
 `script:measure-first-request --master --reasoning high` on the box: each thread pinned as a master at its create, on
-its own copy of the vault. "Before" is origin/master at 12bdcc76f; a plain chat on the same tree beside it.
+its own copy of the vault. "Before" is origin/master at 12bdcc76f, with a plain chat on the same tree beside it; "after" is the playbook's core, chapters and tool (40 tools in place of 39).
 
 | Model | Thread | Whole request | Tool definitions | `mcp:app` | System prompt |
 |---|---|---:|---:|---:|---:|
@@ -317,8 +317,9 @@ its own copy of the vault. "Before" is origin/master at 12bdcc76f; a plain chat 
 | claude-opus-5-5 | master, before | 174,147 | 62,275 | 24,039 | 19,348 |
 | claude-fable-5-2 | chat, before | 163,009 | 50,309 | 11,762 | 20,889 |
 | claude-fable-5-2 | master, before | 178,124 | 62,586 | 24,039 | 23,874 |
-AFTER_ROWS
-So a Claude master paid about 3.0 KB more prompt and 12.3 KB more tools than a chat. Codex's request was not seen on
+| claude-opus-5-5 | master, after | 170,684 | 59,699 | 21,463 | 18,996 |
+| claude-fable-5-2 | master, after | 175,181 | 60,010 | 21,463 | 23,522 |
+So a Claude master paid about 3.0 KB more prompt and 12.3 KB more tools than a chat; with the playbook its first request is 2.9 to 3.5 KB smaller than before, the `playbook` tool included. Codex's request was not seen on
 an isolated copy: its CLI refused the copied sign-in ("selected workspace missing from routing discovery"). Its
 master's first message is the part the host writes, measured in process by promptBudget.test.ts
 (`firstMessage.codex.master`): 5,737 bytes before, 5,385 after. In process, the Claude master's system-prompt
