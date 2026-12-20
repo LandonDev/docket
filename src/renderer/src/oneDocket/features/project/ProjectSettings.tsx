@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import type { Home } from "@shared/contract-work-home";
+import { OneKindSwitch } from "./OneKindSwitch";
 import { WorkspaceServers } from "./WorkspaceServers";
 import { ConfirmDialog } from "../../../chrome/ConfirmDialog";
 import { ModalBody, ModalPanel } from "../../../chrome/Modal";
@@ -35,8 +36,12 @@ export function ProjectSettings(props: Props) {
     <SettingsSheet {...props}>
       {job?.home && !homes.loading && props.links.state(job) === "ready" &&
         !outOfReach(job, props.links, matchingHome(homes.list, job)) && (
-          <WorkspaceServers key={JSON.stringify([job.home.environmentId, job.home.id])}
-            environmentId={job.home.environmentId} workspaceId={job.home.id} />
+          <>
+            <OneKindSwitch key={"kind" + JSON.stringify([job.home.environmentId, job.home.id])}
+              environmentId={job.home.environmentId} workspaceId={job.home.id} />
+            <WorkspaceServers key={JSON.stringify([job.home.environmentId, job.home.id])}
+              environmentId={job.home.environmentId} workspaceId={job.home.id} />
+          </>
         )}
       {job && homes.own && <StandIn job={job} homes={homes} close={close} />}
     </SettingsSheet>

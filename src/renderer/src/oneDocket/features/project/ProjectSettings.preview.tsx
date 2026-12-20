@@ -1,10 +1,12 @@
 import type { WorkspaceLink } from "@shared/contract-work-links";
 import { workspaceIdentity } from "../../identity";
 import type { WorkspaceLinks } from "../combine";
+import { registry } from "../../../lib/connection";
+import { OneKindSwitch } from "./OneKindSwitch";
 import { SettingsSheet, UnusedStandIn } from "./ProjectSettings";
 import type { Homes } from "./homes";
 
-type Scene = "readonly" | "owner" | "offline" | "missing" | "second" | "standIn";
+type Scene = "readonly" | "owner" | "offline" | "missing" | "second" | "standIn" | "oneKind";
 const computer = "preview-box";
 const sector = "garden";
 const name = "Garden";
@@ -18,7 +20,14 @@ const links: WorkspaceLink[] = repos.map(repo => ({
 }));
 const idle = () => {};
 
+// The home's answer for the flip, in this preview alone.
+const flipAnswer = { mayUseDesktop: [], voice: false, windowsVm: true, oneKind: true };
+const answerFlip = () => {
+  (registry as unknown as { link: unknown }).link = () => ({ connected: true, request: async () => flipAnswer });
+};
+
 export function ProjectSettingsPreview({ scene = "owner" }: { scene?: Scene }) {
+  if (scene === "oneKind") answerFlip();
   const identity = workspaceIdentity({
     primary: "local", box: computer, reachable: new Set([computer]), workOn: new Set([computer]),
     ownOrder: [], workspaces: [job, ...repos], links,
@@ -39,6 +48,7 @@ export function ProjectSettingsPreview({ scene = "owner" }: { scene?: Scene }) {
     <SettingsSheet name={name} sector={sector} job={identity.tabs.find(t => t.job)?.job ?? undefined}
       homes={homes} links={model} close={idle} onAdded={idle}>
       {scene === "standIn" && <UnusedStandIn name={name} onRemove={async () => {}} done={idle} />}
+      {scene === "oneKind" && <OneKindSwitch environmentId={computer} workspaceId={sector} />}
     </SettingsSheet>
   );
 }
