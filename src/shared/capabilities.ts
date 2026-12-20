@@ -503,6 +503,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'runPlan.brief': 'read',
   'runPlan.start': 'approve',
   'runPlan.release': 'approve',
+  'runPlan.hold': 'approve',
   'runPlan.sendGo': 'approve',
   // A master thread's batch (contract-batch.ts): reads, the rules a person may set, the batch's membership and its end.
   'batch.get': 'read',

@@ -43,6 +43,8 @@ export interface PlanRound {
   /** set once, when the round is let go: by his press, or by the host when the round's rule is met */
   releasedAt?: number
   releasedBy?: Who
+  /** his Hold: the round does not begin by its rule until he lets it go (his press of release, or Hold again) */
+  holdAt?: number
 }
 
 /** The review a thread gets. `rules`: the batch's own bar. `own`: these scores. `none`: no review. */
@@ -363,7 +365,8 @@ export function roundRule(plan: RunPlan, roundId: string, facts: PlanFacts): { m
   if (!round || at <= 0) return { met: at === 0, holding: [] }
   const before = plan.rounds[at - 1]
   // A thread he never approved and that has not begun holds nothing: an addition waiting for his press must not stall the round after.
-  const threads = plan.threads.filter((t) => t.round === before.id && live(t) && (!!t.approved || begun(t)))
+  // So is one the master changed after he approved it: it waits for his press again, and the round after does not.
+  const threads = plan.threads.filter((t) => t.round === before.id && live(t) && (approvedNow(t, facts) || begun(t)))
   const holding = threads.filter((t) => !hasRun(t) || !(round.begins === 'landed' ? landedOrRest(runState(t, facts)) : atRest(runState(t, facts)))).map((t) => t.id)
   return { met: !!before.releasedAt && holding.length === 0, holding }
 }
@@ -374,10 +377,63 @@ export function roundRule(plan: RunPlan, roundId: string, facts: PlanFacts): { m
  * can free the next only at the next look (the round just released has not run).
  */
 export function roundsToRelease(plan: RunPlan, facts: PlanFacts): string[] {
+  const approvedIn = (roundId: string): boolean => plan.threads.some((t) => t.round === roundId && live(t) && approvedNow(t, facts))
   return plan.rounds
-    .filter((round, at) => !round.releasedAt && (at === 0 || round.begins !== 'press') && roundRule(plan, round.id, facts).met && plan.threads.some((t) => t.round === round.id && live(t) && approvedNow(t, facts)))
+    .filter((round, at) => {
+      if (round.releasedAt || round.holdAt || (at > 0 && round.begins === 'press') || !roundRule(plan, round.id, facts).met) return false
+      // A round holding nothing he approved (only additions he has not seen, or nothing left) is passed through when a
+      // later round holds approved work: what he has not seen never strands what he has.
+      return approvedIn(round.id) || plan.rounds.slice(at + 1).some((r) => approvedIn(r.id))
+    })
     .map((r) => r.id)
 }
+
+/** His Hold on a round that has not begun, or his Hold taken off. A held round begins only by his press. */
+export function hold(plan: RunPlan, roundId: string, on: boolean, at: number): RunPlan {
+  const round = plan.rounds.find((r) => r.id === roundId) ?? refuse(`"${roundId}" names no round of this plan.`)
+  if (round.releasedAt) refuse(`round "${round.name ?? round.id}" has begun: there is nothing left to hold.`)
+  if (!!round.holdAt === on) return plan
+  return { ...plan, rounds: plan.rounds.map((r) => (r.id !== roundId ? r : on ? { ...r, holdAt: at } : (({ holdAt: _h, ...rest }) => rest)(r))) }
+}
+
+/** What waits for him on a plan, as one plain line: the host's Needs you and the card's folded line say the same. */
+export interface WaitLine {
+  title: string
+  detail?: string
+}
+
+const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+const andJoin = (parts: string[]): string => (parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`)
+
+/**
+ * The one line saying what waits for him, or null when nothing does. A start the host could not make comes first;
+ * then, before his first Start, the plan itself; after it, the threads the master added or changed since he
+ * pressed, and a round that is ready and begins on his word. A round he held himself is his own and is not said.
+ */
+export function waitLineOf(plan: RunPlan, facts: PlanFacts): WaitLine | null {
+  const threads = plan.threads.filter((t) => live(t) && !begun(t))
+  const stuck = threads.filter((t) => !!t.held)
+  if (stuck.length) return { title: stuck.length === 1 ? 'Look at the run plan: a thread could not start' : `Look at the run plan: ${stuck.length} threads could not start`, detail: stuck[0].held!.why.slice(0, 80) }
+  const started = plan.threads.some((t) => !!t.approved || begun(t))
+  if (!started) return threads.length ? { title: `The run plan waits for your Start: ${count(threads.length, 'thread', 'threads')}` } : null
+  const added = threads.filter((t) => !t.approved)
+  const changed = threads.filter((t) => t.approved && !approvedNow(t, facts))
+  const rounds = plan.rounds.filter((r, at) => at > 0 && !r.releasedAt && !r.holdAt && r.begins === 'press' && roundRule(plan, r.id, facts).met && plan.threads.some((t) => t.round === r.id && live(t) && approvedNow(t, facts)))
+  const parts = [
+    ...(added.length ? [count(added.length, 'added thread', 'added threads')] : []),
+    ...(changed.length ? [count(changed.length, 'changed thread', 'changed threads')] : []),
+    ...rounds.map((r) => roundName(plan, r))
+  ]
+  if (!parts.length) return null
+  const one = added.length + changed.length + rounds.length === 1
+  const title = `${capital(andJoin(parts))} ${one ? 'waits' : 'wait'} for you`
+  const names = [...added, ...changed].map((t) => t.title)
+  return { title, ...(names.length ? { detail: names.join(', ').slice(0, 80) } : {}) }
+}
+
+const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
+/** A round as the wait line names it: its own name, else its place. */
+const roundName = (plan: RunPlan, r: PlanRound): string => r.name ?? `round ${plan.rounds.indexOf(r) + 1}`
 
 /** Why an approved thread is not starting yet. */
 export interface Waits {
@@ -731,8 +787,8 @@ export interface ThreadView {
 
 export interface RoundView {
   id: string
-  /** `released`: let go. `ready`: its rule is met and it waits for his Start. `held`: it waits for the round before (`holding`). `press`: it waits for his press. */
-  state: 'released' | 'ready' | 'held' | 'press'
+  /** `released`: let go. `ready`: its rule is met and it waits for his Start. `held`: it waits for the round before (`holding`). `press`: it waits for his press. `paused`: he held it. */
+  state: 'released' | 'ready' | 'held' | 'press' | 'paused'
   holding: string[]
   /** threads in it that wait for his press: proposed or changed */
   toApprove: number
@@ -747,6 +803,8 @@ export interface PlanView {
   toApprove: number
   /** how many threads the host could not start: each has `held.why` on the document */
   held: number
+  /** what waits for him, in one plain line (`waitLineOf`); absent when nothing does */
+  waitLine?: WaitLine
 }
 
 export function viewOf(plan: RunPlan, facts: PlanFacts, pickOf: (thread: PlanThread) => RolePick | null, bar: ReviewBar | null = null): PlanView {
@@ -762,8 +820,9 @@ export function viewOf(plan: RunPlan, facts: PlanFacts, pickOf: (thread: PlanThr
   const waiting = (roundId: string): number => plan.threads.filter((t, at) => t.round === roundId && (threads[at].state === 'proposed' || threads[at].state === 'changed')).length
   const rounds = plan.rounds.map((r, at): RoundView => {
     const rule = roundRule(plan, r.id, facts)
-    const state = r.releasedAt ? 'released' : at > 0 && r.begins === 'press' ? 'press' : rule.met ? 'ready' : 'held'
+    const state = r.releasedAt ? 'released' : r.holdAt ? 'paused' : at > 0 && r.begins === 'press' ? 'press' : rule.met ? 'ready' : 'held'
     return { id: r.id, state, holding: r.releasedAt ? [] : rule.holding, toApprove: waiting(r.id) }
   })
-  return { state: planStateOf(plan, facts), threads, rounds, toApprove: rounds.reduce((sum, r) => sum + r.toApprove, 0), held: threads.filter((t) => t.state === 'held').length }
+  const waitLine = waitLineOf(plan, facts)
+  return { state: planStateOf(plan, facts), threads, rounds, toApprove: rounds.reduce((sum, r) => sum + r.toApprove, 0), held: threads.filter((t) => t.state === 'held').length, ...(waitLine ? { waitLine } : {}) }
 }

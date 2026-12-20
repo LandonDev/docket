@@ -264,7 +264,42 @@ describe('RunPlanRunner', () => {
     await w.runner.tick('m')
     expect(w.calls.map(([t]) => t)).toEqual(['A', 'B'])
     expect(thread(w, 'Late').approved).toBeUndefined()
-    expect(w.needs.filter(Boolean)).toEqual([])
+    // He sees one plain line of what waits; nothing the batch was running stops for it.
+    expect(w.needs.filter(Boolean)).toEqual([{ title: '1 added thread waits for you', detail: 'Late' }])
+    // His Start on the addition alone starts it and ends the line.
+    w.runner.start('m', rev(w), { items: ['Late'] }, 'window')
+    await w.runner.tick('m')
+    expect(w.calls.map(([t]) => t)).toEqual(['A', 'B', 'Late'])
+    expect(w.needs[w.needs.length - 1]).toBeNull()
+  })
+
+  it('passes a round that holds only what he has not seen, so the approved round after it starts by its rule', async () => {
+    const w = world()
+    propose(w, [['r1', 'rest'], ['r2', 'rest'], ['r3', 'rest']], [['A', 'r1'], ['B', 'r2'], ['C', 'r3']])
+    w.runner.start('m', rev(w), 'all', 'window')
+    await w.runner.tick('m')
+    w.store.write('m', { by: 'master', via: 'tool', op: 'dropped B, added Late', briefs: [{ itemId: 'Late', text: 'brief of Late' }] }, (p) =>
+      applyOps(p, [{ op: 'drop', id: 'B' }, { op: 'add', id: 'Late', round: 'r2', thread: { title: 'Late', threadType: 'implementation', brief: { sha: briefSha('brief of Late'), chars: 1 } } }], 'master', 3).plan
+    )
+    settle(w, 'A', {})
+    await w.runner.tick('m')
+    // One look lets r2 go (nothing of his in it) and r3 after it, and starts C; Late waits for his press.
+    expect(w.calls.map(([t]) => t)).toEqual(['A', 'C'])
+    expect(w.store.get('m')!.rounds.map((r) => r.releasedBy)).toEqual(['him', 'host', 'host'])
+  })
+
+  it('a round he held waits past its rule until he lets it go', async () => {
+    const w = world()
+    propose(w, [['r1', 'rest'], ['r2', 'rest']], [['A', 'r1'], ['B', 'r2']])
+    w.runner.start('m', rev(w), 'all', 'window')
+    await w.runner.tick('m')
+    w.runner.hold('m', rev(w), 'r2', true, 'window')
+    settle(w, 'A', {})
+    await w.runner.tick('m')
+    expect(w.calls.map(([t]) => t)).toEqual(['A'])
+    w.runner.release('m', rev(w), 'r2', 'window')
+    await w.runner.tick('m')
+    expect(w.calls.map(([t]) => t)).toEqual(['A', 'B'])
   })
 
   it('moves the rev when the recipe moves under the plan, at its next look, and pushes', async () => {

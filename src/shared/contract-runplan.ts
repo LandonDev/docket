@@ -44,7 +44,8 @@ const PlanRoundSchema = z.object({
   note: z.string().max(PLAN_NOTE_MAX).optional(),
   begins: RoundBeginsSchema,
   releasedAt: z.number().int().optional(),
-  releasedBy: WhoSchema.optional()
+  releasedBy: WhoSchema.optional(),
+  holdAt: z.number().int().optional()
 })
 
 const PlanRunSchema = z.object({
@@ -119,11 +120,12 @@ const WaitsSchema = z.object({ round: z.literal(true).optional(), after: z.array
 export const PlanViewSchema = z.object({
   state: z.enum(['proposed', 'edited', 'started', 'running', 'done']),
   threads: z.array(
-    z.object({ id, state: ThreadStateSchema, pick: RolePickSchema.nullable(), ownPick: z.boolean(), review: PlanReviewSchema, waits: WaitsSchema.optional(), sessionId: z.string().optional(), host: z.string().optional() })
+    z.object({ id, state: ThreadStateSchema, pick: RolePickSchema.nullable(), ownPick: z.boolean(), review: PlanReviewSchema, waits: WaitsSchema.optional(), sessionId: z.string().optional(), host: z.string().optional(), notes: z.array(z.string()).optional() })
   ),
-  rounds: z.array(z.object({ id, state: z.enum(['released', 'ready', 'held', 'press']), holding: z.array(z.string()), toApprove: z.number().int() })),
+  rounds: z.array(z.object({ id, state: z.enum(['released', 'ready', 'held', 'press', 'paused']), holding: z.array(z.string()), toApprove: z.number().int() })),
   toApprove: z.number().int(),
-  held: z.number().int()
+  held: z.number().int(),
+  waitLine: z.object({ title: z.string(), detail: z.string().optional() }).optional()
 })
 
 /**
@@ -179,6 +181,9 @@ export const RunPlanRequestSchemas = [
   request('runPlan.start', z.object({ masterId: z.string(), rev: z.number().int(), scope: StartScopeSchema })),
   // → RunPlanPress. His press alone: a later round begins now, past its rule. Only what he approved in it starts.
   request('runPlan.release', z.object({ masterId: z.string(), rev: z.number().int(), round: id })),
+  // → RunPlanPress. His press alone: Hold keeps a round that has not begun from beginning by its rule; `on: false`
+  //   gives it back to its rule. A held round begins by his release.
+  request('runPlan.hold', z.object({ masterId: z.string(), rev: z.number().int(), round: id, on: z.boolean() })),
   // → { approved: string[] }. His own message to a master with "go" on: the send and the go are one press, stamped
   //   by the host as his (his answer 10). A plan waiting for Start starts now; with none, the master's next
   //   proposal starts without a press. His next message without it takes the go back, and it lapses in an hour.
