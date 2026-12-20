@@ -5282,6 +5282,15 @@ export class SessionRegistry {
 
   setAppshotSettings(settings: AppshotSettings): void {
     this.store.setSetting('appshots', JSON.stringify(settings))
+    for (const fn of this.appshotListeners) fn(settings)
+  }
+
+  private appshotListeners = new Set<(settings: AppshotSettings) => void>()
+
+  /** Main's capture triggers follow the settings: the key he holds and what a double ⌘ does (src/main/aim). */
+  onAppshotSettings(fn: (settings: AppshotSettings) => void): () => void {
+    this.appshotListeners.add(fn)
+    return () => void this.appshotListeners.delete(fn)
   }
 
   /** Whether the one first-boot permission prompt has already fired (ever). */

@@ -5,5 +5,7 @@ import type { AppshotSettings } from './appshots'
 export const DEFAULT_APPSHOT_SETTINGS: AppshotSettings = {
   enabled: true,
   destination: 'automatic',
-  sound: true
+  sound: true,
+  onDouble: 'aim',
+  key: null
 }
