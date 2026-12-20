@@ -124,7 +124,7 @@ export class DesktopBrowser extends EventEmitter {
   private face(p: PageEntry): BrowserPage {
     const control = this.live.get(p.id)?.control
     const driver: BrowserPageDriver = control?.controller ? 'owner' : 'agent'
-    return { id: p.id, threadId: p.threadId, url: p.url, title: p.title, port: p.port, state: p.state, ...(p.failure ? { failure: p.failure } : {}), driver }
+    return { id: p.id, threadId: p.threadId, url: p.url, title: p.title, port: p.port, state: p.state, ...(p.failure ? { failure: p.failure, failedBy: p.failedBy ?? 'server' } : {}), driver }
   }
 
   private changed(threadId: string): void {
@@ -199,6 +199,7 @@ export class DesktopBrowser extends EventEmitter {
     this.watch(entry, live, wc)
     entry.state = 'loading'
     delete entry.failure
+    delete entry.failedBy
     // The load first: a new view has no renderer until it navigates, and the debugger's calls wait for one.
     void wc.loadURL(grant.src).catch(() => undefined)
     await this.enable(live)
@@ -252,6 +253,7 @@ export class DesktopBrowser extends EventEmitter {
     wc.on('did-start-loading', () => {
       if (entry.state !== 'asleep') entry.state = 'loading'
       delete entry.failure
+      delete entry.failedBy
       this.changed(entry.threadId)
     })
     wc.on('did-stop-loading', () => {
@@ -263,11 +265,13 @@ export class DesktopBrowser extends EventEmitter {
       if (!isMain || code === -3) return
       entry.state = 'failed'
       entry.failure = BROWSER_WORDS.unreachable(hostOf(url).split('/')[0]!)
+      entry.failedBy = 'server'
       this.changed(entry.threadId)
     })
     wc.on('render-process-gone', () => {
       entry.state = 'failed'
       entry.failure = BROWSER_WORDS.crashed
+      entry.failedBy = 'page'
       this.changed(entry.threadId)
     })
     wc.on('focus', () => this.emit('focus', entry.id, true))
@@ -305,7 +309,10 @@ export class DesktopBrowser extends EventEmitter {
       void live.control.close()
       if (this.book.get(entry.id)?.state !== 'asleep') {
         entry.state = 'failed'
-        entry.failure ??= BROWSER_WORDS.unreachable(`localhost:${entry.port}`)
+        if (!entry.failure) {
+          entry.failure = BROWSER_WORDS.unreachable(`localhost:${entry.port}`)
+          entry.failedBy = 'server'
+        }
       }
       this.changed(entry.threadId)
     })

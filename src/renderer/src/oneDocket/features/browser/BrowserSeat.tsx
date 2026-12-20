@@ -219,7 +219,11 @@ function PageSurface({ page }: { page: BrowserPage }) {
       {covered && still ? <img src={still} alt="" onLoad={() => void bridge()?.hide(id)} className="absolute inset-0 size-full object-cover object-top-left" /> : null}
       {failed ? (
         <div className="absolute inset-0 flex items-center justify-center">
-          <EmptyState title={`Can't reach ${addressParts(page.url).host}`} line="The dev server stopped answering." action={{ label: "Try again", onClick: () => void bridge()?.navigate(id, "reload") }} />
+          {page.failedBy === "page" ? (
+            <EmptyState title="This page stopped" action={{ label: "Open again", onClick: () => void bridge()?.navigate(id, "reload") }} />
+          ) : (
+            <EmptyState title={`Can't reach ${addressParts(page.url).host}`} line="The dev server stopped answering." action={{ label: "Try again", onClick: () => void bridge()?.navigate(id, "reload") }} />
+          )}
         </div>
       ) : null}
     </div>

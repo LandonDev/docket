@@ -121,16 +121,26 @@ Faults the proofs found, all fixed:
 
 ## Pictures
 
-None from a real window yet. The real-window proof moved from the MacBook (the owner was working at it) to the Mac
-mini; its pictures go under `.handoff-pictures/` at 1440 and narrow, dark and light, of a sample page only.
+From a real window on the Mac mini (an isolated One Docket instance of this branch, a seeded thread with no account,
+the sample shop page of `.handoff-pictures/proof/shop.ts`), taken with `screencapture -l`, so the native view is in
+them. In `.handoff-pictures/`:
+- `beside.dark.1440.png`, `beside.light.1440.png`: the page beside the thread.
+- `drives.dark.1440.png`: he drives; the ring on the pane, Hand back in the bar.
+- `pages.dark.1440.png`: the page menu over the frozen page (two pages).
+- `servers.dark.1440.png`: the thread's servers under the address, over the frozen page.
+- `loading.dark.1440.png`: a slow load; Stop in place of Reload, the load line.
+- `failed.dark.1440.png`: the server stopped; "Can't reach", Try again.
+- `float.dark.1440.png`, `float.light.1440.png`: folded beside the thread, the still with Take over.
+- `narrow.dark.800.png`, `narrow.light.800.png`: the narrow row (the window stops at 800 wide); the Thread button.
 
-On the box, `ui:preview` drew the pane's parts (the real seat and bar on a stand-in bridge, a sample page where main
-lays the live view): beside the thread, he drives, several pages, the thread's servers, a page that did not load,
-loading, the float, and the narrow row. Those pictures predate 6768ce505 and stayed on the box.
+No picture of a crashed page: it was taken before the fix below and showed the wrong words, and the rule allows one
+proof build. The fix is proven by its DOM and engine tests.
 
 ## Checks
 
 Typecheck and guards: left to landing (the owner's rule of 2026-12-19: the landing's own typecheck is the one check).
+
+On the Mac mini, for the crash fix: only its touched tests, the engine's 11 and the pane's DOM tests 14, pass.
 
 What did run, on the box:
 - At 482b9e39d: both typechecks exit 0; every file of `GUARD_TESTS`, `oneDocketFence`, `compilerRatchet` (in the
@@ -268,15 +278,35 @@ refused open leaves no trace.
 
 ### Still unproven
 
-Nothing here ran on a Mac or in his real window. What the review could not check and I could not either: whether the
-debugger's keys raise `before-input-event` or move his keyboard on macOS; the pointer view; a box thread's forwarded
-port opened on the Mac.
+What the review could not check, before the Mac proof below: whether the debugger's keys raise `before-input-event`
+on macOS (they do not); the pointer view; a box thread's forwarded port opened on the Mac (still not shown).
 
 ## The real-window proof on a Mac
 
 Owed before the UI council, in an isolated One Docket instance on the Mac mini (not the MacBook: the owner's order).
 
-Shown so far on the MacBook, before the stop:
+What the Mac mini showed (built once with `electron-vite build`, Electron launched directly with
+`--inspect=9342 .`, because `electron-vite preview` refuses `--inspect`; shop on 127.0.0.1:9391; all ports above 9300):
+- The native view draws flush under the bar and against the sash, square at the thread's edge, in both themes and
+  narrow. After a window resize and after a fold and unfold, the view sat in place in the next picture; any flash
+  between frames was not filmed.
+- A debugger key raises no `before-input-event` on macOS (as on Linux), and nothing reached his window. The page did
+  not take the keyboard during an agent act; the instance was not the frontmost app, so this says nothing more about
+  his keyboard.
+- The agent's `super+w` was refused with words; the window stayed open.
+- Read 5 ms. A fill and click: 190 ms in all (engine 31, settle 156, read 3); the diff named `Total $64.00`.
+- Take over put the ring on; Hand back returned the page. The hand-back report woke the seeded thread, which has no
+  account, so it showed its sign-in card: the expected wake.
+- The servers list and the page menu draw over the frozen page.
+- A slow load shows Stop and the load line.
+- A stopped server: the fence closed the page within 2 s and showed "Can't reach"; Try again after the restart loaded.
+- A crash (`forcefullyCrashRenderer()`): the page failed and its first press brought it back, but it said "Can't reach
+  … The dev server stopped answering", which was false. Fixed here: a page carries `failedBy` (`server` or `page`),
+  and a crashed page reads "This page stopped" with Open again. Tests: engine 11 pass, the pane's DOM tests 14 pass.
+- Not shown: his own ⌘W, ⌘1, ⌘L and ⌃⌥ pressed in the page (that needs his real keyboard), the freeze under a
+  tooltip, and a box thread's forwarded port.
+
+What the MacBook showed before the stop:
 - `bun install` and `electron-vite build` of the branch run here.
 - `bun run dev` cannot serve this app on a Mac: Vite's dependency step dies in work-kit's editor (`./pages` resolves
   to `pages.css`). Electron stays up with an empty window. Use the built app: `electron-vite build`, then
@@ -287,17 +317,3 @@ Shown so far on the MacBook, before the stop:
   `localStorage["docket.oneDocket.enabled.v2"]="true"` set before a reload with `docket.layout.launch` removed.
 - Threads with no account: seed the profile with `scripts/.out/seed-wire.mjs --user-data <dir> --reset` run under
   Electron-as-node (bun has no `node:sqlite`). It makes thread `wire-busy` in project `p1`.
-
-Still owed, each with a picture or a line of what happened:
-1. A port row so the fence vouches for the scratch server (`.handoff-pictures/proof/shop.ts` on 127.0.0.1:5391):
-   a `thread_resources` row, kind `port`, identifier `5391`, the seeded thread, the server's pid, the instance's
-   environment id. Then `window.tcBrowser.open(<thread>, 5391)` from the window.
-2. The native view's edges and radius against the app's chrome, dark and light, at 1440 and narrow. The window's own
-   CDP picture does not hold the view: take the window with `screencapture -l` or the computer tools' observe.
-3. Resize and fold with no flash; the freeze under a real menu and a tooltip.
-4. Focus and keys both ways: his ⌘W, ⌘1, ⌘L and ⌃⌥ pressed in the page; the menu's ⌘F left to the page.
-5. Does a debugger key raise `before-input-event` on a Mac, and does it move his keyboard? (On Linux: neither.)
-   From main's inspector (port 9242), reach the engine through the chunk export that has `closeThread`, then
-   `actTool(<thread>, { steps: [{ do: 'press', key: 'Tab' }] })` and `{ do: 'press', key: 'super+w' }` (refused).
-6. A page that fails (stop the scratch server: the fence closes the page within 2 s; Try again after a restart).
-7. A page that crashes (`forcefullyCrashRenderer()` on the page from main's inspector).

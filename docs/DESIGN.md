@@ -2256,7 +2256,8 @@ The kinds, each a hand-made body built from components/ui:
   before the host loses a letter. While he drives and the page holds the keyboard it wears the one focus ring, the
   page 2px inside it; ⌃⌥ puts the keyboard on Hand back, and one toast says so once a launch ("Press ⌃⌥ to leave
   the page"), never where the row holds the page alone. A page that did not load is `EmptyState`: "Can't reach
-  localhost:5173", "The dev server stopped answering.", Try again. Folded, the page is a 288px still in the thread's
+  localhost:5173", "The dev server stopped answering.", Try again; one whose page itself stopped (its renderer
+  crashed) is "This page stopped" with Open again. Folded, the page is a 288px still in the thread's
   top right on the popover fill (12px radius, the overlay shadow) over a 36px row: globe, title, the grow press, the
   verb. In a row under 680px the page takes the width and a Thread glyph stands before the verb. The agent's pointer is a
   pointer with a few words on the dark label ("Pressed Apply") where it acted, gone after 1.4s. Under any layer over

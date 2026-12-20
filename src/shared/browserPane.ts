@@ -15,6 +15,8 @@ export interface BrowserPage {
   state: BrowserPageState
   /** why it did not load, in his words */
   failure?: string
+  /** what failed: its server stopped answering, or the page itself stopped (its renderer crashed) */
+  failedBy?: 'server' | 'page'
   driver: BrowserPageDriver
 }
 

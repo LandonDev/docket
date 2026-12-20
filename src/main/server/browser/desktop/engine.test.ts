@@ -153,13 +153,22 @@ describe('the desktop engine', () => {
     const e = engine()
     await e.openTool('t1', {})
     ;(h.made[0] as unknown as EventEmitter & { close(): void }).close()
-    expect(e.pagesOf('t1')[0]).toMatchObject({ state: 'failed', failure: "Can't reach localhost:5173. The dev server stopped answering." })
+    expect(e.pagesOf('t1')[0]).toMatchObject({ state: 'failed', failure: "Can't reach localhost:5173. The dev server stopped answering.", failedBy: 'server' })
     await e.navigate('p1', 'reload')
     expect(h.made).toHaveLength(2)
     expect(e.pagesOf('t1')[0]!.state).toBe('loading')
     e.closeThread('t1')
     expect(e.pagesOf('t1')).toEqual([])
     expect(h.made[1]!.closed).toBe(true)
+  })
+
+  it("tells a page that crashed from one whose server stopped", async () => {
+    const e = engine()
+    await e.openTool('t1', {})
+    h.made[0]!.emit('render-process-gone', {}, { reason: 'crashed' })
+    expect(e.pagesOf('t1')[0]).toMatchObject({ state: 'failed', failedBy: 'page', failure: BROWSER_WORDS.crashed })
+    h.made[0]!.emit('did-start-loading')
+    expect(e.pagesOf('t1')[0]!.failedBy).toBeUndefined()
   })
 
   it('makes every page sandboxed and isolated, with no Node, no guest, no DevTools and no session of the app\'s', async () => {
