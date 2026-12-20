@@ -178,7 +178,7 @@ answers) and reach `resource_words` through the same `file()` road, so nothing h
   a filed row from `resource_words`, a plan or report kept in place read here from its first 256 KB, 200 files a
   search at most (`PLACE_WORDS_BYTES`, `PLACE_FILES_MAX`). A file's sorted words stay in memory by its path, size
   and time (`placeWords`), so it is read again only when it changes, and a search reads at most 16 MB fresh
-  (`PLACE_BYTES_MAX`). In ⌘⇧K a hit found by a word inside shows those words, its title beside them.
+  (`PLACE_BYTES_MAX`). The kept words hold at most 64 MB in all (`PLACE_CACHE_BYTES`, `wordsCost`); the oldest go first. In ⌘⇧K a hit found by a word inside shows those words, its title beside them.
 
 Guest links for kit pages and picture sets are built on branch `r7-resources-r6-share`, unreviewed, for the
 next release.

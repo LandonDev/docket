@@ -17,10 +17,26 @@ import { previewWords, readBytes } from './file'
 import { archiveJob } from './archiveJobs'
 import { dropRunPage, runPage } from './runPage'
 import { textThumbs } from './thumbs'
-import { PLACE_BYTES_MAX, PLACE_FILES_MAX, PLACE_WORDS_BYTES, termsHold, termsOf, wordsOf } from './words'
+import { PLACE_BYTES_MAX, PLACE_CACHE_BYTES, PLACE_FILES_MAX, PLACE_WORDS_BYTES, termsHold, termsOf, wordsCost, wordsOf } from './words'
 
 /** The words of a plan or report kept in place, by its path, as of its size and time. */
-const placeWords = new Map<string, { size: number; mtimeMs: number; words: string[] }>()
+const placeWords = new Map<string, { size: number; mtimeMs: number; words: string[]; cost: number }>()
+let placeBytes = 0
+/** Keep a file's words as the newest, then drop the oldest past `PLACE_CACHE_BYTES` or twice `PLACE_FILES_MAX` files. */
+function keepWords(path: string, kept: { size: number; mtimeMs: number; words: string[]; cost: number }) {
+  placeBytes -= placeWords.get(path)?.cost ?? 0
+  placeWords.delete(path)
+  placeWords.set(path, kept)
+  placeBytes += kept.cost
+  for (const [old, { cost }] of placeWords) {
+    if (placeBytes <= PLACE_CACHE_BYTES && placeWords.size <= PLACE_FILES_MAX * 2) break
+    if (old === path) break
+    placeWords.delete(old)
+    placeBytes -= cost
+  }
+}
+/** The bytes the kept words hold now, for tests. */
+export const placeWordsBytes = () => placeBytes
 
 export type HostInputs = ToolInputs & { today(scope: MadeScope): Promise<MadeRow[]>; work(): Promise<WorkCtx> }
 export class ResourceHost extends FilingHost {
@@ -113,10 +129,9 @@ export class ResourceHost extends FilingHost {
         const bytes = Math.min(info.size, PLACE_WORDS_BYTES)
         if (bytes > budget) return null
         budget -= bytes
-        kept = { size: info.size, mtimeMs: info.mtimeMs, words: wordsOf(await head(m.path, bytes).catch(() => '')) }
-        placeWords.delete(m.path)
-        placeWords.set(m.path, kept)
-        if (placeWords.size > PLACE_FILES_MAX * 2) placeWords.delete(placeWords.keys().next().value!)
+        const words = wordsOf(await head(m.path, bytes).catch(() => ''))
+        kept = { size: info.size, mtimeMs: info.mtimeMs, words, cost: wordsCost(words) }
+        keepWords(m.path, kept)
       }
       return termsHold(terms, kept.words) ? m.id : null
     })
