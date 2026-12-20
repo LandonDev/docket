@@ -130,6 +130,13 @@ describe('the host code around Work', () => {
     // nor through the links' rows
     expect([...source('work/links/rows.ts').matchAll(/^import (type )?[^\n]*? from '(\.[^']+)'/gm)].filter((m) => !m[1]).map((m) => m[2])).toEqual([])
   })
+  it("loads Files' cross-host check after Work's load, and mounts Work only once it is set, whether it loaded or not", () => {
+    const index = source('index.ts')
+    const bound = /const acrossBound = workLoading\s*\.then\(\(\) => import\('\.\/work\/files\/across'\)\)\s*\.then\([^\n]*setLiveBinding[^\n]*\)\s*\.catch\(/.exec(index)
+    expect(bound, 'acrossBound: after workLoading, then set, then caught').not.toBeNull()
+    expect(index).toMatch(/workLoader = await workLoading\n\s*await acrossBound\n/)
+    expect(index.match(/import\('\.\/work\/files\/across'\)/g)).toHaveLength(1)
+  })
   it('the registry, the loader and the helper import no pillar when they load', () => {
     for (const file of ['work/modules.ts', 'work/load.ts', 'work/toolInput.ts']) {
       const eager = [...source(file).matchAll(/^import (type )?[^\n]*? from '(\.[^']*)'/gm)].filter((m) => !m[1]).map((m) => m[2])
