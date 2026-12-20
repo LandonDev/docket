@@ -412,6 +412,10 @@ describe('start_session outside every repo', () => {
 describe('send_message', () => {
   it('sends at once when idle, queues behind a turn, steers, interrupts', async () => {
     const t = await thread('messages')
+    // The create boots its harness eagerly; a turn's stop below acts on that harness, so it is up first (a Stop
+    // during the boot settles only once the boot ends).
+    const handles = (server.registry as unknown as { handles: Map<string, unknown> }).handles
+    await vi.waitFor(() => expect(handles.has(t.id)).toBe(true))
     sent = []
     expect(await sendMessage(ctx(), { session: t.id, text: 'one' })).toMatchObject({
       ok: true,
