@@ -214,10 +214,12 @@ describe('tiers', () => {
     expect(o.steps).toEqual(['hold_key shift for 1 s · session · changed', 'key a · process · changed'])
     expect(ran).toHaveLength(1)
     const batches = h.requests().filter((r) => r.method === 'action.batch').map((r) => [r.params.tiers, (r.params.observe as { mode: string }).mode])
+    // the held key ends its own request (a pause is checked for Capture after it), so its first try reads nothing,
+    // no closing read is dropped, and the last request's read is the usual one
     expect(batches).toEqual([
-      [['ax', 'process'], 'auto'],
+      [['ax', 'process'], 'none'],
       [['ax', 'process', 'session'], 'none'],
-      [['ax', 'process'], 'full']
+      [['ax', 'process'], 'auto']
     ])
   })
 
@@ -1304,7 +1306,7 @@ describe('fewer calls (§27)', () => {
     const split = batches(h).map((r) => [(r.params.observe as { mode: string }).mode, r.params.axWait, r.params.axStepWait])
     expect(split.slice(1)).toEqual([
       ['none', COMPUTER_WAIT.axStep, COMPUTER_WAIT.axStep],
-      ['full', COMPUTER_WAIT.axAction, COMPUTER_WAIT.axStep]
+      ['auto', COMPUTER_WAIT.axAction, COMPUTER_WAIT.axStep]
     ])
   })
 
@@ -1587,6 +1589,31 @@ describe('fewer calls (§27)', () => {
         expect(o.isError).toBe(true)
         expect(JSON.stringify(o)).toContain("Docket's own window is off limits")
         expect(batches(h)).toHaveLength(1)
+      } finally {
+        setAimLive(false)
+      }
+    })
+
+    it('a pause ends its request: he aims during a wait, and nothing after it goes out', async () => {
+      const h = make({ gate: admitAll(), history: { pictures: () => false } })
+      verdict(h, 'dev.fake.splitty', { key: 'session', type: 'session' })
+      await h.run('computer_observe', { app: 'Splitty' })
+      const send = h.service.request.bind(h.service) as (...a: unknown[]) => Promise<unknown>
+      const sent: unknown[] = []
+      h.service.request = ((method: string, ...rest: unknown[]) => {
+        if (method === 'action.batch' || method === 'action.run') {
+          sent.push(rest[0])
+          // the request that holds the wait goes out: he aims inside it
+          if (JSON.stringify(rest[0]).includes('"wait"')) setAimLive(true)
+        }
+        return send(method, ...rest)
+      }) as typeof h.service.request
+      try {
+        const o = await h.run('computer_batch', { app: 'Splitty', actions: [{ action: 'left_click', named: 'Search' }, { action: 'wait', duration: 1 }, { action: 'type', text: 'x' }] })
+        expect(o.isError).toBe(true)
+        expect(JSON.stringify(o)).toContain("Docket's own window is off limits")
+        expect(sent.length).toBeGreaterThanOrEqual(1)
+        expect(JSON.stringify(sent)).not.toContain('"text":"x"')
       } finally {
         setAimLive(false)
       }

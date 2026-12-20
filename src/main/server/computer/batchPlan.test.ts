@@ -24,6 +24,15 @@ describe('planBatch', () => {
       [3, 1, true]
     ])
   })
+  it('ends a request at each timed wait or held key, so nothing posts after a pause unchecked', () => {
+    const steps = [A('type'), { action: 'wait', duration: 20 }, A('key'), { action: 'hold_key', text: 'shift', duration: 2 }, A('key'), A('wait')] as ComputerAction[]
+    const segs = planBatch(steps, () => ['ax', 'process'])
+    expect(segs.map((s) => [s.from, s.actions.length, s.last])).toEqual([
+      [0, 2, false],
+      [2, 2, false],
+      [4, 2, true]
+    ])
+  })
 })
 
 describe('mergeBatch', () => {
