@@ -612,23 +612,23 @@ export const TOOLS = [
   // ── reviews (src/shared/reviewTools.ts; fence.test.ts keeps these equal) ──
   {
     name: 'review_request',
-    description: "Ask the host to review your branch: a recipe's reviewers (Council by default) read it side by side, read-only, and it answers each score and the findings. Call again after committing fixes for the second look.",
+    description: "Ask the host to review your branch: a recipe's reviewers (Council by default) read it, read-only, and it answers each score and the findings. Call again after committing fixes.",
     inputSchema: {
       type: 'object',
       properties: {
         recipe: { type: 'string', description: 'Recipe name; default Council.' },
-        kind: { type: 'string', enum: ['screens', 'plumbing', 'security', 'plan', 'docs', 'other'], description: 'Kind of work; read from the paths if left out.' },
-        branch: { type: 'string', description: "Defaults to your folder's branch." },
-        note: { type: 'string', description: 'Your words to the reviewers on what changed.' },
-        thread: { type: 'string', description: 'A master: one of its threads to review.' },
+        kind: { type: 'string', enum: ['screens', 'plumbing', 'security', 'plan', 'docs', 'other'], description: 'Kind of work; else read from the paths.' },
+        branch: { type: 'string', description: "Default: your folder's branch." },
+        note: { type: 'string', description: 'Your words to the reviewers.' },
+        thread: { type: 'string', description: 'A master: its thread to review.' },
         cancel: { type: 'boolean', description: 'true: stop the open review.' }
       }
     }
   },
   {
     name: 'review_read',
-    description: 'One finding of your newest review in full.',
-    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'The finding: M1, S2.' }, review: { type: 'string', description: 'Review id; default your newest.' } }, required: ['id'] }
+    description: 'One finding in full.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'The finding: M1, S2.' }, review: { type: 'string', description: 'Review id; else your newest.' } }, required: ['id'] }
   },
   {
     name: 'report_findings',
