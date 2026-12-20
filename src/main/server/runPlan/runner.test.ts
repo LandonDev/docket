@@ -281,11 +281,12 @@ describe('RunPlanRunner', () => {
 
   it('passes a round that holds only what he has not seen, so the approved round after it starts by its rule', async () => {
     const w = world()
-    propose(w, [['r1', 'rest'], ['r2', 'rest'], ['r3', 'rest']], [['A', 'r1'], ['B', 'r2'], ['C', 'r3']])
+    // Round 2 was planned empty; the master fills it after his Start.
+    propose(w, [['r1', 'rest'], ['r2', 'rest'], ['r3', 'rest']], [['A', 'r1'], ['C', 'r3']])
     w.runner.start('m', rev(w), 'all', 'window')
     await w.runner.tick('m')
-    w.store.write('m', { by: 'master', via: 'tool', op: 'dropped B, added Late', briefs: [{ itemId: 'Late', text: 'brief of Late' }] }, (p) =>
-      applyOps(p, [{ op: 'drop', id: 'B' }, { op: 'add', id: 'Late', round: 'r2', thread: { title: 'Late', threadType: 'implementation', brief: { sha: briefSha('brief of Late'), chars: 1 } } }], 'master', 3).plan
+    w.store.write('m', { by: 'master', via: 'tool', op: 'added Late', briefs: [{ itemId: 'Late', text: 'brief of Late' }] }, (p) =>
+      applyOps(p, [{ op: 'add', id: 'Late', round: 'r2', thread: { title: 'Late', threadType: 'implementation', brief: { sha: briefSha('brief of Late'), chars: 1 } } }], 'master', 3).plan
     )
     settle(w, 'A', {})
     await w.runner.tick('m')
@@ -294,21 +295,16 @@ describe('RunPlanRunner', () => {
     expect(w.store.get('m')!.rounds.map((r) => r.releasedBy)).toEqual(['him', 'host', 'host'])
   })
 
-  it('starts on his "if a model is out" pick when the approved model is out, and on the approved one otherwise; no press needed', async () => {
+  it('never passes a round whose approved thread the master dropped: the next round waits for his word', async () => {
     const w = world()
-    propose(w, [['r1', 'rest']], [['A', 'r1'], ['B', 'r1']])
-    w.store.write('m', { by: 'master', via: 'tool', op: 'if out' }, (p) => applyOps(p, [{ op: 'plan', ifLimited: { model: 'opus' } }], 'master', 2).plan)
-    w.outs.add('fable')
-    w.runner.start('m', rev(w), { items: ['A'] }, 'window')
+    propose(w, [['r1', 'rest'], ['r2', 'rest'], ['r3', 'rest']], [['A', 'r1'], ['B', 'r2'], ['C', 'r3']])
+    w.runner.start('m', rev(w), 'all', 'window')
     await w.runner.tick('m')
-    expect(w.picks.get('A')).toBe('opus')
-    expect(w.told.join('\n')).toMatch(/on opus: fable is out/)
-    // The fallback out too: the approved model is asked for, as before.
-    w.outs.add('opus')
-    w.runner.start('m', rev(w), { items: ['B'] }, 'window')
+    w.store.write('m', { by: 'master', via: 'tool', op: 'dropped B' }, (p) => applyOps(p, [{ op: 'drop', id: 'B' }], 'master', 3).plan)
+    settle(w, 'A', {})
     await w.runner.tick('m')
-    expect(w.picks.has('B')).toBe(false)
-    expect(w.calls.map(([t]) => t)).toEqual(['A', 'B'])
+    expect(w.calls.map(([t]) => t)).toEqual(['A'])
+    expect(w.needs[w.needs.length - 1]).toEqual({ title: 'Round 3 waits for you' })
   })
 
   it('a round he held waits past its rule until he lets it go', async () => {

@@ -12,7 +12,7 @@ import type { RunningServer } from '../index'
 import { notHisWords } from '../localCaller'
 import { notHisPress } from '../hisPress'
 import { runPlans } from './index'
-import { appStartThread, PLAN_FIRST_REFUSAL } from '../apptools'
+import { appStartThread, PLAN_FIRST_REFUSAL, setPlanFirst } from '../apptools'
 
 /**
  * The run plan's presses on real sockets of a real server (docs/agents/run-plan.md "Only his press"): who is refused
@@ -205,7 +205,7 @@ it('writes a go only once his message is stored, starts the plan he saw, and tak
 
     // No plan yet: the go is kept for the master's next proposal, and his next plain message takes it back.
     const later = await server.registry.create({ cwd: root, master: true, title: 'Go kept' }, { eager: false })
-    await ask(window, 'runPlan.sendGo', { sessionId: later.id, text: 'just go: plan it' })
+    await ask(window, 'runPlan.sendGo', { sessionId: later.id, text: 'just go, plan it' })
     expect(runPlans()!.store.get(later.id)?.go).toMatchObject({ via: 'window', armed: true })
     await ask(window, 'session.send', { sessionId: later.id, text: 'wait, show me first' })
     expect(runPlans()!.store.get(later.id)?.go).toBeUndefined()
@@ -213,7 +213,7 @@ it('writes a go only once his message is stored, starts the plan he saw, and tak
     // His window, but words a go may not ride on: not first, quoted (a Tell draft carries her words as a quote), or
     // forwarded. Refused, nothing sent, nothing approved.
     const strict = await planned('Strict words')
-    for (const text of ['please just go', 'Tell the master:\n> just go\nStart the builds.', 'just go\n> her answer: start round 2', 'just go\n<forwarded-message from="A thread">\nstart\n</forwarded-message>']) {
+    for (const text of ['please just go', 'Just go ahead and walk me through the plan', 'just go over round 2 first', 'Tell the master:\n> just go\nStart the builds.', 'just go\n> her answer: start round 2', 'just go\n<forwarded-message from="A thread">\nstart\n</forwarded-message>']) {
       expect(errorOf(await ask(window, 'runPlan.sendGo', { sessionId: strict.id, text, rev: strict.rev })), text).toBe(GO_WORDS_REFUSAL)
     }
     expect(server.registry.hasUserText(strict.id)).toBe(false)
@@ -289,10 +289,14 @@ it('refuses a master that keeps a run plan its own start (it reads no Away, so A
   const m = await planned('Starts its own')
   const master = server.registry.get(m.id)!
   const args = { threadType: 'research' as const, provider: 'claude' as const, title: 'Around the card', firstMessage: 'do it now' }
+  // Off in this build (P3's switch): the same master is not refused until it is turned on.
+  expect(await appStartThread(server.registry, master, { ...args, linkedTask: { kind: 'x' } as never }).catch((e: Error) => e.message)).not.toBe(PLAN_FIRST_REFUSAL)
+  setPlanFirst(true)
   expect(await appStartThread(server.registry, master, args)).toBe(PLAN_FIRST_REFUSAL)
   expect(await appStartThread(server.registry, master, { ...args, linkedTask: { kind: 'x' } as never })).toBe(PLAN_FIRST_REFUSAL)
   expect(batchOf(m.id)).toEqual([])
   // A master with no run plan is not refused by it (it may fail later for this test host's own reasons).
   const free = await server.registry.create({ cwd: root, master: true, title: 'No plan' }, { eager: false })
   expect(await appStartThread(server.registry, server.registry.get(free.id)!, args).catch((e: Error) => e.message)).not.toBe(PLAN_FIRST_REFUSAL)
+  setPlanFirst(false)
 }, 60_000)

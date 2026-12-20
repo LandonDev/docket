@@ -153,7 +153,9 @@ export const GO_QUEUE_MS = 60_000
  * words), no forwarded block. The host refuses a go on any other text; the window never asks for one.
  */
 export function goWords(text: string): boolean {
-  if (!/^just\s+go(?=$|[\s.,!;:)—–-])/i.test(text.replace(/^\s+/, ''))) return false
+  // "just go" as the whole message, or as a sentence of its own ("just go.", "just go!", a line), or before a comma
+  // clause ("just go, builds on Opus"); never "just go ahead", "just go over…", "just go back…".
+  if (!/^just\s+go(?:[.!]*\s*$|[.!]+\s+\S|[.!]*[ \t]*\n|,\s*\S)/i.test(text.replace(/^\s+/, ''))) return false
   if (text.split('\n').some((line) => /^\s*>/.test(line))) return false
   return parseForward(text) === null && !/<forwarded-message[\s>]/i.test(text)
 }
@@ -380,14 +382,18 @@ export function liveCount(plan: RunPlan, facts: PlanFacts): number {
  * under `landed` each one that lands has landed. A thread he never approved and that has not begun is not counted. The first round's rule is met by nothing: it begins with Start. A round before
  * that is not released, or holds a thread that has not begun, holds this one. `holding` names what does.
  */
+/** A thread that holds the round after it until it has run: begun, or approved by him once and not dropped by him. */
+export const holdsRound = (t: PlanThread): boolean => begun(t) || (!!t.approved && t.dropped?.by !== 'him')
+
 export function roundRule(plan: RunPlan, roundId: string, facts: PlanFacts): { met: boolean; holding: string[] } {
   const at = plan.rounds.findIndex((r) => r.id === roundId)
   const round = plan.rounds[at]
   if (!round || at <= 0) return { met: at === 0, holding: [] }
   const before = plan.rounds[at - 1]
-  // A thread he never approved and that has not begun holds nothing: an addition waiting for his press must not stall the round after.
-  // So is one the master changed after he approved it: it waits for his press again, and the round after does not.
-  const threads = plan.threads.filter((t) => t.round === before.id && live(t) && (approvedNow(t, facts) || begun(t)))
+  // A thread he never approved and that has not begun holds nothing: an addition waiting for his press must not stall
+  // the round after. One he approved holds it, even once the master changed or dropped it: the master cannot free a
+  // later round by changing an earlier one. He frees it: Start on the changed thread, or Start now on the round after.
+  const threads = plan.threads.filter((t) => t.round === before.id && holdsRound(t))
   const holding = threads.filter((t) => !hasRun(t) || !(round.begins === 'landed' ? landedOrRest(runState(t, facts)) : atRest(runState(t, facts)))).map((t) => t.id)
   return { met: !!before.releasedAt && holding.length === 0, holding }
 }
@@ -402,9 +408,11 @@ export function roundsToRelease(plan: RunPlan, facts: PlanFacts): string[] {
   return plan.rounds
     .filter((round, at) => {
       if (round.releasedAt || round.holdAt || (at > 0 && round.begins === 'press') || !roundRule(plan, round.id, facts).met) return false
-      // A round holding nothing he approved (only additions he has not seen, or nothing left) is passed through when a
-      // later round holds approved work: what he has not seen never strands what he has.
-      return approvedIn(round.id) || plan.rounds.slice(at + 1).some((r) => approvedIn(r.id))
+      if (approvedIn(round.id)) return true
+      // A round none of whose threads he ever approved (only additions he has not seen, or nothing) is passed through
+      // when a later round holds approved work: what he has not seen never strands what he has. A round holding a
+      // thread he approved, then changed or dropped by the master, is not passed: it waits for him.
+      return !plan.threads.some((t) => t.round === round.id && holdsRound(t)) && plan.rounds.slice(at + 1).some((r) => approvedIn(r.id))
     })
     .map((r) => r.id)
 }
@@ -439,7 +447,13 @@ export function waitLineOf(plan: RunPlan, facts: PlanFacts): WaitLine | null {
   if (!started) return threads.length ? { title: `The run plan waits for your Start: ${count(threads.length, 'thread', 'threads')}` } : null
   const added = threads.filter((t) => !t.approved)
   const changed = threads.filter((t) => t.approved && !approvedNow(t, facts))
-  const rounds = plan.rounds.filter((r, at) => at > 0 && !r.releasedAt && !r.holdAt && r.begins === 'press' && roundRule(plan, r.id, facts).met && plan.threads.some((t) => t.round === r.id && live(t) && approvedNow(t, facts)))
+  const dropped = new Set(plan.threads.filter((t) => t.dropped && t.dropped.by !== 'him' && holdsRound(t) && !begun(t)).map((t) => t.id))
+  const rounds = plan.rounds.filter((r, at) => {
+    if (at === 0 || r.releasedAt || r.holdAt || !plan.threads.some((t) => t.round === r.id && live(t) && approvedNow(t, facts))) return false
+    const rule = roundRule(plan, r.id, facts)
+    // On his word with its rule met, or held by a thread the master dropped after he approved it: only his press frees it.
+    return (r.begins === 'press' && rule.met) || (rule.holding.length > 0 && rule.holding.every((id) => dropped.has(id)))
+  })
   const parts = [
     ...(added.length ? [count(added.length, 'added thread', 'added threads')] : []),
     ...(changed.length ? [count(changed.length, 'changed thread', 'changed threads')] : []),
@@ -721,6 +735,8 @@ export function applyOps(plan: RunPlan, ops: readonly PlanOp[], by: Who, at: num
       case 'setRound': {
         const r = round(op.id)
         if (op.begins && op.begins !== r.begins && r.releasedAt) refuse(`round "${r.name ?? r.id}" has begun: how it begins no longer changes.`)
+        // How a round begins is his once he has pressed Start: a master changing it could free the rounds after it.
+        if (by === 'master' && op.begins && op.begins !== r.begins && anyApproved()) refuse('he has pressed Start: how a round begins is his to change now, on the card.')
         const made: PlanRound = { ...r, ...(op.begins ? { begins: op.begins } : {}) }
         if (op.name !== undefined) op.name ? (made.name = op.name) : delete made.name
         if (op.note !== undefined) op.note ? (made.note = op.note) : delete made.note
