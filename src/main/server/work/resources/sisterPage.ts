@@ -52,7 +52,8 @@ export async function fileSisterPage(
   rawParts: unknown
 ): Promise<RecordOf> {
   if (!validId(sister.id) || sister.id === master.id) throw new Error('No such sister.')
-  const parts = readParts(fromFence(rawParts))
+  const wire = fromFence(rawParts)
+  const parts = readParts(wire)
   if (picturesIn(parts)) throw new Error('A page she files holds words only: leave out pictures.')
   const name = title.trim().slice(0, 200) || 'Untitled'
   // The house theme goes in with the page, as every filed page's does: the saved reader adds none.
@@ -68,6 +69,6 @@ export async function fileSisterPage(
     title: name,
     ext: '.tcpage',
     sourceBytes: htmlBytes,
-    ...(await archiveJob({ kind: 'page', title: name, html }))
+    ...(await archiveJob({ kind: 'page', title: name, html, parts: wire }))
   })
 }

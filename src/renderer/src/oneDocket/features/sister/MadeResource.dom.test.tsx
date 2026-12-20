@@ -4,8 +4,9 @@ import type { SisterExchange } from "@shared/contract-sister";
 import { afterEach, expect, it, vi } from "vitest";
 import { MadeResources, SisterHost } from "./MadeResource";
 
-// What the host gives for a page she filed (host.ts open): the saved page's own html.
-const h = vi.hoisted(() => ({ change: vi.fn(async () => ({ html: "<p>The week, read</p>" })) }));
+// What the host gives for a page (host.ts open): a sealed page's own html, or her kit page drawn from its parts.
+const h = vi.hoisted(() => ({ change: vi.fn(async (): Promise<object> => ({ html: "<p>The week, read</p>" })), showPage: vi.fn() }));
+vi.mock("../resources/page", async (real) => ({ ...(await real<typeof import("../resources/page")>()), showPage: h.showPage }));
 vi.mock("../resources/actions", async (real) => ({ ...(await real<typeof import("../resources/actions")>()), change: h.change, failed: vi.fn() }));
 
 const ex = (over: Partial<SisterExchange>): SisterExchange => ({
@@ -13,7 +14,7 @@ const ex = (over: Partial<SisterExchange>): SisterExchange => ({
 });
 afterEach(cleanup);
 
-it("a page she filed is a row with its title and its kind, and opens in the saved-page reader from its host", async () => {
+it("a page she filed is a row with its title and its kind, and a sealed page opens in the saved-page reader from its host", async () => {
   render(<SisterHost value="env"><MadeResources exchange={ex({ made: [{ kind: "resource", id: "r1", name: "The week", changedAt: 1 }] })} /></SisterHost>);
   const row = screen.getByRole("button", { name: /The week/ });
   expect(row.textContent).toBe("The weekPage");
@@ -22,6 +23,14 @@ it("a page she filed is a row with its title and its kind, and opens in the save
   const page = await waitFor(() => screen.getByTitle("The week"));
   expect(page.getAttribute("srcdoc")).toBe("<p>The week, read</p>");
   expect(page.getAttribute("sandbox")).toBe("");
+});
+
+it("her kit page opens in the page reader as a kit page, said as hers", async () => {
+  h.change.mockResolvedValueOnce({ page: { sessionId: "run_ab", pageId: "v12", title: "The week", kit: 1 } });
+  render(<SisterHost value="env"><MadeResources exchange={ex({ made: [{ kind: "resource", id: "r1", name: "The week", changedAt: 1 }] })} /></SisterHost>);
+  fireEvent.click(screen.getByRole("button", { name: /The week/ }));
+  await waitFor(() => expect(h.showPage).toHaveBeenCalledWith(expect.objectContaining({ environmentId: "env", sessionId: "run_ab", pageId: "v12", kit: true, made: expect.stringMatching(/^Sister, /) })));
+  expect(screen.queryByTitle("The week")).toBeNull();
 });
 
 it("draws nothing when she filed nothing, or outside her face", () => {

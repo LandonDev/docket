@@ -9,7 +9,7 @@ const job: ArchiveJob = workerData
 try {
   switch (job.kind) {
     case 'page': {
-      const result = packPage(job.title, job.html)
+      const result = packPage(job.title, job.html, job.parts)
       parentPort!.postMessage({ result }, [result.bytes.buffer as ArrayBuffer])
       break
     }

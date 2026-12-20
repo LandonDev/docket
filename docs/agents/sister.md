@@ -103,7 +103,7 @@ The page is the kit's (docs/agents/pages.md): a part's words never become markup
 Her answer's tool result carries a `<sources>` line of kind `resource`; `foldExchanges` puts it in the exchange's
 `made`, not its sources (reads.test.ts), and the face draws a row for each under her words: `MadeResources`
 (features/sister/MadeResource.tsx), mounted in her answer beside the From line, its host from `SisterHost` at
-`SisterFace`'s root (MadeResource.dom.test.tsx). The row opens the page in the saved-page reader (`SavedReader`), drawn in the house theme (`injectHtmlRenderBootstrap`); her `{bars}` and single-score fences become kit parts (`fromFence`). Her prompt names the act
+`SisterFace`'s root (MadeResource.dom.test.tsx). Her `{bars}` and single-score fences become kit parts (`fromFence`). The page file keeps her parts beside its sealed copy (`packPage`), so the row and Resources open it as the kit draws it: the host draws the parts as a stored page (`filedKitPage`, runPage.ts) and the page reader (`page.tsx`) opens it with `kit`, the same wall as a kit page in a thread: only the kit's own script asks to copy or to open a picture, on his press, and the page reaches nothing (resources.test.ts "opens as a kit page", MadeResource.dom.test.tsx). A page that keeps no parts opens sealed, as before. Her prompt names the act
 once: use it when he asks for something to keep, never for a quick answer.
 
 ## Her first request

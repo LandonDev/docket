@@ -30,7 +30,7 @@ has one home where he reads it and a second list would show the same thing twice
 | file | anything else | File |
 
 Every list row says its kind as the first fact of its second line, and every tile as the first word of its line
-under the title (`Kind, who` wide, `Kind, when` narrow), with the kind's glyph (`KIND_GLYPH`, Resources.tsx). A page opens in the page reader (`page.tsx`), a plan or report in the markdown reader (`open.tsx`), a document, sheet or deck in the job.s Files.
+under the title (`Kind, who` wide, `Kind, when` narrow), with the kind's glyph (`KIND_GLYPH`, Resources.tsx). A page opens in the page reader (`page.tsx`), a plan or report in the markdown reader (`open.tsx`), a document, sheet or deck in the job's Files.
 
 **A page's title.** A stored page holds no title: the title is in its `html_render` result. `pageTitles.ts` reads
 each thread's results once, then only rows newer than its last read, and keeps the titles in memory. The read is
@@ -89,7 +89,7 @@ kind filter can say what each holds.
   frame not loaded in 15 s says "This page cannot be reached right now", with Retry. The stored file is drawn as
   it is: no rule is added to it, and the frame, its sandbox and a kit page's CSP are the shared
   `HtmlRenderDocument`'s, unchanged (`page.dom.test.tsx`). What an author chose stays theirs: a page
-  that paints itself dark in the light look, an image wider than 768. Resources opens pages here; Classic, and
+  that paints itself dark in the light look, an image wider than 768. A filed page that keeps kit parts (the sister's) opens here as a kit page, drawn from its parts the way a run record is (`filedKitPage`); a filed page without parts opens sealed in the saved reader. Resources opens pages here; Classic, and
   One Docket's transcript Open page and a master's run page, keep `openHtmlRenderOverlay`.
 - **Previews** (look C): the same days as tiles. A page draws its own first screen in the sandboxed page
   frame, in the reader's room (808 wide, the same 20px inset) scaled to the tile, so its text keeps a margin

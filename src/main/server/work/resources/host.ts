@@ -19,9 +19,9 @@ import { boardText, SOMEONE } from '@shared/board'
 import { maker } from './filing'
 import { file, previewWords, readBytes } from './file'
 import { archiveJob } from './archiveJobs'
-import { dropRunPage, runPage } from './runPage'
+import { dropRunPage, filedKitPage, runPage } from './runPage'
 import { CALL_BYTES } from './limits'
-import { pictureType } from './pageFile'
+import { pagePartsOf, pictureType } from './pageFile'
 import { editSet, isSet, newSet, onSetChange, readSetFile, setWords, viewOf, vouch, type Who } from './pictures'
 import { textThumbs } from './thumbs'
 import { fileSisterPage } from './sisterPage'
@@ -220,7 +220,14 @@ export class ResourceHost extends FilingHost {
   private async open(r: RecordOf): Promise<ResourceView> {
     const { row: m, path } = r
     this.store.mark(r, 'seen')
-    if (m.kind === 'page') return { html: await archiveJob({ kind: 'readPage', bytes: await readBytes(this.store, r) }) }
+    if (m.kind === 'page') {
+      const bytes = await readBytes(this.store, r)
+      // A kit page opens as the kit drew it, with its script and the kit's wall; any other page opens sealed.
+      const parts = pagePartsOf(bytes)
+      const root = this.inputs.pagesRoot()
+      if (parts !== undefined && root) return { page: await filedKitPage(root, r, bytes, parts) }
+      return { html: await archiveJob({ kind: 'readPage', bytes }) }
+    }
     if (isSet(r)) return { set: m.id }
     if (m.kind === 'run') return { page: await runPage(this.inputs.pagesRoot(), r, await readBytes(this.store, r)) }
     if (/\.(txt|md|json|csv|log|xml|tsv)$/i.test(path)) return { text: previewWords(path, await readBytes(this.store, r)) }
@@ -300,7 +307,7 @@ export class ResourceHost extends FilingHost {
       if (!done.trashed?.length) throw new Error(done.refused[0]?.text ?? 'Could not move this file to Trash.')
       r.trash = done.trashed[0]
       this.store.put(r)
-      if (r.row.kind === 'run') await dropRunPage(this.inputs.pagesRoot(), r)
+      if (r.row.kind === 'run' || r.row.kind === 'page') await dropRunPage(this.inputs.pagesRoot(), r)
       return null
     }
     const dest = a.act === 'rename' ? r.house : this.destinations(r).find((d) => d.id === a.to)?.house

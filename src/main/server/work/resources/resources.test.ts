@@ -16,6 +16,7 @@ import { needClearRefusal } from '../../needClear'
 import { houseOf, fenced, leaf } from './house'
 import { ResourceHost } from './host'
 import { entriesOf, packPage, unpackPage, PAGE_CSP } from './pageFile'
+import { KIT } from '@shared/pageKit/schema'
 import { file } from './file'
 import { maker, threadMap } from './filing'
 import { defaultResource, markCreated } from './defaults'
@@ -786,12 +787,23 @@ describe("the sister's one act: a page of her words into her master's Resources"
     await expect(host.sisterPage(threads[0], sister, 't', [])).rejects.toThrow('parts is empty')
     expect(host.store.db.prepare('SELECT COUNT(*) n FROM resources').get()?.n).toBe(0)
   })
-  it('files the page fence she is taught, drawn in the house theme', async () => {
+  it('files the page fence she is taught, and it opens as a kit page drawn from its parts in the house theme', async () => {
     const made = await host.sisterPage(threads[0], sister, 'Shapes', [{ bars: [['Building', 3], ['Waiting', 1]], unit: 'h' }, { scores: [{ value: '4 of 6', label: 'Landed' }] }])
-    const { html } = (await host.change({ act: 'open', id: made.id })) as { html: string }
-    expect(html).toContain('id="tc-theme"')
-    expect(html).toContain('Building')
-    expect(html).toContain('4 of 6')
+    const { page } = (await host.change({ act: 'open', id: made.id })) as { page: { sessionId: string; pageId: string; title: string; kit: number } }
+    expect(page).toMatchObject({ title: 'Shapes', kit: KIT })
+    const dir = join(pages, page.sessionId)
+    const drawn = readFileSync(join(dir, page.pageId + '.html'), 'utf8')
+    for (const word of ['id="tc-theme"', 'Building', '4 of 6']) expect(drawn).toContain(word)
+    // The file keeps a sealed copy too, for thumbs and find; trashed, the drawn page goes with it.
+    expect(unpackPage(readFileSync(host.store.get(made.id)!.path))).toContain('4 of 6')
+    await host.change({ act: 'trash', id: made.id })
+    expect(existsSync(dir)).toBe(false)
+  })
+  it('opens a page that keeps no parts sealed, as before', async () => {
+    const plain = await file(host.store, { house: house(0), source: 'tool', by: maker(threads[1]), title: 'Plain', ext: '.tcpage', ...packPage('Plain', '<p>Hello</p><script>x()</script>') })
+    const view = (await host.change({ act: 'open', id: plain.row.id })) as { html: string }
+    expect(view.html).toContain('Hello')
+    expect(view.html).not.toContain('<script')
   })
   it('keeps the page and daily limits, counted against her own day', async () => {
     const big = Array.from({ length: 25 }, () => ({ code: 'x'.repeat(100_000) }))

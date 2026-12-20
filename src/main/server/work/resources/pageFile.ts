@@ -54,7 +54,8 @@ export function sealedPage(html: string) {
 }
 
 const pictureKey = (bytes: Uint8Array, ext: string) => 'pictures/' + createHash('sha256').update(bytes).digest('hex') + '.' + ext
-export function packPage(title: string, source: string) {
+/** `parts`: a kit page's parts, kept beside its sealed copy so the page opens as the kit drew it (runPage.ts). */
+export function packPage(title: string, source: string, parts?: unknown) {
   const entries: Record<string, Uint8Array> = {}
   const { html, words } = sealedPage(source)
   const body = html.replace(/data:image\/(png|jpeg|gif|webp|avif);base64,([a-z0-9+/=]+)/gi, (_, ext: string, data: string) => {
@@ -63,7 +64,7 @@ export function packPage(title: string, source: string) {
     entries[key] = bytes
     return 'tc-entry:' + key
   })
-  entries['page.json'] = strToU8(JSON.stringify({ format: 1, title, html: body }))
+  entries['page.json'] = strToU8(JSON.stringify({ format: 1, title, html: body, ...(parts === undefined ? {} : { parts }) }))
   entries['preview.md'] = strToU8(words)
   return { bytes: zipSync(entries, { level: 1 }), words }
 }
@@ -101,6 +102,12 @@ export function entriesOf(bytes: Uint8Array, previewOnly = false) {
       return true
     }
   })
+}
+/** A kit page's parts, or undefined for a page that is no kit page. */
+export function pagePartsOf(bytes: Uint8Array): unknown {
+  const entries = unzipSync(bytes, { filter: (e) => e.name === 'page.json' && e.originalSize <= 32 * 1024 * 1024 })
+  if (!entries['page.json']) return undefined
+  return (JSON.parse(strFromU8(entries['page.json'])) as { parts?: unknown }).parts
 }
 export function unpackPage(bytes: Uint8Array) {
   const entries = entriesOf(bytes)

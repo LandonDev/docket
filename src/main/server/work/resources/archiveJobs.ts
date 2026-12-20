@@ -8,7 +8,7 @@ import type { PictureSetDoc } from '@shared/contract-resources-pictures'
 import type { packSet, parseSet } from './setFile'
 
 export type ArchiveJob =
-  | { kind: 'page'; title: string; html: string }
+  | { kind: 'page'; title: string; html: string; parts?: unknown }
   | { kind: 'pictures'; title: string; by: string; items: Picture[]; notes?: readonly unknown[]; private?: boolean }
   | { kind: 'readBoard'; bytes: Uint8Array; title: string }
   | { kind: 'readPage'; bytes: Uint8Array }

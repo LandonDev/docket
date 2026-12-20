@@ -1,23 +1,32 @@
 import type { ResourceView } from "@shared/contract-resources-made";
-import type { SisterExchange } from "@shared/contract-sister";
+import type { SisterExchange, SisterSource } from "@shared/contract-sister";
+import { clockWords } from "@shared/etaWords";
 import { createContext, useContext, useState } from "react";
+import { SISTER_TITLE } from "@shared/sister";
 import { FileText } from "../../../chrome/icons";
 import { change, failed, SavedReader } from "../resources/actions";
+import { PageReader, showPage } from "../resources/page";
 
 /** The host her page lives on: set once at her face's root, read by each answer's rows. */
 export const SisterHost = createContext<string | null>(null);
 
 /**
  * The pages she filed into his Resources for this answer (docs/agents/sister.md "Her one act"): a row each, its kind
- * under its title as on the Resources list, opening in the saved-page reader the Resources list uses. Nothing when she
- * filed none.
+ * under its title as on the Resources list, opening in the reader the Resources list uses: her page is a kit page, so it
+ * opens in the page reader with the kit's wall, as in a thread. Nothing when she filed none.
  */
 export function MadeResources({ exchange }: { exchange: SisterExchange }) {
   const host = useContext(SisterHost);
   const [shown, setShown] = useState<{ title: string; value: ResourceView } | null>(null);
   if (!host || !exchange.made?.length) return null;
-  const open = (id: string, title: string) =>
-    void change<ResourceView>(host, { act: "open", id }).then((value) => setShown({ title, value }), failed);
+  const open = (m: SisterSource) =>
+    void change<ResourceView>(host, { act: "open", id: m.id }).then(
+      (value) =>
+        "page" in value
+          ? showPage({ environmentId: host, ...value.page, made: `${SISTER_TITLE}, ${clockWords(m.changedAt, Date.now())}`, kit: true })
+          : setShown({ title: m.name, value }),
+      failed,
+    );
   return (
     <>
       <ul className="-mx-2 flex flex-col" data-made>
@@ -25,7 +34,7 @@ export function MadeResources({ exchange }: { exchange: SisterExchange }) {
           <li key={m.id}>
             <button
               type="button"
-              onClick={() => open(m.id, m.name)}
+              onClick={() => open(m)}
               className="grid w-full grid-cols-[16px_minmax(0,1fr)] gap-x-3 rounded-md px-2 py-1.5 text-start outline-none hover:bg-(--chrome-hover) focus-visible:bg-(--chrome-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             >
               <FileText className="mt-0.5 size-4 text-muted-foreground" />
@@ -38,6 +47,7 @@ export function MadeResources({ exchange }: { exchange: SisterExchange }) {
         ))}
       </ul>
       {shown && <SavedReader title={shown.title} value={shown.value} close={() => setShown(null)} />}
+      <PageReader />
     </>
   );
 }
