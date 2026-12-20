@@ -42,6 +42,7 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
   const [from, setFrom] = useState<"nothing" | "repo">(task?.start.kind ?? "nothing");
   const [commit, setCommit] = useState(task?.start.kind === "repo" ? task.start.commit : "");
   const [setup, setSetup] = useState(task?.setup ?? "");
+  const [network, setNetwork] = useState(task?.network ?? false);
   const offered = useMemo(offeredSeats, []);
   const [lineup, setLineup] = useState<Seat[]>(() => savedLineup(offered));
   const [pending, setPending] = useState<"save" | "start" | "remove" | null>(null);
@@ -72,6 +73,7 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
       start: repo ? { kind: "repo", repo: copy.path, commit } : { kind: "nothing" },
       result: repo ? (task?.result ?? d.result) : { ...(task?.result ?? d.result), diff: false, check: undefined },
       setup: repo && setup.trim() ? setup.trim() : null,
+      network,
     };
   };
   const problem = !title.trim() || !kind || !brief.trim() ? "" : from === "repo" && !copy ? "That workspace has no checkout on the box." : from === "repo" && !commit ? "Pick a commit." : null;
@@ -143,6 +145,7 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
             <Input aria-label="Before it starts" value={setup} onChange={(e) => setSetup(e.target.value)} placeholder="Run first, like bun install" />
           </div>
         ) : null}
+        <CheckRow className="-mt-2" checked={network} onCheckedChange={setNetwork} label="Allow network" />
         {task ? null : (
           <div className="flex flex-col">
             <span className="text-xs font-medium text-muted-foreground">Models</span>
