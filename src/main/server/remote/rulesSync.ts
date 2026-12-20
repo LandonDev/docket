@@ -10,6 +10,7 @@ import { ReviewSettingsSchema, type ReviewSettings } from '@shared/review'
 import { OrchestrationRulesSchema, type OrchestrationRules } from '@shared/rules'
 import { PlaybookPageSchema, type PlaybookPage } from '@shared/playbook/page'
 import { legStatus, type SyncStatus } from '@shared/syncStatus'
+import type { SuggestionRequest, SuggestionResult } from '../playbook/suggestions'
 import type { Peers, WorkspaceSnapshot } from './peers'
 import { SyncLedger } from './syncLedger'
 import { POLICY_WRITES, followRefusal, type SyncPolicyValue } from '@shared/syncPolicy'
@@ -592,6 +593,36 @@ export class RulesSync {
       this.log(`${link.env.name}: ${err instanceof Error ? err.message : String(err)}`)
     }
     return true
+  }
+
+  /** Read and decide against one ledger. Send the id alone, never a follower's possibly stale page. */
+  async forwardSuggestion(req: SuggestionRequest): Promise<SuggestionResult | null> {
+    if (this.deps.fenced?.()) throw new Error('Open suggestions on your own computer.')
+    const home = this.homeOf()
+    if (home === this.deps.environmentId) return null
+    const scope = this.sharedScopes(home).find((s) => s.local === req.params.workspaceId)
+    if (!scope) return null
+    const read = req.method === 'playbook.suggestions.list'
+    if (!read) this.mayWrite(req.method)
+    const link = this.deps.peers.get(home)
+    if (!link?.connected) throw new Error(refusal(link?.env.name ?? 'the box', 'playbook.set'))
+    if (this.policy() === 'off' || !this.featuresOf(link).includes('playbook.suggestions')) {
+      if (read) return { suggestions: [] }
+      throw new Error('This computer cannot save a suggestion on the playbook home.')
+    }
+    const result = await link.request<SuggestionResult>(req.method, { ...req.params, workspaceId: scope.peer })
+    if (req.method === 'playbook.suggestions.accept') {
+      const kind = this.kinds.find((k) => k.get === 'playbook.get')!
+      const key = this.writeKey(kind, scope)
+      this.writes.set(key, (this.writes.get(key) ?? 0) + 1)
+      // A delayed reply may predate another press. Follow the current page, never install the reply as a snapshot.
+      try {
+        await this.follow(link, kind, scope)
+      } catch {
+        this.schedule(home)
+      }
+    }
+    return result
   }
 
   /** The home's link when another host keeps this kind's one copy and answers now: `hosts.get` asks it for the

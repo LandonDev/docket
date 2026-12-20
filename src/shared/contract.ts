@@ -922,6 +922,22 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     method: z.literal('playbook.facts'),
     params: z.object({ sessionId: z.string() })
   }),
+  // The home computes the text and its evidence. A press names the preview it showed, never a proposed line.
+  z.object({
+    id: z.string(),
+    method: z.literal('playbook.suggestions.list'),
+    params: z.object({ workspaceId: z.string().min(1) }).strict()
+  }),
+  z.object({
+    id: z.string(),
+    method: z.literal('playbook.suggestions.accept'),
+    params: z.object({ workspaceId: z.string().min(1), id: z.string().regex(/^[a-f0-9]{64}$/), reach: z.enum(['master', 'batch']).optional() }).strict()
+  }),
+  z.object({
+    id: z.string(),
+    method: z.literal('playbook.suggestions.dismiss'),
+    params: z.object({ workspaceId: z.string().min(1), id: z.string().regex(/^[a-f0-9]{64}$/) }).strict()
+  }),
   // One line from a message of his: the text (his words, or a part of them), where it reaches, and the message it came from.
   z.object({
     id: z.string(),
