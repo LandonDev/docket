@@ -49,7 +49,7 @@ function rig(answers: Record<string, unknown> = {}) {
 
 describe("a capture's send", () => {
   it("uploads the picture, the facts and the crops to the thread's host and sends his words as one message", async () => {
-    const r = rig({ "session.events": { events: [{ seq: 41, type: "user-text", text: "older" }, { seq: 42, type: "user-text", text: "1. Make it filled" }] } });
+    const r = rig({ "session.events": [{ seq: 41, event: { type: "user-text", text: "older" } }, { seq: 42, event: { type: "user-text", text: "1. Make it filled" } }, { seq: 43, event: { type: "status", text: "running" } }] });
     const sent = await deliver(capture(), r.deps);
     expect(r.uploaded).toEqual([
       { env: "box", sessionId: "s1", name: "TextEdit — Untitled.jpg" },
@@ -70,7 +70,7 @@ describe("a capture's send", () => {
   });
 
   it("goes to the one computer the draft names: nothing is asked of another, and files are read from this one alone", async () => {
-    const r = rig({ "session.events": { events: [] } });
+    const r = rig({ "session.events": [] });
     await deliver(capture(), r.deps);
     expect(new Set(r.asked.map((a) => a.env))).toEqual(new Set(["box"]));
     expect(new Set(r.uploaded.map((u) => u.env))).toEqual(new Set(["box"]));
@@ -87,7 +87,7 @@ describe("a capture's send", () => {
   });
 
   it("copies the files into a thread of this computer too, so the thread keeps them when this draft's go", async () => {
-    const r = rig({ "session.events": { events: [] } });
+    const r = rig({ "session.events": [] });
     await deliver(capture({ target: { ...THREAD, environmentId: HERE } as AimTarget }), r.deps);
     expect(r.uploaded.map((u) => u.env)).toEqual([HERE, HERE, HERE]);
   });
@@ -113,19 +113,19 @@ describe("a capture's send", () => {
   });
 
   it("makes a new thread on its project's host first, and a new chat on this computer outside every workspace", async () => {
-    const r = rig({ "session.create": { id: "new1" }, "session.events": { events: [] } });
+    const r = rig({ "session.create": { id: "new1" }, "session.events": [] });
     await deliver(capture({ target: { kind: "new-thread", environmentId: "box", workspaceId: "harbor", workspace: "Harbor", projectId: "p1" } }), r.deps);
     expect(r.asked[0]).toEqual({ env: "box", method: "session.create", params: { threadType: "chat", agentType: "implementer", projectId: "p1" } });
     expect(r.uploaded.every((u) => u.sessionId === "new1")).toBe(true);
 
-    const chat = rig({ "session.create": { id: "chat1" }, "session.events": { events: [] } });
+    const chat = rig({ "session.create": { id: "chat1" }, "session.events": [] });
     const sent = await deliver(capture({ target: { kind: "new-chat" } }), chat.deps);
     expect(chat.asked[0]).toEqual({ env: HERE, method: "session.create", params: { threadType: "chat", agentType: "implementer", workspaceId: null } });
     expect(sent.environmentId).toBe(HERE);
   });
 
   it("sends a whole window with its text file and his note alone", async () => {
-    const r = rig({ "session.events": { events: [] } });
+    const r = rig({ "session.events": [] });
     await deliver(capture({ marks: [], crops: [], window: { app: "TextEdit", title: "Untitled" }, note: "See this", textPath: "/data/captures/cap1/window.md" }), r.deps);
     expect(r.asked.find((a) => a.method === "session.send")!.params).toMatchObject({ text: "See this" });
     expect(r.uploaded).toHaveLength(2);

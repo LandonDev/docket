@@ -155,8 +155,10 @@ export class AimPanel {
       if (!this.placed || !win.isVisible() || under) this.place(win, b.height)
       if (!win.isVisible()) {
         win.webContents.send('aim:shown')
-        // A panel's show makes it key without activating the app: no Docket window comes forward.
-        win.show()
+        // Electron's show() activates the app even for a panel, which would pull him out of the app he marks and bring
+        // a Docket window forward. A panel shown inactive and then focused becomes key without activating the app.
+        win.showInactive()
+        win.focus()
       }
       this.frameNow()
     })

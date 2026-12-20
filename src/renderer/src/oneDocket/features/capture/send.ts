@@ -52,7 +52,8 @@ export interface Sent {
 }
 
 type QueueAnswer = { kind: "queued"; item: { id: string } } | { kind: "steered"; id: string } | null;
-type Row = { seq?: number; type?: string; text?: string };
+/** One stored row as `session.events` answers it; an older host answered `{ events }`. */
+type Row = { seq?: number; event?: { type?: string; text?: string } };
 
 export async function deliver(capture: Capture, deps: SendDeps): Promise<Sent> {
   const target = capture.target;
@@ -98,9 +99,9 @@ export async function deliver(capture: Capture, deps: SendDeps): Promise<Sent> {
   let seq: number | undefined;
   if (verb === "send") {
     try {
-      const page = await link.request<{ events?: Row[]; rows?: Row[] }>("session.events", { sessionId, tail: 1 });
-      const rows = page.events ?? page.rows ?? [];
-      seq = [...rows].reverse().find((r) => r.type === "user-text" && r.text === text)?.seq;
+      const page = await link.request<Row[] | { events?: Row[] }>("session.events", { sessionId, tail: 1 });
+      const rows = Array.isArray(page) ? page : (page.events ?? []);
+      seq = [...rows].reverse().find((r) => r.event?.type === "user-text" && r.event.text === text)?.seq;
     } catch {
       // the message went; only its place is unknown
     }
