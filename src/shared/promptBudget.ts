@@ -6,6 +6,8 @@
  * Each budget is what this code measured on 2026-11-11 plus 10%, rounded up
  * to the next KiB. Raising one is a reviewed one-line change with a reason.
  */
+// Three deferred Resources schemas, measured as part of each tools/list.
+const RESOURCES_TOOLS = 1024
 export const PROMPT_BUDGET = {
   /** A 140-tool workspace grant, deferred names on Claude and the two bridge tools. */
   'grant.claudeNames': 6_144,
@@ -14,6 +16,7 @@ export const PROMPT_BUDGET = {
   /** What one kind of thread adds to a project thread's system prompt beyond its repo's own instruction files: their
    *  headings alone (work/oneKind.ts `repoInstructions`). No new standing text (docs/agents/one-kind-of-thread.md). */
   'oneKind.standing': 256,
+  'resources.tools': 1536,
   /** The claude system-prompt append per thread type (orchestration.ts, mechanicsFor and the type's words). */
   'claude.chat': 9_216,
   'claude.planning': 10_240,
@@ -33,7 +36,7 @@ export const PROMPT_BUDGET = {
    * Raised by 512 on 2026-12-19 for note_asks (the ask list's tool), measured 22,563: the list holds its words, but
    * a build thread's request carries its name alone (it is deferred, and `claude.appTools.loaded` stays 4,419).
    */
-  'claude.appTools': 23_040,
+  'claude.appTools': 23_040 + RESOURCES_TOOLS,
   /**
    * The part of that list a request carries whole: the tools not marked for tool search (addons/exposure.ts
    * `deferredTool`). A thread that builds, plans or researches finds app_start_thread, html_preview, html_render and
@@ -67,9 +70,9 @@ export const PROMPT_BUDGET = {
    * Raised by 1 KiB each on 2026-12-10 for ask_user_question (793 bytes), listed to agy's threads alone (Gemini G).
    * Raised by 1 KiB each on 2026-12-19 for review_request and review_read (1,121 bytes; docs/agents/reviews.md).
    */
-  'bridge.tools': 31_232,
+  'bridge.tools': 31_232 + RESOURCES_TOOLS,
   // Raised from 37,888 on 2026-12-10: the Mac bridge tools' `host` (lane N3) read 38,695.
-  'bridge.tools.macAndAddons': 39_936,
+  'bridge.tools.macAndAddons': 39_936 + RESOURCES_TOOLS,
   /**
    * The same for a master (its batch's tools, needs_you, plan_threads) and a chat that may pin itself. These are the old
    * caps of every thread's list, held as they stood: deploy_watch, batch_rules' `standing`, app_start_thread's `role` and
@@ -80,9 +83,9 @@ export const PROMPT_BUDGET = {
    * (docs/agents/run-plan.md); 37,622 and 46,316 after its words were cut. Raised by 1 KiB each on 2026-12-20 for
    * note_asks (docs/agents/asks-list.md), listed to a master and a chat that may pin alone: 38,364 and 47,058.
    */
-  'bridge.tools.master': 38_912,
+  'bridge.tools.master': 38_912 + RESOURCES_TOOLS,
   // And with N3's `host` too: 45,410.
-  'bridge.tools.master.macAndAddons': 47_616,
+  'bridge.tools.master.macAndAddons': 47_616 + RESOURCES_TOOLS,
   /**
    * agy's system-prompt append per thread (`_meta.antigravity.systemPrompt.append`, threads.ts systemPromptMechanics):
    * the notes, steer, away and computer mechanics and a master's block. Measured 2026-12-08.

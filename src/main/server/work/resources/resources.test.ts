@@ -1,0 +1,328 @@
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { ResourceAction, ResourceCall } from '@shared/contract-resources-made'
+import { noLooks, type ThreadLooks } from '@shared/looks'
+import type { SessionMeta } from '@shared/events'
+import { makeRig, type Rig, WS } from '../files/testkit'
+import { closeFilesState } from '../files/handle'
+import { sweepAttachmentRoots } from '../../attachmentUploads'
+import { needClearRefusal } from '../../needClear'
+import { houseOf, fenced, leaf } from './house'
+import { ResourceHost } from './host'
+import { entriesOf, packPage, unpackPage, PAGE_CSP } from './pageFile'
+import { file } from './file'
+import { maker, threadMap } from './filing'
+import { defaultResource, markCreated } from './defaults'
+
+let rig: Rig, host: ResourceHost, threads: SessionMeta[], looks: ThreadLooks, pages: string, attachments: string
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+function thread(id: string, over: Partial<SessionMeta> = {}) {
+  return {
+    id,
+    title: id,
+    workspaceId: WS,
+    cwd: rig.folder,
+    masterId: null,
+    projectId: null,
+    parentId: null,
+    provider: 'claude',
+    model: 'm',
+    reasoning: 'high',
+    ...over
+  } as SessionMeta
+}
+function write(path: string, bytes: string | Buffer) {
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, bytes)
+  return path
+}
+function house(i = 1) {
+  return houseOf(rig.ctx, threads[i], threadMap(host.inputs))
+}
+const page = (id: string, p = 'p') => write(join(pages, id, p + '.html'), '<h1>Hello</h1>')
+const list = () => host.list({ scope: { workspace: WS } })
+beforeEach(() => {
+  rig = makeRig()
+  rig.db.exec(`ALTER TABLE workspaces ADD COLUMN link_id TEXT;
+  ALTER TABLE workspaces ADD COLUMN home TEXT;
+  CREATE TABLE projects(id TEXT,name TEXT,workspace_id TEXT,lifeos_project_id TEXT);
+  INSERT INTO projects VALUES('pr','Project','w1','life'),('repo','Repo','code1',NULL);
+  CREATE TABLE work_links_rows(id,work_host,work_workspace_id,work_name,work_sector,code_host,code_workspace_id,code_link_id,code_name,made_at);
+  INSERT INTO work_links_rows VALUES ('link','env_box','w1','Job','purdue','env_box','code1','wl_a','Repo',1);
+  UPDATE workspaces SET link_id='wl_a' WHERE id='code1';`)
+  threads = [
+    thread('master01', { isMaster: true }),
+    thread('child', { masterId: 'master01' }),
+    thread('chat'),
+    thread('other', { workspaceId: 'w2', cwd: rig.otherFolder }),
+    thread('project', { projectId: 'pr', workspaceId: null }),
+    thread('repo', { projectId: 'repo', workspaceId: null, cwd: rig.outside })
+  ]
+  pages = join(rig.base, 'pages')
+  attachments = join(rig.base, 'attachments')
+  looks = noLooks('child')
+  host = new ResourceHost(rig.ctx, {
+    sessions: () => threads,
+    looks: (id) => (id === 'child' ? looks : noLooks(id)),
+    attachments: (id) => [join(attachments, id)],
+    pagesRoot: () => pages,
+    pageTitles: async () => new Map(),
+    today: async () => [],
+    ownFile: async (id, path) => path.startsWith(threads.find((s) => s.id === id)!.cwd + '/'),
+    work: async () => rig.ctx
+  })
+})
+afterEach(() => {
+  host.watch.close()
+  closeFilesState(rig.db)
+  rig.close()
+})
+
+it('keeps master, child, nested master, project, linked repo and workspace in their own folders', () => {
+  const h = house()
+  expect(h.key).toBe(house(0).key)
+  expect(h.folder).toContain('Resources/_Workspace/master01')
+  threads.push(thread('nested', { masterId: 'master01', isMaster: true }), thread('agent', { parentId: 'nested' }))
+  expect(house(6).folder.startsWith(h.folder + '/')).toBe(true)
+  expect(house(7)).toEqual(house(6))
+  expect(house(2).folder).toBe(dirname(h.folder))
+  expect(house(4).folder).toBe(join(rig.folder, 'Resources', 'Project'))
+  expect(house(5)).toMatchObject({ job: WS, code: true, projectRef: 'code:wl_a:repo' })
+  threads[0].title = 'Renamed'
+  expect(house().folder).toBe(h.folder)
+})
+it('splits repeated pictures once and reseals untrusted markup at open', () => {
+  const src = 'data:image/png;base64,' + png.toString('base64')
+  const bad =
+    '<meta http-equiv="refresh" content="0;url=https://invalid"><base href="https://invalid"><script>fetch(1)</script><iframe src="https://invalid"></iframe><img src="https://invalid" onerror="alert(1)"><a href="https://invalid">x</a>'
+  const { bytes } = packPage('x', bad + '<img src="' + src + '"><img src="' + src + '">')
+  expect(Object.keys(entriesOf(bytes)).filter((k) => k.startsWith('pictures/'))).toHaveLength(1)
+  const html = unpackPage(bytes)
+  expect(html).toContain(PAGE_CSP)
+  expect(html).not.toMatch(/<script|<iframe|refresh|onerror|https:/)
+  expect(html.split(src)).toHaveLength(3)
+})
+it('publishes a project page and keeps a chat page only on the window action', async () => {
+  page('project')
+  page('chat')
+  await host.page('project', 'p')
+  await host.page('chat', 'p')
+  expect((await list()).rows).toHaveLength(1)
+  await host.change({ act: 'keep', sessionId: 'chat', pageId: 'p' })
+  expect((await list()).rows).toHaveLength(2)
+  await expect(host.change({ act: 'keep', sessionId: 'chat', pageId: '../p' })).rejects.toThrow()
+})
+it('estimates without filing, rejects stale presses and retains pages and looks across sweep and deletion', async () => {
+  page('child')
+  const first = await host.backfill()
+  expect(first.count).toBe(1)
+  expect(existsSync(join(rig.folder, 'Resources'))).toBe(false)
+  looks.looks.push({
+    id: 'a',
+    title: 'Look',
+    note: 'Caption',
+    round: 1,
+    at: 100,
+    picture: write(join(attachments, 'child', 'looks', 'a.png'), png)
+  })
+  await expect(host.backfill(undefined, first.token)).rejects.toThrow('changed')
+  const again = await host.backfill()
+  expect(await host.backfill(undefined, again.token)).toMatchObject({ filed: 2, failed: 0 })
+  expect((await host.backfill()).count).toBe(0)
+  await host.archive('master01', true)
+  threads = []
+  await sweepAttachmentRoots([attachments], () => ({ archived: true, updatedAt: 0 }), { archivedDays: 0, between: async () => {} })
+  rmSync(pages, { recursive: true })
+  expect((await list()).rows).toHaveLength(2)
+  expect(await host.change({ act: 'open', id: 'page:child:p' })).toMatchObject({ html: expect.stringContaining('Hello') })
+  expect(await host.change({ act: 'open', id: 'looks:child' })).toMatchObject({ pictures: [{ caption: 'Look', note: 'Caption' }] })
+})
+it('copies only owned files and never accepts a path, run record or another house on read', async () => {
+  const path = write(join(rig.folder, 'source.txt'), 'private words')
+  const put = (name: string) => host.tool(threads[1], { tool: 'resource_file', args: { path: name, title: '../../bad; $(pwd)' } })
+  const { id } = (await put(path)) as { id: string }
+  const read = { tool: 'resource_read', args: { id } } as const
+  expect(await host.tool(threads[1], read)).toMatchObject({ text: 'private words' })
+  for (const i of [2, 3, 5]) {
+    await expect(host.tool(threads[i], read)).rejects.toThrow()
+    expect(await host.tool(threads[i], { tool: 'resources_list', args: {} })).toEqual([])
+  }
+  await expect(put('../not-here')).rejects.toThrow()
+  await expect(put(write(join(rig.otherFolder, 'a.txt'), 'secret'))).rejects.toThrow()
+  await expect(put(write(join(rig.folder, 'a.tcrun'), 'fake'))).rejects.toThrow()
+  expect(ResourceCall.safeParse({ tool: 'resource_file', args: { path, kind: 'run' } }).success).toBe(false)
+  expect(ResourceAction.safeParse({ act: 'trash', path }).success).toBe(false)
+  expect(dirname(host.store.get(id)!.path)).toBe(house().folder)
+  expect(leaf('../../x')).not.toContain('/')
+  expect(readFileSync(path, 'utf8')).toBe('private words')
+})
+it('rejects source, destination and later read links outside the house', async () => {
+  const bad = write(join(rig.otherFolder, 'out.txt'), 'secret')
+  const link = join(rig.folder, 'link.txt')
+  symlinkSync(bad, link)
+  await expect(host.tool(threads[1], { tool: 'resource_file', args: { path: link } })).rejects.toThrow()
+  const root = join(rig.folder, 'Resources')
+  symlinkSync(rig.otherFolder, root)
+  expect(() => fenced(rig.ctx, house(), join(house().folder, 'a.txt'), false, true)).toThrow()
+  rmSync(root)
+  const path = write(join(house().folder, 'x.txt'), 'hi')
+  const m = (await list()).rows[0]
+  rmSync(path)
+  symlinkSync(bad, path)
+  await expect(host.change({ act: 'open', id: m.id })).rejects.toThrow()
+  await expect(host.change({ act: 'trash', id: m.id })).rejects.toThrow()
+  expect(readFileSync(bad, 'utf8')).toBe('secret')
+})
+it('does not index private words or previews, and refuses shared or Work destinations', async () => {
+  const h = house(5)
+  const args = {
+    source: 'tool' as const,
+    by: maker(threads[5]),
+    bytes: png,
+    ext: '.png',
+    private: true,
+    words: 'Secret',
+    title: 'Proof'
+  }
+  const r = await file(host.store, { ...args, house: h })
+  expect(host.store.previews(r.row)).toBeUndefined()
+  expect(rig.db.prepare('SELECT * FROM resource_words').all()).toHaveLength(0)
+  await expect(file(host.store, { ...args, house: house() })).rejects.toThrow()
+  rig.db.prepare('UPDATE workspaces SET path=? WHERE id=?').run(rig.team, WS)
+  rig.db.exec('DELETE FROM resource_folders')
+  await expect(file(host.store, { ...args, house: house(5) })).rejects.toThrow('shared')
+  expect(host.store.visible(r)).toBe(false)
+})
+it('uses Files marks, rename, move, Trash and Undo without touching the original', async () => {
+  const original = write(join(rig.folder, 'x.txt'), 'one')
+  const { id } = (await host.tool(threads[1], { tool: 'resource_file', args: { path: original } })) as { id: string }
+  await host.change({ act: 'pin', id, on: true })
+  expect((await list()).rows[0].pinned).toBe(true)
+  await host.change({ act: 'rename', id, title: 'New' })
+  expect(host.store.get(id)?.path).toBe(join(house().folder, 'New.txt'))
+  const choices = (await host.change({ act: 'destinations', id })) as { id: string; title: string }[]
+  await host.change({ act: 'move', id, to: choices.find((c) => c.title === 'Project')!.id })
+  expect(host.store.get(id)?.path).toBe(join(house(4).folder, 'New.txt'))
+  await host.change({ act: 'trash', id })
+  expect((await list()).rows).toHaveLength(0)
+  await host.change({ act: 'undo', id })
+  expect(await host.change({ act: 'open', id })).toEqual({ text: 'one' })
+  expect(readFileSync(original, 'utf8')).toBe('one')
+})
+it('requires the owner window for resource actions', () => {
+  const where = { desktop: true, peer: false }
+  expect(needClearRefusal({ kind: 'local' }, where)).toBeTruthy()
+  expect(needClearRefusal({ kind: 'local', ownWindow: true }, where)).toBeNull()
+})
+it('defaults only batch tools to their Resources folder and makes a Files mark', () => {
+  rig.scopes.set('t1', { workspaceId: WS })
+  rig.db.exec(`CREATE TABLE sessions(id,parent_id,workspace_id,project_id,master_id,is_master,title,provider,model,reasoning);
+    INSERT INTO sessions VALUES('t1',NULL,'w1',NULL,'master01',0,'Writer','claude','m','high'),('master01',NULL,'w1',NULL,NULL,1,'master01','claude','m','high')`)
+  for (const ext of ['.tcdoc', '.tcsheet', '.pptx'])
+    expect(defaultResource(rig.ctx, 't1', 'Title', ext)).toBe(join(house().folder, 'Title' + ext))
+  const path = join(house().folder, 'Title.tcdoc')
+  write(path, 'sample')
+  markCreated(rig.ctx, 't1', { title: 'Title', source: { at: 'file', path, host: rig.ctx.host } } as never)
+  expect(rig.db.prepare('SELECT made_by FROM work_files_marks').get()?.made_by).toBe('Writer')
+  expect(host.store.all()[0].row.by).toMatchObject({ sessionId: 't1', title: 'Writer' })
+  rig.db.exec('UPDATE sessions SET master_id=NULL')
+  expect(defaultResource(rig.ctx, 't1', 'A', '.tcdoc')).toBeUndefined()
+})
+
+it('keeps all three calls behind the session-bound bridge envelope', async () => {
+  const url = new URL('../../../../../scripts/app-mcp-bridge.mjs', import.meta.url).href
+  const bridge = await import(/* @vite-ignore */ url)
+  for (const tool of ['resource_file', 'resource_read', 'resources_list']) {
+    expect(bridge.METHOD_FOR[tool]).toBe('app.resource')
+    expect(bridge.wireArgs(tool, { id: 'r' })).toEqual({ call: { tool, args: { id: 'r' } } })
+    expect(bridge.TOOLS.find((t: { name: string }) => t.name === tool)._meta['anthropic/alwaysLoad']).toBe(false)
+  }
+})
+
+it('allows a host data alias but refuses links under it and keeps a surviving thumb', async () => {
+  const actual = join(rig.base, 'alias-target')
+  mkdirSync(actual)
+  const alias = join(rig.base, 'alias')
+  symlinkSync(actual, alias)
+  pages = join(alias, 'pages')
+  attachments = join(alias, 'attachments')
+  page('child')
+  const dir = join(actual, 'attachments', 'child', 'looks')
+  looks.looks.push({
+    id: 'a',
+    title: 'A',
+    note: '',
+    at: 3,
+    round: 1,
+    picture: join(dir, 'gone.png'),
+    thumb: write(join(dir, 'a.png'), png)
+  })
+  expect((await host.backfill()).count).toBe(2)
+  await host.archive('master01', true)
+  expect((await list()).rows.find((m) => m.kind === 'looks')?.open.at).toBe('looks')
+  const link = join(pages, 'project')
+  symlinkSync(join(actual, 'pages', 'child'), link)
+  await expect(host.page('project', 'p')).rejects.toThrow()
+})
+it('puts the rule in the real head even when the input forges a head in an attribute', () => {
+  const { bytes } = packPage('x', '<html title="<head>"><head data-x=">"><title>Hi</title></head><body>Page</body>')
+  const html = unpackPage(bytes)
+  expect(html.startsWith('<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"')).toBe(true)
+  expect(html.indexOf(PAGE_CSP)).toBeLessThan(html.indexOf('Hi'))
+})
+it('stores previews from the isolated window in both themes and invalidates by version', async () => {
+  const { setHtmlPreviewer } = await import('../../htmlRender')
+  const { renderPageThumbs } = await import('./thumbs')
+  const { readBytes } = await import('./file')
+  page('child')
+  const record = (await host.page('child', 'p'))!
+  const seen = new Set<string>()
+  setHtmlPreviewer({
+    measure: async () => ({ heights: [] }),
+    preview: async ({ html, appearance }) => {
+      if (html.includes(PAGE_CSP)) seen.add(appearance)
+      return { png: png.toString('base64'), contentHeight: 1, capturedHeight: 1, consoleMessages: [] }
+    }
+  })
+  try {
+    await renderPageThumbs(host.store, record, () => readBytes(host.store, record))
+    expect([...seen]).toEqual(['light', 'dark'])
+    expect(host.store.previews(record.row)?.dark).toContain('data:image/png')
+    expect(host.store.previews({ ...record.row, changedAt: 0 })).toBeUndefined()
+  } finally {
+    setHtmlPreviewer(null)
+  }
+})
+it('keeps a plan kind, refuses ambiguous jobs and will not write a tracked fallback', async () => {
+  const path = write(join(rig.folder, 'outline.md'), '# Outline')
+  const { id } = (await host.tool(threads[1], { tool: 'resource_file', args: { path, kind: 'plan' } })) as { id: string }
+  expect(host.store.get(id)?.row.kind).toBe('plan')
+  rig.db.exec('INSERT INTO work_links_rows SELECT * FROM work_links_rows')
+  expect(() => house(5)).toThrow('more than one')
+  rig.db.exec('DELETE FROM work_links_rows')
+  const h = house(5)
+  const { execFileSync } = await import('node:child_process')
+  execFileSync('git', ['init', '-q', h.root])
+  const dest = join(h.folder, 'Note.txt')
+  expect(() => fenced(rig.ctx, h, dest, false, true)).toThrow('ignore')
+  write(join(h.root, '.gitignore'), '.temp-code/\n')
+  expect(fenced(rig.ctx, h, dest, false, true)).toBeUndefined()
+})
+it('rejects an unverified custom sector and a job whose home moved', () => {
+  rig.db.exec("UPDATE workspaces SET sector='custom' WHERE id='w1'; UPDATE work_links_rows SET work_sector='custom'")
+  expect(() => house(5)).toThrow('grant')
+  rig.db.exec("UPDATE workspaces SET home='different' WHERE id='w1'")
+  expect(() => house(5)).toThrow('home')
+})
+it('keeps private sets out of search after a folder copy and refuses a Work house', async () => {
+  const { packPictures } = await import('./pageFile')
+  const packed = packPictures('A', 'repo', [{ id: 'a', caption: 'Secret', at: 1, data: png }], [], true)
+  write(join(house(5).folder, 'Proof.tcpics'), Buffer.from(packed.bytes))
+  write(join(house().folder, 'Proof.tcpics'), Buffer.from(packed.bytes))
+  await host.watch.scan(house(5))
+  await host.watch.scan(house())
+  expect(host.store.all()).toHaveLength(1)
+  expect(host.store.all()[0].row.private).toBe(true)
+  expect(rig.db.prepare('SELECT * FROM resource_words').all()).toHaveLength(0)
+})

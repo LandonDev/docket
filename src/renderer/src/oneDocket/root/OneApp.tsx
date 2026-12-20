@@ -4,6 +4,8 @@ import { openWorkView } from "../../lib/workSwitch";
 import { AppShell, ShellBody, type ShellParts } from "../../shell/AppShell";
 import { settingsChunk } from "../../surfaces/chunks";
 import { shell, useShell } from "../../stores/shell";
+import { bindPageAction } from "../../surfaces/pageAction";
+import { Keep } from "../features/resources/Keep";
 import { bindNeedLine } from "../features/clearNeed";
 import { bindReviews } from "../features/reviews/bind";
 import { bindMasterPage } from "../features/master/faces";
@@ -79,6 +81,8 @@ export function OneLayout({ rail, titleBar, panes, overlays }: ShellParts) {
 // during render, before any layout effect can run.
 const releaseActivity = bindActivityCommand();
 import.meta.hot?.dispose(releaseActivity);
+const releaseKeep = bindPageAction(Keep);
+import.meta.hot?.dispose(releaseKeep);
 const releaseNeedLine = bindNeedLine();
 import.meta.hot?.dispose(releaseNeedLine);
 const releaseReviews = bindReviews();

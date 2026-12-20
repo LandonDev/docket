@@ -9,18 +9,19 @@ import type { JobReply } from './jobFolder'
 type Stored = { kind: string; spec: string }
 const expired = 'This change is no longer available. Check the file on its home.'
 export const JOB_HISTORY_BYTES = 512 * 1024 * 1024
-const rootOf = (ctx: WorkCtx) => join(ctx.dataDir, 'work-job-history')
+type Disk = Pick<WorkCtx, 'dataDir' | 'db'>
+const rootOf = (ctx: Disk) => join(ctx.dataDir, 'work-job-history')
 const historyId = /^[0-9a-f-]{36}$/
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
-function diskOf(ctx: WorkCtx, id: string): string {
+function diskOf(ctx: Disk, id: string): string {
   const dir = rootOf(ctx)
   if (!historyId.test(id) || !lstatSync(dir).isDirectory() ||
       realpathSync(dir) !== join(realpathSync(ctx.dataDir), 'work-job-history')) throw new Error(expired)
   return join(dir, id)
 }
 
-function ensure(ctx: WorkCtx) {
+function ensure(ctx: Disk) {
   ctx.db.exec(`CREATE TABLE IF NOT EXISTS work_job_file_changes (
     id TEXT PRIMARY KEY, workspace TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     thread TEXT NOT NULL, kind TEXT NOT NULL, spec TEXT NOT NULL, created INTEGER NOT NULL
@@ -56,7 +57,7 @@ export async function historyBytes(ctx: WorkCtx, id: string, row: Stored): Promi
 // Reserve space before the first await, including before a private file changes.
 const reservations = new WeakMap<ToolCtx['db'], Map<string, number>>()
 
-export function journal(ctx: ToolCtx, cap = JOB_HISTORY_BYTES) {
+export function journal(ctx: Disk & { sessionId: string; scope: { workspaceId: string | null } }, cap = JOB_HISTORY_BYTES) {
   const { db, sessionId } = ctx
   const workspace = ctx.scope.workspaceId!
   ensure(ctx)

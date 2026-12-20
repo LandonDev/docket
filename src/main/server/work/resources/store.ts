@@ -1,0 +1,154 @@
+import type { DatabaseSync } from 'node:sqlite'
+import { basename, dirname, extname } from 'node:path'
+import type { MadeRow, MadeScope } from '@shared/contract-resources-made'
+import { refKey } from '@shared/work/files'
+import { MarkStore } from '../files/marks'
+import { ensureFilesTables } from '../files/tables'
+import { fenced, type Host, type House } from './house'
+
+export function ensureResources(db: DatabaseSync) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS resource_folders(key TEXT PRIMARY KEY,folder TEXT UNIQUE COLLATE NOCASE);
+    CREATE TABLE IF NOT EXISTS resource_houses(key TEXT PRIMARY KEY,record TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS resources(
+      id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,sector TEXT,project_ref TEXT,master_id TEXT,
+      kind TEXT,title TEXT,at TEXT,ref_key TEXT,made_by TEXT,made_model TEXT,made_at INTEGER,changed_at INTEGER,
+      source TEXT,source_ref TEXT,count_n INTEGER,count_noun TEXT,private INTEGER DEFAULT 0,gone_at INTEGER,
+      record TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS resource_workspace ON resources(workspace_id,master_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS resource_path ON resources(at) WHERE gone_at IS NULL;
+    CREATE VIRTUAL TABLE IF NOT EXISTS resource_words USING fts5(id UNINDEXED,title,words);
+    CREATE TABLE IF NOT EXISTS resource_thumbs(id TEXT PRIMARY KEY,version REAL,light TEXT,dark TEXT)
+  `)
+}
+export interface RecordOf {
+  row: MadeRow
+  house: House
+  path: string
+  stamp: number
+  source: 'publish' | 'looks' | 'tool' | 'folder'
+  trash?: string
+}
+export const homeRow = (h: House) => ({ masterId: h.masterId, projectId: h.projectId, workspaceId: h.workspaceId })
+export const isIn = (h: House, s: MadeScope) =>
+  'master' in s ? h.masters.includes(s.master) : 'project' in s ? h.projectId === s.project : h.workspaceId === s.workspace
+export const fileRef = (ctx: Host, path: string) => ({ at: 'file' as const, host: ctx.host, path })
+export class Store {
+  readonly db: DatabaseSync
+  readonly marks: MarkStore
+  constructor(readonly ctx: Host) {
+    this.db = ctx.db
+    ensureResources(this.db)
+    ensureFilesTables(this.db)
+    this.marks = new MarkStore(this.db)
+  }
+  remember(h: House) {
+    this.db.prepare('INSERT OR REPLACE INTO resource_houses VALUES(?,?)').run(h.key, JSON.stringify(h))
+  }
+  houses(): House[] {
+    return this.db
+      .prepare('SELECT record FROM resource_houses')
+      .all()
+      .map((r) => JSON.parse(String(r.record)))
+  }
+  get(id: string): RecordOf | undefined {
+    const r = this.db.prepare('SELECT record FROM resources WHERE id=?').get(id)
+    return r ? JSON.parse(String(r.record)) : undefined
+  }
+  all(): RecordOf[] {
+    return this.db
+      .prepare('SELECT record FROM resources')
+      .all()
+      .map((r) => JSON.parse(String(r.record)))
+  }
+  put(r: RecordOf, words?: string) {
+    const { house: h, row: m } = r
+    const key = refKey(fileRef(this.ctx, r.path))
+    this.remember(h)
+    this.db.exec('SAVEPOINT save_resource')
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO resources(id,workspace_id,sector,project_ref,master_id,kind,title,at,ref_key,made_by,made_model,made_at,changed_at,source,source_ref,count_n,count_noun,private,gone_at,record)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+        workspace_id=excluded.workspace_id,sector=excluded.sector,project_ref=excluded.project_ref,master_id=excluded.master_id,
+        kind=excluded.kind,title=excluded.title,at=excluded.at,ref_key=excluded.ref_key,changed_at=excluded.changed_at,count_n=excluded.count_n,
+        count_noun=excluded.count_noun,private=excluded.private,gone_at=excluded.gone_at,record=excluded.record`
+        )
+        .run(
+          m.id,
+          h.workspaceId,
+          h.sector,
+          h.projectRef,
+          h.masterId,
+          m.kind,
+          m.title,
+          r.path,
+          key,
+          m.by.sessionId,
+          m.by.model,
+          m.madeAt,
+          m.changedAt,
+          r.source,
+          m.id,
+          m.count?.n ?? null,
+          m.count?.noun ?? null,
+          m.private ? 1 : 0,
+          r.trash ? Date.now() : null,
+          JSON.stringify(r)
+        )
+      if (words !== undefined || m.private || r.trash) {
+        this.db.prepare('DELETE FROM resource_words WHERE id=?').run(m.id)
+        if (!m.private && !r.trash) this.db.prepare('INSERT INTO resource_words VALUES(?,?,?)').run(m.id, m.title, words ?? '')
+        else this.db.prepare('DELETE FROM resource_thumbs WHERE id=?').run(m.id)
+      } else this.db.prepare('UPDATE resource_words SET title=? WHERE id=?').run(m.title, m.id)
+      this.db.exec('RELEASE save_resource')
+    } catch (e) {
+      this.db.exec('ROLLBACK TO save_resource; RELEASE save_resource')
+      throw e
+    }
+  }
+  visible(r: RecordOf) {
+    if (r.trash) return false
+    try {
+      return !!fenced(this.ctx, r.house, r.path, r.row.private)
+    } catch {
+      return false
+    }
+  }
+  mark(r: RecordOf, act: 'made' | 'seen' | boolean) {
+    const file = fileRef(this.ctx, r.path)
+    const args = [r.house.job, refKey(file), { file }, basename(r.path)] as const
+    if (act === 'made') this.marks.madeBy(...args, r.row.by.title)
+    else if (act === 'seen') this.marks.seen(...args)
+    else this.marks.star(...args, act)
+  }
+  marked(r: RecordOf): MadeRow {
+    const key = refKey(fileRef(this.ctx, r.path))
+    const m = this.marks.of(r.house.job, [key]).get(key)
+    return { ...r.row, pinned: m?.starred ?? false, seen: !!m?.seenAt }
+  }
+  moved(from: string, to: string) {
+    const id = this.db.prepare('SELECT id FROM resources WHERE at=? AND gone_at IS NULL').get(from)?.id
+    if (!id) return
+    const r = this.get(String(id))!
+    const dest = this.houses().find((h) => h.folder === dirname(to) && h.workspaceId === r.house.workspaceId)
+    if (!dest) {
+      if (r.row.private) throw new Error('Keep private files in their project.')
+      this.put({ ...r, trash: 'outside' })
+      return
+    }
+    fenced(this.ctx, dest, to, r.row.private)
+    this.put({ ...r, house: dest, path: to, row: { ...r.row, house: homeRow(dest), title: basename(to, extname(to)) } })
+  }
+  previews(m: MadeRow) {
+    if (m.private) return undefined
+    const found = this.db.prepare('SELECT light,dark FROM resource_thumbs WHERE id=? AND version=?').get(m.id, m.changedAt)
+    return found ? { light: String(found.light), dark: String(found.dark) } : undefined
+  }
+  savePreviews(m: MadeRow, images: NonNullable<MadeRow['previews']>) {
+    if (!m.private)
+      this.db.prepare('INSERT OR REPLACE INTO resource_thumbs VALUES(?,?,?,?)').run(m.id, m.changedAt, images.light, images.dark)
+  }
+}

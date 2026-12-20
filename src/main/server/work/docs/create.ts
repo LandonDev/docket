@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync, writeFileSync } from 'node:fs'
+import {defaultResource,markCreated} from '../resources/defaults'
+import { constants,copyFileSync, existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CanvasItem } from '@shared/work'
 import type { ToolCtx } from '../modules'
@@ -19,7 +20,8 @@ export async function makeDoc(ctx: ToolCtx, a: { title: string; project?: string
   const sector = ctx.scope.sector
   let item: CanvasItem
   let where: string
-  if (sector && ctx.lifeos.connected()) {
+  const save=a.project?undefined:defaultResource(ctx,ctx.sessionId,a.title,'.tcdoc')
+  if (!save && sector && ctx.lifeos.connected()) {
     const owner = ctx.lifeos.owner()
     let projectId: string | undefined
     if (a.project) {
@@ -35,14 +37,15 @@ export async function makeDoc(ctx: ToolCtx, a: { title: string; project?: string
   } else {
     const folder = workspaceFolder(ctx, ctx.scope.workspaceId)
     if (!folder) throw new Error(sector ? 'LifeOS is not connected on this computer, and this thread has no workspace folder to keep a document in.' : 'A Work Chat has no folder to keep a document in. Make it from a thread of a Work workspace.')
-    const path = freePath(folder, a.title)
+    const path = save ?? freePath(folder, a.title)
     if (sharedOf(ctx, { at: 'file', host: ctx.host, path })) throw new Error("This workspace's folder is a place other people can open, so a thread does not make a document there.")
     const blank = blankOf('tcdoc')
-    if ('from' in blank) copyFileSync(blank.from, path)
+    if ('from' in blank) copyFileSync(blank.from, path, constants.COPYFILE_EXCL)
     else writeFileSync(path, blank, { flag: 'wx' })
     item = ctx.canvas.open(pane, 'document', { at: 'file', host: ctx.host, path }, a.title)
     where = `${path.slice(folder.length + 1)} in the workspace's folder`
   }
+  markCreated(ctx, ctx.sessionId, item)
   const t = await targetOf(ctx, { kind: 'model', caps: [], sessionId: ctx.sessionId }, 'doc', item.source)
   const fence = sector ? [sector] : 'all'
   const read = (await ctx.service.internal('/internal/docs/read', serviceTarget(t, false, fence))) as { markdown: string }

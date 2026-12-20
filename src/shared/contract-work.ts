@@ -312,7 +312,9 @@ export const WORK_PILLAR_CONTRACTS: Record<PillarId, { requests: readonly z.ZodT
   digest: { requests: DigestRequestSchemas, caps: DIGEST_CAPS, relay: DIGEST_RELAY },
   msforms: { requests: MsformsRequestSchemas, caps: MSFORMS_CAPS, relay: MSFORMS_RELAY },
   links: { requests: LinksRequestSchemas, caps: LINKS_CAPS, relay: LINKS_RELAY },
-  meet: { requests: MeetRequestSchemas, caps: MEET_CAPS, relay: MEET_RELAY }
+  meet: { requests: MeetRequestSchemas, caps: MEET_CAPS, relay: MEET_RELAY },
+  // The Resources tab also works with Work off. Its calls mount in contract-resources-made.
+  resources: { requests: [], caps: {}, relay: {} }
 }
 
 /**

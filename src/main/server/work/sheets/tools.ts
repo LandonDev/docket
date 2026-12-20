@@ -1,3 +1,4 @@
+import { defaultResource, markCreated } from '../resources/defaults'
 import { randomUUID } from 'node:crypto'
 import { archiveMarkOf } from './host/backends'
 import { z } from 'zod'
@@ -626,7 +627,9 @@ export const sheetTools: WorkTool[] = [
     run: async (args, ctx) => {
       try {
         const { createSheet } = await import('./index')
-        const item = await createSheet(await sheetsOf(ctx), ctx.sessionId, (args as { title: string }).title)
+        const title = (args as { title: string }).title
+        const item = await createSheet(await sheetsOf(ctx), ctx.sessionId, title, () => defaultResource(ctx, ctx.sessionId, title, '.tcsheet'))
+        markCreated(ctx, ctx.sessionId, item)
         ctx.touch?.(itemTouch(item, 'write'))
         return workText(`Opened ${item.title} as item ${item.id}.`)
       } catch (err) {
