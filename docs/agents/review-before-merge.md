@@ -5,9 +5,12 @@
   and commit messages for job material.
   Reviewers get no Work tools or job key. A timeout holds the merge.
   A pass applies only to the same head, base and target on that branch.
-  Even Merge anyway refuses a new project head. After a Work thread calls
+  Even Merge anyway refuses a new project head. After a thread calls
   [repo_open](workspace-links.md#a-job-opens-a-repo), `merge_branch {repo}`
   uses that checkout’s project for review and its private branch for the head.
+  If projects share a branch, naming one selects its review setting. A thread
+  can pick a project with review off even if another on that branch requires
+  review. To require review on that branch, turn it on for each project.
   The landing gate runs even with review off. The host asks the workspace
   home again under the lock, before the target moves and before the push. The reviewer reads a separate
   checkout of that head and keeps the Work fence.

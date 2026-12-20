@@ -91,10 +91,15 @@ belong to the same job too.
 
 `session_repos` holds the grant, sector, local workspace and project,
 base, target, checkout, branch and mode. `SessionMeta.openedRepos` lists
-them on the host. Remote readers see the first only. `sessions.opened_repo` and `SessionMeta.openedRepo` keep the first
+them on the host. Raw session messages can carry the list, including paths,
+to peers and the phone. Readers that use `SessionMetaSchema` and older
+phone clients ignore it. `sessions.opened_repo` and `SessionMeta.openedRepo` keep the first
 checkout in the old shape. Older rows keep their `tc/link-<thread>` branch.
 The host records the press rule for the thread and its descendants as
-soon as the tree exists. Losing the link stops the next open or landing.
+soon as the tree exists. Only Docket's send tools wait for approval.
+A repo-side thread can still send through raw servers and the shell without
+a hold. Each later prompt repeats the checkout paths and the sending rule.
+Losing the link stops the next open or landing.
 It leaves the files on disk.
 
 Pass the returned `repo` ID to `merge_branch`. With no ID a job thread
@@ -347,7 +352,9 @@ his Work master could start code work but not run it as he runs code (.temp-code
   pushes: the merge's own, or a far batch thread's, which pushes its branch whatever `push` says (`pushesFirst`). An
   origin whose branch was rewound since this checkout last looked is not noticed.
 - **Instruction files in strict workspaces.** Purdue and old marks with no
-  known sector keep this check. Other workspaces use the project’s review
+  known sector keep this check. A marked landing also keeps it when the
+  host's current link rows put the target repo on Purdue's shelf, even if
+  another job opened it. Other workspaces use the project’s review
   setting for these files. In a strict workspace a branch that changes a `CLAUDE.md` or `AGENTS.md` at any depth,
   `.mcp.json`, `.cursorrules`, or anything under or named as a `.claude`, `.codex`, `.cursor`, `.agents`,
   `.temp-code`, `.githooks` or `.husky` folder is refused by name (`harnessConfigFiles`), with what to take out. The
