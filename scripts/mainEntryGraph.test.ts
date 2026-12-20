@@ -27,6 +27,8 @@ const HOST_READS_OF_WORK = [
   'src/main/server/work/narrowing.ts',
   'src/main/server/work/office/addin/web.ts',
   'src/main/server/work/office/carrier.ts',
+  // One kind of thread: the birth kind's flag, words and repo-rules reader over node builtins and @shared (6 kB).
+  'src/main/server/work/oneKind.ts',
   'src/main/server/work/preamble.ts',
   'src/main/server/work/scope.ts',
   // A thread's undecorated row: one function over a type-only registry.

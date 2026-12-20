@@ -10,8 +10,8 @@
   padding-inline: 8px;
   border-top: 1px solid var(--border);
   background: var(--sidebar);
-  font-size: var(--text-xs);
-  line-height: var(--text-xs--line-height);
+  font-size: 12px;
+  line-height: 16px;
   white-space: nowrap;
 }
 /* The facts give way to the tools: the master's title is cut first, then the master goes whole, and Needs you and
@@ -39,7 +39,7 @@
 }
 /* A model's name on the line is the line's size, not the list's. */
 .one-status .one-usage-line [data-slot="line-name"] {
-  font-size: inherit;
+  font-size: 12px;
 }
 /* As the window narrows the least fact goes first, and whole: each model's name (its mark, the tip and the label
    still name it), then Away's word and track, then at 760px every word. */
