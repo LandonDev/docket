@@ -153,8 +153,8 @@ describe('the staged Claude CLI', () => {
       nsis: { oneClick: boolean; perMachine: boolean; include: string }
     }
     const win = load(read(WIN_CONFIG)) as { extends: string; files: (string | { from: string; to: string })[] }
-    // The Windows config is the Mac's plus file rules and the archive, and nothing else.
-    expect(Object.keys(win).sort()).toEqual(['asar', 'asarUnpack', 'extends', 'files'])
+    // The Windows config is the Mac's plus file rules, the archive and its fuses, and nothing else.
+    expect(Object.keys(win).sort()).toEqual(['asar', 'asarUnpack', 'electronFuses', 'extends', 'files'])
     expect(win.extends).toBe('./electron-builder.yml')
     expect(win.files).toContainEqual({ from: STAGE_DIR, to: 'node_modules' })
     // Every other rule is an exclusion: a platform's string patterns must only ever take away.
