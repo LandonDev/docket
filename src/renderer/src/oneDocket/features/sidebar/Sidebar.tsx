@@ -23,7 +23,7 @@ import type { FramePorts, Store, ThreadRef } from "../../ports";
 import type { ActivitySnapshot, NeedTarget } from "../activity/activity";
 import type { ResultsSnapshot } from "../results/entry";
 import { dormant, scope, section as stateOf, type Item } from "./scope";
-import { applied, filer } from "../projects/filing";
+import { applied, filer, type Band } from "../projects/filing";
 import { projectSide } from "../projects/side";
 import { useProjects } from "../projects/store";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
@@ -354,7 +354,8 @@ function List({
     drawn.push({ name, home, headed, empty, working, rest, count, total: candidates.length, work: at?.work ?? 0, band });
   }
   // The live sections, then the paused ones under their line, then the finished ones under theirs.
-  const BANDS = ["live", "paused", "finished"] as const;
+  // An earlier project has no section, so it never reaches this order.
+  const BANDS: readonly Band[] = ["live", "paused", "finished"];
   drawn.sort((a, b) => BANDS.indexOf(a.band) - BANDS.indexOf(b.band));
   // A tab read by project opens on what is at work alone by the count of the sections it draws with rows; the
   // paused and finished ones stand behind their lines. A tab by repo counts its places, as before.
