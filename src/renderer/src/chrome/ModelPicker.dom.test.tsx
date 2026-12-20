@@ -283,7 +283,7 @@ describe("ModelPicker", () => {
     expect(screen.getByRole("dialog", { name: "Model picker" })).toBeTruthy();
   });
 
-  it("claims ⌘. only with hotkeys: the shortcut on the button and in its tooltip", async () => {
+  it("claims ⌘. unless told not to, with or without hotkeys: the shortcut on the button and in its tooltip", async () => {
     seed("claude", [{ id: "claude-fable-5-1", label: "Fable 5.1", reasoning: EFFORTS, context: 1_000_000 }]);
     const hint = async (button: HTMLElement) => {
       await act(async () => {
@@ -302,7 +302,13 @@ describe("ModelPicker", () => {
     expect(button.getAttribute("aria-keyshortcuts")).toBeTruthy();
     expect((await hint(button)).querySelector("kbd")).not.toBeNull();
     unmount();
-    render(<ModelPicker harness="claude" model="claude:claude-fable-5-1" onChange={() => {}} />);
+    // Classic's unfocused composers and dialogs pass no hotkeys and still claim it, as before.
+    const classic = render(<ModelPicker harness="claude" model="claude:claude-fable-5-1" onChange={() => {}} />);
+    button = screen.getByRole("button", { name: /Fable 5\.1/ });
+    expect(button.getAttribute("aria-keyshortcuts")).toBeTruthy();
+    expect((await hint(button)).querySelector("kbd")).not.toBeNull();
+    classic.unmount();
+    render(<ModelPicker claimShortcut={false} harness="claude" model="claude:claude-fable-5-1" onChange={() => {}} />);
     button = screen.getByRole("button", { name: /Fable 5\.1/ });
     expect(button.getAttribute("aria-keyshortcuts")).toBeNull();
     expect((await hint(button)).querySelector("kbd")).toBeNull();

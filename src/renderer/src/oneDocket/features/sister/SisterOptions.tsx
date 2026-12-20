@@ -100,6 +100,7 @@ export function SisterOptions({
       model={
         <ModelPicker
           quiet
+          claimShortcut={false}
           harness="claude"
           model={runs.runsOn.model}
           environmentId={environmentId}

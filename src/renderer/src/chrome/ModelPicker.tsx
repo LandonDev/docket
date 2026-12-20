@@ -85,6 +85,8 @@ type Props = {
   defaultOpen?: boolean;
   /** Rows at the menu's foot above the model's settings, each a `SettingRow` (the sister's Follow the master). */
   foot?: ReactNode;
+  /** Claim ⌘. in the tooltip and `aria-keyshortcuts`; false where the shortcut opens another picker (the sister's). */
+  claimShortcut?: boolean;
 };
 
 /** Search ladder across every provider: name prefix, name substring, then
@@ -110,6 +112,7 @@ export function ModelPicker({
   providers,
   defaultOpen = false,
   foot,
+  claimShortcut = true,
 }: Props) {
   const catalogVersion = useSyncExternalStore(
     subscribeModels,
@@ -377,7 +380,7 @@ export function ModelPicker({
                 <Button
                   variant="ghost"
                   aria-label={triggerLabel(current, effort)}
-                  aria-keyshortcuts={hotkeys ? keyHint("mod+.") : undefined}
+                  aria-keyshortcuts={claimShortcut ? keyHint("mod+.") : undefined}
                   data-model-picker=""
                   size={quiet ? "xs" : "sm"}
                   // One recipe in every placement (ModelMark's): the logo 6px from the name,
@@ -396,7 +399,7 @@ export function ModelPicker({
           <ChevronDown className="ms-2 size-3 shrink-0 text-muted-foreground" />
         </TooltipTrigger>
         <TooltipContent>
-          Model{hotkeys ? <> <Kbd>{keyHint("mod+.")}</Kbd></> : null}
+          Model{claimShortcut ? <> <Kbd>{keyHint("mod+.")}</Kbd></> : null}
         </TooltipContent>
       </Tooltip>
       <PopoverContent
