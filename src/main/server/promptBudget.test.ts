@@ -1,9 +1,8 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { beforeHere } from './playbook/facts'
 import { FACT_IDS } from '@shared/playbook/facts'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { withRepoInstructions } from './drivers/claude'
-import { repoInstructions, setOneKindSource } from './work/oneKind'
+import { formatRepoInstructions, setOneKindSource } from './work/oneKind'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -174,20 +173,15 @@ beforeAll(async () => {
   // One kind of thread: a project thread of the kind carries its repo's instruction files and their headings, nothing
   // else; with none in its checkout, nothing at all.
   {
-    const repo = mkdtempSync(join(tmpdir(), 'tc-budget-kind-'))
     const row = { id: 'kind', scope: 'code' as const, linkFrom: { host: 'h', workspaceId: 'j', by: 'thread', projectSector: 'cosmic' } }
-    let born: string | null = repoInstructions(repo)
+    let born: string | null = formatRepoInstructions([])
     setOneKindSource({ kind: (id) => id === 'kind', instructions: () => born })
     const appended = (): number => bytes((withRepoInstructions({}, row).systemPrompt as { append?: string } | undefined)?.append ?? '')
     expect(appended()).toBe(0)
     const file = 'Run the tests.'
-    writeFileSync(join(repo, 'CLAUDE.md'), file)
-    mkdirSync(join(repo, '.claude'))
-    writeFileSync(join(repo, '.claude', 'CLAUDE.md'), file)
-    born = repoInstructions(repo)
+    born = formatRepoInstructions([{ path: 'CLAUDE.md', text: file }, { path: '.claude/CLAUDE.md', text: file }])
     measured.set('oneKind.standing', appended() - 2 * bytes(file))
     setOneKindSource({ kind: () => false, instructions: () => null })
-    rmSync(repo, { recursive: true, force: true })
   }
 
   // Every list the bridge ships (listedTools' flags), each part the widest of its variants: Work and marked threads list less.

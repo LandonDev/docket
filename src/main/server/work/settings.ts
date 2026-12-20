@@ -86,8 +86,19 @@ export class WorkSettingsStore {
     return dropped
   }
 
-  /** Merges a patch into a workspace's Work settings. Throws for a workspace this host does not have. */
+  /** Merges a patch into a workspace's Work settings. Throws for a workspace this host does not have. `oneKind` is
+   *  never taken here, from any module: only his press's road sets it (`setOneKind`, work/ctx.ts). */
   setWorkspace(id: string, patch: Partial<WorkspaceWorkSettings>): void {
+    const { oneKind: _never, ...rest } = patch
+    this.write(id, rest)
+  }
+
+  /** His flip for one kind of thread: called by the `work.workspace.set` handler alone, after his press is proved. */
+  setOneKind(id: string, on: boolean): void {
+    this.write(id, { oneKind: on })
+  }
+
+  private write(id: string, patch: Partial<WorkspaceWorkSettings>): void {
     const home = this.store.listWorkspaces?.().find(w => w.id === id)?.home
     if (home) throw new Error(`Change this job’s settings on ${jobName(this.store, home)}.`)
     const next = WorkspaceWorkSettingsSchema.parse({ ...this.workspace(id), ...patch })

@@ -1,7 +1,7 @@
 import { withAudioKind } from '@shared/contract-attachments'
 import { isReviewSeat } from './reviews/seats'
 import { beforeHereFor, currentLedger, factsOfWorkspace } from './playbook/ledger'
-import { ONE_KIND_WITHHELD, repoInstructions, setOneKindSource } from './work/oneKind'
+import { ONE_KIND_WITHHELD, repoInstructionsAt, setOneKindSource } from './work/oneKind'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import type { EventsPage } from '@shared/wire'
 import type { EventWindow, RemoteEventRead } from './wire'
@@ -5308,6 +5308,29 @@ export class SessionRegistry {
    * kind. Never a reviewer, a Work Chat, a free code thread or an owner's own thread from a
    * job (`by: 'owner'`), which loads his servers: none of those has the fence the kind grows from.
    */
+  /**
+   * Whether a thread born the one kind may act as one now: its birth stamp, and his flip for its job still on
+   * (`oneKindNow`). Off, it is the older walled kind for every start, subagent and batch it makes from then on
+   * (docs/agents/one-kind-of-thread.md, "Turning it off").
+   */
+  private kindLive(sessionId: string): boolean {
+    const job = this.store.isOneKind(sessionId) ? this.store.oneKindJobOf(sessionId) : null
+    return !!job && !!this.oneKindNow?.(job)
+  }
+
+  /** `kindLive` after asking the job's home afresh (a stand-in's word may be old). */
+  private async kindLiveNow(sessionId: string): Promise<boolean> {
+    const jobId = this.store.isOneKind(sessionId) ? this.store.oneKindJobOf(sessionId) : null
+    const job = jobId ? this.store.listWorkspaces().find((w) => w.id === jobId) : undefined
+    if (!job) return false
+    try {
+      await this.oneKindAt?.(job)
+    } catch {
+      return false
+    }
+    return this.kindLive(sessionId)
+  }
+
   private async oneKindJob(meta: SessionMeta, workHome: WorkspaceMeta | null): Promise<string | null> {
     if (meta.agentType === 'reviewer' || !fencedSession(meta)) return null
     const facts = this.scopeFacts()
@@ -5317,8 +5340,8 @@ export class SessionRegistry {
         ? this.store.listWorkspaces().find((w) => w.id === meta.linkFrom!.workspaceId && workspaceKindOf(w) === 'work') ?? null
         : null
     if (!job || ONE_KIND_WITHHELD.includes(job.sector ?? '')) return null
-    // A subagent is its parent's kind, whatever the flip says now.
-    if (meta.parentId) return this.store.isOneKind(meta.parentId) ? job.id : null
+    // A subagent is its parent's kind while his flip is on; turned off, it is born the older kind.
+    if (meta.parentId) return (await this.kindLiveNow(meta.parentId)) ? job.id : null
     try {
       return (await this.oneKindAt?.(job)) ? job.id : null
     } catch {
@@ -5332,7 +5355,7 @@ export class SessionRegistry {
       workspaces: () => this.store.listWorkspaces(),
       project: (id) => this.store.getProject(id),
       session: (id) => this.store.getSession(id),
-      oneKind: (id) => this.store.isOneKind(id)
+      oneKind: (id) => this.kindLive(id)
     }
   }
 
@@ -5536,6 +5559,8 @@ export class SessionRegistry {
       facts.host = site.from.host
       facts.links = () => site.links
     }
+    // A start from a thread of the kind reads his flip afresh first: turned off, the start is the older marked thread.
+    if (params.startedBy && !params.parentId) await this.kindLiveNow(params.startedBy)
     const stamped = stampScope(facts, {
       inherited: internal.linkFrom,
       asked: { scope: params.scope, parentId: params.parentId, startedBy: params.startedBy, threadType: params.threadType, workspaceId: params.workspaceId, fromJob: params.fromJob ?? null },
@@ -5704,12 +5729,14 @@ export class SessionRegistry {
     const writer = internal.writer?.kind === 'thread' ? internal.writer : null
     const sources = writer?.environmentId || internal.farWork ? [] : [writer?.sessionId, meta.parentId, meta.startedBy]
     if (internal.projectPress || [...sources, planner?.id].some(key => key && this.store.getSession(key) && this.writerNeedsPress(key))) meta.projectPress = true
-    // One kind of thread (work/oneKind.ts): read once, before the insert, and kept until the thread is archived.
+    // One kind of thread (work/oneKind.ts): stamped once, before the insert, and kept with the row; what it may do
+    // beyond the older kind follows his flip as it is now (`kindLive`).
     const kindJob = await this.oneKindJob(meta, stamp?.workspace ?? null)
-    this.store.insertSession(meta)
-    // A root project thread of the kind keeps its repo's instruction files as its fresh checkout held them; a subagent
+    // A root project thread of the kind keeps its repo's instruction files as the remote's commit holds them; a subagent
     // reads its root's (`setOneKindSource` below), so the text is stored once.
-    if (kindJob) this.store.markOneKind(id, kindJob, !meta.parentId && projectThread(meta) ? repoInstructions(meta.cwd) : null)
+    const kindText = kindJob && !meta.parentId && projectThread(meta) ? await repoInstructionsAt(meta.cwd, project?.branch ?? null) : null
+    this.store.insertSession(meta)
+    if (kindJob) this.store.markOneKind(id, kindJob, kindText)
     if (internal.sisterOf) this.store.setSisterOf(id, internal.sisterOf)
     // A start his lowest effort raised: the thread hears it ahead of its first message, and its starter reads `floorNoteOf`.
     if (floored.note) {
@@ -6820,7 +6847,7 @@ export class SessionRegistry {
     // A marked code thread opens with the link's head (work/preamble.ts linkPreambleHead), whatever else applies.
     if (marked(meta)) {
       const starter = [meta.startedBy, meta.parentId].map((id) => (id ? this.store.getSession(id) : null)).find((s) => !!s)
-      return linkPreambleHead({ ...(projectThread(meta) ? { projectFolder: meta.cwd } : {}), job: linkedWorkspaceName(this.scopeFacts(), meta.linkFrom!, 'work'), starter: starter?.title ?? null, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING) })
+      return linkPreambleHead({ ...(projectThread(meta) ? { projectFolder: meta.cwd } : {}), job: linkedWorkspaceName(this.scopeFacts(), meta.linkFrom!, 'work'), starter: starter?.title ?? null, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING), fromThread: !!(meta.startedBy || meta.parentId) })
     }
     if (sessionScopeOf(meta) !== 'work') return null
     // A thread with no Work home (work/scope.ts) is told it is outside every workspace: it has no job's accounts.
@@ -8603,6 +8630,8 @@ export class SessionRegistry {
   checkStandIn?: (row: WorkspaceMeta) => Promise<void>
   /** Whether his flip is on for this job now, read at its home (work/oneKind.ts); absent: no thread is born the one kind. */
   oneKindAt?: (job: WorkspaceMeta) => Promise<boolean>
+  /** The same, as the host last knew it, without waiting (work/ctx.ts); absent: off. */
+  oneKindNow?: (jobId: string) => boolean
   projectMovePeer?: (id: string) => { name: string; allowed: boolean; relay: boolean }
   projectSites?: Pick<import('./work/repoOpen').JobRepos, 'birth' | 'confirm' | 'departure' | 'arrival'>
   prepareRepoTools?: (sessionId: string) => Promise<void>

@@ -489,5 +489,7 @@ SplitShell `chatToggle={false}`.
   `registry.oneKindAt` (work/ctx.ts, `ONE_KIND_ASK_MS`); `ScopeFacts.oneKind`; `setOneKindSource`, `oneKindOf`,
   `oneKindInstructionsOf`; `ONE_KIND_WITHHELD` (src/shared/work/scope.ts), `ONE_KIND_WITHHELD_WORDS`.
 - scope.ts `scopeAtBirth` (a start of the kind into a linked repo is a project thread), `batchMayHold`, `fencedJobOf`.
-- drivers/claude.ts `withRepoInstructions`; work/oneKind.ts `repoInstructions`, `REPO_INSTRUCTION_FILES`,
-  `REPO_INSTRUCTION_MAX`; budget `oneKind.standing`.
+- drivers/claude.ts `withRepoInstructions`; work/oneKind.ts `repoInstructionsAt`, `formatRepoInstructions`,
+  `sealRepoText`, `REPO_INSTRUCTION_FILES`, `REPO_INSTRUCTION_MAX`; budget `oneKind.standing`.
+- sessions.ts `kindLive`, `kindLiveNow`, `registry.oneKindNow`; db.ts `oneKindJobOf`; settings.ts `setOneKind`;
+  preamble.ts `linkPreambleHead` `fromThread`.

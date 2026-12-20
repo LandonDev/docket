@@ -5,7 +5,7 @@ import { CATALOG, type ProviderId } from '@shared/catalog'
 import type { ProjectMeta, ThreadType, WorkspaceMeta } from '@shared/domain'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import type { LinkFrom, SessionMeta } from '@shared/events'
-import { builtInSector, fencedSession, NotBuilt, SectorKeySchema, parseWorkSettings, projectPressRequired, projectThread, protectedBatchThread, sessionScopeOf, workAdmissionFor, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
+import { builtInSector, fencedSession, NotBuilt, ONE_KIND_WITHHELD, SectorKeySchema, parseWorkSettings, projectPressRequired, projectThread, protectedBatchThread, sessionScopeOf, workAdmissionFor, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
 import { WORK_PROVIDERS } from '@shared/work/providers'
 import { configureAddonScope } from '../addons/scope'
 import { workRoot } from '../workRoot'
@@ -465,7 +465,12 @@ export function batchMayHold(facts: ScopeFacts, master: SessionMeta, thread: Ses
   // thread that loads his servers, never another job's.
   if (facts.oneKind?.(master.id)) {
     const [a, b] = [fencedJobOf(facts, master), fencedJobOf(facts, thread)]
-    return !!a && !!b && a.host === b.host && a.id === b.id
+    if (!a || !b || a.host !== b.host || a.id !== b.id) return false
+    // A project thread on either side holds only while its repo is still linked to the job (`projectJob`, as each of
+    // its Work calls asks), and never in a withheld job (Purdue: ONE_KIND_WITHHELD).
+    const live = (s: SessionMeta): boolean => !projectThread(s) || projectJob(facts, s)?.id === a.id
+    const sector = facts.workspaces().find((w) => w.id === a.id)?.sector ?? ''
+    return live(master) && live(thread) && !ONE_KIND_WITHHELD.includes(sector)
   }
   const workMaster = sessionScopeOf(master) === 'work'
   const workThread = sessionScopeOf(thread) === 'work'
@@ -720,7 +725,7 @@ function scopeAtBirth(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp |
     // job's live link with its sector (`linkedJob`); else the older marked thread, which has code tools alone.
     if (facts.oneKind?.(starter.id)) {
       const job = linkedJob(facts, { host: hostOf(facts), workspaceId: home.id }, named!)
-      if (job?.sector) return { scope: 'code', linkFrom: { host: hostOf(facts), workspaceId: job.id, by: 'thread', projectSector: job.sector } }
+      if (job?.sector && !ONE_KIND_WITHHELD.includes(job.sector)) return { scope: 'code', linkFrom: { host: hostOf(facts), workspaceId: job.id, by: 'thread', projectSector: job.sector } }
     }
     return { scope: 'code', linkFrom: { host: hostOf(facts), workspaceId: home.id, by: 'thread' } }
   }

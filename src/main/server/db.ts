@@ -1449,6 +1449,11 @@ export class Store {
     return (this.stmt('SELECT instructions FROM session_one_kind WHERE session_id = ?').get(sessionId) as { instructions: string | null } | undefined)?.instructions ?? null
   }
 
+  /** The job a thread of the one kind was born under, or null. */
+  oneKindJobOf(sessionId: string): string | null {
+    return (this.stmt('SELECT workspace_id FROM session_one_kind WHERE session_id = ?').get(sessionId) as { workspace_id: string } | undefined)?.workspace_id ?? null
+  }
+
   /** Whether the thread was born the one kind. */
   isOneKind(sessionId: string): boolean {
     return !!this.stmt('SELECT 1 FROM session_one_kind WHERE session_id = ?').get(sessionId)
