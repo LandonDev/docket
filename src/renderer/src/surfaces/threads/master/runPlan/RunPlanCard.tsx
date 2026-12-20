@@ -57,7 +57,7 @@ function useFolds(): { open: ReadonlySet<string>; toggle: (key: string) => void 
 
 type Folds = ReturnType<typeof useFolds>;
 
-function PlanTable({ view, folds }: { view: PlanView; folds: Folds }) {
+function PlanTable({ view, folds, presses }: { view: PlanView; folds: Folds; presses: CardPresses }) {
   return (
     <Table className="table-fixed">
       <colgroup>
@@ -76,18 +76,18 @@ function PlanTable({ view, folds }: { view: PlanView; folds: Folds }) {
       </TableHeader>
       <TableBody>
         {view.rounds.map((round) => (
-          <RoundRows key={round.id} round={round} headed={view.headed} folds={folds} />
+          <RoundRows key={round.id} round={round} headed={view.headed} folds={folds} presses={presses} />
         ))}
       </TableBody>
     </Table>
   );
 }
 
-function PlanList({ view, folds }: { view: PlanView; folds: Folds }) {
+function PlanList({ view, folds, presses }: { view: PlanView; folds: Folds; presses: CardPresses }) {
   return (
     <div className="flex flex-col border-t border-border">
       {view.rounds.map((round) => (
-        <RoundList key={round.id} round={round} headed={view.headed} folds={folds} />
+        <RoundList key={round.id} round={round} headed={view.headed} folds={folds} presses={presses} />
       ))}
     </div>
   );
@@ -164,12 +164,16 @@ function Presses({ view, presses, lone, className }: { view: PlanView; presses: 
  * his press, that press stays on the line's right edge (the first round alone stays in the open card).
  */
 export function PlanLine({ view, presses, onOpen, className }: { view: PlanView; presses: CardPresses; onOpen: () => void; className?: string }) {
-  const rest = view.tally ? [view.done, ...view.facts.slice(1)].filter(Boolean).join(", ") : view.facts.slice(1).join(", ");
+  const after = view.facts.slice(1).filter((fact) => fact !== view.waitLine);
+  const rest = view.tally ? [view.done, ...after].filter(Boolean).join(", ") : after.join(", ");
+  // Something waits for him after Start (an addition, a change, a round on his word): the line says that, in the
+  // host's own words, in the place of the counts; Start stays on its right edge.
+  const waits = view.started && view.waitLine;
   return (
     <div data-plan-line className={cn("flex h-10 w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-card pe-1.5", className)}>
       <Button variant="ghost" onClick={onOpen} aria-label="Open the run plan" aria-expanded={false} className="h-full min-w-0 flex-1 justify-start gap-3 rounded-e-none ps-3 text-xs font-normal">
-        <span className="shrink-0 text-[13px] font-medium">{view.tally ? view.facts[0] : "Run plan"}</span>
-        {view.tally ? <TallyMarks tally={view.tally} className="flex-nowrap overflow-hidden" /> : <span className="min-w-0 truncate text-muted-foreground">{view.facts[0]}</span>}
+        <span className={cn("shrink-0 text-[13px] font-medium", waits && "max-[520px]:hidden")}>{view.tally ? view.facts[0] : "Run plan"}</span>
+        {waits ? <span className="min-w-0 truncate" data-plan-waits>{view.waitLine}</span> : view.tally ? <TallyMarks tally={view.tally} className="flex-nowrap overflow-hidden" /> : <span className="min-w-0 truncate text-muted-foreground">{view.facts[0]}</span>}
         <span className="ms-auto shrink-0 text-muted-foreground tabular-nums max-[520px]:hidden">{rest}</span>
         <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground max-[520px]:ms-auto" />
       </Button>
@@ -202,10 +206,10 @@ export function PlanCard({ view, presses, onFold, className }: { view: PlanView;
         <Warnings view={view} />
         {view.note ? <p className="px-4 pb-3 text-muted-foreground">{view.note}</p> : null}
         <div className={WIDE_ONLY}>
-          <PlanTable view={view} folds={folds} />
+          <PlanTable view={view} folds={folds} presses={presses} />
         </div>
         <div className={NARROW_ONLY}>
-          <PlanList view={view} folds={folds} />
+          <PlanList view={view} folds={folds} presses={presses} />
         </div>
       </div>
       <Foot view={view} presses={presses} />

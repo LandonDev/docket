@@ -69,6 +69,19 @@ function ThreadName({ row, glyph }: { row: ThreadRow; glyph: boolean }) {
   );
 }
 
+/**
+ * Where the row differs from his ways (his answer 8), under its name on the name's own edge. A row that runs his way
+ * has none, so the line is rare and means something. `indent`: past the kind glyph, where the name starts.
+ */
+function WaysNote({ row, indent }: { row: ThreadRow; indent: string }) {
+  if (!row.ways.length) return null;
+  return (
+    <span data-plan-ways className={cn("block truncate text-xs leading-4 text-muted-foreground", indent)} title={row.ways.join(" ")}>
+      {row.ways.join(" ")}
+    </span>
+  );
+}
+
 /** A group's label: its chevron, its kind and its count, one press that opens it to its threads. */
 function GroupLabel({ group, open, onToggle }: { group: GroupRow; open: boolean; onToggle: () => void }) {
   return (
@@ -109,10 +122,11 @@ function ValueCells({ model, review, computer }: { model: RolePick | null; revie
 export function ThreadLine({ row, inGroup, aligned }: { row: ThreadRow; inGroup?: boolean; aligned?: boolean }) {
   return (
     <TableRow data-plan-thread={row.id}>
-      <TableCell className={LEAD}>
+      <TableCell className={cn(LEAD, row.ways.length && "h-auto py-1.5")}>
         <span className={cn("flex min-w-0", (inGroup || aligned) && "pl-5")}>
           <ThreadName row={row} glyph={!inGroup} />
         </span>
+        <WaysNote row={row} indent={cn(!inGroup && "ps-5.5", (inGroup || aligned) && "ms-5")} />
       </TableCell>
       <ValueCells model={row.model} review={row.review} computer={row.computer} />
     </TableRow>
@@ -142,6 +156,7 @@ export function ThreadItem({ row, inGroup, aligned }: { row: ThreadRow; inGroup?
         <ThreadName row={row} glyph={!inGroup} />
       </span>
       {inGroup ? null : <FactWords model={row.model} review={row.review} computer={row.computer} className="pl-5.5" />}
+      <WaysNote row={row} indent={inGroup ? "" : "ps-5.5"} />
     </div>
   );
 }

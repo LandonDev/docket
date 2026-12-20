@@ -43,6 +43,7 @@ vi.mock("../../../../components/ui/collapsible", async (importOriginal) => {
 
 import { TooltipProvider } from "../../../../components/ui/tooltip";
 import { answerOf, fixtureFacts, largePlan, oneRoundPlan, smallPlan } from "./planFixture";
+import { readAlone } from "./planModel";
 import { RunPlanCard } from "./RunPlanCard";
 import { MOVED_WORDS, usePlan } from "./usePlan";
 import { MasterPlanSlot, PlanSlotContext } from "./MasterPlan";
@@ -203,6 +204,39 @@ describe("the run plan card", () => {
     // The host's own write (a start) moves the seq alone.
     act(() => h.push?.({ push: "run-plan", masterId: "m1", rev: 4, seq: 5, state: "running", toApprove: 0 }));
     expect(reads()).toBe(2);
+  });
+
+  it("holds a later round from its menu and begins it now, past its rule", async () => {
+    const plan = largePlan(true);
+    answering({ "runPlan.get": answerOf(plan), "runPlan.hold": { ...answerOf(plan), approved: [] }, "runPlan.release": { ...answerOf(plan), approved: [] } });
+    draw();
+    await settle();
+    fireEvent.click(screen.getAllByRole("button", { name: "Round 3: When round 2 is done" })[0]!);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Hold" }));
+    expect(h.request).toHaveBeenLastCalledWith("runPlan.hold", { masterId: "m1", rev: 9, round: "r3", on: true });
+    await settle();
+    fireEvent.click(screen.getAllByRole("button", { name: "Round 3: When round 2 is done" })[0]!);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Start now" }));
+    expect(h.request).toHaveBeenLastCalledWith("runPlan.release", { masterId: "m1", rev: 9, round: "r3" });
+  });
+
+  it("says on the folded line what waits for him after Start, and draws a row's note against his ways", async () => {
+    const plan = largePlan(true);
+    plan.rounds[1]!.releasedAt = 3;
+    plan.threads.push({ ...plan.threads[0]!, id: "late", title: "One more page", runs: [], approved: undefined });
+    const alone = readAlone(plan, fixtureFacts().recipe);
+    const view = {
+      ...alone,
+      threads: alone.threads.map((t) => (t.id === "late" ? { ...t, notes: ["Your bar: Opus 9."] } : t)),
+      waitLine: { title: "1 added thread waits for you" },
+    };
+    answering({ "runPlan.get": answerOf(plan, { view }) });
+    draw();
+    await settle();
+    // Something waits: the card is open, and the addition's row carries its note.
+    expect(document.querySelector("[data-plan-thread=late] [data-plan-ways]")?.textContent).toBe("Your bar: Opus 9.");
+    fireEvent.click(screen.getByRole("button", { name: "Fold the run plan" }));
+    expect(document.querySelector("[data-plan-waits]")?.textContent).toBe("1 added thread waits for you");
   });
 
   it("folds to one line once nothing waits for him, and opens again on a press", async () => {
