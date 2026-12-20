@@ -401,6 +401,10 @@ Read the file a task touches before changing that subject.
   Lists start on Active (activity/membership.ts). Overview is Running and Needs you alone.
   Up to four live panels with composers; none moves a read mark. Space peeks, Enter opens.
   Only his window's press clears a Needs you (`needClear.ts`). Order, visibility, colour, mascot, stars, places and folds sync by key. 524 pilot (`docs/agents/one-docket-pilot.md`).
+  The status line, the window's foot on every route: features/footer/StatusLine.tsx (`sampled`, `LINE_SAMPLE_MS`),
+  line.ts (`lineMaster`, `masterProgress`, `firstNeed`), Usage.tsx (`LineUsage`), Away.tsx (`LineAway`), AllChats.tsx
+  and door.ts (`useAllChatsMounted`); usage lines from doors/RunningUsage.tsx (`RunningUsage`, `ModelLine`) and
+  usageLines.ts (`shortNames`); one dataset with Overview (`sharedDataset`, `masterNeeds`, overview/model.ts).
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.
