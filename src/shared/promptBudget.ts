@@ -49,7 +49,8 @@ export const PROMPT_BUDGET = {
    * Held under what it weighed before. Raised by 3 KiB on 2026-12-19 when plan_threads became the run plan's tool
    * (docs/agents/run-plan.md), as bridge.tools.master was: 37,496 with it.
    */
-  'claude.appTools.master': 37_888,
+  // The master lists the same three deferred Resources tools (38,604 bytes with them).
+  'claude.appTools.master': 37_888 + RESOURCES_TOOLS,
   /**
    * The codex and Muse bridge's tools/list (scripts/app-mcp-bridge.mjs `listedTools`), each the widest of its variants
    * (linked workspace or not, prototype, reviewer): a thread's list, and with the Mac's and the add-ons' tools.

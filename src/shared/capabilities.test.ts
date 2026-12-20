@@ -120,6 +120,7 @@ describe('METHOD_CAPABILITY', () => {
       [
         'away.set',
         'macBridge.thread.set',
+        'resources.made.change',
         'review.override',
         'session.approve',
         'session.permission',
