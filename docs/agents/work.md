@@ -1112,7 +1112,9 @@ the host exists, and that is the one door:
   order costs the app nothing. `loadWork`'s own imports go one after another
   for the same reason (standIn and the context met in one cycle, 1.0.540),
   and index.ts loads Files' cross-host binding (`files/across`) only after
-  `workLoading`.
+  `workLoading`. Work mounts only once that binding is set, so no cross-host
+  file call meets its open default; a binding that cannot load is logged and
+  Work mounts anyway.
 - **`WORK_MODULES` is empty until that load has run** and is one array for
   the life of the process, so a reader that holds it sees it filled.
   `startWork(deps)` with no list throws before a load, since an empty
