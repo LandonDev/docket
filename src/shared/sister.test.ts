@@ -16,11 +16,13 @@ describe('the sister allow-lists', () => {
   })
 
   it('allows her own reads and nothing else of any server', () => {
+    // Her reads and her one act (file_page), and nothing more: a new name here is a new hole in her wall.
+    expect([...SISTER_TOOLS]).toEqual(['batch_now', 'log', 'thread_read', 'find', 'cannot_know', 'file_page'])
     for (const tool of SISTER_TOOLS) expect(sisterToolRefusal(`mcp__sister__${tool}`)).toBeNull()
     for (const name of [
       'mcp__sister__write_file', 'mcp__sister__', 'mcp__sister', 'mcp__sisterx__batch_now', 'mcp__sister_evil__batch_now',
       'mcp__app__app_start_thread', 'mcp__app__update_notes', 'mcp__app__post_status', 'mcp__orchestrator__spawn_agent',
-      'mcp__orchestrator__send_to_agent', 'mcp__mac__mac_run', 'mcp__work__outbox_request', 'mcp__lifeos__send_mail', 'mcp__sister__batch_now__x'
+      'mcp__orchestrator__send_to_agent', 'mcp__app__resource_file', 'mcp__app__html_render', 'mcp__app__board_edit', 'mcp__app__pictures_edit', 'mcp__mac__mac_run', 'mcp__work__outbox_request', 'mcp__lifeos__send_mail', 'mcp__sister__batch_now__x'
     ])
       expect(sisterToolRefusal(name), name).not.toBeNull()
     expect(sisterToolRefusal('')).not.toBeNull()

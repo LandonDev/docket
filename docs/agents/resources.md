@@ -4,15 +4,33 @@ The plan is `.temp-code/plans/r7-resources.md`. This file says what is built. R2
 
 ## What counts
 
-The host reads, for the threads of a scope, what it already holds:
+Resources is what a thread, the sister or he made **on purpose** for him to read or use, and nothing else
+(`madeFor`, store.ts). A row counts when its `source` is:
 
-| Kind | Read from | Opens in |
+| Source | What it is |
+|---|---|
+| `tool` | filed by a thread with `resource_file`, `board_edit` or `pictures_edit`, or by the sister's one act |
+| `folder` | a real file he or a thread put in the house's folder |
+| `keep` | something he kept himself with Keep (a page, a plan, a report): Keep moves it to `keep` |
+
+Run records (`.tcrun`) never count. The by-products stay where they already live and leave the list: a turn's
+`html_render` pages (`publish`, in the thread), looks (`looks`, in the prototype thread), plans and reports (the
+plan reader, the reports folder), hand-off files, and Work files nobody filed (the job's Files). Nothing is deleted
+on disk, and he can still Keep any of them. The list, `counts`, the tab's find, the `resources.made` search source
+and `resources_list` all ask `madeFor`; there is no second "everything made" view, because each by-product already
+has one home where he reads it and a second list would show the same thing twice.
+
+| Kind | File | Window word |
 |---|---|---|
-| Page | `html-renders/<thread>/*.html` | the page reader (`page.tsx`) |
-| Looks | `looks:<thread>` settings row, one row a thread, its newest thumb | the prototype thread itself |
-| Plan, Report | `sessions.plan_path` (a report path is under `.temp-code/reports/`) | the markdown reader (`open.tsx`) |
-| Plan, Report written by hand | `.md` files in `.temp-code/plans/` and `.temp-code/reports/` of the scope's project folders and workspace paths | the markdown reader |
-| Document, Sheet, Deck | `work_canvas_items` of the scope's threads | the job's Files (`openInFiles`) |
+| page | `.tcpage` | Page |
+| looks | `.tcpics` | Pictures (the wire name stays `looks` for older hosts) |
+| board | `.tcboard` | Board |
+| document, sheet, deck | `.tcdoc`, `.tcsheet`, `.pptx` | Document, Sheet, Deck |
+| report | `.md` | Report |
+| file | anything else | File |
+
+Every list row says its kind as the first fact of its second line, and every tile as the first word of its line
+under the title (`Kind, who` wide, `Kind, when` narrow), with the kind's glyph (`KIND_GLYPH`, Resources.tsx). A page opens in the page reader (`page.tsx`), a plan or report in the markdown reader (`open.tsx`), a document, sheet or deck in the job.s Files.
 
 **A page's title.** A stored page holds no title: the title is in its `html_render` result. `pageTitles.ts` reads
 each thread's results once, then only rows newer than its last read, and keeps the titles in memory. The read is
@@ -31,15 +49,14 @@ Files' made-by marks keep a thread's name, not its id, so they are not read.
 
 `resources.made.list` (`src/shared/contract-resources-made.ts`, read, relay `link`, host feature
 `resources.made`) takes `{ master } | { project } | { workspace }`, an optional kind list, words to find in a
-title or a maker's name, and a cursor. `src/main/server/work/resources/host.ts` merges the durable rows with the existing sources in `src/main/server/resources/today.ts`.
+title or a maker's name, and a cursor. `src/main/server/work/resources/host.ts` reads the durable rows that count (`madeFor`); `src/main/server/resources/today.ts` keeps only the scope's threads (`scopeThreads`) and the page cursor.
 
 - **master**: the master, every root thread that carries its id, a sub-master's threads, and every subagent
   under them.
 - **project**: the threads of a code `projects` row, and their subagents.
 - **workspace**: the threads whose workspace, or whose project's workspace, is that row.
 
-Pinned rows come first, then newest first by `changedAt`. A cursor is `<changedAt>|<id>`, prefixed with p for a pin. Each original source reads at
-most 500 rows. A scope's rows are kept 30 seconds. `counts` gives every kind's count under the same words, so the
+Pinned rows come first, then newest first by `changedAt`. A cursor is `<changedAt>|<id>`, prefixed with p for a pin. A scope's rows are kept 30 seconds. `counts` gives every kind's count under the same words, so the
 kind filter can say what each holds.
 
 ## The window
@@ -237,11 +254,8 @@ answers) and reach `resource_words` through the same `file()` road, so nothing h
 - **Search.** One Work source, `resources.made` (kind `made`, instant, search.ts): a hit stands in its job and
   sector, so the frame's fence shows a fenced thread or a job filter only what it may read. It opens in Files.
   ⌘⇧K, the picker and `work_search` all read it; its group is "Resources".
-- **The tab's find.** `resources.made.list`'s `text` holds a row by its title, its thread's title, or its words:
-  a filed row from `resource_words`, a plan or report kept in place read here from its first 256 KB, 200 files a
-  search at most (`PLACE_WORDS_BYTES`, `PLACE_FILES_MAX`). A file's sorted words stay in memory by its path, size
-  and time (`placeWords`), so it is read again only when it changes, and a search reads at most 16 MB fresh
-  (`PLACE_BYTES_MAX`). The kept words hold at most 64 MB in all (`PLACE_CACHE_BYTES`, `wordsCost`); the oldest go first. In ⌘⇧K a hit found by a word inside shows those words, its title beside them.
+- **The tab's find.** `resources.made.list`'s `text` holds a row by its title, its thread's title, or its words
+  in `resource_words`. In ⌘⇧K a hit found by a word inside shows those words, its title beside them.
 
 Guest links for kit pages and picture sets are built on branch `r7-resources-r6-share`, unreviewed, for the
 next release.
@@ -311,10 +325,13 @@ or all in a row; a numbered note on a spot, its answers and Done) and `NewPictur
 ## Tests
 
 `resources.test.ts` covers the host, archive, sweep and refusals. `actions.dom.test.tsx` covers window controls.
+What counts: "lists only what was made on purpose" and "files a project page at publish but lists a page only once he
+keeps it" (resources.test.ts); the kind on rows and tiles at both widths: `Resources.dom.test.tsx`, pictures from
+`Resources.preview.tsx` (`List`, `Previews`). The sister's act: "the sister's one act" (resources.test.ts), sister.md.
 `pictures.test.ts` covers the file, the ops, the requests, the asset scheme, the fence and `pictures_edit`;
 `pictures.dom.test.tsx` covers the viewer. The set edits that write run on Linux only.
 
-`today.test.ts` (each source, the scopes, paging, the cut, the cache), `pageTitles.test.ts`, `model.test.ts`
+`today.test.ts` (the scopes, paging), `pageTitles.test.ts`, `model.test.ts`
 (days, merging, the view kept, `bodyOf`), `houses.test.ts` (who is asked, where a row is housed, the key that
 stays equal), `threadMenu.test.ts` (the clean-up word).
 

@@ -1,8 +1,8 @@
 # The sister of a master
 
 A master thread works on its own; asking it a question breaks into its work. The sister is a second session tied to
-one master that only answers: where a thread is at, what landed, what needs him. She reads the batch and can do
-nothing to it. Plan: `.temp-code/plans/r7-sister-and-work-log.md` (part M of round seven). Slice S2 is built: her
+one master that answers: where a thread is at, what landed, what needs him. She reads the batch and can do
+nothing to it; her one act files a page of her words into the master's Resources ("Her one act"). Plan: `.temp-code/plans/r7-sister-and-work-log.md` (part M of round seven). Slice S2 is built: her
 session, her reads of the board, the log and the batch's threads, her prompt, and her face in One Docket. Of S4, the
 living page (look B, without Keep and Update) and Tell the master are built.
 
@@ -55,8 +55,8 @@ until it is named there.
 | Hidden | No list (`listRaw` unless `{ sisters: true }`), no `onMeta` or `onEvent` listener (hers are `onSisterMeta`, `onSisterEvent`), so no `session` push, `session.changes`, notice, board, mirror file, ETA, count or menu bar. No search (`searchEvents`, `searchNotes`, the turn index's match: `sister_of IS NULL`), no `sessionsOfProject` or `sessionsOfWorkspace`, no `app_read_thread`, no fleet or link read, no `@thread` reference | db.ts, turnIndex.ts, sessions.ts, apptools.ts, index.ts |
 | Her finish | Wakes nobody: no parent, no master, no starter, so no settle report | orchestration.ts (unchanged) |
 
-What she holds: a model connection through the loopback gateway, as every thread; tool search; her five reads. No
-shell, no file tool, no web, no network, no write.
+What she holds: a model connection through the loopback gateway, as every thread; tool search; her five reads and her
+one act. No shell, no file tool, no web, no network, and no write but that act.
 
 ## Her reads
 
@@ -84,10 +84,32 @@ allowed by the hook and listed by her server as deferred (its description loads 
 **Ahead of each question** the host puts `<batch-now>`: the master's status, one line per thread at work, counts for
 the rest, what needs him, at most 3 KiB (`batchNow`, `SISTER_NOW_MAX`); rows drop before it grows.
 
+## Her one act
+
+`file_page { title, parts }` files one kit page of her words into her master's Resources, for him to read and keep.
+Nothing else of her wall moves: she starts no thread, sends nothing, changes no thread's files and reaches no network.
+The page is the kit's (docs/agents/pages.md): a part's words never become markup and the page reaches nothing.
+
+| Wall | Where | Test |
+| --- | --- | --- |
+| The tool is named, so the hook lets it through; nothing else is added | `SISTER_TOOLS` (shared/sister.ts), `sisterToolRefusal` | sister.test.ts "allows her own reads and nothing else": the list is exact, and the app's filing tools stay refused |
+| The master is the host's: the hook's `masterOf()` and her own row (`registry.sisterOf(id) === master.id`), never her input; a sister whose master is gone files nothing | index.ts `sisterHooks.server`, sister/tools.ts `run` | sister/tools.test.ts |
+| Her stamp is hers: `by.sessionId` her id, titled Sister, never the master's id | sisterPage.ts `fileSisterPage` (`validId`, the same-id refusal) | resources.test.ts "files only for a master this host knows" |
+| Words only: a picture part anywhere (top, fold, tabs, compare) is refused, so she names no file on disk | sisterPage.ts `picturesIn` | "holds words only" |
+| Inside Resources only: the path is the master's house folder and a leaf of her title (`file`, `leaf`, `bindWrite`) | filing's `file()` | "cannot write outside Resources" |
+| Never overwrites: each act is a new id; `file()` refuses a refile whose maker or source differ | `file()` "This resource moved." | "never overwrites" |
+| Size and count: one page a call, parts as `readParts` caps them (200 parts), the HTML at most 2 MB (`PAGE_BYTES`), her 500 MB a day (`reserveDaily` on her own id, atomic) | sisterPage.ts, limits.ts | "keeps the page and daily limits" |
+
+Her answer's tool result carries a `<sources>` line of kind `resource`; `foldExchanges` puts it in the exchange's
+`made`, not its sources (reads.test.ts), and the face draws a row for each under her words: `MadeResources`
+(features/sister/MadeResource.tsx), mounted in her answer beside the From line, its host from `SisterHost` at
+`SisterFace`'s root (MadeResource.dom.test.tsx). The row opens the page in the page viewer. Her prompt names the act
+once: use it when he asks for something to keep, never for a quick answer.
+
 ## Her first request
 
 Measured by `src/main/server/promptBudget.test.ts` (src/shared/promptBudget.ts): her whole system prompt
-`sister.prompt` 2,100 bytes, her tools/list `sister.tools` 2,445 bytes, the lead block `firstMessage.sisterNow` at most
+`sister.prompt` and her tools/list `sister.tools` at most 3,072 bytes each, the lead block `firstMessage.sisterNow` at most
 3,046 bytes. A thread's first request today is about 160 KB; the harness's framing beside hers is measured by
 `bun run script:measure-first-request` (docs/agents/prompt-overhead.md).
 
@@ -193,12 +215,13 @@ wait ends at the send, an hour, or with the face when no page binds `onReturn`.
 It never sends: tell.ts writes a draft and nothing else, and her face's one call (`call`, client.ts) refuses every
 method but her seven (`SISTER_WINDOW_METHODS`) before any link (tell.test.ts holds both).
 
-Not built of S4: Keep and "In Resources" (the Resources filing call), "has moved since" and Update (`sister.moved`).
+Not built of S4: "has moved since" and Update (`sister.moved`). Her one act stands for Keep and "In Resources".
 
 ## Tests
 
 src/shared/sister.test.ts (the allow-lists, sources), sister/harness.test.ts (her options), sister/reads.test.ts (the
-reads, quoting, the block's size, the fold), sister/hidden.test.ts (on a real registry: made once, hidden from every
+reads, quoting, the block's size, the fold, a filed page kept apart), sister/tools.test.ts and resources.test.ts "the
+sister's one act" (her act and its refusals), sister/hidden.test.ts (on a real registry: made once, hidden from every
 list, listener, search and read, quiet, refused doors and providers, following her master, her model), sister/options.test.ts (each option kept, refused and used by her next answer),
 promptBudget.test.ts (her three rows), surfaces/AgentMarkdownBody.linksOut.dom.test.tsx (no link out), and in
 oneDocket/features/sister/ the face (SisterFace.dom), her options row (SisterOptions.dom), the page's shape by day (living), her answer's blocks and a
