@@ -22,19 +22,36 @@ export const SISTER_TOOL_TEXT = {
 /** Her one act, run by the host (work/resources/sisterPage.ts): files a page of her words into the master's Resources. */
 export type SisterFile = (master: SessionMeta, title: string, parts: unknown) => Promise<{ id: string; title: string; changedAt: number }>
 
+/**
+ * Her one act as the host builds it for the sister `id` (index.ts): the master and her stamp come from the registry,
+ * never from her input, and a sister not tied to that master files nothing.
+ */
+export function sisterFiler(
+  id: string,
+  sisterOf: (id: string) => string | null,
+  get: (id: string) => SessionMeta | null | undefined,
+  file: (master: SessionMeta, me: SessionMeta, title: string, parts: unknown) => Promise<{ id: string; title: string; changedAt: number }>
+): SisterFile {
+  return async (master, title, parts) => {
+    const me = sisterOf(id) === master.id ? get(id) : null
+    if (!me) throw new Error('This sister is not this master’s.')
+    return file(master, me, title, parts)
+  }
+}
+
 const text = (t: string): { content: [{ type: 'text'; text: string }] } => ({ content: [{ type: 'text', text: t }] })
 
 /** What a read that failed tells her, the host's words alone. */
-const failed = (err: unknown): string => withSources([], `The read failed: ${err instanceof Error ? err.message : String(err)}`)
+const failed = (err: unknown, what = 'The read failed'): string => withSources([], `${what}: ${err instanceof Error ? err.message : String(err)}`)
 
 export function sisterServer(deps: SisterReadDeps, masterOf: () => SessionMeta | null, filePage: SisterFile): ReturnType<typeof createSdkMcpServer> {
-  const run = async (read: (master: SessionMeta) => Promise<string>): Promise<ReturnType<typeof text>> => {
+  const run = async (read: (master: SessionMeta) => Promise<string>, what?: string): Promise<ReturnType<typeof text>> => {
     const master = masterOf()
     if (!master) return text(withSources([], 'The master is gone from this computer; there is nothing to read.'))
     try {
       return text(await read(master))
     } catch (err) {
-      return text(failed(err))
+      return text(failed(err, what))
     }
   }
   return createSdkMcpServer({
@@ -73,7 +90,7 @@ export function sisterServer(deps: SisterReadDeps, masterOf: () => SessionMeta |
           run(async (m) => {
             const made = await filePage(m, args.title, args.parts)
             return withSources([{ kind: 'resource', id: made.id, name: made.title, changedAt: made.changedAt }], `Filed “${made.title}” in his Resources. Say so in one line; do not repeat the page.`)
-          }),
+          }, 'Not filed'),
         { annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } }
       )
     ]

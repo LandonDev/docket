@@ -26,12 +26,13 @@ export const KIND_WORD: Record<MadeKind, { one: string; many: string }> = {
   board: { one: "Board", many: "Boards" },
 };
 
-/** The kind and what it holds, the row's second line: "Pictures, 4 pictures" reads twice, so a count that repeats the kind's word stands alone. */
+/** The kind and what it holds, the row's second line: "Pictures, 4 pictures" (or "1 picture") reads twice, so a count that repeats the kind's word stands alone. */
 export function kindFact(row: Pick<MadeRow, "kind" | "count">): string {
   const word = KIND_WORD[row.kind].one;
   if (!row.count) return word;
   const count = `${row.count.n} ${row.count.noun}`;
-  return row.count.noun.toLowerCase().startsWith(word.toLowerCase()) ? count : `${word}, ${count}`;
+  const [noun, kind] = [row.count.noun.toLowerCase(), word.toLowerCase()];
+  return noun.startsWith(kind) || kind.startsWith(noun) ? count : `${word}, ${count}`;
 }
 
 const newest = (a: Made, b: Made): number => Number(!!b.pinned) - Number(!!a.pinned) || b.changedAt - a.changedAt || (a.environmentId + a.id < b.environmentId + b.id ? -1 : 1);

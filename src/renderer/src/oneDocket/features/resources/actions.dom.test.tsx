@@ -74,7 +74,7 @@ it("lists first and sends the host estimate only after a press", async () => {
   request.mockResolvedValue({ count: 1, bytes: 512, token: "stamp", groups: [{ title: "Batch", count: 1, bytes: 512 }] });
   render(<Backfill asks={[{ environmentId: "box", scope: { master: "m" } }]} refresh={() => {}} />);
   fireEvent.click(screen.getByText("Review older files…"));
-  const file = await screen.findByText("File 1 item");
+  const file = await screen.findByText("Save 1 item");
   expect(request).toHaveBeenCalledTimes(1);
   fireEvent.click(file);
   await waitFor(() => expect(request.mock.calls[1][1]).toEqual({ act: "backfill", master: "m", confirm: "stamp" }));

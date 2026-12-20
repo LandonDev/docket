@@ -93,17 +93,17 @@ The page is the kit's (docs/agents/pages.md): a part's words never become markup
 | Wall | Where | Test |
 | --- | --- | --- |
 | The tool is named, so the hook lets it through; nothing else is added | `SISTER_TOOLS` (shared/sister.ts), `sisterToolRefusal` | sister.test.ts "allows her own reads and nothing else": the list is exact, and the app's filing tools stay refused |
-| The master is the host's: the hook's `masterOf()` and her own row (`registry.sisterOf(id) === master.id`), never her input; a sister whose master is gone files nothing | index.ts `sisterHooks.server`, sister/tools.ts `run` | sister/tools.test.ts |
+| The master is the host's: the hook's `masterOf()` and her own row (`registry.sisterOf(id) === master.id`), never her input; a sister whose master is gone files nothing | index.ts `sisterHooks.server` through sister/tools.ts `sisterFiler`, and `run` | sister/tools.test.ts "files only as the sister tied to that master", "files nothing without a master" |
 | Her stamp is hers: `by.sessionId` her id, titled Sister, never the master's id | sisterPage.ts `fileSisterPage` (`validId`, the same-id refusal) | resources.test.ts "files only for a master this host knows" |
 | Words only: a picture part anywhere (top, fold, tabs, compare) is refused, so she names no file on disk | sisterPage.ts `picturesIn` | "holds words only" |
 | Inside Resources only: the path is the master's house folder and a leaf of her title (`file`, `leaf`, `bindWrite`) | filing's `file()` | "cannot write outside Resources" |
 | Never overwrites: each act is a new id; `file()` refuses a refile whose maker or source differ | `file()` "This resource moved." | "never overwrites" |
-| Size and count: one page a call, parts as `readParts` caps them (200 parts), the HTML at most 2 MB (`PAGE_BYTES`), her 500 MB a day (`reserveDaily` on her own id, atomic) | sisterPage.ts, limits.ts | "keeps the page and daily limits" |
+| Size and count: one page a call, parts as `readParts` caps them (200 parts), the HTML at most 2 MB (`PAGE_BYTES`), her 500 MB a day (`checkDaily` before the page is packed, `reserveDaily` on her own id, atomic) | sisterPage.ts, limits.ts | "keeps the page and daily limits" |
 
 Her answer's tool result carries a `<sources>` line of kind `resource`; `foldExchanges` puts it in the exchange's
 `made`, not its sources (reads.test.ts), and the face draws a row for each under her words: `MadeResources`
 (features/sister/MadeResource.tsx), mounted in her answer beside the From line, its host from `SisterHost` at
-`SisterFace`'s root (MadeResource.dom.test.tsx). The row opens the page in the page viewer. Her prompt names the act
+`SisterFace`'s root (MadeResource.dom.test.tsx). The row opens the page in the saved-page reader (`SavedReader`), drawn in the house theme (`injectHtmlRenderBootstrap`); her `{bars}` and single-score fences become kit parts (`fromFence`). Her prompt names the act
 once: use it when he asks for something to keep, never for a quick answer.
 
 ## Her first request

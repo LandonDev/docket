@@ -96,7 +96,7 @@ export class Store {
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
         workspace_id=excluded.workspace_id,sector=excluded.sector,project_ref=excluded.project_ref,master_id=excluded.master_id,
         kind=excluded.kind,title=excluded.title,at=excluded.at,ref_key=excluded.ref_key,changed_at=excluded.changed_at,count_n=excluded.count_n,
-        count_noun=excluded.count_noun,private=excluded.private,gone_at=excluded.gone_at,record=excluded.record`
+        count_noun=excluded.count_noun,private=excluded.private,gone_at=excluded.gone_at,source=excluded.source,record=excluded.record`
         )
         .run(
           m.id,
@@ -132,13 +132,15 @@ export class Store {
       throw e
     }
   }
-  /** Ids whose title or words hold every term, best first, with the words around the first hit. */
+  /** Ids of what counts (`madeFor`) whose title or words hold every term, best first, with the words around the first
+   *  hit. By-products stay indexed but never take a slot under the limit. */
   find(text: string, limit = 500): Map<string, string> {
     const q = ftsQuery(text)
     if (!q) return new Map()
     const rows = this.db
       .prepare(
-        "SELECT id, snippet(resource_words, 2, '', '', '…', 16) AS snip FROM resource_words WHERE resource_words MATCH ? ORDER BY bm25(resource_words, 0, 4, 1) LIMIT ?"
+        `SELECT w.id AS id, snippet(resource_words, 2, '', '', '…', 16) AS snip FROM resource_words w JOIN resources r ON r.id = w.id
+        WHERE resource_words MATCH ? AND r.source IN ('tool','folder','keep') AND r.kind != 'run' ORDER BY bm25(resource_words, 0, 4, 1) LIMIT ?`
       )
       .all(q, limit)
     return new Map(rows.map((r) => [String(r.id), String(r.snip ?? '')]))

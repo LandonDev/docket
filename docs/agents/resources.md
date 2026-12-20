@@ -36,14 +36,8 @@ under the title (`Kind, who` wide, `Kind, when` narrow), with the kind's glyph (
 each thread's results once, then only rows newer than its last read, and keeps the titles in memory. The read is
 on the host's loop, so it goes in slices held to about 8 ms each (`SLICE_MS`): a run of rows that halves when a
 slice ran long and doubles when it ran short (25 to 2,000 rows), with the loop given back after each. On the live
-hot file a 2,000-row slice took about 3 ms and the largest master's 108,000 rows about 110 ms in all. An answer waits 1.5 s for titles at most (`TITLE_WAIT_MS`); a page whose
-thread is not read yet says its thread's name, and that answer is kept 3 s, not 30. A page whose result is in no
-event row keeps its thread's name.
-
-**Who made a hand-made file.** The thread its frontmatter names (`thread:`, `session:` or `sessionId:`), or no
-thread of this scope when that names another. A file that names none goes to the first thread of the scope whose id
-its first 4 KB holds. The transcript mirror's `files:` line leaves out every `.temp-code/` path, so it cannot say.
-Files' made-by marks keep a thread's name, not its id, so they are not read.
+hot file a 2,000-row slice took about 3 ms and the largest master's 108,000 rows about 110 ms in all. A page whose
+result is in no event row keeps its thread's name. Filing reads these titles; the list reads the filed rows' own.
 
 ## Scopes
 
@@ -56,7 +50,7 @@ title or a maker's name, and a cursor. `src/main/server/work/resources/host.ts` 
 - **project**: the threads of a code `projects` row, and their subagents.
 - **workspace**: the threads whose workspace, or whose project's workspace, is that row.
 
-Pinned rows come first, then newest first by `changedAt`. A cursor is `<changedAt>|<id>`, prefixed with p for a pin. A scope's rows are kept 30 seconds. `counts` gives every kind's count under the same words, so the
+Pinned rows come first, then newest first by `changedAt`. A cursor is `<changedAt>|<id>`, prefixed with p for a pin. `counts` gives every kind's count under the same words, so the
 kind filter can say what each holds.
 
 ## The window
@@ -150,7 +144,8 @@ The saved reader works without the thread. He and threads edit a set as below.
 Archive and Delete try each outstanding page and picture set and proceed even when filing fails.
 The host records failed source ids in `resource_filing_failures`. Backfill can retry surviving sources.
 Deleting a thread can remove the only remaining copy of an item that failed to file. **Review older
-files** in the tab lists batches and source sizes. Only the owner’s second press files that list. A change
+files** in the tab lists batches and source sizes. It saves older pages and looks from loss; they stay by-products,
+out of the list, until he keeps one. Only the owner’s second press files that list. A change
 to its contents calls for another review. The scan has no display page limit. The backup script
 `scripts/box/restic-backup.sh` includes /srv/agents, and `70-backups.sh` leaves the job folders in it.
 

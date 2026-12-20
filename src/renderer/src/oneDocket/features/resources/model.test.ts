@@ -67,6 +67,7 @@ describe("kindFact", () => {
   it("says the kind and its count, never the kind's word twice", () => {
     expect(kindFact({ kind: "page" })).toBe("Page");
     expect(kindFact({ kind: "looks", count: { n: 4, noun: "pictures" } })).toBe("4 pictures");
+    expect(kindFact({ kind: "looks", count: { n: 1, noun: "picture" } })).toBe("1 picture");
     expect(kindFact({ kind: "report", count: { n: 9, noun: "sources" } })).toBe("Report, 9 sources");
   });
 });

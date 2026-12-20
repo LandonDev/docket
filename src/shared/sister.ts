@@ -54,7 +54,7 @@ export function sisterProviderRefusal(provider: string): string | null {
 }
 
 /** The host's doors that take a thread's id and change something: each refuses a sister's. */
-export const SISTER_REFUSED = 'refused: a sister only answers. She is not a thread of any batch and takes no order.'
+export const SISTER_REFUSED = 'refused: a sister answers and files pages into his Resources, nothing else. She is not a thread of any batch and takes no order.'
 
 /** One thing she read, or the one page she filed (`resource`), as the host recorded it: never from her own words. */
 export interface SisterSource {

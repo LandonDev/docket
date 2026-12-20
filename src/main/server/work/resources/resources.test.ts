@@ -135,6 +135,7 @@ it('files a project page at publish but lists a page only once he keeps it', asy
   await host.change({ act: 'keep', sessionId: 'project', pageId: 'p' })
   expect((await list()).rows.map((r) => r.id).sort()).toEqual(['page:chat:p', 'page:project:p'])
   expect(host.store.all().map((r) => r.source)).toEqual(['keep', 'keep'])
+  expect(host.store.db.prepare('SELECT source FROM resources ORDER BY id').all().map((r) => r.source)).toEqual(['keep', 'keep'])
   await expect(host.change({ act: 'keep', sessionId: 'chat', pageId: '../p' })).rejects.toThrow()
 })
 it('lists only what was made on purpose: never a turn\'s page, looks or a run record', async () => {
@@ -709,12 +710,14 @@ describe('find (R6)', () => {
     write(join(house().folder, 'Shots.tcpics'), Buffer.from(packPictures('Shots', 'child', [{ id: 'a', caption: 'Lobby', note: 'periwinkle wall', at: 1, data: png }]).bytes))
     await host.watch.scan(house())
     expect([...host.store.find('harb').keys()]).toHaveLength(1)
-    expect([...host.store.find('marmalade').keys()]).toEqual(['page:child:p'])
+    // A by-product stays indexed but takes no slot under find's limit.
+    expect(host.store.find('marmalade').size).toBe(0)
     expect(host.store.find('secret').size).toBe(0)
     expect(host.store.find('periwinkle').size).toBe(1)
     expect((await host.list({ scope: { workspace: WS }, text: 'marmalade' })).rows).toEqual([])
     expect(await find('marmalade')).toEqual([])
     await host.change({ act: 'keep', sessionId: 'child', pageId: 'p' })
+    expect([...host.store.find('marmalade').keys()]).toEqual(['page:child:p'])
     expect((await host.list({ scope: { workspace: WS }, text: 'marmalade' })).rows.map((r) => r.id)).toEqual(['page:child:p'])
     expect(await find('marmalade')).toMatchObject([{ title: expect.any(String) }])
     expect(await host.tool(threads[1], { tool: 'resources_list', args: { text: 'periwinkle' } } as ResourceCall)).toMatchObject([{ title: 'Shots' }])
@@ -770,6 +773,13 @@ describe("the sister's one act: a page of her words into her master's Resources"
       await expect(host.sisterPage(threads[0], sister, 't', bad)).rejects.toThrow('leave out pictures')
     await expect(host.sisterPage(threads[0], sister, 't', [])).rejects.toThrow('parts is empty')
     expect(host.store.db.prepare('SELECT COUNT(*) n FROM resources').get()?.n).toBe(0)
+  })
+  it('files the page fence she is taught, drawn in the house theme', async () => {
+    const made = await host.sisterPage(threads[0], sister, 'Shapes', [{ bars: [['Building', 3], ['Waiting', 1]], unit: 'h' }, { scores: [{ value: '4 of 6', label: 'Landed' }] }])
+    const { html } = (await host.change({ act: 'open', id: made.id })) as { html: string }
+    expect(html).toContain('id="tc-theme"')
+    expect(html).toContain('Building')
+    expect(html).toContain('4 of 6')
   })
   it('keeps the page and daily limits, counted against her own day', async () => {
     const big = Array.from({ length: 25 }, () => ({ code: 'x'.repeat(100_000) }))

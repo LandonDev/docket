@@ -5,7 +5,7 @@ import { sourcesOf } from '@shared/sister'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { loadClaudeSdk } from '../claudeSdk'
 import type { SisterReadDeps } from './reads'
-import { sisterServer, type SisterFile } from './tools'
+import { sisterFiler, sisterServer, type SisterFile } from './tools'
 
 const master = { id: 'm', title: 'Ship it', isMaster: true } as SessionMeta
 async function client(filePage: SisterFile, masterOf: () => SessionMeta | null = () => master) {
@@ -33,10 +33,22 @@ describe('her one act, file_page', () => {
     const c = await client(async () => {
       throw new Error('A page can be at most 2 MB.')
     })
-    expect(textOf(await c.callTool({ name: 'file_page', arguments: { title: 't', parts: ['x'] } }))).toContain('A page can be at most 2 MB.')
+    expect(textOf(await c.callTool({ name: 'file_page', arguments: { title: 't', parts: ['x'] } }))).toContain('Not filed: A page can be at most 2 MB.')
     const none = vi.fn<SisterFile>()
     const gone = await client(none, () => null)
     expect(sourcesOf(textOf(await gone.callTool({ name: 'file_page', arguments: { title: 't', parts: ['x'] } })))).toEqual([])
     expect(none).not.toHaveBeenCalled()
+  })
+
+  it('files only as the sister tied to that master, stamped with her own row (index.ts builds it this way)', async () => {
+    const me = { id: 's1', title: 'Sister' } as SessionMeta
+    const rows = new Map([['s1', me], ['m', master]])
+    const ties = new Map([['s1', 'm'], ['s2', 'other']])
+    const file = vi.fn(async (_m: SessionMeta, by: SessionMeta, title: string) => ({ id: by.id, title, changedAt: 1 }))
+    const filer = (id: string) => sisterFiler(id, (s) => ties.get(s) ?? null, (s) => rows.get(s), file)
+    await expect(filer('s1')(master, 't', ['x'])).resolves.toEqual({ id: 's1', title: 't', changedAt: 1 })
+    expect(file).toHaveBeenCalledWith(master, me, 't', ['x'])
+    for (const id of ['s2', 'm', 'nobody']) await expect(filer(id)(master, 't', ['x'])).rejects.toThrow('This sister is not this master’s.')
+    expect(file).toHaveBeenCalledTimes(1)
   })
 })

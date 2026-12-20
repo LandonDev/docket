@@ -348,7 +348,7 @@ import { codexRowWarning, codexSignInFile } from './drivers/codexSignIn'
 import { backfillMirrors, cappedThreadDigest, clearFencedMirrors, stopMirrors, threadDigest, threadDigestAround } from './mirror'
 import { batchNow, SISTER_READ_MAX_CHARS, type SisterReadDeps } from './sister/reads'
 import { Sisters } from './sister/open'
-import { sisterServer } from './sister/tools'
+import { sisterFiler, sisterServer } from './sister/tools'
 import { sisterPrompt } from './sister/prompt'
 import { sisterHooks } from './sister/harness'
 import { SISTER_REFUSED, SISTER_WITHHELD_SECTORS } from '@shared/sister'
@@ -4278,11 +4278,7 @@ export async function startServer(
         sisterReads,
         () => (registry.sisterOf(masterId) ? null : registry.get(masterId)),
         // Her one act: the master and her stamp are the host's, from her session row, never from her input.
-        async (master, title, parts) => {
-          const me = registry.sisterOf(id) === master.id ? registry.get(id) : null
-          if (!me) throw new Error('This sister is not this master’s.')
-          return (await resourceHost()).sisterPage(master, me, title, parts)
-        }
+        sisterFiler(id, (s) => registry.sisterOf(s), (s) => registry.get(s), async (master, me, title, parts) => (await resourceHost()).sisterPage(master, me, title, parts))
       ),
     prompt: (masterId) => sisterPrompt({ title: registry.get(masterId)?.title ?? 'a master' })
   }

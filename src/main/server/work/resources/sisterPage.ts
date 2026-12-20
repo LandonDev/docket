@@ -2,11 +2,12 @@ import type { MadeRow } from '@shared/contract-resources-made'
 import type { SessionMeta } from '@shared/events'
 import { readParts, type Part } from '@shared/pageKit/schema'
 import { renderKitDocument } from '@shared/pageKit/render'
+import { injectHtmlRenderBootstrap } from '@shared/htmlRender'
 import { SISTER_TITLE } from '@shared/sister'
 import { archiveJob } from './archiveJobs'
 import { file } from './file'
 import { validId, type Inputs } from './filing'
-import { PAGE_BYTES } from './limits'
+import { PAGE_BYTES, checkDaily } from './limits'
 import type { RecordOf, Store } from './store'
 import { toolHouse } from './tools'
 
@@ -18,6 +19,22 @@ function picturesIn(parts: readonly Part[]): boolean {
     if (p.kind === 'tabs') return p.tabs.some((t) => picturesIn(t.parts))
     if (p.kind === 'compare') return p.before.kind === 'pictures' || p.after.kind === 'pictures'
     return false
+  })
+}
+
+/** Her page fence's shorthands (sister/prompt.ts) in the house kit's shapes, so the parts she is taught file as they
+ *  draw: `{bars, unit?}` is a bars chart, and one score alone is a fact. Anything else goes to `readParts` as it is. */
+function fromFence(raw: unknown): unknown {
+  if (!Array.isArray(raw)) return raw
+  return raw.map((p) => {
+    if (!p || typeof p !== 'object') return p
+    const o = p as Record<string, unknown>
+    if (Array.isArray(o.bars)) return { chart: { kind: 'bars', rows: o.bars, ...(typeof o.unit === 'string' ? { unit: o.unit } : {}) } }
+    if (Array.isArray(o.scores) && o.scores.length === 1) {
+      const one = o.scores[0] as { value?: unknown; label?: unknown }
+      return { facts: [[String(one?.label ?? ''), String(one?.value ?? '')]] }
+    }
+    return p
   })
 }
 
@@ -35,12 +52,14 @@ export async function fileSisterPage(
   rawParts: unknown
 ): Promise<RecordOf> {
   if (!validId(sister.id) || sister.id === master.id) throw new Error('No such sister.')
-  const parts = readParts(rawParts)
+  const parts = readParts(fromFence(rawParts))
   if (picturesIn(parts)) throw new Error('A page she files holds words only: leave out pictures.')
   const name = title.trim().slice(0, 200) || 'Untitled'
-  const html = renderKitDocument(parts, name)
+  // The house theme goes in with the page, as every filed page's does: the saved reader adds none.
+  const html = injectHtmlRenderBootstrap(renderKitDocument(parts, name))
   const htmlBytes = Buffer.byteLength(html)
   if (htmlBytes > PAGE_BYTES) throw new Error('A page can be at most 2 MB.')
+  checkDaily(store.db, sister.id, htmlBytes)
   const by: MadeRow['by'] = { sessionId: sister.id, title: SISTER_TITLE, model: sister.model, provider: sister.provider, reasoning: sister.reasoning ?? null }
   return file(store, {
     house: toolHouse(store, inputs, master),
