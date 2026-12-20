@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CATALOG } from '@shared/catalog'
 import { taskFrom, type Seat } from '@shared/modelTests'
 import { openDb } from '../db'
-import { Judge } from './judge'
+import { Judge, sealLetters } from './judge'
 import { TestStore } from './store'
 
 let root: string
@@ -36,6 +36,8 @@ const finish = (i: number, reply: string) => {
   mkdirSync(out('r1', `a${i}`), { recursive: true })
   writeFileSync(join(out('r1', `a${i}`), 'reply.md'), reply)
   store.patchAttempt(`a${i}`, { state: 'done', sessionId: `s${i}`, result: { files: { reply: 'reply.md' }, diff: { files: 2, additions: 3, deletions: 1 }, check: null, workedMs: 60_000 * (i + 1), wallMs: 1, tokens: { input: 100 * (i + 1), output: 7 }, helpers: 0, compactions: 0, stoppedItself: true } })
+  // The runner seals a task's letters at each end; once every attempt of it ended, they exist.
+  sealLetters(store, 'r1', 't1', () => 0.3)
 }
 
 describe('the blind read', () => {
@@ -64,12 +66,20 @@ describe('the blind read', () => {
     expect(wire).toContain('[attempt]')
   })
 
-  it('keeps one shuffle: B stays B', () => {
+  it('keeps one shuffle: B stays B, and a read never makes or moves it', () => {
     finish(0, 'one')
     finish(1, 'two')
     const first = judge.get('r1', 't1').results.map((r) => r.reply)
+    sealLetters(store, 'r1', 't1', () => 0.99)
     const fresh = new Judge(store, out, () => 1, () => 0.99)
     expect(fresh.get('r1', 't1').results.map((r) => r.reply)).toEqual(first)
+  })
+
+  it('makes no letters on a read: a task whose letters were never sealed is not ready', () => {
+    store.patchAttempt('a0', { state: 'done' })
+    store.patchAttempt('a1', { state: 'done' })
+    expect(() => judge.get('r1', 't1')).toThrow(/not ready/)
+    expect(store.run('r1')!.letters).toBeUndefined()
   })
 })
 

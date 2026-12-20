@@ -400,6 +400,8 @@ export function estimateRun(tasks: readonly TestTask[], lineup: readonly Seat[],
 }
 
 export interface RunProgress {
+  /** Before he revealed every task: each seat's `done` counts its ended attempts, and its time, tokens, failures and room are null. */
+  blind: boolean
   total: number
   done: number
   failed: number
@@ -413,9 +415,10 @@ export interface RunProgress {
     failed: number
     live: number
     waiting: number
-    /** Median worked ms of its finished attempts; null before the first. */
+    /** Median worked ms of its finished attempts; null before the first, and while blind. */
     workedMs: number | null
-    tokens: number
+    /** Null while blind. */
+    tokens: number | null
     /** Room used since the run began, 0..1; null where nothing is reported. */
     roomUsed: number | null
     /** Room the whole run will have used at this rate; null before the first attempt ends or with nothing reported. */
@@ -433,7 +436,7 @@ const median = (values: number[]): number | null => {
 }
 
 /** The estimate restated from what the run's attempts cost so far: a measured rate, never a forecast. */
-export function progressOf(run: Pick<TestRun, 'lineup' | 'settings' | 'roomAtStart'>, attempts: readonly TestAttempt[], room: (seat: Seat) => SeatRoom): RunProgress {
+export function progressOf(run: Pick<TestRun, 'lineup' | 'settings' | 'roomAtStart'>, attempts: readonly TestAttempt[], room: (seat: Seat) => SeatRoom, opts: { blind?: boolean } = {}): RunProgress {
   const seats = new Map<string, TestAttempt[]>()
   for (const a of attempts) seats.set(seatKey(a.seat), [...(seats.get(seatKey(a.seat)) ?? []), a])
   let msLeft = 0
@@ -466,13 +469,16 @@ export function progressOf(run: Pick<TestRun, 'lineup' | 'settings' | 'roomAtSta
     }
   })
   const count = (state: (a: TestAttempt) => boolean): number => attempts.filter(state).length
+  // Blind: a seat says only how far it is, its ended attempts done or not as one count.
+  const shown = opts.blind ? rows.map((r) => ({ ...r, done: r.done + r.failed, failed: 0, workedMs: null, tokens: null, roomUsed: null, roomAtThisRate: null })) : rows
   return {
+    blind: !!opts.blind,
     total: attempts.length,
     done: count((a) => a.state === 'done'),
     failed: count((a) => a.state === 'failed'),
     live: count((a) => ATTEMPT_LIVE.has(a.state)),
     waiting: count((a) => a.state === 'waiting'),
-    seats: rows,
+    seats: shown,
     minutesLeft: known ? Math.round(msLeft / 60_000 / run.settings.atOnce) : null
   }
 }

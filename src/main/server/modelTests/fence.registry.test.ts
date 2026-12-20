@@ -146,6 +146,16 @@ describe('an attempt cannot be mistaken for real work', () => {
     expect(answered).toHaveBeenCalledWith(t.id, 'q1', [[TRIAL_NO_ANSWER]])
   })
 
+  it('its decisions stay in its own transcript and out of his Away review', async () => {
+    const counted: string[] = []
+    ;(registry as unknown as { away: { count(id: string): void } }).away = { count: (id) => counted.push(id) } as never
+    const t = await attempt()
+    const real = await registry.create({ workspaceId: null, provider: 'claude', threadType: 'chat', title: 'real' })
+    registry.awayNotice(t.id, 'decision', 'picked the shorter path')
+    registry.awayNotice(real.id, 'decision', 'picked the longer path')
+    expect(counted).toEqual([real.id])
+  })
+
   it('cannot move to another computer', async () => {
     const t = await attempt()
     emits.get(t.id)!({ type: 'status', status: 'idle' })

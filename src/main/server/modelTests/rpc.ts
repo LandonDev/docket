@@ -22,7 +22,8 @@ export const TESTS_NOT_HIM = 'forbidden: only the owner makes a test task or sta
  */
 export function testsWriteRefusal(principal: Principal, at: { desktop: boolean; peer: boolean }): string | null {
   if (at.peer) return TESTS_NOT_HIM
-  if (principal.kind === 'local') return principal.ownWindow === true && at.desktop ? null : TESTS_NOT_HIM
+  // An isolated copy's owner key (`ownerKey`, branch only-your-window-can-press) presses as its window would: a proof's, never on his data.
+  if (principal.kind === 'local') return (principal.ownWindow === true && at.desktop) || (principal as { ownerKey?: true }).ownerKey === true ? null : TESTS_NOT_HIM
   if (principal.audience !== 'client' || principal.caps.includes('pending') || !allows(principal.caps, 'admin')) return TESTS_NOT_HIM
   return null
 }

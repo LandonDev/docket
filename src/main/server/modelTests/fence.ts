@@ -251,3 +251,16 @@ export function trialHolds(sessionId: string, now: { realQueued: number; free: n
   if (run.yields && now.realQueued > 0) return true
   return !!parentId && now.liveHelpers(attempt) >= run.helpers
 }
+
+/**
+ * The environment a task's setup command runs with: it runs the commit's own code (install scripts), which may come
+ * from material he does not trust. No token of the host's, no SSH agent, git and gh on empty config; transports stay
+ * open (an install fetches), and only the keys his task names come through from the host.
+ */
+export function setupEnv(host: NodeJS.ProcessEnv, keys: readonly string[], empty: { dir: string; file: string }): NodeJS.ProcessEnv {
+  const env = trialEnv(host, empty)
+  for (const key of Object.keys(env)) if (key.startsWith('GIT_CONFIG_KEY_') || key.startsWith('GIT_CONFIG_VALUE_') || key === 'GIT_CONFIG_COUNT') delete env[key]
+  delete env.TEMP_CODE_TRIAL
+  for (const key of keys) if (host[key] !== undefined) env[key] = host[key]
+  return env
+}

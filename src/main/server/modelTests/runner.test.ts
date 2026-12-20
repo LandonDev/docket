@@ -10,6 +10,8 @@ import { configureTrials, loadTrialMarks, markTrial, resetTrialMarks } from './f
 import { findBwrap } from './wall'
 import { resolveBinary } from '../drivers/binaries'
 import { briefOf, Runner, trialWallHost, type RunnerRegistry } from './runner'
+import { scratchRootOf } from './scratch'
+import { claudeProjectSlug } from './wall'
 import { TestStore } from './store'
 
 const fable: Seat = { provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high' }
@@ -83,6 +85,7 @@ let reg: FakeRegistry
 let queue: { realQueued: number; freeSlots: number; memoryLow: boolean }
 let room: (s: Seat) => SeatRoom
 let runner: Runner
+const root_ = (): string => root
 /** The bubblewrap the host would find (PATH, else Codex's own): the check runs inside it. */
 let bwrap: string | null = null
 beforeAll(async () => {
@@ -283,5 +286,40 @@ describe('briefOf', () => {
     const t = store.task('web')!
     expect(briefOf(t, '/x', 'RULES')).toMatch(/^<model-test>[\s\S]*<house-rules>\nRULES\n<\/house-rules>\n\nMake links blue\.$/)
     expect(briefOf({ ...t, houseRules: false }, '/x', 'RULES')).not.toContain('RULES')
+  })
+})
+
+describe('blind before Reveal, and Remove leaves nothing', () => {
+  it('a run read says how far each model is and nothing of its time, tokens or failures until every task is revealed', async () => {
+    const run = runner.start({ taskIds: ['why'], lineup: [fable] })
+    await settle()
+    const a = store.attempts(run.id)[0]!
+    reg.work(a.sessionId!, 'Because.')
+    await settle(300)
+    const blind = runner.answer(run.id)!.progress
+    expect(blind.blind).toBe(true)
+    expect(blind.seats[0]).toMatchObject({ done: 1, failed: 0, workedMs: null, tokens: null, roomUsed: null })
+    store.putRun({ ...store.run(run.id)!, revealed: { why: 1 } })
+    const seen = runner.answer(run.id)!.progress
+    expect(seen.blind).toBe(false)
+    expect(seen.seats[0]!.tokens).toBe(550)
+    // Its letters were sealed when it ended, by the runner, not by a read.
+    expect(Object.values(store.run(run.id)!.letters!.why!)).toEqual([a.id])
+  })
+
+  it('Remove takes the transcripts, the harness home, the shell prefix and the git config copy', async () => {
+    const run = runner.start({ taskIds: ['web'], lineup: [fable] })
+    await settle(300)
+    const a = store.attempts(run.id)[0]!
+    const root = scratchRootOf(join(root_(), 'data'))
+    const config = join(root_(), 'claude-config')
+    const transcripts = join(config, 'projects', claudeProjectSlug(a.scratch!))
+    mkdirSync(transcripts, { recursive: true })
+    mkdirSync(join(root, '.walls'), { recursive: true })
+    writeFileSync(join(root, '.walls', `${a.id}.claude-configs`), config)
+    mkdirSync(join(root, 'homes', a.id), { recursive: true })
+    expect(existsSync(join(root, '.configs', `${a.id}.gitconfig`))).toBe(true)
+    await runner.remove(run.id)
+    for (const path of [transcripts, join(root, 'homes', a.id), join(root, '.configs', `${a.id}.gitconfig`), join(root, '.walls', `${a.id}.claude-configs`)]) expect(existsSync(path), path).toBe(false)
   })
 })

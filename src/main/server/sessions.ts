@@ -11300,7 +11300,8 @@ export class SessionRegistry {
     }
     const lead = AWAY_LEADS[kind]
     this.append(sessionId, { type: 'notice', kind: 'away', message: `${lead}${text}`, away: { kind, text } })
-    this.away?.count(sessionId)
+    // A model-test attempt's decisions stay in its own transcript: never in his Away review (modelTests/fence.ts).
+    if (!isTrial(sessionId)) this.away?.count(sessionId)
     return true
   }
 

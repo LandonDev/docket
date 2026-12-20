@@ -22,8 +22,9 @@ import {
 } from '@shared/modelTests'
 import type { RunAnswer, RunHold } from '@shared/contract-modelTests'
 import { capture } from './capture'
-import { isTrial, trialEnv, trialProviderRefusal, trialWall, wallRefusal, type WallHost } from './fence'
-import { checkWall } from './wall'
+import { isTrial, setupEnv, trialEnv, trialProviderRefusal, trialWall, wallRefusal, type WallHost } from './fence'
+import { checkWall, dropAttemptTraces } from './wall'
+import { sealLetters } from './judge'
 import { dropScratch, emptyConfigOf, makeScratch, runSetup, scratchRootOf } from './scratch'
 import type { TestStore } from './store'
 
@@ -59,7 +60,7 @@ export interface RunnerDeps {
   room(seat: Seat): SeatRoom
   /** The house rules of the workspace a task names (its project's preamble), or null. */
   houseRules(workspace: string | null): string | null
-  /** The host's own environment for a task's setup command (the repo at his commit, before any model touched it). */
+  /** The host's environment, from which a setup takes only what its task names (fence.ts `setupEnv`) and capture none. */
   hostEnv(): Promise<NodeJS.ProcessEnv>
   getSetting(key: string): string | null
   push(runId: string): void
@@ -183,7 +184,10 @@ export class Runner {
         waiting: mine.filter((a) => a.state === 'waiting').length
       }
     })
-    return { run: shown, progress: progressOf(run, attempts, (s) => this.deps.room(s)), tasks, hold: run.state === 'running' ? this.holdOf(run, attempts) : null }
+    // Until he revealed every task, a seat's row says how far it is and nothing of its time, tokens or failures, which
+    // could pair with a letter's size or its unfinished mark (plan call 2).
+    const blind = run.taskIds.some((t) => !run.revealed?.[t])
+    return { run: shown, progress: progressOf(run, attempts, (s) => this.deps.room(s), { blind }), tasks, hold: run.state === 'running' ? this.holdOf(run, attempts) : null }
   }
 
   private holdOf(run: TestRun, attempts: TestAttempt[]): RunHold | null {
@@ -269,6 +273,7 @@ export class Runner {
   private finishRun(run: TestRun, attempts: TestAttempt[]): void {
     for (const a of attempts) if (a.state === 'waiting') this.deps.store.patchAttempt(a.id, { state: 'skipped', endedAt: this.now() })
     this.deps.store.putRun({ ...run, state: 'done', endedAt: this.now() })
+    this.seal(run.id)
     this.deps.push(run.id)
   }
 
@@ -291,10 +296,17 @@ export class Runner {
     return join(this.deps.dataDir, 'trials', runId, attemptId)
   }
 
+  /** Each task whose attempts all ended gets its letters now, once (judge.ts `sealLetters`). */
+  private seal(runId: string): void {
+    const run = this.deps.store.run(runId)
+    for (const taskId of run?.taskIds ?? []) sealLetters(this.deps.store, runId, taskId)
+  }
+
   private fail(attempt: TestAttempt, error: string): void {
     this.deps.log?.(`[tests] ${attempt.id} failed: ${error}`)
     if (attempt.scratch) dropScratch(attempt.scratch)
     this.deps.store.patchAttempt(attempt.id, { state: 'failed', error, endedAt: this.now(), scratch: null })
+    this.seal(attempt.runId)
     this.deps.push(attempt.runId)
     this.tick()
   }
@@ -309,7 +321,7 @@ export class Runner {
       if (task.start.kind === 'repo') {
         base = await makeScratch(task.start.repo, task.start.commit, dir, this.keptConfigOf(attempt.id))
         if (task.setup) {
-          const setup = await runSetup(dir, task.setup, await this.deps.hostEnv())
+          const setup = await runSetup(dir, task.setup, setupEnv(await this.deps.hostEnv(), task.setupKeys ?? [], emptyConfigOf(scratchRootOf(this.deps.dataDir))))
           if (setup.exit !== 0) throw new Error(`its setup command ended ${setup.exit ?? 'cut'}: ${setup.tail.split('\n').filter(Boolean).pop() ?? ''}`)
         }
       } else {
@@ -452,6 +464,7 @@ export class Runner {
       const failed = meta?.status === 'error'
       this.deps.store.patchAttempt(attempt.id, { state: failed ? 'failed' : 'done', result, endedAt, scratch: null, ...(failed ? { error: 'its thread ended on an error' } : {}) })
       await this.deps.registry.setArchived(attempt.sessionId, true).catch(() => {})
+      this.seal(attempt.runId)
       this.deps.push(attempt.runId)
     } catch (err) {
       this.fail(attempt, `capture failed: ${err instanceof Error ? err.message : String(err)}`)
@@ -496,6 +509,7 @@ export class Runner {
     )
     // Captured ones read `stopped`: he stopped them.
     for (const a of this.deps.store.attempts(runId)) if (a.state === 'done' && a.result && !a.result.stoppedItself) this.deps.store.patchAttempt(a.id, { state: 'stopped' })
+    this.seal(runId)
     this.deps.push(runId)
   }
 
@@ -505,6 +519,7 @@ export class Runner {
     const key = seatKey(seat)
     if (!run.skipped.includes(key)) this.deps.store.putRun({ ...run, skipped: [...run.skipped, key] })
     for (const a of this.deps.store.attempts(runId)) if (a.state === 'waiting' && seatKey(a.seat) === key) this.deps.store.patchAttempt(a.id, { state: 'skipped', endedAt: this.now() })
+    this.seal(runId)
     this.deps.push(runId)
     this.tick()
   }
@@ -517,6 +532,8 @@ export class Runner {
       if (a.sessionId) await this.deps.registry.delete(a.sessionId).catch(() => {})
     }
     rmSync(join(this.deps.dataDir, 'trials', runId), { recursive: true, force: true })
+    const root = scratchRootOf(this.deps.dataDir)
+    for (const a of this.deps.store.attempts(runId)) dropAttemptTraces(root, a.id, this.scratchOf(a.id))
     this.deps.store.removeRun(runId)
     this.deps.push(runId)
   }

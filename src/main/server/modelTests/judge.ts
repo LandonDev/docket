@@ -17,6 +17,18 @@ export function catalogNames(): string[] {
   return Object.values(CATALOG).flatMap((p) => [p.label, ...p.models.flatMap((m) => [m.id, m.label])])
 }
 
+/**
+ * A task's letters, made once when its last attempt ended (the runner calls it at each end) and kept on the run, so
+ * B stays B. Nothing when some attempt of the task has not ended, or the letters exist already.
+ */
+export function sealLetters(store: TestStore, runId: string, taskId: string, random: () => number = Math.random): void {
+  const run = store.run(runId)
+  if (!run || run.letters?.[taskId]) return
+  const attempts = store.attempts(runId).filter((a) => a.taskId === taskId)
+  if (!attempts.length || attempts.some((a) => a.state === 'waiting' || a.state === 'setup' || a.state === 'running' || a.state === 'capturing')) return
+  store.putRun({ ...run, letters: { ...run.letters, [taskId]: lettersFor(attempts.filter(judgeable).map((a) => a.id), random) } })
+}
+
 /** The attempts a task's letters stand for: ended, with something captured. */
 const judgeable = (a: TestAttempt): boolean => (a.state === 'done' || a.state === 'stopped' || a.state === 'failed') && !!a.result
 
@@ -28,15 +40,9 @@ export class Judge {
     private readonly random: () => number = Math.random
   ) {}
 
-  /** The task's letters, made once all its attempts ended; null before. */
+  /** The task's letters, sealed by the runner once its attempts ended (`sealLetters`); null before. A read never makes them. */
   lettersOf(run: TestRun, taskId: string): Record<string, string> | null {
-    const kept = run.letters?.[taskId]
-    if (kept) return kept
-    const attempts = this.store.attempts(run.id).filter((a) => a.taskId === taskId)
-    if (!attempts.length || attempts.some((a) => a.state === 'waiting' || a.state === 'setup' || a.state === 'running' || a.state === 'capturing')) return null
-    const letters = lettersFor(attempts.filter(judgeable).map((a) => a.id), this.random)
-    this.store.putRun({ ...run, letters: { ...run.letters, [taskId]: letters } })
-    return letters
+    return run.letters?.[taskId] ?? null
   }
 
   private runOf(runId: string): TestRun {

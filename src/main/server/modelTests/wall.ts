@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { trialAttemptOf, trialNetwork, trialWall } from './fence'
@@ -190,6 +190,8 @@ export function trialLaunch(o: { sessionId: string; cwd: string; harness: 'claud
   if (!host?.bwrap || !attempt) throw new Error('refused: a model-test attempt runs only inside a sandbox, and this computer has none (no bubblewrap).')
   const network = trialNetwork(o.sessionId)
   const prefix = o.harness === 'claude' ? writeShellPrefix(join(host.trialsRoot, '.walls'), attempt, host.bwrap, o.cwd, network) : null
+  // Where its transcript goes, kept beside the walls so Remove takes it (`dropAttemptTraces`).
+  if (o.harness === 'claude' && o.config) noteConfig(host.trialsRoot, attempt, o.config)
   const outer = outerWallArgs({
     own: o.cwd,
     config: o.config,
@@ -225,4 +227,31 @@ export function checkWall(p: Omit<WallPlace, 'config' | 'env'> & { bwrap: string
   for (const alt of alternatesOf(p.own)) if (exists(alt)) args.push('--ro-bind', alt, alt)
   args.push('--chdir', p.own, '--')
   return args
+}
+
+const configsFile = (root: string, attemptId: string): string => join(root, '.walls', `${attemptId.replace(/[^A-Za-z0-9_-]/g, '')}.claude-configs`)
+
+function noteConfig(root: string, attemptId: string, config: string): void {
+  const file = configsFile(root, attemptId)
+  mkdirSync(dirname(file), { recursive: true })
+  const known = new Set(readLines(file))
+  if (!known.has(config)) writeFileSync(file, [...known, config].join('\n'))
+}
+
+const readLines = (file: string): string[] => {
+  try {
+    return readFileSync(file, 'utf8').split('\n').filter(Boolean)
+  } catch {
+    return []
+  }
+}
+
+/** Claude Code's folder for a working directory's transcripts: the path with every character but a letter or digit made a dash. */
+export const claudeProjectSlug = (cwd: string): string => cwd.replace(/[^A-Za-z0-9]/g, '-')
+
+/** What an attempt left beside its results: its transcripts in each Claude config it ran under, its Codex home, its shell prefix and git config copy. */
+export function dropAttemptTraces(root: string, attemptId: string, cwd: string): void {
+  const id = attemptId.replace(/[^A-Za-z0-9_-]/g, '')
+  for (const config of readLines(configsFile(root, attemptId))) rmSync(join(config, 'projects', claudeProjectSlug(cwd)), { recursive: true, force: true })
+  for (const path of [join(root, 'homes', id), join(root, '.walls', `${id}.sh`), configsFile(root, attemptId), join(root, '.configs', `${id}.gitconfig`)]) rmSync(path, { recursive: true, force: true })
 }

@@ -1,7 +1,7 @@
 import { homedir, hostname, loadavg } from 'node:os'
 import { ReceivedCopies, copyHeldHere, readPiece } from './copyThere'
 import { TestStore } from './modelTests/store'
-import { configureTrials, loadTrialMarks } from './modelTests/fence'
+import { configureTrials, isTrial, loadTrialMarks } from './modelTests/fence'
 import { Runner, trialWallHost, type RunnerRegistry } from './modelTests/runner'
 import { findBwrap } from './modelTests/wall'
 import { handleTests, type TestsRpcDeps } from './modelTests/rpc'
@@ -3919,7 +3919,8 @@ export async function startServer(
     onLocal: (listener) => {
       const offs = [
         registry.onMeta((session) => listener({ push: 'session', session })),
-        registry.notes.onChange((sessionId, doc) => listener({ push: 'notes', sessionId, doc })),
+        // A model-test attempt's notes reach no peer or window (modelTests/fence.ts).
+        registry.notes.onChange((sessionId, doc) => { if (!isTrial(sessionId)) listener({ push: 'notes', sessionId, doc }) }),
         batchRuns.onChange((state) => listener({ push: 'batch', state })),
         etas.onFinish((masterId, eta) => listener({ push: 'master-eta', masterId, eta })),
         registry.onRemoved((sessionIds) => listener({ push: 'session-removed', sessionIds })),
@@ -4922,7 +4923,9 @@ export async function startServer(
       emitPush({ push: 'session', session })
     })
     // A thread's notes changed: every client follows (the panel, the rows).
-    const offNotes = registry.notes.onChange((sessionId, doc) => emitPush({ push: 'notes', sessionId, doc }))
+    const offNotes = registry.notes.onChange((sessionId, doc) => {
+      if (!isTrial(sessionId)) emitPush({ push: 'notes', sessionId, doc })
+    })
     // Copies held for his press (lane N6): this computer's own windows alone.
     const offCopies = principal.kind === 'local' ? receivedCopies.onChange((held) => emitPush({ push: 'copies-held', held })) : () => undefined
     // A prototype's looks changed (a look pinned, his pick): every client follows, as with the notes.
