@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import type { MadeListParams, MadeRow, MadeScope, ResourceAction, ResourceCall, ResourceView } from '@shared/contract-resources-made'
 import type { SessionMeta } from '@shared/events'
@@ -16,7 +17,10 @@ import { previewWords, readBytes } from './file'
 import { archiveJob } from './archiveJobs'
 import { dropRunPage, runPage } from './runPage'
 import { textThumbs } from './thumbs'
-import { PLACE_FILES_MAX, PLACE_WORDS_BYTES, wordsHold } from './words'
+import { PLACE_BYTES_MAX, PLACE_FILES_MAX, PLACE_WORDS_BYTES, termsHold, termsOf, wordsOf } from './words'
+
+/** The words of a plan or report kept in place, by its path, as of its size and time. */
+const placeWords = new Map<string, { size: number; mtimeMs: number; words: string[] }>()
 
 export type HostInputs = ToolInputs & { today(scope: MadeScope): Promise<MadeRow[]>; work(): Promise<WorkCtx> }
 export class ResourceHost extends FilingHost {
@@ -94,12 +98,29 @@ export class ResourceHost extends FilingHost {
     })
     return page
   }
-  /** Which rows' own words hold the text: a filed one's from its words, a plan or report kept in place read here, its start alone. */
+  /** Which rows' own words hold the text: a filed one's from its words, a plan or report kept in place from its start,
+   *  read once per change (`placeWords`) and at most `PLACE_BYTES_MAX` fresh a call. */
   private async inside(rows: readonly MadeRow[], text: string) {
     const found = new Set(this.store.find(text).keys())
+    const terms = termsOf(text)
     const places = rows.flatMap((m) => (m.open.at === 'markdown' && !found.has(m.id) ? [{ id: m.id, path: m.open.path }] : [])).slice(0, PLACE_FILES_MAX)
-    for (const hit of await mapLimit(places, 8, async (m) => wordsHold(text, await head(m.path, PLACE_WORDS_BYTES).catch(() => '')) && m.id))
-      if (hit) found.add(hit)
+    let budget = PLACE_BYTES_MAX
+    const hits = await mapLimit(places, 8, async (m) => {
+      const info = await stat(m.path).catch(() => null)
+      if (!info?.isFile()) return null
+      let kept = placeWords.get(m.path)
+      if (kept?.size !== info.size || kept.mtimeMs !== info.mtimeMs) {
+        const bytes = Math.min(info.size, PLACE_WORDS_BYTES)
+        if (bytes > budget) return null
+        budget -= bytes
+        kept = { size: info.size, mtimeMs: info.mtimeMs, words: wordsOf(await head(m.path, bytes).catch(() => '')) }
+        placeWords.delete(m.path)
+        placeWords.set(m.path, kept)
+        if (placeWords.size > PLACE_FILES_MAX * 2) placeWords.delete(placeWords.keys().next().value!)
+      }
+      return termsHold(terms, kept.words) ? m.id : null
+    })
+    for (const hit of hits) if (hit) found.add(hit)
     return (m: MadeRow) => found.has(m.id)
   }
   private async open(r: RecordOf): Promise<ResourceView> {

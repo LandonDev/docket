@@ -12,10 +12,29 @@ export function ftsQuery(text: string) {
     .map((t) => `"${t}"*`)
     .join(' ')
 }
+/** And this many bytes in all a search, read fresh: a file unchanged since its last read is not read again (host.ts `placeWords`). */
+export const PLACE_BYTES_MAX = 16 * 1024 * 1024
+/** A text's words, sorted, for `termsHold`. */
+export function wordsOf(words: string): string[] {
+  return [...new Set(words.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].sort()
+}
+/** Whether every term starts some word of `sorted` (from `wordsOf`): a binary search for each. */
+export function termsHold(terms: readonly string[], sorted: readonly string[]) {
+  return (
+    terms.length > 0 &&
+    terms.every((t) => {
+      let lo = 0
+      let hi = sorted.length
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1
+        if (sorted[mid]! < t) lo = mid + 1
+        else hi = mid
+      }
+      return lo < sorted.length && sorted[lo]!.startsWith(t)
+    })
+  )
+}
 /** The same test over words read in place (a plan or a report kept on this host). */
 export function wordsHold(text: string, words: string) {
-  const terms = termsOf(text)
-  if (!terms.length) return false
-  const found = new Set(words.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
-  return terms.every((t) => found.has(t) || [...found].some((w) => w.startsWith(t)))
+  return termsHold(termsOf(text), wordsOf(words))
 }

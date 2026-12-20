@@ -930,6 +930,9 @@ export function leadToMatch(text: string, query: string): string {
 function rowCopy(hit: Result, query: string, workspaceNameAt: (path: string) => string | null): RowCopy {
   if (hit.kind === "work") {
     const Icon = hit.hit.kind === "mail" ? Mail : hit.hit.kind === "task" ? CircleCheck : hit.hit.kind === "project" ? Folder : hit.hit.kind === "made" ? FolderLibrary : File;
+    // A resource found by a word inside it shows those words, as a thread's message does, and its title beside them.
+    const inside = hit.hit.kind === "made" && hit.hit.snippet && !matchRanges(hit.hit.title, { query }).length ? plainSnippet(hit.hit.snippet) : "";
+    if (inside) return { icon: <Icon className="size-3.5" />, title: <MatchText text={leadToMatch(inside, query)} query={query} />, meta: hit.hit.title, mono: false, snippet: true };
     return { icon: <Icon className="size-3.5" />, title: <MatchText text={hit.hit.title} query={query} />, meta: hit.workspace.name, mono: false };
   }
   if (hit.kind === "conversation") {
