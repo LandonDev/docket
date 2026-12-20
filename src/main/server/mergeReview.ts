@@ -2524,7 +2524,9 @@ ${bundle.diff}
     const steps: RunStep[] = guarded ? [step, 'guards'] : [step]
     const began = this.now()
     const [results, dropped] = await Promise.all([
-      Promise.all(steps.map((s) => this.runGate({ cwd, step: s, branch: run.branch, since: s === 'gate' ? run.base : undefined, signal }))),
+      // The landing's own steps: a green typecheck in this checkout of the commit about to land leaves its typecheck
+      // seed for new worktrees (gateRun.ts `seed`); the guards run no typecheck.
+      Promise.all(steps.map((s) => this.runGate({ cwd, step: s, branch: run.branch, since: s === 'gate' ? run.base : undefined, ...(s === 'guards' ? {} : { seed: true }), signal }))),
       // A branch whose commit has no guards where its target does took them out itself: said, never silent.
       step === 'typecheck' && !guarded && run.base ? this.git.guardsAt(run.cwd, run.base).catch(() => false) : Promise.resolve(false)
     ])

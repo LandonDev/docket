@@ -55,8 +55,11 @@ describe('gateRun', () => {
     expect(env.GIT_DIR).toBeUndefined()
     expect(env.GIT_INDEX_FILE).toBeUndefined()
     expect(env.KEEP).toBe('1')
-    // A green typecheck in the app's own checkout of a commit about to land leaves the seed new worktrees start from.
-    expect(env[TSC_SEED_ENV]).toBe('1')
+    // Only the landing's own step says its checkout leaves the typecheck seed new worktrees start from; a word
+    // inherited from outside is dropped.
+    expect(env[TSC_SEED_ENV]).toBeUndefined()
+    expect(gateEnv({ HOME: home, PATH: '/usr/bin' }, true)[TSC_SEED_ENV]).toBe('1')
+    expect(gateEnv({ HOME: home, PATH: '/usr/bin', [TSC_SEED_ENV]: '1' })[TSC_SEED_ENV]).toBeUndefined()
     expect(TSC_SEED_ENV).toBe(SEED_WORD)
     // Already on the PATH: left where it is.
     const already = ['/usr/bin', nodeDir, bin].filter(Boolean).join(':')

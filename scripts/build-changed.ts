@@ -38,6 +38,7 @@ import {
   partManifest,
   readRecord,
   readsOffLock,
+  slashed,
   readSources,
   recordFileOf,
   restampBundleMap,
@@ -89,30 +90,60 @@ export function whyBuilt(part: BuildPart, before: Record<string, string> | null,
 
 const git = (args: string[]): string => execFileSync('git', args, { encoding: 'utf8' }).trim()
 
+/** How long a lock may read empty before it counts as left by a run killed between making it and writing it. */
+export const EMPTY_LOCK_MS = 5_000
+
+/**
+ * A process's start, as the system keeps it: with its pid it names one run,
+ * so a pid used again after a crash or a reboot is not taken for the holder.
+ * Linux reads /proc; elsewhere `ps`. Null when it cannot be told.
+ */
+export function processStart(pid: number): string | null {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    // The command name may hold spaces: fields count from after its closing parenthesis; starttime is field 22.
+    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? null
+  } catch {
+    /* no /proc */
+  }
+  try {
+    return execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Takes the folder's build lock: made with O_EXCL, so of two runs started
- * together one gets it. A lock whose holder is dead is taken over. Null when
- * taken; the holder's pid when another run holds it.
+ * together one gets it. It holds the run's pid and start. A lock is taken
+ * over when its holder is dead, when its pid now names another process (a
+ * start that differs), or when it has read empty for EMPTY_LOCK_MS (a run
+ * killed between making it and writing it). Null when taken; the holder's
+ * pid when another run holds it, -1 when the holder cannot be told yet.
  */
-export function takeLock(lock: string, alive: (pid: number) => boolean = pidAlive): number | null {
+export function takeLock(lock: string, alive: (pid: number) => boolean = pidAlive, startOf: (pid: number) => string | null = processStart, now: () => number = Date.now): number | null {
   for (let tries = 0; tries < 2; tries++) {
     try {
       const fd = openSync(lock, 'wx')
-      writeSync(fd, String(process.pid))
+      writeSync(fd, `${process.pid} ${startOf(process.pid) ?? ''}`.trim())
       closeSync(fd)
       return null
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
     }
-    let holder = NaN
+    let text: string
+    let age: number
     try {
-      holder = Number(readFileSync(lock, 'utf8'))
+      text = readFileSync(lock, 'utf8').trim()
+      age = now() - statSync(lock).mtimeMs
     } catch {
-      /* removed this moment: try again */
+      continue // removed this moment: try again
     }
-    // A lock a run is still writing reads empty: it is held.
-    if (!holder) return -1
-    if (alive(holder)) return holder
+    const [pidText, ...start] = text.split(' ')
+    const holder = Number(pidText)
+    if (!holder) {
+      if (age < EMPTY_LOCK_MS) return -1 // a run is still writing it
+    } else if (alive(holder) && (!start.length || startOf(holder) === start.join(' '))) return holder
     rmSync(lock, { force: true })
   }
   return -1
@@ -121,7 +152,7 @@ export function takeLock(lock: string, alive: (pid: number) => boolean = pidAliv
 /** The package files of `ids` written since `since` (ms): edited while the build read them. */
 export function packagesTouchedSince(ids: readonly string[], since: number): string[] {
   return ids.filter((id) => {
-    if (!isAbsolute(id) || !id.includes('/node_modules/')) return false
+    if (!isAbsolute(id) || !slashed(id).includes('/node_modules/')) return false
     try {
       return statSync(id.replace(/[?#].*$/, '')).mtimeMs > since
     } catch {
@@ -193,7 +224,7 @@ if (import.meta.main) {
   mkdirSync(dirname(lock), { recursive: true })
   const holder = takeLock(lock)
   if (holder !== null) {
-    console.error(`build:changed: a build is already writing this folder's out/ (pid ${holder}). Wait for it, or build in another worktree.`)
+    console.error(`build:changed: a build is already writing this folder's out/ (${holder > 0 ? `pid ${holder}` : 'its lock is being written'}). Wait for it, or build in another worktree; if no build:changed runs here, remove ${lock}.`)
     process.exit(75)
   }
   const unlock = (): void => rmSync(lock, { force: true })
