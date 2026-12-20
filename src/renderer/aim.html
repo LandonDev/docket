@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Capture's marks sheet (src/main/aim/panel.ts): its own entry, so
+         nothing of it is in the main window's first paint and the classic
+         app loads none of it. It talks to this computer's own server, and
+         at Send to the one computer the target thread is on. boot.js sets
+         the theme before the first paint (the address carries scheme). -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss: http://localhost:5173 ws://localhost:5173; object-src 'none'; base-uri 'self'; frame-src 'none'"
+    />
+    <title>Capture</title>
+    <script src="./boot.js"></script>
+  </head>
+  <body class="bg-popover">
+    <div id="root"></div>
+    <script type="module" src="/src/oneDocket/features/capture/page.tsx"></script>
+  </body>
+</html>

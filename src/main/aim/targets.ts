@@ -33,6 +33,8 @@ export function threadsOf(mirror: LaunchMirrorSnapshot): AimThread[] {
         environmentId: host.environmentId,
         sessionId: s.id,
         title,
+        type: text(s['threadType']),
+        status: text(s['status']),
         workspaceId: text(s['workspaceId']),
         projectId: text(s['projectId']),
         master: s['isMaster'] === true,
@@ -67,6 +69,8 @@ export interface TargetList {
   threads: AimThread[]
   /** each computer's name by its id */
   computers: Record<string, string>
+  /** the saved computers as a socket is opened to one: the sheet opens the target's alone, at Send */
+  environments: LaunchMirrorSnapshot['environments']
 }
 
 export function targetList(opts: {
@@ -92,7 +96,7 @@ export function targetList(opts: {
   })
   const computers: Record<string, string> = { local: opts.thisComputer }
   for (const env of opts.mirror.environments) computers[env.id] = env.name
-  return { targets, threads, computers }
+  return { targets, threads, computers, environments: opts.mirror.environments }
 }
 
 /** His picks by source, newest kept: at most this many. */

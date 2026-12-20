@@ -20,8 +20,8 @@ import type { SheetState } from './session'
 
 /** index.css's `--popover` per theme, the fill quick add's window wears (capture.test.ts holds it to the token). */
 export const AIM_BACKING = CAPTURE_BACKING
-/** One mark row over the foot, before the page says how tall it is. */
-export const SHEET_MIN_HEIGHT = 96
+/** One mark row (64px) over the 48px foot, before the page says how tall it is. */
+export const SHEET_MIN_HEIGHT = 112
 export const SHEET_MAX_HEIGHT = 520
 /** The window is made this long after launch, clear of the launch's own windows painting. */
 export const PREWARM_MS = 6_000

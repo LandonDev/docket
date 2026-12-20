@@ -158,7 +158,7 @@ export const MarkSchema = z.object({
 export type Mark = z.infer<typeof MarkSchema>
 
 export const AimTargetSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('thread'), environmentId: z.string(), sessionId: z.string(), title: z.string() }),
+  z.object({ kind: z.literal('thread'), environmentId: z.string(), sessionId: z.string(), title: z.string(), /** its thread type, for its glyph */ type: z.string().nullish(), /** what it was doing when listed, for how the message goes in */ status: z.string().nullish() }),
   z.object({ kind: z.literal('new-thread'), environmentId: z.string(), workspaceId: z.string(), workspace: z.string(), projectId: z.string() }),
   z.object({ kind: z.literal('new-chat') })
 ])
