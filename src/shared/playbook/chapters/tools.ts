@@ -23,6 +23,7 @@ End
 - batch_gate: the gate and release now, told by <batch-report>. In place of: bun run gate in your shell.
 - deploy_watch: how a box deploy ends. In place of: polling host.deployStatus.
 - merge_branch: land your own branch, for a small fix while no thread is live.
+- review_request: the host's reviewers on a branch, yours or a batch thread's (thread); review_read: one finding in full.
 - archive_threads: done, all, or by id. With then: archive-children the end does it.
 
 Computers
@@ -38,7 +39,7 @@ Tell him
 Also
 - playbook: these chapters.
 - app_linked_workspaces, links_propose: the repos a job is linked to; suggest a link for him to make.
-- plan_complete, cite_source, pin_look, build_look, report_findings: a planner's, a researcher's, a prototype's, a reviewer's; not yours.
+- plan_complete, cite_source, pin_look, build_look, report_findings, report_review: a planner's, a researcher's, a prototype's, a reviewer's; not yours.
 - skill_list, skill_write, skill_remove: his skills.
 - addon_list, addon_find, addon_call, addon_add, addon_remove, addon_sign_in, addon_key, addon_edit, addon_recipe: his add-ons, found by tool search.
 `
