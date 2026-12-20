@@ -47,13 +47,18 @@ it('matches both the ledger key and the master’s own page, and counts each thr
     ['second', 'first']
   ])
     ledger.hisChange({ sessionId: 'one', kind: 'model', before, after, at: now })
-  const rows = await evidenceFor(db, 'local', 'job:one', now)
+  const rows = await evidenceFor(db, 'local', 'job:one', now, true)
   expect(rows).toMatchObject([
-    { id: 'a', changes: [{ before: 'second', after: 'first' }], steps: ['as-they-finish', 'a shell step'], claude: { count: 1, high1m: 1 } }
+    {
+      id: 'a',
+      changes: [{ before: 'second', after: 'first' }],
+      steps: ['as-they-finish', 'a shell step'],
+      claude: [{ at: now, high1m: 1 }]
+    }
   ])
-  expect(await evidenceFor(db, 'old', 'job:one', now)).toEqual([])
-  expect(await evidenceFor(db, 'local', 'job:two', now)).toEqual([])
-  expect(await evidenceFor(db, 'local', 'job:one', now + 61 * DAY)).toEqual([])
+  expect(await evidenceFor(db, 'old', 'job:one', now, true)).toEqual([])
+  expect(await evidenceFor(db, 'local', 'job:two', now, true)).toEqual([])
+  expect(await evidenceFor(db, 'local', 'job:one', now + 61 * DAY, true)).toEqual([])
 })
 
 it.each([true, false])('reads only his own stamped messages once across the hot and cold files (indexed %s)', async (indexed) => {
@@ -86,6 +91,8 @@ it.each([true, false])('reads only his own stamped messages once across the hot 
       if (indexed) db.prepare(`INSERT INTO ${file}.events_fts (rowid,text) VALUES ((7 << 32) | ?,?)`).run(seq, String(seq))
     }
   }
-  const [a] = await evidenceFor(db, 'local', 'job:one', now)
+  const [a] = await evidenceFor(db, 'local', 'job:one', now, true)
   expect(a.messages.map((m) => m.text).sort()).toEqual(['0', '1'])
+  const [box] = await evidenceFor(db, 'local', 'job:one', now, false)
+  expect(box.messages.map((m) => m.text)).toEqual(['1'])
 })

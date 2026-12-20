@@ -118,10 +118,16 @@ The host checks both the ledger key and the master's workspace. Two repos can sh
 `src/main/server/playbook/{evidence,suggest}.ts`.
 
 - An exact sentence of 20 to 180 characters counts once per message. It needs three messages in at least two
-  batches. Only owner stamps count. The reader skips questions, forwards, orders and likely secrets. It uses
+  batches, including a match in one of the newest three. The host reads newest first. An explicit withdrawal
+  cuts off older messages. A different statement using the same subject word ends the run of exact matches.
+  This can miss paraphrases or skip a valid rule that shares words with another. No model reads the messages.
+  The reader skips questions, forwards, orders and likely secrets. It uses
   up to 256 short messages per master from the newest 1,024 indexed turns per event file, or 256 recent
   events while the index fills. It skips messages over 2,000 characters and event rows over 16,384 characters.
-- Standing lines, recipes, bars and steps count masters created in the window. A standing line needs three masters. The app uses fixed words for known rules and otherwise shows a line
+- On a headless host, only messages with a paired key's owner stamp count. A bare local socket could write
+  older rows with an owner stamp on desktops too. The stamp alone never authorizes a press.
+- Standing lines, recipes, bars and steps count masters created in the window. The newest three masters must
+  all carry the standing line. The app uses fixed words for known rules and otherwise shows a line
   only if the owner also wrote it. It never quotes a shell command, a title or a master's own notes.
 - The last three masters must agree on a recipe row, review bar or list of planned steps. A missing row breaks
   the run. A recipe or review setting on either page takes precedence.
@@ -134,12 +140,15 @@ The host checks both the ledger key and the master's workspace. Two repos can sh
 and appends one line through the page store. The default reach is `master`. A line shares the same 2,048 and
 1,024 byte caps as any other line. A press never changes a recipe, review bar or limit. To leave a suggestion
 for later, do nothing. `playbook.suggestions.dismiss` takes both ids and changes no page. Both calls return
-the page and remaining suggestions. A stale id requires a fresh read.
+the page and remaining suggestions. The id covers the workspace, source and line. A count change leaves the id
+alone. If the line no longer qualifies, the host refuses the press and asks for a fresh read.
 
 All three calls require `admin` and the page's press check. A registered link from an own computer can relay
 the checked call. RulesSync maps a linked workspace by `linkId` and routes the calls to the page's home.
 The home keeps the latest decision per workspace and text hash in `playbook_suggestions`. A page save cannot
-replace a decision. Only later matching evidence can reopen it. A matching line on either page hides it.
+replace a decision. After a decision, only newer matches count. The proposal must meet its full threshold
+again. For effort, both the match count and the total start over. For the last three masters, all three must
+have started after the decision. A matching line on either page hides it.
 The host drops marks older than the window on the next decision. A host without the feature gets no new calls.
 A disconnected home refuses a press. The phone contract stays the same.
 

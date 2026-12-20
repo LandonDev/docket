@@ -104,8 +104,8 @@ for (const [index, { ws, jobs }] of busiest.entries()) {
   const start = performance.now()
   const { suggestions } = await service.handle(
     { id: 'proof', method: 'playbook.suggestions.list', params: { workspaceId: ws } },
-    { kind: 'local', ownWindow: true },
-    { desktop: true, peer: false },
+    { kind: 'remote', keyId: 'proof', name: 'proof', audience: 'client', caps: ['admin'] },
+    { desktop: false, peer: false },
     { forwardSuggestion: async () => null }
   )
   console.log('Workspace', index + 1, 'jobs', jobs, 'read ms', Math.round(performance.now() - start))

@@ -1,6 +1,6 @@
 import type { LineReach, PlaybookPage } from './page'
 
-/** A preview, never a rule. The host rechecks the id, including its evidence, at the press. */
+/** A preview, never a rule. Its id covers the workspace, source and text. A press checks the evidence again. */
 export interface PlaybookSuggestion {
   id: string
   source: 'standing' | 'sentence' | 'recipe' | 'review' | 'change' | 'ending' | 'effort'
