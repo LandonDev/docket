@@ -1,8 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { useSessionMetas } from "../../../lib/tcserver/store";
 import { masterAsks } from "./houses";
-import { heldPorts } from "./place";
-import { Resources } from "./Resources";
+import { heldPorts, subscribeHeld } from "./place";
+import { Resources, ResourcesBones } from "./Resources";
 
 /**
  * A master's Resources: the third face of its page (Work log, Answers, Resources), bound in by
@@ -15,7 +15,8 @@ export default function ResourcesFace({ masterId, environmentId }: { masterId: s
   const hostKey = [...new Set(hosts)].sort().join(",");
   // `hostKey` stands for `metas` here: a new thread on a known computer asks no computer again.
   const asks = useMemo(() => masterAsks(masterId, environmentId, hostKey ? hostKey.split(",").map((env) => ({ masterId, environmentId: env })) : []), [masterId, environmentId, hostKey]);
-  const ports = heldPorts();
-  if (!ports) return null;
+  // The Resources slot holds the frame's ports; until it does (at launch, or while Overview takes the slot away) the face waits in bones.
+  const ports = useSyncExternalStore(subscribeHeld, heldPorts);
+  if (!ports) return <ResourcesBones />;
   return <Resources ports={ports} asks={asks} viewKey={`master:${masterId}`} />;
 }

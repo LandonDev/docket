@@ -111,6 +111,8 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
   opens the answer and its day and brings it to the top; the row she is reading for wears the working mark.
 - At the head: **Start over** while she is not answering; under it **Earlier answers** while the host says older
   ones exist (`sister.get` with `before`, the page put in front, his place kept).
+- Her face, her tab's mark and the fold's dot each read her through `useSister` (client.ts). Her last whole view is
+  reused for five seconds, so a fold asks no `sister.get` again; an exchange pushed, or any call of hers, drops it.
 - **The form that fits** (answer.ts, page.ts): words and markdown tables as markdown; a page as a ```page fence of
   JSON in the house kit's part shapes (text, heading, table, facts, scores, bars, timeline), checked field by field and
   drawn by the window from plain parts in the app's type (SisterPage.tsx): words and numbers only, never markup or

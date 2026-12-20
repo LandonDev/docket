@@ -1,6 +1,8 @@
 import type { SisterExchange } from "@shared/contract-sister";
 import { UnreadMark } from "../../../components/ui/status";
 import { useSplit } from "../../../surfaces/threads/SplitShell";
+import type { FramePorts } from "../../ports";
+import { holdPorts } from "../resources/place";
 import ResourcesFace from "../resources/ResourcesFace";
 import { Loaded } from "../sister/SisterFace";
 import { keepFace, type MasterFace } from "./faceMemory";
@@ -31,6 +33,8 @@ const Dot = () => (
     <UnreadMark className="absolute top-0 right-0" />
   </>
 );
+// The Resources slot holds the frame's ports in the app; here a stand-in holds them, so the face draws its screen.
+holdPorts({ identity: { environmentId: "preview" }, getRoute: () => ({ tab: "w" }) } as unknown as FramePorts);
 bindSideFace("sister", {
   Body: ({ masterId, environmentId }) => <Loaded view={view as never} masterId={masterId} environmentId={environmentId} now={clock} />,
   Mark: () => <UnreadMark />,
@@ -86,7 +90,14 @@ export const OpenOnSister = () => <Page id="m-sister" face={open("sister")} />;
 export const OpenOnResources = () => <Page id="m-resources" face={open("resources")} />;
 export const FoldedWithHerMark = () => <Page id="m-folded" face={{ open: false, face: "sister" }} />;
 /** At 390 the page is narrow: jsdom measures nothing, so the shell reports the phone-width window's 390px here. */
-export const NarrowOnSister = () => {
+const narrow = (): void => {
   Element.prototype.getBoundingClientRect = () => ({ width: 390, height: 760, x: 0, y: 0, top: 0, left: 0, right: 390, bottom: 760, toJSON: () => ({}) });
+};
+export const NarrowOnSister = () => {
+  narrow();
   return <Page id="m-narrow" face={open("sister")} />;
+};
+export const NarrowOnResources = () => {
+  narrow();
+  return <Page id="m-narrow-resources" face={open("resources")} />;
 };
