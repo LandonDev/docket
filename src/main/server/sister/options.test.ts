@@ -177,6 +177,30 @@ describe('her options', () => {
     expect(heard).toHaveLength(1)
   })
 
+  it('a Codex master gets her on his New threads Claude model, else the newest current one, never an older default', async () => {
+    const codex = await registry.create({ threadType: 'chat', provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'high', title: 'Codex master', master: true })
+    const master = registry.get(codex.id)!
+    // His New threads on Codex: no Claude model named, so the newest he runs, at its own effort.
+    registry.setThreadDefaults(null, { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'xhigh', permission: 'edits' })
+    expect(sisters.runsOn(master)).toEqual({ provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high', context1m: false, fast: false })
+    expect(await ask(master)).toMatchObject({ provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high' })
+    // Claude with no model named: still the newest.
+    registry.setThreadDefaults(null, { provider: 'claude', model: '', reasoning: 'max', permission: 'edits' })
+    expect(sisters.runsOn(master)).toMatchObject({ model: 'claude-fable-5-2', reasoning: 'max' })
+    // A Claude model he named: his, at his effort, held to the model's ladder (an effort it lacks is its own default).
+    registry.setThreadDefaults(null, { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'ultra', permission: 'edits' })
+    expect(sisters.runsOn(master)).toMatchObject({ model: 'claude-opus-5-5', reasoning: 'medium' })
+    registry.setThreadDefaults(null, { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'xhigh', permission: 'edits' })
+    expect(await ask(master)).toMatchObject({ provider: 'claude', model: 'claude-opus-5-5', reasoning: 'xhigh' })
+    // A model the catalog does not list: the newest current one.
+    registry.setThreadDefaults(null, { provider: 'claude', model: 'claude-nothing-9', reasoning: 'high', permission: 'edits' })
+    expect(sisters.runsOn(registry.get(codex.id)!).model).toBe('claude-fable-5-2')
+    // The master's workspace set wins over the global one.
+    store.updateSession(master.id, { workspaceId: 'ws-1' })
+    registry.setThreadDefaults('ws-1', { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'low', permission: 'edits' })
+    expect(sisters.runsOn(registry.get(master.id)!)).toMatchObject({ model: 'claude-opus-5-5', reasoning: 'low' })
+  })
+
   it('an option the catalog stops serving does not run', async () => {
     const master = await masterThread()
     sisters.setPick(master.id, { same: false, model: 'claude-fable-5-2', fast: true })

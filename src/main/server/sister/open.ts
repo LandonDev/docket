@@ -1,4 +1,5 @@
-import { CATALOG, modelInfo, resolveModel, supportsContext1m } from '@shared/catalog'
+import { clampReasoning, CURRENT_CLAUDE_MODELS, modelInfo, resolveModel, supportsContext1m } from '@shared/catalog'
+import type { ThreadDefaults } from '@shared/defaults'
 import type { SisterExchange, SisterRuns, SisterView } from '@shared/contract-sister'
 import { SISTER_PAGE } from '@shared/contract-sister'
 import type { EventRow, SessionMeta, UserTextBy } from '@shared/events'
@@ -12,6 +13,9 @@ import { foldExchanges } from './answers'
  */
 export interface SisterRegistry {
   get(id: string): SessionMeta | null
+  getProject(projectId: string): { workspaceId?: string | null } | null
+  /** His New threads set for a workspace on this host (workspace, else global, else built-in). */
+  resolveThreadDefaults(workspaceId: string | null): ThreadDefaults
   sisterOf(id: string): string | null
   create(raw: Record<string, unknown>, internal: { sisterOf: string; eager: false; handoff: false; cwd?: string }): Promise<SessionMeta>
   send(id: string, text: string, opts: { by?: UserTextBy; provider?: SessionMeta['provider']; model?: string; reasoning?: SessionMeta['reasoning'] }): Promise<unknown>
@@ -40,8 +44,6 @@ export interface SisterDeps {
   store: SisterStore
   /** Why no sister may answer for this master here (a withheld sector), or null. */
   withheld?: (master: SessionMeta) => string | null
-  /** The model a sister falls to when her master runs where she cannot: his usual Claude model. */
-  claudeDefault?: () => { model: string; reasoning: SessionMeta['reasoning'] }
   now?: () => number
 }
 
@@ -57,6 +59,18 @@ export type SisterRunsOn = { provider: 'claude'; model: string; reasoning: Sessi
 
 /** Whether a Claude model serves fast mode, as the catalog says (drivers/claudeTiers.ts). */
 const servesFast = (model: string): boolean => modelInfo('claude', model)?.speedTiers?.includes('fast') ?? false
+
+/**
+ * Her model and effort when her master runs where she cannot (a Codex master): what his New threads set gives a new
+ * Claude thread there, his model and effort; where it names no Claude model, the newest Claude model he runs now
+ * (`CURRENT_CLAUDE_MODELS`), never the catalog's older default.
+ */
+export function sisterFallback(d: ThreadDefaults): { model: string; reasoning: SessionMeta['reasoning'] } {
+  const his = d.provider === 'claude' && d.model ? resolveModel('claude', d.model) : null
+  const model = his?.provider === 'claude' && modelInfo('claude', his.model) ? his.model : CURRENT_CLAUDE_MODELS[0]
+  const wanted = d.provider === 'claude' ? d.reasoning : (modelInfo('claude', model)?.defaultReasoning ?? 'high')
+  return { model, reasoning: clampReasoning('claude', model, wanted) as SessionMeta['reasoning'] }
+}
 
 /** Why her pick cannot run here, or null: every option it names must be one her model serves. */
 export function sisterPickRefusal(pick: SisterPick): string | null {
@@ -193,10 +207,16 @@ export class Sisters {
     return parseSisterPick(this.deps.store.getSetting(sisterPickKey(masterId)))
   }
 
+  /** The master's workspace: its project's for a project thread. */
+  private workspaceOf(master: SessionMeta): string | null {
+    return master.projectId ? (this.deps.registry.getProject(master.projectId)?.workspaceId ?? null) : (master.workspaceId ?? null)
+  }
+
   /** What she runs on: his pick, else the master's model and options, else (a master on a harness she cannot use)
-   *  his usual Claude model. The 1M window and fast mode run only where her model serves them. */
+   *  his New threads model if it is Claude's, else the newest current Claude model (`sisterFallback`). The 1M window
+   *  and fast mode run only where her model serves them. */
   runsOn(master: SessionMeta, pick: SisterPick = this.pick(master.id)): SisterRunsOn {
-    const fallback = this.deps.claudeDefault?.() ?? { model: CATALOG.claude.defaultModel, reasoning: 'high' as SessionMeta['reasoning'] }
+    const fallback = sisterFallback(this.deps.registry.resolveThreadDefaults(this.workspaceOf(master)))
     const served = (model: string, reasoning: SessionMeta['reasoning'] | null, context1m: boolean | undefined, fast: boolean | undefined): SisterRunsOn => ({
       provider: 'claude',
       model,

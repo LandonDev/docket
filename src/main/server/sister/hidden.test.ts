@@ -290,7 +290,7 @@ describe('her model and who may have her', () => {
     expect(() => sisters.setPick(master.id, { same: false, model: 'gpt-6.3-astra' })).toThrow(/Claude models only/)
   })
 
-  it('a master on a harness she cannot use gets her on his usual Claude model', async () => {
+  it('a master on a harness she cannot use gets her on a Claude model', async () => {
     const master = await masterThread()
     store.updateSession(master.id, { provider: 'codex', model: 'gpt-6.3-astra' })
     expect(sisters.runsOn(registry.get(master.id)!).provider).toBe('claude')

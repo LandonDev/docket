@@ -17,7 +17,9 @@ living page (look B, without Keep and Update) and Tell the master are built.
 - **Her model** is his pick, kept in the setting `sister:<masterId>` on the master's computer
   (`SisterPick`, src/shared/sister.ts): "same as the master" (the default: she follows the master's model, effort,
   1M window and fast mode as they change) or a named Claude model with its own options. A master on a harness she
-  cannot use gets her on his usual Claude model at 200k, standard speed. `Sisters.runsOn` resolves the pick at each
+  cannot use (Codex) gets her on what his New threads set for the master's workspace gives a Claude thread, its
+  model and effort; where that names no Claude model, the newest he runs (`CURRENT_CLAUDE_MODELS`, never the
+  catalog's older default) at its own effort, 200k and standard speed (`sisterFallback`). `Sisters.runsOn` resolves the pick at each
   question, and an option the model lost since (a catalog change) is dropped there. What each option changes:
   - **Model**: the `--model` her next turn starts with (`send`'s model, and `tune` before it when it moved).
   - **Effort**: the turn's effort (`send`'s reasoning, Claude's `--effort`).
