@@ -223,6 +223,9 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
   and fake MCP servers, scripts/lib/fakeMcpServer.ts, then one real
   claude-haiku-5-5 thread on this user's HOME) and `bun run
   script:e2e-addon-grants` (the same pair and scripts/lib/fakeOAuthServer.ts).
+  Both proofs answer Full access cards as the isolated copy's owner.
+  scripts/lib/fakeAddonApproval.ts checks the thread, tool and server
+  before it approves an add or sign-in.
   The fake's `slack` mode (no registration, 200 `ok:false` refusals) and
   `clients` (clients registered by hand) back
   src/main/server/addons/presetClient.test.ts.

@@ -41,6 +41,7 @@
  * gateway marker or the box's live temp-code.service.
  */
 import './lib/asOwner'
+import { withAddonApproval } from './lib/fakeAddonApproval'
 import { ownerEnv } from './lib/ownerKey'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { execFileSync } from 'node:child_process'
@@ -539,10 +540,14 @@ try {
   step('10b a thread sets it up')
   const recipe = await rpc<string>(box, 'app.addonRecipe', { sessionId: boxThread.id, name: 'slack' })
   check('the Slack recipe names the server and the sign-in', recipe.includes('https://mcp.slack.com/mcp') && recipe.includes('addon_sign_in'))
-  const addAnswer = await rpc<string>(box, 'app.addonAdd', { sessionId: boxThread.id, name: 'fakeslack', transport: 'http', url: slackFake.mcpUrl, auth: 'oauth', clientId: SLACK_CLIENT, clientPort: slackPort })
+  const addAnswer = await withAddonApproval(rpc, box, 'app.addonAdd', {
+    sessionId: boxThread.id, name: 'fakeslack', transport: 'http', url: slackFake.mcpUrl, auth: 'oauth', clientId: SLACK_CLIENT, clientPort: slackPort
+  })
   const slackId = (await list(box)).addons.find((a) => a.name === 'fakeslack')?.id
   check("a box thread's addon_add with a preset client adds the row; mac follows", !!slackId && !addAnswer.startsWith('refused') && (await until('mac follows fakeslack', 30_000, async () => (await list(mac)).addons.some((a) => a.id === slackId))), addAnswer)
-  const signedInAnswer = await rpc<string>(box, 'app.addonSignIn', { sessionId: boxThread.id, name: 'fakeslack' }, 240_000)
+  const signedInAnswer = await withAddonApproval(rpc, box, 'app.addonSignIn', { sessionId: boxThread.id, name: 'fakeslack' }, async () => {
+    check('sign-in waits for the owner before opening the page', !slackFake.events.some(e => e.kind === 'authorize'))
+  })
   check("the box thread's addon_sign_in answers signed in with the tool count", /^Signed in to fakeslack\. .*1 tool/.test(signedInAnswer), signedInAnswer)
   const slackAuthorizes = slackFake.events.filter((e) => e.kind === 'authorize') as { clientId: string; redirectUri: string }[]
   check('mac signed in with the preset client on its fixed port, and registered nothing', slackAuthorizes.length === 1 && slackAuthorizes[0]!.clientId === SLACK_CLIENT && slackAuthorizes[0]!.redirectUri === `http://localhost:${slackPort}/callback` && !slackFake.events.some((e) => e.kind === 'register'))
