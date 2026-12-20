@@ -285,9 +285,12 @@ describe('Claude: the driver\'s spawn', () => {
       expect(facts(options), threadType).toEqual(facts(chat))
       const app = toolsOf(options, 'app')
       expect(app.filter((tool) => !toolsOf(chat, 'app').includes(tool)), threadType).toEqual(own[threadType])
-      // Chat can pin itself as a master. Only its six deferred batch tools differ.
+      // Chat can pin itself as a master (orchestration.ts chatPinsItself). Only its seven deferred batch tools differ, each
+      // refused until the pin: six act on its own batch, and `playbook` (v539) answers a master one chapter of the app's
+      // own shipped words (shared/playbook/chapters, a job's set for a Work master). It takes a chapter's name alone: no
+      // path, no file, no sector, nothing sent, so it moves none of the fence. work/apptools.test.ts holds the same seven.
       expect(toolsOf(chat, 'app').filter((tool) => !app.includes(tool)), threadType).toEqual([
-        'adopt_thread', 'archive_threads', 'batch_rules', 'needs_you', 'plan_threads', 'restart_elsewhere'
+        'adopt_thread', 'archive_threads', 'batch_rules', 'needs_you', 'plan_threads', 'playbook', 'restart_elsewhere'
       ])
     }
   })
