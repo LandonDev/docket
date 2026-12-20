@@ -23,6 +23,9 @@ export function ensureCatalog(db: DatabaseSync): void {
       id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
       retry_key TEXT NOT NULL, repo TEXT, code_link TEXT, owner TEXT
     );
+    CREATE TABLE IF NOT EXISTS workspace_project_receipts (
+      id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, retry_key TEXT NOT NULL, owner TEXT
+    );
     CREATE TABLE IF NOT EXISTS workspace_project_reviews (
       sector TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(sector, revision)
     );

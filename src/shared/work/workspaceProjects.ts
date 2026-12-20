@@ -69,6 +69,10 @@ export type ProjectList = {
   looseThreads: number
 }
 export type ProjectProposal = ProjectList & {
+  /** Use this revision for an immediate edit of a saved group, including cancelling setup. */
+  savedRevision: string
+  /** A partial preview never authorizes Apply. */
+  lifeosUnavailable: boolean
   earlier: (ProjectMember & { reason: 'archived' | 'idle' | 'finished' })[]
   toCreate: { projectId: string; name: string }[]
 }

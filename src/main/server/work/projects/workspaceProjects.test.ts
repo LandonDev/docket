@@ -147,7 +147,7 @@ it('uses the same LifeOS key after a lost reply and a restart and creates one ro
   const first = await host.create(create)
   expect(first.projects[0].pending).toEqual(['lifeos'])
   expect(receipts.size).toBe(1)
-  await expect(host.propose(review)).rejects.toThrow('syncing')
+  expect((await host.propose(review)).projects).toMatchObject([{ id: first.projectId, pending: ['lifeos'] }])
   ports.add = add
   host = new WorkspaceProjects(db, ports)
   await host.retry()
@@ -261,6 +261,7 @@ it('never sends a pending press to a different account', async () => {
   await host.retry()
   expect(add).not.toHaveBeenCalled()
   expect((await host.list('job')).projects[0].pending).toEqual(['lifeos'])
+  await cancelPending()
 })
 
 it('can undo a saved merge with the original LifeOS member and no new writes there', async () => {
@@ -276,4 +277,51 @@ it('can undo a saved merge with the original LifeOS member and no new writes the
   } })
   expect(undone.projects[1].lifeosProjectId).toBe(b.lifeosProjectId)
   expect(ports.add).toHaveBeenCalledTimes(2)
+})
+
+async function cancelPending() {
+  const proposal = await host.propose(review)
+  const projectId = proposal.projects.find(p => p.pending.length)!.id
+  const list = await host.edit({ ...review, revision: proposal.savedRevision, edit: { op: 'archive', projectId, archived: true } })
+  expect(list.projects.find(p => p.id === projectId)).toMatchObject({ state: 'archived', pending: [] })
+  expect(db.prepare('SELECT id FROM workspace_project_writes WHERE id=?').get(projectId)).toBeUndefined()
+  await host.retry()
+  expect((await host.propose(review)).projects.find(p => p.id === projectId)?.pending).toEqual([])
+  expect((await host.create(create)).projects.find(p => p.id === projectId)?.state).toBe('archived')
+}
+
+it('lets the owner cancel when a repo disappears during setup', async () => {
+  ports.code = async () => { throw new Error('unlinked') }
+  await host.create(create)
+  db.exec('DELETE FROM work_links_rows')
+  await host.retry()
+  await cancelPending()
+})
+
+it('can review and apply other projects even when a sector key never becomes ready', async () => {
+  ports.add = async () => { throw new Error('key not ready') }
+  await host.create(create)
+  row('second', 'Another')
+  const next = await host.propose(review)
+  expect(next.toCreate).toMatchObject([{ name: 'Another' }])
+  await host.apply({ ...review, revision: next.revision })
+  await cancelPending()
+})
+
+it('bounds a lost write and an unreachable list and permits archive without authorizing a partial Apply', async () => {
+  vi.useFakeTimers()
+  try {
+    ports.add = () => new Promise(() => {})
+    ports.life = () => new Promise(() => {})
+    const start = host.create(create)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect((await start).projects[0].pending).toEqual(['lifeos'])
+    const sheet = host.propose(review)
+    await vi.advanceTimersByTimeAsync(3000)
+    const result = await sheet
+    expect(result).toMatchObject({ lifeosUnavailable: true, toCreate: [], projects: [{ pending: ['lifeos'] }] })
+    ports.life = async () => { throw new Error('offline') }
+    await expect(host.apply({ ...review, revision: result.revision })).rejects.toThrow('unavailable')
+    await cancelPending()
+  } finally { vi.useRealTimers() }
 })
