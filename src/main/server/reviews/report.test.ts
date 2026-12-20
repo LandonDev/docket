@@ -201,3 +201,15 @@ describe("a seat's material in its checkout", () => {
     await expect(materialOf('/repo', '--output=/tmp/x', 'abc1234')).rejects.toThrow(/two commits/)
   })
 })
+
+describe('a reviewer that never gives a score on an All-pass kind', () => {
+  it('is named only after three rounds running, and never on a kind that passes on any that ran', async () => {
+    const { stuckSeats } = await import('./report')
+    const failed = (n: number) => ({ n, seats: [seat({ seat: 0, state: 'scored', score: 9 }), seat({ seat: 1, label: 'Astra', state: 'failed', why: 'no-report' })] })
+    const all = { pass: { ranAtLeast: 2, mustBlocks: true } } as Review['recipe']
+    const any = { pass: { ranAtLeast: 1, mustBlocks: true } } as Review['recipe']
+    expect(stuckSeats({ recipe: all, rounds: [failed(1), failed(2)] as never })).toEqual([])
+    expect(stuckSeats({ recipe: all, rounds: [failed(1), failed(2), failed(3)] as never })).toEqual(['Astra'])
+    expect(stuckSeats({ recipe: any, rounds: [failed(1), failed(2), failed(3)] as never })).toEqual([])
+  })
+})

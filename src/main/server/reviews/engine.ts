@@ -8,7 +8,7 @@ import type { MergeBundle } from '../mergeBranch'
 import type { SessionRegistry } from '../sessions'
 import { givenOf, reviewBrief, REPORT_REVIEW_TOOL_NAME } from './brief'
 import { seatCanRun, type CanRunDeps } from './canRun'
-import { applyEarlier, checkReport, findingLine, numberFindings, quoted, roundResult } from './report'
+import { applyEarlier, checkReport, findingLine, numberFindings, quoted, roundResult, stuckSeats } from './report'
 import { setSeatCheck } from './seats'
 import { REVIEW_KEEP_MS, type ReviewStore } from './store'
 
@@ -638,7 +638,9 @@ export class Reviews {
     }
     this.deps.store.setRound(reviewId, n, { readEndedAt: now, verdict })
     const capped = review.recipe.rounds !== null && n >= review.recipe.rounds
-    const state = verdict === 'pass' ? 'passed' : verdict === 'none-ran' || capped ? 'ended' : 'fixing'
+    // All pass with a reviewer that never gives a score would say "not yet" for ever: three such rounds end it.
+    const stuck = verdict === 'not-yet' && stuckSeats(this.deps.store.get(reviewId)!).length > 0
+    const state = verdict === 'pass' ? 'passed' : verdict === 'none-ran' || capped || stuck ? 'ended' : 'fixing'
     this.deps.store.setReview(reviewId, { state, until: null, ...(state !== 'fixing' ? { endedAt: now } : {}) })
     this.dropTree(reviewId)
     this.tell(reviewId)

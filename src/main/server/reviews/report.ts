@@ -119,6 +119,22 @@ export function seatWhyWords(seat: Pick<ReviewSeat, 'why' | 'until'>, now: numbe
 /** "Opus 9 and Astra 8". */
 const named = (parts: string[]): string => (parts.length <= 1 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`)
 
+/** Rounds in a row a reviewer may start and give no score before an All-pass review ends on it. His Stop after sets
+ *  the limit; this is only the floor that keeps such a review from saying "not yet" for ever. */
+export const STUCK_ROUNDS = 3
+
+/**
+ * The reviewers that started and gave no score in each of the last `STUCK_ROUNDS` rounds, by name: on an All-pass
+ * kind they hold every round back. Empty while fewer rounds have run, or while the kind passes on any that ran.
+ */
+export function stuckSeats(review: Pick<Review, 'rounds' | 'recipe'>): string[] {
+  if (review.recipe.pass.ranAtLeast <= 1 || review.rounds.length < STUCK_ROUNDS) return []
+  const last = review.rounds.slice(-STUCK_ROUNDS)
+  return last[last.length - 1]!.seats
+    .filter((s) => s.state === 'failed' && last.every((r) => r.seats.some((t) => t.seat === s.seat && t.state === 'failed')))
+    .map((s) => s.label)
+}
+
 /** A round's result in a line and a list, for the thread and its report: who ran with their scores, who did not and why. */
 export function roundResult(review: Pick<Review, 'id' | 'state' | 'until' | 'rounds' | 'findings' | 'recipe'>, now: number): string {
   const round = review.rounds[review.rounds.length - 1]
@@ -135,7 +151,9 @@ export function roundResult(review: Pick<Review, 'id' | 'state' | 'until' | 'rou
           ? `STOPPED in round ${round.n}.`
           : round.verdict === 'none-ran'
             ? `NOT REVIEWED: no reviewer ran in round ${round.n}.`
-            : `NOT YET, round ${round.n}: ${scores || 'no score'}.`
+            : review.state === 'ended' && stuckSeats(review).length
+              ? `ENDED after round ${round.n}: ${named(stuckSeats(review))} gave no score in ${STUCK_ROUNDS} rounds running, and this kind passes only when all pass.`
+              : `NOT YET, round ${round.n}: ${scores || 'no score'}.`
   // A failed seat's line carries the host's own words on why (a failure's summary, a change too large), quoted.
   const skipped = didNot.map((s) => `${s.label} ${s.state === 'skipped' ? 'skipped' : 'failed'}: ${seatWhyWords(s, now)}${s.state === 'failed' && s.said ? ` (${quoted(s.said)})` : ''}.`)
   const list = findingsList(review.findings)

@@ -122,7 +122,9 @@ export function roundVerdict(recipe: Pick<Recipe, 'pass' | 'scored'>, seats: rea
   // installed, not signed in, limited) is out of that count, so the rest can still pass. A seat that started and gave
   // no score holds the round back.
   const need = Math.max(1, Math.min(recipe.pass.ranAtLeast, seats.filter((s) => s.state !== 'skipped').length))
-  if (ran.length === 0) return 'none-ran'
+  // On an All-pass kind a reviewer that started and gave no score holds the round "not yet" (the engine ends the review
+  // once one does so three rounds running); elsewhere a round with no score has no verdict.
+  if (ran.length === 0) return recipe.pass.ranAtLeast > 1 && seats.some((s) => s.state === 'failed') ? 'not-yet' : 'none-ran'
   if (ran.length < need) return 'not-yet'
   if (recipe.pass.mustBlocks && openMusts > 0) return 'not-yet'
   if (!recipe.scored) return 'pass'

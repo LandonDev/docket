@@ -541,4 +541,18 @@ describe('his one-review skip and his book (slice 4)', () => {
     expect(await r.engine.request(r.thread, {})).toMatch(/^PASSED round 1/)
     expect(r.store.newestFor('T')!.rounds[0].seats[1]).toMatchObject({ state: 'skipped', why: 'not-installed' })
   })
+
+  it('ends an All-pass review after three rounds with the same reviewer giving no score, and names it', async () => {
+    let head = 'head1'
+    const all = { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2), pass: { ranAtLeast: 2, mustBlocks: true } }
+    const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'silent' }, recipe: all, head: () => head })
+    expect(await r.engine.request(r.thread, {})).toMatch(/^NOT YET, round 1/)
+    head = 'head2'
+    expect(await r.engine.request(r.thread, {})).toMatch(/^NOT YET, round 2/)
+    head = 'head3'
+    const answer = await r.engine.request(r.thread, {})
+    expect(answer.split('\n')[0]).toBe('ENDED after round 3: Astra gave no score in 3 rounds running, and this kind passes only when all pass.')
+    expect(r.store.newestFor('T')!.state).toBe('ended')
+  })
 })
+
