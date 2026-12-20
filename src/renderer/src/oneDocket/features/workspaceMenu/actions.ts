@@ -1,4 +1,4 @@
-import { Archive, Folder, FolderOpen, ListChecks, Palette, Pencil, Plus, Trash2, Ungroup } from "../../../chrome/icons";
+import { Archive, Folder, FolderOpen, Layers, ListChecks, Palette, Pencil, Plus, Trash2, Ungroup } from "../../../chrome/icons";
 import type { MenuRow } from "../../../chrome/menuRows";
 import { heldRows, hostsHeld } from "../../../chrome/hostOffline";
 import { pickScheme, schemeRows } from "../../../chrome/schemeRows";
@@ -128,10 +128,16 @@ export function hasWorkspaceActions(tab: WorkspaceTab, model: WorkspaceLinks) {
   const main = tab.job ?? tab.code[0];
   const { edit, operate } = access(main);
   return edit || operate || !!localCopy(main) || schemeRows(tab.key).length > 0 || awayRows(tab.key).length > 0 ||
-    !!(tab.job && (tab.code.length || model.state(tab.job) !== "readonly"));
+    !!(tab.job && (tab.code.length || model.state(tab.job) !== "readonly")) || reviewsProjects(tab);
 }
 
-export type DialogAction = "rename" | "customize" | "delete" | "detach" | "add-code";
+export type DialogAction = "rename" | "customize" | "delete" | "detach" | "add-code" | "projects";
+
+/** Whether this window may read the job's project list from its home: the door to Review projects shows on that. */
+export function reviewsProjects(tab: WorkspaceTab) {
+  const home = tab.job?.home;
+  return !!home && registry.holds(home.environmentId) && linkMay(home.environmentId, "work.projects.propose");
+}
 /** `choosing`: Add code opens on the folder dialog. */
 export type Intent = { action: DialogAction; group: WorkspaceGroup; tab: WorkspaceTab; choosing?: boolean };
 
@@ -197,6 +203,10 @@ export function projectMenu(tab: WorkspaceTab, group: WorkspaceGroup, model: Wor
 export function workspaceMenu(tab: WorkspaceTab, model: WorkspaceLinks, order: MenuRow[], canRemove: boolean, canCustomize = true, active?: string) {
   const main = tab.job ?? tab.code[0];
   const rows = verbs(tab, model, main, "tab", order, canCustomize, active);
+  // The workspace's projects, grouped from its repos and LifeOS: reviewed and edited in one sheet.
+  if (reviewsProjects(tab)) rows.push({ kind: "sep" }, ...heldRows([
+    { kind: "item", id: "projects", label: "Review projects…", icon: Layers },
+  ], tab.job?.home && !hostsHeld([tab.job.home.environmentId]) ? null : unavailable));
   if (tab.job && (tab.code.length || model.state(tab.job) !== "readonly")) {
     rows.push({ kind: "sep" }, { kind: "label", label: "Code" });
     for (const code of tab.code) {
@@ -271,6 +281,8 @@ export function runWorkspaceAction(id: string, tab: WorkspaceTab, identity: Work
     if (copy) void revealPath(copy.path);
   } else if (action === "add-code" && group.kind === "job") {
     open({ action, group, tab });
+  } else if (action === "projects" && group.kind === "job") {
+    if (reviewsProjects(tab)) open({ action, group, tab });
   } else if (action === "detach" && tab.job && group.kind === "code") {
     open({ action, group, tab });
   } else if (action === "rename" || action === "customize" || action === "delete") {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { ConfirmDialog } from "../../../chrome/ConfirmDialog";
 import { CustomizeGroupDialog } from "../../../chrome/CustomizeGroupDialog";
 import { RenameWorkspaceDialog } from "../../../chrome/RenameWorkspaceDialog";
@@ -14,6 +14,9 @@ import type { WorkspaceActions } from "../../navigation/workspaceRail";
 import type { OnRepoAdded, WorkspaceLinks } from "../combine";
 import { AddDialog } from "../combine/AddDialog";
 import { nativeRow, ownsName, removeWorkspace, type Intent } from "./actions";
+
+// A sheet he opens now and then: its code loads at the press.
+const ReviewProjects = lazy(() => import("../projects/Review").then(m => ({ default: m.Review })));
 
 function RemoveFolder({ row, close, confirm }: { row: WorkspaceMeta; close(): void; confirm(): Promise<void> }) {
   const [count, setCount] = useState<number | "failed" | null>(null);
@@ -48,6 +51,9 @@ export function WorkspaceDialog({ intent, model, rail, onAdded, close }: {
   const { action, group, tab } = intent;
   if (action === "add-code" && tab.job) return (
     <AddDialog model={model} from={tab.job} onAdded={onAdded} onClose={close} choosing={intent.choosing} />
+  );
+  if (action === "projects" && tab.job) return (
+    <Suspense fallback={null}><ReviewProjects job={tab.job} identity={model.identity} onClose={close} /></Suspense>
   );
   if (action === "detach" && tab.job && group.kind === "code") {
     const job = tab.job;

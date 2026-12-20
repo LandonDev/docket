@@ -53,6 +53,12 @@ The host files below live in `src/main/server/work/projects/`.
 - The desktop calls the two reads with approve. Apply, edit and create require
   admin. All five check `mustBePerson`. The host exposes no new model tool.
 
+The window's side is One Docket's alone: the side column by project, the
+footer's New thread in and the Review projects sheet
+([one-docket.md](one-docket.md#a-workspace-read-by-project)). Classic
+and the phone read none of it. The sheet calls propose and apply; nothing
+in the window calls `work.projects.edit` or `work.projects.create` yet.
+
 `catalog.ts` stores `workspace_projects` and `workspace_project_members`.
 A code member uses its project link ID. A local row awaiting a link uses its
 host and row ID. A Work member uses its LifeOS ID, even before its first thread.
