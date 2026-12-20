@@ -218,7 +218,7 @@ function List({
   const col = nested && !chats ? column(groups) : null;
   const lifted = col?.lifted ?? NONE;
   const tab = ports.identity.tabs.find(each => each.key === workspace);
-  // A flipped workspace's heading starts a thread in its place and opens a project's sheet (new-shape-handoff.md).
+  // A flipped workspace's heading starts a thread in its place and opens a project's sheet (docs/agents/one-docket.md, "A8 hand-off").
   const oneKind = useOneKind(tab?.job);
   const [sheet, setSheet] = useState<string | null>(null);
   // A master with nothing at work and nothing owed has no fold: its row says what it ended on, and its board
