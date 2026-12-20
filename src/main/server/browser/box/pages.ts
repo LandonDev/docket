@@ -1,3 +1,4 @@
+import type { BrowserPage } from '@shared/browserPane'
 import { diffObservation } from '@shared/computer/diff'
 import { fencedSession } from '@shared/work/ids'
 import { isTempCodeOrigin, type TempCodeOrigins } from '../../remote/tempcodeOrigins'
@@ -43,9 +44,12 @@ interface Page {
   fresh: boolean
   secrets: string[]
   previous: string | null
-  summary: string
+  face?: BrowserPage
   release(): Promise<void>
 }
+
+const historyOf = (page: Page) =>
+  page.link.send<{ entries: { id: number; url: string }[]; currentIndex: number }>('Page.getNavigationHistory', {}, page.sid)
 
 interface WorkHooks {
   driving(root: string): boolean
@@ -125,7 +129,7 @@ export class BoxPages {
       const { sessionId: sid } = await link.send<{ sessionId: string }>('Target.attachToTarget', { targetId: target, flatten: true })
       const page: Page = {
         root, host, target, link, sid, id: 'p' + this.next++, book: new IndexBook(), oopifs: new Map(), grant,
-        fresh, secrets: [], previous: null, summary: '', release: context.close
+        fresh, secrets: [], previous: null, release: context.close
       }
       link.on('Target.attachedToTarget', (params) => {
         const info = params.targetInfo as { type: string; targetId: string }
@@ -200,6 +204,16 @@ export class BoxPages {
     try { return await result } finally { if (this.queues.get(root) === result) this.queues.delete(root) }
   }
 
+  /** Read history on demand. Only the boolean leaves Chromium's history, never its URLs. */
+  private async face(page: Page): Promise<BrowserPage | undefined> {
+    if (!page.face) return
+    const history = await historyOf(page).catch(() => null)
+    if (!this.pages.has(page.id) || page.host.scope.owners.get(page.target) !== page.root) return
+    const previous = history?.entries[history.currentIndex - 1]
+    // A new target starts on a private blank document before the first real navigation.
+    return { ...page.face, canGoBack: !!previous && previous.url !== 'about:blank' }
+  }
+
   private async run(h: WorkspaceHost, thread: string, root: string, work: boolean, name: string, args: Args, check: () => void, signal?: AbortSignal, reviewing = false): Promise<string> {
     const mine = () => [...this.pages.values()].filter((p) => p.host === h && p.root === root && h.scope.owners.get(p.target) === root)
     const id = args.close ?? args.page
@@ -211,7 +225,11 @@ export class BoxPages {
         // An explicit last close gives the slot back immediately. Leave other pages and calls alone.
         if (!h.scope.owners.size && h.scope.busy === 1 && !h.sessions.rows().some((r) => r.running)) await h.browser.stop()
       }
-      return bounded([words.untrusted, ...mine().map((p) => p.summary)].join('\n'))
+      const faces = await Promise.all(mine().map((p) => this.face(p)))
+      const rows = faces.flatMap((p) => p ? [bounded(
+        `${p.id} · box · ${p.driver}${p.canGoBack ? ' · Back available' : ''} · ${p.url} · ${JSON.stringify(p.title)}`, 1000
+      )] : [])
+      return bounded([words.untrusted, ...rows].join('\n'))
     }
     if (name === 'browser_open') {
       if (args.url && (args.port || args.path)) throw new Error('Use either url or port and path.')
@@ -275,7 +293,7 @@ export class BoxPages {
           await link.send('Page.reload', {}, sid)
           output.push(step.do)
         } else if (step.do === 'back' || step.do === 'forward') {
-          const { entries, currentIndex } = await link.send<{ entries: { id: number }[]; currentIndex: number }>('Page.getNavigationHistory', {}, sid)
+          const { entries, currentIndex } = await historyOf(p)
           const entry = entries[currentIndex + (step.do === 'back' ? -1 : 1)]
           if (!entry) throw new Error('No such history entry.')
           await link.send('Page.navigateToHistoryEntry', { entryId: entry.id }, sid)
@@ -292,7 +310,11 @@ export class BoxPages {
     const read = await readPage(link, sid, p.oopifs, book, { page: target, label: (url) => p.id + ' · box · ' + display(url), others: [], root: args.ref, full: args.full, budget: 23_500 })
     await guard()
     p.secrets = capSecrets([...p.secrets, ...read.secrets])
-    p.summary = bounded(maskValues(`${p.id} · box · agent · ${display(read.url)} · ${JSON.stringify(read.title)}`, p.secrets), 1000)
+    const url = new URL(read.url)
+    p.face = {
+      id: p.id, threadId: root, url: maskValues(display(read.url), p.secrets), title: maskValues(read.title, p.secrets),
+      port: Number(url.port || (url.protocol === 'https:' ? 443 : 80)), state: 'live', driver: 'agent'
+    }
     const text = maskValues(read.text, p.secrets)
     const answer = act ? diffObservation(p.previous, text).text : text
     if (!reviewing && !args.ref) p.previous = text
