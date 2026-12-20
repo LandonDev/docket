@@ -39,6 +39,7 @@ it("reads and changes just this workspace at its home", async () => {
   expect(request).toHaveBeenCalledWith("work.addons.list", { workspaceId: "ws" }, { retry: false });
   fireEvent.click(toggle);
   await screen.findByText("Saved");
+  expect(screen.getByText("2 tools")).toBeTruthy();
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   expect(request).toHaveBeenCalledWith("work.addons.grant", { workspaceId: "ws", addonId: "a" }, { retry: false });
   fireEvent.click(toggle);
@@ -134,7 +135,9 @@ it("finds one of forty tools by raw name without showing it twice", async () => 
   const tools = Array.from({ length: 40 }, (_, i) => ({ ...server.tools[0], words: "Lookup " + i, tool: "find_" + i }));
   mount(vi.fn().mockResolvedValue({ servers: [{ ...server, tools }] }));
   fireEvent.click(await screen.findByRole("button", { name: "Notes tools" }));
-  fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "find_39" } });
+  const filter = await screen.findByRole("searchbox");
+  expect(filter.closest(".shrink-0")).toBeTruthy();
+  fireEvent.change(filter, { target: { value: "find_39" } });
   expect(screen.getByTitle("find_39").textContent).toBe("Lookup 39");
   expect(screen.queryByTitle("find_38")).toBeNull();
 });
