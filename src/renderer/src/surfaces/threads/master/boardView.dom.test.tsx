@@ -12,7 +12,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const START = { board: true, queue: false, landed: false, lines: false, more: false, earlier: false, sort: "board", updates: true, messages: true };
+const START = { board: true, queue: false, landed: false, lines: false, more: false, earlier: false, stretches: [], sort: "board", updates: true, messages: true };
 
 describe("useBoardView", () => {
   it("a board never touched starts shown, with every fold closed and the threads' lines hidden", () => {

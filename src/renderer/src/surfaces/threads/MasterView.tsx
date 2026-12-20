@@ -30,7 +30,7 @@ import { actionFailed } from "../../lib/threadActionToast";
 import { useProjects, useWorkspaces } from "../../lib/tcserver/workspaces";
 import { useMetaById } from "../../lib/threads/agents";
 import { rightPanel } from "../../lib/rightPanel";
-import { sessionStore, useSessionMetasWhen } from "../../lib/tcserver/store";
+import { sessionStore, useSessionMetasWhen, useSessionMetaValue } from "../../lib/tcserver/store";
 import { COLUMN_GUTTER_CLASS, ChatColumn, columnClass, heldRowOf, type ChatOpts, type ChatSlots } from "./chatSlots";
 import { registerToastAnchor } from "../../lib/toastAnchor";
 import { MasterPlan, PlanSlotContext, withPlanHead } from "./master/runPlan/MasterPlan";
@@ -61,6 +61,7 @@ import { ownRequest, useBoardMotion, useListMotion, type Entering } from "./mast
 import { MasterRulesDialog } from "./master/MasterRulesDialog";
 import { taskFoldKey, taskFoldOpen } from "./master/taskFold";
 import { reaches } from "./master/timelineModel";
+import { liveLine } from "./master/liveLine";
 import { useTimeline } from "./master/useTimeline";
 import { modelMarkName, modelMarkTip } from "./ModelMark";
 import { addMenuItems, adoptCandidates, batchThreadId, boardMenuItems, doneRows, mergeDone, names, openableIds, pairedProjectIds, pausableRows, pausedRows, selectionMenuItems, selectionPick, type ArchiveWhich } from "./master/boardActions";
@@ -572,6 +573,7 @@ const slotOf = (environmentId: string): string => sessionStore.attachedEnvironme
  *  board draws from; an update newer than it reads unseen. */
 const LiveHead = memo(function LiveHead({
   holder,
+  masterId,
   seen,
   watch,
   sight,
@@ -583,6 +585,8 @@ const LiveHead = memo(function LiveHead({
   onRetry,
 }: {
   holder: BatchHolder;
+  /** The master's own session: its live line is read from the host's record of it. */
+  masterId: string;
   /** Read the batch again, and the Updates with it. */
   onRetry: () => Promise<void>;
   /** Something on the board waits on him: the finish says so under its time. */
@@ -606,10 +610,14 @@ const LiveHead = memo(function LiveHead({
   const { loaded, failed, stale } = useSyncExternalStore(holder.subscribe, holder.answered);
   const inSight = useSyncExternalStore(sight.subscribe, sight.get);
   const now = useBoardNow();
+  const said = status?.line ?? null;
+  // A primitive read, so a meta push that leaves the line's words alone re-renders nothing.
+  const live = useSessionMetaValue(masterId, (meta) => liveLine(meta, now, said)) ?? null;
   return (
     <StatusHead
       status={status}
       now={now}
+      live={live}
       finish={shown && !shown.finish && shown.heldBy ? <HeadFinish eta={shown} /> : undefined}
       finishLong={!!shown && !shown.finish && !!shown.heldBy}
       cells={shown?.finish && etaLive(shown.finish, now) ? <HeadCells eta={shown} now={now} needs={needs} /> : undefined}
@@ -994,7 +1002,7 @@ function MasterBoardView(props: ThreadViewProps) {
   // Its folds start closed again (the thread lines are a way of reading and stay): a fold left open would make the
   // next long absence a wall.
   const onVisit = useCallback(() => {
-    setBoardView({ more: false, earlier: false });
+    setBoardView({ more: false, earlier: false, stretches: [] });
     const host = batch.seenOf();
     if (host && updateTimes(timelineStore.get().pages.entries, batch.statusOf()?.at ?? null).some((at) => updateUnseen(host, at))) scroller.current?.scrollTo({ top: 0 });
   }, [batch, timelineStore, setBoardView]);
@@ -1018,6 +1026,7 @@ function MasterBoardView(props: ThreadViewProps) {
       lines: boardView.lines,
       earlier: boardView.earlier,
       more: boardView.more,
+      stretches: new Set(boardView.stretches),
       messages: boardView.messages,
       summary: timeline.state.summary,
       hasOlder: timeline.state.pages.before != null,
@@ -1035,7 +1044,7 @@ function MasterBoardView(props: ThreadViewProps) {
       // mark and hold nothing new to him are laid out as at rest, never as an empty split.
       ...(faces ? { gapAtRest: true } : {}),
     }),
-    [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, boardView.messages, timeline.state.summary, timeline.state.pages, timeline.state.busy, timeline.state.olderFailed, timeline.state.loading, timeline.state.failed, timeline.state.stale, boardStale, hostHeld, faces],
+    [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, boardView.stretches, boardView.messages, timeline.state.summary, timeline.state.pages, timeline.state.busy, timeline.state.olderFailed, timeline.state.loading, timeline.state.failed, timeline.state.stale, boardStale, hostHeld, faces],
   );
   // Keep the timeline to confirm the visible status. Only rows on screen can count as read.
   const account = useMemo(() => (updatesShown ? accountItems(accountInput) : []), [updatesShown, accountInput]);
@@ -1618,6 +1627,10 @@ function MasterBoardView(props: ThreadViewProps) {
       onMessages: () => setBoardView({ messages: !viewRef.current.messages }),
       onMore: () => setBoardView({ more: !viewRef.current.more }),
       onEarlier: () => setBoardView({ earlier: !viewRef.current.earlier }),
+      onStretch: (key) => {
+        const open = viewRef.current.stretches;
+        setBoardView({ stretches: open.includes(key) ? open.filter((k) => k !== key) : [...open, key] });
+      },
       onOlder: () => void timelineStore.older(),
       onRetry: () => timelineStore.head(),
       // Held while the master's host is out of reach, as every other press of the board is (R1-S12).
@@ -1777,7 +1790,7 @@ function MasterBoardView(props: ThreadViewProps) {
   };
   const board = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <LiveHead holder={batch} onRetry={retryBoard} needs={waitsOnHim} seen={feed.seen} watch={watch} sight={sight} folded={foldedUnseen} onShowUnseen={backlog ? showUnseen : undefined} onAsk={maySend ? askStatus : undefined} held={hostHeld} />
+      <LiveHead holder={batch} masterId={masterId} onRetry={retryBoard} needs={waitsOnHim} seen={feed.seen} watch={watch} sight={sight} folded={foldedUnseen} onShowUnseen={backlog ? showUnseen : undefined} onAsk={maySend ? askStatus : undefined} held={hostHeld} />
       {faces ? (
         <PlanSlotContext.Provider value={planSlot}>
           <faces.RunPlan masterId={masterId} environmentId={masterHost} />

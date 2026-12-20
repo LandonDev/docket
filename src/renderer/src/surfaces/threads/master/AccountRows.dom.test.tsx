@@ -783,3 +783,19 @@ describe("an update as a press", () => {
     expect(row("update").hasAttribute("role")).toBe(false);
   });
 });
+
+describe("a stretch of updates folded", () => {
+  it("is a fold's line on the Updates' time column saying what it folds, and its press opens it by its key", () => {
+    const onStretch = vi.fn();
+    draw({ kind: "stretch", key: "a:stretch:u9", count: 9, open: false }, { onStretch });
+    const fold = document.querySelector('[data-fold="stretch"]') as HTMLButtonElement;
+    expect(fold.textContent).toBe("9 earlier");
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    expect(classes(fold)).toContain("grid-cols-[72px_1fr]");
+    fireEvent.click(fold);
+    expect(onStretch).toHaveBeenCalledWith("a:stretch:u9");
+    cleanup();
+    draw({ kind: "stretch", key: "a:stretch:u9", count: 9, open: true });
+    expect(document.querySelector('[data-fold="stretch"]')?.getAttribute("aria-expanded")).toBe("true");
+  });
+});

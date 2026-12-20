@@ -12,7 +12,7 @@ import { cn } from "../../../lib/cn";
 import { usePaneVisible } from "../../../hooks/paneVisibility";
 import { clockTime } from "../../../lib/duration";
 import { useSlowClock } from "../../../lib/turnClock";
-import { moreWords, stampWords, type AccountItem, type LogLine } from "./accountModel";
+import { moreWords, stampWords, stretchWords, type AccountItem, type LogLine } from "./accountModel";
 import { FoldLine, GroupHeading } from "./boardParts";
 
 /**
@@ -71,6 +71,8 @@ export type AccountPresses = {
   onMore: () => void;
   /** Open or close what he has seen. */
   onEarlier: () => void;
+  /** Open or close a stretch of updates folded under its newest, by the fold's key. */
+  onStretch?: (key: string) => void;
   /** Read an older page. */
   onOlder: () => void;
   /** Read the account again after a failed read. */
@@ -495,6 +497,8 @@ export const AccountRow = memo(function AccountRow({ item, presses, first = fals
       return <h4 className="flex h-7 items-end px-2 pb-1 text-xs leading-4 text-muted-foreground" data-account="day">{item.label}</h4>;
     case "more":
       return <FoldLine label={moreWords(item.count)} open={item.open} onToggle={presses.onMore} name="unseen" lead="time" />;
+    case "stretch":
+      return <FoldLine label={stretchWords(item.count)} open={item.open} onToggle={() => presses.onStretch?.(item.key)} name="stretch" lead="time" />;
     case "rule":
       return <Rule item={item} onMarkSeen={presses.onMarkSeen} onSummarize={presses.onSummarize} ruleRef={presses.ruleRef} held={presses.held} />;
     case "earlier":

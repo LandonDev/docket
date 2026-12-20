@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FeedSeen, TimelineEntry } from "@server/shared/contract-batch";
-import { SEEN_ROWS, SEEN_SHOWN, UNSEEN_SHOWN, accountItems, linesWant, moreWords, newestUpdate, saidOf, stampWords, unseenCount, updateTimes, type AccountInput, type AccountItem } from "./accountModel";
+import { SEEN_ROWS, SEEN_SHOWN, STRETCH_GAP_MS, UNSEEN_SHOWN, accountItems, linesWant, moreWords, newestUpdate, saidOf, stampWords, stretchWords, unseenCount, updateTimes, type AccountInput, type AccountItem } from "./accountModel";
 
 const NOW = new Date(2026, 11, 7, 7, 12).getTime();
 const at = (hour: number, minute: number, yesterday = false): number => new Date(2026, 11, yesterday ? 6 : 7, hour, minute).getTime();
@@ -244,9 +244,10 @@ describe("the account", () => {
   });
 
   it("the fold under the rule holds seen updates; at rest it holds earlier ones", () => {
-    // The reviewer's case: the newest five read one by one, the four oldest of nine still unseen.
-    const nine = [update(HEAD, "head"), ...Array.from({ length: 9 }, (_, i) => update(at(6, 40 - i * 5), `Update ${String(i)}`))];
-    const fiveNewest = Array.from({ length: 5 }, (_, i) => at(6, 40 - i * 5));
+    // The reviewer's case: the newest five read one by one, the four oldest of nine still unseen. Forty minutes apart,
+    // so no two are one stretch.
+    const nine = [update(HEAD, "head"), ...Array.from({ length: 9 }, (_, i) => update(at(6, 40 - i * 40), `Update ${String(i)}`))];
+    const fiveNewest = Array.from({ length: 5 }, (_, i) => at(6, 40 - i * 40));
     const split = items({ entries: nine, seen: { at: SEEN.at, lookedAt: at(6, 45), also: [HEAD, ...fiveNewest] } });
     expect(read(split).filter((l) => l.startsWith("NEW"))).toEqual(["NEW Update 5", "NEW Update 6", "NEW Update 7", "NEW Update 8"]);
     expect(split.find((i) => i.kind === "earlier")).toMatchObject({ seen: true });
@@ -616,5 +617,58 @@ describe("a refresh that failed after a good read", () => {
     expect(items({ entries: [], headAt: null, hasOlder: false })).toEqual([]);
     const marked = items({ stale: true, entries: [], headAt: null, hasOlder: false });
     expect(marked.map((item) => item.kind)).toEqual(["head", "stale"]);
+  });
+});
+
+describe("a stretch of updates", () => {
+  // A master that posts at nearly every reply: ten updates five minutes apart under the head's, all seen.
+  const ten = (from = HEAD): TimelineEntry[] => Array.from({ length: 10 }, (_, i) => update(from - (i + 1) * 5 * 60_000, `Step ${String(i)}`));
+  const rows = (list: AccountItem[]): string[] => list.map((i) => (i.kind === "stretch" ? `stretch ${String(i.count)}${i.open ? " open" : ""}` : i.kind === "update" ? `${i.unseen ? "NEW" : "seen"} ${i.text}` : i.kind));
+  const fold = (list: AccountItem[]) => list.find((i) => i.kind === "stretch");
+
+  it("folds whole under the head when it is the head's own stretch: the head says its newest", () => {
+    expect(rows(items({ entries: [update(HEAD, "head"), ...ten()], seen: CAUGHT }))).toEqual(["head", "stretch 10"]);
+  });
+
+  it("opens in place, every update of it under its fold, and keeps its key as newer updates join", () => {
+    const shut = fold(items({ entries: [update(HEAD, "head"), ...ten()], seen: CAUGHT }))!;
+    const open = items({ entries: [update(HEAD, "head"), ...ten()], seen: CAUGHT, stretches: new Set([shut.key]) });
+    expect(rows(open)).toEqual(["head", "stretch 10 open", ...Array.from({ length: 10 }, (_, i) => `seen Step ${String(i)}`)]);
+    // A new head: the old head's update joins the stretch, which keeps the key he opened it by.
+    const later = HEAD + 4 * 60_000;
+    const grown = items({ entries: [update(later, "newer"), update(HEAD, "head"), ...ten()], headAt: later, seen: { at: later, lookedAt: NOW } });
+    expect(fold(grown)).toMatchObject({ key: shut.key, count: 11 });
+  });
+
+  it("past something listed between it and the head, its newest stands and the rest fold, but never to one", () => {
+    const note: TimelineEntry = { kind: "message", at: HEAD - 2 * 60_000, text: "Keep going.", seq: 3 };
+    expect(rows(items({ entries: [update(HEAD, "head"), note, ...ten()], seen: CAUGHT }))).toEqual(["head", "you", "seen Step 0", "stretch 9"]);
+    expect(rows(items({ entries: [update(HEAD, "head"), note, ...ten().slice(0, 2)], seen: CAUGHT }))).toEqual(["head", "you", "seen Step 0", "seen Step 1"]);
+  });
+
+  it("under the head folds two, never one", () => {
+    expect(rows(items({ entries: [update(HEAD, "head"), ...ten().slice(0, 1)], seen: CAUGHT }))).toEqual(["head", "seen Step 0"]);
+    expect(rows(items({ entries: [update(HEAD, "head"), ...ten().slice(0, 2)], seen: CAUGHT }))).toEqual(["head", "stretch 2"]);
+  });
+
+  it("ends at a quiet gap longer than STRETCH_GAP_MS: what is before it is a stretch of its own", () => {
+    const before = ten(HEAD - 10 * 5 * 60_000 - STRETCH_GAP_MS - 60_000).slice(0, 4);
+    const list = items({ entries: [update(HEAD, "head"), ...ten().slice(0, 3), ...before], seen: CAUGHT });
+    expect(rows(list)).toEqual(["head", "stretch 3", "seen Step 0", "stretch 3"]);
+  });
+
+  it("never folds what he has not seen, and leaves the split as it was", () => {
+    const list = items({ entries: [update(HEAD, "head"), ...ten().slice(0, 3)], seen: SEEN });
+    expect(list.some((i) => i.kind === "stretch")).toBe(false);
+    expect(rows(list).filter((r) => r.startsWith("NEW"))).toEqual(["NEW Step 0", "NEW Step 1", "NEW Step 2"]);
+  });
+
+  it("counts a fold as no row of what stays in view: what is older than it still shows its newest few", () => {
+    const old = Array.from({ length: 4 }, (_, i) => update(HEAD - 3 * 3_600_000 - i * 3_600_000, `Old ${String(i)}`));
+    expect(rows(items({ entries: [update(HEAD, "head"), ...ten(), ...old], seen: CAUGHT }))).toEqual(["head", "stretch 10", "seen Old 0", "seen Old 1", "seen Old 2", "earlier"]);
+  });
+
+  it("says its count as what it folds: 4 earlier", () => {
+    expect(stretchWords(4)).toBe("4 earlier");
   });
 });

@@ -28,13 +28,15 @@ export type BoardView = {
   more: boolean;
   /** "Earlier updates" is open. */
   earlier: boolean;
+  /** The stretches of updates he opened, by their fold's key (accountModel.ts `stretchesOf`). */
+  stretches: readonly string[];
   /** How Working is ordered: the board's own order, or by finish. */
   sort: WorkingSort;
   /** The Updates section lists his own messages ("You …"); false while he has hidden them. */
   messages: boolean;
 };
 
-const START: BoardView = { board: true, queue: false, landed: false, lines: false, more: false, earlier: false, sort: "board", updates: true, messages: true };
+const START: BoardView = { board: true, queue: false, landed: false, lines: false, more: false, earlier: false, stretches: [], sort: "board", updates: true, messages: true };
 const views = new Map<string, BoardView>();
 
 /** Where the boards' sorts are kept: master id to "soonest" or "latest", "most" or "least" (the board's own order is no entry). */

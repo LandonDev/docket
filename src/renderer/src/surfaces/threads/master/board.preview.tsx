@@ -5,6 +5,7 @@
 // reach), BoardNightWide (two columns),
 // BoardNightNarrow (400px), BoardNightLines (the threads' lines shown, Earlier updates open), BoardNightSeen (he has
 // looked) and BoardWeekend (more unseen than the section lists).
+// BoardLive (the head's live line; `at` half or narrow) and BoardStretch (ten updates in one stretch folded; `open`).
 // BoardSelected and BoardSelectedNarrow (rows selected, the bar floating over the list's foot; under 30rem its switches
 // are one Actions menu) and BoardReviews (two threads in a round: the Working heading's End reviews and land, held shown).
 // The parts: BoardPreview, TaskBarPreview, TaskBarWidthPreview, MasterPreview, MasterReadOnly, MasterHeld, MasterOffline,
@@ -20,7 +21,7 @@ import { Toggle } from "../../../components/ui/toggle";
 import { setHarnessModels } from "../../../lib/models";
 import { SplitShell } from "../SplitShell";
 import { foldRows } from "./useMasterModel";
-import { AGENT_TIMES_ROWS, AGE_BOARD, BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_SUMMED, NIGHT_SUMMED_BOARD, NIGHT_SUMMING, NIGHT_UNTIMED_BOARD, OLDER_HOST_BOARD, PLANNER_BOARD, SMALL_BOARD, STAGE_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
+import { AGENT_TIMES_ROWS, AGE_BOARD, BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_SUMMED, NIGHT_SUMMED_BOARD, NIGHT_SUMMING, NIGHT_UNTIMED_BOARD, OLDER_HOST_BOARD, PLANNER_BOARD, SMALL_BOARD, STAGE_BOARD, STALE_BOARD, STRETCH_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
 import { AccountNow, AccountRow, type AccountPresses } from "./AccountRows";
 import { clockOf, needsHim, needsLine, type BoardGroupId, type WorkingSort } from "./boardModel";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
@@ -44,7 +45,7 @@ import { liveSteps } from "./steps";
 const noop = () => {};
 const never = async () => {};
 /** The Updates section's presses, inert; `read`: a key that may only read has no Mark seen. */
-const accountPresses = (read: boolean, held: string | null = null): AccountPresses => ({ onLines: noop, onMessages: noop, onMore: noop, onEarlier: noop, onOlder: noop, onRetry: noop, onMarkSeen: read ? undefined : never, onSummarize: read ? undefined : never, held, onOpen: noop, opens: () => true, onJump: noop });
+const accountPresses = (read: boolean, held: string | null = null): AccountPresses => ({ onLines: noop, onMessages: noop, onMore: noop, onEarlier: noop, onStretch: noop, onOlder: noop, onRetry: noop, onMarkSeen: read ? undefined : never, onSummarize: read ? undefined : never, held, onOpen: noop, opens: () => true, onJump: noop });
 setHarnessModels("codex", [
   { id: "codex:gpt-6.1-sol", nativeId: "gpt-6.1-sol", harness: "codex", name: "GPT-6.1 Sol" },
   { id: "codex:gpt-6.2-sol", nativeId: "gpt-6.2-sol", harness: "codex", name: "GPT-6.2 Sol" },
@@ -201,7 +202,7 @@ export function BoardColumn({ board, list, foot, slot, loaded = true, failed = f
   const needs = needsHim(fixtureItems(board, undefined, view, undefined, access === "held"));
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <StatusHead status={board.status} now={now} finish={eta && !eta.finish && eta.heldBy ? <HeadFinish eta={eta} /> : undefined} finishLong={!!eta && !eta.finish && !!eta.heldBy} cells={eta?.finish && etaLive(eta.finish, now) ? <HeadCells eta={eta} now={now} needs={needs} /> : undefined} needs={needs} unseen={unseen} onShowUnseen={backlog ? noop : undefined} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
+      <StatusHead status={board.status} now={now} finish={eta && !eta.finish && eta.heldBy ? <HeadFinish eta={eta} /> : undefined} finishLong={!!eta && !eta.finish && !!eta.heldBy} cells={eta?.finish && etaLive(eta.finish, now) ? <HeadCells eta={eta} now={now} needs={needs} /> : undefined} needs={needs} unseen={unseen} live={board.live} onShowUnseen={backlog ? noop : undefined} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
       {slot}
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-board-column="all">
@@ -498,6 +499,23 @@ export function BoardHead({ seen = false, at = "half" }: { seen?: boolean; at?: 
       {column}
     </div>
   );
+}
+
+/** The head with its live line under the sentence: what the master does now, in the host's words (`live`). `at` as
+ *  `BoardRowStatus`. */
+export function BoardLive({ at = "half" }: { at?: "half" | "narrow" }) {
+  const column = <BoardColumn board={{ ...AGE_BOARD, seen: NIGHT_SEEN_BOARD.seen, live: "Reading the outbox thread's report" }} />;
+  if (at === "half") return <Frame crop={HALF} height={620} column={column} />;
+  return (
+    <div data-board-shot className="flex h-[620px] w-full max-w-[400px] flex-col border-r border-border bg-background">
+      {column}
+    </div>
+  );
+}
+
+/** Ten updates in one stretch with the head's, folded to one line under it ("10 earlier"); `open`: he opened it. */
+export function BoardStretch({ open = false }: { open?: boolean }) {
+  return <Frame crop={HALF} height={open ? 1000 : 620} column={<BoardColumn board={STRETCH_BOARD} view={{ stretches: open }} />} />;
 }
 
 /** Working ordered by each row's expected finish: `soonest` first (the arrow up before "Done by"), `latest` first

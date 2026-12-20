@@ -165,10 +165,12 @@ export type FixtureBoard = {
   clock?: number;
   /** When the batch is done and what has not started; absent, the board is one whose host keeps no times. */
   eta?: BatchEta;
+  /** The head's live line, the host's words for what the master does now (liveLine.ts); absent, none is drawn. */
+  live?: string | null;
 };
 
 /** How he left the Updates section. */
-export type FixtureView = { lines?: boolean; earlier?: boolean; more?: boolean; messages?: boolean; /** What Summarize has archived, and whether a summary is being written. */ summary?: FeedSummary };
+export type FixtureView = { lines?: boolean; earlier?: boolean; more?: boolean; messages?: boolean; /** What Summarize has archived, and whether a summary is being written. */ summary?: FeedSummary; /** Every stretch of updates open. */ stretches?: boolean };
 
 const threadOf = (row: FixtureRow): FixtureThread => {
   const wait = waitOf(row.meta, row.digest.wait);
@@ -193,7 +195,7 @@ export function fixtureItems(
       .filter((t) => t.wait === "limit")
       .map((t) => ({ id: t.id, title: t.row.meta.title, model: modelMarkName(t.row.meta.provider, t.row.meta.model), environmentId: t.row.meta.environmentId, ...(t.at ? { since: t.at } : {}), ...(t.row.digest.wait?.until ? { until: t.row.digest.wait.until } : {}) })),
   );
-  const account = accountItems({
+  const accountOf = (stretches: ReadonlySet<string>) => accountItems({
     entries: board.timeline ?? [],
     headAt: board.status?.at ?? null,
     seen: board.seen ?? null,
@@ -205,7 +207,10 @@ export function fixtureItems(
     summary: view.summary ?? { through: 0 },
     hasOlder: false,
     busy: false,
+    stretches,
   });
+  const shut = accountOf(new Set());
+  const account = view.stretches ? accountOf(new Set(shut.flatMap((i) => (i.kind === "stretch" ? [i.key] : [])))) : shut;
   // One mark for the board, as MasterView reads it: a fixture with no seen mark keeps its own last look.
   const looked = board.seen ? Math.max(board.seen.at, board.seen.lookedAt) : board.lookedAt;
   const etas = new Map(board.rows.map((row) => [row.meta.id, row.digest.eta]));
@@ -663,6 +668,25 @@ export const NIGHT_LONG_BOARD: FixtureBoard = {
 };
 /** The same morning once he has looked: nothing unseen, the history behind Earlier updates. */
 export const NIGHT_SEEN_BOARD: FixtureBoard = { ...NIGHT_BOARD, seen: { at: NIGHT_CLOCK, lookedAt: NIGHT_CLOCK }, lookedAt: NIGHT_CLOCK };
+/** The same morning from a master that posts at nearly every reply: ten updates four minutes apart before the head's,
+ *  all seen, one stretch with the head's, so they fold whole under it; the host says what the master does now. */
+const STRETCH_WORDS = [
+  "Two-device edits is writing its tests; reading its plan to check the merge rule.",
+  "Search offline landed; starting the gate on the merged tree.",
+  "Waiting on the search review before landing it.",
+  "The reviewer found two small things in search; sent them back.",
+  "Reading the files thread's report: large files stall on cellular.",
+  "Asked the files thread to try smaller pieces before the cap.",
+  "Sync status bar is in review; nothing needs you.",
+  "Checked the cap: four threads run, two wait for the outbox.",
+  "Outbox is done; the two threads waiting on it can start.",
+  "Reading the outbox thread's report before landing it.",
+];
+export const STRETCH_BOARD: FixtureBoard = {
+  ...NIGHT_SEEN_BOARD,
+  timeline: [...NIGHT_TIMELINE, ...STRETCH_WORDS.map((text, i): TimelineEntry => ({ kind: "status", at: NIGHT_STATUS.at - (i + 1) * 4 * MIN, text }))].sort((a, b) => b.at - a.at),
+  live: "Waiting on Two-device edits",
+};
 /** A weekend away: nine updates unseen, so the older ones fold. */
 export const WEEKEND_BOARD: FixtureBoard = {
   ...NIGHT_BOARD,

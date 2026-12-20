@@ -51,6 +51,9 @@ export type AccountItem =
   | { kind: "day"; key: string; label: string }
   /** The unseen updates past the newest few. */
   | { kind: "more"; key: string; count: number; open: boolean }
+  /** A stretch of his seen updates posted close together: the newest stands (or the head says it), the rest fold to
+   *  their count, "4 earlier", and he opens them (`stretchesOf`). */
+  | { kind: "stretch"; key: string; count: number; open: boolean }
   /** Where what he has seen begins. `newest` is the newest update the board holds: what Mark seen marks seen.
    *  `lookedAt`: when he last looked, said only when that was before everything above the rule (0 otherwise: a
    *  line with no words); `never`: he has not looked at this board yet. `day` names the day he last looked when it
@@ -229,6 +232,8 @@ export type AccountInput = {
   earlier: boolean;
   /** "N more" is open. */
   more: boolean;
+  /** The stretches of updates he opened, by their fold's key. Absent: all closed. */
+  stretches?: ReadonlySet<string>;
   /** His own messages are listed ("You …"); false while he has hidden them. Absent: listed. */
   messages?: boolean;
   /** What Summarize has archived, and whether a summary is being written (the host's word, `batch.timeline`). */
@@ -363,16 +368,28 @@ function accountRows(input: AccountInput): AccountItem[] {
     });
   }
 
-  // What he has seen: with nothing new above it the newest few stay in view; the rest is behind one line.
+  // What he has seen: with nothing new above it the newest few stay in view; the rest is behind one line. A stretch of
+  // updates posted close together is one row of them: its newest, with the rest folded under it.
+  const stretch = stretchesOf(old, fresh.length === 0 && !split ? input.headAt : null, archived);
+  const pushSeen = (t: Timed) => {
+    const s = stretch.get(t.key);
+    if (s) {
+      const open = !!input.stretches?.has(s.key);
+      if (s.first) items.push({ kind: "stretch", key: s.key, count: s.count, open });
+      if (!open) return;
+    }
+    push(t);
+  };
   let seenUpdates = 0;
-  const keep = split ? 0 : old.findIndex((t, i) => archived(t) || i >= SEEN_ROWS || (t.kind === "update" && ++seenUpdates > SEEN_SHOWN));
+  let seenRows = 0;
+  const keep = split ? 0 : old.findIndex((t) => !stretch.has(t.key) && (archived(t) || seenRows++ >= SEEN_ROWS || (t.kind === "update" && ++seenUpdates > SEEN_SHOWN)));
   const shown = keep < 0 ? old : old.slice(0, keep);
   const behind = keep < 0 ? [] : old.slice(keep);
-  for (const t of shown) push(t);
+  for (const t of shown) pushSeen(t);
   if (behind.length > 0 || (input.hasOlder && !gap)) {
     items.push({ kind: "earlier", key: "a:earlier", open: input.earlier, seen: split });
     if (input.earlier) {
-      for (const t of behind) push(t);
+      for (const t of behind) pushSeen(t);
       if (input.hasOlder && !gap) items.push({ kind: "older", key: "a:older", busy: input.busy, unseen: false, ...(input.olderFailed ? { failed: true } : {}) });
     }
   }
@@ -380,6 +397,44 @@ function accountRows(input: AccountInput): AccountItem[] {
   if (atRest) items.push({ kind: "older", key: "a:older", busy: input.busy, unseen: false, load: true, ...(input.olderFailed ? { failed: true } : {}) });
   return items;
 }
+
+/** How close two updates are to be one stretch: a master posts at nearly every reply, minutes apart while it works. */
+export const STRETCH_GAP_MS = 30 * 60_000;
+/** The fewest updates a fold hides: one row folded to "1 earlier" saves nothing. */
+const STRETCH_FOLDS = 2;
+
+/**
+ * The stretches among what he has seen (newest first): runs of updates with nothing listed between them, each within
+ * `STRETCH_GAP_MS` of the one after it, none archived. The newest of a run stands and the rest fold; a run under the
+ * head that is of the head's own stretch (`headAt`, passed only when nothing is listed between them) folds whole,
+ * since the head says its newest. A run folds only when it hides `STRETCH_FOLDS` or more. Each folded row maps to its
+ * fold, keyed by the run's oldest row so the key holds as new updates join it; the run's first folded row carries
+ * the count. Updates he has not seen never fold: they are what the rule and "N more" are for.
+ */
+function stretchesOf(old: readonly Timed[], headAt: number | null, archived: (t: Timed) => boolean): Map<string, { key: string; count: number; first: boolean }> {
+  const out = new Map<string, { key: string; count: number; first: boolean }>();
+  const foldable = (t: Timed): boolean => t.kind === "update" && !t.unseen && !archived(t);
+  let i = 0;
+  while (i < old.length) {
+    if (!foldable(old[i]!)) {
+      i++;
+      continue;
+    }
+    let end = i + 1;
+    while (end < old.length && foldable(old[end]!) && old[end - 1]!.at - old[end]!.at <= STRETCH_GAP_MS) end++;
+    const withHead = i === 0 && headAt !== null && headAt - old[0]!.at <= STRETCH_GAP_MS && headAt >= old[0]!.at;
+    const folded = old.slice(withHead ? i : i + 1, end);
+    if (folded.length >= STRETCH_FOLDS) {
+      const key = `a:stretch:${folded[folded.length - 1]!.key}`;
+      folded.forEach((t, n) => out.set(t.key, { key, count: folded.length, first: n === 0 }));
+    }
+    i = end;
+  }
+  return out;
+}
+
+/** "4 earlier": the updates of a stretch folded under its newest. */
+export const stretchWords = (count: number): string => `${String(count)} earlier`;
 
 /**
  * What a press that turns the thread lines on should open with them: when

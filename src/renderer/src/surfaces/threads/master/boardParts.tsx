@@ -12,6 +12,9 @@ import { reveal } from "../../../components/ui/reveal";
 import { StatusMark } from "../../../components/ui/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { cn } from "../../../lib/cn";
+import { useHeldWord } from "../../../lib/heldWord";
+import { MorphText } from "../../../motion/MorphText";
+import { LIVE_HOLD_MS } from "./liveLine";
 import { ageWords, isStale, NARROW_PERCENT_WORD, nextNarrowSort, nextSort, sortBy, SORT_NAME, type SortBy, type WorkingSort } from "./boardModel";
 import { arrive, riseIn } from "./boardMotion";
 import { CutTip } from "../../../components/cutTip";
@@ -67,6 +70,7 @@ export function StatusWords({ text, size = "prose", unseen = false, className, r
 // where they wait.
 const SAMPLE_NOW = Date.UTC(2026, 0, 5, 15);
 const SAMPLE_STATUS: MasterStatus = { line: "Four of nine parts are done and the tests are running on the result. Two parts wait for review. Nothing needs you.", at: SAMPLE_NOW - 2 * 60_000, movedAt: null, stale: false };
+const SAMPLE_LIVE = "Reading a report";
 const SAMPLE_ETA: BatchEta = {
   finish: { at: SAMPLE_NOW + 40 * 60_000, low: SAMPLE_NOW + 30 * 60_000, high: SAMPLE_NOW + 55 * 60_000, asOf: SAMPLE_NOW, basis: { from: "history", samples: 9 } },
   progress: { worked: 1_800_000, total: 3_600_000, rate: 0 },
@@ -107,6 +111,7 @@ export function StatusHead({
   failed = false,
   refreshFailed = false,
   onRetry,
+  live,
 }: {
   status: MasterStatus | null;
   now: number;
@@ -136,6 +141,9 @@ export function StatusHead({
   /** The newest read failed after one answered: what is held stays, with one red line and Retry under it. */
   refreshFailed?: boolean;
   onRetry?: () => Promise<void>;
+  /** What the master is doing this moment, from the host's record (liveLine.ts), under its sentence; null with none
+   *  to say. Absent where the head has no master to watch (a summary's page, a test). */
+  live?: string | null;
 }) {
   const stale = !!status && isStale(status, now);
   const [asking, setAsking] = useState(false);
@@ -215,6 +223,7 @@ export function StatusHead({
             bones={() => (
               <HeadGrid
                 sentence={<StatusWords text={SAMPLE_STATUS.line} size="lead" className={cn(headClamp(true), "max-w-[768px]")} />}
+                live={live === undefined ? undefined : <LiveWords line={SAMPLE_LIVE} />}
                 age={<StatusAge status={SAMPLE_STATUS} now={SAMPLE_NOW} className="shrink-0" />}
                 cells={<HeadCells eta={SAMPLE_ETA} now={SAMPLE_NOW} needs={needs} />}
               />
@@ -231,6 +240,7 @@ export function StatusHead({
                     <StatusWords text="No status yet" size="lead" className="font-normal text-muted-foreground" />
                   )
                 }
+                live={live === undefined ? undefined : <LiveLine line={live} />}
                 // The second line stands for a master with no status too, while it holds the way to what he has not seen or the batch's finish.
                 age={
                   status?.line || onShowUnseen || finish ? (
@@ -276,10 +286,13 @@ function headClamp(cells: boolean): string {
  * columns, beside the age's line. Under 28rem, where the rows have no Done column, they are the last line, the
  * percent on the left edge and the finish on the right. The age is under the sentence at every width.
  */
-function HeadGrid({ sentence, age, cells }: { sentence: ReactNode; age: ReactNode; cells?: ReactNode }) {
+function HeadGrid({ sentence, live, age, cells }: { sentence: ReactNode; live?: ReactNode; age: ReactNode; cells?: ReactNode }) {
   return (
     <div className={cn("grid min-w-0 grid-rows-[auto_1fr] items-start", cells ? "grid-cols-[minmax(0,1fr)_auto] gap-x-6 @max-[28rem]/head:grid-cols-1" : "grid-cols-1")} data-head-grid>
-      <div className="col-start-1 row-start-1 min-w-0 @max-[40rem]/head:col-span-full">{sentence}</div>
+      <div className="col-start-1 row-start-1 min-w-0 @max-[40rem]/head:col-span-full">
+        {sentence}
+        {live}
+      </div>
       {cells ? (
         <div className="col-start-2 row-start-1 flex min-w-0 @min-[40rem]/head:row-[1/span_2] @max-[40rem]/head:row-start-2 @max-[40rem]/head:mt-2 @max-[28rem]/head:col-start-1 @max-[28rem]/head:row-start-3 @max-[28rem]/head:mt-1.5" data-head-figures>
           {cells}
@@ -289,6 +302,28 @@ function HeadGrid({ sentence, age, cells }: { sentence: ReactNode; age: ReactNod
           figures beside it, between 28rem and 40rem), they wrap under it in the track, which takes their height:
           nothing runs into the figures. */}
       {age ? <div className={cn("row-start-2 mt-1.5 flex min-h-5 min-w-0 flex-wrap items-center gap-x-3 gap-y-1", cells ? "col-span-1 col-start-1" : "col-span-full")} data-head-line>{age}</div> : null}
+    </div>
+  );
+}
+
+/**
+ * The master's live line under its sentence: what it does this moment, in the host's words (liveLine.ts). The status
+ * says what and why in the master's own words; this line fills the minutes between them at no cost to the master, so
+ * it is the quieter of the two: the age's size and tone, one line, on the sentence's left edge. A line once drawn
+ * stays LIVE_HOLD_MS, so a tool call of a moment never flashes past, and the next takes its place where it stands
+ * (MorphText): the head never jumps. The line keeps its height with nothing to say, so the age under it stays put.
+ */
+function LiveLine({ line }: { line: string | null }) {
+  const held = useHeldWord(line ?? "", LIVE_HOLD_MS);
+  return <LiveWords line={held} />;
+}
+
+function LiveWords({ line }: { line: string }) {
+  return (
+    <div className="mt-0.5 flex h-5 min-w-0 max-w-[768px] text-xs leading-5 text-muted-foreground" data-live-line>
+      <MorphText state={line} className="min-w-0 truncate">
+        {line}
+      </MorphText>
     </div>
   );
 }

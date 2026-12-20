@@ -8,6 +8,8 @@ import { FoldLine, GroupHeading, StatusAge, StatusHead, StatusStrip } from "./bo
 import { settleBoardMotionForTest } from "./boardMotion";
 import { LimitRowView, NeedRow } from "./BoardRows";
 import { COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, MODEL_COLUMN_CLASS } from "./columns";
+import { LIVE_HOLD_MS } from "./liveLine";
+import { MotionGlobalConfig } from "motion/react";
 
 afterEach(() => {
   cleanup();
@@ -1161,5 +1163,52 @@ describe("the head when a new update arrives", () => {
     expect(played).toEqual([]);
     expect(document.querySelector("[data-arrival]")).toBeNull();
     expect(words()?.textContent).toBe("Search is done; the tests run.");
+  });
+});
+
+describe("the head's live line", () => {
+  const live = () => document.querySelector("[data-live-line]") as HTMLElement | null;
+
+  it("stands under the master's sentence in the same cell, quieter: the age's size and tone, one line", () => {
+    draw(<StatusHead status={fresh()} now={NOW} live="Waiting on a thread" />);
+    expect(live()?.textContent).toBe("Waiting on a thread");
+    expect(live()!.parentElement).toBe(words()!.parentElement);
+    expect(words()!.compareDocumentPosition(live()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(classes(live())).toEqual(expect.arrayContaining(["text-xs", "text-muted-foreground", "h-5"]));
+    expect(classes(live()!.firstElementChild)).toContain("truncate");
+  });
+
+  it("keeps its height with nothing to say, and is not drawn where there is no master to watch", () => {
+    draw(<StatusHead status={fresh()} now={NOW} live={null} />);
+    expect(live()?.textContent).toBe("");
+    expect(classes(live())).toContain("h-5");
+    cleanup();
+    draw(<StatusHead status={fresh()} now={NOW} />);
+    expect(live()).toBeNull();
+  });
+
+  it("holds a line LIVE_HOLD_MS before the next replaces it in place", async () => {
+    vi.useFakeTimers({ now: NOW });
+    // jsdom paints no frames: Motion finishes the old words' exit at once.
+    MotionGlobalConfig.skipAnimations = true;
+    try {
+      const { rerender } = draw(<StatusHead status={fresh()} now={NOW} live="Reading a report" />);
+      const box = live();
+      rerender(<TooltipProvider><StatusHead status={fresh()} now={NOW} live="Starting a thread" /></TooltipProvider>);
+      await act(() => vi.advanceTimersByTimeAsync(LIVE_HOLD_MS - 100));
+      expect(live()?.textContent).toBe("Reading a report");
+      // The hold ends: the old words leave and the new rise in the same box.
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(live()?.textContent).toBe("Starting a thread");
+      expect(live()).toBe(box);
+    } finally {
+      MotionGlobalConfig.skipAnimations = false;
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds its room in the bones with a sample line, so nothing under it moves when the answer lands", () => {
+    draw(<StatusHead status={null} now={NOW} loaded={false} live={null} />);
+    expect(live()?.textContent).not.toBe("");
   });
 });
