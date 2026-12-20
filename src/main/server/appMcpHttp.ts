@@ -27,6 +27,8 @@ type Pending = { resolve(v: unknown): void; reject(e: Error): void; timer?: Node
 
 /** The registered threads, by the SHA-256 of their token: a lookup that says nothing of the token itself. */
 const threads = new Map<string, Thread>()
+let listenerPort: number | null = null
+export const appToolsListenerPort = (): number | null => listenerPort
 let serving: Promise<{ server: Server; port: number }> | null = null
 let socket: Promise<WebSocket> | null = null
 let socketPort = 0
@@ -122,7 +124,11 @@ function serve(): Promise<{ server: Server; port: number }> {
   const started = new Promise<{ server: Server; port: number }>((resolve, reject) => {
     const server = serveMcp(route) as Server
     server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => resolve({ server, port: (server.address() as { port: number }).port }))
+    server.listen(0, '127.0.0.1', () => {
+      const port = (server.address() as { port: number }).port
+      if (serving === started) listenerPort = port
+      resolve({ server, port })
+    })
   })
   started.catch(() => {
     if (serving === started) serving = null
@@ -135,6 +141,7 @@ function serve(): Promise<{ server: Server; port: number }> {
 function stop(): void {
   const was = serving
   serving = null
+  listenerPort = null
   void was?.then(({ server }) => (server.close(), server.closeAllConnections())).catch(() => {})
   closeSocket()
 }

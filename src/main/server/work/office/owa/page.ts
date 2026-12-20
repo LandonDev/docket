@@ -1,6 +1,6 @@
 import { OfficeError } from '../carrier'
-import { Cdp } from '../../browser/box/cdp'
-import { RESERVED_TARGETS, RESERVED_URL } from '../../browser/box/service'
+import { Cdp } from '../../../browser/box/cdp'
+import { RESERVED_TARGETS, RESERVED_URL } from '../../../browser/box/service'
 
 /**
  * The carrier's own tab of Outlook on the web in the box's browser
@@ -46,7 +46,7 @@ export interface OwaTransport {
 }
 
 export interface OwaPageOptions {
-  endpoint: () => Promise<string>
+  endpoint: () => Promise<import('../../../browser/reader/pipeLink').PipeLink>
   /** makes the carrier's page (the box browser's stage puts a headed one off the captured screen); absent: a plain tab */
   open?: (url: string) => Promise<string>
   /** marks the browser in use for the length of a call, so it is not stopped under one */

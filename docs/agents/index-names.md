@@ -317,7 +317,7 @@ Read the file a task touches before changing that subject.
   turns it on there, `devices.setWatch`, judged on a giver with `watch.own`), the sign there with Stop (`video.watchers`,
   chrome/WatchedLine.tsx, the menu bar); the
   box's browser headed on a private display at 2560×1600, scale 2, under our own window manager, one `relay-engine` per
-  viewer (src/main/server/work/browser/box/); the Mac's windows from tc-computer (`capture.video.*`
+  viewer (src/main/server/browser/box/); the Mac's windows from tc-computer (`capture.video.*`
   on descriptor 3: Capture/VideoCapture.swift, ComputerService/Video.swift, the flow in
   ComputerServiceKit/FlowControl.swift); a PC's from tc-computer.exe on a named pipe: Windows.Graphics.Capture and
   Media Foundation's H.264 encoder, native/tc-computer-win/src/video, §30); a Mac's or PC's whole screen, `screen:<envId>`, watched or

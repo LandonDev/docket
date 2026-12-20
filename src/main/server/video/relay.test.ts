@@ -6,7 +6,7 @@ import type { StreamClaim } from '../remote/auth'
 import { FakeFeed } from './feed'
 import { VideoRelay, type StreamGrant, type ViewerSocket } from './relay'
 import { VideoRpc, type VideoOpening, type VideoSource } from './rpc'
-import { BoxVideo } from '../work/browser/box/video'
+import { BoxVideo } from '../browser/box/video'
 
 /** A viewer's socket as the relay sees one: what it was sent, and how it was closed. */
 class FakeSocket implements ViewerSocket {

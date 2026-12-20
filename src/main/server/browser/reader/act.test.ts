@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { IndexBook } from '../../work/browser/box/ax'
+import { IndexBook } from '../box/ax'
 import { agentPressRefusal } from '../ownKeys'
 import { runStep, type ActPage } from './act'
 

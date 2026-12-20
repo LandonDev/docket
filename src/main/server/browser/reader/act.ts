@@ -1,5 +1,5 @@
 import { parseKeyCombo, type Modifier } from '@shared/computer/observation'
-import type { IndexBook } from '../../work/browser/box/ax'
+import type { IndexBook } from '../box/ax'
 import { keyOf, MODIFIER_BITS } from './keys'
 import { landsOn, pageFrames } from './frames'
 import { refuse, type CdpLink } from './link'

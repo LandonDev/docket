@@ -103,9 +103,9 @@ const SITES: [file: string, kind: LoweredKind][] = [
   ['src/main/server/work/slides/deckResident.ts', 'tool'],
   ['src/main/server/work/sheets/fullEditor/docservice.ts', 'tool'],
   ['src/main/server/work/meetings/pipeline.ts', 'tool'],
-  ['src/main/server/work/browser/box/display.ts', 'browser'],
-  ['src/main/server/work/browser/box/chromium.ts', 'browser'],
-  ['src/main/server/work/browser/box/engine.ts', 'browser'],
+  ['src/main/server/browser/box/display.ts', 'browser'],
+  ['src/main/server/browser/box/chromium.ts', 'browser'],
+  ['src/main/server/browser/box/engine.ts', 'browser'],
   ['src/main/pty.ts', 'terminal']
 ]
 

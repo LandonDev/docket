@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { type BoxChromium, findChromium } from '../../browser/box/chromium'
-import { testBrowser } from '../../browser/box/testTools'
-import { RESERVED_TARGETS } from '../../browser/box/service'
+import { type BoxChromium, findChromium } from '../../../browser/box/chromium'
+import { testBrowser } from '../../../browser/box/testTools'
+import { RESERVED_TARGETS } from '../../../browser/box/service'
 import type { LifeosClient } from '../../lifeos/ctx'
 import { OfficeError } from '../carrier'
 import { ensureRouteTables, OutlookRoute } from '../route'
@@ -296,7 +296,7 @@ d('the Outlook on the web carrier, against a page in Outlook\'s shapes', () => {
   }, 30_000)
 
   it('never sends from a page that left Outlook: it opens Outlook again first', async () => {
-    const { Cdp } = await import('../../browser/box/cdp')
+    const { Cdp } = await import('../../../browser/box/cdp')
     const cdp = await Cdp.open(await browser.endpoint())
     const [tab] = [...RESERVED_TARGETS]
     const { sessionId } = await cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId: tab, flatten: true })

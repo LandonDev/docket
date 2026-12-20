@@ -46,8 +46,9 @@ Push: `{ push: 'work.browser', state }` on every change.
 
 ## The tools
 
-All four are Work tools, keyed by the pane thread (`ctx.canvas.paneOf`), so a
-subagent's browser shows in its root's pane.
+Work keeps its canvas item on the root thread. On the box, the shared
+`browser_open` also loads the page and returns its first read. It accepts
+the existing Work arguments below. See [browser.md](browser.md).
 
 - `browser_open {url, name, title}`: opens one `browser` item in the pane
   (source `{at: 'browser', host, sessionId: pane}`; a second call shows the
@@ -151,20 +152,20 @@ The approved page is `.temp-code/prototypes/work-workspaces-2/browser.html`,
 ## The box's browser (milestone 38)
 
 A real Chromium on the box, so a box thread can drive a website with no Mac
-awake. The code is `src/main/server/work/browser/box/`; the protocol's
+awake. The code is `src/main/server/browser/box/`; the protocol's
 §28 is its wire.
 
-- **One browser** (`chromium.ts`): headless, or headed on a private display
-  for live video when the tools are installed and `work.browser.video` is
-  not off ([live-video.md](live-video.md) "The box"); its own profile under
-  `<userData>/work-browser/box/profile`, DevTools on 127.0.0.1 only, the
-  sandbox on, never root. Started on first use; stopped ten minutes after
-  its last use (every call to it is a use; a fake clock in
-  `chromium.test.ts` holds that it is gone by eleven), or when its whole process tree passes 2 GB (every 15 s: the tree is
+- **One Chromium per workspace** (`spaces.ts`, `chromium.ts`). Up to three run at
+  once, including the private Forms and Outlook browser. Each runs sandboxed
+  with its own profile, proxy and, when video runs, private display. The host
+  speaks DevTools through inherited pipes. Chromium opens no debugging port.
+  The browser starts on first use and stops after five idle minutes.
+  The idle row can last ten minutes while a page stays live. The host also
+  stops a browser whose process tree exceeds 2 GB (every 15 s the tree is
   found from its own threads' children lists and each member's
   `smaps_rollup` is read, two asynchronous reads at a time, `treePids` and
   `treeRssMb`; never a pass over every process on the box, which held the
-  server's loop 1.2 s each time), or when Work is turned off. It is not stopped for idleness while a held
+  server's loop 1.2 s each time). Turning Work off stops the carrier. It is not stopped for idleness while a held
   step waits on one of its pages (for a day at most), or while a page asks
   for him or he drives (two hours at most), or while a viewer of its video
   is connected (two hours at most, `VIEWER_USE_MS`; a hidden window has no
@@ -176,8 +177,13 @@ awake. The code is `src/main/server/work/browser/box/`; the protocol's
   wire, answered for this browser over DevTools, run in the host's process
   behind a stdio pair (`inProcessSpawn`). One app, "Chromium"
   (`org.chromium.Chromium`), whose windows are its pages.
-- **The tools** (`index.ts`): `box_browser_open`, `box_browser_observe`,
-  `box_browser_act`, `box_browser_batch`: the four computer tools, renamed,
+- **The tools** in `pages.ts` open, read, act on and list the root thread's pages.
+  Work sends input through `workSteps.ts`. Each step uses a fresh computer
+  observation of the same window and must pass the existing hold. A held
+  step stops the rest. Reviewers can read, but cannot act or close a page.
+  The older `box_browser_open`, `box_browser_observe`, `box_browser_act` and
+  `box_browser_batch` stay on until B8. Setting `browser.legacyBoxTools` to
+  `false` hides them and refuses calls from cached lists. These four tools
   run on computer sessions of the box's own (`wireBoxBrowser`, made by
   index.ts on a Linux host whose computer use is not local). Work threads
   get them only where the box has a Chromium. They refuse to act while he
@@ -189,8 +195,8 @@ awake. The code is `src/main/server/work/browser/box/`; the protocol's
   path, typing into something that takes no focus (never a click in its
   place), keys from the address bar into the page, and every page of his
   mailbox (`AGENT_CLOSED_HOSTS`: the imported sign-in serves every tab, and
-  Outlook on the web acts on bare keys no hold reads). While he drives any
-  page, no thread acts in the browser.
+  Outlook on the web acts on bare keys no hold reads). Take over blocks that pane. The older tools also refuse
+  input while he drives any pane.
 - **Covered, by the page's own hit test** (`landsOn`): DevTools' hit test at
   the click point, in the target's frame, answers as `elementFromPoint` does.
   A layer with `pointer-events: none` is clicked through, a node in a
@@ -282,15 +288,14 @@ awake. The code is `src/main/server/work/browser/box/`; the protocol's
 
 ## TempCode pages
 
-Both modes of the box browser send web traffic through a local proxy. The
-proxy refuses the listener's loopback and LAN addresses, the tunnel address,
-and linked hosts' saved routes and shared browser addresses. Peers share
-their listener ports, LAN addresses and names, and tunnel names when they
-connect and on each heartbeat. The proxy checks the host and port before it
-connects, even on a redirect, frame, popup or WebSocket. The tools also
-refuse a tab already on one of these addresses. The profile drops any
-existing TempCode session cookie when Chromium starts, and Chrome exports
-and box imports leave that cookie out.
+Headed and headless Chromium send web traffic through a SOCKS5 proxy.
+It checks the destination, every DNS answer and the connected address.
+It closes open connections when a route becomes private. It blocks the
+local server, gateway and scoped gateways, app tools, private networks,
+tunnels and linked Docket routes. A preview has its own proxy and temporary
+context for one verified dev listener. Docket addresses stay blocked.
+The tools check the page again before input and reads. At startup the
+browser clears old Docket session cookies. Imports and exports omit them.
 
 The listener serves the owner UI and its browser socket on known Host
 names. These include loopback, LAN IPs, the host's name and its `.local`
@@ -299,10 +304,10 @@ add a Host. The box proxy applies to Chromium started by TempCode.
 
 ## Logins
 
-The box never sees a password. Two ways in:
+The carrier and workspace browsers have separate profiles.
 
-- **From his Mac** (`logins.ts`, `exportLogins.ts`): he runs
-  `bun src/main/server/work/browser/box/exportLogins.ts > logins.json` on the
+- **Carrier cookies from his Mac** (`logins.ts`, `exportLogins.ts`): he runs
+  `bun src/main/server/browser/box/exportLogins.ts > logins.json` on the
   Mac (`--sites a.com,b.com`; by default the hosts Outlook on the web needs,
   `OUTLOOK_SITES`). It reads Chrome's cookie store and asks his Keychain for
   "Chrome Safe Storage"; each value is decrypted and checked against its
@@ -321,10 +326,7 @@ The box never sees a password. Two ways in:
   `screen-relay` tool installed on the box and `work.browser.video` on;
   without them the browser is headless: Take over keeps the page listed
   with its 4 fps picture and Hand back, but the picture takes no input,
-  and the old way to reach the page still works: on the Mac,
-  `ssh -L 9333:127.0.0.1:$(ssh box head -1 /srv/agents/temp-code-data/work-browser/box/profile/DevToolsActivePort) box`,
-  then chrome://inspect, Configure, `localhost:9333`, and Inspect on the
-  page.
+  so signing in there needs live video.
 
 His Outlook sign-in lives in two places in the profile: Entra's session
 (`ESTSAUTHPERSISTENT` on `login.microsoftonline.com`, which Settings →
@@ -333,11 +335,9 @@ Connections reads, browser/health.ts) and Outlook's own on
 (`outlook.office.com` keeps only a client id). The export takes both
 (`OUTLOOK_SITES`).
 
-The profile and its folder are the box's `agents` user's alone (0700), but
-DevTools on 127.0.0.1 has no key of its own: any process of that user, a
-code thread's shell among them, could drive the browser while it runs. That
-is the unfenced shell the owner accepted for Work threads, and it reaches
-code threads too.
+The profile directories use mode 0700. The private pipe closes the local
+debugging port. Filesystem access still follows the Linux account. The
+browser tools give a thread no path to read another profile.
 
 ## Not built here
 
@@ -368,7 +368,11 @@ code threads too.
   posted once, picture stored.
 - Not run: anything on the Mac (it was locked and its owner asleep); the
   live Teams post; a live portal submit.
-- src/main/server/work/browser/box/: `service.test.ts` is the Linux
+- `browser/reader/pipeLink.test.ts` checks the pipe. In `browser/box/`,
+  `chromium.test.ts` checks Linux listening sockets, `spaces.test.ts` checks
+  profiles, contexts and the proxy, and `pages.test.ts` exercises the bridge,
+  masks a password and presses a held submit twice for one POST.
+- src/main/server/browser/box/: `service.test.ts` is the Linux
   service's wire conformance test (every method against the real Chromium
   on a local test site, each frame through the wire's zod, each observation
   through the grammar's parser); `hold.test.ts` drives that site through the

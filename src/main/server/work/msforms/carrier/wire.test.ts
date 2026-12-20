@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { CarrierComputer } from '../../browser/box'
+import type { CarrierComputer } from '../../../browser/box'
 import { formIdOf } from '@shared/work/msforms'
 import { addressOf } from './read'
 import { exclusiveOn, formsComputerOn } from './wire'

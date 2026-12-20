@@ -1,4 +1,4 @@
-import type { AxNode } from '../../work/browser/box/ax'
+import type { AxNode } from '../box/ax'
 import { refuse, type CdpLink } from './link'
 
 /** One frame of a page (`pageFrames`): '' is the page's own. */

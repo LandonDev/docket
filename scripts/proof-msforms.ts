@@ -39,7 +39,7 @@ import { writeChanges } from '../src/main/server/work/msforms/forms'
 import { fileAnswerTasks } from '../src/main/server/work/msforms/routine'
 import { MsformsStore } from '../src/main/server/work/msforms/store'
 import { isFormsWorkbook } from '../src/main/server/work/msforms/workbook'
-import { bootRig, LIVE_DATA } from './lib/msformsRig'
+import { bootRig, LIVE_DATA, proofPage } from './lib/msformsRig'
 import { copyDummyRow } from './lib/msformsRows'
 
 const dir = process.argv[2]
@@ -99,24 +99,12 @@ const routes: Record<string, (body: Record<string, unknown>) => Promise<unknown>
     return out
   },
   /** A read in a page by its address, through DevTools: for the proof's own looks (a page's message, a list). */
-  eval: async (b) => {
-    const port = Number(readFileSync(join(dir, 'work-browser/box/profile/DevToolsActivePort'), 'utf8').split('\n')[0])
-    const list = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[]
-    if (b.list) return list.filter((t) => t.type === 'page').map((t) => t.url)
-    const target = list.filter((t) => t.type === 'page' && t.url.includes(String(b.match))).at(-1)
-    if (!target) throw new Error('no page with that address')
-    const ws = new WebSocket(target.webSocketDebuggerUrl)
-    await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)))
-    const out = await new Promise<unknown>((res) => {
-      ws.onmessage = (m) => {
-        const d = JSON.parse(String(m.data)) as { id?: number; result?: { result?: { value?: unknown }; exceptionDetails?: unknown } }
-        if (d.id === 1) res(d.result?.exceptionDetails ?? d.result?.result?.value)
-      }
-      ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: String(b.expression), returnByValue: true, awaitPromise: true } }))
-    })
-    ws.close()
-    return out
-  },
+  eval: async (b) => proofPage(rig, String(b.match), async (cdp, sid, urls) => {
+    if (b.list) return urls
+    if (!sid) throw new Error('no page with that address')
+    const out = await cdp.send<{ result: { value?: unknown }; exceptionDetails?: unknown }>('Runtime.evaluate', { expression: String(b.expression), returnByValue: true, awaitPromise: true }, sid)
+    return out.exceptionDetails ?? out.result.value
+  }),
   work: async (b) => {
     const t0 = Date.now()
     try {
@@ -139,27 +127,17 @@ const routes: Record<string, (body: Record<string, unknown>) => Promise<unknown>
   shot: async (b) => {
     // The proof's own pictures, straight from Chromium's DevTools by the page's address: the carrier's sessions take
     // none (review 21). `region` [x0, y0, x1, y1] in the page's pixels crops out what must not be kept.
-    const port = Number(readFileSync(join(dir, 'work-browser/box/profile/DevToolsActivePort'), 'utf8').split('\n')[0])
-    const list = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[]
-    const target = list.filter((t) => t.type === 'page' && t.url.includes(String(b.match))).at(-1)
-    if (!target) throw new Error('no page with that address')
-    const ws = new WebSocket(target.webSocketDebuggerUrl)
-    await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)))
     const r = b.region as number[] | undefined
     const clip = r ? { x: r[0], y: r[1], width: r[2]! - r[0]!, height: r[3]! - r[1]!, scale: 1 } : undefined
-    const data = await new Promise<string>((res, rej) => {
-      ws.onmessage = (m) => {
-        const msg = JSON.parse(String(m.data)) as { id?: number; result?: { data: string }; error?: { message: string } }
-        if (msg.id === 1) (msg.result ? res(msg.result.data) : rej(new Error(msg.error?.message)))
-      }
-      ws.send(JSON.stringify({ id: 1, method: 'Page.captureScreenshot', params: { format: 'png', ...(clip ? { clip } : {}) } }))
+    const data = await proofPage(rig, String(b.match), async (cdp, sid) => {
+      if (!sid) throw new Error('no page with that address')
+      return (await cdp.send<{ data: string }>('Page.captureScreenshot', { format: 'png', ...(clip ? { clip } : {}) }, sid)).data
     })
-    ws.close()
     writeFileSync(String(b.file), Buffer.from(data, 'base64'))
     return { file: b.file }
   },
   fetch: async (b) => {
-    const { carrierComputer } = await import('../src/main/server/work/browser/box')
+    const { carrierComputer } = await import('../src/main/server/browser/box')
     const c = carrierComputer()!
     try {
       const got = await c.fetch(Number(b.window), String(b.url), { ...(b.method ? { method: b.method as 'GET' | 'POST' } : {}), ...(b.headers ? { headers: b.headers as Record<string, string> } : {}), ...(b.bytes ? { bytes: true } : {}) })

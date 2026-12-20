@@ -6,10 +6,10 @@ import { PortalSourceSchema, type BrowserState, type BrowserVideo } from '@share
 import { handled, NOT_HANDLED, workText } from '@shared/work'
 import { heldReceipt } from '../outbox/words'
 import type { ActKindDef, ToolCtx, WorkCtx, WorkModule, WorkTool } from '../modules'
-import { boxBrowserTools, boxDriveChanged, startBoxBrowser } from './box'
+import { boxPageTools, boxBrowserTools, boxDriveChanged, startBoxBrowser } from '../../browser/box'
 import { DriveStore, ensureBrowserTables } from './drive'
 import { browserLapses, browserProbe, browserRows } from './health'
-import { browserVideoSetting, setBrowserVideo, videoToolsAt } from './box/videoSetting'
+import { browserVideoSetting, setBrowserVideo, videoToolsAt } from '../../browser/box/videoSetting'
 import { TEAMS_UNAVAILABLE, teamsCarrier, TeamsPostSchema, teamsPostKind } from './teams'
 
 /**
@@ -185,7 +185,10 @@ export const browser: WorkModule = {
     check: async (ctx) => browserRows(browserProbe(ctx)),
     lapses: (ctx) => browserLapses(browserProbe(ctx))
   },
-  tools: () => [...tools(), ...boxBrowserTools()],
+  tools: () => {
+    const pages = boxPageTools()
+    return [...pages, ...tools().filter((t) => !pages.length || t.name !== 'browser_open'), ...boxBrowserTools()]
+  },
   acts: [teamsPostKind as unknown as ActKindDef],
   sessionsRemoved(ids, ctx) {
     const store = new DriveStore(ctx.db)

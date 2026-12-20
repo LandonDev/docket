@@ -1,7 +1,7 @@
 import type { VideoSizeParams } from '@shared/contract-video'
 import { GUEST_CAPS, GUEST_MIN_POINTS, GUEST_SCALES, guestSizeFor, type GuestCaps } from '@shared/video/guestSize'
 import type { StreamInfo, VideoRelay } from '../../video/relay'
-import type { EngineLease } from '../browser/box/engine'
+import type { EngineLease } from '../../browser/box/engine'
 import type { GuestDisplay, GuestModeAsk, GuestModeSet } from './door'
 import { writeGuestScreen } from './guestScreen'
 import type { VmWindow } from './machine/qemu'

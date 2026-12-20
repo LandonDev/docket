@@ -371,7 +371,7 @@ The service uses physical pixels for window geometry and input at every Windows 
   a window on a person's own computer. A row lives from a thread's first
   computer call in a turn to that turn's end, with one exception: the box's
   page stays listed, `idle`, for ten minutes after its last act or his Hand
-  back (`IDLE_ROW_MS`, work/browser/box/index.ts), its 4 fps picture drawn
+  back (`IDLE_ROW_MS`, browser/box/index.ts), its 4 fps picture drawn
   on the service session that only looks (`owner:<pane>`), closed when the
   ten minutes are out. Nothing drives an idle page: Stop does nothing on it,
   and the rail's mark (`computersMark`) and Activity leave it out. A Mac's

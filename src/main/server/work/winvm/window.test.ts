@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { rigConfig, rigPaths } from './machine/config'
 import { qemuCommand } from './machine/daemons'
 import { displayArgs, qemuArgs, VGA_DEFAULT, windowArgs } from './machine/qemu'
-import { BROWSER_TUNE } from '../browser/box/engine'
-import { testVideoTools } from '../browser/box/testTools'
-import { XClient } from '../browser/box/xclient'
+import { BROWSER_TUNE } from '../../browser/box/engine'
+import { testVideoTools } from '../../browser/box/testTools'
+import { XClient } from '../../browser/box/xclient'
 import { pictureToolsAt, VM_ENGINE_CPUS, vmEngineTune, VmScreen, windowEnv, WINDOW_TOOL, type PictureTools } from './window'
 
 /** QEMU's window on the VM's own display: its arguments, its environment, and when the machine runs with none. */

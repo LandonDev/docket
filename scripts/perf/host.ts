@@ -1116,7 +1116,7 @@ async function main(args: string[]): Promise<void> {
     execFileSync('renice', ['-n', '19', '-p', pid], { stdio: 'ignore' })
     const copy = options.copy ? await confirmedCopy(options.copy) : undefined
     const chromium = options.browser
-      ? (await import('../../src/main/server/work/browser/box/chromium')).findChromium()
+      ? (await import('../../src/main/server/browser/box/chromium')).findChromium()
       : undefined
     if (options.browser && !chromium) throw new Error('No Chromium for the isolated box browser')
     const port = copy ? 0 : await freePort()

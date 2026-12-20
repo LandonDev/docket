@@ -34,7 +34,7 @@ import { PNG } from 'pngjs'
 import { psQuote } from '../../src/main/server/work/winvm/machine/guest'
 import type { DisplayDevice } from '../../src/main/server/work/winvm/machine/qemu'
 import { ADAPTERS_SCRIPT, cpuTicks, GUEST_SIZE_TOOL, moveToVirtio, nowUs, otherRecords, scratchMachine, shutDown, sleep, type BenchViewer, type Scratch } from '../lib/winvmScratch'
-import { BROWSER_TUNE } from '../../src/main/server/work/browser/box/engine'
+import { BROWSER_TUNE } from '../../src/main/server/browser/box/engine'
 import { actRow, coresUsed, parseSizes, quantile, rateRow, traceStages, type ActRow, type RateRow } from './vmScreenRows'
 
 const arg = (name: string, d: string): string => {

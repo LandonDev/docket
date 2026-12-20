@@ -19,7 +19,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { Cdp } from '../src/main/server/work/browser/box/cdp'
+import { Cdp } from '../src/main/server/browser/box/cdp'
 import { icns, ico, png, type Pixels } from './lib/iconFiles'
 
 type Shape = 'mac' | 'round' | 'bleed' | 'mask'

@@ -47,7 +47,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findChromium } from '../src/main/server/work/browser/box/chromium'
+import { findChromium } from '../src/main/server/browser/box/chromium'
 import { Page } from '../src/main/server/work/guests/proofPage'
 
 const DRY = process.argv.includes('--dry')
