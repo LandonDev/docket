@@ -1642,7 +1642,17 @@ export class SessionRegistry {
 
   constructor(private store: Store) {
     // The birth kind, for the harnesses (work/oneKind.ts): this host's rows alone.
-    setOneKindSource({ kind: (id) => store.isOneKind?.(id) ?? false, instructions: (id) => store.oneKindInstructions?.(id) ?? null })
+    setOneKindSource({
+      kind: (id) => store.isOneKind?.(id) ?? false,
+      // A subagent is its parent's kind, so its root's text is its own: walk up through threads of the kind alone.
+      instructions: (id) => {
+        for (let at: string | null | undefined = id, hops = 0; at && hops < 32 && store.isOneKind?.(at); at = store.getSession(at)?.parentId, hops++) {
+          const text = store.oneKindInstructions?.(at)
+          if (text) return text
+        }
+        return null
+      }
+    })
     this.masterArchive = new MasterArchive(store, {
       get: id => this.get(id),
       children: id => this.batchChildren(id),
@@ -5697,8 +5707,9 @@ export class SessionRegistry {
     // One kind of thread (work/oneKind.ts): read once, before the insert, and kept until the thread is archived.
     const kindJob = await this.oneKindJob(meta, stamp?.workspace ?? null)
     this.store.insertSession(meta)
-    // A project thread of the kind keeps its repo's instruction files as its fresh checkout held them; a subagent its parent's.
-    if (kindJob) this.store.markOneKind(id, kindJob, meta.parentId ? this.store.oneKindInstructions(meta.parentId) : projectThread(meta) ? repoInstructions(meta.cwd) : null)
+    // A root project thread of the kind keeps its repo's instruction files as its fresh checkout held them; a subagent
+    // reads its root's (`setOneKindSource` below), so the text is stored once.
+    if (kindJob) this.store.markOneKind(id, kindJob, !meta.parentId && projectThread(meta) ? repoInstructions(meta.cwd) : null)
     if (internal.sisterOf) this.store.setSisterOf(id, internal.sisterOf)
     // A start his lowest effort raised: the thread hears it ahead of its first message, and its starter reads `floorNoteOf`.
     if (floored.note) {
