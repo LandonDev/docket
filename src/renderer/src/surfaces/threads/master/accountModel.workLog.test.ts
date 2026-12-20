@@ -85,9 +85,8 @@ describe("a host older than the work log", () => {
 
 describe("pages that stop short of what he has seen, with nothing new to him among them", () => {
   // A long master: his mark stands far back at an update he never reached, the pages held do not go back to it, and
-  // every update they hold he has seen one by one (`also`). The host holds more; nothing held is new to him. Forty
-  // minutes apart, so no two are one stretch.
-  const older: LogEntry[] = Array.from({ length: 6 }, (_, i): LogEntry => ({ kind: "status", at: at(14, 50 - i * 40), text: `Older update ${String(i)}.` }));
+  // every update they hold he has seen one by one (`also`). The host holds more; nothing held is new to him.
+  const older: LogEntry[] = Array.from({ length: 6 }, (_, i): LogEntry => ({ kind: "status", at: at(14, 50 - i), text: `Older update ${String(i)}.` }));
   const seen = { at: at(9, 0), lookedAt: NOW, also: [HEAD, at(15, 0), ...older.map((e) => e.at)] };
   const held = (over: Partial<AccountInput> = {}) => accountItems(input({ seen, hasOlder: true, reached: false, earlier: false, ...over }));
   const kinds = (items: AccountItem[]) => items.map((i) => (i.kind === "log" ? `log:${i.line}` : i.kind === "older" ? `older${i.unseen ? ":unseen" : ""}${i.load ? ":load" : ""}` : i.kind));

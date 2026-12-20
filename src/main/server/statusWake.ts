@@ -104,8 +104,8 @@ export class StatusWake {
   }
 }
 
-/** How many replies in a row a master may end without a status before the host reminds it (STATUS_QUIET_LINE): he reads
- *  its status, not its transcript, so a master working for many replies in silence leaves him guessing. */
+/** How many replies in a row a master may end without a status before the host reminds it (STATUS_QUIET_LINE): its
+ *  status is how he knows what it does, so a master working for many replies in silence leaves him guessing. */
 export const QUIET_REPLIES = 2
 
 /**

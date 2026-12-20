@@ -28,8 +28,8 @@ const PLAIN_OBJECT: Readonly<Record<string, string>> = {
 /** A word that is a path, a command's flag or setting, a file name or an id. */
 const NAMES_A_THING = /[/\\~`$|<>]|^-|=|\.[a-z0-9]{1,5}$|^[0-9a-f]{8,}$|^[A-Za-z0-9_-]*\d[A-Za-z0-9_-]*\d[A-Za-z0-9_-]*\d/i;
 
-/** A report the master reads: a hand-off or a report file, said as what it is. */
-const REPORT = /report|handoff|hand-off|findings|review/i;
+/** A report the master reads: a hand-off, report or findings file in markdown, said as what it is. */
+const REPORT = /(handoff|hand-off|report|findings)[^/\\]*\.md$/i;
 
 /** The host's line said without a path, command or id. */
 export function plainLive(line: string): string {
@@ -44,6 +44,12 @@ export function plainLive(line: string): string {
   const plain = PLAIN_OBJECT[verb!];
   if (plain === undefined) return "Working";
   return plain ? `${verb} ${plain}` : verb!;
+}
+
+/** Whether a master in this state has a live line at all: a stopped or failed one has none, and the head keeps no
+ *  room for it. One in a live state keeps the room while its line repeats the status, so the head never jumps. */
+export function livesOn(status: LiveMeta["status"]): boolean {
+  return ["running", "starting", "watching", "waiting", "paused", "idle", "done"].includes(status);
 }
 
 /** The live line for a master's meta at `now`; `said` is its newest status, which the line never repeats. */

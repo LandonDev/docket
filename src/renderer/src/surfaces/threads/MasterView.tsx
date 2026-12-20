@@ -61,7 +61,7 @@ import { ownRequest, useBoardMotion, useListMotion, type Entering } from "./mast
 import { MasterRulesDialog } from "./master/MasterRulesDialog";
 import { taskFoldKey, taskFoldOpen } from "./master/taskFold";
 import { reaches } from "./master/timelineModel";
-import { liveLine } from "./master/liveLine";
+import { liveLine, livesOn } from "./master/liveLine";
 import { useTimeline } from "./master/useTimeline";
 import { modelMarkName, modelMarkTip } from "./ModelMark";
 import { addMenuItems, adoptCandidates, batchThreadId, boardMenuItems, doneRows, mergeDone, names, openableIds, pairedProjectIds, pausableRows, pausedRows, selectionMenuItems, selectionPick, type ArchiveWhich } from "./master/boardActions";
@@ -583,10 +583,13 @@ const LiveHead = memo(function LiveHead({
   held,
   needs,
   onRetry,
+  lives,
 }: {
   holder: BatchHolder;
   /** The master's own session: its live line is read from the host's record of it. */
   masterId: string;
+  /** Draw the live line (One Docket's page); Classic's head stays as it was. */
+  lives: boolean;
   /** Read the batch again, and the Updates with it. */
   onRetry: () => Promise<void>;
   /** Something on the board waits on him: the finish says so under its time. */
@@ -611,8 +614,8 @@ const LiveHead = memo(function LiveHead({
   const inSight = useSyncExternalStore(sight.subscribe, sight.get);
   const now = useBoardNow();
   const said = status?.line ?? null;
-  // A primitive read, so a meta push that leaves the line's words alone re-renders nothing.
-  const live = useSessionMetaValue(masterId, (meta) => liveLine(meta, now, said)) ?? null;
+  // A primitive read, so a meta push that leaves the line's words alone re-renders nothing. Undefined: no room kept.
+  const live = useSessionMetaValue(lives ? masterId : null, (meta) => (livesOn(meta.status) ? liveLine(meta, now, said) : undefined));
   return (
     <StatusHead
       status={status}
@@ -1042,7 +1045,8 @@ function MasterBoardView(props: ThreadViewProps) {
       stale: timeline.state.stale && !hostHeld && !boardStale,
       // On One Docket's page the log sits on the board, the transcript a face of its own: pages that stop short of his
       // mark and hold nothing new to him are laid out as at rest, never as an empty split.
-      ...(faces ? { gapAtRest: true } : {}),
+      // There too a master posts at nearly every reply: a stretch of what he has seen folds under its newest.
+      ...(faces ? { gapAtRest: true, foldStretches: true } : {}),
     }),
     [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, boardView.stretches, boardView.messages, timeline.state.summary, timeline.state.pages, timeline.state.busy, timeline.state.olderFailed, timeline.state.loading, timeline.state.failed, timeline.state.stale, boardStale, hostHeld, faces],
   );
@@ -1790,7 +1794,7 @@ function MasterBoardView(props: ThreadViewProps) {
   };
   const board = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <LiveHead holder={batch} masterId={masterId} onRetry={retryBoard} needs={waitsOnHim} seen={feed.seen} watch={watch} sight={sight} folded={foldedUnseen} onShowUnseen={backlog ? showUnseen : undefined} onAsk={maySend ? askStatus : undefined} held={hostHeld} />
+      <LiveHead holder={batch} masterId={masterId} lives={!!faces} onRetry={retryBoard} needs={waitsOnHim} seen={feed.seen} watch={watch} sight={sight} folded={foldedUnseen} onShowUnseen={backlog ? showUnseen : undefined} onAsk={maySend ? askStatus : undefined} held={hostHeld} />
       {faces ? (
         <PlanSlotContext.Provider value={planSlot}>
           <faces.RunPlan masterId={masterId} environmentId={masterHost} />

@@ -157,7 +157,7 @@ it('every thread is offered the tool, and its call reads as a note, not as other
 
 it('the words about a status ask for a post in plain words, never a rewrite at every wake', () => {
   // Where every harness reads how a status is worded: the banned words, one good line and one bad one.
-  for (const word of ['lane codes', 'shas', 'counts of threads', 'review rounds', "'landed'", "'gate'", "'green'", "'rebase'", 'what you are doing now and why', 'Good: ', 'Bad: ']) expect(POST_STATUS_DESCRIPTION).toContain(word)
+  for (const word of ['lane codes', 'shas', 'counts of threads', 'review rounds', "'landed'", "'gate'", "'green'", "'rebase'", 'a master: nearly every reply, what it does now and why', 'Good: ', 'Bad: ']) expect(POST_STATUS_DESCRIPTION).toContain(word)
   expect(POST_STATUS_PARAMS.status).toContain(String(STATUS_MAX_CHARS))
   for (const text of [NOTES_MECHANICS, WORK_NOTES_MECHANICS]) expect(text).toContain('Its first line is your status: post_status sets it')
   for (const line of [STATUS_STALE_LINE, STATUS_BACK_LINE]) {

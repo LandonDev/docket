@@ -51,8 +51,8 @@ export type AccountItem =
   | { kind: "day"; key: string; label: string }
   /** The unseen updates past the newest few. */
   | { kind: "more"; key: string; count: number; open: boolean }
-  /** A stretch of his seen updates posted close together: the newest stands (or the head says it), the rest fold to
-   *  their count, "4 earlier", and he opens them (`stretchesOf`). */
+  /** A stretch of his seen updates posted close together: the newest stands, the rest fold to their count,
+   *  "4 earlier", and he opens them (`stretchesOf`). */
   | { kind: "stretch"; key: string; count: number; open: boolean }
   /** Where what he has seen begins. `newest` is the newest update the board holds: what Mark seen marks seen.
    *  `lookedAt`: when he last looked, said only when that was before everything above the rule (0 otherwise: a
@@ -255,6 +255,9 @@ export type AccountInput = {
    *  stop short of what he has seen and hold no update new to him, they are laid out as at rest, the newest few in
    *  view, with the press for older pages at the foot. Absent (Classic): that case is the rule over one fold. */
   gapAtRest?: boolean;
+  /** Fold each stretch of seen updates under its newest (One Docket's work log, where a master posts at nearly every
+   *  reply). Absent (Classic): every update stands as before. */
+  foldStretches?: boolean;
   locale?: string;
 };
 
@@ -370,7 +373,7 @@ function accountRows(input: AccountInput): AccountItem[] {
 
   // What he has seen: with nothing new above it the newest few stay in view; the rest is behind one line. A stretch of
   // updates posted close together is one row of them: its newest, with the rest folded under it.
-  const stretch = stretchesOf(old, fresh.length === 0 && !split ? input.headAt : null, archived);
+  const stretch = input.foldStretches ? stretchesOf(old, archived) : new Map<string, Fold>();
   const pushSeen = (t: Timed) => {
     const s = stretch.get(t.key);
     if (s) {
@@ -405,14 +408,14 @@ const STRETCH_FOLDS = 2;
 
 /**
  * The stretches among what he has seen (newest first): runs of updates with nothing listed between them, each within
- * `STRETCH_GAP_MS` of the one after it, none archived. The newest of a run stands and the rest fold; a run under the
- * head that is of the head's own stretch (`headAt`, passed only when nothing is listed between them) folds whole,
- * since the head says its newest. A run folds only when it hides `STRETCH_FOLDS` or more. Each folded row maps to its
+ * `STRETCH_GAP_MS` of the one after it, none archived. The newest of a run stands and the rest fold, so the log at
+ * rest always shows what the master said last. A run folds only when it hides `STRETCH_FOLDS` or more. Each folded row maps to its
  * fold, keyed by the run's oldest row so the key holds as new updates join it; the run's first folded row carries
  * the count. Updates he has not seen never fold: they are what the rule and "N more" are for.
  */
-function stretchesOf(old: readonly Timed[], headAt: number | null, archived: (t: Timed) => boolean): Map<string, { key: string; count: number; first: boolean }> {
-  const out = new Map<string, { key: string; count: number; first: boolean }>();
+type Fold = { key: string; count: number; first: boolean };
+function stretchesOf(old: readonly Timed[], archived: (t: Timed) => boolean): Map<string, Fold> {
+  const out = new Map<string, Fold>();
   const foldable = (t: Timed): boolean => t.kind === "update" && !t.unseen && !archived(t);
   let i = 0;
   while (i < old.length) {
@@ -422,8 +425,7 @@ function stretchesOf(old: readonly Timed[], headAt: number | null, archived: (t:
     }
     let end = i + 1;
     while (end < old.length && foldable(old[end]!) && old[end - 1]!.at - old[end]!.at <= STRETCH_GAP_MS) end++;
-    const withHead = i === 0 && headAt !== null && headAt - old[0]!.at <= STRETCH_GAP_MS && headAt >= old[0]!.at;
-    const folded = old.slice(withHead ? i : i + 1, end);
+    const folded = old.slice(i + 1, end);
     if (folded.length >= STRETCH_FOLDS) {
       const key = `a:stretch:${folded[folded.length - 1]!.key}`;
       folded.forEach((t, n) => out.set(t.key, { key, count: folded.length, first: n === 0 }));

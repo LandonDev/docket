@@ -170,7 +170,7 @@ export type FixtureBoard = {
 };
 
 /** How he left the Updates section. */
-export type FixtureView = { lines?: boolean; earlier?: boolean; more?: boolean; messages?: boolean; /** What Summarize has archived, and whether a summary is being written. */ summary?: FeedSummary; /** Every stretch of updates open. */ stretches?: boolean };
+export type FixtureView = { lines?: boolean; earlier?: boolean; more?: boolean; messages?: boolean; /** What Summarize has archived, and whether a summary is being written. */ summary?: FeedSummary; /** Stretches of seen updates folded, as One Docket's work log does (`foldStretches`); true: every one open. */ stretches?: boolean };
 
 const threadOf = (row: FixtureRow): FixtureThread => {
   const wait = waitOf(row.meta, row.digest.wait);
@@ -208,6 +208,7 @@ export function fixtureItems(
     hasOlder: false,
     busy: false,
     stretches,
+    ...(view.stretches !== undefined ? { foldStretches: true } : {}),
   });
   const shut = accountOf(new Set());
   const account = view.stretches ? accountOf(new Set(shut.flatMap((i) => (i.kind === "stretch" ? [i.key] : [])))) : shut;

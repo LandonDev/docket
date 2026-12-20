@@ -35,6 +35,7 @@ import {
   wrapAsk,
   STATUS_BACK_LINE,
   STATUS_QUIET_LINE,
+  STATUS_STALE_LINE,
   wrapSteer
 } from './notesPrompts'
 import { QuietReplies } from './statusWake'
@@ -10524,7 +10525,11 @@ export class SessionRegistry {
       this.turnCommitted.delete(sessionId)
       this.turnNoted.delete(sessionId)
       // A top master that ended QUIET_REPLIES replies without a status hears so at its next wake (never a turn).
-      if (this.topMaster(sessionId) && this.quietReplies.turnEnded(sessionId, this.turnPosted.has(sessionId))) this.holdNotice(sessionId, STATUS_QUIET_LINE)
+      if (this.topMaster(sessionId) && this.quietReplies.turnEnded(sessionId, this.turnPosted.has(sessionId))) {
+        // One line about its status, never two: the quiet line stands in for a stale one still held.
+        this.dropNotices(sessionId, (t) => t === STATUS_STALE_LINE)
+        this.holdNotice(sessionId, STATUS_QUIET_LINE)
+      }
       this.turnPosted.delete(sessionId)
     }
     // A completed plan is open again once a turn changed its file (by any tool, a shell's too), never because a message

@@ -283,6 +283,16 @@ describe('on a real host', () => {
     expect(quiet()).toBe(false)
   })
 
+  it('the quiet line takes the place of a stale line still held: one line about its status, never two', async () => {
+    const { master: m } = await batch()
+    registry.whisper(m, STATUS_STALE_LINE)
+    expect(registry.holdsNotice(m, (t) => t === STATUS_STALE_LINE)).toBe(true)
+    registry.append(m, { type: 'turn-complete' } as AgentEvent)
+    registry.append(m, { type: 'turn-complete' } as AgentEvent)
+    expect(registry.holdsNotice(m, (t) => t === STATUS_QUIET_LINE)).toBe(true)
+    expect(registry.holdsNotice(m, (t) => t === STATUS_STALE_LINE)).toBe(false)
+  })
+
   it('never holds the quiet line for a thread that is no master', async () => {
     const { a } = await batch()
     for (let i = 0; i < 4; i++) registry.append(a, { type: 'turn-complete' } as AgentEvent)
@@ -405,7 +415,7 @@ describe('on a real host', () => {
     expect(text.indexOf('<batch-news>')).toBeLessThan(text.indexOf('Your status is'))
     // Nothing is parked or held for later: the line went once.
     expect((registry as unknown as { pendingReports: Map<string, unknown[]> }).pendingReports.get(m) ?? []).toEqual([])
-    expect(registry.holdsNotice(m, (held) => held.includes('Your status is'))).toBe(false)
+    expect(registry.holdsNotice(m, (held) => held.includes('Your status is 18 min old'))).toBe(false)
   })
 
   it('wakes nobody when nothing happened since the master last read its news, however old its status', async () => {
@@ -469,7 +479,7 @@ describe('on a real host', () => {
     expect(registry.wakeSettled(m, line)).toBe(false)
     inner.queues.delete(m)
     // A wake that did not start leaves no line of its own behind to be said later.
-    expect(registry.holdsNotice(m, (held) => held.includes('Your status is'))).toBe(false)
+    expect(registry.holdsNotice(m, (held) => held.includes('Your status is 18 min old'))).toBe(false)
     await settle()
     expect(sent).toEqual([])
     expect(await watchOf(m, () => statusAt).check()).toEqual([m])
@@ -512,11 +522,13 @@ describe('a master that replies without a status (QuietReplies, STATUS_QUIET_LIN
     expect(QUIET_REPLIES).toBe(2)
   })
 
-  it('asks for what it is doing now and why, in one plain sentence, and never a rewrite', () => {
+  it('asks for what it is doing now and why, in one plain sentence', () => {
     for (const line of [STATUS_QUIET_LINE, STATUS_STALE_LINE]) {
       expect(line).toContain('what you are doing now and why')
       expect(line).toContain('one plain sentence')
-      expect(line).toContain('post nothing')
     }
+    // The stale line may find the status still true; the quiet line asks at every second silent reply, with no way out.
+    expect(STATUS_STALE_LINE).toContain('post nothing')
+    expect(STATUS_QUIET_LINE).not.toContain('post nothing')
   })
 })

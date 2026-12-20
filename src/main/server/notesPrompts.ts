@@ -103,10 +103,10 @@ export const STATUS_STALE_LINE = `<notes-reminder reason="status">
 Your batch has moved since your last status. Say with ${POST_STATUS_TOOL_NAME} before this turn ends what you are doing now and why, or what just happened: one plain sentence. If your status still says it, post nothing.
 </notes-reminder>`
 
-/** Whispered to a top master whose last QUIET_REPLIES replies posted no status (statusWake.ts QuietReplies): he reads
- *  its status, not its transcript. Read at the next wake, never a turn; dropped if it posts first. */
+/** Whispered to a top master whose last QUIET_REPLIES replies posted no status (statusWake.ts QuietReplies): its status
+ *  is how he knows what it does, so it asks for a post with no way out. Read at the next wake, never a turn; dropped if it posts first. */
 export const STATUS_QUIET_LINE = `<notes-reminder reason="status">
-Your last replies posted no status, and the person reads your status, not your transcript. Before this turn ends, say with ${POST_STATUS_TOOL_NAME} what you are doing now and why: one plain sentence. If it still says that, post nothing.
+Your last replies posted no status, and your status is how the person knows what you are doing. Before this turn ends, say with ${POST_STATUS_TOOL_NAME} what you are doing now and why, or what you just found: one plain sentence.
 </notes-reminder>`
 
 /** A watching master's wake for a fresh status (statusWake.ts): its status is older than STATUS_FRESH_MS (`minutes`;

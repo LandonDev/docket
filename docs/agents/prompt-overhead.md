@@ -327,9 +327,9 @@ append went from 11,409 to 11,057 bytes, agy's from 6,113 to 5,761, and the `app
 tool loaded, `claude.appTools.master`) from 35,305 to 32,797 with the `playbook` tool in it. After the review
 (steering by id, what `plan_threads` takes, the two lines of what he likes) the core grew by 242 bytes: the Claude
 append is 11,299, agy's 6,003, Codex's first message 5,627, all still under before; the live rows above are from
-before that change and were not run again. Asking a master for a status at nearly every reply (2026-12-20) added 39
-bytes to the core (3,238 of 3,293) and 44 to `post_status`'s words, which every thread's tools carry
-(`claude.appTools` 26,948 of 28,928, `bridge.tools` 32,022 of 33,024).
+before that change and were not run again. Asking a master for a status at nearly every reply (2026-12-20) added 44
+bytes to the core (3,243 of 3,293) and 56 to `post_status`'s words, which every thread's tools carry
+(`claude.appTools` 26,960 of 28,928, `bridge.tools` 32,034 of 33,024).
 
 **Sizing an entry.** The index grew back to 39,998 of its 40,000 bytes by 2026-12-06 and was cut to about 29.6 KB by
 moving the Work entry's pillar detail into the pillars' own work-*.md files. An entry holds what a thread must
