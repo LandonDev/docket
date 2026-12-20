@@ -389,6 +389,14 @@ private func pt(_ x: Double, _ y: Double) -> AimPoint { AimPoint(x: x, y: y) }
 }
 
 @Suite struct PostedTests {
+    /// An event whose source cannot be read is never his: the watch counts it as posted.
+    @Test func anEventWithNoSourceIsNotHeard() {
+        #expect(!Posted.heard(source: nil, acceptPosted: false))
+        #expect(Posted.heard(source: nil, acceptPosted: true))
+        #expect(Posted.heard(source: (pid: 0, userData: 0), acceptPosted: false))
+        #expect(!Posted.heard(source: (pid: 4242, userData: 0), acceptPosted: false))
+    }
+
     /// A program's ⌘ down, up, down, up: the watch hears none of it, so no aim begins.
     @Test func aPostedCommandPairStartsNoAim() {
         var d = DoubleCommand()
@@ -467,5 +475,30 @@ private func pt(_ x: Double, _ y: Double) -> AimPoint { AimPoint(x: x, y: y) }
         #expect(!Refused.leftOut(bundle: "com.apple.TextEdit"))
         #expect(!Refused.leftOut(bundle: nil))
         #expect(!Refused.refuses(bundle: "com.apple.notificationcenterui", name: "Notification Center"))
+    }
+}
+
+@Suite struct PictureBadgeTests {
+    let picture = Rect(x: 100, y: 50, w: 400, h: 300)
+    let r = 11.0
+
+    func inside(_ c: AimPoint) -> Bool {
+        c.x - r >= picture.x && c.x + r <= picture.x + picture.w && c.y - r >= picture.y && c.y + r <= picture.y + picture.h
+    }
+
+    /// A mark on the picture's own edge keeps its whole number in the picture.
+    @Test func aMarkAtThePicturesEdgeHasItsWholeBadge() {
+        let b = MarkBook.pictureBadges([Rect(x: 100, y: 50, w: 80, h: 20)], in: picture, radius: r)
+        #expect(b.count == 1 && inside(b[0]))
+        let corner = MarkBook.pictureBadges([Rect(x: 490, y: 340, w: 10, h: 10)], in: picture, radius: r)
+        #expect(inside(corner[0]))
+    }
+
+    /// Two marks with one frame give two numbers side by side, not one over the other.
+    @Test func twoMarksWithOneFrameGiveTwoBadgesApart() {
+        let f = Rect(x: 100, y: 50, w: 400, h: 300)
+        let b = MarkBook.pictureBadges([f, f, f], in: picture, radius: r)
+        #expect(b.allSatisfy(inside))
+        for i in 0 ..< b.count { for j in 0 ..< i { #expect(((b[i].x - b[j].x) * (b[i].x - b[j].x) + (b[i].y - b[j].y) * (b[i].y - b[j].y)).squareRoot() >= 2 * r) } }
     }
 }

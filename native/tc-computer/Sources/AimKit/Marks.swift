@@ -87,6 +87,28 @@ public struct MarkBook: Sendable {
         AimPoint(x: frame.x, y: frame.y)
     }
 
+    /// The badges' centres in the picture the thread gets, in global points: each on its mark's top-left corner, held a
+    /// radius inside the picture so no number is cut, and stepped along the mark's top edge by one diameter while it
+    /// would cover an earlier badge. The screen keeps `badgeCentre`; only the picture moves a badge.
+    public static func pictureBadges(_ frames: [Rect], in picture: Rect, radius r: Double) -> [AimPoint] {
+        let lowX = picture.x + r, highX = max(lowX, picture.x + picture.w - r)
+        let lowY = picture.y + r, highY = max(lowY, picture.y + picture.h - r)
+        func clamp(_ v: Double, _ lo: Double, _ hi: Double) -> Double { min(max(v, lo), hi) }
+        var placed: [AimPoint] = []
+        for f in frames {
+            var c = AimPoint(x: clamp(f.x, lowX, highX), y: clamp(f.y, lowY, highY))
+            var steps = 0
+            while steps <= frames.count, placed.contains(where: { (($0.x - c.x) * ($0.x - c.x) + ($0.y - c.y) * ($0.y - c.y)).squareRoot() < 2 * r }) {
+                // along the top edge; past the picture's right edge, the next row down
+                c.x += 2 * r
+                if c.x > highX { c.x = lowX; c.y = clamp(c.y + 2 * r, lowY, highY) }
+                steps += 1
+            }
+            placed.append(c)
+        }
+        return placed
+    }
+
     /// The mark whose number is under the point: the newest wins where badges overlap.
     public func badge(at p: AimPoint) -> Int? {
         marks.last { m in
