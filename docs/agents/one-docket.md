@@ -436,11 +436,14 @@ Overview's own rules, so the two never differ:
   raised needs from `masterNeeds`). A press opens the first of them.
 - **Working N**: the threads at work, the tabs' counts summed
   (`threadsAtWork`). A press opens Overview; on Overview it goes back.
-- **The master**: its title, its count, its percent and about-time, read
-  through activity/progress.tsx (`estimatedPercent`, `passPercent`,
-  `finishOf`, `FinishWords`; "No finish yet" with why in its tip). It names
-  the master whose batch holds the thread in front, else the first
-  Overview's Running lists (`lineMaster`, footer/line.ts). A press opens it.
+- **A master at work elsewhere**: its title, its count, its percent and
+  about-time, read through activity/progress.tsx (`estimatedPercent`,
+  `passPercent`, `finishOf`, `FinishWords`; "No finish yet" with why in its
+  tip). It names only a master whose card is not on screen (`lineMaster`,
+  footer/line.ts): none on Overview, where every master is a block; on a
+  page with no side column, the first Overview's Running lists; elsewhere
+  the first outside the tab in front, whose own the side column draws. A
+  press opens it.
 
 With nothing that needs him and nothing at work it says **Nothing
 running**. Until activity arrives it says nothing: no count is made up.
