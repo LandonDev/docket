@@ -5,8 +5,10 @@ this is the short one.
 - **The run plan.** `plan_threads` with briefs, rounds or changes is the
   master's run plan, kept by its host; it waits for his Start, then the host
   starts each thread itself (docs/agents/run-plan.md). Titles alone stay the
-  board's list of what is coming. A master may still start threads itself
-  until slice P3.
+  board's list of what is coming. A master that keeps a run plan is refused
+  its own `app_start_thread` (`planFirstRefusal`): new work is an addition
+  that waits for his press, Away or not. A master with none may still start
+  threads itself until slice P3.
 - **Archive and restore.** The host handles a direct archive in
   `sessions.ts` and `masterArchive.ts`. It checks each batch root, including
   sub-masters and members on other computers. The desktop and phone ask for
@@ -2406,7 +2408,13 @@ press that starts it. The host keeps the plan and decides what starts
 - **The presses.** Start sends `runPlan.start` with the rev he saw and
   scope `all`; while several rounds wait for him, "Round 1 only" beside it
   sends `{round}`. Once all is approved, a later round that waits on his
-  word offers "Start round N" (`runPlan.release`). A press holds every
+  word offers "Start round N" (`runPlan.release`). After Start, a later
+  round's start words open a menu of Start now and Hold (`runPlan.hold`);
+  held, it reads On hold and offers Follow its rule. What the master added
+  to a running round is listed under its counts until he presses; the
+  host's one line of what waits (`waitLine`) rides in the card's facts and
+  on its folded line. A row off his ways carries the host's note under its
+  name (`notes`). A press holds every
   other until the host answers; a spinner takes the label's place. A plan
   that moved since he looked (`moved:`) is read again and the card says
   "The plan changed while you looked. Check it and press again." Any other
