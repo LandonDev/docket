@@ -62,6 +62,17 @@ export const BRIDGE_ROWS: ReadonlySet<ManageMethod> = new Set([
   'macBridge.loadLimit.set'
 ])
 
+/**
+ * Rows that name a program the computer then runs (the host tries agy at the path as it is set, with no ask, and
+ * every Antigravity thread runs it after). The path fence is no measure of one: agy lives outside the roots, and the
+ * roots are where a remote key may write. So such a row is set only by a caller who may also answer an ask on that
+ * computer (`mayAct` `answer`): the giver's window, his phone, and an `own` computer on another `own` one. An `own`
+ * computer never names one on the giver, turned on there or not: it may start threads there and never answers what
+ * they ask to run, and this row would run a program with no ask at all (as harness config from his own computers
+ * waits for his press at the giver, `harness.take`).
+ */
+export const PROGRAM_ROWS: ReadonlySet<ManageMethod> = new Set(['antigravity.path.set'])
+
 /** Tools and the GitHub sign-in: the giver's and his own computers', never the box's, which keeps its own. */
 export const TOOL_ROWS: ReadonlySet<ManageMethod> = new Set(['host.tools.install', 'host.gh.login'])
 
@@ -86,7 +97,8 @@ export function manageRefusal(
     if (caller === 'own' && opts.self && named === opts.self) return `forbidden: ${method} cannot widen what that computer lets this one do`
   }
   if (TOOL_ROWS.has(method) && target === 'box') return `forbidden: ${method} is not for the box: it keeps its own tools`
-  if (mayAct(caller, target, MANAGE_METHODS[method], { turnedOn: opts.turnedOn })) return null
+  if (mayAct(caller, target, MANAGE_METHODS[method], { turnedOn: opts.turnedOn }))
+    return PROGRAM_ROWS.has(method) && !mayAct(caller, target, 'answer', { turnedOn: opts.turnedOn }) ? `forbidden: ${method} names a program that computer runs: it is set there, or from the giver or his phone` : null
   if (caller === 'own' && target === 'giver' && !opts.turnedOn) return `forbidden: ${method} from one of his own computers waits for his press on the giver`
   return `forbidden: ${method} is not for one of his own computers there`
 }

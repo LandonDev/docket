@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { requiredCapability } from './capabilities'
 import { RELAY_METHODS } from './contract-relay'
-import { BRIDGE_ROWS, MANAGE_METHODS, manageMay, manageRefusal, TOOL_ROWS, type ManageMethod } from './manage'
+import { mayAct, TARGETS, type Caller } from './computerKind'
+import { BRIDGE_ROWS, MANAGE_METHODS, manageMay, manageRefusal, PROGRAM_ROWS, TOOL_ROWS, type ManageMethod } from './manage'
 
 const METHODS = Object.keys(MANAGE_METHODS) as ManageMethod[]
 /** What a managed computer takes from the giver's window and his phone: its name, Update… and Restart. */
@@ -29,8 +30,28 @@ describe("plan one's manage table (D1b)", () => {
     for (const m of METHODS) expect(manageRefusal('own', 'own', m), m).toBeNull()
     for (const m of [...SETTINGS, 'host.update', 'host.restart'] as const) {
       expect(manageRefusal('own', 'giver', m)).toBe(`forbidden: ${m} from one of his own computers waits for his press on the giver`)
-      expect(manageRefusal('own', 'giver', m, { turnedOn: true })).toBeNull()
+      if (!PROGRAM_ROWS.has(m)) expect(manageRefusal('own', 'giver', m, { turnedOn: true })).toBeNull()
       for (const target of ['given', 'managed', 'box'] as const) expect(manageRefusal('own', target, m), `${target} ${m}`).toMatch(/^forbidden/)
+    }
+  })
+
+  it('lets a row that names a program be set only by a caller who may also answer an ask there: never by an own computer on the giver', () => {
+    expect([...PROGRAM_ROWS]).toEqual(['antigravity.path.set'])
+    for (const m of PROGRAM_ROWS) {
+      expect(MANAGE_METHODS[m], m).toBe('manage')
+      // an own computer he turned on at the giver starts threads there and answers none of their asks: it names no program there
+      expect(manageRefusal('own', 'giver', m, { turnedOn: true })).toBe(`forbidden: ${m} names a program that computer runs: it is set there, or from the giver or his phone`)
+      expect(manageMay(['device', 'own', 'read'], 'giver', m)).toBe(false)
+      // his window on the giver, his phone and an own computer on another own one set it as before
+      for (const caller of ['giver', 'phone'] as const) for (const target of ['giver', 'own', 'box'] as const) expect(manageRefusal(caller, target, m), `${caller} ${target}`).toBeNull()
+      expect(manageRefusal('own', 'own', m)).toBeNull()
+      expect(manageMay(['admin', 'approve', 'operate', 'read'], 'own', m)).toBe(true)
+      expect(manageMay(['device', 'own', 'read'], 'own', m)).toBe(true)
+      const callers: Caller[] = ['giver', 'own', 'given', 'managed', 'admin', 'phone', 'thread', 'box']
+      for (const caller of callers)
+        for (const target of TARGETS)
+          for (const turnedOn of [true, false])
+            if (manageRefusal(caller, target, m, { turnedOn }) === null) expect(mayAct(caller, target, 'answer', { turnedOn }), `${caller} ${target}`).toBe(true)
     }
   })
 

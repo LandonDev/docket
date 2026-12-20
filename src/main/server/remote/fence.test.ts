@@ -8,7 +8,9 @@ import { ATTACHMENT_PARAMS, FENCED_PARAMS, FenceError, attachmentPaths, elsewher
 } from './fence'
 import { isWorkMethod } from '@shared/work/wire'
 import { OWNER_READ_METHODS } from './ownerReads'
-import { requiredCapability } from '@shared/capabilities'
+import { DEVICE_METHODS, requiredCapability } from '@shared/capabilities'
+import { mayAct, TARGETS, type Caller } from '@shared/computerKind'
+import { isManageMethod, manageRefusal, PROGRAM_ROWS, type ManageMethod } from '@shared/manage'
 
 /** R2 H1/H2: the real-path fence every remote request passes before a handler runs. */
 let dir: string
@@ -63,7 +65,26 @@ describe('FENCED_PARAMS', () => {
   /** Fenced elsewhere, or a key that only looks like a path (`from` is a host id on accounts.*, catalog.exchange, peer.register, peer.presence, relay.notice, relay.browserEndpoints, ports.*, session.move (local-only), harness.manifest and memory.exchange, whose relPaths are checked against their sets in harnessSet.ts and memorySet.ts). */
   // The mac.* paths name files on the Mac, not here: they are local-only on this host, and the
   // Mac enforces its own policy (managed roots, shared folders, per-request approval) in macBridge.ts.
-  const OWN_FENCE = new Set(['fs.media', 'file.read', 'catalog.exchange', 'accounts.push', 'accounts.pull', 'accounts.removed', 'accounts.headroom', 'harness.manifest', 'memory.exchange', 'session.move', 'peer.register', 'peer.presence', 'relay.notice', 'relay.browserEndpoints', 'ports.bound', 'ports.open', 'ports.data', 'ports.close', 'mac.readFile', 'mac.listDir', 'mac.fetchFile', 'mac.run', 'mac.writeFile'])
+  // `ports.offer {from, ports}`: `from` is the offering computer's id, held to the socket that registered as it
+  // (index.ts, as the other ports.* rows); a port is a number and its words, no file.
+  // `harness.pull {from, epoch, since}`: `from` is the asking computer's id (peerBound.ts holds it to its socket);
+  // the answer is the box's own ledger rows, and a file comes by its hash alone (`harness.pull.file`).
+  const OWN_FENCE = new Set(['fs.media', 'file.read', 'catalog.exchange', 'accounts.push', 'accounts.pull', 'accounts.removed', 'accounts.headroom', 'harness.manifest', 'harness.pull', 'memory.exchange', 'session.move', 'peer.register', 'peer.presence', 'relay.notice', 'relay.browserEndpoints', 'ports.bound', 'ports.open', 'ports.data', 'ports.close', 'ports.offer', 'mac.readFile', 'mac.listDir', 'mac.fetchFile', 'mac.run', 'mac.writeFile'])
+  /**
+   * This host's own window alone (`local` in capabilities.ts: every key, relayed lane and bare local socket is
+   * refused before a handler runs), so no remote caller names the path and no fence is asked. Each is held to
+   * `local` below: one given to a key later fails here until it has a fence.
+   * - `devices.setup.folders`: the setup's folder pick.
+   * - `copy.read`: a piece of a file his window sends to another of his computers (Copy to…, shared/copyThere.ts).
+   */
+  const LOCAL_ONLY = new Set(['devices.setup.folders', 'copy.read'])
+  /**
+   * Names a program this computer then runs, not a file a caller reads or writes. The roots are no measure of it:
+   * agy lives outside them (`~/.local/bin`, a package manager's folder), and the roots are where a remote key may
+   * write. Its wall is who may name it (shared/manage.ts `PROGRAM_ROWS`): an admin row, and from another computer
+   * only a caller who may also answer an ask on this one, held below.
+   */
+  const NAMES_A_PROGRAM = new Set(['antigravity.path.set'])
   const paramsOf = (option: z.ZodTypeAny): z.ZodObject<z.ZodRawShape> | null => {
     let schema = (option as z.ZodObject<{ params: z.ZodTypeAny }>).shape.params
     while (schema instanceof z.ZodOptional || schema instanceof z.ZodDefault)
@@ -81,11 +102,24 @@ describe('FENCED_PARAMS', () => {
       if (keys.some((k) => /Id$/.test(k))) continue // relative to a project, workspace or session
       if (!keys.some((k) => PATH_KEYS.has(k))) continue
       if (OWN_FENCE.has(method)) continue
-      // The setup's folder pick runs in this host's own window: no remote caller reaches it, so no fence is asked.
-      if (method === 'devices.setup.folders' && requiredCapability({ method } as ClientRequest) === 'local') continue
+      if (LOCAL_ONLY.has(method) && requiredCapability({ method } as ClientRequest) === 'local') continue
+      if (NAMES_A_PROGRAM.has(method)) continue
       if (!(method in FENCED_PARAMS) && !(method in ATTACHMENT_PARAMS)) missing.push(method)
     }
     expect(missing).toEqual([])
+  })
+  it('a row that names a program is an admin row, and from afar only a caller who may answer an ask there sets it', () => {
+    for (const method of NAMES_A_PROGRAM) {
+      expect(requiredCapability({ method } as ClientRequest), method).toBe('admin')
+      expect(isManageMethod(method) && PROGRAM_ROWS.has(method), method).toBe(true)
+      // a device key's admin rows and a given computer's never hold it
+      expect(DEVICE_METHODS.has(method), method).toBe(false)
+      const callers: Caller[] = ['giver', 'own', 'given', 'managed', 'admin', 'phone', 'thread', 'box']
+      for (const caller of callers)
+        for (const target of TARGETS)
+          if (manageRefusal(caller, target, method as ManageMethod, { turnedOn: true }) === null)
+            expect(mayAct(caller, target, 'answer', { turnedOn: true }), `${caller} sets ${method} on ${target}`).toBe(true)
+    }
   })
   it("his own desktop's wider reads are read methods that name a path, every one fenced here or on its own", () => {
     for (const method of OWNER_READ_METHODS) {
