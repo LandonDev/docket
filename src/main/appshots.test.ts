@@ -6,6 +6,8 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: vi.fn(() => []) }
 }))
 vi.mock('./windows', () => ({ targetWindow: vi.fn(() => null) }))
+// Capture's aim (./aim) reads `is` from the toolkit, which loads the real electron past the mock above.
+vi.mock('@electron-toolkit/utils', () => ({ is: { dev: false } }))
 
 const { appshotReady, excludeSearches, registerAppshotIpc } = await import('./appshots')
 const electron = await import('electron')
