@@ -6,7 +6,7 @@ import { z } from 'zod'
 
 const id = z.string().min(1).max(256)
 
-export const MADE_KINDS = ['page', 'looks', 'plan', 'report', 'document', 'sheet', 'deck', 'file'] as const
+export const MADE_KINDS = ['page', 'looks', 'plan', 'report', 'document', 'sheet', 'deck', 'run', 'file'] as const
 export type MadeKind = (typeof MADE_KINDS)[number]
 
 /** Rows a page holds at most; the host reads at most this many per source and scope. */
@@ -109,6 +109,8 @@ export type ResourceEstimate = {
 }
 export type ResourceView =
   | { html: string }
+  // A run record: its page from the house kit, drawn by the host.
+  | { kit: string }
   | { pictures: { caption: string; src: string; note?: string }[] }
   | { text: string }
   | { workspaceId: string; source: unknown }

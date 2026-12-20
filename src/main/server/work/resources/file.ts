@@ -45,7 +45,7 @@ export async function readBytes(store: Store, r: RecordOf, max?: number) {
 }
 
 export function previewWords(path: string, bytes: Uint8Array) {
-  if (/\.(tcpage|tcpics|tcdoc|tcsheet|tcboard)$/i.test(path)) {
+  if (/\.(tcpage|tcpics|tcdoc|tcsheet|tcboard|tcrun)$/i.test(path)) {
     const preview = entriesOf(bytes, true)['preview.md']
     return preview ? Buffer.from(preview).toString('utf8') : ''
   }
@@ -57,6 +57,7 @@ export function kindOf(path: string): MadeKind {
     '.tcpics': 'looks',
     '.tcdoc': 'document',
     '.tcsheet': 'sheet',
+    '.tcrun': 'run',
     '.pptx': 'deck',
     '.md': 'report'
   }

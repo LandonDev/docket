@@ -1,5 +1,6 @@
 import type { WorkModule } from '../modules'
 import { registerFileMoved } from '../files/hooks'
+import { refuseRunWrites } from './runRecord'
 import { ensureResources, Store } from './store'
 
 export const resources: WorkModule = {
@@ -7,8 +8,13 @@ export const resources: WorkModule = {
   ensure: ensureResources,
   start(ctx) {
     const store = new Store(ctx)
-    return registerFileMoved((from, to, at) => {
+    const moved = registerFileMoved((from, to, at) => {
       if (ctx.db === at.db && from.at === 'file' && to.at === 'file') store.moved(from.path, to.path)
     })
+    const runs = refuseRunWrites()
+    return () => {
+      moved()
+      runs()
+    }
   }
 }

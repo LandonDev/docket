@@ -1,0 +1,391 @@
+/**
+ * A batch's run record (R3): its facts, read from what the host already holds (the batch's row, its timeline, the
+ * master's planned threads, the reviews), and the house-kit parts the record shows. No thread writes any of it.
+ * `run.json` holds the facts; `page.json` the parts made from them; `preview.md` the plain words.
+ */
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import type { BatchChild, BatchState, TimelineEntry } from '@shared/contract-batch'
+import type { PlannedThread } from '@shared/contract-eta'
+import type { Review } from '@shared/contract-reviews'
+import type { ProviderId } from '@shared/catalog'
+import { modelInfo } from '@shared/catalog'
+import { clockWords, durationWords, etaWords } from '@shared/etaWords'
+import { readParts } from '@shared/pageKit/schema'
+
+export const RUN_FORMAT = 1
+const MIN = 60_000
+/** At most this many timeline lines are read for one record, newest first. */
+export const RUN_TIMELINE_MAX = 4_000
+/** The threads table shows every thread up to this many; past it, what needs him, what is at work and the last to land. */
+const ALL_ROWS = 12
+const LAST_LANDED = 3
+const MAX_MOMENTS = 200
+const OPEN = new Set<Review['state']>(['reading', 'fixing', 'waiting'])
+
+export type ThreadState = 'needs' | 'working' | 'review' | 'queued' | 'landed' | 'done' | 'stopped'
+
+export interface RunFacts {
+  format: typeof RUN_FORMAT
+  masterId: string
+  title: string
+  writtenAt: number
+  startedAt: number
+  finishedAt: number | null
+  /** The batch's expected finish while it runs, when the host has one. */
+  finish: number | null
+  counts: { total: number; landed: number; working: number; review: number; needs: number }
+  plan: { at: number | null; title: string; detail?: string; tone?: 'ok' | 'warn' | 'bad' | 'info' }[]
+  threads: { id: string; title: string; model: string; state: ThreadState; line?: string; scores: number[]; took?: number; landedAt?: number }[]
+  /** What the master raised that only he can do. */
+  needs: { title: string; detail?: string; at: number }[]
+  reviews: { passed: number; open: number; average: number | null; rounds: number[]; passAt: string[]; skipped: { label: string; times: number; until: number | null }[] }
+  landed: { id: string; title: string; at: number; took?: number }[]
+  decisions: { at: number; text: string; thread: string; away: boolean }[]
+  unproven: { thread: string; text: string }[]
+  subs: { masterId: string; title: string }[]
+}
+
+export interface RunSources {
+  batch(masterId: string): BatchState | null
+  master(masterId: string): { title: string; createdAt: number } | null
+  /** The master's timeline, newest first (at most RUN_TIMELINE_MAX lines). */
+  timeline(masterId: string): Promise<TimelineEntry[]>
+  planned(masterId: string): PlannedThread[]
+  reviews(masterId: string): Review[]
+  finish(masterId: string): number | null
+  subs(masterId: string): { masterId: string; title: string }[]
+  /** A thread whose words may not reach this record (inside the Work fence, read from outside it): its state alone. */
+  fenced(masterId: string, sessionId: string, entry?: TimelineEntry): boolean
+}
+
+/** Reads a timeline back page by page, newest first, to RUN_TIMELINE_MAX lines. */
+export async function wholeTimeline(page: (before?: number) => Promise<{ entries: TimelineEntry[]; before: number | null }>) {
+  const out: TimelineEntry[] = []
+  let before: number | undefined
+  for (;;) {
+    const p = await page(before)
+    out.push(...p.entries)
+    if (p.before === null || out.length >= RUN_TIMELINE_MAX || p.before === before) break
+    before = p.before
+  }
+  return out.slice(0, RUN_TIMELINE_MAX)
+}
+
+/** A thread's words in a kit page: marks stay, a link stays words. */
+export const safe = (text: string) => text.replace(/\]\(/g, ']\u2060(').replace(/\s+/g, ' ').trim()
+
+const FENCED = 'A fenced thread'
+const keysOf = (c: Pick<BatchChild, 'sessionId' | 'environmentId'>) => [c.sessionId, c.environmentId + ':' + c.sessionId]
+const modelWords = (c: BatchChild) => {
+  const name = modelInfo(c.provider as ProviderId, c.model)?.label ?? c.model
+  return c.reasoning ? `${name} ${c.reasoning[0]!.toUpperCase()}${c.reasoning.slice(1)}` : name
+}
+
+export async function runFacts(src: RunSources, masterId: string, now: number): Promise<RunFacts | null> {
+  const batch = src.batch(masterId)
+  const master = src.master(masterId)
+  if (!batch || !master) return null
+  const entries = await src.timeline(masterId)
+  const oldest = [...entries].sort((a, b) => a.at - b.at)
+  const reviews = src.reviews(masterId)
+  const planned = src.planned(masterId)
+  const children = batch.children ?? []
+  const fenced = (id: string, e?: TimelineEntry) => src.fenced(masterId, id, e)
+  const childOf = new Map<string, BatchChild>()
+  for (const c of children) for (const k of keysOf(c)) childOf.set(k, c)
+  const titleOf = (id: string, fallback = 'A thread') => {
+    const c = childOf.get(id)
+    return fenced(c?.sessionId ?? id) ? FENCED : safe(c?.title ?? fallback)
+  }
+
+  const started = new Map<string, number>()
+  const said = new Map<string, string>()
+  const landedAtOf = new Map<string, number>()
+  for (const e of oldest) {
+    if (!e.sessionId) continue
+    const c = childOf.get(e.sessionId)
+    const id = c?.sessionId ?? e.sessionId
+    if (e.kind === 'started' && !started.has(id)) started.set(id, e.at)
+    if (e.kind === 'landed') landedAtOf.set(id, e.at)
+    if (e.kind === 'thread-status' && e.text && !fenced(id, e)) said.set(id, safe(e.text))
+  }
+  const landedSet = new Set(batch.landed)
+  const doneSet = new Set(batch.done ?? [])
+  const blocked = batch.blocked?.sessionId
+
+  const threads: RunFacts['threads'] = children.map((c) => {
+    const keys = keysOf(c)
+    const own = reviews.filter((r) => r.sessionId === c.sessionId).sort((a, b) => a.createdAt - b.createdAt)
+    const open = own.find((r) => OPEN.has(r.state))
+    const landedAt = keys.map((k) => batch.landedAt?.[k]).find((t) => t) ?? landedAtOf.get(c.sessionId)
+    const state: ThreadState = keys.some((k) => landedSet.has(k))
+      ? 'landed'
+      : c.asks || c.status === 'waiting'
+        ? 'needs'
+        : blocked && keys.includes(blocked) || ['stopped', 'error', 'paused'].includes(c.status)
+          ? 'stopped'
+          : open
+            ? 'review'
+            : ['running', 'starting', 'watching'].includes(c.status) || c.busy
+              ? 'working'
+              : c.status === 'queued'
+                ? 'queued'
+                : keys.some((k) => doneSet.has(k)) || c.status === 'idle' || c.status === 'done'
+                  ? 'done'
+                  : 'working'
+    const scores = own.flatMap((r) =>
+      r.rounds.flatMap((round) => {
+        const got = round.seats.map((s) => s.score).filter((s): s is number => s !== null)
+        return got.length ? [Math.min(...got)] : []
+      })
+    )
+    const begin = started.get(c.sessionId)
+    const end = state === 'landed' ? landedAt : state === 'working' || state === 'review' || state === 'needs' ? now : undefined
+    const line =
+      state === 'review' && open ? `Review, round ${open.rounds.length || 1}` : state === 'queued' ? undefined : fenced(c.sessionId) ? undefined : said.get(c.sessionId)
+    return {
+      id: c.environmentId + ':' + c.sessionId,
+      title: fenced(c.sessionId) ? FENCED : safe(c.title),
+      model: modelWords(c),
+      state,
+      line,
+      scores,
+      took: begin !== undefined && end !== undefined && end > begin ? end - begin : undefined,
+      landedAt: state === 'landed' ? landedAt || undefined : undefined
+    }
+  })
+
+  const needs = (batch.needs ?? []).map((n) => ({ title: safe(n.title), detail: n.detail ? safe(n.detail) : undefined, at: n.at }))
+  const count = (s: ThreadState) => threads.filter((t) => t.state === s).length
+  const landedCount = Math.max(batch.landedCount ?? 0, count('landed'))
+  const counts = {
+    total: Math.max(children.length + planned.length, landedCount),
+    landed: landedCount,
+    working: count('working'),
+    review: count('review'),
+    needs: count('needs') + needs.length
+  }
+
+  // Reviews: every review of the batch that passed, how many rounds it took, and what stays open.
+  const passedReviews = reviews.filter((r) => r.state === 'passed')
+  const rounds: number[] = []
+  for (const r of passedReviews) {
+    const n = Math.max(1, r.rounds.length)
+    while (rounds.length < Math.max(4, n)) rounds.push(0)
+    rounds[n - 1]!++
+  }
+  const passAt = [...new Set(passedReviews.flatMap((r) => r.rounds.at(-1)?.seats.filter((s) => s.passAt !== null).map((s) => `${s.label} at ${s.passAt}`) ?? []))]
+  const skippedBy = new Map<string, { label: string; times: number; until: number | null }>()
+  for (const r of reviews)
+    for (const round of r.rounds)
+      for (const s of round.seats)
+        if (s.state === 'skipped' && s.why === 'limited') {
+          const was = skippedBy.get(s.label) ?? { label: s.label, times: 0, until: null }
+          skippedBy.set(s.label, { label: s.label, times: was.times + 1, until: Math.max(was.until ?? 0, s.until ?? 0) || null })
+        }
+  const unproven: RunFacts['unproven'] = []
+  const seenUnproven = new Set<string>()
+  for (const r of reviews) {
+    if (fenced(r.sessionId)) continue
+    for (const s of r.rounds.at(-1)?.seats ?? [])
+      for (const text of s.unchecked) {
+        const words = safe(text)
+        if (!words || seenUnproven.has(r.sessionId + words)) continue
+        seenUnproven.add(r.sessionId + words)
+        unproven.push({ thread: titleOf(r.sessionId), text: words })
+      }
+  }
+
+  // Decisions, each marked when he was away: the away flips split the timeline into stretches.
+  let away = false
+  const decisions: RunFacts['decisions'] = []
+  for (const e of oldest) {
+    if (e.kind === 'away') away = !!e.on
+    if (e.kind !== 'decision' || !e.text || !e.sessionId || fenced(childOf.get(e.sessionId)?.sessionId ?? e.sessionId, e)) continue
+    decisions.push({ at: e.at, text: safe(e.text), thread: titleOf(e.sessionId, e.title), away })
+  }
+
+  const landed = threads
+    .filter((t) => t.state === 'landed')
+    .map((t) => ({ id: t.id, title: t.title, at: t.landedAt ?? 0, took: t.took }))
+    .sort((a, b) => b.at - a.at)
+
+  // The run plan: the start, the steps in their order, what is planned and not begun, the finish.
+  const finish = batch.finishedAt ? null : src.finish(masterId)
+  const plan: RunFacts['plan'] = [{ at: master.createdAt, title: 'Batch started', detail: `${counts.total} ${counts.total === 1 ? 'thread' : 'threads'} so far` }]
+  for (const s of batch.steps) {
+    const at = s.endedAt ?? s.startedAt ?? s.at
+    const tone = s.status === 'passed' ? 'ok' : s.status === 'failed' ? 'bad' : s.status === 'running' ? 'info' : undefined
+    const word = { pending: 'waits', running: 'running', passed: 'passed', failed: 'failed', skipped: 'skipped' }[s.status]
+    plan.push({ at: s.status === 'pending' ? null : at, title: `${s.name} ${word}`, detail: s.detail ? safe(s.detail) : undefined, tone })
+  }
+  if (planned.length)
+    plan.push({
+      at: null,
+      title: `${planned.length} more ${planned.length === 1 ? 'thread' : 'threads'} planned`,
+      detail: safe(planned.slice(0, 4).map((p) => p.title).join(', ') + (planned.length > 4 ? ` and ${planned.length - 4} more` : ''))
+    })
+
+  return {
+    format: RUN_FORMAT,
+    masterId,
+    title: safe(master.title) || 'Batch',
+    writtenAt: now,
+    startedAt: master.createdAt,
+    finishedAt: batch.finishedAt,
+    finish,
+    counts,
+    plan,
+    threads,
+    needs,
+    reviews: {
+      passed: passedReviews.length,
+      open: reviews.filter((r) => OPEN.has(r.state)).length,
+      average: passedReviews.length ? Math.round((passedReviews.reduce((n, r) => n + Math.max(1, r.rounds.length), 0) / passedReviews.length) * 10) / 10 : null,
+      rounds,
+      passAt,
+      skipped: [...skippedBy.values()]
+    },
+    landed,
+    decisions,
+    unproven,
+    subs: src.subs(masterId).map((s) => ({ masterId: s.masterId, title: safe(s.title) }))
+  }
+}
+
+const STATE_WORD: Record<ThreadState, string> = {
+  needs: 'Needs you',
+  working: 'Working',
+  review: 'In review',
+  queued: 'Queued',
+  landed: 'Landed',
+  done: 'Done, not landed',
+  stopped: 'Stopped'
+}
+const ORDER: ThreadState[] = ['needs', 'stopped', 'review', 'working', 'done', 'landed', 'queued']
+const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`
+const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`)
+
+/** The record's parts in the kit's thread form, in the order of look E. */
+export function runPartsInput(f: RunFacts, zone?: string): unknown[] {
+  const at = (t: number) => clockWords(t, f.writtenAt, zone)
+  const parts: unknown[] = []
+  const { counts } = f
+  parts.push({
+    scores: [
+      { value: `${counts.landed} of ${counts.total}`, label: 'Landed' },
+      { value: String(counts.working), label: 'At work' },
+      { value: String(counts.review), label: 'In review' },
+      { value: String(counts.needs), label: 'Need you', tone: counts.needs ? 'warn' : undefined }
+    ]
+  })
+  const share = counts.total ? Math.round((counts.landed / counts.total) * 100) : 0
+  const where = f.finishedAt ? `finished ${at(f.finishedAt)}` : f.finish ? etaWords(f.finish, f.writtenAt, zone) : 'no finish yet'
+  parts.push({ text: `**${share}%** · ${where}. Written by Docket, last at ${at(f.writtenAt)}.` })
+
+  parts.push({ heading: 'Run plan' })
+  parts.push({ timeline: f.plan.slice(0, MAX_MOMENTS).map((p) => [p.at === null ? 'Next' : at(p.at), p.title, p.detail ?? null, p.tone ?? null]) })
+
+  if (f.threads.length || f.needs.length) {
+    parts.push({ heading: 'Threads' })
+    const rank = (s: ThreadState) => ORDER.indexOf(s)
+    const sorted = [...f.threads].sort((a, b) => rank(a.state) - rank(b.state) || (b.landedAt ?? 0) - (a.landedAt ?? 0))
+    const all = sorted.length <= ALL_ROWS || f.finishedAt !== null
+    const shown = all
+      ? sorted
+      : [
+          ...sorted.filter((t) => t.state !== 'landed' && t.state !== 'queued' && t.state !== 'done'),
+          ...sorted.filter((t) => t.state === 'landed').slice(0, LAST_LANDED)
+        ]
+    const row = (t: RunFacts['threads'][number]) => {
+      const line = t.state === 'landed' && t.landedAt ? at(t.landedAt) : t.line
+      return [
+        { text: t.title, detail: `**${STATE_WORD[t.state]}**${line ? ' ' + line : ''}`, tone: t.state === 'stopped' ? 'bad' : undefined },
+        t.model,
+        t.scores.length ? t.scores.join(' ') : 'None yet',
+        t.took ? durationWords(t.took) : null
+      ]
+    }
+    const rows = [...f.needs.map((n) => [{ text: n.title, detail: `**Needs you**${n.detail ? ' ' + n.detail : ''}` }, null, null, null]), ...shown.slice(0, 500 - f.needs.length).map(row)]
+    parts.push({
+      table: {
+        columns: ['Thread', 'Model', { name: 'Scores', end: true }, { name: 'Took', end: true }],
+        rows,
+        caption: all ? undefined : `${shown.length} of ${f.threads.length} shown: what needs you, what is at work, the last three to land.`,
+        filter: rows.length > ALL_ROWS || undefined
+      }
+    })
+  }
+
+  const r = f.reviews
+  if (r.passed || r.open) {
+    parts.push({ heading: 'Reviews' })
+    parts.push({
+      scores: [
+        { value: String(r.passed), label: 'Passed', note: r.passAt.length ? r.passAt.join(', or ') : undefined },
+        { value: r.average === null ? 'None yet' : String(r.average), label: 'Rounds to pass, on average' },
+        { value: String(r.open), label: 'Open now' }
+      ]
+    })
+    if (r.passed) {
+      const skipped = r.skipped.map((s) => `${s.label}’s seat was skipped ${times(s.times)}: it was at its limit${s.until ? ` until ${at(s.until)}` : ''}.`).join(' ')
+      parts.push({ heading: 'Rounds a thread took to pass', level: 2 })
+      parts.push({ chart: { kind: 'columns', x: r.rounds.map((_, i) => plural(i + 1, 'round')), series: { Threads: r.rounds }, caption: skipped || undefined } })
+    }
+  }
+
+  if (f.landed.length) {
+    parts.push({ heading: 'Landed', detail: 'Newest first' })
+    parts.push({ timeline: f.landed.slice(0, MAX_MOMENTS).map((l) => [at(l.at), l.title, l.took ? `Took ${durationWords(l.took)}` : null, 'ok']) })
+  }
+
+  if (f.decisions.length) {
+    const kept = f.decisions.slice(-MAX_MOMENTS)
+    parts.push({ heading: 'Decisions', detail: kept.length < f.decisions.length ? `The last ${kept.length} of ${f.decisions.length}` : undefined })
+    parts.push({ timeline: kept.map((d) => [at(d.at), d.text, d.away ? `${d.thread}, while you were away` : d.thread, null]) })
+  }
+
+  if (f.unproven.length) {
+    parts.push({ heading: 'Not proven' })
+    parts.push({ text: f.unproven.slice(0, 100).map((u) => `- **${u.thread}**: ${u.text}`).join('\n') })
+  }
+
+  if (f.subs.length) parts.push({ text: `${f.subs.length === 1 ? 'Its sub-master keeps' : 'Its sub-masters keep'} a record of their own: ${f.subs.map((s) => `**${s.title}**`).join(', ')}.` })
+  return parts
+}
+
+/** The plain words a search and a preview read. */
+export function runPreview(f: RunFacts, zone?: string): string {
+  const at = (t: number) => clockWords(t, f.writtenAt, zone)
+  const lines = [
+    f.title,
+    `${f.counts.landed} of ${f.counts.total} landed, ${f.counts.working} at work, ${f.counts.review} in review, ${f.counts.needs} need you.`,
+    ...f.threads.map((t) => `${t.title}: ${STATE_WORD[t.state]}${t.line ? ', ' + t.line : ''}`),
+    ...f.decisions.map((d) => `${at(d.at)} ${d.thread}: ${d.text}`),
+    ...f.unproven.map((u) => `Not proven, ${u.thread}: ${u.text}`)
+  ]
+  return lines.join('\n')
+}
+
+export function packRun(f: RunFacts, zone?: string) {
+  const input = runPartsInput(f, zone)
+  readParts(input, { fromFile: true })
+  const words = runPreview(f, zone)
+  const bytes = zipSync(
+    {
+      'run.json': strToU8(JSON.stringify(f)),
+      'page.json': strToU8(JSON.stringify({ format: 1, kit: 1, title: f.title, parts: input })),
+      'preview.md': strToU8(words)
+    },
+    { level: 6 }
+  )
+  return { bytes, words }
+}
+
+/** A record's page: its title and its parts, read again as any file's are. */
+export function unpackRun(bytes: Uint8Array) {
+  const entries = unzipSync(bytes, { filter: (e) => (e.name === 'page.json' || e.name === 'run.json') && e.originalSize <= 32 * 1024 * 1024 })
+  if (!entries['page.json']) throw new Error('This file has no run record.')
+  const page = JSON.parse(strFromU8(entries['page.json'])) as { title?: unknown; parts?: unknown }
+  return { title: typeof page.title === 'string' ? page.title : 'Run record', parts: readParts(page.parts, { fromFile: true }) }
+}
