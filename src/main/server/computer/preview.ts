@@ -63,6 +63,8 @@ export class ComputerPreviews {
       sessions: PreviewSessions
       log?: (line: string) => void
       clock?: Clock
+      /** Shared by all the workspace streams served to one viewer. */
+      nextPreview?: () => number
       /** runs a watcher's first frame after its start answer has been sent; default the next macrotask */
       defer?: (fn: () => void) => void
     }
@@ -131,7 +133,7 @@ export class ComputerPreviews {
       }
       this.streams.set(p.threadId, s)
     }
-    const id = `preview_${++this.next}`
+    const id = 'preview_' + (this.deps.nextPreview?.() ?? ++this.next)
     const watcher: Watcher = { id, viewer, maxEdge: p.maxEdge, early: [] }
     s.watchers.set(id, watcher)
     s.gate.add(id, (f) => viewer.send({ ...f, preview: id }))
@@ -342,7 +344,7 @@ export function previewRefusal(access: PreviewAccess, method: string): string | 
 
 export async function handleComputerPreview(
   req: ClientRequest,
-  previews: ComputerPreviews | null,
+  previews: Pick<ComputerPreviews, 'start' | 'ack' | 'stop'> | null,
   viewer: Viewer,
   access: PreviewAccess
 ): Promise<{ handled: boolean; result?: unknown }> {

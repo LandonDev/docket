@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
-import { boxBrowser, useBoxBrowser } from '../../browser/box'
-import { findChromium } from '../../browser/box/chromium'
+import { boxBrowser, useBoxBrowser } from '../../../browser/box'
+import { findChromium } from '../../../browser/box/chromium'
 import { OwaCarrier } from './carrier'
 import { OwaPage } from './page'
 

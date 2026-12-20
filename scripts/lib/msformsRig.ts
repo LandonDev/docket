@@ -6,7 +6,7 @@
  * `bun --preload ./scripts/lib/electron-stub.ts`, through `.temp-code/bin/heavy`.
  */
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { LOCAL_PRINCIPAL } from '../../src/shared/capabilities'
@@ -14,8 +14,9 @@ import { ClientRequestSchema, type ClientRequest } from '../../src/shared/contra
 import type { SessionMeta } from '../../src/shared/events'
 import { setAttachmentDirContext } from '../../src/main/server/attachmentDir'
 import { openDb, Store } from '../../src/main/server/db'
-import { setBoxBrowser, wireBoxBrowser } from '../../src/main/server/work/browser/box'
-import { carrierSession } from '../../src/main/server/work/browser/box/service'
+import { Cdp } from '../../src/main/server/browser/box/cdp'
+import { setBoxBrowser, wireBoxBrowser } from '../../src/main/server/browser/box'
+import { carrierSession } from '../../src/main/server/browser/box/service'
 import { startWork } from '../../src/main/server/work/ctx'
 import { ensureDigestTables } from '../../src/main/server/work/digest/store'
 import { msforms } from '../../src/main/server/work/msforms/index'
@@ -223,26 +224,29 @@ export async function waitFor(rig: Rig, window: number, line: RegExp, ms = 45_00
   return null
 }
 
+export async function proofPage<T>(rig: Rig, urlPart: string, read: (cdp: Cdp, sid: string, urls: string[]) => Promise<T>): Promise<T> {
+  const cdp = await Cdp.open(await rig.host.browser.endpoint())
+  try {
+    const { targetInfos } = await cdp.send<{ targetInfos: { type: string; url: string; targetId: string }[] }>('Target.getTargets')
+    const pages = targetInfos.filter((t) => t.type === 'page')
+    const target = pages.filter((t) => t.url.includes(urlPart)).at(-1)
+    const sid = target ? (await cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId: target.targetId, flatten: true })).sessionId : ''
+    return await read(cdp, sid, pages.map((p) => p.url))
+  } finally {
+    cdp.close()
+  }
+}
+
 /**
  * A button pressed by its own `click()` in the page, through DevTools, picked by its exact accessible name: for a
  * control Forms draws under another (the Recycle bin button under the Feedback button, P1). Only ever used for a
  * named control whose press only shows something.
  */
 export async function clickInPage(rig: Rig, urlPart: string, name: string): Promise<boolean> {
-  const port = Number(readFileSync(join(rig.dir, 'work-browser/box/profile/DevToolsActivePort'), 'utf8').split('\n')[0])
-  const list = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[]
-  const target = list.filter((t) => t.type === 'page' && t.url.includes(urlPart)).at(-1)
-  if (!target) return false
-  const ws = new WebSocket(target.webSocketDebuggerUrl)
-  await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)))
   const expression = `(() => { const b = [...document.querySelectorAll('button, [role=tab], a')].filter((e) => (e.getAttribute('aria-label') || e.textContent || '').trim() === ${JSON.stringify(name)}); if (b.length !== 1) return false; b[0].click(); return true })()`
-  const out = await new Promise<boolean>((res) => {
-    ws.onmessage = (m) => {
-      const d = JSON.parse(String(m.data)) as { id?: number; result?: { result?: { value?: boolean } } }
-      if (d.id === 1) res(d.result?.result?.value === true)
-    }
-    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }))
+  return proofPage(rig, urlPart, async (cdp, sid) => {
+    if (!sid) return false
+    const { result } = await cdp.send<{ result: { value?: boolean } }>('Runtime.evaluate', { expression, returnByValue: true }, sid)
+    return result.value === true
   })
-  ws.close()
-  return out
 }

@@ -1,0 +1,294 @@
+import { diffObservation } from '@shared/computer/diff'
+import { fencedSession } from '@shared/work/ids'
+import { isTempCodeOrigin, type TempCodeOrigins } from '../../remote/tempcodeOrigins'
+import { BROWSER_WORDS as words } from '../words'
+import { agentPressRefusal } from '../ownKeys'
+import { capSecrets, maskValues } from '../mask'
+import { runStep, type Step } from '../reader/act'
+import { readPage } from '../reader/read'
+import { settle } from '../reader/settle'
+import { IndexBook } from './ax'
+import { Cdp } from './cdp'
+import { BoxContexts } from './contexts'
+import { denied, previewGrant, type PreviewGrant } from './fence'
+import { carrierOnly, closedToAgents } from './service'
+import type { BoxSpaces, WorkspaceHost } from './spaces'
+import { workStep } from './workSteps'
+
+interface Args {
+  page?: string
+  url?: string
+  port?: number
+  path?: string
+  fresh?: boolean
+  title?: string
+  name?: string
+  ref?: number
+  full?: boolean
+  close?: string
+  steps?: Step[]
+  wait?: Omit<Extract<Step, { do: 'wait' }>, 'do'>
+}
+
+interface Page {
+  id: string
+  root: string
+  target: string
+  host: WorkspaceHost
+  link: Cdp
+  sid: string
+  book: IndexBook
+  oopifs: Map<string, string>
+  grant?: PreviewGrant
+  fresh: boolean
+  secrets: string[]
+  previous: string | null
+  summary: string
+  release(): Promise<void>
+}
+
+interface WorkHooks {
+  driving(root: string): boolean
+  show(thread: string, root: string, url: string, name: string, title: string): void
+  held(thread: string, root: string, host: WorkspaceHost): void
+}
+
+export function bounded(text: string, bytes = 24_000): string {
+  if (Buffer.byteLength(text) <= bytes) return text
+  return Buffer.from(text).subarray(0, bytes - 12).toString().replace(/�$/, '') + '\n…'
+}
+
+const display = (url: string) => {
+  const u = new URL(url)
+  return (u.origin + u.pathname).slice(0, 200)
+}
+
+function allow(url: URL, origins: TempCodeOrigins, grant?: PreviewGrant): void {
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+      closedToAgents(url.href) || carrierOnly(url.href) || isTempCodeOrigin(url.href, origins) ||
+      denied(url.hostname.replace(/^\[|\]$/g, ''), Number(url.port || (url.protocol === 'https:' ? 443 : 80)), origins, grant)) {
+    throw new Error('This address is off limits to the box browser.')
+  }
+}
+
+/** A tool page is a target in exactly one workspace and one root thread. No caller chooses the workspace,
+ * the service session, the target or the context. The window number stays private to the Work adapter. */
+export class BoxPages {
+  private next = 1
+  private readonly pages = new Map<string, Page>()
+  private readonly contexts = new WeakMap<WorkspaceHost, BoxContexts>()
+  private readonly queues = new Map<string, Promise<string>>()
+  private readonly generations = new Map<string, number>()
+
+  constructor(private readonly spaces: BoxSpaces, private readonly origins: () => TempCodeOrigins, private readonly work: WorkHooks) {
+    spaces.wiring.registry.onRemoved((ids) => { for (const id of ids) this.closeThread(id) })
+  }
+
+  private forget(page: Page): void {
+    page.previous = null
+    page.book.forget(page.target + ':')
+    page.host.scope.service?.forgetRefs(page.target)
+  }
+
+  drive(root: string): void {
+    this.generations.set(root, (this.generations.get(root) ?? 0) + 1)
+    for (const page of this.pages.values()) if (page.root === root) this.forget(page)
+  }
+
+  closeThread(root: string): void {
+    this.drive(root)
+    for (const page of this.pages.values()) if (page.root === root) void this.close(page)
+  }
+
+  private async close(p: Page, destroyed = false): Promise<void> {
+    if (!this.pages.delete(p.id)) return
+    p.host.scope.owners.delete(p.target)
+    if (!destroyed) await p.link.send('Target.closeTarget', { targetId: p.target }).catch(() => {})
+    p.link.close()
+    await p.release()
+  }
+
+  private async create(host: WorkspaceHost, root: string, fresh: boolean, grant?: PreviewGrant): Promise<Page> {
+    let contexts = this.contexts.get(host)
+    if (!contexts) {
+      contexts = new BoxContexts(this.origins)
+      this.contexts.set(host, contexts)
+      host.browser.onStop(() => contexts?.reset())
+    }
+    const cdp = await host.stage.ready()
+    const context = await contexts.acquire(cdp, root, fresh, grant)
+    let target = ''
+    let link: Cdp | undefined
+    try {
+      target = await host.stage.open('about:blank', 'page', context.browserContextId)
+      link = await Cdp.open(await host.browser.endpoint())
+      const { sessionId: sid } = await link.send<{ sessionId: string }>('Target.attachToTarget', { targetId: target, flatten: true })
+      const page: Page = {
+        root, host, target, link, sid, id: 'p' + this.next++, book: new IndexBook(), oopifs: new Map(), grant,
+        fresh, secrets: [], previous: null, summary: '', release: context.close
+      }
+      link.on('Target.attachedToTarget', (params) => {
+        const info = params.targetInfo as { type: string; targetId: string }
+        if (info.type !== 'iframe') return
+        const child = String(params.sessionId)
+        page.oopifs.set(info.targetId, child)
+        void this.enable(page.link, child).catch(() => {})
+      })
+      link.on('Target.detachedFromTarget', (params) => {
+        if (params.sessionId === sid) void this.close(page, true)
+        for (const [id, child] of page.oopifs) if (child === params.sessionId) page.oopifs.delete(id)
+      })
+      link.on('Page.frameNavigated', (params, session) => {
+        if (session === sid && !(params.frame as { parentId?: string }).parentId) this.forget(page)
+      })
+      link.onClose(() => void this.close(page, true))
+      await this.enable(link, sid)
+      await link.send('Page.setInterceptFileChooserDialog', { enabled: true }, sid)
+      await link.send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId: context.browserContextId })
+      host.scope.owners.set(target, root)
+      this.pages.set(page.id, page)
+      return page
+    } catch (err) {
+      link?.close()
+      if (target) await cdp.send('Target.closeTarget', { targetId: target }).catch(() => {})
+      await context.close()
+      throw err
+    }
+  }
+
+  private async enable(link: Cdp, sid: string): Promise<void> {
+    await Promise.all(['Page.enable', 'DOM.enable', 'Accessibility.enable', 'Runtime.enable'].map((m) => link.send(m, {}, sid)))
+    await link.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sid)
+  }
+
+  async call(thread: string, name: string, args: Args, signal?: AbortSignal): Promise<string> {
+    const root = this.spaces.wiring.registry.rootSessionOf(thread) || thread
+    const generation = this.generations.get(root)
+    const run = async () => {
+      try {
+        const h = this.spaces.get(thread)
+        const registry = this.spaces.wiring.registry
+        const meta = registry.get(thread)
+        const parent = registry.get(root)
+        if (!meta || !parent || meta.archived || parent.archived) throw new Error('This thread is closed.')
+        if (meta.agentType === 'reviewer' && (name === 'browser_act' || args.close || (name === 'browser_open' && args.page && args.page !== 'new'))) throw new Error('A reviewer only reads pages.')
+        const work = fencedSession(parent) || fencedSession(meta)
+        const check = () => {
+          if (!h.scope.belongs(thread) || this.generations.get(root) !== generation || signal?.aborted) throw new Error('The browser session changed. Read the page again.')
+          if (this.work.driving(root)) throw new Error(words.ownerDrives)
+        }
+        check()
+        h.scope.busy++
+        try {
+          const answer = await this.run(h, thread, root, work, name, args, check, signal)
+          check()
+          return answer
+        } finally {
+          h.scope.busy--
+          if (h.browser.running) h.browser.touch()
+        }
+      } catch (err) {
+        return bounded(words.refused + ': ' + words.untrusted + '\n' + (err instanceof Error ? err.message : 'Browser call failed.'), 1000)
+      }
+    }
+    const result = (this.queues.get(root) ?? Promise.resolve('')).then(run, run)
+    this.queues.set(root, result)
+    try { return await result } finally { if (this.queues.get(root) === result) this.queues.delete(root) }
+  }
+
+  private async run(h: WorkspaceHost, thread: string, root: string, work: boolean, name: string, args: Args, check: () => void, signal?: AbortSignal): Promise<string> {
+    const mine = () => [...this.pages.values()].filter((p) => p.host === h && p.root === root && h.scope.owners.get(p.target) === root)
+    const id = args.close ?? args.page
+    let page = id ? mine().find((p) => p.id === id) : mine().at(-1)
+    if (id && !page && !(name === 'browser_open' && id === 'new')) throw new Error(words.noSuchPage(id))
+    if (name === 'browser_pages') {
+      if (args.close && page) {
+        await this.close(page)
+        // An explicit last close gives the slot back immediately. Leave other pages and calls alone.
+        if (!h.scope.owners.size && h.scope.busy === 1 && !h.sessions.rows().some((r) => r.running)) await h.browser.stop()
+      }
+      return bounded([words.untrusted, ...mine().map((p) => p.summary)].join('\n'))
+    }
+    if (name === 'browser_open') {
+      if (args.url && (args.port || args.path)) throw new Error('Use either url or port and path.')
+      const grant = args.url ? undefined : await previewGrant(root, args.port)
+      const url = grant ? new URL(args.path ?? '/', `http://${grant.port.host}:${grant.port.port}`) : new URL(args.url!)
+      allow(url, this.origins(), grant)
+      const reuse = id && id !== 'new' ? page : undefined
+      if (reuse && (reuse.grant?.port.key !== grant?.port.key || (args.fresh !== undefined && reuse.fresh !== args.fresh))) throw new Error('Open a new page to change browser context.')
+      check()
+      page = reuse ?? await this.create(h, root, args.fresh === true, grant)
+      try {
+        check()
+        const result = await page.link.send('Page.navigate', { url: url.href }, page.sid)
+        if (result.errorText) throw new Error('The address was refused or unreachable.')
+        await settle(page.link, page.sid, { minMs: 0, quietMs: 150, maxMs: 8000 }, signal)
+        check()
+        if (work && this.spaces.wiring.registry.get(thread)?.scope === 'work' && this.spaces.wiring.registry.get(thread)?.agentType !== 'reviewer') {
+          this.work.show(thread, root, url.href, args.name || url.host, args.title || url.host)
+          await workStep(h, thread, page.target, page.book, null, false, check, signal)
+        }
+      } catch (err) {
+        if (!reuse) await this.close(page)
+        throw err
+      }
+    }
+    if (!page) return words.noPage
+    const p = page
+    const { link, sid, book, target } = p
+    this.pages.delete(p.id)
+    this.pages.set(p.id, p)
+    const guard = async () => {
+      check()
+      const { targetInfo } = await link.send<{ targetInfo: { url: string } }>('Target.getTargetInfo', { targetId: target })
+      allow(new URL(targetInfo.url), this.origins(), p.grant)
+      if (h.scope.owners.get(target) !== root) throw new Error('This page closed.')
+      check()
+    }
+    await guard()
+    const act = name === 'browser_act'
+    const output: string[] = []
+    if (act) {
+      const steps: Step[] = [...(args.steps ?? [])]
+      if (args.wait) steps.push({ do: 'wait', ...args.wait })
+      for (const step of steps) {
+        await guard()
+        if (step.do === 'press') {
+          const why = agentPressRefusal(step.key, 'linux')
+          if (why) throw new Error(why)
+        }
+        if (work && step.do !== 'wait') {
+          const held = await workStep(h, thread, target, book, step, this.spaces.wiring.registry.get(thread)?.scope !== 'work', check, signal)
+          if (held) {
+            this.work.held(thread, root, h)
+            return bounded(words.untrusted + '\n' + maskValues(held, p.secrets), 12_000)
+          }
+          output.push(step.do)
+        } else if (step.do === 'reload') {
+          await link.send('Page.reload', {}, sid)
+          output.push(step.do)
+        } else if (step.do === 'back' || step.do === 'forward') {
+          const { entries, currentIndex } = await link.send<{ entries: { id: number }[]; currentIndex: number }>('Page.getNavigationHistory', {}, sid)
+          const entry = entries[currentIndex + (step.do === 'back' ? -1 : 1)]
+          if (!entry) throw new Error('No such history entry.')
+          await link.send('Page.navigateToHistoryEntry', { entryId: entry.id }, sid)
+          output.push(step.do)
+        } else {
+          if (!h.stage.headed()) await link.send('Page.bringToFront', {}, sid)
+          const line = await runStep({ link, sid, book, page: target, oopifs: p.oopifs, history: { back: () => false, forward: () => false, reload: () => {} } }, step, signal)
+          output.push(step.do === 'fill' || step.do === 'type' ? step.do : line)
+        }
+      }
+      await settle(link, sid, { minMs: 0, quietMs: 120, maxMs: 1500 }, signal)
+    }
+    await guard()
+    const read = await readPage(link, sid, p.oopifs, book, { page: target, label: (url) => p.id + ' · box · ' + display(url), others: [], root: args.ref, full: args.full, budget: 23_500 })
+    await guard()
+    p.secrets = capSecrets([...p.secrets, ...read.secrets])
+    p.summary = bounded(maskValues(`${p.id} · box · agent · ${display(read.url)} · ${JSON.stringify(read.title)}`, p.secrets), 1000)
+    const text = maskValues(read.text, p.secrets)
+    const answer = act ? diffObservation(p.previous, text).text : text
+    if (!args.ref) p.previous = text
+    return bounded(words.untrusted + '\n' + maskValues([...output, answer].join('\n'), p.secrets), act ? 12_000 : 24_000)
+  }
+}

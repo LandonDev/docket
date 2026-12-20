@@ -27,7 +27,7 @@ import { extname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { Hocuspocus } from '@hocuspocus/server'
 import { writeMarkdown } from 'work-kit/collab-server'
-import { findChromium } from '../src/main/server/work/browser/box/chromium'
+import { findChromium } from '../src/main/server/browser/box/chromium'
 import { Page } from '../src/main/server/work/guests/proofPage'
 
 const { values } = parseArgs({

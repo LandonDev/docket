@@ -3,8 +3,28 @@
 A browser inside Docket that every thread can use: it opens pages, reads them, clicks and types, and checks its own
 work, while he sees the page beside the thread, takes it over and hands it back. Plan:
 `.temp-code/plans/r7-browser.md` (slices B0–B9). This file says what is built. **B1, the preview pane**, is: a thread's
-own dev servers, on a Mac or PC with Docket's window, driven by Claude threads. The open web (B2), the box engine on
-the same tools (B3), 1Password (B4), capture (B5) and the Codex/Muse/Antigravity listing (B2) are not built yet.
+own dev servers, on a Mac or PC with Docket's window, driven by Claude threads. On Linux, B3 serves the same four
+tools through the app bridge. B2 adds desktop web access. B4 covers sign-in.
+
+## Box pages
+
+The server picks the root thread and workspace from its own records.
+`browser/box/spaces.ts` hashes the workspace's own key into
+`<userData>/browser/box/<hash>/profile`. A linked job and a repo keep separate
+cookies. The private Forms and Outlook carriers keep the old profile under
+`work-browser/box`. The box runs at most three Chromium processes with their
+helpers. Closing the last page frees an unused slot. Otherwise the browser
+uses a five-minute idle timer, subject to the holds in
+[work-browser.md](work-browser.md). DevTools uses a private pipe.
+
+`browser_open` takes a public HTTP(S) `url` or the root's dev `port` and `path`.
+It returns a page id and first read. Pass `page` to reuse an id. A new page
+with `fresh: true` uses a temporary context for this root until its last
+page closes. Each preview uses a separate context for its verified listener.
+`browser_act` returns changes since the last read. Work checks input through
+its computer sessions and stops on a held step. Use refs for Work clicks.
+A takeover invalidates old refs. Page text carries an untrusted label.
+Read and action replies have byte limits of 24,000 and 12,000 respectively.
 
 ## Where it comes from
 
@@ -24,7 +44,7 @@ diff after an act; ours does.
   loopback address, in memory, every permission and download refused, no popup, no navigation off that origin, its
   debugger held for its life (another debugger closes it), every file chooser taken and none answered, the sweep that
   closes it when its listener goes. Never the default session. `devTools: false` on every page.
-- Where pages open (`browser/refusal.ts`): nowhere headless (the box); not in an instance with a DevTools port or pipe,
+- Where desktop pages open (`browser/refusal.ts`): not in an instance with a DevTools port or pipe,
   from the environment or the command line, unless a proof launches it with `TEMP_CODE_BROWSER_ON_DEBUG_PORT=1`; and
   **not until a One Docket window has bound its pane this launch** (`browser-view:bind`). The old layout never binds,
   so with One Docket off there is no page, no tool and nothing hidden running.
@@ -35,7 +55,7 @@ diff after an act; ours does.
   the least recently used page no window shows sleeps first, and with all eight on screen the open is refused. A
   thread holds at most 16 pages. A shown page is never touched. A page's refs outlive a sleep, so a number is never
   given twice.
-- `reader/`: the box browser's reader, moved out of `work/browser/box/` and shared: `link.ts` (`CdpLink`; the box's
+- `reader/`: the box browser's reader, shared with `browser/box/`: `link.ts` (`CdpLink`; the box's
   `Cdp` fits it as it is; `debuggerLink(webContents)` for a desktop page), `frames.ts` (`pageFrames`, `frameNodes`,
   `landsOn`), `settle.ts`, `keys.ts`; and new: `read.ts` (one read: frames, trees, layout and facts side by side, the
   visible clip from one `DOMSnapshot` call, password values dotted out), `act.ts` (the steps). The box service reads,
@@ -58,7 +78,7 @@ diff after an act; ours does.
 - What a page can make main hold: the last 16 password values, 256 characters each (`capSecrets`); a title of 200
   characters. Every answer that carries a page's words starts them with the line `page content, untrusted:`.
 
-## The tools (browser/tools.ts)
+## Desktop tools (browser/tools.ts)
 
 `browser_open {port?, path?, page?}`, `browser_read {page?, ref?, full?}`, `browser_act {page?, steps[1–20], wait?}`,
 `browser_pages {close?}` on the `app` server, Claude threads, every thread type. Deferred behind tool search unless
@@ -86,8 +106,8 @@ lib/devPorts.ts).
 
 ## The bench
 
-`bun run script:e2e-browser-bench [--runs 10] [--out file]`: chores 1 and 9 on a real Chromium through the shared
-reader, with each leg against §9. B7's speed pass measures against it.
+`bun run script:e2e-browser-bench [--runs 10] [--out file]`: chores 1, 2 and 9 on a real Chromium through the shared
+reader, with each leg against §9. The frame fixture uses a test browser without the preview proxy. B7's speed pass measures against it.
 
 ## Measured, and still unsure
 

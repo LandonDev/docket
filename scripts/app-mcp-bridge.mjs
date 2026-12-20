@@ -1599,6 +1599,9 @@ export function bridgeFor(env, send, notify) {
   const session = env.TEMP_CODE_SESSION
   const appToken = env.TEMP_CODE_APP_TOKEN
   const macToken = env.TEMP_CODE_MAC_TOKEN
+  const browserToken = env.TEMP_CODE_BROWSER_TOKEN
+  const browserCalls = new Set()
+  let browserToolsReady
   const computerToken = env.TEMP_CODE_COMPUTER_TOKEN
   const computerImages = env.TEMP_CODE_COMPUTER_IMAGES === 'parts' ? 'parts' : 'none'
   const workToken = env.TEMP_CODE_WORK_TOKEN
@@ -1629,6 +1632,11 @@ export function bridgeFor(env, send, notify) {
   let workToolsReady = null
 
   /** Fetch the app's schemas once, including a failed attempt; never ask without a token. */
+  function browserTools() {
+    if (!browserToken) return []
+    return browserToolsReady ??= appRequest('app.computerTools', { token: browserToken }).then((r) => r.tools).catch(() => [])
+  }
+
   function computerTools() {
     if (!computerToken) return []
     if (!computerToolsReady) {
@@ -1670,6 +1678,15 @@ export function bridgeFor(env, send, notify) {
         return toolResult(name, await appRequest('app.askUser', { call: id, questions: args?.questions }, 0))
       } finally {
         askCalls.delete(id)
+      }
+    }
+    if (browserToken && name?.startsWith('browser_') && (await browserTools()).some((t) => t.name === name)) {
+      browserCalls.add(id)
+      try {
+        const result = await appRequest('app.computer', { call: id, tool: name, args: args ?? {}, token: browserToken, images: 'none' }, 0)
+        return { content: [{ type: 'text', text: result.text }], isError: result.isError }
+      } finally {
+        browserCalls.delete(id)
       }
     }
     if (computerToken && name?.startsWith('computer_')) {
@@ -1744,7 +1761,7 @@ export function bridgeFor(env, send, notify) {
         })
       }
       if (method === 'ping') return answer({ result: {} })
-      if (method === 'tools/list') return answer({ result: { tools: list.seat ? REVIEW_SEAT_TOOLS : [...listFor(list), ...(await computerTools()), ...(await workTools())] } })
+      if (method === 'tools/list') return answer({ result: { tools: list.seat ? REVIEW_SEAT_TOOLS : [...listFor(list), ...(await computerTools()), ...(await browserTools()), ...(await workTools())] } })
       if (method === 'tools/call') return answer({ result: await callTool(params?.name, params?.arguments, id) })
       return answer({ error: { code: -32601, message: `method not found: ${method}` } })
     } catch (err) {
@@ -1759,6 +1776,7 @@ export function bridgeFor(env, send, notify) {
 
   /** Withdraws one call still running: a computer step, a Work tool, a question's card. */
   function cancel(call) {
+    if (browserToken && browserCalls.has(call)) void appRequest('app.computerCancel', { call, token: browserToken }).catch(() => {})
     if (computerToken && computerCalls.has(call)) void appRequest('app.computerCancel', { call, token: computerToken }).catch(() => {})
     if (workToken && workCalls.has(call)) void appRequest('app.workCancel', { call, token: workToken }).catch(() => {})
     if (askCalls.has(call)) void appRequest('app.askCancel', { call }).catch(() => {})
@@ -1767,7 +1785,7 @@ export function bridgeFor(env, send, notify) {
   return {
     reply,
     close() {
-      for (const call of new Set([...computerCalls, ...workCalls, ...askCalls])) cancel(call)
+      for (const call of new Set([...browserCalls, ...computerCalls, ...workCalls, ...askCalls])) cancel(call)
     }
   }
 }

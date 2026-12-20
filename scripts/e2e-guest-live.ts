@@ -45,7 +45,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readd
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
 import { Database } from 'bun:sqlite'
-import { findChromium } from '../src/main/server/work/browser/box/chromium'
+import { findChromium } from '../src/main/server/browser/box/chromium'
 import { Page } from '../src/main/server/work/guests/proofPage'
 import { attach, freePort, proofRpc, skipSetupOffer, type Cdp } from './e2e-work-lib'
 import { proofCleanup } from './lib/proofCleanup'

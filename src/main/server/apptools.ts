@@ -163,7 +163,8 @@ import { materialLineOf, splitRefId } from '@shared/forward'
 import type { SessionRegistry } from './sessions'
 import { MacThreadTokens, macToolsHooks, toolUseIdOf } from './macTools'
 import { COMPUTER_APP_TOOLS, computerHooks, computerTools, eagerComputer, type ComputerHost } from './computer/mcp'
-import { browserTools } from './browser/tools'
+import { browserHooks } from './browser/hooks'
+import { BROWSER_TOOL_NAMES, browserTools } from './browser/tools'
 import { computerBridgeHooks } from './computer/bridge'
 import { provenanceOf, renderComputerMechanics, wordsFor } from './computer/prompts'
 import { localComputerPlatform } from '@shared/computer/descriptions'
@@ -287,7 +288,8 @@ export function setAppWork(next: AppWork | null): void {
 export function withWorkTools(options: Options, session: SessionMeta): Options {
   const mount = work?.tools
   // The bridge's listing, zones named (work/ctx.ts): one set of words for every harness.
-  const tools = mount?.listing(session) ?? []
+  const onApp = browserHooks.box?.offered(session.id)
+  const tools = (mount?.listing(session) ?? []).filter((t) => !onApp || !BROWSER_TOOL_NAMES.some((n) => n === t.name))
   if (!mount || tools.length === 0) return options
   let listed = session.scope !== 'work' || !!session.openedRepo
   const server = createSdkMcpServer({
@@ -524,6 +526,7 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       ...(addons?.hasAddons(sessionId) ? { TEMP_CODE_ADDONS: '1' } : {}),
       // Work's tools, fixed at spawn like the rest: only a thread whose scope has them carries the token (work/ctx.ts).
       ...workBridgeEnv(sessionId),
+      ...(browserHooks.box?.offered(sessionId) && !browserHooks.box.viaWork(sessionId) ? { TEMP_CODE_BROWSER_TOKEN: browserHooks.box.tokenFor(sessionId) } : {}),
       // A Work thread says so to its bridge, which lists less for it (the code tools: merge, plan, batch gate); a marked
       // code thread keeps the code tools but the gate early (docs/agents/workspace-links.md).
       ...workScopeEnv(row),

@@ -19,7 +19,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, re
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { watchProofChild, withinDeadline, ProofTimeout } from './e2e-work-lib'
-import { Cdp } from '../src/main/server/work/browser/box/cdp'
+import { Cdp } from '../src/main/server/browser/box/cdp'
 
 const REPO = resolve(import.meta.dir, '..')
 const MAIN_CHECKOUT = '/srv/agents/work/temp-code'

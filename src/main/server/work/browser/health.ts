@@ -7,9 +7,9 @@ import type { WorkCtx } from '../modules'
 import { rigConfig, rigPaths } from '../winvm/machine/config'
 import { qemuPid } from '../winvm/machine/daemons'
 import { pictureToolsAt } from '../winvm/window'
-import { boxBrowser } from './box'
-import { findChromium } from './box/chromium'
-import { browserVideoSetting, videoToolsAt } from './box/videoSetting'
+import { boxBrowser } from '../../browser/box'
+import { findChromium } from '../../browser/box/chromium'
+import { browserVideoSetting, videoToolsAt } from '../../browser/box/videoSetting'
 
 /**
  * The browser pillar's rows for Connections (docs/agents/work-connections.md):

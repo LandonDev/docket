@@ -371,7 +371,7 @@ from frames, along with the socket round trip and relay capture time.
 
 ## The box
 
-The box's browser is the first source: `src/main/server/work/browser/box/`.
+The box's browser is the first source: `src/main/server/browser/box/`.
 screen-relay's engine runs beside our server as its own unmodified process
 and captures the X display the box's Chromium draws on.
 
@@ -1907,7 +1907,7 @@ is first seen in the owner's own use:
   size, its caption's fade, its controls, Escape),
   `src/renderer/src/surfaces/ComputersView.dom.test.tsx`,
   `src/renderer/src/lib/computers.test.ts`
-- `src/main/server/work/browser/box/`: `display.test.ts`, `chromium.test.ts`,
+- `src/main/server/browser/box/`: `display.test.ts`, `chromium.test.ts`,
   `engine.test.ts` and `video.test.ts` with fakes
 - The same folder, live where the tools are installed
   (`TEMP_CODE_TEST_VIDEO_TOOLS=<userData>`, else skipped): `headed.test.ts`

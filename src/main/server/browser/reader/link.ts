@@ -3,7 +3,7 @@ import type { ComputerError } from '@shared/computer/protocol'
 
 /**
  * The one transport the browser reader speaks: the DevTools protocol's `send`, its events and its end. The box's
- * Chromium answers it over a socket (`Cdp`, work/browser/box/cdp.ts, which fits this as it is); a desktop page over
+ * Chromium answers it over a pipe (`Cdp`, box/cdp.ts and reader/pipeLink.ts); a desktop page over
  * Electron's own debugger (`debuggerLink`). A session id of '' or none is the page itself; a frame of another site is
  * its own child session (`Target.setAutoAttach {flatten}`).
  */

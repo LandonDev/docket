@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
-import { findChromium } from '../browser/box/chromium'
+import { findChromium } from '../../browser/box/chromium'
 import { Toolchain } from './tools'
 
 /*

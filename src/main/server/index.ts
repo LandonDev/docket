@@ -807,6 +807,8 @@ export async function startServer(
   // Work's code is loaded behind a guard (work/load.ts): a pillar or a package it needs that throws while it loads
   // is left out and named, and this boot goes on. It starts loading at once while Work is on for this host; else
   // once `workAfter` settles (index.ts: the first window up), so its compile never holds the window's first paint.
+  let work: MountedWork | null = null
+  let closing = false
   const workLoading = (options.workAfter ?? Promise.resolve()).then(() => loadWork())
   let workLoader: WorkLoader | null = null
   const db = openDb(dbPath)
@@ -3352,7 +3354,7 @@ export async function startServer(
   remoteAuth.onFarewell((keyId) => videoRelay.revoke(keyId))
   computerHooks.current = computer
   // (the box's browser sets its own once it is wired, below)
-  let previews = computer ? new ComputerPreviews(computer) : null
+  let previews: Pick<ComputerPreviews, 'start' | 'ack' | 'stop' | 'close' | 'dropConnection'> | null = computer ? new ComputerPreviews(computer) : null
   // A window in this machine's own computer service plays as video for its desktop (computer/videoFeed.ts).
   // One of his own computers is watched from his other computers as his desktop is, until he turns its switch off there.
   const videoRemote = (owner = false): boolean => videoRemoteOn(store.getSetting(VIDEO_REMOTE_SETTING), { owner, given: actsAsGiven() })
@@ -3460,12 +3462,15 @@ export async function startServer(
     resources.endComputer = (envId, thread, id) => bridge.end(envId, thread, id)
     computerBridge = bridge
   }
-  // The box's own browser for Work threads, on its own computer sessions (work/browser/box); loaded apart, as all of Work is.
+  // A code thread can use the box even when Work is off. Work calls always go through its live mount.
   if (computerWhy && process.platform === 'linux')
-    void import('./work/browser/box').then(
-      (m) => {
+    void Promise.all([import('./browser/box'), import('./appMcpHttp')]).then(
+      ([m, { appToolsListenerPort }]) => {
+        if (closing) return
         const box = m.wireBoxBrowser({
-          origins: tempCodeOrigins,
+          origins: () => m.boxOrigins(tempCodeOrigins(), ownPort, runningGateway()?.status(), appToolsListenerPort()),
+          workspaceOf: (id) => m.browserWorkspace(registry.get(id), environmentId, store),
+          workTools: () => work?.tools,
           registry,
           store,
           dataDir: options.dataDir ?? dirname(dbPath),
@@ -3473,14 +3478,15 @@ export async function startServer(
           video: { relay: videoRelay, rpc: videoRpc }
         })
         // Watch and Take over draw a box thread's page: its preview relay and its rows, on this host that has no computer use of its own.
-        if (!box) return
+        const spaces = m.boxSpaces()
+        if (!box || !spaces) return
         // The Microsoft Forms carrier drives only this browser, on sessions of its own (work/msforms/carrier/wire.ts).
         void import('./work/msforms/carrier/wire').then((w) => w.wireMsCarrier(db, environmentId), (err) => console.log(`[msforms] the carrier did not load: ${String(err)}`))
         if (!previews) {
-          previews = new ComputerPreviews({ service: box.service, sessions: box.previews })
+          previews = spaces.previews
           boxPreviews = true
         }
-        computerRpc.setBox(box.rows)
+        computerRpc.setBox(spaces.rows)
       },
       (err) => console.log(`[box browser] did not load: ${String(err)}`)
     )
@@ -4807,14 +4813,11 @@ export async function startServer(
   // one mount of their methods, pushes and tools. Off by default; while off nothing of it starts or lists.
   // With Work on here it mounts now, before the listener; with it off (`workAfter`) it mounts after `listening`,
   // so a window's socket never waits for Work's compile, and what asks Work before then waits for `workUp`.
-  let work: MountedWork | null = null
   let workMounted!: (mounted: MountedWork) => void
   let workFailed!: (err: unknown) => void
   const workUp = new Promise<MountedWork>((resolve, reject) => ((workMounted = resolve), (workFailed = reject)))
   // A failed or abandoned mount fails what waits for it; nothing waiting is no unhandled rejection.
   workUp.catch(() => {})
-  /** Set when `close` begins: a mount still loading then never starts Work. */
-  let closing = false
   const mountWork = async (): Promise<void> => {
     workLoader = await workLoading
     if (closing) throw new Error('the server closed before Work mounted')

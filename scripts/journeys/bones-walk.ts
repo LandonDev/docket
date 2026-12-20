@@ -12,7 +12,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSy
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
-import { findChromium } from '../../src/main/server/work/browser/box/chromium'
+import { findChromium } from '../../src/main/server/browser/box/chromium'
 import type { EventRow } from '../../src/shared/events'
 import { freePort } from '../lib/devInstance'
 import { startWalkProvider } from './lib/docketWalkProvider'

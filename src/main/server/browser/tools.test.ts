@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import { BROWSER_DESCRIPTIONS, BROWSER_TOOL_NAMES, browserTools, callBrowser, pageThread } from './tools'
-import type { BrowserHost } from './hooks'
+import { browserHooks, type BrowserHost } from './hooks'
 
 vi.mock('../lookPorts', () => ({ lookPorts: () => [{ port: 5173, host: '127.0.0.1', key: 'row-1', sessionId: 'running' }] }))
 
@@ -17,6 +17,25 @@ describe('the browser tools', () => {
     expect(cold.every((t) => t._meta?.['anthropic/alwaysLoad'] === false)).toBe(true)
     const warm = browserTools(meta('running'), () => null, host())
     expect(warm.every((t) => t._meta?.['anthropic/alwaysLoad'] !== false)).toBe(true)
+  })
+
+  it('routes Claude through the box hook with the actual caller and cancellation, even without a window', async () => {
+    const call = vi.fn(async () => 'p1')
+    const signal = new AbortController().signal
+    browserHooks.box = {
+      offered: (id) => id === 'child', viaWork: () => false,
+      list: () => [], tokenFor: () => '', check: () => false, call
+    }
+    try {
+      const tools = browserTools(meta('child', { parentId: 'root' }), (id) => meta(id), null)
+      expect(tools.map((t) => t.name)).toEqual(BROWSER_TOOL_NAMES)
+      const args = { url: 'https://example.test', fresh: true }
+      await tools[0]!.handler(args, { signal } as never)
+      expect(call).toHaveBeenCalledWith('child', 'browser_open', args, signal)
+      expect(browserTools(meta('closed'), () => null, null)).toEqual([])
+    } finally {
+      browserHooks.box = null
+    }
   })
 
   it('give a reviewer reads alone', async () => {

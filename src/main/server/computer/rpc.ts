@@ -1,3 +1,4 @@
+import { browserHooks } from '../browser/hooks'
 import type { AppComputerAnswer, AppComputerToolsAnswer, ComputerPush, ComputerServiceState, ComputerSessionsAnswer } from '@shared/contract-computer'
 import { parseMacComputerKey } from '@shared/contract-maccomputer'
 import { hostErrorLine } from '@shared/computer/hostErrors'
@@ -200,6 +201,20 @@ export class ComputerSocket {
   }
 
   async call(p: { sessionId: string; token: string; call: CallId; tool: string; args: Record<string, unknown>; images: 'parts' | 'none' }): Promise<AppComputerAnswer> {
+    const box = browserHooks.box
+    if (box?.check(p.sessionId, p.token)) {
+      if (!box.offered(p.sessionId) || !p.tool.startsWith('browser_')) throw new Error('forbidden: not a browser call')
+      const key = 'browser:' + keyOf(p.sessionId, p.call)
+      const abort = new AbortController()
+      this.calls.get(key)?.abort()
+      this.calls.set(key, abort)
+      try {
+        const text = await box.call(p.sessionId, p.tool, p.args, abort.signal)
+        return { text, images: [], isError: text.startsWith('refused:') }
+      } finally {
+        if (this.calls.get(key) === abort) this.calls.delete(key)
+      }
+    }
     this.checkToken(p.sessionId, p.token)
     const server = this.serverOf(p.sessionId, 'call')
     if (!server) return computerAnswer(refusal(hostErrorLine('service_unavailable', 'computer use runs on a Mac')), 'none')
@@ -254,12 +269,18 @@ export class ComputerSocket {
   }
 
   cancel(p: { sessionId: string; token: string; call: CallId }): null {
+    if (browserHooks.box?.check(p.sessionId, p.token)) {
+      this.calls.get('browser:' + keyOf(p.sessionId, p.call))?.abort()
+      return null
+    }
     this.checkToken(p.sessionId, p.token)
     this.calls.get(keyOf(p.sessionId, p.call))?.abort()
     return null
   }
 
   tools(p: { sessionId: string; token: string }): AppComputerToolsAnswer {
+    const box = browserHooks.box
+    if (box?.check(p.sessionId, p.token)) return { tools: box.offered(p.sessionId) ? box.list(p.sessionId) : [] }
     this.checkToken(p.sessionId, p.token)
     const server = this.serverOf(p.sessionId, 'list')
     if (!server) return { tools: [] }

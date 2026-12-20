@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { extname, join, normalize, resolve } from 'node:path'
-import { findChromium } from '../src/main/server/work/browser/box/chromium'
+import { findChromium } from '../src/main/server/browser/box/chromium'
 
 const args = process.argv.slice(2)
 const flag = (name: string) => args.includes(name)

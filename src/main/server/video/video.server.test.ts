@@ -11,7 +11,7 @@ import type { KeyClient } from '@shared/contract-remote'
 import { guestSizeFor } from '@shared/video/guestSize'
 import { encodeAck, encodeInput, parseFrame } from '@shared/video/nsl1'
 import type { RunningServer } from '../index'
-import { findChromium } from '../work/browser/box/chromium'
+import { findChromium } from '../browser/box/chromium'
 import { FakeFeed } from './feed'
 import type { VideoSource } from './rpc'
 
@@ -75,6 +75,9 @@ beforeAll(async () => {
   })
   mkdirSync(join(root, 'out', 'renderer'), { recursive: true })
   writeFileSync(join(root, 'out', 'renderer', 'index.html'), '<!doctype html><html><body></body></html>')
+  // Load Work's context before its parallel imports. Vitest can otherwise wait on the same
+  // import cycle from both sides when a browser test starts two real servers (work/modules.ts).
+  await import('../work/ctx')
   const { startServer } = await import('../index')
   mkdirSync(join(root, 'box'))
   mkdirSync(join(root, 'desk'))

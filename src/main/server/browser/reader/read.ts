@@ -1,6 +1,6 @@
 import { clipVisible } from '@shared/computer/diff'
 import type { ObservationLine } from '@shared/computer/observation'
-import { observationText, readTree, type IndexBook, type ReadTree } from '../../work/browser/box/ax'
+import { observationText, readTree, type IndexBook, type ReadTree } from '../box/ax'
 import { capSecrets, maskValues, SECRET_MAX_CHARS, SECRETS_MAX } from '../mask'
 import { frameNodes, pageFrames, type PageFrames } from './frames'
 import type { CdpLink } from './link'
