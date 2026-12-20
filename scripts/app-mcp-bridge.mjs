@@ -895,7 +895,7 @@ export async function runJobTool(name, args, call) {
 // ── the add-on registry (src/main/server/addons/tools.ts) ────────────
 // Copies of src/shared/addons.ts's tool words; app-bridge.test.ts keeps them equal.
 const ADDON_LIST_DESCRIPTION =
-  'List available add-ons with name, scope, command or address, host status, tool count, missing grants and next step. Tool names use `<add-on>__<tool>`.'
+  "List the add-ons this thread can use: each one's name, where it applies, what it runs or reaches, its state on this host, how many tools it has, what its grant lacks and the next step to make it work. An add-on's tools are named `<add-on>__<tool>`."
 const ADDON_ADD_DESCRIPTION =
   'Add an MCP server as an add-on that every thread in its scope can use, or replace the one of the same name. A person with an admin key approves it on a card first, since a stdio command runs as them on every host that starts it. Never put a secret in `command`, `args` or `url`: name the variable in `env` (stdio) or the header in `headers` (http), then addon_key asks the person for its value; with `auth: "oauth"` call addon_sign_in instead. addon_recipe has the steps for known servers (Slack). Scope defaults to this thread\'s workspace.'
 const ADDON_ADD_PARAMS = {

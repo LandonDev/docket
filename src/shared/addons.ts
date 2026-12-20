@@ -345,7 +345,7 @@ export function toolWords(tool: string): string {
 
 export const ADDON_LIST_TOOL = 'addon_list'
 export const ADDON_LIST_DESCRIPTION =
-  'List available add-ons with name, scope, command or address, host status, tool count, missing grants and next step. Tool names use `<add-on>__<tool>`.'
+  'List the add-ons this thread can use: each one\'s name, where it applies, what it runs or reaches, its state on this host, how many tools it has, what its grant lacks and the next step to make it work. An add-on\'s tools are named `<add-on>__<tool>`.'
 export const ADDON_LIST_CLAUDE_TAIL = 'Find them with tool search.'
 export const ADDON_LIST_BRIDGE_TAIL = 'addon_find lists them and addon_call runs one.'
 

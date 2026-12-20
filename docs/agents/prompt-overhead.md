@@ -444,6 +444,6 @@ for her first request (scripts/proof-sister.ts; .temp-code/reports/r7-sister-han
 It measures the part the grant changes using 140 stand-in tools with large
 descriptions. Claude registers the tools for search. Their names cost 4,649
 bytes. The bridge adds only `addon_find` and `addon_call`, 907 bytes.
-The Work list with Mac tools went from 34,116 to 35,023 bytes, and a
-master’s from 41,307 to 42,214. The prompt budget test checks the extra
+The Work list with Mac tools went from 34,193 to 35,100 bytes, and a
+master’s from 41,384 to 42,291. The prompt budget test checks the extra
 bytes and the full bridge caps. These figures do not measure model tokens.
