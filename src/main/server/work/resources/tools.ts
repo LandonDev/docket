@@ -105,7 +105,7 @@ async function fileSources(store: Store, inputs: ToolInputs, s: SessionMeta, a: 
     await Promise.allSettled(files.map((f) => f.fh.close()))
   }
 }
-export async function resourceTool(store: Store, watch: FolderWatch, inputs: ToolInputs, s: SessionMeta, call: ResourceCall) {
+export async function resourceTool(store: Store, watch: FolderWatch, inputs: ToolInputs, s: SessionMeta, call: Exclude<ResourceCall, { tool: 'board_edit' }>) {
   // Concurrent callers cannot multiply the per-call buffer allowance.
   if (call.tool === 'resource_file') return withFileLocks(['resources:inputs'], () => fileSources(store, inputs, s, call.args))
   const h = toolHouse(store, inputs, s)

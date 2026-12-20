@@ -97,16 +97,18 @@ export function NewBoard({ asks, refresh }: { asks: readonly Ask[]; refresh: () 
   async function make() {
     if (!ask) return;
     setBusy(true);
-    try {
-      const title = "Untitled board";
-      const { id } = await registry.linkOf(ask.environmentId).request<{ id: string }>("resources.board.make", { scope: ask.scope, title }, { retry: false });
-      openBoard({ environmentId: ask.environmentId, id, title, madeAt: Date.now(), naming: true });
-      refresh();
-    } catch (err) {
-      void loadToast().then((toast) => toast.error(workErrorWords(err) || "The board was not made"));
-    } finally {
-      setBusy(false);
-    }
+    const title = "Untitled board";
+    await registry
+      .linkOf(ask.environmentId)
+      .request<{ id: string }>("resources.board.make", { scope: ask.scope, title }, { retry: false })
+      .then(
+        ({ id }) => {
+          openBoard({ environmentId: ask.environmentId, id, title, madeAt: Date.now(), naming: true });
+          refresh();
+        },
+        (err: unknown) => void loadToast().then((toast) => toast.error(workErrorWords(err) || "The board was not made")),
+      );
+    setBusy(false);
   }
   return (
     <Tip label="New board">

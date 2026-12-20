@@ -12,7 +12,7 @@ type BoardRequest = z.infer<(typeof BoardRequestSchemas)[number]>
  */
 export async function boardCall(req: BoardRequest, who: { principal: Principal; desktop: boolean; peer: boolean }, home: Pick<ResourceHost, 'boards' | 'makeBoard'>) {
   if (needClearRefusal(who.principal, who)) throw new Error('Only your window can open or change Resources.')
-  const p = req.params as Record<string, never>
+  const p = req.params as unknown as Record<string, never>
   const answer =
     req.method === 'resources.board.make' ? await home.makeBoard(p.scope, p.title)
     : req.method === 'resources.board.open' ? await home.boards.open(p.id)

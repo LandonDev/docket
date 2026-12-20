@@ -314,7 +314,6 @@ import type { PlanThread, RunFact } from '@shared/runPlan'
 import { writePlaybook } from './playbook/write'
 import { PlaybookSuggestions } from './playbook/suggestions'
 import { bookForEngine, bookRefusal, bookState, nextRevision, recipePressRefusal, staleRefusal } from './reviews/recipes'
-import { boardCall } from './work/resources/boardCalls'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { htmlRenderRoot, readPage } from './htmlRender'
@@ -6691,7 +6690,7 @@ export async function startServer(
             const home = await resourceHost()
             // Every window that opened a board hears each change to any board it may open, from him or a thread.
             if (!needClearRefusal(principal, at)) offBoards ??= home.boards.onChange((p) => emitPush(p))
-            sendFrame({ id: req.id, ok: true, result: await boardCall(req, at, home) })
+            sendFrame({ id: req.id, ok: true, result: await (await import('./work/resources/boardCalls')).boardCall(req, at, home) })
             break
           }
           case 'reviewPins.set':

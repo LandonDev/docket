@@ -72,7 +72,7 @@ function Name({ board }: { board: OpenBoard }) {
   const text = "min-w-0 text-sm leading-5 font-semibold text-foreground";
   if (draft === null)
     return (
-      <button type="button" title={title} onClick={start} className={`${text} -mx-1 truncate rounded-sm px-1 text-start outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring`}>
+      <button type="button" title={title} onClick={start} className={`${text} -mx-1 truncate rounded-sm px-1 text-start focus-ring hover:bg-muted`}>
         {title}
       </button>
     );
