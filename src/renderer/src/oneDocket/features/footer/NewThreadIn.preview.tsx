@@ -67,9 +67,10 @@ export function NewThreadInPreview() {
           open
           label="New thread in"
           trigger={<Button size="sm" variant="ghost" aria-label="New thread in"><span className="truncate">{scope.label}</span><ChevronDown aria-hidden /></Button>}
-          rows={options.map(({ key, label, description, project }) => ({
-            kind: "item" as const, id: key, label, description, checked: key === scope.choice, icon: project && projectMarkIcon(project),
-          }))}
+          rows={options.flatMap(({ key, label, description, project }, index) => [
+            ...(key === "chats" && index > 0 ? [{ kind: "sep" as const }] : []),
+            { kind: "item" as const, id: key, label, description, checked: key === scope.choice, icon: project && projectMarkIcon(project) },
+          ])}
           onPick={() => {}}
         />
       </div>

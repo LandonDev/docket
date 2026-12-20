@@ -20,16 +20,17 @@ import entry from "./entry";
 const Sidebar = entry.slots.sidebar;
 const base = { primary: "box", box: "box", ownOrder: [], workOn: new Set(["box"]), reachable: new Set(["box"]) };
 const space = (id: string, extra = {}) => ({ id, name: id.toUpperCase(), path: "/" + id, environmentId: "box", createdAt: 1, git: true, ...extra });
+const spaces = [space("job", { kind: "work", sector: "lab", name: "Lab", git: false }), space("web"), space("api")] as Parameters<typeof workspaceIdentity>[0]["workspaces"];
 const identity = workspaceIdentity({
   ...base,
-  workspaces: [space("job", { kind: "work", sector: "lab", name: "Lab", git: false }), space("web"), space("api")] as Parameters<typeof workspaceIdentity>[0]["workspaces"],
+  workspaces: spaces,
   links: ["web", "api"].map((id, index) => ({
     id, workHost: "box", workWorkspaceId: "job", workName: "Lab", workSector: "lab",
     codeHost: "box", codeWorkspaceId: id, codeLinkId: null, codeName: id.toUpperCase(), madeAt: index + 1,
   })),
 });
 const member = (ref: string, rowId: string) =>
-  ({ kind: "code" as const, ref, rowId, name: ref, homeLinkId: null, branch: null, mode: null, threads: 0, lastUsed: null, archived: false });
+  ({ kind: "code" as const, ref, rowId, name: ref, homeLinkId: "local:box:web", branch: null, mode: null, threads: 0, lastUsed: null, archived: false });
 const made = (id: string, name: string, row: string, extra: Partial<WorkspaceProject> = {}): WorkspaceProject =>
   ({ id, name, lifeosProjectId: null, homeLinkId: "local:box:web", branch: null, state: "active", steps: [], rules: "", updatedAt: 1, members: [member("pl_" + id, row)], threads: 0, pending: [], ...extra });
 const list = (projects: WorkspaceProject[]): ProjectList => ({
@@ -60,7 +61,7 @@ const NO_PINS = { pins: [] };
 function show(rows: ActivityRow[], projects: WorkspaceProject[] | null = standing, selected?: string) {
   if (projects) putProjects("job:lab", list(projects));
   const real = workspaceStore.getSnapshot();
-  const snapshot = { ...real, projects: filedRows as unknown as typeof real.projects };
+  const snapshot = { ...real, workspaces: spaces, projects: filedRows.map(row => ({ ...row, cwd: "/web", mode: "local" })) as unknown as typeof real.projects };
   vi.spyOn(workspaceStore, "getSnapshot").mockImplementation(() => snapshot);
   const host = { host: "box", state: "online", name: "Box", environmentId: "box", asOf: 100 } as const;
   const snap = { version: 1 as const, revision: 1, hosts: [host], rows };
@@ -160,19 +161,38 @@ it("shows the finished line even with nothing paused, so a finished project neve
   expect(screen.getByRole("button", { name: "1 finished" }).closest("section")!.previousElementSibling).toBe(head("Notes").closest("section"));
 });
 
-it("keeps a live project with no threads as its heading alone, shut, with nothing to open", () => {
-  show(rows.filter(each => each.title !== "In notes"));
+it("hides a live project whose threads are all finished, as a repo at rest, and lists it with its count under Show finished", () => {
+  const rested = rows.map(each => each.title === "In notes" ? row("In notes", "p-notes") : each);
+  show(rested);
+  expect(heads()).toEqual(["No project", "Launch"]);
+  cleanup();
+  saveFinished("sidebar", "job:lab", true);
+  show(rested);
   expect(heads()).toEqual(["No project", "Launch", "Notes"]);
-  const notes = head("Notes");
-  expect(notes.closest("section")?.dataset.fold).toBe("closed");
-  expect(notes.getAttribute("aria-expanded")).toBeNull();
-  expect(notes.querySelector("svg:last-child.rotate-90, .font-semibold + span")).toBeNull();
-  fireEvent.click(notes);
+  expect(head("Notes").querySelector(".font-semibold + span")?.textContent).toBe("1");
+  expect(head("Notes").getAttribute("aria-expanded")).toBe("true");
+  expect(head("Notes").querySelector("svg:last-child")).not.toBeNull();
+});
+
+it("draws a live project with no threads at all as its name alone, and a press on it starts its first thread", async () => {
+  const { workStartPort } = await import("../../../lib/workSwitch");
+  const start = vi.fn(() => "draft");
+  vi.spyOn(workStartPort, "get").mockReturnValue(start);
+  vi.spyOn(registry, "link").mockReturnValue({ connected: true } as never);
+  show(rows.filter(each => each.title !== "In launch"));
+  expect(heads()).toEqual(["No project", "Launch", "Notes"]);
+  const launch = head("Launch");
+  expect(launch.closest("section")?.dataset.fold).toBe("closed");
+  expect(launch.getAttribute("aria-expanded")).toBeNull();
+  expect(launch.querySelector(".font-semibold + span")).toBeNull();
+  fireEvent.click(launch);
   expect(projectSide.get("job:lab").folds).toEqual({});
+  // Launch's draft opens in its own row of its home repo, as New thread in starts it.
+  expect(start).toHaveBeenCalledExactlyOnceWith("p-launch", "/web");
   // A paused project with no threads stays out, as does the workspace's own section with none.
   expect(screen.getByRole("button", { name: "2 paused" })).toBeTruthy();
   cleanup();
-  show(rows.filter(each => !["In spring", "Loose", "In old"].includes(each.title)));
+  show(rows.filter(each => !["In launch", "In spring", "Loose", "In old"].includes(each.title)));
   expect(heads()).toEqual(["Launch", "Notes"]);
   expect(screen.getByRole("button", { name: "1 paused" })).toBeTruthy();
 });
