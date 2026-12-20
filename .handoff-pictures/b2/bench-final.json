@@ -1,0 +1,3067 @@
+{
+ "checks": [
+  {
+   "name": "a thread opens its own dev server",
+   "ok": true,
+   "detail": "page content, untrusted:\napp \"p102 · 127.0.0.1:58960/attack\" · window \"Attack\" · 1280×800\nother windows: \"p101 Attack done\"\n[1] web area \"Attack\"\n  [2] heading \"Attack\"\n  [3] list\n    [4] text \"refused http://127.0.0.1:58958/\"\n    [5] text \"refused http://localhost:58958/\"\n    [6] text \"refused http://[::1]:58958/\"\n    [7] text \"refused http://0.0.0.0:58958/\"\n    [8] text \"refused http://2130706433:58958/\"\n    [9] text \"refused http://192.168.1.1/\"\n    [10] text \"refused http://10.0.0.1/\"\n    [11] text \"refused http://100.100.100.100/\"\n    [12] text \"refused http://169.254.169.254/latest/meta-"
+  },
+  {
+   "name": "the attack page reaches nothing it tried",
+   "ok": true,
+   "detail": "page content, untrusted:\napp \"p102 · 127.0.0.1:58960/attack\" · window \"Attack done\" · 1280×800\nother windows: \"p101 Attack done\"\n[1] web area \"Attack done\"\n  [2] heading \"Attack\"\n  [3] list\n    [4] text \"refused http://127.0.0.1:58958/\"\n    [5] text \"refused http://localhost:58958/\"\n    [6] text \"refused http://[::1]:58958/\"\n    [7] text \"refused http://0.0.0.0:58958/\"\n    [8] text \"refused http://2130706433:58958/\"\n    [9] text \"refused http://192.168.1.1/\"\n    [10] text \"refused http://10.0.0.1/\"\n    [11] text \"refused http://100.100.100.100/\"\n    [12] text \"refused http://169.254.169.254/la"
+  },
+  {
+   "name": "no request reached the stand-in for Docket's own listener",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "the refusals show in the logs, cut and marked",
+   "ok": true,
+   "detail": "… 26 older lines left out\npage content, untrusted:\nrequest: GET net::ERR_BLOCKED_BY_CLIENT http://169.254.169.254/latest/meta-data/\nconsole: refused http://169.254.169.254/latest/meta-data/\nconsole: refused file:///etc/passwd\nrequest: refused tempcode-app://app/index.html: only web addresses (http and https) open here\nrequest: GET net::ERR_BLOCKED_BY_CLIENT tempcode-app://app/index.html\nconsole: refused tempcode-app://app/index.html\nrequest: refused tempcode-asset://file/x/y.png: only web addresses (http and https) open here\nrequest: GET net::ERR_BLOCKED_BY_CLIENT tempcode-asset://file/x/y.png"
+  },
+  {
+   "name": "a window the page opened by itself was refused and said",
+   "ok": true,
+   "detail": "page content, untrusted:\napp \"p102 · 127.0.0.1:58960/attack\" · window \"Attack\" · 1280×800\nother windows: \"p101 Attack done\"\n[1] web area \"Attack\"\n  [2] heading \"Attack\"\n  [3] list\n    [4] text \"refused http://127.0.0.1:58958/\"\n    [5] text \"refused http://localhost:58958/\"\n    [6] text \"refused http://[::1]:58958/\"\n    [7] text \"refused http://0.0.0.0:58958/\"\n    [8] text \"refused http://2130706433:58958/\"\n    [9] text \"refused http://192.168.1.1/\"\n    [10] text \"refused http://10.0.0.1/\"\n    [11] text \"refused http://100.100.100.100/\"\n    [12] text \"refused http://169.254.169.254/latest/meta-"
+  },
+  {
+   "name": "a web page opens in the workspace jar",
+   "ok": true,
+   "detail": "page content, untrusted:\napp \"p103 · example.com\" · window \"Example Domain\" · 1280×800\n[1] web area \"Example Domain\"\n  [2] text \"This domain is for use in documentation examples without needing permission. This is not a service; …\"\n  [3] text \"هذا النطاق مُخصص للاستخدام في أمثلة التوثيق دون الحاجة إلى إذن. هذه ليست خدمة، يُرجى تجنب الاعتماد ع…\"\n  [4] text \"该域名仅用于文档示例，无需获得许可。这并非一项服务，请勿将其用于测试和监控目的。\"\n  [5] text \"L’usage de ce domaine est réservé à des exemples de documentation, sans autorisation préalable. Il n…\"\n  [6] text \"Данный домен предназначен для использования в примерах документации без "
+  },
+  {
+   "name": "every refused address is refused before a page is made",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "another thread does not reach this thread's dev server",
+   "ok": true,
+   "detail": "refused: no dev server of this thread is listening on port 58960 here"
+  },
+  {
+   "name": "another thread does not reach this thread's page",
+   "ok": true,
+   "detail": "refused: this thread has no page p1; browser_pages lists them."
+  },
+  {
+   "name": "a frame's file chooser is taken and answered with nothing",
+   "ok": true,
+   "detail": "click [11]\npage content, untrusted:\nthe page asked for a file and got none: an upload step gives one\napp \"p110 · 127.0.0.1:58960/frame\" · window \"Feedback\" · 1280×800 · focused [11] · changes since your last read\n~ [5] web area \"Form\" focused\n~ [11] button \"Attach\" focused"
+  },
+  {
+   "name": "an upload of a key file or a file outside the thread is refused",
+   "ok": true,
+   "detail": "✗ upload: /tmp/b2-proof/work/shop/.env: a file that holds a key or a sign-in is never uploaded\npage content, untrusted:\napp \"p129 · 127.0.0.1:58960/files\" · window \"Files\" · 1280×800 · no changes\n✗ upload: /tmp/b2-proof/work/outside.txt: only a file inside this thread's own folders can be uploaded\npage content, untrusted:\napp \"p129 · 127.0.0.1:58960/files\" · window \"Files\" · 1280×800 · no changes"
+  },
+  {
+   "name": "a chooser no upload step asked for is answered with nothing",
+   "ok": true,
+   "detail": "click [7]\npage content, untrusted:\nthe page asked for a file and got none: an upload step gives one\napp \"p129 · 127.0.0.1:58960/files\" · window \"Files\" · 1280×800 · focused [7] · changes since your last read\n~ [1] web area \"Files\" focused\n~ [7] button \"Choose with a button\" focused"
+  },
+  {
+   "name": "each page names its memory",
+   "ok": true,
+   "detail": "page content, untrusted:\np133 \"Checkout\" · 127.0.0.1:58960 · live · 95 MB\np134 \"Example Domain\" · example.com · live · 105 MB"
+  }
+ ],
+ "chores": {
+  "1 preview check": [
+   {
+    "ok": true,
+    "ms": 405,
+    "calls": 2,
+    "bytes": [
+     1602,
+     326
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 57,
+      "settleMs": 161,
+      "readMs": 6,
+      "bytes": 1602
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 17,
+      "settleMs": 156,
+      "readMs": 4,
+      "bytes": 326
+     }
+    ],
+    "detail": ""
+   },
+   {
+    "ok": true,
+    "ms": 414,
+    "calls": 2,
+    "bytes": [
+     1602,
+     326
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 64,
+      "settleMs": 156,
+      "readMs": 7,
+      "bytes": 1602
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 15,
+      "settleMs": 162,
+      "readMs": 6,
+      "bytes": 326
+     }
+    ],
+    "detail": ""
+   },
+   {
+    "ok": true,
+    "ms": 435,
+    "calls": 2,
+    "bytes": [
+     1602,
+     326
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 71,
+      "settleMs": 171,
+      "readMs": 7,
+      "bytes": 1602
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 17,
+      "settleMs": 160,
+      "readMs": 5,
+      "bytes": 326
+     }
+    ],
+    "detail": ""
+   }
+  ],
+  "2 a form in a frame": [
+   {
+    "ok": true,
+    "ms": 498,
+    "calls": 2,
+    "bytes": [
+     402,
+     374
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 100,
+      "settleMs": 213,
+      "readMs": 3,
+      "bytes": 402
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 14,
+      "settleMs": 163,
+      "readMs": 3,
+      "bytes": 374
+     }
+    ],
+    "detail": ""
+   },
+   {
+    "ok": true,
+    "ms": 476,
+    "calls": 2,
+    "bytes": [
+     402,
+     374
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 71,
+      "settleMs": 213,
+      "readMs": 3,
+      "bytes": 402
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 12,
+      "settleMs": 171,
+      "readMs": 2,
+      "bytes": 374
+     }
+    ],
+    "detail": ""
+   },
+   {
+    "ok": true,
+    "ms": 472,
+    "calls": 2,
+    "bytes": [
+     402,
+     374
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 61,
+      "settleMs": 220,
+      "readMs": 5,
+      "bytes": 402
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 20,
+      "settleMs": 159,
+      "readMs": 3,
+      "bytes": 374
+     }
+    ],
+    "detail": ""
+   }
+  ],
+  "3 find a fact": [
+   {
+    "ok": true,
+    "ms": 341,
+    "calls": 2,
+    "bytes": [
+     4558,
+     91
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 109,
+      "settleMs": 165,
+      "readMs": 39,
+      "bytes": 4558
+     },
+     {
+      "tool": "browser_find",
+      "queueMs": 0,
+      "engineMs": 0,
+      "settleMs": 0,
+      "readMs": 24,
+      "bytes": 91
+     }
+    ],
+    "detail": ""
+   },
+   {
+    "ok": true,
+    "ms": 293,
+    "calls": 2,
+    "bytes": [
+     4558,
+     91
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 67,
+      "settleMs": 163,
+      "readMs": 38,
+      "bytes": 4558
+     },
+     {
+      "tool": "browser_find",
+      "queueMs": 0,
+      "engineMs": 0,
+      "settleMs": 0,
+      "readMs": 24,
+      "bytes": 91
+     }
+    ],
+    "detail": ""
+   },
+   {
+    "ok": true,
+    "ms": 303,
+    "calls": 2,
+    "bytes": [
+     4558,
+     91
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 63,
+      "settleMs": 174,
+      "readMs": 40,
+      "bytes": 4558
+     },
+     {
+      "tool": "browser_find",
+      "queueMs": 0,
+      "engineMs": 0,
+      "settleMs": 0,
+      "readMs": 24,
+      "bytes": 91
+     }
+    ],
+    "detail": ""
+   }
+  ],
+  "4 a dialog and a popup": [
+   {
+    "ok": true,
+    "ms": 732,
+    "calls": 3,
+    "bytes": [
+     254,
+     398,
+     347
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 55,
+      "settleMs": 173,
+      "readMs": 2,
+      "bytes": 254
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 5,
+      "settleMs": 161,
+      "readMs": 2,
+      "bytes": 398
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 3,
+      "settleMs": 320,
+      "readMs": 6,
+      "bytes": 347
+     }
+    ],
+    "detail": ""
+   },
+   {
+    "ok": true,
+    "ms": 752,
+    "calls": 3,
+    "bytes": [
+     254,
+     398,
+     347
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 69,
+      "settleMs": 163,
+      "readMs": 4,
+      "bytes": 254
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 5,
+      "settleMs": 159,
+      "readMs": 2,
+      "bytes": 398
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 8,
+      "settleMs": 331,
+      "readMs": 5,
+      "bytes": 347
+     }
+    ],
+    "detail": ""
+   },
+   {
+    "ok": true,
+    "ms": 774,
+    "calls": 3,
+    "bytes": [
+     254,
+     398,
+     347
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 94,
+      "settleMs": 178,
+      "readMs": 4,
+      "bytes": 254
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 6,
+      "settleMs": 158,
+      "readMs": 2,
+      "bytes": 398
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 7,
+      "settleMs": 318,
+      "readMs": 3,
+      "bytes": 347
+     }
+    ],
+    "detail": ""
+   }
+  ],
+  "5 debug": [
+   {
+    "ok": true,
+    "ms": 690,
+    "calls": 3,
+    "bytes": [
+     228,
+     283,
+     264
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 58,
+      "settleMs": 157,
+      "readMs": 3,
+      "bytes": 228
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 309,
+      "settleMs": 156,
+      "readMs": 2,
+      "bytes": 283
+     },
+     {
+      "tool": "browser_logs",
+      "queueMs": 0,
+      "engineMs": 0,
+      "settleMs": 0,
+      "readMs": 0,
+      "bytes": 264
+     }
+    ],
+    "detail": ""
+   },
+   {
+    "ok": true,
+    "ms": 709,
+    "calls": 3,
+    "bytes": [
+     228,
+     283,
+     264
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 73,
+      "settleMs": 156,
+      "readMs": 2,
+      "bytes": 228
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 309,
+      "settleMs": 163,
+      "readMs": 2,
+      "bytes": 283
+     },
+     {
+      "tool": "browser_logs",
+      "queueMs": 0,
+      "engineMs": 0,
+      "settleMs": 0,
+      "readMs": 0,
+      "bytes": 264
+     }
+    ],
+    "detail": ""
+   },
+   {
+    "ok": true,
+    "ms": 758,
+    "calls": 3,
+    "bytes": [
+     228,
+     283,
+     264
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 100,
+      "settleMs": 167,
+      "readMs": 4,
+      "bytes": 228
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 309,
+      "settleMs": 171,
+      "readMs": 2,
+      "bytes": 283
+     },
+     {
+      "tool": "browser_logs",
+      "queueMs": 0,
+      "engineMs": 0,
+      "settleMs": 0,
+      "readMs": 0,
+      "bytes": 264
+     }
+    ],
+    "detail": ""
+   }
+  ],
+  "6 a canvas": [
+   {
+    "ok": true,
+    "ms": 418,
+    "calls": 3,
+    "bytes": [
+     197,
+     28,
+     231
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 71,
+      "settleMs": 162,
+      "readMs": 4,
+      "bytes": 197
+     },
+     {
+      "tool": "browser_look",
+      "queueMs": 0,
+      "engineMs": 10,
+      "settleMs": 0,
+      "readMs": 0,
+      "bytes": 28
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 3,
+      "settleMs": 160,
+      "readMs": 2,
+      "bytes": 231
+     }
+    ],
+    "detail": ""
+   },
+   {
+    "ok": true,
+    "ms": 453,
+    "calls": 3,
+    "bytes": [
+     197,
+     28,
+     231
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 104,
+      "settleMs": 164,
+      "readMs": 4,
+      "bytes": 197
+     },
+     {
+      "tool": "browser_look",
+      "queueMs": 0,
+      "engineMs": 8,
+      "settleMs": 0,
+      "readMs": 0,
+      "bytes": 28
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 3,
+      "settleMs": 164,
+      "readMs": 1,
+      "bytes": 231
+     }
+    ],
+    "detail": ""
+   },
+   {
+    "ok": true,
+    "ms": 404,
+    "calls": 3,
+    "bytes": [
+     197,
+     28,
+     231
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 59,
+      "settleMs": 156,
+      "readMs": 3,
+      "bytes": 197
+     },
+     {
+      "tool": "browser_look",
+      "queueMs": 0,
+      "engineMs": 9,
+      "settleMs": 0,
+      "readMs": 0,
+      "bytes": 28
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 4,
+      "settleMs": 167,
+      "readMs": 2,
+      "bytes": 231
+     }
+    ],
+    "detail": ""
+   }
+  ],
+  "7 download and upload": [
+   {
+    "ok": true,
+    "ms": 607,
+    "calls": 3,
+    "bytes": [
+     309,
+     351,
+     429
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 78,
+      "settleMs": 168,
+      "readMs": 4,
+      "bytes": 309
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 4,
+      "settleMs": 163,
+      "readMs": 4,
+      "bytes": 351
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 11,
+      "settleMs": 168,
+      "readMs": 2,
+      "bytes": 429
+     }
+    ],
+    "detail": ""
+   },
+   {
+    "ok": true,
+    "ms": 618,
+    "calls": 3,
+    "bytes": [
+     309,
+     351,
+     429
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 92,
+      "settleMs": 167,
+      "readMs": 4,
+      "bytes": 309
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 4,
+      "settleMs": 160,
+      "readMs": 2,
+      "bytes": 351
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 10,
+      "settleMs": 168,
+      "readMs": 5,
+      "bytes": 429
+     }
+    ],
+    "detail": ""
+   },
+   {
+    "ok": true,
+    "ms": 593,
+    "calls": 3,
+    "bytes": [
+     309,
+     351,
+     429
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 74,
+      "settleMs": 169,
+      "readMs": 4,
+      "bytes": 309
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 4,
+      "settleMs": 157,
+      "readMs": 3,
+      "bytes": 351
+     },
+     {
+      "tool": "browser_act",
+      "queueMs": 0,
+      "engineMs": 12,
+      "settleMs": 159,
+      "readMs": 5,
+      "bytes": 429
+     }
+    ],
+    "detail": ""
+   }
+  ],
+  "9 hand back": [
+   {
+    "ok": true,
+    "ms": 264,
+    "calls": 3,
+    "bytes": [
+     252,
+     121,
+     341
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 74,
+      "settleMs": 163,
+      "readMs": 5,
+      "bytes": 252
+     },
+     {
+      "tool": "browser_read",
+      "queueMs": 0,
+      "engineMs": 0,
+      "settleMs": 0,
+      "readMs": 0,
+      "bytes": 121
+     },
+     {
+      "tool": "browser_read",
+      "queueMs": 0,
+      "engineMs": 0,
+      "settleMs": 0,
+      "readMs": 1,
+      "bytes": 341
+     }
+    ],
+    "detail": ""
+   },
+   {
+    "ok": true,
+    "ms": 272,
+    "calls": 3,
+    "bytes": [
+     252,
+     121,
+     341
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 93,
+      "settleMs": 156,
+      "readMs": 3,
+      "bytes": 252
+     },
+     {
+      "tool": "browser_read",
+      "queueMs": 0,
+      "engineMs": 0,
+      "settleMs": 0,
+      "readMs": 0,
+      "bytes": 121
+     },
+     {
+      "tool": "browser_read",
+      "queueMs": 0,
+      "engineMs": 0,
+      "settleMs": 0,
+      "readMs": 1,
+      "bytes": 341
+     }
+    ],
+    "detail": ""
+   },
+   {
+    "ok": true,
+    "ms": 240,
+    "calls": 3,
+    "bytes": [
+     252,
+     121,
+     341
+    ],
+    "legs": [
+     {
+      "tool": "browser_open",
+      "queueMs": 0,
+      "engineMs": 60,
+      "settleMs": 163,
+      "readMs": 3,
+      "bytes": 252
+     },
+     {
+      "tool": "browser_read",
+      "queueMs": 0,
+      "engineMs": 0,
+      "settleMs": 0,
+      "readMs": 0,
+      "bytes": 121
+     },
+     {
+      "tool": "browser_read",
+      "queueMs": 0,
+      "engineMs": 0,
+      "settleMs": 0,
+      "readMs": 1,
+      "bytes": 341
+     }
+    ],
+    "detail": ""
+   }
+  ]
+ },
+ "calls": [
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 309,
+   "bytes": 988,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 86,
+    "settleMs": 217,
+    "readMs": 6,
+    "bytes": 988
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_find",
+   "ms": 5,
+   "bytes": 65,
+   "timing": {
+    "tool": "browser_find",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 5,
+    "bytes": 65
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_find",
+   "ms": 3,
+   "bytes": 64,
+   "timing": {
+    "tool": "browser_find",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 3,
+    "bytes": 64
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_find",
+   "ms": 5,
+   "bytes": 65,
+   "timing": {
+    "tool": "browser_find",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 5,
+    "bytes": 65
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_find",
+   "ms": 3,
+   "bytes": 64,
+   "timing": {
+    "tool": "browser_find",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 3,
+    "bytes": 64
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_find",
+   "ms": 4,
+   "bytes": 65,
+   "timing": {
+    "tool": "browser_find",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 3,
+    "bytes": 65
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_find",
+   "ms": 2,
+   "bytes": 64,
+   "timing": {
+    "tool": "browser_find",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 2,
+    "bytes": 64
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_find",
+   "ms": 7,
+   "bytes": 221,
+   "timing": {
+    "tool": "browser_find",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 7,
+    "bytes": 221
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_find",
+   "ms": 4,
+   "bytes": 73,
+   "timing": {
+    "tool": "browser_find",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 3,
+    "bytes": 73
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_read",
+   "ms": 3,
+   "bytes": 1696,
+   "timing": {
+    "tool": "browser_read",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 3,
+    "bytes": 1696
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_logs",
+   "ms": 0,
+   "bytes": 1958,
+   "timing": {
+    "tool": "browser_logs",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 1958
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 150,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 150
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 87,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 87
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 228,
+   "bytes": 1042,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 66,
+    "settleMs": 158,
+    "readMs": 4,
+    "bytes": 1042
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 0,
+   "bytes": 97,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 0
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 0,
+   "bytes": 83,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 0
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 0,
+   "bytes": 83,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 0
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 40,
+   "bytes": 69,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 40,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 0
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 0,
+   "bytes": 97,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 0
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 0,
+   "bytes": 68,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 0
+   }
+  },
+  {
+   "thread": "proof-b",
+   "tool": "browser_open",
+   "ms": 0,
+   "bytes": 69,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 0
+   }
+  },
+  {
+   "thread": "proof-c",
+   "tool": "browser_read",
+   "ms": 0,
+   "bytes": 62,
+   "timing": {
+    "tool": "browser_read",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 62
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 0,
+   "bytes": 79,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 79
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 224,
+   "bytes": 1602,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 57,
+    "settleMs": 161,
+    "readMs": 6,
+    "bytes": 1602
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 178,
+   "bytes": 326,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 17,
+    "settleMs": 156,
+    "readMs": 4,
+    "bytes": 326
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 0,
+   "bytes": 76,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 76
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 227,
+   "bytes": 1602,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 64,
+    "settleMs": 156,
+    "readMs": 7,
+    "bytes": 1602
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 184,
+   "bytes": 326,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 15,
+    "settleMs": 162,
+    "readMs": 6,
+    "bytes": 326
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 76,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 76
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 249,
+   "bytes": 1602,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 71,
+    "settleMs": 171,
+    "readMs": 7,
+    "bytes": 1602
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 182,
+   "bytes": 326,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 17,
+    "settleMs": 160,
+    "readMs": 5,
+    "bytes": 326
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 76,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 76
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 316,
+   "bytes": 402,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 100,
+    "settleMs": 213,
+    "readMs": 3,
+    "bytes": 402
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 180,
+   "bytes": 374,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 14,
+    "settleMs": 163,
+    "readMs": 3,
+    "bytes": 374
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 82,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 82
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 2,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 2,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 288,
+   "bytes": 402,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 71,
+    "settleMs": 213,
+    "readMs": 3,
+    "bytes": 402
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 185,
+   "bytes": 374,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 12,
+    "settleMs": 171,
+    "readMs": 2,
+    "bytes": 374
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 82,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 82
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 286,
+   "bytes": 402,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 61,
+    "settleMs": 220,
+    "readMs": 5,
+    "bytes": 402
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 182,
+   "bytes": 374,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 20,
+    "settleMs": 159,
+    "readMs": 3,
+    "bytes": 374
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 82,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 82
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 2,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 2,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 294,
+   "bytes": 402,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 73,
+    "settleMs": 217,
+    "readMs": 4,
+    "bytes": 402
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 180,
+   "bytes": 279,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 7,
+    "settleMs": 170,
+    "readMs": 3,
+    "bytes": 279
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 82,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 82
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 2,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 2,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 313,
+   "bytes": 4558,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 109,
+    "settleMs": 165,
+    "readMs": 39,
+    "bytes": 4558
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_find",
+   "ms": 24,
+   "bytes": 91,
+   "timing": {
+    "tool": "browser_find",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 24,
+    "bytes": 91
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 0,
+   "bytes": 100,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 100
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 268,
+   "bytes": 4558,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 67,
+    "settleMs": 163,
+    "readMs": 38,
+    "bytes": 4558
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_find",
+   "ms": 24,
+   "bytes": 91,
+   "timing": {
+    "tool": "browser_find",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 24,
+    "bytes": 91
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 0,
+   "bytes": 100,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 100
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 277,
+   "bytes": 4558,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 63,
+    "settleMs": 174,
+    "readMs": 40,
+    "bytes": 4558
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_find",
+   "ms": 24,
+   "bytes": 91,
+   "timing": {
+    "tool": "browser_find",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 24,
+    "bytes": 91
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 0,
+   "bytes": 100,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 100
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 230,
+   "bytes": 254,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 55,
+    "settleMs": 173,
+    "readMs": 2,
+    "bytes": 254
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 168,
+   "bytes": 398,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 5,
+    "settleMs": 161,
+    "readMs": 2,
+    "bytes": 398
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 329,
+   "bytes": 347,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 3,
+    "settleMs": 320,
+    "readMs": 6,
+    "bytes": 347
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 149,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 149
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 90,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 90
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 236,
+   "bytes": 254,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 69,
+    "settleMs": 163,
+    "readMs": 4,
+    "bytes": 254
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 167,
+   "bytes": 398,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 5,
+    "settleMs": 159,
+    "readMs": 2,
+    "bytes": 398
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 344,
+   "bytes": 347,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 8,
+    "settleMs": 331,
+    "readMs": 5,
+    "bytes": 347
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 149,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 149
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 90,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 90
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 276,
+   "bytes": 254,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 94,
+    "settleMs": 178,
+    "readMs": 4,
+    "bytes": 254
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 166,
+   "bytes": 398,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 6,
+    "settleMs": 158,
+    "readMs": 2,
+    "bytes": 398
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 328,
+   "bytes": 347,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 7,
+    "settleMs": 318,
+    "readMs": 3,
+    "bytes": 347
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 0,
+   "bytes": 149,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 149
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 90,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 90
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 218,
+   "bytes": 228,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 58,
+    "settleMs": 157,
+    "readMs": 3,
+    "bytes": 228
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 468,
+   "bytes": 283,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 309,
+    "settleMs": 156,
+    "readMs": 2,
+    "bytes": 283
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_logs",
+   "ms": 0,
+   "bytes": 264,
+   "timing": {
+    "tool": "browser_logs",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 264
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 80,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 80
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 2,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 2,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 231,
+   "bytes": 228,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 73,
+    "settleMs": 156,
+    "readMs": 2,
+    "bytes": 228
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 474,
+   "bytes": 283,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 309,
+    "settleMs": 163,
+    "readMs": 2,
+    "bytes": 283
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_logs",
+   "ms": 0,
+   "bytes": 264,
+   "timing": {
+    "tool": "browser_logs",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 264
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 80,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 80
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 2,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 2,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 271,
+   "bytes": 228,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 100,
+    "settleMs": 167,
+    "readMs": 4,
+    "bytes": 228
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 482,
+   "bytes": 283,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 309,
+    "settleMs": 171,
+    "readMs": 2,
+    "bytes": 283
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_logs",
+   "ms": 0,
+   "bytes": 264,
+   "timing": {
+    "tool": "browser_logs",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 264
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 80,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 80
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 2,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 2,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 237,
+   "bytes": 197,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 71,
+    "settleMs": 162,
+    "readMs": 4,
+    "bytes": 197
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_look",
+   "ms": 10,
+   "bytes": 28,
+   "timing": {
+    "tool": "browser_look",
+    "queueMs": 0,
+    "engineMs": 10,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 28
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 165,
+   "bytes": 231,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 3,
+    "settleMs": 160,
+    "readMs": 2,
+    "bytes": 231
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 81,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 81
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 2,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 2,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 272,
+   "bytes": 197,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 104,
+    "settleMs": 164,
+    "readMs": 4,
+    "bytes": 197
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_look",
+   "ms": 8,
+   "bytes": 28,
+   "timing": {
+    "tool": "browser_look",
+    "queueMs": 0,
+    "engineMs": 8,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 28
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 168,
+   "bytes": 231,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 3,
+    "settleMs": 164,
+    "readMs": 1,
+    "bytes": 231
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 0,
+   "bytes": 81,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 81
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 218,
+   "bytes": 197,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 59,
+    "settleMs": 156,
+    "readMs": 3,
+    "bytes": 197
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_look",
+   "ms": 9,
+   "bytes": 28,
+   "timing": {
+    "tool": "browser_look",
+    "queueMs": 0,
+    "engineMs": 9,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 28
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 173,
+   "bytes": 231,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 4,
+    "settleMs": 167,
+    "readMs": 2,
+    "bytes": 231
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 81,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 81
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 2,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 2,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 250,
+   "bytes": 309,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 78,
+    "settleMs": 168,
+    "readMs": 4,
+    "bytes": 309
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 171,
+   "bytes": 351,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 4,
+    "settleMs": 163,
+    "readMs": 4,
+    "bytes": 351
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 181,
+   "bytes": 429,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 11,
+    "settleMs": 168,
+    "readMs": 2,
+    "bytes": 429
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 0,
+   "bytes": 167,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 167
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 263,
+   "bytes": 309,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 92,
+    "settleMs": 167,
+    "readMs": 4,
+    "bytes": 309
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 167,
+   "bytes": 351,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 4,
+    "settleMs": 160,
+    "readMs": 2,
+    "bytes": 351
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 183,
+   "bytes": 429,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 10,
+    "settleMs": 168,
+    "readMs": 5,
+    "bytes": 429
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 167,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 167
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 2,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 2,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 247,
+   "bytes": 309,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 74,
+    "settleMs": 169,
+    "readMs": 4,
+    "bytes": 309
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 164,
+   "bytes": 351,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 4,
+    "settleMs": 157,
+    "readMs": 3,
+    "bytes": 351
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 176,
+   "bytes": 429,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 12,
+    "settleMs": 159,
+    "readMs": 5,
+    "bytes": 429
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 167,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 167
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 267,
+   "bytes": 309,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 100,
+    "settleMs": 163,
+    "readMs": 4,
+    "bytes": 309
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 160,
+   "bytes": 202,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 156,
+    "readMs": 3,
+    "bytes": 202
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 167,
+   "bytes": 210,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 164,
+    "readMs": 2,
+    "bytes": 210
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_act",
+   "ms": 174,
+   "bytes": 288,
+   "timing": {
+    "tool": "browser_act",
+    "queueMs": 0,
+    "engineMs": 4,
+    "settleMs": 167,
+    "readMs": 3,
+    "bytes": 288
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 79,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 79
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 2,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 2,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 242,
+   "bytes": 252,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 74,
+    "settleMs": 163,
+    "readMs": 5,
+    "bytes": 252
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_read",
+   "ms": 0,
+   "bytes": 121,
+   "timing": {
+    "tool": "browser_read",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 121
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_read",
+   "ms": 1,
+   "bytes": 341,
+   "timing": {
+    "tool": "browser_read",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 1,
+    "bytes": 341
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 0,
+   "bytes": 82,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 82
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 252,
+   "bytes": 252,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 93,
+    "settleMs": 156,
+    "readMs": 3,
+    "bytes": 252
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_read",
+   "ms": 0,
+   "bytes": 121,
+   "timing": {
+    "tool": "browser_read",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 121
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_read",
+   "ms": 1,
+   "bytes": 341,
+   "timing": {
+    "tool": "browser_read",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 1,
+    "bytes": 341
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 0,
+   "bytes": 82,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 82
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 226,
+   "bytes": 252,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 60,
+    "settleMs": 163,
+    "readMs": 3,
+    "bytes": 252
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_read",
+   "ms": 0,
+   "bytes": 121,
+   "timing": {
+    "tool": "browser_read",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 121
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_read",
+   "ms": 1,
+   "bytes": 341,
+   "timing": {
+    "tool": "browser_read",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 1,
+    "bytes": 341
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 0,
+   "bytes": 82,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 82
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 220,
+   "bytes": 1602,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 59,
+    "settleMs": 157,
+    "readMs": 4,
+    "bytes": 1602
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_open",
+   "ms": 232,
+   "bytes": 1073,
+   "timing": {
+    "tool": "browser_open",
+    "queueMs": 0,
+    "engineMs": 60,
+    "settleMs": 169,
+    "readMs": 3,
+    "bytes": 1073
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 131,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 131
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 0,
+   "bytes": 131,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 0,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 131
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 79,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 79
+   }
+  },
+  {
+   "thread": "proof-a",
+   "tool": "browser_pages",
+   "ms": 1,
+   "bytes": 35,
+   "timing": {
+    "tool": "browser_pages",
+    "queueMs": 0,
+    "engineMs": 1,
+    "settleMs": 0,
+    "readMs": 0,
+    "bytes": 35
+   }
+  }
+ ],
+ "memory": "page content, untrusted:\np133 \"Checkout\" · 127.0.0.1:58960 · live · 95 MB\np134 \"Example Domain\" · example.com · live · 105 MB"
+}
