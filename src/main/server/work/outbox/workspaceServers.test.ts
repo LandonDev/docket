@@ -82,6 +82,7 @@ it('will not let a thread grant, revoke, widen or change a tool to Runs', async 
   for (const method of ['work.addons.grant', 'work.addons.revoke', 'work.outbox.setForWork', 'work.outbox.setRules']) {
     const params = { ...job, addonId, forWork: true, rules: { echo: 'runs' } }
     const req = { id: '1', method, params } as never
+    await expect(outbox.handle!(req, rig.work.ctx, { kind: 'local', caps: ['admin'], bare: true })).rejects.toThrow(NOT_A_PERSON)
     await expect(outbox.handle!(req, rig.work.ctx, by)).rejects.toThrow(NOT_A_PERSON)
     await expect(outbox.handle!(req, rig.work.ctx, { kind: 'local', caps: ['admin'], fromThread: true })).rejects.toThrow()
   }
