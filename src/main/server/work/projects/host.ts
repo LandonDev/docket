@@ -28,7 +28,7 @@ export function projectsPart(ctx: WorkCtx, deps: WorkPartDeps): void {
   if (!ctx.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspace_projects'").get()) return
   deps.registry.workspaceProject = (row, session) => filing(ctx, deps.registry.listWorkspaces(), row, session)
   // The batch engine's read of a project's ship steps, here on the job's home where he saved them (batch.ts `ship`).
-  deps.registry.workspaceShip = row => shipOf(ctx, deps.registry.listWorkspaces(), row)
+  deps.registry.workspaceShip = (row, session) => shipOf(ctx, deps.registry.listWorkspaces(), row, session)
   if (deps.homeRoute) deps.registry.remoteProjectRules = (row, session) => {
     if (!ctx.enabled() || row.preambleEnabled === false) return
     const spaces = deps.registry.listWorkspaces()

@@ -39,6 +39,7 @@ import {
 } from '@shared/contract-batch'
 import { looksAtWork, showingCount, type LooksDoc } from '@shared/looks'
 import { shipFolder } from './shipFolder'
+import { sealed } from '@shared/forward'
 import { DEPLOY_HELPERS_HINT, type DeployStatus, type HostJobStatus, type HostLogPush } from '@shared/contract-host'
 import { StandingPatchSchema } from '@shared/rules'
 import { PLAYBOOK_TOOL_NAME } from '@shared/playbook/tool'
@@ -322,6 +323,10 @@ export interface StoredBatch {
   version: string | null
   /** this end's runs of the ship steps of the other projects it landed in (`otherShips`), each named `ship:<project>:<step>` */
   shipSteps?: BatchStep[]
+  /** the project row each thread here landed in, at its landing (`landed`) */
+  landedIn?: Record<string, string>
+  /** the steps the row held when its project's ship steps first took it (`bindShip`): kept, never run */
+  priorSteps?: BatchStepSpec[]
   /** the commit this cycle's release pushed, as release.ts names it ("pushed <branch> at <sha>", `releasedCommit`), else
    *  the branch's head as the release left it, read in its own turn at the queue: what a publish ships and what a
    *  deploy of the branch is bound to */
@@ -537,7 +542,7 @@ export interface BatchesDeps {
   gateTree?: (cwd: string, sha: string) => Promise<string>
   /** the ship steps of the workspace project a `projects` row files under, read on the job's home (docs/agents/ship-steps.md):
    *  null for none. Absent, or on a host that is not the job's home, every batch runs its own rules, as before */
-  ship?: (projectId: string) => ProjectShip | null
+  ship?: (projectId: string, session?: SessionMeta) => ProjectShip | null
   /** why a checkout a step ran in is no longer the commit (mergeBranch.ts `treeMoved`) */
   treeMoved?: typeof treeMoved
   /** the batch's children on other hosts; absent where there are none */
@@ -585,6 +590,19 @@ export interface BatchesDeps {
 const ROW_PREFIX = 'batch:'
 /** The board's id of a step another project's ship steps ran in this end: `ship:<project>:<step>` (no spec id has a colon). */
 const SHIP_STEP = 'ship:'
+/** The most of a step's output a master's report quotes, in bytes: its last part. */
+export const STEP_OUTPUT_MAX = 4_000
+/**
+ * A step's output as a master's report quotes it: the last STEP_OUTPUT_MAX bytes, with every tag broken (`&lt;`), in
+ * any case, so a line a command printed can never close the <batch-report> or open a <user-steer> or <master-message>.
+ */
+export function stepOutput(text: string): string {
+  const bytes = Buffer.from(text, 'utf8')
+  const tail = bytes.length > STEP_OUTPUT_MAX ? `…${bytes.subarray(bytes.length - STEP_OUTPUT_MAX).toString('utf8').replace(/^\uFFFD+/, '')}` : text
+  return sealed(tail).replace(/<(\/?[a-z][\w:-]*)/gi, '&lt;$1')
+}
+/** Another project a batch landed in: its ship steps, its checkout and the thread whose landing names it (`otherProjects`). */
+type OtherProject = { ship: ProjectShip; cwd: string; branch: string | null; projectId: string; session: SessionMeta | null }
 const shipStepId = (ship: ProjectShip, stepId: string): string => `${SHIP_STEP}${ship.id}:${stepId}`
 /** What a call that needs the engine hears once it is closed (dispose). */
 const CLOSED = 'this host is shutting down; ask again once it is back'
@@ -1025,8 +1043,9 @@ export class Batches {
   /** The live state: the persisted steps and landings, the pending children from the sessions table. */
   get(masterId: string): BatchState {
     const row = this.row(masterId)
-    this.bindShip(row)
     resolveSteps(row.steps, row.finishedAt, this.specs(row))
+    // A read writes nothing: the steps his project holds are shown over the row, which the next set or end binds.
+    const bound = this.shipView(row)
     const members = this.members(masterId)
     const ids = members.map((m) => m.id)
     this.listed.set(masterId, new Set(ids))
@@ -1034,8 +1053,8 @@ export class Batches {
     const landed = row.landed.filter(known)
     return {
       masterId,
-      rules: { ...row.rules, steps: row.rules.steps.map((s) => ({ ...s })) },
-      steps: [...row.steps, ...(row.shipSteps ?? [])].map((s) => ({ ...s, log: [...s.log], ...(s.progress ? { progress: { ...s.progress } } : {}) })),
+      rules: { ...row.rules, steps: bound.rules.map((s) => ({ ...s })) },
+      steps: [...bound.steps, ...(row.shipSteps ?? [])].map((s) => ({ ...s, log: [...s.log], ...(s.progress ? { progress: { ...s.progress } } : {}) })),
       landed,
       ...this.landingTimes(row, landed),
       landedCount: row.landed.length,
@@ -1223,8 +1242,7 @@ export class Batches {
   /** The rules as they stand. */
   rules(masterId: string): BatchRules {
     const row = this.row(masterId)
-    this.bindShip(row)
-    return { ...row.rules, steps: row.rules.steps.map((s) => ({ ...s })) }
+    return { ...row.rules, steps: this.shipView(row).rules.map((s) => ({ ...s })) }
   }
 
   /** Set some or all of the rules (the `batch_rules` tool, `batch.setRules`).
@@ -1237,7 +1255,7 @@ export class Batches {
     const job = this.jobMaster(masterId)
     // A project with ship steps holds every master to them, his own press on the batch too: they are set on the project.
     const ship = this.ownShip(this.deps.registry.get(masterId))
-    const problem = stepsProblem(next.steps) ?? (ship ? shipStepsProblem(next.steps, ship, by) : job ? jobBatchProblem(job, next, row.rules.steps, by) : null)
+    const problem = stepsProblem(next.steps) ?? (ship ? (patch.steps ? shipStepsProblem(next.steps, ship, by) : null) : job ? jobBatchProblem(job, next, row.rules.steps, by) : null)
     if (problem) throw new Error(problem)
     // His rules the same as they stand change nothing and arm nothing: a Save that only checked them must not run the end
     // again. The master's own batch_rules call, even with the same steps, is its hand re-run.
@@ -1813,10 +1831,11 @@ export class Batches {
    */
   /** The ship steps of the project a `projects` row files under (docs/agents/ship-steps.md), or null: none written, a
    *  host that is not the job's home, or a read that failed (a batch then runs its own rules, as before). */
-  private shipFor(projectId: string | null | undefined): ProjectShip | null {
+  private shipFor(projectId: string | null | undefined, session?: SessionMeta | null): ProjectShip | null {
     if (!projectId || !this.deps.ship) return null
     try {
-      return this.deps.ship(projectId)
+      // The thread's session goes along, so one born from another job is never filed under this one (`filing`'s check).
+      return this.deps.ship(projectId, session ?? undefined)
     } catch {
       return null
     }
@@ -1825,7 +1844,7 @@ export class Batches {
   /** The ship steps of a master's own project, the batch's own steps from then on. A Work master has no checkout of its own. */
   private ownShip(master: SessionMeta | null): ProjectShip | null {
     if (!master || sessionScopeOf(master) === 'work') return null
-    return this.shipFor(master.projectId)
+    return this.shipFor(master.projectId, master)
   }
 
   /**
@@ -1833,17 +1852,40 @@ export class Batches {
    * project each time the batch is read, set or run, so a list a thread wrote into the row never runs. A step's
    * display name the master set is kept while the step is the same.
    */
-  private bindShip(row: StoredBatch): void {
+  private bindShip(row: StoredBatch, endStarts = false): void {
+    // An end in flight keeps the list it began with (its shell steps still read his at the spawn): nothing under it moves.
+    // The end's own start (`finish`, which holds the guard already) is where the list is taken.
+    if ((!endStarts && this.gating.has(row.masterId)) || this.stepRunning(row)) return
     const ship = this.ownShip(this.deps.registry.get(row.masterId))
     if (!ship) return
-    const named = ship.steps.map((s) => {
-      const had = row.rules.steps.find((r) => r.id === s.id && r.kind === s.kind)
-      return had ? { ...s, name: had.name } : { ...s }
-    })
+    const named = this.shipNamed(row, ship)
     if (JSON.stringify(named) === JSON.stringify(row.rules.steps) && row.stated) return
+    // The first time his project's steps take the row, the list it held (his own per-batch steps, perhaps) is kept.
+    if (!row.priorSteps) row.priorSteps = row.rules.steps.map((s) => ({ ...s }))
     row.rules = { ...row.rules, steps: named }
     row.stated = true
     row.steps = reconcileSteps(row.steps, withLandStep(named))
+  }
+
+  /** A step of the end's running now; the land step runs from the first landing until the end closes it, and is none. */
+  private stepRunning(row: StoredBatch): boolean {
+    return row.steps.some((s) => s.status === 'running' && s.kind !== 'land')
+  }
+
+  /** His project's steps, with a display name the master set kept while the step is the same. */
+  private shipNamed(row: StoredBatch, ship: ProjectShip): BatchStepSpec[] {
+    return ship.steps.map((s) => {
+      const had = row.rules.steps.find((r) => r.id === s.id && r.kind === s.kind)
+      return had ? { ...s, name: had.name } : { ...s }
+    })
+  }
+
+  /** The rules and steps a read shows, his project's over the row's while no end runs; the row itself is left alone. */
+  private shipView(row: StoredBatch): { rules: BatchStepSpec[]; steps: BatchStep[] } {
+    const ship = this.gating.has(row.masterId) || this.stepRunning(row) ? null : this.ownShip(this.deps.registry.get(row.masterId))
+    if (!ship) return { rules: row.rules.steps, steps: row.steps }
+    const named = this.shipNamed(row, ship)
+    return { rules: named, steps: reconcileSteps(row.steps, withLandStep(named)) }
   }
 
   /**
@@ -1851,18 +1893,20 @@ export class Batches {
    * project row here, filed under a workspace project with steps that is not the master's own. Each project once, in
    * his project order. A thread that landed on another computer is not in it: its project's checkout is not here.
    */
-  private otherProjects(master: SessionMeta, row: StoredBatch): { ship: ProjectShip; cwd: string; branch: string | null }[] {
+  private otherProjects(master: SessionMeta, row: StoredBatch): OtherProject[] {
     const own = this.ownShip(master)
-    const found = new Map<string, { ship: ProjectShip; cwd: string; branch: string | null }>()
+    const found = new Map<string, OtherProject>()
     for (const id of row.landed) {
       if (isRemoteAgentId(id)) continue
-      const projectId = this.deps.registry.get(id)?.projectId
+      // The project the thread landed in, kept at its landing: a thread moved since does not move its landing.
+      const projectId = row.landedIn?.[id]
       if (!projectId || projectId === master.projectId) continue
-      const ship = this.shipFor(projectId)
+      const session = this.deps.registry.get(id)
+      const ship = this.shipFor(projectId, session)
       if (!ship || ship.id === own?.id || found.has(ship.id)) continue
       const project = this.deps.registry.getProject(projectId)
       if (!project?.cwd) continue
-      found.set(ship.id, { ship, cwd: project.cwd, branch: project.branch })
+      found.set(ship.id, { ship, cwd: project.cwd, branch: project.branch, projectId, session })
     }
     return [...found.values()].sort((a, b) => a.ship.order - b.ship.order)
   }
@@ -1879,7 +1923,7 @@ export class Batches {
     if (!projects.length) return true
     const red: string[] = []
     const passed: string[] = []
-    for (const { ship, cwd, branch: own } of projects) {
+    for (const { ship, cwd, branch: own, projectId, session } of projects) {
       if (this.disposed || this.gone(row.masterId)) return false
       const specs = ship.steps.filter((s) => s.kind !== 'land' && s.when !== 'each-landing')
       const views = specs.map((s) => ({ ...s, id: shipStepId(ship, s.id), name: `${ship.name} · ${s.name}` }))
@@ -1905,11 +1949,11 @@ export class Batches {
           })
           if (ran.deferred) return false
           if (spec.kind === 'gate') gateHead = ran.head
-          if (!ran.ok) failed = `${view.name} FAILED: ${lastLine(ran.log) || ran.off || 'no pass'}`
+          if (!ran.ok) failed = `${view.name} FAILED: ${stepOutput(lastLine(ran.log) || ran.off || 'no pass')}`
         } else if (spec.kind === 'shell') {
-          const ok = await this.runShell(master, row, view, cwd, false, undefined, { ship, stepId: spec.id })
+          const ok = await this.runShell(master, row, view, cwd, false, undefined, { ship, stepId: spec.id, projectId, session })
           if (ok === 'deferred') return false
-          if (!ok) failed = `${view.name} FAILED: ${this.step(row, view.id).detail}`
+          if (!ok) failed = `${view.name} FAILED: ${stepOutput(this.step(row, view.id).detail)}`
         } else {
           this.begin(row, view.id, '')
           this.end(row, view.id, 'failed', `a ${spec.kind} step runs in the master's own project only`)
@@ -1929,11 +1973,12 @@ export class Batches {
     return false
   }
 
-  /** What a master may read of ship steps and say to him: whose its steps are, and each other landed project's. */
+  /** What a master may read of ship steps and say to him: whose its steps are, and each other landed project's, by name. */
   private shipWords(master: SessionMeta): string {
     const own = this.ownShip(master)
     const others = this.otherProjects(master, this.row(master.id))
-    const line = (ship: ProjectShip): string => ship.steps.map((s) => (s.kind === 'shell' ? `${s.name} (\`${s.run}\`${s.cwd ? ` in ${s.cwd}` : ''})` : s.name)).join(' · ')
+    // A step's name and kind only: a command he wrote may hold a token, and only his window reads it.
+    const line = (ship: ProjectShip): string => ship.steps.map((s) => (s.kind === 'shell' ? `${s.name} (a command of his)` : s.name)).join(' · ')
     return [
       own ? ` These are ${own.name}'s ship steps, his alone: set on the project, never by ${BATCH_RULES_TOOL_NAME}.` : '',
       ...others.map(({ ship, cwd }) => ` ${ship.name} (landed in, at ${cwd}) runs its own ship steps after: ${line(ship)}.`)
@@ -2206,6 +2251,8 @@ export class Batches {
     const row = this.liveRow(masterId)
     if (!row) return
     this.record(row, l.session.id, l.branch, l.subjects)
+    // Which project it landed in, as its landing says: the project whose ship steps it owes (`otherProjects`).
+    if (l.session.projectId) row.landedIn = { ...row.landedIn, [l.session.id]: l.session.projectId }
     // The landing and its own commands in one write.
     const debt = this.oweCommands(row)
     this.save(row)
@@ -2969,7 +3016,7 @@ export class Batches {
     const project = work ? { cwd: '', branch: null } : master.projectId ? this.deps.registry.getProject(master.projectId) : null
     if (!project) return
     // His project's ship steps, read now: the end runs them, never a list written into the row.
-    this.bindShip(row)
+    this.bindShip(row, true)
     // A fresh end runs every other project's ship steps afresh.
     delete row.shipSteps
     row.armed = false
@@ -4124,7 +4171,7 @@ export class Batches {
           if (!ok) {
             const step = this.step(row, spec.id)
             this.save(row)
-            this.tell(master, 'failed', `The batch's step "${spec.name}" FAILED: ${step.detail}\n\n${logTail(step.log.join('\n'), GATE_TEXT_TAIL)}\n\nFix it (land the fix, or call batch_rules once it is fixed outside the batch) to run the end of the batch again.`)
+            this.tell(master, 'failed', `The batch's step "${spec.name}" FAILED: ${stepOutput(step.detail)}\n\n${stepOutput(logTail(step.log.join('\n'), GATE_TEXT_TAIL))}\n\nFix it (land the fix, or call batch_rules once it is fixed outside the batch) to run the end of the batch again.`)
             return 'failed'
           }
           break
@@ -4976,6 +5023,8 @@ export class Batches {
    *  nothing. Never throws. */
   async gate(master: SessionMeta, args: { notes?: string; release?: boolean; project?: string } = {}): Promise<string> {
     if (this.disposed) return `refused: ${CLOSED}`
+    // The engine's own check, beside the bridge's: a batch that came from a job never runs a gate or a release on a thread's word.
+    if (fencedSession(master)) return `refused: ${BATCH_GATE_TOOL_NAME} is not offered to a master whose batch came from a job; the batch's steps run when its threads are done`
     const named = args.project?.trim()
     const own = this.ownShip(master)
     const ownNamed = !!named && !!own && [own.id, own.name].some((n) => n.toLowerCase() === named.toLowerCase())
@@ -5214,7 +5263,7 @@ export class Batches {
     if (!gate.ok) {
       return {
         ok: false,
-        text: `FAILED${on} at ${failedAt(gate.log)} in ${fmtMs(gate.ms)}${gate.waited}; nothing was tagged.\n\n${logTail(gate.log, GATE_TEXT_TAIL)}\n\nFix it on a child branch, land it with merge_branch, and call ${BATCH_GATE_TOOL_NAME} again.`
+        text: `FAILED${on} at ${stepOutput(failedAt(gate.log))} in ${fmtMs(gate.ms)}${gate.waited}; nothing was tagged.\n\n${stepOutput(logTail(gate.log, GATE_TEXT_TAIL))}\n\nFix it on a child branch, land it with merge_branch, and call ${BATCH_GATE_TOOL_NAME} again.`
       }
     }
     // A round after the first says why the run took as long as it did.
@@ -5241,7 +5290,7 @@ export class Batches {
         text: `${passed}, but ${at.branch} moved after it ${round ? `${round + 1} times running ` : ''}(${release.moved ? `now ${release.moved.slice(0, 10)}` : 'its head could not be read'}): a commit came in from outside the queue (a push from another host, or one made by hand) that the gate did not judge, so nothing was tagged. Call ${BATCH_GATE_TOOL_NAME} again.`
       }
     }
-    if (!release.ok) return { ok: false, text: `${passed}, but the release FAILED: ${lastLine(release.log)}\n\n${logTail(release.log, GATE_TEXT_TAIL)}` }
+    if (!release.ok) return { ok: false, text: `${passed}, but the release FAILED: ${stepOutput(lastLine(release.log))}\n\n${stepOutput(logTail(release.log, GATE_TEXT_TAIL))}` }
     const out = releaseOutcome(release.log)
     // Another project's release is its own: the version a publish of the master's project takes stays this one's.
     if (!args.project) {
@@ -5516,8 +5565,8 @@ export class Batches {
     projectCwd: string,
     defer = false,
     onStart?: () => void,
-    /** another project's ship step (`otherShips`): its project and its own id there */
-    his?: { ship: ProjectShip; stepId: string }
+    /** another project's ship step (`otherShips`): its project row, its ship and its own id there */
+    his?: { ship: ProjectShip; stepId: string; projectId: string; session?: SessionMeta | null }
   ): Promise<boolean | 'deferred'> {
     const id = spec.id
     let run = spec.run ?? ''
@@ -5526,23 +5575,35 @@ export class Batches {
     const started = this.now()
     // As for a gate step (runStep): a closed engine starts no command and writes nothing of one that ends after.
     if (this.disposed) return false
-    // A project with ship steps runs his command in his folder, read from the project now: never the row's words, and
-    // nothing a thread wrote or named (a branch, a title, a file it made) is put into either.
-    const own = his ? null : this.ownShip(master)
-    const ship = his ?? (own ? { ship: own, stepId: id } : null)
-    if (ship) {
-      const mine = ship.ship.steps.find((s) => s.id === ship.stepId && s.kind === 'shell')
-      const folder = mine?.run?.trim() ? shipFolder(projectCwd, mine.cwd) : { refused: `it is not one of ${ship.ship.name}'s ship steps` }
-      if ('refused' in folder) {
-        this.begin(row, id, '')
-        this.logLine(row, id, `✗ ${spec.name} did not start: ${folder.refused}`)
-        this.end(row, id, 'failed', `did not start: ${folder.refused}`)
-        this.save(row)
-        return false
-      }
-      run = mine!.run!
-      cwd = folder.cwd
+    // A project with ship steps runs his command in his folder, read from the project: never the row's words, and
+    // nothing a thread wrote or named (a branch, a title, a file it made) is put into either. Read and checked twice:
+    // here, and again in the queue's callback just before the spawn, since a thread that can write the checkout may
+    // swap a link in while the step waits its turn (minutes); only the second answer starts anything.
+    const shipped = !!his || !!this.ownShip(master)
+    const hisNow = (): { run: string; cwd: string } | { refused: string } => {
+      const ship = his ? this.shipFor(his.projectId, his.session) : this.ownShip(master)
+      const stepId = his ? his.stepId : id
+      if (!ship || (his && ship.id !== his.ship.id)) return { refused: 'its project\'s ship steps changed while it waited' }
+      const mine = ship.steps.find((s) => s.id === stepId && s.kind === 'shell')
+      if (!mine?.run?.trim()) return { refused: `it is not one of ${ship.name}'s ship steps` }
+      const folder = shipFolder(projectCwd, mine.cwd)
+      return 'refused' in folder ? folder : { run: mine.run, cwd: folder.cwd }
     }
+    const refuse = (why: string): false => {
+      if (this.step(row, id).status !== 'running') this.begin(row, id, '')
+      this.logLine(row, id, `✗ ${spec.name} did not start: ${why}`)
+      this.end(row, id, 'failed', `did not start: ${why}`)
+      this.save(row)
+      return false
+    }
+    if (shipped) {
+      const first = hisNow()
+      if ('refused' in first) return refuse(first.refused)
+      run = first.run
+      cwd = first.cwd
+    }
+    /** why the check at the spawn refused, when it did */
+    let refusedAtStart: string | null = null
     this.begin(row, id, 'queued')
     this.save(row)
     let deferred = false
@@ -5560,8 +5621,18 @@ export class Batches {
           deferred = true
           return { code: null, signal: null, stopped: false }
         }
+        if (shipped) {
+          const now = hisNow()
+          if ('refused' in now) {
+            refusedAtStart = now.refused
+            return { code: null, signal: null, stopped: false }
+          }
+          run = now.run
+          cwd = now.cwd
+        }
         this.detail(row, id, 'running')
-        this.logLine(row, id, `$ ${run}`)
+        // His command's words stay his: a project's step logs its name, never the line, since the log's tail reaches the master.
+        this.logLine(row, id, shipped ? `$ ${spec.name} (his command, in ${cwd})` : `$ ${run}`)
         onStart?.()
         this.save(row)
         const child = this.shell(run, cwd, (line) => this.logLine(row, id, line))
@@ -5588,6 +5659,7 @@ export class Batches {
       this.save(row)
       return 'deferred'
     }
+    if (refusedAtStart) return refuse(refusedAtStart)
     const took = fmtMs(this.now() - started)
     const ok = result.code === 0 && !result.stopped
     const last = lastLine(this.step(row, id).log.join('\n'))
@@ -5970,6 +6042,8 @@ function parseRow(raw: string | null | undefined): StoredBatch | null {
       ...(typeof v.deployUnbound === 'string' ? { deployUnbound: v.deployUnbound } : {}),
       ...(v.helpersTold === true ? { helpersTold: true as const } : {}),
       deployWatch: v.deployWatch ?? null,
+      ...(v.landedIn && typeof v.landedIn === 'object' ? { landedIn: v.landedIn } : {}),
+      ...(Array.isArray(v.priorSteps) ? { priorSteps: v.priorSteps } : {}),
       ...(Array.isArray(v.shipSteps) ? { shipSteps: v.shipSteps.filter((x) => typeof x?.id === 'string' && x.id.startsWith(SHIP_STEP)) } : {}),
       leftOut: v.leftOut ?? 0,
       stallToldAt: typeof v.stallToldAt === 'number' ? v.stallToldAt : null,

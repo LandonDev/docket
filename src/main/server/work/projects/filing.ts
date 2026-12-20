@@ -52,10 +52,11 @@ const storedSteps = z.array(BatchStepSpecSchema).max(32)
 
 /**
  * The ship steps of the project a row files under (docs/agents/ship-steps.md), as he saved them: none for a project
- * with no steps, a finished one, or a row no live link files. A row that cannot be read is no steps, never a guess.
+ * with no steps, a finished one, or a row no live link files. With the thread's session, a thread born from one job
+ * is never given another job's steps (`linkFrom.projectSector`), as for its rules. A row that cannot be read is no steps, never a guess.
  */
-export function shipOf(ctx: WorkCtx, spaces: WorkspaceMeta[], row: ProjectMeta): ProjectShip | null {
-  const found = matchOf(ctx, spaces, row)
+export function shipOf(ctx: WorkCtx, spaces: WorkspaceMeta[], row: ProjectMeta, session?: SessionMeta): ProjectShip | null {
+  const found = matchOf(ctx, spaces, row, session)
   if (!found || found.hit.state !== 'active') return null
   let steps
   try {
