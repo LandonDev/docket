@@ -30,7 +30,7 @@ export default journey({
       const bytes = readFileSync(join(pair.repo, 'src/main/server/work/money/fixtures/coffee.png'))
       captureState.set(context, { page: capture, home, bytes })
       await capture.press('button', 'Purdue')
-      await capture.clickOn('textarea', 'Capture')
+      await capture.clickOn('textarea', 'Quick add')
       await capture.typeKeys(TITLE)
       await desktopDrop(capture, '[data-capture]', FILE, 'image/png', bytes)
       await capture.until('the Capture text and image chip', 15_000, async () =>

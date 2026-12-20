@@ -206,7 +206,9 @@ export class AimSession {
     if (live.pending?.target) capture = this.deps.drafts.patch(capture.id, { target: live.pending.target }) ?? capture
     live.capture = capture
     live.marks = []
-    this.deps.log(logLine('draft', capture))
+    // How long the engine took from the key to each point, by its own clock: numbers alone.
+    const t = done.timings
+    this.deps.log(logLine('draft', capture, [t.outlinedMs, t.elementMs, t.frozenMs].map((ms, i) => (ms === undefined ? '' : `${['outlined', 'element', 'frozen'][i]}=${Math.round(ms)}ms`)).filter(Boolean).join(' ')))
     if (live.waiting) {
       const waiting = live.waiting
       delete live.waiting
