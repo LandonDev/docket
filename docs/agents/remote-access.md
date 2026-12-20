@@ -113,7 +113,19 @@
   was demoted to `local`: the /ui bundle and the desktop's remote-host
   flows call the whole donor family, and the phone calls `fs.readPreview`,
   `search.project` and `github.*`. `fence.test.ts` asserts every
-  path-taking contract method has a row. A Work method (`work.*`,
+  path-taking contract method has a row, or a line in its own tables that
+  says why it needs none: a param that only looks like a path (`from` is a
+  computer's id on `ports.offer` and `harness.pull`, held to the socket
+  that registered as it), a method this host's own window alone may call
+  (`copy.read`, `local`: every key and every bare local socket is refused
+  before the handler), or one that names a program (`antigravity.path.set`:
+  agy lives outside the roots, and the roots are where a remote key may
+  write, so its wall is who may name it, shared/manage.ts `PROGRAM_ROWS`,
+  [several-computers.md](several-computers.md) "Managing another
+  computer"). A send's attachments are held to the roots and the attachment
+  folders (`ATTACHMENT_PARAMS`: `session.send`, `session.create`,
+  `queue.add`, `attachment.read`, and `runPlan.sendGo`, a go with his
+  message, which was sent unfenced in 1.0.539 and 1.0.540). A Work method (`work.*`,
   `app.work*`) has no path param of its own: a file reaches it inside a
   `CanvasSource` (`{ at: 'file', path }`, or a Microsoft file's `ref:
   { kind: 'path', path }`), anywhere in its params, and `session.create`

@@ -97,7 +97,12 @@ needs:
   "Harness config: newest file wins, through the box");
 - the Work rows whose pillar asks for admin itself: the outbox's grants and
   auto-approve (they send in his name with no press), a job's links, mail's
-  waiting rule.
+  waiting rule;
+- model tests' writes (`tests.tasks.set`, `.remove`, `tests.settings.set`,
+  `tests.run.start`, `.stop`, `.skip`, `.remove`, `tests.judge.set`,
+  `tests.reveal`): a task names commands the host runs and a run spends his
+  limits, so each is his press at his window or a full client key of his
+  ([model-tests.md](model-tests.md)). Its reads stay open.
 
 Rules, skills, add-on rows, defaults, plans, reviews, project settings, the
 order of computers (`hosts.set`, the release Mac with it), looks, memory,

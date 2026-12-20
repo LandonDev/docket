@@ -10,7 +10,9 @@ against this contract: see "The Models page" below.
 `src/shared/contract-modelTests.ts`. Reads need `read`. Writes need `admin`, and his press besides:
 `testsWriteRefusal` (modelTests/rpc.ts) allows his window, or a client key of his that holds admin. It never
 allows a thread's shell (a local socket on a host with no desktop), a computer's link or an MCP key. A task
-names commands the host runs, and a run spends his limits.
+names commands the host runs, and a run spends his limits. The key table says the same before the handler does:
+every write is named denied for one of his own computers (shared/ownCaps.ts `OWN_DENIED`, ownCaps.test.ts), and a
+given computer's key holds no admin row of them.
 
 | Method | What it does |
 |---|---|

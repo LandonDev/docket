@@ -316,7 +316,9 @@ with a signed release.
    AgentApps.tsx `AgyPathRow`): `antigravity.path` (read) answers
    `AntigravityPathState` (`agyPathState`: the setting, the agy in use, else why
    none passed), `antigravity.path.set {path}` (admin; null or empty clears it)
-   stores it, looks for agy again and sets the `installed` fact;
+   stores it, looks for agy again and sets the `installed` fact. It names a program the
+   host runs, so from another computer only a caller who may answer an ask here sets it
+   (shared/manage.ts `PROGRAM_ROWS`): never one of his own computers on the giver;
 2. `~/.local/bin/agy`, where Google's installer puts it (`%LOCALAPPDATA%\agy\bin\agy.exe`
    on Windows);
 3. `agy` on the login shell's PATH.

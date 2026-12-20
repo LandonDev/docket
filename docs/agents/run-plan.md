@@ -85,7 +85,7 @@ scripts/app-mcp-bridge.mjs is a copy; app-bridge.test.ts keeps the keys, words a
 | `runPlan.start {masterId, rev, scope}` | approve | `hisPress` |
 | `runPlan.release {masterId, rev, round}` | approve | `hisPress` |
 | `runPlan.hold {masterId, rev, round, on}` | approve | `hisPress` |
-| `runPlan.sendGo {sessionId, text, attachments?}` | approve | `hisPress` |
+| `runPlan.sendGo {sessionId, text, attachments?}` | approve | `hisPress`; its attachments pass the path fence as a send's (remote/fence.ts `ATTACHMENT_PARAMS`) |
 | push `run-plan {masterId, rev, seq, state, toApprove}` | | every socket |
 
 `scope` is `'all'`, `{round}` or `{items}` (an addition). Start names the rev he saw. A plan that moved since is
