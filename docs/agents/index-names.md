@@ -323,6 +323,7 @@ Read the file a task touches before changing that subject.
   (stopSteer.ts; box.md "Stop with a steer waiting").
   docs/agents/background-work-and-watching.md (`docs/agents/background-work-and-watching.md`)
 - **Review before merge** — `merge_branch`: review, then typecheck and the repo's `guards` in the app's checkout of the commit (`treeAt`), steer, `cancel`, a ref-bound fast-forward; a line per repo (`lineOf`), a landing's place kept over a restart. The box keeps global Reviews. docs/agents/review-before-merge.md (`docs/agents/review-before-merge.md`)
+- **Reviews read from what is recorded** — server/reviews/fromRounds.ts (`counted`, `seatsOf`, `fromRounds`), list.ts (`joinRounds`, `viewOf`, `reviewView`, `watchReviews`), `reviews.view` (shared/contract-reviewView.ts, feature `reviews.view`), every sentence in shared/reviewWords.ts (`reviewLine`, `reviewStands`, `seatUnder`, `seatSpoken`, `roundKind`); One Docket through lib/threads/reviewPort.ts (`useLiveReview`, `useHasReview`), oneDocket/features/reviews/ (store.ts `keptReviews`, ReviewSection.tsx), the panel's `review` section. docs/agents/reviews.md (`docs/agents/reviews.md`)
 - **The desktop transcript** — a viewport window (AgentTranscript.tsx), a
   master's report fold, streaming reveal, worker markdown and file links, remote
   tail cache (`tailCache.ts`), a far jump's window (`openWindow`, LaterPager).

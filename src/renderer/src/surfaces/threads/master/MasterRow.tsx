@@ -14,6 +14,7 @@ import { useSlowClock } from "../../../lib/turnClock";
 import { ChevronRight, MessageSquare, MoreHorizontal, Pause, Play, Star } from "../../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { cn } from "../../../lib/cn";
+import { clockTime } from "../../../lib/duration";
 import { modKey } from "../../../lib/keys";
 import { useKept } from "../../../lib/keptValue";
 import { useNamedHost } from "../../../lib/hostPlatform";
@@ -26,6 +27,8 @@ import { actionFailed } from "../../../lib/threadActionToast";
 import { marksAtRest } from "../../../lib/threadStripModel";
 import { PERSISTENT_ALLOWANCE } from "@shared/etaWords";
 import { detailText, plainStatus } from "@shared/statusWords";
+import { reviewLine } from "@shared/reviewWords";
+import { useLiveReview } from "../../../lib/threads/reviewPort";
 import { ModelMark, modelMarkName, modelMarkTip, storeHostGlyph, type HostGlyphOf } from "../ModelMark";
 import { tasksOf } from "../implementationBoard";
 import { LookStrip } from "../prototype/LookStrip";
@@ -344,14 +347,18 @@ export function MasterRowView({
 }) {
   const title = planTitle || meta.title;
   const wait = waitOf(meta, digest.wait, linkDown);
-  const line = boardLine(meta, digest, { group, landed, blocked, wait, model: modelMarkName(meta.provider, meta.model), hostName: host?.name, ...(host?.offline ? { hostSaid: hostSaid(host) } : {}), named });
+  // Where its review stands, in the line its own status takes (a layout that binds reviews: lib/threads/reviewPort.ts).
+  // A reading seat's minutes move with the board's half-minute clock (`now`); with none the line names no minutes.
+  const review = useLiveReview(meta.environmentId, meta.id);
+  const told = review ? { ...digest, state: reviewLine(review, { clock: clockTime, now: now || undefined }) } : digest;
+  const line = boardLine(meta, told, { group, landed, blocked, wait, model: modelMarkName(meta.provider, meta.model), hostName: host?.name, ...(host?.offline ? { hostSaid: hostSaid(host) } : {}), named });
   const { state, toned } = line;
   const tasks = taskList(digest);
   // The bar is a working row's: it keeps line two, and the row's line goes under it.
   const shape = barShape(meta, digest, line, group, tasksOpen);
   const progress = dense ? null : shape.bar;
   // Only a working thread's own words read new: a question, a failure and a cause have their own tone.
-  const ownLine = detailText(digest.state);
+  const ownLine = detailText(told.state);
   // Said once: the open list names the task in hand on its own row, and a busy row's agent lines name what it waits
   // on (its own status is never among them, and stays).
   const said = (progress !== null && shape.said) || (state === "watching" && (agents?.lines.length ?? 0) > 0 && line.detail !== ownLine);
@@ -366,9 +373,10 @@ export function MasterRowView({
   // thread waiting to merge may be late, or stuck); the command's count is a Working row's alone.
   const finish = due && !host?.offline ? digest.eta : null;
   // Where its job stands, said once: under the finish, where "Finishing" stands.
-  const stage = finish ? rowStage(digest, now || Date.now()) : "";
+  // A review's line says its stage already: the stage word is not said again under the finish.
+  const stage = finish && !review ? rowStage(digest, now || Date.now()) : "";
   // The line is the thread's own status, by where its words came from (a question, a failure and a cause are not).
-  const ownStatus = !dense && !!detail && ownStatusLine(meta, digest, line, group);
+  const ownStatus = !dense && !!detail && ownStatusLine(meta, told, line, group);
   const facts =
     dense && group === "waiting" && due
       ? rowFacts(meta, now, false, finish)
@@ -378,7 +386,9 @@ export function MasterRowView({
   // A status says when the thread posted it, from the row that carried the line (`stateAt`): how long ago under an
   // hour, its clock time after (`statusWhen`), on the board's half-minute clock. The line of what a thread runs has its
   // own age instead, which is why a status never takes the command's count or last output as its fact.
-  const when = ownStatus && digest.stateAt !== undefined && now > 0 ? statusWhen(digest.stateAt, now) : "";
+  // A review's line is as old as the review's state.
+  const saidAt = review ? review.since : digest.stateAt;
+  const when = ownStatus && saidAt !== undefined && now > 0 ? statusWhen(saidAt, now) : "";
   const statusLabel = [lineSaid, when, facts.run, stage, facts.late, facts.quiet].filter(Boolean).join(", ");
   // Said once to a reader: the row's label holds the time and the facts, so the words on screen are the eye's alone.
   // When the status was said has one place on every row: the lead column, on the sentence's own line, the column the

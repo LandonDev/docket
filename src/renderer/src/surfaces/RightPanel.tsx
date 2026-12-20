@@ -4,7 +4,7 @@ import { cn } from "@renderer/lib/cn";
 import { Tabs, TabsIndicator, TabsList, TabsTrigger, TABS_PILL_TRIGGER } from "@renderer/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@renderer/components/ui/tooltip";
 import { Kbd } from "@renderer/components/ui/kbd";
-import { Activity, Bug, Folder, GitCompare, Hammer, Outbox, SquareMousePointer, StickyNote, Users, X, type IconComponent } from "../chrome/icons";
+import { Activity, BadgeCheck, Bug, Folder, GitCompare, Hammer, Outbox, SquareMousePointer, StickyNote, Users, X, type IconComponent } from "../chrome/icons";
 import { BuildPanel } from "../chrome/rail/BuildPanel";
 import { ChangesPanel } from "../chrome/rail/ChangesPanel";
 import { FileTree } from "../chrome/FileTree";
@@ -31,6 +31,7 @@ import { projectForCwd } from "../lib/tcserver/projects";
 import type { ProjectMeta, WorkspaceMeta } from "../lib/tcserver/types";
 import { useProjects, useWorkspaces } from "../lib/tcserver/workspaces";
 import { useAgents } from "../lib/threads/agents";
+import { reviewPort, useHasReview } from "../lib/threads/reviewPort";
 import { useActivity } from "../lib/activity";
 import { useComputerSection } from "../lib/computerSection";
 import { ActivitySection } from "./threads/ActivitySection";
@@ -60,6 +61,7 @@ const SECTION_ICON: Record<Section, IconComponent> = {
   agents: Users,
   computer: SquareMousePointer,
   results: Outbox,
+  review: BadgeCheck,
   changes: GitCompare,
   notes: StickyNote,
   files: Folder,
@@ -332,6 +334,8 @@ function usePanelFacts(session: Session, state: PanelState, inPane: boolean): Pa
   // A draft in a Work workspace is Work before the host stamps it.
   const work = useWorkSession(session);
   const results = resultsListed(useResults(session.environmentId, session.id, work && !session.parentId));
+  // A layout that binds no reviews (the old app) never lists the section.
+  const review = useHasReview(session.environmentId, session.id);
   // The rows the section draws: what just ended stays a few minutes, its output still there to read.
   const activityShown = activity.length;
   // The rows that outlast the open turn: only these make Activity the section shown first.
@@ -354,8 +358,9 @@ function usePanelFacts(session: Session, state: PanelState, inPane: boolean): Pa
       results,
       debug: DEBUG_SECTION || state.debug,
       work,
+      review,
     }),
-    [session, work, project, workspace, agents.length, activityShown, activityHeld, computer.exists, computer.loading, computer.live, results, state.section, state.debug, inPane],
+    [session, work, project, workspace, agents.length, activityShown, activityHeld, computer.exists, computer.loading, computer.live, results, state.section, state.debug, inPane, review],
   );
   return { facts, project, workspace };
 }
@@ -401,6 +406,10 @@ function SectionBody({
       return <ComputerSection key={session.id} threadId={session.id} />;
     case "results":
       return <ResultsSection key={session.id} environmentId={session.environmentId} sessionId={session.id} />;
+    case "review": {
+      const Review = reviewPort.adds?.Section;
+      return Review ? <Review key={session.id} environmentId={session.environmentId} sessionId={session.id} /> : null;
+    }
     case "notes":
       return <NotesBody session={session} />;
     case "changes":

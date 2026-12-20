@@ -50,4 +50,75 @@ A review is an object the host keeps beside the thread it reviews, on the comput
 
 ## Not yet
 
-The screens (slices 1 and 3). The engine writing `eta_rounds` rows (slice 6). His recipes and defaults, and a skip of one seat by his press (slice 4). Starting at rest, and `merge_branch` reading a verdict (slice 5). Waive (slice 3). Work and project threads. `merge_branch` and review before merge are untouched.
+The findings part of the screens (slice 3). The engine writing `eta_rounds` rows (slice 6). His recipes and defaults, and a skip of one seat by his press (slice 4). Starting at rest, and `merge_branch` reading a verdict (slice 5). Waive (slice 3). Work and project threads. `merge_branch` and review before merge are untouched.
+
+## Reviews read from what is recorded (slice 1)
+
+Where a thread has no review the host keeps, its review is read from the rounds the host records.
+
+### What the host reads
+
+No row is written for it. The host reads the forecast's rounds (`eta_rounds`, src/main/server/eta/rounds.ts),
+which it records from agents, status lines and replies (docs/agents/etas.md), and turns a thread's rounds into
+one review (src/main/server/reviews/fromRounds.ts):
+
+- **Which rounds count.** A master's read (not an order with no review in it), a landing's, a council or
+  sol-loop by name, a round with a score, a verdict or a findings count, and a round the thread opened by its own
+  status. A thread's own agents count as reviewers on less than that (a planner's helpers, while its rules name a
+  review), so an unscored round of them counts only while its status says "In review" (`counted`).
+- **One review a job.** The rounds of the thread's newest run (`run_started`), numbered in order.
+- **Where it stands.** `reading` while a round is open (an own round open on a thread now at rest is over),
+  `fixing` after a round while the thread works, `waiting` for its master when the forecast says so
+  (`EtaStage.between`), `reading` again while its master's readers are out (`Etas.reviewing`), `passed` on a pass
+  heard, else `ended`.
+- **What it cannot tell is said, never filled in.** A seat with no score heard is `unheard`; a round with no
+  verdict heard has none; a score with no reviewer named beside it stays nameless, unless its round has one
+  named reviewer alone (the plan's "lone seat").
+
+`reviews.list` (index.ts) answers the reviews the host keeps, then, by `joinRounds` (src/main/server/reviews/list.ts),
+each thread's newest review read from its rounds where none is kept, live first: a thread's over 90 days, any other
+scope's over 7 (`all` is the whole host, `open` the live ones). `reviews.view {sessionId}` (src/shared/contract-reviewView.ts)
+answers one thread's review with its rounds for its panel: a kept review mapped by `viewOf`, else its rounds. `watch` pushes `reviews-changed`
+(no payload) at most once a second when a round is written, a master's readers move, a status line or a thread's
+state changes. The host feature words are `reviews` and `reviews.view`; the relay passes both reads as `link`.
+
+### The words
+
+src/shared/reviewWords.ts words every review sentence, from a summary: `reviewLine` for a row ("In review, round
+2: Opus 8, Astra reading"; "Review 2: …" where `short`), `reviewStands` for the line under the numbers ("Round 1
+said not yet, fixing 3 findings"), `verdictWords`, `roundKind` (who read it: "Its master read it", "Read by its own
+reviewer", "Council by its master"), `seatsWords`, `seatNames` (numbered only where a name repeats), `seatUnder` and
+`seatSpoken` (a seat's line under its figure, and its one phrase for a screen reader). A score with no name is
+"score 8"; a seat with none heard is "No score heard".
+
+### The screens (One Docket alone)
+
+The old app binds nothing and is as it was: the shared screens read the port lib/threads/reviewPort.ts, which
+One Docket's root fills at load (oneDocket/features/reviews/bind.tsx).
+
+- **The store** (oneDocket/features/reviews/store.ts): one `reviews.list {scope: 'host', watch}` per host this
+  window reaches, read again on `reviews-changed` and `resync`. A row speaks of a review while it reads, is fixed
+  or waits.
+- **Rows.** The board's row takes the review's line in its own status's place (MasterRow.tsx; the stage word under
+  its finish is then not said again, and the line's time is the review's). The side column's card says the short
+  line first (sidebar/ActivityLine.tsx). Overview says it where the stage word stood (overview/facts.ts
+  `timingStatus`).
+- **The Review section** of the right panel (lib/rightPanel.ts `review`, a seal glyph; listed when the thread has a
+  review in the last week, never shown first; oneDocket/features/reviews/ReviewSection.tsx), look A with his ask of
+  2026-12-19 ("large status somewhere that shows current/last numbers big"): at its head each reviewer of the round
+  now, or of the last round once it is over, as the review figure (docs/DESIGN.md "Type scale": 40/44 for one or two
+  reviewers, 28/32 for three or four, semibold, tabular, -0.02em), its mark and name above, and under it the score it
+  needs or why there is none ("No score heard", "Reading", "Limited until 6:10 PM"); a reviewer with no score holds an
+  em dash at the figure's size. In one line under the numbers the round and where it stands (amber only for a review
+  stopped at its cap). Under it the earlier rounds alone, newest first, with their day and time, so no score shows
+  twice. A review that did not move keeps its object in the store (`keptReviews`), so only the rows whose review
+  changed draw again, and the section asks its host again only when its own thread's summary changes.
+
+He picked look A on 2026-12-19, after first picking B with C's strip; no strip on the board is built. The
+workspace's Reviews page under Pages and the council's dialog come with the history and recipe slices.
+
+### Joined with the engine
+
+One `ReviewSummary` serves both sources (`source: 'review' | 'rounds'`): `reviews.list` lists a kept review in place
+of a thread's recorded rounds (`joinRounds`), and `reviews.view` maps a kept review into the panel's shape (`viewOf`).
+The panel's view types are in src/shared/contract-reviewView.ts, beside the engine's contract.
