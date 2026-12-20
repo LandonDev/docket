@@ -8428,6 +8428,16 @@ export class SessionRegistry {
     return this.flipArchive(sessionId, archived)
   }
 
+  // Keeping a copy must never veto the owner's archive or deletion, even if the resource host fails to load.
+  private async keepResources(sessionId: string, master: boolean): Promise<void> {
+    if (!this.resourceHost) return
+    try {
+      await (await this.resourceHost()).archive(sessionId, master)
+    } catch {
+      console.warn('[resources] Could not record outstanding files for thread', sessionId)
+    }
+  }
+
   private async flipArchive(sessionId: string, archived: boolean, dormant = false): Promise<void> {
     // Archiving a running thread is a Stop: the harness and every live
     // subagent get interrupted — dropHandle alone only mutes the handle,
@@ -8444,14 +8454,7 @@ export class SessionRegistry {
         throw err
       }
     }
-    if (archived && this.resourceHost) {
-      try {
-        await (await this.resourceHost()).archive(sessionId, !!this.row(sessionId)?.isMaster)
-      } catch (e) {
-        this.archiving.delete(sessionId)
-        throw e
-      }
-    }
+    if (archived) await this.keepResources(sessionId, !!this.row(sessionId)?.isMaster)
     if (!archived) await this.warmForUnarchive(sessionId)
     const next = this.store.updateSession(sessionId, { archived })
     this.archiving.delete(sessionId)
@@ -8688,7 +8691,7 @@ export class SessionRegistry {
     this.passActive.delete(sessionId)
     const all = this.store.listSessions()
     const root = all.find((s) => s.id === sessionId)
-    if (root && this.resourceHost) await (await this.resourceHost()).archive(sessionId, !!root.isMaster)
+    if (root) await this.keepResources(sessionId, !!root.isMaster)
     const ids = this.store.deleteSessionTree(sessionId)
     this.store.clearResumeAfterBoot(ids)
     this.store.setSetting(masterDeclinedKey(sessionId), null)
