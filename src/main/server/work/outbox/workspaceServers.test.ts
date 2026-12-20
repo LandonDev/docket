@@ -183,6 +183,26 @@ it.each(['off', 'held', 'runs'] as const)('cannot replace %s with a server’s n
   })
 })
 
+it('reads each vault row once per pass and forgets a changed secret immediately', async () => {
+  const tracker = await rig.addon('tracker', null)
+  const notes = await rig.addon('notes', null)
+  const owner = await rig.addon('lifeos', null)
+  let key = 'private'
+  const read = vi.spyOn(vaultGrantSource, 'readSync').mockImplementation(addonId => ({
+    v: 1, mintedBy: 'app', addonId, fields: { TOKEN: addonId === owner.id ? key : 'work' }
+  }))
+  await grant(tracker.id)
+  await grant(notes.id)
+  read.mockClear()
+  const servers = rig.host.servers
+  expect(servers.list(workspaceId, { kind: 'local', caps: ['admin'] })).toHaveLength(2)
+  expect(read.mock.calls.flat().sort()).toEqual([tracker.id, notes.id, owner.id].sort())
+  key = 'work'
+  servers.secretChanged(owner.id)
+  expect(servers.list(workspaceId, { kind: 'local', caps: ['admin'] })).toEqual([])
+  expect(read).toHaveBeenCalledTimes(4)
+})
+
 it('voids a grant when the key changes and never revives it by restoring the old value', async () => {
   const { id } = await rig.addon('tracker', null)
   let key = 'first'

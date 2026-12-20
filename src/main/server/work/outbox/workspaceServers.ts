@@ -65,14 +65,24 @@ export class WorkspaceServers {
     return { ...job, sector: job.sector }
   }
 
+  // Share one decryption across the synchronous visibility pass, never across an await.
+  private readonly blobs = new Map<string, ReturnType<typeof vaultGrantSource.readSync>>()
+
+  private blob(id: string) {
+    if (!this.blobs.size) queueMicrotask(() => this.blobs.clear())
+    if (!this.blobs.has(id)) this.blobs.set(id, vaultGrantSource.readSync(id))
+    return this.blobs.get(id)
+  }
+
   private binding(row: AddonRow): string {
-    const stored = vaultGrantSource.readSync(row.id)
+    const stored = this.blob(row.id)
     const { accessToken, refreshToken, clientSecret } = stored?.oauth ?? {}
     return sha256Hex(canonical([row.id, specDigest(row.spec), stored?.fields ?? {},
       accessToken ?? null, refreshToken ?? null, clientSecret ?? null]))
   }
 
   secretChanged(id: string): void {
+    this.blobs.delete(id)
     const { db, addons } = this.deps
     if (!db.prepare('SELECT 1 FROM work_addon_grants WHERE addon_id=?').get(id)) return
     const row = addons?.get(id)
@@ -86,7 +96,7 @@ export class WorkspaceServers {
     if (addons?.workMarks(row.id)?.role === 'lifeos') return true
     if (personalServer(row, this.address())) return false
     const values = (id: string) => {
-      const blob = vaultGrantSource.readSync(id)
+      const blob = this.blob(id)
       return [...Object.values(blob?.fields ?? {}), blob?.oauth?.accessToken, blob?.oauth?.refreshToken, blob?.oauth?.clientSecret]
         .filter((s): s is string => !!s).map(s => s.trim().replace(/^Bearer\s+/i, '')).filter(Boolean)
     }
