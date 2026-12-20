@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { KIND_DEFAULTS, kindDefaults, seatKey, taskProblem, type Seat, type TestTask, type TestTaskInput } from "@shared/modelTests";
 import { DialogFooter } from "../../../chrome/ConfirmDialog";
+import { useConfirm } from "../../../chrome/confirmQueue";
 import { CheckRow, Field } from "../../../chrome/DialogField";
 import { Modal, ModalBody } from "../../../chrome/Modal";
 import { ChoiceSelect } from "../../../components/choice-select";
@@ -45,7 +46,8 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
   const [network, setNetwork] = useState(task?.network ?? false);
   const offered = useMemo(offeredSeats, []);
   const [lineup, setLineup] = useState<Seat[]>(() => savedLineup(offered));
-  const [pending, setPending] = useState<"save" | "start" | "remove" | null>(null);
+  const [pending, setPending] = useState<"save" | "start" | null>(null);
+  const confirm = useConfirm();
   const [error, setError] = useState("");
 
   const copy = homeCopy(identity, workspace || null);
@@ -78,19 +80,24 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
   };
   const problem = !title.trim() || !kind || !brief.trim() ? "" : from === "repo" && !copy ? "That workspace has no checkout on the box." : from === "repo" && !commit ? "Pick a commit." : null;
 
-  async function act(what: "save" | "start" | "remove") {
+  /** Asks first: the test goes for good; what its runs made and what he judged stay. */
+  async function remove() {
+    if (!task) return;
+    const { id, title: name } = task;
+    const gone = await confirm({ title: `Remove “${name}”?`, body: "Its runs and what you judged stay.", action: "Remove", danger: true, run: () => removeTask(id) });
+    if (gone) onClose();
+  }
+
+  async function act(what: "save" | "start") {
     setPending(what);
     setError("");
     try {
-      if (what === "remove" && task) await removeTask(task.id);
-      else {
-        const saved = await saveTask(input());
-        const why = taskProblem(saved);
-        if (why) throw new Error(why);
-        if (what === "start") {
-          keepLineup(lineup);
-          await startRun([saved.id], lineup);
-        }
+      const saved = await saveTask(input());
+      const why = taskProblem(saved);
+      if (why) throw new Error(why);
+      if (what === "start") {
+        keepLineup(lineup);
+        await startRun([saved.id], lineup);
       }
       onClose();
     } catch (err) {
@@ -167,8 +174,8 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
         note={error || problem || (!task && lineup.length < 2 ? "Pick two models or more." : undefined)}
         start={
           task ? (
-            <Button variant="ghost" disabled={pending !== null} onClick={() => void act("remove")}>
-              Remove
+            <Button variant="ghost" disabled={pending !== null} onClick={() => void remove()}>
+              Remove…
             </Button>
           ) : undefined
         }

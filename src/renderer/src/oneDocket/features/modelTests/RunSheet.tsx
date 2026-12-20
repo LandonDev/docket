@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import type { EstimateAnswer } from "@shared/contract-modelTests";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { EstimateAnswer, SettingsAnswer } from "@shared/contract-modelTests";
 import { seatKey, type Seat } from "@shared/modelTests";
 import { DialogFooter } from "../../../chrome/ConfirmDialog";
 import { CheckRow, Field } from "../../../chrome/DialogField";
@@ -11,7 +11,7 @@ import { cn } from "../../../lib/cn";
 import { refusalWords } from "../../../lib/settingsHome";
 import { keepLineup, offeredSeats, savedLineup } from "./lineup";
 import { ModelName } from "./parts";
-import { estimate, startRun } from "./store";
+import { ask, estimate, startRun } from "./store";
 
 const AT_ONCE = ["1", "2", "3", "4", "5", "6"] as const;
 
@@ -25,6 +25,18 @@ export function RunSheet({ taskIds, onClose, onStarted }: { taskIds: string[]; o
   const offered = useMemo(offeredSeats, []);
   const [lineup, setLineup] = useState<Seat[]>(() => savedLineup(offered));
   const [atOnce, setAtOnce] = useState("3");
+  /** His saved default for attempts at once, until he picks another here. */
+  const picked = useRef(false);
+  useEffect(() => {
+    let live = true;
+    ask<SettingsAnswer>("tests.settings.get").then(
+      ({ settings }) => live && !picked.current && setAtOnce(String(Math.min(6, settings.atOnce))),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
   const [guess, setGuess] = useState<EstimateAnswer | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -80,7 +92,7 @@ export function RunSheet({ taskIds, onClose, onStarted }: { taskIds: string[]; o
           </div>
         </div>
         <Field label="At once">
-          <ChoiceSelect label="At once" className="w-24" value={atOnce} onChange={setAtOnce} options={AT_ONCE.map((n) => ({ value: n, label: n }))} />
+          <ChoiceSelect label="At once" className="w-24" value={atOnce} onChange={(n) => ((picked.current = true), setAtOnce(n))} options={AT_ONCE.map((n) => ({ value: n, label: n }))} />
         </Field>
         {lineup.length ? (
           <Loaded data={guess} sample={SAMPLE} label="Reading what the run will take">

@@ -30,20 +30,26 @@ a row of their own.
   (`tests.judge.set`, a revision each); the reason is kept after a pause in
   typing or on leaving the field. Reveal is off, with the reason in its tip,
   until every letter is ranked or unusable. A revealed test stays in front
-  until Next test.
+  until Next test. A save or a Reveal the host refuses puts the test back
+  as the host last answered it and says so on one line over Rank ("Not
+  saved", the host's reason, Retry).
 - **Running.** Each run at work: its state line (`holdWords`: why it waits),
-  then its tests with how many attempts are done, then its models with how
-  many of their tests are done (while the run is blind the host sends counts
-  alone: no failures, time or room per model). No row pairs a test with a
-  model, so the run cannot tell him later which letter was whose. Stop.
+  then its tests with how many attempts have ended, then its models with how
+  many of their tests have ended. While the run is blind (a test of it is not
+  revealed) an attempt that did not finish counts as ended and is said
+  nowhere here: which one failed is said in To judge, under its letter. A run
+  of one test lists its models with no counts, since each model's count would
+  be that test's own attempt. No row pairs a test with a model. Stop.
 - **Judged.** The revealed tests in the same table; the pane lists the
   letters best first with each one's model (provider's mark and plain name),
   its worked time and tokens, then his reason. Judge again opens the rank
   pane for that test; what he saves then is a not-blind revision (host).
 - **Tests.** Every test, newest first, ticked to run together: Run N tests…
   opens the run sheet (`RunSheet.tsx`: models, at once, what it will take
-  from `tests.run.estimate`). A press on a test opens it to edit, with
-  Remove.
+  from `tests.run.estimate`; At once starts at his saved default,
+  `tests.settings.get`). A press on a test opens it to edit, with Remove…,
+  which asks first (`useConfirm`): the test goes, its runs and judgements
+  stay.
 
 New test… (`TaskDialog.tsx`): Title, Workspace (the synced key), Kind of
 work, Brief, Starts from (nothing, or the workspace's checkout on the box at
@@ -60,6 +66,16 @@ view and is unmounted while he judges. `Models.dom.test.tsx` reads every
 word and attribute of the To judge view and fails on any catalog model's id
 or label, on a time or on a token count.
 
+## Writes
+
+`store.ts` holds each test as the last read with every press since laid
+over it. `changeJudgment` takes a change, not a whole judgement, so two
+presses inside one round trip both hold. A test's writes go to the host one
+at a time in the order he pressed; a read that began before a write is
+dropped, and the test is read again once its last write has ended. When the
+newest write fails the test goes back to the last read and
+`useJudgeProblem` gives the pane its line and Retry (`store.test.ts`).
+
 ## Seats
 
 `lineup.ts` offers the current models on the two fenced harnesses (Fable
@@ -71,8 +87,11 @@ first time it is Fable 5.2, Opus 5.5 and GPT-6.3 Astra.
 
 `Models.preview.tsx` draws the page on a made-up host (`fixtures.ts`,
 `answerWith` in store.ts) at each moment: `empty`, `twelve`, `tie`,
-`failed`, `ready`, `revealed`, `running`; `{"view":"tests"}`,
+`failed`, `ready`, `revealed`, `running`, `onetest`, `refused`;
+`{"view":"tests"}`,
 `{"editing":"new"}` and `{"view":"tests","picked":[…]}` for the list, the
 dialog and the run sheet. `judgeKeys.test.ts` holds
-the key rules; `Models.dom.test.tsx` the views, blindness, ranking by keys,
-ties, Reveal and the Pages door.
+the key rules; `store.test.ts` the order of writes; `Models.dom.test.tsx`
+the views, blindness (the judging table and a run of one test with a
+failure), ranking by keys, ties, Reveal, a refused save, Remove… and the
+Pages door.

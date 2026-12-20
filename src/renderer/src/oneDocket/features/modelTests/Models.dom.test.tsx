@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, expect, it, vi } from "vitest";
 import { CATALOG } from "@shared/catalog";
 import { TooltipProvider } from "../../../components/ui/tooltip";
+import { cancelConfirms, headConfirm } from "../../../chrome/confirmQueue";
 import { directory } from "../pages/directory";
 import { onModelTestsDoor } from "./door";
 import { fixtureHost, type Moment } from "./fixtures";
@@ -116,6 +117,53 @@ it("shows a run by test and by model, never a test and a model on one row", asyn
     expect(named && titles.some((t) => text.includes(t)), text).toBe(false);
   }
   expect(tests).toBeTruthy();
+});
+
+it("goes back and says so when a save fails, and keeps the press on Retry", async () => {
+  const host = fixtureHost("twelve");
+  let refuse = true;
+  const calls = vi.fn((method: string, params: Record<string, unknown>) => (method === "tests.judge.set" && refuse ? Promise.reject(new Error("refused: the box is out of reach")) : host(method, params)));
+  answerWith(calls);
+  render(
+    <TooltipProvider>
+      <Live />
+    </TooltipProvider>,
+  );
+  const grid = await screen.findByRole("grid", { name: "Tests to judge" });
+  fireEvent.click(await within(grid).findByRole("gridcell", { name: /Plan the ticketing move, result A, not ranked/ }));
+  await screen.findByRole("group", { name: "Rank A" });
+  fireEvent.keyDown(grid, { key: "2" });
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Not saved");
+  expect(alert.textContent).toContain("The box is out of reach");
+  expect(within(grid).getByRole("gridcell", { name: /Plan the ticketing move, result A, not ranked/ })).toBeTruthy();
+  refuse = false;
+  fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(within(grid).getByRole("gridcell", { name: /Plan the ticketing move, result A, ranked 2/ })).toBeTruthy());
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
+
+it("keeps a run of one test blind: its failure is in the count, and its models carry no counts", async () => {
+  open("onetest", "running");
+  await screen.findByRole("heading", { name: "Models", level: 3 });
+  const page = document.body.textContent ?? "";
+  // One attempt finished and one did not: two ended, said as one number.
+  expect(page).toContain("2 of 4");
+  expect(page).not.toMatch(/did not finish/i);
+  expect(page).toContain("2 at work");
+  const models = screen.getByRole("heading", { name: "Models", level: 3 }).parentElement!;
+  expect(models.textContent).toContain("Fable 5.2");
+  expect(models.textContent).not.toMatch(/\d of \d/);
+});
+
+it("asks before it removes a test", async () => {
+  const calls = open("twelve", "tests");
+  fireEvent.click(await screen.findByRole("button", { name: /^Plan the ticketing move/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Remove…" }));
+  await waitFor(() => expect(headConfirm()?.title).toBe("Remove “Plan the ticketing move”?"));
+  expect(headConfirm()).toMatchObject({ action: "Remove", danger: true });
+  expect(calls.mock.calls.some(([method]) => method === "tests.tasks.remove")).toBe(false);
+  cancelConfirms();
 });
 
 it("is listed under Pages only while a view answers the door", () => {

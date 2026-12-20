@@ -139,43 +139,150 @@ export const estimate = (taskIds: string[], lineup: Seat[]): Promise<EstimateAns
 
 // ── one task's judging: blind until Reveal ─────────────────────────────
 
-const judged = new Map<string, JudgeTask>();
+/** Why a test's last save or Reveal did not hold, and the press that tries it again. */
+export type JudgeProblem = { /** "Not saved", "Not revealed". */ words: string; /** The host's reason, when it gave one. */ why: string; retry: () => void };
+
+/**
+ * One test as the judge holds it. `shown` is what the table draws: the last read with every press since laid over
+ * it. Writes go to the host one at a time, in the order he pressed (`chain`); a read that began before a write
+ * (`stamp` moved) is dropped, and the test is read again once its last write has ended.
+ */
+type Held = {
+  /** The host's last whole answer: what a failed save goes back to. */
+  read: JudgeTask | null;
+  shown: JudgeTask | null;
+  /** Counts local writes: a read keeps its answer only if this did not move while it was out. */
+  stamp: number;
+  /** Writes not yet ended. */
+  writing: number;
+  chain: Promise<void>;
+  /** The newest write failed, and nothing after it has held. */
+  failed: { words: string; why: string; again: () => void } | null;
+  problem: JudgeProblem | null;
+  reading: boolean;
+  /** A read was dropped or skipped: read once more when the lane is quiet. */
+  dirty: boolean;
+};
+
+const held = new Map<string, Held>();
 const judgedListeners = new Set<() => void>();
-const asking = new Set<string>();
 let judgedVersion = 0;
 const judgeKey = (runId: string, taskId: string) => `${runId}/${taskId}`;
+
+function heldOf(key: string): Held {
+  let h = held.get(key);
+  if (!h) {
+    h = { read: null, shown: null, stamp: 0, writing: 0, chain: Promise.resolve(), failed: null, problem: null, reading: false, dirty: false };
+    held.set(key, h);
+  }
+  return h;
+}
 
 function judgedChanged(): void {
   judgedVersion++;
   for (const listener of judgedListeners) listener();
 }
 
+/** Reads a test's results and his judgement. One read at a time; an answer older than a press is never shown. */
 export async function readJudge(runId: string, taskId: string, again = false): Promise<void> {
-  const key = judgeKey(runId, taskId);
-  if (asking.has(key) || (!again && judged.has(key))) return;
-  asking.add(key);
-  try {
-    judged.set(key, await ask<JudgeTask>("tests.judge.get", { runId, taskId }));
-    judgedChanged();
-  } finally {
-    asking.delete(key);
+  const h = heldOf(judgeKey(runId, taskId));
+  if (!again && h.shown) return;
+  if (h.reading || h.writing) {
+    // The read in flight may predate what asked for this one, and a write's own end reads again.
+    if (again) h.dirty = true;
+    return;
   }
+  h.reading = true;
+  h.dirty = false;
+  const stamp = h.stamp;
+  try {
+    const answer = await ask<JudgeTask>("tests.judge.get", { runId, taskId });
+    if (h.stamp === stamp && !h.writing) {
+      h.read = h.shown = answer;
+      judgedChanged();
+    } else h.dirty = true;
+  } finally {
+    h.reading = false;
+  }
+  if (h.dirty && !h.writing) await readJudge(runId, taskId, true);
 }
+
+/** Puts one write in the test's lane. When the lane empties: a failure goes back to the last read and says so; else the test is read again. */
+function write(runId: string, taskId: string, send: () => Promise<unknown>, failedWords: string, again: () => void): Promise<void> {
+  const h = heldOf(judgeKey(runId, taskId));
+  h.stamp++;
+  h.writing++;
+  if (h.problem) {
+    h.problem = null;
+    judgedChanged();
+  }
+  const done = h.chain.then(send).then(
+    () => {
+      h.failed = null;
+    },
+    (err) => {
+      h.failed = { words: failedWords, why: refusalWords(err), again };
+    },
+  );
+  // The lane waits for writes alone: the read after the last one never holds up his next press.
+  h.chain = done.then(() => {
+    if (--h.writing > 0) return;
+    if (h.failed) {
+      const { words, why, again: retry } = h.failed;
+      h.failed = null;
+      h.shown = h.read;
+      h.problem = { words, why, retry };
+      judgedChanged();
+    }
+    // After a failure too: an earlier press of the same burst may have held.
+    void readJudge(runId, taskId, true).catch(() => undefined);
+    void reloadRun(runId);
+  });
+  return h.chain;
+}
+
+/**
+ * Changes his judgement of a test from what the table shows now, and saves it whole: part done or complete, the
+ * host keeps each as a revision. The table shows the press at once; two presses before the first is saved both hold.
+ */
+export function changeJudgment(runId: string, taskId: string, change: (now: JudgmentInput) => JudgmentInput): Promise<void> {
+  const h = heldOf(judgeKey(runId, taskId));
+  const was = h.shown;
+  if (!was) return Promise.resolve();
+  const j = was.judgment;
+  const judgment = change({ ranks: { ...(j?.ranks ?? {}) }, picks: [...(j?.picks ?? [])], unusable: [...(j?.unusable ?? [])], reason: j?.reason ?? "", notes: { ...(j?.notes ?? {}) } });
+  h.shown = { ...was, judgment: { ...(j ?? { runId, taskId, rev: 0, at: Date.now(), blind: !was.revealed, complete: false }), ...judgment } };
+  judgedChanged();
+  return write(
+    runId,
+    taskId,
+    () => ask("tests.judge.set", { runId, taskId, judgment }),
+    "Not saved",
+    () => void changeJudgment(runId, taskId, () => judgment),
+  );
+}
+
+/** Reveals who made what on a test, after the writes before it. */
+export function reveal(runId: string, taskId: string): Promise<void> {
+  return write(runId, taskId, () => ask("tests.reveal", { runId, taskId }), "Not revealed", () => void reveal(runId, taskId));
+}
+
+/** A test as the judge holds it now: the last read with every press since. */
+export const judgeOf = (runId: string, taskId: string): JudgeTask | undefined => held.get(judgeKey(runId, taskId))?.shown ?? undefined;
+
+const subscribeJudged = (listener: () => void) => {
+  judgedListeners.add(listener);
+  return () => void judgedListeners.delete(listener);
+};
 
 /** The judge's reads by task, each asked once and kept while the page stands. */
 export function useJudged(rows: readonly JudgeRow[]): (row: Pick<JudgeRow, "runId" | "taskId">) => JudgeTask | undefined {
-  const version = useSyncExternalStore(
-    (listener) => {
-      judgedListeners.add(listener);
-      return () => void judgedListeners.delete(listener);
-    },
-    () => judgedVersion,
-  );
+  const version = useSyncExternalStore(subscribeJudged, () => judgedVersion);
   const [failed, setFailed] = useState(0);
   useEffect(() => {
     let live = true;
     // Two at a time, in the table's order: the row in front first.
-    const queue = rows.filter((row) => !judged.has(judgeKey(row.runId, row.taskId)));
+    const queue = rows.filter((row) => !held.get(judgeKey(row.runId, row.taskId))?.shown);
     const next = async (): Promise<void> => {
       const row = queue.shift();
       if (!row || !live) return;
@@ -190,35 +297,20 @@ export function useJudged(rows: readonly JudgeRow[]): (row: Pick<JudgeRow, "runI
   }, [rows, failed > 3 ? 3 : failed]);
   return useMemo(() => {
     void version;
-    return (row) => judged.get(judgeKey(row.runId, row.taskId));
+    return (row) => judgeOf(row.runId, row.taskId);
   }, [version]);
 }
 
-/** Saves a judgement as it stands, part done or whole; the host keeps each as a revision. */
-export async function saveJudgment(runId: string, taskId: string, judgment: JudgmentInput): Promise<void> {
-  const key = judgeKey(runId, taskId);
-  const was = judged.get(key);
-  // The table shows the press at once; the host's answer is read after.
-  if (was) {
-    judged.set(key, { ...was, judgment: { ...(was.judgment ?? { runId, taskId, rev: 0, at: Date.now(), blind: !was.revealed, complete: false }), ...judgment } });
-    judgedChanged();
-  }
-  await ask("tests.judge.set", { runId, taskId, judgment });
-  await readJudge(runId, taskId, true);
-  void reloadRun(runId);
-}
-
-export async function reveal(runId: string, taskId: string): Promise<void> {
-  await ask("tests.reveal", { runId, taskId });
-  await readJudge(runId, taskId, true);
-  void reloadRun(runId);
+/** Why the test's last save or Reveal did not hold; null while all he pressed is kept. */
+export function useJudgeProblem(row: Pick<JudgeRow, "runId" | "taskId"> | undefined): JudgeProblem | null {
+  useSyncExternalStore(subscribeJudged, () => judgedVersion);
+  return row ? (held.get(judgeKey(row.runId, row.taskId))?.problem ?? null) : null;
 }
 
 /** For a test: forget every read. */
 export function resetModelTests(): void {
   generation++;
   snapshot = EMPTY;
-  judged.clear();
-  asking.clear();
+  held.clear();
   judgedChanged();
 }

@@ -4,6 +4,7 @@ import { seatKey, type TestTask } from "@shared/modelTests";
 import { Loaded } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { StatusMark } from "../../../components/ui/status";
+import { cn } from "../../../lib/cn";
 import { clockTime } from "../../../lib/duration";
 import { modelMarkName } from "../../../surfaces/threads/ModelMark";
 import { ModelName } from "./parts";
@@ -75,7 +76,7 @@ function HoldLine({ answer }: { answer: RunAnswer }) {
   if (hold) return <StatusMark state="queued" word="Waiting" detail={holdWords(hold, answer)} />;
   return (
     <>
-      <StatusMark state="working" still={progress.live === 0} detail={`${progress.done} of ${progress.total} done`} />
+      <StatusMark state="working" still={progress.live === 0} detail={`${progress.done + progress.failed} of ${progress.total} done`} />
       {progress.minutesLeft !== null ? <span className="text-xs text-muted-foreground">About {minutes(progress.minutesLeft)} left</span> : null}
     </>
   );
@@ -101,7 +102,14 @@ export function holdWords(hold: RunHold, answer: Pick<RunAnswer, "run">): string
 
 const minutes = (m: number) => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m / 60} hr`);
 
+/**
+ * A run's two lists. While the run is blind (a test of it is not revealed yet) a test's count is its attempts that
+ * ended, finished or not: which did not finish is said in To judge, under its letter. A run of one test names its
+ * models with no counts, since each model's count would be that test's own attempt.
+ */
 function RunLists({ answer, tasks, where }: { answer: RunAnswer; tasks: readonly TestTask[]; where: (task: TestTask) => string }) {
+  const blind = answer.progress.blind;
+  const counts = answer.tasks.length > 1;
   return (
     <div className="mt-4 flex flex-col gap-6">
       <div className="flex flex-col">
@@ -118,11 +126,11 @@ function RunLists({ answer, tasks, where }: { answer: RunAnswer; tasks: readonly
                 <span className="text-foreground">
                   {row.done + row.failed} of {row.total}
                 </span>
-                {row.failed ? (
+                {row.failed && !blind ? (
                   <span className="text-destructive">{row.failed} did not finish</span>
-                ) : (
-                  <span className="text-muted-foreground">{row.live ? `${row.live} at work` : " "}</span>
-                )}
+                ) : row.live ? (
+                  <span className="text-muted-foreground">{row.live} at work</span>
+                ) : null}
               </span>
             </div>
           );
@@ -131,14 +139,16 @@ function RunLists({ answer, tasks, where }: { answer: RunAnswer; tasks: readonly
       <div className="flex flex-col">
         <h3 className="m-0 mb-1 text-xs font-medium text-muted-foreground">Models</h3>
         {answer.progress.seats.map((s) => (
-          <div key={seatKey(s.seat)} className="grid min-h-12 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t border-border py-2 first:border-t-0">
+          <div key={seatKey(s.seat)} className={cn("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t border-border py-2 first:border-t-0", counts ? "min-h-12" : "min-h-9")}>
             <ModelName provider={s.seat.provider} model={s.seat.model} />
-            <span className="flex flex-col items-end text-xs tabular-nums">
-              <span className="text-foreground">
-                {s.done + s.failed} of {s.total}
+            {counts ? (
+              <span className="flex flex-col items-end text-xs tabular-nums">
+                <span className="text-foreground">
+                  {s.done + s.failed} of {s.total}
+                </span>
+                {s.roomUsed !== null ? <span className="text-muted-foreground">{Math.round(s.roomUsed * 100)}% of its room used</span> : null}
               </span>
-              <span className="text-muted-foreground">{s.roomUsed !== null ? `${Math.round(s.roomUsed * 100)}% of its room used` : " "}</span>
-            </span>
+            ) : null}
           </div>
         ))}
       </div>

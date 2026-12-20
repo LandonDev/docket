@@ -8,7 +8,7 @@ import type { Judgment, JudgmentInput, RunEstimate, Seat, TestRun, TestTask } fr
  * anyone's real work.
  */
 
-export type Moment = "empty" | "twelve" | "tie" | "failed" | "ready" | "revealed" | "running";
+export type Moment = "empty" | "twelve" | "tie" | "failed" | "ready" | "revealed" | "running" | "onetest" | "refused";
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 19, 18, 0);
@@ -99,15 +99,15 @@ export function fixtureHost(moment: Moment) {
   const revealed = new Set<string>();
   const done: TestRun = {
     id: "run1",
-    title: "Twelve tests, four models",
-    taskIds: tasks.map((t) => t.id),
+    title: moment === "onetest" ? "Pricing page for the seed shop" : "Twelve tests, four models",
+    taskIds: moment === "onetest" ? ["pricing"] : tasks.map((t) => t.id),
     lineup: SEATS,
     settings: { atOnce: 3, yields: true, share: 0.5, minutes: null, ownModelHelpers: true, helpers: 2 },
-    state: moment === "running" ? "running" : "done",
+    state: moment === "running" || moment === "onetest" ? "running" : "done",
     skipped: [],
     roomAtStart: {},
     createdAt: NOW - 2 * DAY,
-    endedAt: moment === "running" ? null : NOW - DAY,
+    endedAt: moment === "running" || moment === "onetest" ? null : NOW - DAY,
   };
   const marks: Record<string, Partial<JudgmentInput>> = moment === "tie" ? { ...MARKS, pricing: { ranks: { A: 1, C: 1, B: 3 }, reason: "A and C are as good as each other." } } : MARKS;
   for (const [taskId, mark] of Object.entries(marks)) {
@@ -143,16 +143,16 @@ export function fixtureHost(moment: Moment) {
         return { tasks };
       case "tests.run.list":
         return {
-          runs: moment === "empty" ? [] : [{ ...done, progress: progress(running) }],
+          runs: moment === "empty" ? [] : [{ ...done, progress: moment === "onetest" ? ONE_TEST.progress : progress(running) }],
         };
       case "tests.judge.list":
         return {
           runId: "run1",
-          tasks: tasks.map((t, i) => ({
+          tasks: tasks.filter((t) => done.taskIds.includes(t.id)).map((t, i) => ({
             taskId: t.id,
             title: t.title,
             kind: t.kind,
-            letters: running && i >= 4 ? null : letters(t.id),
+            letters: moment === "onetest" || (running && i >= 4) ? null : letters(t.id),
             judged: judgments.get(t.id)?.complete ? "done" : judgments.has(t.id) ? "part" : "none",
             revealed: revealed.has(t.id),
           })),
@@ -162,6 +162,7 @@ export function fixtureHost(moment: Moment) {
       case "tests.judge.get":
         return judgeTask(String(params.taskId));
       case "tests.judge.set": {
+        if (moment === "refused") throw new Error("refused: the box is out of reach");
         const taskId = String(params.taskId);
         const j = params.judgment as JudgmentInput;
         judgments.set(taskId, { ...j, runId: "run1", taskId, rev: (judgments.get(taskId)?.rev ?? 0) + 1, at: Date.now(), blind: !revealed.has(taskId), complete: letters(taskId).every((l) => j.ranks[l] || j.unusable.includes(l)) });
@@ -171,7 +172,12 @@ export function fixtureHost(moment: Moment) {
         revealed.add(String(params.taskId));
         return { ok: true };
       case "tests.run.get":
-        return runAnswer(done, tasks, running);
+        return moment === "onetest" ? { run: done, ...ONE_TEST, hold: null } : runAnswer(done, tasks, running);
+      case "tests.settings.get":
+        return { settings: { atOnce: 3, yields: true, share: 0.5, minutes: null, ownModelHelpers: true, helpers: 2 } };
+      case "tests.tasks.remove":
+        tasks.splice(tasks.findIndex((t) => t.id === params.id), 1);
+        return { tasks };
       case "tests.run.estimate":
         return estimateOf(params.taskIds as string[], params.lineup as Seat[]);
       default:
@@ -199,6 +205,21 @@ function estimateOf(taskIds: string[], lineup: Seat[]): RunEstimate {
   const attempts = seats.reduce((n, s) => n + s.attempts, 0);
   return { attempts, seats, minutes: null, noHistory: seats.reduce((n, s) => n + s.noHistory, 0), diskBytes: null };
 }
+
+/** A run of one test at work: one attempt finished, one did not, two still at it. The host's counts by task carry the failure. */
+const ONE_TEST: Pick<RunAnswer, "tasks" | "progress"> = {
+  tasks: [{ taskId: "pricing", title: "Pricing page for the seed shop", total: 4, done: 1, failed: 1, live: 2, waiting: 0 }],
+  progress: {
+    total: 4,
+    done: 1,
+    failed: 1,
+    live: 2,
+    waiting: 0,
+    minutesLeft: 20,
+    blind: true,
+    seats: SEATS.map((seat, i) => ({ seat, total: 1, done: i < 2 ? 1 : 0, failed: 0, live: i < 2 ? 0 : 1, waiting: 0, workedMs: null, tokens: null, roomUsed: null, roomAtThisRate: null })),
+  },
+};
 
 function progress(running: boolean): RunAnswer["progress"] {
   return {
