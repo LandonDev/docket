@@ -32,7 +32,6 @@ beforeEach(() => {
     attachments: () => [],
     pagesRoot: () => null,
     pageTitles: async () => new Map(),
-    today: async () => [],
     ownFile: async () => false,
     work: async () => rig.ctx
   })

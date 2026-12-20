@@ -194,7 +194,6 @@ describe('the record on disk', () => {
       attachments: () => [],
       pagesRoot: () => pages,
       pageTitles: async () => new Map(),
-      today: async () => [],
       ownFile: async () => false,
       work: async () => rig.ctx
     })

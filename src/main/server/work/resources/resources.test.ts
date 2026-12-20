@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, t
 import { open, rename } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ResourceAction, ResourceCall, type MadeRow } from '@shared/contract-resources-made'
+import { ResourceAction, ResourceCall } from '@shared/contract-resources-made'
 import { noLooks, type ThreadLooks } from '@shared/looks'
 import type { SessionMeta } from '@shared/events'
 import { makeRig, type Rig, WS } from '../files/testkit'
@@ -761,7 +761,7 @@ describe("the sister's one act: a page of her words into her master's Resources"
     expect(a.id).not.toBe(b.id)
     expect(host.store.get(a.id)!.path).not.toBe(host.store.get(b.id)!.path)
     const theirs = await host.tool(threads[1], { tool: 'board_edit', args: { title: 'Their board' } } as ResourceCall)
-    const r = host.store.get(theirs.id)!
+    const r = host.store.get((theirs as { id: string }).id)!
     await expect(file(host.store, { id: r.row.id, house: r.house, by: { ...maker(threads[1]), sessionId: 'sister01', title: 'Sister' }, source: r.source, title: 'x', ext: '.tcboard', bytes: Buffer.from('x'), words: 'x' })).rejects.toThrow('This resource moved.')
   })
   it('holds words only: a picture anywhere in the page is refused, and bad parts teach the shape', async () => {

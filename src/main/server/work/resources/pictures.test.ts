@@ -75,7 +75,6 @@ beforeEach(() => {
     attachments: (id) => [join(rig.base, 'attachments', id)],
     pagesRoot: () => join(rig.base, 'pages'),
     pageTitles: async () => new Map(),
-    today: async () => [],
     ownFile: async (id, path) => path.startsWith(threads.find((s) => s.id === id)!.cwd + '/'),
     work: async () => rig.ctx
   })
