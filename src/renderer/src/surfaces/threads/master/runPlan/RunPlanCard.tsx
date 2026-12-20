@@ -62,7 +62,7 @@ function PlanTable({ view, folds }: { view: PlanView; folds: Folds }) {
     <Table className="table-fixed">
       <colgroup>
         <col />
-        <col className="w-44" />
+        <col className="w-48" />
         <col className="w-28" />
         <col className="w-36" />
       </colgroup>

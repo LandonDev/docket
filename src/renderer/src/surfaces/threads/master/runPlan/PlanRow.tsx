@@ -26,7 +26,7 @@ import { kindWord, reviewInSentence } from "./planWords";
 export function ModelWords({ pick }: { pick: RolePick | null }) {
   if (!pick) return <span className="text-muted-foreground">The master's pick</span>;
   return (
-    <span className="inline-flex min-w-0 items-center gap-1 align-middle whitespace-nowrap" data-model>
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1 align-middle whitespace-nowrap" data-model>
       <HarnessIcon harness={modelVendor(pick.provider ?? null, pick.model) ?? asHarness(pick.provider ?? "claude")} className="size-3 shrink-0" />
       <span className="min-w-0 truncate">{modelMarkName(pick.provider ?? "claude", pick.model)}</span>
       {pick.reasoning ? <span className="shrink-0">{effortWord(pick.reasoning)}</span> : null}
@@ -83,7 +83,8 @@ function GroupLabel({ group, open, onToggle }: { group: GroupRow; open: boolean;
   );
 }
 
-const CELL = "h-8 px-2 text-muted-foreground";
+/** A value's cell: a long value ("GPT-6.3 Astra Extra high") ends in its own column, its name cut, never in the next. */
+const CELL = "h-8 overflow-hidden px-2 text-muted-foreground";
 const LEAD = "h-8 pr-2 pl-4 first:pl-4";
 
 /** The three values of a row in their columns. */
