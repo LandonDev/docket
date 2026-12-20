@@ -3310,7 +3310,8 @@ export async function startServer(
       const { lifeosReaderOff, windowsInstallDeps } = await import('./devices/setup/lifeosInstall')
       await lifeosReaderOff(windowsInstallDeps(), lifeosAddress().url)
     }
-  void import('./work/files/across').then(({ setLiveBinding }) => setLiveBinding((envId) => deviceBindings.mayRoute(envId)))
+  // After Work's own load, never beside it (work/load.ts: two loads into one cycle of Work's modules hang the tests).
+  void workLoading.then(() => import('./work/files/across')).then(({ setLiveBinding }) => setLiveBinding((envId) => deviceBindings.mayRoute(envId)))
   given.start()
   updateLayoutAccess()
   setupThisPc.resume()

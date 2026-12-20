@@ -24,7 +24,12 @@ export interface WorkLoader {
 
 export async function loadWork(): Promise<WorkLoader> {
   try {
-    const [{ loadWorkModules }, { startWork }, { wordStoreDocs }, { mountStandInCalls }] = await Promise.all([import('./modules'), import('./ctx'), import('./files/imports'), import('./home/calls')])
+    // One at a time: Work's modules import each other in cycles, and vite-node (the tests' loader) waits forever on
+    // two loads that enter one cycle from opposite ends. The app's bundle requires them, so the order costs nothing.
+    const { loadWorkModules } = await import('./modules')
+    const { startWork } = await import('./ctx')
+    const { wordStoreDocs } = await import('./files/imports')
+    const { mountStandInCalls } = await import('./home/calls')
     await loadWorkModules()
     return {
       keptDocs(db, dataDir) {
