@@ -513,7 +513,7 @@ export function BoardLive({ at = "half" }: { at?: "half" | "narrow" }) {
   );
 }
 
-/** Ten updates in one stretch with the head's, folded to one line under it ("10 earlier"); `open`: he opened it. */
+/** Ten updates in one stretch with the head's, folded to one line under it ("10 before this"); `open`: he opened it. */
 export function BoardStretch({ open = false }: { open?: boolean }) {
   return <Frame crop={HALF} height={open ? 1000 : 620} column={<BoardColumn board={STRETCH_BOARD} view={{ stretches: open }} />} />;
 }

@@ -1569,10 +1569,10 @@ this is the short one.
   `STATUS_MAX_CHARS`; thread-notes.md); each change is a `status-update` row
   (sessions.ts, `statusChange`), and a batch thread's is an entry of its
   master's timeline too (`thread-status`, from another host by
-  `crossHost.status`). The master is the gatekeeper: its own update marks
-  it unread, a thread's marks nothing; a master posts at nearly every reply,
-  so a plain post tells no one and only the summary he asked for sends a
-  notice (notifier.ts `masterPost`), and the master
+  `crossHost.status`). A master posts at nearly every reply, so its
+  plain post marks nothing and tells no one, like a thread's; only the
+  summary he asked for reads unread and sends a notice (sessions.ts
+  `masterPosted`, notifier.ts `masterPost`), and the master
   reads what its threads said and did as one `<batch-news>` block at its
   next wake (`BatchTimeline.news`). What he has seen of the account is the
   host's `FeedSeen` (`batch.seen`, `board-seen`). A needs-you
@@ -1856,7 +1856,7 @@ this is the short one.
   page (`foldStretches`; Classic shows every update) a stretch of the
   master's own seen words, its updates and what it said between them, each
   within 30 minutes of the next (`STRETCH_GAP_MS`, `stretchesOf`), keeps its
-  newest in view and folds the rest under one line ("9 earlier",
+  newest in view and folds the rest under one line ("9 before this",
   `stretchWords`); his messages, its questions, pages, needs and plans end
   a stretch. A fold hides two
   or more, opens in place, keeps its key as new posts join, and closes on
@@ -1994,7 +1994,7 @@ this is the short one.
   project card, the rail row, the popover, Mark all read or the Dock
   badge; the master keeps its own, and reads unread only for news: a
   turn he started ends, it needs him, its batch reaches an outcome, or it
-  posts an update of its own (read-and-unread.md "A master's batch"),
+  posts the summary he asked for (read-and-unread.md "A master's batch"),
   watching or not. A turn the app
   woke (a report, a restart's nudge, a background notice, a wake-up, the
   notes reminder) leaves a read master read (read-and-unread.md "Quiet

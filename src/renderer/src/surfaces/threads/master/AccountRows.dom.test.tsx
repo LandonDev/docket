@@ -789,7 +789,7 @@ describe("a stretch of updates folded", () => {
     const onStretch = vi.fn();
     draw({ kind: "stretch", key: "a:stretch:u9", count: 9, open: false }, { onStretch });
     const fold = document.querySelector('[data-fold="stretch"]') as HTMLButtonElement;
-    expect(fold.textContent).toBe("9 earlier");
+    expect(fold.textContent).toBe("9 before this");
     expect(fold.getAttribute("aria-expanded")).toBe("false");
     expect(classes(fold)).toContain("grid-cols-[72px_1fr]");
     fireEvent.click(fold);

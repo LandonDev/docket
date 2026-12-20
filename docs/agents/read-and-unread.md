@@ -80,12 +80,12 @@
   3. Its batch reached an outcome: done with its end steps run, blocked,
      or an end step failed (batch.ts `tell`). A stall and a host out of
      reach are reported to the master but mark nothing (`quiet`).
-  4. It posts an update of its own (`post_status`, or any tool edit that
-     moves its State line: sessions.ts, the notes listener, through
-     `markUnread`), whichever turn it posts from. The master is his one
-     account of its batch (docs/master-threads.md "The master is the
-     gatekeeper"), so its word is the news; a sub-master's is its own
-     master's to pass on, and marks nothing.
+  4. It posts the summary he asked for (`post_status` with `summary`:
+     sessions.ts `masterPosted`, through `markUnread`), whichever turn it
+     posts from. A master posts at nearly every reply, so a plain post
+     marks nothing (until 2026-12-20 every post did); its line still
+     heads the board. A sub-master's is its own master's to pass on, and
+     marks nothing.
   A child that completes a turn marks nothing by itself (until 2026-12-07
   it did, `watchMasterNews`): its report wakes the master, which decides
   whether he should hear of it. A child that errors or that the person
@@ -161,7 +161,7 @@ when the thread already reads unread. The host includes `unreadVersion`
 in the meta. The frame and phone echo it with each `{sessionId, at}` in
 `session.markRead`. The host ignores a stale version. A client that sees
 the reset drops its queued mark and holds off automatic reads until the
-next visit. A master's post and a routine can still flag news without
+next visit. A master's summary and a routine can still flag news without
 starting that hold. Older clients omit the version. Older hosts without
 `readAt` keep the window's local map.
 

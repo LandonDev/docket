@@ -438,8 +438,8 @@ function stretchesOf(old: readonly Timed[], archived: (t: Timed) => boolean): Ma
   return out;
 }
 
-/** "4 earlier": the updates of a stretch folded under its newest. */
-export const stretchWords = (count: number): string => `${String(count)} earlier`;
+/** "4 before this": the updates of a stretch folded under its newest, in words that are not the log's own Earlier updates. */
+export const stretchWords = (count: number): string => `${String(count)} before this`;
 
 /**
  * What a press that turns the thread lines on should open with them: when

@@ -346,16 +346,22 @@ it('wired as the host wires it: the press, the answer, the archive, and a phone 
   const quiet: boolean[] = []
   const told: boolean[] = []
   registry.onMasterPost((id, _line, summary) => void (told.push(summary), summary && quiet.push(summaries.askedOnPhone(id))))
+  const unread = (): boolean => registry.get(m.id)!.updatedAt > (registry.get(m.id)!.readAt ?? 0)
+  registry.markRead([{ sessionId: m.id }])
 
   expect(post(m.id, 'Outbox built.')).toBe('posted')
   await tickMs()
   expect(post(m.id, 'Search built.')).toBe('posted')
+  // A plain post marks nothing: a master posts at nearly every reply.
+  expect(unread()).toBe(false)
   const newest = registry.eventsAfter(m.id, 0).at(-1)!.ts
   await summaries.ask(m.id, { kind: 'key', keyId: 'phone', owner: true })
   expect(sent).toHaveLength(1)
   expect(appPostStatus(registry, registry.get(m.id)!, { status: 'Both built; the gate runs.', summary: orderId() })).toMatch(/^posted: /)
   expect(await summaries.state(m.id)).toEqual({ through: newest })
   expect(seen).toEqual([newest])
+  // The summary he asked for is news: it reads unread until he looks.
+  expect(unread()).toBe(true)
   await tickMs()
   expect(post(m.id, 'The gate passed.')).toBe('posted')
   // The summary alone is told, and quietly: he asked for it on the phone. A plain post tells no one.

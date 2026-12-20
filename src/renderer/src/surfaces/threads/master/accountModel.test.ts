@@ -682,8 +682,8 @@ describe("a stretch of updates", () => {
     expect(rows(folding({ entries: [update(HEAD, "head"), ...ten(), ...old], seen: CAUGHT }))).toEqual(["head", "seen Step 0", "stretch 9", "seen Old 0", "seen Old 1", "earlier"]);
   });
 
-  it("says its count as what it folds: 4 earlier", () => {
-    expect(stretchWords(4)).toBe("4 earlier");
+  it("says its count as what it folds: 4 before this", () => {
+    expect(stretchWords(4)).toBe("4 before this");
   });
 });
 

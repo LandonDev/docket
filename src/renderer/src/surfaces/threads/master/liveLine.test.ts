@@ -16,6 +16,7 @@ describe("liveLine: what the master is doing, from the host's record", () => {
   it("says thinking while the model works with nothing finer known", () => {
     expect(liveLine(meta({ activity: "Thinking" }), NOW)).toBe("Thinking");
     expect(liveLine(meta({}), NOW)).toBe("Thinking");
+    expect(liveLine(meta({ status: "watching" }), NOW)).toBe("Watching its threads");
   });
 
   it("says a report as a report and any other file as a file", () => {

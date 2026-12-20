@@ -71,7 +71,7 @@ function lineOf(meta: LiveMeta, now: number, locale?: string): string | null {
     case "running":
     case "starting":
     case "watching": {
-      const host = meta.busyWith?.line || meta.statusDetail || meta.activity || (meta.status === "watching" ? "" : "Thinking");
+      const host = meta.busyWith?.line || meta.statusDetail || meta.activity || (meta.status === "watching" ? "Watching its threads" : "Thinking");
       return plainLive(host) || null;
     }
     case "waiting":

@@ -181,7 +181,7 @@ describe('a master is news only for what matters to him', () => {
     expect(notices.some((n) => n.threadId === master && n.event === 'failed')).toBe(true)
   })
 
-  it("4. the master's own update marks it unread, even from a turn the app woke; a child completing work marks nothing (3. the outcome: batch.test.ts)", async () => {
+  it("a master's plain update marks nothing and tells no one, for it posts at nearly every reply; nor does a child completing work (3. the outcome: batch.test.ts; 4. the summary he asked for: postStatus.test.ts)", async () => {
     const master = await readMaster()
     const a = await registry.create({ cwd: root, provider: 'claude', masterId: master, title: 'A' })
     const b = await registry.create({ cwd: root, provider: 'claude', masterId: master, title: 'B' })
@@ -197,15 +197,12 @@ describe('a master is news only for what matters to him', () => {
     expect(unread(master)).toBe(false)
     expect(badge()).toBe(0)
     expect(finished(master)).toEqual([])
-    // The master decides it is worth telling him: its post is the news.
-    expect(appPostStatus(registry, registry.get(master)!, { status: 'A is done; nothing needs you.' })).toBe('posted')
+    // Its status says where things stand; the head shows it, and the master stays read.
+    expect(appPostStatus(registry, registry.get(master)!, { status: 'A is done; B is next.' })).toBe('posted')
     await settle()
-    expect(unread(master)).toBe(true)
-    expect(registry.get(master)!.readAt).toBe(0)
-    expect(badge()).toBe(1)
-    expect(notices.filter((n) => n.threadId === master).map((n) => [n.event, n.kind, n.body])).toEqual([['finished', 'batch', 'A is done; nothing needs you.']])
-    await read(master)
+    expect(unread(master)).toBe(false)
     expect(badge()).toBe(0)
+    expect(notices.filter((n) => n.threadId === master)).toEqual([])
   })
 
   it("4. a batch thread's own update marks nothing and tells no one", async () => {

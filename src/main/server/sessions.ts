@@ -10865,11 +10865,12 @@ export class SessionRegistry {
 
   // ── the master thread (CLAUDE.md "Master threads") ────────────────────
 
-  /** The master's own post is news of its batch, the one status that is: its row reads unread until he looks
-   *  (docs/agents/read-and-unread.md "A master's batch"). A sub-master's is its master's to pass on. */
+  /** A master posts at nearly every reply, so a plain post is no news: it marks nothing. The summary he asked for
+   *  is, and reads unread until he looks (docs/agents/read-and-unread.md "A master's batch"). A sub-master's is its
+   *  master's to pass on. */
   private masterPosted(row: SessionMeta, line: string, summary: boolean): void {
     if (!row.isMaster || row.parentId || row.archived || (row.masterId && row.masterId !== row.id)) return
-    this.markUnread([row.id])
+    if (summary) this.markUnread([row.id])
     for (const listener of this.masterPostListeners) listener(row.id, line, summary)
   }
 
