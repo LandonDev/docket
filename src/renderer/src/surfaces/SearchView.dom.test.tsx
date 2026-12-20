@@ -70,7 +70,7 @@ vi.mock("../lib/tcserver/projects", () => ({
   hostOfCwd: (cwd: string) => (cwd.startsWith("/work") ? "env_box" : "local"),
   environmentOfCwd: (cwd: string) => (cwd.startsWith("/work") ? "env_box" : "local"),
 }));
-vi.mock("../lib/connection/status", () => ({ useEnvironments: () => h.environments }));
+vi.mock("../lib/connection/status", () => ({ useEnvironments: () => h.environments, useEnvironmentStatus: (id: string) => h.statuses.get(id) ?? {} }));
 vi.mock("../lib/native", () => ({ invokeOn: (...args: unknown[]) => h.invokeOn(...args), nativePlatform: () => "darwin" }));
 vi.mock("../lib/search", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/search")>()),
@@ -860,6 +860,19 @@ describe("One Docket search", () => {
     h.statuses.set("env_box", { transport: "open", fresh: true });
     vi.clearAllMocks();
     vi.useRealTimers();
+  });
+
+  it("shows a resource found by a word inside it by those words", async () => {
+    h.work.mockImplementation(async (method) => {
+      if (method !== "work.search.query") return {};
+      const hit = { key: "made:r1", kind: "made", title: "Budget", snippet: "the kumquat harvest plan", workspaceId: "job", open: { to: "file", path: "/jobs/office/Budget.md" } };
+      return { groups: [{ source: "resources", kind: "made", hits: [hit] }], pending: [], quiet: [] };
+    });
+    const v = render(<SearchView open location={location} cwd="/Users/me/app" recents={recents} {...props()} />);
+    await search(v, "host:box type:file kumquat");
+    const row = rows(v).find(r => r.dataset.kind === "work")!;
+    expect(row.textContent).toContain("the kumquat harvest plan");
+    expect(row.textContent).toContain("Budget");
   });
 
   it.each(["task", "mail"])("previews %s as text and opens only the selected job and item", async kind => {

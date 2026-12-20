@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, t
 import { open, rename } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ResourceAction, ResourceCall } from '@shared/contract-resources-made'
+import { ResourceAction, ResourceCall, type MadeRow } from '@shared/contract-resources-made'
 import { noLooks, type ThreadLooks } from '@shared/looks'
 import type { SessionMeta } from '@shared/events'
 import { makeRig, type Rig, WS } from '../files/testkit'
@@ -20,7 +20,7 @@ import { file } from './file'
 import { maker, threadMap } from './filing'
 import { defaultResource, markCreated } from './defaults'
 import { resourceSearch } from './search'
-import { ftsQuery, wordsHold } from './words'
+import { ftsQuery, PLACE_BYTES_MAX, PLACE_WORDS_BYTES, wordsHold } from './words'
 import type { SearchAsk } from '../search/source'
 import type { WorkCtx } from '../modules'
 
@@ -716,5 +716,33 @@ describe('find (R6)', () => {
     expect(wordsHold('qui bro', 'The Quick brown')).toBe(true)
     expect(wordsHold('uick', 'The Quick brown')).toBe(false)
     expect(ftsQuery('a "b" OR c*')).toBe('"a"* "b"* "or"* "c"*')
+  })
+  it('reads each plan kept in place once per change, at most the byte cap a search', async () => {
+    const dir = join(rig.base, 'reports')
+    mkdirSync(dir, { recursive: true })
+    const body = `# Report\n${'filler words here '.repeat(PLACE_WORDS_BYTES / 18)}`.slice(0, PLACE_WORDS_BYTES)
+    const rows = Array.from({ length: 200 }, (_, i) => {
+      const path = join(dir, `r${i}.md`)
+      writeFileSync(path, i === 7 ? `kumquat ${body}` : body)
+      return { id: `md:${path}`, kind: 'report', title: `Report ${i}`, by: { sessionId: 't1', title: 'Thread' }, createdAt: i, changedAt: i, open: { at: 'markdown', path } } as unknown as MadeRow
+    })
+    vi.spyOn(host.deps, 'today').mockResolvedValue(rows)
+    const opened = vi.mocked(open)
+    const reads = () => opened.mock.calls.map(([p]) => String(p)).filter((p) => p.startsWith(dir))
+    const search = () => host.list({ scope: { workspace: WS }, text: 'kumquat' })
+    opened.mockClear()
+    await search()
+    expect(reads().length * PLACE_WORDS_BYTES).toBeLessThanOrEqual(PLACE_BYTES_MAX)
+    let ids: string[] = []
+    for (let i = 0; i < 4; i++) ids = (await search()).rows.map((r) => r.id)
+    expect(ids).toEqual([rows[7]!.id])
+    expect(new Set(reads()).size).toBe(reads().length)
+    opened.mockClear()
+    await search()
+    expect(reads()).toEqual([])
+    writeFileSync(join(dir, 'r3.md'), 'kumquat')
+    opened.mockClear()
+    expect((await search()).rows).toHaveLength(2)
+    expect(reads()).toHaveLength(1)
   })
 })

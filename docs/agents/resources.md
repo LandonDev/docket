@@ -173,7 +173,9 @@ answers) and reach `resource_words` through the same `file()` road, so nothing h
   ⌘⇧K, the picker and `work_search` all read it; its group is "Resources".
 - **The tab's find.** `resources.made.list`'s `text` holds a row by its title, its thread's title, or its words:
   a filed row from `resource_words`, a plan or report kept in place read here from its first 256 KB, 200 files a
-  search at most (`PLACE_WORDS_BYTES`, `PLACE_FILES_MAX`).
+  search at most (`PLACE_WORDS_BYTES`, `PLACE_FILES_MAX`). A file's sorted words stay in memory by its path, size
+  and time (`placeWords`), so it is read again only when it changes, and a search reads at most 16 MB fresh
+  (`PLACE_BYTES_MAX`). In ⌘⇧K a hit found by a word inside shows those words, its title beside them.
 
 Guest links for kit pages and picture sets are built on branch `r7-resources-r6-share`, unreviewed, for the
 next release.
@@ -181,8 +183,8 @@ next release.
 ## Tests
 
 `resources.test.ts` covers the host, archive, sweep and refusals, and "find (R6)" the words at each filing road,
-the search source's job and sector, private and trashed rows, and a plan read in place. `actions.dom.test.tsx`
-covers window controls.
+the search source's job and sector, private and trashed rows, and a plan read in place once per change within
+the byte cap. `actions.dom.test.tsx` covers window controls; `SearchView.dom.test.tsx` a hit shown by its words.
 
 `today.test.ts` (each source, the scopes, paging, the cut, the cache), `pageTitles.test.ts`, `model.test.ts`
 (days, merging, the view kept, `bodyOf`), `houses.test.ts` (who is asked, where a row is housed, the key that
