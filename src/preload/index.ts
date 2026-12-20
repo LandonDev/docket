@@ -90,6 +90,15 @@ interface CaptureKeyState {
   workOn: boolean
 }
 
+/** Capture's settable key as main holds it (src/main/aim/triggers.ts). */
+interface AimKeyState {
+  key: string | null
+  held: boolean
+  error: string | null
+  /** capture runs on this computer */
+  available: boolean
+}
+
 interface AppshotPermissions {
   available: boolean
   screen: boolean
@@ -147,7 +156,16 @@ const api = {
       return () => ipcRenderer.removeListener('appshot-error', listener)
     },
     permissions: (prompt?: boolean): Promise<AppshotPermissions> =>
-      ipcRenderer.invoke('appshot-permissions', prompt)
+      ipcRenderer.invoke('appshot-permissions', prompt),
+    /** Capture's door (src/main/aim): aim now, as the double ⌘ does. False where capture is not on this computer. */
+    aim: (): Promise<boolean> => ipcRenderer.invoke('aim:begin'),
+    /** The thread this window has in front, for capture's target rule; null for none. */
+    front: (front: { environmentId: string; sessionId: string; reportTo?: { environmentId: string; sessionId: string } | null } | null): void => ipcRenderer.send('aim:front', front),
+    /** The key of his own that starts an aim: what is saved, whether this computer holds it, and why not. */
+    key: {
+      get: (): Promise<AimKeyState> => ipcRenderer.invoke('aim:key:get'),
+      set: (key: string | null): Promise<AimKeyState> => ipcRenderer.invoke('aim:key:set', key)
+    }
   },
   updates: {
     get: (): Promise<UpdateStatus> => ipcRenderer.invoke('update-get'),
