@@ -1,4 +1,4 @@
 /* Models covers the pane as Away history does: the frame's own parts below the top row stay mounted, unseen. */
-.one-window[data-show-models] > :is(.app-shell, .one-side, [aria-label="Overview"], .row-start-3) {
+.one-window[data-show-models] > :is(.app-shell, .one-side, [aria-label="Overview"]) {
   visibility: hidden;
 }
