@@ -222,7 +222,7 @@ function Canvas({ environmentId, id, title, onClose }: { environmentId: string; 
                 zoomOnDoubleClick={false}
                 deleteKeyCode={editing ? null : ["Backspace", "Delete"]}
                 fitView
-                fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
+                fitViewOptions={FIT}
                 minZoom={0.2}
                 maxZoom={2}
                 proOptions={{ hideAttribution: true }}
@@ -252,7 +252,7 @@ function Canvas({ environmentId, id, title, onClose }: { environmentId: string; 
                   return false;
                 }}
               >
-                <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--border)" />
+                <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="color-mix(in oklab, var(--muted-foreground) 30%, transparent)" />
               </ReactFlow>
             </Region>
           )}
@@ -262,6 +262,8 @@ function Canvas({ environmentId, id, title, onClose }: { environmentId: string; 
   );
 }
 
+/** xyflow reads a number here as pixels. A wide board on a narrow window opens readable, its middle in view. */
+const FIT = { padding: 48, minZoom: 0.6, maxZoom: 1 };
 const FLOW_STYLE = {
   "--xy-background-color": "transparent",
   "--xy-selection-background-color": "color-mix(in oklab, var(--ring) 8%, transparent)",
@@ -280,7 +282,7 @@ function Zoom() {
         </Button>
       </Tip>
       <Tip label="Fit the board">
-        <button type="button" className="h-7 w-11 rounded-md text-center text-xs text-muted-foreground tabular-nums hover:bg-accent hover:text-accent-foreground" onClick={() => void flow.fitView({ padding: 0.2, maxZoom: 1, duration: 150 })}>
+        <button type="button" className="h-7 w-11 rounded-md text-center text-xs text-muted-foreground tabular-nums hover:bg-accent hover:text-accent-foreground" onClick={() => void flow.fitView({ ...FIT, duration: 150 })}>
           {Math.round(zoom * 100)}%
         </button>
       </Tip>
@@ -309,7 +311,7 @@ function Working({ by }: { by: string }) {
   const meta = useActs().metaOf(by);
   const harness = meta ? (modelVendor(meta.provider, meta.model) ?? asHarness(meta.provider)) : null;
   return (
-    <span className="pointer-events-none absolute -top-6 left-0 flex max-w-60 items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
+    <span className="pointer-events-none absolute -top-7 -left-1 flex max-w-60 items-center gap-1.5 rounded-sm bg-background px-1 text-xs whitespace-nowrap text-muted-foreground">
       {harness && <HarnessIcon harness={harness} className="size-3 shrink-0" />}
       <span className="truncate">{meta?.title || "A thread"}</span>
     </span>
