@@ -84,3 +84,53 @@ export function arrowPath(from: Rect, to: Rect): { line: string; head: string; m
     mid: { x: n((a.x + tip.x) / 2), y: n((a.y + tip.y) / 2) },
   };
 }
+
+/**
+ * The board's reads, one at a time (a thread's run of saves sends a push for each): a call while a read is out asks
+ * for one more after it only when it names a rev newer than any asked before, and that one runs only if the read
+ * that was out came back older. `read` answers the rev the window now holds, or null when it failed.
+ */
+export function latestReads(read: () => Promise<number | null>): (rev: number) => Promise<void> {
+  let out: Promise<void> | null = null;
+  let again = false;
+  let wanted = -Infinity;
+  return (rev) => {
+    if (out) {
+      if (rev > wanted) {
+        wanted = rev;
+        again = true;
+      }
+      return out;
+    }
+    wanted = Math.max(wanted, rev);
+    out = (async () => {
+      let got: number | null;
+      do {
+        again = false;
+        got = await read();
+      } while (got !== null && again && wanted > got);
+    })().finally(() => {
+      out = null;
+    });
+    return out;
+  };
+}
+
+/** The writer of an item no window can name (a hand edit to the file): said as "Someone", never among who is on it. */
+export const SOMEONE = "~";
+
+/** How long a thread that touched the board stays among who is on it. */
+export const RECENT_MS = 60 * 60_000;
+
+/** The threads on the board beside him: those at work on it now, then those that touched it within the hour, newest first. */
+export function recentThreads(board: Board, working: ReadonlyMap<string, string>, now: number): string[] {
+  const at = new Map<string, number>();
+  for (const by of working.values()) if (by && by !== SOMEONE) at.set(by, Infinity);
+  for (const item of [...board.boxes, ...board.arrows, ...board.notes]) {
+    if (item.by && item.by !== SOMEONE && now - item.at <= RECENT_MS) at.set(item.by, Math.max(at.get(item.by) ?? 0, item.at));
+  }
+  return [...at].sort((a, b) => b[1] - a[1]).map(([by]) => by);
+}
+
+/** How the board fits its pane: readable before whole, so a narrow pane never zooms its words under 75%. */
+export const fitOf = (narrow: boolean) => ({ padding: 48, minZoom: narrow ? 0.75 : 0.6, maxZoom: 1 });

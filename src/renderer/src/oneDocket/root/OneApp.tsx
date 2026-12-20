@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { leaveParked } from "../../lib/parked";
 import { openWorkView } from "../../lib/workSwitch";
 import { AppShell, ShellBody, type ShellParts } from "../../shell/AppShell";
@@ -6,6 +6,7 @@ import { settingsChunk } from "../../surfaces/chunks";
 import { shell, useShell } from "../../stores/shell";
 import { bindPageAction } from "../../surfaces/pageAction";
 import { Keep } from "../features/resources/Keep";
+import { boardLayoutNow, subscribeBoard } from "../features/resources/board/store";
 import { bindNeedLine } from "../features/clearNeed";
 import { bindReviews } from "../features/reviews/bind";
 import { bindMasterPage } from "../features/master/faces";
@@ -33,6 +34,9 @@ export function OneLayout({ rail, titleBar, panes, overlays }: ShellParts) {
   const settingsOpen = useShell((s) => s.settingsOpen);
   const covered = overview || activityOpen;
   useLayoutEffect(leaveParked, [covered]);
+  // A board beside its thread (features/resources/board/Cover.tsx) lies over the pane's left and its header: the thread
+  // gives it that room and stays live on the right; in a narrow pane the thread shows under the board's header.
+  const board = useSyncExternalStore(subscribeBoard, boardLayoutNow);
   return (
     <div className="one-window grid h-full min-h-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] bg-background text-foreground">
       <Frame
@@ -62,7 +66,8 @@ export function OneLayout({ rail, titleBar, panes, overlays }: ShellParts) {
       {settingsOpen && !covered && <SettingsColumn />}
       <div
         data-parked={covered || undefined}
-        className="app-shell relative col-start-2 row-start-2 flex h-full min-h-0 min-w-0 bg-background text-foreground"
+        data-board={board ?? undefined}
+        className="app-shell relative col-start-2 row-start-2 flex h-full min-h-0 min-w-0 bg-background text-foreground data-[board]:pt-10 data-[board=beside]:ps-[min(70%,calc(100%-360px))]"
       >
         <ShellBody
           titleBar={{
