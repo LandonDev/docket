@@ -24,8 +24,13 @@ function saved(key: JobKey): ProjectList | null {
   }
 }
 
+let version = 0;
+/** Counts every change of any list: one stable read for a part that looks lists up by job. */
+export const projectsVersion = () => version;
+
 function publish(key: JobKey, next: Listed) {
   reads.set(key, next);
+  version++;
   for (const listener of listeners) listener();
 }
 

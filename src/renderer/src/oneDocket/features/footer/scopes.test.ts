@@ -4,6 +4,7 @@ import { draftKeyOf } from "../../../lib/projectDrafts";
 import { resolveSessionContext } from "../../../lib/projectContext";
 import type { ProjectMeta, WorkspaceMeta } from "../../../lib/tcserver/types";
 import { workspaceIdentity } from "../../identity";
+import type { ProjectList, WorkspaceProject } from "@shared/work/workspaceProjects";
 import { scopeIndex } from "./scopes";
 
 const repo = { environmentId: "box", name: "Source", id: "r", path: "/src", git: true } as WorkspaceMeta;
@@ -101,3 +102,32 @@ it("keeps a repo's actions linked, folds the archive under Earlier projects and 
   }
 });
 
+// A job he has applied a project list for: the choices are its projects.
+const member = (kind: "code" | "lifeos", ref: string, extra = {}) =>
+  ({ kind, ref, rowId: null, name: ref, homeLinkId: null, branch: null, mode: null, threads: 0, lastUsed: null, archived: false, ...extra });
+const made = (id: string, name: string, extra: Partial<WorkspaceProject> = {}): WorkspaceProject =>
+  ({ id, name, lifeosProjectId: null, homeLinkId: null, branch: null, state: "active", steps: [], rules: "", updatedAt: 1, members: [], threads: 0, pending: [], ...extra });
+const saved: ProjectList = {
+  sector: "", host: "mac", revision: "r", looseThreads: 0,
+  repos: [{ homeLinkId: "wl_repo", name: "Source", workspaceId: "s" }],
+  projects: [
+    made("alpha", "Alpha", { homeLinkId: "wl_repo", members: [member("code", "shared", { homeLinkId: "wl_repo" })] }),
+    made("bare", "Bare", { homeLinkId: "wl_repo" }),
+    made("notes", "Notes", { lifeosProjectId: "life-notes", members: [member("lifeos", "life-notes")] }),
+    made("mirrored", "Mirrored", { lifeosProjectId: "life-m", members: [member("lifeos", "life-m")] }),
+    made("unmade", "Unmade", { pending: ["lifeos"] }),
+    made("shipped", "Shipped", { state: "done", homeLinkId: "wl_repo", members: [member("code", "done-link", { homeLinkId: "wl_repo" })] }),
+    made("old", "Old", { state: "earlier" }),
+  ],
+};
+const mirror = { environmentId: "mac", name: "Mirrored", id: "m", workspaceId: "w", cwd: "/lab", lifeosProjectId: "life-m" } as ProjectMeta;
+const byProject = scopeIndex(workspaces, [...projects, mirror], identity, () => saved);
+
+it("ticks the project a thread is filed in, and the tab for a thread in none", () => {
+  const tab = byProject.scopeOf(filed)!.key;
+  expect(byProject.scopeOf(filed)?.choice).toBe("alpha");
+  expect(byProject.scopeOf({ ...filed, environmentId: "mac", projectId: "b" })?.choice).toBe("alpha");
+  expect(byProject.scopeOf({ ...loose, environmentId: "mac", workspaceId: "w", projectId: "m" })?.choice).toBe("mirrored");
+  expect(byProject.scopeOf({ ...loose, workspaceId: "r" })?.choice).toBe(tab);
+  expect(byProject.scopeOf({ ...loose, environmentId: "mac", workspaceId: "w" })?.choice).toBe(tab);
+});
