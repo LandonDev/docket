@@ -651,8 +651,11 @@ this is the short one.
   harnesses (about 250 MB each on the box), and the memory floor still
   holds every start; helpers deepest first keep each level of a deeper tree
   within the cap. A wait that cannot return holds no place in the room
-  (sessions.ts `stuckOnHelpers`: every agent it names is here and paused,
-  or queued behind a tree or a sibling he paused). For waits the host cannot
+  (sessions.ts `stuckOnHelpers`: every agent it names is here and settled
+  or halted, at least one halted: paused, or queued behind a tree or a
+  sibling he paused). Short memory with nothing at work lets one helper
+  start at a time (`spare`), so harnesses waiting on helpers never hold
+  memory under the floor with those helpers locked out. For waits the host cannot
   see will not return (an agent on a far host asleep, an `all` wait with
   one child paused), a row held 20 minutes goes through the room while
   fewer than twice the cap wait (`throughRoom`, `ROOM_FLOOR_TIMES`), so at

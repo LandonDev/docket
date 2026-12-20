@@ -142,7 +142,7 @@ export class ThreadScheduler {
   private lastPassAt = Number.NEGATIVE_INFINITY
   private disposed = false
   /** The queued ids whose pushed line says a place in line, and when places last went out. */
-  private readonly placed = new Set<string>()
+  private readonly placed = new Map<string, 'cap' | 'room'>()
   private placesAt = Number.NEGATIVE_INFINITY
   private placesTimer: ReturnType<typeof setTimeout> | null = null
   /** How often a place in line is pushed (LINE_GAP_MS); tests set their own. */
@@ -507,10 +507,14 @@ export class ThreadScheduler {
       this.backs.shift()!.grant()
     }
     const back = this.backs.length
-    let free = low ? 0 : cap - taken
+    // Short memory with nothing at work: one helper may start, so harnesses waiting on helpers never hold memory
+    // under the floor with their helpers locked out for good. A thread no one waits for still waits for memory.
+    const spare = low && taken === 0
+    let free = low ? (spare ? 1 : 0) : cap - taken
     // The threads up and waiting on their helpers: no thread that no one waits for starts while they are as many
     // as the cap (`waitingRoom`).
     let waiting = this.waitingUp(live)
+    const waitingNow = waiting
     const ceiled: string[] = []
     const starts: SessionMeta[] = []
     const capped: string[] = []
@@ -551,6 +555,10 @@ export class ThreadScheduler {
         ceiled.push(s.id)
         continue
       }
+      if (spare && !helpers.has(s.id)) {
+        capped.push(s.id)
+        continue
+      }
       if (!helpers.has(s.id)) waiting++
       free--
       if (callerCap) room.set(callerCap.key, room.get(callerCap.key)! - 1)
@@ -575,7 +583,8 @@ export class ThreadScheduler {
     for (const s of starts) this.inFlight.add(s.id)
     const running = taken + starts.length
     capped.forEach((id, at) => lines.set(id, capLine(running, cap, low, back + at)))
-    for (const id of ceiled) lines.set(id, roomLine(running, cap, waiting))
+    // The room's words count the threads waiting now, not the ones this pass starts.
+    for (const id of ceiled) lines.set(id, roomLine(running, cap, waitingNow))
     this.armFloor([...capped, ...ceiled])
     for (const s of starts) {
       this.lines.delete(s.id)
@@ -595,20 +604,23 @@ export class ThreadScheduler {
     // Lines: push only what changed, drop what left the queue. A place in line moves with every start, for every row
     // behind it: a row that already says one takes its new one once per `lineGapMs`, a new reason at once.
     const places = low ? new Set<string>() : new Set([...capped, ...ceiled])
+    const ceiledIds = new Set(ceiled)
     const now = Date.now()
     const wait = this.placesAt + this.lineGapMs - now
     let moved = false
     let late = false
     for (const [id, line] of lines) {
       if (this.lines.get(id)?.line === line.line) continue
-      const place = places.has(id) && this.placed.has(id)
+      // Only a place that moved on the same reason waits; a new reason (the cap's line to the room's) goes at once.
+      const kind = ceiledIds.has(id) ? 'room' : 'cap'
+      const place = places.has(id) && this.placed.get(id) === kind
       if (place && wait > 0) {
         late = true
         continue
       }
       moved ||= places.has(id)
       this.lines.set(id, line)
-      if (places.has(id)) this.placed.add(id)
+      if (places.has(id)) this.placed.set(id, kind)
       else this.placed.delete(id)
       this.reg.setQueuedLine(id, line)
     }

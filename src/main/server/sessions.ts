@@ -1807,15 +1807,17 @@ export class SessionRegistry {
     const rows = this.indexOf().byId
     const ids = this.awaiting.get(parentId)
     const n = ids ? [...ids.keys()].filter((id) => rows.get(id)?.status === 'queued').length : 0
-    if (this.awaitQueued.get(parentId) === n) return false
-    if (n === 0 && !ids) this.awaitQueued.delete(parentId)
+    const was = this.awaitQueued.get(parentId) ?? 0
+    // A count of 0 is kept as no entry: a thread that ever waited holds nothing here after.
+    if (n === 0) this.awaitQueued.delete(parentId)
     else this.awaitQueued.set(parentId, n)
-    return true
+    return was !== n
   }
 
   /**
    * Of the threads blocked on their helpers, those whose wait cannot return now (the scheduler's `stuck`): every agent
-   * it names is a row here, and none can run: paused, or queued behind a tree he paused or a sibling paused. An agent
+   * it names is a row here and none can still run: each settled or halted (paused, or queued behind a tree he paused
+   * or a sibling paused), at least one halted. An agent
    * this host does not hold (another host's) may still answer, so a wait naming one is never stuck.
    */
   stuckOnHelpers(): Set<string> {
@@ -1830,9 +1832,14 @@ export class SessionRegistry {
       const after = this.scheduler.afterState(meta)
       return !after.met && after.why === 'paused'
     }
+    // Settled: it reported already, so an `all` wait waits on it no more; an `any` wait it settled has returned.
+    const settled = (id: string): boolean => {
+      const meta = index.byId.get(id)
+      return !!meta && (meta.archived || meta.status === 'idle' || meta.status === 'done' || meta.status === 'error' || meta.status === 'stopped')
+    }
     for (const id of this.blockedOnHelpers()) {
       const ids = [...(this.awaiting.get(id)?.keys() ?? [])]
-      if (ids.length && ids.every(halted)) out.add(id)
+      if (ids.some(halted) && ids.every((t) => halted(t) || settled(t))) out.add(id)
     }
     return out
   }
