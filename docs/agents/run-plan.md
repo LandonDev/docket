@@ -84,6 +84,7 @@ scripts/app-mcp-bridge.mjs is a copy; app-bridge.test.ts keeps the keys, words a
 | `runPlan.brief {masterId, itemId}` → the host's copy | read | |
 | `runPlan.start {masterId, rev, scope}` | approve | `hisPress` |
 | `runPlan.release {masterId, rev, round}` | approve | `hisPress` |
+| `runPlan.hold {masterId, rev, round, on}` | approve | `hisPress` |
 | `runPlan.sendGo {sessionId, text, attachments?}` | approve | `hisPress` |
 | push `run-plan {masterId, rev, seq, state, toApprove}` | | every socket |
 
@@ -92,6 +93,29 @@ refused with words that start `moved:`; the window reads it again and he presses
 `seq`. A window reads again whenever a push's `seq` moves, whatever its rev says. The view gives each thread's
 resolved `pick` and `review`, and `held`, the count of starts the host could not make. Start all approves every
 thread not begun and lets the first round begin. A later round begins by its rule, or by `runPlan.release`.
+
+**Rounds.** Each round says when it begins: With Start (the first), When round N is done (`rest`, or `landed` where
+the batch lands), On your word (`press`). The host lets a round go by its rule (`roundsToRelease`). He may begin a
+round now (`runPlan.release`) or Hold it (`runPlan.hold`, `PlanRound.holdAt`): a held round waits past its rule until
+he releases it or takes the Hold off. On the card both sit in a menu on the round heading's start words, once the plan
+has started; a round on his word keeps its Start in the foot.
+
+**Nothing he has not seen strands what he has.** A thread he never approved, or one the master changed since he did,
+holds no round (`roundRule` counts only what is approved as it stands, or begun). A round that holds nothing he
+approved is passed through when a later round holds approved work, so an addition in a round of its own never stalls
+the rounds after it. One look lets go every round its rule frees, one after another.
+
+**What waits, in one line** (`waitLineOf`, `PlanView.waitLine`): a start the host could not make; before his first
+Start, the plan; after it, the threads the master added or changed and a round that is ready and begins on his word.
+His own Hold is not said. The host shows it as the plan's one Needs you on the master (`Batches.planNeed`, not one of
+the master's five, not the master's to clear), and the card says the same words in its facts and on its folded line.
+An addition to a running round is listed under that round's counts until he presses.
+
+**His ways beside a row** (his answer 8, `waysNotes`): a row still to start carries a note only where it differs from
+his ways: a model off his recipe's row for its role ("Your recipe: Fable 5.2 High 1M."), an effort below High
+("Below your lowest effort (High)."), a review under his bar ("Your bar: Opus 9."). The row's own value sits in its
+column, so the note names only his. The master reads the same notes in `plan_threads`'s answer. Start never waits on
+one. His ways are the recipe, the bar and the High floor until the playbook's page lands.
 
 **Only his press** (`src/main/server/hisPress.ts`, on the local socket's proof of slice A1, `localCaller.ts`):
 
@@ -142,8 +166,12 @@ message's words and never from a thread: `runPlan.sendGo` is a send and a go in 
 - **It lapses** after an hour (`PLAN_GO_MS`): a later proposal waits for his Start, and the log says so.
 - A go moves no rev by being kept, armed or taken back. Only what it approves does.
 
-The window's half is the composer's control: a toggle beside Send on a master's composer that calls
-`runPlan.sendGo` in place of `session.send`, with the rev of the plan on screen. It is not built yet.
+The window's half is One Docket's: his own message to a master that opens with the words "just go" ("just go",
+"Just go.", "just go, builds on Opus"; not "don't just go") is sent through `runPlan.sendGo` in place of the plain send
+(oneDocket/features/justGo.tsx, a `SessionActions` wrap over One Docket's layout alone). A message with Also send to, a
+new pass, a pause or a compaction keeps its own road. Classic sends as before. The host still reads no words: a thread
+that writes "just go", a steer or a queued message from another thread, and `tc-local` start nothing
+(`runPlan.server.test.ts` "lets nothing but his own stamped message carry a go").
 
 ## The runner
 
@@ -190,6 +218,21 @@ starts), naming each thread, its id and why. And it shows him one Needs you on t
 waits whether or not the master's turn fixes it. A round held by a held thread is the same thread and the same
 need. Nothing is retried in a loop: the master's fix, a drop, or his next press ends it, and the need with it.
 
+## A master with a plan starts nothing itself
+
+A master that keeps a run plan is refused its own `app_start_thread`, in every form (`planFirstRefusal`,
+`PLAN_FIRST_REFUSAL` in apptools.ts): a new thread is an addition, `plan_threads {changes: [{op: "add"}]}`, and waits
+for his press. The host's own start passes (`appStartThread(…, {fromPlan: true})`, a flag no tool's schema has). A
+master with no run plan starts as before; slice P3 makes the plan every master's.
+
+## Away
+
+Away never presses Start and never takes a go: an addition waits for his press while he is away, and what he
+approved keeps running by its rounds. A master's away block says so (`AWAY_NIGHT`). The one case that would stall a
+night is a model that runs out: the plan's "If a model is out, use …" (`ifLimited`, approved with Start: `planDigest`
+covers it) is acted on at start. A thread whose model is out on every account (`accounts.opensAt`) starts on the
+fallback with no press, unless the fallback is out too; `<plan-started>` names the swap.
+
 ## Every kind of master
 
 - A sub-master is a plan thread with `master: true`. It keeps its own plan on its own page.
@@ -207,10 +250,10 @@ pick times its length (`plannedLength`). A started thread leaves the list and ha
 ## Not yet
 
 - Editing (`runPlan.edit`, P4), warnings (P5), the board's line (P6), the phone (P7).
-- The refusal of a master's own start (P3). Until then a master may start threads itself, and those are not tied to
-  plan items.
+- The refusal of every master's own start (P3). A master with no run plan may still start threads itself.
+- The side door `session.create {masterId}` from a shell is P3's.
 - The outlook does not yet chain a round to the round before for its times; it reads `after` alone.
-- `ifLimited` and `end` are stored and shown, not acted on.
+- `end` is stored and shown, not acted on.
 - A far start its computer refuses while placing it drops its record here. Its plan thread then reads as running
   with a stale state, and what waits for it waits: the master hears the refusal from the batch and drops the thread.
 - `<plan-started>` is read at the master's next turn; it does not wake a master at rest. `<plan-held>` does.
