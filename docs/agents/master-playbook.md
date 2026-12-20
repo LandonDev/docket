@@ -228,9 +228,11 @@ The host checks both the ledger key and the master's workspace. Two repos can sh
 `src/main/server/playbook/{evidence,suggest}.ts`.
 
 - An exact sentence of 20 to 180 characters counts once per message. It needs three messages in at least two
-  batches, including a match in one of the newest three. The host reads newest first. An explicit withdrawal
-  cuts off older messages. A different statement using the same subject word ends the run of exact matches.
-  This can miss paraphrases or skip a valid rule that shares words with another. No model reads the messages.
+  batches, including a match in one of the newest three. The host reads newest first and errs toward hiding
+  suggestions. A phrase like “instead” or “no longer” stops the count for every older sentence, even on other
+  topics. A different statement that shares a subject word ends the run of exact matches. Even a short line
+  or a pasted passage that cannot count as evidence can hide a valid suggestion this way. The word check can
+  miss a change of mind phrased in different words. No model reads the messages.
   The reader skips questions, forwards, orders and likely secrets. It uses
   up to 256 short messages per master from the newest 1,024 indexed turns per event file, or 256 recent
   events while the index fills. It skips messages over 2,000 characters and event rows over 16,384 characters.
