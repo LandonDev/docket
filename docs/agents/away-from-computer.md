@@ -190,11 +190,10 @@ The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
 - The host backs the prompt up (sessions.ts `interceptAway`,
   `requestApproval`, in the emit path): while away, a question takes its
   recommended option ("Questions" below; since 2026-12-06, before which
-  every question was answered with the typed `AWAY_QUESTION_REPLY`) and every
-  approval is ALLOWED (since 2026-11-10; before, every one was denied):
-  tool cards in safe and edits, the add-on and skill cards (`addon_add`
-  too: the host stands in for the admin) and every computer card (the
-  session tier has no card of its own since 2026-12-11, §20). One kind is still denied: a computer act
+  every question was answered with the typed `AWAY_QUESTION_REPLY`). Away allows
+  ordinary tool cards. In every thread it refuses approval for
+  `addon_add`, `addon_remove`, `addon_edit`, `addon_sign_in` and `addon_key`.
+  Full access leaves these cards for the person. Away also denies a computer act
   the model flagged `pay` or `subscribe` (`awayVerdict`,
   `AWAY_DENIED_KINDS` in src/shared/away.ts, read off the call's own
   `confirm`, never a card's input; computer/run.ts raises that card with

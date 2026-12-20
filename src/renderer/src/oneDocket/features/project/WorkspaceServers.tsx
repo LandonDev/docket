@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import type { ToolProposal, WorkspaceServer } from "@shared/contract-work-outbox";
 import type { ToolRule } from "@shared/addons";
 import { addonTitle } from "@shared/addonNames";
-import { ChevronRight } from "../../../chrome/icons";
+import { ConfirmDialog, DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
+import { useSaved } from "../../../surfaces/settings/parts/useSaved";
+import { SaveMark } from "../../../surfaces/settings/parts/SaveMark";
+import { ListFilter, useListFilter } from "../../../surfaces/settings/parts/ListFilter";
 import { Modal, ModalBody } from "../../../chrome/Modal";
 import { Bones } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
-import { Input } from "../../../components/ui/input";
 import { Switch } from "../../../components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../components/ui/select";
 import { registry } from "../../../lib/connection";
@@ -41,7 +43,7 @@ function ServerList({ environmentId, workspaceId }: Home) {
   const [servers, set] = useState<WorkspaceServer[]>();
   const [error, fail] = useState(false);
   const [revision, reload] = useState(0);
-  const [busy, wait] = useState<string>();
+  const filter = useListFilter(servers ?? [], (row) => addonTitle(row.name) + " " + row.name);
   const [editing, edit] = useState<WorkspaceServer>();
   useEffect(() => {
     let current = true;
@@ -62,14 +64,6 @@ function ServerList({ environmentId, workspaceId }: Home) {
       current = false;
     };
   }, [environmentId, workspaceId, revision]);
-
-  async function change(addonId: string, granted: boolean) {
-    wait(addonId);
-    const confirmed = await requestAccess(environmentId, workspaceId, addonId, granted).catch(() => false);
-    if (confirmed) set((rows) => rows?.map((row) => (row.addonId === addonId ? { ...row, granted } : row)));
-    else fail(true);
-    wait(undefined);
-  }
 
   return (
     <section data-setting={PROJECT_SERVERS.id} aria-label={PROJECT_SERVERS.title} className="min-w-0 shrink-0">
@@ -96,63 +90,21 @@ function ServerList({ environmentId, workspaceId }: Home) {
       ) : servers.length === 0 ? (
         <p className="text-muted-foreground">Add a server in Settings → Add-ons.</p>
       ) : (
-        <ul className="divide-y divide-border">
-          {servers.map((row) => {
-            const fixed = row.forWork || !!row.workspaceId;
-            const name = addonTitle(row.name);
-            const detail = !row.enabled
-              ? "Disabled in Add-ons"
-              : row.forWork
-                ? "All jobs"
-                : row.workspaceId
-                  ? "This workspace only"
-                  : busy === row.addonId
-                    ? "Saving…"
-                    : null;
-            return (
-              <li key={row.addonId} className="py-1">
-                <div className="flex min-h-8 items-center gap-3 pr-2">
-                  <Button
-                    variant="ghost"
-                    aria-label={name + " tools"}
-                    className="-ml-2 h-auto min-w-0 flex-1 justify-start gap-2 px-2 py-1 text-left"
-                    disabled={!!busy}
-                    onClick={() => edit(row)}
-                  >
-                    <ChevronRight className="size-3.5 text-muted-foreground" />
-                    <span className="grid min-w-0">
-                      <span className="truncate">{name}</span>
-                      {detail && <span className="truncate text-xs font-normal text-muted-foreground">{detail}</span>}
-                    </span>
-                  </Button>
-                  <Switch
-                    aria-label={"Allow " + name}
-                    checked={fixed || row.granted}
-                    disabled={fixed || !!busy || (!row.enabled && !row.granted)}
-                    onCheckedChange={(on) => void change(row.addonId, on)}
-                  />
-                </div>
-                {(fixed || row.granted) && row.enabled && (
-                  <ul className="pb-1 pl-6 pr-2 text-[13px]">
-                    {row.tools.slice(0, 3).map((tool) => (
-                      <li key={tool.tool} className="flex min-h-7 items-center justify-between gap-3">
-                        <span className="truncate">{tool.words}</span>
-                        <span className="text-muted-foreground">{labels[tool.rule ?? tool.suggested]}</span>
-                      </li>
-                    ))}
-                    {row.tools.length > 3 && (
-                      <li>
-                        <Button variant="ghost" size="sm" className="-ml-2.5" disabled={!!busy} onClick={() => edit(row)}>
-                          All {row.tools.length} tools
-                        </Button>
-                      </li>
-                    )}
-                  </ul>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <ListFilter filter={filter} label="Find a server" />
+          <ul className="divide-y divide-border">
+            {filter.shown.map((row) => (
+              <ServerRow
+                key={row.addonId}
+                row={row}
+                environmentId={environmentId}
+                workspaceId={workspaceId}
+                edit={() => edit(row)}
+                confirmed={(granted) => set((rows) => rows?.map((r) => (r.addonId === row.addonId ? { ...r, granted } : r)))}
+              />
+            ))}
+          </ul>
+        </>
       )}
       {editing && (
         <ToolRules
@@ -167,6 +119,82 @@ function ServerList({ environmentId, workspaceId }: Home) {
         />
       )}
     </section>
+  );
+}
+
+function details(row: WorkspaceServer) {
+  const status =
+    !row.enabled || row.state === "off"
+      ? "Off"
+      : row.state === "failed"
+        ? "Not responding"
+        : row.state === "starting"
+          ? "Connecting…"
+          : row.state === "other-platform"
+            ? "Unavailable on this computer"
+            : row.state === "needs-grant"
+              ? "Needs sign-in or key"
+              : row.tools.length === 0
+                ? "No tools listed"
+                : null;
+  const scope = row.forWork ? "All jobs" : row.workspaceId ? "This workspace only" : null;
+  const changed = row.tools.some((t) => t.changed) ? "Changed" : null;
+  const waiting = row.waiting ? row.waiting + (row.waiting === 1 ? " call waiting" : " calls waiting") : null;
+  return [status, scope, changed, waiting].filter(Boolean).join(" · ");
+}
+
+function ServerRow({
+  row,
+  environmentId,
+  workspaceId,
+  edit,
+  confirmed,
+}: Home & {
+  row: WorkspaceServer;
+  edit(): void;
+  confirmed(granted: boolean): void;
+}) {
+  const feedback = useSaved();
+  const saving = feedback.state === "saving" || feedback.state === "slow";
+  const [pending, setPending] = useState<boolean>();
+  const fixed = row.forWork || !!row.workspaceId;
+  const name = addonTitle(row.name);
+  const detail = details(row);
+  async function change(next: boolean) {
+    if (saving) return;
+    setPending(next);
+    if (await feedback.run(() => requestAccess(environmentId, workspaceId, row.addonId, next))) confirmed(next);
+    setPending(undefined);
+  }
+  return (
+    <li className="py-1">
+      <div className="flex min-h-9 items-center gap-3 pr-2">
+        <Button
+          variant="ghost"
+          aria-label={name + " tools"}
+          onClick={edit}
+          className="-ml-2 h-auto min-w-0 flex-1 justify-start px-2 py-1 text-left"
+        >
+          <span className="grid min-w-0 whitespace-normal [overflow-wrap:anywhere]">
+            <span>{name}</span>
+            {detail && <span className="text-xs font-normal text-muted-foreground">{detail}</span>}
+          </span>
+        </Button>
+        <SaveMark state={feedback.state} />
+        <Switch
+          aria-label={"Allow " + name}
+          checked={fixed || (pending ?? row.granted)}
+          disabled={fixed || (!row.enabled && !row.granted)}
+          aria-busy={saving}
+          onCheckedChange={(next) => void change(next)}
+        />
+      </div>
+      {feedback.error && (
+        <div role="alert">
+          <ErrorLine error={feedback.error} />
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -185,7 +213,7 @@ function ToolRules({
   const [history, show] = useState<Map<string, ToolProposal>>();
   const [busy, wait] = useState<"history" | "save">();
   const [error, fail] = useState("");
-  const [query, search] = useState("");
+  const [discard, askDiscard] = useState(false);
   const addonId = server.addonId;
   async function propose() {
     wait("history");
@@ -213,36 +241,73 @@ function ToolRules({
     }
     wait(undefined);
   }
-  const needle = query.trim().toLowerCase();
-  const rows = server.tools.filter((t) => (t.words + " " + t.tool).toLowerCase().includes(needle));
+  const filter = useListFilter(server.tools, (t) => t.words + " " + t.tool);
+  const rows = [...filter.shown];
   if (history) rows.sort((a, b) => (history.get(b.tool)?.calls ?? 0) - (history.get(a.tool)?.calls ?? 0));
-  const proposed = server.tools.filter((t) => !t.rule && !draft.has(t.tool) && history?.has(t.tool));
+  const proposed = server.tools.filter((t) => !t.rule && !t.changed && !draft.has(t.tool) && history?.has(t.tool));
+  const dismiss = () => (draft.size ? askDiscard(true) : close());
+  if (discard)
+    return (
+      <ConfirmDialog
+        title="Discard unsaved rules?"
+        confirmLabel="Discard"
+        keepLabel="Keep editing"
+        danger
+        onConfirm={() => {}}
+        onDone={close}
+        onCancel={() => askDiscard(false)}
+      />
+    );
+  const start = !history ? (
+    <Button
+      variant="ghost"
+      size="sm"
+      disabled={!!busy || !server.tools.length}
+      aria-label="Suggest from last 60 days"
+      onClick={() => void propose()}
+    >
+      {busy === "history" ? "Reading…" : "Suggest"}
+    </Button>
+  ) : proposed.length ? (
+    <Button
+      variant="ghost"
+      size="sm"
+      disabled={!!busy}
+      onClick={() => {
+        const next = new Map(draft);
+        for (const t of proposed) next.set(t.tool, history!.get(t.tool)!.proposed);
+        set(next);
+      }}
+    >
+      Use suggestions
+    </Button>
+  ) : null;
   return (
     <Modal
       title={addonTitle(server.name) + " tools"}
-      onClose={close}
+      onClose={dismiss}
       busy={busy === "save"}
       size="md"
       className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] sm:max-w-[520px]"
     >
       <ModalBody className="min-h-0 gap-3 text-[13px]">
         {!server.workspaceId && (
-          <p className="text-muted-foreground">These rules apply to every workspace that uses this server on this home.</p>
+          <p className="text-muted-foreground">
+            {server.sharedWith.length
+              ? "These rules also apply to " + new Intl.ListFormat("en").format(server.sharedWith) + "."
+              : "Other workspaces will share these rules if you grant them access."}
+          </p>
         )}
-        {server.tools.length > 8 && (
-          <Input type="search" aria-label="Find a tool" placeholder="Find a tool" value={query} onChange={(e) => search(e.target.value)} />
-        )}
+        <ListFilter filter={filter} label="Find a tool" />
         <div className="min-h-0 overflow-x-hidden overflow-y-auto">
-          {!rows.length && (
-            <p className="py-3 text-muted-foreground">{needle ? "No matching tools." : "This server hasn’t listed any tools."}</p>
-          )}
+          {!server.tools.length && <p className="py-3 text-muted-foreground">This server hasn’t listed any tools.</p>}
           {rows.map((t) => {
             const suggestion = history?.get(t.tool);
             return (
               <div key={t.tool} className="flex min-h-11 items-center justify-between gap-3 border-b border-border py-1.5 last:border-0">
                 <div className="min-w-0 [overflow-wrap:anywhere]">
-                  <p>{t.words}</p>
-                  {t.words !== t.tool && <p className="text-xs text-muted-foreground">{t.tool}</p>}
+                  <p title={t.tool}>{t.words}</p>
+                  {t.changed && <p className="text-xs text-muted-foreground">Changed · {labels[t.effective]} until reviewed</p>}
                   {suggestion && (
                     <p className="text-xs tabular-nums text-muted-foreground">
                       {suggestion.calls} {suggestion.calls === 1 ? "call" : "calls"} · Suggested {labels[suggestion.proposed]}
@@ -251,7 +316,7 @@ function ToolRules({
                 </div>
                 <Select
                   items={options}
-                  value={draft.get(t.tool) ?? t.rule ?? t.suggested}
+                  value={draft.get(t.tool) ?? (t.changed ? null : t.effective)}
                   onValueChange={(value) => {
                     if (value !== "runs" && value !== "held" && value !== "off") return;
                     const next = new Map(draft);
@@ -262,7 +327,7 @@ function ToolRules({
                   disabled={!!busy}
                 >
                   <SelectTrigger size="sm" aria-label={t.words} className="w-24 shrink-0">
-                    <SelectValue />
+                    <SelectValue placeholder={labels[t.effective]} />
                   </SelectTrigger>
                   <SelectContent>
                     {options.map((o) => (
@@ -276,37 +341,17 @@ function ToolRules({
             );
           })}
         </div>
-        {error && (
-          <p role="alert" className="text-destructive">
-            {error}
-          </p>
-        )}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-          {!history ? (
-            <Button size="sm" variant="secondary" disabled={!!busy || !server.tools.length} onClick={() => void propose()}>
-              {busy === "history" ? "Reading calls…" : "Suggest from last 60 days"}
-            </Button>
-          ) : proposed.length ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={!!busy}
-              onClick={() => {
-                const next = new Map(draft);
-                for (const t of proposed) if (!next.has(t.tool)) next.set(t.tool, history.get(t.tool)!.proposed);
-                set(next);
-              }}
-            >
-              Use suggestions
-            </Button>
-          ) : (
-            <span className="text-muted-foreground">Last 60 days</span>
-          )}
-          <Button size="sm" disabled={!draft.size || !!busy} onClick={() => void save()}>
-            {busy === "save" ? "Saving…" : "Save rules"}
-          </Button>
-        </div>
+        <ErrorLine error={error} />
       </ModalBody>
+      <DialogFooter
+        start={start}
+        onCancel={dismiss}
+        confirmLabel="Save rules"
+        onConfirm={() => void save()}
+        disabled={!draft.size}
+        pending={busy === "save"}
+        busy={busy === "history"}
+      />
     </Modal>
   );
 }
