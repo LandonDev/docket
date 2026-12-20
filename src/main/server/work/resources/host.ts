@@ -14,6 +14,7 @@ import { FolderWatch } from './watch'
 import { resourceTool, type ToolInputs } from './tools'
 import { previewWords, readBytes } from './file'
 import { archiveJob } from './archiveJobs'
+import { runPage } from './runPage'
 import { textThumbs } from './thumbs'
 
 export type HostInputs = ToolInputs & { today(scope: MadeScope): Promise<MadeRow[]>; work(): Promise<WorkCtx> }
@@ -97,6 +98,7 @@ export class ResourceHost extends FilingHost {
     this.store.mark(r, 'seen')
     if (m.kind === 'page') return { html: await archiveJob({ kind: 'readPage', bytes: await readBytes(this.store, r) }) }
     if (m.kind === 'looks') return { pictures: await archiveJob({ kind: 'readPictures', bytes: await readBytes(this.store, r) }) }
+    if (m.kind === 'run') return { page: await runPage(this.inputs.pagesRoot(), r, await readBytes(this.store, r)) }
     if (/\.(txt|md|json|csv|log|xml|tsv)$/i.test(path)) return { text: previewWords(path, await readBytes(this.store, r)) }
     return { workspaceId: r.house.job, source: fileRef(this.store.ctx, path) }
   }
@@ -142,6 +144,8 @@ export class ResourceHost extends FilingHost {
       this.store.mark(r, a.on)
       return null
     }
+    // Docket names a run record and keeps it in its master's house: it rewrites it there each minute.
+    if (r.row.kind === 'run' && (a.act === 'rename' || a.act === 'move' || a.act === 'destinations')) throw new Error('Docket names and files run records.')
     if (a.act === 'destinations') return this.destinations(r).map(({ id, title }) => ({ id, title }))
     const ctx = await this.deps.work()
     const by: Caller = { kind: 'local', caps: [], ownerPress: true }

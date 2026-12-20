@@ -1,14 +1,17 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ClientRequestSchema } from '@shared/contract'
 import type { SessionMeta } from '@shared/events'
+import { noLooks } from '@shared/looks'
 import { renderKitDocument } from '@shared/pageKit/render'
+import { KIT } from '@shared/pageKit/schema'
 import { makeRig, type Rig, WS, window } from '../files/testkit'
 import { closeFilesState } from '../files/handle'
 import { files } from '../files/index'
 import { readOnlyOf } from '../files/readOnly'
 import { file } from './file'
+import { ResourceHost } from './host'
 import { houseOf } from './house'
 import { madeUpBatches, madeUpSources, RUN_NOW, RUN_ZONE } from './run.fixtures'
 import { packRun, runFacts, safe, unpackRun } from './runFacts'
@@ -104,6 +107,36 @@ describe('the record on disk', () => {
     const again = (await writeRun(store, inputs, 'm-guide', RUN_NOW + 60_000))!
     expect(again.path).toBe(r.path)
     expect(unpackRun(readFileSync(r.path)).title).toBe('Publish the guide')
+  })
+
+  it('opens as a stored kit page, one file a version, and Docket alone names and files it', async () => {
+    const pages = join(rig.base, 'pages')
+    const host = new ResourceHost(rig.ctx, {
+      sessions: () => [master],
+      looks: (id) => noLooks(id),
+      attachments: () => [],
+      pagesRoot: () => pages,
+      pageTitles: async () => new Map(),
+      today: async () => [],
+      ownFile: async () => false,
+      work: async () => rig.ctx
+    })
+    try {
+      await writeRun(host.store, inputs, 'm-guide', RUN_NOW)
+      const view = (await host.change({ act: 'open', id: 'run:m-guide' })) as { page: { sessionId: string; pageId: string; title: string; kit: number } }
+      expect(view.page).toMatchObject({ title: 'Publish the guide', kit: KIT })
+      const dir = join(pages, view.page.sessionId)
+      expect(readdirSync(dir)).toEqual([view.page.pageId + '.html'])
+      expect(readFileSync(join(dir, view.page.pageId + '.html'), 'utf8')).toContain('14 of 54')
+      await writeRun(host.store, inputs, 'm-guide', RUN_NOW + 60_000)
+      const next = (await host.change({ act: 'open', id: 'run:m-guide' })) as typeof view
+      expect(next.page.sessionId).toBe(view.page.sessionId)
+      expect(readdirSync(dir)).toEqual([next.page.pageId + '.html'])
+      await expect(host.change({ act: 'rename', id: 'run:m-guide', title: 'Mine' })).rejects.toThrow('Docket names and files run records.')
+      await expect(host.change({ act: 'move', id: 'run:m-guide', to: 'x' })).rejects.toThrow('Docket names and files run records.')
+    } finally {
+      host.watch.close()
+    }
   })
 
   it('rewrites at most once a minute while the batch runs, and once more when it ends', async () => {

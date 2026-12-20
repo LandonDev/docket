@@ -4,7 +4,7 @@ import { useColorScheme } from "../../../hooks/useColorScheme";
 import type { MadeKind } from "@shared/contract-resources-made";
 import type { SessionMeta } from "@shared/events";
 import { htmlRenderPageUrl } from "@shared/htmlRender";
-import { Columns2, FileText, GridView, ListChecks, ListFilter, ListView, Search, Telescope } from "../../../chrome/icons";
+import { Activity, Columns2, FileText, GridView, ListChecks, ListFilter, ListView, Search, Telescope } from "../../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { Region } from "../../../components/bones";
 import { Tip } from "../../../components/tip";
@@ -42,6 +42,7 @@ export const KIND_GLYPH: Record<MadeKind, ComponentType<{ className?: string }>>
   sheet: Table,
   deck: Slides,
   file: FileText,
+  run: Activity,
 };
 
 /** Where a row is housed, in words: stable across pushes, so a push that names no house redraws no row. */

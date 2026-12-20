@@ -108,13 +108,13 @@ export class RunRecords {
     if (this.timers.has(masterId)) return
     const wait = Math.max(0, (this.last.get(masterId) ?? -Infinity) + this.every - this.now())
     if (!wait) return void this.write(masterId)
-    this.timers.set(
-      masterId,
-      setTimeout(() => {
-        this.timers.delete(masterId)
-        void this.write(masterId)
-      }, wait)
-    )
+    const timer = setTimeout(() => {
+      this.timers.delete(masterId)
+      void this.write(masterId)
+    }, wait)
+    // A record waiting for its minute keeps no host up.
+    ;(timer as { unref?: () => void }).unref?.()
+    this.timers.set(masterId, timer)
   }
 
   dispose() {

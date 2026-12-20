@@ -25,7 +25,8 @@ export function openMade(row: Made, ports: Pick<FramePorts, "openThread" | "iden
   switch (open.at) {
     case "saved":
       void change<ResourceView>(row.environmentId, { act: "open", id: row.id }).then((value) => {
-        if ("workspaceId" in value) openMade({ ...row, open: { at: "work", ...value } }, ports);
+        if ("page" in value) openHtmlRenderOverlay({ ...value.page, height: HTML_RENDER_MAX_HEIGHT }, row.environmentId);
+        else if ("workspaceId" in value) openMade({ ...row, open: { at: "work", ...value } }, ports);
         else showMarkdown({ environmentId: row.environmentId, path: row.id, title: row.title, value });
       }, failed);
       return;

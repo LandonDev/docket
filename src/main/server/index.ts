@@ -436,7 +436,7 @@ import { loadWork, type WorkLoader } from './work/load'
 /** Work as the loader started it (work/load.ts). */
 type MountedWork = ReturnType<WorkLoader['start']>
 import { isWorkMethod } from '@shared/work/wire'
-import { workAdmissionFor, workspaceKindOf } from '@shared/work/ids'
+import { fencedSession, workAdmissionFor, wordsReach, workspaceKindOf } from '@shared/work/ids'
 import { workProjectRefusal, type WorkProjectFacts } from './workProjectGate'
 import type { Caller as WorkCaller } from './work/modules'
 import { SkillMaterializer, configureMaterializedSkills } from './skills/materialize'
@@ -470,7 +470,7 @@ import { hisZone, sayZone, workDeskZone } from './zone'
 import { StatusSummaries } from './statusSummary'
 import { mastersBrief } from './mastersBrief'
 import { MastersWatch } from './mastersWatch'
-import type { MasterBriefs } from '@shared/contract-batch'
+import type { MasterBriefs, TimelineEntry } from '@shared/contract-batch'
 import type { EtaBoardResult, ThreadEta } from '@shared/contract-eta'
 import { hostBatchTimeline } from './batchTimeline'
 import { BatchLog } from './batchLog'
@@ -4429,6 +4429,49 @@ export async function startServer(
   const reviewStore = createReviewStore(db)
   // While the engine reviews a thread, the forecast's guesser stands down for it (eta/rounds.ts, reviews/seats.ts).
   setOpenReviewCheck((id) => reviewStore.openFor(id) !== null)
+  // Each master's run record (.tcrun), written by the host from what it holds: at most once a minute while its batch
+  // runs and once at its end (docs/agents/resources.md "The run record"). No thread writes it.
+  let runRecords: Promise<import('./work/resources/runRecord').RunRecords> | undefined
+  const runsOf = () =>
+    (runRecords ??= Promise.all([resourceHost(), import('./work/resources/runRecord'), import('./work/resources/runFacts')]).then(([host, { RunRecords }, { wholeTimeline }]) => {
+      const fenced = (masterId: string, sessionId: string, entry?: TimelineEntry) => {
+        // As the timeline judges a thread's words (batchTimeline.ts `sourceWork`); not known reads as fenced.
+        const far = crossHostAgents.fenceOf(masterId, sessionId)
+        const child = far === null ? registry.get(sessionId) : null
+        const work = far !== null ? (far ?? (entry?.work === true ? true : undefined)) : child ? entry?.work === true || fencedSession(child) : entry?.fenceKnown ? entry.work : entry?.work === true ? true : undefined
+        const master = registry.get(masterId)
+        return !master || !wordsReach(master, work)
+      }
+      return new RunRecords(host.store, {
+        sessions: () => new Map(registry.listRaw({ archived: undefined }).map((s) => [s.id, s])),
+        zone: () => hisZone(store, () => workDeskZone(db)),
+        sources: {
+          batch: (m) => {
+            try {
+              return batchRuns.get(m)
+            } catch {
+              return null
+            }
+          },
+          master: (m) => {
+            const s = registry.get(m)
+            return s ? { title: s.title, createdAt: s.createdAt } : null
+          },
+          timeline: (m) => wholeTimeline((before) => batchTimeline.page(m, before, 200)),
+          planned: (m) => etas.plannedOf(m),
+          reviews: (m) => reviewStore.list({ scope: 'master', id: m, limit: 500 }),
+          finish: (m) => etas.finishShown(m)?.at ?? null,
+          subs: (m) => registry.listRaw({ archived: undefined }).flatMap((s) => (s.isMaster && s.masterId === m ? [{ masterId: s.id, title: s.title }] : [])),
+          fenced
+        }
+      })
+    }))
+  batchRuns.onChange((state) =>
+    void runsOf().then(
+      (runs) => runs.changed(state.masterId, state.finishedAt != null),
+      () => console.warn('[resources] Run records are off on this host.')
+    )
+  )
   const reviewsWatchers = new Set<(p: { ids: string[]; sessionId?: string; masterId?: string }) => void>()
   // A seat a proof forces limited: an isolated instance alone, and only when the proof says so.
   const forcedLimited = process.env.TEMP_CODE_USER_DATA && process.env.TEMP_CODE_REVIEW_PROOF === '1' ? forcedLimitedFrom(process.env.TEMP_CODE_REVIEW_FORCE_LIMITED) : undefined
