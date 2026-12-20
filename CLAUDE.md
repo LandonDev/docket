@@ -144,7 +144,7 @@ env -u ELECTRON_RUN_AS_NODE \
 - **Live video** — the computer an agent drives as H.264 on the NSL1 wire: `video.*`,
   who may watch (`mayWatch`). [live-video.md](docs/agents/live-video.md)
 - **Load** — each computer's CPU and memory, Docket's part (`load.get`), each thread's things (`running.get`); host facts.
-  [host-load.md](docs/agents/host-load.md)
+  [host-load.md](docs/agents/host-load.md), [what-is-running.md](docs/agents/what-is-running.md)
 - **Keep awake** — the Mac's display held awake while threads work.
   [docs/box.md](docs/box.md) "Keep awake"
 - **Background work and watching** — what a thread runs (`busyWith`); a steer
