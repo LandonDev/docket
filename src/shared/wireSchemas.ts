@@ -1551,7 +1551,7 @@ export const VideoOpenWireSchema = z.object({
 /** `computer.sessions`: this host's service and every thread being driven on it, as the `computer` push carries them. */
 export const ComputerSessionsAnswerSchema = z.object({ service: ComputerServiceStateSchema, sessions: z.array(ComputerSessionRowSchema) })
 export const RulesForDraftSchema = z.object({ workspaceId: z.string().nullable(), proposals: z.array(RuleProposalSchema) })
-export const WorkspaceWorkSettingsWireSchema = z.object({ mayUseDesktop: z.array(z.string()), model: z.string().optional(), reasoning: z.string().optional(), voice: z.boolean(), windowsVm: z.boolean().optional() })
+export const WorkspaceWorkSettingsWireSchema = z.object({ mayUseDesktop: z.array(z.string()), model: z.string().optional(), reasoning: z.string().optional(), voice: z.boolean(), windowsVm: z.boolean().optional(), oneKind: z.boolean().optional() })
 export const GuestTicketSchema = z.object({ url: z.string(), expiresAt: z.number().int() })
 /** A link made: the address once; a repeat of the phone's attempt key answers `again` and no address (guests/attempts.ts). */
 export const GuestCreatedSchema = z.object({ link: GuestLinkRowSchema, url: z.string().optional(), again: z.literal(true).optional() })

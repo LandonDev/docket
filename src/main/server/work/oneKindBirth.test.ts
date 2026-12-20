@@ -1,0 +1,145 @@
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LOCAL_PRINCIPAL, type Principal } from '@shared/capabilities'
+import type { ClientRequest } from '@shared/contract'
+import { WORK_SETTING_KEY } from '@shared/work'
+import { cancelMirrors } from '../mirror'
+import { NOT_A_PERSON } from '../ownerAccess'
+import { localRefusal, type LocalAt } from '../localCaller'
+import { openDb, Store } from '../db'
+import type { DriverCtx, DriverHandle } from '../drivers/types'
+import { SessionRegistry } from '../sessions'
+import { startWork, type Work } from './ctx'
+import { oneKindOf } from './oneKind'
+
+/**
+ * One kind of thread on a real registry and database (docs/agents/one-kind-of-thread.md): his flip through the Work
+ * mount, and the kind a thread is born with, kept for good. Fake harnesses; made-up workspaces.
+ */
+
+vi.mock('../drivers', () => {
+  const fake = (id: string) => ({
+    id,
+    start: async (_ctx: DriverCtx): Promise<DriverHandle> => ({ confirmsSteers: true, send: async () => {}, interrupt: () => {}, alive: () => true, dispose: async () => {} })
+  })
+  return { BUILT_IN_DRIVERS: { claude: fake('claude'), codex: fake('codex'), muse: fake('muse'), cursor: fake('cursor') } }
+})
+
+let root: string
+let db: ReturnType<typeof openDb>
+let store: Store
+let registry: SessionRegistry
+let work: Work
+const req = (method: string, params?: unknown): ClientRequest => ({ id: '1', method, params }) as ClientRequest
+const call = async <T>(method: string, params: unknown, principal: Principal = LOCAL_PRINCIPAL): Promise<T> => {
+  const answer = await work.handle(req(method, params), principal)
+  if (!answer.handled) throw new Error(`not handled: ${method}`)
+  return answer.result as T
+}
+const flip = (workspaceId: string, oneKind: boolean, principal?: Principal) => call('work.workspace.set', { workspaceId, patch: { oneKind } }, principal)
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'tc-one-kind-birth-'))
+  db = openDb(join(root, 'test.db'))
+  store = new Store(db)
+  store.setSetting('workspace.root', root)
+  registry = new SessionRegistry(store)
+  work = startWork({ db, store, registry, environmentId: 'env_test', dataDir: root, log: () => {} }, [])
+  store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: true }))
+})
+afterEach(async () => {
+  work.close()
+  cancelMirrors()
+  await registry.close()
+  db.close()
+  rmSync(root, { recursive: true, force: true })
+})
+
+const job = async (name: string): Promise<string> => {
+  const path = join(root, 'Work', name)
+  mkdirSync(path, { recursive: true })
+  return (await registry.createWorkspace(path, name, { kind: 'work', sector: name })).id
+}
+
+describe('his flip, through the Work mount', () => {
+  it('his window sets it and reads it back; it is off until he does', async () => {
+    const id = await job('cosmic')
+    expect((await call<{ oneKind?: boolean }>('work.workspace.get', { workspaceId: id })).oneKind).toBeUndefined()
+    expect(await flip(id, true)).toMatchObject({ oneKind: true })
+    expect(await flip(id, false)).toMatchObject({ oneKind: false })
+  })
+
+  it('a thread, a bare socket on this computer or another agent\'s key cannot set it, on or off', async () => {
+    const id = await job('cosmic')
+    const others: Principal[] = [
+      { kind: 'local', thread: 'some-thread' },
+      { kind: 'local', socket: true },
+      { kind: 'remote', keyId: 'k', name: 'agent', audience: 'mcp', caps: ['read', 'operate', 'approve', 'admin'] } as Principal
+    ]
+    for (const principal of others)
+      for (const on of [true, false]) await expect(flip(id, on, principal), JSON.stringify(principal)).rejects.toThrow(NOT_A_PERSON)
+    expect((await call<{ oneKind?: boolean }>('work.workspace.get', { workspaceId: id })).oneKind).toBeUndefined()
+  })
+
+  it("A1's door refuses the whole method to a bare socket before the mount is asked", () => {
+    const refused = localRefusal({ kind: 'local', socket: true }, { method: 'work.workspace.set', params: { workspaceId: 'w', patch: { oneKind: true } } }, { operator: false, copy: false, doorClosed: false, capsOf: () => undefined } as unknown as LocalAt)
+    expect(refused).toMatch(/^forbidden: work\.workspace\.set is the owner's own press/)
+  })
+})
+
+describe('the kind a thread is born with', () => {
+  it('a Work thread of a flipped job is the one kind; of a job he did not flip, the older kind', async () => {
+    const cosmic = await job('cosmic')
+    const unify = await job('unify')
+    await flip(cosmic, true)
+    const a = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    const b = await registry.create({ threadType: 'chat', workspaceId: unify })
+    expect([store.isOneKind(a.id), store.isOneKind(b.id)]).toEqual([true, false])
+    expect(oneKindOf(a.id)).toBe(true)
+  })
+
+  it('keeps it for good: his flip back changes no thread already born, and a subagent is its parent\'s kind', async () => {
+    const cosmic = await job('cosmic')
+    await flip(cosmic, true)
+    const born = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    await flip(cosmic, false)
+    const after = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    const child = await registry.create({ parentId: born.id, cwd: born.cwd })
+    const olderChild = await registry.create({ parentId: after.id, cwd: after.cwd })
+    expect([born, after, child, olderChild].map((s) => store.isOneKind(s.id))).toEqual([true, false, true, false])
+    await flip(cosmic, true)
+    expect(store.isOneKind((await registry.create({ parentId: after.id, cwd: after.cwd })).id)).toBe(false)
+  })
+
+  it('never a Work Chat, a reviewer or a thread outside the fence', async () => {
+    const cosmic = await job('cosmic')
+    await flip(cosmic, true)
+    const chat = await registry.create({ scope: 'work', threadType: 'chat', workspaceId: null })
+    const repo = join(root, 'repo')
+    mkdirSync(repo, { recursive: true })
+    const code = await registry.create({ threadType: 'chat', workspaceId: (await registry.createWorkspace(repo)).id })
+    const parent = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    const reviewer = await registry.create({ parentId: parent.id, cwd: parent.cwd, agentType: 'reviewer' })
+    expect([chat, code, reviewer].map((s) => store.isOneKind(s.id))).toEqual([false, false, false])
+  })
+
+  it('a home that cannot say leaves the thread the older kind: the fence is the same, nothing is given', async () => {
+    const cosmic = await job('cosmic')
+    await flip(cosmic, true)
+    registry.oneKindAt = async () => {
+      throw new Error('the home is away')
+    }
+    const s = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    expect(store.isOneKind(s.id)).toBe(false)
+    expect(registry.get(s.id)?.scope).toBe('work')
+  })
+
+  it('on the wire the thread is what a Work thread is today: no field names its kind', async () => {
+    const cosmic = await job('cosmic')
+    await flip(cosmic, true)
+    const s = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    expect(JSON.stringify(registry.get(s.id))).not.toMatch(/oneKind|one_kind/)
+  })
+})
