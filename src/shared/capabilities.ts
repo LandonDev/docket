@@ -473,6 +473,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'reviews.list': 'read',
   'reviews.get': 'read',
   'reviews.view': 'read',
+  // his press past this row (reviews/recipes.ts `recipePressRefusal`)
+  'reviews.skip': 'approve',
   'reviewPins.set': 'operate',
   // The person's read marks: a read key watches without moving them.
   'session.markRead': 'operate',

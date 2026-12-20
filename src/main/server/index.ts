@@ -297,7 +297,7 @@ import { readBriefFile } from './runPlan/tool'
 import type { PlanThread, RunFact } from '@shared/runPlan'
 import { writePlaybook } from './playbook/write'
 import { PlaybookSuggestions } from './playbook/suggestions'
-import { bookRefusal, bookState, recipePressRefusal } from './reviews/recipes'
+import { bookForEngine, bookRefusal, bookState, recipePressRefusal } from './reviews/recipes'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { htmlRenderRoot, readPage } from './htmlRender'
@@ -4378,7 +4378,21 @@ export async function startServer(
     }),
     changed: (p) => {
       for (const w of reviewsWatchers) w(p)
-    }
+    },
+    // His kinds of review (shared/reviewBook.ts): every kind as it runs, and the kind a thread's review takes when it
+    // names none, by its batch's rules, its project's and workspace's tables (by linkId), then everywhere's.
+    ...bookForEngine(
+      () => registry.getReviewBook(),
+      (thread: SessionMeta) => {
+        const project = thread.projectId ? registry.getProject(thread.projectId) : null
+        const workspaceId = project?.workspaceId ?? thread.workspaceId ?? null
+        return {
+          project: project?.linkId ?? null,
+          workspace: workspaceId ? (registry.listWorkspaces().find((w) => w.id === workspaceId)?.linkId ?? null) : null,
+          batch: thread.masterId ? (registry.masterRules.effectiveOf(thread.masterId).review.recipe ?? null) : null
+        }
+      }
+    )
   })
   setReviews(reviewsEngine)
   reviewsEngine.boot()
@@ -6431,6 +6445,13 @@ export async function startServer(
               return summary ? reviewsEngine.get(summary.id) : null
             }
             sendFrame({ id: req.id, ok: true, result: reviewView(reviewsDeps, req.params.sessionId, { newest }) })
+            break
+          }
+          case 'reviews.skip': {
+            // His press alone takes a seat out of one review (reviews/recipes.ts): a thread or a master never does.
+            const refusal = recipePressRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null }) ?? reviewsEngine.skip(req.params.id, req.params.seat, req.params.skip)
+            if (refusal) throw new Error(refusal.replace(/^refused: /, ''))
+            sendFrame({ id: req.id, ok: true, result: reviewsEngine.get(req.params.id) })
             break
           }
           case 'session.markRead':

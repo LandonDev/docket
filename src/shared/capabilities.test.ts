@@ -121,6 +121,8 @@ describe('METHOD_CAPABILITY', () => {
         'away.set',
         'macBridge.thread.set',
         'review.override',
+        // his press on one seat of one review (reviews/recipes.ts)
+        'reviews.skip',
         'session.approve',
         'session.permission',
         // hiding what waits for him is his press as answering it is (needEnds.ts `needCleared`, server/needClear.ts)
