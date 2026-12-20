@@ -227,6 +227,47 @@ const SIZE_CHANGED_METHOD = 'ui/notifications/size-changed'
 /** temp-code's own notification: Escape pressed inside a framed page, which the frame's document never sees. */
 export const KEY_ESCAPE_METHOD = 'tc/escape'
 
+/** A kit page asks its frame to copy a code block's text (pageKit/runtime.ts); the frame does it only on his press. */
+export const HTML_RENDER_COPY_METHOD = 'tc/copy'
+/** A kit page asks its frame to open its pictures large, at the one he pressed. */
+export const HTML_RENDER_PICTURE_METHOD = 'tc/open-picture'
+const MAX_COPY = 1_000_000
+const MAX_PICTURES = 60
+const PICTURE_DATA = /^data:image\/(?:png|jpeg|gif|webp|avif|bmp|svg\+xml)[;,]/i
+
+function request(data: unknown, method: string): { id: string | number; params: Record<string, unknown> } | undefined {
+  if (typeof data !== 'object' || data === null) return undefined
+  const { jsonrpc, id, method: m, params } = data as Record<string, unknown>
+  if (jsonrpc !== '2.0' || m !== method || (typeof id !== 'string' && typeof id !== 'number')) return undefined
+  return typeof params === 'object' && params !== null ? { id, params: params as Record<string, unknown> } : undefined
+}
+
+/** A page's `tc/copy` request, if `data` is one with words to copy. */
+export function readHtmlRenderCopyRequest(data: unknown): { readonly id: string | number; readonly text: string } | undefined {
+  const r = request(data, HTML_RENDER_COPY_METHOD)
+  const text = r?.params.text
+  return r && typeof text === 'string' && text.length > 0 && text.length <= MAX_COPY ? { id: r.id, text } : undefined
+}
+
+/** A page's `tc/open-picture` request: its pictures (inlined, so each a data URL of a picture), the one pressed,
+ *  and that picture's box in the page. Anything else in it is dropped; a picture that is no data URL is refused. */
+export function readHtmlRenderPictureRequest(data: unknown):
+  | { readonly id: string | number; readonly pictures: readonly { src: string; name: string }[]; readonly index: number; readonly rect?: { x: number; y: number; width: number; height: number } }
+  | undefined {
+  const r = request(data, HTML_RENDER_PICTURE_METHOD)
+  if (!r || !Array.isArray(r.params.pictures) || r.params.pictures.length === 0 || r.params.pictures.length > MAX_PICTURES) return undefined
+  const pictures: { src: string; name: string }[] = []
+  for (const p of r.params.pictures as unknown[]) {
+    const { src, name } = (typeof p === 'object' && p !== null ? p : {}) as Record<string, unknown>
+    if (typeof src !== 'string' || !PICTURE_DATA.test(src)) return undefined
+    pictures.push({ src, name: typeof name === 'string' && name.trim() ? name.slice(0, 300) : 'Picture' })
+  }
+  const index = r.params.index
+  const box = r.params.rect as Record<string, unknown> | undefined
+  const rect = box && [box.x, box.y, box.width, box.height].every((v) => typeof v === 'number' && Number.isFinite(v)) ? { x: box.x as number, y: box.y as number, width: box.width as number, height: box.height as number } : undefined
+  return { id: r.id, pictures, index: typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < pictures.length ? index : 0, rect }
+}
+
 /** The content height in a framed render's `ui/notifications/size-changed` notification. */
 export function readHtmlRenderContentHeight(data: unknown): number | undefined {
   if (typeof data !== 'object' || data === null) return undefined
@@ -413,7 +454,7 @@ export function injectHtmlRenderBootstrap(html: string): string {
 
 export const HTML_PREVIEW_TOOL_DESCRIPTION = `Draw a page in the app's hidden window and get back a picture of it, its contentHeight, its console output and what the host's check of it found. It takes parts, html or path as html_render does. Use it when you need to see a page; html_render does not need it first.`
 
-export const HTML_RENDER_TOOL_DESCRIPTION = `Show a page inline in this thread, above your final reply; call it before writing that reply. The reader sees the page, so the reply must not announce it or restate it: add only what it doesn't say. Pass parts, the page as data: a list of text, heading, pictures, table, facts, scores, callout and chart (bars) that the host draws in Docket's look; page_guide gives each part's fields. Pass html, one self-contained document, only when no part fits; the host styles its bare tags and the first result gives the rules. path names a .json (parts) or .html file you wrote, to send a page once. Local pictures are absolute paths. The frame fits the page; the result says what the host's check found.`
+export const HTML_RENDER_TOOL_DESCRIPTION = `Show a page inline in this thread, above your final reply; call it before writing that reply. The reader sees the page, so the reply must not announce it or restate it: add only what it doesn't say. Pass parts, the page as data: a list of text, heading, pictures, table, facts, scores, callout, chart, steps, timeline, compare, checklist, board, code, diff, fold and tabs that the host draws in Docket's look; page_guide gives each part's fields. Pass html, one self-contained document, only when no part fits; the host styles its bare tags and the first result gives the rules. path names a .json (parts) or .html file you wrote, to send a page once. Local pictures are absolute paths. The frame fits the page; the result says what the host's check found.`
 
 export const PAGE_GUIDE_TOOL_NAME = 'page_guide'
 

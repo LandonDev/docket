@@ -22,19 +22,28 @@ export const PART_GUIDES: Readonly<Record<string, string>> = {
   text: 'text: a string. **bold**, *italic*, `code`, [a link](https://…). A blank line starts a paragraph, "- " a list, "## " a section heading. A page that opens with text opens with its finding.',
   heading: 'heading: {"heading": "Each build", "detail"?: "Sorted by wait", "level"?: 1 or 2}',
   pictures: 'pictures: {"pictures": [["/abs/shot-1.png", "At rest"], ["/abs/shot-2.png", "Open"]], "size"?: "s"|"m"|"l"}: one row at one height that scrolls, numbered; one picture takes the column.',
-  table: 'table: {"table": {"columns": ["Build", {"name": "Score", "end": true}, {"name": "Notes", "wrap": true}], "rows": [["Side column", 9.5, "…"]], "total"?: [...], "caption"?: "…"}}. A cell is words, a number, null or {"text", "tone"?, "detail"?}. Over three columns it stacks into records when narrow.',
+  table: 'table: {"table": {"columns": ["Build", {"name": "Score", "end": true}, {"name": "Notes", "wrap": true}], "rows": [["Side column", 9.5, "…"]], "total"?: [...], "caption"?: "…", "sort"?: true, "filter"?: true}}. A cell is words, a number, null or {"text", "tone"?, "detail"?}. Over three columns it stacks into records when narrow. sort: he sorts by a heading; filter: a field above the rows.',
   facts: 'facts: {"facts": [["Waited", "42 min"], ["Rounds", "2"]]}',
   scores: 'scores: {"scores": [{"value": "4 of 6", "label": "Landed", "note"?: "…"}, {"value": "1", "label": "Needs you", "tone"?: "warn"}]}: two to four numbers that carry the page.',
   callout: 'callout: {"callout": "The one sentence not to miss", "text"?: "…", "tone": "warn"|"info"|"bad"|"ok"}: warn for a call that is his.',
-  chart: 'chart: {"chart": {"kind": "bars", "rows": [["Building", 156], ["Waiting on him", 84, "warn"]], "unit"?: "min", "caption"?: "…"}}. "series": ["Solved", {"name": "Failed", "tone": "bad"}] stacks a number per series in each row; a series that means good, his or bad takes a tone. "share": true: each row as its split of 100%.'
+  chart: 'chart: {"chart": {"kind": "bars", "rows": [["Building", 156], ["Waiting on him", 84, "warn"]], "unit"?: "min", "caption"?: "…"}}. "series": ["Solved", {"name": "Failed", "tone": "bad"}] stacks a number per series in each row; a series that means good, his or bad takes a tone. "share": true: each row as its split of 100%. Over time: {"kind": "line" or "columns", "x": ["Mon", "Tue"], "series": {"Claude": [12, 18], "Codex": [4, 7]}, "unit"?: "%"}; up to four series, a line may hold null.',
+  steps: 'steps: {"steps": [["Plan", "One planner", "done"], ["Build", null, "now"], ["Land"]]}: [title, detail?, state?], state done, now, warn or failed; a row up to five, a list past that.',
+  timeline: 'timeline: {"timeline": [["9:02 AM", "Batch started", "Six threads"], ["11:40 AM", "Landed", null, "ok"]]}: [time, title, detail?, tone?].',
+  compare: 'compare: {"compare": {"before": {"facts": [["Wait", "48 min"]]}, "after": {"facts": [["Wait", "9 min"]]}, "labels"?: ["Before", "After"]}}: each side facts, text, code or pictures; one picture each gives a line he drags.',
+  checklist: 'checklist: {"checklist": [["Land the side column", true], "Pick a look"]}',
+  board: 'board: {"board": [{"lane": "Waiting", "items": [["Overview", "Needs a pick"]]}, {"lane": "Landed", "items": ["Side column"]}], "filter"?: true}',
+  code: 'code: {"code": "bun run gate", "file"?: "scripts/gate.ts"}: he can copy it.',
+  diff: 'diff: {"diff": "a unified diff"} or {"diff": {"before": "…", "after": "…", "file"?: "x.ts"}}',
+  fold: 'fold: {"fold": "Every run", "parts": ["…"], "open"?: true}: closed until he opens it.',
+  tabs: 'tabs: {"tabs": [{"tab": "Dark", "parts": ["…"]}, {"tab": "Light", "parts": ["…"]}]}: one panel open at a time. A fold or tabs holds no fold or tabs.'
 }
 
-/** The part list, about 1.6 KB: what `page_guide` answers with nothing asked. */
+/** The part list, about 3.6 KB for seventeen parts: what `page_guide` answers with nothing asked. */
 export const PARTS_GUIDE = [
   'A page is a list of parts in one column, drawn by the host in Docket\'s look, light and dark, 320 to 768px wide. A part is an object with one key, its kind; a bare string is text. Add "id" to name a part.',
   ...Object.values(PART_GUIDES).map((line) => `- ${line}`),
   'Tones: ok, warn, bad, info. Say each fact once; colour only where it means something. A wrong part is refused with its shape.',
-  'Later kits add steps, timeline, compare, checklist, board, code, diff, fold, tabs and line charts; until then draw them as a table or text, or write the page as html (page_guide with free: true).'
+  'When no part fits, write the page as html (page_guide with free: true).'
 ].join('\n')
 
 /** What `page_guide` answers. */

@@ -1,7 +1,7 @@
 # Pages: the house kit and the free page
 
 A thread shows a page in its reply with `html_render` (`html_preview` draws it for the thread alone). Round
-seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, slices 1 and 2):
+seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, slices 1 to 3):
 
 1. **A page is data.** A thread sends `parts`, a list the host draws in Docket's look. It writes no CSS and no
    markup.
@@ -47,8 +47,9 @@ seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, s
 | `schema.ts` | the parts' shapes, `PAGE_FORMAT = 1`, `KIT = 1`, and `readParts`, whose errors teach |
 | `render.ts` | `renderParts` and `renderKitDocument`, the page's rule (`KIT_PAGE_POLICY`) |
 | `kit.css.ts` | the kit's stylesheet, `k-` class names |
+| `runtime.ts` | the one script a kit page carries (slice 3), and its hash |
 | `inline.ts` | the four marks a part's words may carry, every piece escaped |
-| `chart.ts` | the bars' scale: round steps from 0 |
+| `chart.ts` | the charts' scales (round steps, from 0 or below it), line-end labels, a table cell's sort key |
 | `guide.ts` | what `page_guide` says, and the free page's rules |
 | `base.css.ts` | the house styles for bare tags (slice 1) |
 | `lint.ts` | the check of a page (slice 1) |
@@ -56,11 +57,11 @@ seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, s
 
 - **The parts.** text (a bare string: `**bold**`, `*italic*`, `` `code` ``, `[a link](https://…)`, a blank line,
   `- ` lists, `## ` a section heading; a first text part is the lead at 15/24), heading, pictures, table, facts,
-  scores, callout, chart (`kind: "bars"`, stacked up to four series). A part is an object with one key, its kind;
+  scores, callout, chart (`kind: "bars"`, stacked up to four series; `"line"` or `"columns"` over `x`), steps,
+  timeline, compare, checklist, board, code, diff, fold and tabs. A part is an object with one key, its kind;
   `id` names it, else it is the kind and its count (`table-2`), carried as `data-part`.
 - **Errors teach.** A wrong part is refused with one line naming the part, the field and the shape wanted, with an
-  example. A part the plan has for a later kit (steps, timeline, compare, checklist, board, code, diff, fold,
-  tabs, html) is refused with what to use now. A harness that sends the list as a JSON string is read as the list.
+  example. The plan's `html` part is for a later kit and is refused with what to use now. A harness that sends the list as a JSON string is read as the list.
 - **Words never become markup.** Every field goes through `inline` or `escapeHtml`. A link goes to http(s) only;
   any other stays as its words. Picture paths must be absolute picture files; the publish inlines them.
 - **One self-contained file at publish.** `renderKitDocument` writes `<html data-kit="1">`, the rule as a
@@ -70,7 +71,8 @@ seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, s
   have. The data goes beside the file as `<pageId>.page.json` (`{format, kit, title, parts}`), and the
   reference carries `kit: 1`.
 - **A kit page reaches nothing.** `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src
-  'none'; base-uri 'none'; form-action 'none'`, in the file, so it goes wherever the file goes. The frame stays
+  'sha256-…'; base-uri 'none'; form-action 'none'`, in the file, so it goes wherever the file goes. The hash is
+  the kit's own script (`KIT_SCRIPT_HASH`); a script that differs by a letter does not run. The frame stays
   `sandbox="allow-scripts allow-forms"`. A free page keeps today's reach until he decides (the plan's call 4).
 - **The look** is a port of the Resources look he picked (sheet D, `look-kit.png` of thread agiME-DKesdV), on
   DESIGN.md's scales, every colour a theme variable. A part narrows by a container query at 520px. The table is
@@ -95,6 +97,36 @@ seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, s
   half the column, so wide screenshots pair up and none is hidden; under 520px they stack one a row at the
   column's width (the phone's inline frame takes no touches, so nothing may hide behind a scroll). One picture
   takes the column.
+
+## The rest of the parts, and what a page may do (slice 3)
+
+- **The parts.** steps (five or fewer a row of `card` regions with a chevron in the gap, on end under 520px; six
+  or more a numbered list; a state of done, now, warn or failed: a check, or the number in its ink, with a word
+  for a screen reader), timeline (the time on its own column's end edge, a dot in its tone on a hairline rail),
+  compare (two columns under quiet labels with a hairline between, one over the other under 520px; one picture
+  each is one picture with a line he drags, a range input underneath, so the arrow keys move it), checklist (a
+  drawn box; he cannot tick it), board (lanes 200px and up, each with its count on its heading's end edge, items on
+  `card`; one under another under 520px), code (the reply's code block, Copy on its corner on hover or focus),
+  diff (the transcript's: a block a file with its counts, a number column, a mark column, added and removed lines
+  on `--add-bg` and `--del-bg`; a before and an after are diffed by the longest shared run of lines), fold (a
+  `details`, closed unless `open`), tabs (the app's line of tabs; a fold or tabs holds no fold or tabs).
+- **Lines and columns** are 160px tall with three hairlines on a fine scale (52 tops out at 60), 12px muted
+  ticks, every other name under 520px when there are more than four, a band at each point with its figures as a
+  tooltip, and the figures again as a table for a screen reader. A line is 2px; a null breaks it. Lines end in
+  their name and last figure when the ends sit apart (no label more than 10px off its line), else a legend names
+  them; one line ends in its figure alone. Columns stack their series 2px apart, rounded on top, with their total
+  on the cap (twelve columns or fewer; under 520px six or fewer). A fifth series and on fold into Other, so
+  colour stays four hues in a fixed order. The app's four chart colours pass the dataviz checks in both themes.
+- **What the script does** (`runtime.ts`, 3,114 bytes, under 4 KB by test, plain old script): a press on a
+  sortable heading sorts the rows, a second turns them (numbers, shares and lengths of time sort by the key the
+  host left on the cell, `data-v`; words by their words; empty cells last; `aria-sort` on the heading); the field
+  above a table or a board hides what does not hold its words, says when nothing does and counts each lane
+  again; tabs keep one panel open, by press or by the arrow keys, Home and End; the compare line follows its
+  range. Nothing moves: a sort, a filter, a tab and a fold are instant; hovers tint in 120ms.
+- **Copy and open a picture ask the frame.** The page posts `tc/copy {text}` or `tc/open-picture {pictures,
+  index, rect}`; HtmlRenderDocument does it only from its own frame, with the frame focused and his press live
+  (as a link), and answers either way. A picture must be one of the page's own, a `data:image/…` URL; it opens in
+  the app's lightbox at the one he pressed. A page opened alone copies by itself and opens nothing.
 
 ## The free page (slice 1)
 
@@ -124,8 +156,10 @@ seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, s
 - `scripts/lib/pageShots.ts` drives Playwright's chrome-headless-shell (or `TEMP_CODE_CHROME`) as the frame
   would: a width, a theme by `#tc-theme`, a picture, the check, the hosts asked for less what the page's rule
   stopped. Two tests use it and skip without Chrome: `lint.proof.test.ts` (each finding on a page made to have
-  it) and `render.proof.test.ts` (a kit page's rule stops a picture, a fetch and a stylesheet; every part fits
-  320 and 768 in both themes).
+  it) and `render.proof.test.ts` (a kit page's rule stops a picture, a fetch and a stylesheet; the kit script
+  runs and a changed one does not; every part fits 320 and 768 in both themes). On a Mac it finds Playwright's
+  shell under ~/Library/Caches. `runtime.dom.test.tsx` runs the script on parts in a DOM (sort, filter, tabs, the
+  compare line); `runtime.test.ts` holds its hash and its size.
 - `bun scripts/page-shots.ts --out <dir> --old <folder with the old htmlRender.ts> <stored pages…>` draws stored
   pages before (as stored, the old theme) and after (the old bootstrap swapped for today's), at 320 and 768 in
   both themes, one sheet per page, and writes what the check finds. Pictures of his pages hold his names: keep
@@ -158,5 +192,9 @@ seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, s
   both: his own pages carried the figures, and drawn as parts without them the numbers were lost.
 - The look's picture strip scrolls sideways at every width. The kit wraps it when wide: his screenshots are
   landscape, and a strip hid half of them.
+- Under 520px the bars' axis keeps its first and last tick alone: at 320 the middle ones ran into each other,
+  and each row carries its own figure.
+- The specimen's line chart has a legend over it; the kit names each line at its end when the ends sit apart,
+  so the eye need not cross the chart and back (a legend still when they do not).
 - The look centres a short cell beside a tall one. The kit starts every cell on the row's first line when a
   row runs past one line: his tables hold running text.
