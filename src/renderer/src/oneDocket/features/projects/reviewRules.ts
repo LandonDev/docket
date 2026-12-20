@@ -96,13 +96,26 @@ export const renameEdit = (projectId: string, name: string): ProjectEdit => ({ o
 export const mergeEdit = (projectId: string, into: string): ProjectEdit => ({ op: "merge", projectId, into });
 
 /**
- * The first ticked member leads the new project; the rest go with it. A first member that came from a merge
- * (`undo`) goes alone and with no name: the host restores the whole project it came from.
+ * The edit Move out sends. One ticked member that came from a merge (`undo`) goes alone and with no name: the host
+ * restores the whole project it came from. Otherwise the first plain member leads the new project and every other
+ * ticked member goes with it, so nothing he ticked is dropped.
  */
 export function moveOutEdit(projectId: string, ticked: readonly Pick<ProjectMember, "kind" | "ref" | "undo">[], name: string): ProjectEdit {
-  const [first, ...rest] = ticked;
-  if (first?.undo) return { op: "moveOut", projectId, member: key(first) };
-  return { op: "moveOut", projectId, member: key(first!), ...(rest.length ? { with: rest.map(key) } : {}), name: name.trim() };
+  if (ticked.length === 1 && ticked[0]!.undo) return { op: "moveOut", projectId, member: key(ticked[0]!) };
+  const lead = ticked.find(member => !member.undo) ?? ticked[0]!;
+  const rest = ticked.filter(member => member !== lead);
+  return { op: "moveOut", projectId, member: key(lead), ...(rest.length ? { with: rest.map(key) } : {}), name: name.trim() };
+}
+
+/**
+ * What Move out lets him tick now, as the ids it holds. A restore is a choice of its own: a ticked member with
+ * `undo` holds every other box, and a ticked plain member holds the members with `undo`.
+ */
+export function heldMembers(members: readonly Pick<ProjectMember, "kind" | "ref" | "undo">[], ticked: readonly string[]): Set<string> {
+  const on = members.filter(member => ticked.includes(memberId(member)));
+  const restoring = on.find(member => member.undo);
+  if (restoring) return new Set(members.filter(member => member !== restoring).map(memberId));
+  return new Set(on.length ? members.filter(member => member.undo).map(memberId) : []);
 }
 
 /** No repo carries no branch; an empty branch is the repo's current one. */
@@ -112,6 +125,12 @@ export function homeEdit(projectId: string, homeLinkId: string | null, branch: s
 
 export const archiveEdit = (project: Pick<WorkspaceProject, "id" | "state">): ProjectEdit =>
   ({ op: "archive", projectId: project.id, archived: project.state !== "archived" });
+
+/** Undo's words for the last edit he staged: "Undo rename", "Undo restore". */
+export function undoWords(edit: ProjectEdit): string {
+  if (edit.op === "archive") return edit.archived ? "Undo archive" : "Undo restore";
+  return { rename: "Undo rename", merge: "Undo merge", moveOut: "Undo move out", setHome: "Undo home repo", rules: "Undo rules" }[edit.op];
+}
 
 /** A move out needs one member ticked and one left behind. */
 export const mayMoveOut = (ticked: number, members: number): boolean => ticked > 0 && ticked < members;

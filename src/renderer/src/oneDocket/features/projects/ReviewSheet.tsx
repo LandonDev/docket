@@ -13,11 +13,11 @@ import { homeRepo } from "./filing";
 import { mergeTargets, ProjectDialog, type DialogKind, type OpenDialog } from "./ReviewDialogs";
 import {
   archiveEdit, EARLIER_SHOWN, earlierReason, memberId, originLine, repoLine, repoName, reviewed, SAMPLE_PROPOSAL,
-  stateWord, threadsWords,
+  stateWord, threadsWords, undoWords,
 } from "./reviewRules";
 
 // The Review projects sheet as drawn from one preview (its container, which owns his edits and the calls, is
-// ReviewProjects.tsx): the projects, what Apply makes in LifeOS, what was left out, and the footer.
+// ReviewProjects.tsx): the projects (each one Apply makes in LifeOS marked so), what was left out, and the footer.
 
 type Identity = Pick<WorkspaceIdentity, "groups" | "groupFor" | "wireHost">;
 export type Busy = "apply" | "preview" | null;
@@ -41,6 +41,8 @@ export type ReviewSheetProps = {
   mayApply: boolean;
   /** He has staged an edit: Undo shows. */
   dirty: boolean;
+  /** The last edit he staged, which Undo names ("Undo rename"). */
+  lastEdit?: ProjectEdit | null;
   /** Apply would change nothing: Done alone. */
   idle: boolean;
   busy: Busy;
@@ -108,7 +110,10 @@ export function ReviewSheet(props: ReviewSheetProps) {
             <ErrorLine error={error} />
           </div>
         ) : null}
-        {idle || !mayApply ? (
+        {!proposal && failed ? (
+          // Nothing was read, so there is nothing to apply or cancel.
+          <DialogFooter confirmLabel="Close" onConfirm={onRequestClose} />
+        ) : idle || !mayApply ? (
           <DialogFooter confirmLabel="Done" onConfirm={onRequestClose} busy={!!busy} />
         ) : (
           <DialogFooter
@@ -116,13 +121,13 @@ export function ReviewSheet(props: ReviewSheetProps) {
               <>
                 {dirty ? (
                   <Button variant="ghost" className="text-muted-foreground" disabled={!!busy} onClick={props.onUndo}>
-                    Undo
+                    {props.lastEdit ? undoWords(props.lastEdit) : "Undo"}
                   </Button>
                 ) : null}
                 {/* A preview LifeOS did not answer is partial: it shows, and never applies. */}
                 {proposal?.lifeosUnavailable ? (
                   <span data-lifeos-unavailable="" className="flex min-w-0 items-center gap-1">
-                    <span className="min-w-0 text-xs text-muted-foreground">LifeOS isn't answering. Review again to apply.</span>
+                    <span className="min-w-0 text-xs text-muted-foreground">LifeOS isn't answering.</span>
                     <Button variant="ghost" size="xs" disabled={!!busy} focusableWhenDisabled onClick={props.onCheckAgain}>
                       <BusyLabel busy={busy === "preview"} label="Retry" />
                     </Button>
@@ -152,10 +157,13 @@ type ListsProps = Omit<ReviewSheetProps, "proposal" | "identity"> & {
   onOpen: (dialog: OpenDialog) => void;
 };
 
-/** The sheet's three lists, from one preview: the projects, what Apply makes in LifeOS, and what was left out. */
+/** The sheet's two lists, from one preview: the projects, each one Apply makes in LifeOS marked, and what was left out. */
 function Lists({ proposal, identity, mayApply, busy, onOpen, onQuickEdit, onCheckAgain, onStop, now }: ListsProps) {
   const projects = reviewed(proposal);
-  if (!projects.length && !proposal.earlier.length) return <PageEmpty className="pt-0">No projects found</PageEmpty>;
+  if (!projects.length && !proposal.earlier.length && !proposal.toCreate.length) return <PageEmpty className="pt-0">No projects found</PageEmpty>;
+  const made = new Set(proposal.toCreate.map(each => each.projectId));
+  // A LifeOS project to make for no project on the list should not come; if one does, it still shows, plainly.
+  const strays = proposal.toCreate.filter(each => !projects.some(project => project.id === each.projectId));
   const pick = (project: WorkspaceProject, id: string) => {
     if (id === "archive") onQuickEdit(archiveEdit(project));
     else if (id === "check") onCheckAgain();
@@ -164,8 +172,14 @@ function Lists({ proposal, identity, mayApply, busy, onOpen, onQuickEdit, onChec
   };
   return (
     <div className="flex flex-col gap-6">
-      {projects.length ? (
-        <ul aria-label="Projects" className="m-0 flex list-none flex-col p-0">
+      {projects.length || strays.length ? (
+        <section aria-label="Projects" className="flex flex-col">
+          {/* The count column's label, on the numbers' right edge: the menu's column stands here too. */}
+          <div aria-hidden className={HEADING}>
+            <span className="ms-auto">Threads</span>
+            {mayApply ? <span className="-me-1.5 w-7 shrink-0" /> : null}
+          </div>
+          <ul className="m-0 flex list-none flex-col p-0">
           {projects.map(project => {
             const rows = mayApply ? menuRows(project, mergeTargets(proposal, project).length > 0) : [];
             return (
@@ -174,6 +188,7 @@ function Lists({ proposal, identity, mayApply, busy, onOpen, onQuickEdit, onChec
                 project={project}
                 proposal={proposal}
                 identity={identity}
+                made={made.has(project.id)}
                 // Every row keeps the menu's column while the sheet edits, so the counts share one edge.
                 menu={
                   !mayApply ? null : (
@@ -198,17 +213,13 @@ function Lists({ proposal, identity, mayApply, busy, onOpen, onQuickEdit, onChec
               />
             );
           })}
-        </ul>
-      ) : null}
-      {proposal.toCreate.length ? (
-        <section aria-label="New in LifeOS on Apply" className="flex flex-col">
-          <h3 className={HEADING}>New in LifeOS on Apply</h3>
-          <ul className="m-0 flex list-none flex-col p-0">
-            {proposal.toCreate.map(made => (
-              <li key={made.projectId} className="border-t border-border py-2 text-[13px] leading-5 break-words first:border-t-0">
-                {made.name}
-              </li>
-            ))}
+          {strays.map(stray => (
+            <li key={stray.projectId} data-project={stray.projectId} className={ROW}>
+              <span className="min-w-0 flex-1 text-[13px] leading-5 break-words">{stray.name}</span>
+              <span className="shrink-0 text-xs leading-5 text-muted-foreground">New in LifeOS</span>
+              {mayApply ? <span className="-me-1.5 w-7 shrink-0" /> : null}
+            </li>
+          ))}
           </ul>
         </section>
       ) : null}
@@ -234,18 +245,20 @@ function menuRows(project: WorkspaceProject, canMerge: boolean): MenuRow[] {
 
 /**
  * One project: its home repo's image and its name, its repo and branch under the name, then where it came from
- * when that says something new. The thread count has a column of its own at the row's end, a state word under it
- * for a project that is not simply active.
+ * when that says something new. The thread count has a column of its own at the row's end, under the list's
+ * Threads label, and under the count what the row will become: its state, or New in LifeOS.
  */
-function ProjectRow({ project, proposal, identity, menu }: {
+function ProjectRow({ project, proposal, identity, made, menu }: {
   project: WorkspaceProject;
   proposal: ProjectProposal;
   identity: Identity | undefined;
+  /** Apply makes its LifeOS project. */
+  made: boolean;
   menu: ReactNode;
 }) {
   const group = identity ? homeRepo(identity, proposal, project.homeLinkId) : undefined;
   const origin = originLine(project, repoName(proposal.repos, project.homeLinkId));
-  const state = stateWord(project);
+  const state = stateWord(project) ?? (made ? "New in LifeOS" : null);
   return (
     <li data-project={project.id} className={ROW}>
       <span className="flex min-w-0 flex-1 gap-2">
@@ -258,7 +271,10 @@ function ProjectRow({ project, proposal, identity, menu }: {
         </span>
       </span>
       <span className="flex shrink-0 flex-col items-end">
-        <span className="text-xs leading-5 text-muted-foreground tabular-nums">{threadsWords(project.threads)}</span>
+        <span className="text-xs leading-5 text-muted-foreground tabular-nums">
+          {project.threads}
+          <span className="sr-only">{threadsWords(project.threads).replace(/^\d+/, "")}</span>
+        </span>
         {state ? <span className="text-xs leading-4 text-muted-foreground">{state}</span> : null}
       </span>
       {menu}
