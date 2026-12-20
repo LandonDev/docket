@@ -111,7 +111,7 @@ On the Mac, touched tests only: `features/modelTests` (four files, 25 tests), `P
 ## Choices
 
 Look A without its time and cost before Reveal. One page, four views, no Runbook tab until slice 5. Ranks with
-ties, Unusable and one reason; Reveal waits for a whole judgement. Current models only, at high. A repo start is
+ties, Unusable and one reason; Reveal waits for a whole judgement. The models his rules allow, at high. A repo start is
 the box's checkout at one of its last 20 commits. "Allow network" is drawn off until the host allows it. Round one: a failed save
 goes back to the host's last answer (never a half-kept press); a one-test run shows no counts by model at all,
 blind or not; Remove keeps a test's runs and judgements, as the host does.
