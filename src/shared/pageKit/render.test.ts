@@ -390,7 +390,7 @@ describe('the rest of the parts', () => {
 
   it('a fifth series folds into Other, so colour stays four hues in a fixed order', () => {
     const parts = readParts([{ chart: { kind: 'line', x: ['a', 'b'], series: { A: [1, 1], B: [1, 1], C: [1, 1], D: [1, 2], E: [3, null] } } }])
-    const chart = parts[0] as Extract<(typeof parts)[number], { kind: 'line' }>
+    const chart = parts[0] as Extract<(typeof parts)[number], { kind: 'line' | 'columns' }>
     expect(chart.series.map((s) => [s.name, s.values])).toEqual([['A', [1, 1]], ['B', [1, 1]], ['C', [1, 1]], ['Other', [4, 2]]])
   })
 })

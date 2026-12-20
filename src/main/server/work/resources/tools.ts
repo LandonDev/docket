@@ -41,7 +41,7 @@ export async function resourceTool(store: Store, watch: FolderWatch, inputs: Too
   if (call.tool === 'resource_file') {
     const a = call.args
     if (!!a.path === !!a.paths) throw new Error('Pass path or paths.')
-    const files = []
+    const files: Awaited<ReturnType<typeof source>>[] = []
     for (const name of a.paths ?? [a.path!]) files.push(await source(store, inputs, s, h, name))
     const first = files[0]
     const ext = extname(first.path).toLowerCase()
