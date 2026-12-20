@@ -2,7 +2,7 @@ import { maskGuestAddresses } from '@shared/work/guestChip'
 import { harnessDeniedOf, unloadedRefusal } from './narrowing'
 import { writtenByOwner, type SessionMeta, type UserTextBy } from '@shared/events'
 import { accessCeiling, type Capability } from '@shared/capabilities'
-import { sessionScopeOf, WORK_HOME } from '@shared/work'
+import { projectThread, sessionScopeOf, WORK_HOME } from '@shared/work'
 import { OWNER_PREFIX } from '../remote/crossHostThreads'
 import type { CtxPart } from './ctx'
 import { WORK_MODULES, type WorkCtx } from './modules'
@@ -253,7 +253,8 @@ export const threadsPart: CtxPart<'threads'> = (ctx, deps) => {
             ...(o.by?.kind === 'remote' ? { ceiling: accessCeiling(o.by.caps as Capability[]) } : {})
           }
         )
-        if (sessionScopeOf(thread) !== 'work') throw new Error(`thread ${thread.id} was not made a Work thread`)
+        if (sessionScopeOf(thread) !== 'work' && !(projectThread(thread) && thread.linkFrom?.workspaceId === o.workspaceId))
+          throw new Error(`thread ${thread.id} was not made a Work thread`)
         return thread.id
       },
       async resume(sessionId, notice) {

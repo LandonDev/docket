@@ -1,6 +1,8 @@
+import { ensureCatalog } from './catalog'
+import { workspaceProjectRequest } from './host'
 import { z } from 'zod'
 import type { ProjectLinked } from '@shared/contract-work-projects'
-import { CanvasSourceSchema, handled, NOT_HANDLED, workText, workspaceKindOf, type CanvasSource, type WorkToolResult } from '@shared/work'
+import { CanvasSourceSchema, handled, workText, workspaceKindOf, type CanvasSource, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
 import type { WorkCtx, WorkModule, WorkTool } from '../modules'
 import { LINK_METHOD, linkToProject } from './link'
@@ -78,9 +80,9 @@ const PREAMBLE = [
 
 export const projects: WorkModule = {
   id: 'projects',
-  ensure() {},
+  ensure: ensureCatalog,
   async handle(req, ctx, by) {
-    if (req.method !== LINK_METHOD) return NOT_HANDLED
+    if (req.method !== LINK_METHOD) return workspaceProjectRequest(req, ctx, by)
     // A screen's method: a thread links through `project_link_item`, where its own pane and sector are the fence.
     if (by.kind === 'model') throw new Error('A thread links to a project with project_link_item.')
     const { workspaceId, lifeosProjectId, source, title } = req.params

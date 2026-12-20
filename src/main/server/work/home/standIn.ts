@@ -1,3 +1,7 @@
+import { PROJECT_RULE_WAIT_MS } from '../../projectPreamble'
+import { projectRules } from '../projects/proposal'
+import { inventory, listOf } from '../projects/catalog'
+import { projectOfRow, type ProjectList } from '@shared/work/workspaceProjects'
 import { foldCopy, localOwner, previous } from './fold'
 import { activeRules } from '../rules/store'
 import { outboxHostOf } from '../outbox/ctx'
@@ -9,7 +13,7 @@ import { LOCAL_PRINCIPAL, type Principal } from '@shared/capabilities'
 import { StandInRequest, type Fold, type Home, type Job } from '@shared/contract-work-home'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import { codeSideIs, type LinkSide } from '../links/rule'
-import type { WorkspaceMeta } from '@shared/domain'
+import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import { builtInSector, type WorkspaceWorkSettings } from '@shared/work'
 import type { WorkDeps } from '../ctx'
 import { bindingMatches, ownerTag, saveBinding } from '../lifeos/bindings'
@@ -20,7 +24,7 @@ import { WORK_OFF, workFoldersRoot } from '../scope'
 import type { WorkHomes } from './index'
 import { sameJob } from './rule'
 
-type Answer = { servers?: import('../outbox/workspaceServers').ServerAccess[]; claim: Home; settings?: WorkspaceWorkSettings; links?: WorkspaceLink[]; rules?: string[] }
+type Answer = { servers?: import('../outbox/workspaceServers').ServerAccess[]; claim: Home; settings?: WorkspaceWorkSettings; links?: WorkspaceLink[]; rules?: string[]; projects?: ProjectList }
 const denied = 'Only your own computers can run this job.'
 const wrong = 'This job belongs to another LifeOS account or sector.'
 const unavailable = (name: string) => new Error(`Cannot reach this job on ${name}. Check that Work is on there and try again.`)
@@ -143,6 +147,14 @@ export class StandIns {
     return { sector, sectorOwner: ownerTag(account) }
   }
 
+  /** A built-in job can still create its local half while LifeOS is offline. */
+  async checkProjectHome(row: WorkspaceMeta, job: Job): Promise<void> {
+    const claim = await this.locationOnBox(job)
+    const current = this.row(job.sector)
+    if (!claim || claim.home !== this.ctx.host || !current || current.id !== row.id || current.home || foldedHere(this.ctx.db, row.id))
+      throw new Error('Open this workspace on its home computer.')
+  }
+
   async checkStart(row: WorkspaceMeta): Promise<void> {
     const job = this.checkLocal(row)
     if (this.route.box || this.route.link?.()?.connected) await this.locate(job)
@@ -161,6 +173,12 @@ export class StandIns {
     if (!this.ctx.enabled() || !this.route.ownHost?.() || !row || row.home || read === 'claim' || read === 'locate') throw new Error(denied)
     if (!builtInSector(job.sector) && this.ctx.lifeos.sectorGrant?.(row.id, job.sector) !== job.sectorOwner) throw new Error(wrong)
     if (read === 'servers') return { servers: outboxHostOf(this.ctx)?.servers.access(row) ?? [] }
+    if (read === 'projects') {
+      const data = inventory(this.ctx.db, { ...job, workspaceId: row.id, host: this.ctx.host })
+      const projects = listOf(data)
+      for (const p of projects.projects) p.rules = projectRules(p.rules, data.workspaceRules)
+      return { projects }
+    }
     if (read === 'rules') return { rules: activeRules(this.ctx.db, row.id) }
     if (read === 'settings') return { settings: this.ctx.settings.workspace(row.id) }
     return { links: allLinks(this.ctx.db).filter(l => l.workHost === this.ctx.host && l.workWorkspaceId === row.id &&
@@ -187,11 +205,11 @@ export class StandIns {
     } catch { throw unavailable(claim.name) }
   }
 
-  private async ask(request: StandInRequest): Promise<Answer> {
+  private async ask(request: StandInRequest, timeoutMs = 14000): Promise<Answer> {
     if (this.route.box) return this.atBox(request)
     const link = this.route.link?.()
     if (!link?.connected) throw new Error('The box is offline. It must confirm this job first.')
-    const answer = await link.request<Answer>('work.standIn.ensure', request, { timeoutMs: 14000 }).catch(err => {
+    const answer = await link.request<Answer>('work.standIn.ensure', request, { timeoutMs }).catch(err => {
       if (/unknown method/i.test(String(err))) throw new Error('Update the box before running this job on another computer.')
       throw err
     })
@@ -201,17 +219,50 @@ export class StandIns {
     return answer
   }
 
-  async read(row: WorkspaceMeta, read: 'settings' | 'links' | 'rules' | 'servers'): Promise<Answer> {
+  async read(row: WorkspaceMeta, read: 'settings' | 'links' | 'rules' | 'servers' | 'projects', timeoutMs?: number): Promise<Answer> {
     const job = this.checkLocal(row)
     if (!row.home) throw new Error(wrong)
     try {
-      const answer = await this.ask({ job, read })
+      const answer = await this.ask({ job, read }, timeoutMs)
       const now = this.row(job.sector)
       if (answer.claim.home !== row.home || !now || now.id !== row.id || now.home !== row.home ||
         !sameJob(this.checkLocal(now), job) || !answer[read]) throw new Error(wrong)
       if (read !== 'rules') this.cleanup.touch(now)
       return answer
     } catch { throw unavailable(jobName(this.ctx.db, row.home)) }
+  }
+
+  /** A local link names one candidate. Only the confirmed home can supply
+   * the rules, even when the code computer has no stand-in yet. */
+  async projectRulesFor(row: ProjectMeta, space: WorkspaceMeta, source: WorkspaceMeta | WorkspaceLink): Promise<string | undefined> {
+    let list: ProjectList
+    if ('workHost' in source) {
+      this.ready()
+      const { workSector: sector, sectorOwner } = source
+      if (!sector || source.workHost === this.ctx.host) return
+      const sameAccount = () => {
+        if (builtInSector(sector)) return true
+        const account = lifeosHostOf(this.ctx)?.directory.account()
+        return account && sectorOwner === ownerTag(account)
+      }
+      if (!sameAccount()) return
+      const job: Job = { sector, ...(builtInSector(sector) ? {} : { sectorOwner }) }
+      const answer = await this.ask({ job, read: 'projects' }, PROJECT_RULE_WAIT_MS)
+      this.ready()
+      if (!sameAccount() || answer.claim.home !== source.workHost ||
+          answer.projects?.host !== source.workHost || answer.projects.sector !== sector) return
+      list = answer.projects
+    } else {
+      const { projects } = await this.read(source, 'projects', PROJECT_RULE_WAIT_MS)
+      if (!projects || projects.host !== source.home || projects.sector !== source.sector) return
+      list = projects
+    }
+    const work = space.kind === 'work'
+    const group = projectOfRow(list, this.ctx.host, row, work ? 'work' : 'code')
+    if (!group) return
+    if (!work && !group.members.some(m => m.kind === 'code' && m.ref === row.linkId &&
+        m.homeLinkId === space.linkId && list.repos.some(r => r.homeLinkId === m.homeLinkId))) return
+    return projectRules(group.rules, [space.preamble ?? '', row.preamble ?? ''])
   }
 
   /** A private checkout needs the live home even on a computer with its own job row. */

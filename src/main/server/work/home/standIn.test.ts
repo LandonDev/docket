@@ -1,3 +1,4 @@
+import { projects } from '../projects'
 import { claimLanding, dropLanding, MoveExport, MoveImports, setMovingTo, tombstone, type MoveHost } from '../../sessionMove'
 import { prepareBranch } from '../../sessionMoveBranch'
 import { snapshot } from '../../remote/wipRefs'
@@ -9,7 +10,7 @@ import { HeldStore } from '../outbox/store'
 import { execFileSync } from 'node:child_process'
 import { loadClaudeSdk } from '../../claudeSdk'
 import { appToolsMcp, withWorkTools, setAppWork, setAppToolsRegistry, workBridgeRefusal, workScopeEnv } from '../../apptools'
-import { addLink, dropLink } from '../links/store'
+import { addLink, dropLink, replaceCopies } from '../links/store'
 import { PROJECT_MATERIAL_RULE } from '../preamble'
 import { SessionMetaSchema } from '@shared/wireSchemas'
 import { AddonStore } from '../../addonStore'
@@ -77,7 +78,7 @@ function host(environmentId: string, route: HomeRoute) {
   const registry = new SessionRegistry(store)
   const addons = new AddonStore(db)
   const deps: WorkDeps = { db, store, addons, registry, environmentId, dataDir: root, homeRoute: route, log: () => {} }
-  const work = mountStandInCalls(startWork(deps, [links, outbox, rules, {
+  const work = mountStandInCalls(startWork(deps, [links, outbox, rules, projects, {
     id: 'files', ensure() {}, tools: () => ['files_list', 'office_open'].map(name => ({
       name, description: 'Check local access', input: z.object({}), readOnly: true,
       async run(_, ctx) {
@@ -1229,4 +1230,162 @@ it('checks a matching server and its home rule anew on each stand-in call', asyn
   await expect(client.check(jobHere, server, 'read')).rejects.toThrow()
   expect(client.visible(jobHere, server)).toBe(false)
   expect(() => client.change(jobHere.id, server.id, true, local)).toThrow()
+})
+
+it('reads the project list from the home and keeps both writes and copies off the stand-in', async () => {
+  const row = await peer.service.ensure(job, 'box')
+  const workspaceId = box.store.listWorkspaces()[0].id
+  const params = { workspaceId, name: 'Autumn', requestId: 'f9942378-c8da-4074-86af-2d4e33f5d123' }
+  await box.work.handle({ id: 'a', method: 'work.projects.create', params }, LOCAL_PRINCIPAL)
+  const read = () => peer.work.handle({ id: 'b', method: 'work.projects.list', params: { workspaceId: row.id } }, LOCAL_PRINCIPAL)
+  expect(await read()).toMatchObject({ result: { host: 'box', projects: [{ name: 'Autumn' }] } })
+  await expect(peer.work.handle({ id: 'c', method: 'work.projects.create', params: { ...params, workspaceId: row.id } }, LOCAL_PRINCIPAL)).rejects.toThrow('home')
+  expect(peer.db.prepare('SELECT * FROM workspace_projects').all()).toEqual([])
+  kind = 'managed'
+  await expect(read()).rejects.toThrow()
+})
+
+it('creates a real worktree offline, then files Work in that row through the checked job link', async () => {
+  vi.stubEnv('HOME', root)
+  try {
+    const owner = box.store.listWorkspaces()[0]!
+    const tree = join(root, 'garden')
+    mkdirSync(tree)
+    localGit(tree, 'init', '-q', '-b', 'main')
+    localGit(tree, 'commit', '--allow-empty', '-qm', 'first')
+    const linkId = 'wl_us6SyCKUcKhm'
+    const repo = await box.registry.createWorkspace(tree, 'Garden', { linkId })
+    const link = addLink(box.db, { workHost: 'box', workWorkspaceId: owner.id, workSector: job.sector,
+      workName: owner.name, codeHost: 'box', codeWorkspaceId: repo.id, codeName: 'Garden', codeLinkId: linkId })
+    const params = { workspaceId: owner.id, name: 'Autumn', requestId: 'f9942378-c8da-4074-86af-2d4e33f5d123',
+      repo: { mode: 'worktree' as const, branch: 'autumn', homeLinkId: linkId } }
+    box.work.ctx.lifeos.connected = () => false
+    const result = await box.work.handle({ id: 'a', method: 'work.projects.create', params }, LOCAL_PRINCIPAL)
+    expect(result).toMatchObject({ result: { projects: [{ name: 'Autumn', branch: 'autumn', pending: ['lifeos'] }] } })
+    const row = box.registry.listProjects().find(p => p.workspaceId === repo.id)!
+    expect(row.linkId).toMatch(/^pl_[\w-]{12}$/)
+    expect(localGit(row.cwd, 'branch', '--show-current')).toBe('autumn')
+    // Simulate a confirmed LifeOS write. The service tests cover the retry itself.
+    box.work.ctx.lifeos.connected = () => true
+    box.registry.fileCodeProject(row.id, 'lp')
+    box.db.exec("INSERT INTO workspace_project_members(project_id,kind,ref) SELECT id,'lifeos','lp' FROM workspace_projects")
+    const start = () => box.registry.create({ projectId: row.id, scope: 'work', threadType: 'chat' }, { eager: false })
+    const thread = await start()
+    expect(thread.linkFrom).toMatchObject({ workspaceId: owner.id, projectSector: job.sector, by: 'thread' })
+    expect(thread.projectId).toBe(row.id)
+    expect(thread.cwd).not.toBe(row.cwd)
+    dropLink(box.db, link)
+    await expect(start()).rejects.toThrow()
+  } finally { vi.unstubAllEnvs() }
+})
+
+it('opens a mirror on a stand-in with only the home’s project rules, once and inside the byte cap', async () => {
+  const row = await peer.service.ensure(job, 'box')
+  const owner = box.store.listWorkspaces()[0]!
+  const mirror = await peer.registry.createProject(row.id, 'Spring', 'local', { lifeosProjectId: 'spring' })
+  const rules = '🌿'.repeat(512)
+  const params = { workspaceId: owner.id, name: 'Spring', rules, requestId: 'fe139491-7aca-4346-80ee-46205c898f77' }
+  await box.work.handle({ id: 'a', method: 'work.projects.create', params }, LOCAL_PRINCIPAL)
+  box.db.exec("INSERT INTO workspace_project_members(project_id,kind,ref) SELECT id,'lifeos','spring' FROM workspace_projects")
+  const thread = await peer.registry.startWith({ threadType: 'chat', provider: 'codex', projectId: mirror.id }, 'Draft a reply.')
+  const prompt = sent.mock.calls[0]![0] as string
+  expect(prompt.split(rules)).toHaveLength(2)
+  expect(prompt.indexOf(rules)).toBeLessThan(prompt.indexOf('Draft a reply.'))
+  expect(peer.store.firstUserPreamble(thread.id)?.text).toContain(rules)
+  expect(peer.db.prepare('SELECT * FROM workspace_projects').all()).toEqual([])
+})
+
+it('reads rules on linked code and relayed Work starts and stops at unlink', async () => {
+  vi.stubEnv('HOME', root)
+  try {
+    const owner = box.store.listWorkspaces()[0]!
+    const linkId = 'wl_us6SyCKUcKhm'
+    const repo = async (h: typeof box, path: string) => {
+      const tree = join(root, path)
+      mkdirSync(tree)
+      localGit(tree, 'init', '-q', '-b', 'main')
+      localGit(tree, 'commit', '--allow-empty', '-qm', 'first')
+      return h.registry.createWorkspace(tree, 'Trees', { linkId })
+    }
+    const home = await repo(box, 'home-tree')
+    const copy = await repo(peer, 'peer-tree')
+    const link = addLink(box.db, { workHost: 'box', workWorkspaceId: owner.id, workSector: job.sector,
+      workName: owner.name, codeHost: 'box', codeWorkspaceId: home.id, codeName: 'Trees', codeLinkId: linkId })
+    replaceCopies(peer.db, 'peer', 'box', [link])
+    const rules = 'Preserve the old growth.'
+    const params = { workspaceId: owner.id, name: 'Autumn', rules, requestId: 'f9942378-c8da-4074-86af-2d4e33f5d123',
+      repo: { mode: 'local' as const, homeLinkId: linkId } }
+    await box.work.handle({ id: 'a', method: 'work.projects.create', params }, LOCAL_PRINCIPAL)
+    const original = box.registry.listProjects().find(p => p.workspaceId === home.id)!
+    const member = await peer.registry.createProject(copy.id, 'Local', 'local', { linkId: original.linkId! })
+    const input = { threadType: 'chat' as const, provider: 'codex' as const, projectId: member.id }
+    ask.mockClear()
+    await peer.registry.startWith(input, 'First.')
+    expect(ask.mock.calls).toEqual([['work.standIn.ensure', { job, read: 'projects' }, { timeoutMs: 400 }]])
+    expect(sent.mock.calls.at(-1)?.[0]).toContain(rules)
+    const relayed = await peer.registry.startWith({ ...input, scope: 'work', fromJob: { host: 'box', workspaceId: owner.id } }, 'Second.')
+    expect(relayed.linkFrom?.projectSector).toBe(job.sector)
+    expect(sent.mock.calls.at(-1)?.[0]).toContain(rules)
+    dropLink(box.db, link)
+    await peer.registry.startWith(input, 'Third.')
+    expect(sent.mock.calls.at(-1)?.[0]).not.toContain(rules)
+  } finally { vi.unstubAllEnvs() }
+})
+
+async function codeStart() {
+  const tree = join(root, 'peer-repo')
+  mkdirSync(tree)
+  localGit(tree, 'init', '-q', '-b', 'main')
+  localGit(tree, 'commit', '--allow-empty', '-qm', 'first')
+  const repo = await peer.registry.createWorkspace(tree, 'Site', { linkId: 'wl_us6SyCKUcKhm' })
+  const member = await peer.registry.createProject(repo.id, 'Local', 'local', { linkId: 'pl_us6SyCKUcKhm' })
+  const thread = await peer.registry.create({ provider: 'codex', threadType: 'chat', projectId: member.id }, { eager: false })
+  return { thread, repo }
+}
+
+it('stores the first send without a remote request or wait when the repo has no job link', async () => {
+  const { thread } = await codeStart()
+  const lookup = vi.fn(peer.registry.remoteProjectRules!)
+  peer.registry.remoteProjectRules = lookup
+  ask.mockClear()
+  await peer.registry.send(thread.id, 'Start here.')
+  expect(lookup).toHaveReturnedWith(undefined)
+  expect(ask).not.toHaveBeenCalled()
+  expect(peer.store.hasUserText(thread.id)).toBe(true)
+  expect(sent.mock.calls[0]?.[0]).toContain('Start here.')
+})
+
+it('silently sends after 400 ms when the single linked home never replies', async () => {
+  const { thread, repo } = await codeStart()
+  const link = addLink(box.db, { workHost: 'box', workWorkspaceId: box.store.listWorkspaces()[0]!.id,
+    workSector: job.sector, workName: 'Workshop', codeHost: 'peer', codeWorkspaceId: repo.id,
+    codeName: repo.name, codeLinkId: repo.linkId! })
+  replaceCopies(peer.db, 'peer', 'box', [link])
+  ask.mockClear()
+  ask.mockImplementationOnce(() => new Promise(() => {}))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const sending = peer.registry.send(thread.id, 'Go ahead.')
+    await vi.advanceTimersByTimeAsync(399)
+    expect(ask.mock.calls).toEqual([['work.standIn.ensure', { job, read: 'projects' }, { timeoutMs: 400 }]])
+    expect(peer.store.hasUserText(thread.id)).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    vi.useRealTimers()
+    await sending
+    expect(peer.store.hasUserText(thread.id)).toBe(true)
+    expect(peer.store.firstUserPreamble(thread.id)).toBeNull()
+    expect(sent.mock.calls[0]?.[0]).toContain('Go ahead.')
+    expect(sent.mock.calls[0]?.[0]).not.toMatch(/could not read|cannot reach|timed out/i)
+  } finally { vi.useRealTimers() }
+})
+
+it('does not guess which remote job owns an ordinary code start', async () => {
+  const { thread, repo } = await codeStart()
+  for (const host of ['box', 'other']) {
+    addLink(peer.db, { workHost: host, workWorkspaceId: 'job', workSector: job.sector, workName: 'Workshop',
+      codeHost: 'peer', codeWorkspaceId: repo.id, codeName: repo.name, codeLinkId: repo.linkId! })
+  }
+  ask.mockClear()
+  await peer.registry.send(thread.id, 'Start.')
+  expect(ask).not.toHaveBeenCalled()
 })

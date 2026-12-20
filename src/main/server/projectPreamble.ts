@@ -35,6 +35,9 @@ export {
 } from '@shared/preamble'
 export type { PreambleVars } from '@shared/preamble'
 
+/** Remote rules may delay storing a first message only this long. */
+export const PROJECT_RULE_WAIT_MS = 400
+
 export interface DecideInput {
   store: Pick<Store, 'getProject' | 'listWorkspaces' | 'getSession' | 'firstUserPreamble'>
   session: SessionMeta
@@ -42,6 +45,7 @@ export interface DecideInput {
   text: string
   /** the spawner said `preamble: false` */
   optOut?: boolean
+  workspaceProjectRules?: (row: import('@shared/domain').ProjectMeta) => string | undefined
   /** this machine's name; defaults to the OS hostname */
   host?: string
   /**
@@ -90,14 +94,19 @@ function projectPreamble(input: DecideInput): string | null {
     if (parent && (!opened || ownHeaded(opened.text))) return null
   }
   const workspace = store.listWorkspaces().find((w) => w.id === project.workspaceId) ?? null
+  const extra = project.preambleEnabled === false ? undefined : input.workspaceProjectRules?.(project)
   const template = effectivePreamble(project, workspace)
-  if (!template) return null
+  if (!template && !extra) return null
   const title = session.title.trim() || input.text.trim().split('\n')[0]
-  return substitutePreamble(template, {
+  const vars = {
     worktree: worktreeSlug(title),
     project: project.name,
     host: input.host ?? hostname()
-  })
+  }
+  const expanded = extra && substitutePreamble(extra, vars)
+  // Keep the saved text if expanding a placeholder would exceed the budget.
+  const rules = expanded && Buffer.byteLength(expanded) > 2048 ? extra : expanded
+  return [template && substitutePreamble(template, vars), rules].filter(Boolean).join('\n')
 }
 
 /** The house rules as first seeded: every thread ran typecheck, the tests

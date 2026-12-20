@@ -632,7 +632,10 @@ work/core.test.ts (`work.project.open`).
 
 ## Threads file into their projects
 
-A thread about a task of a LifeOS project files under that project's
+A [workspace project](work-projects.md#workspace-projects-on-the-job-home)
+made with a repo can already have a code row for its LifeOS ID. Work opens
+that row through the same job and repo checks as a project thread. It keeps
+any existing mirror. Otherwise a thread about a LifeOS task files under the project's
 mirror, made the first time (`openMirror`, the one `work.project.open`
 uses), wherever it starts, so it sits under the project in the column and
 on the project's page:
