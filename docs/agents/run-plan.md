@@ -98,18 +98,25 @@ thread not begun and lets the first round begin. A later round begins by its rul
 the batch lands), On your word (`press`). The host lets a round go by its rule (`roundsToRelease`). He may begin a
 round now (`runPlan.release`) or Hold it (`runPlan.hold`, `PlanRound.holdAt`): a held round waits past its rule until
 he releases it or takes the Hold off. On the card both sit in a menu on the round heading's start words, once the plan
-has started; a round on his word keeps its Start in the foot.
+has started; a round on his word has Start now there too, and no Hold. A round with nothing he approved in it offers
+no Start now: it would start nothing. After his first Start the master may not change how a round begins.
 
-**Nothing he has not seen strands what he has.** A thread he never approved, or one the master changed since he did,
-holds no round (`roundRule` counts only what is approved as it stands, or begun). A round that holds nothing he
-approved is passed through when a later round holds approved work, so an addition in a round of its own never stalls
-the rounds after it. One look lets go every round its rule frees, one after another.
+**Nothing he has not seen strands what he has.** A thread he never approved holds no round (`holdsRound`). A round
+none of whose threads he ever approved is passed through when a later round holds approved work, so an addition in a
+round of its own never stalls the rounds after it. One look lets go every round its rule frees, one after another.
+**And the master frees nothing he holds.** A thread he approved keeps holding the round after it even once the master
+changed or dropped it, and its round is never passed through: only his Start on the changed thread, his own drop, or
+his Start now on the next round frees it. The wait line names such a round.
 
 **What waits, in one line** (`waitLineOf`, `PlanView.waitLine`): a start the host could not make; before his first
 Start, the plan; after it, the threads the master added or changed and a round that is ready and begins on his word.
 His own Hold is not said. The host shows it as the plan's one Needs you on the master (`Batches.planNeed`, not one of
 the master's five, not the master's to clear), and the card says the same words in its facts and on its folded line.
-An addition to a running round is listed under that round's counts until he presses.
+After his first Start, what waits for his press (an addition, or a thread the master changed with the value he
+approved beside it: "Changed: model was Fable 5.2 High") is listed one by one under its round's heading, under
+"Waits for your Start", out of the round's groups and counts. The foot's Start then names what it starts ("Start 1
+added thread") and sends exactly those rows (`{items}`). The plan's fallback model, when set, is in the foot
+("If a model is out"), so his Start approves a model he can see.
 
 **His ways beside a row** (his answer 8, `waysNotes`): a row still to start carries a note only where it differs from
 his ways: a model off his recipe's row for its role ("Your recipe: Fable 5.2 High 1M."), an effort below High
@@ -168,13 +175,16 @@ message's words and never from a thread: `runPlan.sendGo` is a send and a go in 
 
 The window's half is One Docket's: his own message to a master that opens with the words "just go" ("just go",
 "Just go.", "just go, builds on Opus"; not "don't just go") is sent through `runPlan.sendGo` in place of the plain send
-(oneDocket/features/justGo.tsx, a `SessionActions` wrap over One Docket's layout alone). A message with Also send to, a
-new pass, a pause or a compaction keeps its own road. Classic sends as before. A thread that writes "just go", a
+(oneDocket/features/justGo.tsx, a `SessionActions` wrap over One Docket's layout alone), with the rev of the plan his
+card shows (`shownPlan`, usePlan.ts). While his words would carry a go, Send is named "Send and start the plan"; it
+is busy until the host answers; a refusal puts his words back in the field with why, and a plan that moved reads again
+and sends nothing. A message with Also send to, a new pass, a pause or a compaction keeps its own road. Classic sends as before. A thread that writes "just go", a
 steer or a queued message from another thread, and `tc-local` start nothing (`runPlan.server.test.ts` "lets nothing
 but his own stamped message carry a go").
 
 **Strict words** (`goWords`, src/shared/runPlan.ts, read by the host and the window alike): a go rides only on a
-message whose first words are "just go" and that holds no one else's words: no quoted line (`>`, as the sister's
+message whose first words are "just go" as a sentence of their own (the whole message, "just go." or "just go!" before
+the next sentence, or "just go, …"; never "just go ahead", "just go over …") and that holds no one else's words: no quoted line (`>`, as the sister's
 "Tell the master" draft quotes her), no forwarded block. The host refuses `runPlan.sendGo` on any other text
 (`GO_WORDS_REFUSAL`), and nothing is sent. A draft a tool writes into his composer is marked (`noteWrittenDraft`,
 lib/composerDrafts.ts; whatever writes a draft calls it), and the send of that composer never carries a go, whatever
@@ -228,7 +238,8 @@ need. Nothing is retried in a loop: the master's fix, a drop, or his next press 
 
 ## A master with a plan starts nothing itself
 
-A master that keeps a run plan is refused its own `app_start_thread`, in every form (`planFirstRefusal`,
+**Off in this build** (`setPlanFirst`, apptools.ts): the master of round seven turns it on once the run plan is proven
+on his data. When on, a master that keeps a run plan is refused its own `app_start_thread`, in every form (`planFirstRefusal`,
 `PLAN_FIRST_REFUSAL` in apptools.ts): a new thread is an addition, `plan_threads {changes: [{op: "add"}]}`, and waits
 for his press. The host's own start passes (`appStartThread(…, {fromPlan: true})`, a flag no tool's schema has). A
 master with no run plan starts as before; slice P3 makes the plan every master's.

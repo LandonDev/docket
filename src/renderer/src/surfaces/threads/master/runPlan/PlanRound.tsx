@@ -129,7 +129,7 @@ export function RoundRows({ round, headed, folds, presses }: { round: RoundView;
             Waits for your Start
           </TableCell>
         </TableRow>,
-        ...round.waiting.map((row) => <ThreadLine key={row.id} row={row} aligned={aligned} />),
+        ...round.waiting.map((row) => <ThreadLine key={row.id} row={row} aligned={aligned && !round.started} />),
       ]
     : [];
   const lines: ReactNode[] = round.started
@@ -182,7 +182,7 @@ export function RoundList({ round, headed, folds, presses }: { round: RoundView;
       {round.waiting.length ? (
         <>
           <p data-plan-waiting-head className="px-4 pt-1 text-xs text-muted-foreground">Waits for your Start</p>
-          {round.waiting.map((row) => <ThreadItem key={row.id} row={row} aligned={aligned} />)}
+          {round.waiting.map((row) => <ThreadItem key={row.id} row={row} aligned={aligned && !round.started} />)}
         </>
       ) : null}
       {round.started
