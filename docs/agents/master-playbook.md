@@ -13,11 +13,15 @@ Start, the Outbox's press).
 `playbookCore(job)` (src/shared/playbook/core.ts) is the master's block: `MASTER_MECHANICS` and
 `masterMechanicsFor` (orchestration.ts) are the core and Away's report line, with `JOB_MASTER_NOTE` and
 `SUB_MASTER_MECHANICS` after it as before. It says, in this order: what a master is; real work goes to real
-threads (`app_start_thread`), `spawn_agent` is for its own errands; open with the plan (`plan_threads`, and where
-the plan waits for his Start, end the turn); let reports wake it, a question is not a go; what is its own (no code
-while a thread is live, archive never delete, its tools before his hands, the end steps through `batch_rules`); how
-to tell him (`post_status`, `needs_you`, times from reports); his word wins; and the list of chapters, each with
-the moment to open it.
+threads (`app_start_thread`), `spawn_agent` is for its own errands, and the supervision tools reach every batch
+thread by its id; open with the plan (`plan_threads` takes a title, type, minutes and what a thread waits for; the
+models, computers and reviews go to him in words until the run plan lands); let reports wake it, a question is not a
+go; what is its own (no code while a thread is live, archive never delete, its tools before his hands, the end steps
+through `batch_rules`, never the gate or release from here or by a thread); what he likes (the batch spread over all
+his computers, `move_thread` with the branch pushed first; threads run only the tests they touched, since each
+landing typechecks); how to tell him (`post_status`, `needs_you`, times from reports); his word wins; and the list of
+chapters, each with the moment to open it. "What he likes" is said as his liking, not as a rule: nothing here stops
+a thread.
 
 - **Where it rides.** Claude reads it in the system prompt, now **before** the subagent block (`mechanicsFor`), so
   "real threads" is read before `spawn_agent`. agy reads it in its system-prompt append, Codex and Muse once in
@@ -26,7 +30,7 @@ the moment to open it.
 - **The list comes from the table** (`chaptersFor`), so the core and the chapters cannot drift. A master whose batch
   came from a job (`fencedSession`) is listed the `work` chapter too.
 - **Budget.** `playbook.core` (src/shared/promptBudget.ts) holds the core and Away's line to the 3,293 bytes of the
-  block it replaced; it is 2,941.
+  block it replaced; it is 3,183 (3,250 with a job's chapter listed).
 
 ## The chapters
 
@@ -71,6 +75,11 @@ A `<batch-report>` names the chapter for its moment (batch.ts `pointer`, `withPo
 ends `(playbook: trouble)`, a thread whose host dropped `(playbook: computers)`, the done report
 `(playbook: ending)`. Other done reports carry none.
 
+**A gap, accepted.** `batch_rules`' words ("A master's playbook('ending') has the full account") and these pointers
+are also read where no `playbook` tool is listed: on the bridge, a chat that may pin itself, and a Codex or Muse master
+started before this change, until its harness starts again. Both are rare and short-lived; listing the tool to every
+chat that may pin would cost every such chat's request.
+
 ## Measured
 
 `bun scripts/measure-first-request.ts --master --reasoning high --tree <dir>` pins each thread as a master at its
@@ -83,12 +92,22 @@ Real Fable 5.2 High 1M masters on isolated instances, three on today's tree and 
 their started threads held in the queue (handoff: `.temp-code/reports/r7-playbook-core-handoff.md`). Every playbook
 master opened five or six chapters unprompted before its first plan. With a plan file in the ask both sides planned
 the same batch; with an open ask the playbook masters planned first and put a look round before each screen build
-(3 of 3), where today's did neither (planned first 1 of 3, looks 0 of 3).
+(3 of 3), where today's did neither (planned first 1 of 3, looks 0 of 3). The open ask is the evidence; the plan-file
+ask is only a check that nothing broke, since both sides read the playbook plan, which holds the draft core and the
+chapter table. On the open ask the started threads exited at once on the isolated copy, on both sides, so only each
+master's first plan counts.
+
+## Open
+
+- His second most repeated order, high effort and 1M (208 lines), is only in the `models` chapter. No proof run went
+  below high; his page (slice 2) is where it would be said to every master as his own line.
+- A master's moments at a batch's end and when a computer drops were never reached in the proof (first turns only).
 
 ## Tests
 
 src/main/server/playbook.test.ts (the list equals the table; a job's chapter only for a job; the core and each
-chapter within budget; every tool a master is listed is named in `tools`; the answers; the rules a master must
+chapter within budget; every tool a master is listed on the bridge, and every tool Claude's two servers register, is
+named in `tools`; the answers; the rules a master must
 hear, real threads before `spawn_agent`); promptBudget.test.ts (`claude.appTools.master`, `firstMessage.codex.master`,
 `playbook.core`, `playbook.chapter`); app-bridge.test.ts (the bridge's copy); orchestration.test.ts (the block
 first on Claude); batch.test.ts (the pointers).

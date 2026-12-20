@@ -1822,19 +1822,19 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
       ),
       tool(
         'send_to_agent',
-        'Send a follow-up message to a subagent you spawned.',
+        'Send a follow-up message to a subagent you spawned or a thread of your batch.',
         { agentId: z.string(), message: z.string() },
         async (args) => text(await orchSendToAgent(parent, args.agentId, args.message))
       ),
       tool(
         'check_agent',
-        'Non-blocking look at what a subagent is doing right now: status, recent tool activity, latest streamed text, anything it is stuck on, token usage. Use it to supervise long-running agents without waiting.',
+        'Non-blocking look at what a subagent or batch thread is doing right now: status, recent tool activity, latest streamed text, anything it is stuck on, token usage. Use it to supervise long-running agents without waiting.',
         { agentId: z.string() },
         async (args) => text(await orchCheckAgent(parent, args.agentId))
       ),
       tool(
         'wait_for_agent',
-        'Block until a subagent (or the first of several) finishes its current turn, then return its latest reply and status. The wait also returns when the person sends a message into your turn (status steered: act on it, then wait again), when your turn is stopped (aborted), when a child\'s turn ends behind background work it keeps watching (status watching, with waitingOn: its reply is complete), and when a child\'s harness dies (status stopped). Timeouts are normal for long tasks — check_agent, then wait again.',
+        'Block until a subagent or batch thread (or the first of several) finishes its current turn, then return its latest reply and status. The wait also returns when the person sends a message into your turn (status steered: act on it, then wait again), when your turn is stopped (aborted), when a child\'s turn ends behind background work it keeps watching (status watching, with waitingOn: its reply is complete), and when a child\'s harness dies (status stopped). Timeouts are normal for long tasks — check_agent, then wait again.',
         {
           agentId: z.string().optional().describe('One agent to wait for'),
           agentIds: z
@@ -1857,7 +1857,7 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
       // Found by search: one thread in 500 answered a child's question, one in 100 listed its hosts (docs/agents/prompt-overhead.md).
       deferredTool(tool(
         'answer_agent',
-        'Answer a subagent\'s pending structured question (the "pending" payload from wait_for_agent/check_agent). answers[i] = chosen option labels (or freeform text) for questions[i]. A local agent\'s permission approvals belong to the user; an agent on another host (a `<host>:<id>` agent id) takes `allow` for its approval, since that thread runs under this one\'s grant there.',
+        'Answer a subagent\'s or batch thread\'s pending structured question (the "pending" payload from wait_for_agent/check_agent). answers[i] = chosen option labels (or freeform text) for questions[i]. A local agent\'s permission approvals belong to the user; an agent on another host (a `<host>:<id>` agent id) takes `allow` for its approval, since that thread runs under this one\'s grant there.',
         {
           agentId: z.string(),
           requestId: z.string().describe('pending.requestId from wait_for_agent/check_agent'),
@@ -1868,11 +1868,11 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
       )),
       tool(
         'interrupt_agent',
-        "Stop a subagent's current turn (it stays alive and can be redirected with send_to_agent). For runaway or off-track agents.",
+        "Stop a subagent's or batch thread's current turn (it stays alive and can be redirected with send_to_agent). For runaway or off-track agents.",
         { agentId: z.string() },
         async (args) => text(await orchInterruptAgent(parent, args.agentId))
       ),
-      tool('list_agents', 'List the subagents of this session with their status (those on other hosts carry host and a `<host>:<id>` agent id).', {}, async () =>
+      tool('list_agents', 'List the subagents and batch threads of this session with their status (those on other hosts carry host and a `<host>:<id>` agent id).', {}, async () =>
         text(await orchListAgents(parent))
       ),
       deferredTool(tool('list_hosts', LIST_HOSTS_DESCRIPTION, {}, async () => text(orchListHosts()))),

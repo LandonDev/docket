@@ -398,7 +398,7 @@ export const TOOLS = [
   },
   {
     name: 'send_to_agent',
-    description: 'Send a follow-up message to a subagent you spawned.',
+    description: 'Send a follow-up message to a subagent you spawned or a batch thread.',
     inputSchema: {
       type: 'object',
       properties: { agentId: { type: 'string' }, message: { type: 'string' } },
@@ -408,7 +408,7 @@ export const TOOLS = [
   {
     name: 'check_agent',
     description:
-      'Non-blocking look at what a subagent is doing right now: status, recent tool activity, latest text, anything it is stuck on, token usage.',
+      'Non-blocking look at what a subagent or batch thread is doing right now: status, recent tool activity, latest text, anything it is stuck on, token usage.',
     inputSchema: {
       type: 'object',
       properties: { agentId: { type: 'string' } },
@@ -464,7 +464,7 @@ export const TOOLS = [
   },
   {
     name: 'list_agents',
-    description: 'List the subagents of this session with their status (those on other hosts carry host and a `<host>:<id>` agent id).',
+    description: 'List the subagents and batch threads of this session with their status (those on other hosts carry host and a `<host>:<id>` agent id).',
     inputSchema: { type: 'object', properties: {} }
   },
   {
@@ -1095,7 +1095,7 @@ export const BATCH_TOOLS = [
     // A copy of src/shared/gate.ts's BATCH_RULES_TOOL_DESCRIPTION and BATCH_RULES_PARAMS; app-bridge.test.ts keeps them equal.
     name: 'batch_rules',
     description:
-      "Read or set what the app does when every thread of your batch is done. Master only. With no field it answers the rules as they stand; with fields it sets those and keeps the rest. Set them when you open a batch and say them to the person in one line. `steps` is the whole list, in order: land, gate, release, publish, deploy, and `shell` steps of your own (`run` in `cwd`, default the project checkout; exit 0 passes). Default: land, gate, release. They run in order on the host's gate queue when the last thread is done; one that errored or stopped blocks the end, a red step stops the rest, and you are told; a new landing runs them again. playbook('ending') has the full account.",
+      "Read or set what the app does when every thread of your batch is done. Master only. With no field it answers the rules as they stand; with fields it sets those and keeps the rest. Set them when you open a batch and say them to the person in one line. `steps` is the whole list, in order: land, gate, release, publish, deploy, and `shell` steps of your own (`run` in `cwd`, default the project checkout; exit 0 passes). Default: land, gate, release. They run in order on the host's gate queue when the last thread is done; one that errored or stopped blocks the end, a red step stops the rest, and you are told; a new landing runs them again. A master's playbook('ending') has the full account.",
     inputSchema: {
       type: 'object',
       properties: {

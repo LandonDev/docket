@@ -12,7 +12,7 @@ A <batch-report>, and the next move:
 - a restart cut a step: the report says what runs it again.
 - a thread "has moved for" a long time: read it before you poke it; a long build is not a stall.
 
-A usage limit. The thread waits for its reset and starts again by itself. If the work is wanted now, start it again on the next model in his order (playbook: models).
+A usage limit. The thread waits for its reset and starts again by itself. If the work is wanted now, start it again on the next model in his order, or the same or a stronger one with room in list_limits, never an older one (playbook: models).
 
 The same error twice: change something (the brief, the model, the computer) before a third try.
 

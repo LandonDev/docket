@@ -85,6 +85,10 @@ mkdirSync(data, { recursive: true })
 const home = process.env.HOME ?? ''
 const hostVault = process.platform === 'darwin' ? join(home, 'Library', 'Application Support', 'aliax') : join(process.env.XDG_CONFIG_HOME ?? join(home, '.config'), 'aliax')
 const vault = join(OUT, 'aliax')
+// The copy holds his sign-ins: it goes on any way out, a throw before the run or a signal included.
+const dropVault = (): void => rmSync(vault, { recursive: true, force: true })
+process.on('exit', dropVault)
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => process.exit(130))
 if (existsSync(hostVault)) cpSync(hostVault, vault, { recursive: true })
 else mkdirSync(vault, { recursive: true })
 const env: Record<string, string> = {
@@ -232,8 +236,7 @@ try {
     }
   }
   await sh(['git', '-C', TREE, 'worktree', 'remove', '--force', project], { quiet: true }).catch(() => undefined)
-  // The copy holds his sign-ins: it does not outlive the run.
-  rmSync(vault, { recursive: true, force: true })
+  dropVault()
 }
 
 const versions = await Promise.all(
