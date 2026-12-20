@@ -794,7 +794,9 @@ export function insideCheckout(path: unknown, cwd: string): boolean {
   return full === root || full.startsWith(root.endsWith(sep) ? root : root + sep)
 }
 
-/** A Glob pattern stays inside the checkout: absolute only within it, and never climbing out with `..`. */
+/** A Glob pattern stays inside the checkout: absolute only within it, and never climbing out with `..`.
+ *  Grep's own `glob` and `type` filters are not checked here: ripgrep applies them under the search `path`, which
+ *  `insideCheckout` holds to the checkout, so they choose among its files and reach no other. */
 function patternInside(pattern: unknown, cwd: string): boolean {
   if (pattern === undefined || pattern === null) return true
   if (typeof pattern !== 'string') return false

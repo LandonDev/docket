@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { openDb, Store } from '../db'
 import { SessionRegistry } from '../sessions'
 import { createReviewStore, REVIEW_KEEP_MS } from './store'
+import { MATERIAL_TOO_BIG } from './material'
 
 type Act = 'report' | 'pass' | 'limit' | 'silent' | 'hang' | 'late' | 'nosignin' | 'crash'
 const flush = async (n = 8): Promise<void> => {
@@ -22,6 +23,11 @@ function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDep
   const store = createReviewStore(db)
   const metas = new Map<string, SessionMeta>()
   const listeners = new Set<(m: SessionMeta) => void>()
+  const removedListeners = new Set<(ids: string[]) => void>()
+  const remove = (id: string): void => {
+    metas.delete(id)
+    for (const l of removedListeners) l([id])
+  }
   const sent: { id: string; text: string }[] = []
   const reports: { sessionId: string; text: string }[] = []
   const interrupted: string[] = []
@@ -74,6 +80,10 @@ function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDep
       return () => listeners.delete(l)
     },
     getProject: () => null,
+    onRemoved(l: (ids: string[]) => void) {
+      removedListeners.add(l)
+      return () => removedListeners.delete(l)
+    },
     nextSteer: () => ({ promise: new Promise(() => {}), cancel: () => {} }),
     deliverAgentReport(sessionId: string, report: { text: string }) {
       reports.push({ sessionId, text: report.text })
@@ -111,7 +121,7 @@ function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDep
       t.fn()
     }
   }
-  return { engine, store, sent, reports, interrupted, created, thread, advance, metas, set }
+  return { engine, store, sent, reports, interrupted, created, thread, advance, metas, set, remove }
 }
 
 const OPUS = 'claude-opus-5-5'
@@ -310,6 +320,25 @@ describe('the reviews engine', () => {
     expect(review.rounds[0].seats.map((s) => [s.label, s.state, s.why])).toEqual([['Opus', 'scored', null], ['Astra', 'failed', 'stopped']])
     expect(review.rounds[0].verdict).toBe('not-yet')
     expect(review.state).toBe('fixing')
+  })
+
+  it('ends a seat whose session left the host (moved, deleted) as stopped, so the round never waits on it', async () => {
+    const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'hang' }, recipe: { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2) } })
+    const answer = r.engine.request(r.thread, {})
+    await flush()
+    r.remove(r.store.newestFor('T')!.rounds[0].seats[1].reviewerId!)
+    expect(await answer).toContain('NOT YET, round 1: Opus 9.')
+    expect(r.store.newestFor('T')!.rounds[0].seats[1]).toMatchObject({ state: 'failed', why: 'stopped', said: 'its session left this host' })
+  })
+
+  it('says plainly when a change is too large to hand to the reviewers, and no seat reads half of it', async () => {
+    const r = rig({ acts: { [OPUS]: 'pass' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] } })
+    ;(r.engine as unknown as { deps: ReviewsDeps }).deps.git.material = async () => {
+      throw new Error(MATERIAL_TOO_BIG)
+    }
+    const answer = await r.engine.request(r.thread, {})
+    expect(r.created).toHaveLength(0)
+    expect(answer).toContain(`Opus failed: ended without a report (${MATERIAL_TOO_BIG}).`)
   })
 
   it('stops a review: its reviewers stop and it is over', async () => {

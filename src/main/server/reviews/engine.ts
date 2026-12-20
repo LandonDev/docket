@@ -48,7 +48,8 @@ type Git = {
 
 export interface ReviewsDeps {
   store: ReviewStore
-  registry: Pick<SessionRegistry, 'create' | 'send' | 'get' | 'eventsRange' | 'interrupt' | 'onMeta' | 'getProject' | 'nextSteer' | 'deliverAgentReport'>
+  registry: Pick<SessionRegistry, 'create' | 'send' | 'get' | 'eventsRange' | 'interrupt' | 'onMeta' | 'getProject' | 'nextSteer' | 'deliverAgentReport'> &
+    Partial<Pick<SessionRegistry, 'onRemoved'>>
   git: Git
   /** The checks a seat must pass, for the thread reviewed (his rules are its workspace's). */
   canRun: CanRunDeps | ((thread: SessionMeta | undefined) => CanRunDeps)
@@ -391,9 +392,15 @@ export class Reviews {
       const modules = (await this.deps.git.worktreeOf(repo, bundle.branch)) ?? repo
       await this.deps.git.treeAt(repo, dir, bundle.head, modules)
       live.tree = { repo, trees, dir }
-      await this.deps.git.material?.(repo, dir, bundle)
     } catch (err) {
       for (const { seat } of able) this.endSeat(reviewId, seat, { state: 'failed', why: 'no-report', said: `no checkout of ${bundle.head.slice(0, 10)} could be made: ${err instanceof Error ? err.message : String(err)}` })
+      return this.closeRound(reviewId, n)
+    }
+    try {
+      await this.deps.git.material?.(repo, live.tree.dir, bundle)
+    } catch (err) {
+      // The change could not be handed over whole (over 64 MB, material.ts): no seat reads half of it.
+      for (const { seat } of able) this.endSeat(reviewId, seat, { state: 'failed', why: 'no-report', said: err instanceof Error ? err.message : String(err) })
       return this.closeRound(reviewId, n)
     }
     review = this.deps.store.get(reviewId)!
@@ -477,6 +484,10 @@ export class Reviews {
       ;(timer as { cancel(): void } | null)?.cancel()
       if (outcome === 'reported' || run.stopped || this.closed) break
       const meta = this.deps.registry.get(reviewerId)
+      if (outcome === 'gone' || !meta) {
+        this.endSeat(review.id, { ...seat, reviewerId }, { state: 'failed', why: 'stopped', said: 'its session left this host' })
+        break
+      }
       if (outcome === 'timeout') {
         void this.deps.registry.interrupt(reviewerId).catch(() => {})
         this.endSeat(review.id, { ...seat, reviewerId }, { state: 'failed', why: 'timed-out' })
@@ -519,7 +530,7 @@ export class Reviews {
   }
 
   /** The reviewer's turn is over (idle, error, paused, archived): it may have reported in it. */
-  private settled(reviewerId: string): Promise<'settled'> {
+  private settled(reviewerId: string): Promise<'settled' | 'gone'> {
     const quiet = (s: string | undefined): boolean => s !== 'running' && s !== 'queued' && s !== 'starting'
     return new Promise((resolve) => {
       let off: () => void = () => {}
@@ -533,9 +544,19 @@ export class Reviews {
           resolve('settled')
         }
       }
-      off = this.deps.registry.onMeta((m) => {
+      const offMeta = this.deps.registry.onMeta((m) => {
         if (m.id === reviewerId) look(this.deps.registry.get(reviewerId) ?? m)
       })
+      // Removed, deleted or moved away: no meta comes for it again, so the round must not wait on it.
+      const offRemoved = this.deps.registry.onRemoved?.((ids) => {
+        if (!ids.includes(reviewerId)) return
+        off()
+        resolve('gone')
+      })
+      off = () => {
+        offMeta()
+        offRemoved?.()
+      }
       look(this.deps.registry.get(reviewerId))
     })
   }

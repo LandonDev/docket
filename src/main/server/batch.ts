@@ -1,4 +1,5 @@
 import { needEnds, resolveSteps } from '@shared/needEnds'
+import { isReviewSeat } from './reviews/seats'
 import { canCheck, checkUntil, runNeedCheck, type NeedCheck, type CheckResult } from './needCheck'
 import type { ArchiveCheck, MemberRequest } from './masterArchive'
 import { randomUUID } from 'node:crypto'
@@ -61,7 +62,7 @@ import { MergeRefusal, ShuttingDown, atFirstWrite, branchOf, defaultBranchOf, la
 import type { Landed } from './mergeReview'
 import type { SessionBatchAction } from './sessionBatch'
 import type { SessionRegistry } from './sessions'
-import { batchGone, isMasterSession, isSubMaster } from './orchestration'
+import { batchGone, isMasterSession, isSubMaster, REVIEW_SEAT_REFUSAL } from './orchestration'
 
 /**
  * A master thread's batch (contract-batch.ts): the steps its children
@@ -1389,6 +1390,7 @@ export class Batches {
   async adoptTool(master: SessionMeta, args: { threadId: string }): Promise<string> {
     const refusal = this.refusal(master, ADOPT_THREAD_TOOL_NAME)
     if (refusal) return refusal
+    if (isReviewSeat(args.threadId)) return REVIEW_SEAT_REFUSAL
     if (sessionScopeOf(master) === 'work' && this.deps.registry.get(args.threadId)?.startedBy !== master.id)
       return 'refused: a Work master adopts only a thread it started; the person adds any other from the board'
     const result = await this.adoptAll(master.id, [args.threadId])
@@ -1510,6 +1512,7 @@ export class Batches {
     const refusal = this.refusal(master, ARCHIVE_THREADS_TOOL_NAME)
     if (refusal) return refusal
     const named = [...new Set(args.threadIds ?? [])]
+    if (named.some(isReviewSeat)) return REVIEW_SEAT_REFUSAL
     if (!args.which === !named.length) return 'refused: pass `which` (done or all) or `threadIds`, one of them'
     const members = this.members(master.id)
     const titleOf = (id: string): string => `"${members.find((m) => m.id === id || m.sessionId === id)?.title || id}"`
@@ -1557,6 +1560,7 @@ export class Batches {
   async moveTool(master: SessionMeta, args: { threadId: string; to: string }): Promise<string> {
     const refusal = this.refusal(master, MOVE_THREAD_TOOL_NAME)
     if (refusal) return refusal
+    if (isReviewSeat(args.threadId)) return REVIEW_SEAT_REFUSAL
     if (!this.deps.move) return 'refused: moving threads is not available here'
     const m = this.members(master.id).find((x) => x.id === args.threadId)
     if (!m) return `refused: ${args.threadId} (${this.notMember(args.threadId)})`
@@ -4852,6 +4856,7 @@ export class Batches {
   async restartElsewhereTool(master: SessionMeta, args: { threadId: string; environmentId?: string }): Promise<string> {
     const refused = this.refusal(master, RESTART_ELSEWHERE_TOOL_NAME)
     if (refused) return refused
+    if (isReviewSeat(args.threadId)) return REVIEW_SEAT_REFUSAL
     const engine = startAgainNow()
     if (!engine) return 'refused: starting threads again is not available here'
     const answer = await engine.restart(master, args.threadId.trim(), args.environmentId?.trim() || 'any')

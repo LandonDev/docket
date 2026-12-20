@@ -1,4 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { setSeatCheck } from './reviews/seats'
+import { REVIEW_SEAT_REFUSAL } from './orchestration'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
@@ -2895,6 +2897,22 @@ describe('Batches: adopt and archive', () => {
     expect(await b.adoptTool(w.sessions.get('loose')!, { threadId: 'a' })).toMatch(/^refused: adopt_thread is for a master thread/)
     w.sessions.set('fresh', meta('fresh', { title: 'Fresh one' }))
     expect(await b.adoptTool(w.sessions.get('m')!, { threadId: 'fresh' })).toBe('Adopted "Fresh one" (fresh) into your batch: its settles reach you from here, and it counts toward the batch\'s end.')
+  })
+
+  it('refuses a review seat to adopt, archive, move and restart elsewhere: only the host runs it', async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm' }), meta('rv-0123456789ab-1-0-1', { parentId: 'a' })] })
+    const b = w.make()
+    setSeatCheck((id) => id.startsWith('rv-'))
+    try {
+      const master = w.sessions.get('m')!
+      const seat = 'rv-0123456789ab-1-0-1'
+      expect(await b.adoptTool(master, { threadId: seat })).toBe(REVIEW_SEAT_REFUSAL)
+      expect(await b.archiveTool(master, { threadIds: ['a', seat] })).toBe(REVIEW_SEAT_REFUSAL)
+      expect(await b.moveTool(master, { threadId: seat, to: 'box' })).toBe(REVIEW_SEAT_REFUSAL)
+      expect(await b.restartElsewhereTool(master, { threadId: seat })).toBe(REVIEW_SEAT_REFUSAL)
+    } finally {
+      setSeatCheck(null)
+    }
   })
 
   it('archive done archives the done children through the fleet\'s batch and never removes a resource; all takes the queued ones out, then stops the live ones; the master stays (I R15-S2)', async () => {

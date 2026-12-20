@@ -12,12 +12,22 @@ import { promisify } from 'node:util'
 export const MATERIAL_DIR = '.docket-review'
 const run = promisify(execFile)
 const SHA = /^[0-9a-f]{7,64}$/
+/** The most of a change a review hands over. */
+export const MATERIAL_MAX_BYTES = 64 * 1024 * 1024
+export const MATERIAL_TOO_BIG = 'the change is over 64 MB, too large to hand to reviewers whole: split it into smaller branches, or review it by hand'
 
 /** `git diff --stat` and the whole diff of base..head, with no external diff, textconv, pager or colour. */
-export async function materialOf(repo: string, base: string, head: string): Promise<{ stat: string; diff: string }> {
+export async function materialOf(repo: string, base: string, head: string, run_: typeof run = run): Promise<{ stat: string; diff: string }> {
+  const run = run_
   if (!SHA.test(base) || !SHA.test(head)) throw new Error('a review reads two commits by their ids')
-  const git = async (...args: string[]): Promise<string> =>
-    (await run('git', ['-C', repo, '-c', 'core.pager=cat', '-c', 'diff.external=', ...args], { maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_PAGER: 'cat', GIT_EXTERNAL_DIFF: '' } })).stdout
+  const git = async (...args: string[]): Promise<string> => {
+    try {
+      return (await run('git', ['-C', repo, '-c', 'core.pager=cat', '-c', 'diff.external=', ...args], { maxBuffer: MATERIAL_MAX_BYTES, env: { ...process.env, GIT_PAGER: 'cat', GIT_EXTERNAL_DIFF: '' } })).stdout
+    } catch (err) {
+      if ((err as { code?: string }).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw new Error(MATERIAL_TOO_BIG)
+      throw err
+    }
+  }
   const [stat, diff] = await Promise.all([git('diff', '--no-color', '--no-ext-diff', '--no-textconv', '--stat=200', `${base}..${head}`), git('diff', '--no-color', '--no-ext-diff', '--no-textconv', `${base}..${head}`)])
   return { stat, diff }
 }
