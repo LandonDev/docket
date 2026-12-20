@@ -466,3 +466,13 @@ lib/threads/masterFacesPort.ts (`masterFacesPort`, `TO_THE_MASTER`), oneDocket/f
 `keepFace`), surfaces/threads/MasterView.tsx (`BoardFoot`), master/accountModel.ts (`logOf`, `gapAtRest`),
 master/AccountRows.tsx (`MasterSaid`), master/useTimeline.ts (`lacksLog`, `FILL_AGAIN_MS`), ChatOpts `hearer`,
 SplitShell `chatToggle={false}`.
+## One kind of thread
+
+- `work_settings.oneKind` (src/shared/work/scope.ts), set by `work.workspace.set` on the job's home, his press
+  alone (`mustPressOneKind`, work/oneKind.ts); One Docket's switch `OneKindSwitch.tsx`, map row `job.oneKind`
+  (`PROJECT_ONE_KIND`).
+- `session_one_kind` (db.ts `markOneKind`, `isOneKind`); sessions.ts `oneKindJob`, `registry.oneKindAt` (work/ctx.ts);
+  `ScopeFacts.oneKind`; `setOneKindSource`, `oneKindOf`.
+- scope.ts `scopeAtBirth` (a start of the kind into a linked repo is a project thread), `batchMayHold`, `fencedJobOf`.
+- drivers/claude.ts `withRepoInstructions`; work/oneKind.ts `repoInstructions`, `REPO_INSTRUCTION_FILES`,
+  `REPO_INSTRUCTION_MAX`; budget `oneKind.standing`.

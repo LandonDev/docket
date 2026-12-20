@@ -380,6 +380,9 @@ nothing of the job's: it puts code on the project branch, which the thread's own
 
 A Work master runs the code threads it starts across its link as a code master runs its batch.
 
+In a job he flipped to one kind of thread, a start from a thread of the kind is a project thread, and a master of the
+kind holds every fenced thread of its own job ([one-kind-of-thread.md](one-kind-of-thread.md)).
+
 - **Membership.** A thread a Work master starts across the link carries its id (`batchMembershipOf`), on this host
   and on another (`thread.start`'s `masterId`, which `startLinkedCode` stamps); so does a thread that one starts (a
   plan's build). `batchMayHold` (work/scope.ts) lets a Work master hold only the marked threads of its own job on

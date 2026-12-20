@@ -438,6 +438,12 @@ built-in, no CLAUDE.md, memory, skills or settings (`settingSources: []`), and a
 (`firstMessage.sisterNow`), all held by src/main/server/promptBudget.test.ts. On the wire, on his data: 11,352 tokens
 for her first request (scripts/proof-sister.ts; .temp-code/reports/r7-sister-handoff.md).
 
+## One kind of thread
+
+A project thread born the one kind (one-kind-of-thread.md) carries its repo's `CLAUDE.md` and `.claude/CLAUDE.md`, as
+a code thread in that repo does, under one short heading each; nothing else is added. `oneKind.standing` holds the
+headings (src/shared/promptBudget.ts, measured in src/main/server/promptBudget.test.ts).
+
 ## Workspace grant overhead
 
 `bun run script:measure-first-request --workspace-grants` runs offline.
