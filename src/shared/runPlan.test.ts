@@ -21,6 +21,7 @@ import {
   unmetAfter,
   viewOf,
   waitLineOf,
+  waysNotes,
   type PlanFacts,
   type PlanOp,
   type PlanThread,
@@ -562,5 +563,33 @@ describe('waitLineOf', () => {
     const p = start(plan([['r1', 'rest']], [['a', 'r1'], ['b', 'r1']]))
     const stuck = { ...p, threads: p.threads.map((t) => (t.id === 'a' ? { ...t, held: { why: 'no provider serves model "gone"', at: 6 } } : t)) }
     expect(waitLineOf(stuck, facts({}, stuck))).toEqual({ title: 'Look at the run plan: a thread could not start', detail: 'no provider serves model "gone"' })
+  })
+})
+
+describe('waysNotes', () => {
+  const bar = { opus: 9, sol: 0, rounds: 10 }
+  const rules = { mode: 'rules' as const, opus: 9, sol: 0, rounds: 10 }
+  const fable = { provider: 'claude' as const, model: 'claude-fable-5-2', reasoning: 'high' as const }
+  const opus = { provider: 'claude' as const, model: 'claude-opus-5-5', reasoning: 'high' as const }
+
+  it('says nothing for a row that runs his way', () => {
+    expect(waysNotes(fable, null, false, rules, bar)).toEqual([])
+    expect(waysNotes(fable, fable, true, rules, bar)).toEqual([])
+  })
+
+  it('names a model other than his recipe, an effort below High and a review under his bar', () => {
+    expect(waysNotes(opus, fable, true, rules, bar)).toEqual(['Your recipe: Fable 5.2 High. This row: Opus 5.5 High.'])
+    expect(waysNotes({ ...fable, reasoning: 'medium' }, null, false, rules, bar)).toEqual(['Below your lowest effort (High).'])
+    expect(waysNotes(fable, null, false, { mode: 'none' }, bar)).toEqual(['Your bar: Opus 9. This row: no review.'])
+    expect(waysNotes(fable, null, false, { mode: 'own', opus: 7 }, bar)).toEqual(['Your bar: Opus 9. This row: Opus 7.'])
+    // With no bar of his, no review is his way too.
+    expect(waysNotes(fable, null, false, { mode: 'none' }, null)).toEqual([])
+  })
+
+  it('reaches the view only for a row still to start', () => {
+    const p = plan([['r1', 'rest']], [['a', 'r1', { pick: opus }], ['b', 'r1', { pick: opus }]])
+    const begunPlan = ran(start(p), 'b')
+    const view = viewOf(begunPlan, facts({ 's-b': { at: 'running' } }, begunPlan), (t) => t.pick ?? fable, bar)
+    expect(view.threads.map((t) => t.notes)).toEqual([['Your recipe: Fable 5.2 High. This row: Opus 5.5 High.'], undefined])
   })
 })

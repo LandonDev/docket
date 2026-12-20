@@ -1,5 +1,5 @@
 import type { ThreadType } from './domain'
-import type { RolePick, RuleRole } from './standingRules'
+import { pickLabel, type RolePick, type RuleRole } from './standingRules'
 import type { BatchStepSpec } from './contract-batch'
 
 /**
@@ -768,6 +768,29 @@ export function release(plan: RunPlan, roundId: string, at: number, by: Who): Ru
   return { ...plan, rounds: plan.rounds.map((r) => (r.id === roundId ? { ...r, releasedAt: at, releasedBy: by } : r)) }
 }
 
+// ── His ways beside a row (his answer 8) ────────────────────────────────────────────────────────────────────────
+
+/** His lowest effort for every thread: "at least high for everything" (his answer 7). */
+const BELOW_FLOOR = new Set(['minimal', 'low', 'medium'])
+
+const barSaid = (r: Pick<PlanReview, 'opus' | 'sol'>): string =>
+  [r.opus ? `Opus ${r.opus}` : null, r.sol ? `Sol ${r.sol}` : null].filter(Boolean).join(', ') || 'no review'
+
+/**
+ * The notes beside a row, only where it differs from his ways: a model other than his recipe's row for its role, an
+ * effort below High, a review below his bar. A row that runs his way has none. Words only: Start never waits on one.
+ * `ways` is his recipe's row for the thread's role (null when none names one); `review` is the thread's as resolved.
+ */
+export function waysNotes(pick: RolePick | null, ways: RolePick | null, own: boolean, review: PlanReview, bar: ReviewBar | null): string[] {
+  const notes: string[] = []
+  if (own && pick && ways && pickLabel(pick) !== pickLabel(ways)) notes.push(`Your recipe: ${pickLabel(ways)}. This row: ${pickLabel(pick)}.`)
+  if (pick?.reasoning && BELOW_FLOOR.has(pick.reasoning)) notes.push('Below your lowest effort (High).')
+  const barOn = !!bar && bar.rounds > 0 && (bar.opus > 0 || bar.sol > 0)
+  if (barOn && (review.mode === 'none' || (review.mode === 'own' && !review.recipe && ((review.opus ?? 0) < bar!.opus || (review.sol ?? 0) < bar!.sol))))
+    notes.push(`Your bar: ${barSaid(bar!)}. This row: ${review.mode === 'none' ? 'no review' : barSaid(review)}.`)
+  return notes
+}
+
 // ── The view a window draws ─────────────────────────────────────────────────────────────────────────────────────
 
 export interface ThreadView {
@@ -783,6 +806,8 @@ export interface ThreadView {
   /** the newest session that ran it */
   sessionId?: string
   host?: string
+  /** where it differs from his ways, in words (`waysNotes`): beside the row, never a block on Start */
+  notes?: string[]
 }
 
 export interface RoundView {
@@ -815,7 +840,11 @@ export function viewOf(plan: RunPlan, facts: PlanFacts, pickOf: (thread: PlanThr
     const own = state === 'waiting' ? waitsOf(plan, t, facts) : undefined
     // Approved, its round let go and nothing to wait for, yet not due: only `atOnce` holds it.
     const waits = own && !own.round && !own.after ? { atOnce: true as const } : own
-    return { id: t.id, state, pick: lastRun(t)?.pick ?? pickOf(t), ownPick: !!t.pick, review: resolvedReview(t, bar), ...(waits ? { waits } : {}), ...(run ? { sessionId: run.sessionId, host: run.host } : {}) }
+    const pick = lastRun(t)?.pick ?? pickOf(t)
+    const review = resolvedReview(t, bar)
+    // His ways are noted only on what is still to start: a thread that ran is history.
+    const notes = begun(t) || t.dropped ? [] : waysNotes(pick, t.pick ? pickOf({ ...t, pick: undefined }) : null, !!t.pick, review, bar)
+    return { id: t.id, state, pick, ownPick: !!t.pick, review, ...(waits ? { waits } : {}), ...(run ? { sessionId: run.sessionId, host: run.host } : {}), ...(notes.length ? { notes } : {}) }
   })
   const waiting = (roundId: string): number => plan.threads.filter((t, at) => t.round === roundId && (threads[at].state === 'proposed' || threads[at].state === 'changed')).length
   const rounds = plan.rounds.map((r, at): RoundView => {

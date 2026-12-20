@@ -58,7 +58,8 @@ export class RunPlans {
         check: this.deps.check,
         readFile: this.deps.readFile,
         hash: (plan, t) => this.runner.facts(plan.masterId, plan).hash(t),
-        started: (id) => void this.runner.tick(id)
+        started: (id) => void this.runner.tick(id),
+        view: (plan) => this.runner.view(plan)
       },
       caller,
       args
