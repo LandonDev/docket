@@ -33,7 +33,8 @@ a row of their own.
   until Next test.
 - **Running.** Each run at work: its state line (`holdWords`: why it waits),
   then its tests with how many attempts are done, then its models with how
-  many of their tests are done and the room used. No row pairs a test with a
+  many of their tests are done (while the run is blind the host sends counts
+  alone: no failures, time or room per model). No row pairs a test with a
   model, so the run cannot tell him later which letter was whose. Stop.
 - **Judged.** The revealed tests in the same table; the pane lists the
   letters best first with each one's model (provider's mark and plain name),
@@ -46,7 +47,8 @@ a row of their own.
 
 New test… (`TaskDialog.tsx`): Title, Workspace (the synced key), Kind of
 work, Brief, Starts from (nothing, or the workspace's checkout on the box at
-one of its last twenty commits, with a command to run first), Models. Save
+one of its last twenty commits, with a command to run first), Allow network
+(off unless he ticks it; the host's `network`), Models. Save
 keeps the test; Start test keeps it and starts a run of it on the models.
 
 ## Blind

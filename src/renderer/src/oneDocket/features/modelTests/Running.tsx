@@ -144,7 +144,7 @@ function RunLists({ answer, tasks, where }: { answer: RunAnswer; tasks: readonly
 
 /** What a run looks like while it is read: its bones are drawn from this. */
 const SAMPLE: RunAnswer = {
-  run: { id: "s", title: "Run", taskIds: ["a", "b"], lineup: [], settings: { atOnce: 3, yields: true, share: 0.5, minutes: null }, state: "running", skipped: [], roomAtStart: {}, createdAt: 0, endedAt: null },
+  run: { id: "s", title: "Run", taskIds: ["a", "b"], lineup: [], settings: { atOnce: 3, yields: true, share: 0.5, minutes: null, ownModelHelpers: true, helpers: 2 }, state: "running", skipped: [], roomAtStart: {}, createdAt: 0, endedAt: null },
   tasks: [
     { taskId: "a", title: "A test", total: 3, done: 1, failed: 0, live: 1, waiting: 1 },
     { taskId: "b", title: "Another test", total: 3, done: 1, failed: 0, live: 0, waiting: 2 },
@@ -156,9 +156,10 @@ const SAMPLE: RunAnswer = {
     live: 1,
     waiting: 3,
     minutesLeft: null,
+    blind: true,
     seats: [
-      { seat: { provider: "claude", model: "claude-opus-5-5", reasoning: "high" }, total: 2, done: 1, failed: 0, live: 1, waiting: 0, workedMs: null, tokens: 0, roomUsed: null, roomAtThisRate: null },
-      { seat: { provider: "codex", model: "gpt-6.3-astra", reasoning: "high" }, total: 2, done: 1, failed: 0, live: 0, waiting: 1, workedMs: null, tokens: 0, roomUsed: null, roomAtThisRate: null },
+      { seat: { provider: "claude", model: "claude-opus-5-5", reasoning: "high" }, total: 2, done: 1, failed: 0, live: 1, waiting: 0, workedMs: null, tokens: null, roomUsed: null, roomAtThisRate: null },
+      { seat: { provider: "codex", model: "gpt-6.3-astra", reasoning: "high" }, total: 2, done: 1, failed: 0, live: 0, waiting: 1, workedMs: null, tokens: null, roomUsed: null, roomAtThisRate: null },
     ],
   },
   hold: null,

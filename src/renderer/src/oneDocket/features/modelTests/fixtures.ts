@@ -47,6 +47,8 @@ export const fixtureTasks = (): TestTask[] =>
     result: { reply: true, diff: false },
     addons: [],
     houseRules: true,
+    network: false,
+    setupKeys: [],
     createdAt: NOW - (i + 1) * DAY,
     updatedAt: NOW - i * 3_600_000,
   }));
@@ -100,7 +102,7 @@ export function fixtureHost(moment: Moment) {
     title: "Twelve tests, four models",
     taskIds: tasks.map((t) => t.id),
     lineup: SEATS,
-    settings: { atOnce: 3, yields: true, share: 0.5, minutes: null },
+    settings: { atOnce: 3, yields: true, share: 0.5, minutes: null, ownModelHelpers: true, helpers: 2 },
     state: moment === "running" ? "running" : "done",
     skipped: [],
     roomAtStart: {},
@@ -186,7 +188,8 @@ function progress(running: boolean): RunAnswer["progress"] {
     live: running ? 3 : 0,
     waiting: running ? 27 : 0,
     minutesLeft: running ? 95 : null,
-    seats: SEATS.map((seat, i) => ({ seat, total: 12, done: running ? [6, 4, 5, 2][i]! : 12, failed: 0, live: running ? (i < 3 ? 1 : 0) : 0, waiting: running ? [5, 7, 6, 10][i]! : 0, workedMs: null, tokens: 0, roomUsed: running ? [0.08, 0.04, 0.02, null][i]! : null, roomAtThisRate: null })),
+    blind: true,
+    seats: SEATS.map((seat, i) => ({ seat, total: 12, done: running ? [6, 4, 5, 2][i]! : 12, failed: 0, live: running ? (i < 3 ? 1 : 0) : 0, waiting: running ? [5, 7, 6, 10][i]! : 0, workedMs: null, tokens: null, roomUsed: null, roomAtThisRate: null })),
   };
 }
 
