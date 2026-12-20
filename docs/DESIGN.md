@@ -6838,7 +6838,8 @@ All accounts heads the pooled meters only below them. The lines are one
 button. Usage shows once on a screen. With no thread at work, keep the
 word Usage. Usage opens a popover. Away is the moon, its word and the still
 track. As the window narrows the least fact goes first, and whole: below
-1280px each model's name (its mark, tip and label still name it); below
+1280px each model's name (its mark, tip and label still name it), save a
+short word ("Fable", "Opus") where two shown models share a mark; below
 1100px Away's word and track; when the left runs short the master's title
 is cut, then the master goes, and Needs you and Working are never covered;
 below 760px each fact keeps its mark and number, each model its mark and

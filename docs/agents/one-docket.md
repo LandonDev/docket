@@ -455,7 +455,8 @@ foot is gone and usage shows once. The notice rows under the top bar keep
 limits and a computer out of reach: the line does not say them again.
 
 As the window narrows the least fact goes first, and whole: below 1280px
-each model's name; below 1100px Away's word and track; when the facts run
+each model's name, save a short word where two shown models share a mark
+(`shortNames`, doors/usageLines.ts); below 1100px Away's word and track; when the facts run
 short (a container query at 420px on `.one-status-facts`) the master's
 title is cut, then the master goes; below 760px every word, each fact
 keeping its mark and number, each model its mark and bar. Needs you and
