@@ -5020,7 +5020,8 @@ export class Batches {
     row.gateCall = 'started'
     this.save(row)
     // Runs on to its first wait (the queue's place is set by then); its end is a report.
-    void this.gateRun(master, row, gateSpec, releaseSpec, { cwd: project.cwd, branch: target }, args)
+    const { project: _named, ...gateArgs } = args
+    void this.gateRun(master, row, gateSpec, releaseSpec, { cwd: project.cwd, branch: target }, gateArgs)
     const release = releaseSpec && args.release !== false ? ', then the release' : ''
     return `Started: ${this.runWords(row, ['gate'])}${release}. You are told how it ends by a <batch-report>; end your turn now, do not wait or poll.`
   }
