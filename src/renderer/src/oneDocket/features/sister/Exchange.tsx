@@ -12,6 +12,7 @@ import { LinksOutContext } from "../../../surfaces/markdownContext";
 import { answerParts, leadOf } from "./answer";
 import { dayShown, isOpen, OPEN_NEWEST, toggled, type Day, type Folds } from "./living";
 import { sisterMarkdown } from "./markdown";
+import { MadeResources } from "./MadeResource";
 import { SisterPageBlock } from "./SisterPage";
 import { WorkHistory } from "./WorkHistory";
 
@@ -111,6 +112,7 @@ export function Answer({ exchange: e, told, onFold, onTell }: { exchange: Sister
           {e.error ?? "She could not answer."}
         </p>
       ) : null}
+      <MadeResources exchange={e} />
       {(e.state === "done" && blocks.length > 0) || (ended && onFold) ? (
         <div className="-mx-2 flex min-w-0 items-center justify-between gap-2">
           {e.state === "done" && blocks.length > 0 ? (

@@ -17,6 +17,7 @@ import { EmptyState } from "../../../surfaces/SurfaceSkeleton";
 import { sisterBusy, sisterCalls, sisterFailureWords, useSister } from "./client";
 import { daysOf, foldsOf, keepFolds, opening, pageNow, type Day, type Folds } from "./living";
 import { DaySection } from "./Exchange";
+import { SisterHost } from "./MadeResource";
 import { SisterOptions } from "./SisterOptions";
 import { isLive } from "./WorkHistory";
 import { endTell, tellMaster, tellWaiting } from "./tell";
@@ -78,7 +79,7 @@ export function SisterFace({ masterId, environmentId, onTold, onReturn }: Sister
         <EmptyState title="The sister could not load" line={sisterFailureWords(state.error, host)} action={{ label: "Try again", onClick: reload }} />
       </div>
     );
-  return <Loaded view={state.view} masterId={masterId} environmentId={environmentId} onTold={onTold} onReturn={onReturn} onEarlier={earlier} onStartedOver={reload} />;
+  return <SisterHost value={environmentId}><Loaded view={state.view} masterId={masterId} environmentId={environmentId} onTold={onTold} onReturn={onReturn} onEarlier={earlier} onStartedOver={reload} /></SisterHost>;
 }
 
 /** Her page's bones, from her page's own parts on sample words: two folded answers over one open one. */
