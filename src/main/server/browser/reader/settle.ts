@@ -42,6 +42,12 @@ const SETTLE_ATTR_FILTER = JSON.stringify([
   'src'
 ])
 const ISOLATED_WORLD_NAME = '__tc_reader'
+/**
+ * Upper cap on the post-load quiet window after `window.load` + zero in-flight requests (ms).
+ * Honours the caller's full `quietMs` (150 ms on `open`), event-driven from `window.load` and restarting on
+ * each change; a shorter post-load window is the owner's choice to make and can be tuned in this one place.
+ */
+export const POST_LOAD_QUIET_CAP_MS = Number.POSITIVE_INFINITY
 
 interface InFlightReq {
   at: number
@@ -372,11 +378,9 @@ export interface SettleOptions extends Pick<WaitOptions, 'minMs' | 'quietMs' | '
 /**
  * The smart wait (§7), for a page: event-driven over main-session CDP navigation + network (`Document`/`Fetch`/`XHR`/
  * `Script`) events and an isolated-world `MutationObserver`.
- * - Computer-tool waits (`minMs > 0`, `quietMs > 150`, or `busyMaxMs` set) honour `w.quietMs` in full.
- * - Browser tool waits (`open` / `act`) accept a quiet result only at zero loading frames and zero tracked requests in
- *   flight, keep `act`'s full caller `quietMs` (120 ms) for initial no-network idle waits, use a 35 ms post-load window
- *   after `window.load` + zero in-flight network on `open`, and use a 35 ms quiet tail after a mutation or network reply.
- *   Cross-site OOPIFs leave `loadingFrames` on attach and settle within `act`'s 120 ms window.
+ * - Honours the caller's full `w.quietMs` across `open` (after `window.load`, tunable in one place via
+ *   `POST_LOAD_QUIET_CAP_MS`), `act` (restarting on every change), and computer-tool waits (`COMPUTER_WAIT`),
+ *   accepting a quiet result only at zero loading frames and zero tracked requests in flight.
  */
 export async function settle(
   link: CdpLink,
@@ -461,10 +465,9 @@ export async function settle(
       const snapBefore = activity.prune(sid, performance.now())
       if (snapBefore.loading > 0 || snapBefore.requests > 0) continue
 
-      const postLoadMs = isComputerWait ? w.quietMs : Math.min(w.quietMs, 35)
+      const postLoadMs = isComputerWait ? w.quietMs : Math.min(w.quietMs, POST_LOAD_QUIET_CAP_MS)
       const loadedJustNow = !isComputerWait && (!!w.justLoaded || session.unconsumedLoad)
-      // On act (not after a main-frame load), every change restarts the full caller quietMs (e.g. 120 ms).
-      const activeMs = loadedJustNow ? postLoadMs : w.quietMs
+      const activeMs = w.quietMs
       const idleMs = loadedJustNow ? postLoadMs : w.quietMs
       const steadyThreshold = Math.max(w.quietMs * 3, 400)
       const busyLimitMs = !isComputerWait && w.maxMs > steadyThreshold ? steadyThreshold : 0
