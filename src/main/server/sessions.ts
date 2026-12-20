@@ -198,6 +198,7 @@ import {
   DEFAULT_APPSHOT_SETTINGS,
   type AppshotSettings
 } from '@shared/appshots'
+import { expandAppshots, withCaptureFacts } from './captureFacts'
 import { CITE_CLAIM_MAX, type CiteSourceArgs } from '@shared/research'
 import { isProjectPlanPath, ownProjectPlanPathFor, projectPlanPathFor } from '@shared/projectPlan'
 import { inheritMilestoneLink } from './projectPlan'
@@ -6109,21 +6110,10 @@ export class SessionRegistry {
       this.spans.mark(sessionId, 'prepared')
       // Thread references are resolved above; appshots expand into the plain
       // image + text-file pair every harness understands (the persisted event
-      // keeps the appshot itself, so the transcript renders the chip).
-      const sendAttachments = attachments
-        ?.filter((a) => a.kind !== 'thread')
-        .flatMap((a) => {
-          if (a.kind !== 'appshot') return [a]
-          const shot: Attachment = {
-            path: a.path,
-            name: a.name,
-            mime: a.mime ?? 'image/jpeg',
-            kind: 'image'
-          }
-          return a.textPath
-            ? [shot, { path: a.textPath, name: `${a.name} (window text)`, kind: 'file' as const }]
-            : [shot]
-        })
+      // keeps the appshot itself, so the transcript renders the chip). A
+      // capture's small facts file goes into the prompt instead (captureFacts.ts).
+      const expanded = attachments ? expandAppshots(attachments) : null
+      const sendAttachments = expanded?.attachments
       // A message into a live turn is in it only if the harness says so and the turn is still the one it was sent into.
       const midTurn = status === 'running' || status === 'waiting'
       let inTurn = midTurn && handle === heldAtEntry
@@ -6165,6 +6155,8 @@ export class SessionRegistry {
       }
       // Keep the checkout and the material rule through a resume or provider compaction.
       if (meta.scope === 'work' && !command && meta.openedRepo) prompt = `${repoNotice(meta.openedRepo, sessionId)}\n\n${prompt}`
+      // What each mark of a capture was, under his words; built at each delivery, so a retry carries it once.
+      if (expanded?.facts.length) prompt = withCaptureFacts(prompt, expanded.facts)
       const deliver = (h: DriverHandle): Promise<void> => {
         // The driver has the owed brief from here: nothing is owed at a boot.
         if (owedRecord) this.dropKeptOwed(sessionId, text)
