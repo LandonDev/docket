@@ -13,8 +13,8 @@ import { refusalWords } from "../../../lib/settingsHome";
 import { useSessionMetaValue } from "../../../lib/tcserver/store";
 import { lineRefusal, type Level, type LineEdit, type Pages } from "./ways";
 
-/** A line open in its dialog, or a new one for a part. */
-export type Editing = { level: string; line: PlaybookLine } | { level: string };
+/** A line open in its dialog, or (with no line) a new one for a part. */
+export type Editing = { level: string; line?: PlaybookLine };
 
 /** The most parts a row of toggles holds before the choice becomes a select: a job with several repos has more. */
 const TOGGLE_MOST = 3;
@@ -37,7 +37,7 @@ export function LineDialog(props: {
   onClose: () => void;
   onOpenMessage: (from: NonNullable<PlaybookLine["from"]>, level: Level) => void;
 }) {
-  const given = "line" in props.editing ? props.editing.line : null;
+  const given = props.editing.line ?? null;
   return (
     <Modal title={given ? "Edit line" : "New line"} size="sm" onClose={props.onClose}>
       <LineForm {...props} />
@@ -47,7 +47,7 @@ export function LineDialog(props: {
 
 function LineForm({ levels, pages, editing, save, onClose, onOpenMessage }: Parameters<typeof LineDialog>[0]) {
   const close = useModalClose();
-  const was = "line" in editing ? { line: editing.line, level: editing.level } : undefined;
+  const was = editing.line ? { line: editing.line, level: editing.level } : undefined;
   const [text, setText] = useState(was?.line.text ?? "");
   const [level, setLevel] = useState(editing.level);
   const [reach, setReach] = useState<LineReach>(was?.line.reach ?? "batch");

@@ -365,7 +365,7 @@ export function WaysPage({ ways, adding, onAdded, computer, onOpenMessage }: {
       </aside>
       {dialog && value ? (
         <LineDialog
-          key={"line" in dialog ? dialog.line.id : "new"}
+          key={dialog.line?.id ?? "new"}
           levels={levels}
           pages={value}
           editing={dialog}
