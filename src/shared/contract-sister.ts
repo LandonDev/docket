@@ -29,9 +29,35 @@ export interface SisterExchange {
   unknown: { settle: string } | null
   /** While she reads: what her newest read is on, in words, and since when. */
   reading: { name: string; since: number } | null
+  /** Her reads for this answer, oldest first, each kept as it settles: the newest `SISTER_STEPS_MAX`. Absent from a host older than them. */
+  steps?: SisterStep[]
+  /** How many older reads fell off the front of `steps`. */
+  stepsBefore?: number
   /** Why it failed, in the host's words. */
   error: string | null
 }
+
+/** One read she made, from the host's record of her call and its answer, never her words. */
+export interface SisterStep {
+  /** The call's id: one step keeps it from its call to its answer. */
+  id: string
+  /** board, log, thread, find; `other` for a read a later slice names. */
+  kind: 'board' | 'log' | 'thread' | 'find' | 'other'
+  /** What it was on, in words: a thread's title (text, never markup), the query. */
+  name: string
+  /** A thread read's thread, to open it: its id and type. */
+  thread: { id: string; type: string | null } | null
+  since: number
+  /** When its answer came back; null while it runs. */
+  endedAt: number | null
+  /** A search's threads with hits; null for every other read. */
+  found: number | null
+  /** It came back with nothing read: refused or failed. */
+  failed: boolean
+}
+
+/** At most this many of her reads ride one exchange. */
+export const SISTER_STEPS_MAX = 50
 
 /** What a window shows of a master's sister. */
 export interface SisterView {

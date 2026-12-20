@@ -114,6 +114,49 @@ describe('her answers as exchanges', () => {
     expect(foldExchanges(rows, 'idle', () => null)[0]!.sources).toEqual([])
   })
 
+  it('keeps every read as a step, in order, each settling in place', () => {
+    const call = (seq: number, id: string, tool: string, input: unknown): EventRow => row(seq, { type: 'tool-call', callId: id, name: `mcp__sister__${tool}`, input })
+    const result = (seq: number, id: string, output: string, isError = false): EventRow => row(seq, { type: 'tool-result', callId: id, output, isError })
+    const rows = [
+      row(1, { type: 'user-text', text: 'q' }),
+      call(2, 'b', 'batch_now', {}),
+      result(3, 'b', withSources([{ kind: 'board', id: 'm', name: 'the board', changedAt: 1 }], 'rows')),
+      call(4, 'f', 'find', { query: 'gate' }),
+      result(5, 'f', withSources([{ kind: 'search', id: 'm', name: 'Search: gate', changedAt: null }, { kind: 'thread', id: 'a', name: 'A', changedAt: 1 }, { kind: 'thread', id: 'b', name: 'B', changedAt: 1 }], 'hits')),
+      call(6, 't', 'thread_read', { thread: 'a' }),
+      result(7, 't', withSources([{ kind: 'thread', id: 'a', name: 'Build', changedAt: 1, type: 'implementation' }], 'words')),
+      call(8, 'x', 'thread_read', { thread: 'gone' }),
+      result(9, 'x', withSources([], 'Not read: gone is not a thread of this batch on this computer.')),
+      call(10, 'k', 'cannot_know', { settle: 'The review' }),
+      call(11, 'l', 'log', {})
+    ]
+    const steps = foldExchanges(rows, 'running', (id) => (id === 'a' ? 'Build' : null))[0]!.steps
+    expect(steps.map((s) => [s.id, s.kind, s.name, s.endedAt, s.failed])).toEqual([
+      ['b', 'board', 'the board', 3000, false],
+      ['f', 'find', '“gate”', 5000, false],
+      ['t', 'thread', 'Build', 7000, false],
+      ['x', 'thread', 'a thread', 9000, true],
+      ['l', 'log', 'the work log', null, false]
+    ])
+    expect(steps[1]!.found).toBe(2)
+    expect(steps[2]!.thread).toEqual({ id: 'a', type: 'implementation' })
+    // A step that settled keeps its object: a later row adds a step and changes none before it.
+    const earlier = foldExchanges(rows.slice(0, 9), 'running', () => null)[0]!.steps
+    expect(steps.slice(0, 2)).toEqual(earlier.slice(0, 2))
+    // Her answer's end closes a read still open.
+    const done = foldExchanges([...rows, row(12, { type: 'turn-complete' } as EventRow['event'])], 'idle', () => null)[0]!
+    expect(done.steps.at(-1)!.endedAt).toBe(12_000)
+  })
+
+  it('keeps the newest reads and counts the rest', () => {
+    const rows: EventRow[] = [row(1, { type: 'user-text', text: 'q' })]
+    for (let i = 0; i < 60; i++) rows.push(row(2 + i, { type: 'tool-call', callId: `c${i}`, name: 'mcp__sister__log', input: {} }))
+    const ex = foldExchanges(rows, 'running', () => null)[0]!
+    expect(ex.steps).toHaveLength(50)
+    expect(ex.stepsBefore).toBe(10)
+    expect(ex.steps[0]!.id).toBe('c10')
+  })
+
   it('says Looked in when she could not know', () => {
     const rows = [row(1, { type: 'user-text', text: 'q' }), row(2, { type: 'tool-call', callId: 'c', name: 'mcp__sister__cannot_know', input: { settle: 'The review file' } })]
     expect(foldExchanges(rows, 'idle', () => null)[0]!.unknown).toEqual({ settle: 'The review file' })

@@ -1,4 +1,4 @@
-import type { SisterExchange } from '@shared/contract-sister'
+import { SISTER_STEPS_MAX, type SisterExchange, type SisterStep } from '@shared/contract-sister'
 import type { EventRow, SessionMeta } from '@shared/events'
 import { SISTER_SERVER, sourcesOf, type SisterSource } from '@shared/sister'
 
@@ -20,8 +20,13 @@ export function readingWords(name: string, input: unknown, titleOf: (id: string)
   return 'the batch'
 }
 
+const KIND: Record<string, SisterStep['kind']> = { batch_now: 'board', log: 'log', thread_read: 'thread', find: 'find' }
+
+/** A read's answer that read nothing: the host's refusal or failure words (reads.ts, tools.ts). */
+const READ_NOTHING = /^(The read failed|Not read:|The master is gone)/
+
 /** `finals`: each block's whole text as the harness closed it; `streaming`: the pieces of blocks not closed yet. */
-type Draft = SisterExchange & { finals: string[]; streaming: Map<string, string>; seen: Set<string> }
+type Draft = SisterExchange & { steps: SisterStep[]; stepsBefore: number; finals: string[]; streaming: Map<string, string>; seen: Set<string> }
 
 /** Rows of one session, in order, into exchanges, oldest first. `live`: her row's status now. */
 export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['status'] | null, titleOf: (id: string) => string | null): SisterExchange[] {
@@ -30,6 +35,7 @@ export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['stat
   const close = (): void => {
     if (!cur) return
     const { finals, streaming, seen: _seen, ...ex } = cur
+    if (ex.endedAt !== null) for (const step of ex.steps) step.endedAt ??= ex.endedAt
     out.push({ ...ex, answer: [...finals, ...streaming.values()].filter(Boolean).join('\n\n') })
     cur = null
   }
@@ -39,7 +45,7 @@ export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['stat
       close()
       cur = {
         id: row.seq, question: e.text, askedAt: row.ts, answer: '', state: 'reading', firstWordAt: null, endedAt: null, model: e.model ?? null,
-        sources: [], unknown: null, reading: null, error: null, finals: [], streaming: new Map(), seen: new Set()
+        sources: [], unknown: null, reading: null, steps: [], stepsBefore: 0, error: null, finals: [], streaming: new Map(), seen: new Set()
       }
       continue
     }
@@ -64,9 +70,18 @@ export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['stat
       if (e.name === `${PREFIX}cannot_know`) {
         const settle = (e.input as { settle?: unknown } | null)?.settle
         c.unknown = { settle: typeof settle === 'string' ? settle.slice(0, 400) : '' }
-      }
+      } else addStep(c, e.callId, e.name.slice(PREFIX.length), c.reading.name, e.input, row.ts)
     } else if (e.type === 'tool-result' && !e.parentCallId) {
-      for (const source of sourcesOf(e.output)) {
+      const sources = sourcesOf(e.output)
+      const step = c.steps.find((s) => s.id === e.callId && s.endedAt === null)
+      if (step) {
+        step.endedAt = row.ts
+        step.failed = e.isError || READ_NOTHING.test(e.output.slice(e.output.indexOf('\n') + 1))
+        const thread = sources.find((s) => s.kind === 'thread')
+        if (step.kind === 'thread' && thread) step.thread = { id: thread.id, type: thread.type ?? null }
+        if (step.kind === 'find' && !step.failed) step.found = sources.filter((s) => s.kind === 'thread').length
+      }
+      for (const source of sources) {
         const key = `${source.kind}:${source.id}`
         if (c.seen.has(key)) continue
         c.seen.add(key)
@@ -101,6 +116,25 @@ export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['stat
   if (last && (last.state === 'reading' || last.state === 'answering') && live !== null && !['starting', 'running', 'waiting', 'queued'].includes(live)) {
     last.state = last.answer ? 'done' : 'stopped'
     last.reading = null
+    last.endedAt ??= (last.steps ?? []).reduce((at, s) => Math.max(at, s.endedAt ?? s.since), last.firstWordAt ?? last.askedAt)
+    for (const step of last.steps ?? []) step.endedAt ??= last.endedAt
   }
   return out
+}
+
+/** A read she started: a step, its call's id its key. A call the harness sends again (fuller input) is the same step. */
+function addStep(c: Draft, id: string, tool: string, name: string, input: unknown, at: number): void {
+  const kind = KIND[tool] ?? 'other'
+  const thread = (input as { thread?: unknown } | null)?.thread
+  const step: SisterStep = { id, kind, name, thread: kind === 'thread' && typeof thread === 'string' ? { id: thread, type: null } : null, since: at, endedAt: null, found: null, failed: false }
+  const i = c.steps.findIndex((s) => s.id === id)
+  if (i >= 0) {
+    c.steps[i] = { ...step, since: c.steps[i]!.since }
+    return
+  }
+  c.steps.push(step)
+  if (c.steps.length > SISTER_STEPS_MAX) {
+    c.steps.shift()
+    c.stepsBefore++
+  }
 }
