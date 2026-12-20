@@ -331,6 +331,14 @@ describe('modelMeter: what one model has left on one account', () => {
       routing: { models: [OPUS], closed: {} },
     })
     expect(modelMeter('claude', routed.providers.claude, 'a', OPUS, NOW)).toEqual({ share: 0.6, resetsAt: NOW + 4 * HOUR, limited: false })
+    // Open with no window to read: nothing to draw, never an empty bar.
+    const unread = snapshot([report('a', [], { rateLimit: { until: NOW + 20 * MIN } } as Partial<UsageReport>)], { routing: { models: [OPUS], closed: {} } })
+    expect(modelMeter('claude', unread.providers.claude, 'a', OPUS, NOW)).toBeNull()
+    // Closed to the model with windows to read: the model's own window says when it refills, not the poll's limit.
+    const closed = snapshot([report('a', [['5h', 40], ['Fable', 100, NOW + 20 * HOUR]], { rateLimit: { until: NOW + 20 * MIN } } as Partial<UsageReport>)], {
+      routing: { models: [FABLE], closed: { a: { models: [FABLE] } } },
+    })
+    expect(modelMeter('claude', closed.providers.claude, 'a', FABLE, NOW)).toEqual({ share: 0, resetsAt: NOW + 20 * HOUR, limited: true })
     const held = snapshot([report('a', [['5h', 10]])], { headroom: { a: throttle(NOW + 5 * MIN) } })
     expect(modelMeter('claude', held.providers.claude, 'a', OPUS, NOW)).toEqual({ share: 0.9, resetsAt: null, limited: false })
   })

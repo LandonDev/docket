@@ -180,15 +180,16 @@ export function modelMeter(provider: AccountProvider, accounts: ProviderAccounts
   if (!accounts || !found || !usable(found)) return null
   const limit = found.rateLimit
   const stale = limit !== undefined && limit.until !== undefined && limit.until <= now
-  const report = stale ? { ...found, rateLimit: undefined } : found
-  const own = report.windows.filter((w) => !othersCap(provider, model, w.label))
-  if (!report.rateLimit && !own.some((w) => isLive(w, now))) return null
+  const own = found.windows.filter((w) => !othersCap(provider, model, w.label))
+  const live = own.some((w) => isLive(w, now))
+  const shut = closedFor(accounts, name, model)
+  // A usage poll's own rate limit is not routing's word: where routing judged the model, the windows say the room and
+  // its refill, and an open account with none to read has nothing to draw. Only with no verdict does the limit stand.
+  const report = stale || shut === false || (shut === true && live) ? { ...found, rateLimit: undefined } : found
+  if (!report.rateLimit && !live) return null
   const labels = new Set(modelLabels(provider, model))
   const named = own.some((w) => labels.has(w.label))
-  const shut = closedFor(accounts, name, model)
-  // A usage poll's own rate limit is not routing's word: where routing still sends the model here, the windows say the room.
-  const read = shut === false && report.rateLimit && own.some((w) => isLive(w, now)) ? { ...report, rateLimit: undefined } : report
-  const { room, resetsAt } = accountRoom(read, accounts, named ? labels : new Set(own.map((w) => w.label)), now)
+  const { room, resetsAt } = accountRoom(report, accounts, named ? labels : new Set(own.map((w) => w.label)), now)
   // Routing passes the account by for a reason the bars do not show (a setup fault, a cooldown): limited, and the
   // bars' own refill time is not when that lifts, so none is said.
   if (shut === true && room > 0) return { share: room, resetsAt: null, limited: true }

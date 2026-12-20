@@ -863,7 +863,10 @@ routed to (aliax-core's `forward`). Two listeners:
     (accountScore.ts), so this is close, not exact. The named account stands
     only when none is open, and always for Muse and Antigravity, whose threads
     keep their account. A usage poll's throttle closes nothing, so where
-    routing keeps the model open `modelMeter` reads the windows, not zero.
+    routing judged the model `modelMeter` reads the windows, not zero.
+    Follow-up: `onRouted` (gatewayCore.ts, its index.ts hook) should stamp
+    the row only from a request on the thread's own model; the stand-in can
+    then go.
   - *Spent Claude credits do not close an account.* A Claude `Credits`
     window is the extra-usage balance; core counted it full as no room for
     every model, so an account at Fable 0% took no thread from 12-12 while
