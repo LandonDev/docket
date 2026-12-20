@@ -56,19 +56,40 @@ const OUT_OF_REACH = 'Its computer is out of reach.'
 /** The host's refusal of a question sent while she answers (src/main/server/sister/open.ts `SISTER_BUSY`): the question waits, it is no failure. */
 export const sisterBusy = (error: string): boolean => error.startsWith('She is answering')
 
+/** Her last whole view per master, for a few seconds: a fold, a tab's mark and her face each mount a reader, and
+ *  each would ask again. Any exchange pushed, and any call of hers, drops it. */
+const REUSE_MS = 5_000
+const recent = new Map<string, { view: SisterView; at: number }>()
+const keyOf = (environmentId: string, masterId: string): string => `${environmentId}\n${masterId}`
+const fresh = (key: string): SisterView | undefined => {
+  const hit = recent.get(key)
+  return hit && Date.now() - hit.at < REUSE_MS ? hit.view : undefined
+}
+const keep = (key: string, view: SisterView): void => void recent.set(key, { view, at: Date.now() })
+
 export function useSister(masterId: string, environmentId: string): { state: SisterState; reload: () => void; earlier: () => Promise<void> } {
-  const [state, setState] = useState<SisterState>({ phase: 'loading' })
+  const [state, setState] = useState<SisterState>(() => {
+    const view = fresh(keyOf(environmentId, masterId))
+    return view ? { phase: 'ready', view } : { phase: 'loading' }
+  })
   const [round, setRound] = useState(0)
   useEffect(() => {
     let live = true
+    const key = keyOf(environmentId, masterId)
     const link = registry.link(environmentId)
     const off = link?.onPush((push) => {
       const p = push as SisterPush | { push: string }
       if (p.push !== 'sister' || !('masterId' in p) || p.masterId !== masterId) return
+      if ('view' in p) keep(key, p.view)
+      else recent.delete(key)
       setState((now) => (now.phase !== 'ready' ? now : 'view' in p ? { phase: 'ready', view: p.view } : { phase: 'ready', view: withExchange(now.view, p.exchange) }))
     })
-    call<SisterView>(environmentId, 'sister.get', { masterId }).then(
-      (view) => live && setState({ phase: 'ready', view }),
+    const kept = round === 0 ? fresh(key) : undefined
+    ;(kept ? Promise.resolve(kept) : call<SisterView>(environmentId, 'sister.get', { masterId })).then(
+      (view) => {
+        if (!kept) keep(key, view)
+        if (live) setState({ phase: 'ready', view })
+      },
       (err: unknown) => live && setState({ phase: 'failed', error: err instanceof Error ? err.message : String(err) })
     )
     return () => {
@@ -86,11 +107,17 @@ export function useSister(masterId: string, environmentId: string): { state: Sis
   return { state, reload: () => setRound((n) => n + 1), earlier }
 }
 
+/** One of her own calls, which may change what `sister.get` answers: the kept view goes first. */
+const change = (environmentId: string, masterId: string, method: (typeof SISTER_WINDOW_METHODS)[number], params: Record<string, unknown>): Promise<{ ok: true }> => {
+  recent.delete(keyOf(environmentId, masterId))
+  return call<{ ok: true }>(environmentId, method, { masterId, ...params })
+}
+
 export const sisterCalls = {
-  open: (environmentId: string, masterId: string, text: string) => call<{ ok: true }>(environmentId, 'sister.open', { masterId, text }),
-  stop: (environmentId: string, masterId: string) => call<{ ok: true }>(environmentId, 'sister.stop', { masterId }),
-  startOver: (environmentId: string, masterId: string) => call<{ ok: true }>(environmentId, 'sister.startOver', { masterId }),
-  restore: (environmentId: string, masterId: string) => call<{ ok: true }>(environmentId, 'sister.restore', { masterId }),
-  model: (environmentId: string, masterId: string, pick: SisterPick) => call<{ ok: true }>(environmentId, 'sister.model', { masterId, pick }),
-  seen: (environmentId: string, masterId: string, to: number) => call<{ ok: true }>(environmentId, 'sister.seen', { masterId, to })
+  open: (environmentId: string, masterId: string, text: string) => change(environmentId, masterId, 'sister.open', { text }),
+  stop: (environmentId: string, masterId: string) => change(environmentId, masterId, 'sister.stop', {}),
+  startOver: (environmentId: string, masterId: string) => change(environmentId, masterId, 'sister.startOver', {}),
+  restore: (environmentId: string, masterId: string) => change(environmentId, masterId, 'sister.restore', {}),
+  model: (environmentId: string, masterId: string, pick: SisterPick) => change(environmentId, masterId, 'sister.model', { pick }),
+  seen: (environmentId: string, masterId: string, to: number) => change(environmentId, masterId, 'sister.seen', { to })
 }

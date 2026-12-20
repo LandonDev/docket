@@ -82,7 +82,10 @@ say what each holds.
   the pane as Overview covers the window, keeps the side column, takes focus, and closes on Escape, on its
   close, or when the route moves (`place.ts`, `ResourcesPage.tsx`, the frame's `resources` slot). A master's
   Resources is the third face of the master page (`ResourcesFace.tsx`), bound by
-  `bindSideFace("resources", …)` from `oneDocket/features/master/faces.ts`.
+  `bindSideFace("resources", …)` from `oneDocket/features/master/faces.ts`. The face has no ports of its own: the
+  `resources` slot holds the frame's (`holdPorts`), and the face reads them through `subscribeHeld`, so it waits in
+  Resources' bones (`ResourcesBones`) while the slot is away (Overview, a utility page, launch) and draws the
+  moment they come.
 - **The word.** One Docket calls the thread menu's clean-up row "Clean up…" (`nameCleanUp` in
   `lib/threadMenu.ts`, set in `oneDocket/root/OneApp.tsx`), so "Resources" means one thing there. Classic keeps
   "Resources…".

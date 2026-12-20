@@ -4,7 +4,7 @@ import type { SessionMeta } from "@shared/events";
 import { htmlRenderPageUrl } from "@shared/htmlRender";
 import { Columns2, FileText, GridView, ListChecks, ListFilter, ListView, Search, Telescope } from "../../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
-import { Region } from "../../../components/bones";
+import { Bones, Region } from "../../../components/bones";
 import { Tip } from "../../../components/tip";
 import { BusyLabel, Button } from "../../../components/ui/button";
 import { GroupInput, InputGroup } from "../../../components/ui/input";
@@ -262,6 +262,20 @@ const SAMPLE: Made[] = (["page", "plan", "looks"] as const).map((kind, i) => ({
   changedAt: Date.now(),
   open: { at: "looks", sessionId: "s" },
 }));
+
+/** Resources' bones, for a master's face drawn before the frame's ports are held: the head's height, then the list. */
+export function ResourcesBones() {
+  return (
+    <div className="@container/pane flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="h-12 shrink-0" />
+      <div className={cn(INSET, MEASURE.list)}>
+        <Bones label="Loading resources">
+          <ByDay rows={SAMPLE} onOpen={() => {}} />
+        </Bones>
+      </div>
+    </div>
+  );
+}
 
 /** Who gave no list, in one line: a computer that did not answer, and one that runs a Docket from before Resources. */
 function unansweredWords(unanswered: readonly Unanswered[]): string {

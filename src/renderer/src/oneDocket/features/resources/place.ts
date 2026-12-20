@@ -32,5 +32,12 @@ export function closeResources(): void {
  * slot holds them while One Docket's frame is up.
  */
 let held: FramePorts | null = null;
-export const holdPorts = (ports: FramePorts | null): void => void (held = ports);
+const holders = new Set<() => void>();
+export const holdPorts = (ports: FramePorts | null): void => {
+  if (held === ports) return;
+  held = ports;
+  holders.forEach((f) => f());
+};
 export const heldPorts = (): FramePorts | null => held;
+/** For `useSyncExternalStore`: a face drawn before the slot held them, or while it is away, redraws when they come. */
+export const subscribeHeld = (f: () => void): (() => void) => (holders.add(f), () => void holders.delete(f));
