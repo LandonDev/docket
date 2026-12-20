@@ -56,6 +56,6 @@ export const fixtures = [
   { name: "The list, searching", props: { ...base, target: tide, listOpen: true, query: "ferr", rows: rows([{ ...ferries, why: undefined }, { ...late, why: undefined }]), search: { current: null } } },
   { name: "The list, nothing found", props: { ...base, target: tide, listOpen: true, query: "zzz", rows: [], search: { current: null } } },
   { name: "The send did not go", props: { ...base, phase: "failed", notes: { 1: "Label this bar with its time and height." }, error: "Not sent. The box did not answer.", search: { current: null } } },
-  { name: "Screen Recording is off", props: { ...base, phase: "refused", marks: [], refused: "screen-recording", search: { current: null } } },
-  { name: "Accessibility is off", props: { ...base, phase: "refused", marks: [], refused: "accessibility", search: { current: null } } },
+  { name: "Screen Recording is off", props: { ...base, phase: "refused", marks: [], refused: "screen-recording", onPane: "fn", search: { current: null } } },
+  { name: "Accessibility is off", props: { ...base, phase: "refused", marks: [], refused: "accessibility", onPane: "fn", search: { current: null } } },
 ];
