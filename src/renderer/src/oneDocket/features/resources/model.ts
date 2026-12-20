@@ -16,7 +16,7 @@ export const KIND_ORDER: readonly MadeKind[] = ["run", "page", "looks", "plan", 
 export const KIND_WORD: Record<MadeKind, { one: string; many: string }> = {
   file: { one: "File", many: "Files" },
   page: { one: "Page", many: "Pages" },
-  looks: { one: "Looks", many: "Looks" },
+  looks: { one: "Pictures", many: "Pictures" },
   plan: { one: "Plan", many: "Plans" },
   report: { one: "Report", many: "Reports" },
   document: { one: "Document", many: "Documents" },
@@ -26,7 +26,7 @@ export const KIND_WORD: Record<MadeKind, { one: string; many: string }> = {
   board: { one: "Board", many: "Boards" },
 };
 
-/** The kind and what it holds, the row's second line: "Looks, 4 looks" reads twice, so a count that repeats the kind's word stands alone. */
+/** The kind and what it holds, the row's second line: "Pictures, 4 pictures" reads twice, so a count that repeats the kind's word stands alone. */
 export function kindFact(row: Pick<MadeRow, "kind" | "count">): string {
   const word = KIND_WORD[row.kind].one;
   if (!row.count) return word;

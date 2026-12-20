@@ -4,7 +4,7 @@ import { NewBoard } from "./board/Cover";
 import { useColorScheme } from "../../../hooks/useColorScheme";
 import type { MadeKind } from "@shared/contract-resources-made";
 import type { SessionMeta } from "@shared/events";
-import { Activity, Columns2, FileText, GridView, ListChecks, ListFilter, ListView, Search, Telescope, Workflow } from "../../../chrome/icons";
+import { Activity, File, FileText, GridView, ListChecks, ListFilter, ListView, Search, Telescope, Workflow } from "../../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { Bones, Region } from "../../../components/bones";
 import { Tip } from "../../../components/tip";
@@ -19,7 +19,7 @@ import { hostName } from "../../../lib/threadResources";
 import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
 import { LookPicture } from "../../../surfaces/threads/prototype/LookPicture";
 import { ModelMark } from "../../../surfaces/threads/ModelMark";
-import { Doc, Slides, Table } from "../../../work/icons";
+import { Doc, Media, Slides, Table } from "../../../work/icons";
 import type { FramePorts } from "../../ports";
 import { bodyOf, byDay, clockGroup, keepView, oneHouse, KIND_ORDER, KIND_WORD, kindFact, viewOf, type Ask, type Made, type MadeView } from "./model";
 import { MarkdownReader, openMade } from "./open";
@@ -36,14 +36,14 @@ import { PicturesReader } from "./pictures/PictureSet";
 
 export const KIND_GLYPH: Record<MadeKind, ComponentType<{ className?: string }>> = {
   page: FileText,
-  looks: Columns2,
+  looks: Media,
   plan: ListChecks,
   report: Telescope,
   document: Doc,
   sheet: Table,
   deck: Slides,
   board: Workflow,
-  file: FileText,
+  file: File,
   run: Activity,
 };
 
@@ -243,12 +243,13 @@ function Picture({ row }: { row: Made }) {
 const Tile = memo(function Tile({ row, when, place, onOpen }: { row: Made; when: string; place: string | null; onOpen: (row: Made) => void }) {
   const Glyph = KIND_GLYPH[row.kind];
   const who = place ? `${row.by.title}, ${place}` : row.by.title;
+  const kind = kindFact(row);
   return (
     <div className="relative min-w-0">
       <button
         type="button"
         onClick={() => onOpen(row)}
-        aria-label={`${row.title}, ${kindFact(row)}, ${who}, ${when}`}
+        aria-label={`${row.title}, ${kind}, ${who}, ${when}`}
         className="group/tile flex w-full min-w-0 flex-col rounded-lg text-start outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <Picture row={row} />
@@ -256,8 +257,8 @@ const Tile = memo(function Tile({ row, when, place, onOpen }: { row: Made; when:
           <Glyph className="mt-0.5 size-4 text-muted-foreground" />
           <span className="truncate text-[13px] leading-5 text-foreground group-hover/tile:underline group-hover/tile:underline-offset-2">{row.title}</span>
           <span className="text-xs leading-5 text-muted-foreground tabular-nums @max-[640px]/pane:hidden">{when}</span>
-          <span className="col-span-2 col-start-2 truncate text-xs leading-4 text-muted-foreground @max-[640px]/pane:hidden">{who}</span>
-          <span className="col-span-2 col-start-2 truncate text-xs leading-4 text-muted-foreground tabular-nums @min-[641px]/pane:hidden">{`${when}, ${row.by.title}`}</span>
+          <span className="col-span-2 col-start-2 truncate text-xs leading-4 text-muted-foreground @max-[640px]/pane:hidden">{`${kind}, ${who}`}</span>
+          <span className="col-span-2 col-start-2 truncate text-xs leading-4 text-muted-foreground tabular-nums @min-[641px]/pane:hidden">{`${KIND_WORD[row.kind].one}, ${when}`}</span>
         </span>
       </button>
       <div className="absolute end-0 bottom-1">
@@ -289,7 +290,7 @@ function Previews({ rows, onOpen, houseOf }: { rows: readonly Made[]; onOpen: (r
 /* ---------------------------------------------------------------- the screen */
 
 /** The bones' sample: a day of three rows. */
-const SAMPLE: Made[] = (["page", "plan", "looks"] as const).map((kind, i) => ({
+const SAMPLE: Made[] = (["page", "document", "looks"] as const).map((kind, i) => ({
   id: String(i),
   environmentId: "sample",
   kind,

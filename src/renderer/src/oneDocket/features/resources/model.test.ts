@@ -66,7 +66,7 @@ describe("merge", () => {
 describe("kindFact", () => {
   it("says the kind and its count, never the kind's word twice", () => {
     expect(kindFact({ kind: "page" })).toBe("Page");
-    expect(kindFact({ kind: "looks", count: { n: 4, noun: "looks" } })).toBe("4 looks");
+    expect(kindFact({ kind: "looks", count: { n: 4, noun: "pictures" } })).toBe("4 pictures");
     expect(kindFact({ kind: "report", count: { n: 9, noun: "sources" } })).toBe("Report, 9 sources");
   });
 });
