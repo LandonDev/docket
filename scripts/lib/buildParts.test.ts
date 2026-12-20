@@ -493,6 +493,10 @@ describe("a part's files under out/", () => {
     expect(moduleName('/repo/.claude/worktrees/b/node_modules/react/index.js', '/repo/.claude/worktrees/b')).toBe('node_modules/react/index.js')
     expect(moduleName('/repo/node_modules/a/node_modules/@s/b/x.js', '/elsewhere')).toBe('node_modules/a/node_modules/@s/b/x.js')
     expect(moduleName('\0commonjsHelpers.js', '/w/a')).toBe('\0commonjsHelpers.js')
+    // Rollup's CommonJS wrappers of a package's file, through a linked node_modules and the folder's own.
+    expect(moduleName('\0/repo/node_modules/use-sync-external-store/shim/with-selector.js?commonjs-module', '/repo/.claude/worktrees/a')).toBe('\0node_modules/use-sync-external-store/shim/with-selector.js?commonjs-module')
+    expect(moduleName('\0/repo/.claude/worktrees/b/node_modules/use-sync-external-store/shim/with-selector.js?commonjs-module', '/repo/.claude/worktrees/b')).toBe('\0node_modules/use-sync-external-store/shim/with-selector.js?commonjs-module')
+    expect(moduleName('\0/w/a/src/x.js?commonjs-exports', '/w/a')).toBe('\0src/x.js?commonjs-exports')
     expect(moduleName('/outside/file.js', '/w/a')).toBe('/outside/file.js')
   })
 
