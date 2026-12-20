@@ -83,7 +83,7 @@ const PlanThreadSchema = z.object({
   by: WhoSchema,
   at: z.number().int(),
   changed: z.object({ by: WhoSchema, at: z.number().int(), fields: z.array(z.string()), was: z.record(z.string(), z.unknown()) }).optional(),
-  approved: z.object({ hash: z.string(), at: z.number().int(), by: z.enum(['him', 'host']), via: z.string().optional() }).optional(),
+  approved: z.object({ hash: z.string(), at: z.number().int(), by: z.enum(['him', 'host']), via: z.string().optional(), round: z.string().optional() }).optional(),
   dropped: z.object({ by: WhoSchema, at: z.number().int() }).optional(),
   starting: z.object({ sessionId: z.string(), host: z.string(), at: z.number().int() }).optional(),
   held: z.object({ why: z.string(), at: z.number().int() }).optional(),

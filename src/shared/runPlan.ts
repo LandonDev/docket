@@ -117,7 +117,7 @@ export interface PlanThread {
   /** the master changed it after he approved it: what moved, and the values he approved */
   changed?: { by: Who; at: number; fields: string[]; was: Record<string, unknown> }
   /** his consent to this content: `hash` is the content he saw (`contentOf`), `via` how he pressed */
-  approved?: { hash: string; at: number; by: 'him' | 'host'; via?: string }
+  approved?: { hash: string; at: number; by: 'him' | 'host'; via?: string; /** the round he approved it in: it holds that round's place */ round?: string }
   dropped?: { by: Who; at: number }
   /** the host's mark that a start is under way: the session's id, named before the session is made */
   starting?: { sessionId: string; host: string; at: number }
@@ -385,6 +385,9 @@ export function liveCount(plan: RunPlan, facts: PlanFacts): number {
 /** A thread that holds the round after it until it has run: begun, or approved by him once and not dropped by him. */
 export const holdsRound = (t: PlanThread): boolean => begun(t) || (!!t.approved && t.dropped?.by !== 'him')
 
+/** The round a thread holds for: the round he approved it in (`approved.round`), else the round it sits in. */
+export const heldRound = (t: PlanThread): string => t.approved?.round ?? t.round
+
 export function roundRule(plan: RunPlan, roundId: string, facts: PlanFacts): { met: boolean; holding: string[] } {
   const at = plan.rounds.findIndex((r) => r.id === roundId)
   const round = plan.rounds[at]
@@ -393,7 +396,8 @@ export function roundRule(plan: RunPlan, roundId: string, facts: PlanFacts): { m
   // A thread he never approved and that has not begun holds nothing: an addition waiting for his press must not stall
   // the round after. One he approved holds it, even once the master changed or dropped it: the master cannot free a
   // later round by changing an earlier one. He frees it: Start on the changed thread, or Start now on the round after.
-  const threads = plan.threads.filter((t) => t.round === before.id && holdsRound(t))
+  // Held by the round he approved a thread in, wherever it sits now: moving it never empties the round it held.
+  const threads = plan.threads.filter((t) => (t.round === before.id || heldRound(t) === before.id) && holdsRound(t))
   const holding = threads.filter((t) => !hasRun(t) || !(round.begins === 'landed' ? landedOrRest(runState(t, facts)) : atRest(runState(t, facts)))).map((t) => t.id)
   return { met: !!before.releasedAt && holding.length === 0, holding }
 }
@@ -412,7 +416,7 @@ export function roundsToRelease(plan: RunPlan, facts: PlanFacts): string[] {
       // A round none of whose threads he ever approved (only additions he has not seen, or nothing) is passed through
       // when a later round holds approved work: what he has not seen never strands what he has. A round holding a
       // thread he approved, then changed or dropped by the master, is not passed: it waits for him.
-      return !plan.threads.some((t) => t.round === round.id && holdsRound(t)) && plan.rounds.slice(at + 1).some((r) => approvedIn(r.id))
+      return !plan.threads.some((t) => (t.round === round.id || heldRound(t) === round.id) && holdsRound(t)) && plan.rounds.slice(at + 1).some((r) => approvedIn(r.id))
     })
     .map((r) => r.id)
 }
@@ -717,6 +721,8 @@ export function applyOps(plan: RunPlan, ops: readonly PlanOp[], by: Who, at: num
       }
       case 'move': {
         const t = free(thread(op.id))
+        // A thread he approved stays where he approved it: a master moving it could empty a round and free the next.
+        if (by === 'master' && t.approved) refuse(`he has approved "${t.title}": where it runs is his to change now, on the card.`)
         const into = op.round ? round(op.round) : round(t.round)
         const movedTo = { ...t, round: into.id }
         place(t.round === into.id ? movedTo : markChanged(t, movedTo, ['round'], by, at), op.before)
@@ -790,7 +796,7 @@ export function approve(plan: RunPlan, scope: StartScope, hash: (thread: PlanThr
     if (t.approved?.hash === want && !t.held && !t.changed) return t
     approved.push(t.id)
     const { changed: _c, held: _h, ...rest } = t
-    return { ...rest, approved: { hash: want, at, by, via } }
+    return { ...rest, approved: { hash: want, at, by, via, round: t.round } }
   })
   const first = plan.rounds[0]?.id
   const pressed = scope === 'all' ? first : 'round' in scope ? scope.round : undefined
