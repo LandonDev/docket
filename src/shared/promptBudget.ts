@@ -55,7 +55,8 @@ export const PROMPT_BUDGET = {
    * (docs/agents/run-plan.md), as bridge.tools.master was: 37,496 with it. Raised by 1 KiB on 2026-12-20 for
    * note_asks, the ask list's tool, which a master carries loaded: 38,620 with it.
    */
-  'claude.appTools.master': 38_912,
+  // The master lists the same three deferred Resources tools (38,604 bytes with them, before note_asks).
+  'claude.appTools.master': 38_912 + RESOURCES_TOOLS,
   /**
    * The in-app browser's four tools (browser/tools.ts) as the app server lists them on a computer with Docket's window:
    * deferred behind tool search until a thread uses them or runs a dev server, so a first request carries their names.
