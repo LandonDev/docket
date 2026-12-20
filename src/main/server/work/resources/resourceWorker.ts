@@ -1,4 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads'
+import { unpackBoard } from './boardFile.ts'
 import { packPage, packPictures, unpackPage, unpackPictures } from './pageFile.ts'
 import type { ArchiveJob } from './archiveJobs'
 
@@ -18,6 +19,9 @@ try {
     }
     case 'readPage':
       parentPort!.postMessage({ result: unpackPage(job.bytes) })
+      break
+    case 'readBoard':
+      parentPort!.postMessage({ result: unpackBoard(job.bytes, job.title) })
       break
     case 'readPictures':
       parentPort!.postMessage({ result: unpackPictures(job.bytes) })
