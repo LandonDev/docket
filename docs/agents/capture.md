@@ -108,7 +108,7 @@ Settings › Capture (the page that was Appshots; `surfaces/AppshotsSettings.tsx
 ## Proving it
 
 - **On the box.** `TEMP_CODE_AIM_ENGINE=<program>` names a stand-in for the engine on any platform; it is started with the engine's own arguments and must speak §32.7. src/main/aim/fixtures/two-marks.jsonl is a recorded aim (`$OUT` stands for the `--out` folder).
-- **On a Mac.** An isolated dev copy with its own data and vault starts its engine at the first ask and never hears the double ⌘. Start the aim with `window.api.appshots.aim()` in the main window over CDP; the sheet is its own CDP target (`aim.html`).
+- **On a Mac.** `TEMP_CODE_AIM_SCHEME=light|dark` holds the sheet to one theme for a picture. An isolated dev copy with its own data and vault starts its engine at the first ask and never hears the double ⌘. Start the aim with `window.api.appshots.aim()` in the main window over CDP; the sheet is its own CDP target (`aim.html`).
 
 ## Not built yet
 

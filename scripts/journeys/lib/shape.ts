@@ -70,7 +70,7 @@ async function instance(root: string, tmpRoot: string, name: Seat): Promise<Inst
 
 /** xvfb also gives the headless host a display for its hidden preview windows. */
 const OFFLINE = 'http://127.0.0.1:0'
-type LaunchOptions = { serveLifeos?: boolean; zone?: string; chromium?: string; fakeOrigin?: string; publicOrigin?: string; sandbox?: Sandbox; peerDelayMs?: number }
+type LaunchOptions = { serveLifeos?: boolean; zone?: string; chromium?: string; fakeOrigin?: string; publicOrigin?: string; sandbox?: Sandbox; peerDelayMs?: number; aim?: { engine: string; log: string } }
 
 function launch(repo: string, inst: Instance, seed: string, bin: string, options: LaunchOptions, tools?: string): ChildProcess {
   const inherited = isolatedEnvironment(process.env)
@@ -88,6 +88,8 @@ function launch(repo: string, inst: Instance, seed: string, bin: string, options
     ...(inst.name === 'box' && options.chromium ? { TEMP_CODE_BOX_CHROMIUM: options.chromium } : {}),
     // A slow box (src/main/server/peerDelay.ts): every request a remote peer makes of it waits this long.
     ...(inst.name === 'box' && options.peerDelayMs ? { TEMP_CODE_PEER_DELAY_MS: String(options.peerDelayMs) } : {}),
+    // Capture's stand-in engine (scripts/aim-standin.ts) on the window's instance: what Docket tells it is kept in `log`.
+    ...(inst.name === 'win' && options.aim ? { TEMP_CODE_AIM_ENGINE: options.aim.engine, AIM_STANDIN_LOG: options.aim.log } : {}),
     TEMP_CODE_HEADLESS: inst.name === 'box' ? '1' : '0',
     TEMP_CODE_REMOTE_PORT: String(inst.remote),
     ...(inst.debug ? { TEMP_CODE_DEBUG_PORT: String(inst.debug) } : {}),
@@ -291,7 +293,7 @@ export class Pair {
    * a plain one on a scratch git repo (`codeProject`). `beforeStart` runs for each instance once its folders exist
    * and before its process starts (a seeded database for box).
    */
-  async open(withDesk: boolean, name: string, options: { fake?: boolean; fakeDesk?: boolean; fakeWin?: boolean; twoAccounts?: boolean; hosted?: boolean; guests?: boolean; guestTheme?: boolean; cut?: boolean; sector?: string; capture?: boolean; localTools?: boolean; withoutTools?: boolean; chromium?: string; zone?: string; browser?: boolean; link?: LinkShape; peerDelayMs?: number; provider?: typeof startFakeProvider; work?: boolean; beforeStart?: (inst: Instance) => void | Promise<void> } = {}): Promise<Workspace> {
+  async open(withDesk: boolean, name: string, options: { fake?: boolean; fakeDesk?: boolean; fakeWin?: boolean; twoAccounts?: boolean; hosted?: boolean; guests?: boolean; guestTheme?: boolean; cut?: boolean; sector?: string; capture?: boolean; aim?: { engine: string; log: string }; localTools?: boolean; withoutTools?: boolean; chromium?: string; zone?: string; browser?: boolean; link?: LinkShape; peerDelayMs?: number; provider?: typeof startFakeProvider; work?: boolean; beforeStart?: (inst: Instance) => void | Promise<void> } = {}): Promise<Workspace> {
     // Electron's singleton uses a Unix socket under TMPDIR. Keep its path short even when evidence is nested.
     const tmpRoot = this.tmpRoot = mkdtempSync('/tmp/tcj-')
     this.win = await instance(this.root, tmpRoot, 'win')
@@ -355,6 +357,7 @@ export class Pair {
       chromium,
       zone: options.zone,
       peerDelayMs: options.peerDelayMs,
+      aim: options.aim,
       fakeOrigin: this.fakeProvider?.url.origin,
       publicOrigin: this.guestOrigin ?? (options.hosted ? 'http://127.0.0.1:' + this.box.workPort : undefined)
     }
