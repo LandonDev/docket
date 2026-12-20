@@ -1914,7 +1914,8 @@ export const MERGE_BRANCH_SHAPE = {
 
 export const BATCH_GATE_SHAPE = {
   notes: z.string().optional().describe(BATCH_GATE_PARAMS.notes),
-  release: z.boolean().optional().describe(BATCH_GATE_PARAMS.release)
+  release: z.boolean().optional().describe(BATCH_GATE_PARAMS.release),
+  project: z.string().max(200).optional().describe(BATCH_GATE_PARAMS.project)
 }
 
 export const BATCH_RULES_SHAPE = {
