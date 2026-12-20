@@ -3,7 +3,7 @@ export const TOOLS = `# Every tool, and when it is the right one
 
 Start and shape
 - app_start_thread: a thread he sees and steers; real work. With master: true a sub-master; with from, your successor.
-- plan_threads: every thread you will start, its round and what it waits for. The board and the batch's finish count them.
+- plan_threads: every thread you will start: its title, type, minutes and what it waits for. The board and the batch's finish count them.
 - spawn_agent: a subagent for an errand of yours, never for work he will steer.
 - adopt_thread: an existing thread into your batch.
 - list_hosts: his computers, their load and free slots, before you place work. list_limits: each model's room now, before you name one.

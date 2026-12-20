@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   CATALOG,
+  CURRENT_CLAUDE_MODELS,
   MODE_RUNGS,
   REASONING_LEVELS,
   clampReasoning,
@@ -249,5 +250,12 @@ describe('Meta rows', () => {
     setInstalledCodexVersion('0.153.4')
     for (const id of META) expect(runnableHere('codex', modelInfo('codex', id)!)).toBe(true)
     expect(visibleCatalog().codex.models.map((m) => m.id)).toEqual(expect.arrayContaining(META))
+  })
+})
+
+describe('the current Claude models', () => {
+  it('names only rows of the catalog, so the words a thread reads never name a model it cannot start', () => {
+    const ids = CATALOG.claude.models.map((m) => m.id)
+    for (const id of CURRENT_CLAUDE_MODELS) expect(ids).toContain(id)
   })
 })

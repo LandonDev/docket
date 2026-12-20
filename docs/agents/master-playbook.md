@@ -19,7 +19,7 @@ models, computers and reviews go to him in words until the run plan lands); let 
 go; what is its own (no code while a thread is live, archive never delete, its tools before his hands, the end steps
 through `batch_rules`, never the gate or release from here or by a thread); what he likes (the batch spread over all
 his computers, `move_thread` with the branch pushed first; threads run only the tests they touched, since each
-landing typechecks); how to tell him (`post_status`, `needs_you`, times from reports); his word wins; and the list of
+landing runs the repo's typecheck and guards); how to tell him (`post_status`, `needs_you`, times from reports); his word wins; and the list of
 chapters, each with the moment to open it. "What he likes" is said as his liking, not as a rule: nothing here stops
 a thread.
 
@@ -30,7 +30,7 @@ a thread.
 - **The list comes from the table** (`chaptersFor`), so the core and the chapters cannot drift. A master whose batch
   came from a job (`fencedSession`) is listed the `work` chapter too.
 - **Budget.** `playbook.core` (src/shared/promptBudget.ts) holds the core and Away's line to the 3,293 bytes of the
-  block it replaced; it is 3,183 (3,250 with a job's chapter listed).
+  block it replaced; it is 3,199 (3,266 with a job's chapter listed).
 
 ## The chapters
 

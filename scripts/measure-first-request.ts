@@ -88,7 +88,8 @@ const vault = join(OUT, 'aliax')
 // The copy holds his sign-ins: it goes on any way out, a throw before the run or a signal included.
 const dropVault = (): void => rmSync(vault, { recursive: true, force: true })
 process.on('exit', dropVault)
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => process.exit(130))
+// 128 and the signal's number, as a shell reports a process a signal ended.
+for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const) process.on(signal, () => process.exit(code))
 if (existsSync(hostVault)) cpSync(hostVault, vault, { recursive: true })
 else mkdirSync(vault, { recursive: true })
 const env: Record<string, string> = {
