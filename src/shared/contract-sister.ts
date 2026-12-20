@@ -54,6 +54,8 @@ export interface SisterStep {
   found: number | null
   /** It came back with nothing read: refused or failed. */
   failed: boolean
+  /** A thread read around one row a search found, not its end. Absent otherwise, and from an older host. */
+  around?: true
 }
 
 /** At most this many of her reads ride one exchange. */

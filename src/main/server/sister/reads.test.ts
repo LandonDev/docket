@@ -125,7 +125,7 @@ describe('her answers as exchanges', () => {
       result(5, 'f', withSources([{ kind: 'search', id: 'm', name: 'Search: gate', changedAt: null }, { kind: 'thread', id: 'a', name: 'A', changedAt: 1 }, { kind: 'thread', id: 'b', name: 'B', changedAt: 1 }], 'hits')),
       call(6, 't', 'thread_read', { thread: 'a' }),
       result(7, 't', withSources([{ kind: 'thread', id: 'a', name: 'Build', changedAt: 1, type: 'implementation' }], 'words')),
-      call(8, 'x', 'thread_read', { thread: 'gone' }),
+      call(8, 'x', 'thread_read', { thread: 'gone', seq: 40 }),
       result(9, 'x', withSources([], 'Not read: gone is not a thread of this batch on this computer.')),
       call(10, 'k', 'cannot_know', { settle: 'The review' }),
       call(11, 'l', 'log', {})
@@ -140,6 +140,8 @@ describe('her answers as exchanges', () => {
     ])
     expect(steps[1]!.found).toBe(2)
     expect(steps[2]!.thread).toEqual({ id: 'a', type: 'implementation' })
+    // A read around one row a search found says so; a whole read carries no such mark.
+    expect([steps[2]!.around, steps[3]!.around]).toEqual([undefined, true])
     // A step that settled keeps its object: a later row adds a step and changes none before it.
     const earlier = foldExchanges(rows.slice(0, 9), 'running', () => null)[0]!.steps
     expect(steps.slice(0, 2)).toEqual(earlier.slice(0, 2))

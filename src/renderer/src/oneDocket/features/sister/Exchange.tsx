@@ -102,7 +102,7 @@ export function Answer({ exchange: e, told, onFold, onTell }: { exchange: Sister
         </LinksOutContext.Provider>
       ) : null}
       {e.unknown?.settle ? (
-        <p className="text-[13px]/[20px] text-muted-foreground" data-unknown>
+        <p className="line-clamp-2 text-[13px]/[20px] text-muted-foreground" title={e.unknown.settle} data-unknown>
           Would settle it: {e.unknown.settle}
         </p>
       ) : null}

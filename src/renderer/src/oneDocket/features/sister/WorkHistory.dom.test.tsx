@@ -121,6 +121,11 @@ it("a search tells how many threads it found once it has ended, not while it run
   expect(rows()[0]!.textContent).toContain("in 3 threads");
 });
 
+it("a thread read around a search's match says so", () => {
+  render(view(ex({ steps: [step("t", { kind: "thread", name: "Build", around: true })] })));
+  expect(rows()[0]!.textContent).toContain("around a match");
+});
+
 it("an older host's one read stands as the live row", () => {
   render(view(ex({ reading: { name: "the board", since: AT } })));
   expect(rows().map((r) => r.querySelector(".sr-only")!.textContent)).toEqual(["Reading the board"]);

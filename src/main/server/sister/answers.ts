@@ -125,8 +125,9 @@ export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['stat
 /** A read she started: a step, its call's id its key. A call the harness sends again (fuller input) is the same step. */
 function addStep(c: Draft, id: string, tool: string, name: string, input: unknown, at: number): void {
   const kind = KIND[tool] ?? 'other'
-  const thread = (input as { thread?: unknown } | null)?.thread
+  const { thread, seq } = (input ?? {}) as { thread?: unknown; seq?: unknown }
   const step: SisterStep = { id, kind, name, thread: kind === 'thread' && typeof thread === 'string' ? { id: thread, type: null } : null, since: at, endedAt: null, found: null, failed: false }
+  if (kind === 'thread' && typeof seq === 'number') step.around = true
   const i = c.steps.findIndex((s) => s.id === id)
   if (i >= 0) {
     c.steps[i] = { ...step, since: c.steps[i]!.since }

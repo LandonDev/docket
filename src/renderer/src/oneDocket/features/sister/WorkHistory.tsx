@@ -144,7 +144,7 @@ const foundWords = (n: number): string => (n === 0 ? "nothing found" : `in ${n} 
 
 /** Two reads draw the same: a push that changes none of a row's facts draws that row again not at all. */
 const sameStep = (a: SisterStep, b: SisterStep): boolean =>
-  a.id === b.id && a.kind === b.kind && a.name === b.name && a.endedAt === b.endedAt && a.found === b.found && a.failed === b.failed && a.thread?.id === b.thread?.id && a.thread?.type === b.thread?.type;
+  a.id === b.id && a.kind === b.kind && a.name === b.name && a.endedAt === b.endedAt && a.found === b.found && a.failed === b.failed && a.around === b.around && a.thread?.id === b.thread?.id && a.thread?.type === b.thread?.type;
 
 /** One read: the transcript's step line (ActionLine), its glyph the working mark while it runs. A thread's title opens it. */
 export const StepRow = memo(
@@ -159,7 +159,7 @@ export const StepRow = memo(
         object={s.name}
         title={s.name}
         label={`${verb} ${s.name}`}
-        tally={s.kind === "find" && s.found !== null && s.endedAt !== null ? foundWords(s.found) : undefined}
+        tally={s.kind === "find" && s.found !== null && s.endedAt !== null ? foundWords(s.found) : s.around ? "around a match" : undefined}
         onObject={thread ? () => workOpenPort.get()?.(thread.id) : undefined}
         objectLabel={thread ? `Open ${s.name}` : undefined}
       />

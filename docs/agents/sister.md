@@ -114,7 +114,7 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
 
 - Each question a heading (`h3`, 15/22 semibold) with its time on the right edge; her answer under it in the 768px
   column. Between the two, her working history (WorkHistory.tsx); after her words, when she could not know, one muted
-  line "Would settle it: …"; then Tell the master. No foot lists where she looked.
+  line "Would settle it: …", two lines at most; then Tell the master. No foot lists where she looked.
 - By day (living.ts): today's newest three answers stand open; today's older ones fold to two lines (his question with
   its time, her answer in one line, `leadOf`), a press opens one and Fold closes it again; an earlier day is one row
   ("Yesterday", "6 answers") until he opens it. His opens and folds are kept per window and master (`keepFolds`).
@@ -136,7 +136,8 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
   type), in order, kept: the host folds a step per tool call (`SisterExchange.steps`, the newest `SISTER_STEPS_MAX`
   with `stepsBefore` counting the rest) and settles it in place on its result, so a push redraws one row (`StepRow`
   is memoed by value). The running read wears the spinner and a present verb ("Reading"), a settled one the past
-  ("Read", "Searched … in 3 threads"), a failed one "Could not read". Over the rows one line, "Working for 14s · 5
+  ("Read", "Searched … in 3 threads", a thread read at a search's row "around a match", `around`), a failed one
+  "Could not read". Over the rows one line, "Working for 14s · 5
   reads", that shimmers only while no read runs (one moving mark at a time); her words stream under the rows. An
   older host's single `reading` shows as one live row. Queued: "Waiting to start" alone. Send turns into Stop.
 - When she ends, the rows hold `FOLD_HOLD_MS` and fold to that line in the past ("Worked for 14s · 5 reads"), a
