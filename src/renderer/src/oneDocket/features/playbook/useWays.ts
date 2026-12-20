@@ -6,7 +6,7 @@ import { capsMay } from "../../../lib/linkMay";
 import { hostLink, hostRequest } from "../../../surfaces/settings/parts/hostRpc";
 import type { WorkspaceIdentity, WorkspaceTab } from "../../identity";
 import { learnedPort, type LearnedHere, type Offered } from "./learnedPort";
-import { EVERYWHERE, levelsOf, offeredParts, type Level, type Pages } from "./ways";
+import { levelsOf, offeredParts, type Level, type Pages } from "./ways";
 
 /**
  * "Your ways" as the window reads and writes it (docs/agents/master-playbook.md "His page in the window"). The page
