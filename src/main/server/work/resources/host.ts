@@ -14,7 +14,7 @@ import { fenced, houseOf, leaf, short, type Host, type House } from './house'
 import { FolderWatch } from './watch'
 import { resourceTool, toolHouse, type ToolInputs } from './tools'
 import { Boards } from './boards'
-import { boardText } from '@shared/board'
+import { boardText, SOMEONE } from '@shared/board'
 import { maker } from './filing'
 import { previewWords, readBytes } from './file'
 import { archiveJob } from './archiveJobs'
@@ -69,12 +69,13 @@ export class ResourceHost extends FilingHost {
     if (!r || r.house.key !== h.key) throw new Error('No such board in this house.')
     if (a.undo && a.ops) throw new Error('Pass ops or undo, not both.')
     const done = a.undo
-      ? await this.boards.undo(id, s.id)
+      ? await this.boards.undo(id, s.id, s.title)
       : a.ops
-        ? await this.boards.edit(id, s.id, a.ops)
+        ? await this.boards.edit(id, s.id, a.ops, s.title)
         : { ...(await this.boards.open(id)), before: -1 }
     const all = threadMap(this.deps)
-    const who = (by: string) => (!by ? 'The owner' : by === s.id ? 'You' : (all.get(by)?.title ?? 'A thread'))
+    // A thread's name is quoted, so no title ("The owner", "You") can sign as him or as the reader.
+    const who = (by: string) => (!by ? 'The owner' : by === s.id ? 'This thread' : by === SOMEONE ? 'Someone' : 'Thread ' + JSON.stringify(all.get(by)?.title ?? by))
     return {
       id,
       rev: done.board.rev,

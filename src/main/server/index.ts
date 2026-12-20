@@ -314,6 +314,7 @@ import type { PlanThread, RunFact } from '@shared/runPlan'
 import { writePlaybook } from './playbook/write'
 import { PlaybookSuggestions } from './playbook/suggestions'
 import { bookForEngine, bookRefusal, bookState, nextRevision, recipePressRefusal, staleRefusal } from './reviews/recipes'
+import { boardCall } from './work/resources/boardCalls'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { htmlRenderRoot, readPage } from './htmlRender'
@@ -6683,20 +6684,14 @@ export async function startServer(
           case 'resources.board.open':
           case 'resources.board.edit':
           case 'resources.board.undo':
+          case 'resources.board.versions':
+          case 'resources.board.restore':
           case 'resources.board.make': {
-            if (needClearRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null })) {
-              throw new Error('Only your window can open or change Resources.')
-            }
+            const at = { principal, desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null }
             const home = await resourceHost()
             // Every window that opened a board hears each change to any board it may open, from him or a thread.
-            offBoards ??= home.boards.onChange((p) => emitPush(p))
-            const answer =
-              req.method === 'resources.board.make' ? await home.makeBoard(req.params.scope, req.params.title)
-              : req.method === 'resources.board.open' ? await home.boards.open(req.params.id)
-              : req.method === 'resources.board.edit' ? await home.boards.edit(req.params.id, '', req.params.ops)
-              : await home.boards.undo(req.params.id, '')
-            const { before: _before, ...result } = answer as typeof answer & { before?: number }
-            sendFrame({ id: req.id, ok: true, result })
+            if (!needClearRefusal(principal, at)) offBoards ??= home.boards.onChange((p) => emitPush(p))
+            sendFrame({ id: req.id, ok: true, result: await boardCall(req, at, home) })
             break
           }
           case 'reviewPins.set':

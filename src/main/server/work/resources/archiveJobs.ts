@@ -2,14 +2,18 @@ import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { outFile } from '../../appRoot'
 import { withFileLocks } from '../files/write'
+import type { Unpacked } from './boardFile'
 import type { Picture, packPage, unpackPictures } from './pageFile'
 
 export type ArchiveJob =
   | { kind: 'page'; title: string; html: string }
   | { kind: 'pictures'; title: string; by: string; items: Picture[]; notes?: readonly unknown[]; private?: boolean }
   | { kind: 'readPage' | 'readPictures'; bytes: Uint8Array }
+  | { kind: 'readBoard'; bytes: Uint8Array; title: string }
 
-type Answer<T extends ArchiveJob> = T extends { kind: 'readPage' }
+type Answer<T extends ArchiveJob> = T extends { kind: 'readBoard' }
+  ? Unpacked
+  : T extends { kind: 'readPage' }
   ? string
   : T extends { kind: 'readPictures' }
     ? ReturnType<typeof unpackPictures>
@@ -17,8 +21,9 @@ type Answer<T extends ArchiveJob> = T extends { kind: 'readPage' }
 
 // Use the built entry on the desktop and box. In Vitest, Node loads the same worker from source.
 export function archiveJob<T extends ArchiveJob>(job: T): Promise<Answer<T>> {
+  // A board's read has its own lane, so an open never waits behind a big page being packed.
   return withFileLocks(
-    ['resources:archive-worker'],
+    [job.kind === 'readBoard' ? 'resources:board-worker' : 'resources:archive-worker'],
     () =>
       new Promise<Answer<T>>((resolve, reject) => {
         const path = process.env.VITEST ? join(__dirname, 'resourceWorker.ts') : outFile('main', 'resourceWorker.js')
