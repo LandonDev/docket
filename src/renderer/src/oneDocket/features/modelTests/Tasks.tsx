@@ -54,7 +54,7 @@ export function Tasks({
             className={cn("grid min-h-12 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-2 py-1.5", picked.has(task.id) ? "bg-muted" : "hover:bg-foreground/5")}
           >
             <Checkbox aria-label={`Pick ${task.title}`} checked={picked.has(task.id)} onCheckedChange={(on) => toggle(task.id, on)} />
-            <button type="button" className="min-w-0 text-start outline-none focus-visible:underline" onClick={() => onEdit(task)}>
+            <button type="button" className="min-w-0 text-start" onClick={() => onEdit(task)}>
               <span className="block truncate font-medium">{task.title}</span>
               <span className="block truncate text-xs text-muted-foreground">{where(task)}</span>
             </button>
