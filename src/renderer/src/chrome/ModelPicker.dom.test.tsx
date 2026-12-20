@@ -283,6 +283,31 @@ describe("ModelPicker", () => {
     expect(screen.getByRole("dialog", { name: "Model picker" })).toBeTruthy();
   });
 
+  it("claims ⌘. only with hotkeys: the shortcut on the button and in its tooltip", async () => {
+    seed("claude", [{ id: "claude-fable-5-1", label: "Fable 5.1", reasoning: EFFORTS, context: 1_000_000 }]);
+    const hint = async (button: HTMLElement) => {
+      await act(async () => {
+        fireEvent.focus(button);
+        fireEvent.pointerEnter(button, { pointerType: "mouse" });
+        fireEvent.mouseEnter(button);
+      });
+      return waitFor(() => {
+        const tip = document.querySelector<HTMLElement>("[data-slot=tooltip-content]");
+        if (!tip?.textContent?.includes("Model")) throw new Error("no tooltip");
+        return tip;
+      });
+    };
+    const { unmount } = render(<ModelPicker hotkeys harness="claude" model="claude:claude-fable-5-1" onChange={() => {}} />);
+    let button = screen.getByRole("button", { name: /Fable 5\.1/ });
+    expect(button.getAttribute("aria-keyshortcuts")).toBeTruthy();
+    expect((await hint(button)).querySelector("kbd")).not.toBeNull();
+    unmount();
+    render(<ModelPicker harness="claude" model="claude:claude-fable-5-1" onChange={() => {}} />);
+    button = screen.getByRole("button", { name: /Fable 5\.1/ });
+    expect(button.getAttribute("aria-keyshortcuts")).toBeNull();
+    expect((await hint(button)).querySelector("kbd")).toBeNull();
+  });
+
   it("says nothing it cannot know", async () => {
     seed("codex", [{ id: "gpt-a", label: "A", reasoning: ["low"], speedTiers: ["priority"] }]);
     picker("codex", "codex:gpt-a");

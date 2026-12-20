@@ -12,12 +12,22 @@ import type { HarnessId } from "../../../lib/session";
 
 type Runs = Pick<SisterView, "pick" | "runsOn">;
 
+/** What her host honours: an older one names no window or speed in `runsOn`, strips them from a pick and ignores them. */
+const holds = (runsOn: SisterView["runsOn"]) => ({ context: "context1m" in runsOn, fast: "fast" in runsOn });
+
+/** The picker's rows her host cannot honour, by setting id: not drawn. */
+export function omitOf(runsOn: SisterView["runsOn"]): string[] {
+  const held = holds(runsOn);
+  return [...(held.context ? [] : ["context"]), ...(held.fast ? [] : ["fast", "ultrafast"])];
+}
+
 /** The picker's values for what she runs on: effort, the window and the speed, in the master's composer's ids. */
 export function valuesOf(runsOn: SisterView["runsOn"]): Record<string, string> {
+  const held = holds(runsOn);
   return {
     ...(runsOn.reasoning ? { effort: runsOn.reasoning } : {}),
-    context: runsOn.context1m ? "1m" : "200k",
-    fast: runsOn.fast ? "true" : "false",
+    ...(held.context ? { context: runsOn.context1m ? "1m" : "200k" } : {}),
+    ...(held.fast ? { fast: runsOn.fast ? "true" : "false" } : {}),
   };
 }
 
@@ -38,7 +48,13 @@ const runsOfPick = (pick: SisterPick, was: Runs): Runs =>
     ? { pick, runsOn: was.runsOn }
     : {
         pick,
-        runsOn: { provider: "claude", model: pick.model, reasoning: pick.reasoning ?? was.runsOn.reasoning, context1m: !!pick.context1m, fast: !!pick.fast },
+        runsOn: {
+          provider: "claude",
+          model: pick.model,
+          reasoning: pick.reasoning ?? was.runsOn.reasoning,
+          ...("context1m" in was.runsOn ? { context1m: !!pick.context1m } : {}),
+          ...("fast" in was.runsOn ? { fast: !!pick.fast } : {}),
+        } as SisterView["runsOn"],
       };
 
 /**
@@ -90,7 +106,7 @@ export function SisterOptions({
           providers={SISTER_PROVIDERS as readonly HarnessId[]}
           onChange={pickModel}
           onClose={onClose}
-          settings={{ values, onChange: (next) => choose(pickOf(runs.runsOn.model, next)) }}
+          settings={{ values, omit: omitOf(runs.runsOn), onChange: (next) => choose(pickOf(runs.runsOn.model, next)) }}
           foot={
             <SettingRow label="Follow the master">
               <Switch

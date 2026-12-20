@@ -12,6 +12,8 @@ type Props = {
   environmentId?: string;
   values: Record<string, string>;
   onChange: (settings: Record<string, string>) => void;
+  /** Settings the caller cannot honour, by id: their rows are not drawn. */
+  omit?: readonly string[];
 };
 
 /** Settings in the order the rows stand; speed tiers fold into one row. */
@@ -44,8 +46,9 @@ export function effortLabel(settings: readonly ModelSetting[], values: Record<st
  * catalog sends. How full the window is lives in the composer's context
  * meter, not here.
  */
-export function ModelSettingsRows({ harness, model, environmentId, values, onChange }: Props) {
-  const settings = useModelSettings(harness, model, environmentId);
+export function ModelSettingsRows({ harness, model, environmentId, values, onChange, omit }: Props) {
+  const all = useModelSettings(harness, model, environmentId);
+  const settings = omit?.length ? all.filter((s) => !omit.includes(s.id)) : all;
   const speeds = speedChoices(settings);
   if (settings.length === 0) return null;
   const set = (id: string, value: string) => onChange({ ...values, [id]: value });

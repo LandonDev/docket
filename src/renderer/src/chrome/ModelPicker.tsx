@@ -74,6 +74,8 @@ type Props = {
   settings?: {
     values: Record<string, string>;
     onChange: (settings: Record<string, string>) => void;
+    /** Settings the caller cannot honour, by id: not drawn (`ModelSettingsRows`). */
+    omit?: readonly string[];
   };
   /** The composer's row under the box: 24px, 12px muted (`ROW_CONTROL`). */
   quiet?: boolean;
@@ -81,7 +83,7 @@ type Props = {
   providers?: readonly HarnessId[];
   /** Open as it mounts: a row that had no model until a press asked for one (the rules dialog's recipe). */
   defaultOpen?: boolean;
-  /** Rows at the menu's foot above the model's settings, each a `SettingRow` (the sister's The master's). */
+  /** Rows at the menu's foot above the model's settings, each a `SettingRow` (the sister's Follow the master). */
   foot?: ReactNode;
 };
 
@@ -467,6 +469,7 @@ export function ModelPicker({
                 environmentId={environmentId}
                 values={settings.values}
                 onChange={settings.onChange}
+                omit={settings.omit}
               />
             ) : null}
           </>

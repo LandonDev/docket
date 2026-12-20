@@ -14,7 +14,7 @@ import { resetHarnessModelOverlays, saveModelPickerTab, setHarnessModels } from 
 import { agentModelsFor } from "../../../lib/tcserver/catalog";
 import type { ModelInfo } from "../../../lib/tcserver/types";
 import { menuChunk, selectChunk } from "../../../surfaces/chunks";
-import { pickOf, SisterOptions, valuesOf } from "./SisterOptions";
+import { omitOf, pickOf, SisterOptions, valuesOf } from "./SisterOptions";
 
 const h = vi.hoisted(() => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 vi.mock("../../../components/ui/toaster", async (original) => ({ ...(await original<typeof import("../../../components/ui/toaster")>()), loadToast: async () => h.toast }));
@@ -84,7 +84,8 @@ it("is the master's row: the model and effort on the button, Answers only in the
   expect(button.textContent).toContain("Opus 5.5");
   // The master's ⌘. opens the master's picker: hers claims no shortcut.
   expect(button.getAttribute("aria-keyshortcuts")).toBeNull();
-  expect(screen.getByText("Answers only")).toBeTruthy();
+  // Under 20rem the words give way to the lock, and are still read aloud.
+  expect(screen.getByText("Answers only").className).toContain("@max-[20rem]/composer-bar:sr-only");
   expect(screen.queryByRole("button", { name: /access/i })).toBeNull();
 });
 
@@ -145,4 +146,16 @@ it("a pick the host refuses goes back and says why", async () => {
   await act(async () => {});
   expect(h.toast.error).toHaveBeenCalledWith("Her model did not change", { description: "Claude Opus 5.5 has no fast mode." });
   expect(screen.getByRole("button", { name: "Claude Opus 5.5, High effort" })).toBeTruthy();
+});
+
+it("a host that names no window or speed is offered neither: its pick asks for the model and effort alone", async () => {
+  const older = { pick: { same: false, model: "claude-fable-5-2", reasoning: "high" }, runsOn: { provider: "claude", model: "claude-fable-5-2", reasoning: "high" } } as unknown as Runs;
+  expect(omitOf(older.runsOn)).toEqual(["context", "fast", "ultrafast"]);
+  expect(omitOf(following.runsOn)).toEqual([]);
+  const { call } = draw(older);
+  const menu = await openPicker(/Fable 5\.2/);
+  expect(within(menu).queryByRole("combobox", { name: "Context" })).toBeNull();
+  expect(within(menu).queryByRole("combobox", { name: "Speed" })).toBeNull();
+  await choose(menu, "Effort", "Max");
+  expect(call).toHaveBeenLastCalledWith("env", "m1", { same: false, model: "claude-fable-5-2", reasoning: "max" });
 });

@@ -87,7 +87,7 @@ export function ComposerBar({
 
 /**
  * Fixed words in the mode's seat, laid out as the permission mode's trigger: its icon, 4px, its words, which give
- * way to the icon under 20rem as the mode's label does; the tooltip says them.
+ * way to the icon under 20rem as the mode's label does, still read aloud; the tooltip says them.
  */
 export function ComposerBarWords({ icon, words }: { icon: ReactNode; words: string }) {
   return (
@@ -96,7 +96,7 @@ export function ComposerBarWords({ icon, words }: { icon: ReactNode; words: stri
         render={<span data-bar-words className="flex h-6 shrink-0 items-center gap-1 ps-2 pe-1.5 text-xs text-muted-foreground [&>svg]:size-3.5" />}
       >
         {icon}
-        <span className="@max-[20rem]/composer-bar:hidden">{words}</span>
+        <span className="@max-[20rem]/composer-bar:sr-only">{words}</span>
       </TooltipTrigger>
       <TooltipContent>{words}</TooltipContent>
     </Tooltip>
