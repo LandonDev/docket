@@ -6934,23 +6934,25 @@ Keep Go to file and Find in Files on the tree toolbar. Dim Terminal and
 explain why when the repo has no local copy. Workspace, chat tab and
 keyboard moves take effect without animation.
 
-A master's page keeps its work log in sight: the board's column holds the
-status, Needs you, the Work log section, then Working, with the master's
-field docked under it saying who hears ("Tell the master what to do"). The
+A master's page is its board: the board's column holds the status, Needs
+you, the Work log section, then Working, with the master's field docked
+under it saying who hears ("Tell the master what to do"). Work log, a
+toggle in the header, hides that section for every master and shows it
+again; hidden, the page is the board alone and the field stays docked. The
 log's own lines share the account's grid: the time column, then the master's
 words on the updates' edge in their seen and unseen ink, or a word in the
 name's column ("Asked you", "Made a page", "Raised", "Cleared", "Run plan")
 and what it names after it, all in history's muted ink: what waits on him
 is said once, in Needs you. What the master said is three lines at most; a
-row is a press only when there is more to open. Transcript, a toggle in the
-header, puts the master's transcript in the board's place, never beside it.
-Until a face (Sister, Resources) is bound the page is the board alone. Then
-a pane folded by default holds the faces, one under its name, two under one
-segmented `Tabs` at the header's 36px, its pill gliding, the pane a third of
-the page to start and dragged by the sash. Narrow, the pane lies over the
-board's body and one row of tabs (Work log first) is the one control. A
-face's mark sits on its tab only while another face is in front; bones of a
-sample stand in while a face's code loads.
+row is a press only when there is more to open. A pane folded by default
+holds the faces: Sister and Resources once bound, then Transcript, the
+master's own transcript to watch, mounted only while it is in front. They
+sit under one segmented `Tabs` at the header's 36px, its pill gliding, the
+pane a third of the page to start and dragged by the sash. Narrow, the pane
+lies over the board's body and one row of tabs (Work log first, Board while
+the log is hidden) is the one control. A face's mark sits on its tab only
+while another face is in front; bones of a sample stand in while a face's
+code loads.
 
 Overview has two views, Running and Needs you, as one segmented `Tabs`
 in its header; each name carries its count in muted tabular figures and

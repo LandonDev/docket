@@ -1030,8 +1030,8 @@ function MasterBoardView(props: ThreadViewProps) {
       // A host out of reach says so in the link's words: the red line is for a read that failed on a live link.
       // One cause, one red line: while the batch's own read says it could not refresh, the head's line stands for both, and its Retry asks both.
       stale: timeline.state.stale && !hostHeld && !boardStale,
-      // On One Docket's page the log is the page's first thing, with no transcript beside it: pages that stop short of
-      // his mark and hold nothing new to him are laid out as at rest, never as an empty split.
+      // On One Docket's page the log sits on the board, the transcript a face of its own: pages that stop short of his
+      // mark and hold nothing new to him are laid out as at rest, never as an empty split.
       ...(faces ? { gapAtRest: true } : {}),
     }),
     [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, boardView.messages, timeline.state.summary, timeline.state.pages, timeline.state.busy, timeline.state.olderFailed, timeline.state.loading, timeline.state.failed, timeline.state.stale, boardStale, hostHeld, faces],
