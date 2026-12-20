@@ -77,8 +77,8 @@ function TargetGlyph({ target }: { target: AimTarget }) {
 
 /** A note: one 22px line empty, growing with his words to five, then it scrolls. */
 const NOTE = "field-sizing-content block max-h-[110px] min-h-[22px] w-full resize-none overflow-x-hidden overflow-y-auto bg-transparent text-sm leading-[22px] text-foreground outline-none placeholder:text-faint-foreground";
-/** A row: the number's 20px column, 8px, then what it was over his words on one edge. */
-const ROW = "grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2 border-t border-border px-3 pt-3 pb-2.5 first:border-t-0";
+/** A row, as the look drew it: 16px in, the number's 20px column, 12px, then what it was over his words on one edge. */
+const ROW = "grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 border-t border-border px-4 py-3 first:border-t-0";
 
 export function SheetView(p: SheetViewProps) {
   const listId = useId();
@@ -87,11 +87,11 @@ export function SheetView(p: SheetViewProps) {
     const said = refusedWords(p.refused ?? "");
     return (
       <div data-aim-sheet className="flex flex-col bg-popover text-popover-foreground">
-        <p role="alert" className="px-3 pt-3 pb-2.5 text-[13px] leading-5 text-foreground">
+        <p role="alert" className="px-4 py-3 text-[13px] leading-5 text-foreground">
           {said.line}
         </p>
-        <div className="flex h-12 items-center border-t border-border ps-2.5 pe-3">
-          <Button variant="ghost" size="icon-xs" aria-label="Close" onClick={p.onCancel}>
+        <div className="flex h-12 items-center border-t border-border ps-3 pe-4">
+          <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={p.onCancel}>
             <X />
           </Button>
           <span className="flex-1" />
@@ -122,8 +122,8 @@ export function SheetView(p: SheetViewProps) {
         ) : null}
         {p.marks.map((m) => (
           <li key={m.n} data-mark={m.n} className={ROW}>
-            {/* The mark as it is drawn on the screen: ink, its number in the surface's colour. */}
-            <span aria-hidden className="grid size-5 place-items-center rounded-full bg-foreground text-[11px] font-semibold tabular-nums text-background">
+            {/* The mark's number as the screen draws it. */}
+            <span aria-hidden className="grid size-5 place-items-center rounded-full bg-primary text-[11px] font-medium tabular-nums text-primary-foreground">
               {m.n}
             </span>
             <div className="min-w-0">
@@ -134,13 +134,13 @@ export function SheetView(p: SheetViewProps) {
         ))}
       </ol>
       {p.error ? (
-        <div role="alert" className="ps-10 pe-3 pb-2.5">
+        <div role="alert" className="ps-12 pe-4 pb-3">
           <ErrorLine error={p.error} />
         </div>
       ) : null}
-      {/* One 48px row. The close sits under the numbers; the destination's glyph starts on the notes' edge. */}
-      <div data-aim-foot className="flex h-12 shrink-0 items-center border-t border-border ps-2.5 pe-3">
-        <Button variant="ghost" size="icon-xs" aria-label="Cancel" onClick={p.onCancel}>
+      {/* One 48px row. The close is centred under the numbers, the destination's glyph starts on the notes' edge, and Send ends on the rows' edge. */}
+      <div data-aim-foot className="flex h-12 shrink-0 items-center gap-1 border-t border-border ps-3 pe-4">
+        <Button variant="ghost" size="icon-sm" aria-label="Cancel" onClick={p.onCancel}>
           <X />
         </Button>
         <Button
@@ -152,7 +152,7 @@ export function SheetView(p: SheetViewProps) {
           aria-controls={p.listOpen ? listId : undefined}
           disabled={off}
           onClick={() => p.onList(!p.listOpen)}
-          className="min-w-0 shrink justify-start gap-2 ps-1.5 pe-2 font-normal"
+          className="min-w-0 shrink justify-start gap-2 ps-1 pe-2 font-normal"
         >
           <Loaded data={p.target} sample={SAMPLE_TARGET} inline label="Where it goes">
             {(target) => (

@@ -6702,16 +6702,16 @@ tall as its page (no height transition), beside what he marked and never over a 
 the `popover` fill of the system's light or dark (it is in no workspace), with the system's corners and shadow and no
 card inside it.
 
-A row per mark, parted by hairlines, 12px in: the mark's number in a 20px ink circle (11px semibold tabular, the
-surface's colour: the mark as it is drawn on the screen), 8px, then on one edge what was under it (12px muted on a
+A row per mark, parted by hairlines, 16px in and 12px over and under: the mark's number in a 20px `primary` circle
+(11px medium tabular, `primary-foreground`: the mark as it is drawn on the screen), 12px, then on one edge what was under it (12px muted on a
 20px line, one line, cut with an ellipsis) over his words (14/22, `faint-foreground` hint "Describe…", one line empty
 and growing to five). A whole window's row has the window glyph in the number's place. Past four rows the rows
 scroll and the foot stays. A password field reads "A password field"; an area reads by its size ("Area 240 × 96").
 
-Then one 48px row under a hairline: the close (a ghost icon, centred under the numbers), where it goes (a ghost
+Then one 48px row under a hairline: the close (a 28px ghost icon, centred under the numbers), where it goes (a ghost
 button whose glyph starts on the notes' edge: the thread's type glyph and its title cut with an ellipsis, or a plus
 and "New thread in Harbor" or "New chat", a small chevron after it; bones in its place until this computer has said
-where it can go, Send held meanwhile), and Send (primary) at the end. Return sends and Escape cancels, so neither
+where it can go, Send held meanwhile), and Send (primary), which ends on the rows' own edge. Return sends and Escape cancels, so neither
 shows a key cap. A send that failed adds one red 12px line over the foot on the notes' edge ("Not sent. The box did
 not answer."), his words still in their rows.
 
