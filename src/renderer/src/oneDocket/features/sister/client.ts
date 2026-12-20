@@ -9,7 +9,14 @@ import { registry } from '../../../lib/connection'
  */
 export type SisterState = { phase: 'loading' } | { phase: 'failed'; error: string } | { phase: 'ready'; view: SisterView }
 
-const call = <T,>(environmentId: string, method: string, params: Record<string, unknown>): Promise<T> => {
+/**
+ * The only calls her face makes: her own, each naming the master. Anything else is refused here before it reaches a
+ * link, so no press on her page can send to the master or to any thread (Tell the master writes a draft, tell.ts).
+ */
+export const SISTER_WINDOW_METHODS = ['sister.get', 'sister.open', 'sister.model', 'sister.stop', 'sister.startOver', 'sister.restore', 'sister.seen'] as const
+
+export const call = <T,>(environmentId: string, method: (typeof SISTER_WINDOW_METHODS)[number], params: Record<string, unknown>): Promise<T> => {
+  if (!(SISTER_WINDOW_METHODS as readonly string[]).includes(method)) return Promise.reject(new Error(`The sister's face makes no ${String(method)} call.`))
   const link = registry.link(environmentId)
   return link ? link.request<T>(method as never, params as never, { retry: false }) : Promise.reject(new Error(OUT_OF_REACH))
 }

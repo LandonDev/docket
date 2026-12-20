@@ -94,7 +94,7 @@ export const PROMPT_BUDGET = {
   /**
    * A master's sister (docs/agents/sister.md), added 2026-12-19: her whole system prompt (it replaces the harness's),
    * her tool server's tools/list, and the `<batch-now>` block ahead of each question, which drops rows rather than
-   * pass 3 KiB (sister/reads.ts `SISTER_NOW_MAX`). Measured 2,100, 2,445 and 3,046 bytes.
+   * pass 3 KiB (sister/reads.ts `SISTER_NOW_MAX`). Measured 2,521 (with the page and tell fences), 2,445 and 3,046 bytes.
    */
   'sister.prompt': 3_072,
   'sister.tools': 3_072,

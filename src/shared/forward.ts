@@ -59,7 +59,8 @@ const attr = (value: string): string =>
  *  pass for. */
 const BOUNDS = `${TAG}|user-steer|user-question|${MASTER_TAG}|${STARTER_TAG}|${THREAD_TAG}`
 /** Text that cannot open or close the block or the wrapper round the whole message: a quote that holds one of the tags (a forward of a forward, hostile text) stays inside its own block. */
-const sealed = (text: string): string => text.replace(new RegExp(`<(/?(?:${BOUNDS}))`, 'g'), '&lt;$1')
+/** The host's own tags in quoted words broken (`&lt;`), so a quote can never end his steer or read as host framing. */
+export const sealed = (text: string): string => text.replace(new RegExp(`<(/?(?:${BOUNDS}))`, 'g'), '&lt;$1')
 const unsealed = (text: string): string => text.replace(new RegExp(`&lt;(/?(?:${BOUNDS}))`, 'g'), '<$1')
 
 /** The line a Work thread's words go under, by where they came from (a job's name, or "Work"). */

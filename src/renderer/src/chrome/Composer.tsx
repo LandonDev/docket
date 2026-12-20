@@ -88,7 +88,7 @@ import {
   type ComposerInputHandle,
   type ComposerToken
 } from './ComposerInput'
-import { registerDraftField, saveComposerDraft, takeComposerDraft, takeComposerFiles } from '../lib/composerDrafts'
+import { noteComposerSent, registerDraftField, saveComposerDraft, takeComposerDraft, takeComposerFiles } from '../lib/composerDrafts'
 import { projectDrafts, type DraftPlace } from '../lib/projectDrafts'
 import { commandMenuChunk, draftTypeChunk, lightboxChunk, talkChunk, workCanvasChunk, workComposerChunk } from '../surfaces/chunks'
 import { preloadWhenIdle } from '../lib/lazyChunk'
@@ -978,6 +978,7 @@ export function Composer({
       setAttachNote(refusalWords(taken))
       return
     }
+    if (sessionId) noteComposerSent(sessionId, text)
     // After an upload the box may hold more than what went: what he typed since the press, chips whole (what follows
     // the sent content, or all of it where he rewrote it; nothing where he only cut its end), and the files added
     // since stay, as the next message's draft.

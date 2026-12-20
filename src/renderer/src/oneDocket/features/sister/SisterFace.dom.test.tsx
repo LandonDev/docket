@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { SisterExchange, SisterView } from "@shared/contract-sister";
-import { parseForward } from "@shared/forward";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../../components/ui/tooltip";
-import { takeComposerDraft } from "../../../lib/composerDrafts";
+import { noteComposerSent, takeComposerDraft } from "../../../lib/composerDrafts";
+import { keepFolds, NO_FOLDS } from "./living";
 import { SisterFace } from "./SisterFace";
 
 const h = vi.hoisted(() => ({
@@ -32,7 +32,7 @@ const base = (exchanges: SisterExchange[], over: Partial<SisterView> = {}): Sist
 const ex = (over: Partial<SisterExchange>): SisterExchange => ({
   id: 1, question: "Where is the log at?", askedAt: Date.UTC(2026, 11, 19, 20), answer: "", state: "done", firstWordAt: null, endedAt: null, model: null, sources: [], unknown: null, reading: null, error: null, ...over,
 });
-const draw = (onTold?: () => void) => render(<TooltipProvider><SisterFace masterId="m1" environmentId="env" onTold={onTold} /></TooltipProvider>);
+const draw = (onTold?: () => void, onReturn?: () => void) => render(<TooltipProvider><SisterFace masterId="m1" environmentId="env" onTold={onTold} onReturn={onReturn} /></TooltipProvider>);
 
 beforeEach(() => {
   h.failed = null;
@@ -41,6 +41,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  keepFolds("m1", NO_FOLDS);
   takeComposerDraft("m1");
 });
 
@@ -72,7 +73,8 @@ it("an answer says what she read, from the host's record, and offers Tell the ma
   expect(told).toHaveBeenCalled();
   const draft = takeComposerDraft("m1");
   const text = (draft?.segments ?? []).map((s) => ("text" in s ? s.text : "")).join("");
-  expect(parseForward(text)?.quote).toBe("It is on **review**.");
+  expect(text).toMatch(/^From the sister, asked “Where is the log at\?” at .+:\n> It is on \*\*review\*\*\.$/);
+  expect(h.open).not.toHaveBeenCalled();
 });
 
 it("says Looked in, and what would settle it, when she could not know", () => {
@@ -195,4 +197,112 @@ it("a master she may not answer for is one state that says why: no invitation, n
   expect(screen.queryByText(/Asking starts and changes nothing/)).toBeNull();
   expect(screen.queryByLabelText("Ask the sister")).toBeNull();
   expect(screen.queryByText("Answers only")).toBeNull();
+});
+
+const today = (h: number, m = 0) => new Date(new Date().setHours(h, m, 0, 0)).getTime();
+const day = 86_400_000;
+
+it("the living page: today's newest three open, older ones fold to a line that opens on a press", () => {
+  const exchanges = [1, 2, 3, 4, 5].map((n) => ex({ id: n, question: `Question ${n}?`, askedAt: today(0, n), answer: `Answer ${n} first. More words.` }));
+  h.view = base(exchanges);
+  draw();
+  expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(5);
+  const folded = document.querySelector<HTMLElement>('[data-exchange="1"] button')!;
+  expect(folded.getAttribute("aria-expanded")).toBe("false");
+  expect(folded.textContent).toContain("Answer 1 first.");
+  expect(document.querySelector('[data-exchange="5"]')?.textContent).toContain("More words.");
+  fireEvent.click(folded);
+  expect(document.querySelector('[data-exchange="1"] [aria-expanded="false"]')).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Fold Question 1?" }));
+  expect(document.querySelector('[data-exchange="1"] [aria-expanded="false"]')).toBeTruthy();
+});
+
+it("an earlier day waits behind one row with its count, and opens on a press", () => {
+  h.view = base([ex({ id: 1, question: "Old one?", askedAt: today(12) - day, answer: "Old." }), ex({ id: 2, question: "New one?", askedAt: today(0, 5), answer: "New." })]);
+  draw();
+  const row = screen.getByRole("button", { name: /Yesterday.*1 answer/ });
+  expect(document.querySelector('[data-exchange="1"]')).toBeNull();
+  fireEvent.click(row);
+  expect(document.querySelector('[data-exchange="1"]')?.textContent).toContain("Old one?");
+  expect(document.querySelector('section[aria-label="Today"] > p')?.textContent).toBe("Today");
+});
+
+it("lists her answers by day for a jump, the one she reads for marked", () => {
+  h.view = base([ex({ id: 1, question: "First?", askedAt: today(0, 1), answer: "One." }), ex({ id: 2, question: "Second?", askedAt: today(0, 2), state: "reading" })]);
+  draw();
+  const nav = screen.getByRole("navigation", { name: "Her answers on this page" });
+  expect(nav.textContent).toContain("First?");
+  expect(nav.textContent).toContain("Second?");
+  expect(screen.getByRole("button", { name: /On this page/ }).textContent).toContain("2 answers");
+});
+
+it("draws a page of parts from her data, keeps her order for the master off the page, and fetches nothing", () => {
+  const page = JSON.stringify({ title: "The week so far", parts: ["Thirty-one landed.", { scores: [{ value: 31, label: "Landed" }, { value: 2, label: "Sent back" }] }, { bars: [["Mon", 4], ["Tue", 7]], unit: "landed" }, { table: { columns: ["Thread", "Round"], rows: [["Captions", 2]] } }] });
+  h.view = base([ex({ answer: `Here is the week.\n\n\`\`\`page\n${page}\n\`\`\`\n\n\`\`\`tell\nSend the captions to round 3.\n\`\`\`` })]);
+  draw();
+  const fig = document.querySelector("[data-sister-page]")!;
+  expect(fig.textContent).toContain("The week so far");
+  expect(fig.textContent).toContain("Sent back");
+  expect(fig.querySelector("table")?.textContent).toContain("Captions");
+  expect(fig.querySelector("img, iframe, a, script")).toBeNull();
+  // Her order is off the page: only the Tell control shows it.
+  expect(screen.getAllByText(/Send the captions to round 3/).every((el) => el.closest("[data-tell]"))).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: /Tell the master/ }));
+  const text = (takeComposerDraft("m1")?.segments ?? []).map((s) => ("text" in s ? s.text : "")).join("");
+  expect(text.endsWith("\n\nSend the captions to round 3.")).toBe(true);
+});
+
+it("a page still streaming says it is being drawn", () => {
+  h.view = base([ex({ state: "answering", answer: 'Lead.\n```page\n{"title": "Th' })]);
+  draw();
+  expect(screen.getByText("Drawing the page")).toBeTruthy();
+});
+
+it("Tell the master brings him back after he sends the draft, never before", () => {
+  h.view = base([ex({ answer: "Two wait on you." })]);
+  const back = vi.fn();
+  draw(undefined, back);
+  fireEvent.click(screen.getByRole("button", { name: /Tell the master/ }));
+  const text = (takeComposerDraft("m1")?.segments ?? []).map((s) => ("text" in s ? s.text : "")).join("");
+  expect(back).not.toHaveBeenCalled();
+  noteComposerSent("m1", `${text}\n\nAnd hold the publish.`);
+  expect(back).toHaveBeenCalledTimes(1);
+  expect(h.open).not.toHaveBeenCalled();
+});
+
+it("Open page shows her page whole in a dialog", async () => {
+  const page = JSON.stringify({ title: "The week so far", parts: ["Thirty-one landed."] });
+  h.view = base([ex({ answer: `\`\`\`page\n${page}\n\`\`\`` })]);
+  draw();
+  fireEvent.click(screen.getByRole("button", { name: "Open page" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.textContent).toContain("The week so far");
+  expect(dialog.textContent).toContain("Thirty-one landed.");
+});
+
+it("shows the order Tell will draft on the control before the press, whole in its name", () => {
+  h.view = base([ex({ answer: "Two findings.\n\n```tell\nSend Review the captions to round 3 with both findings fixed.\n```" })]);
+  draw();
+  const button = screen.getByRole("button", { name: "Tell the master: Send Review the captions to round 3 with both findings fixed." });
+  expect(button.querySelector("[data-tell]")?.textContent).toBe("Send Review the captions to round 3 with both findings fixed.");
+  expect(button.querySelector("[data-tell]")?.className).toContain("truncate");
+});
+
+it("after Tell, one quiet line says the draft waits in the master's field, until he sends it", () => {
+  h.view = base([ex({ answer: "Two wait on you." })]);
+  draw(undefined, () => {});
+  fireEvent.click(screen.getByRole("button", { name: /Tell the master/ }));
+  expect(screen.getByRole("status").textContent).toBe("In the master's field");
+  const text = (takeComposerDraft("m1")?.segments ?? []).map((s) => ("text" in s ? s.text : "")).join("");
+  act(() => noteComposerSent("m1", text));
+  expect(document.querySelector("[data-told]")).toBeNull();
+});
+
+it("Fold names the answer it folds and says it is open", () => {
+  const exchanges = [1, 2, 3, 4].map((n) => ex({ id: n, question: `Question ${n}?`, askedAt: today(0, n), answer: `Answer ${n}.` }));
+  h.view = base(exchanges);
+  draw();
+  fireEvent.click(document.querySelector<HTMLElement>('[data-exchange="1"] button')!);
+  const fold = screen.getByRole("button", { name: "Fold Question 1?" });
+  expect(fold.getAttribute("aria-expanded")).toBe("true");
 });

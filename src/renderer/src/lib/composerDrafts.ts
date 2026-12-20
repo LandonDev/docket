@@ -88,3 +88,22 @@ export function borrowComposerDraft(id: string) {
     if (edited) owner.restore(edited, '')
   }
 }
+
+// A message a thread's composer sent, told to whoever waits for it: the sister's Tell the master
+// (oneDocket/features/sister/tell.ts) brings him back to her page after he sends the words it drafted. A listener
+// only hears; it cannot hold, change or send anything.
+const sentListeners = new Map<string, Set<(text: string) => void>>()
+
+export function onComposerSent(sessionId: string, listen: (text: string) => void): () => void {
+  const set = sentListeners.get(sessionId) ?? new Set()
+  set.add(listen)
+  sentListeners.set(sessionId, set)
+  return () => {
+    set.delete(listen)
+    if (!set.size) sentListeners.delete(sessionId)
+  }
+}
+
+export function noteComposerSent(sessionId: string, text: string): void {
+  for (const listen of [...(sentListeners.get(sessionId) ?? [])]) listen(text)
+}
