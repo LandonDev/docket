@@ -6,7 +6,7 @@ import type { MadeRow } from '@shared/contract-resources-made'
 import { fenced, folderOf, type House } from './house'
 import { kindOf, previewWords, readBytes } from './file'
 import { FILE_BYTES } from './limits'
-import { privateSet } from './pageFile'
+import { isSet, readSetFile, setWords } from './pictures'
 import { homeRow, Store, type RecordOf } from './store'
 import { renderPageThumbs, photoThumb, textThumbs } from './thumbs'
 
@@ -78,14 +78,16 @@ export class FolderWatch {
       const record: RecordOf = { source: old?.source ?? 'folder', house: h, row, path, stamp: info.mtimeMs }
       let words = '',
         img: string | undefined
-      if (row.kind === 'looks' && !row.private) {
+      if (isSet(record)) {
+        // A copy or a rename outside the app must not turn private proof into indexed text.
         try {
-          row.private = privateSet(await readBytes(store, record, FILE_BYTES))
+          const doc = await readSetFile(store, record)
+          row.private = row.private || !!doc.private
+          if (!row.private) words = setWords(doc)
         } catch {
-          continue
+          /* Listed with no words: its viewer says it cannot be read. */
         }
-      }
-      if (!row.private) {
+      } else if (!row.private) {
         try {
           const bytes = await readBytes(store, record, FILE_BYTES)
           words = previewWords(path, bytes)

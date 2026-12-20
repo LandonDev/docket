@@ -1,6 +1,8 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { unpackBoard } from './boardFile.ts'
 import { packPage, packPictures, unpackPage, unpackPictures } from './pageFile.ts'
+import { packPage, packPictures, unpackPage } from './pageFile.ts'
+import { inflateEntry, packSet, parseSet } from './setFile.ts'
 import type { ArchiveJob } from './archiveJobs'
 
 // One job. Never accept a path or a module name from the sender.
@@ -26,6 +28,14 @@ try {
     case 'readPictures':
       parentPort!.postMessage({ result: unpackPictures(job.bytes) })
       break
+    case 'readSet':
+      parentPort!.postMessage({ result: parseSet(inflateEntry(job.raw, job.method, job.size)) })
+      break
+    case 'packSet': {
+      const result = packSet(job.doc, job.entries)
+      parentPort!.postMessage({ result }, [result.bytes.buffer as ArrayBuffer])
+      break
+    }
   }
 } catch {
   parentPort!.postMessage({ error: true })

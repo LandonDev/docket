@@ -6,8 +6,8 @@
  * Each budget is what this code measured on 2026-11-11 plus 10%, rounded up
  * to the next KiB. Raising one is a reviewed one-line change with a reason.
  */
-// Three deferred Resources schemas, measured as part of each tools/list.
-const RESOURCES_TOOLS = 1024
+// Three deferred Resources schemas and pictures_edit, measured as part of each tools/list.
+const RESOURCES_TOOLS = 1024 + 768
 // board_edit's deferred schema (R5), measured 2,971 on 2026-12-19: its ops are spelled out so a thread writes them right the first time.
 const BOARD_TOOL = 4096
 export const PROMPT_BUDGET = {
@@ -20,6 +20,7 @@ export const PROMPT_BUDGET = {
   'oneKind.standing': 256,
   'resources.tools': 1536,
   'board.tool': BOARD_TOOL,
+  'pictures.tool': 768,
   /** The claude system-prompt append per thread type (orchestration.ts, mechanicsFor and the type's words). */
   'claude.chat': 9_216,
   'claude.planning': 10_240,

@@ -538,6 +538,7 @@ export const TOOLS = [
     ['resource_read','Read a resource by id.',{id:{type:'string'}}],
     // board_edit (contract-resources-made.ts BoardEditInput): ops are checked whole by the host.
     ['board_edit','Make or change a board in Resources: boxes, arrows, notes. The user edits it too.',{board:{type:'string'},title:{type:'string'},rev:{type:'integer'},undo:{type:'boolean'},ops:{type:'array',items:{type:'object',properties:{op:{type:'string',enum:['add','note','connect','move','size','rename','remove']},id:{type:'string'},x:{type:'number'},y:{type:'number'},w:{type:'number'},h:{type:'number'},name:{type:'string'},line:{type:'string'},text:{type:'string'},from:{type:'string'},to:{type:'string'},label:{type:'string'},dashed:{type:'boolean'}},required:['op']}}}]
+    ['pictures_edit','Change a picture set. ops: add{path,label?,caption?,at?} remove{picture|note} order{pictures} caption{picture,label?,caption?} layout{layout:one|pair|walk} note{picture,x,y,text} (x,y 0-1) answer{note,text} done{note,done}.',{set:{type:'string'},ops:{type:'array',items:{type:'object'}}}]
   ].map(([name,description,properties])=>({name,description,inputSchema:{type:'object',properties,...(name==='resource_read'?{required:['id']}:{})},_meta:{'anthropic/alwaysLoad':false}})),
   // ── the skills store (src/shared/skills.ts; app-bridge.test.ts keeps these equal) ──
   {
@@ -1518,6 +1519,7 @@ export const METHOD_FOR = {
   resources_list: 'app.resource',
   resource_read: 'app.resource',
   board_edit: 'app.resource',
+  pictures_edit: 'app.resource',
   skill_list: 'app.skillList',
   skill_write: 'app.skillWrite',
   skill_remove: 'app.skillRemove',

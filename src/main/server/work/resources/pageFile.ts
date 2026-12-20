@@ -113,21 +113,3 @@ export function unpackPage(bytes: Uint8Array) {
   )
   return sealedPage(html).html
 }
-export function unpackPictures(bytes: Uint8Array): { caption: string; src: string; note?: string }[] {
-  const entries = entriesOf(bytes)
-  const set = JSON.parse(strFromU8(entries['set.json']))
-  return set.pictures.map((p: { entry: string; caption: string; note?: string }) => {
-    if (!imageEntry.test(p.entry) || !entries[p.entry]) throw new Error('Missing picture.')
-    return {
-      caption: String(p.caption),
-      note: p.note ? String(p.note) : undefined,
-      src: 'data:image/' + pictureType(entries[p.entry]) + ';base64,' + Buffer.from(entries[p.entry]).toString('base64')
-    }
-  })
-}
-
-// A copy or a rename outside the app must not turn private proof into indexed text.
-export function privateSet(bytes: Uint8Array) {
-  const set = unzipSync(bytes, { filter: (e) => e.name === 'set.json' && e.originalSize <= 2 * 1024 * 1024 })['set.json']
-  return !set || JSON.parse(strFromU8(set)).private === true
-}

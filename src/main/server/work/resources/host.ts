@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import type { MadeListParams, MadeRow, MadeScope, ResourceAction, ResourceCall, ResourceView } from '@shared/contract-resources-made'
+import type { PictureOp } from '@shared/contract-resources-pictures'
 import type { SessionMeta } from '@shared/events'
 import type { WorkCtx, Caller } from '../modules'
 import { head, mapLimit, newestFirst, pageOf, scopeThreads } from '../../resources/today'
@@ -9,6 +10,7 @@ import { restoreRows, trashFiles } from '../files/trash'
 import { renameVerb, moveVerb } from '../files/verbs'
 import { workspaceHere } from '../files/policy'
 import { FilingHost, threadMap } from './filing'
+import type { MadeSession } from '../../resources/today'
 import { fileRef, isIn, Store, type RecordOf } from './store'
 import { fenced, houseOf, leaf, short, type Host, type House } from './house'
 import { FolderWatch } from './watch'
@@ -16,9 +18,12 @@ import { resourceTool, toolHouse, type ToolInputs } from './tools'
 import { Boards } from './boards'
 import { boardText, SOMEONE } from '@shared/board'
 import { maker } from './filing'
-import { previewWords, readBytes } from './file'
+import { file, previewWords, readBytes } from './file'
 import { archiveJob } from './archiveJobs'
 import { dropRunPage, runPage } from './runPage'
+import { CALL_BYTES } from './limits'
+import { pictureType } from './pageFile'
+import { editSet, isSet, newSet, onSetChange, readSetFile, setWords, viewOf, vouch, type Who } from './pictures'
 import { textThumbs } from './thumbs'
 import { PLACE_BYTES_MAX, PLACE_CACHE_BYTES, PLACE_FILES_MAX, PLACE_WORDS_BYTES, termsHold, termsOf, wordsCost, wordsOf } from './words'
 
@@ -41,6 +46,22 @@ function keepWords(path: string, kept: { size: number; mtimeMs: number; words: s
 /** The bytes the kept words hold now, for tests. */
 export const placeWordsBytes = () => placeBytes
 
+/** His own edits: `you`, and a picture only as bytes from his window, never by a path. */
+const YOU: MadeRow['by'] = { sessionId: 'you', title: 'You', provider: '', model: '', reasoning: null }
+const OWNER: Who = {
+  by: 'you',
+  async add(op) {
+    if (op.path || !op.data) throw new Error('Choose a picture from this computer.')
+    const bytes = Buffer.from(op.data, 'base64')
+    pictureType(bytes)
+    return bytes
+  }
+}
+/** His window's pictures arrive inline: their sum is checked before any is decoded. */
+function checkData(ops: readonly PictureOp[]) {
+  const sum = ops.reduce((n, op) => n + (op.op === 'add' ? (op.data?.length ?? 0) : 0), 0)
+  if (sum > Math.ceil((CALL_BYTES * 4) / 3)) throw new Error('A set can be at most 100 MB.')
+}
 export type HostInputs = ToolInputs & { today(scope: MadeScope): Promise<MadeRow[]>; work(): Promise<WorkCtx> }
 export class ResourceHost extends FilingHost {
   readonly watch: FolderWatch
@@ -97,6 +118,54 @@ export class ResourceHost extends FilingHost {
     if (!thread || ('master' in scope && !thread.isMaster)) throw new Error('No such master.')
     const house = houseOf(this.store.ctx, thread, all)
     return { id: (await this.boards.make(house, title)).row.id }
+  }
+  /** Every set this host changes, by him, a thread or a pinned look. */
+  onPictures = onSetChange
+  /** A set as his window reads it. */
+  async pictures(id: string) {
+    const r = this.store.get(id)
+    if (!r || !this.store.visible(r) || !isSet(r)) throw new Error('This picture set has moved or is in Trash.')
+    return this.viewOf(r, await readSetFile(this.store, r))
+  }
+  async editPictures(id: string, ops: readonly PictureOp[]) {
+    checkData(ops)
+    const { r, doc } = await editSet(this.store, id, ops, OWNER)
+    return this.viewOf(r, doc)
+  }
+  /** A new set of his in the scope's house: a master's, else the project's or the workspace's own. */
+  async newPictures(scope: MadeScope, title: string, ops: readonly PictureOp[]) {
+    const all = threadMap(this.deps)
+    const you = { id: YOU.sessionId, title: YOU.title, parentId: null, masterId: null, isMaster: false } as MadeSession
+    const s =
+      'master' in scope
+        ? all.get(scope.master)
+        : 'project' in scope
+          ? { ...you, projectId: scope.project, workspaceId: null }
+          : { ...you, projectId: null, workspaceId: scope.workspace }
+    if (!s || ('master' in scope && !s.isMaster)) throw new Error('That master is gone.')
+    const house = houseOf(this.store.ctx, s, all)
+    checkData(ops)
+    const made = await newSet(title, ops, OWNER)
+    const n = made.doc.pictures.length
+    const r = await file(this.store, {
+      house,
+      by: YOU,
+      source: 'tool',
+      title: made.doc.title,
+      ext: '.tcpics',
+      // His own set: a thread's daily allowance does not apply.
+      sourceBytes: 0,
+      bytes: made.bytes,
+      words: made.words,
+      picture: made.first,
+      count: { n, noun: n === 1 ? 'picture' : 'pictures' }
+    })
+    vouch(this.store, r.row.id, made.sum)
+    return { id: r.row.id }
+  }
+  private viewOf(r: RecordOf, doc: Parameters<typeof viewOf>[2]) {
+    const all = threadMap(this.deps)
+    return viewOf(this.store, r, doc, (id) => all.get(id)?.title)
   }
   houses(scope: MadeScope) {
     const all = threadMap(this.deps)
@@ -189,7 +258,7 @@ export class ResourceHost extends FilingHost {
     const { row: m, path } = r
     this.store.mark(r, 'seen')
     if (m.kind === 'page') return { html: await archiveJob({ kind: 'readPage', bytes: await readBytes(this.store, r) }) }
-    if (m.kind === 'looks') return { pictures: await archiveJob({ kind: 'readPictures', bytes: await readBytes(this.store, r) }) }
+    if (isSet(r)) return { set: m.id }
     if (m.kind === 'run') return { page: await runPage(this.inputs.pagesRoot(), r, await readBytes(this.store, r)) }
     if (/\.(txt|md|json|csv|log|xml|tsv)$/i.test(path)) return { text: previewWords(path, await readBytes(this.store, r)) }
     return { workspaceId: r.house.job, source: fileRef(this.store.ctx, path) }
@@ -251,7 +320,12 @@ export class ResourceHost extends FilingHost {
       const done = await restoreRows(ctx, by, ws, [r.trash], op)
       if (done.refused.length) throw new Error(done.refused[0].text)
       r.trash = undefined
-      this.store.put(r, previewWords(r.path, await readBytes(this.store, r)))
+      const words = !isSet(r)
+        ? previewWords(r.path, await readBytes(this.store, r))
+        : r.row.private
+          ? ''
+          : setWords(await readSetFile(this.store, r))
+      this.store.put(r, words)
       return null
     }
     fenced(ctx, r.house, r.path, r.row.private)

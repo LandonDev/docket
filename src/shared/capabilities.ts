@@ -340,6 +340,9 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'resources.made.list': 'read',
   'resources.made.change': 'approve',
   'resources.board.open': 'approve', 'resources.board.edit': 'approve', 'resources.board.undo': 'approve', 'resources.board.make': 'approve', 'resources.board.versions': 'approve', 'resources.board.restore': 'approve',
+  'resources.pictures.get': 'read',
+  'resources.pictures.edit': 'approve',
+  'resources.pictures.new': 'approve',
   'app.resource': 'local',
   'resources.remove': 'operate',
   // Admission control (contract-admission.ts): read the cap and its sizing; only an admin pins it.

@@ -207,6 +207,8 @@ interface Entry {
   type: MediaType
   /** Minted for his own desktop past the roots: the rule the bytes are fenced by again when served. */
   owner?: (real: string) => boolean
+  /** Bytes that live in no file of their own (a picture inside a `.tcpics`): read and fenced again at every fetch. */
+  read?: () => Promise<Uint8Array | null>
 }
 
 const MAX_TOKENS = 1024
@@ -238,6 +240,28 @@ export function mediaUrl(path: string, type: MediaType, mtimeMs: number, owner?:
   // mtime in the query so an edited file is fetched again, not served from cache.
   const host = mediaHost ? `&host=${encodeURIComponent(mediaHost)}` : ''
   return `${ASSET_SCHEME}://file/${token}/${encodeURIComponent(basename(path))}?v=${Math.floor(mtimeMs)}${host}`
+}
+
+/**
+ * A URL for bytes kept inside another file, minted only for a window that may see them. `key` names the bytes
+ * (one token per key per process); `read` fences and reads them again at every fetch, null when they are gone.
+ */
+export function bytesUrl(key: string, name: string, mime: string, read: () => Promise<Uint8Array | null>): string {
+  const path = 'bytes:' + key
+  let token = tokenByPath.get(path)
+  if (token) tokens.get(token)!.read = read
+  else {
+    token = randomBytes(16).toString('hex')
+    tokens.set(token, { path, type: { kind: 'image', mime }, read })
+    tokenByPath.set(path, token)
+    if (tokens.size > MAX_TOKENS) {
+      const oldest = tokens.keys().next().value!
+      tokenByPath.delete(tokens.get(oldest)!.path)
+      tokens.delete(oldest)
+    }
+  }
+  const host = mediaHost ? `?host=${encodeURIComponent(mediaHost)}` : ''
+  return `${ASSET_SCHEME}://file/${token}/${encodeURIComponent(name)}${host}`
 }
 
 /** Drop every token (tests). */
@@ -300,7 +324,7 @@ export const MEDIA_READ_CHUNK_BYTES = 2 * 1024 * 1024
 /** The token's file on disk, re-fenced, or null (unknown token, file gone, out of the roots). */
 function tokenFile(token: string): { entry: Entry; real: string; size: number; mtimeMs: number } | null {
   const entry = tokens.get(token)
-  if (!entry) return null
+  if (!entry || entry.read) return null
   const real = realOrNull(entry.path)
   if (!real || !admitted(real, entry.owner)) return null
   let st
@@ -320,6 +344,13 @@ function tokenFile(token: string): { entry: Entry; real: string; size: number; m
  * answer never names the path.
  */
 export async function readMediaRange(token: string, offset: number, length: number): Promise<MediaRange | null> {
+  const reader = tokens.get(token)?.read
+  if (reader) {
+    const bytes = await reader().catch(() => null)
+    if (!bytes) return null
+    const part = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).subarray(offset, offset + Math.max(0, Math.min(length, MEDIA_READ_CHUNK_BYTES)))
+    return { dataBase64: part.toString('base64'), mime: tokens.get(token)!.type.mime, size: bytes.length, mtimeMs: 0 }
+  }
   const file = tokenFile(token)
   if (!file) return null
   const want = Math.max(0, Math.min(length, MEDIA_READ_CHUNK_BYTES, file.size - offset))
@@ -340,12 +371,26 @@ export async function readMediaRange(token: string, offset: number, length: numb
   return { dataBase64: buffer.subarray(0, read).toString('base64'), mime: file.entry.type.mime, size: file.size, mtimeMs: file.mtimeMs }
 }
 
+/** Bytes from a `bytesUrl` token, read again now; the whole of them (pictures are small). */
+async function serveBytes(entry: Entry, request: Request): Promise<Response> {
+  const bytes = await entry.read!().catch(() => null)
+  if (!bytes) return new Response('not found', { status: 404 })
+  const headers = { 'Content-Type': entry.type.mime, 'Cache-Control': 'no-store', 'Content-Length': String(bytes.length) }
+  return new Response(request.method === 'HEAD' ? null : new Uint8Array(bytes), { headers })
+}
+
+/** The asset scheme's `file` host: a `bytesUrl` token's bytes, else `serveMedia`. */
+export function serveFileAsset(request: Request): Response | Promise<Response> {
+  const entry = tokens.get(TOKEN_PATH.exec(new URL(request.url).pathname)?.[1] ?? '')
+  return entry?.read ? serveBytes(entry, request) : serveMedia(request)
+}
+
 /** `tempcode-asset://file/<token>/<name>` → the bytes, streamed from disk. */
 export function serveMedia(request: Request): Response {
   const url = new URL(request.url)
   const token = TOKEN_PATH.exec(url.pathname)?.[1]
   const entry = token ? tokens.get(token) : undefined
-  if (!entry) return new Response('not found', { status: 404 })
+  if (!entry || entry.read) return new Response('not found', { status: 404 })
   const real = realOrNull(entry.path)
   if (!real) return new Response('not found', { status: 404 })
   if (!admitted(real, entry.owner)) return new Response('forbidden', { status: 403 })

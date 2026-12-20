@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { BoardOps } from './board'
+import { PictureOps } from './contract-resources-pictures'
 
 // Resources: what a master and its threads made for him (docs/agents/resources.md). Each host reads its saved
 // files and the plans, reports, pages, looks and Work documents still in place,
@@ -90,7 +91,8 @@ export const ResourceCall = z.discriminatedUnion('tool', [
   z.object({ tool: z.literal('resource_file'), args: ResourceInput }),
   z.object({ tool: z.literal('resources_list'), args: z.object({ text: z.string().max(MADE_TEXT_MAX).optional() }).strict() }),
   z.object({ tool: z.literal('resource_read'), args: z.object({ id }).strict() }),
-  z.object({ tool: z.literal('board_edit'), args: BoardEditInput })
+  z.object({ tool: z.literal('board_edit'), args: BoardEditInput }),
+  z.object({ tool: z.literal('pictures_edit'), args: z.object({ set: id, ops: PictureOps }).strict() })
 ])
 export type ResourceCall = z.infer<typeof ResourceCall>
 export const ResourceAction = z.discriminatedUnion('act', [
@@ -117,7 +119,7 @@ export type ResourceView =
   | { html: string }
   // A run record: its page from the house kit, drawn by the host as a stored page the window shows by its usual URL.
   | { page: { sessionId: string; pageId: string; title: string; kit: number } }
-  | { pictures: { caption: string; src: string; note?: string }[] }
+  | { set: string }
   | { text: string }
   | { workspaceId: string; source: unknown }
 export const ResourcesMadeRequestSchemas = [
