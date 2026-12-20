@@ -4,7 +4,6 @@ import { NewBoard } from "./board/Cover";
 import { useColorScheme } from "../../../hooks/useColorScheme";
 import type { MadeKind } from "@shared/contract-resources-made";
 import type { SessionMeta } from "@shared/events";
-import { htmlRenderPageUrl } from "@shared/htmlRender";
 import { Activity, Columns2, FileText, GridView, ListChecks, ListFilter, ListView, Search, Telescope, Workflow } from "../../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { Bones, Region } from "../../../components/bones";
@@ -16,16 +15,15 @@ import { ToggleGroup, ToggleGroupItem } from "../../../components/ui/toggle-grou
 import { cn } from "../../../lib/cn";
 import { clockTime, dayShort } from "../../../lib/duration";
 import { readFilePreview } from "../../../lib/fs";
-import { assetHref } from "../../../lib/nativeWeb";
 import { hostName } from "../../../lib/threadResources";
 import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
-import { HtmlRenderDocument } from "../../../surfaces/HtmlRenderFrame";
 import { LookPicture } from "../../../surfaces/threads/prototype/LookPicture";
 import { ModelMark } from "../../../surfaces/threads/ModelMark";
 import { Doc, Slides, Table } from "../../../work/icons";
 import type { FramePorts } from "../../ports";
 import { bodyOf, byDay, clockGroup, keepView, oneHouse, KIND_ORDER, KIND_WORD, kindFact, viewOf, type Ask, type Made, type MadeView } from "./model";
 import { MarkdownReader, openMade } from "./open";
+import { PageReader, PageThumb } from "./page";
 import { useMade, type Unanswered } from "./useMade";
 import { NewPictureSet } from "./pictures/NewPictureSet";
 import { PicturesReader } from "./pictures/PictureSet";
@@ -162,9 +160,7 @@ function ByDay({ rows, onOpen, houseOf }: { rows: readonly Made[]; onOpen: (row:
 
 /* ---------------------------------------------------------------- previews: the same days as tiles */
 
-/** The width a page is drawn at before it is drawn small. */
-const PAGE_WIDTH = 1024;
-/** The same for a plan's or a report's first lines, and how many lines are read for them. */
+/** The width a plan's or a report's first lines are drawn at before they are drawn small, and how many lines are read for them. */
 const WORDS_WIDTH = 640;
 const WORDS_LINES = 40;
 
@@ -225,13 +221,7 @@ function Picture({ row }: { row: Made }) {
         <img alt="" src={row.previews[scheme]} className="size-full object-cover object-top" loading="lazy" />
       ) : open.at === "page" ? (
         near && width > 0 ? (
-          <div className="absolute start-0 top-0 origin-top-left" style={{ width: PAGE_WIDTH, height: (PAGE_WIDTH * 10) / 16, transform: `scale(${width / PAGE_WIDTH})` }}>
-            <HtmlRenderDocument
-              src={assetHref(htmlRenderPageUrl({ sessionId: open.sessionId, pageId: open.pageId }, row.environmentId))}
-              title={row.title}
-              className="block size-full bg-background"
-            />
-          </div>
+          <PageThumb environmentId={row.environmentId} sessionId={open.sessionId} pageId={open.pageId} title={row.title} width={width} />
         ) : null
       ) : open.at === "looks" && row.thumb ? (
         <LookPicture environmentId={row.environmentId} look={{ title: row.title, thumb: row.thumb }} small className="size-full object-cover object-top" />
@@ -465,6 +455,7 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf }: Resour
         </div>
       </div>
       <MarkdownReader />
+      <PageReader />
       <PicturesReader />
     </div>
   );

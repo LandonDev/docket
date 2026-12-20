@@ -1,7 +1,7 @@
 import { change, failed, SavedReader } from "./actions";
 import type { ResourceView } from "@shared/contract-resources-made";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { HTML_RENDER_MAX_HEIGHT } from "@shared/htmlRenderReference";
+import { clockWords } from "@shared/etaWords";
 import type { CanvasSource } from "@shared/work";
 import { Modal } from "../../../chrome/Modal";
 import { Region } from "../../../components/bones";
@@ -10,15 +10,15 @@ import { readFile } from "../../../lib/tcserver/commands";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { workErrorWords } from "../../../lib/workErrorWords";
 import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
-import { openHtmlRenderOverlay } from "../../../surfaces/htmlRenderOverlayStore";
 import { openInFiles } from "../../../work/files/openFrom";
 import type { FramePorts } from "../../ports";
 import { openBoard } from "./board/store";
 import { bodyOf, type Made } from "./model";
+import { showPage } from "./page";
 import { showSet } from "./pictures/PictureSet";
 
 /**
- * A row opens in the viewer its kind has today (docs/agents/resources.md "Opening"): a page in the page viewer, looks
+ * A row opens in the viewer its kind has today (docs/agents/resources.md "Opening"): a page in the page reader (page.tsx), looks
  * in their prototype thread, a plan or a report in the markdown reader below, a Work document, sheet or deck in its
  * job's Files. A board a thread made opens beside that thread: the route moves to the thread first, and the board
  * keeps to it (board/store.ts); his own board covers the pane.
@@ -34,14 +34,14 @@ export function openMade(row: Made, ports: Pick<FramePorts, "openThread" | "iden
   switch (open.at) {
     case "saved":
       void change<ResourceView>(row.environmentId, { act: "open", id: row.id }).then((value) => {
-        if ("page" in value) openHtmlRenderOverlay({ ...value.page, height: HTML_RENDER_MAX_HEIGHT }, row.environmentId);
+        if ("page" in value) showPage({ environmentId: row.environmentId, ...value.page, made: madeWords(row), kit: true });
         else if ("workspaceId" in value) openMade({ ...row, open: { at: "work", ...value } }, ports);
         else if ("set" in value) showSet(row.environmentId, value.set, row.title);
         else showMarkdown({ environmentId: row.environmentId, path: row.id, title: row.title, value });
       }, failed);
       return;
     case "page":
-      return openHtmlRenderOverlay({ sessionId: open.sessionId, pageId: open.pageId, title: row.title, height: HTML_RENDER_MAX_HEIGHT }, row.environmentId);
+      return showPage({ environmentId: row.environmentId, sessionId: open.sessionId, pageId: open.pageId, title: row.title, made: madeWords(row), kit: false });
     case "looks":
       return ports.openThread({ host: ports.identity.wireHost(row.environmentId), sessionId: open.sessionId });
     case "markdown":
@@ -54,6 +54,9 @@ export function openMade(row: Made, ports: Pick<FramePorts, "openThread" | "iden
     }
   }
 }
+
+/** Who made a page and when, under its title in the reader. */
+const madeWords = (row: Made): string => `${row.by.title}, ${clockWords(row.madeAt, Date.now())}`;
 
 /* ---------------------------------------------------------------- the markdown reader */
 
