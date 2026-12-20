@@ -429,10 +429,12 @@ export function PictureSetBody({ view, edit }: { view: PictureSetView; edit: Edi
           </div>
         )}
         <div className="ms-auto flex items-center gap-1">
-          <Button variant="ghost" size="sm" className="text-muted-foreground" disabled={adding} onClick={picker.open}>
-            <Plus aria-hidden />
-            Add picture
-          </Button>
+          {count > 0 && (
+            <Button variant="ghost" size="sm" aria-label="Add picture" className="text-muted-foreground @max-[560px]/set:px-1.5" disabled={adding} onClick={picker.open}>
+              <Plus aria-hidden />
+              <span className="@max-[560px]/set:sr-only">Add picture</span>
+            </Button>
+          )}
           {current && layout !== "walk" && (
             <RowsMenu
               label="Picture"
@@ -449,10 +451,10 @@ export function PictureSetBody({ view, edit }: { view: PictureSetView; edit: Edi
         </div>
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_272px] @max-[720px]/set:grid-cols-1 @max-[720px]/set:overflow-y-auto">
+      <div className={cn("grid min-h-0 flex-1 @max-[720px]/set:grid-cols-1 @max-[720px]/set:overflow-y-auto", count ? "grid-cols-[minmax(0,1fr)_272px]" : "grid-cols-1")}>
         <div className="flex min-h-0 flex-col gap-3 overflow-auto px-5 py-4 @max-[560px]/set:px-3">
           {!count ? (
-            <div className={cn(GROUND, "min-h-80 flex-1")}>
+            <div className={cn(GROUND, "min-h-80 flex-1 @max-[560px]/set:min-h-48 @max-[560px]/set:p-3")}>
               <Button variant="outline" size="sm" disabled={adding} onClick={picker.open}>
                 <Plus aria-hidden />
                 Add picture
@@ -460,7 +462,7 @@ export function PictureSetBody({ view, edit }: { view: PictureSetView; edit: Edi
             </div>
           ) : layout === "one" && current ? (
             <>
-              <div className={cn(GROUND, "min-h-80 flex-1")}>
+              <div className={cn(GROUND, "min-h-80 flex-1 @max-[560px]/set:min-h-48 @max-[560px]/set:p-3")}>
                 <Spotted p={current} pins={pinsOf(current.id)} draft={draft} next={next} onSpot={setDraft} className="max-h-[min(62vh,720px)] max-w-full" />
               </div>
               <Caption p={current} />
@@ -504,7 +506,7 @@ export function PictureSetBody({ view, edit }: { view: PictureSetView; edit: Edi
             <Walk pictures={pictures} pinsOf={pinsOf} draft={draft} next={next} onSpot={setDraft} />
           )}
         </div>
-        <Notes notes={listed} numbers={numbers} names={names} draft={draft} edit={edit} clear={() => setDraft(null)} />
+        {count > 0 && <Notes notes={listed} numbers={numbers} names={names} draft={draft} edit={edit} clear={() => setDraft(null)} />}
       </div>
       {editing && <CaptionDialog p={editing} edit={edit} close={() => setCaptioning(null)} />}
     </div>
