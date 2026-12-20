@@ -4,6 +4,7 @@ import {
   Desktop,
   FileText,
   Folder,
+  FolderLibrary,
   GitCompare,
   Milestone,
   Moon,
@@ -28,7 +29,7 @@ import { rowOfView, workColumnViews, workViewRows, WORK_VIEWS } from "../../../w
 import { type Route, type Utility, type TabKey } from "../../navigation/routes";
 
 export type RepoAction = "files" | "goToFile" | "terminal" | "plan";
-type Action = RepoAction | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes" | "awayHistory";
+type Action = RepoAction | "resources" | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes" | "awayHistory";
 export type Item = {
   id: string;
   label: string;
@@ -116,6 +117,8 @@ export function directory(work: boolean, web = isWebMode(), away = awayHistoryMo
 }
 
 export const changes: Item = { ...action("changes", "Changes", GitCompare), favorite: "changes" };
+/** What threads made for him, the tab's (features/resources). Pinned, it heads the side column. */
+export const resources: Item = { ...action("resources", "Resources", FolderLibrary), favorite: "resources" };
 export function workspaceChats(workspaceKey: TabKey): Item {
   return {
     id: "loose",
@@ -160,5 +163,5 @@ export function projectPages(tab: WorkspaceTab, web = isWebMode()): Item[] {
       });
     }
   }
-  return [...items, workspaceChats(tab.key)];
+  return [...items, resources, workspaceChats(tab.key)];
 }

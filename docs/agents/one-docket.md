@@ -1271,6 +1271,12 @@ them when the view closes. A hidden Overview can remain mounted. A
 remembered host may have no link in this window. Check `registry.link`
 or `registry.holds` before using it.
 
+## Resources
+
+Pages lists **Resources** for the tab in front: what its threads made, by day or as previews. It covers the
+pane and keeps the side column; pin it to head the column. A master's Resources is its page's third face. The
+thread menu's clean-up row reads **Clean up…** here. See [Resources](resources.md).
+
 ## Checks
 
 Use [the box proof rig](../../scripts/one-docket-proof/README.md) for the

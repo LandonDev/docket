@@ -1,0 +1,81 @@
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { HTML_RENDER_MAX_HEIGHT } from "@shared/htmlRenderReference";
+import type { CanvasSource } from "@shared/work";
+import { Modal } from "../../../chrome/Modal";
+import { Region } from "../../../components/bones";
+import { loadToast } from "../../../components/ui/toaster";
+import { readFile } from "../../../lib/tcserver/commands";
+import { workspaceStore } from "../../../lib/tcserver/workspaces";
+import { workErrorWords } from "../../../lib/workErrorWords";
+import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
+import { openHtmlRenderOverlay } from "../../../surfaces/htmlRenderOverlayStore";
+import { openInFiles } from "../../../work/files/openFrom";
+import type { FramePorts } from "../../ports";
+import { bodyOf, type Made } from "./model";
+
+/**
+ * A row opens in the viewer its kind has today (docs/agents/resources.md "Opening"): a page in the page viewer, looks
+ * in their prototype thread, a plan or a report in the markdown reader below, a Work document, sheet or deck in its
+ * job's Files. R2's files open beside their thread; R1 keeps every viewer as it is.
+ */
+export function openMade(row: Made, ports: Pick<FramePorts, "openThread" | "identity">): void {
+  const open = row.open;
+  switch (open.at) {
+    case "page":
+      return openHtmlRenderOverlay({ sessionId: open.sessionId, pageId: open.pageId, title: row.title, height: HTML_RENDER_MAX_HEIGHT }, row.environmentId);
+    case "looks":
+      return ports.openThread({ host: ports.identity.wireHost(row.environmentId), sessionId: open.sessionId });
+    case "markdown":
+      return showMarkdown({ environmentId: row.environmentId, path: open.path, title: row.title });
+    case "work": {
+      const said = (err: unknown): void => void loadToast().then((toast) => toast.error("It did not open", { description: workErrorWords(err) || undefined }));
+      const workspace = workspaceStore.getSnapshot().workspaces.find((w) => w.id === open.workspaceId && w.environmentId === row.environmentId);
+      if (!workspace) return said(new Error("Turn on Work to open this."));
+      void openInFiles(workspace, { ref: open.source as CanvasSource, name: row.title }).catch(said);
+    }
+  }
+}
+
+/* ---------------------------------------------------------------- the markdown reader */
+
+type Reading = { environmentId: string; path: string; title: string };
+let reading: Reading | null = null;
+const listeners = new Set<() => void>();
+const emit = (): void => listeners.forEach((f) => f());
+const subscribe = (f: () => void): (() => void) => (listeners.add(f), () => void listeners.delete(f));
+
+function showMarkdown(next: Reading): void {
+  reading = next;
+  emit();
+}
+function closeMarkdown(): void {
+  reading = null;
+  emit();
+}
+
+/** A plan or a report, read in the window's markdown in the app's large dialog. Mounted once by the Resources screen. */
+export function MarkdownReader() {
+  const shown = useSyncExternalStore(subscribe, () => reading);
+  const [text, setText] = useState<{ path: string; text: string | null } | null>(null);
+  useEffect(() => {
+    if (!shown) return;
+    let alive = true;
+    void readFile(shown.environmentId, shown.path).then(
+      (content) => alive && setText({ path: shown.path, text: content }),
+      () => alive && setText({ path: shown.path, text: null }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [shown]);
+  if (!shown) return null;
+  const read = text?.path === shown.path ? text : null;
+  return (
+    <Modal onClose={closeMarkdown} title={shown.title} size="lg" className="h-[calc(100vh-4rem)] sm:max-w-[min(960px,calc(100%-2rem))]">
+      {/* The dialog's own body scrolls. The file starts under its title on the title's edge, and does not say the title again. */}
+      <Region loading={!read} label="Loading" className="px-5 pt-4 pb-5" bones={<AgentMarkdown text={"A first paragraph of the file, long enough to wrap onto a second line of the dialog.\n\n## A section\n\nMore words."} />}>
+        {read?.text != null ? <AgentMarkdown text={bodyOf(read.text, shown.title)} /> : <p className="text-[13px] text-muted-foreground">This file is out of reach.</p>}
+      </Region>
+    </Modal>
+  );
+}

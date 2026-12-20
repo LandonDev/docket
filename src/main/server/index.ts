@@ -136,6 +136,8 @@ import { trustedWorkStarter } from './remote/workStarter'
 import { MOVE_FEATURE, moveCallerOf, moveRefusal, moveTermsHere, type MoveAsker, type MoveEnd } from '@shared/moving'
 import { createAwayHistory } from './awayHistory'
 import { createReviewPins } from './reviewPins'
+import { createPageTitles } from './resources/pageTitles'
+import { createToday, type CanvasItemRow } from './resources/today'
 import { claudeConfigDir, codexHomeDir, registerMoveModule } from './sessionMove'
 import { limitMoveModule } from './limitMove'
 import { firstRulesMoveModule } from './firstRulesMove'
@@ -272,7 +274,7 @@ import { localThreadOf, userTextByOf } from './userTextBy'
 import { markOwnWindow, needClearRefusal } from './needClear'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
-import { readPage } from './htmlRender'
+import { htmlRenderRoot, readPage } from './htmlRender'
 import { configureAgyPath, doctorVersions, forgetLoginPath, harnessEnv, installProvider, onAppVersions, resolveAppBridgeLaunch, runDoctor, updateProvider, withOlderThreads } from './drivers/binaries'
 import { HeldUpdates } from './drivers/heldUpdate'
 import { configureAntigravityProfiles, configureAntigravitySkills } from './antigravityProfiles'
@@ -843,6 +845,30 @@ export async function startServer(
   const registry = new SessionRegistry(store)
   const awayHistory = createAwayHistory(db, reader, environmentId, store, registry)
   const reviewPins = createReviewPins(db, environmentId, store, registry)
+  // Resources, R1 (docs/agents/resources.md): what a scope's threads made, read from what this host holds.
+  const madeTitles = createPageTitles(db)
+  const madeToday = createToday({
+    sessions: () => registry.listRaw({ archived: undefined }),
+    pageTitles: (sessionId) => madeTitles.of(sessionId),
+    project: (id) => {
+      const project = registry.getProject(id)
+      return project ? { cwd: project.cwd, workspaceId: project.workspaceId } : null
+    },
+    workspacePath: (id) => registry.listWorkspaces().find((w) => w.id === id)?.path ?? null,
+    pagesRoot: htmlRenderRoot,
+    looks: (sessionId) => currentLooks()?.get(sessionId).looks ?? [],
+    canvasItems: (sessionIds) => {
+      if (!sessionIds.length) return []
+      try {
+        return db
+          .prepare(`SELECT id, session_id, workspace_id, kind, title, source, created_at, updated_at FROM work_canvas_items WHERE session_id IN (SELECT value FROM json_each(?)) ORDER BY updated_at DESC LIMIT 500`)
+          .all(JSON.stringify(sessionIds)) as unknown as CanvasItemRow[]
+      } catch {
+        // No Work on this host: the canvas table was never made.
+        return []
+      }
+    }
+  })
   // An agent app's update on his press, held on Windows while its threads hold the binary (K2).
   const heldUpdates = new HeldUpdates({
     platform: process.platform,
@@ -5971,6 +5997,9 @@ export async function startServer(
               offReviewPins ??= reviewPins.onChange(() => emitPush({ push: 'review-pins-changed' }))
               sendFrame({ id: req.id, ok: true, result: reviewPins.list() })
             }
+            break
+          case 'resources.made.list':
+            sendFrame({ id: req.id, ok: true, result: await madeToday.list(req.params) })
             break
           case 'reviewPins.set':
             sendFrame({ id: req.id, ok: true, result: reviewPins.set(req.params) })

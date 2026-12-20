@@ -237,6 +237,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'looks.list': 'link',
   'resources.list': 'link',
   'resources.listAll': 'link',
+  'resources.made.list': 'link',
   'checkpoint.status': 'link',
   // attachments land in the Mac thread's own dir; the Mac fences the paths
   'attachment.begin': 'link',
