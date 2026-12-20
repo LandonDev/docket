@@ -91,7 +91,7 @@ belong to the same job too.
 
 `session_repos` holds the grant, sector, local workspace and project,
 base, target, checkout, branch and mode. `SessionMeta.openedRepos` lists
-them. `sessions.opened_repo` and `SessionMeta.openedRepo` keep the first
+them on the host. Remote readers see the first only. `sessions.opened_repo` and `SessionMeta.openedRepo` keep the first
 checkout in the old shape. Older rows keep their `tc/link-<thread>` branch.
 The host records the press rule for the thread and its descendants as
 soon as the tree exists. Losing the link stops the next open or landing.

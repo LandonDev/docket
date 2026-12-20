@@ -695,7 +695,10 @@ it('keeps the first checkout for old readers and rolls back a second open during
   expect(peer.store.getSession(thread.id)?.openedRepos).toEqual([first])
   peer.store.openJobRepo(thread.id, second)
   const read = peer.store.listSessions().find(s => s.id === thread.id)
-  expect(SessionMetaSchema.parse(read)).toMatchObject({ openedRepo: old, openedRepos: [first, second] })
+  expect(read).toMatchObject({ openedRepo: old, openedRepos: [first, second] })
+  const remote = SessionMetaSchema.parse(read)
+  expect(remote.openedRepo).toEqual(old)
+  expect(remote).not.toHaveProperty('openedRepos')
   const write = { ...first, mode: 'write' as const, branch: 'tc/link-one', cwd: '/new' }
   expect(peer.store.openJobRepo(thread.id, write)).toMatchObject({ openedRepo: { cwd: '/new' }, openedRepos: [write, second] })
   expect(() => peer.store.openJobRepo(thread.id, first)).toThrow(/changed/)

@@ -136,7 +136,7 @@ export class JobRepos {
   /** An older repo-side row has either a stamped job or a unique
    * reverse link. Never take the union of a shared repo's shelves. */
   private source(id: string) {
-    const { registry, environmentId: host } = this.deps
+    const { registry } = this.deps
     const row = registry.rowOf(id)
     if (!row || row.agentType === 'reviewer' || row.scope === 'work' || projectThread(row)) return
     const workspaceId = row.projectId ? registry.getProject(row.projectId)?.workspaceId : row.workspaceId
