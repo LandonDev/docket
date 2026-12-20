@@ -6,7 +6,7 @@ import { workspaceIdentity } from "../../identity";
 import { listed, putProjects } from "../projects/store";
 import { ProjectSheet } from "./ProjectSheet";
 
-// A flipped workspace's project sheet (docs/agents/new-shape-handoff.md): its repo or none, its ship steps, and the
+// A flipped workspace's project sheet (docs/agents/one-docket.md): its repo or none, its ship steps, and the
 // Edit that only his press saves.
 
 const may = vi.hoisted(() => ({ value: true }));

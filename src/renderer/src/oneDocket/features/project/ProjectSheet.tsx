@@ -14,7 +14,7 @@ import type { JobGroup } from "../../identity";
 import { homeRepo, type Groups } from "../projects/filing";
 import { readProjects, setSteps, useProjects } from "../projects/store";
 
-// A project's own sheet in a flipped workspace (docs/agents/new-shape-handoff.md): its repo, or none, and its ship
+// A project's own sheet in a flipped workspace (docs/agents/one-docket.md): its repo, or none, and its ship
 // steps, which only his press changes (Edit, then Save: `work.projects.setSteps`). Its threads are the column under
 // its heading; its servers and tool rules are the workspace's, in the workspace's settings.
 

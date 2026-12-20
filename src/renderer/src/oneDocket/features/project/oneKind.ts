@@ -4,7 +4,7 @@ import { registry, useEnvironmentStatuses } from "../../../lib/connection";
 import type { JobGroup, JobKey } from "../../identity";
 
 // His flip for one kind of thread, as this window last read it from the job's home (`work.workspace.get`). The
-// new shape's screens (docs/agents/new-shape-handoff.md) draw only for a flipped workspace; with it off, or not
+// new shape's screens (docs/agents/one-docket.md) draw only for a flipped workspace; with it off, or not
 // yet read, One Docket looks as it did. The last answer is kept across launches so the first frame matches.
 
 const prefix = "docket.oneDocket.oneKind.v1.";

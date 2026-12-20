@@ -6,7 +6,7 @@ import { workspaceIdentity } from "../../identity";
 import { flippedJob, oneDoor, startThread } from "./door";
 import { putOneKind, readOneKind, subscribeOneKind } from "./oneKind";
 
-// The one door of a flipped workspace (docs/agents/new-shape-handoff.md) and the flip it reads.
+// The one door of a flipped workspace (docs/agents/one-docket.md) and the flip it reads.
 
 const identity = workspaceIdentity({
   primary: "box", box: "box", ownOrder: [], workOn: new Set(["box"]), reachable: new Set(["box"]), links: [],
