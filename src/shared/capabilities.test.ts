@@ -295,6 +295,15 @@ describe('METHOD_CAPABILITY', () => {
         'sync.now',
         // A row of sync options (shared/syncPolicy.ts): what a computer takes of the box's.
         'sync.policy.set',
+        'tests.judge.set',
+        'tests.reveal',
+        'tests.run.remove',
+        'tests.run.skip',
+        'tests.run.start',
+        'tests.run.stop',
+        'tests.settings.set',
+        'tests.tasks.remove',
+        'tests.tasks.set',
         // Update all (fleet/wants.ts): a press and its cancel, and a computer's word on its own want.
         'fleet.update.run',
         'fleet.update.cancel',

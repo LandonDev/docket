@@ -1585,7 +1585,7 @@ public final class EnvironmentClient {
             computerRows = value.sessions // live video: who is driven on this host (Home's Computers row)
             computersRead = true
             computersFailure = nil
-        case .queue, .builds, .macBridgeHeld, .unknown:
+        case .queue, .builds, .macBridgeHeld, .testsRun, .unknown:
             break
         case .copiesHeld:
             break // copies held for his press go to that computer's own windows alone
