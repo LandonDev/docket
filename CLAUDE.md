@@ -207,6 +207,9 @@ env -u ELECTRON_RUN_AS_NODE \
   only. Its block is the playbook's core, chapters behind `playbook`; his page
   (his press alone) lies under every master's rules.
   [master-threads.md](docs/agents/master-threads.md), [master-playbook.md](docs/agents/master-playbook.md)
+- **Ship steps** — a project's steps, his press alone (`work.projects.setSteps`); every master that lands
+  there runs them in that project's checkout, and a shell step's command and folder are read from the project
+  at the run. [ship-steps.md](docs/agents/ship-steps.md), [hand-off](docs/agents/ship-steps-handoff.md)
 - **The sister** — a master's second session that only answers, from host-run reads of
   its batch; she starts, changes and sends nothing, and no list holds her.
   [sister.md](docs/agents/sister.md)

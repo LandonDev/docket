@@ -762,6 +762,8 @@ this is the short one.
   app gate, release, publish, deploy, and to state them to the person), a
   person over `batch.setRules { masterId, rules }` (operate, a partial);
   a new list keeps the telemetry of every step whose id and kind stay.
+  Where the master's project has ship steps, they are the list, and every
+  other project the batch landed in runs its own after (docs/agents/ship-steps.md).
   The engine runs when the last child is done (every unarchived root
   carrying the masterId is `done`, or `idle` with a turn completed,
   `Store.hasCompletedTurn`, and no subagent still working: an idle root

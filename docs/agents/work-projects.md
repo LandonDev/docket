@@ -56,8 +56,9 @@ The host files below live in `src/main/server/work/projects/`.
 `catalog.ts` stores `workspace_projects` and `workspace_project_members`.
 A code member uses its project link ID. A local row awaiting a link uses its
 host and row ID. A Work member uses its LifeOS ID, even before its first thread.
-The home repo uses the workspace link ID. The host stores `BatchStepSpec[]` without
-running the steps. The wire limits rule input to 8,192 characters. `proposal.ts` drops repeated workspace lines and checks the
+The home repo uses the workspace link ID. A project's ship steps are `BatchStepSpec[]`,
+written by his press alone through `work.projects.setSteps` and run by the batch engine
+([ship-steps.md](ship-steps.md)). The wire limits rule input to 8,192 characters. `proposal.ts` drops repeated workspace lines and checks the
 2,048-byte limit in UTF-8. `filing.ts` checks membership and the current link
 before supplying rules for a new thread. A code start asks for remote
 rules only when local links identify one remote job. It never lists job
