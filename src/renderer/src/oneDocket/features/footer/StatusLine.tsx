@@ -15,7 +15,7 @@ import { loadHost, useOutbox } from "../../../work/outbox/store";
 import { inWorkspaceOrder, tabOrder } from "../../frame/rows";
 import { threadsAtWork } from "../../identity";
 import { threadKey } from "../../navigation/routes";
-import type { FramePorts, Store, ThreadRef } from "../../ports";
+import type { FramePorts, Route, Store, ThreadRef } from "../../ports";
 import type { ActivitySnapshot } from "../activity/activity";
 import { FinishWords } from "../activity/progress";
 import { FootMenu } from "../doors/FootMenu";
@@ -24,7 +24,7 @@ import { masterNeeds, needing, running, sharedDataset, type Item } from "../over
 import type { ResultsSnapshot } from "../results/entry";
 import { AllChats } from "./AllChats";
 import { LineAway } from "./Away";
-import { firstNeed, lineMaster, masterProgress } from "./line";
+import { firstNeed, lineMaster, masterProgress, spaceOf } from "./line";
 import { LineUsage } from "./Usage";
 
 const absent = () => undefined;
@@ -37,9 +37,9 @@ const OVERVIEW = { version: 2, kind: "overview" } as const;
 /**
  * What the line says without a press, read from the stores Overview reads and through the same rules, so the two
  * never differ: the threads that need him (Overview's Needs you), the threads at work (the tabs' counts summed,
- * `threadsAtWork`) and the master to name. Null until activity has arrived: no count is made up.
+ * `threadsAtWork`) and a master the screen does not already show. Null until activity has arrived: no count is made up.
  */
-function useLineFacts(ports: FramePorts, front: string | undefined) {
+function useLineFacts(ports: FramePorts, front: string | undefined, route: Route) {
   const activity = useSnapshot(ports.activity) as ActivitySnapshot | undefined;
   const results = useSnapshot(ports.results) as ResultsSnapshot | undefined;
   const projects = useProjects();
@@ -66,9 +66,13 @@ function useLineFacts(ports: FramePorts, front: string | undefined) {
     if (!data || !loaded) return null;
     const spaces = inWorkspaceOrder(tabOrder(layout.order ?? [], data.spaces.map((space) => space.key)), data.spaces, (space) => space.key);
     const needs = needing(data.items, spaces, masterNeeds(feed, now), needWords);
-    const master = lineMaster(running(data.items, spaces), front);
+    // What the screen already lists: every master on Overview; on a page with no side column, none; else the tab in
+    // front's, which the side column draws.
+    const tab = "workspaceKey" in route ? route.workspaceKey : undefined;
+    const shown = route.kind === "overview" ? "all" : route.kind === "utility" ? null : tab ?? (front ? spaceOf(data.items, front) : null);
+    const master = lineMaster(running(data.items, spaces), shown);
     return { needs, atWork: threadsAtWork(ports.identity, data.items), master, now };
-  }, [data, loaded, layout.order, feed, now, front, ports.identity]);
+  }, [data, loaded, layout.order, feed, now, front, route, ports.identity]);
 }
 
 // A draft can have no composer to seat the toasts over: the line holds them then. A pane or an approval that
@@ -102,14 +106,14 @@ function Master({ item, now, open }: { item: Item; now: number; open: () => void
 
 /**
  * One Docket's bottom bar: one line across the window, on every route. Its left says, with no press, what needs him,
- * what is at work and the master in front with its progress and finish; its right holds the usage of the models at
+ * what is at work and a master at work elsewhere with its progress and finish; its right holds the usage of the models at
  * work, Away and the thread's menu. Each fact is a press to where it is worked on.
  */
 export function StatusLine({ ports }: { ports: FramePorts }) {
   const route = ports.getRoute();
   const thread = route.kind === "thread" ? route.thread : undefined;
   const front = thread ?? ports.openRef;
-  const facts = useLineFacts(ports, front && threadKey(front));
+  const facts = useLineFacts(ports, front && threadKey(front), route);
   const still = useReducedMotion();
   const overview = route.kind === "overview";
   // The thread's menu stays where the side column's foot held it: on the routes that show a thread's list.

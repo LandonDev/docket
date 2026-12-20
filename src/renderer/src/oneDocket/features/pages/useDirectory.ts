@@ -17,7 +17,7 @@ import { consumeCoveredCommand } from "../../../lib/paneCover";
 import type { FramePorts, RailActions } from "../../ports";
 import { openAwayHistory } from "../awayHistory/door";
 import { openResources } from "../resources/place";
-import { openAllChats } from "../footer/door";
+import { openAllChats, useAllChatsMounted } from "../footer/door";
 import { directory, projectPages, type Group, type Item } from "./directory";
 import { inWorkspaceOrder } from "../../frame/rows";
 import { projectChoices } from "./project";
@@ -62,7 +62,8 @@ export function useDirectory(ports: FramePorts) {
     : undefined;
   const groups: Group[] = [];
   if (current) groups.push({ name: current.name, items: projectPages(current.tab) });
-  groups.push(...directory(hosts.size > 0));
+  const allChats = useAllChatsMounted();
+  groups.push(...directory(hosts.size > 0, undefined, undefined, allChats));
 
   function unavailable(item: Item) {
     if (item.to !== "terminal") return;

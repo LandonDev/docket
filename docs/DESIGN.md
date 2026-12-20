@@ -6815,8 +6815,10 @@ Run one status line across the foot of the window on every route: 32px and
 its hairline on `sidebar`, 44px at 760px and below or under a coarse
 pointer, every word 12px, groups parted by space alone. Its left says,
 with no press, Needs you and its count, Working and its count (the tabs'
-counts summed), then one master: its title in foreground, its count, its
-percent and about-time in muted, the side column's words. Each is a press
+counts summed), then one master whose card is not on screen (none on
+Overview; elsewhere the first outside the tab in front): its title in
+foreground, its count, its percent and about-time in muted, the side
+column's words. Each is a press
 to where it is worked on. With nothing at work and nothing waiting it says
 Nothing running; before activity arrives, nothing. Its right holds usage,
 Away and the thread menu, in that order. Usage is one line per model at

@@ -1,20 +1,25 @@
-import { threadKey } from "../../navigation/routes";
+import type { WorkspaceKey } from "../../identity";
 import { estimatedPercent, finishOf, passPercent, type Finish } from "../activity/progress";
 import { reachable, type Item, type Need, type Place } from "../overview/model";
 
 /**
- * The master the status line names: the one whose batch holds the thread in front (itself, or a thread of its batch
- * at any depth, or one still to start), else the first Overview's Running lists. Null with no master at work.
+ * The master the status line names: the first at work, in Overview's Running order, whose card is not on screen.
+ * `shown` is what the screen already lists: "all" on Overview, where every master is a block, else the tab in front,
+ * whose masters the side column draws. Null with none left: a fact is never said twice.
  */
-export function lineMaster(places: readonly Place[], front?: string): Item | null {
-  const masters = places.flatMap((place) => place.masters);
-  if (front) {
-    const holds = (item: Item): boolean =>
-      item.key === front || item.pending.some((child) => threadKey(child.ref) === front) || item.children.some(holds);
-    const own = masters.find(holds);
-    if (own) return own;
+export function lineMaster(places: readonly Place[], shown: WorkspaceKey | "all" | null): Item | null {
+  if (shown === "all") return null;
+  return places.find((place) => place.space.key !== shown && place.masters.length)?.masters[0] ?? null;
+}
+
+/** The tab a thread is listed under, as Overview files it: its own, or its master's. */
+export function spaceOf(items: readonly Item[], key: string): WorkspaceKey | null {
+  for (const item of items) {
+    if (item.key === key) return item.space.key;
+    const below = spaceOf(item.children, key);
+    if (below) return below;
   }
-  return masters[0] ?? null;
+  return null;
 }
 
 /** A master's progress as the line says it: its count, its percent and its finish, each the one reading the side

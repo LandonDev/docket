@@ -3,7 +3,7 @@ import { sumByTab, threadsAtWork, workingByTab, workspaceIdentity } from "../../
 import type { WorkspaceMeta } from "../../../lib/tcserver/types";
 import type { ActivityRow, ActivitySnapshot } from "../activity/activity";
 import { dataset, masterNeeds, needing, running, sharedDataset } from "../overview/model";
-import { firstNeed, lineMaster, masterProgress } from "./line";
+import { firstNeed, lineMaster, masterProgress, spaceOf } from "./line";
 
 const now = 5_000_000;
 const box = { host: "server", environmentId: "server", name: "Studio Box", state: "online", asOf: now } as const;
@@ -39,13 +39,19 @@ const activity: ActivitySnapshot = { version: 1, revision: 1, hosts: [box], rows
 const data = dataset(activity, identity, undefined, {}, 0);
 const places = running(data.items, data.spaces);
 
-it("names the master whose batch holds the thread in front, else the first Overview lists", () => {
+it("names a master only where its card is not on screen: none on Overview, else the first outside the tab in front", () => {
   const key = (id: string) => JSON.stringify(["server", id]);
-  expect(lineMaster(places, key("b1"))?.row.title).toBe("Other");
-  expect(lineMaster(places, key("Other"))?.row.title).toBe("Other");
-  expect(lineMaster(places, key("Lone"))?.row.title).toBe(places.flatMap((place) => place.masters)[0]!.row.title);
-  expect(lineMaster(places)?.row.title).toBe(places[0]!.masters[0]!.row.title);
-  expect(lineMaster([])).toBeNull();
+  const [first, second] = places.filter((place) => place.masters.length);
+  expect(first && second).toBeTruthy();
+  expect(lineMaster(places, "all")).toBeNull();
+  expect(lineMaster(places, null)).toBe(first!.masters[0]);
+  expect(lineMaster(places, first!.space.key)).toBe(second!.masters[0]);
+  expect(lineMaster(places, second!.space.key)).toBe(first!.masters[0]);
+  // A thread is filed under its master's tab, as Overview files it.
+  expect(spaceOf(data.items, key("b1"))).toBe(spaceOf(data.items, key("Other")));
+  expect(spaceOf(data.items, key("a1"))).not.toBe(spaceOf(data.items, key("b1")));
+  expect(spaceOf(data.items, key("absent"))).toBeNull();
+  expect(lineMaster([], null)).toBeNull();
 });
 
 it("says a master's count, percent and finish as the side column does, and none while its computer is away", () => {
