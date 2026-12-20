@@ -120,4 +120,28 @@ describe("the master page", () => {
     releases.pop()!();
     expect(masterFacesPort.faces).toBeNull();
   });
+
+  it("puts her unseen answer on the fold control while the pane is folded, once, and never while it is open", () => {
+    let fresh = true;
+    const Unseen = () => (fresh ? <><span className="sr-only">: a new answer</span><span data-slot="unread-mark" /></> : null);
+    bind("sister", { ...sister, Unseen });
+    const view = render(<Page />);
+    const control = screen.getByRole("button", { name: "Sister: a new answer" });
+    expect(control.querySelectorAll("[data-slot=unread-mark]")).toHaveLength(1);
+    act(() => fireEvent.click(control));
+    expect(view.container.querySelector("[data-view-header] [data-slot=unread-mark]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Sister" })).toBeTruthy();
+    fresh = false;
+    act(() => fireEvent.click(screen.getByRole("button", { name: "Sister" })));
+    expect(screen.getByRole("button", { name: "Sister" }).querySelector("[data-slot=unread-mark]")).toBeNull();
+  });
+
+  it("with both faces bound, folded, the control names both and carries her mark", () => {
+    bind("sister", { ...sister, Unseen: () => <><span className="sr-only">: a new answer</span><span data-slot="unread-mark" /></> });
+    bind("resources", resources);
+    render(<Page />);
+    expect(screen.getByRole("button", { name: "Sister and Resources: a new answer" }).querySelectorAll("[data-slot=unread-mark]")).toHaveLength(1);
+    // The folded pane stays mounted but inert: its tabs are out of reach, so the control carries the mark.
+    for (const tab of screen.getAllByRole("tab")) expect(tab.closest("[inert]")).not.toBeNull();
+  });
 });

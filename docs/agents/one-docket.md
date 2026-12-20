@@ -1221,16 +1221,24 @@ this section is drawn or read.
   never both mounted. A jump from a line opens it at its row.
 - **The pane beside** (MasterPage.tsx, on SplitShell) holds the faces that
   are bound, and nothing until one is: with none, the page is the board
-  alone and the header has nothing new. Each face is a sibling build that
-  binds itself (`bindSideFace`, a `Body` and a `Mark` drawn on its tab while
-  another face is in front). One face opens under its name, two under one
-  segmented toggle; the pane folds from the header's toggle named for them.
+  alone and the header has nothing new. OneApp.tsx binds two at load, the
+  sister first, then Resources (`bindSideFace`: a `Body`, a `Mark` drawn on
+  its tab while another face is in front, and an `Unseen` for the fold).
+  One face opens under its name, two under one segmented toggle; the pane
+  folds from the header's toggle named for them. Folded on a wide window no
+  tab shows, so the first face's `Unseen` (the sister's new answer) is the
+  kit's `UnreadMark` in that toggle's top corner, once, and the toggle's
+  name gains ": a new answer" (SplitShell's `ChatToggleWords.mark`).
   Under SplitShell's narrow width it lies over the board's body, and one row
   of tabs (Work log, then each face) heads the page as the one control: the
   header has no toggle there. While a face's code loads the pane draws bones
   of a sample.
 - **The run plan card** binds into the slot under the board's head
   (`bindRunPlan`); nothing is drawn while none is bound or none waits.
+  Nothing binds it on master yet.
+- **One fact once**: the status line names a master only when its card is
+  off screen (`lineMaster`), so it never repeats the page in front; the
+  faces' bodies carry no heading of their tab's name.
 - **The face he left** is kept per window in the return record under the
   master's workspace, `master:<id>` (faceMemory.ts): open or folded, and
   which face. A master with none opens on the log alone.

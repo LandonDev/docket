@@ -4185,7 +4185,9 @@ export async function startServer(
     children: (masterId) => registry.batchChildren(masterId).filter((c) => !registry.sisterOf(c.id)),
     subagents: (id) => registry.treeIds(id).filter((x) => x !== id && !registry.sisterOf(x)).flatMap((x) => registry.get(x) ?? []),
     board: (masterId) => boardDigests.board(masterId, () => batchRuns.get(masterId)),
-    log: (masterId, before, limit) => batchTimeline.page(masterId, before, limit),
+    // The master page's read, so she and he see one log (batch.log: the timeline with the master's words, cards, pages,
+    // needs and run plans).
+    log: (masterId, before, limit) => batchLog.page(masterId, before, limit),
     reach: (reader, thread) => registry.readReachOf(reader, thread),
     digest: (meta, seq) => (seq === undefined ? threadDigest(registry, meta) : threadDigestAround(registry, meta, seq, SISTER_READ_MAX_CHARS)),
     search: (query, sessionIds) => store.searchEvents({ query, sessionIds, limit: 40 }),

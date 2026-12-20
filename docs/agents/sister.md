@@ -52,7 +52,7 @@ line is read back (`sourcesOf`), so nothing a thread wrote can name a source.
 | Tool | Reads |
 | --- | --- |
 | `batch_now` | The board as rows: the master's status and its age, each thread's state, what it waits on, its expected finish, tasks, landings, needs, end steps (`readBoard`) |
-| `log` | The batch's log, newest first, paged by `before` (`batch.timeline` today; the work log's `batch.log` once slice S1 lands) |
+| `log` | The batch's log, newest first, paged by `before`: the master page's own read, `batch.log` (batchLog.ts), so she sees what he sees: the timeline plus what the master said and asked (answered or open), its pages, its needs (cleared or not) and its plans by state. While the host still fills the log she says a later read holds more |
 | `thread_read` | One thread of this batch on this computer: its notes and the end of its words, or around one row; 12,000 characters a read |
 | `find` | Words across the batch's threads (`searchEvents` held to their ids) |
 | `cannot_know` | Nothing: she says she looked and what would settle it; the window then says "Looked in" |
@@ -93,8 +93,10 @@ master.
 ## The face (One Docket)
 
 `oneDocket/features/sister/`: `SisterFace` (the body, lazy), `SisterMark` (the tab's mark: working while she answers,
-a dot for an answer he has not seen), bound into the master page's side pane by `sisterFace` (index.ts) through the
-page's `bindSideFace("sister", …)` (oneDocket/features/master/faces.tsx). Classic shows nothing.
+a dot for an answer he has not seen), and `SisterUnseen` (that dot alone, in the corner of the pane's fold toggle
+while the pane is folded on a wide window, where no tab shows), bound into the master page's side pane by
+`sisterFace` (index.ts): OneApp.tsx calls `bindSideFace("sister", sisterFace)` at load, then Resources'
+(oneDocket/features/master/faces.tsx). Classic shows nothing.
 
 **The living page** (look B of `.temp-code/reports/r7-sister-answers-looks.md`): one page that grows, oldest first.
 

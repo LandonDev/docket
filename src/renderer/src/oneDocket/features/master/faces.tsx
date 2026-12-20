@@ -24,6 +24,9 @@ export type SideFace = {
   Body: ComponentType<SideFaceProps>;
   /** The mark on its tab, drawn only while another face is in front; nothing when there is nothing to say. */
   Mark?: ComponentType<{ masterId: string; environmentId: string }>;
+  /** What the face holds unseen, on the pane's fold control while the pane is folded on a wide window, where no tab
+   *  shows: the kit's `UnreadMark` in the control's corner with hidden words for its name, or nothing. */
+  Unseen?: ComponentType<{ masterId: string; environmentId: string }>;
 };
 
 export type RunPlanCard = ComponentType<{ masterId: string; environmentId: string }>;

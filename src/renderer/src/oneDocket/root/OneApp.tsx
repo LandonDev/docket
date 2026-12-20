@@ -8,9 +8,11 @@ import { bindPageAction } from "../../surfaces/pageAction";
 import { Keep } from "../features/resources/Keep";
 import { bindNeedLine } from "../features/clearNeed";
 import { bindReviews } from "../features/reviews/bind";
-import { bindMasterPage, bindRunPlan } from "../features/master/faces";
+import { bindMasterPage, bindRunPlan, bindSideFace } from "../features/master/faces";
 import { MasterPlanSlot } from "../../surfaces/threads/master/runPlan/MasterPlan";
 import { MasterPage } from "../features/master/MasterPage";
+import { resourcesFace } from "../features/resources/face";
+import { sisterFace } from "../features/sister";
 import { nameCleanUp } from "../../lib/threadMenu";
 import { bindBrowserPane } from "../features/browser";
 import { bindActivityCommand } from "../features/doors/activityCommand";
@@ -94,6 +96,11 @@ import.meta.hot?.dispose(releaseMasterPage);
 // The run plan card under the master's board head: the shared card (surfaces/threads/master/runPlan/).
 const releaseRunPlan = bindRunPlan(MasterPlanSlot);
 import.meta.hot?.dispose(releaseRunPlan);
+// The faces beside a master's work log, Sister first: two bound, the pane's head is their toggle.
+const releaseSister = bindSideFace("sister", sisterFace);
+import.meta.hot?.dispose(releaseSister);
+const releaseResources = bindSideFace("resources", resourcesFace);
+import.meta.hot?.dispose(releaseResources);
 // The thread menu's clean-up row is "Clean up…" here, so Resources (features/resources) keeps his word.
 const releaseCleanUp = nameCleanUp("Clean up");
 import.meta.hot?.dispose(releaseCleanUp);

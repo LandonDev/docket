@@ -1,4 +1,5 @@
-import type { BatchBoard, BatchChild, BatchTimeline, BoardDigest, TimelineEntry } from '@shared/contract-batch'
+import type { BatchBoard, BatchChild, BoardDigest } from '@shared/contract-batch'
+import type { BatchLog, LogEntry } from '@shared/contract-log'
 import type { SessionSearchResult } from '@shared/contract-m3a'
 import type { SessionMeta } from '@shared/events'
 import { clockWords } from '@shared/etaWords'
@@ -19,8 +20,8 @@ export interface SisterReadDeps {
   /** A thread's subagents at any depth on this host. */
   subagents(id: string): SessionMeta[]
   board(masterId: string): Promise<BatchBoard>
-  /** The batch's log, newest first, `before` an entry's time (batch.log once it exists, batch.timeline until then). */
-  log(masterId: string, before?: number, limit?: number): Promise<BatchTimeline>
+  /** The batch's log, newest first, `before` an entry's time: the master page's own read (`batch.log`). */
+  log(masterId: string, before?: number, limit?: number): Promise<BatchLog>
   /** The one reach rule, with the master as the reader: the sister reads nothing her master may not. */
   reach(reader: SessionMeta, thread: SessionMeta): Promise<Reach>
   /** A thread's digest: its notes, then the end of its words (`seq`: around that row). */
@@ -111,11 +112,14 @@ export async function readBoard(deps: SisterReadDeps, master: SessionMeta): Prom
   return withSources(sources, lines.join('\n'))
 }
 
-function entryLine(e: TimelineEntry, titleOf: (id: string) => string | null, now: number, zone?: string): string {
+function entryLine(e: LogEntry, titleOf: (id: string) => string | null, now: number, zone?: string): string {
   const who = e.sessionId ? (e.title ?? titleOf(e.sessionId) ?? e.sessionId) : null
+  // A line of the log's own (a page, a run plan) names its thing by `title`, with no thread beside it.
+  const named = !e.sessionId && e.title ? ` · "${quoteWords(e.title, 80)}"` : ''
   const words = e.text ? `"${quoteWords(e.text, 200)}"` : ''
   const step = e.stepId ? ` step ${e.stepId}${e.stepStatus ? ` ${e.stepStatus}` : ''}` : ''
-  return `- ${whenWords(e.at, now, zone)} · ${e.kind}${who ? ` · ${quoteWords(who, 80)}${e.sessionId ? ` [id ${e.sessionId}]` : ''}` : ''}${step}${words ? ` · ${words}` : ''}`
+  const state = e.planState ? ` ${e.planState}` : e.kind === 'asked' ? (e.closed ? ' answered' : ' open') : e.kind === 'need' && e.on === false ? ' cleared' : ''
+  return `- ${whenWords(e.at, now, zone)} · ${e.kind}${state}${who ? ` · ${quoteWords(who, 80)}${e.sessionId ? ` [id ${e.sessionId}]` : ''}` : ''}${named}${step}${words ? ` · ${words}` : ''}`
 }
 
 /** `log`: the batch's log, newest first, a page at a time. */
@@ -125,7 +129,7 @@ export async function readLog(deps: SisterReadDeps, master: SessionMeta, before?
   const entries = [...page.entries].sort((a, b) => b.at - a.at)
   const lines = [`The batch's log for "${quoteWords(master.title, 80)}", newest first: ${entries.length} lines.`]
   for (const e of entries) lines.push(entryLine(e, (id) => deps.session(id)?.title ?? null, now, deps.timeZone))
-  lines.push(page.before !== null ? `Older lines exist: call log with before ${page.before}.` : 'This is the start of the log.')
+  lines.push(page.before !== null ? `Older lines exist: call log with before ${page.before}.` : page.filling ? 'The host is still reading the master\'s older turns into its log: a read in a moment holds more.' : 'This is the start of the log.')
   const newest = entries[0]?.at ?? null
   return withSources([{ kind: 'log', id: master.id, name: 'the work log', changedAt: newest }], lines.join('\n'))
 }
