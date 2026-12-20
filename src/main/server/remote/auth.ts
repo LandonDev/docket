@@ -600,6 +600,16 @@ export class RemoteAuth {
     return rows.map(pairingOf)
   }
 
+  /**
+   * The caps of the pairing a revoke names, open or redeemed, for the local door to weigh (localCaller.ts `bareMint`):
+   * the box's deploy probe ends its read-only pairing after it redeemed it. A setup link gives none: its revoke ends
+   * a claim and a pending key, never a bare socket's to end.
+   */
+  pairingCaps(id: string): Capability[] | undefined {
+    const row = this.pairingRow(id)
+    return row && !row.setup ? capsFromText(row.caps) : undefined
+  }
+
   /** End every open pairing offer (the giver cut-over, devices/giver.ts); returns how many. */
   endOpenPairings(): number {
     return Number(this.db.prepare(`DELETE FROM remote_pairings WHERE consumed_at IS NULL`).run().changes)

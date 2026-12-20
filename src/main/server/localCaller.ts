@@ -98,7 +98,7 @@ export interface LocalAt {
   operator: boolean
   /** Root's file is there but its time is up: a refusal says the door closed itself. */
   doorClosed?: boolean
-  /** The caps of the key or open pairing a revoke names; undefined when there is none. */
+  /** The caps of the key or pairing (open or redeemed, never a setup link's) a revoke names; undefined when there is none. */
   capsOf(kind: 'key' | 'pairing', id: string): readonly string[] | undefined
 }
 

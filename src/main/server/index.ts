@@ -5447,7 +5447,7 @@ export async function startServer(
       },
       copy: !!options.copy,
       capsOf: (kind: 'key' | 'pairing', id: string): readonly string[] | undefined =>
-        kind === 'key' ? remoteAuth.getKey(id)?.caps : remoteAuth.listPairings().find((p) => p.id === id)?.caps
+        kind === 'key' ? remoteAuth.getKey(id)?.caps : remoteAuth.pairingCaps(id)
     }
     /** This socket is the local one and has proved nothing: neither his window nor a copy's owner, with the operator's door shut. */
     const bare = (): boolean => bareLocal(principal) && !operatorDoor()
