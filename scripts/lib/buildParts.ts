@@ -416,7 +416,18 @@ export function buildHead(root: string = resolve('.')): { sha: string | null; cl
 }
 
 /** out/bundle-map.json's text, as the build writes it. */
-export const bundleMapText = (chunks: unknown, head: { sha: string | null; clean: boolean }): string => JSON.stringify({ chunks, head }, null, 1)
+/**
+ * out/bundle-map.json's text, as the build writes it. Its chunks go in name
+ * order: Rollup emits assets in the order their reads finish, so two builds
+ * of one tree listed them in two orders (2026-12-19) and the file differed.
+ */
+export const bundleMapText = (chunks: unknown, head: { sha: string | null; clean: boolean }): string => JSON.stringify({ chunks: byName(chunks), head }, null, 1)
+
+function byName(chunks: unknown): unknown {
+  if (!chunks || typeof chunks !== 'object' || Array.isArray(chunks)) return chunks
+  const record = chunks as Record<string, unknown>
+  return Object.fromEntries(Object.keys(record).sort().map((name) => [name, record[name]]))
+}
 
 /** Writes out/code-base.json for the tree at `root`, as the main build does; a tree with no stamp gets none. */
 export function writeCodeBase(root: string): void {
@@ -438,7 +449,7 @@ export function restampBundleMap(root: string): void {
 function fileHash(path: string, rel: string): string {
   if (rel === 'bundle-map.json') {
     try {
-      return sha256(JSON.stringify((JSON.parse(readFileSync(path, 'utf8')) as { chunks: unknown }).chunks))
+      return sha256(JSON.stringify(byName((JSON.parse(readFileSync(path, 'utf8')) as { chunks: unknown }).chunks)))
     } catch {
       /* not a bundle map: its bytes */
     }
@@ -510,6 +521,20 @@ export function partIsCurrent(outDir: string, part: BuildPart, key: string, reco
 }
 
 // ------------------------------------------------------------- the store
+
+/**
+ * The parts whose files name the folder they were built in. Main's source
+ * map holds electron-vite's placeholder for an imported resource
+ * (`?asset`), a hash of the file's absolute path, so a main built in another
+ * worktree differs from this one's in index.js.map though index.js is the
+ * same (2026-12-19). Such a part is shared only with the folder that built it.
+ */
+export const FOLDER_BOUND: ReadonlySet<BuildPart> = new Set<BuildPart>(['main'])
+
+/** The key a part is stored under: its key, and for a folder-bound part the folder too. */
+export function storeKey(part: BuildPart, key: string, root: string): string {
+  return FOLDER_BOUND.has(part) ? sha256(`${key}\n${realOr(root)}`) : key
+}
 
 /** The repo's built parts, beside every worktree's own git dir: `<part>/<key>/` holds what the part writes under out/. */
 export const storeDirOf = (commonDir: string): string => join(commonDir, 'temp-code-build-store')

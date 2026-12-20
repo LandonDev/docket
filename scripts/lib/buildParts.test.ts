@@ -18,6 +18,8 @@ import {
   packagesMoved,
   readsOffLock,
   storeHas,
+  storeKey,
+  FOLDER_BOUND,
   buildSurroundings,
   bundleMapText,
   changedFor,
@@ -468,6 +470,28 @@ describe("a part's files under out/", () => {
 
   it('never calls an empty part current', () => {
     expect(sameManifest({}, {})).toBe(false)
+  })
+
+  it('writes the bundle map in name order, and reads two orders of one map as the same file', () => {
+    const one = bundleMapText({ 'b.ttf': { bytes: 2 }, 'a.ttf': { bytes: 1 } }, { sha: 'x', clean: true })
+    const two = bundleMapText({ 'a.ttf': { bytes: 1 }, 'b.ttf': { bytes: 2 } }, { sha: 'x', clean: true })
+    expect(one).toBe(two)
+    expect(Object.keys(JSON.parse(one).chunks)).toEqual(['a.ttf', 'b.ttf'])
+    // A map an older build wrote in another order is still the same part.
+    const out = join(scratch, 'order', 'out')
+    put(out, 'bundle-map.json', JSON.stringify({ chunks: { 'b.ttf': { bytes: 2 }, 'a.ttf': { bytes: 1 } }, head: { sha: 'x', clean: true } }, null, 1))
+    const before = partManifest(out, 'renderer')['bundle-map.json']
+    put(out, 'bundle-map.json', JSON.stringify({ chunks: { 'a.ttf': { bytes: 1 }, 'b.ttf': { bytes: 2 } }, head: { sha: 'x', clean: true } }, null, 1))
+    expect(partManifest(out, 'renderer')['bundle-map.json']).toBe(before)
+  })
+
+  it("stores main under its folder too, since its source map names the folder; preload and the renderer under their key alone", () => {
+    expect(storeKey('renderer', 'k', '/a')).toBe('k')
+    expect(storeKey('preload', 'k', '/a')).toBe('k')
+    expect(storeKey('main', 'k', '/a')).not.toBe('k')
+    expect(storeKey('main', 'k', '/a')).toBe(storeKey('main', 'k', '/a'))
+    expect(storeKey('main', 'k', '/a')).not.toBe(storeKey('main', 'k', '/b'))
+    expect([...FOLDER_BOUND]).toEqual(['main'])
   })
 
   it('reads the bundle map without the commit it names, and names HEAD in a kept one as a build would', () => {
