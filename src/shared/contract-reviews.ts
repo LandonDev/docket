@@ -184,22 +184,40 @@ export const ReviewSchema = z.object({
 export type Review = z.infer<typeof ReviewSchema>
 
 /** What a row needs to say where a review stands, with no second fetch. */
+/** A summary seat's state: a stored seat's, or `unheard` (slice 1, from the recorded rounds: the round ended and no
+ *  score reached the record). */
+export const SUMMARY_SEAT_STATES = [...SEAT_STATES, 'unheard'] as const
+
+/**
+ * What a row needs to say where a review stands, with no second fetch. Two sources answer it: the engine's own rows
+ * (`source: 'review'`, `summaryOf`), exact; and slice 1's read of the recorded rounds (`source: 'rounds'`,
+ * reviews/fromRounds.ts), where much is unknown, so every field it cannot know is optional or null there.
+ */
 export const ReviewSummarySchema = z.object({
   id,
   sessionId: id,
+  /** Where this summary was read from. Absent means `review`. */
+  source: z.enum(['review', 'rounds']).optional(),
   /** The recipe's name: "Council". */
   recipe: z.string(),
   state: z.enum(REVIEW_STATES),
+  /** Who asked, when known. */
+  by: z.enum(REVIEW_ASKERS).optional(),
+  /** What a review that is not reading waits on: the master's word, or a limit's reset. */
+  waitsOn: z.enum(['master', 'limit']).optional(),
   /** The newest round's number. */
   round: z.number().int().positive(),
   /** The usual count of rounds for this recipe, once the forecast knows it (slice 6). */
   usual: z.number().positive().optional(),
+  /** A cap on rounds, when one is set. */
+  cap: z.number().int().positive().optional(),
   /** The newest round's seats, in the recipe's order: what the big scores block draws, one per reviewer. */
   seats: z.array(
     z.object({
-      label: z.string(),
-      model: z.string(),
-      state: z.enum(SEAT_STATES),
+      /** Null: a score was recorded with no reviewer named (the recorded rounds alone). */
+      label: z.string().nullable(),
+      model: z.string().optional(),
+      state: z.enum(SUMMARY_SEAT_STATES),
       score: z.number().optional(),
       /** The score this seat needs; absent when any score passes. */
       passAt: z.number().optional(),
@@ -209,10 +227,12 @@ export const ReviewSummarySchema = z.object({
       beganAt: at.optional()
     })
   ),
-  /** Findings still open. */
-  open: z.object({ must: z.number().int().nonnegative(), should: z.number().int().nonnegative() }),
-  /** The newest round's verdict, once it has one. */
-  verdict: z.enum(ROUND_VERDICTS).optional(),
+  /** Findings still open, by kind; absent where the record holds no kinds. */
+  open: z.object({ must: z.number().int().nonnegative(), should: z.number().int().nonnegative() }).optional(),
+  /** A count of findings with no kinds (the recorded rounds); null when none was recorded. */
+  findings: z.number().int().nonnegative().nullable().optional(),
+  /** The newest round's verdict; null or absent while it has none. */
+  verdict: z.enum(ROUND_VERDICTS).nullable().optional(),
   /** When the review entered its present state. */
   since: at,
   /** While waiting: when it starts by itself. */
@@ -228,8 +248,12 @@ export function summaryOf(review: Review): ReviewSummary {
   return {
     id: review.id,
     sessionId: review.sessionId,
+    source: 'review',
     recipe: review.recipe.name,
     state: review.state,
+    by: review.askedBy,
+    ...(review.state === 'waiting' ? { waitsOn: 'limit' as const } : {}),
+    ...(review.recipe.rounds !== null ? { cap: review.recipe.rounds } : {}),
     round: round?.n ?? 1,
     seats: (round?.seats ?? []).map((s) => ({
       label: s.label,
