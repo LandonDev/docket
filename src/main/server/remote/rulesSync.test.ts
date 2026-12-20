@@ -144,6 +144,17 @@ function world(opts: { macLinked?: boolean; me?: string; platform?: string; head
         const page = b.getPlaybook(p.workspaceId)
         return { page, overridden: page !== null }
       }
+      case 'playbook.suggestions.list':
+      case 'playbook.suggestions.dismiss':
+        expect(p.workspaceId).toBe(`w-${BOX}`)
+        return { suggestions: [] }
+      case 'playbook.suggestions.accept': {
+        expect(p).toEqual({ workspaceId: `w-${BOX}`, id: 'proposal' })
+        const lines = b.getPlaybook(p.workspaceId)?.lines ?? []
+        const page = { lines: [...lines, { text: 'Added here.', reach: 'master' as const, id: 'new', addedAt: 2 }] }
+        b.setPlaybook(p.workspaceId, page)
+        return { page, suggestions: [] }
+      }
       // The box's own write path (playbook/write.ts), on a computer's link: its press check, its RulesSync, its append.
       case 'playbook.set':
       case 'playbook.addLine':
@@ -636,6 +647,42 @@ describe('his playbook page', () => {
     expect(texts(w.mac.getPlaybook(`w-${MAC}`))).toEqual(['Pressed on the PC.', 'Pressed on the Mac.'])
     w.link.connected = false
     await expect(w.sync.forwardAddLine(null, { text: 'Never.' })).rejects.toThrow(refusal('box', 'playbook.set'))
+  })
+
+  it('forwards only the decision to the linked page and follows a concurrent edit at home', async () => {
+    const workspaceId = `w-${MAC}`
+    await w.sync.syncWith(BOX)
+    w.box.setPlaybook(`w-${BOX}`, page('Newer at home.'))
+    w.link.calls = []
+    await w.sync.forwardSuggestion({ id: '1', method: 'playbook.suggestions.accept', params: { workspaceId, id: 'proposal' } })
+    expect(w.link.calls).toEqual(['playbook.suggestions.accept', 'playbook.get'])
+    expect(w.mac.getPlaybook(workspaceId)?.lines.map((l) => l.text)).toEqual(['Newer at home.', 'Added here.'])
+    expect(w.mac.getPlaybook(workspaceId)).toEqual(w.box.getPlaybook(`w-${BOX}`))
+  })
+
+  it('keeps solo pages local, honours sync options, fails closed offline and leaves an older box alone', async () => {
+    let policy: SyncPolicyValue = 'follow'
+    const other = world({ policy: () => policy })
+    try {
+      const workspaceId = `w-${MAC}`
+      const req = { id: '1', method: 'playbook.suggestions.dismiss', params: { workspaceId, id: 'p' } } as const
+      await other.sync.syncWith(BOX)
+      expect(await other.sync.forwardSuggestion({ ...req, params: { ...req.params, workspaceId:'solo' } })).toBeNull()
+      await expect(other.sync.forwardSuggestion(req)).rejects.toThrow(followRefusal('shared', 'follow'))
+      policy = 'edit'
+      expect(await other.sync.forwardSuggestion(req)).toEqual({ suggestions: [] })
+      other.link.connected = false
+      await expect(other.sync.forwardSuggestion(req)).rejects.toThrow(/offline/)
+      other.link.connected = true
+      other.link.features = HOST_FEATURES.filter((f) => f !== 'playbook.suggestions')
+      other.link.calls = []
+      expect(await other.sync.forwardSuggestion({ id:'2', method:'playbook.suggestions.list', params:{workspaceId} })).toEqual({ suggestions: [] })
+      await expect(other.sync.forwardSuggestion(req)).rejects.toThrow(/cannot save/)
+      expect(other.link.calls).toEqual([])
+    } finally {
+      other.sync.close()
+      for (const db of other.dbs) db.close()
+    }
   })
 
   it('a box older than the page is never asked for it, and the rest still syncs', async () => {

@@ -3,7 +3,7 @@
 What a master knows when it starts, and where it looks up the rest. Plan: `.temp-code/plans/r7-playbook.md`
 (round seven, part B). Built so far: slice 0 (the measure), slice 1 (the core, the chapters and the tool), his own
 page (slice 2, "His page" below) and Lowest effort (slice 8's first switch); the ledger of past batches (slice 5)
-below too. The looks (slice 3) and the page's screen (slice 4) are later builds.
+and suggestions from past work (slice 6) below too. The looks (slice 3) and the page's screen (slice 4) are later builds.
 
 The rule over all of it: the playbook is what a master knows, never a limit on a thread. Nothing here refuses a call
 or tells a thread how to work; the few things that must hold are held by the host in other plans (the run plan's
@@ -215,3 +215,44 @@ batch reads the same table; this is its one writer.
 - Proof: `bun scripts/playbook-ledger-proof.ts --fresh` fills a copy of the box's database and prints counts per
   workspace key; `scripts/playbook-ways-proof.ts` shows a new master and a batch thread reading a line of his on a
   copy. Both print counts and booleans only.
+
+## Suggestions from past work
+
+Only the person can open or act on suggestions. The host runs no model, starts no thread and adds nothing to
+a prompt on a read. `playbook.suggestions.list` takes a workspace id. It returns up to ten proposals, ranked by
+count and then by age. Each includes the suggested line, its source, how many times it happened, the window in
+days, the latest evidence time and the master ids. See `src/shared/playbook/suggestions.ts`.
+
+The host checks both the ledger key and the master's workspace. Two repos can share a job key. It reads up to
+60 top masters with closed batch jobs in the past 60 days. The matching rules live in
+`src/main/server/playbook/{evidence,suggest}.ts`.
+
+- An exact sentence of 20 to 180 characters counts once per message. It needs three messages in at least two
+  batches. Only owner stamps count. The reader skips questions, forwards, orders and likely secrets. It uses
+  up to 256 short messages per master from the newest 1,024 indexed turns per event file, or 256 recent
+  events while the index fills. It skips messages over 2,000 characters and event rows over 16,384 characters.
+- Standing lines, recipes, bars and steps count masters created in the window. A standing line needs three masters. The app uses fixed words for known rules and otherwise shows a line
+  only if the owner also wrote it. It never quotes a shell command, a title or a master's own notes.
+- The last three masters must agree on a recipe row, review bar or list of planned steps. A missing row breaks
+  the run. A recipe or review setting on either page takes precedence.
+- A change of model needs the same switch on three threads of one kind within 30 days. Only the latest switch
+  per thread counts. A newer switch to a different model for the role rules out the old choice. The host can only see changes that `his_changes` records.
+- High effort with 1M needs a majority of Claude threads, at least eight matches across two or more batches.
+  The first closed job per thread in the window counts. The ETA tier supplies the effort for older jobs.
+
+`playbook.suggestions.accept` takes the workspace id, proposal id and optional reach. It rechecks the evidence
+and appends one line through the page store. The default reach is `master`. A line shares the same 2,048 and
+1,024 byte caps as any other line. A press never changes a recipe, review bar or limit. To leave a suggestion
+for later, do nothing. `playbook.suggestions.dismiss` takes both ids and changes no page. Both calls return
+the page and remaining suggestions. A stale id requires a fresh read.
+
+All three calls require `admin` and the page's press check. A registered link from an own computer can relay
+the checked call. RulesSync maps a linked workspace by `linkId` and routes the calls to the page's home.
+The home keeps the latest decision per workspace and text hash in `playbook_suggestions`. A page save cannot
+replace a decision. Only later matching evidence can reopen it. A matching line on either page hides it.
+The host drops marks older than the window on the next decision. A host without the feature gets no new calls.
+A disconnected home refuses a press. The phone contract stays the same.
+
+Run `bun scripts/playbook-learning-proof.ts /path/to/docket.db` to count suggestions on an in-memory copy.
+The script opens both source files read-only. It checks the High and 1M counts against ETA jobs and flags
+other proposal types for a separate check. It prints no names or messages.

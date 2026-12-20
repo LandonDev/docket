@@ -294,6 +294,7 @@ import { RunPlans, RunPlanStore, setRunPlans } from './runPlan'
 import { readBriefFile } from './runPlan/tool'
 import type { PlanThread, RunFact } from '@shared/runPlan'
 import { writePlaybook } from './playbook/write'
+import { PlaybookSuggestions } from './playbook/suggestions'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
@@ -4512,6 +4513,7 @@ export async function startServer(
   registry.away = away
   // A thread's workspace by this host's own rows and links, read at each ask (workspaceKeys.ts): the window's rule.
   registry.awayKeyOf = storeWorkspaceKeys(store, environmentId, () => allLinks(db))
+  const playbookSuggestions = new PlaybookSuggestions(db, registry, (workspaceId) => registry.awayKeyOf?.({ workspaceId }))
   // What Away says of each workspace here (`away.get` with `places`), and the record of one that lived here alone.
   const awayPlaces = { environmentId, workspaces: () => store.listWorkspaces(), links: () => allLinks(db) }
   registry.workspaceGoing = (workspaceId) => {
@@ -6726,6 +6728,15 @@ export async function startServer(
           case 'playbook.facts':
             sendFrame({ id: req.id, ok: true, result: { facts: registry.playbookFacts(req.params.sessionId) } })
             break
+          case 'playbook.suggestions.list':
+          case 'playbook.suggestions.accept':
+          case 'playbook.suggestions.dismiss': {
+            const result = await playbookSuggestions.handle(req, principal, {
+              desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null
+            }, rulesSync)
+            sendFrame({ id: req.id, ok: true, result })
+            break
+          }
           case 'playbook.set':
           case 'playbook.addLine':
             // His press alone; the box holds the one copy (playbook/write.ts).
