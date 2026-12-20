@@ -153,7 +153,7 @@ export function trackLink(link: CdpLink): LinkActivity {
         if (id) s.loadingFrames.set(id, performance.now())
         s.navEpoch++
         s.isolatedCtx = undefined
-        s.unconsumedLoad = true
+        if (s.mainFrameId !== undefined && id === s.mainFrameId) s.unconsumedLoad = true
         wakeAll()
       }),
       link.on('Page.frameRequestedNavigation', (p, sid) => {
@@ -161,7 +161,7 @@ export function trackLink(link: CdpLink): LinkActivity {
         const id = String(p['frameId'] ?? '')
         if (id) s.loadingFrames.set(id, performance.now())
         s.navEpoch++
-        s.unconsumedLoad = true
+        if (s.mainFrameId !== undefined && id === s.mainFrameId) s.unconsumedLoad = true
         wakeAll()
       }),
       link.on('Page.frameStoppedLoading', (p, sid) => {
@@ -169,7 +169,7 @@ export function trackLink(link: CdpLink): LinkActivity {
         dropFrameEverywhere(id, true)
         const s = get(sid ?? '')
         s.navEpoch++
-        s.unconsumedLoad = true
+        if (s.mainFrameId !== undefined && id === s.mainFrameId) s.unconsumedLoad = true
         wakeAll()
       }),
       link.on('Page.frameClearedScheduledNavigation', (p, sid) => {
@@ -416,7 +416,6 @@ export async function settle(
   let mockFallback = false
   let quietSince = now()
   let last = ''
-  let sawNetworkWork = false
 
   try {
     if (w.minMs > 0) await sleep(w.minMs, signal)
@@ -430,7 +429,6 @@ export async function settle(
       // Wait event-driven while any frame is loading or any tracked Document/Fetch/XHR/Script request is in flight.
       const state = activity.prune(sid, performance.now())
       if (state.loading > 0 || state.requests > 0) {
-        if (state.requests > 0) sawNetworkWork = true
         const waitCap = state.requests > 0 ? Math.min(remaining, state.nextReqExpireMs) : Math.min(remaining, 1_000)
         await waitEvent(waitCap)
         continue
@@ -464,15 +462,10 @@ export async function settle(
       if (snapBefore.loading > 0 || snapBefore.requests > 0) continue
 
       const postLoadMs = isComputerWait ? w.quietMs : Math.min(w.quietMs, 35)
-      const activeMs = isComputerWait ? w.quietMs : Math.min(w.quietMs, 35)
       const loadedJustNow = !isComputerWait && (!!w.justLoaded || session.unconsumedLoad)
-      const idleMs = isComputerWait
-        ? w.quietMs
-        : loadedJustNow
-          ? postLoadMs
-          : sawNetworkWork
-            ? activeMs
-            : w.quietMs
+      // On act (not after a main-frame load), every change restarts the full caller quietMs (e.g. 120 ms).
+      const activeMs = loadedJustNow ? postLoadMs : w.quietMs
+      const idleMs = loadedJustNow ? postLoadMs : w.quietMs
       const steadyThreshold = Math.max(w.quietMs * 3, 400)
       const busyLimitMs = !isComputerWait && w.maxMs > steadyThreshold ? steadyThreshold : 0
       const expr = settleScript(idleMs, postLoadMs, activeMs, busyLimitMs, remaining)
@@ -510,7 +503,6 @@ export async function settle(
           void sendP.catch(() => undefined)
           if (signal?.aborted) return { waitedMs: waited(), settled: false, busy: false, reason: 'cancelled' }
           const cur = activity.prune(sid, performance.now())
-          if (cur.requests > 0) sawNetworkWork = true
           if (cur.loading > 0 || cur.requests > 0) {
             const cap = cur.requests > 0 ? Math.min(Math.max(0, w.maxMs - (now() - start)), cur.nextReqExpireMs) : Math.min(Math.max(0, w.maxMs - (now() - start)), 1_000)
             await waitEvent(cap)
@@ -546,7 +538,6 @@ export async function settle(
       }
 
       const snapAfter = activity.prune(sid, performance.now())
-      if (snapAfter.requests > 0) sawNetworkWork = true
       if (snapAfter.loading > 0 || snapAfter.requests > 0 || snapAfter.navEpoch !== snapBefore.navEpoch || snapAfter.reqEpoch !== snapBefore.reqEpoch) {
         continue
       }
