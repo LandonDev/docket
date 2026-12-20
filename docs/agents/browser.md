@@ -21,6 +21,8 @@ uses a five-minute idle timer, subject to the holds in
 It returns a page id and first read. Pass `page` to reuse an id. A new page
 with `fresh: true` uses a temporary context for this root until its last
 page closes. Each preview uses a separate context for its verified listener.
+`browser_pages` reads Chromium's current history index for `BrowserPage.canGoBack`.
+The list says “Back available” when a previous page exists. It omits history URLs.
 `browser_act` returns changes since the last read. Work checks input through
 its computer sessions and stops on a held step. Use refs for Work clicks.
 A Work reviewer can list and read its root's open pages through Work while

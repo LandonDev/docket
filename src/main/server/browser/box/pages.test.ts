@@ -202,6 +202,26 @@ describe.runIf(process.platform === 'linux' && !!findChromium())('the tools on a
     bridge.close()
   }, 30000)
 
+  it('reports Back from the current Chromium history index without leaking earlier addresses', async () => {
+    const box = browserHooks.box!
+    const first = await box.call(code, 'browser_open', { port, path: '/shop?private=skip' })
+    expect(first).toContain('Coupon')
+    const page = /p\d+/.exec(first)![0]
+    const list = () => box.call(code, 'browser_pages', {})
+    try {
+      expect(await list()).not.toContain('Back available')
+      expect(await box.call(code, 'browser_open', { port, page, path: '/mask' })).toContain('Password')
+      const second = await list()
+      expect(second).toContain('Back available')
+      expect(second).not.toMatch(/shop|private|mock-typed-secret/)
+      expect(await box.call(code, 'browser_act', { page, steps: [{ do: 'back' }] })).not.toMatch(/^refused:/)
+      const back = await list()
+      expect(back).toContain('Checkout')
+      expect(back).not.toContain('Back available')
+      expect(back).not.toContain('private')
+    } finally { await box.call(code, 'browser_pages', { close: page }) }
+  }, 30000)
+
   it('revokes access for a missing workspace even when the bridge cached the listing', async () => {
     const box = browserHooks.box!
     const saved = rig.sessions.get(code)!
