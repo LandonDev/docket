@@ -118,6 +118,26 @@ files** in the tab lists batches and source sizes. Only the owner’s second pre
 to its contents calls for another review. The scan has no display page limit. The backup script
 `scripts/box/restic-backup.sh` includes /srv/agents, and `70-backups.sh` leaves the job folders in it.
 
+## Run records (R3)
+
+Docket writes one `.tcrun` a master, `Run record.tcrun` in the master's house, from what the host holds: the
+batch row, `batch_timeline`, `eta_planned` (the run plan until a plan record lands), the master's reviews and
+the finish the ETA shows. `runFacts.ts` reads them into one `RunFacts`; `packRun` zips run.json, page.json (kit
+parts) and preview.md. `RunRecords` (`runRecord.ts`) rewrites a record at most once in `RUN_EVERY` (60 s) while
+`batchRuns.onChange` fires, and once more when the batch ends. A sub-master keeps its own record; its master's
+names it.
+
+- **No other writer.** `resource_file` refuses `.tcrun`; Files' edit verb and move refuse it
+  (`refuseRunWrites`); a shell's write is replaced at the next rewrite. Rename and Move are refused in
+  `resources.made.change` and left out of the row menu. Trash stops the rewrites.
+- **Fenced threads** follow the timeline's rule (`wordsReach`): such a thread is "A fenced thread", with no
+  status line, review or decision of its own. Words from threads have `](` broken with U+2060, so no link forms.
+- **Opening.** `resources.made.open` answers `{ page }`: `runPage.ts` writes the parts as a kit page under the
+  page store (`run_<hash>/v<hash>.html`, one file a version) and the window opens it in the page viewer, local or
+  remote, like any page. Classic has none of it.
+- **Tests.** `run.test.ts` on `run.fixtures.ts` (three masters: live, finished, stopped). Pictures:
+  `bun scripts/run-record-shots.ts --out <dir>`.
+
 ## Access
 
 The window uses `resources.made.change` with the same owner check as Clear. All three deferred thread

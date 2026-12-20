@@ -130,8 +130,8 @@ env -u ELECTRON_RUN_AS_NODE \
   [one-project-across-hosts.md](docs/agents/one-project-across-hosts.md)
 - **Chats outside every workspace** — a thread with no project or workspace is the
   home's. [chats-outside-workspaces.md](docs/agents/chats-outside-workspaces.md)
-- **Resources** — what a master's threads made for him, listed in One Docket by day or as
-  previews from what each host already holds. Nothing is stored yet.
+- **Resources** — real files, Keep, run records (`.tcrun`, written by Docket alone), the list and house
+  rules in One Docket.
   [resources.md](docs/agents/resources.md)
 - **Thread notes** — `notes.md` per thread, `update_notes`, `post_status`; a host
   line never starts a turn. [thread-notes.md](docs/agents/thread-notes.md)
