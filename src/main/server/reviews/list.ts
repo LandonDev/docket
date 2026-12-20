@@ -26,14 +26,24 @@ const LIST_DAYS = 7
 export const REVIEWS_LIMIT = 200
 
 /** What the rounds' read is asked: a thread, a master's batch, a workspace or project, or every thread on the host. */
-export type RoundsListParams = { scope: 'thread' | 'master' | 'workspace' | 'project' | 'host'; id?: string; live?: boolean; detail?: boolean }
+export type RoundsListParams = {
+  scope: 'thread' | 'master' | 'workspace' | 'project' | 'host'
+  id?: string
+  live?: boolean
+  detail?: boolean
+  /** How many days back; the default is the thread's 90 or the list's 7. */
+  days?: number
+  /** Archived threads too (the Reviews page: a build is often archived once it lands). */
+  archived?: boolean
+  limit?: number
+}
 
 export type ReviewsDeps = {
   db: DatabaseSync
   now: () => number
   meta: (id: string) => SessionMeta | null
-  /** The threads of a master's batch, a workspace or a project, unarchived. */
-  threads: (scope: 'master' | 'workspace' | 'project', id: string) => readonly SessionMeta[]
+  /** The threads of a master's batch, a workspace or a project, unarchived unless `archived`. */
+  threads: (scope: 'master' | 'workspace' | 'project', id: string, archived?: boolean) => readonly SessionMeta[]
   /** The thread's notes, whose State's first line is its status. */
   notes: (id: string) => string | null
   /** Where its job stands and whether its master reads it now (Etas.reviewing). */
@@ -46,14 +56,15 @@ export const saysInReview = (line: string | null | undefined): boolean => /^\s*(
 export function listReviews(deps: ReviewsDeps, params: RoundsListParams): { asOf: number; reviews: (ReviewSummary | ReviewView)[] } {
   const now = deps.now()
   const one = params.scope === 'thread'
-  const from = now - (one ? THREAD_DAYS : LIST_DAYS) * DAY
+  const from = now - (params.days ?? (one ? THREAD_DAYS : LIST_DAYS)) * DAY
   // The whole host: the threads with a round in the window, read in one pass of the small rounds table.
-  const ids = one ? [params.id ?? ''] : params.scope === 'host' ? deps.db.prepare('SELECT DISTINCT session_id AS id FROM eta_rounds WHERE began_at>=?').all(from).map((r) => String(r.id)) : null
-  const metas = ids ? ids.map(deps.meta).filter((m): m is SessionMeta => !!m) : params.id ? deps.threads(params.scope as 'master' | 'workspace' | 'project', params.id) : []
-  const read = deps.db.prepare('SELECT * FROM eta_rounds WHERE session_id=? AND began_at>=? ORDER BY began_at,id')
+  const ids = one ? [params.id ?? ''] : params.scope === 'host' ? deps.db.prepare('SELECT DISTINCT session_id AS id FROM eta_rounds WHERE began_at>=? AND review_id IS NULL').all(from).map((r) => String(r.id)) : null
+  const metas = ids ? ids.map(deps.meta).filter((m): m is SessionMeta => !!m) : params.id ? deps.threads(params.scope as 'master' | 'workspace' | 'project', params.id, params.archived) : []
+  // A round the engine wrote (`review_id`, reviews/toRounds.ts) is its kept review's own: never read back as one done by hand.
+  const read = deps.db.prepare('SELECT * FROM eta_rounds WHERE session_id=? AND began_at>=? AND review_id IS NULL ORDER BY began_at,id')
   const reviews: (ReviewSummary | ReviewView)[] = []
   for (const meta of metas) {
-    if (meta.archived) continue
+    if (meta.archived && !params.archived) continue
     const rows = read.all(meta.id, from).map((value) => {
       const row = value as Omit<RoundRow, 'scores'> & { scores: string }
       return { ...row, scores: JSON.parse(row.scores) as RoundRow['scores'] }
@@ -70,7 +81,7 @@ export function listReviews(deps: ReviewsDeps, params: RoundsListParams): { asOf
   }
   // Live first, so a cut at the cap never drops one a row speaks of; then newest first.
   reviews.sort((a, b) => Number(reviewLive(b)) - Number(reviewLive(a)) || b.since - a.since)
-  return { asOf: now, reviews: reviews.slice(0, REVIEWS_LIMIT) }
+  return { asOf: now, reviews: reviews.slice(0, params.limit ?? REVIEWS_LIMIT) }
 }
 
 /**

@@ -13,7 +13,7 @@
  * .temp-code/reports/eta/2026-12-17/rounds.md.
  */
 import { isReviewSeat } from '../reviews/seats'
-import type { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { DEFAULT_STANDING, passMark, type ReviewRule } from '@shared/standingRules'
 import { worktreeSlug } from '@shared/preamble'
@@ -52,7 +52,12 @@ export interface RoundRow {
   tier: string | null
   harness: string | null
   backfilled: number
+  /** The review the engine kept this round for (reviews/engine.ts); null for a round read back from the thread. */
+  review_id?: string | null
 }
+
+/** A round the review engine kept, as the forecast records it (reviews/toRounds.ts). */
+export type KeptRound = Pick<RoundRow, 'by' | 'how' | 'began_at' | 'ended_at' | 'fixed_at' | 'review_ms' | 'fix_ms' | 'scores' | 'low' | 'gap' | 'passed' | 'findings' | 'cap'> & { review_id: string }
 
 type Facts = ReturnType<typeof reviewFacts>
 interface Reviewer {
@@ -213,8 +218,37 @@ export class Rounds {
   private readingListeners = new Set<(ids: string[]) => void>()
   private writes = 0
   private upsert?: ReturnType<DatabaseSync['prepare']>
+  private fields?: (keyof Omit<RoundRow, 'id'>)[]
   constructor(private db: DatabaseSync, private deps?: Deps, private backfill = false) {
     db.exec(schema)
+    // Added after the table: which kept review wrote a round (null for one read back from the thread).
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('eta_rounds') WHERE name='review_id'").get()) db.exec('ALTER TABLE eta_rounds ADD COLUMN review_id TEXT')
+  }
+
+  /**
+   * A kept round that ended with no reviewer: no review, so nothing is written for it, but a row written while it
+   * read is closed at its end rather than left open for good.
+   */
+  closeKept(reviewId: string, beganAt: number, at: number): void {
+    const row = this.db.prepare('SELECT * FROM eta_rounds WHERE review_id=? AND began_at=? AND ended_at IS NULL').get(reviewId, beganAt)
+    if (!row) return
+    const closed = { ...decode(row), ended_at: at, review_ms: Math.max(0, at - beganAt) }
+    this.save(closed)
+  }
+
+  /**
+   * A round the review engine kept, written exact as it moves (reviews/toRounds.ts), so the forecast counts a
+   * kept review as it counts one read back: its stages, the review wait of a master's read, a job reviewed. The
+   * guesser never writes a round for an engine seat, so a round is recorded once.
+   */
+  kept(meta: SessionMeta, round: KeptRound): void {
+    const who = whoOf(meta)
+    const prior = this.db.prepare('SELECT run_started FROM eta_rounds WHERE review_id=? AND began_at=?').get(round.review_id, round.began_at)
+    this.save({
+      id: 0, session_id: meta.id, run_started: prior ? Number(prior.run_started) : (this.threads.get(meta.id)?.run ?? meta.createdAt),
+      ...round, opus: null, sol: null, master_id: meta.masterId ?? null, type: who.type, family: who.family,
+      tier: who.tier ?? null, harness: who.harness ?? null, backfilled: 0
+    })
   }
 
   onReading(listener: (ids: string[]) => void): () => void {
@@ -262,12 +296,13 @@ export class Rounds {
   }
 
   private save(row: RoundRow, notify = true): void {
-    const { id: _id, ...data } = row
-    const fields = Object.keys(data)
+    const { id: _id, ...data } = { review_id: null, ...row }
+    // The statement is made once, so its columns are named in one order and every row is bound in that order.
+    const fields = this.fields ??= Object.keys(data) as (keyof typeof data)[]
     this.upsert ??= this.db.prepare(`INSERT INTO eta_rounds (${fields.join(',')}) VALUES (${fields.map(() => '?')})
       ON CONFLICT(session_id,began_at,"by") DO UPDATE SET ${fields.map((f) => `${f}=excluded.${f}`).join(',')}
       WHERE excluded.backfilled <= eta_rounds.backfilled RETURNING id`)
-    const result = this.upsert.get(...Object.values({ ...data, scores: JSON.stringify(row.scores) }))
+    const result = this.upsert.get(...fields.map((f) => (f === 'scores' ? JSON.stringify(row.scores) : (data[f] ?? null)) as SQLInputValue))
     if (!result) return
     row.id = Number(result.id)
     if (!this.backfill && ++this.writes % 256 === 0) {
@@ -302,7 +337,7 @@ export class Rounds {
       low: null, gap: null, passed: null, findings: null,
       cap: cap === undefined ? rule?.rounds ?? null : cap, opus: rule?.opus ?? null, sol: rule?.sol ?? null,
       master_id: meta.masterId ?? null, type: who.type, family: who.family,
-      tier: who.tier ?? null, harness: who.harness ?? null, backfilled: Number(this.backfill)
+      tier: who.tier ?? null, harness: who.harness ?? null, backfilled: Number(this.backfill), review_id: null
     }
     this.save(row)
     const p = { row, startWork: this.work(t, at), endWork: 0, reviewers: [], hints: [] }

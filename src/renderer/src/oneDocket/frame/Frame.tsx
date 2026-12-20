@@ -705,6 +705,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
             )}
             {slot("awayHistory")}
             {slot("asks")}
+            {slot("reviewsPage")}
             <Button
               size="sm"
               variant="ghost"

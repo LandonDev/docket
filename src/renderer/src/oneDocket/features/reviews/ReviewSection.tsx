@@ -20,7 +20,7 @@ import { Facts } from "../../../surfaces/settings/hosts/Facts";
 import { readThreadReview, type ReviewsStore } from "./store";
 
 /** A reviewer's mark, by the harness its model runs in. */
-function markOf(label: string | null): MarkId | null {
+export function markOf(label: string | null): MarkId | null {
   if (!label) return null;
   if (/^(Opus|Fable|Sonnet|Haiku|Claude)$/.test(label)) return "claude";
   if (/^(Astra|Sol|GPT)$/.test(label)) return "codex";

@@ -34,6 +34,7 @@ import { ReviewPinsRequestSchemas, type ReviewPinsPush } from './contract-review
 import { ReviewsRequestSchemas, type ReviewsPush } from './contract-reviews'
 import { ReviewViewRequestSchemas } from './contract-reviewView'
 import { AskListRequestSchemas, type AskListPush } from './contract-askList'
+import { ReviewHistoryRequestSchemas } from './contract-reviewHistory'
 import { EtaRequestSchemas } from './contract-eta'
 import { AppPlanThreadsRequestSchema, RunPlanRequestSchemas } from './contract-runplan'
 import { LooksRequestSchemas } from './looks'
@@ -329,6 +330,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...ReviewViewRequestSchemas,
   // The list of what he asked for (contract-askList.ts): its events, his presses, and the tool over the bridge.
   ...AskListRequestSchemas,
+  ...ReviewHistoryRequestSchemas,
   // A prototype thread's looks (looks.ts): what it pinned, his pick, and the two bridge tools.
   ...LooksRequestSchemas,
   // A workspace's design system (designSystem.ts): his setting, and what the repo says of its own.
