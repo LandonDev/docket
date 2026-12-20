@@ -184,6 +184,8 @@ export interface WallHost {
   ownModelHelpers(attemptId: string): boolean
   /** A host with no gateway shows the harness its own sign-in file (the in-process proof alone). */
   signInVisible: boolean
+  /** The settings of the run an attempt belongs to: whether it yields, and how many helpers it may have live. */
+  runOf(attemptId: string): { yields: boolean; helpers: number } | null
 }
 let wallHost: WallHost | null = null
 
@@ -234,4 +236,18 @@ export const TRIAL_ADDON_REFUSAL = 'refused: a model-test attempt sends nothing;
 export const ownModelHelpers = (sessionId: string): boolean => {
   const attempt = trialAttemptOf(sessionId)
   return !attempt || !wallHost ? true : wallHost.ownModelHelpers(attempt)
+}
+
+/**
+ * Whether a model-test thread (an attempt or its helper) must wait now: never in the host's last free slots, never
+ * while memory is low, never while a real thread waits for a slot if its run yields, and a helper only within its
+ * attempt's number of helpers. It waits in line and holds no slot (scheduler.ts `trialHold`).
+ */
+export function trialHolds(sessionId: string, now: { realQueued: number; free: number; memoryLow: boolean; liveHelpers(attemptId: string): number }, parentId?: string | null): boolean {
+  const attempt = trialAttemptOf(sessionId)
+  if (!attempt) return false
+  const run = wallHost?.runOf(attempt) ?? { yields: true, helpers: 2 }
+  if (now.memoryLow || now.free < 2) return true
+  if (run.yields && now.realQueued > 0) return true
+  return !!parentId && now.liveHelpers(attempt) >= run.helpers
 }

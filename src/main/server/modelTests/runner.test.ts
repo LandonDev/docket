@@ -2,12 +2,14 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { EventRow, SessionMeta } from '@shared/events'
 import { taskFrom, type Seat, type SeatRoom } from '@shared/modelTests'
 import { openDb } from '../db'
-import { loadTrialMarks, markTrial, resetTrialMarks } from './fence'
-import { briefOf, Runner, type RunnerRegistry } from './runner'
+import { configureTrials, loadTrialMarks, markTrial, resetTrialMarks } from './fence'
+import { findBwrap } from './wall'
+import { resolveBinary } from '../drivers/binaries'
+import { briefOf, Runner, trialWallHost, type RunnerRegistry } from './runner'
 import { TestStore } from './store'
 
 const fable: Seat = { provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high' }
@@ -81,6 +83,11 @@ let reg: FakeRegistry
 let queue: { realQueued: number; freeSlots: number; memoryLow: boolean }
 let room: (s: Seat) => SeatRoom
 let runner: Runner
+/** The bubblewrap the host would find (PATH, else Codex's own): the check runs inside it. */
+let bwrap: string | null = null
+beforeAll(async () => {
+  bwrap = findBwrap(await resolveBinary('codex'))
+})
 
 const make = (): Runner =>
   new Runner({
@@ -94,7 +101,8 @@ const make = (): Runner =>
     hostEnv: async () => ({ ...process.env, GH_TOKEN: 'host-secret' }),
     getSetting: () => null,
     push: () => {},
-    restMs: 20
+    restMs: 20,
+    recheckMs: 20
   })
 
 beforeEach(() => {
@@ -114,10 +122,12 @@ beforeEach(() => {
   room = () => ({ left: 0.8, limited: false, opensAt: null })
   store.putTask(taskFrom({ title: 'Blue links', kind: 'web screen', workspace: 'code:temp', brief: 'Make links blue.', start: { kind: 'repo', repo, commit: base }, result: { reply: true, diff: true, check: 'echo "token=${GH_TOKEN:-none}"; grep -q blue page.css' } }, 1, 'web'))
   store.putTask(taskFrom({ title: 'Why', kind: 'written answer', brief: 'Why is the sky blue?' }, 1, 'why'))
+  configureTrials({ wall: trialWallHost(store, { bwrap, dataDir: join(root, 'data'), workspaces: () => [repo] }) })
   runner = make()
   runner.boot()
 })
 afterEach(() => {
+  configureTrials({ wall: null })
   runner.stop()
   db.close()
   resetTrialMarks()
@@ -231,6 +241,40 @@ describe('a run', () => {
     expect(store.run(run.id)).toBeNull()
     expect(reg.rows.has(a.sessionId!)).toBe(false)
     expect(existsSync(join(root, 'data', 'trials', run.id))).toBe(false)
+  })
+})
+
+describe('a run never jams the box', () => {
+  it('counts attempts in setup against the free slots', async () => {
+    store.putTask(taskFrom({ title: 'Slow', kind: 'web screen', brief: 'x', start: { kind: 'repo', repo, commit: base }, setup: 'sleep 0.4' }, 1, 'slow'))
+    const live = (): number => [...reg.rows.values()].filter((r) => r.status === 'starting' || r.status === 'running').length
+    let most = 0
+    queue = { realQueued: 0, freeSlots: 3, memoryLow: false }
+    const facts = (): typeof queue => ({ ...queue, freeSlots: 3 - live() })
+    runner.stop()
+    runner = new Runner({ ...(runner as unknown as { deps: ConstructorParameters<typeof Runner>[0] }).deps, queue: facts })
+    runner.boot()
+    const run = runner.start({ taskIds: ['slow'], lineup: [fable, astra, { ...fable, reasoning: 'max' }], settings: { atOnce: 3 } })
+    for (let i = 0; i < 20; i++) {
+      most = Math.max(most, store.attempts(run.id).filter((a) => a.state === 'setup' || a.state === 'running').length)
+      await settle(50)
+    }
+    // Three free slots: one stays free, so two at most between setup and running.
+    expect(most).toBe(2)
+  })
+
+  it('looks at the rule again after setup: real work that came meanwhile holds it, with no thread made', async () => {
+    store.putTask(taskFrom({ title: 'Slow', kind: 'web screen', brief: 'x', start: { kind: 'repo', repo, commit: base }, setup: 'sleep 0.3' }, 1, 'slow'))
+    const run = runner.start({ taskIds: ['slow'], lineup: [fable] })
+    await settle(100)
+    expect(store.attempts(run.id)[0]!.state).toBe('setup')
+    queue = { realQueued: 1, freeSlots: 10, memoryLow: false }
+    await settle(600)
+    expect(store.attempts(run.id)[0]!).toMatchObject({ state: 'setup', sessionId: null })
+    expect(reg.rows.size).toBe(0)
+    queue = { realQueued: 0, freeSlots: 10, memoryLow: false }
+    await settle(300)
+    expect(store.attempts(run.id)[0]!.state).toBe('running')
   })
 })
 

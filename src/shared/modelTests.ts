@@ -159,7 +159,7 @@ export function taskProblem(task: TestTask): string | null {
 
 /** His queue settings. All four are his; the defaults keep tests behind real work. */
 export const RunSettingsSchema = z.object({
-  /** Threads a run may have live at once, attempts and their helpers together: a small ceiling of his. */
+  /** Attempts a run may have live at once (in setup, running or captured): a small ceiling of his. Helpers are `helpers` each. */
   atOnce: z.number().int().min(1).max(8),
   /** An attempt starts only when no real thread waits for a slot and the host has one free. */
   yields: z.boolean(),
@@ -168,10 +168,12 @@ export const RunSettingsSchema = z.object({
   /** An attempt's time limit in minutes; null is none. */
   minutes: z.number().int().min(1).max(24 * 60).nullable(),
   /** An attempt's helpers run on its own model and effort (a Fable attempt whose work Astra did is no Fable result). */
-  ownModelHelpers: z.boolean()
+  ownModelHelpers: z.boolean(),
+  /** Helpers one attempt may have live at once; past it a helper waits in line (scheduler.ts `trialHold`). */
+  helpers: z.number().int().min(0).max(4)
 })
 export type RunSettings = z.infer<typeof RunSettingsSchema>
-export const RUN_DEFAULTS: RunSettings = { atOnce: 3, yields: true, share: 0.5, minutes: null, ownModelHelpers: true }
+export const RUN_DEFAULTS: RunSettings = { atOnce: 3, yields: true, share: 0.5, minutes: null, ownModelHelpers: true, helpers: 2 }
 /** The setting that holds his defaults for a new run, JSON. */
 export const RUN_SETTINGS_KEY = 'modelTests.run'
 

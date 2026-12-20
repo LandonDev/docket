@@ -260,7 +260,7 @@ import { titleSeed } from '@shared/titleSeed'
 import type { HeldRoute } from './gatewayWire'
 import { quietMaster, quietWatchSettle, TURN_EDGE, turnByFromLog, turnByOf, type TurnBy } from './quietWakes'
 import { PENDING_BUILD } from './looks'
-import { isTrial, markTrial, TRIAL_NO_ANSWER, trialAttemptOf, trialProviderRefusal, unmarkTrial } from './modelTests/fence'
+import { isTrial, markTrial, TRIAL_NO_ANSWER, trialAttemptOf, trialHolds, trialProviderRefusal, unmarkTrial } from './modelTests/fence'
 
 /** How far back `turnStartedBy` reads a turn's rows after a restart. */
 const TURN_LOG_ROWS = 400
@@ -1672,6 +1672,7 @@ export class SessionRegistry {
       batchOpen: (id) => batches()?.unfinished(id) ?? false,
       // An attempt holds a slot as any thread does: its end frees one for the queue (modelTests/fence.ts).
       onMeta: (l) => this.onMeta(l, { trials: true }),
+      trialHold: (id) => isTrial(id) && trialHolds(id, { realQueued: this.realQueued(), free: (this.admission?.cap() ?? Number.POSITIVE_INFINITY) - this.liveIds().size, memoryLow: this.admission?.memoryLow() ?? false, liveHelpers: (attempt) => this.liveTrialHelpers(attempt) }, this.indexOf().byId.get(id)?.parentId ?? null),
       onRemoved: (l) => this.onRemoved(l),
       liveIds: () => this.liveIds(),
       cap: () => this.admission?.cap() ?? Number.POSITIVE_INFINITY,
@@ -2835,6 +2836,16 @@ export class SessionRegistry {
    *  tombstone or a landing still hidden (what `session.list` lists). */
   knows(sessionId: string): boolean {
     return this.indexOf().byId.has(sessionId)
+  }
+
+  /** Live helpers (not the attempt itself) of one model-test attempt: its setting caps them (modelTests/fence.ts `trialHolds`). */
+  private liveTrialHelpers(attemptId: string): number {
+    let n = 0
+    for (const id of this.liveIds()) {
+      const row = this.indexOf().byId.get(id)
+      if (row?.parentId && trialAttemptOf(id) === attemptId) n++
+    }
+    return n
   }
 
   /** Real threads waiting for a slot on this host: model-test attempts are never real work (modelTests/runner.ts yields to these). */

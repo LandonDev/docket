@@ -67,6 +67,8 @@ export interface RunnerDeps {
   log?: (line: string) => void
   /** How long a thread stays at rest before it is captured (2 s); a test sets less. */
   restMs?: number
+  /** How often an attempt set up and waiting for room looks again (15 s); a test sets less. */
+  recheckMs?: number
 }
 
 export class RunRefused extends Error {}
@@ -197,6 +199,8 @@ export class Runner {
 
   private moveFor(run: TestRun, attempts: TestAttempt[]) {
     const q = this.deps.queue()
+    // An attempt in setup holds no slot yet but will take one: counted against the free slots now.
+    const setup = this.deps.store.attemptsIn(['setup']).length
     return nextMove({
       settings: run.settings,
       waiting: attempts.filter((a) => a.state === 'waiting'),
@@ -206,9 +210,27 @@ export class Runner {
       roomAtStart: run.roomAtStart,
       room: (s) => this.deps.room(s),
       realQueued: q.realQueued,
-      freeSlots: q.freeSlots,
+      freeSlots: q.freeSlots - setup,
       memoryLow: q.memoryLow
     })
+  }
+
+  /**
+   * After its setup, an attempt starts only when the queue's rule would start it now (slots, real work, memory and
+   * its model's room may all have moved during a setup). It waits in setup, holding no slot; his Stop ends the wait.
+   */
+  private async awaitRoom(run: TestRun, attempt: TestAttempt): Promise<boolean> {
+    for (;;) {
+      const now = this.deps.store.attempt(attempt.id)
+      const runNow = this.deps.store.run(run.id)
+      if (!now || now.state !== 'setup' || runNow?.state !== 'running') return false
+      const q = this.deps.queue()
+      const room = this.deps.room(attempt.seat)
+      const others = this.deps.store.attemptsIn(['setup']).filter((a) => a.id !== attempt.id).length
+      const open = !q.memoryLow && q.freeSlots - others > 1 && !(runNow.settings.yields && q.realQueued > 0) && !room.limited
+      if (open) return true
+      await new Promise((r) => setTimeout(r, this.deps.recheckMs ?? 15_000))
+    }
   }
 
   /** Start what the rule lets start, run by run, oldest first; called on every change the runner hears and on a timer. */
@@ -297,9 +319,8 @@ export class Runner {
     } catch (err) {
       return this.fail({ ...attempt, scratch: dir }, err instanceof Error ? err.message : String(err))
     }
-    // Stopped or removed while it set up.
-    const now = this.deps.store.attempt(attempt.id)
-    if (!now || now.state !== 'setup') {
+    // Stopped or removed while it set up, or it waited for room and was stopped then.
+    if (!(await this.awaitRoom(run, attempt))) {
       dropScratch(dir)
       return
     }
@@ -517,6 +538,11 @@ export function trialWallHost(store: TestStore, o: { bwrap: string | null; dataD
       const a = store.attempt(attemptId)
       return a ? store.run(a.runId)?.settings.ownModelHelpers !== false : true
     },
-    signInVisible: !!o.signInVisible
+    signInVisible: !!o.signInVisible,
+    runOf: (attemptId) => {
+      const a = store.attempt(attemptId)
+      const run = a ? store.run(a.runId) : null
+      return run ? { yields: run.settings.yields !== false, helpers: run.settings.helpers ?? 2 } : null
+    }
   }
 }

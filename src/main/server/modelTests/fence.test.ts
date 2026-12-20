@@ -182,6 +182,27 @@ describe('a named result file', () => {
   })
 })
 
+describe('a model-test thread never jams the box', () => {
+  it('waits while memory is low, in the last two slots, while real work waits if its run yields, and past its helpers', async () => {
+    const { trialHolds } = await import('./fence')
+    loadTrialMarks([{ sessionId: 'root', attemptId: 'a1' }, { sessionId: 'helper', attemptId: 'a1' }], null)
+    let run = { yields: true, helpers: 1 }
+    configureTrials({ wall: { bwrap: '/x', dataDir: '/d', trialsRoot: '/t', workspaces: () => [], network: () => false, ownModelHelpers: () => true, signInVisible: false, runOf: () => run } })
+    const ok = { realQueued: 0, free: 5, memoryLow: false, liveHelpers: () => 0 }
+    expect(trialHolds('root', ok)).toBe(false)
+    expect(trialHolds('root', { ...ok, memoryLow: true })).toBe(true)
+    expect(trialHolds('root', { ...ok, free: 1 })).toBe(true)
+    expect(trialHolds('root', { ...ok, realQueued: 1 })).toBe(true)
+    run = { yields: false, helpers: 1 }
+    expect(trialHolds('root', { ...ok, realQueued: 1 })).toBe(false)
+    expect(trialHolds('helper', { ...ok, liveHelpers: () => 1 }, 'root')).toBe(true)
+    expect(trialHolds('helper', { ...ok, liveHelpers: () => 0 }, 'root')).toBe(false)
+    // A real thread is never held by it.
+    expect(trialHolds('real', { ...ok, memoryLow: true })).toBe(false)
+    configureTrials({ wall: null })
+  })
+})
+
 describe('none of his MCP servers', () => {
   it('Codex: an attempt runs under a home of its own, with no server of his, an inline-table one included', async () => {
     const { ensureTrialCodexHome, TRIAL_CODEX_CONFIG } = await import('./codexHome')

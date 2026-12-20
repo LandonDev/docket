@@ -82,6 +82,9 @@ export interface SchedulerRegistry {
   /** The cap a thread another host started here counts against (crossHostThreads.ts `callerCap`): at most `max` of
    *  the threads of `key` (that host) hold a slot at once; its first start waits in line past that. Null: no such cap. */
   callerCap?(sessionId: string): CallerCap | null
+  /** A model-test attempt or its helper that may not start now (modelTests/runner.ts `trialHold`): it waits in line
+   *  and holds no slot, and real threads behind it go first. Every other thread: false. */
+  trialHold?(sessionId: string): boolean
   log?(line: string): void
 }
 
@@ -224,6 +227,11 @@ export class ThreadScheduler {
       return 'queue'
     }
     if (opts.harness) return 'start'
+    // A model-test thread never takes a slot real work waits for (modelTests/runner.ts).
+    if (this.reg.trialHold?.(session.id)) {
+      this.noteQueued(session.id)
+      return 'queue'
+    }
     if (this.takeSlot(session.id)) return 'start'
     this.noteQueued(session.id)
     return 'queue'
@@ -365,6 +373,11 @@ export class ThreadScheduler {
       }
       if (this.held) {
         lines.set(s.id, QUEUED)
+        continue
+      }
+      // A model-test thread waits while real work does, and the real rows behind it go on (modelTests/runner.ts).
+      if (this.reg.trialHold?.(s.id)) {
+        lines.set(s.id, SLOT_WAIT)
         continue
       }
       if (free <= 0) {
