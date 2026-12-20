@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { replayRounds, Rounds, type RoundRow } from './rounds'
 import { foldTrack, newTrack, type Track } from './track'
-import { setSeatCheck } from '../reviews/seats'
+import { setOpenReviewCheck, setSeatCheck } from '../reviews/seats'
 
 const min = 60_000
 const at = (n: number) => (100 + n) * min
@@ -272,4 +272,45 @@ it('keeps plain requests separate from review failures and respects a clean retu
   r.stop('a', 3)
   r.start('a', 4, 'No blocking findings. Opus 9/10', { by })
   expect(r.all()).toMatchObject([{ how: 'order', passed: null }, { how: 'reviewer', passed: 1 }])
+})
+
+describe('a review the engine runs', () => {
+  const kept = (began: number, ended: number | null) => ({
+    review_id: 'rv1', by: 'own' as const, how: 'council' as const, began_at: began, ended_at: ended, fixed_at: null, review_ms: ended === null ? null : ended - began,
+    fix_ms: null, scores: [{ seat: 'opus', model: 'claude-opus-5-5', score: ended === null ? null : 8, pass: 9 }], low: ended === null ? null : 8, gap: null, passed: null, findings: 0, cap: null
+  })
+  const metaA = { id: 'a', masterId: 'boss', createdAt: at(0), model: 'gpt-6.3-astra', title: 'The blue job', cwd: '/worktrees/blue-job' } as SessionMeta
+
+  it('guesses nothing from the thread while the engine reviews it, when the status line comes after the engine began', () => {
+    const r = rig()
+    setOpenReviewCheck((id) => id === 'a')
+    try {
+      r.start('a', 0)
+      r.rounds.kept(metaA, kept(at(1), null))
+      r.row('a', 2, { type: 'status-update', line: 'In review, round 1: Opus 8, Astra reading' })
+      r.spawn('a', 'helper', 3, 'review the diff', { agentType: 'reviewer' })
+      r.reply('helper', 4, '9/10')
+      r.rounds.kept(metaA, kept(at(1), at(5)))
+      r.row('a', 6, { type: 'status-update', line: 'In review, round 1: Opus 8, Astra 9' })
+      expect(r.all().map((row) => [row.review_id, row.began_at, row.ended_at, row.low])).toEqual([['rv1', at(1), at(5), 8]])
+    } finally {
+      setOpenReviewCheck(null)
+    }
+  })
+
+  it('lets the engine take the place of a round guessed from the status line before the engine began', () => {
+    const r = rig()
+    r.start('a', 0)
+    r.row('a', 1, { type: 'status-update', line: 'In review, round 1: Opus reading' })
+    expect(r.all()).toHaveLength(1)
+    setOpenReviewCheck((id) => id === 'a')
+    try {
+      r.rounds.kept(metaA, kept(at(2), null))
+      r.row('a', 3, { type: 'status-update', line: 'In review, round 1: Opus 8' })
+      r.rounds.kept(metaA, kept(at(2), at(4)))
+      expect(r.all().map((row) => [row.review_id, row.began_at, row.ended_at])).toEqual([['rv1', at(2), at(4)]])
+    } finally {
+      setOpenReviewCheck(null)
+    }
+  })
 })
