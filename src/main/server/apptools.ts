@@ -1049,11 +1049,30 @@ async function linkedTaskTool(reg: SessionRegistry, caller: SessionMeta, args: S
   return { ...result, threadId: local ? id : encodeAgentId(target.host, id), host: target.host, title: '' }
 }
 
+/** What a master that keeps a run plan hears when it starts a thread itself: its batch starts from the plan. */
+export const PLAN_FIRST_REFUSAL =
+  'refused: your batch runs from its run plan, and its threads start at his press. Add this one with plan_threads {changes: [{op: "add", id, thread: {…}}]}: it waits for his Start on the card, and what he approved keeps running meanwhile. End your turn.'
+
+/**
+ * A master with a run plan starts no thread of its own (docs/agents/run-plan.md "Additions"): every new thread is an
+ * addition that waits for his press, even while he is away. A master with no run plan starts as before (slice P3 makes
+ * the plan every master's). The host's own start (`fromPlan`) passes; nothing a master sends can set it.
+ */
+export function planFirstRefusal(caller: Pick<SessionMeta, 'id' | 'isMaster'>, plans = runPlans()): string | null {
+  if (!caller.isMaster || !plans?.store.has(caller.id)) return null
+  return plans.store.get(caller.id)?.threads.length ? PLAN_FIRST_REFUSAL : null
+}
+
 export async function appStartThread(
   reg: SessionRegistry,
   caller: SessionMeta,
-  asked: StartThreadArgs
+  asked: StartThreadArgs,
+  opts: { fromPlan?: true } = {}
 ): Promise<StartedThread | string> {
+  if (!opts.fromPlan) {
+    const refused = planFirstRefusal(caller)
+    if (refused) return refused
+  }
   if (asked.linkedTask !== undefined) return linkedTaskTool(reg, caller, asked)
   // Orchestration threads are retired: a brief or batch file that still names the type gets an implementation thread, and the result says so.
   if (asked.threadType !== 'orchestration') return startThreadAs(reg, caller, asked)
@@ -1110,7 +1129,7 @@ export async function startPlanned(reg: SessionRegistry, masterId: string, t: Pl
   const master = reg.get(masterId)
   if (!master || !master.isMaster || master.archived) return { refused: 'its master is gone or archived' }
   const named = sessionId && !t.workspaceId && !t.linkedTask ? sessionId : undefined
-  const started = await appStartThread(reg, master, { ...plannedArgs(master, t, pick, brief), ...(named ? { plannedId: named } : {}) })
+  const started = await appStartThread(reg, master, { ...plannedArgs(master, t, pick, brief), ...(named ? { plannedId: named } : {}) }, { fromPlan: true })
   if (typeof started === 'string') return { refused: started }
   const far = started.host && started.host !== hostOf(scopeFactsOf(reg)) ? started.host : null
   const id = far ? (decodeAgentId(started.threadId)?.sessionId ?? started.threadId) : started.threadId

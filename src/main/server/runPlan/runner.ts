@@ -61,7 +61,9 @@ export interface RunnerDeps {
    * Start one thread as the master, under `sessionId` where the path can take a named id (`named: false` when it
    * cannot). Never throws for a refusal: it answers it.
    */
-  start(masterId: string, thread: PlanThread, brief: string, sessionId: string): Promise<StartOutcome>
+  start(masterId: string, thread: PlanThread, brief: string, sessionId: string, pick?: RolePick): Promise<StartOutcome>
+  /** whether a model is out on every account now (accounts.ts `opensRead`): the plan's "If a model is out, use …" then applies */
+  out?(pick: RolePick): boolean
   /** whether the path names the thread's id itself: false for a start across a link or a linked task */
   names(thread: PlanThread): boolean
   /** a start under `sessionId` happened: the local row with its brief stored, or a far record under that id */
@@ -250,9 +252,13 @@ export class RunPlanRunner {
         ...p,
         threads: p.threads.map((t) => (t.id === id && !begun(t) ? { ...t, starting: { sessionId, host: t.computer ?? 'here', at } } : t))
       }))
+      // His "If a model is out, use …", approved with the plan (`planDigest` covers it): a start on a model out on every
+      // account goes on the one he named, unless that one is out too. Nothing else about the thread moves.
+      const pick = this.deps.pickOf(masterId, thread)
+      const instead = pick && plan.ifLimited && this.deps.out?.(pick) && !this.deps.out(plan.ifLimited) ? plan.ifLimited : undefined
       let out: StartOutcome
       try {
-        out = brief ? await this.deps.start(masterId, thread, brief.text, sessionId) : { refused: 'its brief is missing on this host' }
+        out = brief ? await this.deps.start(masterId, thread, brief.text, sessionId, instead) : { refused: 'its brief is missing on this host' }
       } catch (err) {
         out = { refused: (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').slice(0, 300) }
       }
@@ -266,7 +272,7 @@ export class RunPlanRunner {
           return { ...rest, held: { why: (out.refused ?? 'it did not start').replace(/^refused:\s*/, ''), at } }
         })
       }))
-      if (done) started.push(`- "${thread.title}": ${out.sessionId}${out.host && out.host !== 'here' ? ` on ${out.host}` : ''}`)
+      if (done) started.push(`- "${thread.title}": ${out.sessionId}${out.host && out.host !== 'here' ? ` on ${out.host}` : ''}${instead && pick ? ` (on ${instead.model}: ${pick.model} is out, and his plan names ${instead.model} for that)` : ''}`)
       else held.push(`- "${thread.title}" (${id}): ${(out.refused ?? '').replace(/^refused:\s*/, '')}`)
     }
     if (started.length) this.deps.tell(masterId, `<plan-started>\nThe host started these threads of your run plan; write to them by these ids.\n${started.join('\n')}\n</plan-started>`)

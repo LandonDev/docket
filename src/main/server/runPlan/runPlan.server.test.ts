@@ -11,6 +11,7 @@ import type { RunningServer } from '../index'
 import { notHisWords } from '../localCaller'
 import { notHisPress } from '../hisPress'
 import { runPlans } from './index'
+import { appStartThread, PLAN_FIRST_REFUSAL } from '../apptools'
 
 /**
  * The run plan's presses on real sockets of a real server (docs/agents/run-plan.md "Only his press"): who is refused
@@ -274,3 +275,14 @@ it('lets nothing but his own stamped message carry a go: not a thread\'s words, 
   }
 }, 60_000)
 
+it('refuses a master that keeps a run plan its own start (it reads no Away, so Away changes nothing), and lets a master with none start as before', async () => {
+  const m = await planned('Starts its own')
+  const master = server.registry.get(m.id)!
+  const args = { threadType: 'research' as const, provider: 'claude' as const, title: 'Around the card', firstMessage: 'do it now' }
+  expect(await appStartThread(server.registry, master, args)).toBe(PLAN_FIRST_REFUSAL)
+  expect(await appStartThread(server.registry, master, { ...args, linkedTask: { kind: 'x' } as never })).toBe(PLAN_FIRST_REFUSAL)
+  expect(batchOf(m.id)).toEqual([])
+  // A master with no run plan is not refused by it (it may fail later for this test host's own reasons).
+  const free = await server.registry.create({ cwd: root, master: true, title: 'No plan' }, { eager: false })
+  expect(await appStartThread(server.registry, server.registry.get(free.id)!, args).catch((e: Error) => e.message)).not.toBe(PLAN_FIRST_REFUSAL)
+}, 60_000)

@@ -4153,7 +4153,12 @@ export async function startServer(
       const far = crossHostAgents.children(masterId).find((r) => r.sessionId === sessionId)
       return far ? { host: far.environmentId } : null
     },
-    start: (masterId, t, brief, sessionId) => startPlanned(registry, masterId, t, runPlanPickOf(masterId, t), brief, sessionId),
+    start: (masterId, t, brief, sessionId, pick) => startPlanned(registry, masterId, t, pick ?? runPlanPickOf(masterId, t), brief, sessionId),
+    out: (pick) => {
+      const provider = pickedProviderOf(pick.provider ?? 'claude', pick.model)
+      const opens = provider ? accounts.opensAt(provider, pick.model) : null
+      return opens !== null && opens > Date.now()
+    },
     barOf: (masterId) => registry.masterRules?.effectiveOf(masterId).review ?? null,
     tell: (masterId, line) => registry.whisper(masterId, line),
     // A report of the host's own: it starts a turn of a master at rest, as a child's settle does.
