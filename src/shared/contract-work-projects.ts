@@ -1,4 +1,4 @@
-import { projectList, projectReview, projectApply, projectChange, projectCreate } from './work/workspaceProjects'
+import { projectList, projectReview, projectApply, projectChange, projectCreate, projectSetSteps } from './work/workspaceProjects'
 import { z } from 'zod'
 import { CanvasSourceSchema } from './work/canvas'
 import { request, type CapsOf, type RelayOf } from './work/wire'
@@ -15,6 +15,8 @@ export const ProjectsRequestSchemas = [
   request('work.projects.apply', projectApply),
   request('work.projects.edit', projectChange),
   request('work.projects.create', projectCreate),
+  /** → ProjectList: a project's ship steps, his press alone (docs/agents/ship-steps.md) */
+  request('work.projects.setSteps', projectSetSteps),
 ] as const
 
 /** What a link made: a LifeOS document or sheet now in the project, or a linked item of its own (`projectItems`), with the id to unlink it by. */
@@ -27,6 +29,7 @@ export const PROJECTS_CAPS = {
   'work.projects.apply': 'admin',
   'work.projects.edit': 'admin',
   'work.projects.create': 'admin',
+  'work.projects.setSteps': 'admin',
   'work.projects.link': 'operate'
 } satisfies CapsOf<typeof ProjectsRequestSchemas>
 export const PROJECTS_RELAY = {} satisfies RelayOf<typeof ProjectsRequestSchemas>

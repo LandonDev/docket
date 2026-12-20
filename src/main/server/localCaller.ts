@@ -73,14 +73,15 @@ const weak = (caps: readonly string[] | undefined): boolean => !!caps && caps.le
  * Presses the table lets a reader and operator make that are his alone (`ownerPressRefusal`), since each decides what
  * runs, what every thread is told, or speaks for him:
  * - `session.answer`: his answer to a thread's question card ("just go" is his word only);
- * - `batch.setRules`: a batch's steps, commands run at its end; `session.setThreadRules`: what a thread is told;
+ * - `batch.setRules`: a batch's steps, commands run at its end; `work.projects.setSteps`: a project's ship steps,
+ *   the same commands for every batch that lands there; `session.setThreadRules`: what a thread is told;
  * - Workspace servers and tool rules also require admin at the Work boundary.
  * - `computer.drive`: who drives a computer, his Take over and its hand back to the agent.
  * The app's own paths that answer for him by his rule never come through this door: Away's allow (sessions.ts, in
  * process), a master's `answer_agent` to its own child (`app.answerAgent`, the thread's own token) and a far parent's
  * `thread.answer` over a computer's link.
  */
-export const OWNER_PRESSES: ReadonlySet<string> = new Set(['session.answer', 'batch.setRules', 'session.setThreadRules', 'computer.drive',
+export const OWNER_PRESSES: ReadonlySet<string> = new Set(['session.answer', 'batch.setRules', 'work.projects.setSteps', 'session.setThreadRules', 'computer.drive',
   'work.addons.grant', 'work.addons.list', 'work.addons.propose', 'work.addons.revoke', 'work.outbox.setForWork', 'work.outbox.setRules'])
 
 /**

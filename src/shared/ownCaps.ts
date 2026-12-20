@@ -117,6 +117,7 @@ export const OWN_DENIED: ReadonlySet<string> = new Set([
   'work.projects.create',
   'work.projects.apply',
   'work.projects.edit',
+  'work.projects.setSteps',
   'work.links.set',
   'work.links.setEveryThread',
   'work.mail.setWaiting',

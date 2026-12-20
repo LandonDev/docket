@@ -154,6 +154,31 @@ export function jobBatchProblem(master: 'work' | 'marked', next: Pick<BatchRules
   return `${added ? `"${added.id}" is a ${added.kind} step, which the app runs with no approval. ` : ''}In a batch a job's thread started, only he writes the steps, from the board: this thread adds, changes, drops and reorders none. It sets how the batch lands, what follows and its summary; leave \`steps\` out, and ask him for a step`
 }
 
+/**
+ * A workspace project's ship steps (docs/agents/ship-steps.md), as the engine reads them on the job's home:
+ * written by his press alone (`work.projects.setSteps`), never by a thread. `order` is his project order.
+ */
+export interface ProjectShip {
+  id: string
+  name: string
+  order: number
+  steps: BatchStepSpec[]
+}
+
+/**
+ * Why a master's steps are refused where its own project has ship steps, or null. The project's steps are the
+ * batch's: a master sets how the batch lands, what follows, its summary and a step's display name, and adds,
+ * changes, drops and reorders none. His board edits them on the project, not on the batch.
+ */
+export function shipStepsProblem(next: readonly BatchStepSpec[], ship: ProjectShip, by: RulesBy): string | null {
+  const after = (steps: readonly BatchStepSpec[]): BatchStepSpec[] => steps.filter((s) => s.kind !== 'land')
+  const [now, his] = [after(next), after(ship.steps)]
+  if (now.length === his.length && now.every((s, i) => sameStep(s, his[i]))) return null
+  if (by === 'person') return `${ship.name} has ship steps of its own: change them in the project's settings`
+  const added = now.find((s) => !his.some((h) => sameStep(h, s)))
+  return `${added ? `"${added.id}" is a ${added.kind} step, which the app runs with no approval. ` : ''}${ship.name}'s ship steps are his, set on the project: this thread adds, changes, drops and reorders none. It sets how the batch lands, what follows and its summary; leave \`steps\` out, and ask him for a step`
+}
+
 /** The land step every list has: the list's own, else the default at the front. */
 export function withLandStep(steps: readonly BatchStepSpec[]): BatchStepSpec[] {
   return steps.some((s) => s.kind === 'land') ? [...steps] : [DEFAULT_BATCH_STEPS[0], ...steps]

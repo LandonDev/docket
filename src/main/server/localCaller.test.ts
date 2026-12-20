@@ -70,9 +70,9 @@ it("opens every press to the box's operator while root's file stands", () => {
   expect(pressesAsHim({ kind: 'local', socket: true, thread: 't' }, open)).toBe(false)
 })
 
-it("asks his own press of an answer to a card, a batch's steps, a thread's rules and Take over", () => {
+it("asks his own press of an answer to a card, a batch's steps, a project's ship steps, a thread's rules and Take over", () => {
   expect([...OWNER_PRESSES].sort()).toEqual(['batch.setRules', 'computer.drive', 'session.answer', 'session.setThreadRules',
-  'work.addons.grant', 'work.addons.list', 'work.addons.propose', 'work.addons.revoke', 'work.outbox.setForWork', 'work.outbox.setRules'])
+  'work.addons.grant', 'work.addons.list', 'work.addons.propose', 'work.addons.revoke', 'work.outbox.setForWork', 'work.outbox.setRules', 'work.projects.setSteps'])
   // The app's own paths that answer for him never come through the door: a master's answer_agent rides its thread's token.
   expect(localRefusal(bare(), ask('app.answerAgent'), shut)).toBeNull()
   for (const method of OWNER_PRESSES) {
