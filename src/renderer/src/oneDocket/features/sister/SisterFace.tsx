@@ -2,7 +2,7 @@ import type { SisterExchange, SisterView } from "@shared/contract-sister";
 import { visibleModels } from "@shared/catalog";
 import type { ThreadType } from "@shared/domain";
 import { SISTER_QUESTION_MAX, type SisterPick, type SisterSource } from "@shared/sister";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { COMPOSER_SURFACE } from "../../../chrome/ComposerBar";
 import { JumpList, type JumpGroup } from "../../../chrome/JumpList";
 import { ArrowUp, ChevronRight, Forward, Lock, Square, X } from "../../../chrome/icons";
@@ -200,14 +200,15 @@ export function Loaded({
     setJump(null);
   }, [jump]);
   // Back from the master's field: a page mounted again opens on the answer he told it; one still on screen brings it
-  // into view when the told words are sent.
-  useEffect(() => {
+  // into view when the told words are sent. Once, at mount, with the page as it stands then (an effect event, so the
+  // compiler keeps the component: no rule is silenced).
+  const openOnTold = useEffectEvent(() => {
     const from = toldFrom.get(masterId);
     if (from === undefined) return;
     toldFrom.delete(masterId);
     jumpTo(from, false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, at mount
-  }, []);
+  });
+  useEffect(() => openOnTold(), []);
   useEffect(() => {
     shownPages.set(masterId, (id) => jumpTo(id, true));
     return () => void shownPages.delete(masterId);
