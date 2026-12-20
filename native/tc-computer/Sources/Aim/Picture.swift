@@ -25,7 +25,10 @@ enum Picture {
             guard let image = frozen[d.id]?.image else { continue }
             ctx.draw(image, in: pixels(d.frame, in: frame, scale: s, height: size.height))
         }
-        for m in marks { drawMark(m, ctx: ctx, picture: frame, scale: s, height: size.height) }
+        // each number wholly inside the picture and clear of the others (a pixel of its ring included)
+        let unit = max(1, s)
+        let badges = MarkBook.pictureBadges(marks.map(\.frame), in: frame, radius: (MarkBook.badgeRadius + 1) * unit / s)
+        for (m, c) in zip(marks, badges) { drawMark(m, badge: c, ctx: ctx, picture: frame, scale: s, height: size.height) }
         return ctx.makeImage()
     }
 
@@ -76,7 +79,7 @@ enum Picture {
         CGRect(x: (r.x - picture.x) * s, y: Double(height) - (r.y - picture.y + r.h) * s, width: r.w * s, height: r.h * s)
     }
 
-    private static func drawMark(_ m: AimMark, ctx: CGContext, picture: Rect, scale s: Double, height: Int) {
+    private static func drawMark(_ m: AimMark, badge c: AimPoint, ctx: CGContext, picture: Rect, scale s: Double, height: Int) {
         let unit = max(1, s)
         let r = pixels(m.frame, in: picture, scale: s, height: height).insetBy(dx: -3 * unit, dy: -3 * unit)
         ctx.setStrokeColor(CGColor(gray: 1, alpha: 1))
@@ -85,7 +88,6 @@ enum Picture {
         ctx.setStrokeColor(CGColor(gray: 0.1, alpha: 1))
         ctx.setLineWidth(2 * unit)
         ctx.stroke(r)
-        let c = MarkBook.badgeCentre(m.frame)
         let centre = CGPoint(x: (c.x - picture.x) * s, y: Double(height) - (c.y - picture.y) * s)
         let radius = MarkBook.badgeRadius * unit
         let badge = CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2)
