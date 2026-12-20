@@ -61,14 +61,15 @@ export type SisterRunsOn = { provider: 'claude'; model: string; reasoning: Sessi
 const servesFast = (model: string): boolean => modelInfo('claude', model)?.speedTiers?.includes('fast') ?? false
 
 /**
- * Her model and effort when her master runs where she cannot (a Codex master): what his New threads set gives a new
- * Claude thread there, his model and effort; where it names no Claude model, the newest Claude model he runs now
- * (`CURRENT_CLAUDE_MODELS`), never the catalog's older default.
+ * Her model and effort when her master runs where she cannot (a Codex master): the Claude model his New threads set
+ * names there, at his effort, if it is one he runs now (`CURRENT_CLAUDE_MODELS`); else the newest of those at its own
+ * effort, never the catalog's older default.
  */
 export function sisterFallback(d: ThreadDefaults): { model: string; reasoning: SessionMeta['reasoning'] } {
   const his = d.provider === 'claude' && d.model ? resolveModel('claude', d.model) : null
-  const model = his?.provider === 'claude' && modelInfo('claude', his.model) ? his.model : CURRENT_CLAUDE_MODELS[0]
-  const wanted = d.provider === 'claude' ? d.reasoning : (modelInfo('claude', model)?.defaultReasoning ?? 'high')
+  const named = his?.provider === 'claude' && (CURRENT_CLAUDE_MODELS as readonly string[]).includes(his.model) && modelInfo('claude', his.model) ? his.model : null
+  const model = named ?? CURRENT_CLAUDE_MODELS[0]
+  const wanted = named ? d.reasoning : (modelInfo('claude', model)?.defaultReasoning ?? 'high')
   return { model, reasoning: clampReasoning('claude', model, wanted) as SessionMeta['reasoning'] }
 }
 
@@ -213,10 +214,10 @@ export class Sisters {
   }
 
   /** What she runs on: his pick, else the master's model and options, else (a master on a harness she cannot use)
-   *  his New threads model if it is Claude's, else the newest current Claude model (`sisterFallback`). The 1M window
+   *  his New threads Claude model if he runs it now, else the newest current Claude model (`sisterFallback`). The 1M window
    *  and fast mode run only where her model serves them. */
   runsOn(master: SessionMeta, pick: SisterPick = this.pick(master.id)): SisterRunsOn {
-    const fallback = sisterFallback(this.deps.registry.resolveThreadDefaults(this.workspaceOf(master)))
+    const fallback = () => sisterFallback(this.deps.registry.resolveThreadDefaults(this.workspaceOf(master)))
     const served = (model: string, reasoning: SessionMeta['reasoning'] | null, context1m: boolean | undefined, fast: boolean | undefined): SisterRunsOn => ({
       provider: 'claude',
       model,
@@ -224,9 +225,10 @@ export class Sisters {
       context1m: !!context1m && supportsContext1m('claude', model),
       fast: !!fast && servesFast(model)
     })
-    if (!pick.same) return served(pick.model, (pick.reasoning as SessionMeta['reasoning']) ?? master.reasoning ?? fallback.reasoning, pick.context1m, pick.fast)
+    if (!pick.same) return served(pick.model, (pick.reasoning as SessionMeta['reasoning']) ?? master.reasoning ?? fallback().reasoning, pick.context1m, pick.fast)
     if (!sisterProviderRefusal(master.provider)) return served(master.model, master.reasoning ?? null, master.context1m, master.fast)
-    return served(fallback.model, fallback.reasoning, false, false)
+    const { model, reasoning } = fallback()
+    return served(model, reasoning, false, false)
   }
 
   view(masterId: string, before?: number, limit = SISTER_PAGE): SisterView {

@@ -180,24 +180,37 @@ describe('her options', () => {
   it('a Codex master gets her on his New threads Claude model, else the newest current one, never an older default', async () => {
     const codex = await registry.create({ threadType: 'chat', provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'high', title: 'Codex master', master: true })
     const master = registry.get(codex.id)!
+    // No New threads set saved: the newest he runs, at its own effort.
+    expect(sisters.runsOn(master)).toEqual({ provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high', context1m: false, fast: false })
     // His New threads on Codex: no Claude model named, so the newest he runs, at its own effort.
     registry.setThreadDefaults(null, { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'xhigh', permission: 'edits' })
     expect(sisters.runsOn(master)).toEqual({ provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high', context1m: false, fast: false })
     expect(await ask(master)).toMatchObject({ provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high' })
-    // Claude with no model named: still the newest.
-    registry.setThreadDefaults(null, { provider: 'claude', model: '', reasoning: 'max', permission: 'edits' })
-    expect(sisters.runsOn(master)).toMatchObject({ model: 'claude-fable-5-2', reasoning: 'max' })
+    // Claude with no model named: still the newest, at its own effort.
+    registry.setThreadDefaults(null, { provider: 'claude', model: '', reasoning: 'low', permission: 'edits' })
+    expect(sisters.runsOn(master)).toMatchObject({ model: 'claude-fable-5-2', reasoning: 'high' })
     // A Claude model he named: his, at his effort, held to the model's ladder (an effort it lacks is its own default).
     registry.setThreadDefaults(null, { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'ultra', permission: 'edits' })
     expect(sisters.runsOn(master)).toMatchObject({ model: 'claude-opus-5-5', reasoning: 'medium' })
     registry.setThreadDefaults(null, { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'xhigh', permission: 'edits' })
     expect(await ask(master)).toMatchObject({ provider: 'claude', model: 'claude-opus-5-5', reasoning: 'xhigh' })
-    // A model the catalog does not list: the newest current one.
-    registry.setThreadDefaults(null, { provider: 'claude', model: 'claude-nothing-9', reasoning: 'high', permission: 'edits' })
-    expect(sisters.runsOn(registry.get(codex.id)!).model).toBe('claude-fable-5-2')
+    // A model the catalog does not list, or an older one he no longer runs: the newest current one, at its own effort.
+    registry.setThreadDefaults(null, { provider: 'claude', model: 'claude-nothing-9', reasoning: 'low', permission: 'edits' })
+    expect(sisters.runsOn(master)).toMatchObject({ model: 'claude-fable-5-2', reasoning: 'high' })
+    registry.setThreadDefaults(null, { provider: 'claude', model: 'claude-fable-5-1', reasoning: 'low', permission: 'edits' })
+    expect(sisters.runsOn(master)).toMatchObject({ model: 'claude-fable-5-2', reasoning: 'high' })
     // The master's workspace set wins over the global one.
     registry.setThreadDefaults('ws-1', { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'low', permission: 'edits' })
     expect(sisters.runsOn({ ...registry.get(master.id)!, workspaceId: 'ws-1' })).toMatchObject({ model: 'claude-opus-5-5', reasoning: 'low' })
+  })
+
+  it("a Codex master in a project gets her on his set for the project's workspace", async () => {
+    const ws = await registry.createWorkspace(root, 'ws')
+    const project = await registry.createProject(ws.id, 'P', 'local')
+    const codex = await registry.create({ cwd: root, threadType: 'chat', provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'high', title: 'Codex master', projectId: project.id, master: true })
+    registry.setThreadDefaults(null, { provider: 'claude', model: 'claude-fable-5-2', reasoning: 'max', permission: 'edits' })
+    registry.setThreadDefaults(ws.id, { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'xhigh', permission: 'edits' })
+    expect(sisters.runsOn(registry.get(codex.id)!)).toMatchObject({ model: 'claude-opus-5-5', reasoning: 'xhigh' })
   })
 
   it('an option the catalog stops serving does not run', async () => {
