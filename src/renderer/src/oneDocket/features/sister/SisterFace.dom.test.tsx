@@ -27,7 +27,7 @@ vi.mock("./client", async (original) => ({
 vi.mock("../../../components/ui/toaster", async (original) => ({ ...(await original<typeof import("../../../components/ui/toaster")>()), loadToast: async () => h.toast }));
 
 const base = (exchanges: SisterExchange[], over: Partial<SisterView> = {}): SisterView => ({
-  masterId: "m1", exists: exchanges.length > 0, refusal: null, pick: { same: true }, runsOn: { provider: "claude", model: "claude-opus-5-5", reasoning: "high" }, exchanges, more: false, seenTo: 0, ...over,
+  masterId: "m1", exists: exchanges.length > 0, refusal: null, pick: { same: true }, runsOn: { provider: "claude", model: "claude-opus-5-5", reasoning: "high", context1m: false, fast: false }, exchanges, more: false, seenTo: 0, ...over,
 });
 const ex = (over: Partial<SisterExchange>): SisterExchange => ({
   id: 1, question: "Where is the log at?", askedAt: Date.UTC(2026, 11, 19, 20), answer: "", state: "done", firstWordAt: null, endedAt: null, model: null, sources: [], unknown: null, reading: null, error: null, ...over,
@@ -184,7 +184,7 @@ it("a thread source wears its type's glyph", () => {
 it("draws no web picture and no web link from her words", () => {
   h.view = base([ex({ answer: "See ![x](https://evil.example/p.png) and [here](https://evil.example/q)." })]);
   draw();
-  expect(document.querySelector("[data-sister-face] img")).toBeNull();
+  expect(document.querySelector('[data-sister-face] img[src^="http"]')).toBeNull();
   expect(document.querySelector('[data-sister-face] a[href^="http"]')).toBeNull();
 });
 

@@ -32,7 +32,7 @@ const exchanges = [
   ex({ id: 2, question: "Where is the ridge map at?", askedAt: clock - 62 * minute, answer: "In review, round 2. The council sent back two findings; the thread is fixing both." }),
   ex({ id: 3, question: "What is still waiting on me?", askedAt: clock - 9 * minute, answer: "One pick: the cover photo. Everything else is moving." }),
 ];
-const view = { masterId: "m", exists: true, refusal: null, pick: { same: true }, runsOn: { provider: "claude", model: "claude-opus-5-5", reasoning: "high" }, exchanges, more: false, seenTo: 2 } as const;
+const view = { masterId: "m", exists: true, refusal: null, pick: { same: true }, runsOn: { provider: "claude", model: "claude-opus-5-5", reasoning: "high", context1m: false, fast: false }, exchanges, more: false, seenTo: 2 } as const;
 const Dot = () => (
   <>
     <span className="sr-only">: a new answer</span>

@@ -1,12 +1,10 @@
 import type { SisterExchange, SisterView } from "@shared/contract-sister";
-import { visibleModels } from "@shared/catalog";
 import type { ThreadType } from "@shared/domain";
-import { SISTER_QUESTION_MAX, type SisterPick, type SisterSource } from "@shared/sister";
+import { SISTER_QUESTION_MAX, type SisterSource } from "@shared/sister";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { COMPOSER_SURFACE } from "../../../chrome/ComposerBar";
 import { JumpList, type JumpGroup } from "../../../chrome/JumpList";
-import { ArrowUp, ChevronRight, Forward, Lock, Square, X } from "../../../chrome/icons";
-import { ChoiceSelect } from "../../../components/choice-select";
+import { ArrowUp, ChevronRight, Forward, Square, X } from "../../../chrome/icons";
 import { BusyLabel, Button } from "../../../components/ui/button";
 import { loadToast } from "../../../components/ui/toaster";
 import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
@@ -25,6 +23,7 @@ import { answerParts, leadOf } from "./answer";
 import { sisterBusy, sisterCalls, sisterFailureWords, useSister } from "./client";
 import { dayShown, daysOf, foldsOf, isOpen, keepFolds, OPEN_NEWEST, opening, pageNow, toggled, type Day, type Folds } from "./living";
 import { sisterMarkdown } from "./markdown";
+import { SisterOptions } from "./SisterOptions";
 import { SisterPageBlock } from "./SisterPage";
 import { endTell, tellMaster, tellWaiting } from "./tell";
 
@@ -46,7 +45,6 @@ export type SisterFaceProps = {
   onReturn?: () => void;
 };
 
-const SAME = "same";
 const errorWords = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /**
@@ -595,6 +593,7 @@ function Field({ view, masterId, environmentId, busy, wide, onAsked }: { view: S
   // view this one was sent under being the mark (a push makes a new view), so nothing is sent twice at one state.
   const [heldAt, setHeldAt] = useState<SisterView | null>(null);
   const host = useHostLabel(environmentId);
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
   // Two plain callbacks, never a try with a condition inside: the React Compiler refuses that shape.
   const ask = (question: string) => {
     setSending(true);
@@ -657,62 +656,36 @@ function Field({ view, masterId, environmentId, busy, wide, onAsked }: { view: S
             </Button>
           </div>
         ) : null}
-        {/* The field's ring at the box's edge when the field holds the keyboard (`focus-field`), as Work's message
-            composer draws it; a button inside keeps its own ring. */}
-        <div className={cn("focus-field flex items-end gap-2 rounded-xl px-1.5 py-2 [&:focus-within:not(:has(textarea:focus))]:border-border [&:focus-within:not(:has(textarea:focus))]:shadow-none", COMPOSER_SURFACE)}>
-          <textarea
-            aria-label="Ask the sister"
-            placeholder={busy ? "Ask next" : "Ask about this batch"}
-            value={text}
-            rows={1}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={onKeyDown}
-            maxLength={SISTER_QUESTION_MAX}
-            className="field-sizing-content max-h-40 min-h-7 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[3px] text-[14px]/[22px] outline-none placeholder:text-muted-foreground"
-          />
-          {busy && !text.trim() ? (
-            <Button size="icon-sm" rounded aria-label="Stop" onClick={() => void sisterCalls.stop(environmentId, masterId).catch(() => {})}>
-              <Square />
-            </Button>
-          ) : (
-            <Button size="icon-sm" rounded aria-label={busy ? "Ask next" : "Ask"} disabled={!text.trim() || sending} onClick={submit}>
-              <ArrowUp />
-            </Button>
-          )}
-        </div>
-        <div className="flex h-6 items-center justify-between gap-2 px-1.5 text-xs text-muted-foreground">
-          <span className="flex shrink-0 items-center gap-1.5">
-            <Lock className="size-3.5 shrink-0" />
-            <span>Answers only</span>
-          </span>
-          <ModelPick view={view} masterId={masterId} environmentId={environmentId} />
+        {/* The box and the master's row under it, 4px apart (ComposerBar's own margin). */}
+        <div className="flex min-w-0 flex-col">
+          {/* The field's ring at the box's edge when the field holds the keyboard (`focus-field`), as Work's message
+              composer draws it; a button inside keeps its own ring. */}
+          <div className={cn("focus-field flex items-end gap-2 rounded-xl px-1.5 py-2 [&:focus-within:not(:has(textarea:focus))]:border-border [&:focus-within:not(:has(textarea:focus))]:shadow-none", COMPOSER_SURFACE)}>
+            <textarea
+              ref={fieldRef}
+              aria-label="Ask the sister"
+              placeholder={busy ? "Ask next" : "Ask about this batch"}
+              value={text}
+              rows={1}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={onKeyDown}
+              maxLength={SISTER_QUESTION_MAX}
+              className="field-sizing-content max-h-40 min-h-7 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[3px] text-[14px]/[22px] outline-none placeholder:text-muted-foreground"
+            />
+            {busy && !text.trim() ? (
+              <Button size="icon-sm" rounded aria-label="Stop" onClick={() => void sisterCalls.stop(environmentId, masterId).catch(() => {})}>
+                <Square />
+              </Button>
+            ) : (
+              <Button size="icon-sm" rounded aria-label={busy ? "Ask next" : "Ask"} disabled={!text.trim() || sending} onClick={submit}>
+                <ArrowUp />
+              </Button>
+            )}
+          </div>
+          <SisterOptions view={view} masterId={masterId} environmentId={environmentId} call={sisterCalls.model} onClose={() => fieldRef.current?.focus()} />
         </div>
       </div>
       {wide ? <div className="hidden w-58 shrink-0 @min-[1056px]/sister:block" aria-hidden /> : null}
     </div>
-  );
-}
-
-/** Her model: the model's name first, so a narrow pane keeps it; "the master's" when it follows the master. */
-function ModelPick({ view, masterId, environmentId }: { view: SisterView; masterId: string; environmentId: string }) {
-  const [pick, setPick] = useState<SisterPick>(view.pick);
-  const models = visibleModels("claude");
-  const runsOnLabel = models.find((m) => m.id === view.runsOn.model)?.label ?? view.runsOn.model;
-  const value = pick.same ? SAME : pick.model;
-  const options = [{ value: SAME, label: view.pick.same ? `${runsOnLabel}, the master's` : "The master's" }, ...models.map((m) => ({ value: m.id, label: m.label }))];
-  return (
-    <ChoiceSelect
-      label="Her model"
-      size="sm"
-      value={value}
-      options={options}
-      className="h-6 min-w-0 max-w-[16rem] shrink border-0 bg-transparent px-1.5 text-xs text-muted-foreground shadow-none"
-      onChange={(chosenValue) => {
-        const was = pick;
-        const chosen: SisterPick = chosenValue === SAME ? { same: true } : { same: false, model: chosenValue };
-        setPick(chosen);
-        void sisterCalls.model(environmentId, masterId, chosen).catch(() => setPick(was));
-      }}
-    />
   );
 }

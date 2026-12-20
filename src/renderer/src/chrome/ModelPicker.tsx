@@ -81,6 +81,8 @@ type Props = {
   providers?: readonly HarnessId[];
   /** Open as it mounts: a row that had no model until a press asked for one (the rules dialog's recipe). */
   defaultOpen?: boolean;
+  /** Rows at the menu's foot above the model's settings, each a `SettingRow` (the sister's The master's). */
+  foot?: ReactNode;
 };
 
 /** Search ladder across every provider: name prefix, name substring, then
@@ -105,6 +107,7 @@ export function ModelPicker({
   quiet = false,
   providers,
   defaultOpen = false,
+  foot,
 }: Props) {
   const catalogVersion = useSyncExternalStore(
     subscribeModels,
@@ -452,16 +455,19 @@ export function ModelPicker({
           onPick={pick}
           onToggleFavorite={toggleFavorite}
         />
-        {settings && modelSettings.length > 0 ? (
+        {foot || (settings && modelSettings.length > 0) ? (
           <>
             <Separator className="my-1" />
-            <ModelSettingsRows
-              harness={harness}
-              model={model}
-              environmentId={environmentId}
-              values={settings.values}
-              onChange={settings.onChange}
-            />
+            {foot}
+            {settings ? (
+              <ModelSettingsRows
+                harness={harness}
+                model={model}
+                environmentId={environmentId}
+                values={settings.values}
+                onChange={settings.onChange}
+              />
+            ) : null}
           </>
         ) : null}
       </PopoverContent>

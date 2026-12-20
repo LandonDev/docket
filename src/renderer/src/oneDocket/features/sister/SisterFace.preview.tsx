@@ -56,7 +56,7 @@ const reading: SisterExchange[] = [
   ex({ id: 11, question: 'What is still waiting on me?', askedAt: clock - 20_000, state: 'reading', reading: { name: 'Pick the title font', since: clock - 14_000 } })
 ]
 function view(exchanges: SisterExchange[], more = false): SisterView {
-  return { masterId: 'm', exists: exchanges.length > 0, refusal: null, pick: { same: true }, runsOn: { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high' }, exchanges, more, seenTo: 0 }
+  return { masterId: 'm', exists: exchanges.length > 0, refusal: null, pick: { same: true }, runsOn: { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', context1m: false, fast: false }, exchanges, more, seenTo: 0 }
 }
 function real(): SisterExchange[] | null {
   const path = process.env.SISTER_PREVIEW_EVIDENCE

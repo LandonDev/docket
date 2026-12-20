@@ -29,7 +29,8 @@ import { ArrowUp, AtSign, CornerDownRight, ListPlus, PanelLeft, Paperclip, Pause
  * its ring), then the model's effort word and a Google account (under 23rem), then the mode's
  * label (under 20rem, down to its icon), then the model's name (under 9rem,
  * down to its harness icon), then Compact's word, down to its glyph (under 16rem). Every
- * control fits a 220px box. The `+` menu
+ * control fits a 220px box. A session with no mode to pick (the sister) puts
+ * fixed words in the mode's seat (`mode`), which give way as the label does. The `+` menu
  * and Send sit in the box, on the field's bottom line. The Composer's one
  * TooltipProvider spans the box and this row.
  */
@@ -44,15 +45,17 @@ export function ComposerBar({
   compact,
   accessModes,
   accessHeld = null,
+  mode,
 }: {
   harness: HarnessId;
   /** The model button and its menu. */
   model: ReactNode;
   /** An Antigravity thread's Google account (GoogleAccountControl), after the model. */
   account?: ReactNode;
-  runtimeMode: RuntimeMode;
-  onRuntimeModeChange: (mode: RuntimeMode) => void;
-  onClose: () => void;
+  /** The permission mode and its change; a bar without them (or with `mode`) draws no select. */
+  runtimeMode?: RuntimeMode;
+  onRuntimeModeChange?: (mode: RuntimeMode) => void;
+  onClose?: () => void;
   /** The context meter, before the permission mode. */
   context?: ReactNode;
   /** Compact in one press (`CompactNow`), first of the right-hand controls so its arrival moves none of them. */
@@ -61,6 +64,8 @@ export function ComposerBar({
   accessModes?: readonly RuntimeMode[] | null;
   /** A thread's host away (D5): a pick would go to it, so the select is held, this its tooltip. */
   accessHeld?: string | null;
+  /** What stands in the mode's seat instead of the select, last on the right (`ComposerBarWords`). */
+  mode?: ReactNode;
 }) {
   return (
     <div data-composer-bar className="@container/composer-bar mt-1 flex h-6 min-w-0 items-center gap-1 px-1.5">
@@ -69,13 +74,32 @@ export function ComposerBar({
       <div className="ms-auto flex shrink-0 items-center gap-1">
         {compact}
         {context}
-        {harness !== "fx" && accessModes !== null ? (
-          <HeldTip held={accessHeld}>
-            <AccessPicker quiet value={runtimeMode} onChange={onRuntimeModeChange} onClose={onClose} modes={accessModes} disabled={!!accessHeld} />
-          </HeldTip>
-        ) : null}
+        {mode ??
+          (harness !== "fx" && accessModes !== null && runtimeMode && onRuntimeModeChange ? (
+            <HeldTip held={accessHeld}>
+              <AccessPicker quiet value={runtimeMode} onChange={onRuntimeModeChange} onClose={onClose} modes={accessModes} disabled={!!accessHeld} />
+            </HeldTip>
+          ) : null)}
       </div>
     </div>
+  );
+}
+
+/**
+ * Fixed words in the mode's seat, laid out as the permission mode's trigger: its icon, 4px, its words, which give
+ * way to the icon under 20rem as the mode's label does; the tooltip says them.
+ */
+export function ComposerBarWords({ icon, words }: { icon: ReactNode; words: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<span data-bar-words className="flex h-6 shrink-0 items-center gap-1 ps-2 pe-1.5 text-xs text-muted-foreground [&>svg]:size-3.5" />}
+      >
+        {icon}
+        <span className="@max-[20rem]/composer-bar:hidden">{words}</span>
+      </TooltipTrigger>
+      <TooltipContent>{words}</TooltipContent>
+    </Tooltip>
   );
 }
 

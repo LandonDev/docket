@@ -84,7 +84,8 @@ export function ModelSettingsRows({ harness, model, environmentId, values, onCha
   );
 }
 
-function SettingRow({ label, children }: { label: string; children: ReactNode }) {
+/** One 32px row of the menu's foot: the label on the left, its control on the right. */
+export function SettingRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex h-8 items-center gap-2 px-3">
       <span className="text-[13px] text-muted-foreground">{label}</span>
