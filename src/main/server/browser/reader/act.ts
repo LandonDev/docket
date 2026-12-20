@@ -3,7 +3,7 @@ import type { IndexBook } from '../box/ax'
 import { keyOf, MODIFIER_BITS } from './keys'
 import { landsOn, pageFrames } from './frames'
 import { refuse, type CdpLink } from './link'
-import { sleep } from './settle'
+import { invalidateIsolatedContext, isolatedContext, markAct, sleep } from './settle'
 
 /** One step of `browser_act`, as the tool takes it. */
 export type Step =
@@ -41,6 +41,24 @@ export interface ActPage {
 }
 
 const WAIT_MAX_MS = 10_000
+/** OOPIF sessions known to have committed at least one compositor frame for Viz input hit-test routing. */
+const readyOopifs = new Set<string>()
+async function ensureOopifPainted(link: CdpLink, oopifSid: string): Promise<void> {
+  if (readyOopifs.has(oopifSid)) return
+  await link
+    .send(
+      'Runtime.evaluate',
+      {
+        expression: 'new Promise((r) => { const t = setTimeout(r, 35); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); r(); })); })',
+        awaitPromise: true,
+        returnByValue: true
+      },
+      oopifSid
+    )
+    .catch(() => undefined)
+  if (readyOopifs.size > 512) readyOopifs.clear()
+  readyOopifs.add(oopifSid)
+}
 /** A ref may name text (a label's words): the call works on the element that holds it. */
 const ELEMENT = 'const el = this.nodeType === 1 ? this : this.parentElement;'
 const bits = (mods: readonly Modifier[]): number => mods.reduce((n, m) => n | MODIFIER_BITS[m], 0)
@@ -57,20 +75,66 @@ function nodeOf(p: ActPage, ref: number): { backend: number; frame: string } {
 async function centreOf(p: ActPage, ref: number): Promise<[number, number]> {
   const node = nodeOf(p, ref)
   try {
-    let read = await pageFrames(p.link, p.sid, p.oopifs)
-    for (let f = read.frames.find((c) => c.key === node.frame); f && f.owner !== null; f = read.frames.find((c) => c.key === f!.parent)) {
-      const parent = read.frames.find((c) => c.key === f!.parent)
-      if (parent) await p.link.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: f.owner }, parent.sid)
+    // Fast path for main-frame elements (the common case): avoid full DOM.getDocument serializations unless the
+    // live hit test lands on a different node (a child text/span, pseudo-element, iframe, or covering overlay).
+    if (node.frame === '') {
+      await p.link.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: node.backend }, p.sid)
+      const [{ model }, { cssLayoutViewport: scroll }] = await Promise.all([
+        p.link.send<{ model: { border: number[] } }>('DOM.getBoxModel', { backendNodeId: node.backend }, p.sid),
+        p.link.send<{ cssLayoutViewport: { pageX: number; pageY: number } }>('Page.getLayoutMetrics', {}, p.sid)
+      ])
+      const xs = model.border.filter((_, i) => i % 2 === 0)
+      const ys = model.border.filter((_, i) => i % 2 === 1)
+      const point: [number, number] = [Math.round((Math.min(...xs) + Math.max(...xs)) / 2), Math.round((Math.min(...ys) + Math.max(...ys)) / 2)]
+      const hit = await p.link
+        .send<{ backendNodeId: number; frameId?: string }>(
+          'DOM.getNodeForLocation',
+          { x: Math.round(point[0] + scroll.pageX), y: Math.round(point[1] + scroll.pageY), includeUserAgentShadowDOM: true, ignorePointerEventsNone: false },
+          p.sid
+        )
+        .catch(() => null)
+      if (!hit) return refuse('out_of_bounds', `nothing on the page is at ${point[0]},${point[1]}`, { coordinate: point })
+      const { node: under } = await p.link.send<{ node: { nodeName: string; pseudoType?: string } }>('DOM.describeNode', { backendNodeId: hit.backendNodeId }, p.sid)
+      if (['OBJECT', 'EMBED'].includes(under.nodeName)) refuse('action_unsupported', 'that point is on an embedded plugin, which the browser does not read')
+      if (under.nodeName !== 'IFRAME' && under.nodeName !== 'FRAME' && under.pseudoType === undefined && hit.backendNodeId === node.backend) {
+        return point
+      }
+      // Hit a child/parent/pseudo/iframe or another element: run the full ancestor & frame verification.
+      const read = await pageFrames(p.link, p.sid, p.oopifs)
+      await landsOn(p.link, read, point, node, ref, 'the browser')
+      return point
     }
-    const at = read.frames.find((c) => c.key === node.frame)
+
+    // Subframe / OOPIF path: walk frames once, scroll owner chain & target, then recompute only the frame chain's offsets.
+    const read = await pageFrames(p.link, p.sid, p.oopifs)
+    const chain: typeof read.frames = []
+    for (let f = read.frames.find((c) => c.key === node.frame); f; f = f.parent !== null ? read.frames.find((c) => c.key === f!.parent) : undefined) {
+      chain.unshift(f)
+    }
+    const at = chain.at(-1)
     if (!at) throw new Error('frame gone')
+    for (let i = 1; i < chain.length; i++) {
+      const f = chain[i]!
+      const parent = chain[i - 1]!
+      if (f.owner !== null) await p.link.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: f.owner }, parent.sid)
+    }
     await p.link.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: node.backend }, at.sid)
-    read = await pageFrames(p.link, p.sid, p.oopifs)
-    const f = read.frames.find((c) => c.key === node.frame)!
-    const { model } = await p.link.send<{ model: { border: number[] } }>('DOM.getBoxModel', { backendNodeId: node.backend }, f.sid)
+    let ox = 0
+    let oy = 0
+    for (let i = 1; i < chain.length; i++) {
+      const f = chain[i]!
+      const parent = chain[i - 1]!
+      if (f.owner !== null && f.sid !== parent.sid) {
+        const box = await p.link.send<{ model: { content: number[] } }>('DOM.getBoxModel', { backendNodeId: f.owner }, parent.sid)
+        ox += box.model.content[0]!
+        oy += box.model.content[1]!
+      }
+      f.offset = [ox, oy]
+    }
+    const { model } = await p.link.send<{ model: { border: number[] } }>('DOM.getBoxModel', { backendNodeId: node.backend }, at.sid)
     const xs = model.border.filter((_, i) => i % 2 === 0)
     const ys = model.border.filter((_, i) => i % 2 === 1)
-    const point: [number, number] = [Math.round((Math.min(...xs) + Math.max(...xs)) / 2 + f.offset[0]), Math.round((Math.min(...ys) + Math.max(...ys)) / 2 + f.offset[1])]
+    const point: [number, number] = [Math.round((Math.min(...xs) + Math.max(...xs)) / 2 + at.offset[0]), Math.round((Math.min(...ys) + Math.max(...ys)) / 2 + at.offset[1])]
     await landsOn(p.link, read, point, node, ref, 'the browser')
     return point
   } catch (err) {
@@ -79,14 +143,22 @@ async function centreOf(p: ActPage, ref: number): Promise<[number, number]> {
   }
 }
 
+/** Resolves the DevTools session for a node's frame without walking the full DOM when the session is already known. */
+async function sessionForFrame(p: ActPage, frame: string): Promise<string | null> {
+  if (frame === '') return p.sid
+  const oopif = p.oopifs.get(frame)
+  if (oopif) return oopif
+  const read = await pageFrames(p.link, p.sid, p.oopifs)
+  return read.frames.find((c) => c.key === frame)?.sid ?? null
+}
+
 /** A call on the element itself, in its own frame's session. */
 async function onNode<T>(p: ActPage, ref: number, fn: string, args: unknown[] = []): Promise<T> {
   const node = nodeOf(p, ref)
-  const read = await pageFrames(p.link, p.sid, p.oopifs)
-  const f = read.frames.find((c) => c.key === node.frame)
-  if (!f) return refuse('stale_element', `stale: [${ref}] is gone; read again`, { element: ref, reason: 'gone' })
-  const { object } = await p.link.send<{ object: { objectId?: string } }>('DOM.resolveNode', { backendNodeId: node.backend }, f.sid)
-  const r = await p.link.send<{ result: { value?: T }; exceptionDetails?: { text: string } }>('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: fn, arguments: args.map((value) => ({ value })), returnByValue: true }, f.sid)
+  const sid = await sessionForFrame(p, node.frame)
+  if (sid === null) return refuse('stale_element', `stale: [${ref}] is gone; read again`, { element: ref, reason: 'gone' })
+  const { object } = await p.link.send<{ object: { objectId?: string } }>('DOM.resolveNode', { backendNodeId: node.backend }, sid)
+  const r = await p.link.send<{ result: { value?: T }; exceptionDetails?: { text: string } }>('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: fn, arguments: args.map((value) => ({ value })), returnByValue: true }, sid)
   if (r.exceptionDetails) refuse('action_unsupported', `[${ref}]: ${r.exceptionDetails.text}`, { element: ref })
   return r.result.value as T
 }
@@ -101,10 +173,12 @@ export async function mouse(p: ActPage, point: [number, number], button: 'left' 
   const moved = p.link.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, p.sid).catch(() => undefined)
   if (button === 'none') return void (await Promise.race([moved, sleep(MOVE_WAIT_MS)]))
   for (let n = 1; n <= clicks; n++) {
-    await p.link.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: n }, p.sid)
-    await p.link.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: n }, p.sid)
+    // Sent synchronously in order on one CDP connection; Chromium processes input events FIFO.
+    await Promise.all([
+      p.link.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: n }, p.sid),
+      p.link.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: n }, p.sid)
+    ])
   }
-  await Promise.race([moved, sleep(MOVE_WAIT_MS)])
 }
 
 async function press(p: ActPage, combo: string): Promise<void> {
@@ -113,40 +187,121 @@ async function press(p: ActPage, combo: string): Promise<void> {
   const m = bits(modifiers)
   // a key with a modifier other than shift types no text
   const text = m & ~MODIFIER_BITS.shift ? undefined : k.text
-  await p.link.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, modifiers: m, ...(text ? { text, unmodifiedText: text } : {}) }, p.sid)
-  await p.link.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, modifiers: m }, p.sid)
+  await Promise.all([
+    p.link.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, modifiers: m, ...(text ? { text, unmodifiedText: text } : {}) }, p.sid),
+    p.link.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, modifiers: m }, p.sid)
+  ])
 }
 
 const quote = (s: string, max = 40): string => JSON.stringify(s.length > max ? `${s.slice(0, max)}…` : s)
 
-/** Polls the page until the condition holds, at most ten seconds. */
+/** Watches the page via an isolated-world MutationObserver (plus short URL fallback) until the condition holds, at most ten seconds. */
 async function waitFor(p: ActPage, w: Extract<Step, { do: 'wait' }>, signal?: AbortSignal): Promise<string> {
   const deadline = performance.now() + Math.min(w.ms ?? WAIT_MAX_MS, WAIT_MAX_MS)
   if (w.text === undefined && w.gone === undefined && w.url === undefined) {
     await sleep(Math.min(w.ms ?? 0, WAIT_MAX_MS), signal)
     return `waited ${Math.min(w.ms ?? 0, WAIT_MAX_MS)} ms`
   }
-  const probe = `(() => { const t = document.body ? document.body.innerText : ''; return [${JSON.stringify(w.text ?? null)} === null || t.includes(${JSON.stringify(w.text ?? '')}), ${JSON.stringify(w.gone ?? null)} === null || !t.includes(${JSON.stringify(w.gone ?? '')}), ${JSON.stringify(w.url ?? null)} === null || location.href.includes(${JSON.stringify(w.url ?? '')})].every(Boolean) })()`
+  const wantText = JSON.stringify(w.text ?? null)
+  const wantGone = JSON.stringify(w.gone ?? null)
+  const wantUrl = JSON.stringify(w.url ?? null)
   while (performance.now() < deadline && !signal?.aborted) {
-    const r = await p.link.send<{ result: { value?: boolean } }>('Runtime.evaluate', { expression: probe, returnByValue: true }, p.sid).catch(() => ({ result: { value: false } }))
-    if (r.result.value) return 'waited: it holds'
-    await sleep(100, signal)
+    const remaining = Math.max(1, Math.round(deadline - performance.now()))
+    const ctx = await isolatedContext(p.link, p.sid, remaining + 250)
+    if (signal?.aborted) return refuse('cancelled', 'cancelled')
+    if (ctx === null) {
+      await sleep(Math.min(25, Math.max(0, deadline - performance.now())), signal)
+      continue
+    }
+    const expr = `(() => new Promise((resolve) => {
+      const wantText = ${wantText};
+      const wantGone = ${wantGone};
+      const wantUrl = ${wantUrl};
+      const holds = () => {
+        const t = document.body ? document.body.innerText : '';
+        return (wantText === null || t.includes(wantText)) && (wantGone === null || !t.includes(wantGone)) && (wantUrl === null || location.href.includes(wantUrl));
+      };
+      if (holds()) return resolve(true);
+      let done = false;
+      let obs = null;
+      let poll = null;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        if (obs) obs.disconnect();
+        if (poll) clearInterval(poll);
+        clearTimeout(hard);
+        resolve(ok);
+      };
+      const hard = setTimeout(() => finish(false), ${remaining});
+      const check = () => { if (holds()) finish(true); };
+      const target = document.documentElement || document;
+      if (target && typeof MutationObserver === 'function') {
+        obs = new MutationObserver(check);
+        obs.observe(target, { subtree: true, childList: true, characterData: true, attributes: true });
+      }
+      poll = setInterval(check, 25);
+    }))()`
+    let stopAbort: () => void = () => {}
+    try {
+      const evalParams: Record<string, unknown> = { expression: expr, awaitPromise: true, returnByValue: true }
+      if (typeof ctx === 'number') evalParams['contextId'] = ctx
+      const sendP = p.link.send<{ result: { value?: boolean } }>('Runtime.evaluate', evalParams, p.sid, remaining + 250)
+      const abortP = new Promise<'aborted'>((resolve) => {
+        if (signal?.aborted) return resolve('aborted')
+        const onAbort = (): void => resolve('aborted')
+        signal?.addEventListener('abort', onAbort, { once: true })
+        stopAbort = () => signal?.removeEventListener('abort', onAbort)
+      })
+      const raced = await Promise.race([sendP, abortP])
+      stopAbort()
+      if (raced === 'aborted') {
+        void sendP.catch(() => undefined)
+        return refuse('cancelled', 'cancelled')
+      }
+      if (raced.result.value) return 'waited: it holds'
+      await sleep(Math.min(25, Math.max(0, deadline - performance.now())), signal)
+    } catch {
+      stopAbort()
+      invalidateIsolatedContext(p.link, p.sid)
+      if (signal?.aborted) return refuse('cancelled', 'cancelled')
+      await sleep(Math.min(25, Math.max(0, deadline - performance.now())), signal)
+    }
   }
+  if (signal?.aborted) return refuse('cancelled', 'cancelled')
   return refuse('timeout', 'waited 10 s: it never held')
 }
 
 /** One step, done; its line for the answer. */
 export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promise<string> {
+  markAct(p.link, p.sid)
   switch (s.do) {
     case 'click':
     case 'double_click':
     case 'right_click':
     case 'hover': {
       let point: [number, number]
-      if (s.ref !== undefined) point = await centreOf(p, s.ref)
-      else if (s.x !== undefined && s.y !== undefined) {
+      if (s.ref !== undefined) {
+        const node = nodeOf(p, s.ref)
+        const oopifSid = node.frame ? p.oopifs.get(node.frame) : undefined
+        const painted = oopifSid ? ensureOopifPainted(p.link, oopifSid) : Promise.resolve()
+        ;[point] = await Promise.all([centreOf(p, s.ref), painted])
+      } else if (s.x !== undefined && s.y !== undefined) {
         point = [Math.round(s.x), Math.round(s.y)]
-        await landsOn(p.link, await pageFrames(p.link, p.sid, p.oopifs), point, null, undefined, 'the browser')
+        const { cssLayoutViewport: scroll } = await p.link.send<{ cssLayoutViewport: { pageX: number; pageY: number } }>('Page.getLayoutMetrics', {}, p.sid)
+        const hit = await p.link
+          .send<{ backendNodeId: number; frameId?: string }>(
+            'DOM.getNodeForLocation',
+            { x: Math.round(point[0] + scroll.pageX), y: Math.round(point[1] + scroll.pageY), includeUserAgentShadowDOM: true, ignorePointerEventsNone: false },
+            p.sid
+          )
+          .catch(() => null)
+        if (!hit) return refuse('out_of_bounds', `nothing on the page is at ${point[0]},${point[1]}`, { coordinate: point })
+        const { node: under } = await p.link.send<{ node: { nodeName: string; pseudoType?: string } }>('DOM.describeNode', { backendNodeId: hit.backendNodeId }, p.sid)
+        if (['OBJECT', 'EMBED'].includes(under.nodeName)) refuse('action_unsupported', 'that point is on an embedded plugin, which the browser does not read')
+        if (under.nodeName === 'IFRAME' || under.nodeName === 'FRAME') {
+          await landsOn(p.link, await pageFrames(p.link, p.sid, p.oopifs), point, null, undefined, 'the browser')
+        }
       } else return refuse('action_unsupported', `${s.do} needs a ref, or x and y`)
       const label = s.do === 'hover' ? 'Hovered' : s.do === 'right_click' ? 'Right-clicked' : 'Pressed'
       p.pointer?.(point[0], point[1], label, s.ref)
@@ -173,9 +328,13 @@ export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promis
       return `press ${s.key}${s.ref !== undefined ? ` in [${s.ref}]` : ''}`
     }
     case 'scroll': {
-      const metrics = await p.link.send<{ cssVisualViewport: { clientWidth: number; clientHeight: number } }>('Page.getLayoutMetrics', {}, p.sid)
-      const point: [number, number] = s.ref !== undefined ? await centreOf(p, s.ref) : [Math.round(metrics.cssVisualViewport.clientWidth / 2), Math.round(metrics.cssVisualViewport.clientHeight / 2)]
-      const deltaY = s.deltaY ?? (s.deltaX ? 0 : Math.round(metrics.cssVisualViewport.clientHeight * 0.8))
+      const needMetrics = s.ref === undefined || (s.deltaY === undefined && !s.deltaX)
+      const [metrics, refPoint] = await Promise.all([
+        needMetrics ? p.link.send<{ cssVisualViewport: { clientWidth: number; clientHeight: number } }>('Page.getLayoutMetrics', {}, p.sid) : Promise.resolve(null),
+        s.ref !== undefined ? centreOf(p, s.ref) : Promise.resolve(null)
+      ])
+      const point: [number, number] = refPoint ?? [Math.round(metrics!.cssVisualViewport.clientWidth / 2), Math.round(metrics!.cssVisualViewport.clientHeight / 2)]
+      const deltaY = s.deltaY ?? (s.deltaX ? 0 : Math.round(metrics!.cssVisualViewport.clientHeight * 0.8))
       await p.link.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: point[0], y: point[1], deltaX: s.deltaX ?? 0, deltaY }, p.sid)
       return `scroll ${s.ref !== undefined ? `[${s.ref}] ` : ''}by ${deltaY}`
     }
