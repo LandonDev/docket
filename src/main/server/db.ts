@@ -583,6 +583,8 @@ export function openDb(path: string): DatabaseSync {
     `ALTER TABLE sessions ADD COLUMN project_press INTEGER`,
     // JSON LinkFrom: the other side of a workspace link this thread came across, stamped once (docs/agents/workspace-links.md).
     `ALTER TABLE sessions ADD COLUMN link_from TEXT`,
+    // A root project thread of the one kind's repo instructions, as born (work/oneKind.ts); NULL for every other row.
+    `ALTER TABLE session_one_kind ADD COLUMN instructions TEXT`,
     // JSON: what a Work subagent works on, with each thing's private source (work/working.ts); host-only, never on the row's meta.
     `ALTER TABLE sessions ADD COLUMN working_json TEXT`,
     // The LifeOS project this project mirrors.
