@@ -66,3 +66,49 @@ export function filer(list: ProjectList, rows: readonly ProjectRow[], identity: 
 }
 
 export type Filing = { list: ProjectList; of: ReturnType<typeof filer> };
+
+/** Where a new thread of a project starts. */
+export type ProjectStart =
+  /** In a row of the project this window holds: its code row in the home repo, or its LifeOS mirror in the job. */
+  | { kind: "row"; environmentId: string; projectId: string; path: string }
+  /** In the home repo, which has no row of the project: the repo's draft files itself (project/home.ts). */
+  | { kind: "repo"; repo: CodeGroup }
+  /** In its LifeOS mirror, made at the pick. */
+  | { kind: "mirror"; lifeosProjectId: string; name: string };
+
+type Place = { id: string; environmentId: string; path: string };
+
+/**
+ * A project with a repo starts in that repo: in the project's own row there (the one on its branch first, a copy
+ * on the job's home computer first), else in the repo as a repo's draft does. One with no repo starts in its
+ * LifeOS mirror in the job's own workspace. A project with neither has nowhere to start yet.
+ */
+export function startOf(
+  list: ProjectList,
+  project: WorkspaceProject,
+  rows: readonly (ProjectRow & { archived?: boolean })[],
+  workspaces: readonly Place[],
+  identity: Groups,
+  home: Place | null,
+): ProjectStart | undefined {
+  const placeOf = (row: ProjectRow) => workspaces.find(w => w.environmentId === row.environmentId && w.id === row.workspaceId);
+  const first = <T extends ProjectRow>(found: readonly T[]) => found.find(row => row.environmentId === home?.environmentId) ?? found[0];
+  const repo = homeRepo(identity, list, project.homeLinkId);
+  if (repo) {
+    const members = project.members.filter(member => member.kind === "code" && member.homeLinkId === project.homeLinkId);
+    members.sort((a, b) => Number(b.branch === project.branch) - Number(a.branch === project.branch));
+    for (const member of members) {
+      const row = first(rows.filter(row => !row.archived && identity.groupFor({ host: row.environmentId, workspaceId: row.workspaceId }) === repo &&
+        (row.linkId === member.ref || (identity.wireHost(row.environmentId) === list.host && row.id === member.rowId))));
+      const place = row && placeOf(row);
+      if (row && place) return { kind: "row", environmentId: row.environmentId, projectId: row.id, path: place.path };
+    }
+    return { kind: "repo", repo };
+  }
+  if (!project.lifeosProjectId || !home) return;
+  const mirror = rows.find(row => !row.archived && row.environmentId === home.environmentId && row.workspaceId === home.id &&
+    row.lifeosProjectId === project.lifeosProjectId);
+  return mirror
+    ? { kind: "row", environmentId: home.environmentId, projectId: mirror.id, path: home.path }
+    : { kind: "mirror", lifeosProjectId: project.lifeosProjectId, name: project.name };
+}
