@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ProjectList, WorkspaceProject } from "@shared/work/workspaceProjects";
 import { ownWork } from "@shared/mastersRules";
 import { workspaceIdentity } from "../../identity";
+import { registry } from "../../../lib/connection";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { workSwitch } from "../../../lib/workSwitch";
 import type { FramePorts, Route } from "../../ports";
@@ -11,7 +12,7 @@ import type { ActivityRow } from "../activity/activity";
 import { saveFinished } from "../activity/reveal";
 import { workspaceLayout } from "../layout";
 import { projectSide } from "../projects/side";
-import { putProjects } from "../projects/store";
+import { putProjects, resetProjectsForTest } from "../projects/store";
 import entry from "./entry";
 
 // The side column of a tab he has applied a project list for (docs/agents/one-docket.md "Workspace activity").
@@ -135,15 +136,62 @@ it("lists a finished project under Show finished, and at once while a thread of 
   expect(screen.getByRole("button", { name: "1 paused" })).toBeTruthy();
 });
 
-it("shows the finished projects last once he asks for finished threads, after the paused line", () => {
+it("puts the finished projects behind a line of their own, after the paused line, once he asks for finished threads", () => {
   saveFinished("sidebar", "job:lab", true);
   show(rows);
+  expect(heads()).toEqual(["No project", "Launch", "Notes"]);
+  const section = (name: string) => screen.getByRole("button", { name }).closest("section")!;
+  expect(section("2 paused").previousElementSibling).toBe(head("Notes").closest("section"));
+  expect(section("2 paused").nextElementSibling).toBe(section("1 finished"));
+  fireEvent.click(screen.getByRole("button", { name: "1 finished" }));
   expect(heads()).toEqual(["No project", "Launch", "Notes", "Shipped"]);
-  const line = screen.getByRole("button", { name: "2 paused" }).closest("section")!;
-  expect(line.previousElementSibling).toBe(head("Notes").closest("section"));
-  expect(line.nextElementSibling).toBe(head("Shipped").closest("section"));
+  expect(section("1 finished").nextElementSibling).toBe(head("Shipped").closest("section"));
   fireEvent.click(screen.getByRole("button", { name: "2 paused" }));
   expect(heads()).toEqual(["No project", "Launch", "Notes", "Spring", "Autumn", "Shipped"]);
+  // Each line stands before the projects it lists.
+  expect(section("2 paused").nextElementSibling).toBe(head("Spring").closest("section"));
+  expect(section("1 finished").previousElementSibling).toBe(head("Autumn").closest("section"));
+});
+
+it("shows the finished line even with nothing paused, so a finished project never reads as live", () => {
+  saveFinished("sidebar", "job:lab", true);
+  show(rows, standing.filter(project => !["spring", "autumn"].includes(project.id)));
+  expect(screen.queryByRole("button", { name: /paused$/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "1 finished" }).closest("section")!.previousElementSibling).toBe(head("Notes").closest("section"));
+});
+
+it("keeps a live project with no threads as its heading alone, shut, with nothing to open", () => {
+  show(rows.filter(each => each.title !== "In notes"));
+  expect(heads()).toEqual(["No project", "Launch", "Notes"]);
+  const notes = head("Notes");
+  expect(notes.closest("section")?.dataset.fold).toBe("closed");
+  expect(notes.getAttribute("aria-expanded")).toBeNull();
+  expect(notes.querySelector("svg:last-child.rotate-90, .font-semibold + span")).toBeNull();
+  fireEvent.click(notes);
+  expect(projectSide.get("job:lab").folds).toEqual({});
+  // A paused project with no threads stays out, as does the workspace's own section with none.
+  expect(screen.getByRole("button", { name: "2 paused" })).toBeTruthy();
+  cleanup();
+  show(rows.filter(each => !["In spring", "Loose", "In old"].includes(each.title)));
+  expect(heads()).toEqual(["Launch", "Notes"]);
+  expect(screen.getByRole("button", { name: "1 paused" })).toBeTruthy();
+});
+
+it("holds the column in its bones while a new computer reads a job's list for the first time", () => {
+  const link = vi.spyOn(registry, "link").mockReturnValue({ connected: true, request: () => new Promise(() => {}), onPush: () => () => {} } as never);
+  vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", { transport: "open" }]]) as never);
+  const job = identity.tabs.find(tab => tab.key === "job:lab")!.job!;
+  expect(job.home?.environmentId).toBe("box");
+  resetProjectsForTest();
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  show(rows, null);
+  expect(screen.getByRole("status").textContent).toBe("Loading threads");
+  expect(heads()).toEqual([]);
+  cleanup();
+  // A list kept from before draws at once while the new read is on its way.
+  show(rows);
+  expect(heads()).toEqual(["No project", "Launch", "Notes"]);
+  link.mockRestore();
 });
 
 it("keeps a project section's fold and place in this window's storage, never in the synced layout", async () => {
@@ -171,12 +219,21 @@ it("opens a tab of six or more live sections on what runs alone", () => {
   const projects = many.map(({ members }) => ({ id: members[0].rowId!, environmentId: "box", workspaceId: "web", linkId: members[0].ref }));
   vi.spyOn(workspaceStore, "getSnapshot").mockImplementation(() => ({ ...real, projects: projects as unknown as typeof real.projects }));
   const host = { host: "box", state: "online", name: "Box", environmentId: "box", asOf: 100 } as const;
-  const snap = { version: 1 as const, revision: 1, hosts: [host], rows: many.map((_, index) => row("T" + index, "row-" + index, index ? {} : running)) };
+  const snap = { version: 1 as const, revision: 1, hosts: [host], rows: many.map((_, index) => row("T" + index, "row-" + index, index ? { status: "queued" } : running)) };
   render(<Sidebar ports={{
     identity, getRoute: () => ({ version: 2, kind: "workspace", workspaceKey: "job:lab" }), navigate: vi.fn(), openThread: vi.fn(),
     interest: vi.fn(() => vi.fn()), activity: { getSnapshot: () => snap }, results: { getSnapshot: () => NO_PINS },
   } as unknown as FramePorts} />);
   expect(head("Project 0").closest("section")?.dataset.fold).toBe("running");
+  cleanup();
+  // Sections with nothing to show are not counted: four with threads open in full.
+  const four = { ...snap, rows: snap.rows.slice(0, 4) };
+  render(<Sidebar ports={{
+    identity, getRoute: () => ({ version: 2, kind: "workspace", workspaceKey: "job:lab" }), navigate: vi.fn(), openThread: vi.fn(),
+    interest: vi.fn(() => vi.fn()), activity: { getSnapshot: () => four }, results: { getSnapshot: () => NO_PINS },
+  } as unknown as FramePorts} />);
+  expect(head("Project 0").closest("section")?.dataset.fold).toBe("open");
+  expect(head("Project 5").closest("section")?.dataset.fold).toBe("closed");
 });
 
 it("names its project on a row in the group of what needs him, and nothing for the workspace's own", () => {

@@ -97,7 +97,9 @@ export function Sidebar({ ports }: { ports: FramePorts }) {
   const read = useProjects(ports.identity.tabs.find(tab => tab.key === key)?.job);
   const rows = useSyncExternalStore(workspaceStore.subscribe, () => workspaceStore.getSnapshot().projects);
   if (!key) return null;
-  if (!activity) return (
+  // A computer that has never read this job's list holds the column until the first answer, so it never draws by
+  // repo and then again by project.
+  if (!activity || read?.reading) return (
     <aside className="local-activity p-2" aria-label="Workspace activity">
       <div className="mb-2 flex"><NewThread start={ports.newThread} /></div>
       <Region loading label="Loading threads" snap bones={
@@ -153,8 +155,8 @@ function List({
   const [searchFolds, setSearchFolds] = useState<Record<string, boolean>>({});
   // A master's Finished row: closed until he opens it, and closed again in a new window.
   const [doneOpen, setDoneOpen] = useState<Record<string, boolean>>({});
-  // The paused projects, behind their one line until he opens it.
-  const [pausedOpen, setPausedOpen] = useState(false);
+  // The paused projects and the finished ones, each behind its one line until he opens it.
+  const [bandOpen, setBandOpen] = useState<Record<"paused" | "finished", boolean>>({ paused: false, finished: false });
   const [query, setQuery] = useState("");
   const term = query.trim().toLowerCase();
   const [limits, setLimits] = useState<Record<string, number>>({});
@@ -306,9 +308,6 @@ function List({
   const side = filed ? ownSide : layout.side?.(workspace as WorkspaceKey);
   const names = projects ? orderPlaces([...groups.keys()], side?.order ?? []) : [...groups.keys()];
   const placed = !!projects && !!col;
-  // A tab opens on what is at work alone by the count of its live sections: the paused and finished ones stand apart.
-  const live = filed ? [...filed.values()].filter(each => each.band === "live").length : names.length;
-  const foldOf = (name: string): Fold => (placed ? side?.folds[name] ?? defaultFold(live) : "open");
   function saveFolds(change: Record<string, Fold>) {
     const kept = Object.fromEntries(names.flatMap(name => (side?.folds[name] ? [[name, side.folds[name]]] : [])));
     if (filed) projectSide.set(workspace, { folds: { ...kept, ...change } });
@@ -320,7 +319,7 @@ function List({
   const holdsOpen = (item: Item) => threadKey(item.row.ref) === selected || ancestors.has(threadKey(item.row.ref));
   // First what each place lists, then its rows: the headings he may drag are the ones drawn.
   const drawn = [];
-  let paused = 0;
+  const behind = { paused: 0, finished: 0 };
   for (const name of names) {
     const roots = groups.get(name) ?? [];
     const home = name === "Chats" ? "chats" as const : name === "Work Chats" ? "workChats" as const : null;
@@ -339,21 +338,32 @@ function List({
       if (!showFinished) rest = active;
     }
     const count = working.length + rest.length;
-    if (!count && (!home || term)) continue;
+    // A live project with nothing to show keeps its heading, shut: he applied it, and it stays where he can see it.
+    const empty = !count && !term && name !== workspace && filed?.get(name)?.band === "live";
+    if (!count && !empty && (!home || term)) continue;
     // A paused or finished project stands with the live ones while a thread of it works, is unread or is open.
     const band = term || working.length > 0 || rest.some(item => item.unread || holdsOpen(item)) ? "live" : filed?.get(name)?.band ?? "live";
-    if (band === "paused") paused++;
     if (band === "finished" && !showFinished) {
       hidden += count;
       continue;
     }
-    if (band === "paused" && !pausedOpen) continue;
-    const fold: Fold = placed ? foldOf(name) : headed && searchFolds[name] ? "closed" : "open";
-    drawn.push({ name, home, headed, fold, working, rest, count, total: candidates.length, work: at?.work ?? 0, band });
+    if (band === "paused" || band === "finished") {
+      behind[band]++;
+      if (!bandOpen[band]) continue;
+    }
+    drawn.push({ name, home, headed, empty, working, rest, count, total: candidates.length, work: at?.work ?? 0, band });
   }
-  // The live sections, then the paused ones under their line, then the finished.
-  const BANDS = ["live", "paused", "finished"];
+  // The live sections, then the paused ones under their line, then the finished ones under theirs.
+  const BANDS = ["live", "paused", "finished"] as const;
   drawn.sort((a, b) => BANDS.indexOf(a.band) - BANDS.indexOf(b.band));
+  // A tab read by project opens on what is at work alone by the count of the sections it draws with rows; the
+  // paused and finished ones stand behind their lines. A tab by repo counts its places, as before.
+  const live = filed ? drawn.filter(place => place.band === "live" && !place.empty).length : names.length;
+  const foldOf = (name: string): Fold => (placed ? side?.folds[name] ?? defaultFold(live) : "open");
+  const folded = drawn.map(place => ({
+    ...place,
+    fold: (place.empty ? "closed" : placed ? foldOf(place.name) : place.headed && searchFolds[place.name] ? "closed" : "open") as Fold,
+  }));
   const dragNames = placed ? drawn.map(place => place.name) : [];
   // Only the places drawn take part in a move: one with nothing to show keeps its slot.
   const reorder = (next: readonly string[]) => {
@@ -437,19 +447,27 @@ function List({
     );
   }
   // A section of its own, so the hairline and the gap between sections hold on both sides of it.
-  const pausedLine = (
-    <section key="paused" data-paused="">
-      <ItemButton className="local-toggle local-done" aria-expanded={pausedOpen} onClick={() => setPausedOpen(open => !open)}>
-        <span>{paused} paused</span>
-        <ChevronRight className={cn(DISCLOSURE_CHEVRON, pausedOpen && "rotate-90")} />
+  const bandLine = (band: "paused" | "finished") => (
+    <section key={band} data-band={band}>
+      <ItemButton className="local-toggle local-done" aria-expanded={bandOpen[band]} onClick={() => setBandOpen(open => ({ ...open, [band]: !open[band] }))}>
+        <span>{behind[band]} {band}</span>
+        <ChevronRight className={cn(DISCLOSURE_CHEVRON, bandOpen[band] && "rotate-90")} />
       </ItemButton>
     </section>
   );
-  for (let index = 0; index < drawn.length; index++) {
-    const { name, home, headed, fold, working, rest, count, total, work, band } = drawn[index];
-    // The paused projects come after the live ones, under one line that says how many.
-    // The line stands where the live sections end, before the paused ones it lists and the finished ones.
-    if (paused > 0 && band !== "live" && (drawn[index - 1]?.band ?? "live") === "live") sections.push(pausedLine);
+  // Each line stands before the sections it lists, or where they would stand while it is shut.
+  const lines = new Set<"paused" | "finished">();
+  const lineBefore = (rank: number) => {
+    for (const band of ["paused", "finished"] as const) {
+      if (behind[band] > 0 && !lines.has(band) && BANDS.indexOf(band) <= rank) {
+        lines.add(band);
+        sections.push(bandLine(band));
+      }
+    }
+  };
+  for (let index = 0; index < folded.length; index++) {
+    const { name, home, headed, empty, fold, working, rest, count, total, work, band } = folded[index];
+    lineBefore(BANDS.indexOf(band));
     const title = projects?.get(name) ?? (home ? name : "");
     // Masters lead each band. A master at work is never paged; the page counts every other row of the place:
     // the threads at work, then the masters at rest, then the threads at rest.
@@ -487,7 +505,7 @@ function List({
         {headed && (
           <ItemButton
             className="local-toggle local-section"
-            aria-expanded={home ? undefined : showing}
+            aria-expanded={home || empty ? undefined : showing}
             aria-description={placed && fold === "running" ? "Running only" : undefined}
             aria-label={home && !count ? "Open " + title : undefined}
             // A mouse drags a heading. A finger scrolls the list: its way to move a place is the heading's menu.
@@ -495,6 +513,7 @@ function List({
             onClick={event => {
               if (home) ports.navigate({ version: 2, kind: "chats", workspaceKey: home });
               else if (!placed) setSearchFolds(old => ({ ...old, [name]: !old[name] }));
+              else if (empty) sortable.consumeClick();
               else if (!event.detail || !sortable.consumeClick()) saveFolds({ [name]: nextFold(fold, working.length > 0) });
             }}
             onContextMenu={place && (event => {
@@ -509,10 +528,11 @@ function List({
             })}
           >
             {mark ? <ProjectMark group={mark} /> : marked && <span aria-hidden className="size-5 shrink-0" />}
-            {count ? (
+            {count || empty ? (
               <>
                 <span className="truncate font-semibold">{title}</span>
-                <span className="shrink-0 text-muted-foreground">{term ? `${count} of ${total}` : count}</span>
+                {/* A project with no threads yet is its name alone: no count to read, nothing to open. */}
+                {!empty && <span className="shrink-0 text-muted-foreground">{term ? `${count} of ${total}` : count}</span>}
               </>
             ) : (
               <span className="text-muted-foreground">{home === "workChats" ? "No Work chats" : "No chats"}</span>
@@ -524,7 +544,7 @@ function List({
                 {work > 0 && <Work count={work} />}
               </span>
             )}
-            {!home && <ChevronRight className={cn(DISCLOSURE_CHEVRON, showing && "rotate-90")} />}
+            {!home && !empty && <ChevronRight className={cn(DISCLOSURE_CHEVRON, showing && "rotate-90")} />}
           </ItemButton>
         )}
         {fold !== "closed" && pageWork.length > 0 && <div className="local-working">{pageWork.map((item) => line(item, title))}</div>}
@@ -557,7 +577,7 @@ function List({
       </section>,
     );
   }
-  if (paused > 0 && (drawn.at(-1)?.band ?? "live") === "live") sections.push(pausedLine);
+  lineBefore(BANDS.length);
   // The workspace's own thread controls, where this window may run one: the tab's menu holds the same rows.
   const controls = !!tab && operatesThreads(tab);
   const searchable = query || hidden || (!chats && hasChildren) || [...groups.values()].some((items) => items.length > PAGE_SIZE);
