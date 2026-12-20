@@ -19,7 +19,7 @@ const exchanges: SisterExchange[] = [
     made: [{ kind: 'resource', id: 'r1', name: 'The ridge map: what we decided', changedAt: clock - 5 * minute }]
   })
 ]
-const view: SisterView = { masterId: 'm', exists: true, refusal: null, pick: { same: true }, runsOn: { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high' }, exchanges, more: false, seenTo: 0 }
+const view: SisterView = { masterId: 'm', exists: true, refusal: null, pick: { same: true }, runsOn: { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', context1m: false, fast: false }, exchanges, more: false, seenTo: 0 }
 const Pane = ({ width }: { width?: number }) => (
   <SisterHost value="preview">
     <div className="flex w-[calc(100vw-48px)] flex-col bg-background" style={{ height: 560, width }}>
