@@ -3311,11 +3311,12 @@ export async function startServer(
       await lifeosReaderOff(windowsInstallDeps(), lifeosAddress().url)
     }
   // After Work's own load, never beside it (work/load.ts: two loads into one cycle of Work's modules hang the tests).
-  // Work mounts only once this is set (mountWork), so no cross-host file call meets the open default.
+  // Work mounts only once this is set (mountWork), so no cross-host file call meets the open default. A file
+  // that cannot load is logged and Work mounts anyway: Files imports it, so Files is out then too.
   const acrossBound = workLoading
     .then(() => import('./work/files/across'))
     .then(({ setLiveBinding }) => setLiveBinding((envId) => deviceBindings.mayRoute(envId)))
-  acrossBound.catch(() => {})
+    .catch((err) => console.log(`[work] Files' cross-host check did not load: ${String(err)}`))
   given.start()
   updateLayoutAccess()
   setupThisPc.resume()
