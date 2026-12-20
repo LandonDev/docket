@@ -35,6 +35,20 @@ export function bookRefusal(book: ReviewBook | null): string | null {
   return problem ? `refused: ${problem}` : null
 }
 
+/** A save made on a book another computer changed since: he reads it in the dialog, and the page reads the book again. */
+export const STALE_BOOK = 'refused: Kinds of review changed on another computer since you opened them. They show as they stand now.'
+
+/** Why a save made on revision `incoming.rev` is refused against the book kept here; null when it may land. A first book
+ *  (none kept) and a clear always may. */
+export function staleRefusal(stored: ReviewBook | null, incoming: ReviewBook | null): string | null {
+  if (!stored || !incoming) return null
+  return incoming.rev === stored.rev ? null : STALE_BOOK
+}
+
+/** The book as the host that keeps it stores a save: the next revision. */
+export const nextRevision = (stored: ReviewBook | null, incoming: ReviewBook | null): ReviewBook | null =>
+  incoming ? { ...incoming, rev: (stored ? stored.rev : incoming.rev) + 1 } : null
+
 /** `reviewRecipes.get`'s answer: his book, or today's ways until he saves one. */
 export function bookState(stored: ReviewBook | null, home: SettingsHome | null, mayChange = true): ReviewBookState {
   return { book: stored ?? SEED_BOOK, overridden: stored !== null, mayChange, ...(home ? { home } : {}) }

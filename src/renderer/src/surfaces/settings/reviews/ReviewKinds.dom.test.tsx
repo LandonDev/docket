@@ -6,6 +6,7 @@ import { SEED_BOOK, withDefault, type ReviewBook } from "@server/shared/reviewBo
 const link = vi.hoisted(() => ({
   book: null as unknown,
   mayChange: true,
+  reads: 0,
   set: vi.fn(async (_params: unknown): Promise<unknown> => null),
 }));
 const keyRights = vi.hoisted(() => ({ write: true }));
@@ -30,7 +31,7 @@ vi.mock("../../../lib/connection", () => ({
     linkOf: () => ({
       connected: true,
       onOpen: () => () => {},
-      request: (method: string, params: unknown) => (method === "reviewRecipes.get" ? Promise.resolve({ book: link.book, overridden: true, mayChange: link.mayChange }) : link.set(params)),
+      request: (method: string, params: unknown) => (method === "reviewRecipes.get" ? (link.reads++, Promise.resolve({ book: link.book, overridden: true, mayChange: link.mayChange })) : link.set(params)),
     }),
   },
 }));
@@ -263,5 +264,34 @@ describe("Settings → Reviews: a kind's dialog by keyboard and by eye", () => {
     await act(async () => {});
     const name = within(screen.getByRole("dialog")).getByRole("textbox", { name: "Name" }) as HTMLInputElement;
     expect([name.selectionStart, name.selectionEnd]).toEqual([0, "New kind".length]);
+  });
+});
+
+describe("Settings → Reviews: another computer's change", () => {
+  it("is never written over: the stale save is refused in his words and the page reads the book again", async () => {
+    link.set.mockImplementation(async () => {
+      throw new Error("refused: Kinds of review changed on another computer since you opened them. They show as they stand now.");
+    });
+    await draw();
+    const before = link.reads;
+    const dialog = await openKind("Screens");
+    fireEvent.click(within(dialog).getByRole("button", { name: "All pass" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await act(async () => {});
+    expect(within(screen.getByRole("dialog")).getByText("Kinds of review changed on another computer since you opened them. They show as they stand now.")).toBeTruthy();
+    expect(link.reads).toBeGreaterThan(before);
+  });
+
+  it("sends the revision it read, and reads the book again when the window comes forward", async () => {
+    link.book = { ...SEED_BOOK, rev: 7 };
+    await draw();
+    fireEvent.click(screen.getByRole("combobox", { name: "Docs" }));
+    await pick("Screens");
+    expect(saved().rev).toBe(7);
+    const before = link.reads;
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(link.reads).toBeGreaterThan(before);
   });
 });

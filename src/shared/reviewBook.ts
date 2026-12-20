@@ -29,6 +29,9 @@ export const KindTableSchema = z.partialRecord(z.enum(WORK_KINDS), z.string())
 export type KindTable = Partial<Record<WorkKind, string>>
 
 export const ReviewBookSchema = z.object({
+  /** Moved on by the host that keeps it at every save; a save names the one it was made on, so an older one is refused
+   *  (reviews/recipes.ts `staleRefusal`) and never writes over another computer's change. */
+  rev: z.number().int().min(0).default(0),
   recipes: z.array(SavedRecipeSchema).min(1).max(24),
   defaults: KindTableSchema.default({}),
   /** a workspace's own table, by its linkId */
@@ -40,6 +43,7 @@ export type ReviewBook = z.infer<typeof ReviewBookSchema>
 
 /** The book until he saves one: today's ways. Council is the four delegates; a screen gets Opus alone at 9. */
 export const SEED_BOOK: ReviewBook = {
+  rev: 0,
   recipes: [COUNCIL, SCREENS],
   defaults: { screens: 'screens', plumbing: 'council', security: 'council', plan: 'council', docs: 'council' },
   workspaces: {},
