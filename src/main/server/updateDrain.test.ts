@@ -172,6 +172,29 @@ describe('the drain before an update', () => {
     expect(await settled(p)).toMatchObject({ why: 'clear', parked: ['master', 'builder'], cut: [] })
   })
 
+  it('a call\'s end seen during a hold does not park the thread when the hold lifts: only a later one does', async () => {
+    const h = host()
+    h.holds.push({ kind: 'gate' })
+    h.thread('writer', { calls: 1 })
+    const p = h.drain.begin()
+    await vi.advanceTimersByTimeAsync(60_000)
+    // Its command ends during the gate; it then goes on writing its reply (no call open).
+    h.threads.get('writer')!.calls = 0
+    h.drain.callEnded('writer')
+    await vi.advanceTimersByTimeAsync(60_000)
+    h.holds.length = 0
+    h.drain.nudge()
+    await vi.advanceTimersByTimeAsync(0)
+    // Mid-reply when the gate ends: not parked on the old mark.
+    expect(h.parked).toEqual([])
+    // Its next call's end is the stopping point.
+    h.threads.get('writer')!.calls = 1
+    h.drain.nudge()
+    h.threads.get('writer')!.calls = 0
+    h.drain.callEnded('writer')
+    expect(await settled(p)).toMatchObject({ why: 'clear', parked: ['writer'] })
+  })
+
   it('parks as usual once the ceiling is within a window, though a step still holds the restart', async () => {
     const h = host({ ceilingMs: WINDOW })
     h.holds.push({ kind: 'release' })

@@ -262,6 +262,9 @@ export class UpdateDrain {
     // The hold is over (or the ceiling near): the threads get their window from now, never past the ceiling.
     if (this.deferred) {
       this.deferred = false
+      // A call's end seen during the hold is stale: the thread worked on since, and may be writing now. Only an end
+      // that comes from here on is a stopping point.
+      this.atCallEnd.clear()
       this.windowAt = Math.min(this.ceilingAt, Math.max(this.windowAt, now + this.windowMs))
     }
     const pastWindow = now >= this.windowAt
