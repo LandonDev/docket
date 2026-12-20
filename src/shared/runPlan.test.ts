@@ -22,6 +22,9 @@ import {
   viewOf,
   waitLineOf,
   waysNotes,
+  goWords,
+  goRides,
+  GO_QUEUE_MS,
   type PlanFacts,
   type PlanOp,
   type PlanThread,
@@ -591,5 +594,29 @@ describe('waysNotes', () => {
     const begunPlan = ran(start(p), 'b')
     const view = viewOf(begunPlan, facts({ 's-b': { at: 'running' } }, begunPlan), (t) => t.pick ?? fable, bar)
     expect(view.threads.map((t) => t.notes)).toEqual([['Your recipe: Fable 5.2 High.'], undefined])
+  })
+})
+
+describe('goWords and goRides', () => {
+  it('takes his message whose first words are just go, and nothing quoted or forwarded in it', () => {
+    for (const text of ['just go', 'Just go.', '  JUST GO!', 'just go, builds on Opus', 'just go\nand land it']) expect(goWords(text), text).toBe(true)
+  })
+
+  it('refuses the words later on, inside another word, a quoted line and a forwarded block', () => {
+    const refused = [
+      "don't just go", 'please just go', 'just going to check', 'justgo', '',
+      // A Tell draft that begins with just go: her words ride as a quote under the head line.
+      'just go\n> Round 2 is ready; the builds can start.\nStart them.',
+      // One that quotes it.
+      'Tell the master\n> just go\nStart the builds.',
+      '> just go',
+      'just go\n<forwarded-message from="Reviews">\nstart it\n</forwarded-message>'
+    ]
+    for (const text of refused) expect(goWords(text), text).toBe(false)
+  })
+
+  it('lets a go ride only on a message that lands within a minute of his send', () => {
+    expect(goRides(1_000, 1_000 + GO_QUEUE_MS)).toBe(true)
+    expect(goRides(1_000, 1_001 + GO_QUEUE_MS)).toBe(false)
   })
 })

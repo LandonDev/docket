@@ -310,7 +310,7 @@ import { randomUUID } from 'node:crypto'
 import { hisPress } from './hisPress'
 import { RunPlans, RunPlanStore, setRunPlans } from './runPlan'
 import { readBriefFile } from './runPlan/tool'
-import type { PlanThread, RunFact } from '@shared/runPlan'
+import { GO_QUEUE_MS, GO_WORDS_REFUSAL, goRides, goWords, type PlanThread, type RunFact } from '@shared/runPlan'
 import { writePlaybook } from './playbook/write'
 import { PlaybookSuggestions } from './playbook/suggestions'
 import { bookForEngine, bookRefusal, bookState, nextRevision, recipePressRefusal, staleRefusal } from './reviews/recipes'
@@ -4176,7 +4176,7 @@ export async function startServer(
   }
   // A thread's meta moves many times a second while it works: one look per master a quarter second after the first move.
   /** How long a go waits for its own message's row: a minute. */
-  const GO_SEND_MS = 60_000
+  const GO_SEND_MS = GO_QUEUE_MS
   const runPlanPokes = new Map<string, ReturnType<typeof setTimeout>>()
   const offRunPlanMeta = registry.onMeta((m) => {
     // A master at rest: a go that came into the turn just ended is armed, or dropped if that turn proposed (runPlan/index.ts).
@@ -4208,7 +4208,7 @@ export async function startServer(
     try {
       const pending = row.mark ? runPlanGoSends.get(row.mark) : undefined
       if (pending && row.mark) runPlanGoSends.delete(row.mark)
-      if (pending && pending.sessionId === sessionId && Date.now() - pending.at <= GO_SEND_MS) pending.approved = runPlans.go(sessionId, pending.via, { rev: pending.rev, midTurn: row.midTurn })
+      if (pending && pending.sessionId === sessionId && goRides(pending.at, Date.now())) pending.approved = runPlans.go(sessionId, pending.via, { rev: pending.rev, midTurn: row.midTurn })
       else runPlans.heardHim(sessionId, 'message')
     } catch (err) {
       console.error('[run-plan] a go could not be noted:', err)
@@ -6830,6 +6830,8 @@ export async function startServer(
             else {
               const target = registry.get(req.params.sessionId)
               if (!target?.isMaster) throw new Error('refused: a go goes with a message to a master')
+              // Strict: his own words that open with "just go", nothing quoted, nothing forwarded (goWords).
+              if (!goWords(req.params.text)) throw new Error(GO_WORDS_REFUSAL)
               // The plan he saw must be the plan that is, before anything is sent.
               runPlans.goCheck(target.id, req.params.rev)
               // The go is written as his row is stored (`runPlanGoSends`), never before: a send that fails leaves none.

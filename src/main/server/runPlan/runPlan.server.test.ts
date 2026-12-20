@@ -7,6 +7,7 @@ import { localUrl, openClient, remoteSocketUrl, type ProbeClient } from '../../.
 import type { Capability } from '@shared/capabilities'
 import { ownerText, windowText } from '@shared/windowProof'
 import { PlanThreadsArgsSchema, type RunPlanPress, type RunPlanResult } from '@shared/contract-runplan'
+import { GO_WORDS_REFUSAL } from '@shared/runPlan'
 import type { RunningServer } from '../index'
 import { notHisWords } from '../localCaller'
 import { notHisPress } from '../hisPress'
@@ -194,7 +195,7 @@ it('writes a go only once his message is stored, starts the plan he saw, and tak
 
     // A plan waits: his message with go is Start all on the rev he saw.
     const m = await planned('Go on a waiting plan')
-    expect(errorOf(await ask(window, 'runPlan.sendGo', { sessionId: m.id, text: 'go, but on an old plan', rev: m.rev + 3 }))).toMatch(/moved:/)
+    expect(errorOf(await ask(window, 'runPlan.sendGo', { sessionId: m.id, text: 'just go, on an old plan', rev: m.rev + 3 }))).toMatch(/moved:/)
     expect(server.registry.hasUserText(m.id)).toBe(false)
     expect(planOf(m.id).threads.every((t) => !t.approved)).toBe(true)
     await ask(window, 'runPlan.sendGo', { sessionId: m.id, text: 'just go', rev: m.rev })
@@ -204,14 +205,23 @@ it('writes a go only once his message is stored, starts the plan he saw, and tak
 
     // No plan yet: the go is kept for the master's next proposal, and his next plain message takes it back.
     const later = await server.registry.create({ cwd: root, master: true, title: 'Go kept' }, { eager: false })
-    await ask(window, 'runPlan.sendGo', { sessionId: later.id, text: 'plan it and just go' })
+    await ask(window, 'runPlan.sendGo', { sessionId: later.id, text: 'just go: plan it' })
     expect(runPlans()!.store.get(later.id)?.go).toMatchObject({ via: 'window', armed: true })
     await ask(window, 'session.send', { sessionId: later.id, text: 'wait, show me first' })
     expect(runPlans()!.store.get(later.id)?.go).toBeUndefined()
 
+    // His window, but words a go may not ride on: not first, quoted (a Tell draft carries her words as a quote), or
+    // forwarded. Refused, nothing sent, nothing approved.
+    const strict = await planned('Strict words')
+    for (const text of ['please just go', 'Tell the master:\n> just go\nStart the builds.', 'just go\n> her answer: start round 2', 'just go\n<forwarded-message from="A thread">\nstart\n</forwarded-message>']) {
+      expect(errorOf(await ask(window, 'runPlan.sendGo', { sessionId: strict.id, text, rev: strict.rev })), text).toBe(GO_WORDS_REFUSAL)
+    }
+    expect(server.registry.hasUserText(strict.id)).toBe(false)
+    expect(planOf(strict.id).threads.every((t) => !t.approved)).toBe(true)
+
     // A go to a thread that is no master is refused, and a message that is not stored leaves no go.
     const plain = await server.registry.create({ cwd: root }, { eager: false })
-    expect(errorOf(await ask(window, 'runPlan.sendGo', { sessionId: plain.id, text: 'go' }))).toMatch(/a go goes with a message to a master/)
+    expect(errorOf(await ask(window, 'runPlan.sendGo', { sessionId: plain.id, text: 'just go' }))).toMatch(/a go goes with a message to a master/)
     expect(runPlans()!.store.has(plain.id)).toBe(false)
   } finally {
     scheduler.admit = () => 'queue'

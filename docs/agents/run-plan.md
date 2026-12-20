@@ -169,9 +169,17 @@ message's words and never from a thread: `runPlan.sendGo` is a send and a go in 
 The window's half is One Docket's: his own message to a master that opens with the words "just go" ("just go",
 "Just go.", "just go, builds on Opus"; not "don't just go") is sent through `runPlan.sendGo` in place of the plain send
 (oneDocket/features/justGo.tsx, a `SessionActions` wrap over One Docket's layout alone). A message with Also send to, a
-new pass, a pause or a compaction keeps its own road. Classic sends as before. The host still reads no words: a thread
-that writes "just go", a steer or a queued message from another thread, and `tc-local` start nothing
-(`runPlan.server.test.ts` "lets nothing but his own stamped message carry a go").
+new pass, a pause or a compaction keeps its own road. Classic sends as before. A thread that writes "just go", a
+steer or a queued message from another thread, and `tc-local` start nothing (`runPlan.server.test.ts` "lets nothing
+but his own stamped message carry a go").
+
+**Strict words** (`goWords`, src/shared/runPlan.ts, read by the host and the window alike): a go rides only on a
+message whose first words are "just go" and that holds no one else's words: no quoted line (`>`, as the sister's
+"Tell the master" draft quotes her), no forwarded block. The host refuses `runPlan.sendGo` on any other text
+(`GO_WORDS_REFUSAL`), and nothing is sent. A draft a tool writes into his composer is marked (`noteWrittenDraft`,
+lib/composerDrafts.ts; whatever writes a draft calls it), and the send of that composer never carries a go, whatever
+it says. A message of his that sat in the queue longer than a minute (`GO_QUEUE_MS`, `goRides`) lands as a plain
+message and takes a kept go back.
 
 ## The runner
 
