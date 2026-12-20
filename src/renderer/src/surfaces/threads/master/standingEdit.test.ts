@@ -55,6 +55,13 @@ describe("the form", () => {
     expect(rulesOfForm(formOf(rules), rules)).toEqual(rules);
   });
 
+  it("keeps his playbook lines through an edit, so an unchanged form saves nothing", () => {
+    const rules = { ...DEFAULT_STANDING, his: ["Ship small.", "Ask before deleting."] };
+    expect(rulesOfForm(formOf(rules), rules)).toEqual(rules);
+    expect(ownAfterEdit(null, rules, rules, rulesOfForm(formOf(rules), rules)!)).toBeNull();
+    expect(rulesOfForm({ ...formOf(rules), ask: "interview" }, rules)!.his).toEqual(rules.his);
+  });
+
   it("reads lines one a line, trimmed, the empty ones dropped", () => {
     expect(rulesOfForm({ ...formOf(DEFAULT_STANDING), lines: "  Skip   Muse. \n\n Use Kobra.\n" })!.lines).toEqual(["Skip Muse.", "Use Kobra."]);
   });

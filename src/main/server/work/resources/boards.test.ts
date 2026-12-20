@@ -220,6 +220,19 @@ it.runIf(process.platform !== 'linux')('a torn save opens from the kept good cop
   expect(JSON.parse(strFromU8(unzipSync(readFileSync(host.store.get(id)!.path))['board.json'])).boxes[0].name).toBe('Kept')
 })
 
+// On Linux the save cannot tear, but a file torn by other means still opens from the kept good copy.
+it.runIf(process.platform === 'linux')('a torn file opens from the kept good copy, which is written back', async () => {
+  const { id } = await host.makeBoard({ workspace: WS }, 'Plan')
+  await host.boards.edit(id, '', [{ op: 'add', id: 'a', x: 0, y: 0, name: 'Kept' }])
+  const path = host.store.get(id)!.path
+  const whole = readFileSync(path)
+  writeFileSync(path, whole.subarray(0, whole.length >> 1))
+  const got = await host.boards.open(id)
+  expect(got.readOnly).toBeUndefined()
+  expect(got.board.boxes[0].name).toBe('Kept')
+  expect(JSON.parse(strFromU8(unzipSync(readFileSync(path))['board.json'])).boxes[0].name).toBe('Kept')
+})
+
 // Off Linux (the Mac and Windows take the same path) the write goes through a descriptor checked to be the board.
 it.runIf(process.platform !== 'linux')('a file swapped in at the board’s path before the write is never written', async () => {
   const { id } = await host.makeBoard({ workspace: WS }, 'Plan')
