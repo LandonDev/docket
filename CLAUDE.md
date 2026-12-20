@@ -55,6 +55,9 @@ env -u ELECTRON_RUN_AS_NODE \
   [new-thread-access.md](docs/agents/new-thread-access.md)
 - **Workspace links** — Only he links. `repo_open` reads or writes repos.
   [workspace-links.md](docs/agents/workspace-links.md)
+- **One kind of thread** — a job he flips (`work_settings.oneKind`, his press only) starts the walled
+  kind grown: stamped at birth off the wire, a master holds any fenced thread of its job, never a
+  free one. [one-kind-of-thread.md](docs/agents/one-kind-of-thread.md)
 - **Project preambles** — house rules on the project row, added to a thread's first
   message by `decidePreamble`. [project-preambles.md](docs/agents/project-preambles.md)
 - **Name and icon** — Docket everywhere, TempCode recognised; `bun run icons`.
