@@ -4,8 +4,8 @@ import { Keep } from "./Keep";
 import { RowActions, Backfill, SavedReader } from "./actions";
 import type { Made } from "./model";
 
-const { request, session, toast } = vi.hoisted(() => ({ request: vi.fn(), session: vi.fn(), toast: vi.fn() }));
-vi.mock("../../../lib/tcserver/store", () => ({ useSessionMeta: session }));
+const { request, session, root, toast } = vi.hoisted(() => ({ request: vi.fn(), session: vi.fn(), root: vi.fn(), toast: vi.fn() }));
+vi.mock("../../../lib/tcserver/store", () => ({ useSessionMeta: session, useRootSessionMeta: root }));
 vi.mock("../../../lib/connection", () => ({ registry: { linkOf: () => ({ request }) } }));
 vi.mock("../../../components/ui/toaster", () => ({ loadToast: async () => toast }));
 vi.mock("../../../lib/workErrorWords", () => ({ workErrorWords: () => "" }));
@@ -37,6 +37,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 it("offers Keep on any thread with a Resources and sends the page identity", async () => {
+  root.mockImplementation(() => session());
   session.mockReturnValue({ workspaceId: "w" });
   const view = render(<Keep reference={reference} host="box" />);
   fireEvent.click(screen.getByText("Keep"));
@@ -48,6 +49,17 @@ it("offers Keep on any thread with a Resources and sends the page identity", asy
   session.mockReturnValue({});
   view.rerender(<Keep reference={reference} host="box" />);
   expect(view.container.textContent).toBe("");
+  // A subagent is housed by its top thread: none under a home chat, nor under a parent this window does not hold.
+  session.mockReturnValue({ parentId: "chat" });
+  root.mockReturnValue({});
+  view.rerender(<Keep reference={reference} host="box" />);
+  expect(view.container.textContent).toBe("");
+  root.mockReturnValue(null);
+  view.rerender(<Keep reference={reference} host="box" />);
+  expect(view.container.textContent).toBe("");
+  root.mockReturnValue({ projectId: "p" });
+  view.rerender(<Keep reference={reference} host="box" />);
+  expect(view.container.textContent).not.toBe("");
 });
 it("offers file actions only for filed rows and restores through the Undo action", async () => {
   const view = render(<RowActions row={{ ...row, filed: false }} />);

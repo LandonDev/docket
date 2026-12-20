@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Backfill, ResourceActions, RowActions } from "./actions";
+import { Empty, EmptyHeader, EmptyTitle } from "../../../components/ui/empty";
 import { NewBoard } from "./board/Cover";
 import { useColorScheme } from "../../../hooks/useColorScheme";
 import type { MadeKind } from "@shared/contract-resources-made";
@@ -454,8 +455,24 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf }: Resour
                   </div>
                 )}
               </div>
-            ) : made.answered > 0 ? (
-              <p className="px-2 py-6 text-[13px] text-muted-foreground">{filtered ? "Nothing matches" : unread ? "Nothing made for you yet" : null}</p>
+            ) : made.answered > 0 && (filtered || unread) ? (
+              <Empty className="py-12">
+                <EmptyHeader>
+                  <EmptyTitle>{filtered ? "Nothing matches" : "Nothing made for you yet"}</EmptyTitle>
+                </EmptyHeader>
+                {filtered && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setKind(null);
+                      setText("");
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                )}
+              </Empty>
             ) : null}
           </Region>
         </div>

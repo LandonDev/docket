@@ -30,7 +30,7 @@ has one home where he reads it and a second list would show the same thing twice
 | file | anything else | File |
 
 Every list row says its kind as the first fact of its second line, and every tile as the first word of its line
-under the title (`Kind, who` wide, `Kind, when` narrow), with the kind's glyph (`KIND_GLYPH`, Resources.tsx). A page opens in the page reader (`page.tsx`), a plan or report in the markdown reader (`open.tsx`), a document, sheet or deck in the job's Files.
+under the title (`Kind, who` wide, `Kind, when` narrow; a count whose noun is the kind stands for it, "4 pictures"), with the kind's glyph (`KIND_GLYPH`, Resources.tsx). A page opens in the page reader (`page.tsx`), a plan or report in the markdown reader (`open.tsx`), a document, sheet or deck in the job's Files.
 
 **A page's title.** A stored page holds no title: the title is in its `html_render` result. `pageTitles.ts` reads
 each thread's results once, then only rows newer than its last read, and keeps the titles in memory. The read is

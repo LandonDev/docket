@@ -3804,6 +3804,11 @@ export function useSessionMeta(id: string | null | undefined): SessionMeta | nul
   return useSyncExternalStore(subscribeMetas, () => (id ? sessionStore.metaOf(id) : null));
 }
 
+/** The meta at the top of a session's parent chain (itself when it has no parent); null when a parent is missing. */
+export function useRootSessionMeta(id: string | null | undefined): SessionMeta | null {
+  return useSyncExternalStore(subscribeMetas, () => (id ? sessionStore.metaOf(sessionStore.ancestorsOf(id).at(-1)!) : null));
+}
+
 const subscribeLiveEdits = (l: () => void): (() => void) => sessionStore.onLiveEdit(l);
 
 /** A session's live disk edits as React state. */

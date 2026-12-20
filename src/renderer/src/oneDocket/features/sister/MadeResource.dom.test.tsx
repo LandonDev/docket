@@ -17,7 +17,7 @@ afterEach(cleanup);
 it("a page she filed is a row with its title and its kind, and a sealed page opens in the saved-page reader from its host", async () => {
   render(<SisterHost value="env"><MadeResources exchange={ex({ made: [{ kind: "resource", id: "r1", name: "The week", changedAt: 1 }] })} /></SisterHost>);
   const row = screen.getByRole("button", { name: /The week/ });
-  expect(row.textContent).toBe("The weekPage");
+  expect(row.textContent).toBe("The weekPage, in Resources");
   fireEvent.click(row);
   expect(h.change).toHaveBeenCalledWith("env", { act: "open", id: "r1" });
   const page = await waitFor(() => screen.getByTitle("The week"));

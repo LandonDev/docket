@@ -129,7 +129,7 @@ async function fileAll(listed: readonly Estimate[], refresh: () => void): Promis
   const results = await Promise.allSettled(listed.filter((e) => e.count).map((e) => change<ResourceEstimate>(e.host, { act: "backfill", master: e.master, confirm: e.token })));
   const toast = await loadToast();
   if (results.some((r) => r.status === "rejected" || r.value.failed)) toast.error("Some files remain. Review the list again.");
-  else toast("Saved");
+  else toast("Copies saved");
   refresh();
 }
 
@@ -173,13 +173,13 @@ export function Backfill({ asks, refresh }: { asks: readonly Ask[]; refresh: () 
         }
       />
       {listed && (
-        <Modal size="md" title="Save older pages and looks" onClose={() => setListed(null)} busy={busy}>
+        <Modal size="md" title="Save copies of older pages and pictures" onClose={() => setListed(null)} busy={busy}>
           <ModalBody className="gap-2">
             {count === 0 ? (
               <p className="text-sm text-muted-foreground">No older files to save.</p>
             ) : (
               <>
-                <p className="text-sm">Save a copy of {size(listed.reduce((n, e) => n + e.bytes, 0))} across the batches below.</p>
+                <p className="text-sm">Save a copy of {size(listed.reduce((n, e) => n + e.bytes, 0))} across the batches below. Copies stay out of this list until you keep one.</p>
                 {listed.flatMap((e) =>
                   e.groups.map((g, i) => (
                     <div key={e.host + i} className="grid grid-cols-[minmax(0,1fr)_auto_6rem] gap-3 text-[13px] tabular-nums">

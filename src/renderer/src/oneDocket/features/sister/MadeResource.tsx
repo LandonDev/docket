@@ -42,7 +42,7 @@ export function MadeResources({ exchange }: { exchange: SisterExchange }) {
               <FileText className="mt-0.5 size-4 text-muted-foreground" />
               <span className="flex min-w-0 flex-col">
                 <span className="truncate text-[13px] leading-5 text-foreground">{m.name}</span>
-                <span className="truncate text-xs leading-4 text-muted-foreground">Page</span>
+                <span className="truncate text-xs leading-4 text-muted-foreground">Page, in Resources</span>
               </span>
             </button>
           </li>

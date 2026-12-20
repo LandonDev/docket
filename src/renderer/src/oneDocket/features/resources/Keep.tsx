@@ -1,15 +1,17 @@
 import { useState } from "react";
 import { Button } from "../../../components/ui/button";
-import { useSessionMeta } from "../../../lib/tcserver/store";
+import { useRootSessionMeta, useSessionMeta } from "../../../lib/tcserver/store";
 import { registry } from "../../../lib/connection";
 import { loadToast } from "../../../components/ui/toaster";
 import type { PageProps } from "../../../surfaces/pageAction";
 
 export function Keep({ reference, host }: PageProps) {
   const thread = useSessionMeta(reference.sessionId);
+  // The house is the top of the parent chain's, as the host's houseOf reads it.
+  const root = useRootSessionMeta(reference.sessionId);
   const [state, setState] = useState<"ready" | "saving" | "kept">("ready");
   // A page reaches Resources only when he keeps it (docs/agents/resources.md "What counts"); a home chat has no Resources.
-  if (!thread || !(thread.workspaceId || thread.projectId || thread.masterId || thread.isMaster || thread.parentId)) return null;
+  if (!thread || !root || !(root.workspaceId || root.projectId || root.masterId || root.isMaster)) return null;
   async function keep() {
     setState("saving");
     // A promise, not try/catch: the React Compiler refuses a component whose try holds `??`.

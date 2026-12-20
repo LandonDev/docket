@@ -107,4 +107,13 @@ describe("the empty state", () => {
     expect(screen.getByText("Nothing made for you yet")).toBeTruthy();
     expect(screen.queryAllByLabelText("Find in Resources")).toEqual([]);
   });
+
+  it("clears a find that matched nothing from its empty state", () => {
+    draw();
+    Object.assign(answer, { rows: [] });
+    fireEvent.change(screen.getAllByLabelText("Find in Resources")[0], { target: { value: "zzz" } });
+    fireEvent.click(screen.getByText("Clear filters"));
+    expect(screen.getByText("Nothing made for you yet")).toBeTruthy();
+    expect(screen.queryByText("Clear filters")).toBeNull();
+  });
 });
