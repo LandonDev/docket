@@ -31,6 +31,12 @@ const OUT = '/tmp/tc-fable-return'
 const ACCOUNT = 'fake@example.com'
 const FABLE = 'claude-fable-5-2'
 const OPUS = 'claude-opus-5-5'
+/** How far ahead Fable's refusal names its reset: the host learns Fable is back only once that reset has passed and a
+ *  read after it says so, as it would of a real weekly cap. */
+const RESET_IN = 40_000
+/** The host asks for one usage read per account at most this often (accounts.ts READ_ASK_MS), and the fall itself
+ *  spent one: the read that says Fable is back comes within this after the reset. */
+const READ_WAIT_MS = 11 * 60_000
 
 if (!existsSync(join(REPO, 'out', 'main', 'index.js'))) {
   console.error('out/main is missing: run electron-vite build first')
@@ -305,7 +311,7 @@ try {
   check('the first turn ran on Fable 5.2', first.length > 0 && first.every((r) => r.model.startsWith(FABLE) && !r.refused), first.map((r) => r.model).join(', '))
 
   // ── 2. Fable runs out: the fallback takes it on as Opus 5.5 ──
-  fake.fableOutUntil = Date.now() + 3_600_000
+  fake.fableOutUntil = Date.now() + RESET_IN
   await local.request('session.send', { sessionId: id, text: 'And now the word steady.' })
   await until('the fallback', 120_000, async () => (await meta(id))?.model === OPUS && noticesOf(id).some((m) => m.startsWith(RESUMED_ON_OPUS_WORDS)))
   await until('the fallback turn settled', 120_000, async () => (await meta(id))?.status === 'idle')
@@ -314,32 +320,37 @@ try {
   const still = await turn(id, 'Fable is still out: one more word.')
   check('while Fable is out, the next turn stays on Opus 5.5', still.length > 0 && still.every((r) => r.model.startsWith(OPUS)), still.map((r) => r.model).join(', '))
 
-  // ── 3. Fable has room again: the next turn runs on Fable ──
-  fake.fableOutUntil = 0
+  // ── 3. Fable's reset passes: once a read after it says so, the next turn runs on Fable ──
+  await sleep(Math.max(0, fake.fableOutUntil - Date.now()) + 1_000)
+  const resetAt = Date.now()
   const readsAt = fake.usageReads
-  let back: Seen[] = []
-  // The host goes back on a read of Fable's room taken after the fall; a turn with no such read yet asks for one.
-  for (let i = 0; i < 3 && !(back.length && back.every((r) => r.model.startsWith(FABLE))); i++) {
-    back = await turn(id, `Room is back: word ${i + 1}.`)
-    report[`returnTry${i + 1}`] = back.map((r) => r.model)
-    if (!back.every((r) => r.model.startsWith(FABLE))) await until('a fresh usage read', 60_000, () => fake.usageReads > readsAt)
-  }
+  // A turn now asks for the read (and still runs on Opus: nothing vouches for Fable yet).
+  report.returnTry1 = (await turn(id, 'Past the reset: word 1.')).map((r) => r.model)
+  await until('a usage read after the reset', READ_WAIT_MS, () => fake.usageReads > readsAt)
+  report.readAfterResetS = Math.round((Date.now() - resetAt) / 1000)
+  await sleep(2_000)
+  const back = await turn(id, 'Room is back: word 2.')
+  report.returnTry2 = back.map((r) => r.model)
   const returned = await meta(id)
   check('with room again, the next turn ran on Fable 5.2 at the same effort', back.length > 0 && back.every((r) => r.model.startsWith(FABLE) && !r.refused) && returned?.model === FABLE && returned.reasoning === 'high', `${back.map((r) => r.model).join(', ')}; ${JSON.stringify(Object.keys(report).filter((k) => k.startsWith('returnTry')).map((k) => report[k]))}`)
   check(`its row says "${backOnWords(FABLE)}"`, noticesOf(id).at(-1) === backOnWords(FABLE), noticesOf(id).join(' | '))
 
-  // ── 4. Fable refuses again: one return per window ──
-  fake.fableOutUntil = Date.now() + 3_600_000
+  // ── 4. Fable refuses again: one return a night ──
+  fake.fableOutUntil = Date.now() + RESET_IN
   const before = noticesOf(id).length
   await local.request('session.send', { sessionId: id, text: 'Fable refuses again.' })
   await until('the second fallback', 120_000, async () => (await meta(id))?.model === OPUS && noticesOf(id).length > before && noticesOf(id).at(-1) !== backOnWords(FABLE))
   await until('the second fallback settled', 120_000, async () => (await meta(id))?.status === 'idle')
   check('it fell back once more, and its row says it stays on Opus for the night', noticesOf(id).at(-1) === FELL_AGAIN_WORDS, noticesOf(id).at(-1))
-  fake.fableOutUntil = 0
+  // Its reset passes and a read says Fable has room: inside the night, the thread stays on Opus all the same.
+  await sleep(Math.max(0, fake.fableOutUntil - Date.now()) + 1_000)
   const reads2 = fake.usageReads
-  await until('a fresh usage read', 90_000, () => fake.usageReads > reads2)
-  const held = await turn(id, 'Room before the reset: one word.')
-  check('with room before the reset, the next turn stays on Opus 5.5', held.length > 0 && held.every((r) => r.model.startsWith(OPUS)) && (await meta(id))?.model === OPUS, held.map((r) => r.model).join(', '))
+  await turn(id, 'Past the reset: one word.')
+  await until('a usage read after the second reset', READ_WAIT_MS, () => fake.usageReads > reads2)
+  await sleep(2_000)
+  const held = await turn(id, 'Room inside the night: one word.')
+  report.usageReads = fake.usageReads
+  check('with Fable back inside the night, the next turn stays on Opus 5.5', held.length > 0 && held.every((r) => r.model.startsWith(OPUS)) && (await meta(id))?.model === OPUS, held.map((r) => r.model).join(', '))
 
   report.requests = fake.requests
   report.notices = noticesOf(id)

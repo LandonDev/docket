@@ -1006,7 +1006,9 @@ routed to (aliax-core's `forward`). Two listeners:
     error: never inside a turn, never a watching thread, whose background command a new harness would end, never a
     host nudge), the thread goes back to that Fable at the effort and context it has, when his switch is on, the
     row is still on Opus 5.5 and Fable has room the host can vouch for on an account the thread may use (`roomRead`
-    with its pin, by a read after the fall; unknown is no, and the read it asks for serves the next turn). The
+    with its pin, by a read after the fall and after the reset Fable's refusal named; unknown is no, and the read
+    it asks for serves the next turn: one read per account in `READ_ASK_MS`, 10 minutes, so a thread goes back
+    within about that of the reset). The
     return's model rides that turn's settings alone, never the message's stored options. Its row says "Back on
     Fable 5.2". A model he names, with a message or in the picker (`tune`), the one it is on included, is his: the
     record goes, and nothing moves the thread back. A thread started on Opus has no record.
@@ -1023,7 +1025,7 @@ routed to (aliax-core's `forward`). Two listeners:
     gets a record for Fable 5.2: the falls of 2026-12-19 (29 threads on the box's records), before falls were
     recorded. The hello's `limits.fableReturn` feature (capabilities.ts) tells Settings to draw the row's loading
     bone. Tests: src/shared/fableReturn.test.ts, sessions-fable-return.test.ts. Proof:
-    `bun scripts/e2e-fable-return.ts` after a build.
+    `bun scripts/e2e-fable-return.ts` after a build (about 25 minutes: it waits out the read twice).
   - **An Antigravity thread counts its own account alone.** No gateway
     moves its request, so its own row's room is the whole answer, read
     from agy's own usage and never vouched as above; its Google account
