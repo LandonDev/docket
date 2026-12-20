@@ -66,24 +66,33 @@ export async function deliver(capture: Capture, deps: SendDeps): Promise<Sent> {
   let sessionId: string;
   // What the thread was doing when this computer last heard: the host itself queues a message that meets a live turn.
   let status = "idle";
+  let made = false;
   if (target.kind === "thread") {
     sessionId = target.sessionId;
     status = target.status ?? "idle";
   } else {
     // A new thread is made on its project's host first; a new chat outside every workspace, on this computer.
-    const made = await link.request<{ id: string }>("session.create", { threadType: "chat", agentType: "implementer", ...(target.kind === "new-thread" ? { projectId: target.projectId } : { workspaceId: null }) }, { lane: "ui" });
-    sessionId = made.id;
+    const created = await link.request<{ id: string }>("session.create", { threadType: "chat", agentType: "implementer", ...(target.kind === "new-thread" ? { projectId: target.projectId } : { workspaceId: null }) }, { lane: "ui" });
+    sessionId = created.id;
+    made = true;
   }
 
   const name = captureName(capture);
   const put = async (path: string, fileName: string, mime: string): Promise<string> =>
     (await upload({ threadEnv: environmentId, sessionId, name: fileName, mime, source: await source(HERE, path) })).path;
-  const picture = await put(capture.picture.path, `${name}.jpg`, "image/jpeg");
-  const textPath = capture.textPath ? await put(capture.textPath, `${name}.md`, "text/markdown") : undefined;
-  const attachments: WireAttachment[] = [{ kind: "appshot", path: picture, name, mime: "image/jpeg", ...(textPath ? { textPath } : {}) }];
-  for (const crop of capture.crops) {
-    const cropName = `${name} · mark ${crop.n}`;
-    attachments.push({ kind: "image", path: await put(crop.path, `${cropName}.jpg`, "image/jpeg"), name: cropName, mime: "image/jpeg" });
+  const attachments: WireAttachment[] = [];
+  try {
+    const picture = await put(capture.picture.path, `${name}.jpg`, "image/jpeg");
+    const textPath = capture.textPath ? await put(capture.textPath, `${name}.md`, "text/markdown") : undefined;
+    attachments.push({ kind: "appshot", path: picture, name, mime: "image/jpeg", ...(textPath ? { textPath } : {}) });
+    for (const crop of capture.crops) {
+      const cropName = `${name} · mark ${crop.n}`;
+      attachments.push({ kind: "image", path: await put(crop.path, `${cropName}.jpg`, "image/jpeg"), name: cropName, mime: "image/jpeg" });
+    }
+  } catch (error) {
+    // A thread this send made and nothing reached goes again, with what was uploaded into it: a retry makes a fresh one.
+    if (made) await link.request("session.delete", { sessionId }, { lane: "ui" }).catch(() => undefined);
+    throw error;
   }
 
   const text = messageText(capture);

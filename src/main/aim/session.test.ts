@@ -25,7 +25,7 @@ function recorded(): AimOut[] {
 
 const TARGET: AimTarget = { kind: 'thread', environmentId: 'box', sessionId: 's1', title: 'Tide chart' }
 
-function rig(onDouble: 'aim' | 'shot' = 'aim') {
+function rig(onDouble: 'aim' | 'shot' = 'aim', preview?: (path: string) => string | null) {
   const written: AimIn[] = []
   const sheet: string[] = []
   const pushed: SheetState[] = []
@@ -48,7 +48,8 @@ function rig(onDouble: 'aim' | 'shot' = 'aim') {
     shot: (done) => void shots.push(done),
     remember: (capture, target) => void remembered.push(`${capture.id}>${target.kind}`),
     log: (line) => void logs.push(line),
-    setTimeout: (fn, ms) => void timers.push({ fn, ms })
+    setTimeout: (fn, ms) => void timers.push({ fn, ms }),
+    ...(preview ? { preview } : {})
   })
   return { session, written, sheet, pushed, shots, remembered, logs, timers }
 }
@@ -177,35 +178,116 @@ describe('AimSession on recorded engine lines', () => {
     expect(r.sheet.at(-1)).toBe('hide')
   })
 
-  it('answers a Send whose picture never comes, and one the engine cancels', async () => {
+  it('keeps his words on the sheet when the picture never comes after his Send', async () => {
     const r = rig()
-    const lines = recorded()
-    for (const line of until(lines, 'unmark')) r.session.line(line)
-    const answer = r.session.send({ notes: {}, target: TARGET })
+    for (const line of until(recorded(), 'unmark')) r.session.line(line)
+    const answer = r.session.send({ notes: { 1: 'Make it filled' }, target: TARGET })
     expect(r.timers[0]!.ms).toBe(DONE_WAIT_MS)
     r.timers[0]!.fn()
     expect(await answer).toEqual({ ok: false, why: 'picture' })
+    expect(r.session.state()).toMatchObject({ phase: 'failed', why: 'picture', sendable: false })
+    expect(r.session.state().marks[0]).toMatchObject({ n: 1, note: 'Make it filled' })
+    expect(r.sheet.at(-1)).toBe('showInactive')
+    r.session.cancel()
     expect(r.session.state().phase).toBe('idle')
-
-    const r2 = rig()
-    for (const line of until(recorded(), 'unmark')) r2.session.line(line)
-    const stalled = r2.session.send({ notes: {}, target: TARGET })
-    r2.session.line({ type: 'cancelled', why: 'stalled' })
-    expect(await stalled).toEqual({ ok: false, why: 'stalled' })
   })
 
-  it('ends an aim when the engine dies, and leaves a draft on the sheet alone', async () => {
+  it('keeps his words when the engine cancels the aim his Send was finishing', async () => {
+    const r = rig()
+    for (const line of until(recorded(), 'unmark')) r.session.line(line)
+    const stalled = r.session.send({ notes: { 2: 'Too wide' }, target: TARGET })
+    r.session.line({ type: 'cancelled', why: 'stalled' })
+    expect(await stalled).toEqual({ ok: false, why: 'stalled' })
+    expect(r.session.state()).toMatchObject({ phase: 'failed', why: 'stalled' })
+    expect(r.session.state().marks.find((m) => m.n === 2)?.note).toBe('Too wide')
+    expect(r.sheet.at(-1)).toBe('showInactive')
+  })
+
+  it('keeps his words when the draft is refused at the finish', async () => {
     const r = rig()
     const lines = recorded()
-    for (const line of until(lines, 'unmark')) r.session.line(line)
-    const answer = r.session.send({ notes: {}, target: TARGET })
+    for (const line of until(lines, 'done')) r.session.line(line)
+    const answer = r.session.send({ notes: { 1: 'Make it filled' }, target: TARGET })
+    // a picture that is not the engine's own file: the store refuses it
+    const done = doneOf(lines)
+    r.session.line({ ...done, picture: { ...done.picture, path: '/etc/hosts' } })
+    expect(await answer).toEqual({ ok: false, why: 'picture' })
+    expect(r.session.state()).toMatchObject({ phase: 'failed', why: 'picture', sendable: false })
+    expect(r.session.state().marks[0]).toMatchObject({ note: 'Make it filled' })
+    expect(r.sheet.at(-1)).toBe('showInactive')
+    expect(store.list()).toEqual([])
+  })
+
+  it('keeps his words when the engine dies while finishing, and ends an aim with nothing marked', async () => {
+    const r = rig()
+    for (const line of until(recorded(), 'unmark')) r.session.line(line)
+    const answer = r.session.send({ notes: { 1: 'Make it filled' }, target: TARGET })
     r.session.down()
     expect(await answer).toEqual({ ok: false, why: 'engine' })
+    expect(r.session.state()).toMatchObject({ phase: 'failed', why: 'engine' })
+    expect(r.session.state().marks[0]).toMatchObject({ note: 'Make it filled' })
+    expect(r.sheet.at(-1)).toBe('showInactive')
+
+    const empty = rig()
+    empty.session.line({ type: 'started', t0: 1, via: 'begin' })
+    empty.session.down()
+    expect(empty.session.state().phase).toBe('idle')
 
     const r2 = rig()
     for (const line of recorded()) r2.session.line(line)
     r2.session.down()
     expect(r2.session.state().phase).toBe('ready')
+  })
+
+  it('shows a refused finish with nothing marked as the one-line sheet', () => {
+    const r = rig()
+    r.session.line({ type: 'started', t0: 1, via: 'begin' })
+    void r.session.send({ notes: {}, target: TARGET })
+    r.session.line({ type: 'refused', why: 'refused-app' })
+    expect(r.session.state()).toMatchObject({ phase: 'refused', why: 'refused-app' })
+    expect(r.sheet.at(-1)).toBe('showInactive')
+  })
+
+  it('says once that a password app is never captured, and forgets it at the next mark', () => {
+    const r = rig()
+    const lines = recorded()
+    r.session.line({ type: 'started', t0: 1, via: 'begin' })
+    r.session.line({ type: 'skipped', app: '1Password' })
+    expect(r.session.state()).toMatchObject({ phase: 'aiming', skipped: '1Password', marks: [] })
+    expect(r.sheet.at(-1)).toBe('show:0')
+    const mark = lines.find((l) => l.type === 'mark')!
+    r.session.line(mark)
+    expect(r.session.state().skipped).toBeUndefined()
+  })
+
+  it('reads a picture made small once, however often the sheet is pushed', async () => {
+    let reads = 0
+    const r = rig('aim', () => `data:image/jpeg;base64,${(reads += 1)}`)
+    const lines = recorded()
+    for (const line of until(lines, 'done')) r.session.line(line)
+    void r.session.send({ notes: {}, target: TARGET })
+    const done = doneOf(lines)
+    r.session.line({ ...done, picture: { ...done.picture, of: 'display' } })
+    expect(r.session.state().picture).toBe('data:image/jpeg;base64,1')
+    r.session.state()
+    expect(reads).toBe(1)
+  })
+
+  it('shows a picture of more than one window on the sheet before anything goes', async () => {
+    const r = rig()
+    const lines = recorded()
+    for (const line of until(lines, 'done')) r.session.line(line)
+    const answer = r.session.send({ notes: { 1: 'Make it filled' }, target: TARGET })
+    const done = doneOf(lines)
+    r.session.line({ ...done, picture: { ...done.picture, of: 'display' } })
+    // nothing is handed to the page to send: the sheet is back with the draft
+    expect(await answer).toEqual({ ok: false, why: 'look' })
+    expect(r.session.state()).toMatchObject({ phase: 'ready', captureId: 'cap-1', sendable: true })
+    expect(r.session.state().marks[0]).toMatchObject({ note: 'Make it filled' })
+    expect(r.sheet.at(-1)).toMatch(/^show:/)
+    // his next Send hands it over
+    const again = await r.session.send({ notes: { 1: 'Make it filled' }, target: TARGET })
+    expect(again.ok).toBe(true)
   })
 
   it('takes the instant shot as an appshot when his setting says so, and makes no draft of it', () => {

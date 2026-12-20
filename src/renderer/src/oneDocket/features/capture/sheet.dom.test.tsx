@@ -166,6 +166,35 @@ describe("the marks sheet", () => {
     expect(bridge.cancel).toHaveBeenCalledTimes(2);
   });
 
+  it("cancels on Escape wherever the keyboard is, the destination button too", async () => {
+    await open();
+    screen.getByRole("button", { name: "Send to" }).focus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(bridge.cancel).toHaveBeenCalledTimes(2);
+  });
+
+  it("brings back a finish that failed with his words and Send held, and says why", async () => {
+    await open();
+    push({ phase: "failed", aim: 1, marks: [{ n: 1, kind: "thing", what: 'button "Book a mooring"', note: "Make it filled" }], why: "stalled", sendable: false });
+    await flush();
+    expect(screen.getByRole("alert").textContent).toBe("Not sent. Capture stopped before the picture was taken.");
+    expect(note(1).value).toBe("Make it filled");
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(note(1), { key: "Enter" });
+    await flush();
+    expect(bridge.send).not.toHaveBeenCalled();
+  });
+
+  it("shows a picture of more than one window before it goes, and says a password app is never captured", async () => {
+    await open({ ...AIMING, skipped: "1Password" });
+    expect(screen.getByText("1Password is never captured")).toBeTruthy();
+    push({ phase: "ready", aim: 1, marks: AIMING.marks, captureId: "cap1", picture: "data:image/jpeg;base64,AA==", sendable: true });
+    await flush();
+    expect(screen.queryByText("1Password is never captured")).toBeNull();
+    expect((screen.getByAltText("What goes") as HTMLImageElement).src).toContain("data:image/jpeg");
+  });
+
   it("opens the list on one press: the leads with why, then Recent, then the two new ones", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Send to" }));
@@ -243,7 +272,7 @@ describe("the marks sheet", () => {
 
   it("takes a whole window with one note", async () => {
     await open({ phase: "ready", aim: 1, marks: [], window: { app: "TextEdit", title: "Untitled" }, captureId: "cap1" });
-    expect(screen.getByText("TextEdit — Untitled")).toBeTruthy();
+    expect(screen.getByText("TextEdit — Untitled · with its text")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Note"), { target: { value: "See this" } });
     fireEvent.keyDown(screen.getByLabelText("Note"), { key: "Enter" });
     await flush();

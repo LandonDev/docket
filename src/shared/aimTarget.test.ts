@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { captureOf, type AimDone, type AimMarkLine } from './aim'
-import { proposeTargets, sourceKey, type AimContext, type AimThread } from './aimTarget'
+import { proposeTargets, sourceKey, type AimContext, type AimThread, fencedComputers } from './aimTarget'
 
 const thread = (sessionId: string, over: Partial<AimThread> = {}): AimThread => ({ environmentId: 'box', sessionId, title: sessionId, workspaceId: 'harbor', projectId: 'p1', master: false, updatedAt: 0, ...over })
 
@@ -71,5 +71,11 @@ describe('sourceKey', () => {
 
   it('is nothing for marks across apps', () => {
     expect(sourceKey(of([mark(), mark({ n: 2, app: 'TextEdit', bundle: 'com.apple.TextEdit' })]))).toBeNull()
+  })
+})
+
+describe('fencedComputers', () => {
+  it('names a given, managed or old full-key computer, never his own or the box', () => {
+    expect(fencedComputers({ a: { kind: 'giver' }, b: { kind: 'own' }, c: { kind: 'given' }, d: { kind: 'managed', managed: { by: 'school', sector: 'lab' } }, e: { kind: 'admin' } }).sort()).toEqual(['c', 'd', 'e'])
   })
 })

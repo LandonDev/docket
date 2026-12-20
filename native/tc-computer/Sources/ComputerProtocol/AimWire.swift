@@ -121,6 +121,8 @@ public enum AimOut: Hashable, Sendable {
     case cancelled(why: String)
     /// `accessibility`, `screen-recording`, `app` (a never-captured app), `busy`
     case refused(why: String)
+    /// a click or a drag on a never-captured app made no mark; `app` names it for the sheet's one line
+    case skipped(app: String)
 }
 
 /// A line the engine reads.
@@ -138,7 +140,7 @@ public enum AimIn: Hashable, Sendable {
 
 extension AimOut: Encodable {
     private enum Key: String, CodingKey {
-        case type, accessibility, screenRecording, displays, t0, via, outlinedMs, id, windowId, x, y, mark, n, moved, picture, crops, marks, window, timings, why
+        case type, accessibility, screenRecording, displays, t0, via, outlinedMs, id, windowId, x, y, mark, n, moved, picture, crops, marks, window, timings, why, app
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -180,6 +182,9 @@ extension AimOut: Encodable {
         case let .refused(why):
             try c.encode("refused", forKey: .type)
             try c.encode(why, forKey: .why)
+        case let .skipped(app):
+            try c.encode("skipped", forKey: .type)
+            try c.encode(app, forKey: .app)
         }
     }
 

@@ -6,6 +6,7 @@
  * drives the fly-in. Settings live in the server's settings table.
  */
 import { useSyncExternalStore } from 'react'
+import { fencedComputers } from '@server/shared/aimTarget'
 import type { AppshotDestination, AppshotSettings } from '@server/shared/appshots'
 import { DEFAULT_APPSHOT_SETTINGS } from '@server/shared/appshotDefaults'
 import { appshots as bridge, type AppshotCapture, type AppshotPermissions } from './native'
@@ -164,21 +165,41 @@ export async function refreshAppshotPermissions(prompt = false): Promise<Appshot
 /** SessionPane reports the focused, visible session; "automatic" lands there. */
 export function noteActiveSession(id: string | null): void {
   activeSessionId = id
+  if (!watchingLinks) {
+    // a hello that names kinds lands after the first pane: say the fence again when it does
+    watchingLinks = true
+    registry.subscribe(tellFront)
+  }
   tellFront()
 }
 
+let watchingLinks = false
+let saidFront = ''
+
 /** Main hears which thread this window has in front, and his Report to master as this window knows it: what
- *  Capture proposes first when he aims from another app (src/main/aim/targets.ts). */
+ *  Capture proposes first when he aims from another app (src/main/aim/targets.ts). With it, the computers no capture
+ *  goes to, from the box's hello. */
 function tellFront(): void {
   const meta = activeSessionId ? sessionStore.metaOf(activeSessionId) : null
-  if (!meta || meta.archived) return bridge.front?.(null)
   const to = workspaceStore.defaultsAt(registry.primaryEnvironmentId, null)?.defaults.reportTo
   const master = to ? sessionStore.metaOf(to.sessionId) : null
-  bridge.front?.({
-    environmentId: meta.environmentId,
-    sessionId: meta.id,
-    reportTo: master && master.isMaster && !master.archived ? { environmentId: master.environmentId, sessionId: master.id } : null
-  })
+  const front =
+    !meta || meta.archived
+      ? null
+      : {
+          environmentId: meta.environmentId,
+          sessionId: meta.id,
+          reportTo: master && master.isMaster && !master.archived ? { environmentId: master.environmentId, sessionId: master.id } : null
+        }
+  const fenced: string[] = []
+  for (const e of registry.environmentsSnapshot()) {
+    const kinds = registry.statusOf(e.id).lastHello?.kinds
+    if (kinds) fenced.push(...fencedComputers(kinds))
+  }
+  const said = JSON.stringify([front, fenced])
+  if (said === saidFront) return
+  saidFront = said
+  bridge.front?.(front, fenced)
 }
 
 function liveChats(): SessionMeta[] {

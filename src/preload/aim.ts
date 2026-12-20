@@ -36,6 +36,11 @@ const aim = {
     ipcRenderer.on('aim:hidden', listener)
     return () => ipcRenderer.removeListener('aim:hidden', listener)
   },
+  onRoom: (fn: (px: number) => void): (() => void) => {
+    const listener = (_e: unknown, px: number): void => fn(px)
+    ipcRenderer.on('aim:room', listener)
+    return () => ipcRenderer.removeListener('aim:room', listener)
+  },
   onScheme: (fn: (scheme: 'dark' | 'light') => void): (() => void) => {
     const listener = (_e: unknown, scheme: 'dark' | 'light'): void => fn(scheme)
     ipcRenderer.on('aim:scheme', listener)

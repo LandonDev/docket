@@ -30,11 +30,14 @@ describe("the sheet's words", () => {
     expect(failWords("unreachable")).toBe("Not sent. That computer is out of reach.");
     expect(failWords("Not connected")).toBe("Not sent. Not connected.");
     expect(failWords("It is over the limit.")).toBe("Not sent. It is over the limit.");
+    expect(failWords("stalled")).toBe("Not sent. Capture stopped before the picture was taken.");
   });
 
   it("names the grant an aim needs and offers its pane", () => {
     expect(refusedWords("screen-recording")).toEqual({ line: "Capture needs Screen Recording to see other apps", pane: "Open Settings" });
     expect(refusedWords("accessibility").pane).toBe("Open Settings");
     expect(refusedWords("other").pane).toBeNull();
+    expect(refusedWords("refused-app")).toEqual({ line: "That app is never captured", pane: null });
+    expect(refusedWords("sleep").line).toBe("Capture stopped before the picture was taken");
   });
 });

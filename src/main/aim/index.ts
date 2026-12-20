@@ -1,4 +1,4 @@
-import { app, globalShortcut, ipcMain, nativeTheme, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { app, globalShortcut, ipcMain, nativeImage, nativeTheme, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { execFile, spawn } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -18,7 +18,7 @@ import { DraftStore } from './drafts'
 import { AimEngine } from './engine'
 import { AimPanel } from './panel'
 import { AimSession } from './session'
-import { targetList, withPick, type Front, type TargetList } from './targets'
+import { livePicks, offered, targetList, withPick, type Front, type Pick, type TargetList } from './targets'
 import { KeyHold, type KeyState } from './triggers'
 
 const exec = promisify(execFile)
@@ -53,9 +53,10 @@ export interface AimHost {
   pids(): Promise<number[]>
 }
 
-/** The engine's program: a proof's stand-in (TEMP_CODE_AIM_ENGINE), else this Mac's tc-computer; none elsewhere. */
-export function engineCommand(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, exists: (path: string) => boolean = existsSync): string | null {
-  if (env.TEMP_CODE_AIM_ENGINE) return env.TEMP_CODE_AIM_ENGINE
+/** The engine's program: a dev copy's stand-in (TEMP_CODE_AIM_ENGINE, which a packaged app ignores), else this Mac's
+ *  tc-computer; none elsewhere. */
+export function engineCommand(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, exists: (path: string) => boolean = existsSync, packaged: boolean = app.isPackaged): string | null {
+  if (env.TEMP_CODE_AIM_ENGINE && !packaged) return env.TEMP_CODE_AIM_ENGINE
   if (platform !== 'darwin') return null
   const bin = computerBinaryPath(env, platform)
   return exists(bin) ? bin : null
@@ -73,32 +74,34 @@ function sheetDark(): boolean {
 }
 
 interface AimFile {
-  picks: Record<string, { environmentId: string; sessionId: string }>
+  picks: Record<string, Pick>
 }
 
 const aimFilePath = (): string => join(app.getPath('userData'), 'aim.json')
 
 function readPicks(): AimFile['picks'] {
   try {
-    const raw = JSON.parse(readFileSync(aimFilePath(), 'utf8')) as Partial<AimFile>
-    return raw.picks && typeof raw.picks === 'object' ? raw.picks : {}
+    return livePicks((JSON.parse(readFileSync(aimFilePath(), 'utf8')) as Partial<AimFile>).picks, Date.now())
   } catch {
     return {}
   }
 }
 
 /** The System Settings panes the sheet may open, by what the engine refused for. A page never names an address. */
-const PANES: Record<string, string> = {
+const PANES: Readonly<Record<string, string>> = {
   'screen-recording': 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
   accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'
 }
 
 let front: Front | null = null
+/** The computers no capture goes to (given or managed), as his window last named them. */
+let fenced: ReadonlySet<string> = new Set()
 let running: { session: AimSession; engine: AimEngine | null; panel: AimPanel; key: KeyHold; host: AimHost; unsupported: boolean; pendingBegin: boolean } | null = null
 
 /** A Docket window says which thread it has in front (preload `appshots.front`). Kept from before the server is up. */
 export function registerAimFront(): void {
-  ipcMain.on('aim:front', (_e, value: unknown) => {
+  ipcMain.on('aim:front', (_e, value: unknown, fence: unknown) => {
+    if (Array.isArray(fence)) fenced = new Set(fence.filter((id): id is string => typeof id === 'string').slice(0, 64))
     const v = value as Partial<Front> | null
     if (!v || typeof v.environmentId !== 'string' || typeof v.sessionId !== 'string') {
       front = null
@@ -188,10 +191,17 @@ export function startAim(host: AimHost): void {
       const key = sourceKey(capture)
       if (!key || target.kind !== 'thread') return
       try {
-        writeFileSync(aimFilePath(), JSON.stringify({ picks: withPick(readPicks(), key, { environmentId: target.environmentId, sessionId: target.sessionId }) } satisfies AimFile), { mode: 0o600 })
+        writeFileSync(aimFilePath(), JSON.stringify({ picks: withPick(readPicks(), key, { environmentId: target.environmentId, sessionId: target.sessionId, at: Date.now() }) } satisfies AimFile), { mode: 0o600 })
       } catch {
         // a pick not kept leads nowhere next time; the rule still answers
       }
+    },
+    preview: (path) => {
+      // a whole display's picture shows on the sheet before it goes (§32.5): a small copy of a draft's own file
+      const own = store.own(path)
+      if (!own) return null
+      const image = nativeImage.createFromPath(own)
+      return image.isEmpty() ? null : image.resize({ width: 640, quality: 'good' }).toDataURL()
     },
     log: (line) => console.info(line)
   })
@@ -200,7 +210,7 @@ export function startAim(host: AimHost): void {
   const engine: AimEngine | null = command
     ? new AimEngine({
         spawn: (args) => spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] }),
-        args: () => engineArgs({ out: store.incoming, watch: host.armed && settings().enabled, onDouble: settings().onDouble }),
+        args: () => engineArgs({ out: store.incoming, watch: host.armed && settings().enabled, onDouble: settings().onDouble, acceptPosted: !app.isPackaged && process.env.TEMP_CODE_AIM_POSTED === '1' }),
         onLine: (line) => {
           if (line.type === 'ready') {
             engine?.write({ type: 'pids', pids: [process.pid] })
@@ -233,7 +243,7 @@ export function startAim(host: AimHost): void {
   }
   // The installed app, a dev copy told to listen and a proof's stand-in start the engine now; any other dev copy at
   // its first ask, so several dev copies do not each keep an engine.
-  if (app.isPackaged || host.armed || process.env.TEMP_CODE_AIM_ENGINE) {
+  if (app.isPackaged || host.armed || (!app.isPackaged && process.env.TEMP_CODE_AIM_ENGINE)) {
     engine.start()
     panel.warm()
   }
@@ -247,17 +257,21 @@ export function startAim(host: AimHost): void {
   const fromSheet = (e: IpcMainEvent | IpcMainInvokeEvent): boolean => panel.owns(e.sender)
   ipcMain.handle('aim:port', (e) => (fromSheet(e) ? host.port() : null))
   ipcMain.handle('aim:state', (e) => (fromSheet(e) ? session.state() : null))
+  // The list last handed to the sheet: a Send goes only where it offered.
+  let handed: TargetList | null = null
   ipcMain.handle('aim:targets', (e): TargetList | null => {
     if (!fromSheet(e)) return null
-    return targetList({
+    handed = targetList({
       mirror: host.mirror(),
       front,
       reportTo: host.registry.getThreadDefaults(null)?.reportTo ?? null,
       destination: settings().destination,
       picks: readPicks(),
       capture: session.subject(),
-      thisComputer: hostLabel()
+      thisComputer: hostLabel(),
+      fenced
     })
+    return handed
   })
   ipcMain.handle('aim:send', async (e, req: unknown) => {
     if (!fromSheet(e)) return { ok: false, why: 'gone' }
@@ -265,13 +279,14 @@ export function startAim(host: AimHost): void {
     const notes: Record<number, string> = {}
     if (v.notes && typeof v.notes === 'object') for (const [n, text] of Object.entries(v.notes)) if (typeof text === 'string') notes[Number(n)] = text.slice(0, 20_000)
     const target = AimTargetSchema.safeParse(v.target)
+    if (target.success && !offered(handed, target.data)) return { ok: false, why: 'target' }
     return session.send({ notes, ...(typeof v.note === 'string' ? { note: v.note.slice(0, 20_000) } : {}), ...(target.success ? { target: target.data } : {}) })
   })
   ipcMain.on('aim:sent', (e, id: unknown, place: unknown, target: unknown) => {
     if (!fromSheet(e) || typeof id !== 'string') return
     const p = place as { environmentId?: unknown; sessionId?: unknown; seq?: unknown } | null
     const t = AimTargetSchema.safeParse(target)
-    if (!p || typeof p.environmentId !== 'string' || typeof p.sessionId !== 'string' || !t.success) return
+    if (!p || typeof p.environmentId !== 'string' || typeof p.sessionId !== 'string' || !t.success || !offered(handed, t.data)) return
     session.sent(id, { environmentId: p.environmentId, sessionId: p.sessionId, ...(typeof p.seq === 'number' ? { seq: p.seq } : {}) }, t.data as AimTarget)
   })
   ipcMain.on('aim:failed', (e, id: unknown, why: unknown) => {
@@ -284,7 +299,7 @@ export function startAim(host: AimHost): void {
     if (fromSheet(e) && typeof height === 'number') panel.size(height)
   })
   ipcMain.on('aim:pane', (e, why: unknown) => {
-    const pane = fromSheet(e) && typeof why === 'string' ? PANES[why] : undefined
+    const pane = fromSheet(e) && typeof why === 'string' && Object.hasOwn(PANES, why) ? PANES[why] : undefined
     if (pane) void shell.openExternal(pane)
   })
 

@@ -35,6 +35,15 @@ public enum Refused {
     /// Process names for a window whose app has no bundle id (the prompts run as agents).
     public static let names: Set<String> = ["SecurityAgent", "coreautha", "1Password", "Passwords", "Keychain Access"]
 
+    /// Not refused, but never in a picture: Notification Center's banners hold other people's messages, and a
+    /// display picture (§32.5) would carry whatever banner stood on screen at the freeze.
+    public static let leftOutOfShots: Set<String> = ["com.apple.notificationcenterui"]
+
+    public static func leftOut(bundle: String?) -> Bool {
+        guard let bundle else { return false }
+        return leftOutOfShots.contains(bundle.lowercased())
+    }
+
     public static func refuses(bundle: String?, name: String?) -> Bool {
         if let bundle {
             let id = bundle.lowercased()

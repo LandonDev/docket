@@ -25,8 +25,9 @@ public enum TapRule {
     /// S0's trigger: a marked F19 the harness posts, taken so no app sees it
     public static let f19: Int64 = 80
 
-    /// `sheet`: the note sheet's frame while it is open; its clicks and every key reach it.
-    public static func decide(_ event: Event, at p: AimPoint, aiming: Bool, sheet: Rect?, marked: Bool) -> Decision {
+    /// `sheet`: the note sheet's frame while it is open; its clicks and every key reach it. `posted`: a program posted
+    /// the event (`Posted`): while aiming it is taken and heard by no one, neither the app below nor the sheet.
+    public static func decide(_ event: Event, at p: AimPoint, aiming: Bool, sheet: Rect?, marked: Bool, posted: Bool = false) -> Decision {
         if marked, case .key(TapRule.f19) = event { return .take }
         if marked, case .keyUp(TapRule.f19, _) = event { return .take }
         // the up of a key or modifier whose press was taken goes too, even once the aim it ended is over; the up of
@@ -37,6 +38,7 @@ public enum TapRule {
         default: break
         }
         guard aiming else { return .pass }
+        if posted { return .take }
         switch event {
         case .moved:
             return .pass

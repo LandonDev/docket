@@ -1,4 +1,5 @@
 import { KNOWN_APP_NAMES } from '@shared/appName'
+import { aimLive } from './aimLive'
 import { errorLine } from '@shared/computer/errorWords'
 import { hostErrorLine } from '@shared/computer/hostErrors'
 import type { ConfirmNeed } from '@shared/computer/policy'
@@ -239,9 +240,14 @@ export class TargetResolver {
   }
 }
 
-/** Why a call may not touch this app, or null. Reads are refused only for TempCode itself. */
-export function refusedTarget(app: { pid: number; bundleId: string | null; name?: string }, use: 'read' | 'act', ownPid = process.pid, work = false): string | null {
+/**
+ * Why a call may not touch this app, or null. Reads are refused only for TempCode itself. While Capture aims or its
+ * sheet shows (`aimLive`), no call acts at all: the keys and clicks would land in Docket's sheet, whatever app is in
+ * front.
+ */
+export function refusedTarget(app: { pid: number; bundleId: string | null; name?: string }, use: 'read' | 'act', ownPid = process.pid, work = false, capturing = aimLive()): string | null {
   const id = app.bundleId?.toLowerCase() ?? null
+  if (use === 'act' && capturing) return hostErrorLine('refused_app', 'tempcode')
   if (app.pid === ownPid || app.bundleId === TEMPCODE_BUNDLE_ID || (id && TEMPCODE_WINDOWS_EXES.includes(id))) return hostErrorLine('refused_app', 'tempcode')
   if (work && ((id && mirrors(id)) || MIRROR_WORDS.test(app.name ?? ''))) return hostErrorLine('refused_app', 'mirror')
   if (use === 'act' && id && (WINDOWS_PROMPT_EXES.includes(id) || REFUSED_ACT_BUNDLES.some((b) => b.toLowerCase() === id))) return hostErrorLine('refused_app', promptsOf(id))

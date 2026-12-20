@@ -63,7 +63,7 @@ final class Shots: @unchecked Sendable {
 
     /// The pids a display shot leaves out: ours and every refused one the list names.
     static func excludedPids(_ content: SCShareableContent, pids: Set<pid_t>, refused: Set<pid_t>) -> Set<pid_t> {
-        Set(content.applications.map(\.processID).filter { pids.contains($0) || refused.contains($0) })
+        Set(content.applications.filter { pids.contains($0.processID) || refused.contains($0.processID) || Refused.leftOut(bundle: $0.bundleIdentifier) }.map(\.processID))
     }
 
     /// Every display at its own pixel size, in parallel, with the apps of `excluding` left out; a display that did

@@ -7,6 +7,7 @@ import { PickerFrame, PickerNote, pickerRowClass } from "../../../chrome/PickerD
 import { Loaded } from "../../../components/bones";
 import { OVERFLOW_FADE_Y_EDGE, useOverflowEdges } from "../../../hooks/useOverflowEdges";
 import { Button } from "../../../components/ui/button";
+import { Separator } from "../../../components/ui/separator";
 import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
 import type { ThreadType } from "../../../lib/tcserver/types";
 import { refusedWords, targetWords, whatWords, whyWords, windowWords } from "./words";
@@ -41,6 +42,14 @@ export interface SheetViewProps {
   /** why the last send did not go, or what an aim was refused for */
   error?: string | null;
   refused?: string;
+  /** a picture of more than one window, small: what goes, seen before it goes */
+  picture?: string;
+  /** his last click fell on a never-captured app */
+  skipped?: string;
+  /** false holds Send: nothing came back to send */
+  sendable?: boolean;
+  /** the list's most height, so the sheet never rises from under the pointer */
+  listMax?: number;
   /** the destination list is open under the foot */
   listOpen: boolean;
   /** its rows: the leads, or what his words found */
@@ -63,6 +72,10 @@ export interface SheetViewProps {
   onPick(target: AimTarget): void;
   onPane?(): void;
 }
+
+/** The list's own most height (eight 28px rows), and its least where the display's bottom is near. */
+const LIST_MAX = 224;
+const LIST_MIN = 84;
 
 const SAMPLE_TARGET: ProposedTarget = { kind: "thread", environmentId: "", sessionId: "", title: "Harbor master" };
 
@@ -115,7 +128,8 @@ export function SheetView(p: SheetViewProps) {
               <AppWindow aria-hidden className="size-4 text-muted-foreground" />
             </span>
             <div className="min-w-0">
-              <p className="truncate text-xs leading-5 text-muted-foreground">{windowWords(p.window)}</p>
+              {/* the window's text goes with its picture, so the row says so */}
+              <p className="truncate text-xs leading-5 text-muted-foreground">{windowWords(p.window)} · with its text</p>
               <textarea ref={(el) => p.fields?.(0, el)} aria-label="Note" placeholder="Describe…" rows={1} value={p.windowNote ?? ""} onChange={(e) => p.onNote(0, e.target.value)} onKeyDown={p.onNoteKey} className={NOTE} />
             </div>
           </li>
@@ -123,7 +137,7 @@ export function SheetView(p: SheetViewProps) {
         {p.marks.map((m) => (
           <li key={m.n} data-mark={m.n} className={ROW}>
             {/* The mark's number as the screen draws it. */}
-            <span aria-hidden className="grid size-5 place-items-center rounded-full bg-primary text-[11px] font-medium tabular-nums text-primary-foreground">
+            <span aria-hidden className="grid size-5 place-items-center rounded-full bg-mark text-[11px] font-semibold tabular-nums text-mark-foreground ring-2 ring-mark-foreground">
               {m.n}
             </span>
             <div className="min-w-0">
@@ -133,6 +147,14 @@ export function SheetView(p: SheetViewProps) {
           </li>
         ))}
       </ol>
+      {p.picture ? (
+        <div className="border-t border-border p-4">
+          <img src={p.picture} alt="What goes" className="block max-h-40 w-full rounded-md object-contain outline outline-1 -outline-offset-1 outline-border" />
+        </div>
+      ) : null}
+      {p.skipped ? (
+        <p className={`ps-12 pe-4 text-xs leading-5 text-muted-foreground ${p.marks.length || p.window ? "pb-3" : "py-3"}`}>{p.skipped} is never captured</p>
+      ) : null}
       {p.error ? (
         <div role="alert" className="ps-12 pe-4 pb-3">
           <ErrorLine error={p.error} />
@@ -165,14 +187,14 @@ export function SheetView(p: SheetViewProps) {
           <ChevronDown aria-hidden className="size-3 shrink-0 text-muted-foreground" />
         </Button>
         <span className="min-w-2 flex-1" />
-        <Button size="sm" disabled={off} onClick={p.onSend}>
+        <Button size="sm" disabled={off || p.sendable === false} onClick={p.onSend}>
           Send
         </Button>
       </div>
       {p.listOpen ? (
         <div data-aim-list className="border-t border-border p-1">
           <PickerFrame label="Find a thread" search={p.search} query={p.query} onQuery={p.onQuery} onSearchKey={p.onSearchKey} listId={listId} activeId={p.rows[p.active]?.id ?? null}>
-            <div id={listId} role="listbox" aria-label="Send to" className="flex max-h-56 flex-col overflow-y-auto">
+            <div id={listId} role="listbox" aria-label="Send to" className="flex flex-col overflow-y-auto" style={{ maxHeight: Math.max(LIST_MIN, Math.min(LIST_MAX, p.listMax ?? LIST_MAX)) }}>
               {p.rows.length === 0 ? <PickerNote>No thread by that name</PickerNote> : null}
               {p.rows.map((row, i) => {
                 const why = whyWords(row.target.why);
@@ -180,6 +202,8 @@ export function SheetView(p: SheetViewProps) {
                 return (
                   <div key={row.id}>
                     {p.leads !== undefined && i === p.leads && row.target.kind === "thread" ? <p className="px-3 pt-2 pb-1 text-[11px] font-medium text-muted-foreground">Recent</p> : null}
+                    {/* the new ones part from the threads by a hairline */}
+                    {row.target.kind !== "thread" && i > 0 && p.rows[i - 1]!.target.kind === "thread" ? <Separator className="my-1" /> : null}
                     <div id={row.id} role="option" aria-selected={chosen} className={pickerRowClass(i === p.active)} onMouseMove={() => p.onActive(i)} onClick={() => p.onPick(row.target)}>
                       <TargetGlyph target={row.target} />
                       <span className="min-w-0 flex-1 truncate">{targetWords(row.target)}</span>

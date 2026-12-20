@@ -1,5 +1,6 @@
 import type { AimTarget, Capture } from './aim'
 import type { AppshotDestination } from './appshots'
+import { actingKind, mayAct, type HostKinds } from './computerKind'
 
 /**
  * Where a capture goes (docs/agents/capture.md "Where it goes"): a pure rule
@@ -115,4 +116,12 @@ export function sourceKey(capture: Pick<Capture, 'marks' | 'window'>): string | 
   )
   const [only] = [...keys]
   return keys.size === 1 && only ? only : null
+}
+
+/** The computers no capture goes to: a given or managed one (an old full key counts as given), whose threads his
+ *  window may not read (`mayAct`'s `threads` row). The window names them to main from the box's hello. */
+export function fencedComputers(kinds: HostKinds): string[] {
+  return Object.entries(kinds)
+    .filter(([, k]) => !mayAct('own', actingKind(k.kind), 'threads'))
+    .map(([id]) => id)
 }

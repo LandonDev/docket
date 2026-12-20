@@ -1,4 +1,5 @@
-import { doneRefusal, logLine, markOf, neverCaptured, SECURE_WHAT, type AimDone, type AimIn, type AimMarkLine, type AimOut, type AimRect, type AimTarget, type Capture, type Mark } from '@shared/aim'
+import { doneRefusal, logLine, markOf, refusedMark, SECURE_WHAT, type AimDone, type AimIn, type AimMarkLine, type AimOut, type AimRect, type AimTarget, type Capture, type Mark } from '@shared/aim'
+import { setAimLive } from '../server/computer/aimLive'
 import type { DraftStore } from './drafts'
 
 /**
@@ -34,6 +35,12 @@ export interface SheetState {
   captureId?: string
   /** why a send failed or an aim was refused, as a code the page words */
   why?: string
+  /** a picture of more than one window, small, as a data URL: he sees what goes before it goes */
+  picture?: string
+  /** his last click fell on a never-captured app: the sheet names it in one muted line */
+  skipped?: string
+  /** a draft is on the sheet: Send has something to send */
+  sendable?: boolean
 }
 
 export type SendAnswer = { ok: true; capture: Capture } | { ok: false; why: string }
@@ -60,6 +67,8 @@ export interface SessionDeps {
   remember(capture: Capture, target: AimTarget): void
   log(line: string): void
   setTimeout?: (fn: () => void, ms: number) => unknown
+  /** a small copy of a picture file for the sheet, as a data URL; none where it cannot be read */
+  preview?(path: string): string | null
 }
 
 /** How long a Send waits for the engine's picture before it gives up (the engine's own limit is 1 s). */
@@ -74,6 +83,8 @@ interface Live {
   why?: string
   pending?: { notes: Record<number, string>; note?: string; target?: AimTarget }
   waiting?: (answer: SendAnswer) => void
+  /** the never-captured app his last click fell on, until his next mark */
+  skipped?: string
 }
 
 const rowOf = (m: AimMarkLine): SheetMark => ({ n: m.n, kind: m.kind, what: /secure/i.test(m.role ?? '') ? SECURE_WHAT : m.what })
@@ -83,14 +94,26 @@ export class AimSession {
   private aims = 0
   /** A `begin` of ours is out: a refusal that answers it is shown, one that answers a double ⌘ is not. */
   private asked = false
+  /** the last picture made small for the sheet: each push reads it, the file is read once */
+  private small: { path: string; url: string | null } | null = null
 
   constructor(private readonly deps: SessionDeps) {}
+
+  private previewOf(path: string): string | null {
+    if (this.small?.path !== path) this.small = { path, url: this.deps.preview?.(path) ?? null }
+    return this.small.url
+  }
 
   state(): SheetState {
     const live = this.live
     if (!live) return { phase: 'idle', aim: this.aims, marks: [] }
     const capture = live.capture
-    const marks: SheetMark[] = capture ? capture.marks.map((m) => ({ n: m.n, kind: m.kind, what: m.what, note: m.note })) : live.marks.map(rowOf)
+    const notes = live.pending?.notes ?? {}
+    const marks: SheetMark[] = capture
+      ? capture.marks.map((m) => ({ n: m.n, kind: m.kind, what: m.what, note: m.note }))
+      : live.marks.map((m) => (notes[m.n] ? { ...rowOf(m), note: notes[m.n] } : rowOf(m)))
+    const shows = capture?.picture?.of === 'display' && (live.phase === 'ready' || live.phase === 'failed')
+    const picture = shows ? this.previewOf(capture!.picture!.path) : null
     return {
       phase: live.phase === 'finishing' ? 'sending' : live.phase,
       aim: this.aims,
@@ -98,7 +121,10 @@ export class AimSession {
       ...(live.moved ? { moved: live.moved } : {}),
       ...(capture?.window ? { window: { app: capture.window.app, title: capture.window.title, ...(capture.note ? { note: capture.note } : {}) } } : {}),
       ...(capture ? { captureId: capture.id } : {}),
-      ...(live.why ? { why: live.why } : {})
+      ...(live.why ? { why: live.why } : {}),
+      ...(picture ? { picture } : {}),
+      ...(live.skipped && live.phase === 'aiming' ? { skipped: live.skipped } : {}),
+      sendable: live.phase === 'aiming' || ((live.phase === 'ready' || live.phase === 'failed') && !!capture)
     }
   }
 
@@ -111,6 +137,8 @@ export class AimSession {
   }
 
   private push(): void {
+    // While an aim is live or the sheet shows, computer use posts nothing anywhere (computer/policy.ts).
+    setAimLive(this.live !== null)
     this.deps.sheet.push(this.state())
     if (this.live) delete this.live.moved
   }
@@ -142,7 +170,8 @@ export class AimSession {
         const live = this.live
         if (!live || live.phase !== 'aiming' || live.shot) return
         // A never-captured app's mark is not listed; the engine draws none there, and the record keeps none.
-        if (neverCaptured(out.mark.bundle, out.mark.app)) return
+        if (refusedMark(out.mark)) return
+        delete live.skipped
         const at = live.marks.findIndex((m) => m.n === out.mark.n)
         if (at >= 0) live.marks[at] = out.mark
         else live.marks.push(out.mark)
@@ -162,6 +191,14 @@ export class AimSession {
         if (live.marks.length > 0) this.deps.sheet.show(live.marks.map((m) => m.frame))
         return
       }
+      case 'skipped': {
+        const live = this.live
+        if (!live || live.phase !== 'aiming' || live.shot) return
+        live.skipped = out.app
+        this.push()
+        this.deps.sheet.show(live.marks.map((m) => m.frame))
+        return
+      }
       case 'done':
         return this.done(out)
       case 'cancelled':
@@ -173,8 +210,10 @@ export class AimSession {
         if (live && live.phase !== 'aiming' && live.phase !== 'finishing') {
           if (!shown) return
         }
-        live?.waiting?.({ ok: false, why: out.why })
         this.deps.log(logLine(out.type, null, `why=${out.why}`))
+        // After his Send the aim could not finish: his words stay, with the reason.
+        if (live?.phase === 'finishing') return this.fail(out.why)
+        live?.waiting?.({ ok: false, why: out.why })
         if (!shown) return this.end()
         this.aims += 1
         this.live = { phase: 'refused', shot: false, marks: [], why: out.why }
@@ -198,9 +237,8 @@ export class AimSession {
     }
     const kept = this.deps.drafts.keep(done, { id: this.deps.newId(), at: this.deps.now(), takenOn: this.deps.takenOn(), notes: live.pending?.notes, note: live.pending?.note })
     if (typeof kept === 'string') {
-      live.waiting?.({ ok: false, why: kept })
       this.deps.log(logLine('refused', null, `why=${kept}`))
-      return this.end()
+      return this.fail(kept)
     }
     let capture = kept
     if (live.pending?.target) capture = this.deps.drafts.patch(capture.id, { target: live.pending.target }) ?? capture
@@ -209,13 +247,16 @@ export class AimSession {
     // How long the engine took from the key to each point, by its own clock: numbers alone.
     const t = done.timings
     this.deps.log(logLine('draft', capture, [t.outlinedMs, t.elementMs, t.frozenMs].map((ms, i) => (ms === undefined ? '' : `${['outlined', 'element', 'frozen'][i]}=${Math.round(ms)}ms`)).filter(Boolean).join(' ')))
-    if (live.waiting) {
+    // A picture of more than one window is shown on the sheet before it goes: he sees what lies between his marks.
+    if (live.waiting && capture.picture?.of !== 'display') {
       const waiting = live.waiting
       delete live.waiting
       live.phase = 'sending'
       this.push()
       return waiting({ ok: true, capture })
     }
+    live.waiting?.({ ok: false, why: 'look' })
+    delete live.waiting
     // Finished in the engine (Return, a second double ⌘): the draft waits on the sheet for his Send.
     live.phase = 'ready'
     this.push()
@@ -243,7 +284,7 @@ export class AimSession {
         ;(this.deps.setTimeout ?? setTimeout)(() => {
           if (settled) return
           settle({ ok: false, why: 'picture' })
-          if (this.live === live) this.end()
+          if (this.live === live && live.phase === 'finishing') this.fail('picture')
         }, DONE_WAIT_MS)
       })
     }
@@ -301,7 +342,29 @@ export class AimSession {
     this.asked = false
     const live = this.live
     if (!live || (live.phase !== 'aiming' && live.phase !== 'finishing')) return
-    live.waiting?.({ ok: false, why: 'engine' })
+    // marks he made, and words he wrote for them, stay on the sheet with the reason
+    if (live.phase === 'finishing' || live.marks.length > 0) return this.fail('engine')
     this.end()
+  }
+
+  /**
+   * An aim that ended without a draft after he marked or sent: the sheet comes back without the keyboard, his rows
+   * and words as they were, the reason in red and Send held (there is no picture to send). With nothing marked it is
+   * the one-line refused sheet. Either way Close or Escape ends it.
+   */
+  private fail(why: string): void {
+    const live = this.live
+    if (!live) return
+    live.waiting?.({ ok: false, why })
+    delete live.waiting
+    live.why = why
+    if (live.marks.length === 0 && !live.capture) {
+      live.phase = 'refused'
+      this.aims += 1
+    } else {
+      live.phase = 'failed'
+    }
+    this.push()
+    this.deps.sheet.showInactive()
   }
 }

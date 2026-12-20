@@ -145,6 +145,18 @@ describe("a capture's send", () => {
     expect(r.asked).toEqual([]);
   });
 
+  it("deletes a thread it made when an upload fails, so a retry leaves no empty one behind", async () => {
+    const r = rig({ "session.create": { id: "new1" } });
+    let n = 0;
+    r.deps.upload = async (o) => {
+      if ((n += 1) === 2) throw new ConnectionLostError("connection closed");
+      return { path: `/host/${o.name}`, size: 1 } as never;
+    };
+    await expect(deliver(capture({ target: { kind: "new-chat" } }), r.deps)).rejects.toBeInstanceOf(ConnectionLostError);
+    expect(r.asked.map((a) => a.method)).toEqual(["session.create", "session.delete"]);
+    expect(r.asked[1]!.params).toEqual({ sessionId: "new1" });
+  });
+
   it("words a failure as a code, or passes on words already his to read", () => {
     expect(failureOf(new SendFailure("unreachable"))).toBe("unreachable");
     expect(failureOf(new TimeoutError("session.send", 30_000))).toBe("silent");

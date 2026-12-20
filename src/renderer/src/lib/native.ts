@@ -722,7 +722,7 @@ export const appshots = {
   /** Capture's door (src/main/aim): aim now, as the double ⌘ does. */
   aim: (): Promise<boolean> => api().appshots.aim(),
   /** The thread this window has in front, for capture's target rule. */
-  front: (front: Parameters<typeof window.api.appshots.front>[0]): void => api().appshots.front?.(front),
+  front: (front: Parameters<typeof window.api.appshots.front>[0], fenced: string[]): void => api().appshots.front?.(front, fenced),
   /** The key of his own that starts an aim, as this computer holds it. */
   key: {
     get: (): Promise<AimKeyState> => api().appshots.key.get(),

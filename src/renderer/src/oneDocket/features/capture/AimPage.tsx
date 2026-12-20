@@ -15,6 +15,12 @@ export interface SheetState {
   window?: { app: string; title: string; note?: string };
   captureId?: string;
   why?: string;
+  /** a picture of more than one window, small */
+  picture?: string;
+  /** his last click fell on a never-captured app */
+  skipped?: string;
+  /** false: nothing came back to send, Send is held */
+  sendable?: boolean;
 }
 
 /** Where a capture may go, as main lists it (src/main/aim/targets.ts `TargetList`). */
@@ -40,7 +46,12 @@ export interface AimBridge {
   onState(fn: (state: SheetState) => void): () => void;
   onShown(fn: () => void): () => void;
   onHidden(fn: () => void): () => void;
+  /** the room from the sheet's top to its display's bottom */
+  onRoom?(fn: (px: number) => void): () => void;
 }
+
+/** The search field and the list's frame over its rows: what the list takes besides its rows. */
+const LIST_FRAME = 52;
 
 const IDLE: SheetState = { phase: "idle", aim: 0, marks: [] };
 /** The most rows a search shows: the list scrolls past eight. */
@@ -92,6 +103,9 @@ export function AimPage({ bridge, links }: { bridge: AimBridge; links: SendDeps 
   const fields = useRef(new Map<number, HTMLTextAreaElement>());
   const seen = useRef({ aim: -1, marks: 0, phase: "idle" });
   const sending = useRef(false);
+  const [room, setRoom] = useState<number | null>(null);
+  /** the sheet's height with the list closed */
+  const closed = useRef(0);
 
   const refreshTargets = useCallback(() => {
     void bridge.targets().then((next) => {
@@ -129,10 +143,12 @@ export function AimPage({ bridge, links }: { bridge: AimBridge; links: SendDeps 
     const offState = bridge.onState(apply);
     const offShown = bridge.onShown(() => fields.current.get(Math.max(0, ...fields.current.keys()))?.focus());
     const offHidden = bridge.onHidden(() => links.idle());
+    const offRoom = bridge.onRoom?.(setRoom);
     return () => {
       offState();
       offShown();
       offHidden();
+      offRoom?.();
     };
   }, [bridge, apply, links]);
 
@@ -140,7 +156,11 @@ export function AimPage({ bridge, links }: { bridge: AimBridge; links: SendDeps 
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
-    const report = () => bridge.size(Math.ceil(el.getBoundingClientRect().height));
+    const report = () => {
+      const height = Math.ceil(el.getBoundingClientRect().height);
+      if (!el.querySelector("[data-aim-list]")) closed.current = height;
+      bridge.size(height);
+    };
     report();
     const ro = new ResizeObserver(report);
     ro.observe(el);
@@ -160,7 +180,7 @@ export function AimPage({ bridge, links }: { bridge: AimBridge; links: SendDeps 
   const firstRecent = shown.findIndex((t) => t.why === "recent");
 
   const send = async () => {
-    if (!target || sending.current) return;
+    if (!target || sending.current || state.sendable === false) return;
     sending.current = true;
     links.busy(true);
     try {
@@ -195,9 +215,6 @@ export function AimPage({ bridge, links }: { bridge: AimBridge; links: SendDeps 
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void send();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      bridge.cancel();
     }
   };
 
@@ -215,6 +232,19 @@ export function AimPage({ bridge, links }: { bridge: AimBridge; links: SendDeps 
     }
   };
 
+  // Escape anywhere on the sheet: the list closes first (the search field's own), then the aim.
+  const escape = useRef<() => void>(() => undefined);
+  escape.current = () => (listOpen ? openList(false) : bridge.cancel());
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      e.preventDefault();
+      escape.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const computer = target && target.kind !== "new-chat" ? list?.computers[target.environmentId] : list?.computers[HERE];
 
   return (
@@ -229,6 +259,10 @@ export function AimPage({ bridge, links }: { bridge: AimBridge; links: SendDeps 
           target={target}
           error={state.phase === "failed" && state.why ? failWords(state.why, computer) : null}
           refused={state.why}
+          picture={state.picture}
+          skipped={state.skipped}
+          sendable={state.sendable}
+          listMax={room === null ? undefined : room - closed.current - LIST_FRAME}
           listOpen={listOpen}
           rows={rows}
           leads={searching || firstRecent < 0 ? undefined : firstRecent}

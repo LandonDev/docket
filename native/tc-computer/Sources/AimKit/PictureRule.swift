@@ -45,15 +45,25 @@ public enum PictureRule {
         }
     }
 
-    /// All marks in one window: that window. Marks in several windows, or an area across windows: the displays
-    /// they touch. Nil with no mark (the caller takes the window under the pointer whole).
+    /// Around marks in several windows: room for each mark's number and enough of what is near it to read it.
+    public static let displayMargin = 48.0
+
+    /// All marks in one window: that window. Marks in several windows, or an area across windows: what the marks
+    /// cover and `displayMargin` round it, held inside the displays they touch, never those displays whole: he sees
+    /// the marks on the sheet, not the rest of his screens. Nil with no mark (the caller takes the window under the
+    /// pointer whole).
     public static func extent(of marks: [AimMark], displays: [AimDisplay]) -> Extent? {
         guard let first = marks.first else { return nil }
         if let w = first.window, marks.allSatisfy({ $0.window?.id == w.id }) { return .window(w) }
         let touched = displays.filter { d in marks.contains { overlaps(d.frame, $0.frame) } }
         let chosen = touched.isEmpty ? Array(displays.prefix(1)) : touched
-        guard let union = chosen.map(\.frame).reduce(nil, { (acc: Rect?, r) in acc.map { join($0, r) } ?? r }) else { return nil }
-        return .display(chosen, frame: union)
+        guard let screens = union(chosen.map(\.frame)), let covered = union(marks.map(\.frame)) else { return nil }
+        let grown = Rect(x: covered.x - displayMargin, y: covered.y - displayMargin, w: covered.w + 2 * displayMargin, h: covered.h + 2 * displayMargin)
+        return .display(chosen, frame: intersect(grown, screens) ?? screens)
+    }
+
+    static func union(_ rects: [Rect]) -> Rect? {
+        rects.reduce(nil) { (acc: Rect?, r) in acc.map { join($0, r) } ?? r }
     }
 
     /// The picture's pixel size: native scale, its long edge cut to `longEdge`, never upscaled.
