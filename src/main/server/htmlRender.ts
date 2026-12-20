@@ -98,6 +98,11 @@ export function setHtmlPreviewer(next: HtmlPreviewer | null): void {
   previewer = next
 }
 
+/** Pass a self-contained page straight to the isolated window. Never resolve images off disk here. */
+export function previewStoredPage(html: string, appearance: HtmlRenderAppearance) {
+  return previewer?.preview({ html, appearance, width: 800 })
+}
+
 let root: string | null = null
 /** `<userData>/html-renders`, set at boot (tests point it at a temp dir). */
 export function setHtmlRenderRoot(dir: string): void {

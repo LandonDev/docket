@@ -1,3 +1,4 @@
+import { defaultResource, markCreated } from '../resources/defaults'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute } from 'node:path'
@@ -377,8 +378,9 @@ export const slidesTools: WorkTool[] = [
     }),
     readOnly: false,
     run: async (args, ctx) => {
-      const a = args as NewDeck & { save?: string }
+      const a = { ...(args as NewDeck & { save?: string }) }
       try {
+        a.save ??= defaultResource(ctx, ctx.sessionId, a.title, '.pptx')
         if (a.save !== undefined) {
           if (!isAbsolute(a.save) || !/\.pptx$/i.test(a.save)) return fail('`save` is an absolute path ending in .pptx.')
           if (existsSync(a.save)) return fail(`There is already a file at ${a.save}.`)
@@ -399,6 +401,7 @@ export const slidesTools: WorkTool[] = [
           writeFileSync(await sourcePath(ctx, it, OWN_FILE), bytes)
         }
         ctx.touch?.(itemTouch(it, 'write'))
+        markCreated(ctx, ctx.sessionId, it)
         // The picture is made while the canvas opens; the answer does not wait for it.
         void announce(ctx, it).catch((err) => ctx.log(`slides: ${it.id} did not render: ${errorText(err)}`))
         return { ...workText(`Made ${plural(a.slides.length, 'slide')}${a.save ? ` at ${a.save}` : ''} and opened it in the canvas as item ${it.id}.`), structuredContent: { item: it.id, ...(a.save ? { path: a.save } : {}) } }

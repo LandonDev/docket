@@ -4265,3 +4265,7 @@ no build thread may or can do.
 - **The VM's helper on his desktop.** The rig proved the verbs over SSH on
   a dummy mount; the helper has not run them as the `serve` door on his
   signed-in desktop.
+
+## Resources in a batch
+
+When a thread under a master names no place, `doc_create`, `sheet_create` and `slides_new` use the master’s [Resources](resources.md) folder. Files keeps the maker’s mark. An explicit project or save path still wins.

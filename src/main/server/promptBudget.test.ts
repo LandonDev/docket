@@ -127,6 +127,10 @@ beforeAll(async () => {
   }
   const implTools = await listed(appToolsMcp(impl).instance)
   measured.set('claude.appTools', bytes(JSON.stringify(implTools)))
+  const resources = implTools.filter(({ name }) => ['resources_list', 'resource_file', 'resource_read'].includes(name))
+  expect(resources).toHaveLength(3)
+  expect(resources.some(loaded)).toBe(false)
+  measured.set('resources.tools', bytes(JSON.stringify(resources)))
   measured.set('claude.appTools.loaded', bytes(JSON.stringify(implTools.filter(loaded))))
   measured.set('claude.appTools.loaded.front', bytes(JSON.stringify((await listed(appToolsMcp(chat).instance)).filter(loaded))))
   const orchTools = await listed(orchestratorMcp(impl).instance)
