@@ -13,7 +13,7 @@ import { pictureType, type Picture } from './pageFile'
 import { archiveJob } from './archiveJobs'
 import { FILE_BYTES, CALL_BYTES, PAGE_BYTES, checkDaily, reserveDaily } from './limits'
 import { maker, threadMap, validId, type Inputs } from './filing'
-import type { Store, RecordOf } from './store'
+import { madeFor, type Store, type RecordOf } from './store'
 import type { FolderWatch } from './watch'
 import { editSet, isSet, outlineOf, readSetFile } from './pictures'
 
@@ -155,7 +155,7 @@ export async function resourceTool(store: Store, watch: FolderWatch, inputs: Too
     const inside = text ? store.find(text) : undefined
     return store
       .all()
-      .filter((r) => allowed(r) && (!text || r.row.title.toLowerCase().includes(text) || inside!.has(r.row.id)) && store.visible(r))
+      .filter((r) => allowed(r) && madeFor(r) && (!text || r.row.title.toLowerCase().includes(text) || inside!.has(r.row.id)) && store.visible(r))
       .map(({ row: { id, title, kind, changedAt } }) => ({ id, title, kind, changedAt }))
   }
   const r = store.get(call.args.id)

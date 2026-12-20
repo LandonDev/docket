@@ -2,7 +2,7 @@ import { fileKey, inReach, type SearchHit } from '@shared/work/search'
 import { refKey } from '@shared/work/files'
 import type { WorkCtx } from '../modules'
 import type { SearchSource } from '../search/source'
-import { fileRef, Store } from './store'
+import { fileRef, madeFor, Store } from './store'
 
 /** Rows read from the index for one search, before the fence: a job's own are never crowded out by many of another's. */
 const FOUND_MAX = 200
@@ -10,7 +10,7 @@ const stores = new WeakMap<WorkCtx, Store>()
 const storeOf = (ctx: WorkCtx) => stores.get(ctx) ?? stores.set(ctx, new Store(ctx)).get(ctx)!
 
 /**
- * `resources.made` (docs/agents/resources.md "Find"): what threads made, by their title and the words inside, from
+ * `resources.made` (docs/agents/resources.md "Find"): what was made on purpose for him (`madeFor`), by their title and the words inside, from
  * `resource_words` on this host. A hit stands in its job (`house.job`) and of its sector alone; a private or trashed
  * one has no words to find; it opens in its job's Files.
  */
@@ -23,7 +23,7 @@ export const resourceSearch: SearchSource = {
     const out: SearchHit[] = []
     for (const [id, snippet] of store.find(ask.text, FOUND_MAX)) {
       const r = store.get(id)
-      if (!r || r.row.private || !inReach(ask.reach, r.house.job)) continue
+      if (!r || !madeFor(r) || r.row.private || !inReach(ask.reach, r.house.job)) continue
       const job = ask.reach.workspaces.find((w) => w.id === r.house.job)
       if (job?.sector !== (r.house.sector ?? null) || !store.visible(r)) continue
       const name = r.path.slice(r.path.lastIndexOf('/') + 1)

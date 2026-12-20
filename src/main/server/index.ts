@@ -167,7 +167,6 @@ import { modelApproved } from '@shared/rulesValues'
 import { branchOf, buildMergeBundle, defaultBranchOf, dropTree, treeAt, treesDirOf, worktreeOf } from './mergeBranch'
 import { joinRounds, reviewView, watchReviews, type ReviewsDeps } from './reviews/list'
 import { createPageTitles } from './resources/pageTitles'
-import { createToday, type CanvasItemRow } from './resources/today'
 import { claudeConfigDir, codexHomeDir, registerMoveModule, tableMoveModule } from './sessionMove'
 import { AskBook, askLanded, askReleased, ASKS_REFUSED, askWindowRefusal, keepAskPicture, noteAsks, pressAsk, setAskTools, type AskCaller } from './askList'
 import { readNoteAsks } from '@shared/contract-askList'
@@ -928,30 +927,8 @@ export async function startServer(
   const registry = new SessionRegistry(store)
   const awayHistory = createAwayHistory(db, reader, environmentId, store, registry)
   const reviewPins = createReviewPins(db, environmentId, store, registry)
-  // Resources, R1 (docs/agents/resources.md): what a scope's threads made, read from what this host holds.
+  // The titles html_render calls gave their pages, for the pages a thread files (docs/agents/resources.md).
   const madeTitles = createPageTitles(db)
-  const madeToday = createToday({
-    sessions: () => registry.listRaw({ archived: undefined }),
-    pageTitles: (sessionId) => madeTitles.of(sessionId),
-    project: (id) => {
-      const project = registry.getProject(id)
-      return project ? { cwd: project.cwd, workspaceId: project.workspaceId } : null
-    },
-    workspacePath: (id) => registry.listWorkspaces().find((w) => w.id === id)?.path ?? null,
-    pagesRoot: htmlRenderRoot,
-    looks: (sessionId) => currentLooks()?.get(sessionId).looks ?? [],
-    canvasItems: (sessionIds) => {
-      if (!sessionIds.length) return []
-      try {
-        return db
-          .prepare(`SELECT id, session_id, workspace_id, kind, title, source, created_at, updated_at FROM work_canvas_items WHERE session_id IN (SELECT value FROM json_each(?)) ORDER BY updated_at DESC LIMIT 500`)
-          .all(JSON.stringify(sessionIds)) as unknown as CanvasItemRow[]
-      } catch {
-        // No Work on this host: the canvas table was never made.
-        return []
-      }
-    }
-  })
   // An agent app's update on his press, held on Windows while its threads hold the binary (K2).
   const heldUpdates = new HeldUpdates({
     platform: process.platform,
@@ -3996,7 +3973,6 @@ export async function startServer(
             attachments: (id) => attachmentDirsOf(id),
             looks: (id) => threadLooks.get(id),
             ownFile: (id, path) => threadLooks.ownFile(callerOf(registry, id), path),
-            today: madeToday.rowsOf,
             work: async () => (work ?? (await workUp)).ctx
           }
         )

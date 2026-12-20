@@ -8,7 +8,8 @@ import type { PageProps } from "../../../surfaces/pageAction";
 export function Keep({ reference, host }: PageProps) {
   const thread = useSessionMeta(reference.sessionId);
   const [state, setState] = useState<"ready" | "saving" | "kept">("ready");
-  if (!thread?.workspaceId || thread.isMaster || thread.masterId || thread.projectId || thread.parentId) return null;
+  // A page reaches Resources only when he keeps it (docs/agents/resources.md "What counts"); a home chat has no Resources.
+  if (!thread || !(thread.workspaceId || thread.projectId || thread.masterId || thread.isMaster || thread.parentId)) return null;
   async function keep() {
     setState("saving");
     // A promise, not try/catch: the React Compiler refuses a component whose try holds `??`.

@@ -1,17 +1,16 @@
 import { randomUUID } from 'node:crypto'
-import { stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import type { MadeListParams, MadeRow, MadeScope, ResourceAction, ResourceCall, ResourceView } from '@shared/contract-resources-made'
 import type { PictureOp } from '@shared/contract-resources-pictures'
 import type { SessionMeta } from '@shared/events'
 import type { WorkCtx, Caller } from '../modules'
-import { head, mapLimit, newestFirst, pageOf, scopeThreads } from '../../resources/today'
+import { newestFirst, pageOf, scopeThreads } from '../../resources/today'
 import { restoreRows, trashFiles } from '../files/trash'
 import { renameVerb, moveVerb } from '../files/verbs'
 import { workspaceHere } from '../files/policy'
 import { FilingHost, threadMap } from './filing'
 import type { MadeSession } from '../../resources/today'
-import { fileRef, isIn, Store, type RecordOf } from './store'
+import { fileRef, isIn, madeFor, Store, type RecordOf } from './store'
 import { fenced, houseOf, leaf, short, type Host, type House } from './house'
 import { FolderWatch } from './watch'
 import { resourceTool, toolHouse, type ToolInputs } from './tools'
@@ -25,26 +24,6 @@ import { CALL_BYTES } from './limits'
 import { pictureType } from './pageFile'
 import { editSet, isSet, newSet, onSetChange, readSetFile, setWords, viewOf, vouch, type Who } from './pictures'
 import { textThumbs } from './thumbs'
-import { PLACE_BYTES_MAX, PLACE_CACHE_BYTES, PLACE_FILES_MAX, PLACE_WORDS_BYTES, termsHold, termsOf, wordsCost, wordsOf } from './words'
-
-/** The words of a plan or report kept in place, by its path, as of its size and time. */
-const placeWords = new Map<string, { size: number; mtimeMs: number; words: string[]; cost: number }>()
-let placeBytes = 0
-/** Keep a file's words as the newest, then drop the oldest past `PLACE_CACHE_BYTES` or twice `PLACE_FILES_MAX` files. */
-function keepWords(path: string, kept: { size: number; mtimeMs: number; words: string[]; cost: number }) {
-  placeBytes -= placeWords.get(path)?.cost ?? 0
-  placeWords.delete(path)
-  placeWords.set(path, kept)
-  placeBytes += kept.cost
-  for (const [old, { cost }] of placeWords) {
-    if (placeBytes <= PLACE_CACHE_BYTES && placeWords.size <= PLACE_FILES_MAX * 2) break
-    if (old === path) break
-    placeWords.delete(old)
-    placeBytes -= cost
-  }
-}
-/** The bytes the kept words hold now, for tests. */
-export const placeWordsBytes = () => placeBytes
 
 /** His own edits: `you`, and a picture only as bytes from his window, never by a path. */
 const YOU: MadeRow['by'] = { sessionId: 'you', title: 'You', provider: '', model: '', reasoning: null }
@@ -62,7 +41,7 @@ function checkData(ops: readonly PictureOp[]) {
   const sum = ops.reduce((n, op) => n + (op.op === 'add' ? (op.data?.length ?? 0) : 0), 0)
   if (sum > Math.ceil((CALL_BYTES * 4) / 3)) throw new Error('A set can be at most 100 MB.')
 }
-export type HostInputs = ToolInputs & { today(scope: MadeScope): Promise<MadeRow[]>; work(): Promise<WorkCtx> }
+export type HostInputs = ToolInputs & { work(): Promise<WorkCtx> }
 export class ResourceHost extends FilingHost {
   readonly watch: FolderWatch
   readonly boards: Boards
@@ -196,29 +175,16 @@ export class ResourceHost extends FilingHost {
     const all = threadMap(this.deps)
     const houses = this.houses(p.scope)
     for (const h of houses) await this.watch.scan(h)
-    const kept = this.store.all()
-    const known = new Set(kept.map((r) => r.row.id))
-    const paths = new Set(kept.map((r) => r.path))
-    const rows = (await this.deps.today(p.scope)).filter((m) => {
-      if (known.has(m.id)) return false
-      const at = m.open
-      return at.at !== 'work' || !paths.has((at.source as { path?: string })?.path ?? '')
-    })
-    for (const r of kept) {
-      if (!isIn(r.house, p.scope) || !this.store.visible(r)) continue
+    // Only what was made on purpose for him (`madeFor`): a turn's pages, looks, plans, reports, run records and Work
+    // files stay where they live (the thread, Files, the plan reader) and are not listed here.
+    const rows: MadeRow[] = []
+    for (const r of this.store.all()) {
+      if (!madeFor(r) || !isIn(r.house, p.scope) || !this.store.visible(r)) continue
       const m = this.store.marked(r)
       m.archived = !!(r.house.masterId && all.get(r.house.masterId)?.archived)
-      if (
-        r.source === 'looks' &&
-        !m.archived &&
-        all.has(m.by.sessionId) &&
-        !all.get(m.by.sessionId)?.archived &&
-        this.inputs.looks(m.by.sessionId).looks.length
-      )
-        m.open = { at: 'looks', sessionId: m.by.sessionId }
       rows.push(m)
     }
-    const page = pageOf(rows.sort(newestFirst), p, p.text ? await this.inside(rows, p.text) : undefined)
+    const page = pageOf(rows.sort(newestFirst), p, p.text ? this.inside(p.text) : undefined)
     page.rows = page.rows.map((m) => {
       if (m.private || !m.filed) return m
       let previews = this.store.previews(m)
@@ -230,28 +196,9 @@ export class ResourceHost extends FilingHost {
     })
     return page
   }
-  /** Which rows' own words hold the text: a filed one's from its words, a plan or report kept in place from its start,
-   *  read once per change (`placeWords`) and at most `PLACE_BYTES_MAX` fresh a call. */
-  private async inside(rows: readonly MadeRow[], text: string) {
+  /** Which rows' own words hold the text. */
+  private inside(text: string) {
     const found = new Set(this.store.find(text).keys())
-    const terms = termsOf(text)
-    const places = rows.flatMap((m) => (m.open.at === 'markdown' && !found.has(m.id) ? [{ id: m.id, path: m.open.path }] : [])).slice(0, PLACE_FILES_MAX)
-    let budget = PLACE_BYTES_MAX
-    const hits = await mapLimit(places, 8, async (m) => {
-      const info = await stat(m.path).catch(() => null)
-      if (!info?.isFile()) return null
-      let kept = placeWords.get(m.path)
-      if (kept?.size !== info.size || kept.mtimeMs !== info.mtimeMs) {
-        const bytes = Math.min(info.size, PLACE_WORDS_BYTES)
-        if (bytes > budget) return null
-        budget -= bytes
-        const words = wordsOf(await head(m.path, bytes).catch(() => ''))
-        kept = { size: info.size, mtimeMs: info.mtimeMs, words, cost: wordsCost(words) }
-        keepWords(m.path, kept)
-      }
-      return termsHold(terms, kept.words) ? m.id : null
-    })
-    for (const hit of hits) if (hit) found.add(hit)
     return (m: MadeRow) => found.has(m.id)
   }
   private async open(r: RecordOf): Promise<ResourceView> {
@@ -296,6 +243,8 @@ export class ResourceHost extends FilingHost {
       await this.page(a.sessionId, a.pageId, undefined, true)
       const r = this.store.get(key)
       if (!r || !this.store.visible(r)) throw new Error('This page is unavailable or in Trash.')
+      // A page filed at publish is kept in its folder already; his Keep is what lists it.
+      if (r.source !== 'keep') this.store.put({ ...r, source: 'keep' })
       return { id: key }
     }
     const r = this.store.get(a.id)

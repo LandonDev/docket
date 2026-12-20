@@ -35,9 +35,14 @@ export interface RecordOf {
   house: House
   path: string
   stamp: number
-  source: 'publish' | 'looks' | 'tool' | 'folder' | 'run'
+  /** How it came: `tool` (a thread's or the sister's filing, his own set or board), `folder` (a file put in the
+   *  folder), `keep` (his Keep of a page), or a by-product Docket files on its own: `publish` (a turn's page),
+   *  `looks` (a prototype's pinned looks), `run` (a run record). */
+  source: 'publish' | 'looks' | 'tool' | 'folder' | 'run' | 'keep'
   trash?: string
 }
+/** What Resources lists (docs/agents/resources.md "What counts"): a thing made on purpose for him, never a by-product. */
+export const madeFor = (r: Pick<RecordOf, 'source' | 'row'>) => (r.source === 'tool' || r.source === 'folder' || r.source === 'keep') && r.row.kind !== 'run'
 export const homeRow = (h: House) => ({ masterId: h.masterId, projectId: h.projectId, workspaceId: h.workspaceId })
 export const isIn = (h: House, s: MadeScope) =>
   'master' in s ? h.masters.includes(s.master) : 'project' in s ? h.projectId === s.project : h.workspaceId === s.workspace

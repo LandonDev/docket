@@ -36,13 +36,16 @@ beforeEach(() => {
   toast.mockClear();
 });
 afterEach(cleanup);
-it("offers Keep on workspace chats and sends the page identity", async () => {
+it("offers Keep on any thread with a Resources and sends the page identity", async () => {
   session.mockReturnValue({ workspaceId: "w" });
   const view = render(<Keep reference={reference} host="box" />);
   fireEvent.click(screen.getByText("Keep"));
   await screen.findByText("Kept");
   expect(request).toHaveBeenCalledWith("resources.made.change", { act: "keep", sessionId: "s", pageId: "p" }, { retry: false });
-  session.mockReturnValue({ workspaceId: "w", masterId: "m" });
+  session.mockReturnValue({ masterId: "m" });
+  view.rerender(<Keep reference={reference} host="box" />);
+  expect(view.container.textContent).not.toBe("");
+  session.mockReturnValue({});
   view.rerender(<Keep reference={reference} host="box" />);
   expect(view.container.textContent).toBe("");
 });

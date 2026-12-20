@@ -14,13 +14,13 @@ import { closeFilesState } from '../files/handle'
 import { sweepAttachmentRoots } from '../../attachmentUploads'
 import { needClearRefusal } from '../../needClear'
 import { houseOf, fenced, leaf } from './house'
-import { placeWordsBytes, ResourceHost } from './host'
+import { ResourceHost } from './host'
 import { entriesOf, packPage, unpackPage, PAGE_CSP } from './pageFile'
 import { file } from './file'
 import { maker, threadMap } from './filing'
 import { defaultResource, markCreated } from './defaults'
 import { resourceSearch } from './search'
-import { ftsQuery, PLACE_BYTES_MAX, PLACE_CACHE_BYTES, PLACE_WORDS_BYTES, wordsCost, wordsHold, wordsOf } from './words'
+import { ftsQuery } from './words'
 import type { SearchAsk } from '../search/source'
 import type { WorkCtx } from '../modules'
 
@@ -88,7 +88,6 @@ beforeEach(() => {
     attachments: (id) => [join(attachments, id)],
     pagesRoot: () => pages,
     pageTitles: async () => new Map(),
-    today: async () => [],
     ownFile: async (id, path) => path.startsWith(threads.find((s) => s.id === id)!.cwd + '/'),
     work: async () => rig.ctx
   })
@@ -125,15 +124,33 @@ it('splits repeated pictures once and reseals untrusted markup at open', () => {
   expect(html).not.toMatch(/<script|<iframe|refresh|onerror|https:/)
   expect(html.split(src)).toHaveLength(3)
 })
-it('publishes a project page and keeps a chat page only on the window action', async () => {
+it('files a project page at publish but lists a page only once he keeps it', async () => {
   page('project')
   page('chat')
   await host.page('project', 'p')
   await host.page('chat', 'p')
-  expect((await list()).rows).toHaveLength(1)
+  expect(host.store.all().map((r) => r.source)).toEqual(['publish'])
+  expect((await list()).rows).toEqual([])
   await host.change({ act: 'keep', sessionId: 'chat', pageId: 'p' })
-  expect((await list()).rows).toHaveLength(2)
+  await host.change({ act: 'keep', sessionId: 'project', pageId: 'p' })
+  expect((await list()).rows.map((r) => r.id).sort()).toEqual(['page:chat:p', 'page:project:p'])
+  expect(host.store.all().map((r) => r.source)).toEqual(['keep', 'keep'])
   await expect(host.change({ act: 'keep', sessionId: 'chat', pageId: '../p' })).rejects.toThrow()
+})
+it('lists only what was made on purpose: never a turn\'s page, looks or a run record', async () => {
+  const by = maker(threads[1])
+  await file(host.store, { house: house(), source: 'tool', by, title: 'Brief', ext: '.md', bytes: Buffer.from('x'), words: 'x' })
+  await file(host.store, { house: house(), source: 'publish', by, title: 'Turn page', ext: '.tcpage', bytes: Buffer.from('x'), words: 'x' })
+  await file(host.store, { house: house(), source: 'looks', by, title: 'Looks', ext: '.tcpics', bytes: Buffer.from('x'), words: 'x' })
+  write(join(house().folder, 'Dropped.pdf'), 'pdf')
+  write(join(house().folder, 'Run.tcrun'), '{}')
+  await host.watch.scan(house())
+  const { rows, counts } = await list()
+  expect(rows.map((r) => r.title).sort()).toEqual(['Brief', 'Dropped'])
+  expect(counts).toEqual({ report: 1, file: 1 })
+  expect(((await host.tool(threads[1], { tool: 'resources_list', args: {} })) as { title: string }[]).map((r) => r.title).sort()).toEqual(['Brief', 'Dropped'])
+  // Nothing left the disk: a by-product is still filed and opens where it lives.
+  expect(host.store.all().map((r) => r.source).sort()).toEqual(['folder', 'looks', 'publish', 'tool'])
 })
 it('estimates without filing, rejects stale presses and retains pages and looks across sweep and deletion', async () => {
   page('child')
@@ -156,7 +173,7 @@ it('estimates without filing, rejects stale presses and retains pages and looks 
   threads = []
   await sweepAttachmentRoots([attachments], () => ({ archived: true, updatedAt: 0 }), { archivedDays: 0, between: async () => {} })
   rmSync(pages, { recursive: true })
-  expect((await list()).rows).toHaveLength(2)
+  expect(host.store.all()).toHaveLength(2)
   expect(await host.change({ act: 'open', id: 'page:child:p' })).toMatchObject({ html: expect.stringContaining('Hello') })
   expect(await host.change({ act: 'open', id: 'looks:child' })).toEqual({ set: 'looks:child' })
   expect((await host.pictures('looks:child')).pictures).toMatchObject([{ label: 'Look', caption: 'Caption' }])
@@ -291,8 +308,6 @@ it('allows a host data alias but refuses links under it and keeps a surviving th
     thumb: write(join(dir, 'a.png'), png)
   })
   expect((await host.backfill()).count).toBe(2)
-  await host.archive('master01', true)
-  expect((await list()).rows.find((m) => m.kind === 'looks')?.open.at).toBe('looks')
   const link = join(pages, 'project')
   symlinkSync(join(actual, 'pages', 'child'), link)
   await expect(host.page('project', 'p')).rejects.toThrow()
@@ -697,7 +712,11 @@ describe('find (R6)', () => {
     expect([...host.store.find('marmalade').keys()]).toEqual(['page:child:p'])
     expect(host.store.find('secret').size).toBe(0)
     expect(host.store.find('periwinkle').size).toBe(1)
+    expect((await host.list({ scope: { workspace: WS }, text: 'marmalade' })).rows).toEqual([])
+    expect(await find('marmalade')).toEqual([])
+    await host.change({ act: 'keep', sessionId: 'child', pageId: 'p' })
     expect((await host.list({ scope: { workspace: WS }, text: 'marmalade' })).rows.map((r) => r.id)).toEqual(['page:child:p'])
+    expect(await find('marmalade')).toMatchObject([{ title: expect.any(String) }])
     expect(await host.tool(threads[1], { tool: 'resources_list', args: { text: 'periwinkle' } } as ResourceCall)).toMatchObject([{ title: 'Shots' }])
   })
   it('answers resources.made in its own job and sector only', async () => {
@@ -715,60 +734,7 @@ describe('find (R6)', () => {
     expect(await find('wombat')).toEqual([])
     expect(host.store.find('wombat').size).toBe(0)
   })
-  it('reads a plan kept in place by its words at list time', async () => {
-    expect(wordsHold('qui bro', 'The Quick brown')).toBe(true)
-    expect(wordsHold('uick', 'The Quick brown')).toBe(false)
+  it('quotes every search term', () => {
     expect(ftsQuery('a "b" OR c*')).toBe('"a"* "b"* "or"* "c"*')
   })
-  it('reads each plan kept in place once per change, at most the byte cap a search', async () => {
-    const dir = join(rig.base, 'reports')
-    mkdirSync(dir, { recursive: true })
-    const body = `# Report\n${'filler words here '.repeat(PLACE_WORDS_BYTES / 18)}`.slice(0, PLACE_WORDS_BYTES)
-    const rows = Array.from({ length: 200 }, (_, i) => {
-      const path = join(dir, `r${i}.md`)
-      writeFileSync(path, i === 7 ? `kumquat ${body}` : body)
-      return { id: `md:${path}`, kind: 'report', title: `Report ${i}`, by: { sessionId: 't1', title: 'Thread' }, createdAt: i, changedAt: i, open: { at: 'markdown', path } } as unknown as MadeRow
-    })
-    vi.spyOn(host.deps, 'today').mockResolvedValue(rows)
-    const opened = vi.mocked(open)
-    const reads = () => opened.mock.calls.map(([p]) => String(p)).filter((p) => p.startsWith(dir))
-    const search = () => host.list({ scope: { workspace: WS }, text: 'kumquat' })
-    opened.mockClear()
-    await search()
-    expect(reads().length * PLACE_WORDS_BYTES).toBeLessThanOrEqual(PLACE_BYTES_MAX)
-    let ids: string[] = []
-    for (let i = 0; i < 4; i++) ids = (await search()).rows.map((r) => r.id)
-    expect(ids).toEqual([rows[7]!.id])
-    expect(new Set(reads()).size).toBe(reads().length)
-    opened.mockClear()
-    await search()
-    expect(reads()).toEqual([])
-    writeFileSync(join(dir, 'r3.md'), 'kumquat')
-    opened.mockClear()
-    expect((await search()).rows).toHaveLength(2)
-    expect(reads()).toHaveLength(1)
-  })
-  it('never keeps more than the cache cap of words from planted files, dropping the oldest', async () => {
-    const dir = join(rig.base, 'planted')
-    mkdirSync(dir, { recursive: true })
-    const rows = Array.from({ length: 200 }, (_, i) => {
-      const path = join(dir, `p${i}.md`)
-      let body = ''
-      for (let j = 0; body.length < PLACE_WORDS_BYTES; j++) body += `q${i}x${j.toString(36)} `
-      writeFileSync(path, body.slice(0, PLACE_WORDS_BYTES))
-      return { id: `md:${path}`, kind: 'report', title: `Planted ${i}`, by: { sessionId: 't1', title: 'Thread' }, createdAt: i, changedAt: i, open: { at: 'markdown', path } } as unknown as MadeRow
-    })
-    const each = wordsCost(wordsOf(readFileSync(join(dir, 'p0.md'), 'utf8')))
-    expect(each * rows.length).toBeGreaterThan(2 * PLACE_CACHE_BYTES)
-    vi.spyOn(host.deps, 'today').mockResolvedValue(rows)
-    const opened = vi.mocked(open)
-    opened.mockClear()
-    for (let i = 0; i < 5; i++) {
-      await host.list({ scope: { workspace: WS }, text: 'kumquat' })
-      expect(placeWordsBytes()).toBeLessThanOrEqual(PLACE_CACHE_BYTES)
-    }
-    const read = opened.mock.calls.filter(([p]) => String(p).startsWith(dir)).length
-    expect(read * each).toBeGreaterThan(PLACE_CACHE_BYTES)
-    expect(placeWordsBytes()).toBeGreaterThan(PLACE_CACHE_BYTES - 2 * each)
-  }, 60_000)
 })
