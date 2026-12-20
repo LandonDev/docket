@@ -97,9 +97,10 @@ it('refuses Start, a round and a go to every caller that is not him, and nothing
     shell.say(windowText(SECRET))
     for (const c of [bare, shell]) for (const [method, params] of presses) expect(errorOf(await ask(c, method, params)), method).toBe(notHisWords(method))
 
-    // A bare socket cannot make itself a key that presses: the strongest it mints reads and operates, and that key starts nothing.
+    // A bare socket cannot make itself a key that presses: the strongest it mints only reads (localCaller.ts `bareMint`), and that key starts nothing.
     expect(errorOf(await ask(bare, 'remote.keys.create', { name: 'mine', audience: 'client', caps: ['read', 'operate', 'approve'] }))).toBe(notHisWords('remote.keys.create'))
-    const minted = (await ask(bare, 'remote.keys.create', { name: 'mine', audience: 'client', caps: ['read', 'operate'] }))?.result as { token: string }
+    expect(errorOf(await ask(bare, 'remote.keys.create', { name: 'mine', audience: 'client', caps: ['read', 'operate'] }))).toBe(notHisWords('remote.keys.create'))
+    const minted = (await ask(bare, 'remote.keys.create', { name: 'mine', audience: 'client', caps: ['read'] }))?.result as { token: string }
     expect(typeof minted?.token).toBe('string')
     const weak = await keyed(minted.token)
     for (const [method, params] of presses) expect(errorOf(await ask(weak, method, params)), method).toMatch(/^forbidden/)

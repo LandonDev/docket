@@ -43,9 +43,10 @@ export const PROMPT_BUDGET = {
   /**
    * The same server as a master lists it, every batch tool loaded (apptools.ts). 35,305 before the playbook; 32,797 on
    * 2026-12-19 with the playbook tool, once batch_rules' standing listed as an open object and its words moved to a chapter.
-   * Held under what it weighed before.
+   * Held under what it weighed before. Raised by 3 KiB on 2026-12-19 when plan_threads became the run plan's tool
+   * (docs/agents/run-plan.md), as bridge.tools.master was: 37,496 with it.
    */
-  'claude.appTools.master': 34_816,
+  'claude.appTools.master': 37_888,
   /**
    * The codex and Muse bridge's tools/list (scripts/app-mcp-bridge.mjs `listedTools`), each the widest of its variants
    * (linked workspace or not, prototype, reviewer): a thread's list, and with the Mac's and the add-ons' tools.

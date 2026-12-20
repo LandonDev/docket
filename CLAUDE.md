@@ -103,7 +103,7 @@ env -u ELECTRON_RUN_AS_NODE \
   running) takes a test label in a test.
   [Several computers](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities, pairing,
-  `/ui`, the path fence; a local socket presses once it proves him (localCaller.ts). [remote-access.md](docs/agents/remote-access.md)
+  `/ui`, the path fence; a local socket proves him first. [remote-access.md](docs/agents/remote-access.md)
 - **The Linux agent host (the box)** — headless mode, `box-update` and its drain (updateDrain.ts), sync, dev servers,
   the process guard, restart resume, backups; children start through `spawnLowered`.
   [linux-agent-host.md](docs/agents/linux-agent-host.md)
@@ -140,7 +140,7 @@ env -u ELECTRON_RUN_AS_NODE \
   expected time and percent (src/main/server/eta/).
 - [Away](docs/agents/away-from-computer.md) — by host and workspace; decisions shown inline.
 - **Add-ons** — MCP servers every harness reaches through `app`, grants in aliax-core;
-  he grants a server per job home.
+  he grants a server per job.
   [add-ons.md](docs/agents/add-ons.md)
 - **Skills** — one store, materialized per host and provider; a skill named in a
   message goes as a pointer to its file, never its body.
@@ -202,15 +202,13 @@ env -u ELECTRON_RUN_AS_NODE \
   [prototype-threads.md](docs/agents/prototype-threads.md)
 - **Master threads** — batch, queue, cap, rules, steps (`batch_gate`, `deploy_watch`),
   board, Needs you. A master edits until a batch thread is live; a sub-master lands
-  only. Its block is the playbook's core; the rest is chapters behind the master-only
-  `playbook` tool. His page lies under every master's rules and only his press writes
-  it; Lowest effort raises every start. [master-threads.md](docs/agents/master-threads.md),
-  [master-playbook.md](docs/agents/master-playbook.md)
+  only. Its block is the playbook's core, chapters behind `playbook`; his page
+  (his press alone) lies under every master's rules.
+  [master-threads.md](docs/agents/master-threads.md), [master-playbook.md](docs/agents/master-playbook.md)
 - **The sister** — a master's second session that only answers, from host-run reads of
   its batch; she starts, changes and sends nothing, and no list holds her.
   [sister.md](docs/agents/sister.md)
-- [Run plans](docs/agents/run-plan.md) — `plan_threads` kept per master (runPlan/), started by the host on his
-  press (`hisPress`).
+- [Run plans](docs/agents/run-plan.md) — a master's `plan_threads`, started on his press.
 - **Work editors** — what the document, sheet and deck kinds share: keys, Print and
   Export, Preview, fonts. [work-editors.md](docs/agents/work-editors.md)
 - **Saved Excel details** — `src/shared/work/excelView/index.ts`; keep saved objects
