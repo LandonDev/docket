@@ -416,6 +416,21 @@ describe('the scheduler alone', () => {
     expect(scheduler.admit(rows[3], { first: false })).toBe('queue')
   })
 
+  it('a model-test row held by its rule waits and takes no slot, and the real row behind it starts', async () => {
+    const rows = [row('trial', 1), row('real', 2)]
+    const { reg, started } = fakeRegistry(rows)
+    reg.trialHold = (id) => id === 'trial'
+    const scheduler = new ThreadScheduler(reg)
+    expect(scheduler.admit(rows[0]!, { first: false })).toBe('queue')
+    await scheduler.tick()
+    expect(started).toEqual(['real'])
+    expect(scheduler.lineOf('trial')?.line).toBeTruthy()
+    // Its rule lets it go: it starts at the next pass.
+    reg.trialHold = () => false
+    await scheduler.tick()
+    expect(started).toEqual(['real', 'trial'])
+  })
+
   it('a pass reserves the slots of the starts it picks: passes in a row never start past the cap', async () => {
     const { reg, started } = fakeRegistry([row('e', 5), row('a', 1), row('c', 3), row('b', 2), row('d', 4)])
     const scheduler = new ThreadScheduler(reg)

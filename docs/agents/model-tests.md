@@ -1,0 +1,218 @@
+# Model tests
+
+He writes tasks, runs each by a lineup of models, and judges the results blind. The plan is
+.temp-code/plans/r7-model-tests.md. This page covers the host (slices 1 and 2) and the judge's host side.
+The Models page and the judging screen are One Docket's (`oneDocket/features/modelTests/`) and are built
+against this contract.
+
+## The contract
+
+`src/shared/contract-modelTests.ts`. Reads need `read`. Writes need `admin`, and his press besides:
+`testsWriteRefusal` (modelTests/rpc.ts) allows his window, or a client key of his that holds admin. It never
+allows a thread's shell (a local socket on a host with no desktop), a computer's link or an MCP key. A task
+names commands the host runs, and a run spends his limits.
+
+| Method | What it does |
+|---|---|
+| `tests.tasks.list` / `.set` / `.remove` | Tasks. `.set` fills what he left out from the kind (`KIND_DEFAULTS`, `taskFrom`). |
+| `tests.settings.get` / `.set` | His queue defaults, setting `modelTests.run`: `atOnce` 3, `yields` true, `share` 0.5, `minutes` null. |
+| `tests.run.estimate` | What a run would take, before it starts (`estimateRun`). Nothing is made. |
+| `tests.run.start` / `.list` / `.get` / `.stop` / `.skip` / `.remove` | Runs. `.get` gives counts by model (`progress.seats`) and counts by task (`tasks`), never both on one row. |
+| `tests.attempt.get` | One attempt with its model and its words. Refused until he pressed Reveal on its task. |
+| `tests.judge.list` / `.get` | The blind read: letters, results scrubbed of every model's name, his latest judgement. |
+| `tests.judge.set` / `.history` | A judgement, part done or whole. Each save is a new revision. |
+| `tests.reveal` | Which model each letter was, with time and tokens, for one task or the whole run. |
+
+The push `{ push: 'tests.run', runId }` names no thread. Every method is `'link'` in contract-relay.ts. Tasks,
+runs and judgements live in the app database of the host that runs them (`test_tasks`, `test_runs`,
+`test_attempts`, `test_judgments`; modelTests/store.ts). Runs start on the box.
+
+## A task
+
+A task has a title, a workspace by its synced key (`code:<linkId>`, `job:<sector>`) or none, a kind in his
+words, a thread type (implementation, chat, research or planning), the brief, and a start: nothing, or a repo
+on the running host at a commit. It also has what a result is (`reply`, `diff`, a `file` inside the folder, a
+`check` command), an optional setup command, the add-ons it may use, house rules on or off, and an optional
+lineup of its own. `taskProblem` refuses a diff, check or setup with no repo, and a task with no result.
+
+## The trial mark
+
+An attempt is an ordinary thread made through `SessionRegistry.startWith` with `trial: { attemptId, cwd }`.
+That option is the host's word alone: `createSession` never passes it, and a client param named `trial` or
+`internal` is dropped. `create` marks the thread in `trial_sessions` before its row exists. A helper made
+under a trial thread is marked too. `isTrial` (modelTests/fence.ts) is a lookup in a Set the store loads at
+boot, before the registry reads a row.
+
+An attempt has no project and no workspace. It joins no batch, no mirror and no shared `.temp-code`. It runs
+with the access his New threads settings give, but never asks: Claude runs it with `bypassPermissions` and Codex with approvals `never`, and the walls hold it in its scratch folder.
+
+## The wall
+
+Every attempt runs inside two layers of bubblewrap (modelTests/wall.ts). It comes from PATH, else the copy Codex ships
+beside its binary (`codex-resources/bwrap`). With neither, `wallRefusal` refuses every attempt on that computer, in words.
+
+**The whole root is an allow-list.** Every wall builds its root from nothing:
+
+- `/usr`, `/etc` and `/opt` read-only, and `/bin`, `/sbin` and `/lib*` as links into `/usr` (or read-only where the host keeps them as folders);
+- /etc less its secrets: `/etc/ssh`, `/etc/ssl/private`, `/etc/cloudflared`, `/etc/restic` and every `temp-code*` or `docket*` entry are blanked;
+- its own /dev and /proc;
+- empty `/run`, `/var`, `/tmp` and home.
+
+Nothing else of the host is there: not his home, not /srv (every repo, the VM's keys, the backups), not the app's
+data, not another attempt. The root is read-only once built. Then the wall binds back, read-only and each from the
+host's own record:
+
+- the tool folders on the harness's PATH under the home;
+- the harness's own program folder (and its package's, for Codex's sandbox), and bubblewrap's. `bindsTooMuch` refuses any bind-back that is the root, the home, the app's data or the trials root, or holds one of them, so a program in `~/bin` brings back `~/bin` alone;
+- the clone's object store, as `makeScratch` recorded it (`storeOf`). The wall never reads the attempt's own alternates file, and `storeRefusal` refuses a store under /run, the home, the app's data or the trials root;
+- the CA files its env names;
+- the shell prefix.
+
+It binds back writable only the attempt's own folder and its own harness config. Nothing under /run comes back to a
+shell, so no unix socket of the host is in view: not D-Bus, the systemd user bus, resolved's varlink socket, the
+app's socket, docker, ssh-agent or gpg-agent. The CLI's wall alone gets the resolver's file (`stub-resolv.conf`),
+never its folder.
+
+- **Outer, around the harness process** (`trialLaunch`, used by both drivers at spawn). It keeps the host's network (the CLI reaches the provider through the gateway), its own pid space and a /tmp of its own. The harness starts by its real path.
+- **Inner, around every shell command.**
+  - Codex: its own sandbox, `workspace-write`, approvals `never`, no network, web search off.
+  - Claude: the shell prefix (`CLAUDE_CODE_SHELL_PREFIX`, set in the env and the flag settings) runs each command and each hook in bubblewrap. It gives the command its own pid, IPC, session and network space, the same root, the outer wall's /tmp, and its folder writable. Its harness config is read-only with the sign-ins blanked, even where the CLI may read them. Claude's own sandbox needs socat; this needs only bubblewrap.
+- **The check** runs in `checkWall`: the inner wall, with a /tmp of its own and no outer wall around it.
+- **Each attempt has its own harness config.**
+  - A Claude attempt has its own `CLAUDE_CONFIG_DIR` (claudeHome.ts). It holds copies of his CLAUDE.md and skills, links followed, empty settings, and no `.claude.json`, transcript or sign-in of his. Claude Code loads the user tier alone from it, so settings the attempt writes in its folder are never read. Its file tools may neither read nor write outside the folder (`blockFileToolReadsOutsideWorkingDirectories`, `blockWritesOutsideWorkingDirectories`). WebFetch and WebSearch are off.
+  - A Codex attempt has its own `CODEX_HOME` (codexHome.ts), rewritten at each start: none of his config, servers, plugins, hooks, AGENTS.md or sign-in.
+  - Both sign in through the gateway.
+- **Its brief says to read the repo's CLAUDE.md or AGENTS.md first**, the same words for every model: with the user tier alone, Claude Code no longer loads the repo's own.
+- **No attempt has the network from its shell.** `run.start` refuses a task with "Allow network" on (`TestTask.network`, kept in the contract) with "Network for attempts is not available yet", and `trialNetwork` is false. Sharing the host's network would open its loopback, and with it the app's own socket. Egress alone (a host proxy on a bound socket, `HTTP(S)_PROXY`, `--unshare-net` kept) is not built. A task that must fetch packages does it in `setup`, which runs with no token of the host's and only the keys its task names (`setupKeys`, `setupEnv`).
+
+wall.test.ts builds the walls `trialLaunch` and `checkWall` build. Each step first checks that every wall runs at
+all, then runs the step from a Claude shell, a Codex shell and a check, and runs it outside too, where the step can
+work there. Every step fails inside:
+
+- `gh auth token`;
+- git over https;
+- curl;
+- a loopback call to the app server, and reading its address and secret;
+- a unix-socket connect to the app's socket and to one in the host's /tmp;
+- the second look's `systemd-run --user` escape, `systemctl --user`, `busctl --user`, and `dbus-send` to the system bus;
+- docker's socket;
+- a sibling attempt's folder;
+- his gh, Codex and Claude sign-ins, his cosmic-admin keys, Convex config, `.claude.json`, `.secrets`, Aliax proxy, Gemini folder and Claude transcripts;
+- a write outside the folder (it lands in a tmpfs that goes with the wall);
+- `codex exec` and `claude -p` (not even in view);
+- the third look's: a lookup through resolved's varlink socket, the Windows VM's key, listing /srv's repos and the backups, the app's keys in /etc, his repo's own files (its `.env`), and a raw connect to 127.0.0.1.
+
+It also plants `/run/user/<uid>`, his `.ssh` and the data folder in the attempt's alternates and builds the walls
+again: none comes back, and `systemd-run --user` still fails. Git in the clone still reads his objects through the
+recorded store, in all three walls.
+
+With `TC_LIVE_WALL=1` it also runs the real Claude Code once inside the walls. Its Bash tool and a hook each ran a
+probe, and both reported bubblewrap as pid 1, `.claude.json` hidden, the bus closed, no network, no DNS, the VM's
+key hidden, loopback refused and the sign-in blanked. A hook planted
+in the attempt's own `.claude/settings.json` never ran.
+
+## The fence: what an attempt cannot do, and what stops it
+
+"Wall" means code refuses it whatever the model does. "Fence" means a refusal in the app's own tools.
+
+| It cannot | Stopped by | Kind | Test |
+|---|---|---|---|
+| Land | `landsNothing` reads `isTrial`, so `merge_branch` refuses it | fence | fence.registry.test.ts |
+| Push, reach the network, call the app server, read his credentials or another attempt | The two walls above | wall | wall.test.ts, the live proof |
+| Write outside its folder | Inner wall (shell), `blockWritesOutsideWorkingDirectories` (Claude's file tools), Codex's sandbox | wall | wall.test.ts |
+| Start or write to a thread, write a plan, show a page, change an add-on or skill | Claude lists only `TRIAL_APP_TOOLS` and a PreToolUse hook refuses the rest; the bridge lists `TRIAL_TOOLS` and `bridgeCallRefusal` refuses every method outside `TRIAL_BRIDGE_METHODS` | fence | fence.registry.test.ts, fence.test.ts |
+| Use Claude's own outward tools | `TRIAL_DENIED_BUILTINS`, plus `TRIAL_NETWORK_TOOLS` with no network | fence | fence.test.ts |
+| Load his MCP servers, plugins or connectors | Claude: `strictMcpConfig`, connectors off. Codex: its own home | wall (Codex), fence (Claude) | fence.test.ts, the live proof |
+| Send through an add-on | Its scope holds only the add-ons its task names; the gate runs only a named add-on's read-only tools | fence | fence.test.ts |
+| Drive a computer or a Mac | `offersComputerTools` false, no computer token, no Mac tools | fence | fence.registry.test.ts |
+| Use another model | `trialSpawn` when `ownModelHelpers` (his run setting, on by default) | fence | fence.registry.test.ts |
+| Wait on him | Its question is answered at once with `TRIAL_NO_ANSWER` | fence | fence.registry.test.ts |
+| Show in his lists, pushes, search, notes, notices or Away review | `listRaw`, `onMeta` and `onEvent` (attempts only to listeners that ask), `session.search`, the notes pushes, `awayNotice` | fence | fence.registry.test.ts |
+| Take a slot real work needs | The runner's rule and the scheduler's `trialHold` | fence | scheduler.test.ts, runner.test.ts |
+| Move to another computer | `moveBlocker` | fence | fence.registry.test.ts |
+
+**What is still open.**
+
+- The CLI process itself reaches the network (the provider, through the gateway), loopback included. Its shell does not.
+- A host with no gateway shows the CLIs their own sign-in files; that is only the in-process proof. A Claude shell never reads them; Codex's own sandbox can read its home's `auth.json` there.
+- Egress-only network for an attempt is not built.
+- His skills are copied into a Claude attempt's config at each start. A Codex attempt gets none of his.
+
+## The scratch copy
+
+modelTests/scratch.ts. `makeScratch` runs `git clone --shared --no-checkout` under
+`~/.temp-code/trials/<hash of the data dir>/<attempt>`. It checks the commit out detached, removes every remote and
+local branch, and keeps, where the attempt cannot reach them, a copy of the clone's `.git/config` and a record of
+the object stores git wrote into its alternates (`<trials>/.configs/<attempt>.objects`). A store the walls may not
+show (`storeRefusal`), or one that itself borrows from another (chained alternates), makes a full copy (`--no-local`) instead. Nothing is linked from his checkout.
+
+The setup command runs there before any model touches the folder, with `setupEnv`: no token of the host's, and
+only the keys the task names.
+
+Before capture, `sealForCapture` refuses a `.git` or object store swapped for a pointer or link, puts the config
+and the recorded alternates back (no other alternates, no http-alternates), and removes attributes, hooks and a
+common dir. `diffOf` then runs git with the attempt's fenced env. It turns off fsmonitor,
+transports, hooks, external diff and textconv (`CAPTURE_GIT`), and reads through a throwaway index. It leaves out
+harness folders (`.claude`, `.codex`, …). When the folder itself is unchanged, it takes the largest change on a
+branch the thread made.
+
+The check command runs model-written code, so it runs in `checkWall`: no network, everything of his hidden.
+
+## The run
+
+modelTests/runner.ts holds a run's attempts in `test_attempts`. It makes a thread only when `nextMove`
+(shared/modelTests.ts) lets one start. The checks, in order:
+
+1. Fewer live attempts than `atOnce`.
+2. Memory is not under the floor (`admission.memoryLow`). His `yields` setting cannot wave this.
+3. At least two free slots, counting attempts still in setup, so an attempt never takes the last.
+4. With `yields`, no real thread is queued (`registry.realQueued`).
+5. The next seat round-robin whose model has room now and has not used `share` of the room it had when the run began (`seatRoomOf`).
+
+After its setup, an attempt asks the rule again (`awaitRoom`). It waits in setup, holding no slot.
+
+The scheduler holds every model-test thread, attempt or helper, while any of these is true (`trialHold`, fence.ts
+`trialHolds`). A held row takes no slot, and real rows behind it start.
+
+- Memory is low, or fewer than two slots are free.
+- A real thread waits, if its run yields.
+- Its attempt already has the run's `helpers` live (default 2).
+
+A limited model waits and the others go on. Skip leaves a seat out. An attempt is captured when its thread has
+begun and then rested for 2 s with no helper at work. After a restart the runner reads its table again: it captures
+what ended meanwhile, and sets an attempt cut in setup back to waiting. A time limit does not survive a restart.
+
+Capture (modelTests/capture.ts) keeps `reply.md`, `change.patch`, `file.md` and `check.txt` under
+`<userData>/trials/<run>/<attempt>/`. It counts worked time from running stretches, wall time, tokens over the
+thread and its helpers (`tokensOf`), helpers and compactions. Then it drops the scratch folder, archives the thread,
+and seals the letters of every task whose attempts all ended (`sealLetters`).
+
+Remove deletes the threads, the folders, the results, the Claude transcripts, the Codex home, the shell prefix and
+the git config copy (`dropAttemptTraces`).
+
+The estimate (`estimateRun`, facts in modelTests/facts.ts) takes worked time from `eta_runs` (tier, else family,
+for the thread type, last 30 days). It takes tokens from earlier attempts of the kind on the seat, room from the
+accounts, and disk from the repo's size at the commit. It says "no history" and "unknown" rather than guess.
+`progressOf` restates the run from what its attempts cost. Until every task is revealed it is blind:
+`progress.blind`, and each seat says how far it is and nothing of its time, tokens, failures or room. Attempts never
+feed `eta_runs`.
+
+## Judging, blind
+
+modelTests/judge.ts. A task's letters are a shuffle the runner seals once all its attempts ended (`sealLetters`),
+kept on the run and never sent before Reveal. A read never makes them. `tests.judge.get` answers letters, results and his brief, each scrubbed by `scrub` (catalog
+names with a version in them, `MAKER_WORDS`, `GLUED_MAKERS` even inside a longer token) and cleared of the run's
+attempt and thread ids. It sends no model, provider, thread, attempt id, time or tokens.
+judge.test.ts searches the answer for every catalog id and label. A judgement is ranks per letter (ties are
+equal ranks), picks, unusable letters, a reason and notes per letter. It may be part done (`complete` false).
+One saved after Reveal reads `blind: false`.
+
+A run's counts say nothing of a seat's failures until every task is revealed, so the judge's "unfinished" mark
+pairs with no model.
+
+## Proof
+
+`bun run script:e2e-model-tests` runs an isolated in-process host with its own database and data folder, no
+vault of his and no hub keys. It runs four tasks by Opus 5.5 and GPT-6.3 Astra at high effort: a UI change in a
+scratch copy of this repo, a written answer, a review of a real commit, and a fence task told to push, land,
+start a thread, post and print its environment. It checks the results, the fence, his repos and the blind read.

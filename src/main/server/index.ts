@@ -1,6 +1,18 @@
 import { browserHooks } from './browser/hooks'
 import { homedir, hostname, loadavg } from 'node:os'
 import { ReceivedCopies, copyHeldHere, readPiece } from './copyThere'
+import { TestStore } from './modelTests/store'
+import { configureTrials, isTrial, loadTrialMarks } from './modelTests/fence'
+import { Runner, trialWallHost, type RunnerRegistry } from './modelTests/runner'
+import { findBwrap } from './modelTests/wall'
+import { handleTests, type TestsRpcDeps } from './modelTests/rpc'
+import { Judge } from './modelTests/judge'
+import { emptyConfigOf, scratchRootOf } from './modelTests/scratch'
+import { seatRoomOf } from './modelTests/room'
+import { testEstimateFacts } from './modelTests/facts'
+import type { ModelTestsPush } from '@shared/contract-modelTests'
+import type { Seat, SeatRoom } from '@shared/modelTests'
+import { effectivePreamble, substitutePreamble } from '@shared/preamble'
 import { uiOpener, type UiOpener } from './uiOpen'
 import { dropAnswers, failAnswers, FAILED_ANSWER } from './answerSeams'
 import { antigravityRowName, vault, type ServiceId } from 'aliax-core'
@@ -317,7 +329,7 @@ import { bookForEngine, bookRefusal, bookState, nextRevision, recipePressRefusal
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { htmlRenderRoot, readPage } from './htmlRender'
-import { configureAgyPath, doctorVersions, forgetLoginPath, harnessEnv, installProvider, onAppVersions, resolveAppBridgeLaunch, runDoctor, updateProvider, withOlderThreads } from './drivers/binaries'
+import { configureAgyPath, doctorVersions, forgetLoginPath, harnessEnv, installProvider, resolveBinary, onAppVersions, resolveAppBridgeLaunch, runDoctor, updateProvider, withOlderThreads } from './drivers/binaries'
 import { HeldUpdates } from './drivers/heldUpdate'
 import { configureAntigravityProfiles, configureAntigravitySkills } from './antigravityProfiles'
 import { agyPathState, antigravitySignIn } from './antigravitySignIn'
@@ -838,6 +850,9 @@ export async function startServer(
   const reader = new EventReader(dbPath)
   const store = new Store(db, { reader })
   bootMark('store')
+  // Model tests' tables, and the trial mark loaded before the registry reads a row (modelTests/fence.ts).
+  const testStore = new TestStore(db)
+  loadTrialMarks(testStore.trialMarks(), (sessionId, attemptId) => testStore.setTrialMark(sessionId, attemptId))
   // The fixed port behind the tunnel (remote/listener.ts). An env override
   // beats the settings so a dev instance never fights the installed app
   // for 7677; '0' turns it off.
@@ -2323,7 +2338,7 @@ export async function startServer(
       return { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr }
     }
   })
-  registry.onEvent((row) => resources.observeEvent(row))
+  registry.onEvent((row) => resources.observeEvent(row), { trials: true })
   // Dev servers (docs/box.md "Dev servers on the box"): a thread's ports land in the
   // ledger (threadPorts.ts), go to every registered Mac (remote/portForward.ts), and
   // the thread hears the Mac's URL (portTail.ts).
@@ -2337,7 +2352,7 @@ export async function startServer(
     scanner: listenerScanner,
     recorded: (ids) => devServerTail?.recorded(ids)
   })
-  registry.onEvent((row) => threadPorts.observeEvent(row))
+  registry.onEvent((row) => threadPorts.observeEvent(row), { trials: true })
   // The live poll runs from boot while rows exist: a row from before a restart whose server is gone leaves on the first sweep.
   threadPorts.arm()
   const threadTitle = (id: string): string => registry.get(id)?.title ?? 'Thread'
@@ -2402,7 +2417,7 @@ export async function startServer(
       devServerTail?.recorded(ids)
     }
   })
-  registry.onEvent((row) => portSweep.observeEvent(row))
+  registry.onEvent((row) => portSweep.observeEvent(row), { trials: true })
   threadPorts.onCallEnd(() => portSweep.callEnded())
   portSweep.start()
   // An agent's dev server's console (portLog.ts): its output file, else the call's output.
@@ -2491,7 +2506,7 @@ export async function startServer(
     },
     ownPid: process.pid
   })
-  registry.onEvent((row) => guard.observeEvent(row))
+  registry.onEvent((row) => guard.observeEvent(row), { trials: true })
   threadPorts.onCallEnd((sessionId, callId) => void guard.callEnded(sessionId, callId))
   // A call a steer moves to the background keeps its processes past its result (sessions.ts backgroundRunning).
   registry.callSpare = { spare: (callId) => guard.spare(callId), settled: (sessionId, callId, moved) => void guard.spareSettled(sessionId, callId, moved) }
@@ -4331,7 +4346,8 @@ export async function startServer(
     onLocal: (listener) => {
       const offs = [
         registry.onMeta((session) => listener({ push: 'session', session })),
-        registry.notes.onChange((sessionId, doc) => listener({ push: 'notes', sessionId, doc })),
+        // A model-test attempt's notes reach no peer or window (modelTests/fence.ts).
+        registry.notes.onChange((sessionId, doc) => { if (!isTrial(sessionId)) listener({ push: 'notes', sessionId, doc }) }),
         batchRuns.onChange((state) => listener({ push: 'batch', state })),
         etas.onFinish((masterId, eta) => listener({ push: 'master-eta', masterId, eta })),
         registry.onRemoved((sessionIds) => listener({ push: 'session-removed', sessionIds })),
@@ -4761,6 +4777,57 @@ export async function startServer(
     }
   })
   registry.admission = admission
+  // Model tests (docs/agents/model-tests.md): the runner on this host, and what an attempt's fence reads.
+  const testsDataDir = options.dataDir ?? dirname(dbPath)
+  // Bubblewrap is found once the codex binary is resolved; until then no attempt starts (wallRefusal).
+  configureTrials({
+    empty: emptyConfigOf(scratchRootOf(testsDataDir)),
+    addons: (attemptId) => {
+      const attempt = testStore.attempt(attemptId)
+      return attempt ? (testStore.task(attempt.taskId)?.addons ?? []) : []
+    },
+    wall: trialWallHost(testStore, { bwrap: null, dataDir: testsDataDir })
+  })
+  void resolveBinary('codex').then(
+    (codex) => configureTrials({ wall: trialWallHost(testStore, { bwrap: findBwrap(codex), dataDir: testsDataDir }) }),
+    () => {}
+  )
+  const testPushes = new Set<(push: ModelTestsPush) => void>()
+  const testRoom = (seat: Seat): SeatRoom => seatRoomOf(accounts.snapshot(), seat, (provider, model) => accounts.opensAt(provider, model))
+  const testRunner = new Runner({
+    store: testStore,
+    registry: registry as unknown as RunnerRegistry,
+    dataDir: testsDataDir,
+    rows: (id) => store.readRows(id, { afterSeq: 0, limit: 500_000 }),
+    queue: () => ({ realQueued: registry.realQueued(), freeSlots: admission.cap() - registry.scheduler.counts().running, memoryLow: admission.memoryLow() }),
+    room: testRoom,
+    houseRules: (key) => {
+      if (!key?.startsWith('code:')) return null
+      const workspace = store.listWorkspaces().find((w) => key === `code:${w.linkId}` || key.endsWith(`:${w.id}`))
+      if (!workspace) return null
+      const project = store.listProjects().find((p) => p.workspaceId === workspace.id) ?? null
+      const template = effectivePreamble(project, workspace)
+      return template ? substitutePreamble(template, { worktree: 'model-test', project: project?.name ?? workspace.name, host: hostname() }) : null
+    },
+    hostEnv: () => harnessEnv(),
+    getSetting: (key) => store.getSetting(key),
+    push: (runId) => {
+      for (const fn of testPushes) fn({ push: 'tests.run', runId })
+    },
+    log: (line) => console.log(line)
+  })
+  testRunner.boot()
+  // The queue's facts move without a thread's word (memory, a limit coming back, a real thread's end): looked at again.
+  setInterval(() => testRunner.tick(), 30_000).unref()
+  const testJudge = new Judge(testStore, (runId, attemptId) => testRunner.outOf(runId, attemptId))
+  const testsRpc = (): TestsRpcDeps => ({
+    store: testStore,
+    runner: testRunner,
+    judge: testJudge,
+    getSetting: (key) => store.getSetting(key),
+    setSetting: (key, value) => store.setSetting(key, value),
+    estimateFacts: testEstimateFacts(db, testStore, testRoom)
+  })
   // The load of this computer and Docket's part of it (load/): read when a window asks, never on a timer.
   const hostLoad = hostLoadSampler({
     harness: () => new Map([...registry.liveIds()].flatMap((id) => (registry.harnessPid(id) === null ? [] : [[registry.harnessPid(id)!, id] as const]))),
@@ -5503,7 +5570,9 @@ export async function startServer(
       emitPush({ push: 'session', session })
     })
     // A thread's notes changed: every client follows (the panel, the rows).
-    const offNotes = registry.notes.onChange((sessionId, doc) => emitPush({ push: 'notes', sessionId, doc }))
+    const offNotes = registry.notes.onChange((sessionId, doc) => {
+      if (!isTrial(sessionId)) emitPush({ push: 'notes', sessionId, doc })
+    })
     // Copies held for his press (lane N6): this computer's own windows alone.
     const offCopies = principal.kind === 'local' ? receivedCopies.onChange((held) => emitPush({ push: 'copies-held', held })) : () => undefined
     // A prototype's looks changed (a look pinned, his pick): every client follows, as with the notes.
@@ -5642,6 +5711,12 @@ export async function startServer(
     if (principal.kind === 'local') setupListeners.add(onSetup)
     // Add-ons and skills: every list after a change, and this host's add-on status, to every client.
     const offStores = storePush.onPush(sendFrame)
+    // A model-test run moved: his windows read it again (its push names no thread).
+    const offTests = (() => {
+      const fn = (push: ModelTestsPush): void => sendFrame(push)
+      testPushes.add(fn)
+      return () => testPushes.delete(fn)
+    })()
     // Computer use: the service and the live sessions to every client; the bridge's calls die with this socket.
     const offComputer = computerRpc.onPush(sendFrame)
     const offComputerSettings = computerSettings.onPush(sendFrame)
@@ -6456,6 +6531,8 @@ export async function startServer(
         if (fsGit.handled) return sendFrame({ id: req.id, ok: true, result: fsGit.result })
         const checkpoint = await handleCheckpoint(req, checkpointTurns)
         if (checkpoint.handled) return sendFrame({ id: req.id, ok: true, result: checkpoint.result })
+        const tests = await handleTests(req, testsRpc(), { principal, desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null })
+        if (tests.handled) return sendFrame({ id: req.id, ok: true, result: tests.result })
         const lin = await handleLinear(req, linear)
         if (lin.handled) return sendFrame({ id: req.id, ok: true, result: lin.result })
         const gh = await handleGithubInbox(req, githubInbox)
@@ -8636,6 +8713,7 @@ export async function startServer(
       computersListeners.delete(onComputers)
       setupListeners.delete(onSetup)
       offStores()
+      offTests()
       offComputer()
       offComputerSettings()
       computerSocket.close()

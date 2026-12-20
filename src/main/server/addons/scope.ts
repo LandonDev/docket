@@ -1,5 +1,6 @@
 import { projectThread } from '@shared/work/ids'
 import { visibleRows } from '@shared/addons'
+import { TRIAL_SCOPE, trialAddons, trialScopeOf } from '../modelTests/fence'
 import type { AddonRow, AddonStatus, AddonTool } from '@shared/contract-addons'
 import type { ProjectMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
@@ -77,6 +78,9 @@ const workScopeKey = (session: SessionMeta, sessions?: ScopeSessions): string | 
 
 /** The workspace a thread's add-ons come from: its root's project's, else the root's own. A Work thread, and any thread under one, answers its Work scope instead; a marked code thread its linked scope. */
 export function workspaceIdOf(sessions: ScopeSessions, session: SessionMeta): string | null {
+  // A model-test attempt and its helpers read its task's named add-ons alone (modelTests/fence.ts).
+  const trial = trialScopeOf(session.id)
+  if (trial) return trial
   const own = workScopeKey(session, sessions)
   if (own) return own
   let root = session
@@ -94,6 +98,10 @@ export function workspaceIdOf(sessions: ScopeSessions, session: SessionMeta): st
 /** The visible rows, disabled ones included (a disabled workspace row still shadows its global namesake). In a Work scope a global row shows only when it is marked for Work; in the closed scope nothing shows. */
 export const visibleAddons = (store: ScopeStore, workspaceId: string | null): AddonRow[] => {
   if (workspaceId === WORK_UNSCOPED) return []
+  if (workspaceId?.startsWith(TRIAL_SCOPE)) {
+    const named = trialAddons(workspaceId)
+    return store.list().filter((row) => named.includes(row.id))
+  }
   const marks = work
   // Ignore a folded copy's old rows before they can shadow a global Work add-on.
   const linked = workspaceId?.startsWith(LINKED_SCOPE)

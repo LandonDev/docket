@@ -4,6 +4,7 @@ import { HeldRefSchema } from './work/acts'
 import { NoticeWorkSchema } from './work/tell'
 import type { ClientRequest } from './contract'
 import { WORK_NOT_CARRIED, WORK_RELAY } from './contract-work'
+import { MODEL_TESTS_RELAY } from './contract-modelTests'
 import type { HostKind, ManagedBy } from './computerKind'
 import type { BuildFacts } from './deployDrift'
 import { HostFactsSchema } from './hostFacts'
@@ -359,7 +360,9 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'memory.status': 'link',
   'memory.sync': 'link',
   // Work (contract-work.ts): the switch and every pillar method a key can hold, unless its pillar's relay row keeps it here; a workspace may live on the Mac
-  ...WORK_RELAY
+  ...WORK_RELAY,
+  // Model tests (contract-modelTests.ts): kept on the settings home, every call answered there
+  ...MODEL_TESTS_RELAY
 }
 
 /**

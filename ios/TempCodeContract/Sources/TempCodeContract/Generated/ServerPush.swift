@@ -125,6 +125,14 @@ public struct LooksPush: Codable, Hashable, Sendable {
     }
 }
 
+public struct TestsRunPush: Codable, Hashable, Sendable {
+    public let runId: String
+
+    public init(runId: String) {
+        self.runId = runId
+    }
+}
+
 public struct SessionRemovedPush: Codable, Hashable, Sendable {
     public let sessionIds: [String]
 
@@ -879,6 +887,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
     case queue(QueuePush)
     case notes(NotesPush)
     case looks(LooksPush)
+    case testsRun(TestsRunPush)
     case sessionRemoved(SessionRemovedPush)
     case sessionMoved(SessionMovedPush)
     case batch(BatchPush)
@@ -947,6 +956,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case "queue": self = .queue(try QueuePush(from: decoder))
         case "notes": self = .notes(try NotesPush(from: decoder))
         case "looks": self = .looks(try LooksPush(from: decoder))
+        case "tests.run": self = .testsRun(try TestsRunPush(from: decoder))
         case "session-removed": self = .sessionRemoved(try SessionRemovedPush(from: decoder))
         case "session-moved": self = .sessionMoved(try SessionMovedPush(from: decoder))
         case "batch": self = .batch(try BatchPush(from: decoder))
@@ -1011,6 +1021,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case .queue(let value): try Self.encode(tag: "queue", value, to: encoder)
         case .notes(let value): try Self.encode(tag: "notes", value, to: encoder)
         case .looks(let value): try Self.encode(tag: "looks", value, to: encoder)
+        case .testsRun(let value): try Self.encode(tag: "tests.run", value, to: encoder)
         case .sessionRemoved(let value): try Self.encode(tag: "session-removed", value, to: encoder)
         case .sessionMoved(let value): try Self.encode(tag: "session-moved", value, to: encoder)
         case .batch(let value): try Self.encode(tag: "batch", value, to: encoder)
