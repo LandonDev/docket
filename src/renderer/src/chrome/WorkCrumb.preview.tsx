@@ -1,6 +1,6 @@
 // A preview page for `bun run ui:preview src/renderer/src/chrome/WorkCrumb.preview.tsx#WorkHeadPreview`: a Work
 // thread's title bar (docs/DESIGN.md "A thread's head") three ways: a chat in a project, a research thread loose in
-// its job, and a Work Chat. Rendered by nothing in the app.
+// its job, a Work Chat, and a thread in a project of a workspace with one kind of thread. Rendered by nothing in the app.
 import { workspaceStore } from "../lib/tcserver/workspaces";
 import type { ProjectMeta, ThreadType, WorkspaceMeta } from "../lib/tcserver/types";
 import { answerAs, JOB, Unsettled } from "../work/kit.preview";
@@ -26,12 +26,12 @@ const chip = (id: string, title: string, threadType: ThreadType): StripChip => (
 
 const fn = (): void => undefined;
 
-function Bar({ heading, thread }: { heading: StripChip; thread: { projectId?: string | null; workspaceId?: string | null } }) {
+function Bar({ heading, thread, project }: { heading: StripChip; thread: { projectId?: string | null; workspaceId?: string | null }; project?: string }) {
   return (
     <div className="bg-sidebar">
       <ThreadHeaderStrip
         model={{ activeId: heading.id, live: [], dormant: [], list: [], heading }}
-        crumb={<WorkCrumb thread={{ ...thread, environmentId: "local" }} type={heading.thread.threadType} />}
+        crumb={<WorkCrumb thread={{ ...thread, environmentId: "local" }} type={heading.thread.threadType} project={project} />}
         stripRef={fn}
         activeRef={fn}
         onSelect={fn}
@@ -70,6 +70,8 @@ export function WorkHeadPreview() {
       <Bar heading={chip("a", "Ask ITaP for two more switches", "chat")} thread={{ projectId: MIRROR.id }} />
       <Bar heading={chip("b", "Venues that seat 200 near campus", "research")} thread={{ workspaceId: JOB.id }} />
       <Bar heading={chip("c", "A gift for Sam", "chat")} thread={{}} />
+      {/* A workspace with one kind of thread: the head names the project the thread lives in. */}
+      <Bar heading={chip("d", "Sort the seed list by season", "chat")} thread={{ workspaceId: JOB.id }} project="Raised beds" />
       <Unsettled />
     </div>
   );
