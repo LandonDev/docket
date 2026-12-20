@@ -123,18 +123,23 @@ Faults the proofs found, all fixed:
 
 From a real window on the Mac mini (an isolated One Docket instance of this branch, a seeded thread with no account,
 the sample shop page of `.handoff-pictures/proof/shop.ts`), taken with `screencapture -l`, so the native view is in
-them. In `.handoff-pictures/`:
-- `beside.dark.1440.png`, `beside.light.1440.png`: the page beside the thread.
+them. In `.handoff-pictures/`, after the UI council's fixes (one build):
+- `beside.dark.1440.png`, `beside.light.1440.png`: the page beside the thread; Back lit in dark (the page has
+  history), dim in light (it has none).
+- `address.dark.1440.png`, `address.light.1440.png`: the address field open, holding the page's address all selected,
+  over "This thread's servers", the page frozen under it.
+- `refused.dark.1440.png`, `refused.light.1440.png`: `example.com` and Return: "Only this thread's servers open here".
+- `float.dark.1440.png`, `float.light.1440.png`: folded; the transcript keeps clear of the float.
+- `pointer.dark.1440.png`, `pointer.light.1440.png`: the agent's pointer and its words, "Pressed Apply".
+
+From the build before the council (the bar then said `127.0.0.1`, now `localhost`; nothing else here changed):
 - `drives.dark.1440.png`: he drives; the ring on the pane, Hand back in the bar.
 - `pages.dark.1440.png`: the page menu over the frozen page (two pages).
-- `servers.dark.1440.png`: the thread's servers under the address, over the frozen page.
 - `loading.dark.1440.png`: a slow load; Stop in place of Reload, the load line.
 - `failed.dark.1440.png`: the server stopped; "Can't reach", Try again.
-- `float.dark.1440.png`, `float.light.1440.png`: folded beside the thread, the still with Take over.
 - `narrow.dark.800.png`, `narrow.light.800.png`: the narrow row (the window stops at 800 wide); the Thread button.
 
-No picture of a crashed page: it was taken before the fix below and showed the wrong words, and the rule allows one
-proof build. The fix is proven by its DOM and engine tests.
+No picture of a crashed page; its DOM and engine tests prove the words.
 
 ## Checks
 
@@ -317,3 +322,29 @@ What the MacBook showed before the stop:
   `localStorage["docket.oneDocket.enabled.v2"]="true"` set before a reload with `docket.layout.launch` removed.
 - Threads with no account: seed the profile with `scripts/.out/seed-wire.mjs --user-data <dir> --reset` run under
   Electron-as-node (bun has no `node:sqlite`). It makes thread `wire-busy` in project `p1`.
+
+## Fixes after the UI council (8 of 10)
+
+MUST:
+1. The address field is the kit's field combobox (`ComboboxField`, `ComboboxFieldInput`, `ComboboxFieldItem`), in
+   AddressField.tsx on a chunk of its own (`browserAddress`), warmed when the bar mounts; a plain field of the same
+   box stands in until it lands. ↑↓ move `aria-activedescendant`, so a reader follows the highlighted server.
+2. The address button has no `aria-label`: its name is the host and path it shows.
+3. Return on an address on none of the thread's servers shows one muted row: "Only this thread's servers open here".
+4. Pictures of the agent's pointer and its words, dark and light (`pointer.*`).
+
+SHOULD:
+- `addressParts` names a loopback host `localhost` everywhere (bar, list, toast, "Can't reach").
+- A press on the address opens the field holding the host and path, all selected; the servers list shows while the
+  text is empty or still the page's address.
+- **Contract change:** `BrowserPage` gains `canGoBack?: boolean` (src/shared/browserPane.ts), set by the desktop
+  engine's `face()` from the page's history; Back is lit only with it. B3's box engine and B4 should fill it too (an
+  absent field reads as false, so Back stays dim until they do). No `canGoForward`: the bar has no Forward.
+- The float's room: in a row 960px wide or more the thread box takes 320px on its right while the page floats
+  (`FLOAT_ROOM`, a container query); narrower, the float lies over the thread as before.
+- A float with no still yet is a `Bone` (Skullet), not an empty box.
+- The pointer's words fade out over 120ms before its view goes (`hide()` in the pointer page, `POINTER_FADE_MS`).
+- Escape gives the keyboard back to the address button.
+
+Checks: typecheck and guards: left to landing. Touched tests only: the pane's DOM tests 18 pass, the engine's 12.
+
