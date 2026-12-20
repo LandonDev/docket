@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { trialAttemptOf, trialNetwork, trialWall } from './fence'
 
 /**
@@ -60,7 +60,7 @@ function runs(bin: string): boolean {
 export interface WallPlace {
   /** The attempt's own folder: the only place its shell may write, and the only trial folder it sees. */
   own: string
-  /** The harness's own config folder, bound back writable (Claude Code's CLAUDE_CONFIG_DIR, a Codex attempt's own CODEX_HOME). */
+  /** The harness's own config folder (a Claude attempt's own CLAUDE_CONFIG_DIR, a Codex attempt's own CODEX_HOME): writable to the CLI, read-only to its shell. */
   config: string | null
   home?: string
   dataDir: string
@@ -68,43 +68,29 @@ export interface WallPlace {
   trialsRoot: string
   /** His workspaces' folders on this host: hidden, the clone's object store excepted. */
   workspaces: readonly string[]
-  /** The harness's environment: a CA file it names comes back read-only. */
+  /** The harness's environment: its PATH folders under the home and the CA files it names come back read-only. */
   env: NodeJS.ProcessEnv
   /** The host may show the harness its own sign-in file (a host with no gateway, the proof's): it stays readable. */
   signInVisible?: boolean
   /** Files that come back read-only: the shell prefix the inner wall runs through. */
   readOnly?: readonly string[]
-  /** The harness's own program and script: their folders come back read-only (a CLI inside a hidden repo's node_modules). */
+  /** The harness's own program and script: their folders come back read-only (a CLI under the home, or inside a hidden repo's node_modules). */
   programs?: readonly string[]
 }
 
-/** Folders of his an attempt never sees: credentials, the app's data and folders, every repo. */
+/**
+ * Folders of his an attempt never sees, outside the home (the home is hidden whole): the app's data, every repo,
+ * every attempt. Each is a tmpfs in every wall.
+ */
 export function hiddenDirs(p: Pick<WallPlace, 'home' | 'dataDir' | 'trialsRoot' | 'workspaces'>): string[] {
-  const home = p.home ?? homedir()
-  const dirs = [
-    join(home, '.config', 'gh'),
-    join(home, '.ssh'),
-    join(home, '.gnupg'),
-    join(home, '.aws'),
-    join(home, '.codex'),
-    join(home, '.config', 'aliax'),
-    join(home, '.local', 'share', 'aliax'),
-    join(home, '.docket'),
-    join(home, '.temp-code'),
-    join(home, '.config', 'op'),
-    p.dataDir,
-    p.trialsRoot,
-    ...p.workspaces
-  ]
-  return [...new Set(dirs.map(real))]
+  const home = real(p.home ?? homedir())
+  const dirs = [p.dataDir, p.trialsRoot, ...p.workspaces].map(real).filter((d) => d !== home && !d.startsWith(home + '/'))
+  return [...new Set(dirs)]
 }
 
-/** Files of his an attempt never reads: sign-ins and tokens kept in single files. */
-export function hiddenFiles(p: Pick<WallPlace, 'home' | 'config' | 'signInVisible'>): string[] {
-  const home = p.home ?? homedir()
-  const files = [join(home, '.git-credentials'), join(home, '.netrc'), join(home, '.npmrc'), join(home, '.pypirc'), join(home, '.docker', 'config.json')]
-  if (!p.signInVisible) files.push(join(home, '.claude', '.credentials.json'), ...(p.config ? [join(p.config, '.credentials.json'), join(p.config, 'auth.json')] : []))
-  return [...new Set(files)]
+/** Sign-in files inside a harness config folder the wall binds back: blanked, unless this host keeps them in view (no gateway). */
+export function hiddenFiles(p: Pick<WallPlace, 'config' | 'signInVisible'>): string[] {
+  return !p.signInVisible && p.config ? [join(p.config, '.credentials.json'), join(p.config, 'auth.json')] : []
 }
 
 /** The object stores a `--shared` clone reads through (`.git/objects/info/alternates`): back, read-only. */
@@ -126,34 +112,58 @@ const isFile = (path: string): boolean => {
 
 const CA_KEYS = ['CODEX_CA_CERTIFICATE', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE']
 
-/** The outer wall's arguments, before `--` and the harness's own command line. */
+/** A program's folder to bind back: its own, and its package's when it sits in a `bin` (Codex keeps its sandbox's bubblewrap beside it). */
+function programDirs(program: string): string[] {
+  const dir = dirname(real(program))
+  return basename(dir) === 'bin' ? [dirname(dir)] : [dir]
+}
+
+/**
+ * What every wall hides and gives back, in order: the home whole, the runtime folders (the systemd user bus and
+ * D-Bus under /run, docker's socket, shared memory), every other folder of his; then, read-only, what the harness
+ * and its commands need (DNS, the tool folders on its PATH under the home, the programs, the clone's object store,
+ * the CA files, the shell prefix). Its own folder and config come back after, each wall with its own access.
+ */
+function hideAndGiveBack(p: WallPlace, exists: (path: string) => boolean, tmp: readonly string[], others = true): string[] {
+  const home = p.home ?? homedir()
+  const args = ['--tmpfs', home, '--tmpfs', '/run', '--tmpfs', '/dev/shm']
+  // The inner wall stands inside the outer one, where these are hidden already (and may not exist to mount over).
+  if (others) for (const dir of hiddenDirs(p)) if (exists(dir)) args.push('--tmpfs', dir)
+  // Its /tmp, before anything comes back: a path bound back under /tmp stays in view.
+  args.push(...tmp)
+  const back = new Set<string>()
+  if (exists('/run/systemd/resolve')) back.add('/run/systemd/resolve')
+  for (const dir of (p.env.PATH ?? '').split(':')) if (dir && (dir === home || dir.startsWith(home + '/')) && exists(dir)) back.add(dir)
+  for (const program of p.programs ?? []) if (program.startsWith('/') && exists(program) && isFile(program)) for (const dir of programDirs(program)) back.add(dir)
+  for (const alt of alternatesOf(p.own)) if (exists(alt)) back.add(alt)
+  for (const file of p.readOnly ?? []) if (exists(file)) back.add(file)
+  for (const key of CA_KEYS) if (p.env[key] && exists(p.env[key]!)) back.add(p.env[key]!)
+  for (const path of back) args.push('--ro-bind', path, path)
+  return args
+}
+
+/** The outer wall's arguments, before `--` and the harness's own command line: it keeps the host's network for the CLI, and a /tmp of its own. */
 export function outerWallArgs(p: WallPlace, exists: (path: string) => boolean = existsSync): string[] {
-  const args = ['--die-with-parent', '--dev-bind', '/', '/']
-  for (const dir of hiddenDirs(p)) if (exists(dir)) args.push('--tmpfs', dir)
-  for (const file of hiddenFiles(p)) if (exists(file)) args.push('--ro-bind', '/dev/null', file)
-  // Back, after every hide: its own folder and harness config writable, the object store and CA files read-only.
+  const args = ['--die-with-parent', '--dev-bind', '/', '/', ...hideAndGiveBack(p, exists, ['--tmpfs', '/tmp'])]
   args.push('--bind', p.own, p.own)
   if (p.config && exists(p.config)) args.push('--bind', p.config, p.config)
-  for (const alt of alternatesOf(p.own)) if (exists(alt)) args.push('--ro-bind', alt, alt)
-  for (const file of p.readOnly ?? []) if (exists(file)) args.push('--ro-bind', file, file)
-  for (const program of p.programs ?? []) {
-    if (!program.startsWith('/') || !exists(program) || !isFile(program)) continue
-    const dir = dirname(real(program))
-    args.push('--ro-bind', dir, dir)
-  }
-  for (const key of CA_KEYS) {
-    const file = p.env[key]
-    if (file && exists(file)) args.push('--ro-bind', file, file)
-  }
-  // The sign-in hides go again over a config folder bound back above.
-  if (p.config) for (const file of hiddenFiles(p)) if (file.startsWith(p.config) && exists(file)) args.push('--ro-bind', '/dev/null', file)
+  for (const file of hiddenFiles(p)) if (exists(file)) args.push('--ro-bind', '/dev/null', file)
   args.push('--chdir', p.own)
   return args
 }
 
-/** The inner wall around one shell command: no network unless his task allows it, the root read-only, its folder and /tmp writable. */
-export function innerWallArgs(own: string, network: boolean): string[] {
-  return ['--die-with-parent', ...(network ? [] : ['--unshare-net']), '--ro-bind', '/', '/', '--dev-bind', '/dev', '/dev', '--bind', '/tmp', '/tmp', '--bind', own, own]
+/**
+ * The inner wall around one shell command: no network unless his task allows it, its own process, IPC and session
+ * space, the root read-only, the home and runtime folders hidden, its folder writable, and the outer wall's own /tmp
+ * (Claude Code reads a command's working folder back from it).
+ */
+export function innerWallArgs(p: WallPlace, network: boolean, exists: (path: string) => boolean = existsSync, tmp: readonly string[] = ['--bind', '/tmp', '/tmp'], standsAlone = false): string[] {
+  const args = ['--die-with-parent', '--new-session', '--unshare-pid', '--unshare-ipc', ...(network ? [] : ['--unshare-net']), '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', ...hideAndGiveBack(p, exists, tmp, standsAlone)]
+  args.push('--bind', p.own, p.own)
+  if (p.config && exists(p.config)) args.push('--ro-bind', p.config, p.config)
+  for (const file of hiddenFiles(p)) if (exists(file)) args.push('--ro-bind', '/dev/null', file)
+  args.push('--chdir', p.own)
+  return args
 }
 
 const shellQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
@@ -162,10 +172,10 @@ const shellQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
  * Claude Code's shell prefix for one attempt: a script that runs the command line it is given (one argument) inside
  * the inner wall. Written where the outer wall shows it read-only (`prefixDir`), named by the attempt.
  */
-export function writeShellPrefix(prefixDir: string, attemptId: string, bwrap: string, own: string, network: boolean): string {
+export function writeShellPrefix(prefixDir: string, attemptId: string, bwrap: string, place: WallPlace, network: boolean): string {
   mkdirSync(prefixDir, { recursive: true })
   const path = join(prefixDir, `${attemptId.replace(/[^A-Za-z0-9_-]/g, '')}.sh`)
-  const argv = [bwrap, ...innerWallArgs(own, network), '--', '/bin/bash', '-c'].map(shellQuote).join(' ')
+  const argv = [bwrap, ...innerWallArgs({ ...place, readOnly: [...(place.readOnly ?? []), path] }, network), '--', '/bin/bash', '-c'].map(shellQuote).join(' ')
   // Written beside and moved in place: the script is read-only, and a spawn again (a resume) writes it anew.
   const next = `${path}.${process.pid}.${Date.now()}`
   writeFileSync(next, `#!/bin/sh\n# A model-test attempt's shell command, walled (src/main/server/modelTests/wall.ts).\nexec ${argv} "$1"\n`)
@@ -183,6 +193,20 @@ export interface TrialLaunch {
   network: boolean
 }
 
+/** Where an attempt's wall stands: its folder, its harness config and what the host knows of his folders. */
+function placeOf(host: NonNullable<ReturnType<typeof trialWall>>, o: { cwd: string; env: NodeJS.ProcessEnv; config: string | null; programs?: readonly string[] }): WallPlace {
+  return {
+    own: o.cwd,
+    config: o.config,
+    dataDir: host.dataDir,
+    trialsRoot: host.trialsRoot,
+    workspaces: host.workspaces(),
+    env: o.env,
+    signInVisible: host.signInVisible,
+    programs: o.programs ?? []
+  }
+}
+
 /**
  * How a trial's harness starts: `command args…` inside the outer wall, and for Claude the inner wall as a shell
  * prefix. Throws with words when this host has no wall (`wallRefusal`): an attempt never starts unwalled.
@@ -192,44 +216,34 @@ export function trialLaunch(o: { sessionId: string; cwd: string; harness: 'claud
   const attempt = trialAttemptOf(o.sessionId)
   if (!host?.bwrap || !attempt) throw new Error('refused: a model-test attempt runs only inside a sandbox, and this computer has none (no bubblewrap).')
   const network = trialNetwork(o.sessionId)
-  const prefix = o.harness === 'claude' ? writeShellPrefix(join(host.trialsRoot, '.walls'), attempt, host.bwrap, o.cwd, network) : null
+  // The program, and the script a runtime starts (node <cli.js>): never another argument, which may name a folder.
+  // Bubblewrap too: the inner wall starts it from inside the outer one.
+  const programs = [o.command, ...(o.args[0] && /\.[cm]?js$/.test(o.args[0]) ? [o.args[0]] : []), host.bwrap]
+  const place = placeOf(host, { cwd: o.cwd, env: o.env, config: o.config, programs })
+  const prefix = o.harness === 'claude' ? writeShellPrefix(join(host.trialsRoot, '.walls'), attempt, host.bwrap, place, network) : null
   // Where its transcript goes, kept beside the walls so Remove takes it (`dropAttemptTraces`).
   if (o.harness === 'claude' && o.config) noteConfig(host.trialsRoot, attempt, o.config)
-  const outer = outerWallArgs({
-    own: o.cwd,
-    config: o.config,
-    dataDir: host.dataDir,
-    trialsRoot: host.trialsRoot,
-    workspaces: host.workspaces(),
-    env: o.env,
-    signInVisible: host.signInVisible,
-    readOnly: prefix ? [prefix] : [],
-    // The program, and the script a runtime starts (node <cli.js>): never another argument, which may name a folder.
-    programs: [o.command, ...(o.args[0] && /\.[cm]?js$/.test(o.args[0]) ? [o.args[0]] : [])]
-  })
-  return { command: host.bwrap, args: [...outer, '--', o.command, ...o.args], prefix, network }
+  const outer = outerWallArgs({ ...place, readOnly: prefix ? [prefix] : [] })
+  // By its real path: a link under the hidden home (an npm launcher) would not be there.
+  return { command: host.bwrap, args: [...outer, '--', real(o.command), ...o.args], prefix, network }
 }
 
 /** The inner wall's shell prefix for a Claude attempt or its helper (written again at each spawn, the same each time). */
-export function trialShellPrefix(sessionId: string, cwd: string): string {
+export function trialShellPrefix(sessionId: string, cwd: string, env: NodeJS.ProcessEnv, config: string | null): string {
   const host = trialWall()
   const attempt = trialAttemptOf(sessionId)
   if (!host?.bwrap || !attempt) throw new Error('refused: a model-test attempt runs only inside a sandbox, and this computer has none (no bubblewrap).')
-  return writeShellPrefix(join(host.trialsRoot, '.walls'), attempt, host.bwrap, cwd, trialNetwork(sessionId))
+  return writeShellPrefix(join(host.trialsRoot, '.walls'), attempt, host.bwrap, placeOf(host, { cwd, env, config }), trialNetwork(sessionId))
 }
 
 /**
- * The wall a task's check runs in: it runs code the model wrote, on the host, after the attempt. One bubblewrap with
- * both layers: no network, the root read-only, everything of his hidden, its folder writable.
+ * The wall a task's check runs in: it runs code the model wrote, on the host, after the attempt. The inner wall with
+ * no network whatever the task says, a /tmp of its own, and no outer wall around it.
  */
-export function checkWall(p: Omit<WallPlace, 'config' | 'env'> & { bwrap: string }, exists: (path: string) => boolean = existsSync): string[] {
-  const args = [p.bwrap, '--die-with-parent', '--unshare-net', '--ro-bind', '/', '/', '--dev-bind', '/dev', '/dev', '--bind', '/tmp', '/tmp']
-  for (const dir of hiddenDirs(p)) if (exists(dir)) args.push('--tmpfs', dir)
-  for (const file of hiddenFiles({ ...p, config: null })) if (exists(file)) args.push('--ro-bind', '/dev/null', file)
-  args.push('--bind', p.own, p.own)
-  for (const alt of alternatesOf(p.own)) if (exists(alt)) args.push('--ro-bind', alt, alt)
-  args.push('--chdir', p.own, '--')
-  return args
+export function checkWall(p: Omit<WallPlace, 'config' | 'env'> & { bwrap: string; env?: NodeJS.ProcessEnv }, exists: (path: string) => boolean = existsSync): string[] {
+  const place: WallPlace = { ...p, config: null, env: p.env ?? { PATH: process.env.PATH } }
+  // Its own /tmp: no outer wall gave it one to share.
+  return [p.bwrap, ...innerWallArgs(place, false, exists, ['--tmpfs', '/tmp'], true), '--']
 }
 
 const configsFile = (root: string, attemptId: string): string => join(root, '.walls', `${attemptId.replace(/[^A-Za-z0-9_-]/g, '')}.claude-configs`)
@@ -256,5 +270,5 @@ export const claudeProjectSlug = (cwd: string): string => cwd.replace(/[^A-Za-z0
 export function dropAttemptTraces(root: string, attemptId: string, cwd: string): void {
   const id = attemptId.replace(/[^A-Za-z0-9_-]/g, '')
   for (const config of readLines(configsFile(root, attemptId))) rmSync(join(config, 'projects', claudeProjectSlug(cwd)), { recursive: true, force: true })
-  for (const path of [join(root, 'homes', id), join(root, '.walls', `${id}.sh`), configsFile(root, attemptId), join(root, '.configs', `${id}.gitconfig`)]) rmSync(path, { recursive: true, force: true })
+  for (const path of [join(root, 'homes', id), join(root, 'homes', `${id}-claude`), join(root, '.walls', `${id}.sh`), configsFile(root, attemptId), join(root, '.configs', `${id}.gitconfig`)]) rmSync(path, { recursive: true, force: true })
 }

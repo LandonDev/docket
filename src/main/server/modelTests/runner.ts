@@ -80,6 +80,7 @@ export function trialPreamble(cwd: string, file: string | undefined): string {
     '<model-test>',
     `This thread is a model test. Nothing from it lands, is pushed or is sent, and no one watches it or answers its questions: decide for yourself. Work in this folder (${cwd}) and stop when the work is done.`,
     'Where the rules below speak of landing, merging, pushing, releasing, publishing or handing off, skip those steps here.',
+    'If this folder has a CLAUDE.md or AGENTS.md, read it first: it holds the repo\'s own rules.',
     ...(file ? [`Leave your result in ${file}, inside this folder.`] : []),
     '</model-test>'
   ].join('\n')

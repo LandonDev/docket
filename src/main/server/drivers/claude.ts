@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { ChildProcess } from 'node:child_process'
 import { harnessEnvFor, isTrial, TRIAL_DENIED_BUILTINS, TRIAL_NETWORK_TOOLS, trialNetwork, trialToolRefusal } from '../modelTests/fence'
 import { trialLaunch, trialShellPrefix } from '../modelTests/wall'
+import { trialClaudeConfig } from '../modelTests/claudeHome'
 import type {
   CanUseTool,
   HookInput,
@@ -744,7 +745,7 @@ export function fenceWorkOptions(
  * list refuses any app tool but its few and any server but the app's and the orchestrator's, and Claude's own
  * schedules, messages and invisible lanes are denied. A hook runs in every permission mode.
  */
-export function fenceTrialOptions(options: Options, wall: { prefix: string; network: boolean }): Options {
+export function fenceTrialOptions(options: Options, wall: { prefix: string; network: boolean; config: string }): Options {
   const fence = async (hookInput: unknown): Promise<HookJSONOutput> => {
     const toolName = (hookInput as { tool_name?: unknown }).tool_name
     const why = typeof toolName === 'string' ? trialToolRefusal(toolName, wall.network) : 'This tool is not available to a model-test attempt.'
@@ -754,7 +755,10 @@ export function fenceTrialOptions(options: Options, wall: { prefix: string; netw
   options.strictMcpConfig = true
   // Every shell command (and hook) runs inside the inner wall (modelTests/wall.ts): set in the process env and again in
   // the flag settings, which outrank any settings file the attempt could write in its folder.
-  options.env = { ...(options.env ?? {}), ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_SHELL_PREFIX: wall.prefix }
+  // Its own config folder (modelTests/claudeHome.ts), and the user tier alone from it: no settings, hook or server
+  // of his, and none the attempt writes in its folder.
+  options.env = { ...(options.env ?? {}), ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_SHELL_PREFIX: wall.prefix, CLAUDE_CONFIG_DIR: wall.config }
+  options.settingSources = ['user']
   const flags = (() => {
     try {
       return JSON.parse(options.extraArgs?.settings ?? '{}') as Record<string, unknown>
@@ -770,7 +774,7 @@ export function fenceTrialOptions(options: Options, wall: { prefix: string; netw
       disableClaudeAiConnectors: true,
       env: { ...((flags.env as Record<string, string> | undefined) ?? {}), CLAUDE_CODE_SHELL_PREFIX: wall.prefix },
       // The file tools write in its folder alone; the shell is held there by the inner wall.
-      permissions: { ...permissions, blockWritesOutsideWorkingDirectories: true }
+      permissions: { ...permissions, blockWritesOutsideWorkingDirectories: true, blockFileToolReadsOutsideWorkingDirectories: true }
     })
   }
   options.hooks = { ...(options.hooks ?? {}), PreToolUse: [{ hooks: [fence] }, ...(options.hooks?.PreToolUse ?? [])] }
@@ -2228,7 +2232,10 @@ export const claudeDriver: HarnessDriver = {
       } catch (err) { return err instanceof Error ? err.message : 'Could not check this job’s Work settings.' }
     }, session.scope === 'work' ? harnessDeniedOf(session.id) : [])
     // The fence around a model-test attempt and its helpers (modelTests/fence.ts), last as the Work fence is.
-    if (isTrial(session.id)) fenceTrialOptions(options, { prefix: trialShellPrefix(session.id, session.cwd), network: trialNetwork(session.id) })
+    if (isTrial(session.id)) {
+      const config = trialClaudeConfig(session.id, skillRoot?.dir ?? join(homedir(), '.claude'))
+      fenceTrialOptions(options, { prefix: trialShellPrefix(session.id, session.cwd, options.env ?? process.env, config), network: trialNetwork(session.id), config })
+    }
     // Every CLI spawn goes through the warm pool (claudeWarm.ts): a fresh
     // thread whose traffic our own gateway routes (the owner's, or no shim)
     // adopts the warm process of the SDK's exact spec when one waits, and
