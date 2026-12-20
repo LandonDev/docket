@@ -31,6 +31,7 @@ import { tellMaster } from "./tell";
 export type SisterFaceProps = { masterId: string; environmentId: string; onTold?: () => void };
 
 const SAME = "same";
+const errorWords = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export default SisterFace;
 
@@ -263,24 +264,25 @@ function Field({ view, masterId, environmentId, busy, onAsked }: { view: SisterV
   // A question asked while she answers waits here, and goes the moment she is done: she takes one at a time.
   const [next, setNext] = useState<string | null>(null);
   const host = useHostLabel(environmentId);
-  const ask = async (question: string) => {
+  // Two plain callbacks, never a try with a condition inside: the React Compiler refuses that shape.
+  const ask = (question: string) => {
     setSending(true);
     setFailure(null);
     onAsked();
-    try {
-      await sisterCalls.open(environmentId, masterId, question);
-    } catch (err) {
-      setFailure(sisterFailureWords(err instanceof Error ? err.message : String(err), host));
-      setText((now) => now || question);
-    } finally {
-      setSending(false);
-    }
+    void sisterCalls.open(environmentId, masterId, question).then(
+      () => setSending(false),
+      (err: unknown) => {
+        setSending(false);
+        setFailure(sisterFailureWords(errorWords(err), host));
+        setText((now) => now || question);
+      },
+    );
   };
   useEffect(() => {
     if (busy || sending || next === null) return;
     const question = next;
     setNext(null);
-    void ask(question);
+    ask(question);
   });
   if (view.refusal)
     return (
@@ -293,7 +295,7 @@ function Field({ view, masterId, environmentId, busy, onAsked }: { view: SisterV
     if (!question || sending) return;
     setText("");
     if (busy) setNext(question);
-    else void ask(question);
+    else ask(question);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {

@@ -17,7 +17,7 @@ const made: SisterExchange[] = [
   ex({
     id: 1, question: 'Where is Index the herbarium at?', askedAt: clock - 9 * minute,
     answer: 'On review, round 2 of 3. Opus scored it 8 at 1:52 PM; the fixes landed in the branch at 2:04 PM and the next round started at 2:06 PM.\n\nIt waits on nothing else.',
-    sources: [{ kind: 'board', id: 'm', name: 'the board', changedAt: null }, { kind: 'thread', id: 't1', name: 'Index the herbarium', changedAt: clock - 5 * minute }]
+    sources: [{ kind: 'board', id: 'm', name: 'the board', changedAt: null }, { kind: 'thread', id: 't1', name: 'Index the herbarium', changedAt: clock - 5 * minute, type: 'implementation' }]
   }),
   ex({
     id: 7, question: 'What landed overnight?', askedAt: clock - 3 * minute,
@@ -35,14 +35,27 @@ function real(): SisterExchange[] | null {
   const doc = JSON.parse(readFileSync(path, 'utf8')) as { evidence: { question: string; answer: string; sources: string[]; firstWordMs: number }[] }
   return doc.evidence.map((e, i) => ex({ id: i + 1, question: e.question, answer: e.answer, askedAt: clock - (doc.evidence.length - i) * 4 * minute, sources: e.sources.map((kind, j) => ({ kind: kind as never, id: String(j), name: kind === 'board' ? 'the board' : kind === 'log' ? 'the work log' : `A ${kind}`, changedAt: null })) }))
 }
-const Pane = ({ exchanges }: { exchanges: SisterExchange[] }) => (
+const Pane = ({ exchanges, more = false }: { exchanges: SisterExchange[]; more?: boolean }) => (
   <div className="flex h-[860px] w-full flex-col bg-background">
-    <Loaded view={view(exchanges)} masterId="m" environmentId="preview" />
+    <Loaded view={{ ...view(exchanges), more }} masterId="m" environmentId="preview" onEarlier={async () => {}} />
   </div>
 )
 
+/** The answers that are not a plain answer: she could not know, she failed, he stopped her; with older ones to reach. */
+const rest: SisterExchange[] = [
+  ex({
+    id: 21, question: 'Why did Garden map tiles go back to review?', askedAt: clock - 14 * minute,
+    answer: 'I could not find out. The board shows a second review round starting at 2:20 AM, and the thread\'s last words say only that it was sent back.',
+    unknown: { settle: 'The review file of round 1' },
+    sources: [{ kind: 'board', id: 'm', name: 'the board', changedAt: null }, { kind: 'thread', id: 't2', name: 'Garden map tiles', changedAt: clock - 60 * minute, type: 'implementation' }]
+  }),
+  ex({ id: 28, question: 'Which threads wait on a usage limit?', askedAt: clock - 8 * minute, state: 'failed', error: 'Claude is out of room on every account until 4:00 PM.' }),
+  ex({ id: 33, question: 'List every decision of the batch', askedAt: clock - 2 * minute, state: 'stopped' })
+]
+
 export const Answers = () => <Pane exchanges={real() ?? made} />
 export const Empty = () => <Pane exchanges={[]} />
+export const Rest = () => <Pane exchanges={rest} more />
 export const Refused = () => (
   <div className="flex h-[300px] w-full flex-col bg-background">
     <Loaded view={{ ...view([]), refusal: 'No sister on this job: its sector is withheld.' }} masterId="m" environmentId="preview" />
