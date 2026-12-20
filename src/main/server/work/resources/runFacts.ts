@@ -31,9 +31,11 @@ export interface RunFacts {
   writtenAt: number
   startedAt: number
   finishedAt: number | null
+  /** When a step failed: the batch went no further. */
+  stoppedAt: number | null
   /** The batch's expected finish while it runs, when the host has one. */
   finish: number | null
-  counts: { total: number; landed: number; working: number; review: number; needs: number }
+  counts: { total: number; landed: number; working: number; review: number; needs: number; stopped: number }
   plan: { at: number | null; title: string; detail?: string; tone?: 'ok' | 'warn' | 'bad' | 'info' }[]
   threads: { id: string; title: string; model: string; state: ThreadState; line?: string; scores: number[]; took?: number; landedAt?: number }[]
   /** What the master raised that only he can do. */
@@ -54,7 +56,10 @@ export interface RunSources {
   reviews(masterId: string): Review[]
   finish(masterId: string): number | null
   subs(masterId: string): { masterId: string; title: string }[]
-  /** A thread whose words may not reach this record (inside the Work fence, read from outside it): its state alone. */
+  /**
+   * A thread whose words may not reach this record (inside the Work fence, read from outside it): its state alone.
+   * A batch child comes as `<environmentId>:<sessionId>`; any other id as the timeline gave it.
+   */
   fenced(masterId: string, sessionId: string, entry?: TimelineEntry): boolean
 }
 
@@ -90,12 +95,16 @@ export async function runFacts(src: RunSources, masterId: string, now: number): 
   const reviews = src.reviews(masterId)
   const planned = src.planned(masterId)
   const children = batch.children ?? []
-  const fenced = (id: string, e?: TimelineEntry) => src.fenced(masterId, id, e)
   const childOf = new Map<string, BatchChild>()
   for (const c of children) for (const k of keysOf(c)) childOf.set(k, c)
+  // A child is asked about by its `<environmentId>:<sessionId>`, so a thread on another host finds its fence.
+  const fenced = (id: string, e?: TimelineEntry) => {
+    const c = childOf.get(id)
+    return src.fenced(masterId, c ? c.environmentId + ':' + c.sessionId : id, e)
+  }
   const titleOf = (id: string, fallback = 'A thread') => {
     const c = childOf.get(id)
-    return fenced(c?.sessionId ?? id) ? FENCED : safe(c?.title ?? fallback)
+    return fenced(id) ? FENCED : safe(c?.title ?? fallback)
   }
 
   const started = new Map<string, number>()
@@ -142,7 +151,7 @@ export async function runFacts(src: RunSources, masterId: string, now: number): 
     const begin = started.get(c.sessionId)
     const end = state === 'landed' ? landedAt : state === 'working' || state === 'review' || state === 'needs' ? now : undefined
     const line =
-      state === 'review' && open ? `Review, round ${open.rounds.length || 1}` : state === 'queued' ? undefined : fenced(c.sessionId) ? undefined : said.get(c.sessionId)
+      state === 'review' && open ? `Round ${open.rounds.length || 1}` : state === 'queued' ? undefined : fenced(c.sessionId) ? undefined : said.get(c.sessionId)
     return {
       id: c.environmentId + ':' + c.sessionId,
       title: fenced(c.sessionId) ? FENCED : safe(c.title),
@@ -163,7 +172,8 @@ export async function runFacts(src: RunSources, masterId: string, now: number): 
     landed: landedCount,
     working: count('working'),
     review: count('review'),
-    needs: count('needs') + needs.length
+    needs: count('needs') + needs.length,
+    stopped: count('stopped')
   }
 
   // Reviews: every review of the batch that passed, how many rounds it took, and what stays open.
@@ -201,7 +211,7 @@ export async function runFacts(src: RunSources, masterId: string, now: number): 
   const decisions: RunFacts['decisions'] = []
   for (const e of oldest) {
     if (e.kind === 'away') away = !!e.on
-    if (e.kind !== 'decision' || !e.text || !e.sessionId || fenced(childOf.get(e.sessionId)?.sessionId ?? e.sessionId, e)) continue
+    if (e.kind !== 'decision' || !e.text || !e.sessionId || fenced(e.sessionId, e)) continue
     decisions.push({ at: e.at, text: safe(e.text), thread: titleOf(e.sessionId, e.title), away })
   }
 
@@ -210,21 +220,29 @@ export async function runFacts(src: RunSources, masterId: string, now: number): 
     .map((t) => ({ id: t.id, title: t.title, at: t.landedAt ?? 0, took: t.took }))
     .sort((a, b) => b.at - a.at)
 
-  // The run plan: the start, the steps in their order, what is planned and not begun, the finish.
+  // The run plan: the start, the steps that have run, then what is not begun: the planned threads, the steps after them.
   const finish = batch.finishedAt ? null : src.finish(masterId)
-  const plan: RunFacts['plan'] = [{ at: master.createdAt, title: 'Batch started', detail: `${counts.total} ${counts.total === 1 ? 'thread' : 'threads'} so far` }]
-  for (const s of batch.steps) {
-    const at = s.endedAt ?? s.startedAt ?? s.at
-    const tone = s.status === 'passed' ? 'ok' : s.status === 'failed' ? 'bad' : s.status === 'running' ? 'info' : undefined
-    const word = { pending: 'waits', running: 'running', passed: 'passed', failed: 'failed', skipped: 'skipped' }[s.status]
-    plan.push({ at: s.status === 'pending' ? null : at, title: `${s.name} ${word}`, detail: s.detail ? safe(s.detail) : undefined, tone })
-  }
+  const plan: RunFacts['plan'] = [{ at: master.createdAt, title: 'Batch started' }]
+  const waiting: RunFacts['plan'] = []
   if (planned.length)
-    plan.push({
+    waiting.push({
       at: null,
       title: `${planned.length} more ${planned.length === 1 ? 'thread' : 'threads'} planned`,
       detail: safe(planned.slice(0, 4).map((p) => p.title).join(', ') + (planned.length > 4 ? ` and ${planned.length - 4} more` : ''))
     })
+  for (const s of batch.steps) {
+    const detail = s.detail ? safe(s.detail) : undefined
+    if (s.status === 'pending') {
+      waiting.push({ at: null, title: s.name, detail })
+      continue
+    }
+    const tone = s.status === 'passed' ? 'ok' : s.status === 'failed' ? 'bad' : s.status === 'running' ? 'info' : undefined
+    const word = { running: 'running', passed: 'passed', failed: 'failed', skipped: 'skipped' }[s.status]
+    plan.push({ at: s.endedAt ?? s.startedAt ?? s.at, title: `${s.name} ${word}`, detail, tone })
+  }
+  plan.push(...waiting)
+  const failed = batch.steps.find((s) => s.status === 'failed')
+  const stoppedAt = failed ? (failed.endedAt ?? batch.finishedAt ?? failed.startedAt ?? failed.at) : null
 
   return {
     format: RUN_FORMAT,
@@ -233,6 +251,7 @@ export async function runFacts(src: RunSources, masterId: string, now: number): 
     writtenAt: now,
     startedAt: master.createdAt,
     finishedAt: batch.finishedAt,
+    stoppedAt,
     finish,
     counts,
     plan,
@@ -271,26 +290,30 @@ export function runPartsInput(f: RunFacts, zone?: string): unknown[] {
   const at = (t: number) => clockWords(t, f.writtenAt, zone)
   const parts: unknown[] = []
   const { counts } = f
-  parts.push({
-    scores: [
-      { value: `${counts.landed} of ${counts.total}`, label: 'Landed' },
-      { value: String(counts.working), label: 'At work' },
-      { value: String(counts.review), label: 'In review' },
-      { value: String(counts.needs), label: 'Need you', tone: counts.needs ? 'warn' : undefined }
-    ]
-  })
+  const ended = f.finishedAt !== null || f.stoppedAt !== null
+  // An ended batch has nothing at work: what landed, what stopped or still needs him, and how long it took.
+  const tiles: { value: string; label: string; tone?: 'warn' }[] = [{ value: `${counts.landed} of ${counts.total}`, label: 'Landed' }]
+  if (!ended) tiles.push({ value: String(counts.working), label: 'At work' }, { value: String(counts.review), label: 'In review' })
+  if (ended && counts.stopped) tiles.push({ value: String(counts.stopped), label: 'Stopped' })
+  if (!ended || counts.needs) tiles.push({ value: String(counts.needs), label: 'Need you', ...(counts.needs ? { tone: 'warn' } : {}) })
+  const end = f.stoppedAt ?? f.finishedAt
+  if (end !== null && end > f.startedAt) tiles.push({ value: durationWords(end - f.startedAt), label: 'Took' })
+  parts.push({ scores: tiles.length > 1 ? tiles : [...tiles, { value: '0', label: 'Need you' }] })
   const share = counts.total ? Math.round((counts.landed / counts.total) * 100) : 0
-  const where = f.finishedAt ? `finished ${at(f.finishedAt)}` : f.finish ? etaWords(f.finish, f.writtenAt, zone) : 'no finish yet'
-  parts.push({ text: `**${share}%** · ${where}. Written by Docket, last at ${at(f.writtenAt)}.` })
+  const where =
+    f.stoppedAt !== null ? `stopped ${at(f.stoppedAt)}` : f.finishedAt ? `finished ${at(f.finishedAt)}` : f.finish ? etaWords(f.finish, f.writtenAt, zone) : 'no finish yet'
+  parts.push({ text: `**${share}%** landed · ${where} · written by Docket at ${at(f.writtenAt)}` })
 
   parts.push({ heading: 'Run plan' })
-  parts.push({ timeline: f.plan.slice(0, MAX_MOMENTS).map((p) => [p.at === null ? 'Next' : at(p.at), p.title, p.detail ?? null, p.tone ?? null]) })
+  const next = f.plan.findIndex((p) => p.at === null)
+  parts.push({ timeline: f.plan.slice(0, MAX_MOMENTS).map((p, i) => [p.at !== null ? at(p.at) : i === next ? 'Next' : 'Later', p.title, p.detail ?? null, p.tone ?? null]) })
 
+  // Every thread shows in the table while there are few or the batch has ended; then the landings are its rows.
+  const all = f.threads.length <= ALL_ROWS || ended
   if (f.threads.length || f.needs.length) {
     parts.push({ heading: 'Threads' })
     const rank = (s: ThreadState) => ORDER.indexOf(s)
     const sorted = [...f.threads].sort((a, b) => rank(a.state) - rank(b.state) || (b.landedAt ?? 0) - (a.landedAt ?? 0))
-    const all = sorted.length <= ALL_ROWS || f.finishedAt !== null
     const shown = all
       ? sorted
       : [
@@ -309,7 +332,7 @@ export function runPartsInput(f: RunFacts, zone?: string): unknown[] {
     const rows = [...f.needs.map((n) => [{ text: n.title, detail: `**Needs you**${n.detail ? ' ' + n.detail : ''}` }, null, null, null]), ...shown.slice(0, 500 - f.needs.length).map(row)]
     parts.push({
       table: {
-        columns: ['Thread', 'Model', { name: 'Scores', end: true }, { name: 'Took', end: true }],
+        columns: ['Thread', { name: 'Model', wide: true }, { name: 'Scores', end: true }, { name: 'Took', end: true, wide: true }],
         rows,
         caption: all ? undefined : `${shown.length} of ${f.threads.length} shown: what needs you, what is at work, the last three to land.`,
         filter: rows.length > ALL_ROWS || undefined
@@ -334,13 +357,13 @@ export function runPartsInput(f: RunFacts, zone?: string): unknown[] {
     }
   }
 
-  if (f.landed.length) {
-    parts.push({ heading: 'Landed', detail: 'Newest first' })
+  if (f.landed.length && !all) {
+    parts.push({ heading: 'Landed' })
     parts.push({ timeline: f.landed.slice(0, MAX_MOMENTS).map((l) => [at(l.at), l.title, l.took ? `Took ${durationWords(l.took)}` : null, 'ok']) })
   }
 
   if (f.decisions.length) {
-    const kept = f.decisions.slice(-MAX_MOMENTS)
+    const kept = [...f.decisions].reverse().slice(0, MAX_MOMENTS)
     parts.push({ heading: 'Decisions', detail: kept.length < f.decisions.length ? `The last ${kept.length} of ${f.decisions.length}` : undefined })
     parts.push({ timeline: kept.map((d) => [at(d.at), d.text, d.away ? `${d.thread}, while you were away` : d.thread, null]) })
   }

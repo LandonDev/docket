@@ -5,7 +5,7 @@ import { ClientRequestSchema } from '@shared/contract'
 import type { SessionMeta } from '@shared/events'
 import { noLooks } from '@shared/looks'
 import { renderKitDocument } from '@shared/pageKit/render'
-import { KIT } from '@shared/pageKit/schema'
+import { KIT, readParts } from '@shared/pageKit/schema'
 import { makeRig, type Rig, WS, window } from '../files/testkit'
 import { closeFilesState } from '../files/handle'
 import { files } from '../files/index'
@@ -23,7 +23,7 @@ const kinds = (parts: { kind: string }[]) => parts.map((p) => p.kind)
 describe('a made-up batch, to run.json, to parts', () => {
   it('counts the batch and lays out look E in order', async () => {
     const f = (await runFacts(madeUpSources(), 'm-guide', RUN_NOW))!
-    expect(f.counts).toEqual({ total: 54, landed: 14, working: 9, review: 3, needs: 2 })
+    expect(f.counts).toEqual({ total: 54, landed: 14, working: 9, review: 3, needs: 2, stopped: 0 })
     expect(f.reviews).toMatchObject({ passed: 14, open: 3, average: 1.7, rounds: [7, 5, 1, 1] })
     expect(f.reviews.skipped).toEqual([{ label: 'Astra', times: 2, until: Date.UTC(2026, 11, 19, 18, 10) }])
     expect(f.decisions.map((d) => d.away)).toEqual([true, true, false])
@@ -39,7 +39,16 @@ describe('a made-up batch, to run.json, to parts', () => {
     expect(html).toContain('14 of 54')
     expect(html).toContain('26%')
     expect(html).toContain('about 5:20 PM')
-    expect(html).toContain('Written by Docket, last at 2:41 PM')
+    expect(html).toContain('<strong>26%</strong> landed · about 5:20 PM · written by Docket at 2:41 PM')
+    // The run plan: what has run, then what is not begun, the planned threads before the steps after them.
+    const plan = page.parts.find((p) => p.kind === 'timeline') as unknown as { moments: { time: string; title: string }[] }
+    const waiting = plan.moments.filter((m) => !/\d/.test(m.time))
+    expect(waiting.map((m) => m.time)).toEqual(['Next', ...waiting.slice(1).map(() => 'Later')])
+    expect(waiting[0]!.title).toMatch(/more threads planned/)
+    // Decisions, newest first.
+    expect(f.decisions.map((d) => d.at)).toEqual([...f.decisions.map((d) => d.at)].sort((a, b) => a - b))
+    const said = page.parts.filter((p) => p.kind === 'timeline').at(-1) as unknown as { moments: { title: string }[] }
+    expect(said.moments[0]!.title).toBe(f.decisions.at(-1)!.text)
     expect(html).toContain('17 of 28 shown: what needs you, what is at work, the last three to land.')
     expect(html).toContain('Astra’s seat was skipped twice: it was at its limit until 12:10 PM.')
     // What needs him comes first, then what is at work, with the model and the scores it has.
@@ -58,8 +67,13 @@ describe('a made-up batch, to run.json, to parts', () => {
     expect(f.threads.find((t) => t.title === 'Pie charts')?.state).toBe('stopped')
     expect(f.plan.map((p) => p.title)).toEqual(['Batch started', 'Gate failed', 'Publish skipped'])
     const html = renderKitDocument(unpackRun(packRun(f, RUN_ZONE).bytes).parts, f.title)
-    expect(html).toContain('finished')
+    expect(html).toContain('<strong>75%</strong> landed · stopped 9:30 AM')
     expect(html).not.toContain('shown:')
+    // An ended batch has nothing at work, and its table holds every landing, so no Landed list repeats them.
+    expect(html).toContain('<dt>Stopped</dt>')
+    expect(html).toContain('<dt>Took</dt>')
+    expect(html).not.toContain('<dt>At work</dt>')
+    expect(html).not.toMatch(/>Landed<\/h2>/)
   })
 
   it('keeps a fenced thread to its state, and no link in a thread’s words goes live', async () => {
@@ -71,6 +85,21 @@ describe('a made-up batch, to run.json, to parts', () => {
     const html = renderKitDocument(unpackRun(packRun(f, RUN_ZONE).bytes).parts, f.title)
     expect(html).not.toContain('href="https://example.com"')
     expect(safe('[a](https://x)')).toBe('[a]\u2060(https://x)')
+  })
+
+  it('asks after a thread on another host by its host and session', async () => {
+    const asked: string[] = []
+    const src = { ...madeUpSources(), fenced: (_m: string, id: string) => (asked.push(id), false) }
+    const f = (await runFacts(src, 'm-guide', RUN_NOW))!
+    expect(asked).toContain('env_mac:g-work-1')
+    expect(f.threads.some((t) => t.title === 'A fenced thread')).toBe(false)
+  })
+
+  it('leaves the model and the time out of a narrow table, which stays one row a thread', () => {
+    const parts = readParts([{ table: { columns: ['Thread', { name: 'Model', wide: true }, { name: 'Scores', end: true }, { name: 'Took', end: true, wide: true }], rows: [['A', 'B', 1, '2 min']] } }])
+    const html = renderKitDocument(parts, 'T')
+    expect(html).toContain('<th scope="col" class="k-wide">Model</th>')
+    expect(html).toContain('<table class="k-table">')
   })
 })
 
@@ -146,6 +175,7 @@ describe('the record on disk', () => {
     runs.changed('m-guide', false)
     await vi.waitFor(() => expect(reads).toBe(1))
     for (let i = 0; i < 20; i++) runs.changed('m-guide', false)
+    runs.touched('m-guide')
     await vi.advanceTimersByTimeAsync(30_000)
     expect(reads).toBe(1)
     await vi.advanceTimersByTimeAsync(30_000)
@@ -154,6 +184,8 @@ describe('the record on disk', () => {
     runs.changed('m-guide', true)
     await vi.waitFor(() => expect(reads).toBe(3))
     runs.changed('m-guide', true)
+    // A review moving after the end leaves the ended record be.
+    runs.touched('m-guide')
     await vi.advanceTimersByTimeAsync(120_000)
     expect(reads).toBe(3)
     runs.dispose()

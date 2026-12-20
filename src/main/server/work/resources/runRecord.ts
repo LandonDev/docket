@@ -66,7 +66,7 @@ export async function writeRun(store: Store, inputs: RunInputs, masterId: string
     const row: MadeRow = {
       id,
       kind: 'run',
-      title: old?.row.title ?? facts.title,
+      title: facts.title,
       by: maker(master),
       house: homeRow(h),
       madeAt: old?.row.madeAt ?? facts.startedAt,
@@ -115,6 +115,11 @@ export class RunRecords {
     // A record waiting for its minute keeps no host up.
     ;(timer as { unref?: () => void }).unref?.()
     this.timers.set(masterId, timer)
+  }
+
+  /** Something else the record shows moved (a review): a running batch's record takes it on its minute. */
+  touched(masterId: string) {
+    if (!this.ended.has(masterId)) this.changed(masterId, false)
   }
 
   dispose() {

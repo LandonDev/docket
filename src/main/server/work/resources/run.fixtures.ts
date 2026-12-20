@@ -223,6 +223,6 @@ export function madeUpSources(batches = madeUpBatches(), fenced: (sessionId: str
     reviews: (id) => batches.get(id)?.reviews ?? [],
     finish: (id) => batches.get(id)?.finish ?? null,
     subs: () => [],
-    fenced: (_m, sessionId) => fenced(sessionId)
+    fenced: (_m, id) => fenced(id.slice(id.indexOf(':') + 1))
   }
 }
