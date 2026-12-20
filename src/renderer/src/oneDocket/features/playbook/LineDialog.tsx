@@ -65,13 +65,17 @@ function LineForm({ levels, pages, editing, save, onClose, onOpenMessage }: Para
     if (refusal || pending) return;
     setPending(true);
     setRefused(null);
-    try {
-      await save({ text, reach, level }, was);
+    // A promise, not try/catch: the React Compiler refuses a component whose try holds `?.` or `||`.
+    const words = await save({ text, reach, level }, was).then(
+      () => null,
+      (err: unknown) => refusalWords(err) || "This did not save.",
+    );
+    if (words === null) {
       close?.(onClose);
-    } catch (err) {
-      setRefused(refusalWords(err) || "This did not save.");
-      setPending(false);
+      return;
     }
+    setRefused(words);
+    setPending(false);
   };
   return (
     <>
