@@ -23,12 +23,13 @@ import {
 } from "../../../chrome/icons";
 import { isWebMode } from "../../../lib/native";
 import { awayHistoryMounted } from "../awayHistory/door";
+import { allChatsMounted } from "../footer/door";
 import { workPlaceRows } from "../../../lib/workPlaces";
 import { rowOfView, workColumnViews, workViewRows, WORK_VIEWS } from "../../../work/views/registry";
 import { type Route, type Utility, type TabKey } from "../../navigation/routes";
 
 export type RepoAction = "files" | "goToFile" | "terminal" | "plan";
-type Action = RepoAction | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes" | "awayHistory";
+type Action = RepoAction | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes" | "awayHistory" | "allChats";
 export type Item = {
   id: string;
   label: string;
@@ -77,7 +78,7 @@ export function jobPages(workspaceKey: TabKey): Item[] {
   }));
 }
 
-export function directory(work: boolean, web = isWebMode(), away = awayHistoryMounted()): Group[] {
+export function directory(work: boolean, web = isWebMode(), away = awayHistoryMounted(), all = allChatsMounted()): Group[] {
   const groups: Group[] = [];
   if (work) {
     const places = workPlaceRows().map(({ id, label, icon }) => ({
@@ -100,6 +101,8 @@ export function directory(work: boolean, web = isWebMode(), away = awayHistoryMo
     name: "Docket",
     items: [
       utility("search", "Search threads", Search),
+      // The status line's chat picker, listed while a thread's route mounts it.
+      ...(all ? [action("allChats", "All chats", MessageMultiple)] : []),
       utility("inbox", "Inbox", Inbox),
       ...(away ? [action("awayHistory", "Away history", Moon)] : []),
       utility("notes", "Notes", StickyNote),

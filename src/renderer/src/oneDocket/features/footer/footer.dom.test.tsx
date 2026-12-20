@@ -135,16 +135,15 @@ async function setup(count: number, draft = false, names: string[] = [], include
   return { view, actions, tabs };
 }
 
-it("draws one line across the window on every route: the thread's menu, Away and no tab strip", async () => {
+it("draws one line across the window on every route, with Away and no tab strip", async () => {
   await setup(3);
   expect(line().className).toContain("col-span-full");
   expect(within(line()).getByRole("switch", { name: "Away from computer" })).toBeTruthy();
-  expect(line().querySelector(".one-thread-menu")).toBeTruthy();
   expect(screen.queryByRole("navigation", { name: "Open chats" })).toBeNull();
   expect(screen.queryByRole("button", { name: "New thread in" })).toBeNull();
-  // Overview covers the pane and the side column; the line stays, and its menu goes with the pane's list.
+  // Overview covers the pane and the side column; the line stays.
   fireEvent.click(screen.getByRole("button", { name: "Overview" }));
-  await waitFor(() => expect(line().querySelector(".one-thread-menu")).toBeNull());
+  await waitFor(() => expect(screen.getByRole("region", { name: "Overview" }).hidden).toBe(false));
   expect(within(line()).getByRole("switch", { name: "Away from computer" })).toBeTruthy();
   // The Overview button no longer says how many run: the line does.
   expect(screen.getByRole("button", { name: "Overview" }).textContent).toBe("Overview");
@@ -155,7 +154,7 @@ it("lists All chats in Pages on a thread's route and opens the same picker", asy
   warmMenus();
   await setup(2);
   fireEvent.click(screen.getByRole("button", { name: "Pages" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "All chats" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open All chats" }));
   expect(await screen.findByRole("textbox", { name: "Find a chat" })).toBeTruthy();
 });
 

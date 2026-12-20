@@ -480,6 +480,19 @@ it("uses the native Work search, connection, load and account actions", async ()
   expect(accounts.mock.calls).toEqual([["accounts"], ["stats"]]);
 });
 
+it("lists All chats while the status line mounts its picker, and opens it through its door", async () => {
+  const { onAllChatsDoor } = await import("../footer/door");
+  expect(directory(false, true, false).flatMap((g) => g.items.map((i) => i.id))).not.toContain("allChats");
+  const opened = vi.fn();
+  const stop = onAllChatsDoor(opened);
+  expect(directory(false, true, false).flatMap((g) => g.items.map((i) => i.id)).slice(0, 2)).toEqual(["search", "allChats"]);
+  render(<Pages ports={ports()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Pages" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open All chats" }));
+  stop();
+  expect(opened).toHaveBeenCalledOnce();
+});
+
 it("lists Away history among Docket's pages, with no pin, and opens it through its door", async () => {
   const { onAwayHistoryDoor } = await import("../awayHistory/door");
   const opened = vi.fn();
