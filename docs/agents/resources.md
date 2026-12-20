@@ -143,6 +143,29 @@ names it.
   remote, like any page. Classic has none of it.
 - **Tests.** `run.test.ts` on `run.fixtures.ts` (three masters: live, finished, stopped). Pictures:
   `bun scripts/run-record-shots.ts --out <dir>`.
+## Boards
+
+A board (`.tcboard`) is a free canvas of boxes, arrows and notes that he and a thread both edit. The file is
+a zip of `board.json` (the board as it stands, with `rev`) and `ops.jsonl` (who did what, newest last). The
+shape, the ops and the merge live in `src/shared/board.ts`; the host side is `work/resources/boards.ts`.
+Every op names its fields, and the last writer wins per field, so his drag and a thread's rename of the same
+box both land. Each side's Undo reverts only its own ops, and leaves a field someone else changed since.
+Words are text: no op carries markup, and the window draws them as text nodes.
+
+His window calls `resources.board.open`, `.edit`, `.undo` and `.make` (New board); each is `approve` and
+refused to any socket but his window. A thread calls the deferred `board_edit` (`app.resource`): no board
+and a title makes one in its house; a `rev` older than the board's brings the whole board back as words.
+Every change sends `board-changed` (`rev`, `by`, the ids changed); an open window reads the board again and
+shows a thread's change under its name for a few seconds.
+
+The save follows the walls in Real files: on Linux through the job folder's open handle, elsewhere written
+in place after the open file's inode is checked, never renamed over. A board holds at most 400 boxes, 800
+arrows and 200 notes; its `board.json` at most 1 MB (past it the board refuses edits until something goes);
+its log keeps the newest 1 MB of lines; a file over 4 MB, packed or unpacked, is refused before it is read.
+A thread's edits count against its day in `resource_daily`. Boards have no share action yet.
+
+The window side is `oneDocket/features/resources/board/`, on xyflow (`@xyflow/react`) in its own chunk:
+xyflow gives pan, zoom, select, drag and resize; arrows and the rest are ours.
 
 ## Access
 
@@ -192,6 +215,10 @@ the byte cap. `actions.dom.test.tsx` covers window controls; `SearchView.dom.tes
 `today.test.ts` (each source, the scopes, paging, the cut, the cache), `pageTitles.test.ts`, `model.test.ts`
 (days, merging, the view kept, `bodyOf`), `houses.test.ts` (who is asked, where a row is housed, the key that
 stays equal), `threadMenu.test.ts` (the clean-up word).
+
+Boards: `shared/board.test.ts` (ops, merge, undo, words, the strict read, caps), `boards.test.ts` (the file,
+the calls, both sides at once, the house, the bounds), `board/model.test.ts` (nodes, edges, arrow paths),
+`board/firstPaint.test.ts` (xyflow stays out of the entry), `promptBudget.test.ts` (`board.tool`).
 
 ## Proof
 
