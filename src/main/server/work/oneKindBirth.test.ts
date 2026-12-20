@@ -12,7 +12,7 @@ import { openDb, Store } from '../db'
 import type { DriverCtx, DriverHandle } from '../drivers/types'
 import { SessionRegistry } from '../sessions'
 import { startWork, type Work } from './ctx'
-import { oneKindOf } from './oneKind'
+import { oneKindInstructionsOf, oneKindOf } from './oneKind'
 
 /**
  * One kind of thread on a real registry and database (docs/agents/one-kind-of-thread.md): his flip through the Work
@@ -122,6 +122,20 @@ describe('the kind a thread is born with', () => {
     expect([born, after, child, olderChild].map((s) => store.isOneKind(s.id))).toEqual([true, false, true, false])
     await flip(cosmic, true)
     expect(store.isOneKind((await registry.create({ parentId: after.id, cwd: after.cwd })).id)).toBe(false)
+  })
+
+  it("a subagent reads its root's repo instructions, stored once, and only while the chain is of the kind", async () => {
+    const cosmic = await job('cosmic')
+    await flip(cosmic, true)
+    const root = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    const child = await registry.create({ parentId: root.id, cwd: root.cwd })
+    const grandchild = await registry.create({ parentId: child.id, cwd: child.cwd })
+    db.prepare('UPDATE session_one_kind SET instructions = ? WHERE session_id = ?').run('Run the tests.', root.id)
+    expect([root, child, grandchild].map((s) => oneKindInstructionsOf(s.id))).toEqual(['Run the tests.', 'Run the tests.', 'Run the tests.'])
+    expect(db.prepare('SELECT count(*) AS n FROM session_one_kind WHERE instructions IS NOT NULL').get()).toEqual({ n: 1 })
+    await flip(cosmic, false)
+    const older = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    expect(oneKindInstructionsOf(older.id)).toBeNull()
   })
 
   it('never a Work Chat, a reviewer or a thread outside the fence', async () => {

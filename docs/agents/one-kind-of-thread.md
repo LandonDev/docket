@@ -50,7 +50,8 @@ thread is the older walled kind there (it keeps its fence and loses only what th
 3. **The repo's instruction files.** A Claude project thread of the kind reads its checkout's `CLAUDE.md` and
    `.claude/CLAUDE.md` (drivers/claude.ts `withRepoInstructions`, work/oneKind.ts `repoInstructions`), on its
    system prompt before the standing rule. The host reads them once, at the thread's birth, from its freshly cut
-   worktree, and keeps them with the stamp (`session_one_kind.instructions`); a subagent takes its parent's copy. So
+   worktree, and keeps them with the stamp (`session_one_kind.instructions`), once per root; a subagent reads its
+   root's through the chain of threads of the kind. So
    nothing the thread writes into its checkout later reaches its own prompt, after a restart or a compaction. The read
    takes a regular file with one link, no link at any part of the path, the very file checked (device and inode),
    opened without following a link or blocking, 40 KB each at most. What a landed `CLAUDE.md` says is what a code
