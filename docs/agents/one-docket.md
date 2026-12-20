@@ -708,7 +708,7 @@ record names a place by a workspace key, and a project's id is not one.
 They do not reach his other computers yet.
 
 **Review projects** (features/projects/: `Review`, `ReviewProjects`,
-`ReviewSheet`, `ReviewDialogs`, `review.ts`) opens from the workspace
+`ReviewSheet`, `ReviewDialogs`, `reviewRules.ts`) opens from the workspace
 tab's menu (**Review projects…**, `reviewsProjects` in
 workspaceMenu/actions.ts) and from Pages, where **Review projects**
 stands after the job's Projects page, so "projects" in the field finds
