@@ -1,10 +1,9 @@
 // Proof of plan slice A1 (the local socket presses only once it proves him) on an isolated real instance, its window up
 // with CDP: node 22, from the checkout root. Usage: node scripts/proof-local-socket.mjs <dir> <debugPort> <remotePort> <label>
-// <dir> holds data/server.json and owner.key (the copy launched with TEMP_CODE_OWNER_KEY=$(cat owner.key)); prints one
+// <dir> holds data/ and owner.key (the copy launched with TEMP_CODE_OWNER_KEY=$(cat owner.key)); prints one
 // line per check and writes <dir>/proof-<label>.json. Never run it against his own data.
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 const [dir, debugPort, remotePort, label] = process.argv.slice(2)
-const { port } = JSON.parse(readFileSync(dir + '/data/server.json', 'utf8'))
 const ownerKey = readFileSync(dir + '/owner.key', 'utf8').trim()
 const NOT_HIS = "is the owner's own press"
 const rows = []
@@ -61,6 +60,8 @@ const evaluate = (expression) =>
     })
     cdp.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }))
   })
+// The local socket's port: a headless host publishes it in server.json; a host with a window gives it to the window alone.
+const port = existsSync(dir + '/data/server.json') ? JSON.parse(readFileSync(dir + '/data/server.json', 'utf8')).port : await evaluate('window.api.getServerPort()')
 const windowAsk = async (method, params) =>
   JSON.parse(
     await evaluate(
@@ -89,8 +90,8 @@ if (sid) {
 }
 say('window', 'away.set', verdict(await windowAsk('away.set', { enabled: false })))
 say('window', 'work.set (settings)', verdict(await windowAsk('work.set', { enabled: true })))
-say('window', 'work.outbox.decide', verdict(await windowAsk('work.outbox.decide', { id: 'no-such-item', verdict: 'approve' })))
-say('window', 'userServers.set', verdict(await windowAsk('userServers.set', { name: 'no-such-server', rule: 'off' })))
+say('window', 'work.outbox.decide', verdict(await windowAsk('work.outbox.decide', { items: [{ ref: { at: 'host', id: 'no-such-item' }, do: 'discard' }] })))
+say('window', 'userServers.set', verdict(await windowAsk('userServers.set', { name: 'no-such-server', rule: [] })))
 
 // A phone key, made by his window as Settings does, pressing through the remote listener.
 const key = await windowAsk('remote.keys.create', { name: 'Proof phone', audience: 'client', caps: ['read', 'operate', 'approve'], client: 'phone' })
@@ -100,7 +101,7 @@ if (key.ok) {
   const phone = await socket(`ws://127.0.0.1:${remotePort}/ws?ticket=${t.ticket}`)
   if (sid) say('phone key', 'session.answer', verdict(await phone.ask('session.answer', { sessionId: sid, requestId: 'no-card', answers: [['yes']] })))
   say('phone key', 'away.set', verdict(await phone.ask('away.set', { enabled: false })))
-  say('phone key', 'work.outbox.decide', verdict(await phone.ask('work.outbox.decide', { id: 'no-such-item', verdict: 'approve' })))
+  say('phone key', 'work.outbox.decide', verdict(await phone.ask('work.outbox.decide', { items: [{ ref: { at: 'host', id: 'no-such-item' }, do: 'discard' }] })))
   phone.close()
 }
 
@@ -110,7 +111,7 @@ for (const [m, p] of [
   ['away.set', { enabled: false }],
   ['session.answer', { sessionId: sid ?? 's', requestId: 'r', answers: [['just go']] }],
   ['session.approve', { sessionId: sid ?? 's', requestId: 'r', allow: true }],
-  ['work.outbox.decide', { id: 'no-such-item', verdict: 'approve' }],
+  ['work.outbox.decide', { items: [{ ref: { at: 'host', id: 'no-such-item' }, do: 'discard' }] }],
   ['work.links.set', { workspaceId: 'w', links: [] }],
   ['batch.setRules', { masterId: sid ?? 'm', rules: {} }],
   ['userServers.set', { name: 'x', rule: 'off' }],
@@ -133,15 +134,18 @@ say('wrong key', 'away.set', refusal(await wrong.ask('away.set', { enabled: fals
 // The copy's owner key, and the proof kit's own client, which says it.
 const owner = await socket(`ws://127.0.0.1:${port}/`, '#owner ' + ownerKey)
 say('owner key', 'away.set', verdict(await owner.ask('away.set', { enabled: false })))
-say('owner key', 'work.outbox.decide', verdict(await owner.ask('work.outbox.decide', { id: 'no-such-item', verdict: 'approve' })))
-const { client } = await import(process.cwd() + '/scripts/one-docket-proof/pair.mjs')
-const kit = client(dir)
-try {
-  await kit('away.set', { enabled: false })
-  say('kit client', 'away.set', 'answered')
-} catch (e) {
-  say('kit client', 'away.set', e.message.includes(NOT_HIS) ? 'REFUSED AT THE DOOR' : 'past the door: ' + e.message.slice(0, 90))
-}
+say('owner key', 'work.outbox.decide', verdict(await owner.ask('work.outbox.decide', { items: [{ ref: { at: 'host', id: 'no-such-item' }, do: 'discard' }] })))
+// The proof kit's own client reads the copy's server.json: a headless copy's (the box) alone.
+if (existsSync(dir + '/data/server.json')) {
+  const { client } = await import(process.cwd() + '/scripts/one-docket-proof/pair.mjs')
+  const kit = client(dir)
+  try {
+    await kit('away.set', { enabled: false })
+    say('kit client', 'away.set', 'answered')
+  } catch (e) {
+    say('kit client', 'away.set', e.message.includes(NOT_HIS) ? 'REFUSED AT THE DOOR' : 'past the door: ' + e.message.slice(0, 90))
+  }
+} else say('kit client', 'away.set', 'not run: no server.json (a window host); the kit runs on the box')
 say('doctor', 'operatorDoor', JSON.stringify((await owner.ask('doctor.get')).result?.operatorDoor))
 cdp.close()
 bare.close()
