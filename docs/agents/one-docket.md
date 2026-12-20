@@ -457,10 +457,10 @@ track go first (1100px), then at 760px every word: each fact keeps its
 mark and number, each model its mark and bar, and the master goes.
 
 Overview and the line ask for one dataset (`sharedDataset`,
-overview/model.ts): the second reader takes what the first made. On a
-thread's route the line seats the toasts when no pane has, and holds All
-chats (footer/AllChats.tsx: ⌘⇧J, or Pages → All chats through
-footer/door.ts).
+overview/model.ts): the second reader takes what the first made. The
+line seats the toasts on every route when no pane has, so a toast never
+covers it. On a thread's route it holds All chats (footer/AllChats.tsx:
+⌘⇧J, or Pages → All chats through footer/door.ts).
 
 What the old bar did and where it went: the chat tabs are gone (the side
 column lists the threads, All chats finds any by title); **New thread in**

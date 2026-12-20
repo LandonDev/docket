@@ -186,7 +186,7 @@ it("keeps Terminal on J and opens All chats with Shift J", async () => {
   expect(actions.thread.mock.calls[0]?.[0]).toBe("child");
 });
 
-it("seats toasts on the line when a pane has no anchor, and gives them back when it has", async () => {
+it("seats toasts on the line on every route when a pane has no anchor, and gives them back when it has", async () => {
   const pane = document.createElement("div");
   const release = registerToastAnchor(pane);
   const { view } = await setup(2);
@@ -196,6 +196,10 @@ it("seats toasts on the line when a pane has no anchor, and gives them back when
   const close = registerToastAnchor(pane);
   expect(toastAnchor()).toBe(pane);
   close?.();
+  expect(toastAnchor()).toBe(line());
+  // Off a thread too: on Overview the stack sits above the line, never over it.
+  fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+  await waitFor(() => expect(screen.getByRole("region", { name: "Overview" }).hidden).toBe(false));
   expect(toastAnchor()).toBe(line());
   view.unmount();
   expect(toastAnchor()).toBeNull();

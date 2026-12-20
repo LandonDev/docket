@@ -75,8 +75,8 @@ function useLineFacts(ports: FramePorts, front: string | undefined, route: Route
   }, [data, loaded, layout.order, feed, now, front, route, ports.identity]);
 }
 
-// A draft can have no composer to seat the toasts over: the line holds them then. A pane or an approval that
-// registers wins.
+// The line is the window's foot, so the toasts sit above it whenever nothing else seats them: Overview and the pages,
+// and a draft with no composer yet. A pane or an approval that registers wins.
 function holdToasts(el: HTMLElement | null) {
   if (!el) return;
   if (!toastAnchor()) return registerToastAnchor(el);
@@ -121,7 +121,7 @@ export function StatusLine({ ports }: { ports: FramePorts }) {
   const open = (ref: ThreadRef) => ports.openThread(ref);
   const need = facts && firstNeed(facts.needs);
   return (
-    <footer ref={thread ? holdToasts : undefined} className="one-status col-span-full row-start-3" aria-label="Status">
+    <footer ref={holdToasts} className="one-status col-span-full row-start-3" aria-label="Status">
       <div className="one-status-facts">
         {facts && need && (
           <Tip side="top" label="Open the first">
