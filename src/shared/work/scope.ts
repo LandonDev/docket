@@ -51,7 +51,7 @@ export interface WorkspaceWorkSettings {
    */
   windowsVm?: boolean
   /**
-   * One kind of thread (docs/agents/one-kind-of-thread.md): a thread born in this workspace while it is on is the walled
+   * One kind of thread (docs/agents/workspace-links.md): a thread born in this workspace while it is on is the walled
    * kind with both tool sets, its job's Work tools and the code tools. His press alone sets it (work/ctx.ts); off when absent.
    */
   oneKind?: boolean

@@ -19,7 +19,7 @@ function homeLink(env: string) {
 }
 
 /**
- * His flip for one kind of thread (docs/agents/one-kind-of-thread.md): a new thread of this job does work and code.
+ * His flip for one kind of thread (docs/agents/workspace-links.md): a new thread of this job does work and code.
  * Read and set on the job's home (`work.workspace.get`, `.set`); the home takes it from his press alone. Drawn only
  * where this window's key may set it.
  */

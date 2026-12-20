@@ -440,7 +440,7 @@ for her first request (scripts/proof-sister.ts; .temp-code/reports/r7-sister-han
 
 ## One kind of thread
 
-A project thread born the one kind (one-kind-of-thread.md) carries its repo's `CLAUDE.md` and `.claude/CLAUDE.md`, as
+A project thread born the one kind (workspace-links.md, "One kind of thread") carries its repo's `CLAUDE.md` and `.claude/CLAUDE.md`, as
 a code thread in that repo does, under one short heading each; nothing else is added. `oneKind.standing` holds the
 headings (src/shared/promptBudget.ts, measured in src/main/server/promptBudget.test.ts).
 

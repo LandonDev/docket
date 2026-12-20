@@ -30,7 +30,7 @@ export const projectCreate = projectList.extend({
     z.object({ homeLinkId: id, mode: z.literal('worktree'), branch: id, baseRef: id.optional() })
   ]).optional()
 })
-/** His press alone (docs/agents/ship-steps.md): the whole list, in order, against the list revision he read. */
+/** His press alone (docs/agents/master-threads.md): the whole list, in order, against the list revision he read. */
 export const projectSetSteps = projectList.extend({ revision: id, projectId: id, steps: z.array(BatchStepSpecSchema).max(32) })
 export type ProjectSetSteps = z.infer<typeof projectSetSteps>
 

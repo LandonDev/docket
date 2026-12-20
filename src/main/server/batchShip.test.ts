@@ -13,7 +13,7 @@ import { GateQueue } from './gateQueue'
 import type { Landed } from './mergeReview'
 import { shipFolder } from './shipFolder'
 
-// The engine's half of a project's ship steps (docs/agents/ship-steps.md), on scratch git repos and made-up projects.
+// The engine's half of a project's ship steps (docs/agents/master-threads.md), on scratch git repos and made-up projects.
 
 const scratch = mkdtempSync(join(tmpdir(), 'ship-steps-'))
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))

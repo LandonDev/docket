@@ -5304,7 +5304,7 @@ export class SessionRegistry {
 
   /** The rows Work's scope rule reads (work/scope.ts). */
   /**
-   * The job a new thread is born the one kind under, or null (docs/agents/one-kind-of-thread.md): a Work thread of a
+   * The job a new thread is born the one kind under, or null (docs/agents/workspace-links.md): a Work thread of a
    * job, or a project thread whose job is on this host, while his flip for that job is on; a subagent is its parent's
    * kind. Never a reviewer, a Work Chat, a free code thread or an owner's own thread from a
    * job (`by: 'owner'`), which loads his servers: none of those has the fence the kind grows from.
@@ -5312,7 +5312,7 @@ export class SessionRegistry {
   /**
    * Whether a thread born the one kind may act as one now: its birth stamp, and his flip for its job still on
    * (`oneKindNow`). Off, it is the older walled kind for every start, subagent and batch it makes from then on
-   * (docs/agents/one-kind-of-thread.md, "Turning it off").
+   * (docs/agents/workspace-links.md, "Turning it off").
    */
   private kindLive(sessionId: string): boolean {
     const job = this.store.isOneKind(sessionId) ? this.store.oneKindJobOf(sessionId) : null

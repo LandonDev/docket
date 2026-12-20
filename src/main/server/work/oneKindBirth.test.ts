@@ -16,7 +16,7 @@ import { oneKindInstructionsOf, oneKindOf } from './oneKind'
 import type { ScopeFacts } from './scope'
 
 /**
- * One kind of thread on a real registry and database (docs/agents/one-kind-of-thread.md): his flip through the Work
+ * One kind of thread on a real registry and database (docs/agents/workspace-links.md): his flip through the Work
  * mount, and the kind a thread is born with, kept for good. Fake harnesses; made-up workspaces.
  */
 

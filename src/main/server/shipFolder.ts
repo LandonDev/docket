@@ -7,7 +7,7 @@ const inside = (path: string, root: string): boolean => {
 }
 
 /**
- * The folder a project's ship step runs in (docs/agents/ship-steps.md), from his words alone: the project's checkout
+ * The folder a project's ship step runs in (docs/agents/master-threads.md), from his words alone: the project's checkout
  * when he named none, his path from the root as he wrote it, or his path inside the checkout. A path inside the
  * checkout that climbs out, or that a link (which a thread can land) leads out of it, is refused, as is one that is
  * not there. The answer is the folder's real path, so the command starts where it was checked.

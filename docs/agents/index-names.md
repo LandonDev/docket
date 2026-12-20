@@ -394,7 +394,7 @@ Read the file a task touches before changing that subject.
 - **Ship steps** — `work.projects.setSteps` (service.ts, `shipListProblem`), `OWNER_PRESSES`; `shipOf` (filing.ts),
   `registry.workspaceShip`, batch.ts `ship`, `bindShip`, `shipStepsProblem`, `otherShips`, `otherProjects`, `projectGate`,
   `shipView`, `row.shipSteps` (`ship:<project>:<step>`), `row.landedIn`, `row.priorSteps`, `stepOutput`
-  (`STEP_OUTPUT_MAX`); `shipFolder.ts`; batchShip.test.ts. docs/agents/ship-steps.md (`docs/agents/ship-steps.md`)
+  (`STEP_OUTPUT_MAX`); `shipFolder.ts`; batchShip.test.ts. docs/agents/master-threads.md (`docs/agents/master-threads.md`)
 - **Work editors** — what the document, sheet and deck kinds share: who hears a key (`data-editor-keys`,
   `MenuState.editing`), File → Print… and Export… as one `work:command` event a kind's Body answers
   (`useWorkCommands`), the Preview contract (`work/formats/preview.ts`, `previewProblems`), Print (`printOut.ts`), a file's

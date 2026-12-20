@@ -155,7 +155,7 @@ export function jobBatchProblem(master: 'work' | 'marked', next: Pick<BatchRules
 }
 
 /**
- * A workspace project's ship steps (docs/agents/ship-steps.md), as the engine reads them on the job's home:
+ * A workspace project's ship steps (docs/agents/master-threads.md), as the engine reads them on the job's home:
  * written by his press alone (`work.projects.setSteps`), never by a thread. `order` is his project order.
  */
 export interface ProjectShip {

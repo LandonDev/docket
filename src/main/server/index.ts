@@ -3817,7 +3817,7 @@ export async function startServer(
     // A branch the batch held lands at its end as a landing does: rebased and gated again once an earlier one has moved the target.
     // A batch's gate judges its commit in the app's own clean checkout of it, under the landings' lock (mergeReview.ts).
     gateTree: (cwd, sha) => mergeReviews()?.gateTree(cwd, sha) ?? Promise.reject(new Error('the landing engine is not running')),
-    // A project's ship steps, his alone, read on the job's home (work/projects/filing.ts `shipOf`, docs/agents/ship-steps.md).
+    // A project's ship steps, his alone, read on the job's home (work/projects/filing.ts `shipOf`, docs/agents/master-threads.md).
     ship: (projectId, session) => {
       const project = registry.getProject(projectId)
       return project ? (registry.workspaceShip?.(project, session) ?? null) : null

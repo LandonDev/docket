@@ -17,7 +17,7 @@ import { linkPreambleHead, WORK_STANDING_RULE } from './preamble'
 import type { Caller } from './modules'
 
 /**
- * One kind of thread (docs/agents/one-kind-of-thread.md): the flip is his press alone, what a thread born the one kind
+ * One kind of thread (docs/agents/workspace-links.md): the flip is his press alone, what a thread born the one kind
  * starts, what its master holds, and what its harness reads. Every workspace here is made up.
  */
 

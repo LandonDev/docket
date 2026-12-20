@@ -14,7 +14,7 @@ export const PROMPT_BUDGET = {
   'grant.bytesPerName': 43,
   'grant.bridge': 1_024,
   /** What one kind of thread adds to a project thread's system prompt beyond its repo's own instruction files: their
-   *  headings alone (work/oneKind.ts `repoInstructions`). No new standing text (docs/agents/one-kind-of-thread.md). */
+   *  headings alone (work/oneKind.ts `repoInstructions`). No new standing text (docs/agents/workspace-links.md). */
   'oneKind.standing': 256,
   'resources.tools': 1536,
   /** The claude system-prompt append per thread type (orchestration.ts, mechanicsFor and the type's words). */

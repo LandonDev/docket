@@ -540,7 +540,7 @@ export interface BatchesDeps {
   /** the app's own clean checkout of a commit for a gate step (mergeReview.ts `gateTree`): the gate judges that
    *  commit's files, never the shared checkout's. Absent (tests), the gate runs in the project checkout */
   gateTree?: (cwd: string, sha: string) => Promise<string>
-  /** the ship steps of the workspace project a `projects` row files under, read on the job's home (docs/agents/ship-steps.md):
+  /** the ship steps of the workspace project a `projects` row files under, read on the job's home (docs/agents/master-threads.md):
    *  null for none. Absent, or on a host that is not the job's home, every batch runs its own rules, as before */
   ship?: (projectId: string, session?: SessionMeta) => ProjectShip | null
   /** why a checkout a step ran in is no longer the commit (mergeBranch.ts `treeMoved`) */
@@ -1829,7 +1829,7 @@ export class Batches {
    * master, whose batch is the code threads it started across a link, or a marked code master. Null for his own.
    * A Work master has no code checkout: its end merges and fetches nothing here.
    */
-  /** The ship steps of the project a `projects` row files under (docs/agents/ship-steps.md), or null: none written, a
+  /** The ship steps of the project a `projects` row files under (docs/agents/master-threads.md), or null: none written, a
    *  host that is not the job's home, or a read that failed (a batch then runs its own rules, as before). */
   private shipFor(projectId: string | null | undefined, session?: SessionMeta | null): ProjectShip | null {
     if (!projectId || !this.deps.ship) return null

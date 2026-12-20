@@ -107,7 +107,7 @@ export function linkPreambleHead(facts: { projectFolder?: string; job: string | 
   const they = facts.owner?.trim() || 'the owner'
   const their = facts.owner?.trim() ? `${facts.owner.trim()}'s` : "the owner's"
   if (facts.projectFolder) {
-    // A project thread a thread started (one kind of thread, docs/agents/one-kind-of-thread.md), or a subagent of one,
+    // A project thread a thread started (one kind of thread, docs/agents/workspace-links.md), or a subagent of one,
     // hears that its task came from a thread, as a marked thread does; his own press's project thread does not.
     const from = facts.fromThread ? `a thread of ${facts.job ?? 'this job'}${facts.starter ? ` ("${facts.starter}")` : ''}` : null
     return [

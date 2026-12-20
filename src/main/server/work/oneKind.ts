@@ -7,7 +7,7 @@ import type { Caller } from './modules'
 const execFileP = promisify(execFile)
 
 /**
- * One kind of thread (docs/agents/one-kind-of-thread.md, model plan A7).
+ * One kind of thread (docs/agents/workspace-links.md, model plan A7).
  *
  * A workspace he flips (`work_settings.oneKind`) starts the walled kind, grown: a Work thread or a project thread of
  * that job with both tool sets behind the fence. The kind is stamped once, at birth, in `session_one_kind` (db.ts),

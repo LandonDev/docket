@@ -15,7 +15,7 @@ export const ProjectsRequestSchemas = [
   request('work.projects.apply', projectApply),
   request('work.projects.edit', projectChange),
   request('work.projects.create', projectCreate),
-  /** → ProjectList: a project's ship steps, his press alone (docs/agents/ship-steps.md) */
+  /** → ProjectList: a project's ship steps, his press alone (docs/agents/master-threads.md) */
   request('work.projects.setSteps', projectSetSteps),
 ] as const
 

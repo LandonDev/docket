@@ -51,7 +51,7 @@ export function filing(ctx: WorkCtx, spaces: WorkspaceMeta[], row: ProjectMeta, 
 const storedSteps = z.array(BatchStepSpecSchema).max(32)
 
 /**
- * The ship steps of the project a row files under (docs/agents/ship-steps.md), as he saved them: none for a project
+ * The ship steps of the project a row files under (docs/agents/master-threads.md), as he saved them: none for a project
  * with no steps, a finished one, or a row no live link files. With the thread's session, a thread born from one job
  * is never given another job's steps (`linkFrom.projectSector`), as for its rules. A row that cannot be read is no steps, never a guess.
  */

@@ -54,7 +54,7 @@ env -u ELECTRON_RUN_AS_NODE \
   (`newThreadPermission`, `newThreadAccess`, `withNewThreadModel`).
   [new-thread-access.md](docs/agents/new-thread-access.md)
 - **Workspace links** — Only he links. `repo_open` opens repos.
-  [workspace-links.md](docs/agents/workspace-links.md), [one kind](docs/agents/one-kind-of-thread.md)
+  [workspace-links.md](docs/agents/workspace-links.md)
 - **Project preambles** — house rules on the project row, added to a thread's first
   message by `decidePreamble`. [project-preambles.md](docs/agents/project-preambles.md)
 - **Name and icon** — Docket everywhere, TempCode recognised; `bun run icons`.
@@ -206,7 +206,7 @@ env -u ELECTRON_RUN_AS_NODE \
   board, Needs you. A master edits until a batch thread is live; a sub-master lands
   only. Its block is the playbook's core, chapters behind `playbook`; his page
   (his press alone) lies under every master's rules.
-  [master-threads.md](docs/agents/master-threads.md), [master-playbook.md](docs/agents/master-playbook.md), [ship steps](docs/agents/ship-steps.md)
+  [master-threads.md](docs/agents/master-threads.md), [master-playbook.md](docs/agents/master-playbook.md)
 - **The sister** — a master's second session that only answers, from host-run reads of
   its batch; she starts, changes and sends nothing, and no list holds her.
   [sister.md](docs/agents/sister.md)
