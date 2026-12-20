@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { addSeat, bookProblem, moveSeat, onSeats, removeRecipe, seatKey, withRecipe, withSeat, withoutSeat, type ReviewBook, type SavedRecipe } from "@server/shared/reviewBook";
 import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
 import { ConfirmDialog } from "../../../chrome/ConfirmDialog";
@@ -15,7 +15,12 @@ import { reveal, yields } from "../../../components/ui/reveal";
 import { useSortable } from "../../../hooks/useSortable";
 import { cn } from "../../../lib/cn";
 import { altOnly, bareKey } from "../../../lib/keys";
-import { bookWords, limitedUntil, limitedWords, seatName } from "../../../lib/reviewBook";
+import { bookWords, limitedUntil, seatLine, seatName } from "../../../lib/reviewBook";
+import { useComputerName } from "../../../lib/settings/computerName";
+import { reviewEfforts } from "../../../lib/reviewScope";
+import { resolveModel } from "../../../lib/models";
+import { effortLadder } from "../../../lib/tcserver/defaults";
+import { effortAllowed } from "@server/shared/reviewRecipe";
 import { seatLabel } from "@server/shared/reviewRecipe";
 import { reviewerModelOptions } from "../../../lib/reviewScope";
 import { HARNESS_LABEL, type HarnessId } from "../../../lib/session";
@@ -72,7 +77,11 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
   const problem = draft.name.trim() ? bookProblem(next) : "A kind of review needs a name";
   const changed = fresh || JSON.stringify(draft) !== JSON.stringify(start);
   const { snapshot } = useAccounts(environmentId);
+  const { scope } = useRulesScope(environmentId, null);
+  const computer = useComputerName(environmentId);
   const now = Date.now();
+  // What a move by key or a Remove did, said once to a screen reader.
+  const [said, setSaid] = useState("");
 
   const finish = (): void => {
     setPending(false);
@@ -102,6 +111,12 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
     setFocusOn(null);
   }, [focusOn, draft]);
   const held = readOnly || pending;
+  const addRef = useRef<HTMLButtonElement>(null);
+  // A new kind's name is there to be typed over.
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (fresh) nameRef.current?.select();
+  }, [fresh]);
 
   return (
     <form
@@ -113,16 +128,17 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
       <ModalBody className="gap-6">
         <PageSection>
           <PageRow title="Name">
-            <Input aria-label="Name" value={draft.name} disabled={held} maxLength={40} autoFocus={fresh} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className="w-48" />
+            <Input ref={nameRef} aria-label="Name" value={draft.name} disabled={held} maxLength={40} autoFocus={fresh} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className="w-48" />
           </PageRow>
         </PageSection>
         <PageSection title="Reviewers">
           {/* The scores' column is named once, over its own edge; the switch and Remove keep their places beside it. */}
-          {draft.scored && seats.length ? (
+          {seats.length ? (
             <div aria-hidden className="-mx-2 -mt-1 flex items-center gap-3 px-2 text-xs text-muted-foreground">
               <span className="w-4 shrink-0" />
               <span className="flex-1" />
-              <span className="w-16 shrink-0">Passes at</span>
+              <span className="w-28 shrink-0">Effort</span>
+              {draft.scored ? <span className="w-16 shrink-0">Passes at</span> : null}
               <span className="w-8 shrink-0" />
               {readOnly ? null : <span className="size-6 shrink-0" />}
             </div>
@@ -130,7 +146,8 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
           <ol aria-label="Reviewers" className="-mx-2 flex flex-col">
             {seats.map(({ seat, key, i }) => {
               const name = seatName(seat, environmentId);
-              const limit = seat.off ? null : limitedUntil(seat, snapshot, now);
+              const line = seat.off ? null : seatLine(seat, { environmentId, rules: scope?.rules, limit: limitedUntil(seat, snapshot, now), where: computer, now });
+              const efforts = effortsFor(seat, environmentId);
               const dropping = sortable.toIndex === i && sortable.fromIndex !== null && sortable.toIndex !== sortable.fromIndex;
               return (
                 <li
@@ -145,8 +162,10 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
                   aria-label={`${i + 1}. ${name}${seat.off ? ", off" : ""}`}
                   aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
                   onPointerDown={(e) => {
-                    // A control in the row keeps its own press; the row drags from anywhere else.
-                    if (held || (e.target as HTMLElement).closest("button,input,[role=combobox],[role=switch]")) return;
+                    // A control in the row keeps its own press, and so does a menu it opened: a portal's press bubbles here
+                    // through React but is not inside the row. The row drags from anywhere else.
+                    const target = e.target as HTMLElement;
+                    if (held || !e.currentTarget.contains(target) || target.closest("button,input,[role=combobox],[role=switch]")) return;
                     sortable.onItemPointerDown(key, e);
                   }}
                   onKeyDown={(e) => {
@@ -157,6 +176,7 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
                       if (held || to < 0 || to >= seats.length) return;
                       setDraft(moveSeat(draft, i, to));
                       setFocusOn(key);
+                      setSaid(`${name}, ${to + 1} of ${seats.length}`);
                     } else if (bareKey(e)) {
                       e.preventDefault();
                       rows.current.get(order[to] ?? "")?.focus();
@@ -175,8 +195,17 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className={cn("truncate text-sm", seat.off && "text-muted-foreground")}>{name}</span>
-                    <span className="truncate text-xs text-muted-foreground">{limit ? limitedWords(limit.until, now) : (EFFORT_LABELS[seat.effort as Reasoning] ?? seat.effort)}</span>
+                    {line ? <span className="truncate text-xs text-muted-foreground">{line}</span> : null}
                   </span>
+                  <ChoiceSelect
+                    label={`${name} effort`}
+                    size="sm"
+                    disabled={held}
+                    value={seat.effort}
+                    options={efforts.map((e) => ({ value: e, label: EFFORT_LABELS[e] ?? e }))}
+                    onChange={(v) => setDraft(withSeat(draft, i, { effort: v as Reasoning }))}
+                    className="w-28"
+                  />
                   {draft.scored ? (
                     <ChoiceSelect
                       label={`${name} passes at`}
@@ -190,7 +219,21 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
                   ) : null}
                   <SettingSwitch label={`${name} reviews`} disabled={held} on={!seat.off} onChange={(on) => setDraft(withSeat(draft, i, { off: !on }))} />
                   {readOnly ? null : (
-                    <Button type="button" variant="ghost" size="icon-xs" aria-label={`Remove ${name}`} disabled={held} onClick={() => setDraft(withoutSeat(draft, i))}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`Remove ${name}`}
+                      disabled={held}
+                      onClick={() => {
+                        // The keyboard stays in the list: on the row that takes this one's place, else the one above, else Add.
+                        const stay = order[i + 1] ?? order[i - 1] ?? null;
+                        setDraft(withoutSeat(draft, i));
+                        setSaid(`${name} removed`);
+                        if (stay) setFocusOn(stay);
+                        else requestAnimationFrame(() => addRef.current?.focus());
+                      }}
+                    >
                       <X />
                     </Button>
                   )}
@@ -198,7 +241,10 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
               );
             })}
           </ol>
-          {readOnly ? null : <AddReviewer recipe={draft} environmentId={environmentId} disabled={held} onAdd={(provider, model) => setDraft(addSeat(draft, { provider, model }))} />}
+          <p aria-live="polite" className="sr-only">
+            {said}
+          </p>
+          {readOnly ? null : <AddReviewer ref={addRef} recipe={draft} environmentId={environmentId} disabled={held} onAdd={(provider, model) => setDraft(addSeat(draft, { provider, model }))} />}
         </PageSection>
         <PageSection title="Rules">
           <PageRow title="It passes when">
@@ -261,14 +307,14 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
 }
 
 /** "Add a reviewer": the approved models of the four reviewer apps not in the kind yet, by app. */
-function AddReviewer({ recipe, environmentId, disabled, onAdd }: { recipe: SavedRecipe; environmentId: string; disabled: boolean; onAdd: (provider: HarnessId, model: string) => void }) {
+function AddReviewer({ ref, recipe, environmentId, disabled, onAdd }: { ref?: Ref<HTMLButtonElement>; recipe: SavedRecipe; environmentId: string; disabled: boolean; onAdd: (provider: HarnessId, model: string) => void }) {
   const { scope } = useRulesScope(environmentId, null);
   const seated = new Set(recipe.seats.map(seatKey));
   const apps = REVIEWER_APPS.map((provider) => ({ provider, models: reviewerModelOptions(provider, environmentId, scope?.rules).filter((o) => !seated.has(`${provider}:${o.value}`)) })).filter((a) => a.models.length);
   if (!apps.length) return null;
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="sm" disabled={disabled} className="mt-1 -ms-2 self-start" />}>
+      <DropdownMenuTrigger render={<Button ref={ref} type="button" variant="ghost" size="sm" disabled={disabled} className="mt-1 -ms-2 self-start" />}>
         <Plus />
         Add a reviewer
       </DropdownMenuTrigger>
@@ -287,6 +333,14 @@ function AddReviewer({ recipe, environmentId, disabled, onAdd }: { recipe: Saved
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+/** The efforts a reviewer may read at: its model's steps from High up, else High, Extra high and Max. */
+function effortsFor(seat: SavedRecipe["seats"][number], environmentId: string): Reasoning[] {
+  const model = resolveModel(seat.provider as HarnessId, seat.model, environmentId);
+  const steps = model.harness === seat.provider ? reviewEfforts(effortLadder(model)).filter((e) => effortAllowed(e)) : [];
+  const list: Reasoning[] = steps.length ? steps : ["high", "xhigh", "max"];
+  return list.includes(seat.effort as Reasoning) ? list : [...list, seat.effort as Reasoning];
 }
 
 /** A kind's reviewers in one line, for its row: "Opus 9, Astra 8"; a reviewer that is off is left out. */

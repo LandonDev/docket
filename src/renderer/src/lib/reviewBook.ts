@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { pickedProviderOf, type AccountProvider, type AccountsSnapshot } from "@server/shared/accounts";
 import { ReviewBookSchema, type ReviewBook, type ReviewBookState, type SavedSeat } from "@server/shared/reviewBook";
-import { seatLabel } from "@server/shared/reviewRecipe";
 import { modelMeter, untilShort } from "@server/shared/usageMeter";
 import { registry } from "./connection";
 import { readWhenOpen, withDeadline } from "./connection/openRead";
 import { clockTime } from "./duration";
 import type { HarnessId } from "./session";
-import { reviewerModel } from "./reviewScope";
+import { reviewerModel, reviewerModelOptions } from "./reviewScope";
+import { settingWords } from "./settings/map";
 import { useRecheckWhileOffline } from "./settingsHome";
 
 /**
@@ -72,12 +72,41 @@ export function useReviewBook(environmentId: string) {
   return { state, error, retry, save };
 }
 
-/** A reviewer's name as the catalog says it ("Opus 5.5"), else its short name, else its id. */
-export function seatName(seat: Pick<SavedSeat, "provider" | "model">, environmentId: string): string {
+/** A model this computer's catalog holds, by the reviewer's app and id. */
+function catalogModel(seat: Pick<SavedSeat, "provider" | "model">, environmentId: string) {
   const model = reviewerModel({ provider: seat.provider as HarnessId, model: seat.model } as never, environmentId);
-  if (model && (model.nativeId ?? model.id) === seat.model) return model.name;
-  const short = seatLabel(seat.model);
-  return short === seat.model ? seat.model : short;
+  return model && (model.nativeId ?? model.id) === seat.model ? model : null;
+}
+
+/** A model id spelled as a name where no catalog here holds it: "gemini-4-neon" reads "Gemini 4 Neon". */
+export function spelledModel(id: string): string {
+  return id
+    .split("-")
+    .filter(Boolean)
+    .map((w) => (/^gpt$/i.test(w) ? "GPT" : w.charAt(0).toUpperCase() + w.slice(1)))
+    .join(" ");
+}
+
+/** A reviewer's name as this computer's catalog says it ("Opus 5.5"), else its id spelled as a name. */
+export function seatName(seat: Pick<SavedSeat, "provider" | "model">, environmentId: string): string {
+  return catalogModel(seat, environmentId)?.name ?? spelledModel(seat.model);
+}
+
+/**
+ * The muted line under a reviewer that will not read, or null when it will: not on the computer whose catalog the page
+ * reads, not allowed by his model rules, or out of room on every account there. Whose computer is named, since a
+ * review runs on its thread's.
+ */
+export function seatLine(
+  seat: Pick<SavedSeat, "provider" | "model">,
+  at: { environmentId: string; rules: Parameters<typeof reviewerModelOptions>[2]; limit: { until: number | null } | null; where: { name: string; own: boolean }; now: number },
+): string | null {
+  // Mid-line, as "this Mac" reads in a sentence (settingWords opens a line with a capital).
+  const mac = settingWords("{mac}");
+  const here = at.where.own ? mac.charAt(0).toLowerCase() + mac.slice(1) : at.where.name;
+  if (!catalogModel(seat, at.environmentId)) return `Not on ${here}, skipped there`;
+  if (at.rules && !reviewerModelOptions(seat.provider, at.environmentId, at.rules).some((o) => o.value === seat.model)) return "Not allowed by your model rules, skipped";
+  return at.limit ? limitedWords(at.limit.until, at.now, at.where.own ? null : at.where.name) : null;
 }
 
 const DAY = 24 * 60 * 60_000;
@@ -99,10 +128,12 @@ export function limitedUntil(seat: Pick<SavedSeat, "provider" | "model">, snapsh
   return { until: times.length ? Math.min(...times) : null };
 }
 
-/** "Limited until 6:10 PM, skipped until then"; a day or more off, "Limited for 3d, skipped until then". */
-export function limitedWords(until: number | null, now: number): string {
-  if (until === null) return "Limited, skipped until it has room";
-  return until - now < DAY ? `Limited until ${clockTime(until)}, skipped until then` : `Limited for ${untilShort(until, now)}, skipped until then`;
+/** "Limited until 6:10 PM, skipped until then"; a day or more off, "Limited for 3d, …"; on another computer, "Limited on
+ *  The box until 6:10 PM, …", since its accounts are the ones read. */
+export function limitedWords(until: number | null, now: number, on: string | null = null): string {
+  const where = on ? ` on ${on}` : "";
+  if (until === null) return `Limited${where}, skipped until it has room`;
+  return until - now < DAY ? `Limited${where} until ${clockTime(until)}, skipped until then` : `Limited${where} for ${untilShort(until, now)}, skipped until then`;
 }
 
 /** A refusal as he reads it in a dialog: the host's words with no code in front ("refused:", "forbidden:", "error:"). */

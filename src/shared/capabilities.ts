@@ -445,7 +445,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'turnpass.set': 'admin',
   'review.set': 'admin',
   'hosts.set': 'admin',
-  // his alone past the table: only a press of his saves a recipe (server/reviews/recipes.ts `pressRefusal`)
+  // his alone past the table: only a press of his saves a recipe (server/reviews/recipes.ts `recipePressRefusal`)
   'reviewRecipes.set': 'admin',
   'review.override': 'approve',
   'build.set': 'admin',
