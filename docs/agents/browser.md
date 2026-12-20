@@ -48,7 +48,7 @@ diff after an act; ours does.
   agent's page); the pushes back; the agent's pointer, a small transparent view on its own in-memory session laid over
   the page where it acted.
 - Whose a key is (`browser/ownKeys.ts`). His Docket chords pressed in a page (⌘W, ⌃Tab, ⌘1–9, ⌘⇧K, ⌘,, ⌘L) are stopped
-  there and played to the window; ⌃⌥ alone gives the keyboard back. An agent's key is the page's alone: while an act
+  there and played to the window; ⌃⌥ alone gives the keyboard back, onto Hand back. An agent's key is the page's alone: while an act
   runs the handler stops and plays nothing, and a `press` that carries the command key (⌘ on a Mac, Ctrl elsewhere, the
   Windows key anywhere), ⌃Tab or ⌃` is refused before it is sent (his menu, his clipboard). An act never moves his
   keyboard: if it drew the keyboard into the page, it goes back to where he was typing. Main reports the page's focus.

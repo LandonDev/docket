@@ -7,7 +7,9 @@ import { EmptyState } from "../../../surfaces/SurfaceSkeleton";
 import { Button } from "../../../components/ui/button";
 import { Tip } from "../../../components/tip";
 import { Globe, Maximize2 } from "../../../chrome/icons";
-import { toast } from "sonner";
+import { loadToast } from "../../../components/ui/toaster";
+import { keyHint } from "../../../lib/keys";
+import { LEAVE_CHORD } from "../../../lib/video/videoInput";
 import { Bar } from "./Bar";
 import { addressParts, browserStore, useBrowser, usePages, useSeat } from "./store";
 
@@ -106,11 +108,21 @@ export function BrowserSeat({ session, children, narrow: fixed }: BrowserSeatPro
   );
 }
 
+let leaveSaid = false;
+
 function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: BrowserPage; pages: BrowserPage[]; narrow: boolean }) {
   const servers = useBrowser((s) => s.servers[threadId]) ?? NO_SERVERS;
   const [editing, setEditing] = useState(false);
   const b = bridge();
-  const driver = (to: "owner" | "agent"): void => void (to === "owner" ? b?.take(page.id) : b?.handBack(page.id));
+  const driver = (to: "owner" | "agent"): void => {
+    if (to === "agent") return void b?.handBack(page.id);
+    void b?.take(page.id);
+    // Said once a launch, as the live browser says it (DESIGN.md); not where the row holds the page alone, since a
+    // toast there would lie over the page he has just taken.
+    if (leaveSaid || narrow) return;
+    leaveSaid = true;
+    void loadToast().then((toast) => toast(`Press ${keyHint(LEAVE_CHORD)} to leave the page`));
+  };
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
       <Bar
@@ -150,6 +162,8 @@ function PageSurface({ page }: { page: BrowserPage }) {
   const [covered, setCovered] = useState(false);
   const failed = page.state === "failed";
   const live = !failed && !covered;
+  // While he drives and the page holds the keyboard it wears the one focus ring; the view sits 2px inside it.
+  const held = useBrowser((s) => s.focused === page.id) && page.driver === "owner" && !failed;
   const id = page.id;
   // The view follows the rectangle: shown while live, hidden under a layer (once its still is drawn) and on unmount.
   useLayoutEffect(() => {
@@ -200,13 +214,15 @@ function PageSurface({ page }: { page: BrowserPage }) {
     return () => mo.disconnect();
   }, [id]);
   return (
-    <div ref={ref} data-browser-page={id} className="relative min-h-0 flex-1 bg-background">
+    <div data-browser-held={held || undefined} className={`flex min-h-0 flex-1 bg-background${held ? " p-0.5 outline-2 -outline-offset-2 outline-accent" : ""}`}>
+    <div ref={ref} data-browser-page={id} className="relative min-h-0 flex-1">
       {covered && still ? <img src={still} alt="" onLoad={() => void bridge()?.hide(id)} className="absolute inset-0 size-full object-cover object-top-left" /> : null}
       {failed ? (
         <div className="absolute inset-0 flex items-center justify-center">
           <EmptyState title={`Can't reach ${addressParts(page.url).host}`} line="The dev server stopped answering." action={{ label: "Try again", onClick: () => void bridge()?.navigate(id, "reload") }} />
         </div>
       ) : null}
+    </div>
     </div>
   );
 }
@@ -271,7 +287,7 @@ export async function openHere(threadId: string, port: number, path = "/"): Prom
   const answer = await b.open(threadId, port, path);
   if (!answer.ok) {
     // his words, as the failed page says it; main's reason is the thread's
-    toast(`Can't reach localhost:${String(port)}`);
+    void loadToast().then((toast) => toast(`Can't reach localhost:${String(port)}`));
     return;
   }
   browserStore.seat(threadId, { open: true, float: false, page: answer.pageId });
