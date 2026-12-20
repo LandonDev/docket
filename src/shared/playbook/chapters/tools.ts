@@ -34,6 +34,8 @@ Tell him
 - post_status, needs_you, note_decision: playbook: talking.
 - update_notes: playbook: handover. update_plan: your task list, where your harness has no list of its own.
 - html_preview, html_render: a page, table or picture in your thread; page_guide: the parts html_render draws.
+- note_asks: his list of what he asked for, and where each ask stands.
+- resource_file, resources_list, resource_read, board_edit, pictures_edit: files, boards and picture sets kept in the thread's Resources.
 - computer_*: a Mac's or PC's screen, where this computer has the computer tools.
 
 Also
