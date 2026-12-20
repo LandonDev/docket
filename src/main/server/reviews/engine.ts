@@ -8,7 +8,7 @@ import type { MergeBundle } from '../mergeBranch'
 import type { SessionRegistry } from '../sessions'
 import { givenOf, reviewBrief, REPORT_REVIEW_TOOL_NAME } from './brief'
 import { seatCanRun, type CanRunDeps } from './canRun'
-import { applyEarlier, checkReport, findingLine, numberFindings, roundResult } from './report'
+import { applyEarlier, checkReport, findingLine, numberFindings, quoted, roundResult } from './report'
 import { setSeatCheck } from './seats'
 import { REVIEW_KEEP_MS, type ReviewStore } from './store'
 
@@ -42,6 +42,8 @@ type Git = {
   treesDirOf(root: string, cwd: string): Promise<string>
   treeAt(cwd: string, dir: string, sha: string, modulesFrom?: string | null): Promise<void>
   dropTree(cwd: string, dir: string): Promise<void>
+  /** The seat's material in its checkout (material.ts): the whole diff, the commits and the stat. Absent in tests. */
+  material?(repo: string, dir: string, bundle: MergeBundle): Promise<void>
 }
 
 export interface ReviewsDeps {
@@ -248,7 +250,7 @@ export class Reviews {
     const f = review.findings.find((x) => x.id.toLowerCase() === parsed.data.id.toLowerCase())
     if (!f) return `No finding ${parsed.data.id} in review ${review.id}. It has: ${review.findings.map((x) => x.id).join(', ') || 'none'}.`
     const by = f.by.map((i) => review.rounds[0]?.seats.find((s) => s.seat === i)?.label ?? seatLabel(review.recipe.seats[i]?.model ?? '')).join(', ')
-    return [findingLine(f), '', f.body, '', `Raised in round ${f.round} by ${by}. ${f.state === 'open' ? 'Open.' : `${f.state} in round ${f.closedRound}.`}${f.category ? ` (${f.category})` : ''}`].join('\n')
+    return [findingLine(f), '', quoted(f.body, true), '', `Raised in round ${f.round} by ${by}. ${f.state === 'open' ? 'Open.' : `${f.state} in round ${f.closedRound}.`}${f.category ? ` (${f.category})` : ''}`].join('\n')
   }
 
   /** Stop a review: its reviewers stop and it is over. */
@@ -389,6 +391,7 @@ export class Reviews {
       const modules = (await this.deps.git.worktreeOf(repo, bundle.branch)) ?? repo
       await this.deps.git.treeAt(repo, dir, bundle.head, modules)
       live.tree = { repo, trees, dir }
+      await this.deps.git.material?.(repo, dir, bundle)
     } catch (err) {
       for (const { seat } of able) this.endSeat(reviewId, seat, { state: 'failed', why: 'no-report', said: `no checkout of ${bundle.head.slice(0, 10)} could be made: ${err instanceof Error ? err.message : String(err)}` })
       return this.closeRound(reviewId, n)

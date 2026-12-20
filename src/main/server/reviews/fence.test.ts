@@ -4,8 +4,11 @@ import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import { REPORT_REVIEW_DESCRIPTION, REPORT_REVIEW_PARAMS, REVIEW_READ_DESCRIPTION, REVIEW_READ_PARAMS, REVIEW_REQUEST_DESCRIPTION, REVIEW_REQUEST_PARAMS } from '@shared/reviewTools'
 import { MacThreadTokens } from '../macTools'
 import { bridgeCallRefusal, bridgeMcpConfig, REVIEW_REQUEST_SHAPE, REVIEW_READ_SHAPE, REPORT_REVIEW_SHAPE, setAppBridge, workBridgeRefusal } from '../apptools'
-import { fenceReviewSeat, REVIEW_SEAT_ALLOWED, seatShellRefusal } from '../drivers/claude'
-import { REVIEW_SEAT_NARROWING } from '../drivers/codex'
+import { fenceReviewSeat, insideCheckout, REVIEW_SEAT_ALLOWED } from '../drivers/claude'
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { REVIEW_SEAT_NARROWING, reviewSeatCodexHome } from '../drivers/codex'
+import { statSync } from 'node:fs'
 import { setSeatCheck } from './seats'
 
 type Tool = { name: string; description: string; inputSchema: { properties: Record<string, { description?: string }>; required?: string[] } }
@@ -112,26 +115,64 @@ describe('a review seat is fenced on every harness', () => {
     expect(fenced.extraArgs).toBeUndefined()
   })
 
-  it("a Claude seat of a safe thread runs git's read commands alone: no write, no push, no network, in any mode", async () => {
-    const fenced = fenceReviewSeat({ cwd: '/trees/review-1', permissionMode: 'default' } as unknown as Options, true)
+  for (const mode of ['default', 'acceptEdits', 'bypassPermissions', 'plan'] as const) {
+    it(`a Claude seat has no shell at all, in ${mode} mode: every command is refused, a git read too`, async () => {
+      const fenced = fenceReviewSeat({ cwd: '/trees/review-1', permissionMode: mode } as unknown as Options, true)
+      expect(fenced.allowedTools).not.toContain('Bash')
+      expect(fenced.disallowedTools).toEqual(expect.arrayContaining(['Bash', 'BashOutput', 'KillShell', 'Monitor']))
+      const hook = fenced.hooks!.PreToolUse![0]!.hooks[0]!
+      for (const command of ['git diff base..head', 'git diff "--outp"ut=/tmp/x', "git diff --out''put=/tmp/x", 'git grep -nOnode -e x', 'git grep -lOsh x', 'git grep "--no-in"dex a b', 'git diff --o*', 'rm -rf x', 'curl x']) {
+        const out = (await hook({ tool_name: 'Bash', tool_input: { command } } as never, undefined, { signal: new AbortController().signal })) as { hookSpecificOutput?: { permissionDecision?: string } }
+        expect(out.hookSpecificOutput?.permissionDecision, command).toBe('deny')
+      }
+    })
+  }
+
+  it('a Claude seat reads inside its checkout alone, by real path: no symlink out, no Glob pattern out', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'rv-fence-'))
+    const tree = join(root, 'tree')
+    const secret = join(root, 'secret')
+    mkdirSync(join(tree, 'src'), { recursive: true })
+    mkdirSync(secret)
+    writeFileSync(join(secret, '.credentials.json'), '{}')
+    writeFileSync(join(tree, 'src', 'a.ts'), 'x')
+    // What a builder could commit: a link out of the checkout, to a file and to a folder.
+    symlinkSync(join(secret, '.credentials.json'), join(tree, 'creds.json'))
+    symlinkSync(secret, join(tree, 'out'))
+    const fenced = fenceReviewSeat({ cwd: tree, permissionMode: 'bypassPermissions' } as unknown as Options, true)
     const hook = fenced.hooks!.PreToolUse![0]!.hooks[0]!
     const ask = async (tool_name: string, tool_input: Record<string, unknown> = {}) =>
       ((await hook({ tool_name, tool_input } as never, undefined, { signal: new AbortController().signal })) as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput?.permissionDecision ?? 'pass'
-    for (const command of ['git diff base..head', 'git log --oneline -5', 'git show HEAD:src/a.ts', 'git grep -n mean', 'git blame stats.js', 'git ls-files'])
-      expect(await ask('Bash', { command })).toBe('allow')
-    for (const command of [
-      'rm -rf node_modules', 'echo hi > f', 'git push origin feature', 'git commit -am x', 'git checkout master', 'curl https://example.com', 'wget x',
-      'git diff; rm x', 'git diff && curl x', 'git log | sh', 'git diff $(curl x)', 'git diff `id`', 'git diff --output=/tmp/x', 'git diff --ext-diff',
-      'git -C / log', 'git grep -O mean', 'sqlite3 docket.db "delete from reviews"', 'node -e 1', 'git config core.pager x', 'git diff\nrm x'
-    ])
-      expect(await ask('Bash', { command }), command).toBe('deny')
     expect(await ask('Read', { file_path: 'src/a.ts' })).toBe('pass')
-    expect(await ask('Read', { file_path: '/trees/review-1/stats.js' })).toBe('pass')
+    expect(await ask('Read', { file_path: join(tree, 'src/a.ts') })).toBe('pass')
+    expect(await ask('Read', { file_path: '.docket-review/diff.patch' })).toBe('pass')
     expect(await ask('Grep', { pattern: 'x' })).toBe('pass')
-    for (const file_path of ['/srv/agents/docket-data/docket.db', '../../.claude/.credentials.json', '/trees/review-10/x']) expect(await ask('Read', { file_path }), file_path).toBe('deny')
+    expect(await ask('Glob', { pattern: 'src/**/*.ts' })).toBe('pass')
+    expect(await ask('Glob', { pattern: `${tree}/src/*.ts` })).toBe('pass')
+    for (const [tool, input] of [
+      ['Read', { file_path: 'creds.json' }],
+      ['Read', { file_path: 'out/.credentials.json' }],
+      ['Grep', { pattern: 'x', path: 'out' }],
+      ['LS', { path: 'out' }],
+      ['Read', { file_path: '/srv/agents/docket-data/docket.db' }],
+      ['Read', { file_path: '../secret/.credentials.json' }],
+      ['Glob', { pattern: `${secret}/*` }],
+      ['Glob', { pattern: '../secret/*' }],
+      ['Glob', { pattern: '/**/.credentials.json' }],
+      ['Glob', { pattern: '~/.claude/*' }]
+    ] as const)
+      expect(await ask(tool, input), `${tool} ${JSON.stringify(input)}`).toBe('deny')
     for (const tool of ['Edit', 'Write', 'mcp__app__app_start_thread', 'mcp__orchestrator__spawn_agent', 'mcp__lifeos__send_mail', 'SomeNewTool']) expect(await ask(tool)).toBe('deny')
     expect(await ask('mcp__app__report_review')).toBe('pass')
-    expect(seatShellRefusal(undefined)).toMatch(/git's read commands alone/)
+    expect(insideCheckout(42, tree)).toBe(false)
+  })
+
+  it("Codex: a seat's home is its own, 0700 all the way down, never the Work home other threads share", () => {
+    const root = mkdtempSync(join(tmpdir(), 'rv-home-'))
+    const home = reviewSeatCodexHome('rv-0123456789ab-1-1-1', root)
+    expect(home).toBe(join(root, 'review-seats', 'rv-0123456789ab-1-1-1', 'codex'))
+    for (const dir of [join(root, 'review-seats'), join(root, 'review-seats', 'rv-0123456789ab-1-1-1'), home]) expect(statSync(dir).mode & 0o777, dir).toBe(0o700)
+    expect(() => reviewSeatCodexHome('../x', root)).toThrow(/names its folder/)
   })
 
   it('Codex: the read-only sandbox, never asking, no web', () => {

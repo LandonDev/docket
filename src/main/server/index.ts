@@ -140,6 +140,7 @@ import { createReviewStore } from './reviews/store'
 import { Reviews, setReviews } from './reviews/engine'
 import { forcedLimitedFrom } from './reviews/canRun'
 import { seatDoorRefusal } from './reviews/doors'
+import { materialOf, writeMaterial } from './reviews/material'
 import { modelNow } from '@shared/modelsNow'
 import { antigravityHost } from '@shared/antigravity'
 import { modelApproved } from '@shared/rulesValues'
@@ -4101,7 +4102,11 @@ export async function startServer(
   const reviewsEngine = new Reviews({
     store: reviewStore,
     registry,
-    git: { branchOf, defaultBranchOf, worktreeOf, buildMergeBundle, treesDirOf, treeAt, dropTree },
+    git: {
+      branchOf, defaultBranchOf, worktreeOf, buildMergeBundle, treesDirOf, treeAt, dropTree,
+      // A seat has no shell: what git would show it waits in its checkout.
+      material: async (repo, dir, bundle) => writeMaterial(dir, { ...(await materialOf(repo, bundle.base, bundle.head)), commits: bundle.commits })
+    },
     treesRoot: treesRootOf(options.dataDir ?? dirname(dbPath)),
     canRun: (thread) => ({
       offered: (p) => offeredProviders().includes(p),

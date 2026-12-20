@@ -6920,7 +6920,8 @@ export class SessionRegistry {
 
   /** `forBatch`: the root is paused even with nothing of its own at work (a master for its queued batch), uncut. */
   private async pauseTree(rootId: string, forBatch = false): Promise<void> {
-    const tree = this.sessionTree(rootId)
+    // A review seat is the engine's (reviews/engine.ts): no pause of its thread's tree, nor Pause all, takes it.
+    const tree = this.sessionTree(rootId).filter((session) => !isReviewSeat(session.id))
     // A pause is his word on the whole tree, a member at rest on a failure too (a watching master the host was going to resume).
     this.noteHalt(tree.map((session) => session.id))
     for (const { id } of tree) this.pauses.set(id, this.pausesOf(id) + 1)

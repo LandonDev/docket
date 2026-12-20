@@ -1,3 +1,4 @@
+import { METHOD_CAPABILITY } from '@shared/capabilities'
 import { isReviewSeat } from './seats'
 
 /*
@@ -6,14 +7,14 @@ import { isReviewSeat } from './seats'
  * restart it. Only his press does (`needClearRefusal`: his window on this computer, or his own client key).
  */
 
-/** The session methods that act on a thread rather than read it. */
-export const SEAT_GUARDED: ReadonlySet<string> = new Set([
-  'session.send', 'session.interrupt', 'session.pause', 'session.resume', 'session.archive', 'session.delete', 'session.restart',
-  'session.batch', 'session.answer', 'session.approve', 'session.compact', 'session.continue', 'session.killBackground',
-  'session.permission', 'session.reroute', 'session.retype', 'session.rename', 'session.setGoal', 'session.clearGoal',
-  'session.setMaster', 'session.setThreadRules', 'session.start', 'session.stopTask', 'session.tune', 'session.forward',
-  'session.forwardFiles', 'session.alsoSend', 'session.markStatus', 'session.move'
-])
+/**
+ * The methods that may change a session: every contract method but the reads, and but the app bridge's and the Mac
+ * bridge's own (`app.*`, `mac.*`, which `bridgeCallRefusal` judges by the calling thread's own token). Built from the
+ * capability table, so a new method that names a session is guarded the day it is added.
+ */
+export const SEAT_GUARDED: ReadonlySet<string> = new Set(
+  (Object.entries(METHOD_CAPABILITY) as [string, string][]).filter(([method, cap]) => cap !== 'read' && !method.startsWith('app.') && !method.startsWith('mac.')).map(([method]) => method)
+)
 
 export const SEAT_DOOR_REFUSAL = 'forbidden: that thread is a reviewer the host runs for a review; only the owner may act on it, from a window of his'
 
@@ -24,9 +25,7 @@ export function idsOf(params: unknown): string[] {
   const take = (v: unknown): void => {
     if (typeof v === 'string') out.push(v)
   }
-  take(p.sessionId)
-  take(p.id)
-  take(p.agentId)
+  for (const key of ['sessionId', 'id', 'agentId', 'parentId', 'thread', 'threadId', 'target', 'childSessionId', 'from', 'to']) take(p[key])
   for (const key of ['ids', 'sessionIds', 'targets']) if (Array.isArray(p[key])) for (const v of p[key] as unknown[]) take(v)
   if (Array.isArray(p.items)) for (const item of p.items as unknown[]) take((item as { sessionId?: unknown } | null)?.sessionId)
   return out
