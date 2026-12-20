@@ -306,3 +306,12 @@ it("Fold names the answer it folds and says it is open", () => {
   const fold = screen.getByRole("button", { name: "Fold Question 1?" });
   expect(fold.getAttribute("aria-expanded")).toBe("true");
 });
+
+it("the quiet line goes when the wait ends without a send of the draft", () => {
+  h.view = base([ex({ answer: "Two wait on you." })]);
+  draw(undefined, () => {});
+  fireEvent.click(screen.getByRole("button", { name: /Tell the master/ }));
+  expect(document.querySelector("[data-told]")).not.toBeNull();
+  act(() => noteComposerSent("m1", "Hold the publish instead."));
+  expect(document.querySelector("[data-told]")).toBeNull();
+});

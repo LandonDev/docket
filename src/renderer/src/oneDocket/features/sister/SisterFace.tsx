@@ -26,7 +26,7 @@ import { sisterBusy, sisterCalls, sisterFailureWords, useSister } from "./client
 import { dayShown, daysOf, foldsOf, isOpen, keepFolds, OPEN_NEWEST, opening, pageNow, toggled, type Day, type Folds } from "./living";
 import { sisterMarkdown } from "./markdown";
 import { SisterPageBlock } from "./SisterPage";
-import { endTell, tellMaster } from "./tell";
+import { endTell, tellMaster, tellWaiting } from "./tell";
 
 /**
  * The master's sister, her living page (docs/agents/sister.md "The living page"): one page that grows, each of his
@@ -235,19 +235,26 @@ export function Loaded({
   // With no page to bring back, the wait ends with the face; a page that binds onReturn keeps it for the hour, since a
   // narrow pane takes her face away while he types to the master.
   const hasPage = !!onReturn;
-  useEffect(() => () => void (!hasPage && endTell(masterId)), [hasPage, masterId]);
+  useEffect(() => () => void (!hasPage && tellWaiting(masterId) && endTell(masterId)), [hasPage, masterId]);
   const tell = (e: SisterExchange) => {
     toldFrom.set(masterId, e.id);
     setTold(e.id);
-    tellMaster(masterId, e, () => {
-      setTold(null);
-      onReturn?.();
-      const shown = shownPages.get(masterId);
-      if (shown) {
-        toldFrom.delete(masterId);
-        shown(e.id);
-      }
-    });
+    // The quiet line goes when the wait ends, however it ends; only its own end clears it, not a later Tell's.
+    const clear = () => setTold((now) => (now === e.id ? null : now));
+    tellMaster(
+      masterId,
+      e,
+      () => {
+        clear();
+        onReturn?.();
+        const shown = shownPages.get(masterId);
+        if (shown) {
+          toldFrom.delete(masterId);
+          shown(e.id);
+        }
+      },
+      clear,
+    );
     onTold?.();
   };
 
