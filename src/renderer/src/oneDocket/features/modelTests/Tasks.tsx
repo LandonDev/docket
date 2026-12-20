@@ -10,9 +10,22 @@ import { RunSheet } from "./RunSheet";
  * Every test he has made, newest first. He ticks the ones to run and runs
  * them together; a press on a test opens it to edit.
  */
-export function Tasks({ tasks, where, onEdit, onStarted }: { tasks: readonly TestTask[]; where: (task: TestTask) => string; onEdit: (task: TestTask) => void; onStarted: () => void }) {
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const [sheet, setSheet] = useState(false);
+export function Tasks({
+  tasks,
+  where,
+  onEdit,
+  onStarted,
+  initialPicked,
+}: {
+  tasks: readonly TestTask[];
+  where: (task: TestTask) => string;
+  onEdit: (task: TestTask) => void;
+  onStarted: () => void;
+  /** Tests ticked from the start, with the run sheet open over them (a preview's moment). */
+  initialPicked?: readonly string[];
+}) {
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(initialPicked));
+  const [sheet, setSheet] = useState(!!initialPicked?.length);
   const ordered = [...tasks].sort((a, b) => b.updatedAt - a.updatedAt);
   const live = ordered.filter((t) => picked.has(t.id));
   const all = live.length === ordered.length && ordered.length > 0;

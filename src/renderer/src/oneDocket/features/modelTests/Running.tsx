@@ -69,12 +69,16 @@ function RunBlock({ runId, title, stamp, tasks, where }: { runId: string; title:
   );
 }
 
+/** The run's state on one line, and under it on the same edge about how long is left: neither is cut at a phone's width. */
 function HoldLine({ answer }: { answer: RunAnswer }) {
   const { progress, hold } = answer;
-  const left = progress.minutesLeft !== null ? `, about ${minutes(progress.minutesLeft)} left` : "";
-  const detail = `${progress.done} of ${progress.total} done${left}`;
-  if (!hold) return <StatusMark state="working" still={progress.live === 0} className="text-xs" detail={detail} />;
-  return <StatusMark state="queued" word="Waiting" className="text-xs" detail={holdWords(hold, answer)} />;
+  if (hold) return <StatusMark state="queued" word="Waiting" detail={holdWords(hold, answer)} />;
+  return (
+    <>
+      <StatusMark state="working" still={progress.live === 0} detail={`${progress.done} of ${progress.total} done`} />
+      {progress.minutesLeft !== null ? <span className="text-xs text-muted-foreground">About {minutes(progress.minutesLeft)} left</span> : null}
+    </>
+  );
 }
 
 export function holdWords(hold: RunHold, answer: Pick<RunAnswer, "run">): string {

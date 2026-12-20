@@ -71,7 +71,8 @@ first time it is Fable 5.2, Opus 5.5 and GPT-6.3 Astra.
 
 `Models.preview.tsx` draws the page on a made-up host (`fixtures.ts`,
 `answerWith` in store.ts) at each moment: `empty`, `twelve`, `tie`,
-`failed`, `revealed`, `running`; `{"view":"tests"}` and
-`{"editing":"new"}` for the list and the dialog. `judgeKeys.test.ts` holds
+`failed`, `ready`, `revealed`, `running`; `{"view":"tests"}`,
+`{"editing":"new"}` and `{"view":"tests","picked":[…]}` for the list, the
+dialog and the run sheet. `judgeKeys.test.ts` holds
 the key rules; `Models.dom.test.tsx` the views, blindness, ranking by keys,
 ties, Reveal and the Pages door.

@@ -109,6 +109,7 @@ export function ModelsView({
   initial,
   initialAt,
   initialEditing,
+  initialPicked,
 }: {
   data: Snapshot;
   identity: WorkspaceIdentity;
@@ -117,6 +118,7 @@ export function ModelsView({
   /** Where the judging cursor starts (a preview's moment). */
   initialAt?: { taskId: string; letter: string; open?: boolean };
   initialEditing?: "new";
+  initialPicked?: readonly string[];
 }) {
   const [held, setHeld] = useState<ReadonlySet<string>>(new Set());
   const [chosen, setView] = useState<View | null>(initial ?? null);
@@ -200,7 +202,7 @@ export function ModelsView({
         ) : view === "running" ? (
           views.running.length ? <Running runs={views.running} tasks={tasks} where={whereTask} /> : <Quiet>Nothing running</Quiet>
         ) : (
-          <Tasks tasks={tasks} where={whereTask} onEdit={setEditing} onStarted={() => setView("running")} />
+          <Tasks tasks={tasks} where={whereTask} onEdit={setEditing} onStarted={() => setView("running")} initialPicked={initialPicked} />
         )}
       </Region>
       {editing ? (
