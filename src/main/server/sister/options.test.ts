@@ -196,9 +196,8 @@ describe('her options', () => {
     registry.setThreadDefaults(null, { provider: 'claude', model: 'claude-nothing-9', reasoning: 'high', permission: 'edits' })
     expect(sisters.runsOn(registry.get(codex.id)!).model).toBe('claude-fable-5-2')
     // The master's workspace set wins over the global one.
-    store.updateSession(master.id, { workspaceId: 'ws-1' })
     registry.setThreadDefaults('ws-1', { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'low', permission: 'edits' })
-    expect(sisters.runsOn(registry.get(master.id)!)).toMatchObject({ model: 'claude-opus-5-5', reasoning: 'low' })
+    expect(sisters.runsOn({ ...registry.get(master.id)!, workspaceId: 'ws-1' })).toMatchObject({ model: 'claude-opus-5-5', reasoning: 'low' })
   })
 
   it('an option the catalog stops serving does not run', async () => {
