@@ -478,5 +478,9 @@ SplitShell `chatToggle={false}`.
   `registry.oneKindAt` (work/ctx.ts, `ONE_KIND_ASK_MS`); `ScopeFacts.oneKind`; `setOneKindSource`, `oneKindOf`,
   `oneKindInstructionsOf`; `ONE_KIND_WITHHELD` (src/shared/work/scope.ts), `ONE_KIND_WITHHELD_WORDS`.
 - scope.ts `scopeAtBirth` (a start of the kind into a linked repo is a project thread), `batchMayHold`, `fencedJobOf`.
+- The new shape in view (`docs/agents/new-shape-handoff.md`): oneDocket/features/project/oneKind.ts (`readOneKind`,
+  `putOneKind`, `useOneKind`), door.ts (`oneDoor`, `startThread`, `projectOf`, `flippedJob`, `startable`),
+  ProjectSheet.tsx; Sidebar.tsx `shapeRows` (`one:new`, `one:settings`); projects/store.ts `setSteps`;
+  surfaces/threads/master/StepList.tsx; WorkspacePolicy `projectName`, `subscribePlace`; WorkCrumb `project`.
 - drivers/claude.ts `withRepoInstructions`; work/oneKind.ts `repoInstructions`, `REPO_INSTRUCTION_FILES`,
   `REPO_INSTRUCTION_MAX`; budget `oneKind.standing`.

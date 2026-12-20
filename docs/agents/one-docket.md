@@ -1549,6 +1549,15 @@ outside the repository. For a code change, run the relevant tests with
   behavior. `src/main/server/desktop524.pair.test.ts` needs the release
   commit to run the older client.
 
+## The new shape in a flipped workspace
+
+When his flip for one kind of thread is on for a job (`work_settings.oneKind`), One Docket draws the job as a
+workspace of projects, each with one repo or none, holding threads of one kind. New thread starts in the project
+of the thread on screen, or at the workspace, and asks no kind. A project heading's menu holds New thread and
+Project settings…, a small sheet with the project's repo and ship steps; Edit opens the step editor, and only his
+press saves it. A thread's head names its project in place of the job. With the flip off nothing changes. The
+account and what is not proven: [new-shape-handoff.md](new-shape-handoff.md).
+
 ## Sections for the next changes
 
 ### Job files from any computer
