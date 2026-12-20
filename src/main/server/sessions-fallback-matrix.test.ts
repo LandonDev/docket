@@ -211,6 +211,8 @@ function open(): void {
   db = openDb(join(root, 'test.db'))
   store = new Store(db)
   registry = new SessionRegistry(store)
+  // As the server does at boot: the master block (masterMechanicsFor) reads this cell's registry, never a closed one of an earlier cell.
+  setOrchestrationRegistry(registry)
   registry.limitClock = () => now
   registry.limits = gateway()
   // On the press's path the host resumes nothing by itself: every stop waits for his press.
@@ -585,7 +587,7 @@ const CELLS: Cell[] = [
       await expectRetryAt(id, now + RESUME_BACKOFF_MS[1])
     }
   } },
-  { cell: "O2b the Opus boot fails on every try: the row stays as it was each time, and the night's give-up names why the boot failed", run: async () => {
+  { cell: "O2b the Opus boot fails on every try: the row stays as it was each time, and the give-up names why the boot failed", run: async () => {
     const id = await fableStop()
     if (path === 'press') {
       room.opus = true
@@ -596,19 +598,20 @@ const CELLS: Cell[] = [
       return
     }
     room.opus = true
-    for (let n = 0; n < RESUME_CAP; n++) {
+    // A nudge that never went in spends none of the night's three (cdee9b49a): past the third the host tries an hour
+    // apart, until the stop is stale, and only then gives it up.
+    let tries = 0
+    while (!noticesOf(id).some((m) => m.includes('harness did not start')) && tries < 48) {
       failBoot.add(id)
-      now += RESUME_BACKOFF_MS[2] + 60_000
+      now += RESUME_BACKOFF_MS[RESUME_BACKOFF_MS.length - 1] + 60_000
       await registry.resumer.tick()
       await sleep(50)
+      tries++
       expect(state(id)).toMatchObject({ model: FABLE, shows: true, nudges: 0 })
     }
-    now += RESUME_BACKOFF_MS[2] + 60_000
-    await registry.resumer.tick()
-    await sleep(50)
-    expect(registry.resumer.made(id)).toBe(RESUME_CAP)
+    expect(registry.resumer.made(id)).toBeGreaterThan(RESUME_CAP)
     // One notice, two sentences: the give-up's words, then why the last boot failed.
-    expect(noticesOf(id).filter((m) => m.includes('harness did not start'))).toEqual([expect.stringMatching(/waiting for you\. The last try could not start Opus 5\.5: harness did not start\.$/)])
+    expect(noticesOf(id).filter((m) => m.includes('harness did not start'))).toEqual([expect.stringMatching(/^Stopped more than a day ago, waiting for you.*\. The last try could not start Opus 5\.5: harness did not start\.$/)])
   } },
   { cell: "O2c an Opus boot fails on one try, a later try stands down before its boot: the give-up does not name the older try's failure as the last one's", run: async () => {
     const id = await fableStop()
@@ -2060,7 +2063,6 @@ const CELLS: Cell[] = [
     expect([store.owedStart(child), store.getSession(child)?.status, store.getSession(child)?.archived]).toEqual([null, 'idle', true])
   } },
   { cell: "O36a a master's interrupt_agent on a subagent whose queued kickoff is picked, its prep held, a correction queued behind it: one stop row, the tool's words do not say archived, and the correction goes once through admission, never the brief", run: async () => {
-    setOrchestrationRegistry(registry)
     let slots = 1
     registry.admission = { cap: () => slots, memoryLow: () => false }
     const parent = await working()
