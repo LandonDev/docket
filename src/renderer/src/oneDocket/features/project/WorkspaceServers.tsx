@@ -136,7 +136,7 @@ function details(row: WorkspaceServer) {
               ? "Needs sign-in or key"
               : row.tools.length === 0
                 ? "No tools listed"
-                : null;
+                : row.tools.length + (row.tools.length === 1 ? " tool" : " tools");
   const scope = row.forWork ? "All jobs" : row.workspaceId ? "This workspace only" : null;
   const changed = row.tools.some((t) => t.changed) ? "Changed" : null;
   const waiting = row.waiting ? row.waiting + (row.waiting === 1 ? " call waiting" : " calls waiting") : null;
@@ -264,6 +264,7 @@ function ToolRules({
       size="sm"
       disabled={!!busy || !server.tools.length}
       aria-label="Suggest from last 60 days"
+      title="Suggest from last 60 days"
       onClick={() => void propose()}
     >
       {busy === "history" ? "Reading…" : "Suggest"}
@@ -290,7 +291,7 @@ function ToolRules({
       size="md"
       className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] sm:max-w-[520px]"
     >
-      <ModalBody className="min-h-0 gap-3 text-[13px]">
+      <ModalBody className="min-h-0 gap-3 text-[13px] [&>p]:shrink-0">
         {!server.workspaceId && (
           <p className="text-muted-foreground">
             {server.sharedWith.length
@@ -298,7 +299,11 @@ function ToolRules({
               : "Other workspaces will share these rules if you grant them access."}
           </p>
         )}
-        <ListFilter filter={filter} label="Find a tool" />
+        {filter.offered && (
+          <div className="shrink-0">
+            <ListFilter filter={filter} label="Find a tool" />
+          </div>
+        )}
         <div className="min-h-0 overflow-x-hidden overflow-y-auto">
           {!server.tools.length && <p className="py-3 text-muted-foreground">This server hasn’t listed any tools.</p>}
           {rows.map((t) => {
