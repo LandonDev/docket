@@ -639,7 +639,17 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-const settle = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+/** The host at rest: the queue's pass has run and no thread is still booting. A loaded box takes longer than any
+ *  fixed pause, so it waits on the state, up to 3 s. */
+async function settle(ms = 30): Promise<void> {
+  await sleep(ms)
+  for (let i = 0; i < 150; i++) {
+    await registry.scheduler.tick()
+    if (!registry.list().some((m) => m.status === 'starting')) return
+    await sleep(20)
+  }
+}
 const status = (id: string): string | undefined => store.getSession(id)?.status
 const detail = (id: string): string | null | undefined => registry.get(id)?.statusDetail
 const idle = (id: string): void => emits.get(id)!({ type: 'status', status: 'idle' })
