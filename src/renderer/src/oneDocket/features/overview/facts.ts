@@ -1,6 +1,9 @@
 import { useSyncExternalStore } from 'react'
 import { needWords, needsOf } from '@shared/mastersRules'
 import { noFinishWords, stageWords } from '@shared/etaWords'
+import type { ReviewSummary } from '@shared/contract-reviews'
+import { reviewLine } from '@shared/reviewWords'
+import { clockTime } from '../../../lib/duration'
 import { STATUS_WORD, threadStateOf } from '../../../components/ui/status'
 import { masterFeed } from '../../../lib/masters'
 import { causeWords } from '../../../surfaces/threads/master/boardModel'
@@ -46,11 +49,15 @@ export function useMasterNeed(item: Item, now: number, visible: boolean) {
   })
 }
 
-export function timingStatus(item: Item) {
+/** Where a row's job stands, in one phrase: out of reach, stalled, finishing, else where its review stands
+ *  ("In review, round 2: Opus 8, Astra reading 12 min", `review`: useLiveReview), else its stage's word. */
+export function timingStatus(item: Item, review?: ReviewSummary | null, now?: number) {
   const { host, row } = item
   if (!host || host.state === 'offline' || host.state === 'stale') return 'Offline'
   if (row.stalled) return 'Stalled'
   if (row.phase === 'finishing' || row.forecast?.finishing) return 'Finishing'
+  // A reading seat's minutes move with the page's minute clock (`now`).
+  if (review) return reviewLine(review, { clock: (at) => clockTime(at), now: now || undefined })
   return (liveForecast(item) && stageWords(row.job?.now)) || undefined
 }
 

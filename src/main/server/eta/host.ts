@@ -16,7 +16,7 @@ import {
   type MetaEta,
   type PlannedThread,
   type ThreadEta,
-  type Usual, type EtaReport, type EtaProgress } from '@shared/contract-eta'
+  type Usual, type EtaReport, type EtaProgress, type EtaStage } from '@shared/contract-eta'
 import { causeWords, clockWords, durationWords, etaLine, etaMoveWords, etaWords, moveCause, rangeWords, statusTimeClash } from '@shared/etaWords'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { isSettleReport } from '@shared/session-lifecycle'
@@ -2886,6 +2886,14 @@ export class Etas {
       const eta = look.times.get(c.id)
       if (eta && c.masterId === masterId && !this.history.plan(c.id)) this.firstSaid(masterId, c.id, eta, this.glance(c, eta), this.now())
     }
+  }
+
+  /** For a thread's review (reviews/list.ts): where its job stands, and whether its master's readers are out on it now. */
+  reviewing(meta: SessionMeta): { stage?: EtaStage; masterReading: boolean } {
+    const rest = this.tracks.get(meta.id)?.rest
+    const masterReading = !!meta.masterId && !!rest?.turned && roundsFor(this.deps.db).reading(meta.masterId, meta.id, rest.at)
+    const stage = this.eta(meta)?.job
+    return { ...(stage ? { stage } : {}), masterReading }
   }
 
   /** A row's time (boardDigest.ts): a batch thread's from its batch's look, so one waiting to start has its start; any other thread's own. */

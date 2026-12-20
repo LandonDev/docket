@@ -1,4 +1,5 @@
 import { dueClock, weakRange } from '@shared/etaWords'
+import { useLiveReview } from '../../../lib/threads/reviewPort'
 import { dayTime } from '../../../lib/duration'
 import { Elapsed } from '../activity/Elapsed'
 import { EstimatedProgress, estimatedPercent } from '../activity/progress'
@@ -14,7 +15,9 @@ export function Finish({ item, now, elapsed, panel }: { item: Item; now: number;
   const { row } = item
   const eta = liveForecast(item)
   const percent = estimatedPercent(row, reachable(item))
-  const status = timingStatus(item)
+  // A bone's sample row has no ref: it has no review.
+  const review = useLiveReview(row.ref?.host, row.ref?.sessionId ?? '')
+  const status = timingStatus(item, review, now)
   const state = panel && status === 'Offline' ? null : status
   const when = eta
     ? weakRange(eta, row.job?.weak, now) || '~' + dueClock(eta.at, now)

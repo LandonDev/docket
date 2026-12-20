@@ -18,9 +18,9 @@ import { useSyncExternalStore } from "react";
  * names a pane or a shown thread and lands on the right one (`paneOf`).
  */
 
-export type Section = "activity" | "agents" | "computer" | "results" | "changes" | "notes" | "files" | "build" | "debug";
+export type Section = "activity" | "agents" | "computer" | "results" | "review" | "changes" | "notes" | "files" | "build" | "debug";
 
-export const SECTIONS: readonly Section[] = ["agents", "activity", "computer", "results", "changes", "notes", "files", "build", "debug"];
+export const SECTIONS: readonly Section[] = ["agents", "activity", "computer", "results", "review", "changes", "notes", "files", "build", "debug"];
 
 /** The sections of a code thread alone: a repo's changes and tree, a project's build and debugger. */
 export const CODE_SECTIONS: readonly Section[] = ["changes", "files", "build", "debug"];
@@ -33,6 +33,7 @@ export const SECTION_LABEL: Record<Section, string> = {
   agents: "Agents",
   computer: "Computer",
   results: "Results",
+  review: "Review",
   changes: "Changes",
   notes: "Notes",
   files: "Files",
@@ -107,6 +108,8 @@ export type PanelFacts = {
   debug: boolean;
   /** A Work thread (lib/workRow.ts): only `WORK_SECTIONS` are listed, even in a folder inside a repo. */
   work: boolean;
+  /** The thread has a review the layout can show (lib/threads/reviewPort.ts): One Docket alone lists Review. */
+  review?: boolean;
 };
 
 export type PanelSections = { sections: Section[]; defaultSection: Section | null };
@@ -125,6 +128,8 @@ export function sectionsFor(facts: PanelFacts): PanelSections {
   if (activity) sections.push("activity");
   if (facts.computer) sections.push("computer");
   if (facts.results > 0) sections.push("results");
+  // Listed, never shown first: he opens it, and a row's line already says where the review stands.
+  if (facts.review) sections.push("review");
   if (checkout) sections.push("changes");
   if (facts.notes) sections.push("notes");
   if (checkout) sections.push("files");

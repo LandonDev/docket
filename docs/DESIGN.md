@@ -495,6 +495,7 @@ rainbows.
 | 16px | a title: a dialog's, a sheet's, a page's, an inbox item's, a note's, a report's, an agent's (semibold on 24px lines at -0.01em, one recipe, `lib/typeScaleGuard.test.ts`); an h1 in the model's prose; a document's h2 |
 | 18px | a document's h1 (26px lines, -0.01em) |
 | 20px | one place: the number in a page's score cell (the house kit's `scores`, 28px lines, semibold, -0.01em), the look he picked for pages (docs/agents/pages.md) |
+| 40px, 28px | a review's figure: each reviewer's score in a thread's Review section (oneDocket/features/reviews/ReviewSection.tsx), semibold, tabular, -0.02em; 40/44 for one or two reviewers, 28/32 for three or four; a reviewer with no score holds an em dash at the same size, its state on the 12px line under it |
 
 Work's canvases keep this scale. A document (the shared editor, a
 meeting's notes, one compare column) is 15/24 body in a 672px measure,
@@ -1133,7 +1134,9 @@ is asleep and the box is offline".
 
 The right side is one panel, one width (320px, resizable), one header, with
 sections in the header's order (`sectionsFor`, lib/rightPanel.ts): Agents,
-Activity, Computer and Results only while they have content; Changes where
+Activity, Computer and Results only while they have content; Review (One
+Docket, while the thread has a review: its scores large at its head, then its
+earlier rounds; docs/agents/reviews.md); Changes where
 the thread has a checkout; Notes on a root thread; Files where it has a
 checkout; Build on a project's thread, and Debug after it when debugging is
 on. A Work thread lists no section of a checkout or a project. A 40px header of flat icon buttons, the selected one filled,

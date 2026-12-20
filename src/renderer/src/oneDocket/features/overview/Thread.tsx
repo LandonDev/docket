@@ -1,4 +1,5 @@
 import { dueClock, weakRange } from '@shared/etaWords'
+import { useLiveReview } from '../../../lib/threads/reviewPort'
 import { Pin, Star } from '../../../chrome/icons'
 import { Tip, TruncateTip } from '../../../components/tip'
 import { StatusMark, STATUS_WORD } from '../../../components/ui/status'
@@ -46,13 +47,14 @@ export function Timing({ item, now, grouped = false, compact = false, showNoEsti
   showNoEstimate?: boolean
 }) {
   const { row, state } = item
+  const review = useLiveReview(row.ref?.host, row.ref?.sessionId ?? '')
   const eta = liveForecast(item)
   const percent = estimatedPercent(row, reachable(item))
   const mark = attention(item)
   if (!compact && grouped && item.group === 'Needs you' && (item.held || row.askNeed) && mark === 'waiting') {
     return <span className="ov-time">{needDetail(item)}</span>
   }
-  const status = timingStatus(item)
+  const status = timingStatus(item, review, now)
   const showElapsed = !compact || (!status && !eta && state !== 'Finished')
   const noEstimate = showNoEstimate && !eta && !status && !mark && state === 'Running'
   const reason = row.status === 'error' ? row.latestStep || needDetail(item) : needDetail(item)

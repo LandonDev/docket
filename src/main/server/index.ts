@@ -148,6 +148,7 @@ import { modelNow } from '@shared/modelsNow'
 import { antigravityHost } from '@shared/antigravity'
 import { modelApproved } from '@shared/rulesValues'
 import { branchOf, buildMergeBundle, defaultBranchOf, dropTree, treeAt, treesDirOf, worktreeOf } from './mergeBranch'
+import { joinRounds, reviewView, watchReviews, type ReviewsDeps } from './reviews/list'
 import { claudeConfigDir, codexHomeDir, registerMoveModule } from './sessionMove'
 import { limitMoveModule } from './limitMove'
 import { firstRulesMoveModule } from './firstRulesMove'
@@ -3961,6 +3962,15 @@ export async function startServer(
   }
   // Which sockets asked `sister.get` for which master: only they hear the `sister` push.
   const sisterWatch = new Map<number, Set<string>>()
+  // A thread's review as the host records it today (reviews/list.ts): read, never written.
+  const reviewsDeps: ReviewsDeps = {
+    db,
+    now: () => Date.now(),
+    meta: (id) => registry.get(id),
+    threads: (scope, id) => (scope === 'master' ? registry.batchChildren(id) : registry.listRaw(scope === 'project' ? { archived: false, projectId: id } : { archived: false }).filter((m) => scope === 'project' || m.workspaceId === id)),
+    notes: (id) => store.getSessionNotes(id)?.text ?? null,
+    reviewing: (meta) => etas.reviewing(meta)
+  }
   // Every unarchived master here in one answer (`batch.masters`), and every linked host's for the Mac's menu bar
   // item (mastersWatch.ts, src/main/tray.ts): asked once as a link comes up, then kept from the pushes it carries.
   // A row says while its landing runs, however its turn ended: its batch's briefs count it at work (mastersMenu.ts).
@@ -6170,17 +6180,30 @@ export async function startServer(
             if (req.params.watch && !offReviews) {
               const watch = (p: { ids: string[]; sessionId?: string; masterId?: string }): void => emitPush({ push: 'reviews-changed', ...p })
               reviewsWatchers.add(watch)
-              offReviews = () => void reviewsWatchers.delete(watch)
+              // A review read from the recorded rounds moves with a round, a master's read or a thread's status.
+              const offRounds = watchReviews(db, { onMeta: (listener) => registry.onMeta(listener), onNotes: (listener) => registry.notes.onChange(() => listener()) }, () => watch({ ids: [] }))
+              offReviews = () => {
+                reviewsWatchers.delete(watch)
+                offRounds()
+              }
             } else if (req.params.watch === false) {
               offReviews?.()
               offReviews = undefined
             }
-            sendFrame({ id: req.id, ok: true, result: { reviews: reviewsEngine.list(req.params) } })
+            sendFrame({ id: req.id, ok: true, result: { reviews: joinRounds(reviewsDeps, reviewsEngine.list(req.params), req.params) } })
             break
           }
           case 'reviews.get':
             sendFrame({ id: req.id, ok: true, result: reviewsEngine.get(req.params.id) })
             break
+          case 'reviews.view': {
+            const newest = (sessionId: string) => {
+              const summary = reviewsEngine.list({ scope: 'thread', id: sessionId, limit: 1 })[0]
+              return summary ? reviewsEngine.get(summary.id) : null
+            }
+            sendFrame({ id: req.id, ok: true, result: reviewView(reviewsDeps, req.params.sessionId, { newest }) })
+            break
+          }
           case 'session.markRead':
             registry.markRead(req.params.items)
             sendFrame({ id: req.id, ok: true, result: null })

@@ -1,4 +1,7 @@
 import { stageWords } from "@shared/etaWords";
+import { reviewLine } from "@shared/reviewWords";
+import { useLiveReview } from "../../../lib/threads/reviewPort";
+import { useMinuteClock } from "../../../lib/turnClock";
 import { memo, useState } from "react";
 import { InlineRename } from "../../../chrome/WorkspaceSessions";
 import { HostGlyph } from "../../../chrome/HostGlyph";
@@ -105,13 +108,19 @@ export const ActivityLine = memo(function ActivityLine({
   const marked = ["paused", "stopped", "failed", "waiting", "queued"].includes(state);
   // What it waits on or needs, else where its job stands. Why a batch has no finish is its progress line's to say
   // (`finishOf`), never the words beside a need's mark: Overview's block reads the same for the same master.
-  const status = wait || (state === "waiting" && (row.askNeed ?? row.heldNeed)) || (row.stalled ? "Stalled" : row.phase === "finishing" || row.forecast?.finishing ? "Finishing" : (eta && stageWords(row.job?.now)) || null);
+  // Where its review stands, worded to the column's width ("Review 2: Opus 8, Astra reading"), in its stage's place.
+  const review = useLiveReview(row.ref.host, row.ref.sessionId);
+  // A reading seat's minutes move on the minute clock, subscribed only while a seat reads.
+  const minute = useMinuteClock(!!review?.seats.some((seat) => seat.state === "reading"));
+  const reviewSaid = review && !offline ? reviewLine(review, { short: true, clock: (at) => dayTime(at), now: minute || undefined }) : null;
+  const status = wait || (state === "waiting" && (row.askNeed ?? row.heldNeed)) || (row.stalled ? "Stalled" : row.phase === "finishing" || row.forecast?.finishing ? "Finishing" : reviewSaid || (eta && stageWords(row.job?.now)) || null);
   const detail = [row.latestStep, row.currentTask].find(
     (line) => line && line !== title && line !== section && line !== STATUS_WORD[state],
   );
   // A card at work says one thing under its name: what holds it (a limit, a stall), else its newest step, else
   // where its job stands. The rest is in the line's tip, and a batch's missing finish is beside its percent.
-  const said = [wait || (row.stalled ? "Stalled" : null), detail, status].filter(
+  // A review in hand is said before its newest step: it is what the row is about while it lasts.
+  const said = [wait || (row.stalled ? "Stalled" : null), reviewSaid, detail, status].filter(
     (line): line is string => !!line && line !== title && line !== section,
   );
   const line = said[0];
