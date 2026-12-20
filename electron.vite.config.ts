@@ -254,11 +254,11 @@ export default buildHeapHold(() => buildHosted()) ?? defineConfig(onlyParts({
   },
   preload: {
     plugins: [externalizeDepsPlugin(), asciiOutput(), partSources('preload')],
-    // capture.js is the capture window's own bridge (src/main/capture.ts), nothing of the main window's.
+    // capture.js is the capture window's own bridge (src/main/capture.ts), nothing of the main window's; aim.js the marks sheet's (src/main/aim).
     // livePasskey.js is a live Office guest's session preload (src/main/officeLive.ts): no bridge, a passkey ask refused.
     // lookLive.js is a live look's session preload (src/main/lookLive.ts): its scroll and what stands at a point, told to the view.
     esbuild: MAIN_ESBUILD,
-    build: { ...MAIN_BUILD, rollupOptions: { input: { index: resolve('src/preload/index.ts'), capture: resolve('src/preload/capture.ts'), livePasskey: resolve('src/preload/livePasskey.ts'), lookLive: resolve('src/preload/lookLive.ts') } } }
+    build: { ...MAIN_BUILD, rollupOptions: { input: { index: resolve('src/preload/index.ts'), capture: resolve('src/preload/capture.ts'), aim: resolve('src/preload/aim.ts'), livePasskey: resolve('src/preload/livePasskey.ts'), lookLive: resolve('src/preload/lookLive.ts') } } }
   },
   renderer: {
     resolve: {
@@ -298,8 +298,9 @@ export default buildHeapHold(() => buildHosted()) ?? defineConfig(onlyParts({
     // Monaco's editor worker is a lazy chunk; iife workers cannot code-split. A worker's chunks are ASCII as the window's.
     worker: { format: 'es', plugins: () => [asciiOutput(), partSources('renderer')] },
     // capture.html is the capture window's own small page (src/main/capture.ts): nothing of it is in index's first paint.
+    // aim.html is the marks sheet's (src/main/aim/panel.ts), One Docket's own entry.
     esbuild: RENDERER_ESBUILD,
-    build: { ...RENDERER_BUILD, rollupOptions: { input: { index: resolve('src/renderer/index.html'), capture: resolve('src/renderer/capture.html') } } },
+    build: { ...RENDERER_BUILD, rollupOptions: { input: { index: resolve('src/renderer/index.html'), capture: resolve('src/renderer/capture.html'), aim: resolve('src/renderer/aim.html') } } },
     plugins: [
       directIconImports(),
       react({ babel: { plugins: [reactCompiler] } }),

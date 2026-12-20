@@ -8,7 +8,10 @@ import { promisify } from 'node:util'
 import { nanoid } from 'nanoid'
 import type { Attachment } from '@shared/events'
 import { KNOWN_APP_NAMES } from '@shared/appName'
+import { windowTextFile, type AimDone } from '@shared/aim'
+import type { LaunchMirrorSnapshot } from '@shared/launchMirror'
 import type { RunningServer } from './server'
+import { docketPids, registerAimFront, startAim } from './aim'
 import { isCaptureWindow } from './captureWindow'
 import { bundleFile } from './server/appRoot'
 import { targetWindow } from './windows'
@@ -166,30 +169,38 @@ async function capture(createWindow: () => void): Promise<void> {
     textPath = `${base}.md`
     // A header so the model knows what this flat dump is — and that the
     // screenshot beside it carries everything visual.
-    await writeFile(
-      textPath,
-      `# ${name}\n\n` +
-        `Text from the captured window's accessibility tree, top to bottom. It can ` +
-        `include content scrolled out of view. Indentation follows containment; ` +
-        `interactive elements carry tags like [button] or [menu item]. This file has ` +
-        `no layout, color, or styling — the screenshot attached with it shows all of ` +
-        `that, so read them together.\n\n` +
-        result.text
-    )
+    await writeFile(textPath, windowTextFile(name, result.text))
   }
-  const attachment: Attachment = {
-    kind: 'appshot',
-    path: shot,
-    name,
-    mime: 'image/jpeg',
-    textPath
-  }
+  deliverAppshot({ kind: 'appshot', path: shot, name, mime: 'image/jpeg', textPath }, createWindow)
+}
+
+/** One appshot into a composer: the window in front takes it and comes forward. */
+function deliverAppshot(attachment: Attachment, createWindow: () => void): void {
   // The capture window waiting hidden for its key is not a window to show a shot in.
   if (!BrowserWindow.getAllWindows().some((w) => !isCaptureWindow(w))) createWindow()
   const win = sendToRenderer('appshot', attachment) ?? targetWindow()
   if (win?.isMinimized()) win.restore()
   win?.show()
   app.focus({ steal: true })
+}
+
+/**
+ * The engine's instant shot (his setting: a double ⌘ shoots at once) is today's appshot: the window's picture and
+ * its text, into a composer. `take` moves the engine's picture out of capture's own folder.
+ */
+async function deliverShot(done: AimDone, take: (to: string) => boolean, createWindow: () => void): Promise<void> {
+  mkdirSync(ATTACH_DIR, { recursive: true })
+  const base = join(ATTACH_DIR, `${nanoid(8)}-appshot`)
+  const shot = `${base}.jpg`
+  if (!take(shot)) return void sendToRenderer('appshot-error', { code: 'capture-failed' })
+  const w = done.window
+  const name = w ? (w.title ? `${w.app} — ${w.title}` : w.app) : 'Appshot'
+  let textPath: string | undefined
+  if (w && !w.thin && w.text) {
+    textPath = `${base}.md`
+    await writeFile(textPath, windowTextFile(name, w.text))
+  }
+  deliverAppshot({ kind: 'appshot', path: shot, name, mime: 'image/jpeg', textPath }, createWindow)
 }
 
 function startMonitor(server: RunningServer, createWindow: () => void): void {
@@ -242,18 +253,43 @@ export function registerAppshotIpc(): void {
     })
   // The renderer announces its listeners are mounted; queued captures flush.
   ipcMain.on('appshot-ready', (e) => appshotReady(e.sender))
+  registerAimFront()
 }
 
-/** The hotkey monitor and the first prompt, once the server is up: they read its appshot settings. */
-export function startAppshots(server: RunningServer, createWindow: () => void): void {
-  if (!armed()) return
-  startMonitor(server, createWindow)
-  app.on('will-quit', () => {
-    const child = monitor
-    monitor = null // stops the restart loop
-    child?.kill()
+/**
+ * Capture and the first prompt, once the server is up: they read its appshot settings. The aim engine answers the
+ * double ⌘ where this base has one (src/main/aim); the old helper's watch does on a base built before it, so a
+ * code-only update onto an older bundle keeps the appshot he has.
+ */
+export function startAppshots(server: RunningServer, createWindow: () => void, mirror: () => LaunchMirrorSnapshot): void {
+  let legacy = false
+  startAim({
+    registry: server.registry,
+    port: () => server.port,
+    mirror,
+    armed: armed(),
+    shot: (done, take) => void deliverShot(done, take, createWindow),
+    legacy: () => {
+      if (legacy || !armed()) return
+      legacy = true
+      startMonitor(server, createWindow)
+      app.on('will-quit', () => {
+        const child = monitor
+        monitor = null // stops the restart loop
+        child?.kill()
+      })
+    },
+    legacyShot: () => {
+      if (!available() || capturing) return
+      capturing = true
+      void capture(createWindow).finally(() => {
+        capturing = false
+      })
+    },
+    pids: () => docketPids(excludeSearches())
   })
-  // The monitor is deaf until Accessibility is granted — nothing can prompt
+  if (!armed()) return
+  // The double ⌘ is deaf until Accessibility is granted — nothing can prompt
   // from a hotkey that never arrives. First boot with the feature on asks.
   void permissions(false).then((p) => {
     if (!p.screen || !p.ax) {

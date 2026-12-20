@@ -318,7 +318,8 @@ function registerWindowHandlers(): void {
   }
   if (!app.isPackaged) registerDebug()
   // A window announces appshot-ready once, as it mounts: its listener exists before the first window does.
-  if (process.platform === 'darwin' && !headless) registerAppshotIpc()
+  // A proof's stand-in engine (TEMP_CODE_AIM_ENGINE) runs capture on any platform.
+  if ((process.platform === 'darwin' || process.env.TEMP_CODE_AIM_ENGINE) && !headless) registerAppshotIpc()
   ipcMain.on('launch-mirror:write', async (_e, write: MirrorWrite) => {
     try {
       await (await serverUp).launchMirror.write(write)
@@ -446,7 +447,7 @@ export function onServerUp(running: RunningServer): void {
   }
   // A given computer's pins and identity went with the old vault: it is no longer given (devices/given.ts).
   vaultStartFreshHooks.push(() => givenComputerHooks.current?.startFresh())
-  if (process.platform === 'darwin' && !headless) startAppshots(running, createWindow)
+  if ((process.platform === 'darwin' || process.env.TEMP_CODE_AIM_ENGINE) && !headless) startAppshots(running, createWindow, () => serverMirror(running))
   // The shell answered with the machine it read last time: read it afresh now, kept for the next launch.
   void hooks.verifyHardware().then((read) => {
     if (read.stamp !== hooks.hardware?.stamp) console.warn('[hardware] the kept read was not this machine’s; the next launch uses the new one')
