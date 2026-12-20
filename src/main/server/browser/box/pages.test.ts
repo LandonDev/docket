@@ -10,7 +10,7 @@ import { DriveStore } from '../../work/browser/drive'
 import { outbox } from '../../work/outbox'
 import { cast, makeRig, type Rig } from '../../work/outbox/rig'
 import { browserHooks } from '../hooks'
-import { BROWSER_TOOL_NAMES } from '../shapes'
+import { BOX_TOOL_NAMES } from '../shapes'
 import { findChromium } from './chromium'
 import { boxDriveChanged, boxSpaces, LEGACY_BOX_TOOLS, setBoxBrowser, wireBoxBrowser, type BoxRegistry, type BoxBrowserHost } from './index'
 import { bounded } from './pages'
@@ -181,7 +181,7 @@ describe.runIf(process.platform === 'linux' && !!findChromium())('the tools on a
       throw Error(method)
     })
     const listed = (await bridge.reply({ id: 1, method: 'tools/list' })).result.tools.filter((t: { name: string }) => t.name.startsWith('browser_'))
-    expect(listed.map((t: { name: string }) => t.name)).toEqual(BROWSER_TOOL_NAMES)
+    expect(listed.map((t: { name: string }) => t.name)).toEqual(BOX_TOOL_NAMES)
     const call = async (name: string, args: object): Promise<string> =>
       (await bridge.reply({ id: 2, method: 'tools/call', params: { name, arguments: args } })).result.content[0].text
     const start = performance.now()
@@ -261,7 +261,7 @@ describe.runIf(process.platform === 'linux' && !!findChromium())('the tools on a
     const box = browserHooks.box!
     const bridge = new ComputerSocket(null)
     const caller = { sessionId: code, token: box.tokenFor(code) }
-    expect(bridge.tools(caller).tools.map((t) => t.name)).toEqual(BROWSER_TOOL_NAMES)
+    expect(bridge.tools(caller).tools.map((t) => t.name)).toEqual(BOX_TOOL_NAMES)
     expect(box.offered(work)).toBe(true)
     expect(box.viaWork(work)).toBe(true)
     expect(() => bridge.tools({ ...caller, sessionId: work })).toThrow()

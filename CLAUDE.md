@@ -149,7 +149,7 @@ env -u ELECTRON_RUN_AS_NODE \
   confirmations. A one-time code is his and never in a record; screen proofs run at
   night under Away. No browser page is refused (§25.12).
   [computer-use.md](docs/agents/computer-use.md), [capture's aim](docs/agents/capture.md)
-- **In-app browser** — desktop and box pages with Back from Chromium history.
+- **In-app browser** — eight desktop tools, four on the box.
   [browser.md](docs/agents/browser.md)
 - **Live video** — the computer an agent drives as H.264 on the NSL1 wire: `video.*`,
   who may watch (`mayWatch`). [live-video.md](docs/agents/live-video.md)

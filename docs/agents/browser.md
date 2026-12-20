@@ -11,6 +11,11 @@ behind his setting ("Sign in with 1Password" below); the box's side is a door.
 
 ## Box pages
 
+The box engine offers four tools (`BOX_TOOL_NAMES`) called `browser_open`,
+`browser_read`, `browser_act` and `browser_pages`. A bridge with a box
+token stays on that engine even if the list comes back empty. Work
+can separately offer its own `browser_needs_you` for the canvas.
+
 The server picks the root thread and workspace from its own records.
 `browser/box/spaces.ts` hashes the workspace's own key into
 `<userData>/browser/box/<hash>/profile`. A linked job and a repo keep separate

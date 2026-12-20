@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import { BROWSER_NO_PICTURE, bridgeFor, browserResult } from '../../../../scripts/app-mcp-bridge.mjs'
 import { appBrowserCall, appBrowserTools, browserArgs, browserBridgeList, BROWSER_FENCED, localRoute, type BrowserRoute } from './bridgeTools'
-import { BROWSER_TOOL_NAMES } from './tools'
+import { BOX_TOOL_NAMES, BROWSER_TOOL_NAMES } from './shapes'
 import { FAR_WORDS } from './remote'
 
 vi.mock('../lookPorts', () => ({ lookPorts: () => [] }))
@@ -87,6 +87,21 @@ describe('the bridge script', () => {
     expect(off.sent.some((s) => s.method === 'app.browserTools')).toBe(false)
     const on = bridge({ TEMP_CODE_BROWSER: '1' }, app)
     expect(names(await on.reply({ id: 1, method: 'tools/list' })).filter((n) => n.startsWith('browser_'))).toEqual([...BROWSER_TOOL_NAMES])
+  })
+
+  it('keeps a box bridge on its own tools even if a linked desktop offers more', async () => {
+    const box = BOX_TOOL_NAMES.map((name) => ({ name }))
+    for (const tools of [box, []]) {
+      const b = bridge({ TEMP_CODE_BROWSER_TOKEN: 'box', TEMP_CODE_BROWSER: '1' }, (s) =>
+        s.method === 'app.computerTools' ? { tools } : app(s))
+      const reply = await b.reply({ id: 1, method: 'tools/list' }) as { result: { tools: { name: string }[] } }
+      expect(reply.result.tools.map((t) => t.name).filter((name) => name.startsWith('browser_'))).toEqual(tools.map((t) => t.name))
+      for (const name of BROWSER_TOOL_NAMES.filter((n) => !tools.some((t) => t.name === n))) {
+        const answer = await b.reply({ id: 2, method: 'tools/call', params: { name, arguments: {} } }) as { result: { isError?: boolean } }
+        expect(answer.result.isError, name).toBe(true)
+      }
+      expect(b.sent.map((s) => s.method)).toEqual(['app.computerTools'])
+    }
   })
 
   it("lists one browser_open where Work has its own, and sends that call to Work's tool, never the app's browser", async () => {
