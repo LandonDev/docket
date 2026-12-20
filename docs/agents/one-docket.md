@@ -1212,11 +1212,14 @@ this section is drawn or read.
   page", "Raised", "Cleared", "Run plan"), all history in muted ink: what
   still waits on him stands in Needs you, never twice in the warning tone.
   A card opens the transcript at the card; a page opens over the window.
-- **Work log in the header** (a toggle, the list glyph) hides that section and
+- **Work log in the header** (a toggle, the news glyph) hides that section and
   shows it again, for every master at once (his words of 2026-12-20:
   "completely hide the work log and just show the board"). Hidden, the
   section is not mounted and `batch.log` is not read (`useTimeline` goes
-  idle); the page is the board alone. The choice is the appearance record's
+  idle); the page is the board alone. His looks still count (`useFeedSeen`):
+  the board's new marks and the head's ink take their seen mark from them,
+  so a line the master said while the log was hidden reads as seen once he
+  has looked at the board. The choice is the appearance record's
   `workLog` (lib/threads/workLog.ts, docs/agents/appearance.md "On every
   computer"): it survives a restart and follows him to his other computers,
   default shown. It is not a Settings row, since that would be a second

@@ -3448,11 +3448,12 @@ describe("the board's head, its timeline, its fold and what the master raises", 
       ],
       before: null,
     } as never);
-    return () =>
+    return (session: Session = master) =>
       render(
         <SessionActionsContext.Provider value={actions}>
           <MasterView
             {...props}
+            session={session}
             renderSlots={() => ({ transcript: <div data-testid="master-transcript" />, strip: null, composer: <textarea data-composer-input aria-label="Master's message" /> })}
           />
         </SessionActionsContext.Provider>,
@@ -3526,6 +3527,19 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     await flush();
     expect(logReads()).toBe(0);
     expect(column().querySelector("[data-account]")).toBeNull();
+    // A second master's page holds the same choice: its board alone, its log never read.
+    cleanup();
+    view({ ...master, id: "m2" } as Session);
+    await flush();
+    await flush();
+    expect(column()).toBeTruthy();
+    expect(column().querySelector("[data-account]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Work log" }).getAttribute("aria-pressed")).toBe("false");
+    expect(logReads()).toBe(0);
+    cleanup();
+    view();
+    await flush();
+    await flush();
     // Shown again, it reads at once.
     fireEvent.click(screen.getByRole("button", { name: "Work log" }));
     await flush();
@@ -3538,12 +3552,13 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(logReads()).toBe(2);
   });
 
-  it("on One Docket's page counts no look while the work log is hidden, so the master's words to him stay new", async () => {
+  it("on One Docket's page counts his looks while the work log is hidden: the board's seen mark keeps moving", async () => {
     const view = onOneDocket();
     const seenCalls = () => link.calls.filter((c) => c.method === "batch.seen").length;
     await attend();
     link.seen = { at: 0, lookedAt: 0 };
-    // Shown, a look of more than the dwell is told to the host as he leaves.
+    act(() => setWorkLogShown(false));
+    // A look of more than the dwell at the board alone is told to the host as he leaves.
     view();
     await flush();
     await settle(1_600);
@@ -3551,16 +3566,6 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     cleanup();
     await flush();
     expect(seenCalls()).toBeGreaterThan(0);
-    // Hidden, the same look tells it nothing.
-    act(() => setWorkLogShown(false));
-    link.calls = [];
-    view();
-    await flush();
-    await settle(1_600);
-    fireEvent.pointerMove(document.body);
-    cleanup();
-    await flush();
-    expect(seenCalls()).toBe(0);
   });
 
   it("the timeline is read again once the batch moves, after its settle, and never for a step's log line", async () => {

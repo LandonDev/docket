@@ -77,6 +77,7 @@ import Login03Icon from "@hugeicons/core-free-icons/Login03Icon";
 import MessageMultiple01Icon from "@hugeicons/core-free-icons/MessageMultiple01Icon";
 import MinusSignIcon from "@hugeicons/core-free-icons/MinusSignIcon";
 import MoreHorizontalIcon from "@hugeicons/core-free-icons/MoreHorizontalIcon";
+import News01Icon from "@hugeicons/core-free-icons/News01Icon";
 import Note01Icon from "@hugeicons/core-free-icons/Note01Icon";
 import PaintBoardIcon from "@hugeicons/core-free-icons/PaintBoardIcon";
 import PauseIcon from "@hugeicons/core-free-icons/PauseIcon";
@@ -190,6 +191,8 @@ const UnfoldVerticalIcon: IconSvgElement = [
 export const Clock = wrap(Clock01Icon, "Clock");
 export const Layers = wrap(Layers01Icon, "Layers");
 export const GalleryHorizontal = wrap(CarouselHorizontalIcon, "GalleryHorizontal");
+// The master page's Work log toggle: the master's updates (MasterView).
+export const News = wrap(News01Icon, "News");
 // Resources' two views: the list by day and the previews (oneDocket/features/resources).
 export const ListView = wrap(ListViewIcon, "ListView");
 export const GridView = wrap(GridViewIcon, "GridView");

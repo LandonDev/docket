@@ -1,5 +1,5 @@
 import type { SisterExchange } from "@shared/contract-sister";
-import { ListView, MoreHorizontal, Plus } from "../../../chrome/icons";
+import { News, MoreHorizontal, Plus } from "../../../chrome/icons";
 import { Button } from "../../../components/ui/button";
 import { UnreadMark } from "../../../components/ui/status";
 import { Toggle } from "../../../components/ui/toggle";
@@ -60,7 +60,7 @@ function Actions({ log }: { log: boolean }) {
         <Plus />
       </Button>
       <Toggle size="sm" aria-label="Work log" pressed={log}>
-        <ListView />
+        <News />
       </Toggle>
     </>
   );

@@ -1852,7 +1852,7 @@ this is the short one.
   takes a transcript to that moment (`TimelineEntry.seq`: the master's
   chat for its update or his message, the thread itself for its post or
   decision; `requestTranscriptJump`), and a pressed update is seen; a look tells the host
-  when he looked; Mark seen waits for the host's answer; the head offers
+  when he looked, One Docket's Work log shown or hidden; Mark seen waits for the host's answer; the head offers
   Show unseen while some of it is folded or the rule is off screen; a new
   visit closes the two folds (master/feedSeen.ts).
   A Working row whose own line came after his last look reads in the

@@ -116,7 +116,7 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
     requestAnimationFrame(() => split.rootRef.current?.querySelector<HTMLElement>("[data-board] .composer-field")?.focus());
   };
   // Narrow, one row of tabs heads the page, over the board and over the pane that lies on it: the board first, named
-  // for its log while the log shows.
+  // Board whether its log shows or not.
   const narrowTabs = (value: string) => <FaceTabs label="Master page" tabs={[{ id: "log", label: "Board" }, ...faces]} value={value} onChange={pick} marks={marks} />;
   const shownFace = shown.id === "transcript" ? null : bound[shown.id];
   // Folded on a wide window no tab shows: what a face holds unseen goes on the fold control, once.
