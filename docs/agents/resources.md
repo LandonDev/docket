@@ -11,7 +11,7 @@ Resources is what a thread, the sister or he made **on purpose** for him to read
 |---|---|
 | `tool` | filed by a thread with `resource_file`, `board_edit` or `pictures_edit`, or by the sister's one act |
 | `folder` | a real file he or a thread put in the house's folder |
-| `keep` | a turn's page he kept with Keep: Keep moves it to `keep` (a page kept before Keep had its own source moves once, at the host's start) |
+| `keep` | a turn's page he kept with Keep: Keep moves it to `keep` (a page kept before Keep had its own source moves once per database, at the host's first start (`resource_once`); a `publish` page moved later stays out) |
 
 Run records (`.tcrun`) never count. The by-products stay where they already live and leave the list: a turn's
 `html_render` pages (`publish`, in the thread), looks (`looks`, in the prototype thread), plans and reports (the
@@ -147,7 +147,7 @@ Archive and Delete try each outstanding page and picture set and proceed even wh
 The host records failed source ids in `resource_filing_failures`. Backfill can retry surviving sources.
 Deleting a thread can remove the only remaining copy of an item that failed to file. **Review older
 files** in the tab lists batches and source sizes. It saves older pages and looks from loss; they stay by-products,
-out of the list, until he keeps one. Only the owner’s second press files that list. A change
+out of the list; a page enters it when he keeps it from its thread. Only the owner’s second press files that list. A change
 to its contents calls for another review. The scan has no display page limit. The backup script
 `scripts/box/restic-backup.sh` includes /srv/agents, and `70-backups.sh` leaves the job folders in it.
 

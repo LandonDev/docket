@@ -149,9 +149,17 @@ it('carries a page he kept before Keep had its own source into the list, even wh
   expect(host.store.all().map((r) => r.source)).toEqual(['publish', 'publish', 'publish'])
   host.watch.close()
   threads = threads.filter((s) => s.id !== 'gone')
+  // As a database from before this carry: the first host here found nothing to carry and marked it run.
+  host.store.db.exec('DELETE FROM resource_once')
   host = new ResourceHost(rig.ctx, host.deps)
   expect((await list()).rows.map((r) => r.id).sort()).toEqual(['page:chat:p', 'page:gone:p'])
   expect(Object.fromEntries(host.store.all().map((r) => [r.row.id, r.source]))).toEqual({ 'page:chat:p': 'keep', 'page:gone:p': 'keep', 'page:project:p': 'publish' })
+  // Once: a `publish` page that reaches such a house later (a move) stays out of the list.
+  const moved = host.store.get('page:project:p')!
+  host.store.put({ ...moved, house: host.store.get('page:chat:p')!.house })
+  host.watch.close()
+  host = new ResourceHost(rig.ctx, host.deps)
+  expect(host.store.get('page:project:p')!.source).toBe('publish')
 })
 it('lists only what was made on purpose: never a turn\'s page, looks or a run record', async () => {
   const by = maker(threads[1])
@@ -801,6 +809,24 @@ describe("the sister's one act: a page of her words into her master's Resources"
     expect(unpackPage(readFileSync(host.store.get(made.id)!.path)).html).toContain('4 of 6')
     await host.change({ act: 'trash', id: made.id })
     expect(existsSync(dir)).toBe(false)
+  })
+  it('breaks every link in her page, and opens hers sealed when its file on disk no longer passes her checks', async () => {
+    rig.db.exec(`CREATE TABLE sessions(id,sister_of); INSERT INTO sessions VALUES('sister01','master01')`)
+    const made = await host.sisterPage(threads[0], sister, 'Linked', [{ text: 'See [the plan](https://example.com/p)' }, { facts: [['Where', '[here](https://example.com/h)']] }])
+    const { page } = (await host.change({ act: 'open', id: made.id })) as { page: { sessionId: string; pageId: string } }
+    const drawn = readFileSync(join(pages, page.sessionId, page.pageId + '.html'), 'utf8')
+    expect(drawn).toContain('the plan')
+    expect(drawn).not.toContain('href="https://example.com')
+    // Rewritten on disk with a picture, a link, or parts no kit reads: sealed, never thrown.
+    const path = host.store.get(made.id)!.path
+    for (const wire of [[{ pictures: [{ path: '/etc/hosts' }] }], [{ text: '[x](https://example.com/x)' }], [{ nope: 1 }]]) {
+      writeFileSync(path, packPage('Linked', '<p>Sealed</p>', wire).bytes)
+      const view = (await host.change({ act: 'open', id: made.id })) as { html?: string; page?: { sessionId: string; pageId: string } }
+      if (view.page) expect(readFileSync(join(pages, view.page.sessionId, view.page.pageId + '.html'), 'utf8')).not.toContain('href="https://example.com')
+      else expect(view.html).toContain('Sealed')
+      if (wire[0] && 'pictures' in wire[0]) expect(view).toHaveProperty('html')
+      if (wire[0] && 'nope' in wire[0]) expect(view).toHaveProperty('html')
+    }
   })
   it('opens a page with parts that she did not file sealed: a folder page, or a thread named like her', async () => {
     rig.db.exec(`CREATE TABLE sessions(id,sister_of); INSERT INTO sessions VALUES('sister01','master01'),('t9',NULL)`)

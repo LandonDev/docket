@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { injectHtmlRenderBootstrap } from '@shared/htmlRender'
-import { KIT, readParts, type Part } from '@shared/pageKit/schema'
+import { KIT, type Part } from '@shared/pageKit/schema'
 import { renderKitDocument } from '@shared/pageKit/render'
 import { unpackRun } from './runFacts'
 import type { RecordOf } from './store'
@@ -20,8 +20,8 @@ export async function runPage(root: string | null, r: RecordOf, bytes: Uint8Arra
 }
 
 /** A filed kit page (the sister's, sisterPage.ts) drawn from the parts its file keeps, the same way as a run record. */
-export async function filedKitPage(root: string | null, r: RecordOf, bytes: Uint8Array, parts: unknown) {
-  return kitPage(root, r, bytes, readParts(parts, { fromFile: true }), r.row.title)
+export async function filedKitPage(root: string | null, r: RecordOf, bytes: Uint8Array, parts: Part[]) {
+  return kitPage(root, r, bytes, parts, r.row.title)
 }
 
 async function kitPage(root: string | null, r: RecordOf, bytes: Uint8Array, parts: Part[], title: string) {

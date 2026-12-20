@@ -24,7 +24,16 @@ import { CALL_BYTES } from './limits'
 import { pictureType } from './pageFile'
 import { editSet, isSet, newSet, onSetChange, readSetFile, setWords, viewOf, vouch, type Who } from './pictures'
 import { textThumbs } from './thumbs'
-import { fileSisterPage } from './sisterPage'
+import { fileSisterPage, herParts } from './sisterPage'
+
+/** Her page's parts as its file holds them now, or null when they fail her act's checks: it then opens sealed. */
+function kitOf(parts: unknown) {
+  try {
+    return herParts(parts, true)
+  } catch {
+    return null
+  }
+}
 
 /** His own edits: `you`, and a picture only as bytes from his window, never by a path. */
 const YOU: MadeRow['by'] = { sessionId: 'you', title: 'You', provider: '', model: '', reasoning: null }
@@ -57,8 +66,10 @@ export class ResourceHost extends FilingHost {
   }
   /** Before Keep had its own source, a kept page was filed as `publish`. Keep was offered only on a workspace chat,
    *  and Docket filed pages on its own only from a thread with a project or a master, so a `publish` page housed with
-   *  neither is one he kept, whether or not its thread is still here: it becomes `keep`, once. */
+   *  neither is one he kept, whether or not its thread is still here: it becomes `keep`, once (`resource_once`). */
   private carryKept() {
+    // Once per database: a `publish` page moved to such a house later is not one he kept.
+    if (!this.store.db.prepare("INSERT OR IGNORE INTO resource_once(name) VALUES('carry-kept')").run().changes) return
     for (const r of this.store.all())
       if (r.source === 'publish' && r.row.kind === 'page' && !r.house.projectId && !r.house.masterId) this.store.put({ ...r, source: 'keep' })
   }
@@ -229,11 +240,12 @@ export class ResourceHost extends FilingHost {
     this.store.mark(r, 'seen')
     if (m.kind === 'page') {
       const bytes = await readBytes(this.store, r)
-      // The sister's page (its parts read in the worker, with the sealed copy) opens as the kit drew it, with its script and the kit's wall; any other page opens sealed, parts or not.
+      // The sister's page (its parts read in the worker, with the sealed copy) opens as the kit drew it, with its script and the kit's wall,
+      // when what the file holds now still passes her act's checks (`herParts`); any other page, or hers changed on disk, opens sealed.
       const { html, parts } = await archiveJob({ kind: 'readPage', bytes })
       const root = this.inputs.pagesRoot()
-      if (parts !== undefined && root && this.hers(r)) return { page: await filedKitPage(root, r, bytes, parts) }
-      return { html }
+      const kit = parts !== undefined && root && this.hers(r) ? kitOf(parts) : null
+      return kit ? { page: await filedKitPage(root, r, bytes, kit) } : { html }
     }
     if (isSet(r)) return { set: m.id }
     if (m.kind === 'run') return { page: await runPage(this.inputs.pagesRoot(), r, await readBytes(this.store, r)) }

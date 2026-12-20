@@ -96,8 +96,10 @@ The page is the kit's (docs/agents/pages.md): a part's words never become markup
 | The master is the host's: the hook's `masterOf()` and her own row (`registry.sisterOf(id) === master.id`), never her input; a sister whose master is gone files nothing | index.ts `sisterHooks.server` through sister/tools.ts `sisterFiler`, and `run` | sister/tools.test.ts "files only as the sister tied to that master", "files nothing without a master" |
 | Her stamp is hers: `by.sessionId` her id, titled Sister, never the master's id | sisterPage.ts `fileSisterPage` (`validId`, the same-id refusal) | resources.test.ts "files only for a master this host knows" |
 | Words only: a picture part anywhere (top, fold, tabs, compare) is refused, so she names no file on disk | sisterPage.ts `picturesIn` | "holds words only" |
+| No link out: every `](` in her words is broken before the page is drawn or kept, as a run record's | sisterPage.ts `unlinked` | "breaks every link in her page" |
+| Checked again at open: the kit draws her page only from parts that pass `herParts` as the file holds them now; changed on disk to hold a picture or parts no kit reads, it opens sealed | host.ts `kitOf`, `hers` | "opens hers sealed when its file on disk no longer passes her checks" |
 | Inside Resources only: the path is the master's house folder and a leaf of her title (`file`, `leaf`, `bindWrite`) | filing's `file()` | "cannot write outside Resources" |
-| Never overwrites: each act is a new id; `file()` refuses a refile whose maker or source differ | `file()` "This resource moved." | "never overwrites" |
+| Never overwrites: each act is a new id, filed under the `resources:inputs` lock every thread's filing takes; `file()` refuses a refile whose maker or source differ | `file()` "This resource moved." | "never overwrites" |
 | Size and count: one page a call, parts as `readParts` caps them (200 parts), the HTML and the parts it keeps at most 2 MB together (`PAGE_BYTES`), her 500 MB a day (`checkDaily` before the page is packed, `reserveDaily` on her own id, atomic) | sisterPage.ts, limits.ts | "keeps the page and daily limits" |
 
 Her answer's tool result carries a `<sources>` line of kind `resource`; `foldExchanges` puts it in the exchange's

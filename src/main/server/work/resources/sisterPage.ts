@@ -6,6 +6,7 @@ import { injectHtmlRenderBootstrap } from '@shared/htmlRender'
 import { SISTER_TITLE } from '@shared/sister'
 import { archiveJob } from './archiveJobs'
 import { file } from './file'
+import { withFileLocks } from '../files/write'
 import { validId, type Inputs } from './filing'
 import { PAGE_BYTES, checkDaily } from './limits'
 import type { RecordOf, Store } from './store'
@@ -20,6 +21,23 @@ function picturesIn(parts: readonly Part[]): boolean {
     if (p.kind === 'compare') return p.before.kind === 'pictures' || p.after.kind === 'pictures'
     return false
   })
+}
+
+/** Every word of her parts with a link's `](` broken, as a run record's (runFacts.ts `safe`): the kit draws
+ *  `[words](https://…)` as a link, and her page links nowhere, as her answers do not (sister.md "No link out"). */
+function unlinked(v: unknown): unknown {
+  if (typeof v === 'string') return v.replace(/\]\(/g, ']\u2060(')
+  if (Array.isArray(v)) return v.map(unlinked)
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unlinked(x)]))
+  return v
+}
+
+/** Her parts as the kit may draw them: read, links broken, no picture. Filing throws what it refused; opening a
+ *  file (`fromFile`) checks again what is on disk now, since the file may have changed since she filed it. */
+export function herParts(raw: unknown, fromFile = false): Part[] {
+  const parts = readParts(unlinked(raw), { fromFile })
+  if (picturesIn(parts)) throw new Error('A page she files holds words only: leave out pictures.')
+  return parts
 }
 
 /** Her page fence's shorthands (sister/prompt.ts) in the house kit's shapes, so the parts she is taught file as they
@@ -52,9 +70,8 @@ export async function fileSisterPage(
   rawParts: unknown
 ): Promise<RecordOf> {
   if (!validId(sister.id) || sister.id === master.id) throw new Error('No such sister.')
-  const wire = fromFence(rawParts)
-  const parts = readParts(wire)
-  if (picturesIn(parts)) throw new Error('A page she files holds words only: leave out pictures.')
+  const wire = unlinked(fromFence(rawParts))
+  const parts = herParts(wire)
   const name = title.trim().slice(0, 200) || 'Untitled'
   // The house theme goes in with the page, as every filed page's does: the saved reader adds none.
   const html = injectHtmlRenderBootstrap(renderKitDocument(parts, name))
@@ -63,7 +80,8 @@ export async function fileSisterPage(
   if (bytes > PAGE_BYTES) throw new Error('A page can be at most 2 MB.')
   checkDaily(store.db, sister.id, bytes)
   const by: MadeRow['by'] = { sessionId: sister.id, title: SISTER_TITLE, model: sister.model, provider: sister.provider, reasoning: sister.reasoning ?? null }
-  return file(store, {
+  // Under the lock every thread's filing takes (tools.ts `resource_file`), so two pages of one title never race for a name.
+  return withFileLocks(['resources:inputs'], async () => file(store, {
     house: toolHouse(store, inputs, master),
     by,
     source: 'tool',
@@ -71,5 +89,5 @@ export async function fileSisterPage(
     ext: '.tcpage',
     sourceBytes: bytes,
     ...(await archiveJob({ kind: 'page', title: name, html, parts: wire }))
-  })
+  }))
 }

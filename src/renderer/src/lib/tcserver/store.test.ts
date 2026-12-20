@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyFold, foldEvent } from "./fold";
 import { pageTowardJump, pendingTranscriptJump, requestTranscriptJump, takeTranscriptJump } from "../transcriptJump";
 import { newSession } from "../session";
-import { COLD_OPEN_TAIL_ROWS, KEEP_RECENT, RECENT_ROW_BUDGET, applyMeta, metaEqual, sessionFromMeta, sessionStore, type Link } from "./store";
+import { COLD_OPEN_TAIL_ROWS, KEEP_RECENT, RECENT_ROW_BUDGET, applyMeta, metaEqual, rootMetaOf, sessionFromMeta, sessionStore, type Link } from "./store";
 import { ConnectionLostError, TimeoutError } from "../connection";
 import type { EventRow, ServerPush, SessionMeta } from "./types";
 // The pending-approval index reads approvals through lib/approvalToast.ts, which installs itself on load.
@@ -934,6 +934,23 @@ describe("meta push coalescing", () => {
     off();
     sessionStore.reset();
     expect(sessionStore.childrenOf("c")).toEqual([]);
+  });
+
+  it("finds a subagent's top thread, none when a parent is missing, and stops at a cycle", async () => {
+    link.metas = [
+      wireMeta({ id: "top", projectId: "p1" }),
+      wireMeta({ id: "kid", parentId: "top" }),
+      wireMeta({ id: "grandkid", parentId: "kid" }),
+      wireMeta({ id: "orphan", parentId: "gone" }),
+      wireMeta({ id: "x", parentId: "y" }),
+      wireMeta({ id: "y", parentId: "x" }),
+    ];
+    sessionStore.attach(link);
+    await sessionStore.ready();
+    expect(rootMetaOf("grandkid")?.id).toBe("top");
+    expect(rootMetaOf("top")?.id).toBe("top");
+    expect(rootMetaOf("orphan")).toBeNull();
+    expect(rootMetaOf("x")?.id).toBe("y");
   });
 
   it("stops ancestor walks at a cycle and drops indexed edges when a host detaches", async () => {

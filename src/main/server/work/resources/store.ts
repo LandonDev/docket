@@ -26,6 +26,7 @@ export function ensureResources(db: DatabaseSync) {
     CREATE TABLE IF NOT EXISTS resource_filing_failures(
       id TEXT PRIMARY KEY, session_id TEXT NOT NULL, failed_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS resource_once(name TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS resource_set_sums(id TEXT PRIMARY KEY,sum TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS resource_thumbs(id TEXT PRIMARY KEY,version REAL,light TEXT,dark TEXT)
   `)

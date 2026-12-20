@@ -3804,9 +3804,12 @@ export function useSessionMeta(id: string | null | undefined): SessionMeta | nul
   return useSyncExternalStore(subscribeMetas, () => (id ? sessionStore.metaOf(id) : null));
 }
 
-/** The meta at the top of a session's parent chain (itself when it has no parent); null when a parent is missing. */
+/** The meta at the top of a session's parent chain (itself when it has no parent, the last before a cycle closes);
+ *  null when a parent is missing. */
+export const rootMetaOf = (id: string): SessionMeta | null => sessionStore.metaOf(sessionStore.ancestorsOf(id).at(-1)!);
+
 export function useRootSessionMeta(id: string | null | undefined): SessionMeta | null {
-  return useSyncExternalStore(subscribeMetas, () => (id ? sessionStore.metaOf(sessionStore.ancestorsOf(id).at(-1)!) : null));
+  return useSyncExternalStore(subscribeMetas, () => (id ? rootMetaOf(id) : null));
 }
 
 const subscribeLiveEdits = (l: () => void): (() => void) => sessionStore.onLiveEdit(l);
