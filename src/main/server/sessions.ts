@@ -6328,7 +6328,11 @@ export class SessionRegistry {
         if (retryStill && !retryStill()) return stoodDown()
       }
       // Keep the checkout and the material rule through a resume or provider compaction.
-      if (meta.scope === 'work' && !command && meta.openedRepo) prompt = `${(meta.openedRepos ?? [meta.openedRepo]).map(repo => repoNotice(repo, sessionId)).join('\n')}\n\n${prompt}`
+      const repos = meta.openedRepos ?? (meta.openedRepo ? [meta.openedRepo] : [])
+      if (!command && repos.length) {
+        const notices = repos.map(repo => repoNotice(repo, sessionId, meta.scope === 'work'))
+        prompt = `${notices.join('\n')}\n\n${prompt}`
+      }
       const deliver = (h: DriverHandle): Promise<void> => {
         // The driver has the owed brief from here: nothing is owed at a boot.
         if (owedRecord) this.dropKeptOwed(sessionId, text)
