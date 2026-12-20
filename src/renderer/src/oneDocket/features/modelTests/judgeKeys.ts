@@ -1,4 +1,5 @@
 import type { JudgmentInput } from "@shared/modelTests";
+import { chordKey } from "../../../lib/keys";
 
 /**
  * The judging table's rules, apart from any screen: what a key does and how
@@ -63,8 +64,9 @@ export type KeyMove =
   | { reveal: true };
 
 /** What a key does on the table, for a task of `letters` results; null leaves the key alone. */
-export function keyMove(event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">, letters: number): KeyMove | null {
-  if (event.metaKey || event.ctrlKey || event.altKey) return null;
+export function keyMove(event: Parameters<typeof chordKey>[0] & Pick<KeyboardEvent, "key" | "shiftKey">, letters: number): KeyMove | null {
+  // A chord (⌘, Ctrl, ⌥) is the app's, never the table's.
+  if (chordKey(event)) return null;
   switch (event.key) {
     case "ArrowLeft":
       return { move: "letter", by: -1 };
