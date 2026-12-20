@@ -48,10 +48,30 @@ const HEAD = 9;
 const HALF = 4.5;
 const GAP = 3;
 
+const centre = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+
+/** Where an arrow leaves and meets: straight across the band two facing sides share, else centre toward centre. */
+function ends(from: Rect, to: Rect): [{ x: number; y: number }, { x: number; y: number }] {
+  const top = Math.max(from.y, to.y);
+  const bottom = Math.min(from.y + from.h, to.y + to.h);
+  const left = Math.max(from.x, to.x);
+  const right = Math.min(from.x + from.w, to.x + to.w);
+  if (bottom > top && right <= left) {
+    const y = (top + bottom) / 2;
+    const ahead = from.x < to.x;
+    return [{ x: ahead ? from.x + from.w : from.x, y }, { x: ahead ? to.x : to.x + to.w, y }];
+  }
+  if (right > left && bottom <= top) {
+    const x = (left + right) / 2;
+    const ahead = from.y < to.y;
+    return [{ x, y: ahead ? from.y + from.h : from.y }, { x, y: ahead ? to.y : to.y + to.h }];
+  }
+  return [exit(from, centre(to)), exit(to, centre(from))];
+}
+
 /** An arrow from border to border: its line, stopped where its head begins, and the head. */
 export function arrowPath(from: Rect, to: Rect): { line: string; head: string; mid: { x: number; y: number } } {
-  const a = exit(from, { x: to.x + to.w / 2, y: to.y + to.h / 2 });
-  const tip0 = exit(to, { x: from.x + from.w / 2, y: from.y + from.h / 2 });
+  const [a, tip0] = ends(from, to);
   const len = Math.hypot(tip0.x - a.x, tip0.y - a.y) || 1;
   const ux = (tip0.x - a.x) / len;
   const uy = (tip0.y - a.y) / len;

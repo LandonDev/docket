@@ -52,4 +52,11 @@ describe("where an arrow meets its ends", () => {
     expect(head).toBe("M 297 20 L 288 24.5 L 288 15.5 Z");
     expect(mid).toEqual({ x: 198.5, y: 20 });
   });
+
+  it("runs straight across the band two facing sides share, though their centres differ", () => {
+    expect(arrowPath(r, { x: 300, y: 10, w: 100, h: 60 }).line).toBe("M 100 25 L 288 25");
+    expect(arrowPath(r, { x: 40, y: 200, w: 100, h: 40 }).line).toBe("M 70 40 L 70 188");
+    // Boxes that face neither way run centre to centre.
+    expect(arrowPath(r, { x: 300, y: 300, w: 100, h: 40 }).line).toMatch(/^M 70 40 L /);
+  });
 });
