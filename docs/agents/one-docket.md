@@ -299,17 +299,14 @@ New thread at the head of the side column starts in the tab; the
 draft's own row picks the repo. No code project is a choice.
 
 In a workspace whose project list he has applied
-([below](#a-workspace-read-by-project)) the menu lists the tab as **No
-project**, then each live project, led by its home repo's image, and the
-tick stands on the project of the thread he is in. A project's draft is
-filed in the project's own row (`startOf`, features/projects/filing.ts;
-`pick`, features/footer/ScopeMenu.tsx): its code row in the home repo, on
-its branch first, which `place` then moves to the job's home copy as it
-does every filed draft; the repo's own draft where the home repo holds no
-row of the project; and with no repo its LifeOS mirror in the job's own
-workspace, made at the pick (`work.project.open`) when it has none. A
-project with neither a repo nor a LifeOS project yet is left out until it
-has one. The menu reads the list again each time it opens.
+([below](#a-workspace-read-by-project)) a project's new thread is filed
+in the project's own row (`beginInProject`, features/projects/begin.ts,
+over `startOf` in filing.ts): its code row in the home repo, on its
+branch first, which `place` then moves to the job's home copy as it does
+every filed draft; the repo's own draft where the home repo holds no row
+of the project; and with no repo its LifeOS mirror in the job's own
+workspace, made first (`work.project.open`) when it has none. A project
+with neither a repo nor a LifeOS project yet has nowhere to start.
 
 ## One set of thread types
 
@@ -675,8 +672,7 @@ A workspace groups its threads into projects, with or without a repo
 ([work-projects.md](work-projects.md) "Workspace projects on the job
 home"). The window keeps each job's saved list (`work.projects.list`,
 features/projects/store.ts): read when a tab's column mounts, when its
-home's link opens, when the window comes forward, when **New thread in**
-opens and after his own Apply, and kept in the window's storage so the
+home's link opens, when the window comes forward and after his own Apply, and kept in the window's storage so the
 column draws from its first frame. The host sends no push for it. A
 computer that has never read a job's list holds the column in its bones
 while the first read is on its way and the home is in reach (`reading`
@@ -706,7 +702,7 @@ and one whose project was left as `earlier`, sits under No project.
   name on its row.
 - **A live project with no threads at all** keeps its heading, its name
   alone, shut: he applied it, so it stays in sight, and a press on it
-  starts its first thread there, as New thread in does. One whose threads
+  starts its first thread there (`beginInProject`). One whose threads
   are all finished is at rest, as a repo is: hidden, its count with Show
   finished threads. No project with no threads takes no room.
 - **Paused and backlog projects** are one line under the live ones
@@ -757,10 +753,6 @@ again** and **Stop making it…**. The rows left out stand under
 **Earlier** with why. When LifeOS does not answer, Apply waits with one
 line and Retry; a failed first read offers Close alone. A window that may
 not apply reads the list and has no edits.
-
-New thread in's button says the project it is going to, busy, while a
-project's LifeOS mirror is made (`pick` answers a promise only then). Chats
-and Work Chats stand under a separator, apart from the workspace's own choices.
 
 **A master's fold** lists only its threads that are still out: at work,
 queued, paused or held, with an unread one and the one he has open
@@ -1551,6 +1543,16 @@ outside the repository. For a code change, run the relevant tests with
 - The home project lives in `features/project/home.test.ts`, its use in
   `features/project/start.dom.test.ts`, Manage in `features/footer/scopes.test.ts`; the status line in
   `features/footer/line.test.ts` and `features/footer/footer.dom.test.tsx`.
+- A workspace read by project lives in `features/projects/filing.test.ts`,
+  `features/sidebar/scope.test.ts` and
+  `features/sidebar/Sidebar.projects.dom.test.tsx` (its empty heading's
+  press through `projects/begin.ts`); Review projects in
+  `features/projects/reviewRules.test.ts` and
+  `features/projects/ReviewProjects.dom.test.tsx`, its doors in
+  `features/workspaceMenu/actions.dom.test.tsx` and
+  `features/pages/project.test.ts`. Look:
+  `sidebar/ProjectColumn.preview.tsx#ProjectColumnPreview` and
+  `projects/ReviewProjects.preview.tsx#ReviewProjectsPreview`.
 - Thread types in a job live in `features/project/start.dom.test.ts`,
   `chrome/Composer.layout.dom.test.tsx` and `lib/tcserver/commands.test.ts`.
 - Grouping and navigation live in `identity/identity.test.ts`,

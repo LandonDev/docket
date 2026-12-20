@@ -36,7 +36,7 @@ import { rowOfView, workColumnViews, workViewRows, WORK_VIEWS } from "../../../w
 import { type Route, type Utility, type TabKey } from "../../navigation/routes";
 
 export type RepoAction = "files" | "goToFile" | "terminal" | "plan";
-type Action = RepoAction | "resources" | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes" | "awayHistory" | "allChats" | "asks" | "reviews" | "yourWays";
+type Action = RepoAction | "resources" | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes" | "awayHistory" | "allChats" | "asks" | "reviews" | "yourWays" | "reviewProjects";
 export type Item = {
   id: string;
   label: string;
@@ -132,6 +132,7 @@ export function directory(work: boolean, web = isWebMode(), away = awayHistoryMo
 }
 
 export const changes: Item = { ...action("changes", "Changes", GitCompare), favorite: "changes" };
+export const reviewProjects = action("reviewProjects", "Review projects", Layers);
 /** What threads made for him, the tab's (features/resources). Pinned, it heads the side column. */
 export const resources: Item = { ...action("resources", "Resources", FolderLibrary), favorite: "resources" };
 export function workspaceChats(workspaceKey: TabKey): Item {

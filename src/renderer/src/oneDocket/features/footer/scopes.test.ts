@@ -4,7 +4,6 @@ import { draftKeyOf } from "../../../lib/projectDrafts";
 import { resolveSessionContext } from "../../../lib/projectContext";
 import type { ProjectMeta, WorkspaceMeta } from "../../../lib/tcserver/types";
 import { workspaceIdentity } from "../../identity";
-import type { ProjectList, WorkspaceProject } from "@shared/work/workspaceProjects";
 import { scopeIndex } from "./scopes";
 
 const repo = { environmentId: "box", name: "Source", id: "r", path: "/src", git: true } as WorkspaceMeta;

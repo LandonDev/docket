@@ -187,7 +187,7 @@ it("draws a live project with no threads at all as its name alone, and a press o
   expect(launch.querySelector(".font-semibold + span")).toBeNull();
   fireEvent.click(launch);
   expect(projectSide.get("job:lab").folds).toEqual({});
-  // Launch's draft opens in its own row of its home repo, as New thread in starts it.
+  // Launch's draft opens in its own row of its home repo, as New thread starts a project's draft.
   expect(start).toHaveBeenCalledExactlyOnceWith("p-launch", "/web");
   // A paused project with no threads stays out, as does the workspace's own section with none.
   expect(screen.getByRole("button", { name: "2 paused" })).toBeTruthy();

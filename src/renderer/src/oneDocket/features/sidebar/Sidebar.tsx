@@ -26,8 +26,7 @@ import { dormant, scope, section as stateOf, type Item } from "./scope";
 import { applied, filer, type Band } from "../projects/filing";
 import { projectSide } from "../projects/side";
 import { listed as savedList, useProjects } from "../projects/store";
-import { scopeIndex } from "../footer/scopes";
-import { pick as startChoice } from "../footer/ScopeMenu";
+import { beginInProject } from "../projects/begin";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { batchRows, column, defaultFold, FOLD_WORDS, FOLDS, movePlace, nextFold, orderPlaces, type Fold } from "./column";
 import { RunningMark } from "../../RunningMark";
@@ -427,13 +426,11 @@ function List({
     const group = projects && ports.identity.groups.get(name as WorkspaceGroup["key"]);
     return group ? { label: group.label, mark: group } : undefined;
   };
-  // A new thread in one of the tab's projects, by the footer's own choice for it (footer/scopes.ts, `pick`).
-  function startIn(project: string) {
-    if (!tab) return;
-    const catalog = workspaceStore.getSnapshot();
-    const { choices } = scopeIndex(catalog.workspaces, catalog.projects, ports.identity, key => savedList(key).list);
-    const choice = choices({ key: tab.key, choice: tab.key, label: tab.label, place: tab.label }, false).find(each => each.key === project);
-    if (choice) void startChoice({ identity: ports.identity, navigate: ports.navigate, openThread: ports.openThread, rail: ports.rail, links: () => ports.workspaceLinks }, choice);
+  // A new thread in one of the tab's projects: in its row of its home repo, or its LifeOS mirror (projects/begin.ts).
+  function startIn(id: string) {
+    const list = tab?.job && savedList(tab.job.key).list;
+    const project = list?.projects.find(each => each.id === id);
+    if (tab?.job && list && project) void beginInProject(ports.identity, tab.job, list, project);
   }
   // Every heading's name starts on one edge: a section with no image keeps the slot while another has one.
   const marked = !!filed && [...filed.values()].some(each => each.home);
@@ -525,7 +522,7 @@ function List({
             onClick={event => {
               if (home) ports.navigate({ version: 2, kind: "chats", workspaceKey: home });
               else if (!placed) setSearchFolds(old => ({ ...old, [name]: !old[name] }));
-              // A project with no threads yet: its press starts its first, as New thread in would.
+              // A project with no threads yet: its press starts its first there.
               else if (empty) { if (!event.detail || !sortable.consumeClick()) startIn(name); }
               else if (!event.detail || !sortable.consumeClick()) saveFolds({ [name]: nextFold(fold, working.length > 0) });
             }}
