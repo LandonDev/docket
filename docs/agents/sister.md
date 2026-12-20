@@ -15,9 +15,21 @@ living page (look B, without Keep and Update) and Tell the master are built.
 - **Made at his first question.** `sister.open { masterId, text }` makes the row (`Sisters.open`,
   src/main/server/sister/open.ts) and sends his words. Opening the face makes nothing.
 - **Her model** is his pick, kept in the setting `sister:<masterId>` on the master's computer
-  (`SisterPick`, src/shared/sister.ts): "same as the master" (the default: it follows the master's model when that
-  changes) or a named Claude model. A master on a harness she cannot use gets her on his usual Claude model. Every
-  question is sent with the model `Sisters.runsOn` resolves at that moment. Her window is 200k.
+  (`SisterPick`, src/shared/sister.ts): "same as the master" (the default: she follows the master's model, effort,
+  1M window and fast mode as they change) or a named Claude model with its own options. A master on a harness she
+  cannot use gets her on his usual Claude model at 200k, standard speed. `Sisters.runsOn` resolves the pick at each
+  question, and an option the model lost since (a catalog change) is dropped there. What each option changes:
+  - **Model**: the `--model` her next turn starts with (`send`'s model, and `tune` before it when it moved).
+  - **Effort**: the turn's effort (`send`'s reasoning, Claude's `--effort`).
+  - **Context**: 1M is `<model>[1m]` (drivers/claude.ts), set by `registry.tune({ context1m })`; 200k drops it.
+  - **Speed**: Fast is `fastMode: true` in the settings of her process (`claudeFastFor`, drivers/claudeTiers.ts),
+    set by `registry.tune({ fast })`.
+  A change that moves the process ends her idle process, and her next question starts one with the new options
+  (`tune`'s rule for every thread). None of them is a tool or a reach: `sisterClaudeOptions` keeps the model, effort
+  and settings and writes her wall over the rest (harness.test.ts).
+  `sister.model` refuses, with the reason, a model not served here, another harness, an effort the model has not, 1M
+  on a model without the window (`supportsContext1m`) and Fast on one the CLI serves no fast tier for
+  (`sisterPickRefusal`, open.ts); the pick before it stays.
 - **She follows her master** (`Sisters.attach`): archived with it, restored with it (only a sister archived because
   her master was), deleted with it; a master moved to another computer leaves her archived here with her answers.
   **Start over** (`sister.startOver`) archives her; his next question makes a new one.
@@ -125,8 +137,12 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
 - Her field docked at the foot: Enter asks, Shift+Enter breaks the line. A question asked while
   she answers waits above the field as **Next** (with a way to drop it) and goes when she is done; the host refuses a
   second question into her live turn (`SISTER_BUSY`), and a question it refuses that way waits as Next too and goes
-  at the next push, never as an error. His own question brings the page to its foot. Under the field a
-  lock and "Answers only" at the left, her model at the right ("Opus 5.5, the master's" first).
+  at the next push, never as an error. His own question brings the page to its foot. Under the field the
+  master's own composer row (`ComposerBar`) and model picker (`ModelPicker`, Claude's tab alone): the same models,
+  Effort, Context and Speed rows, and **Follow the master** as a switch in the picker's foot (its `foot` rows); "Answers
+  only" with a lock sits in the access picker's seat (`ComposerBar`'s `mode`). A pick shows at once and goes back
+  with the host's reason if refused (features/sister/SisterOptions.tsx). `sister.model` pushes `{ pick, runsOn }` to
+  every socket watching her master, and again when a master she follows changes its model or options.
 - A failure reads in his words. An older Docket that does not know the calls says to update Docket on that computer,
   only for that refusal's exact shape (`olderDocket`: `bad request:` with the issue on the path `["method"]`); any
   other failure is the host's own sentence.
@@ -161,7 +177,7 @@ Not built of S4: Keep and "In Resources" (the Resources filing call), "has moved
 
 src/shared/sister.test.ts (the allow-lists, sources), sister/harness.test.ts (her options), sister/reads.test.ts (the
 reads, quoting, the block's size, the fold), sister/hidden.test.ts (on a real registry: made once, hidden from every
-list, listener, search and read, quiet, refused doors and providers, following her master, her model),
+list, listener, search and read, quiet, refused doors and providers, following her master, her model), sister/options.test.ts (each option kept, refused and used by her next answer),
 promptBudget.test.ts (her three rows), surfaces/AgentMarkdownBody.linksOut.dom.test.tsx (no link out), and in
-oneDocket/features/sister/ the face (SisterFace.dom), the page's shape by day (living), her answer's blocks and a
+oneDocket/features/sister/ the face (SisterFace.dom), her options row (SisterOptions.dom), the page's shape by day (living), her answer's blocks and a
 page's parts (answer), the markdown, and Tell the master with its wall (tell); sister/prompt.test.ts (the forms named).

@@ -468,9 +468,9 @@ Read the file a task touches before changing that subject.
 `SISTER_TOOLS_ON_USE` for S3, `sisterToolRefusal`, `sisterMethodRefusal`, `sisterProviderRefusal`, `SISTER_REFUSED`,
 `withSources`, `sourcesOf`); src/shared/contract-sister.ts (`sister.get`, `.open`, `.model`, `.stop`, `.startOver`,
 `.restore`, `.seen`, the `sister` push); src/main/server/sister/ (`Sisters`, `sisterClaudeOptions`, `sisterHook`, `sisterServer`,
-`batchNow`, `foldExchanges`); the registry's `onSisterMeta`, `onSisterEvent`, `listRaw({ sisters })`, `sisterLead`,
+`batchNow`, `foldExchanges`, `sisterPickRefusal`, `onRuns`); the registry's `onSisterMeta`, `onSisterEvent`, `listRaw({ sisters })`, `sisterLead`,
 `sisterReady`; the window's `LinksOutContext` and oneDocket/features/sister/ (`sisterFace`, `sisterMarkdown`,
-`tellMaster`). Proof: `scripts/proof-sister.ts`.
+`tellMaster`, `SisterOptions`). Proof: `scripts/proof-sister.ts`.
 
 
 ## The master page (One Docket)
