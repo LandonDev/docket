@@ -36,8 +36,8 @@ export const sisterToolName = (tool: string): string => `mcp__${SISTER_SERVER}__
 
 /** Why the sister may not call this tool of her harness, or null. Asked at every call, in every permission mode. */
 export function sisterToolRefusal(toolName: string): string | null {
-  const refused = `${toolName} is not available: this thread only answers, from its own read tools.`
-  if (typeof toolName !== 'string' || !toolName) return 'This call is not available: this thread only answers.'
+  const refused = `${toolName} is not available: this thread answers from its own read tools and files pages into his Resources, nothing else.`
+  if (typeof toolName !== 'string' || !toolName) return 'This call is not available: this thread answers and files pages into his Resources, nothing else.'
   if (!toolName.startsWith('mcp__')) return SISTER_BUILTINS.includes(toolName) ? null : refused
   const prefix = `mcp__${SISTER_SERVER}__`
   if (!toolName.startsWith(prefix)) return refused

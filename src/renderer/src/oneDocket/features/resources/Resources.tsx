@@ -363,8 +363,12 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf }: Resour
   ];
   const filtered = kind !== null || text.trim() !== "";
   // No computer answered, or the scope holds nothing at all: there is nothing to find, narrow or view another way,
-  // so the head offers none of it.
-  const unread = made.rows !== null && (made.answered === 0 || (made.rows.length === 0 && !filtered));
+  // so the head offers none of it. While a request is out the last answer's word holds, so clearing a find that
+  // matched nothing keeps the find, and a refresh of an empty scope does not bring it in.
+  const settled = made.rows !== null && (made.answered === 0 || (made.rows.length === 0 && !filtered));
+  const [held, setHeld] = useState(settled);
+  if (!made.pending && held !== settled) setHeld(settled);
+  const unread = made.pending ? held : settled;
   const List = view === "previews" ? Previews : ByDay;
   const inset = cn(INSET, MEASURE[view]);
   return (
@@ -451,7 +455,7 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf }: Resour
                 )}
               </div>
             ) : made.answered > 0 ? (
-              <p className="px-2 py-6 text-[13px] text-muted-foreground">{filtered ? "Nothing matches" : "Nothing made for you yet"}</p>
+              <p className="px-2 py-6 text-[13px] text-muted-foreground">{filtered ? "Nothing matches" : unread ? "Nothing made for you yet" : null}</p>
             ) : null}
           </Region>
         </div>

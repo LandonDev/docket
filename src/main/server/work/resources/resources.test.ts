@@ -138,6 +138,18 @@ it('files a project page at publish but lists a page only once he keeps it', asy
   expect(host.store.db.prepare('SELECT source FROM resources ORDER BY id').all().map((r) => r.source)).toEqual(['keep', 'keep'])
   await expect(host.change({ act: 'keep', sessionId: 'chat', pageId: '../p' })).rejects.toThrow()
 })
+it('carries a page he kept before Keep had its own source into the list, and leaves a turn\'s page out', async () => {
+  page('project')
+  page('chat')
+  await host.page('project', 'p')
+  // The old Keep filed a chat's page as `publish`.
+  await host.page('chat', 'p', undefined, true)
+  expect(host.store.all().map((r) => r.source)).toEqual(['publish', 'publish'])
+  host.watch.close()
+  host = new ResourceHost(rig.ctx, host.deps)
+  expect((await list()).rows.map((r) => r.id)).toEqual(['page:chat:p'])
+  expect(Object.fromEntries(host.store.all().map((r) => [r.row.id, r.source]))).toEqual({ 'page:chat:p': 'keep', 'page:project:p': 'publish' })
+})
 it('lists only what was made on purpose: never a turn\'s page, looks or a run record', async () => {
   const by = maker(threads[1])
   await file(host.store, { house: house(), source: 'tool', by, title: 'Brief', ext: '.md', bytes: Buffer.from('x'), words: 'x' })

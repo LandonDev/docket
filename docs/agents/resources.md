@@ -11,12 +11,12 @@ Resources is what a thread, the sister or he made **on purpose** for him to read
 |---|---|
 | `tool` | filed by a thread with `resource_file`, `board_edit` or `pictures_edit`, or by the sister's one act |
 | `folder` | a real file he or a thread put in the house's folder |
-| `keep` | something he kept himself with Keep (a page, a plan, a report): Keep moves it to `keep` |
+| `keep` | a turn's page he kept with Keep: Keep moves it to `keep` (a page kept before Keep had its own source moves once, at the host's start) |
 
 Run records (`.tcrun`) never count. The by-products stay where they already live and leave the list: a turn's
 `html_render` pages (`publish`, in the thread), looks (`looks`, in the prototype thread), plans and reports (the
 plan reader, the reports folder), hand-off files, and Work files nobody filed (the job's Files). Nothing is deleted
-on disk, and he can still Keep any of them. The list, `counts`, the tab's find, the `resources.made` search source
+on disk; Keep takes a turn's page, and the rest are read where they live. The list, `counts`, the tab's find, the `resources.made` search source
 and `resources_list` all ask `madeFor`; there is no second "everything made" view, because each by-product already
 has one home where he reads it and a second list would show the same thing twice.
 
@@ -257,11 +257,6 @@ answers) and reach `resource_words` through the same `file()` road, so nothing h
 Guest links for kit pages and picture sets are built on branch `r7-resources-r6-share`, unreviewed, for the
 next release.
 
-## Tests
-
-`resources.test.ts` covers the host, archive, sweep and refusals, and "find (R6)" the words at each filing road,
-the search source's job and sector, private and trashed rows, and a plan read in place once per change within
-the byte cap. `actions.dom.test.tsx` covers window controls; `SearchView.dom.test.tsx` a hit shown by its words.
 ## Picture sets
 
 A `.tcpics` zip holds `set.json` (format 2: title, layout, pictures in order, notes, rev, private), its
@@ -321,9 +316,11 @@ or all in a row; a numbered note on a spot, its answers and Done) and `NewPictur
 
 ## Tests
 
-`resources.test.ts` covers the host, archive, sweep and refusals. `actions.dom.test.tsx` covers window controls.
+`resources.test.ts` covers the host, archive, sweep and refusals, and "find (R6)" the words at each filing road,
+the search source's job and sector, and private and trashed rows. `actions.dom.test.tsx` covers window controls;
+`SearchView.dom.test.tsx` a hit shown by its words.
 What counts: "lists only what was made on purpose" and "files a project page at publish but lists a page only once he
-keeps it" (resources.test.ts); the kind on rows and tiles at both widths: `Resources.dom.test.tsx`, pictures from
+keeps it", "carries a page he kept before Keep had its own source" (resources.test.ts); the kind on rows and tiles at both widths: `Resources.dom.test.tsx`, pictures from
 `Resources.preview.tsx` (`List`, `Previews`). The sister's act: "the sister's one act" (resources.test.ts), sister.md.
 `pictures.test.ts` covers the file, the ops, the requests, the asset scheme, the fence and `pictures_edit`;
 `pictures.dom.test.tsx` covers the viewer. The set edits that write run on Linux only.

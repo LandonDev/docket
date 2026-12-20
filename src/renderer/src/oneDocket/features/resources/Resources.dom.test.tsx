@@ -3,7 +3,7 @@
  * Every row and tile says its kind in its own words, at both widths the pane has (docs/agents/resources.md "What
  * counts"): the wide line and the narrow line are both in the DOM, one hidden by the pane's container query.
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MadeRow } from "@shared/contract-resources-made";
 import { TooltipProvider } from "../../../components/ui/tooltip";
@@ -34,13 +34,15 @@ const ROWS: Made[] = [
   made("5", "file", "Budget.pdf"),
 ];
 
+const answer = { rows: ROWS as Made[], pending: false };
 vi.mock("./useMade", () => ({
-  useMade: () => ({ rows: ROWS, counts: {}, pending: false, answered: 1, unanswered: [], more: false, loadingMore: false, loadMore() {}, retry() {} }),
+  useMade: () => ({ ...answer, counts: {}, answered: 1, unanswered: [], more: false, loadingMore: false, loadMore() {}, retry() {} }),
 }));
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  Object.assign(answer, { rows: ROWS, pending: false });
 });
 
 const draw = () =>
@@ -76,5 +78,33 @@ describe("the kind on every row and tile", () => {
     expect(tile("Header sketches")[1]).toMatch(/^Pictures, /);
     expect(tile("Budget.pdf")[0]).toBe("File, Maker");
     expect(tile("Plan of record")[1]).toMatch(/^Board, /);
+  });
+});
+
+describe("the empty state", () => {
+  it("keeps the find while a cleared find that matched nothing reloads, and keeps an empty scope's words on a refresh", () => {
+    const { rerender } = draw();
+    const again = () =>
+      rerender(
+        <TooltipProvider>
+          <Resources ports={{ getRoute: () => ({}) } as unknown as FramePorts} asks={[]} viewKey="test" />
+        </TooltipProvider>,
+      );
+    const find = screen.getAllByLabelText("Find in Resources")[0];
+    Object.assign(answer, { rows: [] });
+    fireEvent.change(find, { target: { value: "zzz" } });
+    expect(screen.getByText("Nothing matches")).toBeTruthy();
+    Object.assign(answer, { pending: true });
+    fireEvent.change(find, { target: { value: "" } });
+    expect(screen.getAllByLabelText("Find in Resources")[0]).toBe(find);
+    expect(screen.queryByText("Nothing made for you yet")).toBeNull();
+    Object.assign(answer, { pending: false });
+    again();
+    expect(screen.getByText("Nothing made for you yet")).toBeTruthy();
+    expect(screen.queryAllByLabelText("Find in Resources")).toEqual([]);
+    Object.assign(answer, { pending: true });
+    again();
+    expect(screen.getByText("Nothing made for you yet")).toBeTruthy();
+    expect(screen.queryAllByLabelText("Find in Resources")).toEqual([]);
   });
 });

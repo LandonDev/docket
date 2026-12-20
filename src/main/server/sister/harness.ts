@@ -36,7 +36,7 @@ export const SISTER_DENIED_BUILTINS: readonly string[] = [
 
 export const sisterHook = async (hookInput: unknown): Promise<HookJSONOutput> => {
   const toolName = (hookInput as { tool_name?: unknown } | null)?.tool_name
-  const why = typeof toolName === 'string' ? sisterToolRefusal(toolName) : 'This call is not available: this thread only answers.'
+  const why = typeof toolName === 'string' ? sisterToolRefusal(toolName) : 'This call is not available: this thread answers and files pages into his Resources, nothing else.'
   if (!why) return { continue: true }
   return { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } }
 }
@@ -55,7 +55,7 @@ export function sisterClaudeOptions(options: Options, server: McpSdkServerConfig
   delete options.additionalDirectories
   delete options.agents
   delete options.plugins
-  options.canUseTool = async (toolName) => ({ behavior: 'deny', message: sisterToolRefusal(toolName) ?? 'This thread only answers.' })
+  options.canUseTool = async (toolName) => ({ behavior: 'deny', message: sisterToolRefusal(toolName) ?? 'This thread answers and files pages into his Resources, nothing else.' })
   options.hooks = { PreToolUse: [{ hooks: [sisterHook] }] }
   const env = { ...(options.env ?? {}) }
   delete env.CLAUDE_CODE_ENABLE_TODO_TOOLS
