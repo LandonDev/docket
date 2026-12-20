@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -96,12 +96,29 @@ describe('DraftStore', () => {
 
   it('sweeps a draft after seven days, sent or not, and whatever a dead aim left', () => {
     keep(done(), 'cap-old', 1_000)
-    keep(done(), 'cap-new', 1_000 + DRAFT_KEEP_MS)
+    keep(done(), 'cap-new', 1_000 + DRAFT_KEEP_MS - 1)
     engineFiles(['aim-7-7.jpg'])
     mkdirSync(join(store.root, 'broken'))
     expect(store.sweep(1_000 + DRAFT_KEEP_MS + 1)).toBe(1)
     expect(readdirSync(store.root).sort()).toEqual(['broken', 'cap-new', 'incoming'])
     expect(readdirSync(store.incoming)).toEqual([])
+  })
+
+  it('sweeps old drafts at each keep, and keeps the picture it is keeping', () => {
+    keep(done(), 'cap-old', 1_000)
+    const fresh = keep(done(), 'cap-new', 1_000 + DRAFT_KEEP_MS + 1)
+    expect(readdirSync(store.root).sort()).toEqual(['cap-new', 'incoming'])
+    expect(existsSync(fresh.picture!.path)).toBe(true)
+  })
+
+  it("names a draft's own file and nothing outside the drafts", () => {
+    const capture = keep(done())
+    expect(store.own(capture.picture!.path)).toBe(realpathSync(capture.picture!.path))
+    writeFileSync(join(dir, 'outside.jpg'), 'x')
+    symlinkSync(join(dir, 'outside.jpg'), join(store.root, 'cap-one', 'link.jpg'))
+    expect(store.own(join(store.root, 'cap-one', 'link.jpg'))).toBeNull()
+    expect(store.own('/etc/hosts')).toBeNull()
+    expect(store.own(join(store.root, 'cap-one'))).toBeNull()
   })
 
   it('moves an instant shot out to where an appshot lives, only if it is its own', () => {

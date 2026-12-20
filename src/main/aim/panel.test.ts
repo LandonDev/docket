@@ -5,9 +5,18 @@ vi.mock('electron', () => {
   class BrowserWindow {
     visible = false
     bounds = { x: 0, y: 0, width: 344, height: 112 }
-    webContents = { send: (channel: string) => void calls.push(`send:${channel}`), once: (event: string, fn: () => void) => event === 'did-finish-load' && fn() }
+    webContents = {
+      send: (channel: string, value?: unknown) => void calls.push(channel === 'aim:room' ? `room:${value}` : `send:${channel}`),
+      once: (event: string, fn: () => void) => event === 'did-finish-load' && fn(),
+      setWindowOpenHandler: (fn: () => { action: string }) => void calls.push(`open:${fn().action}`),
+      on: (event: string, fn: (e: { preventDefault(): void }) => void) => {
+        if (event === 'will-navigate') fn({ preventDefault: () => void calls.push('navigate:refused') })
+      }
+    }
     setAlwaysOnTop() {}
-    setVisibleOnAllWorkspaces() {}
+    setVisibleOnAllWorkspaces(on: boolean, options: object) {
+      calls.push(`spaces:${on}:${JSON.stringify(options)}`)
+    }
     on() {}
     loadURL() {
       return Promise.resolve()
@@ -79,9 +88,30 @@ describe("the marks sheet's window", () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(calls).not.toContain('show')
-    expect(calls).toEqual(['send:aim:shown', 'showInactive', 'focus'])
+    expect(calls.filter((c) => /^(send|show|focus)/.test(c))).toEqual(['send:aim:shown', 'showInactive', 'focus'])
+    // its page opens no window and goes nowhere
+    expect(calls).toContain('open:deny')
+    expect(calls).toContain('navigate:refused')
+    // the room under its top: the work area ends at 900
+    expect(calls.at(-1)).toBe('room:600')
+    // joining every Space never changes Docket's process type, which would bring it forward mid-aim
+    expect(calls).toContain('spaces:true:{"visibleOnFullScreen":true,"skipTransformProcessType":true}')
     expect(frames.at(-1)).toEqual({ x: 332, y: 300, w: 344, h: 112 })
     panel.hide()
     expect(frames.at(-1)).toBeUndefined()
+  })
+
+  it('grows down from where it is when a row or the list opens, rising only as far as the display needs', async () => {
+    const frames: { x: number; y: number; w: number; h: number }[] = []
+    const panel = new AimPanel({ url: () => 'about:blank', preload: '/p', dark: () => true, frame: (f) => void (f && frames.push(f)) })
+    panel.show([{ x: 200, y: 500, w: 120, h: 32 }])
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(frames.at(-1)).toEqual({ x: 332, y: 500, w: 344, h: 112 })
+    panel.size(300)
+    expect(frames.at(-1)).toEqual({ x: 332, y: 500, w: 344, h: 300 })
+    // near the work area's bottom (25 + 875 = 900) it rises only as far as it must
+    panel.size(520)
+    expect(frames.at(-1)).toEqual({ x: 332, y: 380, w: 344, h: 520 })
   })
 })

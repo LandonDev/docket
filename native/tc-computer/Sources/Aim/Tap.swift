@@ -31,6 +31,8 @@ final class AimTap: @unchecked Sendable {
         var started = 0.0
         /// Shift and ⌘ as the tap last saw them
         var mods: CGEventFlags = []
+        /// a proof's opt-in (`--accept-posted`): posted events count as his
+        var acceptPosted = false
     }
 
     static let watched: CGEventFlags = [.maskShift, .maskCommand]
@@ -141,6 +143,9 @@ final class AimTap: @unchecked Sendable {
         let marked = event.getIntegerValueField(.eventSourceUserData) == Self.mark
         let time = EventClock.seconds(event.timestamp)
         var s = current
+        // a program's event: taken while aiming and heard by no one (§32.4); S0's marked trigger is the harness's own
+        let posted = !marked
+            && !Posted.heard(sourcePid: event.getIntegerValueField(.eventSourceUnixProcessID), userData: event.getIntegerValueField(.eventSourceUserData), acceptPosted: s.acceptPosted)
         if s.aiming, !TapGuard.live(aiming: true, beat: s.beat, started: s.started, now: EventClock.now) {
             // the fail-safe: pass this and everything after, turn off, and tell the main actor once
             lock.withLock {
@@ -189,7 +194,7 @@ final class AimTap: @unchecked Sendable {
             }
             s.mods = now
             kind = .flags(Self.flags(event.flags), shift: event.flags.contains(.maskShift))
-            let decision = TapRule.decide(ruleEvent, at: p, aiming: s.aiming, sheet: s.sheet, marked: marked)
+            let decision = TapRule.decide(ruleEvent, at: p, aiming: s.aiming, sheet: s.sheet, marked: marked, posted: posted)
             let off: Bool = lock.withLock {
                 if decision == .take { takenMods.formUnion(added) }
                 takenMods.subtract(removed)
@@ -198,13 +203,13 @@ final class AimTap: @unchecked Sendable {
                 return done
             }
             if off { DispatchQueue.main.async { self.enable(false) } }
-            if s.aiming { deliver(TapEvent(kind: kind, point: p, time: time)) }
+            if s.aiming, !posted { deliver(TapEvent(kind: kind, point: p, time: time)) }
             return decision == .take
         default:
             ruleEvent = .mouse
             kind = .otherMouse
         }
-        let decision = TapRule.decide(ruleEvent, at: p, aiming: s.aiming, sheet: s.sheet, marked: marked)
+        let decision = TapRule.decide(ruleEvent, at: p, aiming: s.aiming, sheet: s.sheet, marked: marked, posted: posted)
         if type == .keyDown || type == .keyUp {
             let code = event.getIntegerValueField(.keyboardEventKeycode)
             let off: Bool = lock.withLock {
@@ -217,7 +222,7 @@ final class AimTap: @unchecked Sendable {
         }
         if case .trigger = kind {
             if type == .keyDown { deliver(TapEvent(kind: kind, point: p, time: time)) }
-        } else if s.aiming {
+        } else if s.aiming, !posted {
             deliver(TapEvent(kind: kind, point: p, time: time))
         }
         return decision == .take

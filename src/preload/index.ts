@@ -161,8 +161,10 @@ const api = {
       ipcRenderer.invoke('appshot-permissions', prompt),
     /** Capture's door (src/main/aim): aim now, as the double ⌘ does. False where capture is not on this computer. */
     aim: (): Promise<boolean> => ipcRenderer.invoke('aim:begin'),
-    /** The thread this window has in front, for capture's target rule; null for none. */
-    front: (front: { environmentId: string; sessionId: string; reportTo?: { environmentId: string; sessionId: string } | null } | null): void => ipcRenderer.send('aim:front', front),
+    /** The thread this window has in front, for capture's target rule; null for none. `fenced`: the computers no
+     *  capture goes to (given or managed), from the box's hello. */
+    front: (front: { environmentId: string; sessionId: string; reportTo?: { environmentId: string; sessionId: string } | null } | null, fenced?: string[]): void =>
+      ipcRenderer.send('aim:front', front, fenced ?? []),
     /** The key of his own that starts an aim: what is saved, whether this computer holds it, and why not. */
     key: {
       get: (): Promise<AimKeyState> => ipcRenderer.invoke('aim:key:get'),

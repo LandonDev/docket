@@ -73,6 +73,8 @@ export class DraftStore {
    * names a never-captured app or a picture that is not the engine's own.
    */
   keep(done: AimDone, opts: { id: string; at: number; takenOn: string; notes?: Readonly<Record<number, string>>; note?: string }): Capture | KeepRefusal {
+    // a Mac that never quits keeps no draft past its days: each keep sweeps the old ones (not `incoming/`, which holds this one)
+    this.sweep(opts.at, false)
     const drop = (): void => {
       for (const path of [done.picture.path, ...done.crops.map((c) => c.path)]) {
         const real = this.engineFile(path)
@@ -200,11 +202,21 @@ export class DraftStore {
     rmSync(this.folder(id), { recursive: true, force: true })
   }
 
+  /** A draft's own file by its real path, or null for anything outside the drafts: what the sheet may show. */
+  own(path: string): string | null {
+    try {
+      const real = realpathSync(path)
+      return real.startsWith(realpathSync(this.root) + sep) && lstatSync(real).isFile() ? real : null
+    } catch {
+      return null
+    }
+  }
+
   /**
-   * At launch: a draft older than seven days goes, sent or not; a folder with no readable record goes by its own
-   * age; `incoming/` is emptied of what a dead aim left. Answers how many folders went.
+   * At launch and at each keep: a draft older than seven days goes, sent or not; a folder with no readable record
+   * goes by its own age. At launch `incoming/` is emptied too, of what a dead aim left. Answers how many folders went.
    */
-  sweep(now: number): number {
+  sweep(now: number, incoming = true): number {
     let gone = 0
     for (const name of this.names()) {
       const path = join(this.root, name)
@@ -218,7 +230,7 @@ export class DraftStore {
       rmSync(path, { recursive: true, force: true })
       gone += 1
     }
-    for (const name of safeList(this.incoming)) rmSync(join(this.incoming, name), { recursive: true, force: true })
+    if (incoming) for (const name of safeList(this.incoming)) rmSync(join(this.incoming, name), { recursive: true, force: true })
     return gone
   }
 }

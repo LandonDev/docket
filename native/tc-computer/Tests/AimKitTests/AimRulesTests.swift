@@ -138,12 +138,24 @@ private func pt(_ x: Double, _ y: Double) -> AimPoint { AimPoint(x: x, y: y) }
         #expect(PictureRule.extent(of: marks, displays: [left, right]) == .window(safari))
     }
 
-    @Test func marksInTwoWindowsOrAnAreaAcrossWindowsTakeTheDisplay() {
+    /// Two marks in two windows give what they cover and the margin round it, never the displays whole; held inside
+    /// the displays they touch.
+    @Test func marksInTwoWindowsTakeTheirUnionAndAMarginOnly() {
+        let m = PictureRule.displayMargin
         let two = [AimMark(kind: .thing, frame: rect(110, 110, 5, 5), window: safari, source: .ax),
                    AimMark(kind: .thing, frame: rect(610, 110, 5, 5), window: finder, source: .ax)]
-        #expect(PictureRule.extent(of: two, displays: [left, right]) == .display([left], frame: left.frame))
+        let got = PictureRule.extent(of: two, displays: [left, right])
+        #expect(got == .display([left], frame: rect(110 - m, 110 - m, 505 + 2 * m, 5 + 2 * m)))
+        let f = got!.frame
+        #expect(f.w <= 505 + 2 * m && f.h <= 5 + 2 * m)
+        #expect(got!.of == "display")
+        // near a display's edge the margin stops at the edge
+        let corner = [AimMark(kind: .thing, frame: rect(10, 10, 5, 5), window: safari, source: .ax),
+                      AimMark(kind: .thing, frame: rect(610, 110, 5, 5), window: finder, source: .ax)]
+        #expect(PictureRule.extent(of: corner, displays: [left, right])!.frame == rect(0, 0, 615 + m, 115 + m))
+        // an area across two displays: its own rect and the margin, inside both
         let across = [AimMark(kind: .area, frame: rect(1900, 10, 100, 100), window: nil, source: .picture)]
-        #expect(PictureRule.extent(of: across, displays: [left, right]) == .display([left, right], frame: rect(0, 0, 3520, 1080)))
+        #expect(PictureRule.extent(of: across, displays: [left, right]) == .display([left, right], frame: rect(1900 - m, 0, 100 + 2 * m, 110 + m)))
         #expect(PictureRule.extent(of: [], displays: [left]) == nil)
     }
 
@@ -373,5 +385,87 @@ private func pt(_ x: Double, _ y: Double) -> AimPoint { AimPoint(x: x, y: y) }
     @Test func aTextAreasValueAndPlainTextAreRead() {
         #expect(mayReadValue(role: "AXTextArea", subrole: nil))
         #expect(mayReadValue(role: "AXStaticText", subrole: nil))
+    }
+}
+
+@Suite struct PostedTests {
+    /// A program's ⌘ down, up, down, up: the watch hears none of it, so no aim begins.
+    @Test func aPostedCommandPairStartsNoAim() {
+        var d = DoubleCommand()
+        var fired = false
+        let edges: [(DoubleCommand.Flags, Double)] = [(.command, 1.0), (.released, 1.05), (.command, 1.1), (.released, 1.15)]
+        for (flags, time) in edges where Posted.heard(sourcePid: 4242, userData: 0, acceptPosted: false) {
+            fired = d.flags(flags, at: time) || fired
+        }
+        #expect(!fired)
+        // the same pair from the keyboard (no source process) is heard and fires
+        var his = DoubleCommand()
+        var heard = false
+        for (flags, time) in edges where Posted.heard(sourcePid: 0, userData: 0, acceptPosted: false) {
+            heard = his.flags(flags, at: time) || heard
+        }
+        #expect(heard)
+    }
+
+    @Test func inputsOwnMarkIsPostedWhateverTheSource() {
+        #expect(Posted.isPosted(sourcePid: 0, userData: Posted.inputMark))
+        #expect(Posted.isPosted(sourcePid: 77, userData: 0))
+        #expect(!Posted.isPosted(sourcePid: 0, userData: 0))
+        #expect(Posted.inputMark == 0x7463_6370)
+    }
+
+    @Test func aProofOptsInToPostedEvents() {
+        #expect(Posted.heard(sourcePid: 4242, userData: Posted.inputMark, acceptPosted: true))
+        #expect(!Posted.heard(sourcePid: 4242, userData: 0, acceptPosted: false))
+    }
+
+    /// While aiming a posted click is taken and makes no mark (the tap hands it to no one); a posted key cannot
+    /// write in the open sheet or press Return; outside an aim a posted event passes as before.
+    @Test func aPostedClickWhileAimingMakesNoMark() {
+        let sheet = Rect(x: 100, y: 100, w: 344, h: 200)
+        #expect(TapRule.decide(.mouse, at: pt(10, 10), aiming: true, sheet: nil, marked: false, posted: true) == .take)
+        #expect(TapRule.decide(.mouse, at: pt(150, 150), aiming: true, sheet: sheet, marked: false, posted: true) == .take)
+        #expect(TapRule.decide(.key(code: TapRule.returnKey), at: pt(150, 150), aiming: true, sheet: sheet, marked: false, posted: true) == .take)
+        #expect(TapRule.decide(.key(code: 0), at: pt(150, 150), aiming: true, sheet: sheet, marked: false, posted: true) == .take)
+        #expect(TapRule.decide(.flagsPress, at: pt(0, 0), aiming: true, sheet: nil, marked: false, posted: true) == .take)
+        #expect(TapRule.decide(.mouse, at: pt(10, 10), aiming: false, sheet: nil, marked: false, posted: true) == .pass)
+        // his own click inside the sheet still reaches it
+        #expect(TapRule.decide(.mouse, at: pt(150, 150), aiming: true, sheet: sheet, marked: false, posted: false) == .pass)
+    }
+}
+
+@Suite struct SheetPressTests {
+    let sheet = Rect(x: 100, y: 100, w: 344, h: 200)
+
+    /// One click on the sheet is the sheet's alone: no mark of the window beneath, even if the sheet moves before
+    /// the release.
+    @Test func aPressOnTheSheetIsTheSheetsThroughToItsRelease() {
+        var p = SheetPress()
+        let down = p.down(at: pt(150, 150), sheet: sheet)
+        let dragged = p.dragged()
+        let up = p.up()
+        #expect(down && dragged && up)
+        // the next press outside it is a mark again
+        let downOut = p.down(at: pt(20, 20), sheet: sheet)
+        let draggedOut = p.dragged()
+        let upOut = p.up()
+        #expect(!downOut && !draggedOut && !upOut)
+    }
+
+    @Test func withNoSheetEveryPressIsAMark() {
+        var p = SheetPress()
+        let down = p.down(at: pt(150, 150), sheet: nil)
+        let up = p.up()
+        #expect(!down && !up)
+    }
+}
+
+@Suite struct LeftOutOfShotsTests {
+    /// Notification Center is never in a picture, and is not refused: a mark beside a banner still works.
+    @Test func notificationCenterIsLeftOutOfEveryShot() {
+        #expect(Refused.leftOut(bundle: "com.apple.notificationcenterui"))
+        #expect(!Refused.leftOut(bundle: "com.apple.TextEdit"))
+        #expect(!Refused.leftOut(bundle: nil))
+        #expect(!Refused.refuses(bundle: "com.apple.notificationcenterui", name: "Notification Center"))
     }
 }

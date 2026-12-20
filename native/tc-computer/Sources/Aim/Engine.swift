@@ -23,11 +23,14 @@ public final class AimEngine {
         public var out: URL
         public var watch: Bool
         public var onDouble: OnDouble
+        /// a proof's opt-in: events a program posted count as his (`--accept-posted`; §32.4)
+        public var acceptPosted: Bool
 
-        public init(out: URL, watch: Bool = true, onDouble: OnDouble = .aim) {
+        public init(out: URL, watch: Bool = true, onDouble: OnDouble = .aim, acceptPosted: Bool = false) {
             self.out = out
             self.watch = watch
             self.onDouble = onDouble
+            self.acceptPosted = acceptPosted
         }
     }
 
@@ -56,6 +59,8 @@ public final class AimEngine {
         var frozen: [UInt32: ImageRef] = [:]
         var freezing: Task<Frozen, Never>?
         var book = MarkBook()
+        /// a press that began on the note sheet: the sheet's, never a mark
+        var sheetPress = SheetPress()
         var hover: Hover?
         var refusedHover = false
         var press: AimPoint?
@@ -93,6 +98,7 @@ public final class AimEngine {
         self.options = options
         self.write = write
         tap = AimTap { e in DispatchQueue.main.async { MainActor.assumeIsolated { self.tapped(e) } } }
+        tap.set { $0.acceptPosted = options.acceptPosted }
     }
 
     public var aiming: Bool { session != nil }
@@ -132,10 +138,18 @@ public final class AimEngine {
 
     /// The bare double ⌘ while not aiming, through global monitors as the helper had it (Accessibility alone).
     private func watch() {
-        let keys = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { _ in
-            MainActor.assumeIsolated { if !self.aiming { self.double.key() } }
+        let accept = options.acceptPosted
+        // a program's ⌘ ⌘ starts no aim (§32.4): only the keyboard's own events are heard
+        let posted = { (ev: NSEvent) -> Bool in
+            guard let cg = ev.cgEvent else { return false }
+            return !Posted.heard(sourcePid: cg.getIntegerValueField(.eventSourceUnixProcessID), userData: cg.getIntegerValueField(.eventSourceUserData), acceptPosted: accept)
+        }
+        let keys = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { ev in
+            let skip = posted(ev)
+            MainActor.assumeIsolated { if !self.aiming, !skip { self.double.key() } }
         }
         let flags = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) { ev in
+            guard !posted(ev) else { return }
             let f = ev.modifierFlags.intersection(.deviceIndependentFlagsMask)
             let kind: DoubleCommand.Flags = f == .command ? .command : (f.isEmpty ? .released : .other)
             let time = ev.timestamp
@@ -267,14 +281,17 @@ public final class AimEngine {
         case .moved:
             hover(to: e.point)
         case .down:
+            if session?.sheetPress.down(at: e.point, sheet: s.sheet) == true { return }
             hover(to: e.point)
             session?.press = e.point
         case .dragged:
+            if s.sheetPress.dragged() { return }
             if let down = s.press, Gesture.dragging(down: down, now: e.point) {
                 overlay.area(Gesture.of(down: down, up: e.point).rect)
                 overlay.outline(nil)
             }
         case .up:
+            if session?.sheetPress.up() == true { return }
             guard let down = s.press else { return }
             session?.press = nil
             overlay.area(nil)
@@ -435,10 +452,16 @@ public final class AimEngine {
         switch g {
         case .drag(let r):
             let w = PictureRule.window(holding: r, in: s.windows, skipping: [ownPid])
-            if let w, Refused.refuses(bundle: w.bundle, name: w.app) { return }
+            if let w, Refused.refuses(bundle: w.bundle, name: w.app) { return write(.skipped(app: w.app)) }
             add(AimMark(kind: .area, frame: r, window: w, source: .picture))
         case .click:
-            guard let h = s.hover else { return }
+            guard let h = s.hover else {
+                // a password app's window: no mark, and the sheet says why once
+                if s.refusedHover, let w = WindowPick.under(down, in: s.windows, skipping: [ownPid]), Refused.refuses(bundle: w.bundle, name: w.app) {
+                    write(.skipped(app: w.app))
+                }
+                return
+            }
             let live = LiveWindows.frame(of: h.window.id)
             guard Drift.keepsThing(frozen: h.window.frame, live: live) else {
                 // the window moved since the freeze: an area of what was drawn

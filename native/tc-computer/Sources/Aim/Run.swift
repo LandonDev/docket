@@ -6,13 +6,14 @@ import Foundation
 /// The `aim` subcommand's process: the engine, stdin's lines in, stdout's lines out, gone with its parent.
 @MainActor
 public enum AimRun {
-    public nonisolated static let usage = "aim [--out <dir>] [--no-watch] [--on-double aim|shot]"
+    public nonisolated static let usage = "aim [--out <dir>] [--no-watch] [--on-double aim|shot] [--accept-posted]"
 
     /// Parses the arguments after `aim`; nil when they do not parse.
     public static func options(_ args: [String]) -> AimEngine.Options? {
         var out = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("tc-aim", isDirectory: true)
         var watch = true
         var onDouble = AimEngine.OnDouble.aim
+        var acceptPosted = false
         var i = 0
         while i < args.count {
             switch args[i] {
@@ -21,6 +22,8 @@ public enum AimRun {
                 i += 1
             case "--no-watch":
                 watch = false
+            case "--accept-posted":
+                acceptPosted = true
             case "--on-double" where i + 1 < args.count:
                 guard let v = AimEngine.OnDouble(rawValue: args[i + 1]) else { return nil }
                 onDouble = v
@@ -30,7 +33,7 @@ public enum AimRun {
             }
             i += 1
         }
-        return AimEngine.Options(out: out, watch: watch, onDouble: onDouble)
+        return AimEngine.Options(out: out, watch: watch, onDouble: onDouble, acceptPosted: acceptPosted)
     }
 
     /// `write`: one whole line to stdout, through the shell's own writer (stdout carries nothing else).

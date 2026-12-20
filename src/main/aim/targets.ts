@@ -1,4 +1,4 @@
-import type { Capture } from '@shared/aim'
+import type { AimTarget, Capture } from '@shared/aim'
 import { proposeTargets, sourceKey, type AimContext, type AimThread, type ProposedTarget } from '@shared/aimTarget'
 import type { AppshotDestination } from '@shared/appshots'
 import type { LaunchMirrorSnapshot } from '@shared/launchMirror'
@@ -82,8 +82,13 @@ export function targetList(opts: {
   picks: Readonly<Record<string, { environmentId: string; sessionId: string }>>
   capture: Pick<Capture, 'marks' | 'window'> | null
   thisComputer: string
+  /** a given or managed computer, as the box's hello names it to his window: no thread of it is offered (`mayAct`'s `threads` row) */
+  fenced?: ReadonlySet<string>
 }): TargetList {
-  const threads = threadsOf(opts.mirror).sort((a, b) => b.updatedAt - a.updatedAt)
+  const open = (environmentId: string): boolean => !opts.fenced?.has(environmentId)
+  const threads = threadsOf(opts.mirror)
+    .filter((t) => open(t.environmentId))
+    .sort((a, b) => b.updatedAt - a.updatedAt)
   const focused = opts.front ? threads.find((t) => t.environmentId === opts.front!.environmentId && t.sessionId === opts.front!.sessionId) : undefined
   const key = opts.capture ? sourceKey(opts.capture) : null
   const targets = proposeTargets({
@@ -94,15 +99,43 @@ export function targetList(opts: {
     remembered: key ? (opts.picks[key] ?? null) : null,
     destination: opts.destination
   })
+  const environments = opts.mirror.environments.filter((e) => open(e.id))
   const computers: Record<string, string> = { local: opts.thisComputer }
-  for (const env of opts.mirror.environments) computers[env.id] = env.name
-  return { targets, threads, computers, environments: opts.mirror.environments }
+  for (const env of environments) computers[env.id] = env.name
+  return { targets: targets.filter((t) => t.kind === 'new-chat' || open(t.environmentId)), threads, computers, environments }
 }
 
-/** His picks by source, newest kept: at most this many. */
-export const PICKS_MAX = 200
+/** A Send goes only where the list handed to the sheet offered: one of its threads, its new thread, or a new chat. */
+export function offered(list: TargetList | null, target: AimTarget): boolean {
+  if (!list) return false
+  if (target.kind === 'new-chat') return true
+  if (target.kind === 'thread') return list.threads.some((t) => t.environmentId === target.environmentId && t.sessionId === target.sessionId)
+  return list.targets.some((t) => t.kind === 'new-thread' && t.environmentId === target.environmentId && t.workspaceId === target.workspaceId && t.projectId === target.projectId)
+}
 
-export function withPick(picks: Readonly<Record<string, { environmentId: string; sessionId: string }>>, key: string, pick: { environmentId: string; sessionId: string }): Record<string, { environmentId: string; sessionId: string }> {
+/** His picks by source, newest kept: at most this many, each for this long. */
+export const PICKS_MAX = 200
+export const PICK_DAYS = 90
+
+/** His last pick for one source, dated: a pick older than `PICK_DAYS` (or one from before picks were dated) leads nowhere. */
+export interface Pick {
+  environmentId: string
+  sessionId: string
+  at: number
+}
+
+export function livePicks(picks: unknown, now: number): Record<string, Pick> {
+  const out: Record<string, Pick> = {}
+  if (!picks || typeof picks !== 'object') return out
+  for (const [key, v] of Object.entries(picks as Record<string, Partial<Pick>>)) {
+    if (!v || typeof v.environmentId !== 'string' || typeof v.sessionId !== 'string' || typeof v.at !== 'number') continue
+    if (now - v.at > PICK_DAYS * 86_400_000) continue
+    out[key] = { environmentId: v.environmentId, sessionId: v.sessionId, at: v.at }
+  }
+  return out
+}
+
+export function withPick(picks: Readonly<Record<string, Pick>>, key: string, pick: Pick): Record<string, Pick> {
   const { [key]: _old, ...rest } = picks
   const entries = [...Object.entries(rest), [key, pick] as const]
   return Object.fromEntries(entries.slice(-PICKS_MAX))

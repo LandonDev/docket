@@ -304,6 +304,9 @@
      view): muted-foreground here, as it was (7.3:1); in light, whose muted
      ink is dark and reads 2.9:1 on black, a light grey that reads as dark's. */
   --matte-muted-foreground: var(--muted-foreground);
+  /* A capture mark's number disc, as the engine draws it on the screen and in the picture (Overlay.swift): the same ink in both themes. */
+  --mark: #1a1a1a;
+  --mark-foreground: #ffffff;
   /* An unchecked checkbox's or radio's edge is the field's hairline here, as
      it was; in light it is a control's outline at 3:1, so the box is found. */
   --check-edge: var(--input);
@@ -503,6 +506,9 @@ html.theme-light {
   --skeleton-matte-sheen: color-mix(in srgb, var(--background) 14%, transparent);
   --media-ground: var(--stage);
   --matte-muted-foreground: color-mix(in srgb, var(--background) 60%, transparent);
+  /* A capture mark's number disc, as the engine draws it on the screen and in the picture (Overlay.swift): the same ink in both themes. */
+  --mark: #1a1a1a;
+  --mark-foreground: #ffffff;
   --check-edge: color-mix(in srgb, var(--foreground) 50%, transparent);
   --outline-field-edge: var(--input);
   --find-miss: var(--muted-foreground);
@@ -609,6 +615,8 @@ html.theme-light {
   --color-skeleton-stage: var(--skeleton-stage);
   --color-media-ground: var(--media-ground);
   --color-matte-muted-foreground: var(--matte-muted-foreground);
+  --color-mark: var(--mark);
+  --color-mark-foreground: var(--mark-foreground);
   --color-check-edge: var(--check-edge);
   --color-find-miss: var(--find-miss);
   --color-find-miss-edge: var(--find-miss-edge);

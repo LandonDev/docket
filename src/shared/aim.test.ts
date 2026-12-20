@@ -19,6 +19,7 @@ import {
   markOf,
   messageText,
   neverCaptured,
+  pageAddress,
   parseAimLine,
   sendVerb,
   sheetPlacement,
@@ -88,6 +89,7 @@ describe('the engine wire', () => {
   it('names the engine arguments: a deaf copy, and what a double ⌘ does', () => {
     expect(engineArgs({ out: '/d', watch: true, onDouble: 'aim' })).toEqual(['aim', '--out', '/d', '--on-double', 'aim'])
     expect(engineArgs({ out: '/d', watch: false, onDouble: 'shot' })).toEqual(['aim', '--out', '/d', '--no-watch', '--on-double', 'shot'])
+    expect(engineArgs({ out: '/d', watch: true, onDouble: 'aim', acceptPosted: true }).at(-1)).toBe('--accept-posted')
   })
 })
 
@@ -143,6 +145,24 @@ describe('what is never taken', () => {
 })
 
 describe('the record', () => {
+  it("keeps no mark on a browser's password page or an extension's popup", () => {
+    for (const url of ['chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/popup.html', 'chrome://password-manager/passwords', 'edge://wallet/passwords', 'moz-extension://x/popup.html', 'about:logins'])
+      expect(markOf(line({ url }))).toBeNull()
+    expect(markOf(line({ url: 'https://example.test/passwords' }))).not.toBeNull()
+    expect(doneRefusal(done({ marks: [line({ url: 'chrome://password-manager' })] }))).toBe('refused-app')
+  })
+
+  it("keeps a page's origin and path, never its query or fragment", () => {
+    const mark = markOf(line({ url: 'https://x.test/a?token=s#f', where: 'Safari › "x" › https://x.test/a?token=s#f' }))!
+    expect(mark.source.url).toBe('https://x.test/a')
+    expect(mark.where).toBe('Safari › "x" › https://x.test/a')
+    expect(JSON.stringify(mark)).not.toContain('token=s')
+    expect(pageAddress('http://localhost:5173/ferries?x=1')).toBe('http://localhost:5173/ferries')
+    expect(pageAddress('file:///tmp/page.html?a=b')).toBe('file:///tmp/page.html')
+    expect(pageAddress('not a url')).toBeUndefined()
+    expect(pageAddress(undefined)).toBeUndefined()
+  })
+
   it('holds only what the marks touched: a window text beside marks is dropped', () => {
     const capture = captureOf(done({ window: { app: 'TextEdit', bundle: 'com.apple.TextEdit', title: 'Untitled', text: 'every word in the window', thin: false } }), { id: 'c1', at: 5, takenOn: 'This Mac', notes: { 1: 'Make it filled' } })
     expect(capture.window).toBeUndefined()

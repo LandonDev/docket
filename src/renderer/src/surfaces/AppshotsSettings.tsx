@@ -91,7 +91,7 @@ export function AppshotsPage() {
             />
           </SettingRow>
           <CaptureKeyRow api={aimKey} id="appshots.key" />
-          <SettingRow id="appshots.into" description="Automatic uses the open chat, else a new one." error={errorOf("destination")}>
+          <SettingRow id="appshots.into" error={errorOf("destination")}>
             <ChoiceSelect label="Add the window to" value={settings.destination} options={DESTINATIONS} onChange={(destination) => setAppshotSettings({ destination })} />
           </SettingRow>
           <SettingRow id="appshots.sound" error={errorOf("sound")}>
@@ -101,7 +101,7 @@ export function AppshotsPage() {
       ) : loadError ? (
         <ReadFailure computer={registry.primary().environmentId} error={loadError} retry={loadAppshotSettings} />
       ) : (
-        <PageRowsSkeleton rows={[{ control: "select" }, { control: "button" }, { description: true, control: "select" }, { control: "switch" }]} />
+        <PageRowsSkeleton rows={[{ control: "select" }, { control: "button" }, { control: "select" }, { control: "switch" }]} />
       )}
       <Permissions
         missingOnly

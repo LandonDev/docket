@@ -89,7 +89,12 @@ export class AimPanel {
     const win = new BrowserWindow(aimWindowOptions(dark, this.deps.preload))
     // above the engine's panels, which hold the frozen screen at the screen saver level
     win.setAlwaysOnTop(true, 'screen-saver', 1)
-    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    // Without skipTransformProcessType, Electron hides the Dock icon and changes Docket's process type to do this,
+    // which takes about a second and can bring Docket forward mid-aim.
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+    // The sheet's page opens nothing and goes nowhere: only loadURL moves its frame (as htmlPreview.ts does).
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    win.webContents.on('will-navigate', (event) => event.preventDefault())
     win.on('closed', () => {
       if (this.win === win) {
         this.win = null
@@ -133,6 +138,9 @@ export class AimPanel {
     if (!win || win.isDestroyed() || !win.isVisible()) return this.deps.frame(undefined)
     const b = win.getBounds()
     this.deps.frame({ x: b.x, y: b.y, w: b.width, h: b.height })
+    // the room under the sheet's top, so the page holds its list to it and the sheet never rises from under the pointer
+    const a = screen.getDisplayMatching(b).workArea
+    win.webContents.send('aim:room', a.y + a.height - b.y)
   }
 
   private place(win: BrowserWindow, height: number): void {
@@ -181,15 +189,26 @@ export class AimPanel {
     this.deps.frame(undefined)
   }
 
-  /** The page's own height: the window follows with no motion, and stays inside its display and off the marks. */
+  /**
+   * The page's own height: the window follows with no motion. A shown sheet grows down from where it is, so a row
+   * or the list never moves it from under the pointer; it rises only as far as its display's bottom needs, and is
+   * placed again only if it would now cover a mark.
+   */
   size(height: number): void {
     const win = this.win
     if (!win || win.isDestroyed()) return
     const b = win.getBounds()
     const next = clampSheetHeight(height)
     if (next === b.height) return
-    if (win.isVisible()) this.place(win, next)
-    else win.setBounds({ ...b, height: next })
+    if (!win.isVisible()) {
+      win.setBounds({ ...b, height: next })
+      return this.frameNow()
+    }
+    const a = screen.getDisplayMatching(b).workArea
+    const y = b.y + next > a.y + a.height ? Math.max(a.y, a.y + a.height - next) : b.y
+    const grown = { x: b.x, y, width: b.width, height: next }
+    if (this.marks.some((m) => overlaps(m, { x: grown.x, y: grown.y, w: grown.width, h: grown.height }))) this.place(win, next)
+    else win.setBounds(grown)
     this.frameNow()
   }
 

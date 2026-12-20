@@ -210,7 +210,7 @@ import {
   DEFAULT_APPSHOT_SETTINGS,
   type AppshotSettings
 } from '@shared/appshots'
-import { expandAppshots, withCaptureFacts } from './captureFacts'
+import { expandAppshots, threadFolders, withCaptureFacts } from './captureFacts'
 import { CITE_CLAIM_MAX, type CiteSourceArgs } from '@shared/research'
 import { isProjectPlanPath, ownProjectPlanPathFor, projectPlanPathFor } from '@shared/projectPlan'
 import { inheritMilestoneLink } from './projectPlan'
@@ -6593,7 +6593,7 @@ export class SessionRegistry {
       // image + text-file pair every harness understands (the persisted event
       // keeps the appshot itself, so the transcript renders the chip). A
       // capture's small facts file goes into the prompt instead (captureFacts.ts).
-      const expanded = attachments ? expandAppshots(attachments) : null
+      const expanded = attachments ? expandAppshots(attachments, threadFolders(sessionId)) : null
       const sendAttachments = expanded?.attachments
       // A message into a live turn is in it only if the harness says so and the turn is still the one it was sent into.
       const midTurn = status === 'running' || status === 'waiting'

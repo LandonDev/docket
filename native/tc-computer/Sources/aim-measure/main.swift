@@ -100,7 +100,7 @@ enum Measure {
         }
         lastPost = EventClock.now - idle
         let out = URL(fileURLWithPath: "/tmp/aim-measure", isDirectory: true)
-        engine = AimEngine(options: .init(out: out, watch: false)) { lines.append($0) }
+        engine = AimEngine(options: .init(out: out, watch: false, acceptPosted: true)) { lines.append($0) }
         engine.start()
         // Docket's own windows are asked about, never hit tested: no AX mode change in his app
         let docket = NSWorkspace.shared.runningApplications.filter { ($0.localizedName ?? "").hasPrefix("Docket") || ($0.bundleIdentifier ?? "").contains("tempcode") }
@@ -485,7 +485,7 @@ enum Proof {
 
         let outDir = URL(fileURLWithPath: "/tmp/aim-proof", isDirectory: true)
         try? FileManager.default.removeItem(at: outDir)
-        let engine = AimEngine(options: .init(out: outDir, watch: false)) { lines.append($0) }
+        let engine = AimEngine(options: .init(out: outDir, watch: false, acceptPosted: true)) { lines.append($0) }
         engine.start()
         let home = CGEvent(source: nil)?.location ?? .zero
 
@@ -669,7 +669,7 @@ enum Wake {
         }
         var lines: [AimOut] = []
         var notices = 0
-        let engine = AimEngine(options: .init(out: URL(fileURLWithPath: "/tmp/aim-wake"), watch: false)) { lines.append($0) }
+        let engine = AimEngine(options: .init(out: URL(fileURLWithPath: "/tmp/aim-wake"), watch: false, acceptPosted: true)) { lines.append($0) }
         engine.start()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { notices += 1 }

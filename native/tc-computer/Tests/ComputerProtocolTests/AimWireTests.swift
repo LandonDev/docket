@@ -14,6 +14,7 @@ import Testing
         #expect(try text(.unmark(n: 1, moved: [[2, 1]])) == #"{"moved":[[2,1]],"n":1,"type":"unmark"}"# + "\n")
         #expect(try text(.cancelled(why: "escape")) == #"{"type":"cancelled","why":"escape"}"# + "\n")
         #expect(try text(.refused(why: "accessibility")) == #"{"type":"refused","why":"accessibility"}"# + "\n")
+        #expect(try text(.skipped(app: "1Password")) == #"{"app":"1Password","type":"skipped"}"# + "\n")
     }
 
     @Test func aMarkLeavesOutWhatIsNotKnown() throws {

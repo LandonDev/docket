@@ -113,6 +113,22 @@ describe('resolveTarget', () => {
 })
 
 describe('refusedTarget', () => {
+  it('refuses every key and click post while Capture aims or its sheet shows, whatever app is in front', async () => {
+    const { setAimLive } = await import('./aimLive')
+    const textEdit = { pid: 8, bundleId: 'com.apple.TextEdit' }
+    expect(refusedTarget(textEdit, 'act', 7)).toBeNull()
+    setAimLive(true)
+    try {
+      expect(refusedTarget(textEdit, 'act', 7)).toBe("Docket's own window is off limits to computer use")
+      // a read sends nothing: it stays allowed
+      expect(refusedTarget(textEdit, 'read', 7)).toBeNull()
+    } finally {
+      setAimLive(false)
+    }
+    expect(refusedTarget(textEdit, 'act', 7)).toBeNull()
+    expect(refusedTarget(textEdit, 'act', 7, false, true)).toBe("Docket's own window is off limits to computer use")
+  })
+
   it('refuses reads and acts on TempCode itself, by pid and by the installed bundle id', () => {
     expect(refusedTarget({ pid: 7, bundleId: 'com.github.Electron' }, 'read', 7)).toBe("Docket's own window is off limits to computer use")
     expect(refusedTarget({ pid: 8, bundleId: TEMPCODE_BUNDLE_ID }, 'read', 7)).toBe("Docket's own window is off limits to computer use")
