@@ -332,6 +332,8 @@ describe('the falls of the day before the switch (seedFableFalls)', () => {
     store.appendEvent(moved, { type: 'notice', kind: 'limit', message: RESUMED_ON_OPUS_WORDS })
     store.flushEvents()
     seedFableFalls(store, Date.now())
+    // The resumer's clock reads now, after the fallback's row.
+    now = Date.now()
     room.fable = true
     await registry.send(moved, 'next')
     expect(registry.get(moved)?.model).toBe(FABLE)
