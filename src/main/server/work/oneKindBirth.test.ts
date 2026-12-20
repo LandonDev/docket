@@ -13,6 +13,7 @@ import type { DriverCtx, DriverHandle } from '../drivers/types'
 import { SessionRegistry } from '../sessions'
 import { startWork, type Work } from './ctx'
 import { oneKindInstructionsOf, oneKindOf } from './oneKind'
+import type { ScopeFacts } from './scope'
 
 /**
  * One kind of thread on a real registry and database (docs/agents/one-kind-of-thread.md): his flip through the Work
@@ -89,6 +90,31 @@ describe('his flip, through the Work mount', () => {
   })
 })
 
+describe('turning it off takes back what the kind adds', () => {
+  it('a thread born the kind acts as the older kind once he flips it off, and as the kind again when he flips it on', async () => {
+    const cosmic = await job('cosmic')
+    await flip(cosmic, true)
+    const born = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    const live = (id: string): boolean => (registry as unknown as { scopeFacts(): ScopeFacts }).scopeFacts().oneKind!(id)
+    expect(live(born.id)).toBe(true)
+    await flip(cosmic, false)
+    // its starts into a repo are the older marked thread (scope.ts reads `oneKind`), and its master's batch the older rule
+    expect(live(born.id)).toBe(false)
+    // its new subagent is born the older kind
+    const child = await registry.create({ parentId: born.id, cwd: born.cwd })
+    expect(store.isOneKind(child.id)).toBe(false)
+    await flip(cosmic, true)
+    expect(live(born.id)).toBe(true)
+  })
+
+  it('no module sets the flip through the store: only the handler past his press does', async () => {
+    const cosmic = await job('cosmic')
+    work.settings.setWorkspace(cosmic, { oneKind: true, voice: true })
+    expect(work.settings.workspace(cosmic)).toMatchObject({ voice: true })
+    expect(work.settings.workspace(cosmic).oneKind).toBeUndefined()
+  })
+})
+
 describe("Purdue's rules", () => {
   it('his flip on is refused there, and a flip stored before is never read: its threads are born the older kind', async () => {
     const purdue = await job('purdue')
@@ -111,16 +137,16 @@ describe('the kind a thread is born with', () => {
     expect(oneKindOf(a.id)).toBe(true)
   })
 
-  it('keeps it for good: his flip back changes no thread already born, and a subagent is its parent\'s kind', async () => {
+  it('keeps its stamp; a subagent is its parent\'s kind while the flip is on, the older kind while it is off', async () => {
     const cosmic = await job('cosmic')
     await flip(cosmic, true)
     const born = await registry.create({ threadType: 'chat', workspaceId: cosmic })
     await flip(cosmic, false)
     const after = await registry.create({ threadType: 'chat', workspaceId: cosmic })
     const child = await registry.create({ parentId: born.id, cwd: born.cwd })
-    const olderChild = await registry.create({ parentId: after.id, cwd: after.cwd })
-    expect([born, after, child, olderChild].map((s) => store.isOneKind(s.id))).toEqual([true, false, true, false])
+    expect([born, after, child].map((s) => store.isOneKind(s.id))).toEqual([true, false, false])
     await flip(cosmic, true)
+    expect(store.isOneKind((await registry.create({ parentId: born.id, cwd: born.cwd })).id)).toBe(true)
     expect(store.isOneKind((await registry.create({ parentId: after.id, cwd: after.cwd })).id)).toBe(false)
   })
 

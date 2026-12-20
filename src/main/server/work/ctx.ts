@@ -324,6 +324,8 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   const settings = new WorkSettingsStore(deps.store, deps.hostLive)
   // His flip for a job, read at its home when this host holds a stand-in (home/calls.ts `withJobSettings`; a home
   // that does not answer reads as off), else here. Asked once, at a thread's birth (sessions.ts `oneKindJob`).
+  // The flip as a stand-in last heard it from the job's home; a home row reads its own settings each time.
+  const kindHeard = new Map<string, boolean>()
   deps.registry.oneKindAt = async (job) => {
     if (ONE_KIND_WITHHELD.includes(job.sector ?? '')) return false
     const read = (): boolean => settings.workspace(job.id).oneKind === true
@@ -332,10 +334,19 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), ONE_KIND_ASK_MS)))
     try {
-      return await Promise.race([deps.registry.withJobSettings(job, read), late])
+      const on = await Promise.race([deps.registry.withJobSettings(job, read).catch(() => false), late])
+      kindHeard.set(job.id, on)
+      return on
     } finally {
       clearTimeout(timer)
     }
+  }
+  // His flip as it is now, without waiting (sessions.ts `kindLive`): a home row's own settings, a stand-in's last word
+  // from its home (off until one came). What a thread of the kind may do beyond the older kind asks this each time.
+  deps.registry.oneKindNow = (jobId) => {
+    const job = deps.registry.listWorkspaces().find((w) => w.id === jobId)
+    if (!job || ONE_KIND_WITHHELD.includes(job.sector ?? '')) return false
+    return job.home ? kindHeard.get(job.id) === true : settings.workspace(job.id).oneKind === true
   }
   const sinks = new Map<(p: WorkPush) => void, SocketPrincipal>()
   const reaches = reachesOf(deps.remoteFence)
@@ -741,12 +752,14 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
             if (patch.oneKind && ONE_KIND_WITHHELD.includes(knownWorkspace(workspaceId).sector ?? '')) throw new Error(ONE_KIND_WITHHELD_WORDS)
           }
           // null clears a model back to the Work default; absent keeps what is set.
-          const { model, reasoning, ...rest } = patch
+          const { model, reasoning, oneKind, ...rest } = patch
           settings.setWorkspace(workspaceId, {
             ...rest,
             ...(model !== undefined ? { model: model ?? undefined } : {}),
             ...(reasoning !== undefined ? { reasoning: reasoning ?? undefined } : {})
           })
+          // Past his press above: the one road that sets the flip.
+          if (oneKind !== undefined) settings.setOneKind(workspaceId, oneKind)
           return handled(settings.workspace(workspaceId))
         }
         case 'work.project.open': {
