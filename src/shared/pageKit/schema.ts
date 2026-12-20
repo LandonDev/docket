@@ -167,10 +167,10 @@ function words(value: unknown, where: string, example: string, max = MAX_TEXT): 
 
 const optionalWords = (value: unknown, where: string, example: string) => (value === undefined || value === null ? undefined : words(value, where, example, 2_000))
 
-function tone(value: unknown, where: string): Tone | undefined {
+function tone(value: unknown, where: string, names = '"ok", "warn", "bad" or "info"'): Tone | undefined {
   if (value === undefined || value === null) return undefined
   const known = typeof value === 'string' ? TONES[value.toLowerCase()] : undefined
-  if (!known) throw new PartError(`${where} must be "ok", "warn", "bad" or "info"; got ${shown(value)}`)
+  if (!known) throw new PartError(`${where} must be ${names}; got ${shown(value)}`)
   return known
 }
 
@@ -412,7 +412,7 @@ function readSteps(list: unknown, at: string): Bare<Part> {
     steps: list.map((item, i) => {
       const [title, detail, state] = fields(item, ['title', 'detail', 'state']) ?? []
       const where = `${at}: step ${i + 1}`
-      return { title: words(title, `${where}'s title`, '"Build"', 200), detail: optionalWords(detail, `${where}'s detail`, '"In its own worktree"'), tone: tone(state, `${where}'s state (done, now, warn, failed)`) }
+      return { title: words(title, `${where}'s title`, '"Build"', 200), detail: optionalWords(detail, `${where}'s detail`, '"In its own worktree"'), tone: tone(state, `${where}'s state`, '"done", "now", "warn" or "failed"') }
     })
   }
 }
@@ -573,7 +573,8 @@ export function lineDiff(before: readonly string[], after: readonly string[]): D
   let j = 0
   while (i < n || j < m) {
     if (i < n && j < m && before[i] === after[j]) out.push({ kind: ' ', n: ++j, text: before[i++]! })
-    else if (j < m && (i === n || lcs[i]![j + 1]! >= lcs[i + 1]![j]!)) out.push({ kind: '+', n: ++j, text: after[j - 1]! })
+    // On a tie the removed line goes first, as a unified diff writes it.
+    else if (j < m && (i === n || lcs[i]![j + 1]! > lcs[i + 1]![j]!)) out.push({ kind: '+', n: ++j, text: after[j - 1]! })
     else out.push({ kind: '-', n: ++i, text: before[i - 1]! })
   }
   return out

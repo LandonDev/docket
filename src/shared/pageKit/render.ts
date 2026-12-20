@@ -26,8 +26,9 @@ const CHEVRON = '<path d="m9 18 6-6-6-6"/>'
 const CHECK = '<path d="m5 8.2 2 2 4-4.4"/>'
 const BOX = '<rect x="2.5" y="2.5" width="11" height="11" rx="3"/>'
 const FILTER = `<label class="k-filter">${icon(24, '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>')}<input type="search" placeholder="Filter" aria-label="Filter" autocomplete="off"></label>`
-const NONE = '<p class="k-none" hidden>Nothing matches.</p>'
+const NONE = '<p class="k-none" role="status" hidden>Nothing matches.</p>'
 const COPY = `<button type="button" class="k-copy" aria-label="Copy">${icon(24, '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>', 'k-copy-idle')}${icon(24, '<path d="M20 6 9 17l-5-5"/>', 'k-copy-done')}</button>`
+const STEP_MARKS = { warn: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>', bad: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>' }
 const SR = (words: string) => `<span class="k-sr">${words}</span>`
 const MARKS: Record<Tone, string> = {
   // Lucide's circle-check, circle-alert and info, drawn in the tone's colour.
@@ -162,7 +163,8 @@ function steps(part: Extract<Part, { kind: 'steps' }>): string {
   const STATE: Record<Tone, string> = { ok: 'Done', warn: 'Needs attention', bad: 'Failed', info: 'Now' }
   const items = part.steps
     .map((step, i) => {
-      const n = step.tone === 'ok' ? icon(12, '<path d="M2.5 6.5 5 9l4.5-5.5"/>') : `${i + 1}`
+      // Done is a check; a step that needs him or failed is the callout's mark, so its state is never colour alone.
+      const n = step.tone === 'ok' ? icon(12, '<path d="M2.5 6.5 5 9l4.5-5.5"/>') : step.tone === 'warn' || step.tone === 'bad' ? icon(24, STEP_MARKS[step.tone]) : `${i + 1}`
       return (
         `<li data-item="${i + 1}"><span class="k-n${step.tone ? ` k-${step.tone}` : ''}">${n}</span>` +
         `<span class="k-t">${step.tone ? SR(`${STATE[step.tone]}: `) : ''}${inline(step.title)}</span>${step.detail ? `<span class="k-d">${inline(step.detail)}</span>` : ''}</li>`
@@ -316,14 +318,25 @@ function seriesChart(part: Extract<Part, { kind: 'line' | 'columns' }>): string 
     return { p, v: s.values[p]! }
   })
   const ends = line ? endLabels(lasts.map((l) => y(l.v) / 100), 0.1, 0.0625) : undefined
-  const legend = many && !ends ? `<ul class="k-legend">${part.series.map((s, i) => `<li><i style="--c:${colour(i)}"></i>${escapeHtml(s.name)}</li>`).join('')}</ul>` : ''
+  // More than one series always has a legend: where the lines are named at their ends it shows only in a narrow
+  // frame, where the end names give way and the ends keep their dot and figure.
+  const legend = many ? `<ul class="k-legend${ends ? ' k-narrow' : ''}">${part.series.map((s, i) => `<li><i style="--c:${colour(i)}"></i>${escapeHtml(s.name)}</li>`).join('')}</ul>` : ''
   const grid = scale.map((t) => `<i style="--y:${pct(y(t))}"></i>`).join('')
   const yAxis = `<div class="k-y" aria-hidden="true">${scale.map((t) => `<span style="--y:${pct(y(t))}">${escapeHtml(unit(t))}</span>`).join('')}</div>`
   const wide = Math.ceil(n / 12)
   const narrow = Math.ceil(n / 4)
   const xAxis =
-    `<div class="k-x${line ? ' k-x-line' : ''}" aria-hidden="true">` +
-    part.x.map((name, p) => `<span${p % wide ? ' class="k-xh"' : p % narrow ? ' class="k-xn"' : ''} style="--x:${pct(xAt(p))}">${escapeHtml(name)}</span>`).join('') +
+    `<div class="k-x${line ? ' k-x-line' : ' k-x-cols'}" aria-hidden="true">` +
+    // A column's name has the room of the columns it stands for (its own, and those whose names are thinned out),
+    // inside the plot and cut with an ellipsis, so none runs out of the frame.
+    part.x
+      .map((name, p) => {
+        // Its box starts at its own column and runs over the ones it stands for; one column's name is centred on it.
+        const room = (step: number) => Math.min(step, n - p)
+        const box = line ? '' : `;--l:${pct((p * 100) / n)};--ww:${pct((room(wide) * 100) / n)};--wn:${pct((room(narrow) * 100) / n)};--aw:${room(wide) > 1 ? 'start' : 'center'};--an:${room(narrow) > 1 ? 'start' : 'center'}`
+        return `<span${p % wide ? ' class="k-xh"' : p % narrow ? ' class="k-xn"' : ''} style="--x:${pct(xAt(p))}${box}">${escapeHtml(name)}</span>`
+      })
+      .join('') +
     '</div>'
   let plot: string
   if (line) {

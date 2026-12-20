@@ -100,21 +100,25 @@ seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, s
 
 ## The rest of the parts, and what a page may do (slice 3)
 
-- **The parts.** steps (five or fewer a row of `card` regions with a chevron in the gap, on end under 520px; six
-  or more a numbered list; a state of done, now, warn or failed: a check, or the number in its ink, with a word
-  for a screen reader), timeline (the time on its own column's end edge, a dot in its tone on a hairline rail),
+- **The parts.** steps (five or fewer a row of `card` regions with a chevron in the gap; six or more, or any
+  under 520px, a numbered list; a state of done is a check, warn and failed the callout's circle-alert and
+  circle-x, now the number in its ink, each with a word for a screen reader), timeline (the time on its own column's end edge, a dot in its tone on a hairline rail),
   compare (two columns under quiet labels with a hairline between, one over the other under 520px; one picture
   each is one picture with a line he drags, a range input underneath, so the arrow keys move it), checklist (a
   drawn box; he cannot tick it), board (lanes 200px and up, each with its count on its heading's end edge, items on
   `card`; one under another under 520px), code (the reply's code block, Copy on its corner on hover or focus),
   diff (the transcript's: a block a file with its counts, a number column, a mark column, added and removed lines
-  on `--add-bg` and `--del-bg`; a before and an after are diffed by the longest shared run of lines), fold (a
-  `details`, closed unless `open`), tabs (the app's line of tabs; a fold or tabs holds no fold or tabs).
+  on `--add-bg` and `--del-bg`; a before and an after are diffed by the longest shared run of lines, a removed line
+  before its added one), fold (a `details`, closed unless `open`), tabs (the app's line of tabs, wrapping under
+  520px, since the phone's inline frame takes no touches; a fold or tabs holds no fold or tabs). Code in a compare
+  column wraps. A sortable table sorts while it is wide enough to show its headings; stacked, it has none.
 - **Lines and columns** are 160px tall with three hairlines on a fine scale (52 tops out at 60), 12px muted
   ticks, every other name under 520px when there are more than four, a band at each point with its figures as a
   tooltip, and the figures again as a table for a screen reader. A line is 2px; a null breaks it. Lines end in
   their name and last figure when the ends sit apart (no label more than 10px off its line), else a legend names
-  them; one line ends in its figure alone. Columns stack their series 2px apart, rounded on top, with their total
+  them; one line ends in its figure alone. Under 520px the names give way at the ends (their dot and figure stay)
+  and the legend names the lines. A column's name starts under its column and has the width of the columns it
+  stands for, cut with an ellipsis, so none runs out of the frame. Columns stack their series 2px apart, rounded on top, with their total
   on the cap (twelve columns or fewer; under 520px six or fewer). A fifth series and on fold into Other, so
   colour stays four hues in a fixed order. The app's four chart colours pass the dataviz checks in both themes.
 - **What the script does** (`runtime.ts`, 3,114 bytes, under 4 KB by test, plain old script): a press on a
@@ -125,7 +129,8 @@ seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, s
   range. Nothing moves: a sort, a filter, a tab and a fold are instant; hovers tint in 120ms.
 - **Copy and open a picture ask the frame.** The page posts `tc/copy {text}` or `tc/open-picture {pictures,
   index, rect}`; HtmlRenderDocument does it only from its own frame, with the frame focused and his press live
-  (as a link), and answers either way. A picture must be one of the page's own, a `data:image/…` URL; it opens in
+  (as a link), and answers either way. Only a kit page may ask (the reference's `kit`): a free page's own script
+  is answered no. A picture must be one of the page's own, a `data:image/…` URL; it opens in
   the app's lightbox at the one he pressed. A page opened alone copies by itself and opens nothing.
 
 ## The free page (slice 1)

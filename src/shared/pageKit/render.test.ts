@@ -175,6 +175,7 @@ describe('an error names the part, the field and the shape wanted', () => {
     expect(error([{ pictures: [['shot.png']] }])).toMatch(/^part 1 \(pictures\): picture 1 must be the absolute path of a picture file/)
     expect(error([{ chart: { rows: [['a', 'x']] } }])).toMatch(/^part 1 \(chart\): row 1 must be \[name, number\]/)
     expect(error([{ html: '<b>x</b>' }])).toMatch(/^part 1: "html" comes in a later kit/)
+    expect(error([{ steps: [['a', null, 'loud'], ['b']] }])).toBe('part 1 (steps): step 1\'s state must be "done", "now", "warn" or "failed"; got "loud"')
     expect(error([{ steps: [] }])).toMatch(/^part 1 \(steps\) must be 2 to 30 steps, each \[title, detail\?, state\?\], e\.g\. /)
     expect(error([{ timeline: [['9:02 AM']] }])).toMatch(/^part 1 \(timeline\): moment 1 must be \[time, title, detail\?, tone\?\]/)
     expect(error([{ compare: { before: 5, after: 'x' } }])).toMatch(/^part 1 \(compare\): before must be one of /)
@@ -295,7 +296,7 @@ describe('the rest of the parts', () => {
     expect(html).toMatch(/^<main class="k-page"><ol class="k-steps" data-part="steps-1"><li data-item="1"><span class="k-n k-ok"><svg/)
     expect(html).toContain('<span class="k-t"><span class="k-sr">Done: </span>Plan</span>')
     expect(html).toContain('<span class="k-n k-info">2</span><span class="k-t"><span class="k-sr">Now: </span>Build</span><span class="k-d">In its own worktree</span>')
-    expect(html).toContain('<span class="k-n k-bad">3</span>')
+    expect(html).toMatch(/<span class="k-n k-bad"><svg[^>]*><circle cx="12" cy="12" r="10"\/><path d="m15 9-6 6"\/>/)
     expect(draw([{ steps: ['1', '2', '3', '4', '5', '6'] }])).toContain('<ol class="k-steps k-down"')
   })
 
@@ -340,6 +341,8 @@ describe('the rest of the parts', () => {
     expect(html).toContain('<div><span>41</span><span></span><span>keep</span></div><div class="k-del"><span>42</span><span>−</span><span>old</span></div><div class="k-add"><span>42</span><span>+</span><span>new</span></div><div class="k-hunk"><span></span><span></span><span>fn</span></div>')
     const pair = draw([{ diff: { before: 'a\nb\nc', after: 'a\nc\nd', file: 'x.ts' } }])
     expect(pair).toContain('<span class="k-ok">+1</span><span class="k-bad">−1</span>')
+    // A changed line reads removed, then added.
+    expect(draw([{ diff: { before: 'a\nb', after: 'a\nc' } }])).toContain('<div class="k-del"><span>2</span><span>−</span><span>b</span></div><div class="k-add"><span>2</span><span>+</span><span>c</span></div>')
     expect(pair).toContain('<div><span>1</span><span></span><span>a</span></div><div class="k-del"><span>2</span><span>−</span><span>b</span></div><div><span>2</span><span></span><span>c</span></div><div class="k-add"><span>3</span><span>+</span><span>d</span></div>')
     // Two files, two blocks.
     expect(draw([{ diff: '+++ b/a\n@@ -1 +1 @@\n+x\n+++ b/b\n@@ -1 +1 @@\n-y' }])).toMatch(/^<main class="k-page"><div class="k-diffs" data-part="diff-1"><div class="k-box">.*<div class="k-box">/)
@@ -352,7 +355,7 @@ describe('the rest of the parts', () => {
     expect(html).toContain('<td class="k-end" data-v="3900" data-h="Waited">1 hr 5 min</td>')
     expect(html).toContain('<td data-v="9.5" data-h="Score">9.5</td>')
     expect(html).toContain('<td data-h="Score"></td>')
-    expect(html).toContain('<p class="k-none" hidden>Nothing matches.</p></div></main>')
+    expect(html).toContain('<p class="k-none" role="status" hidden>Nothing matches.</p></div></main>')
   })
 
   it('line and columns: three hairlines over the data, ticks thinned, figures at each point, a table for a screen reader', () => {
@@ -362,7 +365,8 @@ describe('the rest of the parts', () => {
     expect(line).toContain('<span style="--y:0%">40</span>')
     // The ends sit apart, so each line is named at its end with its last figure, and there is no legend.
     expect(line).toContain('<div class="k-ends" aria-hidden="true"><span style="--y:35%"><i style="--c:var(--chart-1)"></i><span>Claude</span><b>26</b></span>')
-    expect(line).not.toContain('k-legend')
+    // The legend is there too, for a narrow frame, where the end names give way to it.
+    expect(line).toContain('<ul class="k-legend k-narrow"><li><i style="--c:var(--chart-1)"></i>Claude</li>')
     expect(line).toContain('<title>Wed: Claude 16, Codex 14</title>')
     expect(line).toContain('<table class="k-sr"><thead><tr><th></th><th>Claude</th><th>Codex</th></tr></thead><tbody><tr><th>Mon</th><td>12</td><td>4</td></tr>')
     // Six names: every other one goes in a narrow frame.
@@ -371,11 +375,17 @@ describe('the rest of the parts', () => {
     // a legend names them instead.
     expect(draw([{ chart: { kind: 'line', x: ['a', 'b'], series: { A: [1, 10], B: [2, 10.2] } } }])).toContain('<div class="k-ends"')
     expect(draw([{ chart: { kind: 'line', x: ['a', 'b'], series: { A: [1, 10], B: [2, 10.1], C: [3, 10.2] } } }])).toContain('<ul class="k-legend">')
+    // One line has no legend at all: its end says its figure.
+    expect(draw([{ chart: { kind: 'line', x: ['a', 'b'], series: { A: [1, 10] } } }])).not.toContain('k-legend')
     // A null breaks a line in two.
     expect(draw([{ chart: { kind: 'line', x: ['a', 'b', 'c', 'd', 'e'], series: { A: [1, 2, null, 4, 5] } } }]).match(/<polyline /g)).toHaveLength(2)
     const cols = draw([{ chart: { kind: 'columns', unit: 'min', x: ['W1', 'W2'], series: { Claude: [12, 18], Codex: [4, 7] } } }])
     expect(cols).toContain('<span class="k-col" title="W2: Claude 18 min, Codex 7 min"><span class="k-colbar" style="--h:83.33%"><b>25</b><i style="--f:18;--c:var(--chart-1)"></i><i style="--f:7;--c:var(--chart-2)"></i></span></span>')
     expect(cols).toContain('<span style="--y:0%">30 min</span>')
+    // A column's name starts at its own column and has the room of those it stands for, inside the plot.
+    const days = draw([{ chart: { kind: 'columns', x: Array.from({ length: 14 }, () => 'Wednesday'), series: { A: Array.from({ length: 14 }, () => 1) } } }])
+    expect(days).toContain('<span style="--x:3.57%;--l:0%;--ww:14.29%;--wn:28.57%;--aw:start;--an:start">Wednesday</span>')
+    expect(days).toContain('<span style="--x:89.29%;--l:85.71%;--ww:14.29%;--wn:14.29%;--aw:start;--an:start">Wednesday</span>')
   })
 
   it('a fifth series folds into Other, so colour stays four hues in a fixed order', () => {
