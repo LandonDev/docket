@@ -96,6 +96,19 @@ it("asks his own press of a batch's steps and a thread's rules: his window, or a
   expect(ownerPressRefusal(key('client', ['approve', 'pending']), 'batch.setRules', shut)).not.toBeNull()
 })
 
+it("asks his own press of a project's ship steps: tc-local, a thread's socket and a key a bare socket made cannot write one", () => {
+  const method = 'work.projects.setSteps'
+  expect(tier(method)).toBe('admin')
+  expect(localRefusal(bare(), ask(method), shut)).toBe(notHisWords(method))
+  expect(ownerPressRefusal(bare(), method, shut)).toBe(notHisWords(method))
+  expect(ownerPressRefusal({ kind: 'local', socket: true, ownWindow: true, thread: 't' }, method, shut)).toBe(notHisWords(method))
+  const key = (audience: 'client' | 'mcp', caps: ('read' | 'operate' | 'approve' | 'admin' | 'pending')[]): Principal => ({ kind: 'remote', keyId: 'k', name: 'k', audience, caps })
+  // The only key a bare socket may mint reads; it presses nothing.
+  expect(ownerPressRefusal(key('client', ['read']), method, shut)).not.toBeNull()
+  expect(ownerPressRefusal(key('mcp', ['admin']), method, shut)).not.toBeNull()
+  expect(ownerPressRefusal(window, method, shut)).toBeNull()
+})
+
 it("answers an add-on's card as the reader and operator a bare socket is, so it may deny and never allow", () => {
   expect(() => assertMayAnswer('mcp__app__addon_add', true, approverOf(bare()))).toThrow(ADDON_APPROVE_REFUSAL)
   expect(() => assertMayAnswer('mcp__app__addon_add', false, approverOf(bare()))).not.toThrow()
