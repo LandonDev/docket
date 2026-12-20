@@ -42,3 +42,4 @@ export type PlanRules = {
 export const RUN_PLAN_GET = "runPlan.get";
 export const RUN_PLAN_START = "runPlan.start";
 export const RUN_PLAN_RELEASE = "runPlan.release";
+export const RUN_PLAN_HOLD = "runPlan.hold";

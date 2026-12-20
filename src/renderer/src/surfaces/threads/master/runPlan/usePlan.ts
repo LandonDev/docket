@@ -3,7 +3,7 @@ import { registry } from "../../../../lib/connection";
 import { useLinkMay } from "../../../../lib/linkMay";
 import { failureReason } from "../../../../lib/threadActionFailure";
 import type { Press } from "./planModel";
-import { PLAN_MOVED, RUN_PLAN_GET, RUN_PLAN_RELEASE, RUN_PLAN_START, type PlanAnswer, type PlanPush } from "./planWire";
+import { PLAN_MOVED, RUN_PLAN_GET, RUN_PLAN_HOLD, RUN_PLAN_RELEASE, RUN_PLAN_START, type PlanAnswer, type PlanPush } from "./planWire";
 
 /**
  * One master's run plan from its host (plans/r7-run-plan.md "Your side"): `runPlan.get` on mount and on each new
@@ -111,7 +111,12 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
       if (!link || at === null || pressing) return;
       setPressing(label);
       setRefused(null);
-      const sent = call.do === "start" ? link.request<PlanAnswer>(RUN_PLAN_START, { masterId, rev: at, scope: call.scope }) : link.request<PlanAnswer>(RUN_PLAN_RELEASE, { masterId, rev: at, round: call.round });
+      const sent =
+        call.do === "start"
+          ? link.request<PlanAnswer>(RUN_PLAN_START, { masterId, rev: at, scope: call.scope })
+          : call.do === "hold"
+            ? link.request<PlanAnswer>(RUN_PLAN_HOLD, { masterId, rev: at, round: call.round, on: call.on })
+            : link.request<PlanAnswer>(RUN_PLAN_RELEASE, { masterId, rev: at, round: call.round });
       sent.then(
         (next) => {
           setPressing(null);

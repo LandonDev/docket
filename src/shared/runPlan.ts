@@ -783,11 +783,12 @@ const barSaid = (r: Pick<PlanReview, 'opus' | 'sol'>): string =>
  */
 export function waysNotes(pick: RolePick | null, ways: RolePick | null, own: boolean, review: PlanReview, bar: ReviewBar | null): string[] {
   const notes: string[] = []
-  if (own && pick && ways && pickLabel(pick) !== pickLabel(ways)) notes.push(`Your recipe: ${pickLabel(ways)}. This row: ${pickLabel(pick)}.`)
+  // The row's own model and review sit in their columns beside the note: it names only his way.
+  if (own && pick && ways && pickLabel(pick) !== pickLabel(ways)) notes.push(`Your recipe: ${pickLabel(ways)}.`)
   if (pick?.reasoning && BELOW_FLOOR.has(pick.reasoning)) notes.push('Below your lowest effort (High).')
   const barOn = !!bar && bar.rounds > 0 && (bar.opus > 0 || bar.sol > 0)
   if (barOn && (review.mode === 'none' || (review.mode === 'own' && !review.recipe && ((review.opus ?? 0) < bar!.opus || (review.sol ?? 0) < bar!.sol))))
-    notes.push(`Your bar: ${barSaid(bar!)}. This row: ${review.mode === 'none' ? 'no review' : barSaid(review)}.`)
+    notes.push(`Your bar: ${barSaid(bar!)}.`)
   return notes
 }
 

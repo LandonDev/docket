@@ -1,9 +1,13 @@
 import { Fragment, useState, type ReactNode } from "react";
+import { ChevronDown } from "../../../../chrome/icons";
+import { HeldTip } from "../../../../components/heldTip";
+import { Button } from "../../../../components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../../../components/ui/lazy-menus";
 import { Progress } from "../../../../components/ui/progress";
 import { StatusMark } from "../../../../components/ui/status";
 import { TableCell, TableRow } from "../../../../components/ui/table";
 import { cn } from "../../../../lib/cn";
-import type { RoundView, Tally } from "./planModel";
+import type { Press, RoundView, Tally } from "./planModel";
 import { GroupItem, GroupLine, ThreadItem, ThreadLine } from "./PlanRow";
 
 /**
@@ -43,8 +47,42 @@ function useBeganHere(started: boolean): boolean {
   return started && !atMount;
 }
 
+/** His presses on a round, passed down from the card: the one in flight, why none can go, and the press itself. */
+export type RoundPresses = { press: (press: Press) => void; pressing: string | null; held: string | null };
+
+/**
+ * When the round starts, on the heading's right edge. Once the plan has started and the round has not, the words are
+ * the trigger of a menu of his presses on it: Start now, past its rule; Hold, which keeps it from its rule until he
+ * says; or, held, Follow its rule. A round with neither press keeps the plain words.
+ */
+function Starts({ round, presses }: { round: RoundView; presses?: RoundPresses }) {
+  const items = [round.release, round.hold].filter((p): p is Press => !!p);
+  if (!presses || !items.length) return <span className="ms-auto shrink-0 text-muted-foreground">{round.starts}</span>;
+  return (
+    <span className="ms-auto shrink-0">
+      <DropdownMenu>
+        <HeldTip held={presses.held}>
+          <DropdownMenuTrigger
+            render={<Button variant="ghost" size="xs" disabled={!!presses.held || !!presses.pressing} aria-label={`${round.title}: ${round.starts}`} className="-me-1.5 gap-1 px-1.5 text-[13px] font-normal text-muted-foreground" />}
+          >
+            {round.starts}
+            <ChevronDown aria-hidden className="size-3" />
+          </DropdownMenuTrigger>
+        </HeldTip>
+        <DropdownMenuContent align="end">
+          {items.map((item) => (
+            <DropdownMenuItem key={item.label} onClick={() => presses.press(item)}>
+              {item.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </span>
+  );
+}
+
 /** The heading's words: the round, its count, its note under them; when it starts on the right edge. */
-function Heading({ round, began }: { round: RoundView; began: boolean }) {
+function Heading({ round, began, presses }: { round: RoundView; began: boolean; presses?: RoundPresses }) {
   if (round.started && round.tally) {
     return (
       <span className={cn("flex items-center gap-4", began && "step-land")} data-round-started>
@@ -62,7 +100,7 @@ function Heading({ round, began }: { round: RoundView; began: boolean }) {
           <span className="min-w-0 font-medium">{round.name ? `${round.title}: ${round.name}` : round.title}</span>
           <span className="shrink-0 text-muted-foreground tabular-nums">{round.count}</span>
         </span>
-        <span className="ms-auto shrink-0 text-muted-foreground">{round.starts}</span>
+        <Starts round={round} presses={presses} />
       </span>
       {round.note ? <span className="text-muted-foreground">{round.note}</span> : null}
     </span>
@@ -75,11 +113,12 @@ type Folds = { open: ReadonlySet<string>; toggle: (key: string) => void };
 /** A round that lists groups lines a lone thread's glyph up with theirs. */
 const listsGroups = (round: RoundView): boolean => round.rows.some((row) => row.is === "group");
 
-export function RoundRows({ round, headed, folds }: { round: RoundView; headed: boolean; folds: Folds }) {
+export function RoundRows({ round, headed, folds, presses }: { round: RoundView; headed: boolean; folds: Folds; presses?: RoundPresses }) {
   const began = useBeganHere(round.started);
   const aligned = listsGroups(round);
+  // A started round is its counts; what the master added to it since, or changed, waits for his press under them.
   const lines: ReactNode[] = round.started
-    ? []
+    ? round.waiting.map((row) => <ThreadLine key={row.id} row={row} />)
     : round.rows.map((row) =>
         row.is === "thread" ? (
           <ThreadLine key={row.key} row={row.thread} aligned={aligned} />
@@ -95,7 +134,7 @@ export function RoundRows({ round, headed, folds }: { round: RoundView; headed: 
       {headed || round.started ? (
         <TableRow data-plan-round={round.id}>
           <TableCell colSpan={4} className={cn("pr-4 pl-4 whitespace-normal first:pl-4 last:pr-4", round.started ? "h-13" : "h-10")}>
-            <Heading round={round} began={began} />
+            <Heading round={round} began={began} presses={presses} />
           </TableCell>
         </TableRow>
       ) : null}
@@ -105,7 +144,7 @@ export function RoundRows({ round, headed, folds }: { round: RoundView; headed: 
 }
 
 /** The round as the narrow card's list: the heading over two-line rows. */
-export function RoundList({ round, headed, folds }: { round: RoundView; headed: boolean; folds: Folds }) {
+export function RoundList({ round, headed, folds, presses }: { round: RoundView; headed: boolean; folds: Folds; presses?: RoundPresses }) {
   const began = useBeganHere(round.started);
   const aligned = listsGroups(round);
   return (
@@ -121,12 +160,12 @@ export function RoundList({ round, headed, folds }: { round: RoundView; headed: 
               <TallyMarks tally={round.tally} />
             </div>
           ) : (
-            <Heading round={round} began={false} />
+            <Heading round={round} began={false} presses={presses} />
           )}
         </div>
       ) : null}
       {round.started
-        ? null
+        ? round.waiting.map((row) => <ThreadItem key={row.id} row={row} />)
         : round.rows.map((row) =>
             row.is === "thread" ? (
               <ThreadItem key={row.key} row={row.thread} aligned={aligned} />

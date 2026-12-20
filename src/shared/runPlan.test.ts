@@ -578,10 +578,10 @@ describe('waysNotes', () => {
   })
 
   it('names a model other than his recipe, an effort below High and a review under his bar', () => {
-    expect(waysNotes(opus, fable, true, rules, bar)).toEqual(['Your recipe: Fable 5.2 High. This row: Opus 5.5 High.'])
+    expect(waysNotes(opus, fable, true, rules, bar)).toEqual(['Your recipe: Fable 5.2 High.'])
     expect(waysNotes({ ...fable, reasoning: 'medium' }, null, false, rules, bar)).toEqual(['Below your lowest effort (High).'])
-    expect(waysNotes(fable, null, false, { mode: 'none' }, bar)).toEqual(['Your bar: Opus 9. This row: no review.'])
-    expect(waysNotes(fable, null, false, { mode: 'own', opus: 7 }, bar)).toEqual(['Your bar: Opus 9. This row: Opus 7.'])
+    expect(waysNotes(fable, null, false, { mode: 'none' }, bar)).toEqual(['Your bar: Opus 9.'])
+    expect(waysNotes(fable, null, false, { mode: 'own', opus: 7 }, bar)).toEqual(['Your bar: Opus 9.'])
     // With no bar of his, no review is his way too.
     expect(waysNotes(fable, null, false, { mode: 'none' }, null)).toEqual([])
   })
@@ -590,6 +590,6 @@ describe('waysNotes', () => {
     const p = plan([['r1', 'rest']], [['a', 'r1', { pick: opus }], ['b', 'r1', { pick: opus }]])
     const begunPlan = ran(start(p), 'b')
     const view = viewOf(begunPlan, facts({ 's-b': { at: 'running' } }, begunPlan), (t) => t.pick ?? fable, bar)
-    expect(view.threads.map((t) => t.notes)).toEqual([['Your recipe: Fable 5.2 High. This row: Opus 5.5 High.'], undefined])
+    expect(view.threads.map((t) => t.notes)).toEqual([['Your recipe: Fable 5.2 High.'], undefined])
   })
 })

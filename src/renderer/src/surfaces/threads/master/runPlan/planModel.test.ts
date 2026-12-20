@@ -152,6 +152,32 @@ describe("the press that is next", () => {
     expect(v.roundOnly).toBeNull();
   });
 
+  it("gives a later round of a started plan his Start now and Hold, Follow its rule once held, and none before Start", () => {
+    expect(view(answerOf(largePlan()), fixtureFacts()).rounds.map((r) => [r.release, r.hold])).toEqual([[null, null], [null, null], [null, null]]);
+    const plan = largePlan(true);
+    const v = view(answerOf(plan), fixtureFacts({ stateOf: liveStates(plan) }));
+    // Round 2 begins on his word: its Start is the foot's. Round 3 follows its rule, so he may begin or hold it.
+    expect([v.rounds[1]!.release, v.rounds[1]!.hold]).toEqual([null, null]);
+    expect(v.rounds[2]!.release).toEqual({ label: "Start now", call: { do: "release", round: "r3" } });
+    expect(v.rounds[2]!.hold).toEqual({ label: "Hold", call: { do: "hold", round: "r3", on: true } });
+    plan.rounds[2]!.holdAt = 4;
+    const held = view(answerOf(plan), fixtureFacts({ stateOf: liveStates(plan) })).rounds[2]!;
+    expect(held.starts).toBe("On hold");
+    expect(held.hold).toEqual({ label: "Follow its rule", call: { do: "hold", round: "r3", on: false } });
+    expect(held.release?.label).toBe("Start now");
+  });
+
+  it("lists what the master added to a started round under its counts, and says what waits in the host's one line", () => {
+    const plan = largePlan(true);
+    plan.threads.push(planThread("late", "r1", "One more page", "implementation"));
+    const v = view(answerOf(plan), fixtureFacts({ stateOf: liveStates(plan) }));
+    expect(v.rounds[0]!.waiting.map((row) => row.title)).toEqual(["One more page"]);
+    expect(v.waitLine).toBeNull();
+    const host = view(answerOf(plan, { view: { state: "running", threads: [{ id: "late", state: "proposed", pick: OPUS, ownPick: true, review: { mode: "none" }, notes: ["Your recipe: Fable 5.2 High 1M."] }], rounds: [{ id: "r1", state: "released", holding: [], toApprove: 1 }], toApprove: 1, held: 0, waitLine: { title: "1 added thread waits for you", detail: "One more page" } } }), fixtureFacts());
+    expect(host.waitLine).toBe("1 added thread waits for you");
+    expect(host.rounds[0]!.waiting.find((row) => row.id === "late")!.ways).toEqual(["Your recipe: Fable 5.2 High 1M."]);
+  });
+
   it("counts a started round's states and says where the plan stands", () => {
     const plan = largePlan(true);
     const v = view(answerOf(plan), fixtureFacts({ stateOf: liveStates(plan) }));

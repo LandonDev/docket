@@ -53,6 +53,8 @@ export type ThreadRow = {
   held: string | null;
   /** The session the host started for it, once it did. */
   sessionId: string | null;
+  /** Where it differs from his ways (his recipe, the High floor, his review bar), in the host's words; empty when it runs his way. */
+  ways: string[];
 };
 
 export type GroupRow = {
@@ -88,10 +90,15 @@ export type RoundView = {
   tally: Tally | null;
   rows: PlanRow[];
   threads: number;
+  /** A started round's threads that wait for his press: what the master added or changed after Start. */
+  waiting: ThreadRow[];
+  /** His presses on a round not yet begun: begin it now, past its rule; hold it, or give it back to its rule. */
+  release: Press | null;
+  hold: Press | null;
 };
 
 /** The press that is next: everything that waits, one round, or a later round let go on his word. */
-export type Press = { label: string; call: { do: "start"; scope: StartScope } | { do: "release"; round: string } };
+export type Press = { label: string; call: { do: "start"; scope: StartScope } | { do: "release"; round: string } | { do: "hold"; round: string; on: boolean } };
 
 export type PlanView = {
   rev: number;
@@ -114,6 +121,8 @@ export type PlanView = {
   /** "21 of 86 done", once something started: the folded line's, since the open card says it per round. */
   done: string | null;
   note: string | null;
+  /** What waits for him, in one plain line (the host's `waitLine`): the folded card says it, and his Needs you too. */
+  waitLine: string | null;
 };
 
 const kindOf = (thread: PlanThread): PlanKind => (thread.master ? "master" : thread.threadType);
@@ -139,7 +148,7 @@ export function readAlone(plan: RunPlan, recipe: PlanRules["recipe"]): HostView 
     };
   });
   const waits = (roundId: string): number => plan.threads.filter((thread, at) => thread.round === roundId && threads[at]!.state === "proposed").length;
-  const rounds = plan.rounds.map((round, at): HostRound => ({ id: round.id, state: round.releasedAt != null ? "released" : at > 0 && round.begins === "press" ? "press" : "held", holding: [], toApprove: waits(round.id) }));
+  const rounds = plan.rounds.map((round, at): HostRound => ({ id: round.id, state: round.releasedAt != null ? "released" : round.holdAt != null ? "paused" : at > 0 && round.begins === "press" ? "press" : "held", holding: [], toApprove: waits(round.id) }));
   const begun = threads.some((thread) => thread.state !== "proposed" && thread.state !== "dropped");
   return { state: begun ? "started" : "proposed", threads, rounds, toApprove: rounds.reduce((n, round) => n + round.toApprove, 0), held: threads.filter((thread) => thread.state === "held").length };
 }
@@ -164,6 +173,7 @@ function threadRow(thread: PlanThread, host: HostThread | undefined, byId: Reado
     state: host?.state ?? "proposed",
     held: thread.held?.why ?? null,
     sessionId: host?.sessionId ?? null,
+    ways: host?.notes ?? [],
   };
 }
 
@@ -247,8 +257,15 @@ function pressesOf(host: HostView, rounds: readonly RoundView[]): Pick<PlanView,
   return { press: null, roundOnly: null };
 }
 
-function roundView(round: PlanRound, index: number, rows: readonly ThreadRow[], host: HostRound | undefined, facts: PlanFacts): RoundView {
+/** A thread that waits for his press: one he has not approved, or one the master changed since. */
+const waitsForHim = (row: ThreadRow): boolean => row.state === "proposed" || row.state === "changed";
+
+function roundView(round: PlanRound, index: number, rows: readonly ThreadRow[], host: HostRound | undefined, facts: PlanFacts, planStarted: boolean): RoundView {
   const started = host?.state === "released";
+  const paused = host?.state === "paused";
+  // A later round of a started plan is his to begin now or to hold; the first begins with Start, and one that waits on
+  // his word already offers its Start in the foot.
+  const his = planStarted && index > 0 && !started && rows.length > 0;
   return {
     id: round.id,
     index,
@@ -257,11 +274,14 @@ function roundView(round: PlanRound, index: number, rows: readonly ThreadRow[], 
     note: round.note?.trim() || null,
     count: count(rows.length, "thread", "threads"),
     kinds: kindsOf(rows),
-    starts: startsWords(round.begins, index),
+    starts: paused ? "On hold" : startsWords(round.begins, index),
     started,
     tally: started ? tallyOf(rows, facts.stateOf) : null,
     rows: rowsOf(round.id, rows),
     threads: rows.length,
+    waiting: started ? rows.filter(waitsForHim) : [],
+    release: his && (paused || round.begins !== "press") ? { label: "Start now", call: { do: "release", round: round.id } } : null,
+    hold: his && round.begins !== "press" ? (paused ? { label: "Follow its rule", call: { do: "hold", round: round.id, on: false } } : { label: "Hold", call: { do: "hold", round: round.id, on: true } }) : null,
   };
 }
 
@@ -274,6 +294,7 @@ export function planView(answer: PlanAnswer | null | undefined, facts: PlanFacts
   const byId = new Map(plan.threads.map((thread) => [thread.id, thread]));
   const hostThread = new Map(host.threads.map((thread) => [thread.id, thread]));
   const hostRound = new Map(host.rounds.map((round) => [round.id, round]));
+  const planStarted = host.rounds.some((round) => round.state === "released");
   const rounds = plan.rounds.map((round, index) => {
     const own = threads.filter((thread) => thread.round === round.id);
     return roundView(
@@ -282,6 +303,7 @@ export function planView(answer: PlanAnswer | null | undefined, facts: PlanFacts
       own.map((thread) => threadRow(thread, hostThread.get(thread.id), byId, facts)),
       hostRound.get(round.id),
       facts,
+      planStarted,
     );
   });
   const startedRounds = rounds.filter((round) => round.started);
@@ -291,7 +313,7 @@ export function planView(answer: PlanAnswer | null | undefined, facts: PlanFacts
   return {
     rev: plan.rev,
     facts: tally
-      ? [`${roundWord(startedRounds.length - 1)} of ${rounds.length}`, ...(answer.finish ? [answer.finish] : [])]
+      ? [`${roundWord(startedRounds.length - 1)} of ${rounds.length}`, ...(host.waitLine ? [host.waitLine.title] : []), ...(answer.finish ? [answer.finish] : [])]
       : [total, ...(rounds.length > 1 ? [count(rounds.length, "round", "rounds")] : []), ...(answer.finish ? [`done ${answer.finish}`] : [])],
     headed: rounds.length > 1,
     rounds,
@@ -302,6 +324,7 @@ export function planView(answer: PlanAnswer | null | undefined, facts: PlanFacts
     tally,
     done: tally ? `${tally.done} of ${threads.length} done` : null,
     note: plan.note?.trim() || null,
+    waitLine: host.waitLine?.title ?? null,
   };
 }
 
