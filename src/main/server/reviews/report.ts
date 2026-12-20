@@ -136,7 +136,8 @@ export function roundResult(review: Pick<Review, 'id' | 'state' | 'until' | 'rou
           : round.verdict === 'none-ran'
             ? `NOT REVIEWED: no reviewer ran in round ${round.n}.`
             : `NOT YET, round ${round.n}: ${scores || 'no score'}.`
-  const skipped = didNot.map((s) => `${s.label} ${s.state === 'skipped' ? 'skipped' : 'failed'}: ${seatWhyWords(s, now)}.`)
+  // A failed seat's line carries the host's own words on why (a failure's summary, a change too large), quoted.
+  const skipped = didNot.map((s) => `${s.label} ${s.state === 'skipped' ? 'skipped' : 'failed'}: ${seatWhyWords(s, now)}${s.state === 'failed' && s.said ? ` (${quoted(s.said)})` : ''}.`)
   const list = findingsList(review.findings)
   const tail =
     review.state === 'fixing'
