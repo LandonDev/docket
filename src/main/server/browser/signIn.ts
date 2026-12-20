@@ -36,6 +36,8 @@ export interface FillPage {
   topOrigin(): string
   /** how many navigations the page's frames have begun since it opened */
   navigations(): number
+  /** how many documents the top frame has loaded since it opened: a sign-in that ends in none leaves the page held */
+  loads(): number
   /** the page still after the submit */
   settle(): Promise<void>
   /** the values about to be typed: kept before they are typed, so nothing the page says back carries them */
@@ -210,11 +212,14 @@ async function submit(link: CdpLink, f: Field): Promise<void> {
  */
 export async function fillSignIn(page: FillPage, item: KeyItem, site: string, reveal: () => Promise<SignInSecret | string>): Promise<FillOutcome> {
   const into: Field[] = []
-  const outcome = await fill(page, item, site, reveal, into)
+  const typedAt = { loads: page.loads() }
+  const outcome = await fill(page, item, site, reveal, into, typedAt)
   // Whatever the outcome, every field a value went into is emptied: a page that stayed put (a wrong password, an SPA,
   // a form kept on an error) must not hold the value for the thread's next act, which could show it (a site's own
   // show-password control) and read it back a character short. A field of a page that has gone answers nothing.
-  let held = false
+  // And a page whose top frame loaded no new document since the last value went in is held, whatever the clear says:
+  // a framework can rebuild the field as a new node that holds the value, which no clear by node reaches.
+  let held = into.length > 0 && page.loads() === typedAt.loads
   for (const f of into) {
     const left = await clearField(page.link, f).catch(() => 0)
     if (left > 0) held = true
@@ -229,7 +234,7 @@ async function clearField(link: CdpLink, f: Field): Promise<number> {
   return typeof r.result.value === 'number' ? r.result.value : 1
 }
 
-async function fill(page: FillPage, item: KeyItem, site: string, reveal: () => Promise<SignInSecret | string>, into: Field[]): Promise<FillOutcome> {
+async function fill(page: FillPage, item: KeyItem, site: string, reveal: () => Promise<SignInSecret | string>, into: Field[], typedAt: { loads: number }): Promise<FillOutcome> {
   let secret: SignInSecret | null = null
   const typed = new Set<FieldKind>()
   try {
@@ -266,6 +271,7 @@ async function fill(page: FillPage, item: KeyItem, site: string, reveal: () => P
       if (fields.password) plan.push([fields.password, secret.password])
       if (fields.otp) plan.push([fields.otp, secret.totp])
       if (!plan.length) return { kind: 'refused', words: SIGN_IN_WORDS.notTaken }
+      typedAt.loads = page.loads()
       for (const [f, value] of plan) {
         into.push(f)
         await typeInto(page, item, f, value, nav)

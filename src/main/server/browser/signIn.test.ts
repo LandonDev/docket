@@ -29,6 +29,8 @@ interface State {
   doc: Doc
   /** frames of another process: id → origin and inputs */
   oopifs?: Record<string, { origin: string; inputs: Input[] }>
+  /** reached with no navigation: the same document, rebuilt by its script */
+  inPlace?: boolean
 }
 
 const node = (i: Input): DomNode => ({
@@ -41,6 +43,8 @@ class FakeSite {
   state: State
   readonly states: State[]
   navs = 0
+  /** documents the top frame loaded: a next state that is not in place is one */
+  loads = 0
   focused: number | null = null
   disabled = new Set<string>()
   inserted: { sid: string; backend: number | null; text: string; scriptOff: boolean }[] = []
@@ -116,7 +120,10 @@ class FakeSite {
               const next = this.states[this.states.indexOf(this.state) + 1]
               if (next) {
                 this.state = next
-                this.navs++
+                if (!next.inPlace) {
+                  this.navs++
+                  this.loads++
+                }
               }
             }
             return {}
@@ -136,6 +143,7 @@ class FakeSite {
       oopifs: new Map(Object.keys(this.state.oopifs ?? {}).map((id) => [id, `sid-${id}`])),
       topOrigin: () => this.state.electron,
       navigations: () => this.navs,
+      loads: () => this.loads,
       settle: async () => {},
       keep: (v) => void this.kept.push(...v)
     }
@@ -300,6 +308,19 @@ describe('the fill', () => {
     const f = await run(failed)
     expect(f.out.words).toBe(SIGN_IN_WORDS.movedDuring)
     expect(failed.cleared).toEqual([10, 11])
+  })
+
+  it('holds a page whose top frame loaded nothing after the fill, whatever the clear says: a rebuilt field holds the value', async () => {
+    // after the submit the form stays, and its script puts a new password node, holding the value, in the old one's place
+    const rebuilt: State = { electron: SITE, cdp: SITE, inPlace: true, doc: { inputs: [{ backend: 10, type: 'email' }, { backend: 21, type: 'password' }] } }
+    const site = new FakeSite(login(), rebuilt)
+    const r = await run(site)
+    expect(r.out.kind).toBe('refused')
+    // the clear by node reached the old fields alone, and said all was empty
+    expect(site.cleared).toEqual([10, 11])
+    expect(r.out.held).toBe(true)
+    // a sign-in that ends in a new document is not held
+    expect((await run(new FakeSite(login(), done()))).out.held).toBeUndefined()
   })
 
   it('refuses a page with no sign-in field', async () => {

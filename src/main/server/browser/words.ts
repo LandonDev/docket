@@ -40,7 +40,7 @@ export const BROWSER_WORDS = {
   downloadRefused: (name: string, why: string) => `download refused: ${name}: ${why}`,
   needsYou: 'He is asked to take the page over. End your turn; you are told when he hands back.',
   noPicture: 'refused: no picture of this page can be taken until a window shows it',
-  heldAfterSignIn: 'refused: a field Docket filled for a sign-in still holds its value, so this page tells you nothing until it loads another page; ask him with browser_needs_you',
+  heldAfterSignIn: 'refused: Docket typed a sign-in into this page and it loaded no new page since, so it tells you nothing until it does: browser_open it again, or ask him with browser_needs_you',
   filledField: (ref: number) => `[${ref}] is a field Docket filled for a sign-in; you do not act on it`,
   noPictureSignedIn: 'refused: Docket typed a sign-in on this page, so it gives no picture until another page loads; read it instead',
   askWaits: 'needs you: the sign-in waits on his card. End your turn; you are told when he answers.',
