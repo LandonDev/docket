@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDb, Store } from '../db'
 import { SessionRegistry } from '../sessions'
-import { createReviewStore } from './store'
+import { createReviewStore, REVIEW_KEEP_MS } from './store'
 
 type Act = 'report' | 'pass' | 'limit' | 'silent' | 'hang' | 'late' | 'nosignin' | 'crash'
 const flush = async (n = 8): Promise<void> => {
@@ -154,8 +154,8 @@ describe('the reviews engine', () => {
     expect(answer).toContain(`M1 MUST src/a.ts:3: ${ASTRA} found a bug`)
     // The brief is the host's: the first message and the note as the builder's words.
     const brief = r.sent.find((s) => /-1-0-\d+$/.test(s.id))!.text
-    expect(brief).toContain('<brief>\nBuild the thing.\n</brief>')
-    expect(brief).toContain('<builder-note>\nmy words\n</builder-note>')
+    expect(brief).toMatch(/<brief-([0-9a-f]{12})>\nBuild the thing.\n<\/brief-\1>/)
+    expect(brief).toMatch(/<builder-note-([0-9a-f]{12})>\nmy words\n<\/builder-note-\1>/)
   })
 
   it('waits when no seat can run and starts by itself at the reset', async () => {
@@ -253,8 +253,9 @@ describe('the reviews engine', () => {
     expect(r.store.newestFor('T')!.rounds[0].seats[0]).toMatchObject({ state: 'scored', score: 7 })
   })
 
-  it('times out a reviewer that never answers and stops it', async () => {
-    const r = rig({ acts: { [OPUS]: 'hang' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] } })
+  it('times out a reviewer that never answers, only where the recipe sets a limit, and stops it', async () => {
+    expect(COUNCIL.seatMinutes).toBeNull()
+    const r = rig({ acts: { [OPUS]: 'hang' }, recipe: { ...COUNCIL, seatMinutes: 30, seats: [COUNCIL.seats[0]] } })
     const answer = r.engine.request(r.thread, {})
     await flush()
     r.advance(30 * 60_000)
@@ -355,6 +356,52 @@ describe('the reviews engine', () => {
     await flush()
     expect(r.reports).toHaveLength(1)
     expect(r.reports[0].text).toMatch(/^<review-report id="rv_[0-9a-f]+">\nPASSED round 1 on Opus 9\./)
+  })
+})
+
+describe('the SHOULDs of the first security review', () => {
+  it('makes one review of two calls at once from one thread', async () => {
+    const r = rig({ acts: { [OPUS]: 'pass' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] } })
+    const [a, b] = await Promise.all([r.engine.request(r.thread, {}), r.engine.request(r.thread, {})])
+    expect(r.store.list({ scope: 'thread', id: 'T' })).toHaveLength(1)
+    expect([a, b].every((x) => x.startsWith('PASSED'))).toBe(true)
+    expect(r.created).toHaveLength(1)
+  })
+
+  it('reviews a thread\'s own branch, never another it names', async () => {
+    const r = rig({ acts: { [OPUS]: 'pass' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] } })
+    expect(await r.engine.request(r.thread, { branch: 'someone-else' })).toBe('refused: this thread works on feature; review_request reviews that branch, not someone-else.')
+    expect(await r.engine.request(r.thread, { branch: 'feature' })).toMatch(/^PASSED/)
+  })
+
+  it('lets a plain parent read its child\'s finding', async () => {
+    const r = rig({ acts: { [ASTRA]: 'report' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[1]] } })
+    r.metas.set('T', { ...r.thread, parentId: 'P', masterId: null } as SessionMeta)
+    await r.engine.request(r.metas.get('T')!, {})
+    const id = r.store.newestFor('T')!.id
+    expect(r.engine.read({ ...r.thread, id: 'P' } as SessionMeta, { id: 'M1', review: id })).toContain('M1 MUST src/a.ts:3:')
+  })
+
+  it('trims reviews that ended long ago at boot and once a day after', () => {
+    const r = rig({ acts: {} })
+    const old = { id: 'rv_old', sessionId: 'T', masterId: null, projectId: null, workspaceId: null, linkId: null, subject: { kind: 'branch' as const, repo: '/repo', branch: 'feature', target: 'master', base: 'b', head: 'h', patchId: null }, askedBy: 'thread' as const, askerId: 'T', recipeId: 'council', recipe: COUNCIL, skips: [], workKind: 'plumbing' as const, builder: { provider: 'claude', model: 'm', effort: null }, state: 'passed' as const, until: null, note: null, createdAt: 1, endedAt: 2, imported: false }
+    r.store.create(old)
+    r.store.create({ ...old, id: 'rv_late', endedAt: 1_000_000 + REVIEW_KEEP_MS })
+    r.advance(REVIEW_KEEP_MS + 10)
+    r.engine.boot()
+    expect(r.store.get('rv_old')).toBeNull()
+    expect(r.store.get('rv_late')).not.toBeNull()
+  })
+
+  it('shows how long a seat has read, in the row and in the let-go line', async () => {
+    const r = rig({ acts: { [OPUS]: 'hang' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] } })
+    const c = new AbortController()
+    const answer = r.engine.request(r.thread, {}, c.signal)
+    await flush()
+    r.advance(12 * 60_000)
+    c.abort()
+    expect(await answer).toContain('Opus reading 12 min')
+    expect(r.engine.list({ scope: 'thread', id: 'T' })[0]!.seats[0]!.beganAt).toBe(1_000_000)
   })
 })
 

@@ -34,7 +34,7 @@ export const RecipeSchema = z.object({
   ask: z.string().max(4_000),
   /** The second look: which seats read again, and whether each starts fresh or in its first session. */
   again: z.object({ who: z.enum(['unsatisfied', 'all']), memory: z.enum(['fresh', 'same']) }),
-  /** A seat silent this long is skipped as timed out; null: no limit. */
+  /** A seat silent this long is stopped as timed out: a limit of his, null (none) by default. A dead seat ends anyway (its settle). */
   seatMinutes: z.number().int().min(1).max(24 * 60).nullable(),
   /** A cap on rounds; null (the default): none. */
   rounds: z.number().int().min(1).max(100).nullable(),
@@ -58,7 +58,7 @@ export const COUNCIL: Recipe = {
   given: { diff: true, brief: true, note: true, pictures: false, files: [] },
   ask: COUNCIL_ASK,
   again: { who: 'unsatisfied', memory: 'fresh' },
-  seatMinutes: 30,
+  seatMinutes: null,
   rounds: null,
   scored: true
 }
@@ -72,7 +72,7 @@ export const SCREENS: Recipe = {
   given: { diff: true, brief: true, note: true, pictures: true, files: ['docs/DESIGN.md'] },
   ask: 'Review this change to a screen he will look at. Judge the look, the words and the behaviour against docs/DESIGN.md and the pictures you are given, as well as the code. Say what must change before it lands and what should.',
   again: { who: 'unsatisfied', memory: 'fresh' },
-  seatMinutes: 30,
+  seatMinutes: null,
   rounds: null,
   scored: true
 }

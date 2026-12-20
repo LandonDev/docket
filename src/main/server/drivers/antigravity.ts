@@ -1,4 +1,5 @@
 import { existsSync, realpathSync } from 'node:fs'
+import { isReviewSeat } from '../reviews/seats'
 import { environmentId } from 'aliax-core/config'
 import { join, sep } from 'node:path'
 import type { Attachment, BackgroundTask, SessionMeta } from '@shared/events'
@@ -457,7 +458,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     // A subagent of agy's own (refused at its start by Docket's hook, antigravityProfiles.ts): it gets no card, no row and no say.
     if (ask.subagent) return optionFor(false, ask.options)
     if (ask.question) return onQuestion(ask)
-    if (editsAllow(session.permission, ask.kind)) return optionFor(true, ask.options)
+    // A review seat is allowed no edit of its own: every ask goes to the registry, which denies a seat's.
+    if (!isReviewSeat(session.id) && editsAllow(session.permission, ask.kind)) return optionFor(true, ask.options)
     if (appToolAsk(ask, profile)) return optionFor(true, ask.options)
     const toolName = agyToolName(ask) ?? KIND_NAMES[(ask.kind ?? '').toLowerCase()] ?? 'tool'
     // Away and Full access are decided in there, by the rules every provider follows; otherwise it is his card.

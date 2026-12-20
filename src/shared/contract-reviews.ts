@@ -204,7 +204,9 @@ export const ReviewSummarySchema = z.object({
       /** The score this seat needs; absent when any score passes. */
       passAt: z.number().optional(),
       why: z.enum(SEAT_WHYS).optional(),
-      until: at.optional()
+      until: at.optional(),
+      /** When it began reading: a row shows how long a seat has read, so he or the master can stop a stuck one. */
+      beganAt: at.optional()
     })
   ),
   /** Findings still open. */
@@ -236,7 +238,8 @@ export function summaryOf(review: Review): ReviewSummary {
       ...(s.score !== null ? { score: s.score } : {}),
       ...(s.passAt !== null ? { passAt: s.passAt } : {}),
       ...(s.why ? { why: s.why } : {}),
-      ...(s.until !== null ? { until: s.until } : {})
+      ...(s.until !== null ? { until: s.until } : {}),
+      ...(s.beganAt !== null ? { beganAt: s.beganAt } : {})
     })),
     open: { must: open.filter((f) => f.kind === 'must').length, should: open.filter((f) => f.kind === 'should').length },
     ...(round?.verdict ? { verdict: round.verdict } : {}),
