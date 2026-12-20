@@ -1,15 +1,22 @@
 // A seed of tsc's build info (scripts/lib/tscSeed.ts): it warms another checkout's check, and never passes what that
 // checkout's own files fail. The checks here run the real compiler on a small project in two folders.
 import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import type * as TS from 'typescript'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import ts from 'typescript'
+import { join, relative, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { TSC_SEED_ENV, commonDirOf, findSeed, keepCheckoutSeed, leavesSeed, moveBuildInfo, placeOf, plantSeed, pruneSeeds, saveSeed, seedsDirOf, treesBehind, typescriptOf, warmCheckout, type Place } from './tscSeed'
 
 const repo = resolve(__dirname, '../..')
-const scratch = mkdtempSync(join(tmpdir(), 'tsc-seed-'))
+// Real paths throughout. On macOS the temp folder is /var/folders/…, a link to /private/var/…: a tsc started there
+// reads the real path as its folder, and a reading made through the link would find every file new. A worktree's
+// node_modules is often a link to the main checkout's: the compiler the checks spawn and the one this file reads
+// with are loaded from one real path, so both name the same lib files.
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'tsc-seed-')))
+const tscBin = realpathSync(join(repo, 'node_modules/typescript/bin/tsc'))
+const ts = createRequire(tscBin)('../lib/typescript.js') as typeof TS
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))
 
 const TREE_A = 'a'.repeat(40)
@@ -38,7 +45,7 @@ function check(p: { root: string; place: Place }): { code: number; out: string }
   let code = 0
   let out = ''
   for (const name of ['node', 'web']) {
-    const run = spawnSync(process.execPath, [join(repo, 'node_modules/typescript/bin/tsc'), '--noEmit', '-p', 'tsconfig.json', '--incremental', '--tsBuildInfoFile', join(p.place.infoDir, `${name}.tsbuildinfo`)], { cwd: p.root, encoding: 'utf8' })
+    const run = spawnSync(process.execPath, [tscBin, '--noEmit', '-p', 'tsconfig.json', '--incremental', '--tsBuildInfoFile', join(p.place.infoDir, `${name}.tsbuildinfo`)], { cwd: p.root, encoding: 'utf8' })
     code ||= run.status ?? 1
     out += run.stdout + run.stderr
   }
@@ -53,8 +60,9 @@ function checkedAgain(p: { root: string; place: Place }): string[] {
   const program = ts.createEmitAndSemanticDiagnosticsBuilderProgram(parsed.fileNames, parsed.options, host, before)
   const names: string[] = []
   for (let next = program.getSemanticDiagnosticsOfNextAffectedFile(); next; next = program.getSemanticDiagnosticsOfNextAffectedFile()) {
-    const file = next.affected as ts.SourceFile
-    if (file.fileName) names.push(file.fileName.slice(p.root.length + 1))
+    const file = next.affected as TS.SourceFile
+    // By path from the real root: lib files or a link's other name show up whole, never cut to a wrong name.
+    if (file.fileName) names.push(relative(realpathSync(p.root), file.fileName).split('\\').join('/'))
   }
   return names.sort()
 }
@@ -319,7 +327,7 @@ describe('one store, many checkouts at once', () => {
     expect(check(first).code).toBe(0)
     expect(saveSeed({ commonDir: common, tree: TREE_A, place: first.place })).toBe(true)
     const lib = resolve(__dirname, 'tscSeed.ts')
-    const tsc = join(repo, 'node_modules/typescript/bin/tsc')
+    const tsc = tscBin
     // Each child plants the seed, runs both checks, and saves its build info as two seeds: one shared by all, one its own.
     const child = (name: string, tree: string): Promise<{ code: number | null; out: string }> => {
       const p = project(name)
