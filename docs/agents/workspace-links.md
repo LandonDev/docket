@@ -102,8 +102,10 @@ uses its first checkout and a repo-side thread keeps its original target.
 The host checks the selected branch and live link at each step, including
 after a restart or a held review. Each project’s own review switch applies.
 A batch that lands all at once can hold one repo per thread. A second
-repo cannot replace that hold. A remote batch owner cannot verify a
-private shelf checkout for a hold, so that call stops before its first push.
+repo cannot replace that hold. For a remote batch the thread asks whether
+the owner would hold this landing. If so, the call stops. The owner cannot
+verify this private checkout later. Otherwise the thread’s own host lands
+it. The private branch stays local.
 
 ## Moving a project thread
 

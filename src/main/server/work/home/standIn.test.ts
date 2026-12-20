@@ -602,11 +602,11 @@ it('opens two live shelf entries, reads origin HEAD and promotes only the reques
       workName: 'Elsewhere', codeHost: 'box', codeWorkspaceId: 'second', codeName: 'Second', codeLinkId: second.linkId! })
     await expect(invoke('read')).rejects.toThrow(/not linked/)
     const grant = addLink(box.db, { ...other, workWorkspaceId: owner.id, workName: owner.name, workSector: job.sector })
-    await call()
-    const first = peer.store.getSession(thread.id)!.openedRepo!
     localGit(tree, 'commit', '--allow-empty', '-qm', 'new origin head')
     const branches = localGit(repo, 'branch', '--list')
-    const read = await invoke('read')
+    const [, read, again] = await Promise.all([call(), invoke('read'), invoke('read')])
+    expect(again).toEqual(read)
+    const first = peer.store.getSession(thread.id)!.openedRepo!
     const detached = peer.store.getSession(thread.id)!.openedRepos![1]
     expect(read.structuredContent).toMatchObject({ mode: 'read', branch: null, repo: second.id, projectId: home.id })
     expect(localGit(detached.cwd, 'rev-parse', 'HEAD')).toBe(localGit(tree, 'rev-parse', 'HEAD'))
@@ -646,6 +646,40 @@ it('a repo-side thread can open a sibling only through the live link from its ow
     await peer.registry.checkOpenedRepo!(now)
     dropLink(box.db, link)
     await expect(peer.registry.checkOpenedRepo!(now)).rejects.toThrow(/changed/)
+  } finally { vi.unstubAllEnvs() }
+})
+
+it('an unmarked repo thread needs a unique source job and cannot cross into the other shelf', async () => {
+  vi.stubEnv('HOME', root)
+  try {
+    const owner = box.store.listWorkspaces()[0]!
+    const make = async (name: string) => {
+      const path = join(root, name)
+      mkdirSync(path)
+      localGit(path, 'init', '-q', '-b', 'main')
+      localGit(path, 'commit', '--allow-empty', '-qm', 'start')
+      const ws = await box.registry.createWorkspace(path, name)
+      const link = addLink(box.db, { workHost: 'box', workWorkspaceId: owner.id, workName: owner.name,
+        workSector: job.sector, codeHost: 'box', codeWorkspaceId: ws.id, codeName: name, codeLinkId: null })
+      return { ws, link }
+    }
+    const source = await make('source')
+    const target = await make('target')
+    const thread = await box.registry.create({ workspaceId: source.ws.id, threadType: 'chat' }, { eager: false })
+    const list = () => box.work.tools.listing(thread).map(t => t.name)
+    expect(list()).toContain('repo_open')
+    const open = () => box.work.tools.call(thread, 'repo_open', { workspaceId: target.ws.id }, new AbortController().signal)
+    const result = await open()
+    expect(result.structuredContent).toMatchObject({ repo: target.ws.id })
+    expect(box.registry.rowOf(thread.id)?.cwd).toBe(source.ws.path)
+    const other = addLink(box.db, { ...source.link, workWorkspaceId: 'other', workSector: 'cosmic' })
+    expect(list()).not.toContain('repo_open')
+    const saved = box.registry.rowOf(thread.id)!
+    await expect(box.registry.checkOpenedRepo!(saved)).rejects.toThrow(/changed/)
+    dropLink(box.db, other)
+    await box.registry.checkOpenedRepo!(saved)
+    dropLink(box.db, source.link)
+    await expect(box.registry.checkOpenedRepo!(saved)).rejects.toThrow(/changed/)
   } finally { vi.unstubAllEnvs() }
 })
 

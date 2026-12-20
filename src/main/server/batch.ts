@@ -1035,6 +1035,20 @@ export class Batches {
    * build's type alone says nothing about whether it still has commits. */
   async branchState(thread: SessionMeta): Promise<'ahead' | 'landed' | 'missing' | 'unknown'> {
     if (this.deps.store.getSetting(NO_MERGE_PREFIX + thread.id) !== null) return 'missing'
+    if (thread.openedRepos?.length) {
+      // A read has no work to land. A clean first checkout cannot speak
+      // for a pending side fix, or for the repo where the thread started.
+      let state: 'landed' | 'missing' | 'unknown' = 'missing'
+      for (const repo of thread.openedRepos) {
+        if (repo.mode !== 'write' || !repo.branch) continue
+        const current = await landingState(repo.base, repo.target, repo.cwd, [repo.branch])
+        if (current === 'ahead') return current
+        if (current === 'landed') state = current
+      }
+      if (thread.scope === 'work') return state
+      const primary = await this.branchState({ ...thread, openedRepo: undefined, openedRepos: undefined })
+      return primary === 'missing' ? state : primary
+    }
     const opened = thread.openedRepo
     const project = thread.projectId ? this.deps.registry.getProject(thread.projectId) : null
     const repo = opened?.base ?? project?.cwd ?? thread.cwd
@@ -2063,6 +2077,7 @@ export class Batches {
     // A gone batch holds, confirms and records nothing: its thread lands on its own.
     const row = this.liveRow(l.masterId)
     if (!row) return { hold: false }
+    if (l.phase === 'check') return { hold: row.rules.land === 'all-at-once' && !this.otherDestination(l) }
     const land = this.landId(row)
     if (l.phase === 'confirm') {
       // Its host took the hold: the one of that id stands. One gone (withdrawn, merged, its thread out of the batch,

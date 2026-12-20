@@ -1449,6 +1449,30 @@ describe('CrossHostThreads: a batch thread here landing', () => {
     expect(requests.filter((r) => r.method === 'crossHost.landing')).toEqual([])
   })
 
+  it('asks about the selected repo without sending the private branch or recording a provisional hold', async () => {
+    const answers: unknown[] = []
+    const { svc, registry, pushed } = service({
+      link: async (method, params) => {
+        if (method !== 'crossHost.landing') return { ok: true }
+        answers.push(params)
+        return { hold: answers.length === 1 }
+      }
+    })
+    const { sessionId } = (await svc.handle('thread.start', { caller: owner, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    const session = registry.get(sessionId)!
+    const checkout = { linkId: 'grant', workspaceId: 'second', projectId: null, sector: 'unify', cwd: '/wt', base: '/base', target: 'release' }
+    const branch = `tc/link-${sessionId}-grant`
+    session.openedRepo = checkout
+    session.openedRepos = [{ ...checkout, mode: 'write', branch }]
+    Object.assign(registry, { listWorkspaces: () => [{ id: 'second', githubRepo: 'test/side' }] })
+    const args = { cwd: '/base', branch, target: 'release', subjects: ['private'], head: 'abc' }
+    await expect(svc.landingHold(session, args)).rejects.toThrow(/cannot verify/)
+    expect(await svc.landingHold(session, args)).toBeNull()
+    expect(answers).toHaveLength(2)
+    for (const answer of answers) expect(answer).toMatchObject({ phase: 'check', repo: 'test/side', subjects: [] })
+    expect(pushed).toEqual([])
+  })
+
   it('Stop while the owner is asked: a hold it answered is let go of, and nothing is held here whatever the owner answers', async () => {
     for (const keeps of [false, true]) {
       const stop = new AbortController()

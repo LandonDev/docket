@@ -1014,7 +1014,9 @@ export const CrossHostLandingSchema = z.object({
    * them refuses before it stores anything, and a host sends them only to an owner that says it knows them
    * (`CrossHostCaller.protocol` ≥ CROSS_HOST_OWNER_PROTOCOL). `landed`: after a merge that went through.
    */
-  phase: z.enum(['ask', 'landed', 'hold', 'confirm']),
+  // A private shelf branch stays on its own host. A check asks whether
+  // this batch would hold it, without creating a hold or pushing a branch.
+  phase: z.enum(['ask', 'landed', 'hold', 'confirm', 'check']),
   branch: z.string().min(1).max(300),
   target: z.string().min(1).max(300),
   subjects: z.array(z.string().max(500)).max(200),
