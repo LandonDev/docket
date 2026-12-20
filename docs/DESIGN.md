@@ -2260,18 +2260,28 @@ The kinds, each a hand-made body built from components/ui:
   Discard as a ghost, and never counts down. The agent never types a
   password.
 - **The browser pane** (One Docket; docs/agents/browser.md) is the one live page whose address is a field: its bar,
-  36px on `background` with a hairline under it, holds Back (lit only when the page has history), Reload (Stop while the page loads), the address (the
-  page's host in foreground, its path muted, a 14px globe before it, a loopback host always `localhost`; pressed, the
-  kit's 28px field combobox holding the address all selected, over "This thread's servers"; an address on none of
-  them says "Only this thread's servers open here" in the list's one muted row; Escape gives the keyboard back to the
-  address), the page count when there are several, ⋯, and the one verb at the end (Take over as
-  `secondary` while the agent drives, Hand back as the primary while he holds it). A page loading draws a 2px accent
+  36px on `background` with a hairline under it, holds Back (lit only when the page has history), Reload (Stop while
+  the page loads), the address, the page count when there are several, ⋯, and the one verb at the end. The address:
+  the page's host in foreground, its path muted and decoded, a 14px globe before it, a loopback host always
+  `localhost`; a web page over plain http has the open lock in `warning` in the globe's place (Tip "Not secure"); a
+  search from his words shows the words, the search glyph before them. Pressed, or ⌘L, it is the kit's 28px field
+  combobox holding the address (or his search words) all selected, over "This thread's servers"; it takes any
+  address, or words to search; one that does not open keeps his text and says why in the list's one muted row;
+  Escape gives the keyboard back to the address. ⋯ holds Fold beside the thread, New page, the files the page saved
+  under a "Saved" label (each shown in its folder on a press) and Close page. The verb: Take over as `secondary`
+  while the agent drives and as the primary when the thread asked him to take the page, Hand back as the primary
+  while he holds it. What the thread asked of him is one 32px line under the bar, "The thread asks:" muted, then its
+  words, a hairline under it, until he takes the page. While he drives, what a browser would show him of the page
+  is one toast each: a dialog it raised and its answer ("The page asked: “…”, answered Cancel"), a download that
+  landed (Show in folder) or was refused (why). A page loading draws a 2px accent
   band along the bar's foot, still where motion is reduced. In a narrow bar the path gives way first, and whole
   before the host loses a letter. While he drives and the page holds the keyboard it wears the one focus ring, the
   page 2px inside it; ⌃⌥ puts the keyboard on Hand back, and one toast says so once a launch ("Press ⌃⌥ to leave
-  the page"), never where the row holds the page alone. A page that did not load is `EmptyState`: "Can't reach
-  localhost:5173", "The dev server stopped answering.", Try again; one whose page itself stopped (its renderer
-  crashed) is "This page stopped" with Open again. Folded, the page is a 288px still in the thread's
+  the page"), never where the row holds the page alone. A page that did not load is `EmptyState`, its words by why:
+  "Can't reach localhost:5173", "The dev server stopped answering."; "Can't reach example.com", "The site did not
+  answer."; "No site at example.com", "Check the address." (each with Try again); "This page stopped" with Open
+  again; "example.com doesn't open here", "Pages can't reach this computer or your network.", with Open in your
+  browser as `secondary`; "example.com isn't safe to open", "Its certificate is not trusted." Folded, the page is a 288px still in the thread's
   top right on the popover fill (12px radius, the overlay shadow) over a 36px row: globe, title, the grow press, the
   verb; a bone until its first still, and in a row 960px wide or more the thread keeps 320px clear on its right for it. In a row under 680px the page takes the width and a Thread glyph stands before the verb. The agent's pointer is a
   pointer with a few words on the dark label ("Pressed Apply") where it acted, its words fading in and out over 120ms, gone after 1.4s. Under any layer over

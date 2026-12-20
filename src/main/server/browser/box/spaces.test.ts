@@ -49,9 +49,13 @@ describe('workspace browser boundaries', () => {
   it('closes loopback, LAN, links, tailnet and each Docket listener even under a dev grant', () => {
     const all = boxOrigins(origins(), 3100, { port: 3200, scopedPorts: { t: 3201 } }, 3300)
     expect([...all.listenerPorts].sort()).toEqual([3100, 3200, 3201, 3300])
-    for (const host of ['localhost', '127.0.0.2', '::1', '0.0.0.0', '::ffff:127.0.0.1', '169.254.169.254', '10.0.0.3', '100.64.0.1', 'fe80::1', 'fc00::1']) {
-      expect(denied(host, 4100, all)).toBe(true)
+    for (const host of ['localhost', '127.0.0.2', '::1', '0.0.0.0', '::ffff:127.0.0.1', '169.254.169.254', '10.0.0.3', '100.64.0.1', 'fe80::1', 'fc00::1', '::ffff:0:10.0.0.3', '::ffff:0:169.254.169.254', '64:ff9b::10.0.0.3']) {
+      expect(denied(host, 4100, all), host).toBe(true)
     }
+    // the box's own public address, in every IPv6 spelling of it (browser/addresses.ts)
+    const lan = { ...origins(), lanAddresses: ['93.184.216.34'] }
+    for (const host of ['93.184.216.34', '::ffff:93.184.216.34', '::ffff:0:93.184.216.34', '64:ff9b::93.184.216.34']) expect(denied(host, 4100, lan), host).toBe(true)
+    expect(denied('8.8.8.8', 443, lan)).toBe(false)
     for (const port of all.listenerPorts) {
       const grant = { port: { host: '127.0.0.1' as const, key: 'r', port, sessionId: 'a' }, current: () => true, verify: async () => true }
       expect(denied('127.0.0.1', port, all, grant)).toBe(true)

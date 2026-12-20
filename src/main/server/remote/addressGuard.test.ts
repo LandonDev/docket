@@ -10,7 +10,7 @@ describe('isPrivateAddress', () => {
       expect(isPrivateAddress(ip), ip).toBe(false)
   })
   it('refuses every v6 range, the mapped and embedded v4 forms, and junk', () => {
-    for (const ip of ['::1', '::', 'fe80::1', 'fe80::a:b:c:d', 'fc00::1', 'fd00:ec2::254', 'fdab::1', 'ff02::1', '::ffff:127.0.0.1', '::ffff:10.0.0.1', '::ffff:7f00:1', '::10.0.0.1', '64:ff9b::7f00:1'])
+    for (const ip of ['::1', '::', 'fe80::1', 'fe80::a:b:c:d', 'fc00::1', 'fd00:ec2::254', 'fdab::1', 'ff02::1', '::ffff:127.0.0.1', '::ffff:10.0.0.1', '::ffff:7f00:1', '::10.0.0.1', '64:ff9b::7f00:1', '::ffff:0:10.0.0.1', '::ffff:0:a00:1', '::ffff:0:169.254.169.254'])
       expect(isPrivateAddress(ip), ip).toBe(true)
     for (const ip of ['2606:4700:4700::1111', '2001:4860:4860::8888', '::ffff:93.184.216.34'])
       expect(isPrivateAddress(ip), ip).toBe(false)

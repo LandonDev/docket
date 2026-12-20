@@ -7,11 +7,13 @@ import { browserPanePort } from "../../../lib/browserPanePort";
 import type { Session } from "../../../lib/session";
 import { useState } from "react";
 import { Bar } from "./Bar";
-import { parseAddress } from "./address";
-import { REFUSED_ADDRESS } from "./AddressField";
-import { BrowserSeat } from "./BrowserSeat";
+import { BrowserSeat, noticeToast } from "./BrowserSeat";
 import { bindBrowserPane } from "./index";
 import { browserStore } from "./store";
+
+// the toasts his pages raise, caught where sonner would draw them
+const toasts = vi.hoisted(() => ({ said: [] as { text: string; options?: { action?: { label: string; onClick: () => void }; description?: string } }[] }));
+vi.mock("sonner", () => ({ toast: (text: string, options?: never) => void toasts.said.push({ text, options }), Toaster: () => null }));
 
 const page = (more: Partial<BrowserPage> = {}): BrowserPage => ({ id: "p1", threadId: "t1", url: "http://localhost:5173/checkout", title: "Checkout", port: 5173, state: "live", driver: "agent", ...more });
 
@@ -19,6 +21,10 @@ const bridge = () => ({
   bind: vi.fn(async () => {}),
   state: vi.fn(async () => ({ refusal: null, pages: [page()], servers: [5173, 6006] })),
   open: vi.fn(async () => ({ ok: true as const, pageId: "p2" })),
+  go: vi.fn(async () => ({ ok: true as const, pageId: "p1" })),
+  reveal: vi.fn(async () => {}),
+  external: vi.fn(async () => {}),
+  onNotice: vi.fn(() => () => {}),
   show: vi.fn(async () => {}),
   hide: vi.fn(async () => {}),
   freeze: vi.fn(async () => null),
@@ -37,7 +43,7 @@ const noop = (): void => {};
 const bar = (more: Partial<Parameters<typeof Bar>[0]> = {}) =>
   render(
     <TooltipProvider>
-      <Bar page={page()} pages={[page()]} servers={[5173]} editing={false} onEdit={noop} onNavigate={noop} onOpen={noop} onPick={noop} onFold={noop} onClose={noop} onDriver={noop} {...more} />
+      <Bar page={page()} pages={[page()]} servers={[5173]} editing={false} onEdit={noop} onNavigate={noop} onGo={async () => null} onReveal={noop} onPick={noop} onFold={noop} onClose={noop} onDriver={noop} {...more} />
     </TooltipProvider>,
   );
 
@@ -93,8 +99,8 @@ describe("the browser pane's bar", () => {
   });
 
   it("opens the field holding the page's address, all selected, over the thread's servers, and Return opens the one picked", async () => {
-    const onOpen = vi.fn();
-    bar({ editing: true, servers: [5173, 6006], onOpen });
+    const onGo = vi.fn(async () => null);
+    bar({ editing: true, servers: [5173, 6006], onGo });
     const field = (await screen.findByRole("combobox", { name: "Address" })) as HTMLInputElement;
     expect(field.value).toBe("localhost:5173/checkout");
     expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
@@ -103,27 +109,28 @@ describe("the browser pane's bar", () => {
     fireEvent.keyDown(field, { key: "ArrowDown" });
     expect(field.getAttribute("aria-activedescendant")).toBeTruthy();
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(onOpen).toHaveBeenCalledWith(6006, "/", false);
+    expect(onGo).toHaveBeenCalledWith("localhost:6006", false);
   });
 
-  it("says an address on no server of the thread opens nothing here", async () => {
-    const onOpen = vi.fn();
-    bar({ editing: true, servers: [5173], onOpen });
-    const field = await screen.findByRole("combobox", { name: "Address" });
-    fireEvent.change(field, { target: { value: "example.com" } });
-    fireEvent.keyDown(field, { key: "Enter" });
-    expect(await screen.findByText(REFUSED_ADDRESS)).toBeTruthy();
-    expect(onOpen).not.toHaveBeenCalled();
-    fireEvent.change(field, { target: { value: "localhost:5173/cart" } });
-    expect(screen.queryByText(REFUSED_ADDRESS)).toBeNull();
-    fireEvent.keyDown(field, { key: "Enter" });
-    expect(onOpen).toHaveBeenCalledWith(5173, "/cart", false);
+  it("keeps his text when an address does not open, and says why in the list's one row", async () => {
+    const WHY = "Pages can't reach this computer or your network";
+    const onGo = vi.fn(async (text: string) => (text === "localhost:9999" ? WHY : null));
+    bar({ editing: true, servers: [5173], onGo });
+    const field = (await screen.findByRole("combobox", { name: "Address" })) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "localhost:9999" } });
+    await act(async () => fireEvent.keyDown(field, { key: "Enter" }));
+    expect(await screen.findByText(WHY)).toBeTruthy();
+    expect(field.value).toBe("localhost:9999");
+    fireEvent.change(field, { target: { value: "vite proxy config" } });
+    expect(screen.queryByText(WHY)).toBeNull();
+    await act(async () => fireEvent.keyDown(field, { key: "Enter" }));
+    expect(onGo).toHaveBeenLastCalledWith("vite proxy config", false);
   });
 
   it("gives the keyboard back to the address on Escape", async () => {
     function Editing() {
       const [editing, setEditing] = useState(true);
-      return <Bar page={page()} pages={[page()]} servers={[5173]} editing={editing} onEdit={setEditing} onNavigate={noop} onOpen={noop} onPick={noop} onFold={noop} onClose={noop} onDriver={noop} />;
+      return <Bar page={page()} pages={[page()]} servers={[5173]} editing={editing} onEdit={setEditing} onNavigate={noop} onGo={async () => null} onReveal={noop} onPick={noop} onFold={noop} onClose={noop} onDriver={noop} />;
     }
     render(
       <TooltipProvider>
@@ -134,13 +141,51 @@ describe("the browser pane's bar", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "localhost:5173/checkout" }));
   });
 
-  it("takes only an address on one of the thread's own servers", () => {
-    expect(parseAddress("localhost:5173/checkout", [5173])).toEqual({ port: 5173, path: "/checkout" });
-    expect(parseAddress("http://127.0.0.1:5173", [5173])).toEqual({ port: 5173, path: "/" });
-    expect(parseAddress("/cart", [5173])).toEqual({ port: 5173, path: "/cart" });
-    expect(parseAddress("/cart", [5173, 6006])).toBeNull();
-    expect(parseAddress("localhost:9999", [5173])).toBeNull();
-    expect(parseAddress("example.com", [5173])).toBeNull();
+  it("shows a search as his words, the search glyph before them, and opens the field on the words, all selected", async () => {
+    const searched = page({ url: "https://duckduckgo.com/?q=vite%20proxy%20config&ia=web", port: null, title: "vite proxy config at DuckDuckGo" });
+    const { container } = bar({ page: searched });
+    expect(screen.getByRole("button", { name: "vite proxy config" })).toBeTruthy();
+    // the search glyph in the globe's place
+    expect(container.querySelector("[data-browser-search]")).toBeTruthy();
+    cleanup();
+    bar({ page: searched, editing: true });
+    const field = (await screen.findByRole("combobox", { name: "Address" })) as HTMLInputElement;
+    expect(field.value).toBe("vite proxy config");
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
+  });
+
+  it("draws a path decoded, as a person reads it", () => {
+    bar({ page: page({ url: "https://example.com/caf%C3%A9/men%C3%BC?q=%C3%BC", port: null }) });
+    expect(screen.getByRole("button", { name: "example.com/café/menü?q=ü" })).toBeTruthy();
+  });
+
+  it("marks a web page over plain http with the open lock, Not secure, and nothing for https or a dev server", () => {
+    const { container } = bar({ page: page({ url: "http://example.com/form", port: null }) });
+    const lock = container.querySelector("[data-browser-insecure]");
+    expect(lock?.getAttribute("aria-label")).toBe("Not secure");
+    expect(lock?.getAttribute("class")).toMatch(/text-warning/);
+    cleanup();
+    const safe = bar({ page: page({ url: "https://example.com/form", port: null }) });
+    expect(safe.container.querySelector("[data-browser-insecure]")).toBeNull();
+    cleanup();
+    const dev = bar();
+    expect(dev.container.querySelector("[data-browser-insecure]")).toBeNull();
+  });
+
+  it("says what the thread asked of him under the bar, and makes Take over the press it waits on", () => {
+    const { container } = bar({ page: page({ needs: "Sign in to continue" }) });
+    expect(container.querySelector("[data-slot=browser-needs]")).toBeNull();
+    cleanup();
+    window.tcBrowser = bridge() as never;
+    const asked = [page({ threadId: "t7", needs: "Sign in to continue" })];
+    browserStore.setPages("t7", asked);
+    browserStore.seat("t7", { open: true, float: false, page: "p1" });
+    render(
+      <TooltipProvider>
+        <BrowserSeat session={{ id: "t7" } as Session}>thread</BrowserSeat>
+      </TooltipProvider>,
+    );
+    expect(document.querySelector("[data-slot=browser-needs]")?.textContent).toBe("The thread asks:Sign in to continue");
   });
 });
 
@@ -222,7 +267,7 @@ describe("the seat beside a thread", () => {
 
   it("says a page that stopped stopped, not that its server did, and Open again brings it back", async () => {
     const b = bridge();
-    const crashed = [page({ threadId: "t6", state: "failed", failure: "The page stopped. Open it again.", failedBy: "page" })];
+    const crashed = [page({ threadId: "t6", state: "failed", failure: "The page stopped. Open it again.", failureKind: "crashed" })];
     b.state.mockResolvedValue({ refusal: null, pages: crashed, servers: [5173] });
     window.tcBrowser = b as never;
     browserStore.setPages("t6", crashed);
@@ -234,8 +279,54 @@ describe("the seat beside a thread", () => {
     );
     expect(screen.getByText("This page stopped")).toBeTruthy();
     expect(screen.queryByText(/Can't reach/)).toBeNull();
+    // one line is enough: no second line under it
+    expect(screen.queryByText(/Open it again/)).toBeNull();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Open again" })));
     expect(b.navigate).toHaveBeenCalledWith("p1", "reload");
+  });
+
+  it("names a missing site as that, and offers his own browser for a page that does not open here", async () => {
+    const b = bridge();
+    window.tcBrowser = b as never;
+    const missing = [page({ threadId: "t8", url: "https://no-such-site.example/", port: null, state: "failed", failureKind: "name" })];
+    // main's answer is what the store holds
+    b.state.mockImplementation(async () => ({ refusal: null, pages: browserStore.get().pages["t8"] ?? [], servers: [] }));
+    browserStore.setPages("t8", missing);
+    browserStore.seat("t8", { open: true, float: false, page: "p1" });
+    render(
+      <TooltipProvider>
+        <BrowserSeat session={{ id: "t8" } as Session}>thread</BrowserSeat>
+      </TooltipProvider>,
+    );
+    expect(screen.getByText("No site at no-such-site.example")).toBeTruthy();
+    expect(screen.getByText("Check the address.")).toBeTruthy();
+    // main's first read lands before the page changes
+    await act(async () => {});
+    await act(async () => browserStore.setPages("t8", [page({ threadId: "t8", url: "http://10.0.0.5/", port: null, state: "failed", failureKind: "refused" })]));
+    expect(screen.getByText("10.0.0.5 doesn't open here")).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Open in your browser" })));
+    expect(b.external).toHaveBeenCalledWith("p1");
+  });
+
+  it("tells him, one toast each, what a page he holds did: its dialog and answer, a file landed or refused; never while the thread drives", async () => {
+    const b = bridge();
+    window.tcBrowser = b as never;
+    toasts.said.length = 0;
+    browserStore.setPages("t9", [page({ threadId: "t9", id: "p9", driver: "owner" }), page({ threadId: "t9", id: "p10", driver: "agent" })]);
+    await act(async () => {
+      noticeToast("p9", { kind: "dialog", message: "Leave without saving?", answer: "Cancel" });
+      noticeToast("p9", { kind: "download", name: "report.csv", state: "saved", path: "/tmp/t9/downloads/report.csv" });
+      noticeToast("p9", { kind: "download", name: "big.iso", state: "refused", why: "larger than 200.0 MB" });
+      // the agent's page: the thread hears it, not him
+      noticeToast("p10", { kind: "dialog", message: "Sure?", answer: "Cancel" });
+      noticeToast("p10", { kind: "download", name: "x.csv", state: "saved", path: "/tmp/x.csv" });
+      await new Promise((done) => setTimeout(done, 0));
+    });
+    expect(toasts.said.map((t) => t.text)).toEqual(["The page asked: “Leave without saving?”, answered Cancel", "Saved report.csv", "big.iso wasn't saved"]);
+    expect(toasts.said[2]!.options?.description).toBe("larger than 200.0 MB");
+    expect(toasts.said[1]!.options?.action?.label).toBe("Show in folder");
+    toasts.said[1]!.options!.action!.onClick();
+    expect(b.reveal).toHaveBeenCalledWith("p9", "/tmp/t9/downloads/report.csv");
   });
 
   it("folds to the float with its verb and grows back", async () => {

@@ -914,6 +914,24 @@ describe('app-mcp-bridge add-on tools', () => {
     }
   })
 
+  it('bridgeMcpConfig gives a Work thread no browser switch, and a plain thread one where pages open', async () => {
+    const { setAppToolsRegistry } = await import('./apptools')
+    const { browserHooks } = await import('./browser/hooks')
+    setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
+    const rows: Record<string, unknown> = { work: { id: 'work', parentId: null, provider: 'codex', scope: 'work' }, plain: { id: 'plain', parentId: null, provider: 'codex' } }
+    setAppToolsRegistry({ get: (id: string) => rows[id] ?? null } as never)
+    browserHooks.current = { refusal: () => null, engine: () => Promise.reject(new Error('none')) }
+    try {
+      const env = (id: string): Record<string, string> => bridgeMcpConfig(id, { computerImages: 'none' })!.env as Record<string, string>
+      expect(env('work').TEMP_CODE_BROWSER).toBeUndefined()
+      expect(env('plain').TEMP_CODE_BROWSER).toBe('1')
+    } finally {
+      browserHooks.current = null
+      setAppToolsRegistry(null as never)
+      setAppBridge(null)
+    }
+  })
+
   it('bridgeMcpConfig sets TEMP_CODE_ADDONS while the thread\'s scope holds an add-on', () => {
     setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
     const hooks = { exposure: { attach: () => () => {} }, list: () => '', add: async () => '', remove: async () => '', signIn: async () => '', key: async () => '', edit: async () => '' }

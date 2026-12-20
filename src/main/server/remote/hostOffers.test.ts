@@ -5,7 +5,7 @@ import { hostOffers } from './hostOffers'
 import { bridgeOffers } from './macBridge'
 
 /** What a Mac with everything on sends: bridge calls judged, computer use offered, add-on sign-in, a video service. */
-const fullest = (): string[] => [...bridgeOffers(true, true), ...hostOffers({ addonSignIn: true, video: true }, 'darwin')]
+const fullest = (): string[] => [...bridgeOffers(true, true), ...hostOffers({ addonSignIn: true, video: true, pages: true }, 'darwin')]
 
 const register = (offers: string[]) =>
   ClientRequestSchema.safeParse({ id: 'r1', method: 'peer.register', params: { from: 'env_mac', offers } })
@@ -41,5 +41,7 @@ describe('the offers of peer.register', () => {
   it('a host with no display or add-on sign-in offers less', () => {
     expect(hostOffers({ addonSignIn: false, video: false }, 'linux')).not.toContain('video')
     expect(hostOffers({ addonSignIn: false, video: false }, 'win32')).not.toContain('publish')
+    expect(hostOffers({ addonSignIn: false, video: false }, 'linux')).not.toContain('browser.pages')
+    expect(hostOffers({ addonSignIn: false, video: false, pages: true }, 'darwin')).toContain('browser.pages')
   })
 })

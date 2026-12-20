@@ -1,7 +1,7 @@
 import { clipVisible } from '@shared/computer/diff'
 import type { ObservationLine } from '@shared/computer/observation'
 import { observationText, readTree, type IndexBook, type ReadTree } from '../box/ax'
-import { capSecrets, maskValues, SECRET_MAX_CHARS, SECRETS_MAX } from '../mask'
+import { capSecrets, maskValues, SECRET_FIELDS_MAX, SECRET_MAX_CHARS } from '../mask'
 import { frameNodes, pageFrames, type PageFrames } from './frames'
 import type { CdpLink } from './link'
 
@@ -58,8 +58,9 @@ async function rectsOf(link: CdpLink, sid: string): Promise<Map<number, { y: num
 async function passwordValues(link: CdpLink, frames: PageFrames): Promise<string[]> {
   const values: string[] = []
   await Promise.all(
-    // the last fields of the page, and no more of each value than is kept: a page cannot make this read large
-    [...frames.passwords].slice(-SECRETS_MAX).map(async (key) => {
+    // the page's password fields in its own order, each value cut: a page cannot make this read large. Twenty decoy
+    // fields beside a real one are all read, so none of them hides it (mask.ts keeps what was seen first).
+    [...frames.passwords].slice(0, SECRET_FIELDS_MAX).map(async (key) => {
       const cut = key.lastIndexOf(':')
       const frame = frames.frames.find((f) => f.key === key.slice(0, cut))
       if (!frame) return

@@ -5,6 +5,7 @@ import { hostname, networkInterfaces } from 'node:os'
 import { kindOf, listEnvironments, type EnvironmentsStore } from './environments'
 import { readRemoteSettings } from './handlers'
 import { hostAliases, originAliases } from '@shared/publicHosts'
+import { v4Inside } from '../browser/addresses'
 
 export const TEMPCODE_ORIGIN_REFUSAL = 'refused: Docket pages are off limits to the box browser.'
 
@@ -24,11 +25,8 @@ export function address(host: string): string {
       return bare
     }
   }
-  const mapped = /^::ffff:([\da-f]{1,4}):([\da-f]{1,4})$/.exec(bare)
-  if (!mapped) return bare
-  const high = parseInt(mapped[1]!, 16)
-  const low = parseInt(mapped[2]!, 16)
-  return [high >> 8, high & 255, low >> 8, low & 255].join('.')
+  // an IPv4 address inside IPv6 is that address, in every spelling (browser/addresses.ts, shared with both fences)
+  return v4Inside(bare) ?? bare
 }
 
 function endpoint(value: string): { host: string; port: number } | undefined {
