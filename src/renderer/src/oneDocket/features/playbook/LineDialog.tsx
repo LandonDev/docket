@@ -9,6 +9,7 @@ import { ChoiceToggle } from "../../../components/choice-toggle";
 import { Button } from "../../../components/ui/button";
 import { Textarea } from "../../../components/ui/textarea";
 import { dayShort } from "../../../lib/duration";
+import { modOrCtrl } from "../../../lib/keys";
 import { refusalWords } from "../../../lib/settingsHome";
 import { useSessionMetaValue } from "../../../lib/tcserver/store";
 import { lineRefusal, type Level, type LineEdit, type Pages } from "./ways";
@@ -82,7 +83,7 @@ function LineForm({ levels, pages, editing, save, onClose, onOpenMessage }: Para
             rows={3}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) void submit();
+              if (event.key === "Enter" && modOrCtrl(event) && !event.nativeEvent.isComposing) void submit();
             }}
           />
         </Field>

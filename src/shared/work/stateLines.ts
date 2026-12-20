@@ -412,6 +412,13 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
     ["Queued to send", "queued"],
     ["Sent", "answer"],
   ],
+  // A run record (.tcrun), written by Docket alone: each thread's state read from the host's own rows, and the
+  // finish its forecast gives; no claim about a write of ours.
+  [`${H}/resources/runFacts.ts`]: [
+    ["Queued", "read"],
+    ["Done, not landed", "read"],
+    ["`Done ${etaWords(f.finish, f.writtenAt, zone)}`", "read"],
+  ],
   [`${H}/routines/engine.ts`]: [
     ["Nothing held", "read"],
   ],

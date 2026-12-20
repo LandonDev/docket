@@ -8,7 +8,8 @@ import { byBuilder, byKind, byReviewer, scoreFigure, type ReviewerRow } from "@s
 import type { ReviewHistoryItem as ReviewDetail } from "@shared/contract-reviewHistory";
 import { durationOf } from "@shared/work/duration";
 import { HarnessIcon, type MarkId } from "../../../chrome/HarnessIcon";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
+import { ModalBody, ModalPanel } from "../../../chrome/Modal";
+import { Dialog } from "../../../components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table";
 import { cn } from "../../../lib/cn";
 import { asHarness } from "../../../lib/tcserver/store";
@@ -73,13 +74,9 @@ export function OverTime({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="lg" className="max-h-[calc(100vh-4rem)] gap-6 overflow-x-hidden overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Reviews over time</DialogTitle>
-          <DialogDescription>Last 30 days</DialogDescription>
-        </DialogHeader>
-        {open && <OverTimeTables reviews={reviews} from={from} now={now} />}
-      </DialogContent>
+      <ModalPanel size="lg" title="Reviews over time" description="Last 30 days">
+        <ModalBody className="pb-5">{open && <OverTimeTables reviews={reviews} from={from} now={now} />}</ModalBody>
+      </ModalPanel>
     </Dialog>
   );
 }
