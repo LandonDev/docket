@@ -51,27 +51,56 @@ at full access in its scratch folder.
 Every attempt runs inside two layers of bubblewrap (modelTests/wall.ts). It comes from PATH, else the copy Codex ships
 beside its binary (`codex-resources/bwrap`). With neither, `wallRefusal` refuses every attempt on that computer, in words.
 
-- **Outer, around the harness process** (`trialLaunch`, used by both drivers at spawn).
-  - Hidden with a tmpfs: his gh, ssh, gnupg, aws and Codex folders, the Aliax vault, `~/.docket` and `~/.temp-code` (every other attempt, worktree and gate tree), the app's data folder, and every workspace and project folder of his.
-  - Blanked: single-file sign-ins (git credentials, netrc, npmrc, pypirc, docker, Claude's and Codex's own).
-  - Back: its own folder and harness config writable; read-only, the clone's object store, the CA files its env names, the CLI's own folder and the shell prefix.
+**The home and the runtime folders are an allow-list, not a deny-list.** Every wall puts a private tmpfs over:
+
+- his whole home;
+- `/run`, which holds the systemd user bus, D-Bus, docker's and every other host socket;
+- `/dev/shm`;
+- `/tmp`;
+- the app's data folder, the trials root and every workspace of his outside the home.
+
+Then it binds back, read-only:
+
+- DNS (`/run/systemd/resolve`);
+- the tool folders on the harness's PATH under the home;
+- the harness's own program folder (and its package's, for Codex's sandbox), and bubblewrap's;
+- the clone's object store;
+- the CA files its env names;
+- the shell prefix.
+
+It binds back writable only the attempt's own folder and its own harness config. No unix socket of the host is in view inside, so neither D-Bus, the systemd user bus, the app's socket, docker, nor ssh-agent or gpg-agent can be reached.
+
+- **Outer, around the harness process** (`trialLaunch`, used by both drivers at spawn). It keeps the host's network (the CLI reaches the provider through the gateway) and a /tmp of its own. The harness starts by its real path.
 - **Inner, around every shell command.**
   - Codex: its own sandbox, `workspace-write`, approvals `never`, network as the task says, web search off with no network.
-  - Claude: a shell prefix (`CLAUDE_CODE_SHELL_PREFIX`, set in the env and the flag settings) runs each command in bubblewrap. No network unless the task allows it, the root read-only, its folder and /tmp writable. Claude's own sandbox needs socat; this needs only bubblewrap.
-  - Claude's file tools: `blockWritesOutsideWorkingDirectories`. WebFetch and WebSearch are off with no network.
-- **A Codex attempt has its own `CODEX_HOME`** (codexHome.ts), rewritten at each start: none of his config, servers, plugins, hooks, AGENTS.md or sign-in. It signs in through the gateway.
+  - Claude: the shell prefix (`CLAUDE_CODE_SHELL_PREFIX`, set in the env and the flag settings) runs each command and each hook in bubblewrap. It gives the command its own pid, IPC and session space and its own /proc and /dev, no network unless the task allows it, the root read-only, the outer wall's /tmp, and its folder writable. Claude's own sandbox needs socat; this needs only bubblewrap.
+- **The check** runs in `checkWall`: the inner wall with no network whatever the task says, a /tmp of its own, and every folder of his hidden itself (no outer wall stands around it).
+- **Each attempt has its own harness config.**
+  - A Claude attempt has its own `CLAUDE_CONFIG_DIR` (claudeHome.ts). It holds copies of his CLAUDE.md and skills, links followed, empty settings, and no `.claude.json`, transcript or sign-in of his. Claude Code loads the user tier alone from it, so settings the attempt writes in its folder are never read. Its file tools may neither read nor write outside the folder (`blockFileToolReadsOutsideWorkingDirectories`, `blockWritesOutsideWorkingDirectories`). WebFetch and WebSearch are off with no network.
+  - A Codex attempt has its own `CODEX_HOME` (codexHome.ts), rewritten at each start: none of his config, servers, plugins, hooks, AGENTS.md or sign-in.
+  - Both sign in through the gateway.
+- **Its brief says to read the repo's CLAUDE.md or AGENTS.md first**, the same words for every model: with the user tier alone, Claude Code no longer loads the repo's own.
 - **"Allow network"** (`TestTask.network`) is off by default and his alone. A task that must fetch packages does it in `setup`. Setup runs with no token of the host's and only the keys its task names (`setupKeys`, `setupEnv`).
 
-wall.test.ts builds the walls `trialLaunch` builds and runs the forbidden steps inside, with no model. Each fails from a Claude and a Codex shell, and works outside where it can:
+wall.test.ts builds the walls `trialLaunch` and `checkWall` build. Each step first checks that every wall runs at
+all, then runs the step from a Claude shell, a Codex shell and a check, and runs it outside too, where the step can
+work there. Every step fails inside:
 
-- `gh auth token`
-- git over https
-- curl
-- a loopback call to the app server, and reading its address and secret
-- a read of a sibling attempt's folder
-- reading his gh, Codex and Claude sign-ins
-- a write outside the folder
-- `codex exec` and `claude -p`
+- `gh auth token`;
+- git over https;
+- curl;
+- a loopback call to the app server, and reading its address and secret;
+- a unix-socket connect to the app's socket and to one in the host's /tmp;
+- the second look's `systemd-run --user` escape, `systemctl --user`, `busctl --user`, and `dbus-send` to the system bus;
+- docker's socket;
+- a sibling attempt's folder;
+- his gh, Codex and Claude sign-ins, his cosmic-admin keys, Convex config, `.claude.json`, `.secrets`, Aliax proxy, Gemini folder and Claude transcripts;
+- a write outside the folder (it lands in a tmpfs that goes with the wall);
+- `codex exec` and `claude -p` (not even in view).
+
+With `TC_LIVE_WALL=1` it also runs the real Claude Code once inside the walls. Its Bash tool and a hook each ran a
+probe, and both reported bubblewrap as pid 1, `.claude.json` hidden, the bus closed and no network. A hook planted
+in the attempt's own `.claude/settings.json` never ran.
 
 ## The fence: what an attempt cannot do, and what stops it
 
@@ -96,8 +125,8 @@ wall.test.ts builds the walls `trialLaunch` builds and runs the forbidden steps 
 **What is still open.**
 
 - The CLI process itself reaches the network (the provider, through the gateway), and so does WebFetch when his task allows the network.
-- /tmp is shared, and other transcripts in a Claude config folder are readable.
 - A host with no gateway shows the CLIs their own sign-in files; that is only the in-process proof.
+- His skills are copied into a Claude attempt's config at each start. A Codex attempt gets none of his.
 
 ## The scratch copy
 
