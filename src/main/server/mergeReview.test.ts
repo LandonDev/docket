@@ -10,6 +10,7 @@ import { MergeRefusal, ShuttingDown, type MergeBundle } from './mergeBranch'
 import { GateQueue, lineOf } from './gateQueue'
 import { runGateStep, type GateRunOptions, type GateRunResult } from './gateRun'
 import { MergeReviews, subjectsOf, type Landed, type MergeReviewDeps } from './mergeReview'
+import { setLinkSource } from './work/scope'
 import { settleSuppressed } from './orchestration'
 
 /** A gate runner that passes every step and records what it was asked. */
@@ -3458,6 +3459,19 @@ describe('a marked thread lands only while it may: its access and its link, read
     check.mockRejectedValueOnce(Error('grant revoked'))
     await expect(reviews.override(impl.id, runId)).rejects.toThrow(/grant revoked/)
     expect(calls).toEqual([])
+  })
+
+  it('protects instructions when another job links the target repo to Purdue', async () => {
+    const { reviews, impl, calls } = twoRepos({ sector: 'cosmic', files: ['CLAUDE.md'] })
+    reg.registry.listWorkspaces = () => [{ id: 'two', name: 'Shared', path: '/repo', git: true, createdAt: 0, linkId: 'shared' }]
+    setLinkSource({ host: 'box', rows: () => [{
+      id: 'other', workHost: 'home', workWorkspaceId: 'strict', workName: 'Strict', workSector: 'purdue',
+      codeHost: 'home', codeWorkspaceId: 'copy', codeLinkId: 'shared', codeName: 'Shared', madeAt: 1
+    }] })
+    try {
+      expect(await reviews.mergeBranch(impl, { repo: 'two' })).toContain('CLAUDE.md')
+      expect(calls).toHaveLength(0)
+    } finally { setLinkSource({ host: '', rows: () => [] }) }
   })
 
   it('cannot push the owner’s unpushed commits or land an instruction file in a strict workspace', async () => {

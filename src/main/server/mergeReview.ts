@@ -47,8 +47,8 @@ import { LeftQueue, gateQueue, lineOf, type GateQueue, type GateWait } from './g
 import { declaresGuards, declaresGuardsAt, runGateStep, type GateRunResult, type RunStep } from './gateRun'
 import { landsNothing } from './landsNothing'
 import { suppressSettleReports, waitForSettled } from './orchestration'
-import { harnessConfigFiles, landsNoHarnessFiles, linkBranch, MARKED_LANDS_AT_FULL_ACCESS, markedLandsOwnBranch, markedUnpushedWords } from './work/links/rule'
-import { marked as markedCode } from './work/scope'
+import { harnessConfigFiles, landsNoHarnessFiles, linkBranch, linkedSectors, MARKED_LANDS_AT_FULL_ACCESS, markedLandsOwnBranch, markedUnpushedWords } from './work/links/rule'
+import { linksOf, marked as markedCode, scopeFactsOf, sideOf, workspaceOfSession } from './work/scope'
 import { projectThread as repoThread } from '@shared/work/ids'
 import { PROJECT_MATERIAL_RULE } from './work/preamble'
 import type { SessionRegistry } from './sessions'
@@ -172,11 +172,19 @@ function forRecordedLanding(session: SessionMeta, run: { branch: string; cwd: st
   return selected
 }
 
-// Purdue is the strict workspace. Keep the protection on older marks
-// whose job sector is unknown.
-const protectsInstructions = (s: SessionMeta) => {
+// A shared repo can supply instructions to a stricter job than the caller's.
+// Read the current link rows again at each check, including a saved landing.
+function protectsInstructions(s: SessionMeta, registry: MergeReviewDeps['registry']): boolean {
+  if (!markedLanding(s)) return false
   const sector = s.openedRepo?.sector ?? s.linkFrom?.projectSector
-  return markedLanding(s) && (!sector || sector === 'purdue')
+  if (!sector || sector === 'purdue') return true
+  const facts = scopeFactsOf({
+    listWorkspaces: () => registry.listWorkspaces?.() ?? [],
+    getProject: id => registry.getProject(id),
+    get: id => registry.get(id)
+  })
+  const code = s.openedRepo ? facts.workspaces().find(w => w.id === s.openedRepo!.workspaceId) : workspaceOfSession(facts, s)
+  return !!code && linkedSectors(linksOf(facts), sideOf(facts, code)).includes('purdue')
 }
 
 export interface MergeReviewDeps {
@@ -1226,8 +1234,8 @@ export class MergeReviews {
             : `nothing to merge: ${branch} is already in ${target}`
       }
     }
-    // A marked code thread lands code, never a file his own threads load as instructions or settings (work/links/rule.ts).
-    if (protectsInstructions(session)) {
+    // Strict workspaces protect the files their threads load as instructions or settings.
+    if (protectsInstructions(session, this.deps.registry)) {
       const kept = await this.harnessFiles(repoCwd, target, bundle.head)
       if (kept.length) return notLanded(landsNoHarnessFiles(branch, target, kept))
     }
@@ -1727,7 +1735,7 @@ ${bundle.diff}
             const ahead = await this.git.unpushedOn(run.cwd, run.target)
             if (ahead) throw new MergeRefusal(markedUnpushedWords(run.target, ahead))
           }
-          const kept = protectsInstructions(session) ? await this.harnessFiles(run.cwd, run.target, head) : []
+          const kept = protectsInstructions(session, this.deps.registry) ? await this.harnessFiles(run.cwd, run.target, head) : []
           if (kept.length) throw new MergeRefusal(landsNoHarnessFiles(run.branch, run.target, kept).replace(/^refused: /, ''))
           return this.git.fastForwardMerge(run.cwd, run.branch, run.target, run.push, head, open)
         },
@@ -1938,7 +1946,7 @@ ${bundle.diff}
     if (moved) return { kind: 'refused', why: moved, gate, rebased }
     // A marked thread's landing is the one commit the landing holds (`run.head`): its paths are read once more
     // here, under the lock.
-    if (protectsInstructions(session)) {
+    if (protectsInstructions(session, this.deps.registry)) {
       try {
         const kept = await this.harnessFiles(run.cwd, run.target, run.head)
         if (kept.length) return { kind: 'refused', why: landsNoHarnessFiles(run.branch, run.target, kept).replace(/^refused: /, ''), gate, rebased }
