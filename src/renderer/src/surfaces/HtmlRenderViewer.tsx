@@ -41,6 +41,7 @@ export function HtmlRenderViewer() {
           key={shown.reference.pageId}
           src={assetHref(htmlRenderPageUrl(shown.reference, shown.host))}
           title={shown.reference.title}
+          kit={shown.reference.kit !== undefined}
           className="min-h-0 w-full flex-1"
           onEscape={closeHtmlRenderOverlay}
         />

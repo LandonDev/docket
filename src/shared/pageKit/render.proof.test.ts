@@ -59,6 +59,30 @@ describe.skipIf(!chromePath())('kit pages in headless Chrome', () => {
     expect(browser.reach()).toEqual([])
   }, 30_000)
 
+  it("keeps every chart's names inside the frame, and names each line in a narrow one", async () => {
+    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+    const doc = injectHtmlRenderBootstrap(
+      renderKitDocument(
+        readParts([
+          { chart: { kind: 'line', x: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], series: { 'Claude Opus': [12, 18, 16, 28, 31, 26], 'Claude Fable': [4, 7, 14, 12, 21, 19] } } },
+          { chart: { kind: 'columns', x: [...days, ...days], series: { Wait: [42, 65, 113, 12, 30, 8, 0, 51, 77, 20, 5, 9, 14, 22] } } },
+          { chart: { kind: 'columns', unit: 'min', x: [...days, ...days.slice(0, 3)], series: { Wait: [42, 65, 113, 12, 30, 8, 0, 51, 77, 20] } } }
+        ]),
+        'Charts'
+      )
+    )
+    const read = `(() => { const shown = (e) => getComputedStyle(e).display !== 'none'; const names = [...document.querySelectorAll('.k-x span')].filter(shown).map((e) => e.getBoundingClientRect()); return [Math.round(Math.min(...names.map((r) => r.left))), Math.round(Math.max(...names.map((r) => r.right))), shown(document.querySelector('.k-legend')), [...document.querySelectorAll('.k-ends span > span')].some(shown)] })()`
+    await browser.load(doc, 320, dark)
+    const [left, right, legend, endNames] = await browser.eval<[number, number, boolean, boolean]>(read)
+    expect(left).toBeGreaterThanOrEqual(0)
+    expect(right).toBeLessThanOrEqual(320)
+    expect([legend, endNames]).toEqual([true, false])
+    await browser.load(doc, 768, dark)
+    const wide = await browser.eval<[number, number, boolean, boolean]>(read)
+    expect(wide[1]).toBeLessThanOrEqual(768)
+    expect([wide[2], wide[3]]).toEqual([false, true])
+  }, 30_000)
+
   it('runs the kit script by its hash, and no script that differs by a letter', async () => {
     await browser.load(page, 768, dark)
     const ran = `(() => { const b = document.querySelector('.k-sort th button'); b.click(); return b.parentElement.getAttribute('aria-sort') })()`
