@@ -652,5 +652,3 @@ export function saveCollapsedTabGroups(collapsed: Set<string>): void {
     /* ignore quota errors */
   }
 }
-
-export { replaceGroupInTabOrder } from "./workspaceTabGroups";
