@@ -94,6 +94,12 @@ export const webApi: Api = {
     onCapture: () => noop,
     onError: () => noop,
     permissions: () => Promise.resolve({ available: false, screen: false, ax: false }),
+    aim: () => Promise.resolve(false),
+    front: noop,
+    key: {
+      get: () => Promise.resolve({ key: null, held: false, error: null, available: false }),
+      set: () => Promise.resolve({ key: null, held: false, error: null, available: false }),
+    },
   },
   updates: {
     get: () => Promise.resolve(IDLE_UPDATE),
