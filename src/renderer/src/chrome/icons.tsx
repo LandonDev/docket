@@ -10,6 +10,8 @@ import SlashIcon from "@hugeicons/core-free-icons/SlashIcon";
 import AddSquareIcon from "@hugeicons/core-free-icons/AddSquareIcon";
 import AlertCircleIcon from "@hugeicons/core-free-icons/AlertCircleIcon";
 import AppWindowIcon from "@hugeicons/core-free-icons/AppWindowIcon";
+import DashboardSpeed02Icon from "@hugeicons/core-free-icons/DashboardSpeed02Icon";
+import SmartPhone01Icon from "@hugeicons/core-free-icons/SmartPhone01Icon";
 import Clock01Icon from "@hugeicons/core-free-icons/Clock01Icon";
 import Layers01Icon from "@hugeicons/core-free-icons/Layers01Icon";
 import CarouselHorizontalIcon from "@hugeicons/core-free-icons/CarouselHorizontalIcon";
@@ -212,6 +214,9 @@ export const Telescope = wrap(Telescope01Icon, "Telescope");
 export const Users = wrap(UserMultipleIcon, "Users");
 export const ChartBar = wrap(BarChartIcon, "ChartBar");
 export const AppWindow = wrap(AppWindowIcon, "AppWindow");
+/** What a thread runs and what it costs its computer (the Running section). */
+export const Gauge = wrap(DashboardSpeed02Icon, "Gauge");
+export const Smartphone = wrap(SmartPhone01Icon, "Smartphone");
 /** Computer use: an app window driven by the agent (the Activity row, a computer call's row). */
 export const SquareMousePointer = wrap(CursorInWindowIcon, "SquareMousePointer");
 // A computer step's kind in the Computer section (surfaces/threads/computer/StepList.tsx).

@@ -14,6 +14,7 @@ import { MasterPage } from "../features/master/MasterPage";
 import { nameCleanUp } from "../../lib/threadMenu";
 import { bindBrowserPane } from "../features/browser";
 import { bindActivityCommand } from "../features/doors/activityCommand";
+import { bindRunning } from "../features/running/bind";
 import Frame from "../frame/Frame";
 
 const SettingsNav = settingsChunk.surface("SettingsNav");
@@ -98,6 +99,8 @@ const releaseCleanUp = nameCleanUp("Clean up");
 import.meta.hot?.dispose(releaseCleanUp);
 const releaseBrowserPane = bindBrowserPane();
 import.meta.hot?.dispose(releaseBrowserPane);
+const releaseRunning = bindRunning();
+import.meta.hot?.dispose(releaseRunning);
 
 export default function OneApp() {
   return <AppShell Layout={OneLayout} />;

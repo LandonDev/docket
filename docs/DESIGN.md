@@ -1134,7 +1134,8 @@ is asleep and the box is offline".
 
 The right side is one panel, one width (320px, resizable), one header, with
 sections in the header's order (`sectionsFor`, lib/rightPanel.ts): Agents,
-Activity, Computer and Results only while they have content; Review (One
+Activity (in One Docket, Running holds its seat on every thread with a panel,
+lib/runningPort.ts), Computer and Results only while they have content; Review (One
 Docket, while the thread has a review: its scores large at its head, then its
 earlier rounds; docs/agents/reviews.md); Changes where
 the thread has a checkout; Notes on a root thread; Files where it has a

@@ -446,7 +446,7 @@ import { configureClaudeSkillRoots, personClaudeJson } from './skills/claudeRoot
 import { UserServerRules, configureUserServers } from './userServers'
 import { hostLoadSampler } from './load/host'
 import type { RunningBook } from './running/book'
-import { runningBook } from './running/host'
+import { runningBook, runningStop } from './running/host'
 import { codexLiveRoots, configureCodexSkills } from './skills/codexSkills'
 import { skillTextMap } from './skills/skillText'
 import { workspaceForCwd, workspaceOfThread } from './skills/views'
@@ -4699,7 +4699,7 @@ export async function startServer(
     freeBytes: () => admission.state().memory.freeMB * 1024 * 1024
   })
   // What is running here, thing by thing (running/): the same look, kept apart per thread.
-  runningRef.current = runningBook({
+  const runningHost = {
     platform: process.platform,
     server: process.pid,
     host: () => ({ id: environmentId, name: hostLabel(), platform: process.platform }),
@@ -4711,8 +4711,10 @@ export async function startServer(
     runs: () => devRuns.running(),
     listeners: async () => (await listenerScanner.get(10_000)).listeners,
     sessions: () => computerRpc.sessions().sessions,
-    tailOf: async (threadId, taskId) => (await readTaskLog(taskLogDeps, threadId, taskId, undefined)).data || null
-  })
+    tailOf: async (threadId: string, taskId: string) => (await readTaskLog(taskLogDeps, threadId, taskId, undefined)).data || null
+  } satisfies Parameters<typeof runningBook>[0]
+  runningRef.current = runningBook(runningHost)
+  const stopRunning = runningStop(runningRef.current, runningHost)
   // Away from computer: the threads read it at spawn, and every flip reaches the running turns.
   registry.away = away
   // A thread's workspace by this host's own rows and links, read at each ask (workspaceKeys.ts): the window's rule.
@@ -8320,6 +8322,9 @@ export async function startServer(
             break
           case 'running.get':
             sendFrame({ id: req.id, ok: true, result: await runningRef.current!.read(req.params?.scope) })
+            break
+          case 'running.stop':
+            sendFrame({ id: req.id, ok: true, result: await stopRunning(req.params) })
             break
           case 'hosts.facts':
             hostsSinks.add(hostsSink)

@@ -113,6 +113,12 @@ function cost(members: readonly LoadProc[], prev: Parameters<typeof cpuBetween>[
 const BROWSER = /(?:^|[\\/])(?:chrome|chromium|chrome-headless-shell|headless_shell)(?:\.exe)?(?:\s|$)/i
 const WINDOW = /(?:^|[\\/])(?:electron|Xvfb)(?:\.exe)?(?:\s|$)/i
 
+/**
+ * A group's id as a thing: opaque to every reader, made here alone. A group is a thread's processes under one top:
+ * two threads' marked jobs under one parent are two things.
+ */
+export const groupThingId = (group: ProcGroup): string => `p:${procKey(group.top)}/${group.thread}`
+
 /** Each thing of the look, running, with its facts; and what is no thread's, as lines. Pure. */
 export function thingsOf(input: BookInput): { things: RunningThing[]; docket: RunningLine[]; others: RunningLine[] } {
   const { look, base, harness, marked } = input.snapshot
@@ -188,8 +194,7 @@ export function thingsOf(input: BookInput): { things: RunningThing[]; docket: Ru
     const callId = tie?.task.callId ?? ledger?.callId ?? input.callOf(group.top.pid) ?? undefined
     const callSure = tie ? tie.sure : ledger ? ledger.callSure : callId !== undefined
     things.push({
-      // A group is a thread's processes under one top: two threads' marked jobs under one parent are two things.
-      id: `p:${procKey(group.top)}/${group.thread}`,
+      id: groupThingId(group),
       kind,
       name,
       ...(said ? { said } : {}),
@@ -297,7 +302,9 @@ function hosted(
     processes: members.length,
     tail: false,
     see: kind === 'computer' ? 'computer' : 'video',
-    stop: true
+    // Each is ended by its own keeper (the VM's rest, the browser's pane, the Computer section), never by a kill here.
+    stop: false,
+    stopNote: kind === 'vm' ? 'The VM rests by itself when no thread holds it' : kind === 'browser' ? 'Close the page in the browser' : 'Stop it in the Computer section'
   }
 }
 
@@ -366,8 +373,22 @@ export class RunningBook {
   private readonly seenEnds = new Map<string, number>()
   /** The build of the latest look, by the look's clock: reads that come together share it. */
   private building: { clock: number; built: Promise<Built> } | null = null
+  /** Things he asked to stop that still run, by id (running/stop.ts). */
+  private readonly stops = new Set<string>()
 
   constructor(private readonly deps: BookDeps) {}
+
+  /** A running thing of the last read, by its id; null for one the book does not hold (running/stop.ts). */
+  known(id: string): RunningThing | null {
+    return this.last.get(id) ?? this.ended.get(id) ?? null
+  }
+
+  /** He asked to stop it: until it goes, a read says `stopping` and offers no second Stop. */
+  stopping(id: string): void {
+    this.stops.add(id)
+    const was = this.last.get(id)
+    if (was) this.last.set(id, { ...was, state: 'stopping', stop: false })
+  }
 
   /** The guard ended a process: the thing it was of ends with the guard's reason. */
   guardEnded(end: GuardEnd): void {
@@ -398,7 +419,10 @@ export class RunningBook {
     const { things } = made
     const live = new Map(things.map((t) => [t.id, t]))
 
+    // A table that failed says nothing of whether a stopped thing went: its mark is kept.
+    if (tableOk) for (const id of this.stops) if (!live.has(id)) this.stops.delete(id)
     for (const thing of things) {
+      if (this.stops.has(thing.id)) Object.assign(thing, { state: 'stopping', stop: false })
       const kept = this.kept.get(thing.id) ?? { peak: { cpu: thing.cpu, memory: thing.memory } }
       const cpu = kept.peak.cpu === null ? thing.cpu : thing.cpu === null ? kept.peak.cpu : Math.max(kept.peak.cpu, thing.cpu)
       kept.peak = { cpu, memory: Math.max(kept.peak.memory, thing.memory) }

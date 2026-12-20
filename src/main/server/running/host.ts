@@ -2,9 +2,11 @@ import type { ComputerSessionRow } from '@shared/contract-computer'
 import type { DevRun } from '@shared/contract-devservers'
 import type { ThreadResource } from '@shared/contract-resources'
 import type { BackgroundWork } from '@shared/events'
-import type { RunningReport } from '@shared/running'
+import type { RunningReport, RunningScope, RunningStopAnswer } from '@shared/running'
 import type { HostLoadSampler } from '../load/sampler'
 import { readProcWrites } from '../procScan'
+import { killTree } from '../procTree'
+import { stopThing, type StopDeps } from './stop'
 import { RunningBook, type BookInput, type ThreadFacts } from './book'
 import { linuxMarks } from './marks'
 import { groupsOf, procKey } from './things'
@@ -36,6 +38,38 @@ export interface RunningHostDeps {
   tailOf(threadId: string, taskId: string): Promise<string | null>
 }
 
+/** The thread ids above a thread: its parent, its parent's, … */
+const ancestorsOf =
+  (deps: Pick<RunningHostDeps, 'thread'>) =>
+  (id: string): string[] => {
+    const out: string[] = []
+    for (let at = deps.thread(id)?.parentId ?? null, hops = 0; at && hops < 16; at = deps.thread(at)?.parentId ?? null, hops++) out.push(at)
+    return out
+  }
+
+/** His Stop over this computer's book (running/stop.ts): signals through `process.kill`, a tree on Windows. */
+export function runningStop(book: RunningBook, deps: Pick<RunningHostDeps, 'platform' | 'server' | 'sampler' | 'thread'>): (request: { thing: string; scope?: RunningScope }) => Promise<RunningStopAnswer> {
+  const stop: StopDeps = {
+    known: (id) => book.known(id),
+    stopping: (id) => book.stopping(id),
+    snapshot: () => deps.sampler.snapshot(),
+    server: deps.server,
+    ancestors: ancestorsOf(deps),
+    platform: deps.platform,
+    kill: (pid, signal) => {
+      try {
+        process.kill(pid, signal)
+        return true
+      } catch {
+        return false
+      }
+    },
+    killTree: (pid) => killTree(pid, 'SIGKILL'),
+    later: (ms, run) => void setTimeout(run, ms).unref?.()
+  }
+  return (request) => stopThing(stop, request)
+}
+
 /** How long a group's call mark is kept: while its top process lives (a key by pid and start). */
 const CALLS_MAX = 5_000
 
@@ -44,13 +78,10 @@ export function runningBook(deps: RunningHostDeps): RunningBook {
   const calls = new Map<string, string | null>()
   const facts = (id: string): ThreadFacts | null => {
     const row = deps.thread(id)
-    return row ? { title: row.title, masterId: row.masterId ?? null, parentId: row.parentId ?? null, state: row.archived ? 'archived' : row.status } : null
+    // A thread with no title is "Untitled", as its row says: an id is never a name.
+    return row ? { title: row.title.trim() || 'Untitled', masterId: row.masterId ?? null, parentId: row.parentId ?? null, state: row.archived ? 'archived' : row.status } : null
   }
-  const ancestors = (id: string): string[] => {
-    const out: string[] = []
-    for (let at = deps.thread(id)?.parentId ?? null, hops = 0; at && hops < 16; at = deps.thread(at)?.parentId ?? null, hops++) out.push(at)
-    return out
-  }
+  const ancestors = ancestorsOf(deps)
   return new RunningBook({
     host: deps.host,
     snapshot: () => deps.sampler.snapshot(),

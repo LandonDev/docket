@@ -80,6 +80,17 @@ describe("sectionsFor", () => {
     expect(sectionsFor({ ...agent, checkout: true })).toEqual({ sections: ["changes", "files"], defaultSection: "changes" });
   });
 
+  it("a layout's Running section takes Activity's seat on every thread with a panel, and answers a Watching line's ask", () => {
+    const repo: PanelFacts = { ...quiet, checkout: true, running: true };
+    expect(sectionsFor(repo)).toEqual({ sections: ["running", "changes", "notes", "files"], defaultSection: "changes" });
+    // A command that outlasts the turn opens the panel on Running, where it opened on Activity.
+    expect(sectionsFor({ ...repo, activity: 2, activityHeld: 1 })).toEqual({ sections: ["running", "changes", "notes", "files"], defaultSection: "running" });
+    expect(shownSection("activity", sectionsFor(repo))).toBe("running");
+    // A Work thread has it too; a subagent's own tab still has no panel.
+    expect(sectionsFor({ ...quiet, work: true, running: true }).sections).toEqual(["running", "notes"]);
+    expect(sectionsFor({ ...quiet, root: false, running: true }).sections).toEqual([]);
+  });
+
   it("a chat with nothing running has notes alone", () => {
     expect(sectionsFor(quiet)).toEqual({ sections: ["notes"], defaultSection: "notes" });
   });

@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline'
 import { randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
+import { spawn } from 'node:child_process'
 
 export function scriptId(input) {
   for (const item of input ?? []) {
@@ -29,6 +30,21 @@ export function blocksSaid(input) {
   const text = (input ?? []).map((item) => (item.type === 'text' && item.text) || '').join('\n')
   const block = (tag) => text.match(new RegExp('<' + tag + '>[\\s\\S]*?</' + tag + '>'))?.[0] ?? null
   return { batch: block('batch-context'), project: block('project-context') }
+}
+
+/**
+ * Scratch processes a scripted thread keeps running under its agent app, for the proof of Stop (`drive.mjs`
+ * `running`): `own` is three processes in a process group of their own, whose top ends them all on SIGTERM;
+ * `beside` is one process left in the agent app's own group. Each sleeps and does nothing else.
+ */
+export const HOLDS = ['own', 'beside']
+export function hold(kind) {
+  if (!HOLDS.includes(kind)) throw Error('Unsupported hold')
+  const child =
+    kind === 'own'
+      ? spawn('/bin/sh', ['-c', 'trap "kill 0; wait; exit 0" TERM; sleep 900 & sleep 900 & wait'], { detached: true, stdio: 'ignore' })
+      : spawn('/bin/sleep', ['901'], { stdio: 'ignore' })
+  return { hold: kind, pid: child.pid }
 }
 
 export async function invoke(entry, script) {
@@ -79,10 +95,13 @@ async function serve(folder) {
       let path
       try {
         path = join(folder, scriptId(params.input))
-        const script = JSON.parse(readFileSync(path + '.json', 'utf8'))
-        const report = await invoke(servers.app, script)
+        const steps = JSON.parse(readFileSync(path + '.json', 'utf8'))
+        // A hold is no tool call: the stand-in starts it itself, as an agent app starts a command.
+        const held = steps.filter((step) => step.hold !== undefined).map((step) => hold(step.hold))
+        const report = await invoke(servers.app, steps.filter((step) => step.hold === undefined))
         const result = {
           sessionId: process.env.TEMP_CODE_THREAD,
+          ...(held.length && { agent: process.pid, held }),
           servers: Object.keys(servers),
           away: awaySaid(params.input),
           said: blocksSaid(params.input),

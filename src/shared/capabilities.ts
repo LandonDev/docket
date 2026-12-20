@@ -606,6 +606,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'load.get': 'read',
   // What is running on a computer, thing by thing (running.ts): each thread's things with their cost, from the look load.get takes.
   'running.get': 'read',
+  // His Stop on one thing by its id (running/stop.ts): the same right as running a command there.
+  'running.stop': 'operate',
   // Every computer this host knows with its presence and facts (remote/hostsTable.ts).
   'hosts.facts': 'read',
   'hosts.unwatch': 'read',
