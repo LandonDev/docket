@@ -13,6 +13,7 @@ import { Facts } from "../../../settings/hosts/Facts";
 import { answerOf, fixtureFacts, largePlan } from "./planFixture";
 import { planView, type PlanFacts, type PlanView, type Press } from "./planModel";
 import { RoundList, RoundRows, TallyMarks } from "./PlanRound";
+import { ModelWords } from "./PlanRow";
 import type { PlanStore } from "./usePlan";
 
 /**
@@ -125,9 +126,20 @@ function Foot({ view, presses }: { view: PlanView; presses: CardPresses }) {
         </p>
       ) : null}
       <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="flex min-w-0 items-baseline gap-2 text-xs">
-          <span className="shrink-0 font-medium text-muted-foreground">At the end</span>
-          {view.end.length ? <Facts className="text-muted-foreground" parts={view.end} /> : <span className="text-muted-foreground">Nothing</span>}
+        <span className="flex min-w-0 flex-col gap-1 text-xs">
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className="shrink-0 font-medium text-muted-foreground">At the end</span>
+            {view.end.length ? <Facts className="text-muted-foreground" parts={view.end} /> : <span className="text-muted-foreground">Nothing</span>}
+          </span>
+          {view.ifLimited ? (
+            // He approves it with Start: a thread whose model is out on every account starts on this one, with no press.
+            <span data-plan-if-limited className="flex min-w-0 items-baseline gap-2">
+              <span className="shrink-0 font-medium text-muted-foreground">If a model is out</span>
+              <span className="min-w-0 text-muted-foreground">
+                <ModelWords pick={view.ifLimited} />
+              </span>
+            </span>
+          ) : null}
         </span>
         <Presses view={view} presses={presses} className="ms-auto" />
       </div>
@@ -193,6 +205,12 @@ export function PlanCard({ view, presses, onFold, className }: { view: PlanView;
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h3 className="text-[13px] leading-5 font-medium">Run plan</h3>
           <Facts className="text-xs leading-4 text-muted-foreground" parts={view.facts} />
+          {view.started && view.waitLine ? (
+            // The one thing he must act on: its own line, in the foreground's ink.
+            <p data-plan-head-waits className="text-xs leading-4 text-foreground">
+              {view.waitLine}
+            </p>
+          ) : null}
         </div>
         {onFold ? (
           <Tip label="Fold">

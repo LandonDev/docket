@@ -239,6 +239,32 @@ describe("the run plan card", () => {
     expect(document.querySelector("[data-plan-waits]")?.textContent).toBe("1 added thread waits for you");
   });
 
+  it("draws the plan's fallback model in the foot, so his Start approves a model he can see", async () => {
+    const plan = largePlan();
+    plan.ifLimited = { provider: "claude", model: "claude-opus-5-5", reasoning: "high" };
+    answering({ "runPlan.get": answerOf(plan) });
+    draw();
+    await settle();
+    expect(document.querySelector("[data-plan-if-limited]")?.textContent).toMatch(/If a model is out.*Opus 5\.5.*High/);
+    answering({ "runPlan.get": answerOf(largePlan()) });
+    cleanup();
+    draw();
+    await settle();
+    expect(document.querySelector("[data-plan-if-limited]")).toBeNull();
+  });
+
+  it("after Start names its press by what it starts and sends only the rows it lists", async () => {
+    const plan = largePlan(true);
+    plan.rounds[1]!.releasedAt = 3;
+    plan.threads.push({ ...plan.threads[0]!, id: "late", title: "One more page", runs: [], approved: undefined });
+    answering({ "runPlan.get": answerOf(plan), "runPlan.start": { ...answerOf(plan), approved: ["late"] } });
+    draw();
+    await settle();
+    expect(document.querySelector("[data-plan-waiting-head]")?.textContent).toBe("Waits for your Start");
+    fireEvent.click(screen.getByRole("button", { name: "Start 1 added thread" }));
+    expect(h.request).toHaveBeenLastCalledWith("runPlan.start", { masterId: "m1", rev: 9, scope: { items: ["late"] } });
+  });
+
   it("folds to one line once nothing waits for him, and opens again on a press", async () => {
     const plan = largePlan(true);
     plan.rounds[1]!.releasedAt = 3;

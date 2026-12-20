@@ -74,11 +74,21 @@ function ThreadName({ row, glyph }: { row: ThreadRow; glyph: boolean }) {
  * has none, so the line is rare and means something. `indent`: past the kind glyph, where the name starts.
  */
 function WaysNote({ row, indent }: { row: ThreadRow; indent: string }) {
-  if (!row.ways.length) return null;
+  if (!row.ways.length && !row.changed.length) return null;
   return (
-    <span data-plan-ways className={cn("block truncate text-xs leading-4 text-muted-foreground", indent)} title={row.ways.join(" ")}>
-      {row.ways.join(" ")}
-    </span>
+    <>
+      {row.changed.length ? (
+        // What the master moved since his Start, with the value he approved: the new one sits in its column.
+        <span data-plan-changed className={cn("block truncate text-xs leading-4 text-foreground", indent)} title={row.changed.join(", ")}>
+          Changed: {row.changed.join(", ")}
+        </span>
+      ) : null}
+      {row.ways.length ? (
+        <span data-plan-ways className={cn("block truncate text-xs leading-4 text-muted-foreground", indent)} title={row.ways.join(" ")}>
+          {row.ways.join(" ")}
+        </span>
+      ) : null}
+    </>
   );
 }
 
@@ -122,7 +132,7 @@ function ValueCells({ model, review, computer }: { model: RolePick | null; revie
 export function ThreadLine({ row, inGroup, aligned }: { row: ThreadRow; inGroup?: boolean; aligned?: boolean }) {
   return (
     <TableRow data-plan-thread={row.id}>
-      <TableCell className={cn(LEAD, row.ways.length && "h-auto py-1.5")}>
+      <TableCell className={cn(LEAD, (row.ways.length > 0 || row.changed.length > 0) && "h-auto py-1.5")}>
         <span className={cn("flex min-w-0", (inGroup || aligned) && "pl-5")}>
           <ThreadName row={row} glyph={!inGroup} />
         </span>
