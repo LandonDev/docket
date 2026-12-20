@@ -7,6 +7,7 @@ import {
   contentOf,
   dueItems,
   emptyPlan,
+  hold,
   liveCount,
   planDigest,
   planProblem,
@@ -19,6 +20,7 @@ import {
   threadStateOf,
   unmetAfter,
   viewOf,
+  waitLineOf,
   type PlanFacts,
   type PlanOp,
   type PlanThread,
@@ -418,14 +420,41 @@ describe('rounds', () => {
     expect(threadStateOf(moved, of(moved, 'c'), facts({}, moved))).toBe('changed')
   })
 
-  it('a round does not go while the round before is not released, and an empty round before holds nothing', () => {
+  it('a round does not go while the round before is not released; an empty round is passed through to approved work after it', () => {
     const p = start(plan([['r1', 'rest'], ['r2', 'rest'], ['r3', 'rest']], [['a', 'r1'], ['c', 'r3']]))
     const done = ran(p, 'a')
     const rest = facts({ 's-a': { at: 'rest' } }, done)
-    // r2 holds no approved thread, so the host does not let it go, and r3 waits behind it.
-    expect(roundsToRelease(done, rest)).toEqual([])
     expect(roundRule(done, 'r3', rest)).toEqual({ met: false, holding: [] })
-    expect(roundsToRelease(release(done, 'r2', 9, 'him'), rest)).toEqual(['r3'])
+    // r2 holds nothing he approved, but r3 does: r2 goes, and r3 then goes by its own rule.
+    expect(roundsToRelease(done, rest)).toEqual(['r2'])
+    expect(roundsToRelease(release(done, 'r2', 9, 'host'), rest)).toEqual(['r3'])
+    // With nothing approved after it, an empty round stays where it is.
+    const last = start(plan([['r1', 'rest'], ['r2', 'rest']], [['a', 'r1']]))
+    expect(roundsToRelease(ran(last, 'a'), facts({ 's-a': { at: 'rest' } }, last))).toEqual([])
+  })
+
+  it('an addition the master put in a later round of its own never strands the approved round after it', () => {
+    const p = start(plan([['r1', 'rest'], ['r2', 'rest'], ['r3', 'rest']], [['a', 'r1'], ['b', 'r2'], ['c', 'r3']]))
+    // The master drops the one thread of r2 he approved and puts a new one there in its place.
+    const added = applyOps(ran(p, 'a'), [{ op: 'drop', id: 'b' }, { op: 'add', id: 'late', round: 'r2', thread: draft('Late') }], 'master', 8).plan
+    const rest = facts({ 's-a': { at: 'rest' } }, added)
+    // r2 holds only the unseen addition: it is passed through, r3 follows, and the addition still waits for him.
+    expect(roundsToRelease(added, rest)).toEqual(['r2'])
+    const r2 = release(added, 'r2', 9, 'host')
+    expect(roundsToRelease(r2, rest)).toEqual(['r3'])
+    expect(dueItems(release(r2, 'r3', 9, 'host'), rest)).toEqual(['c'])
+  })
+
+  it('his Hold keeps a round from its rule until he lets it go or takes the Hold off; a begun round has nothing to hold', () => {
+    const p = ran(start(plan([['r1', 'rest'], ['r2', 'rest']], [['a', 'r1'], ['b', 'r2']])), 'a')
+    const rest = facts({ 's-a': { at: 'rest' } }, p)
+    const held = hold(p, 'r2', true, 7)
+    expect(roundsToRelease(held, rest)).toEqual([])
+    expect(viewOf(held, rest, () => null).rounds[1].state).toBe('paused')
+    expect(roundsToRelease(hold(held, 'r2', false, 8), rest)).toEqual(['r2'])
+    expect(dueItems(release(held, 'r2', 8, 'him'), rest)).toEqual(['b'])
+    expect(() => hold(p, 'r1', true, 7)).toThrow(PlanRefused)
+    expect(hold(p, 'r2', false, 7)).toBe(p)
   })
 
   it('a thread he never approved and that has not begun holds no round: an addition waiting for his press stalls nothing', () => {
@@ -437,9 +466,9 @@ describe('rounds', () => {
     // Once he approves it, it holds the round as any thread of his does; once begun, the same.
     const approved = approve(added, { items: ['late'] }, hashIn(added), 9, 'him', 'window').plan
     expect(roundRule(approved, 'r2', facts({ 's-a': { at: 'rest' } }, approved))).toEqual({ met: false, holding: ['late'] })
-    // One he approved and the master then changed still holds: it waits for his press, and he is shown it.
+    // One he approved and the master then changed waits for his press again, and holds nothing meanwhile.
     const changed = applyOps(approved, [{ op: 'set', id: 'late', fields: { computer: 'mac' } }], 'master', 10).plan
-    expect(roundRule(changed, 'r2', facts({ 's-a': { at: 'rest' } }, changed)).holding).toEqual(['late'])
+    expect(roundRule(changed, 'r2', facts({ 's-a': { at: 'rest' } }, changed))).toEqual({ met: true, holding: [] })
   })
 
   it('the first round goes by rule only with a thread he approved in it', () => {
@@ -509,5 +538,29 @@ describe('states', () => {
     const r = ran(withNew, 'a')
     const runView = viewOf({ ...r, threads: r.threads.map((t) => (t.id === 'a' ? { ...t, runs: [{ ...t.runs[0], pick: { model: 'as-run' } }] } : t)) }, facts({ 's-a': { at: 'running' } }, r), () => null)
     expect(runView.threads[0]).toMatchObject({ state: 'running', pick: { model: 'as-run' }, sessionId: 's-a', host: 'box' })
+  })
+})
+
+describe('waitLineOf', () => {
+  it('says the plan before his Start, then each addition, change and round on his word after it, and nothing when nothing waits', () => {
+    const p = plan([['r1', 'rest'], ['r2', 'press']], [['a', 'r1'], ['b', 'r2']])
+    expect(waitLineOf(p, facts({}, p))).toEqual({ title: 'The run plan waits for your Start: 2 threads' })
+    const started = start(p)
+    expect(waitLineOf(started, facts({}, started))).toBeNull()
+    const added = applyOps(started, [{ op: 'add', id: 'c', round: 'r1', thread: draft('C') }], 'master', 8).plan
+    expect(waitLineOf(added, facts({}, added))).toEqual({ title: '1 added thread waits for you', detail: 'C' })
+    const changed = applyOps(added, [{ op: 'set', id: 'b', fields: { computer: 'mac' } }], 'master', 9).plan
+    expect(waitLineOf(changed, facts({}, changed))?.title).toBe('1 added thread and 1 changed thread wait for you')
+    // r2 begins on his word: once r1 is at rest it is said by name; his own Hold on it is his and is not said.
+    const done = ran(start(changed), 'a', 'c')
+    const rest = facts({ 's-a': { at: 'rest' }, 's-c': { at: 'rest' } }, done)
+    expect(waitLineOf(done, rest)).toEqual({ title: 'Round 2 waits for you' })
+    expect(waitLineOf(hold(done, 'r2', true, 9), rest)).toBeNull()
+  })
+
+  it('puts a start the host could not make first, with its reason', () => {
+    const p = start(plan([['r1', 'rest']], [['a', 'r1'], ['b', 'r1']]))
+    const stuck = { ...p, threads: p.threads.map((t) => (t.id === 'a' ? { ...t, held: { why: 'no provider serves model "gone"', at: 6 } } : t)) }
+    expect(waitLineOf(stuck, facts({}, stuck))).toEqual({ title: 'Look at the run plan: a thread could not start', detail: 'no provider serves model "gone"' })
   })
 })

@@ -135,6 +135,7 @@ describe('METHOD_CAPABILITY', () => {
         // a run plan's Start, a round's release and a go with his message decide what starts (server/hisPress.ts)
         'runPlan.start',
         'runPlan.release',
+        'runPlan.hold',
         'runPlan.sendGo',
         'computer.preview.start',
         'computer.preview.ack',

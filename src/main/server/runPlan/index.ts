@@ -11,7 +11,7 @@ export { isRunPlanCall } from './tool'
  * The run plans of this host as one service (docs/agents/run-plan.md): the store, the runner, the master's tool and
  * his presses. server/index.ts makes one at boot and wires it; apptools.ts and the bridge reach `propose`.
  *
- * Every method that decides in his name (`start`, `release`, `goCheck`, `go`) is called only after his press passed
+ * Every method that decides in his name (`start`, `release`, `hold`, `goCheck`, `go`) is called only after his press passed
  * (server/hisPress.ts). `heardHim` is called for a row the host stamped as his. Nothing a thread can call reaches them.
  */
 export class RunPlans {
@@ -51,7 +51,7 @@ export class RunPlans {
 
   /** `plan_threads` in its run plan form, as the master. */
   propose(caller: ToolCaller, args: PlanThreadsArgs): string {
-    return proposePlan(
+    const out = proposePlan(
       {
         store: this.store,
         now: this.deps.now,
@@ -63,6 +63,9 @@ export class RunPlans {
       caller,
       args
     )
+    // A proposal changes what waits for him: the look after it shows the plan's one line under Needs you.
+    void this.runner.tick(caller.id)
+    return out
   }
 
   /** His Start. */
@@ -74,6 +77,12 @@ export class RunPlans {
   /** His press on a later round. */
   release(masterId: string, rev: number, round: string, via: string): RunPlanPress {
     this.runner.release(masterId, rev, round, via)
+    return { ...this.get(masterId), approved: [] }
+  }
+
+  /** His Hold on a round that has not begun, or his Hold taken off. */
+  hold(masterId: string, rev: number, round: string, on: boolean, via: string): RunPlanPress {
+    this.runner.hold(masterId, rev, round, on, via)
     return { ...this.get(masterId), approved: [] }
   }
 

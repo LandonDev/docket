@@ -5,6 +5,8 @@ import {
   begun,
   contentOf,
   dueItems,
+  hold,
+  waitLineOf,
   planDigest,
   release,
   roundsToRelease,
@@ -138,6 +140,14 @@ export class RunPlanRunner {
     return plan
   }
 
+  /** His Hold on a round, or his Hold taken off: a held round begins only by his release. */
+  hold(masterId: string, rev: number, round: string, on: boolean, via: string): RunPlan {
+    this.sync(masterId)
+    const plan = this.deps.store.write(masterId, { by: 'him', via, op: on ? `Held round ${round}` : `Gave round ${round} back to its rule`, rev }, (p) => hold(p, round, on, this.deps.now()))
+    void this.tick(masterId)
+    return plan
+  }
+
   /** Hold every start until the boot resume is done (as the scheduler is held), then reconcile and look at every plan. */
   holdUntil(until: Promise<unknown>): void {
     this.held = true
@@ -215,9 +225,13 @@ export class RunPlanRunner {
     this.sync(masterId)
     let plan = this.deps.store.get(masterId)
     if (!plan) return
-    const rounds = roundsToRelease(plan, this.facts(masterId, plan))
-    if (rounds.length) {
-      plan = this.deps.store.write(masterId, { by: 'host', via: 'runner', quiet: true, op: `Released ${rounds.map((r) => `round ${r}`).join(', ')} by its rule` }, (p) => rounds.reduce((x, r) => release(x, r, this.deps.now(), 'host'), p))
+    // A round passed through (nothing approved in it) frees the next at once, so let go until nothing more is due.
+    const rounds: string[] = []
+    for (let i = 0; i < plan.rounds.length; i++) {
+      const due = roundsToRelease(plan, this.facts(masterId, plan))
+      if (!due.length) break
+      plan = this.deps.store.write(masterId, { by: 'host', via: 'runner', quiet: true, op: `Released ${due.map((r) => `round ${r}`).join(', ')} by its rule` }, (p) => due.reduce((x, r) => release(x, r, this.deps.now(), 'host'), p))
+      rounds.push(...due)
     }
     const started: string[] = []
     const held: string[] = []
@@ -266,18 +280,14 @@ export class RunPlanRunner {
   private shown = new Map<string, string>()
 
   /**
-   * One Needs you on the master while a start of its plan is held: he sees that the batch waits and why, whether or
-   * not the master's turn fixes it. It ends when no thread is held: the master's fix, his own press, or a drop.
+   * One Needs you on the master while anything of its plan waits for him (`waitLineOf`): a start the host could not
+   * make, the plan before his Start, an addition or a change since, a round that begins on his word. The same line
+   * the card folds to. It ends when nothing waits: his press, the master's fix, or a drop. Away presses nothing, so
+   * under Away it stays, and only what he approved keeps moving.
    */
-  private needs(masterId: string): void {
+  needs(masterId: string): void {
     const plan = this.deps.store.get(masterId)
-    const stuck = plan?.threads.filter((t) => !t.dropped && !!t.held && !begun(t)) ?? []
-    const need = stuck.length
-      ? {
-          title: stuck.length === 1 ? 'Look at the run plan: a thread could not start' : `Look at the run plan: ${stuck.length} threads could not start`,
-          detail: stuck[0].held!.why.slice(0, 80)
-        }
-      : null
+    const need = plan ? waitLineOf(plan, this.facts(masterId, plan)) : null
     const key = need ? `${need.title}|${need.detail}` : ''
     // The first look after a boot says it either way: a need shown before the restart may have ended meanwhile.
     if (this.shown.get(masterId) === key) return

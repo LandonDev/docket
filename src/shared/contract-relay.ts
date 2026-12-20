@@ -225,6 +225,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'runPlan.brief': 'link',
   'runPlan.start': 'link',
   'runPlan.release': 'link',
+  'runPlan.hold': 'link',
   'runPlan.sendGo': 'link',
   'batch.get': 'link',
   // a Mac's master on the phone's board: the answer, and the relayed lane then hears that master's board pushes

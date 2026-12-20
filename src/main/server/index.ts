@@ -6772,14 +6772,16 @@ export async function startServer(
             break
           case 'runPlan.start':
           case 'runPlan.release':
+          case 'runPlan.hold':
           case 'runPlan.sendGo': {
-            const press = hisPress(principal, { peer: peerCalls.environmentOf(connection) !== null, operator: localAt.operator }, req.method === 'runPlan.sendGo' ? 'A go with his message' : req.method === 'runPlan.start' ? 'Start' : 'Starting a round')
+            const press = hisPress(principal, { peer: peerCalls.environmentOf(connection) !== null, operator: localAt.operator }, req.method === 'runPlan.sendGo' ? 'A go with his message' : req.method === 'runPlan.start' ? 'Start' : req.method === 'runPlan.hold' ? 'Holding a round' : 'Starting a round')
             if ('refused' in press) throw new Error(press.refused)
             // Who pressed, in the app's log beside the plan's own (its `via`): his window, a key by its id, a copy's
             // owner key, or the operator's door (which, while root holds it open on the box, any local socket is).
             console.log(`[run-plan] ${req.method} by ${press.via} on ${'masterId' in req.params ? req.params.masterId : req.params.sessionId}`)
             if (req.method === 'runPlan.start') sendFrame({ id: req.id, ok: true, result: runPlans.start(req.params.masterId, req.params.rev, req.params.scope, press.via) })
             else if (req.method === 'runPlan.release') sendFrame({ id: req.id, ok: true, result: runPlans.release(req.params.masterId, req.params.rev, req.params.round, press.via) })
+            else if (req.method === 'runPlan.hold') sendFrame({ id: req.id, ok: true, result: runPlans.hold(req.params.masterId, req.params.rev, req.params.round, req.params.on, press.via) })
             else {
               const target = registry.get(req.params.sessionId)
               if (!target?.isMaster) throw new Error('refused: a go goes with a message to a master')
