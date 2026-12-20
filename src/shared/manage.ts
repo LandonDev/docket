@@ -97,8 +97,10 @@ export function manageRefusal(
     if (caller === 'own' && opts.self && named === opts.self) return `forbidden: ${method} cannot widen what that computer lets this one do`
   }
   if (TOOL_ROWS.has(method) && target === 'box') return `forbidden: ${method} is not for the box: it keeps its own tools`
-  if (mayAct(caller, target, MANAGE_METHODS[method], { turnedOn: opts.turnedOn }))
-    return PROGRAM_ROWS.has(method) && !mayAct(caller, target, 'answer', { turnedOn: opts.turnedOn }) ? `forbidden: ${method} names a program that computer runs: it is set there, or from the giver or his phone` : null
+  // A program's row where the caller could manage (turned on or not) and never answers: no press there opens it, so it says so before the switch is read.
+  if (PROGRAM_ROWS.has(method) && mayAct(caller, target, MANAGE_METHODS[method], { turnedOn: true }) && !mayAct(caller, target, 'answer', { turnedOn: true }))
+    return `forbidden: ${method} names a program that computer runs: it is set there, or from the giver or his phone`
+  if (mayAct(caller, target, MANAGE_METHODS[method], { turnedOn: opts.turnedOn })) return null
   if (caller === 'own' && target === 'giver' && !opts.turnedOn) return `forbidden: ${method} from one of his own computers waits for his press on the giver`
   return `forbidden: ${method} is not for one of his own computers there`
 }

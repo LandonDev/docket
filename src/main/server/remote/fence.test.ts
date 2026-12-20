@@ -11,6 +11,7 @@ import { OWNER_READ_METHODS } from './ownerReads'
 import { capabilityRefusal, DEVICE_METHODS, requiredCapability, type Capability } from '@shared/capabilities'
 import { mayAct, TARGETS, type Caller } from '@shared/computerKind'
 import { isManageMethod, manageRefusal, PROGRAM_ROWS, type ManageMethod } from '@shared/manage'
+import { OWN_DENIED } from '@shared/ownCaps'
 
 /** R2 H1/H2: the real-path fence every remote request passes before a handler runs. */
 let dir: string
@@ -119,6 +120,11 @@ describe('FENCED_PARAMS', () => {
       expect(isManageMethod(method) && PROGRAM_ROWS.has(method), method).toBe(true)
       // a device key's admin rows and a given computer's never hold it
       expect(DEVICE_METHODS.has(method), method).toBe(false)
+      // asked directly, with no relayed lane for the manage table to judge: his own computer's key and a given one's are refused, a full key of his passes
+      expect(OWN_DENIED.has(method), method).toBe(true)
+      expect(capabilityRefusal(['approve', 'device', 'operate', 'own', 'read'], { method } as ClientRequest), method).toBe(`forbidden: ${method} is not for one of his own computers`)
+      expect(capabilityRefusal(['approve', 'device', 'operate', 'read'], { method } as ClientRequest), method).toBe(`forbidden: ${method} needs admin`)
+      expect(capabilityRefusal(['admin', 'approve', 'operate', 'read'], { method } as ClientRequest), method).toBeNull()
       const callers: Caller[] = ['giver', 'own', 'given', 'managed', 'admin', 'phone', 'thread', 'box']
       for (const caller of callers)
         for (const target of TARGETS)

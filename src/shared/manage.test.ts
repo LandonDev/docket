@@ -29,8 +29,11 @@ describe("plan one's manage table (D1b)", () => {
   it("lets one of his own computers set the other own computers', and the giver's only once he turned it on there", () => {
     for (const m of METHODS) expect(manageRefusal('own', 'own', m), m).toBeNull()
     for (const m of [...SETTINGS, 'host.update', 'host.restart'] as const) {
-      expect(manageRefusal('own', 'giver', m)).toBe(`forbidden: ${m} from one of his own computers waits for his press on the giver`)
-      if (!PROGRAM_ROWS.has(m)) expect(manageRefusal('own', 'giver', m, { turnedOn: true })).toBeNull()
+      // a program's row is never an own computer's on the giver: its own test below
+      if (!PROGRAM_ROWS.has(m)) {
+        expect(manageRefusal('own', 'giver', m)).toBe(`forbidden: ${m} from one of his own computers waits for his press on the giver`)
+        expect(manageRefusal('own', 'giver', m, { turnedOn: true })).toBeNull()
+      }
       for (const target of ['given', 'managed', 'box'] as const) expect(manageRefusal('own', target, m), `${target} ${m}`).toMatch(/^forbidden/)
     }
   })
@@ -40,7 +43,11 @@ describe("plan one's manage table (D1b)", () => {
     for (const m of PROGRAM_ROWS) {
       expect(MANAGE_METHODS[m], m).toBe('manage')
       // an own computer he turned on at the giver starts threads there and answers none of their asks: it names no program there
-      expect(manageRefusal('own', 'giver', m, { turnedOn: true })).toBe(`forbidden: ${m} names a program that computer runs: it is set there, or from the giver or his phone`)
+      // …and no press of his on the giver opens it, so the refusal never says one would
+      for (const turnedOn of [true, false]) expect(manageRefusal('own', 'giver', m, { turnedOn })).toBe(`forbidden: ${m} names a program that computer runs: it is set there, or from the giver or his phone`)
+      // where it could never manage, the words stay the table's own
+      for (const target of ['given', 'managed', 'box'] as const) expect(manageRefusal('own', target, m, { turnedOn: true }), target).toBe(`forbidden: ${m} is not for one of his own computers there`)
+      for (const target of ['given', 'managed'] as const) expect(manageRefusal('giver', target, m), target).toBe(`forbidden: ${m} is not for one of his own computers there`)
       expect(manageMay(['device', 'own', 'read'], 'giver', m)).toBe(false)
       // his window on the giver, his phone and an own computer on another own one set it as before
       for (const caller of ['giver', 'phone'] as const) for (const target of ['giver', 'own', 'box'] as const) expect(manageRefusal(caller, target, m), `${caller} ${target}`).toBeNull()

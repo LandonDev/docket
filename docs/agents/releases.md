@@ -28,10 +28,11 @@ for an older release shows “No release notes for this version”.
     only `--full` or `--only vitest` runs the whole suite. The whole suite
     is the building thread's job, in its own worktree, before it lands;
     the gate no longer runs it a second time on every landing. The
-    `guards` row runs `GUARD_TESTS`. Since round eight it holds the four
-    walls a new contract method must be named at (remote/fence.test.ts,
-    shared/ownCaps.test.ts, shared/manage.test.ts, work/fence.test.ts):
-    all four were red on the published 1.0.540, which nothing ran. A vitest row (guards, vitest) whose
+    `guards` row runs `GUARD_TESTS`. Since round eight it holds the walls
+    a new contract method must be named at: remote/fence.test.ts,
+    shared/ownCaps.test.ts and work/fence.test.ts, each red on the
+    published 1.0.540, which nothing ran, and shared/manage.test.ts, which
+    holds the rule for a row that names a program. A vitest row (guards, vitest) whose
     every test passed and whose only unhandled errors are vitest's own
     `[vitest-worker]: Timeout calling "<name>"` runs once more, with one line
     saying so, and the second run decides (`rerunVerdict`); any other

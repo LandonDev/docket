@@ -271,9 +271,10 @@ export const GUARD_TESTS = [
   'src/main/server/work/pillarReach.test.ts',
   // The host's fence on what scope.ts and preamble.ts load (only pure helpers that cannot stop the host).
   'src/main/server/work/scope.test.ts',
-  // The walls a new contract method must be named at (round eight: four of these were red on a published release,
-  // since the publish tier skips the unit tests). A path or attachment param with no row of the path fence, an admin
-  // row no table names for his own computers, a manage row that names a program, a tool that moves the Work fence.
+  // The walls a new contract method must be named at (round eight: the fence, ownCaps and Work fence files were red
+  // on a published release, since the publish tier skips the unit tests). A path or attachment param with no row of
+  // the path fence, an admin row no table names for his own computers, a manage row that names a program
+  // (manage.test.ts, green then, holds that rule), a tool that moves the Work fence.
   'src/main/server/remote/fence.test.ts',
   'src/shared/ownCaps.test.ts',
   'src/shared/manage.test.ts',

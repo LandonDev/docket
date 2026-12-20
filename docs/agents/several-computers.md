@@ -636,9 +636,10 @@ may send to another of his computers through the box, each a row of `mayAct`:
 
 A row that names a program (`PROGRAM_ROWS`, today the path to agy) is set only by a caller who may also answer an ask
 on that computer (`mayAct` `answer`): the computer tries the program as the row is set, with no ask, and every
-Antigravity thread runs it after. An `own` computer he turned on at the giver starts threads there and answers none of
-their asks, so it names no program there (from 1.0.506 through 1.0.540 it could; as harness config from his own computers waits for
-his press at the giver). Its window shows the path read-only. manage.test.ts and remote/fence.test.ts hold the rule.
+Antigravity thread runs it after. An `own` computer starts threads on the giver once he turned it on there, and
+answers none of their asks, so it names no program there, turned on or not (from 1.0.506 through 1.0.540 it could).
+Harness config from his own computers already waits for his press at the giver the same way. Its window shows the
+path read-only. manage.test.ts and remote/fence.test.ts hold the rule.
 
 A given computer, an old full key, an `mcp` key, a thread and the box's own socket set nothing; a given computer takes
 nothing. Each method is admin (the bridge rows `local`) for every other caller, as before: the table stands in for
