@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { RunAnswer, RunHold, RunsAnswer } from "@shared/contract-modelTests";
-import { ATTEMPT_LIVE, seatKey, type TestTask } from "@shared/modelTests";
+import { seatKey, type TestTask } from "@shared/modelTests";
 import { Loaded } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { StatusMark } from "../../../components/ui/status";
@@ -98,29 +98,27 @@ export function holdWords(hold: RunHold, answer: Pick<RunAnswer, "run">): string
 const minutes = (m: number) => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m / 60} hr`);
 
 function RunLists({ answer, tasks, where }: { answer: RunAnswer; tasks: readonly TestTask[]; where: (task: TestTask) => string }) {
-  const byTask = new Map<string, RunAnswer["attempts"]>();
-  for (const a of answer.attempts) byTask.set(a.taskId, [...(byTask.get(a.taskId) ?? []), a]);
   return (
     <div className="mt-4 flex flex-col gap-6">
       <div className="flex flex-col">
         <h3 className="m-0 mb-1 text-xs font-medium text-muted-foreground">Tests</h3>
-        {answer.run.taskIds.map((id) => {
-          const task = tasks.find((t) => t.id === id);
-          const list = byTask.get(id) ?? [];
-          const done = list.filter((a) => a.state === "done" || a.state === "failed" || a.state === "stopped").length;
-          const live = list.filter((a) => ATTEMPT_LIVE.has(a.state)).length;
-          const unfinished = list.filter((a) => a.state === "failed").length;
+        {answer.tasks.map((row) => {
+          const task = tasks.find((t) => t.id === row.taskId);
           return (
-            <div key={id} className="grid min-h-12 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t border-border py-2 first:border-t-0">
+            <div key={row.taskId} className="grid min-h-12 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t border-border py-2 first:border-t-0">
               <span className="min-w-0">
-                <span className="block truncate font-medium">{task?.title ?? "A test since removed"}</span>
+                <span className="block truncate font-medium">{task?.title ?? row.title}</span>
                 {task ? <span className="block truncate text-xs text-muted-foreground">{where(task)}</span> : null}
               </span>
               <span className="flex flex-col items-end text-xs tabular-nums">
                 <span className="text-foreground">
-                  {done} of {list.length}
+                  {row.done + row.failed} of {row.total}
                 </span>
-                <span className="text-muted-foreground">{unfinished ? <span className="text-destructive">{unfinished} did not finish</span> : live ? `${live} at work` : " "}</span>
+                {row.failed ? (
+                  <span className="text-destructive">{row.failed} did not finish</span>
+                ) : (
+                  <span className="text-muted-foreground">{row.live ? `${row.live} at work` : " "}</span>
+                )}
               </span>
             </div>
           );
@@ -147,7 +145,10 @@ function RunLists({ answer, tasks, where }: { answer: RunAnswer; tasks: readonly
 /** What a run looks like while it is read: its bones are drawn from this. */
 const SAMPLE: RunAnswer = {
   run: { id: "s", title: "Run", taskIds: ["a", "b"], lineup: [], settings: { atOnce: 3, yields: true, share: 0.5, minutes: null }, state: "running", skipped: [], roomAtStart: {}, createdAt: 0, endedAt: null },
-  attempts: [],
+  tasks: [
+    { taskId: "a", title: "A test", total: 3, done: 1, failed: 0, live: 1, waiting: 1 },
+    { taskId: "b", title: "Another test", total: 3, done: 1, failed: 0, live: 0, waiting: 2 },
+  ],
   progress: {
     total: 6,
     done: 2,

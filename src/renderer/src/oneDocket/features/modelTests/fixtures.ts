@@ -191,20 +191,15 @@ function progress(running: boolean): RunAnswer["progress"] {
 }
 
 function runAnswer(run: TestRun, tasks: TestTask[], running: boolean): RunAnswer {
-  const attempts = tasks.flatMap((t, i) =>
-    SEATS.map((seat, s) => ({
-      id: `${t.id}-${s}`,
-      runId: run.id,
-      taskId: t.id,
-      seat,
-      state: !running || i < 4 ? ("done" as const) : i === 4 && s === 1 ? ("failed" as const) : i === 4 || (i === 5 && s < 2) ? ("running" as const) : ("waiting" as const),
-      sessionId: null,
-      scratch: null,
-      startedAt: null,
-      endedAt: null,
-      error: null,
-      result: null,
-    })),
-  );
-  return { run, attempts, progress: progress(running), hold: running ? null : null };
+  return {
+    run,
+    tasks: tasks.map((t, i) => {
+      const done = !running || i < 4 ? 4 : 0;
+      const failed = running && i === 4 ? 1 : 0;
+      const live = running ? (i === 4 ? 3 : i === 5 ? 2 : 0) : 0;
+      return { taskId: t.id, title: t.title, total: 4, done, failed, live, waiting: 4 - done - failed - live };
+    }),
+    progress: progress(running),
+    hold: null,
+  };
 }
