@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { ProjectMeta } from '@shared/domain'
 import type { ProjectApply, ProjectChange, ProjectCreate, ProjectCreated, ProjectList, ProjectProposal, ProjectReview, WorkspaceProject } from '@shared/work/workspaceProjects'
-import { atomic, digest, emptyMember, inventory, listOf, saveProject, type Job } from './catalog'
+import { atomic, digest, emptyMember, inventory, listOf, publicList, saveProject, type Job } from './catalog'
 import { editProjects, projectRules, propose, withEarlier } from './proposal'
 import type { LifeosProject } from './mirrors'
 
@@ -66,7 +66,7 @@ export class WorkspaceProjects {
   }
 
   async propose(input: ProjectReview): Promise<ProjectProposal> {
-    return this.review(await this.ports.check(input.workspaceId), input)
+    return publicList(await this.review(await this.ports.check(input.workspaceId), input))
   }
 
   private queue(job: Job, p: WorkspaceProject, fingerprint: string, repo?: ProjectCreate['repo']): void {
@@ -110,7 +110,7 @@ export class WorkspaceProjects {
         if (revision !== proposal.revision) throw stale()
         for (const item of proposal.toCreate) newWrites.add(item.projectId)
         atomic(this.db, () => {
-          this.save(job, this.read(job).projects, withEarlier(proposal))
+          this.save(job, inventory(this.db, job).projects, withEarlier(proposal))
           this.db.prepare('INSERT INTO workspace_project_reviews VALUES (?,?)').run(job.sector, revision)
         })
       }
@@ -175,7 +175,7 @@ export class WorkspaceProjects {
       WHERE w.workspace_id=? AND p.sector=? AND w.id=? AND (w.repo IS NOT NULL OR p.lifeos_project_id IS NULL)`).all(job.workspaceId, job.sector, only) as Write[]
     for (const w of writes) {
       await this.confirm(job)
-      const p = this.read(job).projects.find(row => row.id === w.id)
+      const p = inventory(this.db, job).projects.find(row => row.id === w.id)
       if (!p) continue
       const account = this.ports.account()
       if (w.owner && account && account !== w.owner) continue

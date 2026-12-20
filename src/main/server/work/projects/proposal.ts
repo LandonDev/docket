@@ -1,6 +1,6 @@
 import type { ProjectEdit, ProjectMember, ProjectProposal, ProjectReview, WorkspaceProject } from '@shared/work/workspaceProjects'
 import type { LifeosProject } from './mirrors'
-import { count, digest, emptyMember, listOf, revision, type Inventory } from './catalog'
+import { count, digest, emptyMember, listOf, revision, type Inventory, type StoredMember } from './catalog'
 
 export function projectRules(text: string, workspace: string[]): string {
   const lines = new Set(workspace.flatMap(block => block.split(/\r?\n/).map(line => line.trim())))
@@ -48,14 +48,36 @@ export function editProjects(data: Inventory, projects: WorkspaceProject[], edit
       case 'merge': {
         const into = get(edit.into)
         if (p === into) throw new Error('Choose another project to merge into.')
-        into.members.push(...p.members)
+        const { members, pending: _pending, threads: _threads, updatedAt: _updated, ...origin } = p
+        for (const m of members as StoredMember[]) {
+          m.origins = [...m.origins ?? [], origin]
+          into.members.push(m)
+        }
         into.lifeosProjectId ??= p.lifeosProjectId
         into.threads = count(into)
         projects.splice(projects.indexOf(p), 1)
         break
       }
       case 'moveOut': {
-        // On undo the code row and a LifeOS member can leave together.
+        // Each merge adds a level, so undoing a nested merge restores the
+        // previous group with its own undo still intact.
+        const members: StoredMember[] = p.members
+        const selected = members.find(m => byKey(m, edit.member))
+        const source = selected?.origins?.at(-1)
+        if (source) {
+          const moving = members.filter(m => m.origins?.at(-1)?.id === source.id)
+          for (const m of moving) m.origins!.pop()
+          p.members = members.filter(m => !moving.includes(m))
+          if (!p.members.some(m => m.kind === 'lifeos' && m.ref === p.lifeosProjectId)) p.lifeosProjectId = lifeId(p.members)
+          p.threads = count(p)
+          const restored = { ...source, members: moving, pending: [], updatedAt: 0, threads: 0 }
+          if (edit.name && !source.lifeosProjectId) restored.name = edit.name
+          restored.threads = count(restored)
+          projects.push(restored)
+          break
+        }
+        if (!selected || members.some(m => m.origins?.length)) throw new Error('Choose a member from the merged project.')
+        // Older lists without an origin can still split an explicit group.
         const wanted = [edit.member, ...edit.with ?? []]
         const moving = p.members.filter(m => wanted.some(k => k.kind === m.kind && k.ref === m.ref))
         if (moving.length !== wanted.length || moving.length === p.members.length)
@@ -64,7 +86,7 @@ export function editProjects(data: Inventory, projects: WorkspaceProject[], edit
         p.lifeosProjectId = lifeId(p.members)
         p.threads = count(p)
         const m = moving.find(row => row.kind === 'code') ?? moving[0]!
-        const separate = draft(data.sector, edit.name, m)
+        const separate = draft(data.sector, edit.name ?? m.name, m)
         separate.members = moving
         separate.threads = count(separate)
         separate.lifeosProjectId = lifeId(moving)
@@ -83,7 +105,7 @@ export function editProjects(data: Inventory, projects: WorkspaceProject[], edit
 }
 
 export function propose(data: Inventory, life: LifeosProject[] | null, review: ProjectReview, now: number): ProjectProposal {
-  const cutoff = now - (review.days ?? 120) * 86_400_000
+  const cutoff = now - (review.days ?? 60) * 86_400_000
   const earlier: ProjectProposal['earlier'] = []
   // Earlier rows retain their own group for history and search. Reconsider them
   // on every review in case one was reopened or used since the last press.
