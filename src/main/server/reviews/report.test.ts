@@ -48,10 +48,11 @@ describe('the reviewer\'s brief', () => {
     expect(text).toContain(`[cut at ${BRIEF_TASK_CAP} characters]`)
   })
 
-  it('cuts a long diff and says how to read the rest in the checkout', () => {
+  it('cuts a long diff and says where the whole of it waits in the checkout', () => {
     const diff = `+${'y'.repeat(BRIEF_DIFF_CAP + 10)}`
     const text = reviewBrief(brief({ diff }))
-    expect(text).toContain('cut: run `git diff aaaaaaaaaaaa..bbbbbbbbbbbb` in your checkout')
+    expect(text).toContain('cut here: the whole of it is in `.docket-review/diff.patch`')
+    expect(text).toContain('You have no shell')
     expect(givenOf({ diff })).toEqual({ diffBytes: BRIEF_DIFF_CAP + 11, cut: true })
   })
 
@@ -172,5 +173,31 @@ describe('the result a thread reads', () => {
     expect(roundResult(review('ended', [seat({ state: 'skipped', why: 'not-installed' })], [], 'none-ran'), 0)).toContain('NOT REVIEWED: no reviewer ran in round 1.')
     const at = new Date(2026, 11, 19, 15, 10).getTime()
     expect(roundResult({ ...review('waiting', [seat({ state: 'skipped', why: 'limited', until: at })]), until: at }, at - 60_000)).toContain('WAITING: no reviewer can run now; the review starts by itself at 3:10 PM.')
+  })
+})
+
+describe("a seat's material in its checkout", () => {
+  it('holds the whole diff, the commits and the stat, and never writes through a link the change put there', async () => {
+    const { mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync, existsSync, lstatSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { writeMaterial, MATERIAL_DIR } = await import('./material')
+    const root = mkdtempSync(join(tmpdir(), 'rv-mat-'))
+    const tree = join(root, 'tree')
+    const elsewhere = join(root, 'elsewhere')
+    mkdirSync(tree)
+    mkdirSync(elsewhere)
+    // The builder committed `.docket-review` as a link out of the checkout.
+    symlinkSync(elsewhere, join(tree, MATERIAL_DIR))
+    writeMaterial(tree, { diff: '+x', commits: 'c', stat: 's' })
+    expect(lstatSync(join(tree, MATERIAL_DIR)).isDirectory()).toBe(true)
+    expect(readFileSync(join(tree, MATERIAL_DIR, 'diff.patch'), 'utf8')).toBe('+x')
+    expect(existsSync(join(elsewhere, 'diff.patch'))).toBe(false)
+    writeFileSync(join(tree, 'x'), '')
+  })
+
+  it('reads two commits by their ids, never a string a model shaped', async () => {
+    const { materialOf } = await import('./material')
+    await expect(materialOf('/repo', '--output=/tmp/x', 'abc1234')).rejects.toThrow(/two commits/)
   })
 })

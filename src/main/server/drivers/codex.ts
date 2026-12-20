@@ -25,7 +25,7 @@ import { codexOwnAccount, serviceTierFor } from './codexTiers'
 import { THREAD_MARK } from '../processGuard'
 import { noteWarmAdopted } from '../userTextBy'
 import { spawnLowered } from '../childPriority'
-import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { fencedSession } from '@shared/work/ids'
 import { harnessRoot } from '../skills/claudeRoots'
@@ -171,6 +171,20 @@ export function codexWorkHome(): string | null {
   const root = harnessRoot()
   return workHomeOverride ?? (root ? join(root, 'codex-work-home') : null)
 }
+/** A review seat's own Codex home, under the harness root, its folders 0700: no other thread's Codex reads its logs. */
+export function reviewSeatCodexHome(seatId: string, root: string | null = harnessRoot()): string {
+  if (!root) throw new Error("this host has no data folder for a reviewer's Codex home")
+  if (!/^[A-Za-z0-9_-]+$/.test(seatId)) throw new Error('a seat id names its folder')
+  const seats = join(root, 'review-seats')
+  mkdirSync(seats, { recursive: true, mode: 0o700 })
+  chmodSync(seats, 0o700)
+  const home = join(seats, seatId, 'codex')
+  mkdirSync(home, { recursive: true, mode: 0o700 })
+  chmodSync(join(seats, seatId), 0o700)
+  chmodSync(home, 0o700)
+  return home
+}
+
 /** The person's own Codex home, whose sign-in a Work home links. */
 const personCodexHome = (): string => process.env.CODEX_HOME || join(homedir(), '.codex')
 
@@ -829,7 +843,8 @@ export const codexDriver: HarnessDriver = {
     const seat = isReviewSeat(session.id)
     const workRefusal = work || seat ? codexWorkRefusal() : null
     if (workRefusal) throw new Error(workRefusal)
-    const workHome = work || seat ? codexWorkHome()! : null
+    // A seat's home is its own (0700): Codex keeps a thread's params, its app header among them, in the home's session logs.
+    const workHome = seat ? reviewSeatCodexHome(session.id) : work ? codexWorkHome()! : null
     const env: NodeJS.ProcessEnv = { ...(await harnessEnv()), [THREAD_MARK]: session.id, ...metaCodexEnv(session), ...(workHome ? { CODEX_HOME: workHome } : {}) }
     // Another variable would move the thread's databases out of the Work home, back beside the person's.
     if (workHome) delete env.CODEX_SQLITE_HOME
