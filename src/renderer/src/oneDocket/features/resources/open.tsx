@@ -14,6 +14,7 @@ import { openHtmlRenderOverlay } from "../../../surfaces/htmlRenderOverlayStore"
 import { openInFiles } from "../../../work/files/openFrom";
 import type { FramePorts } from "../../ports";
 import { bodyOf, type Made } from "./model";
+import { showSet } from "./pictures/PictureSet";
 
 /**
  * A row opens in the viewer its kind has today (docs/agents/resources.md "Opening"): a page in the page viewer, looks
@@ -26,6 +27,7 @@ export function openMade(row: Made, ports: Pick<FramePorts, "openThread" | "iden
     case "saved":
       void change<ResourceView>(row.environmentId, { act: "open", id: row.id }).then((value) => {
         if ("workspaceId" in value) openMade({ ...row, open: { at: "work", ...value } }, ports);
+        else if ("set" in value) showSet(row.environmentId, value.set, row.title);
         else showMarkdown({ environmentId: row.environmentId, path: row.id, title: row.title, value });
       }, failed);
       return;

@@ -26,6 +26,8 @@ import type { FramePorts } from "../../ports";
 import { bodyOf, byDay, clockGroup, keepView, oneHouse, KIND_ORDER, KIND_WORD, kindFact, viewOf, type Ask, type Made, type MadeView } from "./model";
 import { MarkdownReader, openMade } from "./open";
 import { useMade, type Unanswered } from "./useMade";
+import { NewPictureSet } from "./pictures/NewPictureSet";
+import { PicturesReader } from "./pictures/PictureSet";
 
 /**
  * The Resources screen (docs/agents/resources.md; look A by day, look C's previews as its second view): what a scope's
@@ -410,6 +412,7 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf }: Resour
             </ToggleGroupItem>
           </Tip>
         </ToggleGroup>
+        <NewPictureSet asks={asks} refresh={made.retry} />
         <Backfill asks={asks} refresh={made.retry} />
         {trail}
       </div>
@@ -444,6 +447,7 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf }: Resour
         </div>
       </div>
       <MarkdownReader />
+      <PicturesReader />
     </div>
   );
 }
