@@ -55,8 +55,8 @@ describe('the book a host takes and answers', () => {
   })
 
   it("answers today's ways until he saves a book, and where it lives", () => {
-    expect(bookState(null, null)).toEqual({ book: SEED_BOOK, overridden: false })
-    expect(bookState(SEED_BOOK, { name: 'box', online: false })).toEqual({ book: SEED_BOOK, overridden: true, home: { name: 'box', online: false } })
+    expect(bookState(null, null)).toEqual({ book: SEED_BOOK, overridden: false, mayChange: true })
+    expect(bookState(SEED_BOOK, { name: 'box', online: false }, false)).toEqual({ book: SEED_BOOK, overridden: true, mayChange: false, home: { name: 'box', online: false } })
   })
 })
 

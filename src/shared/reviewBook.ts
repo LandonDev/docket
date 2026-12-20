@@ -50,6 +50,9 @@ export const SEED_BOOK: ReviewBook = {
 export interface ReviewBookState {
   book: ReviewBook
   overridden: boolean
+  /** Whether this caller's press saves it (reviews/recipes.ts `recipePressRefusal`), so a window that may not opens it
+   *  read-only and says so before an edit. Absent from an older host: the save says. */
+  mayChange?: boolean
   home?: { name: string; online: boolean }
 }
 

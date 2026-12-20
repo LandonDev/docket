@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { TABLED_KINDS, addRecipe, ownTables, recipeFor, tableOf, withDefault, type BookPlace, type ReviewBook } from "@server/shared/reviewBook";
-import { DialogFooter, ErrorLine, errorText } from "../../../chrome/ConfirmDialog";
+import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
 import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
 import { ChoiceCombobox } from "../../../components/choice-combobox";
 import { ChoiceSelect } from "../../../components/choice-select";
@@ -14,7 +14,7 @@ import { ValueWords } from "../parts/ValueWords";
 import { useDraft } from "../parts/useDraft";
 import { useHeldLook } from "../parts/useHeldLook";
 import { useSaved, type Saved } from "../parts/useSaved";
-import { useReviewBook } from "../../../lib/reviewBook";
+import { NOT_YOUR_WINDOW, bookWords, useReviewBook } from "../../../lib/reviewBook";
 import { useLinkMay } from "../../../lib/linkMay";
 import { homeNote } from "../../../lib/settingsHome";
 import { RecipeDialog, seatsLine } from "./RecipeDialog";
@@ -40,7 +40,9 @@ export function ReviewKinds({ environmentId, blocked: pageBlocked, readOnly: pag
   // The book's own home and its own verb: the box out of reach holds it; a key that may not write it reads words.
   const blocked = pageBlocked || homeNote(state?.home).blocked;
   const mayWrite = useLinkMay(environmentId, "reviewRecipes.set", { book: null });
-  const readOnly = pageReadOnly || !mayWrite;
+  // A window whose press the host does not take (the box's own, a key that may not approve) opens it to read, and says so.
+  const notHis = state?.mayChange === false;
+  const readOnly = pageReadOnly || !mayWrite || notHis;
   const draft = useDraft(state?.book);
   const saved: Record<Tabled, Saved> = { screens: useSaved(), plumbing: useSaved(), security: useSaved(), plan: useSaved(), docs: useSaved() };
   const [open, setOpen] = useState<{ book: ReviewBook; id: string; fresh: boolean } | null>(null);
@@ -68,6 +70,7 @@ export function ReviewKinds({ environmentId, blocked: pageBlocked, readOnly: pag
     <>
       <SettingSection
         of="reviews.kinds"
+        description={notHis ? NOT_YOUR_WINDOW : undefined}
         action={
           readOnly ? undefined : (
             <Button type="button" variant="ghost" size="sm" disabled={blocked} onClick={() => {
@@ -203,7 +206,7 @@ function PlacesBody({ book, places, readOnly, onSave, onClose, pending, setPendi
       if (close) close(onClose);
       else onClose();
     } catch (err) {
-      setError(errorText(err));
+      setError(bookWords(err));
       setPending(false);
     }
   };

@@ -5,6 +5,7 @@ import { SEED_BOOK, withDefault, type ReviewBook } from "@server/shared/reviewBo
 
 const link = vi.hoisted(() => ({
   book: null as unknown,
+  mayChange: true,
   set: vi.fn(async (_params: unknown): Promise<unknown> => null),
 }));
 const keyRights = vi.hoisted(() => ({ write: true }));
@@ -28,7 +29,7 @@ vi.mock("../../../lib/connection", () => ({
     linkOf: () => ({
       connected: true,
       onOpen: () => () => {},
-      request: (method: string, params: unknown) => (method === "reviewRecipes.get" ? Promise.resolve({ book: link.book, overridden: true }) : link.set(params)),
+      request: (method: string, params: unknown) => (method === "reviewRecipes.get" ? Promise.resolve({ book: link.book, overridden: true, mayChange: link.mayChange }) : link.set(params)),
     }),
   },
 }));
@@ -73,6 +74,7 @@ async function openKind(name: string) {
 
 beforeEach(() => {
   link.book = SEED_BOOK;
+  link.mayChange = true;
   link.set.mockReset();
   link.set.mockImplementation(async () => null);
   keyRights.write = true;
@@ -140,7 +142,7 @@ describe("Settings → Reviews: his kinds of review", () => {
 
   it("keeps a refusal in the dialog", async () => {
     link.set.mockImplementation(async () => {
-      throw new Error("forbidden: only the owner changes a kind of review, from a window of his; a thread, a tool or a master reads them and names one");
+      throw new Error("refused: Kinds of review change only from your own window.");
     });
     await draw();
     const dialog = await openKind("Screens");
@@ -150,7 +152,7 @@ describe("Settings → Reviews: his kinds of review", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await act(async () => {});
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(within(screen.getByRole("dialog")).getByText(/only the owner changes a kind of review/)).toBeTruthy();
+    expect(within(screen.getByRole("dialog")).getByText("Kinds of review change only from your own window.")).toBeTruthy();
   });
 
   it("makes a new kind from the first, saved under his name", async () => {
@@ -191,5 +193,28 @@ describe("Settings → Reviews: his kinds of review", () => {
     const dialog = await openKind("Council");
     expect(within(dialog).queryByRole("button", { name: "Save" })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: /^Remove/ })).toBeNull();
+  });
+});
+
+describe("Settings → Reviews: a window that may not change the kinds", () => {
+  it("opens them to read with one plain line, before any edit", async () => {
+    link.mayChange = false;
+    await draw();
+    expect(screen.getByText("Kinds of review change only from your own window.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "New kind…" })).toBeNull();
+    const dialog = await openKind("Council");
+    expect(within(dialog).queryByRole("button", { name: "Save" })).toBeNull();
+  });
+
+  it("says a refused save in his words, with no code in front", async () => {
+    link.set.mockImplementation(async () => {
+      throw new Error("refused: Kinds of review are kept on The box, which is offline.");
+    });
+    await draw();
+    const dialog = await openKind("Screens");
+    fireEvent.click(within(dialog).getByRole("button", { name: "All pass" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await act(async () => {});
+    expect(within(screen.getByRole("dialog")).getByText("Kinds of review are kept on The box, which is offline.")).toBeTruthy();
   });
 });
