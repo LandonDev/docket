@@ -19,6 +19,9 @@ export const briefSha = (text: string): string => createHash('sha256').update(te
 /** The first words of the error a write hears when the plan moved after the rev it read. */
 export const STALE_REV = 'moved:'
 
+/** The log's words when the rules moved under a plan (`sync`). */
+export const RULES_MOVED = 'The model recipe or the review bar changed under the plan: its threads read differently now'
+
 export class StaleRev extends Error {
   constructor(readonly now: number) {
     super(`${STALE_REV} the plan is at rev ${now}`)
@@ -112,6 +115,26 @@ export class RunPlanStore {
    * throws, or `StaleRev`, and then nothing is written. A mutation that returns the same object writes nothing.
    */
   write(masterId: string, w: PlanWrite, mutate: (plan: RunPlan) => RunPlan): RunPlan {
+    // First, always: a recipe or a review bar that moved under the plan is a change of what he would approve. It
+    // moves the rev and is logged before this write, whoever makes it. So a quiet write can never take the new
+    // digest for its own and leave the rev where he read it; and a press that named that rev is refused below.
+    this.sync(masterId)
+    return this.put(masterId, w, mutate)
+  }
+
+  /**
+   * The plan's digest no longer matches what it would start as things stand: the rules moved under it with no
+   * write (the master's `batch_rules`, his rules dialog). The rev moves and the log says so. Answers whether it moved.
+   */
+  sync(masterId: string): boolean {
+    if (!this.digest) return false
+    const plan = this.get(masterId)
+    if (!plan || plan.digest === undefined || plan.digest === this.digest(plan)) return false
+    this.put(masterId, { by: 'host', via: 'rules', op: RULES_MOVED }, (p) => ({ ...p }))
+    return true
+  }
+
+  private put(masterId: string, w: PlanWrite, mutate: (plan: RunPlan) => RunPlan): RunPlan {
     const at = this.now()
     for (const b of w.briefs ?? []) if (b.text.length > PLAN_BRIEF_MAX) throw new Error(`a brief is at most ${PLAN_BRIEF_MAX} characters.`)
     this.db.exec('BEGIN IMMEDIATE')
@@ -129,7 +152,7 @@ export class RunPlanStore {
       const rev = w.quiet ? before.rev : before.rev + 1
       const seq = (before.seq ?? 0) + 1
       next = { ...made, masterId, rev, seq, ...(w.by === 'him' && w.edit ? { hisRev: rev } : {}), ...(w.by === 'master' ? { masterSaw: rev } : {}) }
-      // What it would start as things stand now, so a recipe that moves later with no write is seen (runner.ts `sync`).
+      // What it would start as things stand now, so a recipe that moves later with no write is seen (`sync`).
       if (this.digest) next.digest = this.digest(next)
       this.db.prepare(`INSERT OR REPLACE INTO run_plans (master_id, rev, json, updated_at) VALUES (?, ?, ?, ?)`).run(masterId, rev, JSON.stringify(next), at)
       const put = this.db.prepare(`INSERT OR REPLACE INTO run_plan_briefs (master_id, item_id, text, sha, by, at) VALUES (?, ?, ?, ?, ?, ?)`)

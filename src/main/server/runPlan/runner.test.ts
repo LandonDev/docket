@@ -289,6 +289,28 @@ describe('RunPlanRunner', () => {
     expect(rev(w)).toBe(read + 2)
   })
 
+  it('a recipe changed, then a quiet write of the host, then Start on the rev he read: refused, and nothing starts', async () => {
+    const w = world()
+    propose(w, [['r1', 'rest']], [['A', 'r1'], ['B', 'r1']])
+    w.runner.start('m', rev(w), { items: ['A'] }, 'window')
+    await w.runner.tick('m')
+    expect(w.calls.map(([t]) => t)).toEqual(['A'])
+    const read = rev(w)
+    w.recipe = { model: 'astra' }
+    // The host's own bookkeeping, as a start or a round's release writes it: it must not take the new digest for its own.
+    w.store.write('m', { by: 'host', via: 'runner', quiet: true, op: 'Some bookkeeping' }, (p) => ({ ...p }))
+    expect(rev(w)).toBe(read + 1)
+    expect(() => w.runner.start('m', read, { items: ['B'] }, 'window')).toThrow(/^moved:/)
+    await w.runner.tick('m')
+    expect(w.calls.map(([t]) => t)).toEqual(['A'])
+    expect(thread(w, 'B').approved).toBeUndefined()
+    expect(w.store.changes('m').some((c) => c.by === 'host' && c.via === 'rules')).toBe(true)
+    // On the rev he reads now, it starts, on the model he now sees.
+    w.runner.start('m', rev(w), { items: ['B'] }, 'window')
+    await w.runner.tick('m')
+    expect(thread(w, 'B').runs[0].pick).toEqual({ model: 'astra' })
+  })
+
   it('keeps the rev he read while the host starts threads and lets rounds go', async () => {
     const w = world()
     propose(w, [['r1', 'rest'], ['r2', 'rest']], [['A', 'r1'], ['B', 'r2']])

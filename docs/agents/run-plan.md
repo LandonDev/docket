@@ -39,9 +39,10 @@ the master's proposal, his edit, his press. The host's own bookkeeping (a start,
 rule, a go kept or taken back) is a `quiet` write: it moves `seq` and the log, never the rev, so his Start on an
 addition is not refused because a thread started meanwhile. Each write also keeps `digest`, the hash of what the
 plan would start as things stand (`planDigest`: each thread not begun with its content hash, the rounds, the plan's
-bounds). A recipe or a review bar changed under the plan makes no write, so the host checks the digest before every
-read, every press and every look (`runner.ts sync`): when it no longer matches, the rev moves, the log says so
-(`host`, `rules`) and the card is pushed. A press that names the rev he read is then refused `moved:`. He never
+bounds). A recipe or a review bar changed under the plan makes no write, so the store checks the digest first in
+every write of any kind (`store.ts sync`), and the host before every read and every look: when it no longer matches,
+the rev moves, the log says so (`host`, `rules`) and the card is pushed. A quiet write can therefore never take
+the new digest for its own and leave the rev where he read it. A press that names the rev he read is then refused `moved:`. He never
 approves a model or a review he did not see.
 
 ## The master's side: `plan_threads`
@@ -97,6 +98,10 @@ thread not begun and lets the first round begin. A later round begins by its rul
   them) is refused them at the door, before the request is read (`localRefusal`).
 - A local socket passes only once it proved it: his window said this start's window secret; on an isolated copy a
   proof's script said the copy's owner key; on a host with no window root opened the operator's door.
+- **While the operator's door is open on the box, any local socket that names no thread presses as him**, a
+  thread's shell that leaves `?thread=` off among them: the door is for the minutes a pairing or a repair takes,
+  and root closes it. Every press is logged with who made it: the plan's change log (`via`: `window`, `key:<id>`,
+  `owner-key`, `operator`, `go:<via>`) and one line in the app's log (`[run-plan] runPlan.start by operator on …`).
 - A socket that names a thread (`tc-local` from a thread's shell) never passes, whatever else it says.
 - A paired key passes only if it is a client's, holds `approve` and is not waiting for Allow: his phone, his window
   on another computer. A bare local socket mints no key above read and operate (`BARE_MINT`), so no shell makes
@@ -122,6 +127,9 @@ message's words and never from a thread: `runPlan.sendGo` is a send and a go in 
 - **Written only once his message is stored.** The handler first checks the rev he named (`goCheck`: a plan that
   moved is refused `moved:` and nothing is sent), then sends. The go is written when the registry notes his row on
   the master's record (`SessionRegistry.onHisText`). A send that fails before its row leaves no go and no approval.
+- **Bound to that one message, for a minute.** The send carries a mark of its own (`SendArgs.goMark`), and only the
+  row with that mark is the go: never a later message with the same words. A message that waits in a queue longer
+  than a minute, or never arrives, carries no go and lands as a plain message.
 - **A plan waits for his Start:** the go is Start all on the rev he saw.
 - **Nothing waits:** the go is kept on the plan (`RunPlan.go`). The master's next proposal is approved by it and the
   go is spent. The log says `go:<via>`.

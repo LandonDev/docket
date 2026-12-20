@@ -373,7 +373,12 @@ interface QueuedSendOpts {
   /** A forward (forward.ts): its text is data. It never runs as a command (/compact, a codex /goal) and no /name in
    *  it is expanded; the user row carries the mark. */
   forward?: boolean
+  /** This one message's own mark from `runPlan.sendGo` (SendArgs.goMark): told to `onHisText` as its row lands. */
+  goMark?: string
 }
+
+/** A message of his as its row lands (`SessionRegistry.onHisText`). */
+export type HisText = { text: string; midTurn: boolean; mark?: string }
 
 /** A message into a thread's open turn, as a wait_for_agent there hears it: its words, whether it was sent as a question,
  *  and whose it is when a thread wrote it (its master, the thread that started it); absent, the person's. */
@@ -406,6 +411,8 @@ export type SendArgs = RunSettings & {
   order?: boolean
   /** That order's own id: the user row carries it */
   orderId?: string
+  /** `runPlan.sendGo`'s mark for this one message: `onHisText` hears it with the row, so the go is his for that row and no other (runPlan/) */
+  goMark?: string
   /** startWith's hook: the first message's user row is on disk */
   onStored?: () => void
   /** startWith's hook too: run just before the first message's row is stored, with nothing awaited between; a throw
@@ -4977,12 +4984,13 @@ export class SessionRegistry {
   /** Work threads a Work thread on another host started, since this boot: their first message reads as a child's. */
   private farWorkStarted = new Set<string>()
 
-  private hisTextListeners = new Set<(sessionId: string, row: { text: string; midTurn: boolean }) => void>()
+  private hisTextListeners = new Set<(sessionId: string, row: HisText) => void>()
   /**
    * A message the host stamped as his own (`writtenByOwner`: his window, or a paired key of his that may approve)
-   * was put on a thread's record. `midTurn`: a turn of the thread was already at work when it landed.
+   * was put on a thread's record. `midTurn`: a turn of the thread was already at work when it landed. `mark`: the
+   * send's own mark, when it carried one (`SendArgs.goMark`).
    */
-  onHisText(listener: (sessionId: string, row: { text: string; midTurn: boolean }) => void): () => void {
+  onHisText(listener: (sessionId: string, row: HisText) => void): () => void {
     this.hisTextListeners.add(listener)
     return () => this.hisTextListeners.delete(listener)
   }
@@ -6413,7 +6421,7 @@ export class SessionRegistry {
     meta: SessionMeta,
     text: string,
     stamp: PreambleStamp | null | undefined,
-    opts: { attachments?: Attachment[]; newPass?: boolean; steerId?: string; ask?: boolean; order?: boolean; orderId?: string; by?: UserTextBy; forward?: boolean; submittedAt?: number } | undefined,
+    opts: { attachments?: Attachment[]; newPass?: boolean; steerId?: string; ask?: boolean; order?: boolean; orderId?: string; by?: UserTextBy; forward?: boolean; submittedAt?: number; goMark?: string } | undefined,
     onStored?: () => void,
     /** A write that goes in the first row's own transaction (`SendArgs.owed`'s record). */
     within?: () => void
@@ -6446,7 +6454,7 @@ export class SessionRegistry {
     if (opts?.steerId && !opts.ask && !opts.order && turnByOf(opts.by) === 'person') this.hisSteers.add(opts.steerId)
     // His own words are on this thread's record, by whatever road they came (a send, a queued message going, a
     // forward, a board order): told to whoever keeps a thing his next message ends (a run plan's go, runPlan/).
-    if (opts?.by && writtenByOwner(opts.by)) for (const heard of this.hisTextListeners) heard(sessionId, { text, midTurn })
+    if (opts?.by && writtenByOwner(opts.by)) for (const heard of this.hisTextListeners) heard(sessionId, { text, midTurn, ...(opts.goMark ? { mark: opts.goMark } : {}) })
     if (stamp === undefined) return
     const committed = this.store.flushEvents(within)
     // A first row whose transaction rolled back (its companion write failed) is no stored brief: nothing after it goes,
