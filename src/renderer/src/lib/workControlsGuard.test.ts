@@ -69,7 +69,7 @@ const SHARED = {
     "remove-queue", "archive", "delete",
   ],
   header: ["new-thread", "agents-cue", "computer-cue", "thread-menu", "pause-all", "recent", "archived", "panel"],
-  panel: ["agents", "activity", "computer", "review", "notes"],
+  panel: ["agents", "activity", "running", "computer", "review", "notes"],
   nativeMenu: [
     "check_for_updates", "open_settings", "quit", "new_tab", "new_window", "open_project", "save_all", "close_tab", "find", "find_in_project",
     "go_to_file", "toggle_sidebar", "toggle_panel", "toggle_message_list", "split_right", "split_down", "focus_left", "focus_right",
@@ -207,7 +207,8 @@ function panelIds(kind: Kind): string[] {
     root: true, notes: true, project: true, checkout: true, agents: 1, activity: 1, computer: true, computerLive: true, results: 1, debug: true,
     work: workOf(kind), review: true,
   };
-  return sectionsFor(facts).sections;
+  // Running holds Activity's seat where a layout draws it (lib/runningPort.ts): the panel offers one or the other.
+  return [...new Set([...sectionsFor(facts).sections, ...sectionsFor({ ...facts, running: true }).sections])];
 }
 
 function nativeMenuIds(kind: Kind): string[] {

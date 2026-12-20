@@ -5,6 +5,7 @@ import { ChoiceToggle } from "../../components/choice-toggle";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/cn";
 import { openHostThread } from "../../lib/hostThreadOpen";
+import { runningPort } from "../../lib/runningPort";
 import { shell } from "../../stores/shell";
 import { SettingSection } from "../settings/parts/SettingRow";
 import { Meters, SAMPLE_LOAD, useHostLoads, type LoadHost } from "./hostLoads";
@@ -128,7 +129,7 @@ const readShow = (): LoadShow => {
 
 /** The section's body for one reading: the meters, then the choice of list, then the list. `show` is the list it
  *  starts on (a preview's); else the one he last chose. */
-export function LoadBody({ host, show: first, onOpenThread }: { host: LoadHost; show?: LoadShow; onOpenThread: (threadId: string) => void }) {
+export function LoadBody({ host, show: first, onOpenThread, sample = false }: { host: LoadHost; show?: LoadShow; onOpenThread: (threadId: string) => void; /** The bones' sample: it asks no computer. */ sample?: boolean }) {
   const [show, setShow] = useState<LoadShow>(() => first ?? readShow());
   const load = host.load;
   // A page never draws the section for a computer out of reach (LoadSection); a preview of the body alone may.
@@ -139,6 +140,29 @@ export function LoadBody({ host, show: first, onOpenThread }: { host: LoadHost; 
   // Nothing of what runs here could be read, Docket's part with it: the list's one line says so, and the meters say
   // nothing more (a computer that reads its processes but not Docket's cores, Windows, keeps the CPU line).
   const blind = !load.breakdown && load.docket.cpu === null && load.docket.memory === null;
+  const Running = sample ? null : runningPort.parts?.Computer;
+  // What runs here by name, as the page has always said it: its costs, its threads or its batches.
+  const breakdown = load.breakdown ? (
+    <>
+      <ChoiceToggle
+        label="Show"
+        value={show}
+        options={SHOWS}
+        onChange={(next) => {
+          setShow(next);
+          window.localStorage.setItem(SHOW_KEY, next);
+        }}
+        className="mt-6 self-start"
+      />
+      <div className="mt-3">
+        <Lines key={show} load={load} show={show} onOpenThread={onOpenThread} />
+      </div>
+    </>
+  ) : (
+    <p data-load-blind className="mt-5 mb-0 text-xs leading-4 text-muted-foreground">
+      Could not read what is running here
+    </p>
+  );
   return (
     <div data-load-host={host.id} className="@container/load flex flex-col">
       {/* The figures a meter already shows are not said again: "Memory limit nearly reached" stands over "84 of 90 GB". */}
@@ -148,27 +172,7 @@ export function LoadBody({ host, show: first, onOpenThread }: { host: LoadHost; 
         </p>
       ))}
       <Meters load={load} tight={tight} blind={blind} className={tight.length ? "mt-4" : undefined} />
-      {load.breakdown ? (
-        <>
-          <ChoiceToggle
-            label="Show"
-            value={show}
-            options={SHOWS}
-            onChange={(next) => {
-              setShow(next);
-              window.localStorage.setItem(SHOW_KEY, next);
-            }}
-            className="mt-6 self-start"
-          />
-          <div className="mt-3">
-            <Lines key={show} load={load} show={show} onOpenThread={onOpenThread} />
-          </div>
-        </>
-      ) : (
-        <p data-load-blind className="mt-5 mb-0 text-xs leading-4 text-muted-foreground">
-          Could not read what is running here
-        </p>
-      )}
+      {Running ? <Running environmentId={host.id} onOpenThread={onOpenThread} fallback={breakdown} /> : breakdown}
     </div>
   );
 }
@@ -191,7 +195,7 @@ export function LoadSection({ environmentId, of, onOpenThread = openFromPage }: 
   if (!host || host.state === "out") return null;
   return (
     <SettingSection of={of}>
-      <Region loading={host.state === "waiting"} label="Loading Load" bones={() => <LoadBody host={{ ...host, state: "ok", load: SAMPLE_LOAD }} onOpenThread={noOpen} />}>
+      <Region loading={host.state === "waiting"} label="Loading Load" bones={() => <LoadBody host={{ ...host, state: "ok", load: SAMPLE_LOAD }} onOpenThread={noOpen} sample />}>
         {host.state === "waiting" ? null : <LoadBody host={host} onOpenThread={(threadId) => onOpenThread(threadId, host.id)} />}
       </Region>
     </SettingSection>

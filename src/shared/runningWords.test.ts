@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RunningThing } from './running'
-import { agentWords, detailWords, endedWords, groupWords, shownFolder, upWords, windowName } from './runningWords'
+import { agentWords, detailWords, endedLine, endedWords, groupWords, headWords, shownFolder, upWords, windowName } from './runningWords'
 
 const NOW = 1_800_000_000_000
 const thing = (over: Partial<RunningThing>): Pick<RunningThing, 'kind' | 'name' | 'detail' | 'since' | 'state' | 'ended'> => ({
@@ -25,7 +25,7 @@ describe('a group of processes in words, from what the box ran', () => {
   it('names a build run through timeout', () => {
     const top = 'timeout --kill-after=30 60m node_modules/.bin/electron-vite build'
     const node = '/usr/bin/node --max-old-space-size=8192 /x/node_modules/.bin/electron-vite build'
-    expect(groupWords([node, top], [top, node])).toEqual({ name: 'Build', head: 'node electron-vite build' })
+    expect(groupWords([node, top], [top, node])).toEqual({ name: 'Build', head: 'electron-vite build' })
   })
 
   it('takes the head from the process that named it, never a pipe beside it', () => {
@@ -38,14 +38,33 @@ describe('a group of processes in words, from what the box ran', () => {
 
   it('names a loop that waits and a search the model ran, from what the box ran', () => {
     const loop = `/bin/bash -c 'until grep -q "^done all" /tmp/steps 2>/dev/null; do sleep 15; done'`
-    expect(groupWords(['sleep 15', loop], [loop, 'sleep 15'])).toEqual({ name: 'Wait', head: '' })
-    expect(groupWords(['tail -f /tmp/gate.log', loop], [loop, 'tail -f /tmp/gate.log'])).toEqual({ name: 'Wait', head: '' })
+    // With no script, a wait says what it waits with, so a sleep and a followed log do not read alike.
+    expect(groupWords(['sleep 15', loop], [loop, 'sleep 15'])).toEqual({ name: 'Wait', head: 'sleep' })
+    expect(groupWords(['tail /tmp/gate.log', loop], [loop, 'tail /tmp/gate.log'])).toEqual({ name: 'Wait', head: 'tail gate.log' })
+    // A wait a script makes says the script: what waits, and for what.
+    const slot = '/bin/bash /tmp/r7-heavy.sh bun run typecheck:web'
+    expect(groupWords(['sleep 3', slot, loop], [loop, slot, 'sleep 3'])).toEqual({ name: 'Wait', head: 'r7-heavy.sh bun run' })
     const search = "/bin/bash -c 'ugrep -rn foo src'"
     expect(groupWords(['ugrep -rn foo src', search], [search, 'ugrep -rn foo src'])).toEqual({ name: 'Search', head: '' })
   })
 
+  it('puts the word that says what runs first: a runner gives way to the file it runs, never to a subcommand', () => {
+    expect(headWords('node /x/node_modules/.bin/electron-vite build --watch')).toBe('electron-vite build')
+    expect(headWords('python3 /srv/app/manage.py runserver 8000')).toBe('manage.py runserver')
+    expect(headWords('bun run typecheck:node')).toBe('bun run typecheck:node')
+    expect(headWords('bunx vitest run src/x.test.ts')).toBe('bunx vitest run')
+    expect(headWords('TOKEN=abc node /x/serve.js --token s3cr3tvalue1234567890abcd')).toBe('serve.js')
+    expect(headWords("/bin/bash -c 'echo hi'")).toBe('bash')
+  })
+
+  it('a thing with nothing of its own to say borrows the model\'s words for its call, never a guessed tie\'s', () => {
+    expect(detailWords(thing({ name: 'Wait', detail: {}, said: 'Wait for the gate to finish' }), NOW)).toBe('Wait for the gate to finish, 3m')
+    expect(detailWords(thing({ name: 'Wait', detail: {}, said: 'Wait for the gate to finish', callSure: false }), NOW)).toBe('3m')
+    expect(detailWords(thing({ name: 'Build', detail: { head: 'bun run build' }, said: 'Build the bundle' }), NOW)).toBe('bun run build, 3m')
+  })
+
   it('leaves an unknown command unnamed, with its head', () => {
-    expect(groupWords(['bun scripts/sister-looks.ts --port 34051'], ['bun scripts/sister-looks.ts --port 34051'])).toEqual({ name: null, head: 'bun sister-looks.ts' })
+    expect(groupWords(['bun scripts/sister-looks.ts --port 34051'], ['bun scripts/sister-looks.ts --port 34051'])).toEqual({ name: null, head: 'sister-looks.ts' })
   })
 
   it('tells a proof window, a preview, a dev copy and an app window apart', () => {
@@ -88,6 +107,18 @@ describe("a row's lines", () => {
     expect(endedWords(thing({ state: 'ended', ended: { at: NOW, how: 'swept', bad: true, reason: { kind: 'lost-parent' } } }), NOW)).toBe('Swept: lost its parent')
     expect(endedWords(thing({ state: 'ended', ended: { at: NOW - 2 * 60_000, how: 'failed', bad: true } }), NOW)).toBe('Failed 2m ago')
     expect(endedWords(thing({}), NOW)).toBe('')
+  })
+
+  it("says an ended row's one line: when, then why", () => {
+    const heldBy = { name: 'Vite dev server', threadId: 't2', threadTitle: 'Lodge booking' }
+    const port = { kind: 'port-taken' as const, port: 5173, heldBy }
+    expect(endedLine(thing({ state: 'ended', ended: { at: NOW - 2 * 60_000, how: 'failed', bad: true, reason: port } }), NOW)).toBe(
+      'Ended 2m ago: port 5173 is taken by Vite dev server in Lodge booking'
+    )
+    expect(endedLine(thing({ state: 'ended', ended: { at: NOW, how: 'swept', bad: true, reason: { kind: 'lost-parent' } } }), NOW)).toBe('Swept just now: it lost its parent')
+    expect(endedLine(thing({ state: 'ended', ended: { at: NOW - 2 * 60_000, how: 'failed', bad: true, reason: { kind: 'out-of-memory' } } }), NOW)).toBe('Ended 2m ago: ran out of memory')
+    expect(endedLine(thing({ state: 'ended', ended: { at: NOW - 2 * 60_000, how: 'failed', bad: true } }), NOW)).toBe('Failed 2m ago')
+    expect(endedLine(thing({}), NOW)).toBe('')
   })
 
   it('shows a folder from the project or home, never whole', () => {

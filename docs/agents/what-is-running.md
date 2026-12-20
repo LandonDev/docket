@@ -105,14 +105,44 @@ The extra reads (`environ` once per group top, `io` each look) go through the li
 
 It prints the read's cost, a check that every process of a thread sits in exactly one thing, each thread's memory beside `load.get`'s (median gap 0.1–3.6% on 2026-12-19), and the list by thread.
 
+## Stop (running/stop.ts)
+
+`running.stop { thing, scope? }` (capability `operate`, a `'link'` relay row) ends one thing by its id. Nothing else is in the request: no name, no command line, so nothing is stopped by pattern.
+
+- The host finds the id in its book (`RunningBook.known`), then takes a fresh look at the process table and finds the thing's group again by the book's own id for it (`groupThingId`). Nothing reads into an id: it is opaque to Stop as to every screen.
+- A process group that holds only the thing's processes gets SIGTERM as a group; any other process of the thing gets its own. A group the agent app shares is never signalled as a group. On Windows the top's tree ends at once (`killTree`).
+- Five seconds later what is still there, by pid and start time, gets SIGKILL. A pid that came back as another process is left alone.
+- Until it goes, the book says the thing is `stopping` and offers no second Stop.
+- Refused with why: an id the book does not hold, a thing outside the request's scope (a thread's section names its thread; a subagent's things are its parent's), an ended thing, an agent app ("Stop the thread to end its agent app"), and a hosted thing. A VM, a browser page and a computer session carry `stop: false` with a `stopNote`: their own keepers end them.
+- Not yet: the host line to the thread that one of its things was stopped.
+
+## The screens (One Docket, look A)
+
+Classic is unchanged. The shared panel and computer page read one neutral port, `lib/runningPort.ts`; One Docket's root binds it at load (`oneDocket/features/running/bind.ts`), so the old app never asks `running.get`.
+
+- **A thread's Running section** (`RunningSection.tsx`). It takes Activity's seat in the panel (`PanelFacts.running`, `sectionsFor`); a Watching line's ask for Activity opens Running. It names the computer by its own mark, then two meters: the computer's CPU and memory, with the thread's share under each ("This thread 11.2 cores"). What is tight goes over them, naming the thing that holds memory when one does. Then each thing: its glyph, its name, its detail line (`detailWords`), its cost, and a Stop under the pointer. A thing that ended badly keeps its row last, its line in red and never cut (`endedLine`). A thing with a background task opens its output under the list (`RunConsole`). An empty list says "Nothing running".
+- **A master's section** asks `{ batch }` of its own computer and of every computer a batch thread lives on, and adds the answers up: "This batch", "8 things in 5 threads, on 2 computers". Each batch thread is a line that unfolds to its things and opens the thread. Its computer's name stands under its memory when the batch spans more than one.
+- **A computer's page** keeps the Load meters. Under them, in place of the Costs, Threads and Batches list, each thread that runs something there is a line, heaviest first, with its things' names under its title, or "At rest", or its bad end in red. Its batch is named ("In Shop launch") only where the page holds lines of more than one batch (`batchesMixed`). Then "Docket itself" and "Other programs", one line each.
+- **A computer that cannot answer** (a Docket from before `running.get`, or one gone quiet) loses nothing: its page keeps the old list (`fallback` on the port's `Computer`), and a thread there keeps its Activity under one line, "Update Docket on ‹name› to see what is running".
+- **Stop asks first.** A press opens the app's one confirm (`confirmAction`): "Stop Build in ‹thread› on ‹computer›?", the thing's detail line and how many processes end, and a red Stop. The stop runs inside the confirm, so a refusal is its red line. It names the scope it was pressed in, so a thread's section never stops another thread's thing. A key that may not run `running.stop` sees no Stop.
+- **Rows hold still** (`model.ts` `holdOrder`, `held.ts`). The order last drawn is kept. A line moves only when its weight passes its neighbour's by a tenth, or by half a core, and never while the pointer or the keyboard is in the list: then a new line goes last and nothing slides under a hand. A new line otherwise enters by weight; a gone line leaves. What runs stands over the agent app, and that over what ended.
+- **A reading redraws only what moved.** `ThingRow` is memoized on what it draws (`thingDrawn`): a reading that changes none of a row's words or figures draws nothing.
+- **Narrow lists.** Below 24rem of list width (the panel at its usual 320px) a name takes the whole row, a thread's title and a thing's name alike, and its figures drop to the line under it, still in their columns. Below 17rem a thing's detail takes a row of its own as well, with the figures under it, so it is never cut to nothing. At full width a thing's detail runs the whole row under its name.
+- **For a reader who cannot see.** Each cores figure says "cores busy"; a Stop is named with its thread ("Stop Build in ‹thread›").
+- Every screen reads every 5 s while the window is in view (`useRunning`), as the Load section does. `running.watch` is still to come.
+
+### The words of a row
+
+- A command's head puts the word that says what runs first (`headWords`): a runner that runs a file gives way to the file, so "node …/electron-vite build" reads "electron-vite build". `bun run build` keeps its runner.
+- A "Wait" says what waits where a shell runs a script ("r7-heavy.sh bun run"), else what it waits with ("sleep", "tail gate.log"). With nothing of its own to say, a row borrows the model's words for its call (`said`), never a guessed tie's (`callSure: false`).
+- A thread with no title is "Untitled", as its row says elsewhere. An id is never a name.
+
 ## Not yet (the plan's later slices)
 
 - `running.watch` and its push;
-- `running.tail`;
-- `SessionMeta.running`, the "3 running" on a row;
+- `running.tail` (output of a thing with no background task: a ledger server, a dev run);
+- `SessionMeta.running`, the "3 running" on a row, and the resting row's "still up" words;
 - the `running` host fact;
-- the screens (slice 2);
-- `running.stop` (slice 3);
 - leftovers and the day record (slice 4);
 - the `list_running` tool (slice 5);
 - the phone (slice 6);

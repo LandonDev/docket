@@ -1,5 +1,5 @@
 import { createServer, request } from 'node:http'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { once } from 'node:events'
@@ -270,6 +270,104 @@ async function batch(dir, peer) {
   return { results }
 }
 
+/** A process that still runs: there, and no zombie waiting to be reaped. */
+function alive(pid) {
+  try {
+    const stat = readFileSync('/proc/' + pid + '/stat', 'utf8')
+    return stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) !== 'Z'
+  } catch {
+    return false
+  }
+}
+/** Every process of this run's private PID namespace that runs now. */
+const everyPid = () => readdirSync('/proc').filter((name) => /^\d+$/.test(name)).map(Number).filter(alive)
+const kidsOf = (pid) => {
+  try {
+    return readFileSync('/proc/' + pid + '/task/' + pid + '/children', 'utf8').trim().split(/\s+/).filter(Boolean).map(Number)
+  } catch {
+    return []
+  }
+}
+
+/**
+ * His Stop on the copy (docs/agents/what-is-running.md "Stop"), against real processes that are this proof's own:
+ * two scratch threads, each with scratch sleeps under its scripted agent app (`scripted.mjs` `hold`). The host
+ * must list each thread's things, refuse another thread's thing in a thread's scope, refuse an agent app and an
+ * id it does not hold, then end one thing and that thing alone: every other process of the run's private PID
+ * namespace is counted before and after. Nothing outside the namespace can be reached from here.
+ */
+async function running(dir) {
+  const host = client(dir)
+  const base = { provider: 'codex', model: 'gpt-6.3-astra', threadType: 'chat', permission: 'auto', scope: 'work', workspaceId: null }
+  const start = async (title, script) => {
+    const child = turn(dir, script)
+    const session = await host('session.create', { ...base, title })
+    await host('session.send', { sessionId: session.id, text: child.text })
+    const report = await child.result()
+    if (report.sessionId !== session.id || !report.held) throw Error('Wrong scratch thread')
+    const pid = (kind) => report.held.find((h) => h.hold === kind)?.pid
+    return { id: session.id, agent: report.agent, own: pid('own'), beside: pid('beside') }
+  }
+  const one = await start('Scratch thread one', [{ hold: 'own' }, { hold: 'beside' }])
+  const two = await start('Scratch thread two', [{ hold: 'own' }])
+  // The top of a thing in its own group, and the sleeps under it.
+  const tree = (pid) => [pid, ...kidsOf(pid)]
+  const things = async (thread) => (await host('running.get', { scope: { thread } })).things
+  const seen = (list) => list.map((t) => ({ kind: t.kind, name: t.name, processes: t.processes, state: t.state, stop: t.stop }))
+  // The book reads a look a moment old: wait until it lists what the threads started.
+  const listed = await until('Things listed', async () => {
+    const mine = await things(one.id)
+    const theirs = await things(two.id)
+    const found = { own: mine.find((t) => t.kind !== 'agent' && t.processes === 3), beside: mine.find((t) => t.kind !== 'agent' && t.processes === 1), agent: mine.find((t) => t.kind === 'agent'), other: theirs.find((t) => t.kind !== 'agent' && t.processes === 3) }
+    return found.own && found.beside && found.agent && found.other && { ...found, mine, theirs }
+  })
+  const ownPids = tree(one.own)
+  const otherPids = tree(two.own)
+  if (ownPids.length !== 3 || otherPids.length !== 3) throw Error('Scratch tree missing')
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms))
+  const nameOf = (pid) => {
+    try {
+      return readFileSync('/proc/' + pid + '/comm', 'utf8').trim()
+    } catch {
+      return '?'
+    }
+  }
+  // What runs steadily in the namespace: there at two looks two seconds apart, so a helper that lives a moment is no part of the count.
+  const steady = async () => {
+    const first = new Set(everyPid())
+    await pause(2000)
+    return new Map(everyPid().filter((pid) => first.has(pid)).map((pid) => [pid, nameOf(pid)]))
+  }
+  const counted = await steady()
+  const steps = []
+  const ask = async (label, params, dies) => {
+    const before = await steady()
+    const answer = await host('running.stop', params)
+    if (dies.length) await until(label + ': ended', () => dies.every((pid) => !alive(pid)))
+    // A refusal must end nothing: give a wrong signal time to land before counting.
+    else await pause(1500)
+    const now = new Set(everyPid())
+    // Every steady process that went and was not asked to: its program's name, so the report says what it was.
+    const alsoGone = [...before].filter(([pid]) => !now.has(pid) && !dies.includes(pid)).map(([, name]) => name)
+    steps.push({ label, answer, ended: dies.length, alsoGone: alsoGone.length, ...(alsoGone.length && { alsoGoneNames: alsoGone }) })
+  }
+  await ask('another thread\'s thing, asked in this thread\'s scope', { thing: listed.other.id, scope: { thread: one.id } }, [])
+  await ask('the thread\'s own agent app', { thing: listed.agent.id, scope: { thread: one.id } }, [])
+  await ask('an id the book does not hold', { thing: 'no-such-thing', scope: { thread: one.id } }, [])
+  await ask('a thing in a process group of its own', { thing: listed.own.id, scope: { thread: one.id } }, ownPids)
+  await ask('a thing left in the agent app\'s own group', { thing: listed.beside.id, scope: { thread: one.id } }, [one.beside])
+  const after = await until('Things gone from the book', async () => {
+    const mine = await things(one.id)
+    return !mine.some((t) => t.id === listed.own.id || t.id === listed.beside.id) && mine
+  })
+  const stands = { agentOne: alive(one.agent), agentTwo: alive(two.agent), otherThing: otherPids.every(alive), server: alive(read(dir + '/data/server.json').pid) }
+  const ok =
+    steps.slice(0, 3).every((s) => s.answer.stopped === false && s.alsoGone === 0) &&
+    steps.slice(3).every((s) => s.answer.stopped === true && s.alsoGone === 0) &&
+    Object.values(stands).every(Boolean)
+  return { ok, results: [], listed: { one: seen(listed.mine), two: seen(listed.theirs) }, steps, after: seen(after), stands, processes: { before: counted.size, after: everyPid().length } }
+}
+
 // Only these proof operations cross the socket. The two admin ports stay private.
 export async function control(dir, peer) {
   const server = createServer(async (req, res) => {
@@ -277,8 +375,8 @@ export async function control(dir, peer) {
       let body = ''
       for await (const block of req) body += block
       const input = JSON.parse(body)
-      const output = input.away ? await away(dir, input.away) : input.batch === true ? await batch(dir, peer) : input.plan === true ? await runPlanProof(dir, turn, resting) : await drive(dir, peer, input)
-      if (output.results.some((r) => r.result?.isError)) res.writeHead(422)
+      const output = input.away ? await away(dir, input.away) : input.batch === true ? await batch(dir, peer) : input.plan === true ? await runPlanProof(dir, turn, resting) : input.running === true ? await running(dir) : await drive(dir, peer, input)
+      if (output.results.some((r) => r.result?.isError) || (input.running === true && output.ok === false)) res.writeHead(422)
       res.end(JSON.stringify(output) + '\n')
     } catch (e) {
       res.writeHead(400)
@@ -293,7 +391,8 @@ if (process.argv[1] === import.meta.filename) {
   const awayRun = process.argv[2] === 'away'
   const batchRun = process.argv[2] === 'batch' || process.argv[2] === 'plan'
   const planRun = process.argv[2] === 'plan'
-  const [name, target, sector, raw = '[{"tool":"files_places"}]', type] = process.argv.slice(awayRun || batchRun ? 3 : 2)
+  const runningRun = process.argv[2] === 'running'
+  const [name, target, sector, raw = '[{"tool":"files_places"}]', type] = process.argv.slice(awayRun || batchRun || runningRun ? 3 : 2)
   if (ownedRun(name).mode !== 'pair') throw Error('Expected a named pair')
   const dir = root + '/' + name
   if (!read(dir + '/ready.json').peer) throw Error('Start proof pair first')
@@ -302,6 +401,6 @@ if (process.argv[1] === import.meta.filename) {
     if (res.statusCode !== 200) process.exitCode = 1
   })
   // `away NAME JSON`: the second argument is the steps.
-  // `batch NAME` and `plan NAME`: no more arguments.
-  req.end(JSON.stringify(planRun ? { plan: true } : batchRun ? { batch: true } : awayRun ? { away: awaySteps(JSON.parse(target)) } : { target, sector, script: steps(JSON.parse(raw)), type: kind(type) }))
+  // `batch NAME`, `plan NAME` and `running NAME`: no more arguments.
+  req.end(JSON.stringify(runningRun ? { running: true } : planRun ? { plan: true } : batchRun ? { batch: true } : awayRun ? { away: awaySteps(JSON.parse(target)) } : { target, sector, script: steps(JSON.parse(raw)), type: kind(type) }))
 }

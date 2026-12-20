@@ -41,7 +41,7 @@ function Told({ tip, children }: { tip: string | null; children: ReactNode }) {
  * Each fill is full width and slid by a transform, as `Progress` does (`indicatorShift`): a new reading never
  * relayouts. Two fills are why it is not `Progress` itself, and 6px, not 4, so the two read apart.
  */
-function Meter({
+export function Meter({
   label,
   figure,
   tip,

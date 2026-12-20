@@ -155,6 +155,14 @@ export const DOCKET_ASKS: readonly DocketAsk[] = [
     linkDown: ["surfaces/threads/ActivitySection.mayStop.dom.test.tsx", "holds Stop while the host is away"],
   },
   {
+    method: "running.stop",
+    need: "operate",
+    control: "Running's Stop",
+    file: "oneDocket/features/running/RunningSection.tsx",
+    readKey: ["oneDocket/features/running/RunningSection.dom.test.tsx", "a key that may not stop sees no Stop; an empty list says Nothing running"],
+    linkDown: { notHeld: "the section and the computer's list draw no row while their computer's link is down: they say it is offline, and a refused Stop toasts" },
+  },
+  {
     method: "devServer.start",
     need: "operate",
     control: "the dev servers pane's Run",

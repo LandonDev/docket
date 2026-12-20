@@ -293,6 +293,23 @@ thread names: keep it with the evidence.
 jq -e '[.results[] | select(.projectNames | length > 0)] | length == 0' "$E/batch.json"
 ```
 
+### Stop on the pair
+
+`running` proves his Stop (`running.stop`, docs/agents/what-is-running.md) against real processes that are the
+proof's own. It starts two scratch threads on the copy. Each scripted agent app keeps scratch sleeps running
+under it (`scripted.mjs` `hold`): three processes in a group of their own, and for the first thread one more in the
+agent app's own group. The command names nothing and reaches nothing outside the run's private PID namespace.
+
+It then asks the host, in order, to stop: the second thread's thing in the first thread's scope, the first thread's
+agent app, and an id the book does not hold. Each must be refused with nothing ended. Then the first thread's two
+things, one at a time: each must end whole, and every other process of the namespace is counted before and after
+(`alsoGone` must be 0). `stands` says the two agent apps, the second thread's thing and the server still run.
+
+```bash
+"$P" running "$NAME" > "$E/running.json"
+jq -e '.ok and ([.steps[].alsoGone] | add == 0) and (.stands | all)' "$E/running.json"
+```
+
 Stop both hosts together, save the evidence and confirm that the audit skipped
 the live box. Start a fresh pair for each test that needs an empty peer.
 

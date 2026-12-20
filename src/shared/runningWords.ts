@@ -103,6 +103,27 @@ export function agentWords(args: string): string {
   return 'Agent app'
 }
 
+/** Programs whose first word is a file they run: `node x/vite build`, `bash wait.sh`. */
+const SCRIPT_RUNNERS = new Set(['node', 'nodejs', 'bun', 'deno', 'tsx', 'ts-node', 'python', 'python3', 'ruby', 'perl', 'php', 'sh', 'bash', 'zsh', 'dash'])
+const SCRIPT_FILE = /[\\/]|\.(?:[cm]?[jt]sx?|py|rb|pl|php|sh)$/i
+
+/**
+ * A command's head with the word that says what it is first (`shownCommand`'s words, scrubbed the same): a runner
+ * that runs a file gives way to the file, so "node electron-vite build" reads "electron-vite build" and a cut line
+ * still says something. `bun run build` and `bunx vitest run` keep their runner: the next word is no file.
+ */
+export function headWords(args: string): string {
+  const shown = shownCommand(args, 3).split(' ').filter(Boolean)
+  if (shown.length < 2 || !SCRIPT_RUNNERS.has(shown[0])) return shown.slice(0, 3).join(' ')
+  const words = wordsOf(args)
+  let at = 0
+  while (at < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[at]) || fileOf(words[at]) === 'env')) at++
+  // The first word after the program that is no flag: the file it runs, when it is a file and the one shown second.
+  const next = words.slice(at + 1).find((word) => !word.startsWith('-'))
+  const runsFile = next !== undefined && SCRIPT_FILE.test(next) && fileOf(next) === shown[1]
+  return (runsFile ? shown.slice(1) : shown.slice(0, 3)).join(' ')
+}
+
 /**
  * What a group of processes is called and what it runs, read off its command lines, heaviest first. The name is the
  * first job pattern any process that is no carrier matches; with none, null (the caller says what the tool said, else
@@ -111,12 +132,16 @@ export function agentWords(args: string): string {
 export function groupWords(heaviestFirst: readonly string[], topDown: readonly string[]): { name: string | null; head: string } {
   const real = heaviestFirst.filter((args) => !isCarrier(args))
   const named = real.find((args) => jobName(args) !== null)
-  if (named) return { name: jobName(named), head: shownCommand(topDown.find((args) => !isCarrier(args) && jobName(args) === jobName(named)) ?? named) }
+  if (named) return { name: jobName(named), head: headWords(topDown.find((args) => !isCarrier(args) && jobName(args) === jobName(named)) ?? named) }
   const started = topDown.find((args) => !isCarrier(args))
-  if (started) return { name: null, head: shownCommand(started) }
+  if (started) return { name: null, head: headWords(started) }
   // Nothing but a shell and what carries: a loop that waits, or a search the model ran.
   const programs = topDown.filter((args) => !SHELL.test(args)).map(programName)
-  if (programs.some((p) => WAITS.has(p))) return { name: 'Wait', head: '' }
+  // A wait says what waits: the script a shell runs (`bash wait-for-slot.sh …`), else what it waits with (`sleep`, `tail gate.log`).
+  if (programs.some((p) => WAITS.has(p))) {
+    const script = topDown.map((args) => (SHELL.test(args) ? headWords(args) : '')).find((head) => head.includes(' ') || SCRIPT_FILE.test(head))
+    return { name: 'Wait', head: script ?? headWords(topDown.find((args) => WAITS.has(programName(args))) ?? '') }
+  }
   if (programs.some((p) => TOOL_HELPERS.has(p))) return { name: 'Search', head: '' }
   return { name: null, head: shownCommand(topDown.find((args) => !SHELL.test(args)) ?? topDown[0] ?? '') }
 }
@@ -137,12 +162,14 @@ const count = (n: number, one: string, many: string): string => `${n} ${n === 1 
  * "bun run build, 3m", "Shop, a dev copy, 12m", "2 pages, 12m", "Claude Code, 3 MCP servers". A part that only
  * repeats the name is left out; an ended thing says no age (its sentence does, `endedWords`).
  */
-export function detailWords(thing: Pick<RunningThing, 'kind' | 'name' | 'detail' | 'since' | 'state'>, now: number): string {
+export function detailWords(thing: Pick<RunningThing, 'kind' | 'name' | 'detail' | 'since' | 'state'> & Partial<Pick<RunningThing, 'said' | 'callSure'>>, now: number): string {
   const { detail } = thing
   const parts: string[] = []
   if (detail.port !== undefined) parts.push(`localhost:${detail.port}`)
   const what = detail.what ?? (detail.port === undefined ? detail.head : undefined)
   if (what && what.toLowerCase() !== thing.name.toLowerCase()) parts.push(what)
+  // With nothing of its own to say (a wait, a search), the model's words for the call say what it is for: never a guessed tie's.
+  else if (parts.length === 0 && thing.said && thing.callSure !== false) parts.push(thing.said)
   if (detail.of) parts.push(detail.of)
   if (detail.pages) parts.push(count(detail.pages, 'page', 'pages'))
   if (detail.helpers) parts.push(count(detail.helpers, 'MCP server', 'MCP servers'))
@@ -168,6 +195,22 @@ export function endedWords(thing: Pick<RunningThing, 'ended'>, now: number): str
   const ago = `${upWords(ended.at, now)} ago`
   const how = { finished: 'Finished', failed: 'Failed', stopped: 'Stopped', swept: 'Swept', capped: 'Stopped by the host', gone: 'Ended' }[ended.how]
   return `${how} ${ago}`
+}
+
+/**
+ * An ended row's one line, when it ended and why (look A): "Ended 2m ago: port 5173 is taken by Vite dev server in
+ * Lodge booking", "Swept 2m ago: it lost its parent", "Failed 2m ago" where no reason is known.
+ */
+export function endedLine(thing: Pick<RunningThing, 'ended'>, now: number): string {
+  const ended = thing.ended
+  if (!ended) return ''
+  const ago = `${upWords(ended.at, now)} ago`.replace('<1m ago', 'just now')
+  const reason = ended.reason
+  if (reason?.kind === 'lost-parent') return `Swept ${ago}: it lost its parent`
+  if (reason?.kind === 'memory-cap') return `Stopped by the host ${ago}: over the memory cap for one command`
+  if (!reason) return endedWords(thing, now).replace('<1m ago', 'just now')
+  const why = endedWords(thing, now)
+  return `Ended ${ago}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`
 }
 
 /** A folder as a list may show it: from the project's folder or `~`, never the whole path. */

@@ -73,7 +73,13 @@ for (const p of table) {
 
 // What the live service says of its threads, read-only.
 const load = live<HostLoad>('load.get')
-const titles = new Map((load?.threads ?? []).map((t) => [t.threadId, { title: t.title, masterId: t.masterId ?? null }]))
+// Every thread's own title and batch, as the server's registry has them (`session.list`, read-only): `load.get` names
+// only its heaviest rows, and a thread it leaves out must not show by its id.
+const listed = live<{ id: string; title?: string; masterId?: string | null; parentId?: string | null; status?: string; archived?: boolean }[]>('session.list') ?? []
+const titles = new Map<string, { title: string; masterId: string | null; parentId: string | null; status: string; archived: boolean }>([
+  ...(load?.threads ?? []).map((t) => [t.threadId, { title: t.title, masterId: t.masterId ?? null, parentId: null, status: 'running', archived: false }] as const),
+  ...listed.map((t) => [t.id, { title: t.title?.trim() || 'Untitled', masterId: t.masterId ?? null, parentId: t.parentId ?? null, status: t.status ?? 'idle', archived: t.archived === true }] as const)
+])
 const ports = live<{ resources?: ThreadResource[] } | ThreadResource[]>('resources.listAll', { kind: 'port' })
 const portRows = Array.isArray(ports) ? ports : (ports?.resources ?? [])
 const sessions = live<{ sessions: [] }>('computer.sessions')?.sessions ?? []
@@ -88,7 +94,7 @@ const listeners = (() => {
 const sampler = hostLoadSampler(
   {
     harness: () => harness,
-    thread: (id) => titles.get(id) ?? { title: id, masterId: null },
+    thread: (id) => titles.get(id) ?? { title: 'Untitled', masterId: null },
     freeBytes: () => os.freemem()
   },
   'linux'
@@ -101,9 +107,13 @@ const book = runningBook({
   sampler,
   thread: (id) => {
     const t = titles.get(id)
-    return { title: t?.title ?? id, masterId: t?.masterId ?? null, parentId: null, status: 'running', archived: false, background: null }
+    return { title: t?.title ?? 'Untitled', masterId: t?.masterId ?? null, parentId: t?.parentId ?? null, status: t?.status ?? 'running', archived: t?.archived ?? false, background: null }
   },
-  rootOf: (id) => id,
+  rootOf: (id) => {
+    let at = id
+    for (let hops = 0; hops < 16 && titles.get(at)?.parentId; hops++) at = titles.get(at)!.parentId!
+    return at
+  },
   liveThreads: () => [],
   ports: () => portRows,
   runs: () => [],

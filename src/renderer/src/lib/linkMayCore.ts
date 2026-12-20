@@ -32,6 +32,7 @@ const NEEDS = {
   "macBridge.thread.set": "approve",
   "projectPlan.tick": "operate",
   "resources.remove": "operate",
+  "running.stop": "operate",
   "review.override": "approve",
   "session.answer": "operate",
   "session.approve": "approve",

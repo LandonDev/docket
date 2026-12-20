@@ -4,7 +4,7 @@ import { cn } from "@renderer/lib/cn";
 import { Tabs, TabsIndicator, TabsList, TabsTrigger, TABS_PILL_TRIGGER } from "@renderer/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@renderer/components/ui/tooltip";
 import { Kbd } from "@renderer/components/ui/kbd";
-import { Activity, BadgeCheck, Bug, Folder, GitCompare, Hammer, Outbox, SquareMousePointer, StickyNote, Users, X, type IconComponent } from "../chrome/icons";
+import { Activity, BadgeCheck, Bug, Gauge, Folder, GitCompare, Hammer, Outbox, SquareMousePointer, StickyNote, Users, X, type IconComponent } from "../chrome/icons";
 import { BuildPanel } from "../chrome/rail/BuildPanel";
 import { ChangesPanel } from "../chrome/rail/ChangesPanel";
 import { FileTree } from "../chrome/FileTree";
@@ -33,6 +33,7 @@ import { useProjects, useWorkspaces } from "../lib/tcserver/workspaces";
 import { useAgents } from "../lib/threads/agents";
 import { reviewPort, useHasReview } from "../lib/threads/reviewPort";
 import { useActivity } from "../lib/activity";
+import { runningPort } from "../lib/runningPort";
 import { useComputerSection } from "../lib/computerSection";
 import { ActivitySection } from "./threads/ActivitySection";
 import { computerChunk, workOutboxChunk } from "./chunks";
@@ -58,6 +59,7 @@ const DEBUG_SECTION = import.meta.env.DEV;
 /** Each section's segment glyph; its name is the segment's label and tooltip. */
 const SECTION_ICON: Record<Section, IconComponent> = {
   activity: Activity,
+  running: Gauge,
   agents: Users,
   computer: SquareMousePointer,
   results: Outbox,
@@ -359,6 +361,7 @@ function usePanelFacts(session: Session, state: PanelState, inPane: boolean): Pa
       debug: DEBUG_SECTION || state.debug,
       work,
       review,
+      running: runningPort.parts !== null,
     }),
     [session, work, project, workspace, agents.length, activityShown, activityHeld, computer.exists, computer.loading, computer.live, results, state.section, state.debug, inPane, review],
   );
@@ -390,6 +393,10 @@ function SectionBody({
   switch (section) {
     case "activity":
       return <ActivitySection threadId={session.id} />;
+    case "running": {
+      const Running = runningPort.parts?.Section;
+      return Running ? <Running key={session.id} session={session} /> : null;
+    }
     case "agents":
       return (
         <FleetList

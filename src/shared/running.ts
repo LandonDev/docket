@@ -171,8 +171,16 @@ const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
 
 export const RunningRequestSchemas = [
   /** → RunningReport. */
-  request('running.get', z.object({ scope: RunningScopeSchema.optional() }).optional())
+  request('running.get', z.object({ scope: RunningScopeSchema.optional() }).optional()),
+  /**
+   * → RunningStopAnswer. Stops one thing by its id alone (running/stop.ts). `scope` is the place he pressed in:
+   * a thread's section names its thread, and the host refuses a thing outside it.
+   */
+  request('running.stop', z.object({ thing: z.string(), scope: RunningScopeSchema.optional() }))
 ] as const
+
+/** What a Stop did: it was asked to end (or had already gone), or why not. */
+export type RunningStopAnswer = { stopped: true } | { stopped: false; why: string }
 
 /** How many lines of Docket itself and of other programs an answer carries at most. */
 export const RUNNING_LINES = 12

@@ -18,9 +18,9 @@ import { useSyncExternalStore } from "react";
  * names a pane or a shown thread and lands on the right one (`paneOf`).
  */
 
-export type Section = "activity" | "agents" | "computer" | "results" | "review" | "changes" | "notes" | "files" | "build" | "debug";
+export type Section = "activity" | "running" | "agents" | "computer" | "results" | "review" | "changes" | "notes" | "files" | "build" | "debug";
 
-export const SECTIONS: readonly Section[] = ["agents", "activity", "computer", "results", "review", "changes", "notes", "files", "build", "debug"];
+export const SECTIONS: readonly Section[] = ["agents", "activity", "running", "computer", "results", "review", "changes", "notes", "files", "build", "debug"];
 
 /** The sections of a code thread alone: a repo's changes and tree, a project's build and debugger. */
 export const CODE_SECTIONS: readonly Section[] = ["changes", "files", "build", "debug"];
@@ -30,6 +30,7 @@ export const WORK_SECTIONS: readonly Section[] = SECTIONS.filter((s) => !CODE_SE
 
 export const SECTION_LABEL: Record<Section, string> = {
   activity: "Activity",
+  running: "Running",
   agents: "Agents",
   computer: "Computer",
   results: "Results",
@@ -110,6 +111,9 @@ export type PanelFacts = {
   work: boolean;
   /** The thread has a review the layout can show (lib/threads/reviewPort.ts): One Docket alone lists Review. */
   review?: boolean;
+  /** The layout draws a Running section (lib/runningPort.ts): it is listed for every thread with a panel, in
+   *  Activity's seat, and opens where Activity would. Absent, Activity is as it was. */
+  running?: boolean;
 };
 
 export type PanelSections = { sections: Section[]; defaultSection: Section | null };
@@ -125,7 +129,8 @@ export function sectionsFor(facts: PanelFacts): PanelSections {
   const sections: Section[] = [];
   // A master's batch lives on its board, never here: agents means its own subagents.
   if (facts.agents > 0) sections.push("agents");
-  if (activity) sections.push("activity");
+  if (facts.running) sections.push("running");
+  else if (activity) sections.push("activity");
   if (facts.computer) sections.push("computer");
   if (facts.results > 0) sections.push("results");
   // Listed, never shown first: he opens it, and a row's line already says where the review stands.
@@ -143,7 +148,9 @@ export function sectionsFor(facts: PanelFacts): PanelSections {
     : facts.computer && facts.computerLive
       ? "computer"
       : (facts.activityHeld ?? facts.activity) > 0
-        ? "activity"
+        ? facts.running
+          ? "running"
+          : "activity"
         : checkout
           ? "changes"
           : facts.results > 0 && !facts.work
@@ -162,6 +169,8 @@ export function watchSection(background: { agents: readonly string[] } | null | 
 /** The section the panel shows: the one asked for when it exists, else the default. */
 export function shownSection(asked: Section | null, available: PanelSections): Section | null {
   if (asked && available.sections.includes(asked)) return asked;
+  // A Watching line asks for Activity: where Running holds its seat, Running answers.
+  if (asked === "activity" && available.sections.includes("running")) return "running";
   return available.defaultSection;
 }
 
