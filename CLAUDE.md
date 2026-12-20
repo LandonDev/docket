@@ -223,6 +223,7 @@ env -u ELECTRON_RUN_AS_NODE \
 - [One Docket](docs/agents/one-docket.md) — Classic by default, a restart switch in
   Settings; one tab per job or standalone repo; Classic imports nothing from it.
   Only his window's press clears a Needs you (`needClear.ts`).
+  A workspace whose project list he applied reads by project (features/projects/, Review projects).
   [524 pilot](docs/agents/one-docket-pilot.md)
 - **work-kit** — the private package shared with LifeOS, pinned by sha as a
   devDependency (scripts/workKitPin.test.ts). [work-kit.md](docs/agents/work-kit.md)

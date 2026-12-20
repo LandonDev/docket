@@ -433,3 +433,21 @@ it("gives a project heading its own rows and opens Customize for that project", 
   expect(open.mock.calls.map(([intent]) => [intent.action, intent.group.key])).toEqual([
     ["customize", tab.code[0].key], ["customize", second.key]]);
 });
+
+it("opens Review projects from a job's menu where its home answers the list, and from no repo's", () => {
+  expect(menu()).toContainEqual(expect.objectContaining({ id: "projects", label: "Review projects…" }));
+  const open = vi.fn();
+  runWorkspaceAction("projects", tab, identity, open);
+  expect(open).toHaveBeenCalledExactlyOnceWith({ action: "projects", group: tab.job, tab });
+  // A repo that is its own tab has no projects to review.
+  expect(workspaceMenu(folderTab, model, [], true)).not.toContainEqual(expect.objectContaining({ id: "projects" }));
+  // A home out of reach holds the row with its reason.
+  vi.mocked(offline.hostsHeld).mockReturnValue("Studio is asleep");
+  expect(menu()).toContainEqual(expect.objectContaining({ id: "projects", disabled: true, reason: "This workspace is out of reach." }));
+  vi.mocked(offline.hostsHeld).mockReturnValue(null);
+  // A window that may not read the list is offered nothing, and a stale press opens nothing.
+  vi.mocked(access.linkMay).mockImplementation((_env, method) => method !== "work.projects.propose");
+  expect(menu()).not.toContainEqual(expect.objectContaining({ id: "projects" }));
+  runWorkspaceAction("projects", tab, identity, open);
+  expect(open).toHaveBeenCalledTimes(1);
+});

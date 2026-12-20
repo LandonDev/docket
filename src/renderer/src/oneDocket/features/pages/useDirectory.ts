@@ -76,6 +76,8 @@ export function useDirectory(ports: FramePorts) {
   function open(item: Item) {
     const to = item.to;
     if (typeof to !== "string") return ports.navigate(to);
+    // Pages opens the sheet itself, for the job whose pages it lists.
+    if (to === "reviewProjects") return;
     if (to === "read") {
       const { ids, at } = threadsToMarkRead(sessionStore.metas(), workspaceStore.getSnapshot(), null);
       markAllSeen(ids, at);
