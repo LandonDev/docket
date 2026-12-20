@@ -149,6 +149,8 @@ export function selected(item: Item, route: Route) {
 /** Qualify repo rows in joined projects so they never shadow a Work page. */
 export function projectPages(tab: WorkspaceTab, web = isWebMode()): Item[] {
   const items = tab.job ? jobPages(tab.job.key) : [];
+  // Review projects stands after the job's Projects page: "projects" in the field finds both.
+  if (tab.job) items.splice(items.findIndex(item => item.id === "projects") + 1 || items.length, 0, reviewProjects);
   const rows = [
     changes,
     action("files", "Files", Folder),

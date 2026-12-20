@@ -1,5 +1,5 @@
 import { useProjectPolicy } from "../project/start";
-import { Fragment, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, lazy, Suspense, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Blocks, ChevronRight, Settings } from "../../../chrome/icons";
 import { Tip, TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
@@ -28,7 +28,11 @@ import { projectPages, matches, markRead, selected, type Item } from "./director
 import { useDirectory } from "./useDirectory";
 import { PageControls } from "./PageControls";
 import { FavoriteStar, useFavorites, usePageLayout } from "./favorites";
+import { reviewsProjects } from "../workspaceMenu/actions";
 import "./pages.css";
+
+// A sheet he opens now and then: its code loads at the press.
+const ReviewProjects = lazy(() => import("../projects/Review").then(m => ({ default: m.Review })));
 
 export function Pages({ ports }: { ports: FramePorts }) {
   usePageLayout(ports);
@@ -111,9 +115,16 @@ export function Pages({ ports }: { ports: FramePorts }) {
     if (!job || !projectPages(job.tab).some((item) => matches(item, filter))) setFilter("");
     field.current?.focus();
   }
+  // Review projects is of the job whose pages are listed: the one in front, or the one he browsed to.
+  const inView = (other ?? model.current)?.tab;
+  const [reviewing, setReviewing] = useState<JobKey | null>(null);
+  const reviewJob = reviewing && ports.identity.groups.get(reviewing);
+  const blocked = (item: Item) => item.to !== "reviewProjects" ? model.unavailable(item)
+    : inView && reviewsProjects(inView) ? undefined : "This workspace’s home is out of reach.";
   function visit(item: Item) {
-    if (model.unavailable(item)) return;
+    if (blocked(item)) return;
     setOpen(false);
+    if (item.to === "reviewProjects") return setReviewing(inView?.job?.key ?? null);
     marks.prepare(item.id);
     model.open(item);
   }
@@ -191,7 +202,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
                       <div className="page-items grid grid-cols-2 gap-x-2 gap-y-0.5">
                         {group.items.map((item) => (
                           <div key={item.id} className="flex min-w-0 items-center rounded-md has-aria-current:bg-foreground/7">
-                            <EntryButton item={item} visit={visit} unavailable={model.unavailable(item)}
+                            <EntryButton item={item} visit={visit} unavailable={blocked(item)}
                               description={marks.description(item.id)} current={selected(item, model.route)}>
                               {marks.label(item.id, item.label)}
                               {typeof item.to !== "string" && item.to.kind === "chats" && ports.running?.has(item.to.workspaceKey) && <RunningMark />}
@@ -256,6 +267,11 @@ export function Pages({ ports }: { ports: FramePorts }) {
           </div>
         </ModalPanel>
       </Dialog>
+      {reviewJob?.kind === "job" && (
+        <Suspense fallback={null}>
+          <ReviewProjects job={reviewJob} identity={ports.identity} onClose={() => setReviewing(null)} />
+        </Suspense>
+      )}
       {settings && links && (
         <ProjectSettings key={settings} name={settingsJob?.home?.name ?? settingsJob?.copies[0]?.name ?? sectorName(settings)} sector={settings}
           job={settingsJob ?? undefined} homes={homes} links={links} onAdded={addedRepo} close={() => setSettings(null)} />

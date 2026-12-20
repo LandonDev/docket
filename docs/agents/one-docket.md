@@ -287,6 +287,19 @@ no project.
 New thread at the head of the side column starts in the tab; the
 draft's own row picks the repo. No code project is a choice.
 
+In a workspace whose project list he has applied
+([below](#a-workspace-read-by-project)) the menu lists the tab as **No
+project**, then each live project, led by its home repo's image, and the
+tick stands on the project of the thread he is in. A project's draft is
+filed in the project's own row (`startOf`, features/projects/filing.ts;
+`pick`, features/footer/ScopeMenu.tsx): its code row in the home repo, on
+its branch first, which `place` then moves to the job's home copy as it
+does every filed draft; the repo's own draft where the home repo holds no
+row of the project; and with no repo its LifeOS mirror in the job's own
+workspace, made at the pick (`work.project.open`) when it has none. A
+project with neither a repo nor a LifeOS project yet is left out until it
+has one. The menu reads the list again each time it opens.
+
 ## One set of thread types
 
 A new thread has the same type choices in every workspace: Chat, Master,
@@ -644,6 +657,73 @@ with Make master thread takes in the threads it started the same way. A
 thread brought in this way keeps its unread mark until he reads it or it
 runs again, and the master reads unread while it holds one
 (read-and-unread.md). A project with nothing to show takes no room.
+
+### A workspace read by project
+
+A workspace groups its threads into projects, with or without a repo
+([work-projects.md](work-projects.md) "Workspace projects on the job
+home"). The window keeps each job's saved list (`work.projects.list`,
+features/projects/store.ts): read when a tab's column mounts, when its
+home's link opens, when the window comes forward, when **New thread in**
+opens and after his own Apply, and kept in the window's storage so the
+column draws from its first frame. The host sends no push for it.
+
+**Until he has applied a list the column is as above, by repo.** A list
+is applied once it holds a project that is not `earlier` (`applied`,
+features/projects/filing.ts). From then on the tab reads: Needs you, then
+the workspace's own section, **No project**, then one section per
+project in the list's order (`scope` with a `Filing`; `column.ts` is
+unchanged, the same folds, order rules and cards). A thread is of the
+project its row is a member of (`projectOfRow`, by link id or LifeOS id
+from any computer, by row id on the home alone); a thread with no row,
+and one whose project was left as `earlier`, sits under No project.
+
+- **A heading** is the project's name, led by its home repo's image
+  (`homeRepo`); a project with no repo has none, and then every heading
+  keeps the image's slot so the names start on one edge. In a tab with no
+  repo at all there is no slot. No project has no image.
+- **A row names only what its heading does not**: the repo it runs in
+  when that is not its project's home, with that repo's mark; under a
+  workspace-level master, the project a batch thread is of, with that
+  project's home repo's image; a LifeOS project whose name is not the
+  heading's. In Needs you a row names its project.
+- **A master leads its project's section.** One started at the workspace
+  leads No project, and its thread in a project carries that project's
+  name on its row.
+- **Paused and backlog projects** are one line under the live ones
+  ("3 paused"); a press lists them, another puts them back. **Done and
+  archived** ones are listed with **Show finished threads**. Either kind
+  stands with the live ones while a thread of it works, is unread or is
+  the one he has open (`bandOf`). The host's list says active, done,
+  archived and earlier today, so the paused line shows only once a list
+  carries those states.
+- **A tab of six or more live sections** opens each on what runs alone
+  (`defaultFold`), counted by the live sections, No project among them.
+- **A project heading's menu** holds its fold, Move up and Move down. A
+  project is renamed, merged and archived in Review projects.
+
+A project section's fold and place are kept in this window's storage
+(features/projects/side.ts), not in the workspace layout record: that
+record names a place by a workspace key, and a project's id is not one.
+They do not reach his other computers yet.
+
+**Review projects** (features/projects/: `Review`, `ReviewProjects`,
+`ReviewSheet`, `ReviewDialogs`, `review.ts`) opens from the workspace
+tab's menu (**Review projects…**, `reviewsProjects` in
+workspaceMenu/actions.ts) and from Pages, where **Review projects**
+stands after the job's Projects page, so "projects" in the field finds
+both. It shows where the window may read the list (`work.projects.propose`
+needs approve) and is held with its reason while the home is out of
+reach. The sheet is one staged review, before and after the first Apply
+alike: it holds his edits, previews the result with
+`work.projects.propose` after each one, and writes once, at **Apply**
+(`work.projects.apply` with the preview's revision, his press alone). A
+list changed under it previews again and keeps his edits. Each project
+row says its name, home repo and branch, where it came from and its
+thread count; Rename, Merge into, Move out, Home repo and Archive open
+from the row's menu, each in a dialog. The LifeOS projects Apply would
+make are listed before the rows left out, which stand under **Earlier**
+with why. A window that may not apply reads the list and has no edits.
 
 **A master's fold** lists only its threads that are still out: at work,
 queued, paused or held, with an unread one and the one he has open
