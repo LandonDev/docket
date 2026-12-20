@@ -6,8 +6,10 @@ import { settingsChunk } from "../../surfaces/chunks";
 import { shell, useShell } from "../../stores/shell";
 import { bindNeedLine } from "../features/clearNeed";
 import { bindReviews } from "../features/reviews/bind";
-import { bindMasterPage } from "../features/master/faces";
+import { bindMasterPage, bindSideFace } from "../features/master/faces";
 import { MasterPage } from "../features/master/MasterPage";
+import { resourcesFace } from "../features/resources/face";
+import { sisterFace } from "../features/sister";
 import { nameCleanUp } from "../../lib/threadMenu";
 import { bindBrowserPane } from "../features/browser";
 import { bindActivityCommand } from "../features/doors/activityCommand";
@@ -85,6 +87,11 @@ const releaseReviews = bindReviews();
 import.meta.hot?.dispose(releaseReviews);
 const releaseMasterPage = bindMasterPage(MasterPage);
 import.meta.hot?.dispose(releaseMasterPage);
+// The faces beside a master's work log, Sister first: two bound, the pane's head is their toggle.
+const releaseSister = bindSideFace("sister", sisterFace);
+import.meta.hot?.dispose(releaseSister);
+const releaseResources = bindSideFace("resources", resourcesFace);
+import.meta.hot?.dispose(releaseResources);
 // The thread menu's clean-up row is "Clean up…" here, so Resources (features/resources) keeps his word.
 const releaseCleanUp = nameCleanUp("Clean up");
 import.meta.hot?.dispose(releaseCleanUp);

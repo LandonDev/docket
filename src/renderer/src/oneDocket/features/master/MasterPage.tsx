@@ -17,7 +17,8 @@ import { useBoundFaces, type SideFace, type SideFaceId } from "./faces";
  * Wide, the pane folds from the header's toggle, at once, as the chat beside any board does (SplitShell), and two
  * faces share one segmented toggle at its head. Under SplitShell's narrow width the pane lies over the board's body
  * and one row of tabs heads the page instead: Work log, then each bound face. That row is the one control there; the
- * header has no toggle. The transcript (the board's fold, "Transcript") takes the board's place; the log and the
+ * header has no toggle. Folded wide, no tab shows, so a face's unseen dot (the sister's new answer) sits in the fold
+ * control's corner instead (`SideFace.Unseen`). The transcript (the board's fold, "Transcript") takes the board's place; the log and the
  * transcript are never both mounted. The page keeps the face he left for this window (faceMemory.ts).
  */
 
@@ -103,6 +104,9 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
   // Narrow, one row of tabs heads the page, over the board and over the pane that lies on it: Work log first.
   const narrowTabs = (value: string) => <FaceTabs label="Master page" tabs={[{ id: "log", label: "Work log" }, ...faces]} value={value} onChange={pick} marks={marks} />;
   const shownFace = shown ? bound[shown.id] : null;
+  // Folded on a wide window no tab shows: what a face holds unseen goes on the fold control, once.
+  const Unseen = faces.map(({ id }) => bound[id]?.Unseen).find(Boolean);
+  const foldMark = !face.open && Unseen ? <Unseen masterId={masterId} environmentId={environmentId} /> : undefined;
 
   const pane =
     shown && shownFace ? (
@@ -138,7 +142,7 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
       held={held}
       narrowFold
       // No face bound: nothing to open. Narrow: the row of tabs is the one control.
-      chatToggle={shown && !narrow ? { label: faces.map((f) => f.label).join(" and "), icon: PanelRight } : false}
+      chatToggle={shown && !narrow ? { label: faces.map((f) => f.label).join(" and "), icon: PanelRight, mark: foldMark } : false}
     />
   );
 }

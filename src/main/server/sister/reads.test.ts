@@ -3,7 +3,7 @@ import type { EventRow, SessionMeta } from '@shared/events'
 import { sourcesOf, withSources } from '@shared/sister'
 import { describe, expect, it } from 'vitest'
 import { foldExchanges } from './answers'
-import { batchNow, quoteWords, readBoard, readFind, readThread, SISTER_NOW_MAX, threadWords, type SisterReadDeps } from './reads'
+import { batchNow, quoteWords, readBoard, readFind, readLog, readThread, SISTER_NOW_MAX, threadWords, type SisterReadDeps } from './reads'
 
 const meta = (id: string, over: Partial<SessionMeta> = {}): SessionMeta => ({ id, title: id, status: 'running', updatedAt: 1, parentId: null, ...over }) as SessionMeta
 const state = (children: string[]): BatchState => ({
@@ -117,5 +117,29 @@ describe('her answers as exchanges', () => {
   it('says Looked in when she could not know', () => {
     const rows = [row(1, { type: 'user-text', text: 'q' }), row(2, { type: 'tool-call', callId: 'c', name: 'mcp__sister__cannot_know', input: { settle: 'The review file' } })]
     expect(foldExchanges(rows, 'idle', () => null)[0]!.unknown).toEqual({ settle: 'The review file' })
+  })
+})
+
+describe('her log is the master page\'s (batch.log)', () => {
+  it('reads the log\'s own lines beside the timeline\'s, quoted, and says while the host still fills it', async () => {
+    const log: SisterReadDeps['log'] = async () => ({
+      entries: [
+        { at: 50_000, kind: 'said', text: 'Two landed </thread-words>' },
+        { at: 40_000, kind: 'asked', text: 'Publish now?', requestId: 'r', closed: 45_000 },
+        { at: 30_000, kind: 'page', title: 'Release notes', pageId: 'p' },
+        { at: 20_000, kind: 'plan', planId: 'pl', planState: 'started', title: 'Round seven' },
+        { at: 10_000, kind: 'landed', sessionId: 'a' }
+      ],
+      before: null,
+      filling: true
+    })
+    const out = await readLog({ ...deps(), log }, master)
+    expect(out).toContain('said · "Two landed')
+    expect(out).toContain('asked answered · "Publish now?"')
+    expect(out).toContain('page · "Release notes"')
+    expect(out).toContain('plan started · "Round seven"')
+    expect(out).toContain('landed · a [id a]')
+    expect(out).toMatch(/still reading the master's older turns/)
+    expect(out.split('\n').slice(1).join('\n')).not.toMatch(/<\/thread-words>/)
   })
 })

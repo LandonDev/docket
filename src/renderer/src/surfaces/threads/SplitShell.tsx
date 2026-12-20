@@ -233,17 +233,32 @@ function useShownWidth(ref: React.RefObject<HTMLDivElement | null>, shown: boole
 
 /** The header's conversation toggle: pressed while the chat is shown. */
 /** What the toggle folds, when it is not a conversation (the Mail view's reader beside an attachment). */
-export type ChatToggleWords = { label: string; icon: typeof MessageSquare };
+/** `mark`: what the folded pane holds unseen, drawn in the button's top corner (the kit's `UnreadMark`, as the
+ *  jump-to-latest button's) with its own hidden words, which join the label as the button's name. */
+export type ChatToggleWords = { label: string; icon: typeof MessageSquare; mark?: ReactNode };
 
 export function ChatToggle({ open, onToggle, words }: { open: boolean; onToggle: (open: boolean) => void; words?: ChatToggleWords }) {
   const Icon = words?.icon ?? MessageSquare;
   const label = words?.label ?? "Conversation";
+  const mark = words?.mark;
   return (
     <Tooltip>
       <TooltipTrigger
-        render={<Toggle size="sm" aria-label={label} pressed={open} onPressedChange={(p) => onToggle(p)} />}
+        render={
+          mark === undefined ? (
+            <Toggle size="sm" aria-label={label} pressed={open} onPressedChange={(p) => onToggle(p)} />
+          ) : (
+            <Toggle size="sm" className="relative" pressed={open} onPressedChange={(p) => onToggle(p)} />
+          )
+        }
       >
         <Icon />
+        {mark === undefined ? null : (
+          <>
+            <span className="sr-only">{label}</span>
+            {mark}
+          </>
+        )}
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>

@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { SisterMark } from "./mark";
+import { SisterMark, SisterUnseen } from "./mark";
 
 /**
  * The sister's face for the master page's side pane (docs/agents/sister.md): the page's `bindSideFace("sister", …)`
@@ -7,5 +7,6 @@ import { SisterMark } from "./mark";
  */
 export const sisterFace = {
   Body: lazy(() => import("./SisterFace")),
-  Mark: SisterMark
+  Mark: SisterMark,
+  Unseen: SisterUnseen
 };
