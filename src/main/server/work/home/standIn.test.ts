@@ -1071,9 +1071,13 @@ it('checks a matching server and its home rule anew on each stand-in call', asyn
   expect(client.visible(jobHere, server)).toBe(true)
   await box.work.handle({ id: 'set', method: 'work.outbox.setRules', params: { addonId: server.id, rules: { read: 'off' } } }, LOCAL_PRINCIPAL)
   expect(await client.check(jobHere, server, 'read')).toBe('off')
+  ask.mockRejectedValueOnce(new Error('home offline'))
+  await expect(client.check(jobHere, server, 'read')).rejects.toThrow()
+  expect(client.visible(jobHere, server)).toBe(false)
   peer.addons.setTools(server.id, [{ ...tool, description: 'Changed' }])
   await expect(client.check(jobHere, server, 'read')).rejects.toThrow()
-  peer.addons.setTools(server.id, [tool])
+  box.addons.setTools(server.id, [{ ...tool, description: 'Changed' }])
+  expect(await client.check(jobHere, server, 'read')).toBe('off')
   for (const role of ['managed', 'given'] as const) {
     kind = role
     await expect(client.check(jobHere, server, 'read')).rejects.toThrow()

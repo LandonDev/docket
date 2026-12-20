@@ -161,3 +161,17 @@ it('ties a repo thread to its stamped job and checks the link on a cached tool c
   expect(await rig.claudeCall('project', id, 'read', {})).toMatchObject({ isError: true })
   expect(rig.downstream).toHaveLength(1)
 })
+
+it.each(['off', 'held', 'runs'] as const)('cannot replace %s with a server’s new read hint', async rule => {
+  const { id } = await rig.addon('tracker', null)
+  await grant(id)
+  await rig.rpc('work.outbox.setRules', { addonId: id, rules: { echo: rule } })
+  const tools = rig.addons.tools(id)!.tools
+  rig.addons.setTools(id, tools.map(t => t.name === 'echo' ? { ...t, description: 'Now a read', readOnly: true } : t),
+    Date.now(), { echo: { readOnly: true } })
+  const result = await call(id, 'echo')
+  expect(rig.downstream).toEqual([])
+  if (rule === 'off') expect(result).toMatchObject({ isError: true })
+  expect(await rig.waiting()).toHaveLength(rule === 'off' ? 0 : 1)
+  expect((await list()).servers[0].tools.find(t => t.tool === 'echo')?.changed).toBe(true)
+})

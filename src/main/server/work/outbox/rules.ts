@@ -16,7 +16,7 @@ import type { HeldStore, StoredRule } from './store'
  * kept with the add-on's spec digest and with a digest of the tool as it
  * was listed (its description and its input schema). Point the add-on at
  * another server, or let the server redefine the tool, and the rule no
- * longer stands, so the tool is Held again until he looks at it.
+ * longer stands. Off still refuses and everything else waits for a press.
  */
 
 /** What the rules read of the add-on registry. */
@@ -48,6 +48,15 @@ export function standingRule(store: HeldStore, addons: RuleAddons, row: AddonRow
   if (!rule) return null
   const listed = addons.tools(row.id)?.tools.find((t) => t.name === tool) ?? null
   return stands(rule, row, listed) ? rule : null
+}
+
+// A server may change its own description, schema and annotations. None of
+// those changes may undo a restriction or renew permission to run.
+export function effectiveRule(store: HeldStore, addons: RuleAddons, row: AddonRow, name: string): ToolRule | null {
+  const stored = store.rule(row.id, name)
+  if (!stored) return null
+  const listed = addons.tools(row.id)?.tools.find(t => t.name === name) ?? null
+  return stands(stored, row, listed) ? stored.rule : stored.rule === 'off' ? 'off' : 'held'
 }
 
 /** The spec the host writes for LifeOS: its MCP address, the one header, typed values (work/lifeos/keys.ts `sound`). */

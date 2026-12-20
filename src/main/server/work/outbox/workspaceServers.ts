@@ -6,7 +6,7 @@ import type { Caller, WorkCtx } from '../modules'
 import { standIns } from '../home/standIn'
 import type { WorkDeps } from '../ctx'
 import { allLinks } from '../links/rows'
-import { rulesCard, toolDigest } from './rules'
+import { effectiveRule, rulesCard, toolDigest } from './rules'
 import type { HeldStore } from './store'
 
 type Job = WorkspaceMeta & { sector: string }
@@ -164,7 +164,7 @@ export class WorkspaceServers {
           tools: card.tools.map((t, i) => ({
             name: t.tool,
             digest: toolDigest(tools[i]),
-            rule: t.rule ?? t.suggested
+            rule: effectiveRule(this.store, addons, row, t.tool) ?? t.suggested
           }))
         }
       })
