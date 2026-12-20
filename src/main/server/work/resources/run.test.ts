@@ -14,7 +14,7 @@ import { file } from './file'
 import { ResourceHost } from './host'
 import { houseOf } from './house'
 import { madeUpBatches, madeUpSources, RUN_NOW, RUN_ZONE } from './run.fixtures'
-import { packRun, runFacts, safe, unpackRun } from './runFacts'
+import { packRun, RUN_TIMELINE_MAX, runFacts, safe, unpackRun } from './runFacts'
 import { refuseRunWrites, RUN_NAME, RunRecords, writeRun, type RunInputs } from './runRecord'
 import { Store } from './store'
 
@@ -33,13 +33,16 @@ describe('a made-up batch, to run.json, to parts', () => {
     const page = unpackRun(bytes)
     expect(page.title).toBe('Publish the guide')
     expect(kinds(page.parts)).toEqual([
-      'scores', 'text', 'heading', 'timeline', 'heading', 'table', 'heading', 'scores', 'heading', 'columns', 'heading', 'timeline', 'heading', 'timeline', 'heading', 'text'
+      'scores', 'text', 'heading', 'timeline', 'heading', 'table', 'heading', 'table', 'heading', 'text', 'heading', 'columns', 'heading', 'timeline', 'heading', 'text'
     ])
     const html = renderKitDocument(page.parts, page.title)
     expect(html).toContain('14 of 54')
-    expect(html).toContain('26%')
-    expect(html).toContain('about 5:20 PM')
-    expect(html).toContain('<strong>26%</strong> landed · about 5:20 PM · written by Docket at 2:41 PM')
+    // No fact twice: the tile says what landed, so the line says only when it ends and when it was written.
+    expect(html).not.toContain('26%')
+    expect(html).toContain('Done about 5:20 PM · written by Docket at 2:41 PM')
+    expect(html).not.toContain('Open now')
+    expect(html).not.toContain('on average')
+    expect(html).toContain('14 threads passed')
     // The run plan: what has run, then what is not begun, the planned threads before the steps after them.
     const plan = page.parts.find((p) => p.kind === 'timeline') as unknown as { moments: { time: string; title: string }[] }
     const waiting = plan.moments.filter((m) => !/\d/.test(m.time))
@@ -49,13 +52,13 @@ describe('a made-up batch, to run.json, to parts', () => {
     expect(f.decisions.map((d) => d.at)).toEqual([...f.decisions.map((d) => d.at)].sort((a, b) => a - b))
     const said = page.parts.filter((p) => p.kind === 'timeline').at(-1) as unknown as { moments: { title: string }[] }
     expect(said.moments[0]!.title).toBe(f.decisions.at(-1)!.text)
-    expect(html).toContain('17 of 28 shown: what needs you, what is at work, the last three to land.')
+    expect(html).not.toContain('shown:')
     expect(html).toContain('Astra’s seat was skipped twice: it was at its limit until 12:10 PM.')
     // What needs him comes first, then what is at work, with the model and the scores it has.
     const table = page.parts.find((p) => p.kind === 'table') as unknown as { rows: { text?: string; detail?: string }[][] }
     expect(table.rows[0]![0]).toMatchObject({ text: 'Cover look', detail: '**Needs you** Pick a look' })
     expect(JSON.stringify(table.rows)).toContain('Fable 5.2 High')
-    expect(JSON.stringify(table.rows)).toContain('None yet')
+    expect(JSON.stringify(table.rows)).not.toContain('None yet')
     // run.json holds the facts themselves.
     const { unzipSync, strFromU8 } = await import('fflate')
     expect(JSON.parse(strFromU8(unzipSync(bytes)['run.json']!))).toMatchObject({ masterId: 'm-guide', counts: f.counts })
@@ -67,10 +70,12 @@ describe('a made-up batch, to run.json, to parts', () => {
     expect(f.threads.find((t) => t.title === 'Pie charts')?.state).toBe('stopped')
     expect(f.plan.map((p) => p.title)).toEqual(['Batch started', 'Gate failed', 'Publish skipped'])
     const html = renderKitDocument(unpackRun(packRun(f, RUN_ZONE).bytes).parts, f.title)
-    expect(html).toContain('<strong>75%</strong> landed · stopped 9:30 AM')
+    // Read next month, an ended record still says the day it stopped.
+    expect(html).toContain('Stopped Dec 19, 9:30 AM · written by Docket')
     expect(html).not.toContain('shown:')
     // An ended batch has nothing at work, and its table holds every landing, so no Landed list repeats them.
-    expect(html).toContain('<dt>Stopped</dt>')
+    // "Stopped" names the batch's end alone: no tile counts stopped threads.
+    expect(html).not.toContain('<dt>Stopped</dt>')
     expect(html).toContain('<dt>Took</dt>')
     expect(html).not.toContain('<dt>At work</dt>')
     expect(html).not.toMatch(/>Landed<\/h2>/)
@@ -85,6 +90,49 @@ describe('a made-up batch, to run.json, to parts', () => {
     const html = renderKitDocument(unpackRun(packRun(f, RUN_ZONE).bytes).parts, f.title)
     expect(html).not.toContain('href="https://example.com"')
     expect(safe('[a](https://x)')).toBe('[a]\u2060(https://x)')
+  })
+
+  it('names the day a finished batch ended', async () => {
+    const f = (await runFacts(madeUpSources(), 'm-phone', RUN_NOW))!
+    const html = renderKitDocument(unpackRun(packRun(f, RUN_ZONE).bytes).parts, f.title)
+    expect(html).toMatch(/Finished Dec 19, \d{1,2}:\d{2} [AP]M · written by Docket/)
+    // Four passed reviews read as words, with no chart of empty columns.
+    expect(html).toContain('4 threads passed, at 9 on every seat.')
+    expect(html).not.toContain('Rounds a thread took to pass')
+  })
+
+  it('lists every thread of a big batch once: the open ones in one table, the landed in another', async () => {
+    const batches = madeUpBatches()
+    const b = batches.get('m-guide')!.state
+    const make = (i: number, status: string) => ({ ...b.children![0]!, sessionId: 'big-' + i, title: 'Big thread ' + i + '.', status, asks: false }) as typeof b.children[number]
+    const children = Array.from({ length: 80 }, (_, i) => make(i, i < 30 ? 'idle' : i < 40 ? 'queued' : i < 45 ? 'done' : 'running'))
+    Object.assign(b, { children, landed: children.slice(0, 30).map((c) => c.sessionId), landedAt: {}, done: children.slice(40, 45).map((c) => c.sessionId), needs: [], blocked: null })
+    const f = (await runFacts(madeUpSources(batches), 'm-guide', RUN_NOW))!
+    const parts = unpackRun(packRun(f, RUN_ZONE).bytes).parts
+    const html = renderKitDocument(parts, f.title)
+    for (let i = 0; i < 80; i++) expect(html.split('Big thread ' + i + '.').length - 1, 'Big thread ' + i).toBe(1)
+    expect(html).toContain('<strong>Queued</strong>')
+    expect(html).toContain('<strong>Done, not landed</strong>')
+    const tables = parts.filter((p) => p.kind === 'table') as unknown as { rows: unknown[]; filter: boolean }[]
+    expect(tables.map((t) => [t.rows.length, t.filter])).toEqual([[50, true], [30, true]])
+  })
+
+  it('keeps a step’s name as words, says a paused thread is paused, and says when the timeline was cut', async () => {
+    const batches = madeUpBatches()
+    const b = batches.get('m-guide')!.state
+    b.steps[0]!.name = '[x](https://e.com)'
+    const paused = b.children!.find((c) => !b.landed.includes(c.sessionId) && !b.needs.includes(c.sessionId) && c.status === 'running')!
+    paused.status = 'paused'
+    const pausedTitle = paused.title
+    const g = batches.get('m-guide')!
+    while (g.timeline.length < RUN_TIMELINE_MAX) g.timeline.push({ kind: 'started', at: g.createdAt, sessionId: 'old-' + g.timeline.length })
+    const f = (await runFacts(madeUpSources(batches), 'm-guide', RUN_NOW))!
+    expect(f.clipped).toBe(true)
+    expect(f.threads.find((t) => t.title === pausedTitle)?.state).toBe('paused')
+    const html = renderKitDocument(unpackRun(packRun(f, RUN_ZONE).bytes).parts, f.title)
+    expect(html).not.toContain('<a')
+    expect(html).toContain('<strong>Paused</strong>')
+    expect(html).toContain('Docket read the newest 4,000 lines of this batch')
   })
 
   it('asks after a thread on another host by its host and session', async () => {
@@ -163,6 +211,9 @@ describe('the record on disk', () => {
       expect(readdirSync(dir)).toEqual([next.page.pageId + '.html'])
       await expect(host.change({ act: 'rename', id: 'run:m-guide', title: 'Mine' })).rejects.toThrow('Docket names and files run records.')
       await expect(host.change({ act: 'move', id: 'run:m-guide', to: 'x' })).rejects.toThrow('Docket names and files run records.')
+      // Thrown away, it takes its stored page with it.
+      await host.change({ act: 'trash', id: 'run:m-guide' })
+      expect(existsSync(dir)).toBe(false)
     } finally {
       host.watch.close()
     }

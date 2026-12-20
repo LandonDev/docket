@@ -51,9 +51,9 @@ export async function writeRun(store: Store, inputs: RunInputs, masterId: string
     const zone = inputs.zone()
     const { bytes, words } = packRun(facts, zone)
     let path = old?.path ?? join(h.folder, RUN_NAME)
-    fenced(ctx, h, path, false, true)
+    // Git's ignore check runs once, when the record is first made (or made again), not on each minute's write.
+    const there = fenced(ctx, h, path, false, !old || !lstatSync(path, { throwIfNoEntry: false }))
     const fence = { roots: [h.folder] }
-    const there = lstatSync(path, { throwIfNoEntry: false })
     if (there && old) {
       // His file or a shell's: the record wins, by the version it holds now.
       const saved = await saveFile(fence, refKey(fileRef(ctx, path)), path, bytes, versionWord(await versionOf(path)))

@@ -26,17 +26,20 @@ origin/master once both bases land there, as the master asked.
   records (17,402 bytes).
 
 The page follows look E from top to bottom:
-1. Four score cards: Landed "14 of 54", At work, In review, and Need you in warn. An ended batch shows
-   Landed, Stopped (when a step failed), Need you (when any) and Took instead.
-2. The progress line "**26%** landed · about 5:20 PM · written by Docket at 2:41 PM"; an ended batch says
-   "stopped 9:30 AM" or "finished …".
+1. Score cards: Landed "14 of 54", At work, In review, and Need you in warn. An ended batch shows Landed,
+   Need you (when any) and Took.
+2. One line: "Done about 5:20 PM · written by Docket at 2:41 PM". An ended batch names its day once:
+   "Stopped Dec 19, 9:30 AM" or "Finished Dec 19, …", since the record outlasts the batch's tables.
 3. Run plan, as a timeline: steps that ran, then "N more threads planned", then steps still to run, timed
    Next and Later.
-4. The Threads table (Thread / Model / Scores / Took), with need-you rows first and the "N of M shown" caption.
-5. Reviews: Passed, Rounds to pass on average, and Open now; the columns chart "Rounds a thread took to pass";
-   the line on skipped seats.
-6. Landed, newest first, only when the Threads table does not already list every thread.
-7. Decisions (newest first), then Not proven, then the sub-masters by name.
+4. Every thread exactly once. Up to 12: one Threads table (Thread / Model / Scores / Took), need-you rows
+   first. Past 12: Threads holds every open thread (queued, at work, in review, paused, stopped, done but not
+   landed) and Landed holds the landed ones, newest first; each has a filter. A table shows at most 500 rows,
+   with "The first 500 of N." below.
+5. Reviews: "14 threads passed, at 9 on every seat." The chart "Rounds a thread took to pass" comes only from 6
+   passed threads, with no empty columns; the line on skipped seats is its caption, or part of the text.
+6. Decisions (newest first), then Not proven, then the sub-masters by name.
+7. When the 4,000-line timeline cap dropped older lines, a line says so.
 
 ## Contract changes (additive)
 
@@ -67,9 +70,22 @@ After the UI council (Opus 5.5):
 - The record's title follows the master's title on each write.
 - A review's change nudges the record (`RunRecords.touched`), still at most once a minute.
 
+After the second council (round 2, the master's three MUSTs and the small SHOULDs):
+- Each thread appears once (above). Before, a live batch over 12 threads showed its last three landings twice
+  and its queued and done-not-landed threads nowhere.
+- Step names pass through `safe()` too, so a step named `[x](https://…)` stays words.
+- No fact twice: the percent line, Open now and the average rounds went, as did the Stopped tile. "Stopped"
+  now names only the batch's end; a paused thread reads "Paused". A thread's title carries no tone.
+- A blank score is blank, not "None yet".
+- Git's ignore check runs when a record is first made or its file is gone, not on each minute's write.
+- Trash removes the record's stored page folder (`dropRunPage`).
+- Skipped: escaping `*` and `_` in `safe()`. The kit has no backslash escape, and a joiner between stars
+  still reads as emphasis.
+
 ## Tests
 
-- `run.test.ts` (9 tests, pass) runs on `run.fixtures.ts`. The fixtures are three masters: live, finished
+- `run.test.ts` (12 tests, pass; among them an 80-thread batch where each title appears once, the day on the
+  finished and stopped records, a linked step name, a paused thread, the clipped timeline and Trash) runs on `run.fixtures.ts`. The fixtures are three masters: live, finished
   and stopped. It covers:
   - rows → run.json → parts;
   - the once-a-minute rewrite and the final one;
@@ -91,5 +107,4 @@ After the UI council (Opus 5.5):
 - "Round N of M" on the progress line: the batch row holds no round count, so the line says only percent and
   finish.
 - Windows from before this branch do not know the `run` kind; they show the row as a plain file.
-- Trash stops a record's rewrites but keeps its stored page folder.
 - typecheck and guards: left to landing.

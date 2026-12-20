@@ -16,13 +16,15 @@ export const RUN_FORMAT = 1
 const MIN = 60_000
 /** At most this many timeline lines are read for one record, newest first. */
 export const RUN_TIMELINE_MAX = 4_000
-/** The threads table shows every thread up to this many; past it, what needs him, what is at work and the last to land. */
+/** Up to this many threads share one table; past it, the open ones are one table and the landed another, each with a filter. */
 const ALL_ROWS = 12
-const LAST_LANDED = 3
+/** The chart of rounds shows from this many passed reviews; fewer read better as words. */
+const CHART_FROM = 6
+const MAX_ROWS = 500
 const MAX_MOMENTS = 200
 const OPEN = new Set<Review['state']>(['reading', 'fixing', 'waiting'])
 
-export type ThreadState = 'needs' | 'working' | 'review' | 'queued' | 'landed' | 'done' | 'stopped'
+export type ThreadState = 'needs' | 'working' | 'review' | 'queued' | 'landed' | 'done' | 'stopped' | 'paused'
 
 export interface RunFacts {
   format: typeof RUN_FORMAT
@@ -40,11 +42,13 @@ export interface RunFacts {
   threads: { id: string; title: string; model: string; state: ThreadState; line?: string; scores: number[]; took?: number; landedAt?: number }[]
   /** What the master raised that only he can do. */
   needs: { title: string; detail?: string; at: number }[]
-  reviews: { passed: number; open: number; average: number | null; rounds: number[]; passAt: string[]; skipped: { label: string; times: number; until: number | null }[] }
+  reviews: { passed: number; open: number; average: number | null; rounds: number[]; passAt: { label: string; at: number }[]; skipped: { label: string; times: number; until: number | null }[] }
   landed: { id: string; title: string; at: number; took?: number }[]
   decisions: { at: number; text: string; thread: string; away: boolean }[]
   unproven: { thread: string; text: string }[]
   subs: { masterId: string; title: string }[]
+  /** The timeline held more than RUN_TIMELINE_MAX lines: its oldest were not read. */
+  clipped: boolean
 }
 
 export interface RunSources {
@@ -131,9 +135,11 @@ export async function runFacts(src: RunSources, masterId: string, now: number): 
       ? 'landed'
       : c.asks || c.status === 'waiting'
         ? 'needs'
-        : blocked && keys.includes(blocked) || ['stopped', 'error', 'paused'].includes(c.status)
+        : (blocked && keys.includes(blocked)) || ['stopped', 'error'].includes(c.status)
           ? 'stopped'
-          : open
+          : c.status === 'paused'
+            ? 'paused'
+            : open
             ? 'review'
             : ['running', 'starting', 'watching'].includes(c.status) || c.busy
               ? 'working'
@@ -181,10 +187,11 @@ export async function runFacts(src: RunSources, masterId: string, now: number): 
   const rounds: number[] = []
   for (const r of passedReviews) {
     const n = Math.max(1, r.rounds.length)
-    while (rounds.length < Math.max(4, n)) rounds.push(0)
+    while (rounds.length < n) rounds.push(0)
     rounds[n - 1]!++
   }
-  const passAt = [...new Set(passedReviews.flatMap((r) => r.rounds.at(-1)?.seats.filter((s) => s.passAt !== null).map((s) => `${s.label} at ${s.passAt}`) ?? []))]
+  const passAt = new Map<string, number>()
+  for (const r of passedReviews) for (const s of r.rounds.at(-1)?.seats ?? []) if (s.passAt !== null && !passAt.has(s.label)) passAt.set(s.label, s.passAt)
   const skippedBy = new Map<string, { label: string; times: number; until: number | null }>()
   for (const r of reviews)
     for (const round of r.rounds)
@@ -233,12 +240,12 @@ export async function runFacts(src: RunSources, masterId: string, now: number): 
   for (const s of batch.steps) {
     const detail = s.detail ? safe(s.detail) : undefined
     if (s.status === 'pending') {
-      waiting.push({ at: null, title: s.name, detail })
+      waiting.push({ at: null, title: safe(s.name), detail })
       continue
     }
     const tone = s.status === 'passed' ? 'ok' : s.status === 'failed' ? 'bad' : s.status === 'running' ? 'info' : undefined
     const word = { running: 'running', passed: 'passed', failed: 'failed', skipped: 'skipped' }[s.status]
-    plan.push({ at: s.endedAt ?? s.startedAt ?? s.at, title: `${s.name} ${word}`, detail, tone })
+    plan.push({ at: s.endedAt ?? s.startedAt ?? s.at, title: `${safe(s.name)} ${word}`, detail, tone })
   }
   plan.push(...waiting)
   const failed = batch.steps.find((s) => s.status === 'failed')
@@ -262,13 +269,14 @@ export async function runFacts(src: RunSources, masterId: string, now: number): 
       open: reviews.filter((r) => OPEN.has(r.state)).length,
       average: passedReviews.length ? Math.round((passedReviews.reduce((n, r) => n + Math.max(1, r.rounds.length), 0) / passedReviews.length) * 10) / 10 : null,
       rounds,
-      passAt,
+      passAt: [...passAt].map(([label, at]) => ({ label, at })),
       skipped: [...skippedBy.values()]
     },
     landed,
     decisions,
     unproven,
-    subs: src.subs(masterId).map((s) => ({ masterId: s.masterId, title: safe(s.title) }))
+    subs: src.subs(masterId).map((s) => ({ masterId: s.masterId, title: safe(s.title) })),
+    clipped: entries.length >= RUN_TIMELINE_MAX
   }
 }
 
@@ -279,9 +287,10 @@ const STATE_WORD: Record<ThreadState, string> = {
   queued: 'Queued',
   landed: 'Landed',
   done: 'Done, not landed',
-  stopped: 'Stopped'
+  stopped: 'Stopped',
+  paused: 'Paused'
 }
-const ORDER: ThreadState[] = ['needs', 'stopped', 'review', 'working', 'done', 'landed', 'queued']
+const ORDER: ThreadState[] = ['needs', 'stopped', 'paused', 'review', 'working', 'done', 'queued', 'landed']
 const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`
 const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`)
 
@@ -291,75 +300,61 @@ export function runPartsInput(f: RunFacts, zone?: string): unknown[] {
   const parts: unknown[] = []
   const { counts } = f
   const ended = f.finishedAt !== null || f.stoppedAt !== null
-  // An ended batch has nothing at work: what landed, what stopped or still needs him, and how long it took.
+  // An ended record is read long after: its end names the day.
+  const dated = (t: number) => `${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: zone }).format(t)}, ${clockWords(t, t, zone)}`
+  // An ended batch has nothing at work: what landed, what still needs him, and how long it took.
   const tiles: { value: string; label: string; tone?: 'warn' }[] = [{ value: `${counts.landed} of ${counts.total}`, label: 'Landed' }]
   if (!ended) tiles.push({ value: String(counts.working), label: 'At work' }, { value: String(counts.review), label: 'In review' })
-  if (ended && counts.stopped) tiles.push({ value: String(counts.stopped), label: 'Stopped' })
   if (!ended || counts.needs) tiles.push({ value: String(counts.needs), label: 'Need you', ...(counts.needs ? { tone: 'warn' } : {}) })
   const end = f.stoppedAt ?? f.finishedAt
   if (end !== null && end > f.startedAt) tiles.push({ value: durationWords(end - f.startedAt), label: 'Took' })
   parts.push({ scores: tiles.length > 1 ? tiles : [...tiles, { value: '0', label: 'Need you' }] })
-  const share = counts.total ? Math.round((counts.landed / counts.total) * 100) : 0
   const where =
-    f.stoppedAt !== null ? `stopped ${at(f.stoppedAt)}` : f.finishedAt ? `finished ${at(f.finishedAt)}` : f.finish ? etaWords(f.finish, f.writtenAt, zone) : 'no finish yet'
-  parts.push({ text: `**${share}%** landed · ${where} · written by Docket at ${at(f.writtenAt)}` })
+    f.stoppedAt !== null ? `Stopped ${dated(f.stoppedAt)}` : f.finishedAt ? `Finished ${dated(f.finishedAt)}` : f.finish ? `Done ${etaWords(f.finish, f.writtenAt, zone)}` : 'No finish yet'
+  parts.push({ text: `${where} · written by Docket at ${at(f.writtenAt)}` })
 
   parts.push({ heading: 'Run plan' })
   const next = f.plan.findIndex((p) => p.at === null)
   parts.push({ timeline: f.plan.slice(0, MAX_MOMENTS).map((p, i) => [p.at !== null ? at(p.at) : i === next ? 'Next' : 'Later', p.title, p.detail ?? null, p.tone ?? null]) })
 
-  // Every thread shows in the table while there are few or the batch has ended; then the landings are its rows.
-  const all = f.threads.length <= ALL_ROWS || ended
-  if (f.threads.length || f.needs.length) {
-    parts.push({ heading: 'Threads' })
-    const rank = (s: ThreadState) => ORDER.indexOf(s)
-    const sorted = [...f.threads].sort((a, b) => rank(a.state) - rank(b.state) || (b.landedAt ?? 0) - (a.landedAt ?? 0))
-    const shown = all
-      ? sorted
-      : [
-          ...sorted.filter((t) => t.state !== 'landed' && t.state !== 'queued' && t.state !== 'done'),
-          ...sorted.filter((t) => t.state === 'landed').slice(0, LAST_LANDED)
-        ]
-    const row = (t: RunFacts['threads'][number]) => {
-      const line = t.state === 'landed' && t.landedAt ? at(t.landedAt) : t.line
-      return [
-        { text: t.title, detail: `**${STATE_WORD[t.state]}**${line ? ' ' + line : ''}`, tone: t.state === 'stopped' ? 'bad' : undefined },
-        t.model,
-        t.scores.length ? t.scores.join(' ') : 'None yet',
-        t.took ? durationWords(t.took) : null
-      ]
-    }
-    const rows = [...f.needs.map((n) => [{ text: n.title, detail: `**Needs you**${n.detail ? ' ' + n.detail : ''}` }, null, null, null]), ...shown.slice(0, 500 - f.needs.length).map(row)]
+  // Every thread shows once: a few in one table; past that, the open ones in one and the landed in another.
+  const few = f.threads.length <= ALL_ROWS
+  const rank = (s: ThreadState) => ORDER.indexOf(s)
+  const sorted = [...f.threads].sort((a, b) => rank(a.state) - rank(b.state) || (b.landedAt ?? 0) - (a.landedAt ?? 0))
+  const columns = ['Thread', { name: 'Model', wide: true }, { name: 'Scores', end: true }, { name: 'Took', end: true, wide: true }]
+  const row = (t: RunFacts['threads'][number], landedOnly = false) => {
+    const line = t.state === 'landed' && t.landedAt ? at(t.landedAt) : t.line
+    const detail = landedOnly ? line : `**${STATE_WORD[t.state]}**${line ? ' ' + line : ''}`
+    return [{ text: t.title, ...(detail ? { detail } : {}) }, t.model, t.scores.length ? t.scores.join(' ') : null, t.took ? durationWords(t.took) : null]
+  }
+  const table = (heading: string, rows: unknown[][]) => {
+    if (!rows.length) return
+    parts.push({ heading })
     parts.push({
       table: {
-        columns: ['Thread', { name: 'Model', wide: true }, { name: 'Scores', end: true }, { name: 'Took', end: true, wide: true }],
-        rows,
-        caption: all ? undefined : `${shown.length} of ${f.threads.length} shown: what needs you, what is at work, the last three to land.`,
+        columns,
+        rows: rows.slice(0, MAX_ROWS),
+        caption: rows.length > MAX_ROWS ? `The first ${MAX_ROWS} of ${rows.length}.` : undefined,
         filter: rows.length > ALL_ROWS || undefined
       }
     })
   }
+  const needRows = f.needs.map((n) => [{ text: n.title, detail: `**Needs you**${n.detail ? ' ' + n.detail : ''}` }, null, null, null])
+  table('Threads', [...needRows, ...(few ? sorted : sorted.filter((t) => t.state !== 'landed')).map((t) => row(t))])
+  if (!few) table('Landed', sorted.filter((t) => t.state === 'landed').map((t) => row(t, true)))
 
   const r = f.reviews
-  if (r.passed || r.open) {
+  if (r.passed) {
+    const marks = new Set(r.passAt.map((p) => p.at))
+    const bar = !r.passAt.length ? '' : marks.size === 1 ? `, at ${r.passAt[0]!.at} on every seat` : `: ${r.passAt.map((p) => `${p.label} at ${p.at}`).join(', ')}`
+    const skipped = r.skipped.map((s) => `${s.label}’s seat was skipped ${times(s.times)}: it was at its limit${s.until ? ` until ${at(s.until)}` : ''}.`).join(' ')
+    const chart = r.passed >= CHART_FROM
     parts.push({ heading: 'Reviews' })
-    parts.push({
-      scores: [
-        { value: String(r.passed), label: 'Passed', note: r.passAt.length ? r.passAt.join(', or ') : undefined },
-        { value: r.average === null ? 'None yet' : String(r.average), label: 'Rounds to pass, on average' },
-        { value: String(r.open), label: 'Open now' }
-      ]
-    })
-    if (r.passed) {
-      const skipped = r.skipped.map((s) => `${s.label}’s seat was skipped ${times(s.times)}: it was at its limit${s.until ? ` until ${at(s.until)}` : ''}.`).join(' ')
+    parts.push({ text: `${plural(r.passed, 'thread')} passed${bar}.${!chart && skipped ? ' ' + skipped : ''}` })
+    if (chart) {
       parts.push({ heading: 'Rounds a thread took to pass', level: 2 })
       parts.push({ chart: { kind: 'columns', x: r.rounds.map((_, i) => plural(i + 1, 'round')), series: { Threads: r.rounds }, caption: skipped || undefined } })
     }
-  }
-
-  if (f.landed.length && !all) {
-    parts.push({ heading: 'Landed' })
-    parts.push({ timeline: f.landed.slice(0, MAX_MOMENTS).map((l) => [at(l.at), l.title, l.took ? `Took ${durationWords(l.took)}` : null, 'ok']) })
   }
 
   if (f.decisions.length) {
@@ -373,6 +368,7 @@ export function runPartsInput(f: RunFacts, zone?: string): unknown[] {
     parts.push({ text: f.unproven.slice(0, 100).map((u) => `- **${u.thread}**: ${u.text}`).join('\n') })
   }
 
+  if (f.clipped) parts.push({ text: `Docket read the newest ${RUN_TIMELINE_MAX.toLocaleString('en-US')} lines of this batch's timeline: older starts and decisions are not in this record.` })
   if (f.subs.length) parts.push({ text: `${f.subs.length === 1 ? 'Its sub-master keeps' : 'Its sub-masters keep'} a record of their own: ${f.subs.map((s) => `**${s.title}**`).join(', ')}.` })
   return parts
 }
