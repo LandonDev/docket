@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { ReviewSchema, summaryOf, type ReviewFinding, type ReviewSeat } from '@shared/contract-reviews'
+import { ReviewSchema, ReviewSummarySchema, summaryOf, type ReviewFinding, type ReviewSeat } from '@shared/contract-reviews'
 import { COUNCIL } from '@shared/reviewRecipe'
 import { createReviewStore, REVIEW_KEEP_MS, type NewReview } from './store'
 
@@ -102,6 +102,10 @@ describe('the review store', () => {
     ])
   })
 
+  it('answers a summary the shared schema takes, and one from the recorded rounds with what they cannot know left out', () => {
+    expect(ReviewSummarySchema.safeParse({ id: 'x', sessionId: 's', source: 'rounds', recipe: 'Council', state: 'fixing', round: 2, seats: [{ label: null, state: 'unheard' }, { label: 'Opus', state: 'scored', score: 8 }], findings: 3, verdict: null, waitsOn: 'master', since: 1 }).success).toBe(true)
+  })
+
   it('answers a row\'s summary from the rows', () => {
     const { store } = fresh()
     store.create(sampleReview())
@@ -112,8 +116,10 @@ describe('the review store', () => {
     expect(summaryOf(store.get('r1')!)).toEqual({
       id: 'r1',
       sessionId: 's1',
+      source: 'review',
       recipe: 'Council',
       state: 'reading',
+      by: 'thread',
       round: 1,
       seats: [
         { label: 'Opus', model: 'claude-opus-5-5', state: 'scored', score: 8, passAt: 9 },
