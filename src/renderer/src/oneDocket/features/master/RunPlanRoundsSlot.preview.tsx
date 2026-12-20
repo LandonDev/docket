@@ -35,8 +35,8 @@ export function RoundsOnMasterPage() {
           held={null}
           split={split}
           board={<BoardColumn board={FIXTURE_BOARD} slot={<Slot masterId="m1" environmentId="local" />} />}
-          chat={<div />}
-          showBoard
+          transcript={null}
+          toTranscript={0}
           onCovered={noop}
         />
       </div>

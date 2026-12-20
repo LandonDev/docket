@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { dueClock, etaTitle, etaWords } from "@shared/etaWords";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { resetTooltips } from "../../components/ui/tooltip";
 
@@ -10,8 +11,7 @@ import type { BatchState, BoardDigest } from "@server/shared/contract-batch";
 import type { AgentEvent, EventRow } from "@server/shared/events";
 import type { Session } from "../../lib/session";
 import { resetWorkLog, WORK_LOG_KEY } from "../../lib/threads/workLog";
-import { bindMasterPage, bindRunPlan } from "../../oneDocket/features/master/faces";
-import { MasterPage } from "../../oneDocket/features/master/MasterPage";
+import { masterFacesPort, type MasterPageProps } from "../../lib/threads/masterFacesPort";
 import type { Link } from "../../lib/tcserver/store";
 import type { SessionMeta, ServerPush } from "../../lib/tcserver/types";
 
@@ -3414,11 +3414,25 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(list.querySelector("[data-account='older']")).toBeNull();
   });
 
-  // One Docket's page as it binds at load (oneDocket/features/master/faces.tsx), its slots drawn apart so the transcript
-  // and the field each show where they mount.
+  // A layout's frame through the port, as One Docket binds its page at load (oneDocket/features/master/faces.tsx; the
+  // page itself is proved in MasterPage.dom.test.tsx): the actions, the board, and the transcript only while its face is
+  // in front (the fold, or a press that asks for the transcript).
+  function StubPage({ actions, board, transcript, toTranscript }: MasterPageProps) {
+    const [open, setOpen] = useState(false);
+    return (
+      <div data-test-page>
+        <div>{actions}</div>
+        <button type="button" onClick={() => setOpen((o) => !o)}>
+          Faces
+        </button>
+        {board}
+        {open || toTranscript > 0 ? transcript : null}
+      </div>
+    );
+  }
   const onOneDocket = () => {
-    onTestFinished(bindMasterPage(MasterPage));
-    onTestFinished(bindRunPlan(() => <div data-test-run-plan />));
+    masterFacesPort.faces = { Page: StubPage, RunPlan: () => <div data-test-run-plan /> };
+    onTestFinished(() => void (masterFacesPort.faces = null));
     onTestFinished(() => {
       localStorage.removeItem(WORK_LOG_KEY);
       resetWorkLog();
@@ -3461,10 +3475,9 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     // The field docks under the board; the transcript is not mounted while its face is folded away.
     expect(screen.getByRole("textbox", { name: "Master's message" })).toBeTruthy();
     expect(screen.queryByTestId("master-transcript")).toBeNull();
-    // The board's old fold is gone: the pane's fold (this suite's stand-in names it Conversation) opens the transcript
-    // beside the board, which stays.
+    // The board's old fold is gone: the page's faces open the transcript beside the board, which stays.
     expect(screen.queryByRole("button", { name: "Transcript" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Conversation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Faces" }));
     await flush();
     expect(screen.getByTestId("master-transcript")).toBeTruthy();
     expect(column()).toBeTruthy();
