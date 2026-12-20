@@ -12,7 +12,7 @@
  * counts by source, mark, cap and gap and the recording rules are in
  * .temp-code/reports/eta/2026-12-17/rounds.md.
  */
-import { isReviewSeat } from '../reviews/seats'
+import { engineReviewing, isReviewSeat } from '../reviews/seats'
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { DEFAULT_STANDING, passMark, type ReviewRule } from '@shared/standingRules'
@@ -242,6 +242,15 @@ export class Rounds {
    * guesser never writes a round for an engine seat, so a round is recorded once.
    */
   kept(meta: SessionMeta, round: KeptRound): void {
+    // A round the guesser opened from the thread's own words before the engine's began is the same round: the engine's
+    // exact row takes its place, so the round is counted once.
+    const t = this.threads.get(meta.id)
+    const guessed = t?.own
+    if (guessed && guessed.row.ended_at === null && guessed.row.began_at <= round.began_at && !guessed.reviewers.length) {
+      if (guessed.row.id) this.db.prepare('DELETE FROM eta_rounds WHERE id=? AND review_id IS NULL').run(guessed.row.id)
+      t!.own = undefined
+      t!.inReview = false
+    }
     const who = whoOf(meta)
     const prior = this.db.prepare('SELECT run_started FROM eta_rounds WHERE review_id=? AND began_at=?').get(round.review_id, round.began_at)
     this.save({
@@ -465,6 +474,8 @@ export class Rounds {
   }
 
   private assign(parent: SessionMeta, child: SessionMeta, s: Spawn, at: number): void {
+    // The thread's own helpers read as no round while the engine reviews it: the engine's round is the one.
+    if (engineReviewing(parent.id)) return
     const t = this.state(parent)
     const r: Reviewer = { id: child.id, model: child.model ?? 'other', at, targets: s.reviewer?.targets ?? [] }
     s.reviewer = r
@@ -506,7 +517,7 @@ export class Rounds {
   }
 
   private returned(meta: SessionMeta, t: Thread, ts: number, msg?: ReturnType<typeof messageFacts>): void {
-    if (!meta.masterId || t.rest === undefined || (t.landed ?? -1) >= t.run) return
+    if (!meta.masterId || t.rest === undefined || (t.landed ?? -1) >= t.run || engineReviewing(meta.id)) return
     const from = t.rest
     const reads = this.reads.get(meta.masterId)?.filter((r) => r.at >= from && r.at <= ts) ?? []
     const named = reads.filter((r) => r.targets.includes(meta.id))
@@ -574,7 +585,8 @@ export class Rounds {
       this.fix(t.own, ts, work)
       this.fix(t.merge, ts, work)
     }
-    if (e.type !== 'status-update' || track.landing) return
+    // While the engine reviews the thread, its round is the engine's: no round, score or cap guessed from the status line.
+    if (e.type !== 'status-update' || track.landing || engineReviewing(meta.id)) return
     const f = e.statusFacts ?? statusFacts(e.line)
     const round = f.round
     t.inReview = !!round && round !== 'over'

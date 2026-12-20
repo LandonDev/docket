@@ -158,6 +158,7 @@ import { createToday, type CanvasItemRow } from './resources/today'
 import { claudeConfigDir, codexHomeDir, registerMoveModule, tableMoveModule } from './sessionMove'
 import { reviewHistory } from './reviews/history'
 import { recordKept } from './reviews/toRounds'
+import { setOpenReviewCheck } from './reviews/seats'
 import { recordRound } from './eta/rounds'
 import { REVIEW_HISTORY_LIMIT } from '@shared/contract-reviewHistory'
 import { limitMoveModule } from './limitMove'
@@ -4362,6 +4363,8 @@ export async function startServer(
   )
   // The reviews this host keeps and the engine that runs them (docs/agents/reviews.md).
   const reviewStore = createReviewStore(db)
+  // While the engine reviews a thread, the forecast's guesser stands down for it (eta/rounds.ts, reviews/seats.ts).
+  setOpenReviewCheck((id) => reviewStore.openFor(id) !== null)
   const reviewsWatchers = new Set<(p: { ids: string[]; sessionId?: string; masterId?: string }) => void>()
   // A seat a proof forces limited: an isolated instance alone, and only when the proof says so.
   const forcedLimited = process.env.TEMP_CODE_USER_DATA && process.env.TEMP_CODE_REVIEW_PROOF === '1' ? forcedLimitedFrom(process.env.TEMP_CODE_REVIEW_FORCE_LIMITED) : undefined
@@ -8771,6 +8774,7 @@ export async function startServer(
       reviewPins.dispose()
       reviewsEngine.dispose()
       setReviews(null)
+      setOpenReviewCheck(null)
       reviewStore.dispose()
       await registry.close()
       offCheckpointEdits()

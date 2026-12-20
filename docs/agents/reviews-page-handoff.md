@@ -123,3 +123,23 @@ Opus council round 1: 7/10. Each fix has a test. Typecheck and guards: left to l
   `memo`ed with one stable open function, so a push redraws only the rows it changed. Test on `keptRows`.
 - **Retry in place.** `watchWorkspaceReviews` returns `{stop, retry}`; Retry asks only the hosts that failed again,
   and every row stays on the page while they read.
+
+## Fixes after review, round 2
+
+Second look: 8/10, one MUST left. Typecheck and guards: left to landing.
+
+- **M2. The forecast no longer counts a kept round twice.** While the engine has an open review of a thread
+  (`engineReviewing` in reviews/seats.ts, set by the host to `reviewStore.openFor`), eta/rounds.ts writes nothing of
+  its own for that thread: no round, score hint or cap from its status line, no round from its own helpers
+  (`assign`), and no master's read on its return (`returned`). A round it guessed from the status line before the
+  engine began gives way to the engine's exact row when `Rounds.kept` writes it. Tests in `eta/rounds.test.ts`, both
+  orders: the status line and a helper after the engine began leave one row, the engine's; a status-line round before
+  it is replaced by the engine's.
+- **Rebased** onto origin/r7-reviews-status (ee3936fcb, on the engine at 4def09734). The status build now answers
+  `reviews.list` with summaries and `reviews.view` for one thread, so the page reads a new host method of its own,
+  `reviews.history {workspaceId, days?, limit?}` (server/reviews/history.ts, shared/contract-reviewHistory.ts, host
+  feature `reviews.history`), from the kept reviews (`viewOf`) and the recorded rounds (`listReviews` with `archived`,
+  `days` and `limit`, and `review_id IS NULL`). The page's types are the status build's `ReviewRoundView` and
+  `ReviewSeatView`. CLAUDE.md is master's, with the page named in its Reviews entry; index-names.md has its line.
+- Touched tests, all passing: `eta/rounds`, `eta/waits`, `reviews/{history,list,toRounds,fromRounds,engine,store}`,
+  `reviewHistory`, `ReviewsView.dom`, `ReviewSection.dom`, `pages/project`.
