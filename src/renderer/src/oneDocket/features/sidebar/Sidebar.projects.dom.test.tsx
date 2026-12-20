@@ -135,10 +135,15 @@ it("lists a finished project under Show finished, and at once while a thread of 
   expect(screen.getByRole("button", { name: "1 paused" })).toBeTruthy();
 });
 
-it("shows the finished projects last once he asks for finished threads", () => {
+it("shows the finished projects last once he asks for finished threads, after the paused line", () => {
   saveFinished("sidebar", "job:lab", true);
   show(rows);
   expect(heads()).toEqual(["No project", "Launch", "Notes", "Shipped"]);
+  const line = screen.getByRole("button", { name: "2 paused" }).closest("section")!;
+  expect(line.previousElementSibling).toBe(head("Notes").closest("section"));
+  expect(line.nextElementSibling).toBe(head("Shipped").closest("section"));
+  fireEvent.click(screen.getByRole("button", { name: "2 paused" }));
+  expect(heads()).toEqual(["No project", "Launch", "Notes", "Spring", "Autumn", "Shipped"]);
 });
 
 it("keeps a project section's fold and place in this window's storage, never in the synced layout", async () => {

@@ -448,7 +448,8 @@ function List({
   for (let index = 0; index < drawn.length; index++) {
     const { name, home, headed, fold, working, rest, count, total, work, band } = drawn[index];
     // The paused projects come after the live ones, under one line that says how many.
-    if (band === "paused" && drawn[index - 1]?.band !== "paused") sections.push(pausedLine);
+    // The line stands where the live sections end, before the paused ones it lists and the finished ones.
+    if (paused > 0 && band !== "live" && (drawn[index - 1]?.band ?? "live") === "live") sections.push(pausedLine);
     const title = projects?.get(name) ?? (home ? name : "");
     // Masters lead each band. A master at work is never paged; the page counts every other row of the place:
     // the threads at work, then the masters at rest, then the threads at rest.
@@ -556,7 +557,7 @@ function List({
       </section>,
     );
   }
-  if (paused > 0 && !pausedOpen) sections.push(pausedLine);
+  if (paused > 0 && (drawn.at(-1)?.band ?? "live") === "live") sections.push(pausedLine);
   // The workspace's own thread controls, where this window may run one: the tab's menu holds the same rows.
   const controls = !!tab && operatesThreads(tab);
   const searchable = query || hidden || (!chats && hasChildren) || [...groups.values()].some((items) => items.length > PAGE_SIZE);
