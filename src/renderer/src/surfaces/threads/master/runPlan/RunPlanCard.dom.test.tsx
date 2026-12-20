@@ -229,6 +229,27 @@ describe("the run plan card", () => {
     expect(h.request).toHaveBeenLastCalledWith("runPlan.start", { masterId: "m1", rev: 7, scope: "all" });
   });
 
+  it("opens again when the plan he folded moves to a new revision, and stays folded when only a start moved it", async () => {
+    const plan = largePlan();
+    let next = plan;
+    h.request.mockImplementation(() => Promise.resolve(answerOf(next)));
+    draw();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Fold the run plan" }));
+    expect(document.querySelector("[data-run-plan]")).toBeNull();
+    // The host's own write moves the seq alone: the fold holds.
+    next = { ...plan, seq: plan.seq + 1 };
+    act(() => h.push?.({ push: "run-plan", masterId: "m1", rev: plan.rev, seq: plan.seq + 1, state: "proposed", toApprove: 86 }));
+    await settle();
+    expect(document.querySelector("[data-run-plan]")).toBeNull();
+    // The master changed the plan: a new revision, and the card he would press opens again.
+    next = { ...plan, rev: plan.rev + 1, seq: plan.seq + 2 };
+    act(() => h.push?.({ push: "run-plan", masterId: "m1", rev: plan.rev + 1, seq: plan.seq + 2, state: "proposed", toApprove: 86 }));
+    await settle();
+    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
+    expect(document.querySelector("[data-plan-line]")).toBeNull();
+  });
+
   it("never presses on its own: not on mount, a push, a moved plan's read or a fold", async () => {
     const moved = smallPlan();
     moved.rev = 5;

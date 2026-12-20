@@ -27,7 +27,7 @@ import type { PlanStore } from "./usePlan";
  *
  * The card folds to one line at any time; while something waits for his press that line keeps the press on its right
  * edge, so folding never hides Start. It opens while something waits and folds once nothing does; his own fold or
- * unfold holds until what waits changes. A body taller than the card's cap scrolls inside it, its cut edge faded
+ * unfold holds while the plan's revision and the next press stay the same. A body taller than the card's cap scrolls inside it, its cut edge faded
  * (`OVERFLOW_FADE_Y_EDGE`), so a row under the foot reads as more.
  *
  * Slice P2 reads and starts. Its seams, drawn read-only where the look shows them: warnings (P5) are the host's
@@ -226,9 +226,13 @@ const NO_PRESS: CardPresses = { pressing: null, refused: null, press: () => unde
 export function RunPlanCard({ store, facts, held, expected, className }: { store: PlanStore; facts: PlanFacts; held: string | null; expected?: boolean; className?: string }) {
   const view = planView(store.answer, facts);
   const waits = !!view?.press;
-  const [mine, setMine] = useState<{ open: boolean; waits: boolean } | null>(null);
+  // His fold or unfold holds only while the plan he saw stands: the same revision (`rev`, which a start or a round let
+  // go by its rule never moves) and the same next press. A change of the master's, or a new thing to press, opens the
+  // card again, so a folded line never starts a plan he has not seen.
+  const seen = `${view?.rev ?? ""}|${view?.press?.label ?? ""}`;
+  const [mine, setMine] = useState<{ open: boolean; seen: string } | null>(null);
   // His fold holds while what waits stays the same; a new thing to press opens the card again.
-  const open = mine && mine.waits === waits ? mine.open : waits || !view?.started;
+  const open = mine && mine.seen === seen ? mine.open : waits || !view?.started;
   const presses: CardPresses = { pressing: store.pressing, refused: store.refused, press: store.press, held: held ?? (store.may ? null : "Start from your own computer") };
   if (!view) {
     // A plan known to be there that could not be read says so once, with the way to ask again.
@@ -250,9 +254,9 @@ export function RunPlanCard({ store, facts, held, expected, className }: { store
   }
   return (
     <Collapsible open={open} className={className}>
-      {open ? null : <PlanLine view={view} presses={presses} onOpen={() => setMine({ open: true, waits })} />}
+      {open ? null : <PlanLine view={view} presses={presses} onOpen={() => setMine({ open: true, seen })} />}
       <CollapsibleContent className="collapsible-auto">
-        <PlanCard view={view} presses={presses} onFold={() => setMine({ open: false, waits })} />
+        <PlanCard view={view} presses={presses} onFold={() => setMine({ open: false, seen })} />
       </CollapsibleContent>
     </Collapsible>
   );
