@@ -217,8 +217,8 @@ const PROVIDERS = ['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp',
 const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
 
 /**
- * A plan the size of a real batch, on the copy's own names, left unstarted for the card's window proof: the threads
- * of the copy's newest large batch (40 members or more), by title and type, each on the model its thread ran on.
+ * A plan the size of a real batch, on the copy's own names, left unstarted for the card's window proof: the first
+ * 86 threads the copy's newest large master started (40 or more), by title and type, each on the model it ran on.
  * Looks, research and plans are round one; the first 40 builds wait for a press; the rest begin once those land.
  * Its names are private: this returns counts and ids, never a title.
  */
@@ -226,15 +226,19 @@ async function bigPlan(dir, host, turn, base, repo) {
   const db = new DatabaseSync(dir + '/data/docket.db', { readOnly: true })
   let rows
   try {
+    // A copy detaches every batch member from its master (README "Boot the copy"), so the batch is read by who
+    // started it: the newest master that started 40 root threads or more.
     const big = db
       .prepare(
-        `SELECT master_id id, count(*) n, max(created_at) newest FROM sessions
-         WHERE master_id IS NOT NULL AND parent_id IS NULL GROUP BY master_id HAVING n >= 40 ORDER BY newest DESC LIMIT 1`
+        `SELECT s.started_by id, count(*) n, max(s.created_at) newest FROM sessions s
+         WHERE s.started_by IS NOT NULL AND s.parent_id IS NULL
+           AND (SELECT is_master FROM sessions m WHERE m.id = s.started_by) = 1
+         GROUP BY s.started_by HAVING n >= 40 ORDER BY newest DESC LIMIT 1`
       )
       .get()
-    if (!big) return { case: 'a real-sized plan left for the window', skipped: 'no batch of 40 threads on the copy' }
+    if (!big) return { case: 'a real-sized plan left for the window', skipped: 'no master that started 40 threads on the copy' }
     rows = db
-      .prepare('SELECT title, thread_type type, provider, model, reasoning FROM sessions WHERE master_id = ? AND parent_id IS NULL ORDER BY created_at LIMIT 86')
+      .prepare('SELECT title, thread_type type, provider, model, reasoning FROM sessions WHERE started_by = ? AND parent_id IS NULL ORDER BY created_at LIMIT 86')
       .all(big.id)
   } finally {
     db.close()
