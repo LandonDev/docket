@@ -65,7 +65,7 @@ it("keeps the box master and Mac project in native activity without the pilot la
     expect(result.current.results).toBeTruthy();
     expect(Object.keys(result.current.slots).sort()).toEqual([
       "awayHistory", "favorites", "footer", "notices", "overview",
-      "pages", "returnControls", "search", "sidebar",
+      "pages", "resources", "returnControls", "search", "sidebar",
     ]);
   }, { timeout: 10000 });
   expect(result.current.catalog).toBeNull();
