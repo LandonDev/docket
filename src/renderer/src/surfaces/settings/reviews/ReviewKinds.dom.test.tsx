@@ -113,6 +113,9 @@ describe("Settings → Reviews: his kinds of review", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Add a reviewer" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Fable 5.2" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "All pass" }));
+    // A reviewer that falls silent is skipped only once he says after how long.
+    fireEvent.click(within(dialog).getByRole("combobox", { name: "Skip a silent reviewer after" }));
+    await pick("20 min");
     expect(link.set).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await act(async () => {});
@@ -124,6 +127,7 @@ describe("Settings → Reviews: his kinds of review", () => {
       ["claude-fable-5-2", false],
     ]);
     expect(council.all).toBe(true);
+    expect(council.seatMinutes).toBe(20);
   });
 
   it("will not save a kind with no reviewer on, and says why", async () => {

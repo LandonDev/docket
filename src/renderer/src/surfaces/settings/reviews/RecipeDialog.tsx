@@ -31,6 +31,7 @@ const PASS_RULE = [
   { value: "ran", label: "Any that ran pass" },
   { value: "all", label: "All pass" },
 ] as const;
+const SILENT = [{ value: "never", label: "Never" }, ...[10, 20, 30, 60].map((n) => ({ value: String(n), label: `${n} min` }))];
 const ROUNDS = [{ value: "none", label: "No limit" }, ...[2, 3, 5, 10, 20].map((n) => ({ value: String(n), label: `${n} rounds` }))];
 
 type Props = {
@@ -202,6 +203,15 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
         <PageSection title="Rules">
           <PageRow title="It passes when">
             <ChoiceToggle label="It passes when" disabled={held} value={draft.all ? "all" : "ran"} options={PASS_RULE} onChange={(v) => setDraft({ ...draft, all: v === "all" })} />
+          </PageRow>
+          <PageRow title="Skip a silent reviewer after">
+            <ChoiceSelect
+              label="Skip a silent reviewer after"
+              disabled={held}
+              value={draft.seatMinutes === null ? "never" : String(draft.seatMinutes)}
+              options={draft.seatMinutes === null || SILENT.some((o) => o.value === String(draft.seatMinutes)) ? SILENT : [...SILENT, { value: String(draft.seatMinutes), label: `${draft.seatMinutes} min` }]}
+              onChange={(v) => setDraft({ ...draft, seatMinutes: v === "never" ? null : Number(v) })}
+            />
           </PageRow>
           <PageRow title="Stop after" description="Then it asks you to waive it or keep going">
             <ChoiceSelect
