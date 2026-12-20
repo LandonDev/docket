@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import type { ClientRequest } from '@shared/contract'
 import type { SessionMeta } from '@shared/events'
-import { projectOfRow, type ProjectCreate, type ProjectReview } from '@shared/work/workspaceProjects'
+import { projectCreate, projectEdit, projectOfRow, type ProjectCreate, type ProjectReview } from '@shared/work/workspaceProjects'
 import { decidePreamble } from '../../projectPreamble'
 import { addLink, ensureLinksRows } from '../links/store'
 import type { Caller, WorkCtx } from '../modules'
@@ -73,14 +73,15 @@ it('proposes from roots, names lone rows after the repo, and keeps Earlier and l
   row('first', 'Catch all', 80, false, null)
   row('old', 'Old', 121, true)
   life.push({ _id: 'l', name: 'Forest', status: 'active' }, { _id: 'f', name: 'Past', status: 'done' })
-  const initial = await host.propose(review)
+  const extended = { ...review, days: 120 }
+  const initial = await host.propose(extended)
   expect(initial.projects).toMatchObject([{ name: 'Forest', lifeosProjectId: 'l', threads: 1, members: [{ ref: 'local:here:first' }, { ref: 'l' }] }])
   expect(initial.looseThreads).toBe(1)
   expect(initial.earlier).toMatchObject([{ rowId: 'old', reason: 'archived' }])
-  expect((await host.propose({ ...review, days: 60 })).earlier).toHaveLength(2)
+  expect((await host.propose(review)).earlier).toHaveLength(2)
   expect((await host.list('job')).projects).toEqual([])
   expect(ports.add).not.toHaveBeenCalled()
-  await host.apply({ ...review, revision: initial.revision })
+  await host.apply({ ...extended, revision: initial.revision })
   db.exec("UPDATE projects SET link_id='paired' WHERE id='first'")
   const list = await host.list('job')
   expect(projectOfRow(list, 'here', { id: 'old' }, 'code')?.state).toBe('earlier')
@@ -270,12 +271,20 @@ it('can undo a saved merge with the original LifeOS member and no new writes the
   const first = await host.propose(review)
   const saved = await host.apply({ ...review, revision: first.revision })
   const [a, b] = saved.projects
-  const merged = await host.edit({ ...review, revision: saved.revision, edit: { op: 'merge', projectId: b.id, into: a.id } })
+  const steps = [{ id: 'test', name: 'Check', kind: 'shell', run: 'check' }]
+  db.prepare("UPDATE workspace_projects SET name='Winter',rules='Stay warm',steps=?,state='done' WHERE id=?").run(JSON.stringify(steps), b.id)
+  const current = await host.list(job.workspaceId)
+  const merged = await host.edit({ ...review, revision: current.revision, edit: { op: 'merge', projectId: b.id, into: a.id } })
+  expect(db.prepare('SELECT id FROM workspace_project_writes WHERE id=?').get(b.id)).toBeUndefined()
+  expect(merged.projects[0].members.find(m => m.ref === b.members[0].ref)?.undo).toEqual({ id: b.id, name: 'Winter' })
+  expect(JSON.stringify(merged)).not.toContain('Stay warm')
+  host = new WorkspaceProjects(db, ports)
   const undone = await host.edit({ ...review, revision: merged.revision, edit: {
     op: 'moveOut', projectId: a.id, member: { kind: 'code', ref: b.members[0].ref },
-    with: [{ kind: 'lifeos', ref: b.lifeosProjectId! }], name: b.name
+
   } })
-  expect(undone.projects[1].lifeosProjectId).toBe(b.lifeosProjectId)
+  expect(undone.projects[1]).toMatchObject({ id: b.id, name: 'Winter', lifeosProjectId: b.lifeosProjectId,
+    state: 'done', steps, rules: 'Stay warm', homeLinkId: b.homeLinkId, branch: b.branch, members: b.members })
   expect(ports.add).toHaveBeenCalledTimes(2)
 })
 
@@ -324,4 +333,34 @@ it('bounds a lost write and an unreachable list and permits archive without auth
     await expect(host.apply({ ...review, revision: result.revision })).rejects.toThrow('unavailable')
     await cancelPending()
   } finally { vi.useRealTimers() }
+})
+
+it('rejects oversized rules on the wire before checking repeated lines', () => {
+  const rules = 'A'.repeat(8193)
+  expect(projectCreate.safeParse({ ...create, rules }).success).toBe(false)
+  expect(projectEdit.safeParse({ op: 'rules', projectId: 'one', rules }).success).toBe(false)
+})
+
+it('retains prior merge origins through another merge and undo', async () => {
+  for (const name of ['A', 'B', 'C']) row(name, name)
+  const preview = await host.propose(review)
+  let list = await host.apply({ ...review, revision: preview.revision })
+  const [a, b, c] = list.projects
+  for (const [from, into] of [[b, a], [a, c]]) {
+    list = await host.edit({ ...review, revision: list.revision, edit: { op: 'merge', projectId: from.id, into: into.id } })
+  }
+  for (const group of [c, a]) {
+    list = await host.edit({ ...review, revision: list.revision, edit: { op: 'moveOut', projectId: group.id, member: { kind: 'code', ref: 'B' } } })
+  }
+  expect(list.projects.map(p => p.id).sort()).toEqual([a.id, b.id, c.id].sort())
+  expect(receipts.size).toBe(3)
+})
+
+it('keeps a replayed create from bringing a merged project back', async () => {
+  const first = await host.create(create)
+  const other = await host.create({ ...create, name: 'More', repo: undefined, requestId: 'be0e6e12-ebad-4175-8fdb-3a89cbada732' })
+  await host.edit({ ...review, revision: other.revision, edit: { op: 'merge', projectId: first.projectId, into: other.projectId } })
+  await expect(host.create(create)).rejects.toThrow('changed')
+  expect(receipts.size).toBe(2)
+  expect((await host.list('job')).projects).toHaveLength(1)
 })
