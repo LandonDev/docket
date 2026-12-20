@@ -1,6 +1,6 @@
 import type { BatchStepSpec } from "@shared/contract-batch";
 import type { ProjectEdit, ProjectList, ProjectProposal, ProjectReview } from "@shared/work/workspaceProjects";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import { registry, useEnvironmentStatuses } from "../../../lib/connection";
 import type { JobGroup, JobKey } from "../../identity";
 
@@ -85,15 +85,20 @@ export function useProjects(job: JobGroup | null | undefined): (Listed & { readi
   const env = job?.home?.environmentId;
   const statuses = useEnvironmentStatuses();
   const open = !!env && statuses.get(env)?.transport === "open";
+  // The job's identity changes on every catalog push: its home is what a read depends on, so the
+  // effect keys on that and reads the latest job through an effect event.
+  const key = job?.key;
+  const homeId = job?.home?.id;
+  const readLatest = useEffectEvent(() => {
+    if (job) void readProjects(job);
+  });
   useEffect(() => {
-    if (!job || !open) return;
-    const read = () => void readProjects(job);
+    if (!key || !open) return;
+    const read = () => readLatest();
     read();
     window.addEventListener("focus", read);
     return () => window.removeEventListener("focus", read);
-    // The job's identity changes on every catalog push: its home is what a read depends on.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [job?.key, env, job?.home?.id, open]);
+  }, [key, env, homeId, open]);
   const read = useSyncExternalStore(subscribe, () => (job ? listed(job.key) : undefined));
   return read && { ...read, reading: open && read.state === "loading" && !read.list };
 }
