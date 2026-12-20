@@ -104,3 +104,12 @@ export function limitedWords(until: number | null, now: number): string {
   if (until === null) return "Limited, skipped until it has room";
   return until - now < DAY ? `Limited until ${clockTime(until)}, skipped until then` : `Limited for ${untilShort(until, now)}, skipped until then`;
 }
+
+/** A refusal as he reads it in a dialog: the host's words with no code in front ("refused:", "forbidden:", "error:"). */
+export function bookWords(err: unknown): string {
+  const raw = (err instanceof Error ? err.message : String(err ?? "")).trim().replace(/^(refused|forbidden|error)\s*:\s*/i, "");
+  return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : "This did not save.";
+}
+
+/** The line a window that may not change the kinds reads under their heading. */
+export const NOT_YOUR_WINDOW = "Kinds of review change only from your own window.";

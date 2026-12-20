@@ -7099,7 +7099,11 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: null })
             break
           case 'reviewRecipes.get':
-            sendFrame({ id: req.id, ok: true, result: bookState(registry.getReviewBook(), rulesSync.homeFor(null, req.method)) })
+            sendFrame({
+              id: req.id,
+              ok: true,
+              result: bookState(registry.getReviewBook(), rulesSync.homeFor(null, req.method), recipePressRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null }) === null)
+            })
             break
           case 'reviewRecipes.set': {
             // His press alone, and a book that can run: a thread or a master reads recipes and names one (reviews/recipes.ts).

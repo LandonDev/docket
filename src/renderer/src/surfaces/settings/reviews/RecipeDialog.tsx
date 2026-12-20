@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { addSeat, bookProblem, moveSeat, onSeats, removeRecipe, seatKey, withRecipe, withSeat, withoutSeat, type ReviewBook, type SavedRecipe } from "@server/shared/reviewBook";
-import { DialogFooter, ErrorLine, errorText } from "../../../chrome/ConfirmDialog";
+import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
 import { ConfirmDialog } from "../../../chrome/ConfirmDialog";
 import { GripVertical, Plus, X } from "../../../chrome/icons";
 import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
@@ -15,7 +15,7 @@ import { reveal, yields } from "../../../components/ui/reveal";
 import { useSortable } from "../../../hooks/useSortable";
 import { cn } from "../../../lib/cn";
 import { altOnly, bareKey } from "../../../lib/keys";
-import { limitedUntil, limitedWords, seatName } from "../../../lib/reviewBook";
+import { bookWords, limitedUntil, limitedWords, seatName } from "../../../lib/reviewBook";
 import { seatLabel } from "@server/shared/reviewRecipe";
 import { reviewerModelOptions } from "../../../lib/reviewScope";
 import { HARNESS_LABEL, type HarnessId } from "../../../lib/session";
@@ -86,7 +86,7 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
       await onSave(book);
       finish();
     } catch (err) {
-      setError(errorText(err));
+      setError(bookWords(err));
       setPending(false);
     }
   };

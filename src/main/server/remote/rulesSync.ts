@@ -670,12 +670,13 @@ export class RulesSync {
 }
 
 export const refusal = (host: string, method?: Kind['set']): string => {
+  // He reads this one in a dialog, whole.
+  if (method === 'reviewRecipes.set') return `refused: Kinds of review are kept on ${host}, which is offline.`
   const settings =
     method === 'plans.set' ? 'plan settings'
     : method === 'review.set' ? 'review settings'
     : method === 'hosts.set' ? 'the order and marks of computers'
     : method === 'playbook.set' ? 'his playbook'
-    : method === 'reviewRecipes.set' ? 'kinds of review'
     : 'orchestration rules and thread defaults'
   return `refused: ${settings} live on ${host}; it is offline`
 }

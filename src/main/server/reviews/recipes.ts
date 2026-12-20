@@ -12,7 +12,8 @@ import { needClearRefusal } from '../needClear'
  */
 export const REVIEW_BOOK_KEY = 'reviewRecipes'
 
-export const RECIPE_NOT_HIM = 'forbidden: only the owner changes a kind of review, from a window of his; a thread, a tool or a master reads them and names one'
+/** He reads it in the dialog: plain words, his own. A thread or a master reads the kinds and names one. */
+export const RECIPE_NOT_HIM = 'refused: Kinds of review change only from your own window.'
 
 /**
  * Whether this caller saves a recipe as him; null when it does. The capability table asked `admin` of a key first.
@@ -35,8 +36,8 @@ export function bookRefusal(book: ReviewBook | null): string | null {
 }
 
 /** `reviewRecipes.get`'s answer: his book, or today's ways until he saves one. */
-export function bookState(stored: ReviewBook | null, home: SettingsHome | null): ReviewBookState {
-  return { book: stored ?? SEED_BOOK, overridden: stored !== null, ...(home ? { home } : {}) }
+export function bookState(stored: ReviewBook | null, home: SettingsHome | null, mayChange = true): ReviewBookState {
+  return { book: stored ?? SEED_BOOK, overridden: stored !== null, mayChange, ...(home ? { home } : {}) }
 }
 
 /** Where a thread's review stands in his book: its project's and workspace's linkId, and its batch's rules. */
