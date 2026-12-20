@@ -12,7 +12,7 @@ import { boundNotes, emptyNotes, NOTES_AFTER_COMPACTION_MAX, NOTES_STREAK_LIMIT,
 import { SISTER_REFUSED, sisterProviderRefusal } from '@shared/sister'
 import { ORDER_HELD_PAUSED, ORDER_HELD_RECOVERY, ORDER_HELD_UNSTARTED, ORDER_WAITS_ON_QUESTION } from '@shared/batchWords'
 import type { SummarySpan } from './statusSummary'
-import { fitLine, STATUS_MAX_CHARS } from '@shared/contract-batch'
+import { fitLine, STATUS_MAX_CHARS, type ProjectShip } from '@shared/contract-batch'
 import { addonTitle } from '@shared/addonNames'
 import { contextThrashRow, isThrashing, recentCompactions } from '@shared/contextThrash'
 import { isStopEcho, steersToAnswer, type HeldSteer } from './stopSteer'
@@ -6766,6 +6766,8 @@ export class SessionRegistry {
   /** What the Work modules add to a Work thread's preamble, in module order; set by Work (work/threads.ts). Unset, the fixed head stands alone. */
   remoteProjectRules?: (row: ProjectMeta, session: SessionMeta) => Promise<string | undefined> | undefined
   workspaceProject?: (row: ProjectMeta, session?: SessionMeta) => { fromJob?: { host: string; workspaceId: string }; rules: string } | undefined
+  /** The ship steps of the workspace project a row files under, read on the job's home (work/projects/filing.ts `shipOf`). */
+  workspaceShip?: (row: ProjectMeta) => ProjectShip | null
   workPreambleParts: ((session: SessionMeta) => string[]) | null = null
 
   /** A Work thread's preamble (work/preamble.ts): the fixed head for its workspace, then the modules' parts. Null for a code thread. */

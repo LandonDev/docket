@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import type { ClientRequest } from '@shared/contract'
 import type { SessionMeta } from '@shared/events'
@@ -9,7 +9,7 @@ import { addLink, ensureLinksRows } from '../links/store'
 import type { Caller, WorkCtx } from '../modules'
 import { addRule, ensureRulesTables } from '../rules/store'
 import { ensureCatalog } from './catalog'
-import { filing } from './filing'
+import { filing, shipOf } from './filing'
 import { addedProject, workspaceProjectRequest } from './host'
 import { openMirror, type LifeosProject } from './mirrors'
 import { projectRules } from './proposal'
@@ -215,12 +215,13 @@ it('accepts only a sector-matching LifeOS result', () => {
   expect(() => addedProject({ ...reply, isError: true }, 'life')).toThrow()
 })
 
-it.each(['apply', 'create', 'edit', 'list', 'propose'])('keeps %s out of thread, peer and MCP calls', async verb => {
+it.each(['apply', 'create', 'edit', 'list', 'propose', 'setSteps'])('keeps %s out of thread, peer and MCP calls', async verb => {
   const req = { method: 'work.projects.' + verb, params: review } as ClientRequest
   const caps = ['admin', 'approve']
   const callers: Caller[] = [
     { kind: 'model', caps }, { kind: 'remote', caps, peer: 'host', audience: 'client' },
-    { kind: 'remote', caps, audience: 'mcp' }, { kind: 'local', caps, fromThread: true }, { kind: 'local', caps: [] }
+    { kind: 'remote', caps, audience: 'mcp' }, { kind: 'local', caps, fromThread: true }, { kind: 'local', caps: [] },
+    { kind: 'remote', caps, audience: 'client', client: 'phone' }, { kind: 'local', caps, via: 'box' }
   ]
   for (const by of callers) await expect(workspaceProjectRequest(req, {} as WorkCtx, by)).rejects.toThrow(/only|window/)
 })
@@ -414,4 +415,65 @@ it('does not multiply the timeout by the number of projects in a review', async 
     expect((await apply).projects.map(p => p.pending)).toEqual([['lifeos'], ['lifeos'], ['lifeos']])
     expect((await host.propose(review)).toCreate).toEqual([])
   } finally { vi.useRealTimers() }
+})
+
+describe('ship steps', () => {
+  const gate = { id: 'gate', name: 'Gate', kind: 'gate' } as const
+  const smoke = { id: 'smoke', name: 'Smoke', kind: 'shell', run: 'bun run smoke', cwd: 'app' } as const
+
+  async function saved() {
+    row('a', 'One')
+    const first = await host.propose(review)
+    return host.apply({ ...review, revision: first.revision })
+  }
+
+  it('saves his whole list against the revision he read, and a stale sheet writes nothing', async () => {
+    const list = await saved()
+    const project = list.projects[0]
+    const after = await host.setSteps({ ...review, revision: list.revision, projectId: project.id, steps: [gate, smoke] })
+    expect(after.projects[0].steps).toEqual([gate, smoke])
+    await expect(host.setSteps({ ...review, revision: list.revision, projectId: project.id, steps: [] })).rejects.toThrow('changed')
+    expect((await host.list(job.workspaceId)).projects[0].steps).toEqual([gate, smoke])
+    const none = await host.setSteps({ ...review, revision: after.revision, projectId: project.id, steps: [] })
+    expect(none.projects[0].steps).toEqual([])
+  })
+
+  it.each([
+    [[{ ...smoke, cwd: '../elsewhere' }], 'climb out'],
+    [[{ ...smoke, cwd: 'a/../../b' }], 'climb out'],
+    [[{ ...smoke, cwd: '~/bin' }], 'in full'],
+    [[{ ...smoke, run: '' }], 'no run'],
+    [[{ ...gate, cwd: '/tmp' }], 'takes no folder'],
+    [[gate, { ...gate, id: 'again' }], 'one per built-in kind'],
+    [[smoke, smoke], 'used twice']
+  ])('refuses a list a step of which breaks the rules (%#)', async (steps, words) => {
+    const list = await saved()
+    await expect(host.setSteps({ ...review, revision: list.revision, projectId: list.projects[0].id, steps: steps as never })).rejects.toThrow(words)
+    expect((await host.list(job.workspaceId)).projects[0].steps).toEqual([])
+  })
+
+  it('refuses a project that is not one of this workspace\'s, or one archived', async () => {
+    const list = await saved()
+    await expect(host.setSteps({ ...review, revision: list.revision, projectId: 'nope', steps: [gate] })).rejects.toThrow('not in this workspace')
+    db.prepare("UPDATE workspace_projects SET state='archived'").run()
+    const now = await host.list(job.workspaceId)
+    await expect(host.setSteps({ ...review, revision: now.revision, projectId: now.projects[0].id, steps: [gate] })).rejects.toThrow('not in this workspace')
+  })
+
+  it('the engine reads the steps of the project a row files under, only through a live link, and none when it has none', async () => {
+    const list = await saved()
+    const project = list.projects[0]
+    const code = { id: 'a', workspaceId: 'repo', linkId: 'a', name: 'One' } as ProjectMeta
+    const spaces = [{ id: 'repo', kind: 'code', linkId: 'repo-link' }, { id: 'job', kind: 'work', sector: 'life' }] as WorkspaceMeta[]
+    const ctx = { db, host: 'here', enabled: () => true, lifeos: {} } as unknown as WorkCtx
+    expect(shipOf(ctx, spaces, code)).toBeNull()
+    await host.setSteps({ ...review, revision: list.revision, projectId: project.id, steps: [gate, smoke] })
+    expect(shipOf(ctx, spaces, code)).toMatchObject({ id: project.id, name: project.name, steps: [gate, smoke] })
+    // Steps a hand wrote into the row that are not steps: none, never a guess.
+    db.prepare("UPDATE workspace_projects SET steps='[{\"id\":\"x\"}]'").run()
+    expect(shipOf(ctx, spaces, code)).toBeNull()
+    db.prepare('UPDATE workspace_projects SET steps=?').run(JSON.stringify([gate]))
+    db.exec('DELETE FROM work_links_rows')
+    expect(shipOf(ctx, spaces, code)).toBeNull()
+  })
 })
