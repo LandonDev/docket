@@ -666,7 +666,10 @@ home"). The window keeps each job's saved list (`work.projects.list`,
 features/projects/store.ts): read when a tab's column mounts, when its
 home's link opens, when the window comes forward, when **New thread in**
 opens and after his own Apply, and kept in the window's storage so the
-column draws from its first frame. The host sends no push for it.
+column draws from its first frame. The host sends no push for it. A
+computer that has never read a job's list holds the column in its bones
+while the first read is on its way and the home is in reach (`reading`
+from `useProjects`), so it never draws by repo and then by project.
 
 **Until he has applied a list the column is as above, by repo.** A list
 is applied once it holds a project that is not `earlier` (`applied`,
@@ -690,22 +693,29 @@ and one whose project was left as `earlier`, sits under No project.
 - **A master leads its project's section.** One started at the workspace
   leads No project, and its thread in a project carries that project's
   name on its row.
+- **A live project with no threads** keeps its heading, its name alone,
+  shut, with nothing to open: he applied it, so it stays in sight.
+  No project with no threads takes no room.
 - **Paused and backlog projects** are one line under the live ones
   ("3 paused"); a press lists them, another puts them back. **Done and
-  archived** ones are listed with **Show finished threads**. Either kind
-  stands with the live ones while a thread of it works, is unread or is
-  the one he has open (`bandOf`). The host's list says active, done,
-  archived and earlier today, so the paused line shows only once a list
-  carries those states.
+  archived** ones have a line of their own after it ("1 finished"),
+  shown with **Show finished threads**, so a finished project never
+  reads as paused or live. Each line stands before the projects it lists.
+  Either kind stands with the live ones while a thread of it works, is
+  unread or is the one he has open (`bandOf`). The host's list says
+  active, done, archived and earlier today, so the paused line shows only
+  once a list carries those states.
 - **A tab of six or more live sections** opens each on what runs alone
-  (`defaultFold`), counted by the live sections, No project among them.
+  (`defaultFold`), counted by the live sections it draws with threads, No
+  project among them. A tab by repo counts its places, as before.
 - **A project heading's menu** holds its fold, Move up and Move down. A
   project is renamed, merged and archived in Review projects.
 
 A project section's fold and place are kept in this window's storage
 (features/projects/side.ts), not in the workspace layout record: that
 record names a place by a workspace key, and a project's id is not one.
-They do not reach his other computers yet.
+They do not reach his other computers yet: the joining pass makes the
+synced layout record name a project section.
 
 **Review projects** (features/projects/: `Review`, `ReviewProjects`,
 `ReviewSheet`, `ReviewDialogs`, `reviewRules.ts`) opens from the workspace
@@ -718,12 +728,22 @@ reach. The sheet is one staged review, before and after the first Apply
 alike: it holds his edits, previews the result with
 `work.projects.propose` after each one, and writes once, at **Apply**
 (`work.projects.apply` with the preview's revision, his press alone). A
-list changed under it previews again and keeps his edits. Each project
-row says its name, home repo and branch, where it came from and its
-thread count; Rename, Merge into, Move out, Home repo and Archive open
-from the row's menu, each in a dialog. The LifeOS projects Apply would
-make are listed before the rows left out, which stand under **Earlier**
-with why. A window that may not apply reads the list and has no edits.
+list changed under it previews again and keeps his edits; **Undo**
+names the edit it takes back ("Undo merge"). Each project row says its
+name, home repo and branch and where it came from, with its thread count
+in one column under a quiet **Threads** label, and under the count
+"New in LifeOS" where Apply makes its LifeOS project, or its state. Rename,
+Merge into, Move out, Home repo and Archive open from the row's menu,
+each in a dialog over a dimmed sheet. Moving out a member that came from
+a merge is a choice of its own: it restores the project it came from,
+and the other members wait. A project still being made has **Check
+again** and **Stop making it…**. The rows left out stand under
+**Earlier** with why. When LifeOS does not answer, Apply waits with one
+line and Retry; a failed first read offers Close alone. A window that may
+not apply reads the list and has no edits.
+
+New thread in's button says the project it is going to, busy, while a
+project's LifeOS mirror is made (`pick` answers a promise only then).
 
 **A master's fold** lists only its threads that are still out: at work,
 queued, paused or held, with an unread one and the one he has open
