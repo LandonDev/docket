@@ -1,0 +1,66 @@
+import { DatabaseSync } from 'node:sqlite'
+import { describe, expect, it } from 'vitest'
+import type { SessionMeta } from '@shared/events'
+import { roundsFor } from '../eta/rounds'
+import { joinRounds, listReviews, saysInReview, type ReviewsDeps } from './list'
+
+const NOW = 10_000_000
+function setup(statuses: Record<string, SessionMeta['status']>, notes: Record<string, string> = {}) {
+  const db = new DatabaseSync(':memory:')
+  roundsFor(db)
+  const insert = db.prepare(`INSERT INTO eta_rounds (session_id, run_started, "by", how, began_at, ended_at, fixed_at, scores, low, passed, master_id, type, family, backfilled)
+    VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, 'm', 'implementation', 'fable', 0)`)
+  const metas = new Map(Object.entries(statuses).map(([id, status]) => [id, { id, status, masterId: 'm', workspaceId: 'w' } as SessionMeta]))
+  const deps: ReviewsDeps = {
+    db,
+    now: () => NOW,
+    meta: (id) => metas.get(id) ?? null,
+    threads: () => [...metas.values()],
+    notes: (id) => (notes[id] ? `# Notes\n\n## State\n${notes[id]}\n` : null)
+  }
+  return { insert, deps }
+}
+const opus = (score: number | null) => JSON.stringify([{ seat: 'opus', model: 'claude-opus-5-5', score, pass: 9 }])
+
+describe('listReviews', () => {
+  it('lists what a row speaks of now, live first, and a thread whole with its rounds', () => {
+    const { insert, deps } = setup({ a: 'running', b: 'idle', c: 'running' })
+    insert.run('a', 'own', 'council', NOW - 5_000, null, null, opus(null), null, null)
+    insert.run('b', 'own', 'council', NOW - 9_000, NOW - 8_000, NOW - 7_000, opus(6), 6, 0)
+    insert.run('c', 'master', 'reviewer', NOW - 4_000, NOW - 3_000, null, opus(9), 9, 1)
+    const live = listReviews(deps, { scope: 'host', live: true })
+    expect(live.reviews.map((r) => [r.sessionId, r.state])).toEqual([['a', 'reading'], ['c', 'passed']])
+    expect(live.reviews[0]).not.toHaveProperty('rounds')
+    // Every review, the live ones first.
+    expect(listReviews(deps, { scope: 'host' }).reviews.map((r) => r.sessionId)).toEqual(['a', 'c', 'b'])
+    const one = listReviews(deps, { scope: 'thread', id: 'b', detail: true })
+    expect(one.reviews[0]).toMatchObject({ sessionId: 'b', state: 'ended', rounds: [{ n: 1, verdict: 'not-yet' }] })
+  })
+
+  it('counts an unscored helper round only while the thread says it is in review', () => {
+    const { insert, deps } = setup({ a: 'running' })
+    insert.run('a', 'own', 'reviewer', NOW - 5_000, null, null, opus(null), null, null)
+    expect(listReviews(deps, { scope: 'master', id: 'm', live: true }).reviews).toEqual([])
+    const said = setup({ a: 'running' }, { a: 'In review: Opus reads the change' })
+    said.insert.run('a', 'own', 'reviewer', NOW - 5_000, null, null, opus(null), null, null)
+    expect(listReviews(said.deps, { scope: 'master', id: 'm', live: true }).reviews[0]).toMatchObject({ state: 'reading', seats: [{ label: 'Opus', state: 'reading' }] })
+  })
+
+  it('reads the status words the council skill posts', () => {
+    expect(saysInReview('In review, round 2: Opus 8')).toBe(true)
+    expect(saysInReview('Review round 2 of 2: fixing')).toBe(true)
+    expect(saysInReview('Reviewed and ready to merge')).toBe(false)
+  })
+})
+
+describe('joinRounds', () => {
+  it('lists a kept review in place of a thread\'s recorded rounds, then the rest, live first', () => {
+    const { insert, deps } = setup({ a: 'running', b: 'running' })
+    insert.run('a', 'own', 'council', NOW - 5_000, null, null, opus(null), null, null)
+    insert.run('b', 'own', 'council', NOW - 6_000, null, null, opus(null), null, null)
+    const kept = { id: 'k', sessionId: 'b', source: 'review' as const, recipe: 'Council', state: 'passed' as const, round: 2, seats: [], since: NOW - 1_000 }
+    const all = joinRounds(deps, [kept], { scope: 'all' })
+    expect(all.map((r) => [r.sessionId, r.source])).toEqual([['a', 'rounds'], ['b', 'review']])
+    expect(joinRounds(deps, [kept], { scope: 'all', open: true }).map((r) => r.sessionId)).toEqual(['a', 'b'])
+  })
+})

@@ -115,6 +115,7 @@ export { ICON_STROKE, wrap, type IconComponent, type IconProps } from "./iconWra
  */
 export { Activity } from "./icons/Activity";
 export { ArrowTurnForward } from "./icons/ArrowTurnForward";
+export { BadgeCheck } from "./icons/BadgeCheck";
 export { Bold } from "./icons/Bold";
 export { BookOpen } from "./icons/BookOpen";
 export { Bug } from "./icons/Bug";

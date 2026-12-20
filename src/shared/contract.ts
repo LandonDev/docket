@@ -30,6 +30,7 @@ import { ProjectPlanRequestSchemas } from './contract-projectplan'
 import { BatchRequestSchemas, BatchRulesSchema } from './contract-batch'
 import { ReviewPinsRequestSchemas, type ReviewPinsPush } from './contract-reviewPins'
 import { ReviewsRequestSchemas, type ReviewsPush } from './contract-reviews'
+import { ReviewViewRequestSchemas } from './contract-reviewView'
 import { EtaRequestSchemas } from './contract-eta'
 import { LooksRequestSchemas } from './looks'
 import { DesignSystemRequestSchemas } from './designSystem'
@@ -314,6 +315,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...EtaRequestSchemas,
   ...ReviewPinsRequestSchemas,
   ...ReviewsRequestSchemas,
+  // A thread's review with its rounds, for its panel (contract-reviewView.ts).
+  ...ReviewViewRequestSchemas,
   // A prototype thread's looks (looks.ts): what it pinned, his pick, and the two bridge tools.
   ...LooksRequestSchemas,
   // A workspace's design system (designSystem.ts): his setting, and what the repo says of its own.

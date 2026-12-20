@@ -69,7 +69,7 @@ const SHARED = {
     "remove-queue", "archive", "delete",
   ],
   header: ["new-thread", "agents-cue", "computer-cue", "thread-menu", "pause-all", "recent", "archived", "panel"],
-  panel: ["agents", "activity", "computer", "notes"],
+  panel: ["agents", "activity", "computer", "review", "notes"],
   nativeMenu: [
     "check_for_updates", "open_settings", "quit", "new_tab", "new_window", "open_project", "save_all", "close_tab", "find", "find_in_project",
     "go_to_file", "toggle_sidebar", "toggle_panel", "toggle_message_list", "split_right", "split_down", "focus_left", "focus_right",
@@ -205,7 +205,7 @@ function headerIds(kind: Kind): string[] {
 function panelIds(kind: Kind): string[] {
   const facts: PanelFacts = {
     root: true, notes: true, project: true, checkout: true, agents: 1, activity: 1, computer: true, computerLive: true, results: 1, debug: true,
-    work: workOf(kind),
+    work: workOf(kind), review: true,
   };
   return sectionsFor(facts).sections;
 }
