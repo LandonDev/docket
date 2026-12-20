@@ -184,7 +184,7 @@ d('the shared reader on a real page', () => {
     const formatSamples: number[] = []
     for (let i = 0; i < 3; i++) {
       const f0 = performance.now()
-      const tree = readTree(hugeNodes, new IndexBook(), { page: 'huge' })
+      const tree = readTree(hugeNodes, new IndexBook(), { page: 'huge', passwords: new Set() })
       const out = observationText({ app: 'huge', window: 'Huge', width: 1280, height: 800, loading: false, others: [] }, tree, null, 23_500)
       expect(out.text).toContain('Row 0')
       formatSamples.push(performance.now() - f0)
