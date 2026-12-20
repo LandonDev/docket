@@ -85,8 +85,8 @@ export const CaptureView = forwardRef<HTMLTextAreaElement, CaptureViewProps>(fun
     >
       <textarea
         ref={field}
-        aria-label="Capture"
-        placeholder="Capture…"
+        aria-label="Quick add"
+        placeholder="Quick add…"
         rows={1}
         value={p.text}
         onChange={(e) => p.onText(e.target.value)}

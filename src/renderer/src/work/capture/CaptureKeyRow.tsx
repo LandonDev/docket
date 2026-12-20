@@ -20,17 +20,24 @@ export interface CaptureKeyApi {
   set(key: string | null): Promise<CaptureKeyState>;
 }
 
+/** What the row reads of a key: the one saved and why it is not held. Quick add's and Capture's keys both answer it. */
+export type KeyRowState = Pick<CaptureKeyState, "key" | "error">;
+export interface KeyRowApi {
+  get(): Promise<KeyRowState>;
+  set(key: string | null): Promise<KeyRowState>;
+}
+
 /** The desktop's capture key, where this window has one (not the /ui page). */
 export const captureKeyApi = (): CaptureKeyApi | null => (window as unknown as { api?: { captureKey?: CaptureKeyApi } }).api?.captureKey ?? null;
 
 /**
- * Settings → Shortcuts → From any app → Open capture (docs/agents/work-capture.md): the key that opens the capture
+ * Settings → Shortcuts → From any app → Open quick add (docs/agents/work-capture.md): the key that opens the quick add
  * window over any app, kept by this computer (`<userData>/capture.json`). Pressing the button records the next chord;
  * Escape keeps the key, Delete turns it off. A key another app holds is refused: the one before stays and the row's
  * red line says why.
  */
-export function CaptureKeyRow({ api }: { api: CaptureKeyApi }) {
-  const [state, setState] = useState<CaptureKeyState | null>(null);
+export function CaptureKeyRow({ api, id = "keys.capture" }: { api: KeyRowApi; id?: string }) {
+  const [state, setState] = useState<KeyRowState | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [asked, setAsked] = useState(0);
   // His Retry's read is out: the failure stays said, its Retry spinning, until the answer replaces it (R3-O1).
@@ -80,7 +87,7 @@ export function CaptureKeyRow({ api }: { api: CaptureKeyApi }) {
   // Until main answers, the key's button at rest with a sample chord, as its bones: never "Off".
   return (
     <SettingRow
-      id="keys.capture"
+      id={id}
       saved={saved}
       description={recording ? "Escape to keep it, Delete to turn it off" : undefined}
       error={state ? (saved.error ?? (!recording && state.error ? state.error : undefined)) : failed}

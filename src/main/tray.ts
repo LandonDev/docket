@@ -1,5 +1,6 @@
 import { app, ipcMain, Menu, nativeImage, Tray, type BrowserWindow, type MenuItemConstructorOptions, type NativeImage, type WebContents } from 'electron'
 import { trayMenu, type MasterRow, type TrayItem } from '@shared/mastersMenu'
+import { aimAvailable, beginAim } from './aim'
 import { watchedLine } from '@shared/video/watchWords'
 import { APP_NAME } from '../shared/appName'
 import { glyphBitmap } from './trayGlyph'
@@ -42,7 +43,7 @@ export interface TrayServer {
 }
 
 /** The menu's data as Electron's template; a master's row and the door call back, words alone are greyed. */
-export function trayTemplate(items: readonly TrayItem[], act: { master(id: string, hostId: string): void; open(): void; stopWatching?(): void }): MenuItemConstructorOptions[] {
+export function trayTemplate(items: readonly TrayItem[], act: { master(id: string, hostId: string): void; open(): void; stopWatching?(): void; capture?(): void }): MenuItemConstructorOptions[] {
   return items.map((item): MenuItemConstructorOptions => {
     switch (item.kind) {
       case 'separator':
@@ -55,6 +56,8 @@ export function trayTemplate(items: readonly TrayItem[], act: { master(id: strin
         return { label: item.label, sublabel: item.sublabel, click: () => act.master(item.id, item.hostId) }
       case 'stopWatching':
         return { label: item.label, click: () => act.stopWatching?.() }
+      case 'capture':
+        return { label: item.label, click: () => act.capture?.() }
     }
   })
 }
@@ -138,8 +141,8 @@ export function registerTray(serverUp: Promise<TrayServer>): void {
   const popUp = (): void => {
     if (!tray || !server) return
     const { rows, away } = server.masters.snapshot()
-    const items = trayMenu(rows, { app: APP_NAME, away, watchedFrom: watchedFrom(), masters: holding })
-    tray.popUpContextMenu(Menu.buildFromTemplate(trayTemplate(items, { master: (sessionId, hostId) => pressed(sessionId, hostId), open: () => openWindow(null), stopWatching: () => server?.watchers?.stop() })))
+    const items = trayMenu(rows, { app: APP_NAME, away, watchedFrom: watchedFrom(), masters: holding, capture: aimAvailable() })
+    tray.popUpContextMenu(Menu.buildFromTemplate(trayTemplate(items, { master: (sessionId, hostId) => pressed(sessionId, hostId), open: () => openWindow(null), stopWatching: () => server?.watchers?.stop(), capture: () => void beginAim() })))
   }
 
   /** The masters' watch is held while the item is there and the setting is on, and only then. */
@@ -216,7 +219,7 @@ export function registerTray(serverUp: Promise<TrayServer>): void {
     ipcMain.handle('debug:tray', () => {
       if (!server || !tray) return null
       const { rows, away } = server.masters.snapshot()
-      return { lit, bounds: tray.getBounds(), items: trayMenu(rows, { app: APP_NAME, away, watchedFrom: watchedFrom(), masters: holding }) }
+      return { lit, bounds: tray.getBounds(), items: trayMenu(rows, { app: APP_NAME, away, watchedFrom: watchedFrom(), masters: holding, capture: aimAvailable() }) }
     })
     ipcMain.handle('debug:tray-open', (_e, sessionId: unknown, hostId: unknown) => {
       if (typeof sessionId !== 'string') return openWindow(null)

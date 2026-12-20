@@ -72,7 +72,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const field = () => screen.getByRole("textbox", { name: "Capture" }) as HTMLTextAreaElement;
+const field = () => screen.getByRole("textbox", { name: "Quick add" }) as HTMLTextAreaElement;
 const pressed = () => within(screen.getByRole("group", { name: "Job" })).getAllByRole("button").find((b) => b.getAttribute("aria-pressed") === "true")?.textContent;
 
 async function open() {

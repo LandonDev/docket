@@ -28,12 +28,12 @@ export function KeybindingsPage() {
   const workHere = useWorkHosts().has(LOCAL_ENVIRONMENT_ID);
   const keyApi = useMemo(captureKeyApi, []);
   const groups = useMemo(() => filterKeybindings(visibleKeybindingGroups(web, work), query), [query, web, work]);
-  // From any app: the capture key on a desktop with Work on for this computer, the Appshot on a Mac.
+  // From any app: the quick add key on a desktop with Work on for this computer, Capture's double ⌘ on a Mac.
   const capture = !web && keyApi !== null && workHere;
   // The window's own platform, as the list decides that Appshots is a Mac's page.
   const appshot = !web && nativePlatform() === "darwin";
   const fromAnyApp = filterKeybindings(
-    [{ title: "From any app", bindings: [...(capture ? [{ name: "Open capture", keys: [] }] : []), ...(appshot ? [{ name: "Appshot", keys: [[CMD, CMD]] }] : [])] }],
+    [{ title: "From any app", bindings: [...(capture ? [{ name: "Open quick add", keys: [] }] : []), ...(appshot ? [{ name: "Capture", keys: [[CMD, CMD]] }] : [])] }],
     query,
   )[0]?.bindings.map((binding) => binding.name);
   const empty = groups.length === 0 && !fromAnyApp?.length;
@@ -52,9 +52,9 @@ export function KeybindingsPage() {
       </div>
       {fromAnyApp?.length ? (
         <SettingSection of="keys.capture">
-          {fromAnyApp.includes("Open capture") && keyApi ? <CaptureKeyRow api={keyApi} /> : null}
-          {fromAnyApp.includes("Appshot") ? (
-            <SettingRow id="keys.appshot" description="Turned on in Appshots">
+          {fromAnyApp.includes("Open quick add") && keyApi ? <CaptureKeyRow api={keyApi} /> : null}
+          {fromAnyApp.includes("Capture") ? (
+            <SettingRow id="keys.appshot" description="Turned on in Capture">
               <Keys keys={[CMD, CMD]} className="" />
             </SettingRow>
           ) : null}

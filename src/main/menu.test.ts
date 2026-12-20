@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { app, BrowserWindow, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
 import { hostProfileRunning, profileHost } from './server/doctorProfile'
+import { beginAim } from './aim'
 import { buildMenu } from './menu'
 
 vi.mock('electron', () => ({
@@ -16,6 +17,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('./windows', () => ({ createWindow: vi.fn() }))
 vi.mock('./server/doctorProfile', () => ({ hostProfileRunning: vi.fn(), profileHost: vi.fn() }))
+vi.mock('./aim', () => ({ beginAim: vi.fn() }))
 
 function template(): MenuItemConstructorOptions[] {
   buildMenu()
@@ -121,6 +123,32 @@ describe('show logs', () => {
     expect(existsSync(join(userData, 'logs'))).toBe(true)
     expect(shell.openPath).toHaveBeenCalledWith(join(userData, 'logs'))
     expect(BrowserWindow.getFocusedWindow).not.toHaveBeenCalled()
+  })
+})
+
+describe('capture', () => {
+  it('aims from the File menu in main, asking no window', () => {
+    const item = menu('File').find((row) => row.id === 'capture')!
+    expect(item.label).toBe('Capture')
+    ;(item.click as () => void)()
+    expect(beginAim).toHaveBeenCalledTimes(1)
+    expect(BrowserWindow.getFocusedWindow).not.toHaveBeenCalled()
+  })
+
+  it('is hidden off a Mac', () => {
+    const real = process.platform
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    try {
+      expect(menu('File').find((row) => row.id === 'capture')!.visible).toBe(false)
+    } finally {
+      Object.defineProperty(process, 'platform', { value: real })
+    }
+    Object.defineProperty(process, 'platform', { value: 'darwin' })
+    try {
+      expect(menu('File').find((row) => row.id === 'capture')!.visible).toBeUndefined()
+    } finally {
+      Object.defineProperty(process, 'platform', { value: real })
+    }
   })
 })
 
