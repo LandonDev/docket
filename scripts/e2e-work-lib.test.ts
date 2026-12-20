@@ -170,9 +170,13 @@ describe('proof sockets', () => {
     }
   }
 
+  // A proof's socket opens by saying its owner key (scripts/lib/asOwner.ts); the host takes that line before any ask.
+  const ownerLine = (raw: unknown): boolean => String(raw).startsWith('#owner ')
+
   it('rejects a failed RPC, a closed socket, and a silent request', async () => {
     const rig = await fixture()
     rig.sockets.on('connection', (socket) => socket.on('message', (raw) => {
+      if (ownerLine(raw)) return
       const { id, method } = JSON.parse(String(raw)) as { id: string; method: string }
       if (method === 'fail') socket.send(JSON.stringify({ id, ok: false, error: 'bad request' }))
       if (method === 'close') socket.close()
@@ -203,6 +207,7 @@ describe('proof sockets', () => {
   it('drops only the native peer, keeps window requests live, then accepts a new peer', async () => {
     const box = await fixture()
     box.sockets.on('connection', (socket) => socket.on('message', (raw) => {
+      if (ownerLine(raw)) return
       const { id } = JSON.parse(String(raw)) as { id: string }
       socket.send(JSON.stringify({ id, ok: true, result: 'box answered' }))
     }))
