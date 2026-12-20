@@ -3,11 +3,12 @@ import { visibleModels } from "@shared/catalog";
 import type { ThreadType } from "@shared/domain";
 import type { SisterPick, SisterSource } from "@shared/sister";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { COMPOSER_SURFACE } from "../../../chrome/ComposerBar";
 import { ArrowUp, Forward, Lock, Square, X } from "../../../chrome/icons";
 import { ChoiceSelect } from "../../../components/choice-select";
 import { BusyLabel, Button } from "../../../components/ui/button";
-import { Textarea } from "../../../components/ui/textarea";
 import { WorkingMark } from "../../../components/ui/working-mark";
+import { cn } from "../../../lib/cn";
 import { clockTime } from "../../../lib/duration";
 import { useHostLabel } from "../../../lib/hostState";
 import { workOpenPort } from "../../../lib/workSwitch";
@@ -104,6 +105,7 @@ export function Loaded({
           </div>
         ) : (
           <div className="mx-auto flex max-w-[768px] flex-col gap-4 pt-3 pb-6">
+            {(view.more && onEarlier) || !busy ? (
             <div className="-mx-2 flex h-6 items-center justify-between">
               {view.more && onEarlier ? (
                 <Button
@@ -139,6 +141,7 @@ export function Loaded({
                 </Button>
               )}
             </div>
+            ) : null}
             <ol className="flex flex-col gap-8">
               {view.exchanges.map((e) => (
                 <Exchange key={e.id} exchange={e} masterId={masterId} onTold={onTold} />
@@ -315,15 +318,17 @@ function Field({ view, masterId, environmentId, busy, onAsked }: { view: SisterV
             </Button>
           </div>
         ) : null}
-        <div className="flex items-end gap-2">
-          <Textarea
+        {/* The field's ring at the box's edge when the field holds the keyboard (`focus-field`), as Work's message
+            composer draws it; a button inside keeps its own ring. */}
+        <div className={cn("focus-field flex items-end gap-2 rounded-xl px-1.5 py-2 [&:focus-within:not(:has(textarea:focus))]:border-border [&:focus-within:not(:has(textarea:focus))]:shadow-none", COMPOSER_SURFACE)}>
+          <textarea
             aria-label="Ask the sister"
             placeholder={busy ? "Ask next" : "Ask about this batch"}
             value={text}
             rows={1}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKeyDown}
-            className="max-h-40 min-h-9 flex-1 resize-none text-[14px]/[22px]"
+            className="field-sizing-content max-h-40 min-h-7 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[3px] text-[14px]/[22px] outline-none placeholder:text-muted-foreground"
           />
           {busy && !text.trim() ? (
             <Button size="icon-sm" rounded aria-label="Stop" onClick={() => void sisterCalls.stop(environmentId, masterId).catch(() => {})}>
