@@ -3572,8 +3572,8 @@ describe('a marked thread lands only while it may: its access and its link, read
 
   it.each(['job', 'repo'])('%s side holds a reviewed project branch when landing would rebase it', async side => {
     const { reviews, impl, calls } = markedSetup({ targetMoved: true })
-    reg.setReview(ON)
     projectSide(impl, side)
+    reg.setReview(ON)
     const pending = reviews.mergeBranch(impl, {})
     await tick()
     reviews.reportFindings(reg.reviewer()!, { findings: [] })
