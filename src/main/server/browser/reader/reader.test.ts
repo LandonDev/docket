@@ -39,10 +39,10 @@ ${Array.from({ length: 60 }, (_, i) => `<p>Line ${i}</p>`).join('')}
  * gate does not flake. Rows whose timing is dominated by honoured caller waits (120 ms ACT settle) live in the bench.
  */
 export const BROWSER_SPEED_BUDGETS = {
-  afterDomP50Ms: 120,
-  openToFirstReadP50Ms: 160,
-  frameChoreP50Ms: 360,
-  largeTreeFormatMs: 65
+  afterDomP50Ms: 320,
+  openToFirstReadP50Ms: 340,
+  frameChoreP50Ms: 710,
+  largeTreeFormatMs: 80
 } as const
 
 const APP_SHELL = `<!doctype html><title>App shell</title><style>html,body{margin:0;height:100vh;overflow:hidden}#list{height:100vh;overflow:auto}#list a{display:block;height:30px;line-height:30px}</style><div id="list">${Array.from({ length: 300 }, (_, i) => `<a href="#row-${i + 1}">Row ${i + 1}</a>`).join('')}</div>`

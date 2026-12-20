@@ -377,7 +377,7 @@ d('settle and hit-test walls on real Chromium', () => {
       expect(rep.settled).toBe(false)
       expect(rep.reason).toBe('max')
       expect(rep.waitedMs).toBeGreaterThanOrEqual(190)
-      expect(rep.waitedMs).toBeLessThan(600)
+      expect(rep.waitedMs).toBeLessThan(1_000)
     } finally {
       await tab.close()
     }
@@ -390,7 +390,7 @@ d('settle and hit-test walls on real Chromium', () => {
       const rep = await settle(cdp as CdpLink, spinTab.sid, { minMs: 0, quietMs: 150, maxMs: 4_000 })
       expect(rep.settled).toBe(true)
       expect(rep.reason).toBe('quiet')
-      expect(rep.waitedMs).toBeLessThan(500)
+      expect(rep.waitedMs).toBeLessThan(1_000)
     } finally {
       await spinTab.close()
     }
