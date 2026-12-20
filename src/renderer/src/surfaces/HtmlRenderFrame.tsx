@@ -100,6 +100,8 @@ export function HtmlRenderDocument(props: {
   readonly kit?: boolean;
   /** Escape pressed inside the page, which this document never sees as a key; the viewer closes on it. */
   readonly onEscape?: () => void;
+  /** The frame's document has loaded (One Docket's page reader holds its bones until then). */
+  readonly onLoad?: () => void;
 }) {
   const theme = useHtmlRenderTheme();
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -197,6 +199,7 @@ export function HtmlRenderDocument(props: {
       loading="lazy"
       onLoad={() => {
         setLoaded(true);
+        props.onLoad?.();
         // Covers a theme change that landed while the page was loading.
         postTheme();
       }}

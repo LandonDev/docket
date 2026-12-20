@@ -22,7 +22,7 @@ export type MadeScope = z.infer<typeof MadeScopeSchema>
 /** How a row opens, in the viewer each kind has today. */
 export type MadeOpen =
   | { at: 'saved' }
-  /** An `html_render` page of a thread (HtmlRenderViewer). */
+  /** An `html_render` page of a thread (One Docket's page reader, oneDocket/features/resources/page.tsx). */
   | { at: 'page'; sessionId: string; pageId: string }
   /** A prototype thread's pinned looks (its stage). */
   | { at: 'looks'; sessionId: string }

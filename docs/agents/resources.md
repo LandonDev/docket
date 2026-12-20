@@ -63,14 +63,16 @@ kind filter can say what each holds.
   empty when that is its maker's own name; the column is not drawn when every row shares one house, `oneHouse`),
   and the time. Today's and yesterday's rows say the hour; older
   ones the day.
-- **Reading a page** (`page.tsx`). A page opens in the large dialog, its title and its maker and time in the
-  head. The page sits in the 768 column it was drawn for, inside the dialog's 20px inset, on the app's background
-  (the page paints that ground too, so it has no edge of its own). The frame takes the height the page reports,
-  so a short page gets a short dialog and the dialog's one scroller scrolls a long one; a page that never reports
-  fills 70% of the window after 4 s. The stored file is drawn as it is: no rule is added to it, and the frame,
-  its sandbox and a kit page's CSP are the shared `HtmlRenderDocument`'s, unchanged (`page.dom.test.tsx`). What
-  an author chose stays theirs: a page that paints itself dark in the light look, an image wider than 768.
-  Classic keeps `openHtmlRenderOverlay`.
+- **Reading a page** (`page.tsx`). A page opens in the large dialog, as tall as the window (the markdown
+  reader's height, so it never jumps), its title and its maker and time in the head. The page sits in the 768
+  column it was drawn for, inside the dialog's 20px inset, on the app's background (the page paints that ground
+  too, so it has no edge of its own). The frame fills the room; a taller page takes the height it reports and
+  the dialog's one scroller scrolls it, and a page whose height follows its frame stops at the first repeat.
+  Bones hold the room until the frame loads; a page that never loads says it is out of reach after 15 s. The
+  stored file is drawn as it is: no rule is added to it, and the frame, its sandbox and a kit page's CSP are the
+  shared `HtmlRenderDocument`'s, unchanged (`page.dom.test.tsx`). What an author chose stays theirs: a page
+  that paints itself dark in the light look, an image wider than 768. Resources opens pages here; Classic, and
+  One Docket's transcript Open page and a master's run page, keep `openHtmlRenderOverlay`.
 - **Previews** (look C): the same days as tiles. A page draws its own first screen in the sandboxed page
   frame, in the reader's room (808 wide, the same 20px inset) scaled to the tile, so its text keeps a margin
   at any tile width, and only while its tile is within 600px of the screen; a look shows its thumb; a plan or a

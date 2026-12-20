@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
  * A page in Resources: the reader gives it the column it was drawn for and the dialog's inset on its own ground,
- * sizes the frame to the page so the dialog scrolls it, and a tile draws the same room small. The frame is the
+ * fills the room with it or, for a taller page, sizes the frame to it so the dialog scrolls it, and a tile draws
+ * the same room small. The frame is the
  * same sandboxed document as everywhere else: nothing here loosens it.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -9,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { HTML_RENDER_COLUMN_WIDTH } from "@shared/htmlRenderReference";
 import { KIT_PAGE_POLICY } from "@shared/pageKit/render";
 import { KIT_SCRIPT_HASH } from "@shared/pageKit/runtime";
-import { PAGE_COLUMN, PAGE_INSET, PAGE_ROOM, PageReader, PageThumb, showPage } from "./page";
+import { PAGE_COLUMN, PAGE_INSET, PAGE_ROOM, PageReader, PageThumb, REACH_WAIT_MS, showPage } from "./page";
 
 const page = { environmentId: "local", sessionId: "sess", pageId: "page1234567890ab", title: "Build times", made: "Ship it, 8:20 AM", kit: false };
 const sizeChanged = (height: number) => ({ jsonrpc: "2.0", method: "ui/notifications/size-changed", params: { height } });
@@ -25,6 +26,19 @@ afterEach(async () => {
 });
 
 const frameOf = (): HTMLIFrameElement => document.querySelector<HTMLIFrameElement>("[data-page-room] iframe")!;
+
+/** jsdom lays nothing out: the dialog's scroller is `scroller` tall, the room's padding 36px, and the frame's box
+ * fills the room unless it has a height of its own. */
+function lay(scroller: number): void {
+  const box = frameOf().parentElement!;
+  const room = box.parentElement!;
+  const boxHeight = () => (box.style.height ? parseFloat(box.style.height) : scroller - 36);
+  const define = (el: HTMLElement, name: string, get: () => number) => Object.defineProperty(el, name, { configurable: true, get });
+  define(room.parentElement!, "clientHeight", () => scroller);
+  define(box, "clientHeight", boxHeight);
+  define(box, "offsetHeight", boxHeight);
+  define(room, "offsetHeight", () => boxHeight() + 36);
+}
 
 describe("PageReader", () => {
   it("heads the page with its title and who made it, once, in the room's width on the page's ground", () => {
@@ -55,29 +69,59 @@ describe("PageReader", () => {
     );
   });
 
-  it("shows bones until the page says its height, then sizes the frame to it so the dialog scrolls the page", () => {
+  it("holds the window's height, as the markdown reader does, so loading or growing never moves the dialog", () => {
+    render(<PageReader />);
+    act(() => showPage(page));
+    expect(screen.getByRole("dialog").className).toContain("h-[calc(100vh-4rem)]");
+  });
+
+  it("shows bones until the frame loads, the frame filling the room", () => {
     render(<PageReader />);
     act(() => showPage(page));
     const frame = frameOf();
     const box = frame.parentElement!;
     expect(box.style.opacity).toBe("0");
-    expect(screen.getByRole("dialog").querySelector("[data-bones], [data-region]")).not.toBeNull();
-    act(() => window.dispatchEvent(new MessageEvent("message", { data: sizeChanged(3000), source: window })));
-    expect(box.style.opacity).toBe("0");
-    say(frame, sizeChanged(2999.4));
-    expect(box.style.height).toBe("3000px");
+    expect(screen.getByRole("dialog").querySelector("[data-page-room] [data-region]")).not.toBeNull();
+    fireEvent.load(frame);
     expect(box.style.opacity).toBe("1");
+    expect(box.className).toContain("flex-1");
     expect(screen.getByRole("dialog").querySelector("[data-page-room] [data-region]")).toBeNull();
   });
 
-  it("fills the reader with a page that never says its height", () => {
+  it("gives a page taller than the room its height, and the room back when it is not", () => {
+    render(<PageReader />);
+    act(() => showPage(page));
+    lay(800);
+    const box = frameOf().parentElement!;
+    act(() => window.dispatchEvent(new MessageEvent("message", { data: sizeChanged(3000), source: window })));
+    expect(box.style.height).toBe("");
+    say(frameOf(), sizeChanged(2999.4));
+    expect(box.style.height).toBe("3000px");
+    expect(box.style.opacity).toBe("1");
+    say(frameOf(), sizeChanged(500));
+    expect(box.style.height).toBe("");
+    expect(box.className).toContain("flex-1");
+  });
+
+  it("stops a page whose height follows its frame's at the first repeated step", () => {
+    render(<PageReader />);
+    act(() => showPage(page));
+    lay(800);
+    const box = frameOf().parentElement!;
+    say(frameOf(), sizeChanged(764 + 48));
+    expect(box.style.height).toBe("812px");
+    say(frameOf(), sizeChanged(812 + 48));
+    expect(box.style.height).toBe("812px");
+  });
+
+  it("says a page that never loads is out of reach", () => {
     vi.useFakeTimers();
     render(<PageReader />);
     act(() => showPage(page));
-    act(() => void vi.advanceTimersByTime(4000));
-    const box = frameOf().parentElement!;
-    expect(box.className).toContain("h-[70vh]");
-    expect(box.style.height).toBe("");
+    act(() => void vi.advanceTimersByTime(REACH_WAIT_MS));
+    expect(screen.getByRole("dialog").textContent).toContain("This page is out of reach.");
+    fireEvent.load(frameOf());
+    expect(screen.getByRole("dialog").textContent).not.toContain("out of reach");
     vi.useRealTimers();
   });
 
