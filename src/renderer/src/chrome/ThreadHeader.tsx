@@ -53,11 +53,13 @@ function useProjectHeading(id?: string | null) {
     const off = [sessionStore.subscribeSession(id, changed), sessionStore.onMetaChange(changed),
       workspaceStore.subscribe(changed)];
     if (policy.subscribeSteps) off.push(policy.subscribeSteps(changed));
+    if (policy.subscribePlace) off.push(policy.subscribePlace(changed));
     return () => off.forEach(stop => stop());
   }, [id, policy]);
   const job = useSyncExternalStore(subscribe, () => id ? policy?.heading(id) : undefined);
   const step = useSyncExternalStore(subscribe, () => id && job ? policy?.step?.(id) : undefined);
-  return { job, step };
+  const project = useSyncExternalStore(subscribe, () => id && job ? policy?.projectName?.(id) : undefined);
+  return { job, step, project };
 }
 
 export type ThreadHeaderProps = {
@@ -142,7 +144,7 @@ export function ThreadHeader({
   // A Work thread in front: no terminal and no project plan, both a code project's.
   const shownId = model.activeId ?? onScreenId;
   const work = useWorkSessionId(shownId);
-  const { job, step: currentStep } = useProjectHeading(shownId);
+  const { job, step: currentStep, project } = useProjectHeading(shownId);
   const place = job && { workspaceId: job.id, environmentId: job.environmentId };
   const masterIds = useMasterIds();
   // The active chip sits on either row: a settled thread on screen is on the
@@ -182,7 +184,7 @@ export function ThreadHeader({
             ? { ...model, live: [], dormant: [], list: [...model.live, ...model.dormant], heading: workHeading && !covered ? activeChip : null }
             : model
         }
-        crumb={covered ? <WorkCrumb thread={place ?? activeChip.thread} last /> : workHeading ? <WorkCrumb thread={place ?? activeChip.thread} type={activeChip.thread.threadType ?? null} /> : draftWhere ? <WorkCrumb thread={place ?? draftWhere} last /> : undefined}
+        crumb={covered ? <WorkCrumb thread={place ?? activeChip.thread} last /> : workHeading ? <WorkCrumb thread={place ?? activeChip.thread} project={project} type={activeChip.thread.threadType ?? null} /> : draftWhere ? <WorkCrumb thread={place ?? draftWhere} project={project} last /> : undefined}
         planReady={planReady}
         renamingId={renamingId}
         onSelect={onSelect}

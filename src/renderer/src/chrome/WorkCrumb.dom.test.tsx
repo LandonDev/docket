@@ -33,6 +33,12 @@ describe("WorkCrumb", () => {
     expect(crumb()!.querySelector("[data-slot=breadcrumb-link]")?.textContent).toBe("Spring LAN");
   });
 
+  it("names a flipped workspace's project in place of the job, with no LifeOS page to open", () => {
+    render(<WorkCrumb thread={{ workspaceId: "w-job", environmentId: "local" }} type={null} project="Launch" />);
+    expect(crumb()!.textContent).toBe("Launch");
+    expect(crumb()!.querySelector("[data-slot=breadcrumb-link]")).toBeNull();
+  });
+
   it("draws a chat's glyph too: the head is the one place a chat says its type", () => {
     render(<WorkCrumb thread={{ workspaceId: "w-job", environmentId: "local" }} type={null} />);
     expect(crumb()!.querySelector("[data-type-glyph]")!.getAttribute("data-type-glyph")).toBe("chat");

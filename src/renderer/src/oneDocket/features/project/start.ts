@@ -10,6 +10,9 @@ import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { registerWorkspacePolicy, type WorkspacePolicy } from "../../../lib/workspacePolicy";
 import type { FramePorts } from "../../ports";
 import { ownerTab, type JobKey, type WorkspaceKey } from "../../identity";
+import { subscribe as subscribeProjects } from "../projects/store";
+import { projectOf } from "./door";
+import { readOneKind, subscribeOneKind } from "./oneKind";
 
 // Keep an unsent draft attached to the job that opened it, even if a
 // second job shares this repo or the tabs move before the first send.
@@ -42,6 +45,18 @@ export function projectPolicy({ identity, workspaceLinks, activity }: Context, a
     if (pin && (!tab?.job || repo?.kind !== "code")) throw new Error("This repo no longer belongs to the project. Check its link in Pages.");
     if (repo?.kind === "code" && tab?.job) return { job: tab.job, repo };
   }
+  function tabOf(id: string) {
+    const row = sessionStore.metaOf(id) ?? sessionStore.get(id);
+    if (!row) return;
+    const project = row.projectId && workspaceStore.getSnapshot().projects.find(p =>
+      p.id === row.projectId && p.environmentId === row.environmentId);
+    const workspaceId = project ? project.workspaceId : row.workspaceId;
+    if (!workspaceId) return;
+    const ref = { host: row.environmentId, workspaceId };
+    const origin = "linkFrom" in row ? row.linkFrom : undefined;
+    const pin = !origin && pinned(id);
+    return (pin && identity.tabsFor(ref).find(t => t.key === pin)) || ownerTab(identity, ref, origin);
+  }
   return {
     job(row) {
       const tab = ownerTab(identity, { host: row.environmentId, workspaceId: row.id });
@@ -57,17 +72,18 @@ export function projectPolicy({ identity, workspaceLinks, activity }: Context, a
         .find((line): line is string => !!line && line !== meta.title);
     },
     heading(id) {
-      const row = sessionStore.metaOf(id) ?? sessionStore.get(id);
-      if (!row) return;
-      const project = row.projectId && workspaceStore.getSnapshot().projects.find(p =>
-        p.id === row.projectId && p.environmentId === row.environmentId);
-      const workspaceId = project ? project.workspaceId : row.workspaceId;
-      if (!workspaceId) return;
-      const ref = { host: row.environmentId, workspaceId };
-      const origin = "linkFrom" in row ? row.linkFrom : undefined;
-      const pin = !origin && pinned(id);
-      const tab = (pin && identity.tabsFor(ref).find(t => t.key === pin)) || ownerTab(identity, ref, origin);
+      const tab = tabOf(id);
       return tab?.job?.home ?? tab?.job?.copies[0];
+    },
+    // A flipped workspace's thread names its project, none outside every project (new-shape-handoff.md).
+    projectName(id) {
+      const job = tabOf(id)?.job;
+      const row = sessionStore.metaOf(id) ?? sessionStore.get(id);
+      return job && row && readOneKind(job.key) ? projectOf(identity, job, row)?.name : undefined;
+    },
+    subscribePlace(listener) {
+      const off = [subscribeProjects(listener), subscribeOneKind(listener)];
+      return () => off.forEach(stop => stop());
     },
     needsPress: projectPressRequired,
     // One set of thread types in every workspace: a job's own thread starts as any of them, repo or none,

@@ -12,6 +12,7 @@ import { saveFinished } from "../activity/reveal";
 import { workspaceLayout } from "../layout";
 import { projectSide } from "../projects/side";
 import { putProjects } from "../projects/store";
+import { putOneKind } from "../project/oneKind";
 import entry from "./entry";
 
 // The side column of a tab he has applied a project list for (docs/agents/one-docket.md "Workspace activity").
@@ -56,7 +57,7 @@ function row(id: string, projectId: string | null, partial: Partial<ActivityRow>
 }
 const running: Partial<ActivityRow> = { status: "running" };
 const NO_PINS = { pins: [] };
-function show(rows: ActivityRow[], projects: WorkspaceProject[] | null = standing, selected?: string) {
+function show(rows: ActivityRow[], projects: WorkspaceProject[] | null = standing, selected?: string, extra: Partial<FramePorts> = {}) {
   if (projects) putProjects("job:lab", list(projects));
   const real = workspaceStore.getSnapshot();
   const snapshot = { ...real, projects: filedRows as unknown as typeof real.projects };
@@ -68,7 +69,7 @@ function show(rows: ActivityRow[], projects: WorkspaceProject[] | null = standin
     : { version: 2, kind: "workspace", workspaceKey: "job:lab" };
   const ports = {
     identity, getRoute, navigate: vi.fn(), openThread: vi.fn(), interest: vi.fn(() => vi.fn()),
-    activity: { getSnapshot: () => snap }, results: { getSnapshot: () => NO_PINS },
+    activity: { getSnapshot: () => snap }, results: { getSnapshot: () => NO_PINS }, ...extra,
   } as unknown as FramePorts;
   return render(<Sidebar ports={ports} />);
 }
@@ -89,6 +90,7 @@ beforeEach(() => vi.stubGlobal("ResizeObserver", undefined));
 afterEach(() => {
   cleanup();
   projectSide.set("job:lab", { order: [], folds: {} });
+  putOneKind("job:lab", false);
   localStorage.clear();
   vi.restoreAllMocks();
   workSwitch.reset();
@@ -186,4 +188,31 @@ it("names its project on a row in the group of what needs him, and nothing for t
   expect(line("Ask launch").textContent).toContain("Launch");
   expect(line("Ask launch").querySelector("[data-project-mark]")?.getAttribute("data-project-mark")).toBe("code:box:web");
   expect(line("Ask loose").textContent).not.toContain("No project");
+});
+
+it("in a flipped workspace, a heading's menu opens its project's sheet and starts a thread in its place", async () => {
+  putOneKind("job:lab", true);
+  const newThread = vi.fn();
+  show(rows, standing, undefined, { newThread });
+  // A project with no repo and nothing to mirror has nowhere to start; its sheet says so.
+  fireEvent.contextMenu(head("Notes"));
+  await screen.findByRole("menu", { name: "Notes project options" });
+  expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["Project settings…", "Move up", "Move down"]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Project settings…" }));
+  const sheet = await screen.findByRole("dialog", { name: "Notes" });
+  expect(sheet.querySelector("[data-project-repo]")?.textContent).toBe("None");
+  cleanup();
+  show(rows, standing, undefined, { newThread });
+  fireEvent.contextMenu(head("Launch"));
+  await screen.findByRole("menu", { name: "Launch project options" });
+  expect(screen.getAllByRole("menuitem").map(item => item.textContent).slice(0, 2)).toEqual(["New thread", "Project settings…"]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Project settings…" }));
+  expect((await screen.findByRole("dialog", { name: "Launch" })).querySelector("[data-project-repo]")?.textContent).toBe("WEB");
+  cleanup();
+  // With no shell to start in, the workspace's own New thread falls back to today's door.
+  show(rows, standing, undefined, { newThread });
+  fireEvent.contextMenu(head("No project"));
+  await screen.findByRole("menu");
+  fireEvent.click(screen.getByRole("menuitem", { name: "New thread" }));
+  expect(newThread).toHaveBeenCalledTimes(1);
 });

@@ -26,7 +26,7 @@ export const applied = (list: ProjectList | null | undefined): list is ProjectLi
 /** The projects he can start a thread in, in the list's order. */
 export const liveProjects = (list: ProjectList) => list.projects.filter(project => bandOf(project.state) === "live");
 
-type Groups = Pick<WorkspaceIdentity, "groups" | "groupFor" | "wireHost">;
+export type Groups = Pick<WorkspaceIdentity, "groups" | "groupFor" | "wireHost">;
 
 /** A project's home repo as this window knows it: by its link, else the home's own row. None for a project with no code. */
 export function homeRepo(identity: Groups, list: ProjectList, homeLinkId: string | null): CodeGroup | undefined {
