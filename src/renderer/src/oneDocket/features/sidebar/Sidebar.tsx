@@ -23,6 +23,10 @@ import type { FramePorts, Store, ThreadRef } from "../../ports";
 import type { ActivitySnapshot, NeedTarget } from "../activity/activity";
 import type { ResultsSnapshot } from "../results/entry";
 import { dormant, scope, section as stateOf, type Item } from "./scope";
+import { applied, filer } from "../projects/filing";
+import { projectSide } from "../projects/side";
+import { useProjects } from "../projects/store";
+import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { batchRows, column, defaultFold, FOLD_WORDS, FOLDS, movePlace, nextFold, orderPlaces, type Fold } from "./column";
 import { RunningMark } from "../../RunningMark";
 import { useSortable } from "../../../hooks/useSortable";
@@ -74,6 +78,8 @@ const absent = () => undefined;
 const noop = () => absent;
 // A project heading's menu never adds a repo: that stays with the tab.
 const NO_ADD = () => {};
+/** A heading with a menu: the section's key and name, and the repo where the section is a repo's. */
+type Heading = { name: string; label: string; group?: WorkspaceGroup };
 
 function useSnapshot<T>(store: Store<T> | null) {
   return useSyncExternalStore(store?.subscribe ?? noop, store?.getSnapshot ?? absent);
@@ -87,6 +93,9 @@ export function Sidebar({ ports }: { ports: FramePorts }) {
   const floor = useSeenFloor();
   const route = ports.getRoute();
   const key = "workspaceKey" in route ? route.workspaceKey : undefined;
+  // The workspace's saved project list: once he has applied one, the column reads by project.
+  const read = useProjects(ports.identity.tabs.find(tab => tab.key === key)?.job);
+  const rows = useSyncExternalStore(workspaceStore.subscribe, () => workspaceStore.getSnapshot().projects);
   if (!key) return null;
   if (!activity) return (
     <aside className="local-activity p-2" aria-label="Workspace activity">
@@ -99,13 +108,16 @@ export function Sidebar({ ports }: { ports: FramePorts }) {
       }>{null}</Region>
     </aside>
   );
-  const view = scope(key, ports.identity, activity, results, seen, floor, workOn);
+  const list = read?.list;
+  const filing = applied(list) ? { list, of: filer(list, rows, ports.identity) } : undefined;
+  const view = scope(key, ports.identity, activity, results, seen, floor, workOn, undefined, filing);
   return (
     <List
       key={view.key}
       workspace={view.key}
       groups={view.groups}
       projects={view.projects}
+      filed={view.filed}
       ports={ports}
       activity={activity}
       selected={route.kind === "thread" ? threadKey(route.thread) : undefined}
@@ -117,6 +129,7 @@ function List({
   workspace,
   groups,
   projects,
+  filed,
   activity,
   ports,
   selected,
@@ -124,6 +137,8 @@ function List({
   workspace: string;
   groups: ReturnType<typeof scope>["groups"];
   projects: ReturnType<typeof scope>["projects"];
+  /** The tab reads by project: each section's name, home repo and standing. */
+  filed: ReturnType<typeof scope>["filed"];
   activity: ActivitySnapshot;
   ports: FramePorts;
   selected?: string;
@@ -138,6 +153,8 @@ function List({
   const [searchFolds, setSearchFolds] = useState<Record<string, boolean>>({});
   // A master's Finished row: closed until he opens it, and closed again in a new window.
   const [doneOpen, setDoneOpen] = useState<Record<string, boolean>>({});
+  // The paused projects, behind their one line until he opens it.
+  const [pausedOpen, setPausedOpen] = useState(false);
   const [query, setQuery] = useState("");
   const term = query.trim().toLowerCase();
   const [limits, setLimits] = useState<Record<string, number>>({});
@@ -205,7 +222,7 @@ function List({
   // Clear stands where the amber mark stands: a row's own need, or its family's while the row hides them or
   // speaks for them alone (a master whose batch thread waits). The control says where it may not clear.
   const clears = new Map<string, NeedTarget[] | null>();
-  function line(item: Item, section: string, group?: { place?: WorkspaceGroup; under?: string }): React.ReactNode {
+  function line(item: Item, section: string, group?: { place?: { label: string; mark?: WorkspaceGroup }; under?: string }): React.ReactNode {
     const { ref } = item.row;
     const key = threadKey(ref);
     const shown = expanded(item, key);
@@ -284,17 +301,26 @@ function List({
   }
   // His choices for this tab's column, saved with the workspace: the order of its places and each one's fold.
   const layout = useSyncExternalStore(workspaceLayout.subscribe, workspaceLayout.getSnapshot);
-  const side = layout.side?.(workspace as WorkspaceKey);
+  // A project's section is no workspace key, so its order and fold are this window's own (projects/side.ts).
+  const ownSide = useSyncExternalStore(projectSide.subscribe, () => projectSide.get(workspace));
+  const side = filed ? ownSide : layout.side?.(workspace as WorkspaceKey);
   const names = projects ? orderPlaces([...groups.keys()], side?.order ?? []) : [...groups.keys()];
   const placed = !!projects && !!col;
-  const foldOf = (name: string): Fold => (placed ? side?.folds[name] ?? defaultFold(names.length) : "open");
+  // A tab opens on what is at work alone by the count of its live sections: the paused and finished ones stand apart.
+  const live = filed ? [...filed.values()].filter(each => each.band === "live").length : names.length;
+  const foldOf = (name: string): Fold => (placed ? side?.folds[name] ?? defaultFold(live) : "open");
   function saveFolds(change: Record<string, Fold>) {
     const kept = Object.fromEntries(names.flatMap(name => (side?.folds[name] ? [[name, side.folds[name]]] : [])));
-    workspaceLayout.setSide(workspace as WorkspaceKey, { folds: { ...kept, ...change } });
+    if (filed) projectSide.set(workspace, { folds: { ...kept, ...change } });
+    else workspaceLayout.setSide(workspace as WorkspaceKey, { folds: { ...kept, ...change } });
   }
-  const saveOrder = (next: readonly string[]) => workspaceLayout.setSide(workspace as WorkspaceKey, { places: next as WorkspaceKey[] });
+  const saveOrder = (next: readonly string[]) => filed
+    ? projectSide.set(workspace, { order: next })
+    : workspaceLayout.setSide(workspace as WorkspaceKey, { places: next as WorkspaceKey[] });
+  const holdsOpen = (item: Item) => threadKey(item.row.ref) === selected || ancestors.has(threadKey(item.row.ref));
   // First what each place lists, then its rows: the headings he may drag are the ones drawn.
   const drawn = [];
+  let paused = 0;
   for (const name of names) {
     const roots = groups.get(name) ?? [];
     const home = name === "Chats" ? "chats" as const : name === "Work Chats" ? "workChats" as const : null;
@@ -314,9 +340,20 @@ function List({
     }
     const count = working.length + rest.length;
     if (!count && (!home || term)) continue;
+    // A paused or finished project stands with the live ones while a thread of it works or is the one he has open.
+    const band = term || working.length > 0 || rest.some(item => item.unread || holdsOpen(item)) ? "live" : filed?.get(name)?.band ?? "live";
+    if (band === "paused") paused++;
+    if (band === "finished" && !showFinished) {
+      hidden += count;
+      continue;
+    }
+    if (band === "paused" && !pausedOpen) continue;
     const fold: Fold = placed ? foldOf(name) : headed && searchFolds[name] ? "closed" : "open";
-    drawn.push({ name, home, headed, fold, working, rest, count, total: candidates.length, work: at?.work ?? 0 });
+    drawn.push({ name, home, headed, fold, working, rest, count, total: candidates.length, work: at?.work ?? 0, band });
   }
+  // The live sections, then the paused ones under their line, then the finished.
+  const BANDS = ["live", "paused", "finished"];
+  drawn.sort((a, b) => BANDS.indexOf(a.band) - BANDS.indexOf(b.band));
   const dragNames = placed ? drawn.map(place => place.name) : [];
   // Only the places drawn take part in a move: one with nothing to show keeps its slot.
   const reorder = (next: readonly string[]) => {
@@ -326,19 +363,21 @@ function List({
   };
   const sortable = useSortable(dragNames, reorder, "y");
   // A project heading's menu opens as a tab's does: right-click, the menu key or Shift+F10.
-  const [menu, setMenu] = useState<{ group: WorkspaceGroup; left: number; top: number; open: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ place: Heading; left: number; top: number; open: boolean } | null>(null);
   const [intent, setIntent] = useState<Intent | null>(null);
   const menuOrigin = useRef<HTMLElement | null>(null);
   const current = () => {
     const route = ports.getRoute();
     return route.kind === "thread" ? route.thread.sessionId : undefined;
   };
-  const rowsOf = (group: WorkspaceGroup): MenuRow[] => {
+  // A repo's heading adds the repo's own rows. A project's holds its fold and its place: the project is edited in
+  // Review projects.
+  const rowsOf = ({ name, group }: Heading): MenuRow[] => {
     const customize = layout.confirmed && !layout.follow;
-    const own = tab ? projectMenu(tab, group, ports.workspaceLinks, customize, current()) : [];
+    const own = tab && group ? projectMenu(tab, group, ports.workspaceLinks, customize, current()) : [];
     if (!placed) return own;
-    const fold = foldOf(group.key);
-    const at = dragNames.indexOf(group.key);
+    const fold = foldOf(name);
+    const at = dragNames.indexOf(name);
     return [
       ...FOLDS.map((each): MenuRow => ({ kind: "item", id: "fold:" + each, label: FOLD_WORDS[each], checked: fold === each })),
       { kind: "sep" },
@@ -347,23 +386,35 @@ function List({
       ...(own.length ? [{ kind: "sep" } as MenuRow, ...own] : []),
     ];
   };
-  function options(group: WorkspaceGroup, origin: HTMLElement) {
+  function options(place: Heading, origin: HTMLElement) {
     // A project this computer may change nothing about opens no empty menu.
-    if (!rowsOf(group).length) return;
+    if (!rowsOf(place).length) return;
     const { left, bottom } = origin.getBoundingClientRect();
     menuOrigin.current = origin;
-    setMenu({ group, left, top: bottom, open: true });
+    setMenu({ place, left, top: bottom, open: true });
   }
-  const projectRows = () => menu ? rowsOf(menu.group) : [];
-  function pick(id: string, group?: WorkspaceGroup) {
+  const projectRows = () => menu ? rowsOf(menu.place) : [];
+  function pick(id: string, place?: Heading) {
     if (id === "finished") reveal(!showFinished);
     else if (id.startsWith("folds:")) saveFolds(Object.fromEntries(names.map(name => [name, id.slice(6) as Fold])));
-    else if (group && id.startsWith("fold:")) saveFolds({ [group.key]: id.slice(5) as Fold });
-    else if (group && id.startsWith("place:")) {
-      const next = movePlace(dragNames, group.key, id === "place:up" ? -1 : 1);
+    else if (place && id.startsWith("fold:")) saveFolds({ [place.name]: id.slice(5) as Fold });
+    else if (place && id.startsWith("place:")) {
+      const next = movePlace(dragNames, place.name, id === "place:up" ? -1 : 1);
       if (next) reorder(next);
     } else if (tab) runWorkspaceAction(id, tab, ports.identity, setIntent, current());
   }
+  // A row in the group at the top names its place: a repo with its mark, a project with its home repo's. The
+  // workspace's own section has no name to give.
+  const placeOf = (name: string) => {
+    if (filed) {
+      const at = filed.get(name);
+      return at && name !== workspace ? { label: at.label, mark: at.home } : undefined;
+    }
+    const group = projects && ports.identity.groups.get(name as WorkspaceGroup["key"]);
+    return group ? { label: group.label, mark: group } : undefined;
+  };
+  // Every heading's name starts on one edge: a section with no image keeps the slot while another has one.
+  const marked = !!filed && [...filed.values()].some(each => each.home);
   const sections = [];
   if (col && col.needs.length > 0) {
     const master = (item?: Item) => item && (item.row.title || "Untitled thread");
@@ -375,7 +426,7 @@ function List({
           {col.work > 0 && <Work count={col.work} />}
         </h2>
         {col.needs.map(need => need.item
-          ? line(need.item, "Needs you", { place: projects ? ports.identity.groups.get(need.place as WorkspaceGroup["key"]) : undefined, under: master(need.master) })
+          ? line(need.item, "Needs you", { place: placeOf(need.place), under: master(need.master) })
           : (
             <ItemButton key={need.key} className="local-toggle" onClick={() => ports.openThread(need.pending.ref)}>
               <span className="truncate">{need.pending.title}</span>
@@ -385,8 +436,19 @@ function List({
       </section>,
     );
   }
+  // A section of its own, so the hairline and the gap between sections hold on both sides of it.
+  const pausedLine = (
+    <section key="paused" data-paused="">
+      <ItemButton className="local-toggle local-done" aria-expanded={pausedOpen} onClick={() => setPausedOpen(open => !open)}>
+        <span>{paused} paused</span>
+        <ChevronRight className={cn(DISCLOSURE_CHEVRON, pausedOpen && "rotate-90")} />
+      </ItemButton>
+    </section>
+  );
   for (let index = 0; index < drawn.length; index++) {
-    const { name, home, headed, fold, working, rest, count, total, work } = drawn[index];
+    const { name, home, headed, fold, working, rest, count, total, work, band } = drawn[index];
+    // The paused projects come after the live ones, under one line that says how many.
+    if (band === "paused" && drawn[index - 1]?.band !== "paused") sections.push(pausedLine);
     const title = projects?.get(name) ?? (home ? name : "");
     // Masters lead each band. A master at work is never paged; the page counts every other row of the place:
     // the threads at work, then the masters at rest, then the threads at rest.
@@ -394,7 +456,10 @@ function List({
     const workOthers = working.filter(item => !leads(item));
     const masters = rest.filter(leads);
     const others = masters.length ? rest.filter(item => !leads(item)) : rest;
-    const project = projects && ports.identity.groups.get(name as WorkspaceGroup["key"]);
+    const repo = filed ? undefined : projects && ports.identity.groups.get(name as WorkspaceGroup["key"]);
+    const mark = filed ? filed.get(name)?.home : repo;
+    // A project's heading has a menu wherever it has a fold; a repo's, wherever this computer may change it.
+    const place: Heading | undefined = repo || (filed && placed) ? { name, label: title, group: repo } : undefined;
     const limit = limits[name] ?? PAGE_SIZE;
     const paged = fold === "open" ? [...workOthers, ...masters, ...others] : fold === "running" ? workOthers : [];
     const holds = (item: Item) => threadKey(item.row.ref) === selected || ancestors.has(threadKey(item.row.ref));
@@ -431,18 +496,18 @@ function List({
               else if (!placed) setSearchFolds(old => ({ ...old, [name]: !old[name] }));
               else if (!event.detail || !sortable.consumeClick()) saveFolds({ [name]: nextFold(fold, working.length > 0) });
             }}
-            onContextMenu={project && (event => {
+            onContextMenu={place && (event => {
               event.preventDefault();
               event.stopPropagation();
-              options(project, event.currentTarget);
+              options(place, event.currentTarget);
             })}
-            onKeyDown={project && (event => {
+            onKeyDown={place && (event => {
               if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
               event.preventDefault();
-              options(project, event.currentTarget);
+              options(place, event.currentTarget);
             })}
           >
-            {project && <ProjectMark group={project} />}
+            {mark ? <ProjectMark group={mark} /> : marked && <span aria-hidden className="size-5 shrink-0" />}
             {count ? (
               <>
                 <span className="truncate font-semibold">{title}</span>
@@ -491,6 +556,7 @@ function List({
       </section>,
     );
   }
+  if (paused > 0 && !pausedOpen) sections.push(pausedLine);
   // The workspace's own thread controls, where this window may run one: the tab's menu holds the same rows.
   const controls = !!tab && operatesThreads(tab);
   const searchable = query || hidden || (!chats && hasChildren) || [...groups.values()].some((items) => items.length > PAGE_SIZE);
@@ -554,7 +620,7 @@ function List({
       </ThreadActions>
       {menu && tab && (
         <RowsMenu
-          label={menu.group.label + " project options"}
+          label={menu.place.label + " project options"}
           align="start"
           open={menu.open}
           rows={projectRows}
@@ -562,7 +628,7 @@ function List({
           onOpenChange={open => setMenu({ ...menu, open })}
           // A separate anchor leaves the heading's own press and arrow keys intact.
           trigger={<Button aria-hidden tabIndex={-1} className="pointer-events-none fixed size-0 p-0 opacity-0" style={{ left: menu.left, top: menu.top }} />}
-          onPick={id => pick(id, menu.group)}
+          onPick={id => pick(id, menu.place)}
         />
       )}
       {intent && ports.rail && (

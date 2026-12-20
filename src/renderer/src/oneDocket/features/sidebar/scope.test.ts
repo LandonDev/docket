@@ -2,6 +2,8 @@ import { expect, it } from "vitest";
 import { workspaceIdentity, type WorkspaceKey } from "../../identity";
 import type { ActivityRow } from "../activity/activity";
 import type { ResultsSnapshot } from "../results/entry";
+import type { ProjectList, WorkspaceProject } from "@shared/work/workspaceProjects";
+import { filer } from "../projects/filing";
 import { PLACE, activityRoots, batchPass, dormant, finished, passWords, rested, scope, section, sections } from "./scope";
 
 const master = { host: "box", sessionId: "m" };
@@ -287,4 +289,93 @@ it("files a need he cleared by hand under Waiting, unfinished, until a new need 
   expect(section(lone({ status: "error", needCleared: true }))).toBe("Waiting");
   // A child that still asks keeps its cleared parent under Needs you.
   expect(section(lone({ status: "waiting", needCleared: true, needsYou: true }))).toBe("Needs you");
+});
+
+// A tab he has applied a project list for reads by project.
+const member = (kind: "code" | "lifeos", ref: string, rowId: string | null = null) =>
+  ({ kind, ref, rowId, name: ref, homeLinkId: null, branch: null, mode: null, threads: 0, lastUsed: null, archived: false });
+const made = (id: string, name: string, extra: Partial<WorkspaceProject> = {}): WorkspaceProject =>
+  ({ id, name, lifeosProjectId: null, homeLinkId: null, branch: null, state: "active", steps: [], rules: "", updatedAt: 1, members: [], threads: 0, pending: [], ...extra });
+const saved: ProjectList = {
+  sector: "lab", host: "box", revision: "r1", looseThreads: 0,
+  repos: [{ homeLinkId: "local:box:web", name: "WEB", workspaceId: "web" }, { homeLinkId: "local:box:api", name: "API", workspaceId: "api" }],
+  projects: [
+    made("launch", "Launch", { homeLinkId: "local:box:web", members: [member("code", "pl_launch", "p-launch"), member("code", "pl_side", "p-side"), member("lifeos", "life-launch")] }),
+    made("notes", "Notes", { members: [member("lifeos", "life-notes")] }),
+    made("old", "Old", { state: "earlier", members: [member("code", "local:box:p-old", "p-old")] }),
+    made("shipped", "Shipped", { state: "done", homeLinkId: "local:box:api", members: [member("code", "pl_shipped", "p-shipped")] }),
+  ],
+};
+const filedRows = [
+  { id: "p-launch", environmentId: "box", workspaceId: "web", linkId: "pl_launch" },
+  { id: "p-side", environmentId: "box", workspaceId: "api", linkId: "pl_side" },
+  { id: "p-old", environmentId: "box", workspaceId: "web" },
+  { id: "p-shipped", environmentId: "box", workspaceId: "api", linkId: "pl_shipped" },
+  { id: "m-notes", environmentId: "box", workspaceId: "job", lifeosProjectId: "life-notes" },
+];
+const filedList = (rows: ActivityRow[], projects = saved) =>
+  scope("job:lab", identity, { version: 1, revision: 1, hosts: [], rows }, { pins: [] } as unknown as ResultsSnapshot, {}, 0, true, undefined,
+    { list: projects, of: filer(projects, filedRows, identity) });
+const inProject = (id: string, projectId: string, workspaceId: string, extra: Partial<ActivityRow> = {}) =>
+  thread(id, { ...at(workspaceId), projectId, ...extra });
+
+it("keeps a tab by repo until he has applied a project list", () => {
+  const rows = [inProject("a", "p-launch", "web"), thread("job", { ...at("job"), scope: "work" })];
+  const earlier = { ...saved, projects: saved.projects.filter((p) => p.state === "earlier") };
+  for (const view of [list(rows), filedList(rows, earlier)]) {
+    expect(view.filed).toBeUndefined();
+    expect([...view.groups.keys()]).toEqual(["job:lab", web, api]);
+    expect(names(view, web)).toEqual(["a"]);
+  }
+});
+
+it("lists an applied tab by project: its own threads, then each project, none for one left as earlier", () => {
+  const view = filedList([
+    inProject("in launch", "p-launch", "web"),
+    inProject("in notes", "m-notes", "job", { scope: "work" }),
+    inProject("in old", "p-old", "web"),
+    inProject("in shipped", "p-shipped", "api"),
+    thread("loose in web"),
+    thread("loose job", { ...at("job"), scope: "work" }),
+  ]);
+  expect([...view.groups.keys()]).toEqual(["job:lab", "launch", "notes", "shipped"]);
+  expect(names(view, "launch")).toEqual(["in launch"]);
+  expect(names(view, "notes")).toEqual(["in notes"]);
+  expect(names(view, "shipped")).toEqual(["in shipped"]);
+  expect(names(view, "job:lab").sort()).toEqual(["in old", "loose in web", "loose job"]);
+  expect(view.projects?.get("job:lab")).toBe("No project");
+  expect(view.filed?.get("launch")).toMatchObject({ label: "Launch", band: "live", home: { key: web } });
+  expect(view.filed?.get("notes")).toMatchObject({ label: "Notes", band: "live", home: undefined });
+  expect(view.filed?.get("shipped")?.band).toBe("finished");
+});
+
+it("names on a row only what its project's heading does not", () => {
+  const view = filedList([
+    inProject("at home", "p-launch", "web"),
+    inProject("in the other repo", "p-side", "api"),
+    thread("loose in web"),
+    thread("loose job", { ...at("job"), scope: "work" }),
+  ]);
+  const item = (place: string, title: string) => view.groups.get(place)!.find((each) => each.row.title === title)!;
+  expect(item("launch", "at home")).toMatchObject({ project: undefined, mark: undefined });
+  // A row whose repo is not its project's home keeps that repo's mark and name.
+  expect(item("launch", "in the other repo")).toMatchObject({ project: "API", mark: { key: api } });
+  expect(item("job:lab", "loose in web")).toMatchObject({ project: "WEB", mark: { key: web } });
+  expect(item("job:lab", "loose job")).toMatchObject({ project: undefined, mark: undefined });
+});
+
+it("leads the workspace's own section with its master, whose thread in a project carries the project's name", () => {
+  const lead = thread("m", { ...at("job"), scope: "work", isMaster: true, status: "idle" });
+  const view = filedList([
+    lead,
+    inProject("child in launch", "p-launch", "web", { master: lead.ref, housed: true }),
+    inProject("child in notes", "m-notes", "job", { scope: "work", master: lead.ref, housed: true }),
+    thread("loose job", { ...at("job"), scope: "work", status: "running" }),
+  ]);
+  expect(names(view, "job:lab")).toEqual(["m", "loose job"]);
+  const [inLaunch, inNotes] = view.groups.get("job:lab")![0].children;
+  expect(inLaunch).toMatchObject({ project: "Launch", mark: { key: web } });
+  // A project with no repo has no image.
+  expect(inNotes).toMatchObject({ project: "Notes", mark: undefined });
+  expect(view.groups.get("launch")).toEqual([]);
 });
