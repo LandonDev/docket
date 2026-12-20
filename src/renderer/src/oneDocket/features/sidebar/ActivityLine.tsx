@@ -86,8 +86,9 @@ export const ActivityLine = memo(function ActivityLine({
   toggle?: (item: Item) => void;
   open: (item: Item, anchor?: number) => void;
   rename?: (id: string, title: string) => void;
-  /** The place the row is of, where no heading says so: the group at the top of a tab. */
-  place?: WorkspaceGroup;
+  /** The place the row is of, where no heading says so: the group at the top of a tab. A repo's name with its
+   *  mark, or a project's with its home repo's, if it has one. */
+  place?: { label: string; mark?: WorkspaceGroup };
   /** Its master's name, on a batch thread listed by itself. */
   under?: string;
   /** The row stands in the group of what needs him: its heading says Needs you, and its right end keeps a slot
@@ -132,7 +133,7 @@ export const ActivityLine = memo(function ActivityLine({
   const ticking = !quiet && clocked(row);
   // A row names the repo it runs in where that is not its heading's, or the LifeOS project it is filed under, else
   // the place no heading gives it. A mark and a name go together: a LifeOS project has no mark of its own.
-  const mark = item.mark ?? (item.project ? undefined : place);
+  const mark = item.mark ?? (item.project ? undefined : place?.mark);
   const project = item.project ?? place?.label;
   const besideTitle = done && !project && !showHost && !ticking;
   const working = !quiet && workOf(item) > 0;
