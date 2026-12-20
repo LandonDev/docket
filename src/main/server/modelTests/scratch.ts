@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 /**
  * An attempt's scratch copy (docs/agents/model-tests.md "The scratch copy"):
@@ -13,11 +13,17 @@ import { dirname, join } from 'node:path'
  * linked from his checkout; the task's setup command installs its own.
  */
 
-const real = (path: string): string => {
+/**
+ * A path by its real name, whether or not it exists yet: the nearest folder that exists is resolved and the rest
+ * joined on. A folder named before it is made and again after must read the same, or the trials root's hash moves
+ * (macOS shows /var as /private/var once the folder exists, and Remove then looked in another root).
+ */
+export const real = (path: string): string => {
   try {
     return realpathSync(path)
   } catch {
-    return path
+    const parent = dirname(path)
+    return parent === path ? path : join(real(parent), basename(path))
   }
 }
 

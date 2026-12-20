@@ -3,7 +3,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { diffOf, dropScratch, makeScratch, runCommand, sealForCapture } from './scratch'
+import { diffOf, dropScratch, makeScratch, real, runCommand, sealForCapture, scratchRootOf } from './scratch'
 
 const sh = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim()
 
@@ -186,5 +186,18 @@ describe('capture in a clone the model had', () => {
     rmSync(join(dir, '.git'), { recursive: true, force: true })
     writeFileSync(join(dir, '.git'), `gitdir: ${join(repo, '.git')}\n`)
     expect(sealForCapture(dir, null)).toMatch(/pointer/)
+  })
+})
+
+describe('the trials root', () => {
+  it('names a data folder the same before it exists and after, through a link in its path', () => {
+    // On macOS the temp folder sits behind /var -> /private/var: a name read before the folder was made must not move.
+    const base = mkdtempSync(join(tmpdir(), 'trials-root-'))
+    const data = join(base, 'not', 'yet', 'data')
+    const before = scratchRootOf(data)
+    expect(real(data)).toBe(join(realpathSync(base), 'not', 'yet', 'data'))
+    mkdirSync(data, { recursive: true })
+    expect(scratchRootOf(data)).toBe(before)
+    rmSync(base, { recursive: true, force: true })
   })
 })
