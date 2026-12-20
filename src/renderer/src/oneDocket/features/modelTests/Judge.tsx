@@ -6,6 +6,7 @@ import { ChoiceToggle } from "../../../components/choice-toggle";
 import { Region } from "../../../components/bones";
 import { Tip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
+import { StatusMark } from "../../../components/ui/status";
 import { Textarea } from "../../../components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "../../../components/ui/toggle-group";
 import { cn } from "../../../lib/cn";
@@ -13,7 +14,7 @@ import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
 import { clear, judgmentOf, keyMove, markOf, ordinal, rank, step, unusable } from "./judgeKeys";
 import { Keys, LetterTile, ModelName, RankMark, markWords, minutesWords, tokenWords } from "./parts";
 import { ResultView } from "./ResultView";
-import { reveal, saveJudgment, useJudged, type JudgeRow } from "./store";
+import { changeJudgment, reveal, useJudged, useJudgeProblem, type JudgeProblem, type JudgeRow } from "./store";
 
 /**
  * The judging table (his pick, look A): every test that waits is a row and
@@ -41,6 +42,7 @@ export type JudgeProps = {
 };
 
 const keyOf = (row: Pick<JudgeRow, "runId" | "taskId">) => `${row.runId}/${row.taskId}`;
+type Change = (now: JudgmentInput) => JudgmentInput;
 /** A test's name, then a column per letter; the cells keep their size at every width. */
 const GRID = "grid grid-cols-[minmax(0,1fr)_repeat(var(--letters),2.5rem)] items-center gap-x-1 max-sm:grid-cols-[minmax(0,1fr)_repeat(var(--letters),2.25rem)]";
 
@@ -79,9 +81,11 @@ export function Judge({ rows, where, judged = false, onRevealed, onDone, initial
   const saved = judgmentOf(task?.judgment);
   /** His reason as typed and not yet kept: a rank pressed meanwhile carries it. */
   const draftRef = useRef<string | null>(null);
-  const mark = (j: JudgmentInput) => {
-    if (row && task) void saveJudgment(row.runId, row.taskId, { ...j, reason: draftRef.current ?? j.reason });
+  /** One press: a change to the judgement as the store holds it now, so two fast presses both count. A save that fails is said in the pane. */
+  const mark = (change: Change) => {
+    if (row && task) void changeJudgment(row.runId, row.taskId, (j) => ({ ...change(j), reason: draftRef.current ?? j.reason }));
   };
+  const problem = useJudgeProblem(row);
 
   const show = () => {
     if (!row) return;
@@ -97,9 +101,9 @@ export function Judge({ rows, where, judged = false, onRevealed, onDone, initial
       if (move.move === "test") moveTo(step(index, move.by, rows.length));
       else setAt({ key: keyOf(row), letter: letters[step(letters.indexOf(letter), move.by, letters.length)] ?? letter });
     } else if (!task || (task.revealed && !again.has(keyOf(row)))) return;
-    else if ("rank" in move) mark(rank(saved, letter, move.rank));
-    else if ("unusable" in move) mark(unusable(saved, letter));
-    else if ("clear" in move) mark(clear(saved, letter));
+    else if ("rank" in move) mark((j) => rank(j, letter, move.rank));
+    else if ("unusable" in move) mark((j) => unusable(j, letter));
+    else if ("clear" in move) mark((j) => clear(j, letter));
     else if ("reason" in move) reason.current?.focus();
     else if ("reveal" in move && judgmentComplete(saved, letters)) show();
     else return;
@@ -205,7 +209,8 @@ export function Judge({ rows, where, judged = false, onRevealed, onDone, initial
                   onLetter={(l) => setAt({ key: keyOf(row), letter: l })}
                   onJudge={mark}
                   onReveal={show}
-                  onReason={(text) => void saveJudgment(row.runId, row.taskId, { ...saved, reason: text })}
+                  onReason={(text) => void changeJudgment(row.runId, row.taskId, (j) => ({ ...j, reason: text }))}
+                  problem={problem}
                   backToGrid={() => grid.current?.querySelector<HTMLElement>("[data-at]")?.focus()}
                 />
               )
@@ -228,6 +233,7 @@ function Pane({
   onJudge,
   onReveal,
   onReason,
+  problem,
   backToGrid,
 }: {
   task: JudgeTask;
@@ -237,9 +243,11 @@ function Pane({
   reasonRef: RefObject<HTMLTextAreaElement | null>;
   draftRef: RefObject<string | null>;
   onLetter: (letter: string) => void;
-  onJudge: (judgment: JudgmentInput) => void;
+  onJudge: (change: Change) => void;
   onReveal: () => void;
   onReason: (text: string) => void;
+  /** His last save or Reveal did not hold. */
+  problem: JudgeProblem | null;
   backToGrid: () => void;
 }) {
   const [brief, setBrief] = useState(false);
@@ -275,6 +283,14 @@ function Pane({
         ) : null}
       </div>
       <div className="flex shrink-0 flex-col gap-3 border-t border-border p-4">
+        {problem ? (
+          <div role="alert" className="flex min-h-7 items-center gap-3">
+            <StatusMark state="failed" word={problem.words} detail={problem.why || undefined} className="min-w-0 flex-1" />
+            <Button variant="ghost" size="sm" className="-me-2.5" onClick={problem.retry}>
+              Retry
+            </Button>
+          </div>
+        ) : null}
         <div className="flex items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-1">
           <span className="w-14 shrink-0 text-xs font-medium text-muted-foreground">Rank {letter}</span>
           <ToggleGroup
@@ -283,9 +299,9 @@ function Pane({
             value={value}
             onValueChange={(next: string[]) => {
               const pick = next.find((v) => !value.includes(v));
-              if (pick === "x") onJudge(unusable(judgment, letter));
-              else if (pick) onJudge(rank(judgment, letter, Number(pick)));
-              else onJudge(clear(judgment, letter));
+              if (pick === "x") onJudge((j) => unusable(j, letter));
+              else if (pick) onJudge((j) => rank(j, letter, Number(pick)));
+              else onJudge((j) => clear(j, letter));
             }}
             className="flex-wrap"
           >

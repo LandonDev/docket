@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import type { WorkspaceIdentity } from "../../identity";
 import { fixtureHost, type Moment } from "./fixtures";
 import { ModelsView, type View } from "./Models";
-import { answerWith, useModelTests } from "./store";
+import { rank } from "./judgeKeys";
+import { answerWith, changeJudgment, judgeOf, useModelTests } from "./store";
 
 /** The made-up workspaces the fixtures name. */
 export const PREVIEW_IDENTITY = {
@@ -25,7 +26,7 @@ function Live({ view, at, editing, picked }: { view?: View; at?: { taskId: strin
 /**
  * The Models page on the made-up host, at one moment: an empty suite, twelve
  * tests to judge, a tie, a model that did not finish, a test ready to reveal,
- * a test revealed, a run at work. `bun run ui:preview src/renderer/src/oneDocket/features/modelTests/Models.preview.tsx#ModelsPreview --props '{"moment":"tie"}'`
+ * a test revealed, a run at work, a run of one test, a save the host refused. `bun run ui:preview src/renderer/src/oneDocket/features/modelTests/Models.preview.tsx#ModelsPreview --props '{"moment":"tie"}'`
  */
 export function ModelsPreview({
   moment = "twelve",
@@ -44,11 +45,21 @@ export function ModelsPreview({
   picked?: readonly string[];
 }) {
   useState(() => answerWith(fixtureHost(moment)));
-  const at = moment === "twelve" ? { taskId: "pricing", letter: letter ?? "C", open } : moment === "empty" || moment === "running" ? undefined : { taskId: "pricing", letter: letter ?? (moment === "failed" ? "B" : "C"), open };
+  // A save the host refuses: one press once the test is read, so the pane shows what he sees.
+  useEffect(() => {
+    if (moment !== "refused") return;
+    const timer = setInterval(() => {
+      if (!judgeOf("run1", "pricing")) return;
+      clearInterval(timer);
+      void changeJudgment("run1", "pricing", (j) => rank(j, "B", 3));
+    }, 10);
+    return () => clearInterval(timer);
+  }, [moment]);
+  const at = moment === "twelve" ? { taskId: "pricing", letter: letter ?? "C", open } : moment === "empty" || moment === "running" || moment === "onetest" ? undefined : { taskId: "pricing", letter: letter ?? (moment === "failed" ? "B" : "C"), open };
   return (
     <TooltipProvider>
       <div data-preview-stage className="relative grid h-[844px] w-full grid-rows-[0_1fr_0] overflow-hidden bg-background text-foreground sm:h-[860px]">
-        <Live view={moment === "revealed" ? "judged" : moment === "running" ? (view ?? "running") : view} at={at} editing={editing} picked={picked} />
+        <Live view={moment === "revealed" ? "judged" : moment === "running" || moment === "onetest" ? (view ?? "running") : view} at={at} editing={editing} picked={picked} />
       </div>
     </TooltipProvider>
   );
