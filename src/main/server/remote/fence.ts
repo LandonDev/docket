@@ -279,6 +279,8 @@ export const ATTACHMENT_PARAMS: { [M in ClientRequest['method']]?: Picker<M> } =
   // A create that carries its first message carries that message's files (createSteps.ts).
   'session.create': attachmentFiles,
   'queue.add': attachmentFiles,
+  // His message to a master with "go" on is a send (index.ts hands its attachments to the same `registry.send`).
+  'runPlan.sendGo': attachmentFiles,
   // A thumbnail read: the same roots readAttachment admits a remote caller.
   'attachment.read': path
 }

@@ -154,7 +154,7 @@ describe('FENCED_PARAMS', () => {
       if (params && 'attachments' in params.shape && !(method in ATTACHMENT_PARAMS)) missing.push(method)
     }
     expect(missing).toEqual([])
-    expect(Object.keys(ATTACHMENT_PARAMS).sort()).toEqual(['attachment.read', 'queue.add', 'session.create', 'session.send'])
+    expect(Object.keys(ATTACHMENT_PARAMS).sort()).toEqual(['attachment.read', 'queue.add', 'runPlan.sendGo', 'session.create', 'session.send'])
   })
   it('names the right params', () => {
     const req = (method: string, params: unknown): ClientRequest => ({ id: '1', method, params }) as ClientRequest
@@ -190,13 +190,15 @@ describe('FENCED_PARAMS', () => {
     // A create that carries its first message carries that message's files, fenced as a send's.
     expect(attachmentPaths(req('session.create', { cwd: '/r', firstMessage: 't', attachments: atts.slice(0, 1) }))).toEqual(['/r/a.png'])
     expect(attachmentPaths(req('session.send', { sessionId: 's', text: 't' }))).toEqual([])
+    // A go with his message is a send: its files are named the same way.
+    expect(attachmentPaths(req('runPlan.sendGo', { sessionId: 's', text: 'just go', attachments: atts.slice(0, 1) }))).toEqual(['/r/a.png'])
     expect(attachmentPaths(req('session.list', {}))).toBeNull()
     expect(attachmentPaths(req('attachment.read', { path: '/a' }))).toEqual(['/a'])
   })
 })
 
 describe('fenceRequest on attachments', () => {
-  const send = (method: 'session.send' | 'queue.add', attachments: unknown[]): ClientRequest =>
+  const send = (method: 'session.send' | 'queue.add' | 'runPlan.sendGo', attachments: unknown[]): ClientRequest =>
     ({ id: '1', method, params: { sessionId: 's', text: 'look', attachments } }) as ClientRequest
   const pasteDir = () => join(dir, 'pastes')
   beforeAll(() => {
@@ -206,7 +208,7 @@ describe('fenceRequest on attachments', () => {
     writeFileSync(join(root, '.temp-code', 'attachments', 's', 'up.pdf'), 'u')
   })
   it('admits an uploaded file under the thread dir, a paste, and a thread reference', () => {
-    for (const method of ['session.send', 'queue.add'] as const) {
+    for (const method of ['session.send', 'queue.add', 'runPlan.sendGo'] as const) {
       expect(() =>
         fenceRequest(
           send(method, [
@@ -221,7 +223,7 @@ describe('fenceRequest on attachments', () => {
     }
   })
   it('refuses a Mac path outside the roots with the one typed error', () => {
-    for (const method of ['session.send', 'queue.add'] as const) {
+    for (const method of ['session.send', 'queue.add', 'runPlan.sendGo'] as const) {
       let caught: unknown
       try {
         fenceRequest(send(method, [{ path: '/Users/landon/Desktop/report.pdf', name: 'report.pdf', kind: 'file' }]), [root], [pasteDir()])
