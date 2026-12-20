@@ -27,7 +27,7 @@ import { applied, filer, type Band } from "../projects/filing";
 import { projectSide } from "../projects/side";
 import { listed as savedList, listed as listedProjects, useProjects } from "../projects/store";
 import { beginInProject } from "../projects/begin";
-import { startable, startThread } from "../project/door";
+import { startable, startThread, useDoorLabel } from "../project/door";
 import { useOneKind } from "../project/oneKind";
 import { ProjectSheet } from "../project/ProjectSheet";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
@@ -68,11 +68,13 @@ function Work({ count }: { count: number }) {
 }
 
 /** Start a thread in this workspace: the head of the column, on the rows' own mark axis. */
-function NewThread({ start }: { start?: () => void }) {
+function NewThread({ ports }: { ports: FramePorts }) {
+  const label = useDoorLabel(ports.identity, ports.getRoute());
+  const start = ports.newThread;
   if (!start) return null;
   return (
-    <Tip label="New thread">
-      <Button variant="outline" size="icon" className="local-new shrink-0" aria-label="New thread" onClick={start}>
+    <Tip label={label}>
+      <Button variant="outline" size="icon" className="local-new shrink-0" aria-label={label} onClick={start}>
         <Plus />
       </Button>
     </Tip>
@@ -105,7 +107,7 @@ export function Sidebar({ ports }: { ports: FramePorts }) {
   // repo and then again by project.
   if (!activity || read?.reading) return (
     <aside className="local-activity p-2" aria-label="Workspace activity">
-      <div className="mb-2 flex"><NewThread start={ports.newThread} /></div>
+      <div className="mb-2 flex"><NewThread ports={ports} /></div>
       <Region loading label="Loading threads" snap bones={
         <div className="grid gap-2 p-2">
           <span className="local-title">Thread title</span>
@@ -574,7 +576,7 @@ function List({
                 {!empty && <span className="shrink-0 text-muted-foreground">{term ? `${count} of ${total}` : count}</span>}
               </>
             ) : (
-              <span className="text-muted-foreground">{home === "workChats" ? "No Work chats" : "No chats"}</span>
+              <span className="text-muted-foreground">{home === "workChats" ? "No Work Chats" : "No chats"}</span>
             )}
             {(unread > 0 || work > 0) && (
               <span className="local-marks">
@@ -641,7 +643,7 @@ function List({
             {offline && <p className="p-2 text-xs text-muted-foreground">{offline}</p>}
             {(searchable || hasActions || ports.newThread) && (
               <div className="mb-2 flex items-center justify-between gap-1">
-                <NewThread start={ports.newThread} />
+                <NewThread ports={ports} />
                 {searchable && (
                   <Input
                     type="search"

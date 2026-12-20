@@ -37,7 +37,7 @@ import type { ActivitySnapshot } from "../features/activity/activity";
 import { ownWork } from "@shared/mastersRules";
 import { needCleared } from "@shared/needEnds";
 import { activityRoots } from "../features/sidebar/scope";
-import { oneDoor } from "../features/project/door";
+import { oneDoor, useDoorLabel } from "../features/project/door";
 import { placeAlive, restorePlace } from "../../stores/placeVisits";
 import { bringThreadForward } from "../../lib/openWorkChild";
 import { useShownSubagent } from "../../lib/shownSubagent";
@@ -109,7 +109,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   const awayKey = route.kind === "utility" ? undefined : route.workspaceKey;
   const awaySpaces = JSON.stringify([
     { key: "chats", label: "Chats" },
-    ...(workHosts.size ? [{ key: "workChats", label: "Work chats" }] : []),
+    ...(workHosts.size ? [{ key: "workChats", label: "Work Chats" }] : []),
     ...identity.tabs.map(tab => ({ key: tab.key, label: tab.label })),
   ]);
   const awayFront = useRef<string | undefined>(undefined);
@@ -488,6 +488,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   useLayoutEffect(() => registerDrawer(() => {
     if (hasList) setActivityOpen(!activityOpen);
   }), [hasList, activityOpen, setActivityOpen]);
+  const doorLabel = useDoorLabel(identity, route);
   const newThread = () =>
     overviewDoor(false, () => {
       showOverview(false);
@@ -740,7 +741,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
             )}
             {/* The side column's head holds New thread. This one shows only while that column is off screen. */}
             <span className="one-new contents">
-              <IconButton label="New thread" onClick={newThread}>
+              <IconButton label={doorLabel} onClick={newThread}>
                 <Plus />
               </IconButton>
             </span>

@@ -2,7 +2,6 @@ import type { BatchStepSpec } from "@shared/contract-batch";
 import { shipListProblem, type WorkspaceProject } from "@shared/work/workspaceProjects";
 import { useEffect, useState } from "react";
 import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
-import { FieldRow } from "../../../chrome/DialogField";
 import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
 import { Bones } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
@@ -13,7 +12,7 @@ import { stepLine, stepsValid, type ShellDraft } from "../../../surfaces/threads
 import { StepList } from "../../../surfaces/threads/master/StepList";
 import type { JobGroup } from "../../identity";
 import { homeRepo, type Groups } from "../projects/filing";
-import { setSteps, useProjects } from "../projects/store";
+import { readProjects, setSteps, useProjects } from "../projects/store";
 
 // A project's own sheet in a flipped workspace (docs/agents/new-shape-handoff.md): its repo, or none, and its ship
 // steps, which only his press changes (Edit, then Save: `work.projects.setSteps`). Its threads are the column under
@@ -29,6 +28,8 @@ export function ProjectSheet({ job, projectId, identity, close }: Props) {
   const [editing, setEditing] = useState(false);
   // A project a later read dropped (merged, set aside) has no sheet.
   const gone = !!list && !project;
+  // A read that failed, or a job with no home to read from, says so: bones only while a read is on its way.
+  const failed = !project && (read?.state === "failed" || !job.home);
   useEffect(() => { if (gone) close(); }, [gone, close]);
   const repo = list && project ? homeRepo(identity, list, project.homeLinkId) : undefined;
   const repoName = repo?.label ?? (project?.homeLinkId ? list?.repos.find(each => each.homeLinkId === project.homeLinkId)?.name : undefined);
@@ -38,6 +39,11 @@ export function ProjectSheet({ job, projectId, identity, close }: Props) {
         <ModalBody className="gap-5 text-[13px]">
           {project ? (
             <Body repo={repoName} steps={project.steps} onEdit={may ? () => setEditing(true) : undefined} />
+          ) : failed ? (
+            <div className="flex min-h-8 items-center gap-2 text-muted-foreground" data-project-failed>
+              <span role="status">The project did not load.</span>
+              <Button size="sm" variant="secondary" onClick={() => void readProjects(job)}>Retry</Button>
+            </div>
           ) : (
             <Bones label="Loading the project">
               <Body repo="Repo name" steps={SAMPLE} />
@@ -57,9 +63,10 @@ const SAMPLE: BatchStepSpec[] = [{ id: "gate", kind: "gate", name: "Gate" }, { i
 function Body({ repo, steps, onEdit }: { repo?: string; steps: readonly BatchStepSpec[]; onEdit?: () => void }) {
   return (
     <>
-      <FieldRow label="Repo" className="-my-2">
+      <section aria-labelledby="project-repo" className="flex flex-col gap-1">
+        <h3 id="project-repo" className="flex min-h-7 items-center text-xs font-medium text-muted-foreground">Repo</h3>
         <span data-project-repo className={repo ? undefined : "text-muted-foreground"}>{repo ?? "None"}</span>
-      </FieldRow>
+      </section>
       <section aria-labelledby="project-steps" className="flex flex-col gap-1">
         <div className="flex min-h-7 items-center justify-between gap-2">
           <h3 id="project-steps" className="text-xs font-medium text-muted-foreground">Ship steps</h3>
@@ -116,8 +123,10 @@ function StepsForm({ job, project, revision, close, pending, onPending }: {
   const tidy = steps.map(step => ({ ...step, name: step.name.trim() }));
   const changed = JSON.stringify(tidy) !== JSON.stringify(project.steps);
   const problem = stepsValid(steps) ? shipListProblem(tidy) : null;
+  // A shell step still being typed holds Save: it is not in the list yet.
+  const held = pending || !changed || !!problem || !stepsValid(steps) || shell !== null;
   const save = async () => {
-    if (pending || !changed || problem || !stepsValid(steps)) return;
+    if (held) return;
     onPending(true);
     setError(null);
     try {
@@ -135,7 +144,7 @@ function StepsForm({ job, project, revision, close, pending, onPending }: {
         <StepList steps={steps} setSteps={setDraft} shell={shell} setShell={setShell} />
         <ErrorLine error={error ?? problem} />
       </ModalBody>
-      <DialogFooter onCancel={close} confirmLabel="Save" pending={pending} disabled={!changed || !!problem || !stepsValid(steps)} />
+      <DialogFooter onCancel={close} confirmLabel="Save" pending={pending} disabled={held} />
     </form>
   );
 }

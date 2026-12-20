@@ -85,7 +85,7 @@ describe("the away store", () => {
   });
 
   it("draws every workspace at once, the ones away by name, and the workspace in front", () => {
-    const SPACES = [{ key: "chats", label: "Chats" }, { key: REPO, label: "Atlas" }, { key: OTHER, label: "Notes" }, { key: JOB, label: "Studio" }, { key: "workChats", label: "Work chats" }];
+    const SPACES = [{ key: "chats", label: "Chats" }, { key: REPO, label: "Atlas" }, { key: OTHER, label: "Notes" }, { key: JOB, label: "Studio" }, { key: "workChats", label: "Work Chats" }];
     const view = (state: AwayState, key: string | null, work = true) => {
       const { here, any, all, away } = awayViewOf(state, { key, label: "Atlas" }, SPACES, work);
       return { here, any, all, away: away.map((space) => space.label) };
@@ -94,8 +94,8 @@ describe("the away store", () => {
     expect(view(spaces({ [REPO]: true }), REPO)).toEqual({ here: true, any: true, all: false, away: ["Atlas"] });
     expect(view(spaces({ [REPO]: true, [JOB]: true }), OTHER)).toEqual({ here: false, any: true, all: false, away: ["Atlas", "Studio"] });
     // every workspace: both kinds on, and no workspace's own record off; the list is every workspace, in the window's order
-    expect(view(spaces({}, { code: true, work: true }), JOB)).toEqual({ here: true, any: true, all: true, away: ["Chats", "Atlas", "Notes", "Studio", "Work chats"] });
-    expect(view(spaces({ [REPO]: false }, { code: true, work: true }, 5), JOB)).toEqual({ here: true, any: true, all: false, away: ["Chats", "Notes", "Studio", "Work chats"] });
+    expect(view(spaces({}, { code: true, work: true }), JOB)).toEqual({ here: true, any: true, all: true, away: ["Chats", "Atlas", "Notes", "Studio", "Work Chats"] });
+    expect(view(spaces({ [REPO]: false }, { code: true, work: true }, 5), JOB)).toEqual({ here: true, any: true, all: false, away: ["Chats", "Notes", "Studio", "Work Chats"] });
     // while no computer has Work, Work's switches count for nothing: Code's alone are "all", "any" and the list
     expect(view(spaces({}, { code: true, work: false }), REPO, false)).toEqual({ here: true, any: true, all: true, away: ["Chats", "Atlas", "Notes"] });
     expect(view(spaces({ [JOB]: true }), REPO, false)).toEqual({ here: false, any: false, all: false, away: [] });

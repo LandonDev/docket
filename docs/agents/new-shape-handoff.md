@@ -21,7 +21,8 @@ off, or in Classic, nothing looks or acts differently.
   read while a sidebar or settings sheet is mounted) and keeps it across launches, so the first frame matches.
   `OneKindSwitch` puts the answer of its own read and save there too.
 - **One door.** In a flipped workspace, the window's New thread (Frame.tsx → `oneDoor`) starts in the project of
-  the thread on screen, or at the workspace when it is in none, and never asks code or Work. A project with a repo
+  the thread on screen, or at the workspace when it is in none, and never asks code or Work. Its tip and
+  accessible name say where (`useDoorLabel`): "New thread in Launch", or plain "New thread" at the workspace. A project with a repo
   starts in that repo's checkout (its own row, or the repo's home project with this job pinned as origin); a
   LifeOS project with no repo starts in its mirror at the workspace; a thread outside every project starts at the
   workspace. The host stamps the kind at birth (A7). Where the place is out of reach or no start port is set, the
@@ -33,7 +34,9 @@ off, or in Classic, nothing looks or acts differently.
   a numbered list, a shell step showing its command. Edit opens the step editor (`StepList`, the master's rules
   editor pulled out and shared) in its own dialog; Save sends `work.projects.setSteps` against the list revision
   read. Edit shows only where the link may call it; the host takes only his press (A6). A refusal stays in the
-  editor, worded. Bones until the list is read; the sheet closes if a later read drops the project.
+  editor, worded. Bones while the list is read; a failed read says so with Retry; the sheet closes if a later read
+  drops the project. Save is held while a shell step's draft is open, and Enter in the draft adds the step (here and
+  in the master's rules dialog).
 - **Where a thread lives.** Its head names its project in place of the job (WorkCrumb `project`), once, with no
   chip and no link. A thread in no project keeps the job's name. Lists already file rows under project headings
   and name the project on a Needs you row (A5 screens).
@@ -43,7 +46,7 @@ off, or in Classic, nothing looks or acts differently.
 ## Words
 
 The sweep of One Docket for two kinds of thread found none left after A7: "Chats" and "Work chats" name places
-outside workspaces, "New code folder…" adds a repo, and the switch's own line describes the flip. They stay.
+outside workspaces (now spelled "Work Chats" everywhere), "New code folder…" adds a repo, and the switch's own line describes the flip. They stay.
 New words: New thread and Project settings… in a heading's menu; Repo, None, Ship steps, Edit in the sheet; Ship
 steps as the editor's title.
 
@@ -55,8 +58,12 @@ steps as the editor's title.
 4. No project page: threads stay in the column under the heading, the sheet holds repo and steps.
 5. Servers and tool rules stay in the workspace's settings (one home per setting).
 6. StepList is shared with the master's rules dialog, whose behaviour and tests are unchanged.
-7. Save stays off while a shell step's draft is open, as in the rules dialog.
+7. Save is held while a shell step's draft is open, in the sheet's editor and the rules dialog alike; Enter in the
+   draft adds the step rather than submitting.
 8. The head names the project through two optional policy methods; Classic registers no policy.
+9. The sheet's two facts, Repo and Ship steps, share one label voice: small muted headings.
+10. "Work chats" became "Work Chats" wherever it was a label, the Away list included.
+11. settings.md names a project's homes: steps in its sheet, servers, tool rules and the flip on the workspace.
 
 ## Contract changes
 
@@ -67,7 +74,9 @@ steps as the editor's title.
 ## Tests
 
 `Sidebar.projects.dom.test.tsx` (flipped menu, sheet from the menu, fallback door; the flip-off menu test
-unchanged), `ProjectSheet.dom.test.tsx` (bones, repo, none, steps, may not, dropped, save refused then saved),
+unchanged; New thread's name in and out of a project, flip on and off), `ProjectSheet.dom.test.tsx` (bones,
+failed with Retry, repo, none, steps, may not, dropped, save refused then saved, Save held over a shell draft and
+Enter adding it), `RulesDialog.dom.test.tsx` (the same draft rule),
 `door.dom.test.ts`, `start.dom.test.ts` (head names no project until flipped), `WorkCrumb.dom.test.tsx`;
 RulesDialog and MasterRulesDialog tests rerun.
 
@@ -83,6 +92,14 @@ RulesDialog and MasterRulesDialog tests rerun.
 
 ## Left for the next release
 
-Nothing: the door, the words, the project in the head and the project sheet are all whole.
+The door, the words, the project in the head and the project sheet are whole. From the review, left as they are:
+
+- New workspace's kind choice still says "Project | Code folder" (`NewWorkspace.tsx:68`), where "project" now means
+  the thing inside a workspace.
+- "Project settings…" opens a sheet whose only setting is its steps; "Project…" may read truer.
+- The job's coloured dot sits before a project's name in the head; check on real data that it does not read as the
+  project's own colour.
+- The flip held in localStorage can lag on another computer until the column mounts again; a push of
+  `work.workspace` changes would close it.
 
 typecheck: clean at the hand-off's head (`~/r7-ship/tc.sh`); guards: left to landing

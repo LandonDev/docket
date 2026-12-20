@@ -13,7 +13,7 @@ import { workSwitch } from "./workSwitch";
  * workspace's key is the name a host knows it by (src/shared/workspaceKey.ts), and its label is the name of the
  * workspace THAT KEY names: a repo linked to a job is the job, so the words say what a press sets. A layout that
  * knows its workspaces' keys says them (`showAwayPlaces`); else they are what each computer answers for its own
- * workspaces (`away.get` with `places`), since only a host reads the links, with Chats and Work chats by their own
+ * workspaces (`away.get` with `places`), since only a host reads the links, with Chats and Work Chats by their own
  * keys. A workspace with no key (its computer has not answered, or runs the older build, or the window knows it
  * only by its own name for this computer) has no switch: nothing is set by a guess.
  */
@@ -35,7 +35,7 @@ interface Places {
 
 const NOWHERE: AwayPlace = { key: null, label: "" };
 const CHATS: AwaySpace = { key: CHATS_KEY, label: "Chats" };
-const WORK_CHATS_SPACE: AwaySpace = { key: WORK_CHATS_KEY, label: "Work chats" };
+const WORK_CHATS_SPACE: AwaySpace = { key: WORK_CHATS_KEY, label: "Work Chats" };
 
 let shown: Places | null = null;
 let rail: Places = { front: NOWHERE, spaces: [] };

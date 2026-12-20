@@ -76,6 +76,19 @@ describe("RulesDialog", () => {
     expect(screen.getByText("Passes when it exits with 0")).toBeTruthy();
   });
 
+  it("holds Save while a shell step is drafted, and Enter in its Command adds the step", () => {
+    const onSave = vi.fn(async () => {});
+    render(<RulesDialog rules={rules([{ id: "land", name: "Land", kind: "land" }])} onClose={() => {}} onSave={onSave} />);
+    fireEvent.change(screen.getByLabelText("Add a step"), { target: { value: "shell" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Lint" } });
+    fireEvent.change(screen.getByLabelText("Command"), { target: { value: "bun run lint" } });
+    expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.keyDown(screen.getByLabelText("Command"), { key: "Enter" });
+    expect(onSave).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-shell-draft]")).toBeNull();
+    expect(document.querySelector('[data-rule-kind="shell"]')).toBeTruthy();
+  });
+
   it("a draft shell step is dropped by Discard, so the dialog keeps one Cancel; its Folder is in the code font only once it holds a path", () => {
     render(<RulesDialog rules={rules([{ id: "land", name: "Land", kind: "land" }])} onClose={() => {}} onSave={async () => {}} />);
     fireEvent.change(screen.getByLabelText("Add a step"), { target: { value: "shell" } });

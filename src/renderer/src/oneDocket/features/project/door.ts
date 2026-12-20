@@ -8,7 +8,8 @@ import { choose, stillChosen, workStartPort } from "../../../lib/workSwitch";
 import type { JobGroup, WorkspaceIdentity } from "../../identity";
 import type { Route } from "../../navigation/routes";
 import { applied, bandOf, filer, startOf } from "../projects/filing";
-import { listed } from "../projects/store";
+import { useSyncExternalStore } from "react";
+import { listed, subscribe as onProjects } from "../projects/store";
 import { readOneKind } from "./oneKind";
 import { rememberOrigin } from "./start";
 
@@ -88,6 +89,26 @@ export function startThread(identity: Identity, job: JobGroup, project?: Workspa
 }
 
 /** The window's New thread in a flipped workspace: in the project of the thread on screen. False when not flipped. */
+/** Where New thread starts, for its tip and name: the shown thread's project in a flipped workspace, else none. */
+export function doorPlace(identity: Identity, route: Route): string | undefined {
+  const job = flippedJob(identity, "workspaceKey" in route ? route.workspaceKey : undefined);
+  if (!job) return;
+  const shown = route.kind === "thread" ? sessionStore.metaOf(route.thread.sessionId) : undefined;
+  return projectOf(identity, job, shown)?.name;
+}
+
+const onPlaces = (listener: () => void) => {
+  const a = onProjects(listener);
+  const b = workspaceStore.subscribe(listener);
+  return () => { a(); b(); };
+};
+
+/** New thread's words: "New thread in <project>" where `oneDoor` starts in one, else "New thread". */
+export function useDoorLabel(identity: Identity, route: Route): string {
+  const place = useSyncExternalStore(onPlaces, () => doorPlace(identity, route));
+  return place ? `New thread in ${place}` : "New thread";
+}
+
 export function oneDoor(identity: Identity, route: Route): boolean {
   const job = flippedJob(identity, "workspaceKey" in route ? route.workspaceKey : undefined);
   if (!job) return false;

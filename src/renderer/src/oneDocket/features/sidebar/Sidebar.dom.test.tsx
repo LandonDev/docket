@@ -174,7 +174,7 @@ it("only highlights the chat row and offers an empty Work home with no zero badg
   expect(container.querySelector(".local-section[aria-current]")).toBeNull();
   expect(container.querySelector(".local-thread[aria-current]")).toBeTruthy();
   const empty = screen.getByRole("button", { name: "Open Work Chats" });
-  expect(empty.textContent).toBe("No Work chats");
+  expect(empty.textContent).toBe("No Work Chats");
   fireEvent.click(empty);
   expect(navigate).toHaveBeenCalledWith({ version: 2, kind: "chats", workspaceKey: "workChats" });
 });

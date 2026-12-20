@@ -5,6 +5,7 @@ import type { ProjectList, WorkspaceProject } from "@shared/work/workspaceProjec
 import { ownWork } from "@shared/mastersRules";
 import { workspaceIdentity } from "../../identity";
 import { registry } from "../../../lib/connection";
+import { sessionStore } from "../../../lib/tcserver/store";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { workSwitch } from "../../../lib/workSwitch";
 import type { FramePorts, Route } from "../../ports";
@@ -292,4 +293,22 @@ it("in a flipped workspace, a heading's menu opens its project's sheet and start
   await screen.findByRole("menu");
   fireEvent.click(screen.getByRole("menuitem", { name: "New thread" }));
   expect(newThread).toHaveBeenCalledTimes(1);
+});
+
+it("names where New thread starts: the shown thread's project in a flipped workspace, else plain New thread", () => {
+  vi.spyOn(sessionStore, "metaOf").mockImplementation(id => (id === "In launch" ? { environmentId: "box", projectId: "p-launch" } : undefined) as never);
+  const newThread = vi.fn();
+  const name = () => document.querySelector(".local-new")?.getAttribute("aria-label");
+  show(rows, standing, "In launch", { newThread });
+  expect(name()).toBe("New thread");
+  cleanup();
+  putOneKind("job:lab", true);
+  show(rows, standing, "In launch", { newThread });
+  expect(name()).toBe("New thread in Launch");
+  cleanup();
+  show(rows, standing, "Loose", { newThread });
+  expect(name()).toBe("New thread");
+  cleanup();
+  show(rows, standing, undefined, { newThread });
+  expect(name()).toBe("New thread");
 });

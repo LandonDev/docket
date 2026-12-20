@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ProjectList, WorkspaceProject } from "@shared/work/workspaceProjects";
 import { workspaceIdentity } from "../../identity";
-import { putProjects } from "../projects/store";
+import { listed, putProjects } from "../projects/store";
 import { ProjectSheet } from "./ProjectSheet";
 
 // A flipped workspace's project sheet (docs/agents/new-shape-handoff.md): its repo or none, its ship steps, and the
@@ -12,7 +12,17 @@ import { ProjectSheet } from "./ProjectSheet";
 const may = vi.hoisted(() => ({ value: true }));
 vi.mock("../../../lib/linkMay", async real => ({ ...await real<object>(), useLinkMay: () => may.value }));
 const saved = vi.hoisted(() => vi.fn());
-vi.mock("../projects/store", async real => ({ ...await real<object>(), setSteps: saved }));
+const asked = vi.hoisted(() => vi.fn());
+vi.mock("../projects/store", async real => ({ ...await real<object>(), setSteps: saved, readProjects: asked }));
+// "Add a step…" as a plain select, so a test picks Shell command without the lazy popup.
+vi.mock("../../../components/choice-select", async real => ({
+  ...await real<object>(),
+  ChoiceSelect: ({ label, options, onChange }: { label: string; options: { value: string; label: string }[]; onChange: (v: string) => void }) => (
+    <select aria-label={label} onChange={e => onChange(e.target.value)}>
+      {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  ),
+}));
 
 const base = { primary: "box", box: "box", ownOrder: [], workOn: new Set(["box"]), reachable: new Set(["box"]) };
 const space = (id: string, extra = {}) => ({ id, name: id.toUpperCase(), path: "/" + id, environmentId: "box", createdAt: 1, git: true, ...extra });
@@ -92,4 +102,35 @@ it("saves edited steps by his press, and keeps the editor open with the reason w
   fireEvent.click(save());
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Ship steps" })).toBeNull());
   expect(saved).toHaveBeenLastCalledWith(job, "r1", "launch", [steps[0]]);
+});
+
+it("says a failed read failed, with no bones, and Retry reads again", () => {
+  const failed = { ...job, key: "job:failed" };
+  Object.assign(listed(failed.key), { list: null, state: "failed" });
+  render(<ProjectSheet job={failed} projectId="launch" identity={identity} close={close} />);
+  const dialog = screen.getByRole("dialog");
+  expect(dialog.querySelector("[data-bones]")).toBeNull();
+  expect(dialog.querySelector("[data-project-failed]")?.textContent).toContain("did not load");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(asked).toHaveBeenCalledWith(failed);
+});
+
+it("holds Save while a shell step is drafted, and Enter in its Command adds it", async () => {
+  putProjects("job:lab", list(made({ steps })));
+  mount();
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  const editor = await screen.findByRole("dialog", { name: "Ship steps" });
+  fireEvent.click(screen.getByRole("button", { name: "Remove Smoke" }));
+  fireEvent.change(screen.getByLabelText("Add a step"), { target: { value: "shell" } });
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Lint" } });
+  fireEvent.change(screen.getByLabelText("Command"), { target: { value: "bun run lint" } });
+  expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.submit(editor.querySelector("form")!);
+  expect(saved).not.toHaveBeenCalled();
+  fireEvent.keyDown(screen.getByLabelText("Command"), { key: "Enter" });
+  expect(saved).not.toHaveBeenCalled();
+  expect(editor.isConnected).toBe(true);
+  expect(editor.querySelector("[data-shell-draft]")).toBeNull();
+  expect([...editor.querySelectorAll("[data-rule-step]")].map(row => row.getAttribute("data-rule-step"))).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(false);
 });

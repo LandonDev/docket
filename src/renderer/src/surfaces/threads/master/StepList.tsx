@@ -104,7 +104,17 @@ export function StepList({
         })}
       </ol>
       {shell ? (
-        <div className="mt-1 flex flex-col gap-2" data-shell-draft>
+        <div
+          className="mt-1 flex flex-col gap-2"
+          data-shell-draft
+          // Enter in the draft adds the step; it never submits the dialog's form around it.
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.nativeEvent.isComposing || !(e.target instanceof HTMLInputElement)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            addShell();
+          }}
+        >
           <div className="flex gap-2">
             <Field label="Name" className="w-44 shrink-0">
               <Input value={shell.name} onChange={(e) => setShell({ ...shell, name: e.target.value })} placeholder="Smoke test" autoFocus />

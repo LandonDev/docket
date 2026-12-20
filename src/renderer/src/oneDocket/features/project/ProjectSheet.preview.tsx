@@ -2,13 +2,13 @@ import type { BatchStepSpec } from "@shared/contract-batch";
 import type { WorkspaceLink } from "@shared/contract-work-links";
 import type { ProjectList } from "@shared/work/workspaceProjects";
 import { workspaceIdentity } from "../../identity";
-import { putProjects } from "../projects/store";
+import { listed, putProjects } from "../projects/store";
 import { ProjectSheet } from "./ProjectSheet";
 
 // A project's sheet in a flipped workspace, on made-up names, for `bun run ui:preview
 // src/renderer/src/oneDocket/features/project/ProjectSheet.preview.tsx#ProjectSheetPreview`. Rendered by nothing in the app.
 
-type Scene = "loading" | "steps" | "none";
+type Scene = "loading" | "failed" | "steps" | "none";
 const computer = "preview-box";
 const sector = "garden";
 const name = "Garden";
@@ -42,7 +42,9 @@ const idle = () => {};
 
 export function ProjectSheetPreview({ scene = "steps" }: { scene?: Scene }) {
   // A loading sheet asks a job no list was put for.
-  const shown = scene === "loading" ? { ...group, key: `${group.key}:unread` as typeof group.key } : group;
-  if (scene !== "loading") putProjects(group.key, list(scene));
+  const shown = scene === "loading" || scene === "failed" ? { ...group, key: `${group.key}:${scene === "loading" ? "unread" : "failed"}` as typeof group.key } : group;
+  // A failed read: a job whose read came back refused.
+  if (scene === "failed") Object.assign(listed(`${group.key}:failed` as typeof group.key), { list: null, state: "failed" });
+  else if (scene !== "loading") putProjects(group.key, list(scene));
   return <ProjectSheet job={shown} projectId="beds" identity={identity} close={idle} />;
 }
