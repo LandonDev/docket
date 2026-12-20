@@ -140,6 +140,9 @@ describe('her answers as exchanges', () => {
     ])
     expect(steps[1]!.found).toBe(2)
     expect(steps[2]!.thread).toEqual({ id: 'a', type: 'implementation' })
+    // Only the host's own line names a read's thread: none while it runs, none for a read it refused.
+    expect(foldExchanges(rows.slice(0, 6), 'running', () => 'Build')[0]!.steps![2]!.thread).toBeNull()
+    expect(steps[3]!.thread).toBeNull()
     // A read around one row a search found says so; a whole read carries no such mark.
     expect([steps[2]!.around, steps[3]!.around]).toEqual([undefined, true])
     // A step that settled keeps its object: a later row adds a step and changes none before it.

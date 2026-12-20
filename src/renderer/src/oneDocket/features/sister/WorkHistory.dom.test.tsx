@@ -168,6 +168,30 @@ describe("the table's glide as a read lands", () => {
     expect(table.dataset.heightGlide).toBeUndefined();
     expect(table.style.height).toBe("");
   });
+
+  it("a question asked now glides its table from her first read, the observer meeting the table when it is drawn", () => {
+    const observed: Element[] = [];
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private readonly cb: ResizeObserverCallback) {}
+      observe(el: Element) {
+        observed.push(el);
+        this.cb([{ target: el, contentRect: { height: (el as HTMLElement).offsetHeight } } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      unobserve() {}
+      disconnect() {}
+    });
+    try {
+      const { rerender } = render(view(ex({ state: "reading" })));
+      rerender(view(ex({ steps: [step("a", { endedAt: null })] })));
+      const table = document.querySelector<HTMLElement>("[data-table]")!;
+      expect(observed).toContain(table);
+      rerender(view(ex({ steps: [step("a"), step("b", { endedAt: null })] })));
+      expect(table.dataset.heightGlide).toBe("");
+      expect(table.style.height).toBe("64px");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 it("a read her failure or a stop cut short says it stopped, with the stopped mark", () => {
@@ -191,3 +215,4 @@ it("a row stands for the reads that fell off the front, so the count matches the
   expect(document.querySelector("[data-steps-before]")!.textContent).toBe("10 earlier reads");
   expect(line()!.textContent).toBe("Working for 14s · 11 reads");
 });
+

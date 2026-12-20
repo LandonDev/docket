@@ -110,6 +110,9 @@ export function PageBones() {
   );
 }
 
+/** How long after his press the page's growth is his own: a fold's or a glide's whole motion, with room. */
+const OWN_GROWTH_MS = 1000;
+
 /** The answer a Tell came from, per master: the page opens on it when he comes back. */
 const toldFrom = new Map<string, number>();
 /** A mounted page's own way to bring an answer into view. */
@@ -157,15 +160,20 @@ export function Loaded({
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
   }, [last?.id, last?.answer.length, last?.state, last?.steps?.length, last?.stepsBefore, last?.endedAt]);
-  // The page grows after that pass too (a table gliding to a new row's height, a fold): while pinned it follows.
+  // The page grows after that pass too (a table gliding to a new row's height, her history folding): while pinned it
+  // follows. Growth his own press made (a line he opened, an older answer, a day) is his to read from where he
+  // pressed: it grows down under his eye, and the page stops following until he is at the foot again.
   const content = useRef<HTMLDivElement>(null);
+  const pressedAt = useRef(-Infinity);
+  const pressed = () => void (pressedAt.current = performance.now());
   const empty = view.exchanges.length === 0;
   useLayoutEffect(() => {
     const el = scroller.current;
     const box = content.current;
     if (!el || !box || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
-      if (pinned.current) el.scrollTop = el.scrollHeight;
+      if (performance.now() - pressedAt.current < OWN_GROWTH_MS) pinned.current = false;
+      else if (pinned.current) el.scrollTop = el.scrollHeight;
     });
     ro.observe(box);
     return () => ro.disconnect();
@@ -290,6 +298,8 @@ export function Loaded({
       <div
         ref={scroller}
         className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4"
+        onPointerDownCapture={pressed}
+        onKeyDownCapture={pressed}
         onScroll={(e) => {
           const el = e.currentTarget;
           pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;

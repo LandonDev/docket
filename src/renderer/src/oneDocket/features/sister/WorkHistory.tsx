@@ -85,15 +85,11 @@ export function WorkHistory({ exchange: e }: { exchange: SisterExchange }) {
     setSaved(!open);
   };
 
-  // The open table glides to its new height as a row lands; a fold or his press has motion of its own.
-  const tableRef = useRef<HTMLDivElement>(null);
-  useHeightGlide(tableRef, steps.map((s) => s.id).join("|"), { enabled: open, curve: "layout", hold: `${open}|${saved}` });
-
   // With no read, the line alone: it shimmers while she works and stays, still, once she ends, so her words never jump.
   if (e.state === "queued" || steps.length === 0) {
     const words = historyWords(e, now, 0);
     return (
-      <p data-history-line className={cn(GROUP_LINE, "flex items-center")}>
+      <p data-history-line className={STILL_LINE}>
         <MorphText state={live ? "live" : "settled"} className="min-w-0">
           {live ? <WorkingText words={words}>{words}</WorkingText> : words}
         </MorphText>
@@ -114,33 +110,64 @@ export function WorkHistory({ exchange: e }: { exchange: SisterExchange }) {
       </Button>
       <Collapsible open={open}>
         <CollapsibleContent id={panelId} className={auto ? "collapsible-auto" : undefined}>
-          {/* The transcript's table (stepLine.ts): a hairline frame with a 12px radius drawn over the rows' edges, 32px
-              rows with a rule between two. */}
-          <div ref={tableRef} data-table="" className="relative flex min-w-0 flex-col overflow-clip rounded-xl">
-            {/* A read that lands while she works is said once, in its own words; its settling is not. */}
-            <ol data-history-rows aria-live={live ? "polite" : undefined} aria-relevant="additions" className="flex min-w-0 flex-col divide-y divide-border">
-              {/* The line counts every read; the host keeps the newest SISTER_STEPS_MAX, and this row stands for the rest. */}
-              {before > 0 ? (
-                <li data-steps-before className={cn(STEP_LINE, "text-muted-foreground")}>
-                  <span className={GLYPH_SLOT} />
-                  {before} earlier {before === 1 ? "read" : "reads"}
-                </li>
-              ) : null}
-              {steps.map((s) => (
-                <li
-                  key={s.id}
-                  data-step={s.id}
-                  className={seen.has(s.id) ? "min-w-0" : "step-land min-w-0"}
-                  style={seen.has(s.id) ? undefined : ({ "--stagger": stagger.get(s.id) ?? 0 } as CSSProperties)}
-                >
-                  <StepRow step={s} live={live} />
-                </li>
-              ))}
-            </ol>
-            <span aria-hidden className="pointer-events-none absolute inset-0 rounded-xl border border-border" />
-          </div>
+          <StepTable steps={steps} before={before} live={live} seen={seen} stagger={stagger} open={open} hold={`${open}|${saved}`} />
         </CollapsibleContent>
       </Collapsible>
+    </div>
+  );
+}
+
+/** The no-read line: the disclosure line's place and words, still, since nothing opens under it. */
+const STILL_LINE = "flex h-7 min-w-0 items-center text-[13px] leading-5 text-muted-foreground";
+
+/**
+ * The transcript's table (stepLine.ts): a hairline frame with a 12px radius drawn over the rows' edges, 32px rows with
+ * a rule between two. Its own part, so the glide's observer meets the table the moment it is drawn: a question asked
+ * now draws it at her first read, not at mount.
+ */
+function StepTable({
+  steps,
+  before,
+  live,
+  seen,
+  stagger,
+  open,
+  hold,
+}: {
+  steps: SisterStep[];
+  before: number;
+  live: boolean;
+  seen: ReadonlySet<string>;
+  stagger: ReadonlyMap<string, number>;
+  open: boolean;
+  hold: string;
+}) {
+  // The open table glides to its new height as a row lands; a fold or his press has motion of its own.
+  const tableRef = useRef<HTMLDivElement>(null);
+  useHeightGlide(tableRef, steps.map((s) => s.id).join("|"), { enabled: open, curve: "layout", hold });
+  return (
+    <div ref={tableRef} data-table="" className="relative flex min-w-0 flex-col overflow-clip rounded-xl">
+      {/* A read that lands while she works is said once, in its own words; its settling is not. */}
+      <ol data-history-rows aria-live={live ? "polite" : undefined} aria-relevant="additions" className="flex min-w-0 flex-col divide-y divide-border">
+        {/* The line counts every read; the host keeps the newest SISTER_STEPS_MAX, and this row stands for the rest. */}
+        {before > 0 ? (
+          <li data-steps-before className={cn(STEP_LINE, "text-muted-foreground")}>
+            <span className={GLYPH_SLOT} />
+            {before} earlier {before === 1 ? "read" : "reads"}
+          </li>
+        ) : null}
+        {steps.map((s) => (
+          <li
+            key={s.id}
+            data-step={s.id}
+            className={seen.has(s.id) ? "min-w-0" : "step-land min-w-0"}
+            style={seen.has(s.id) ? undefined : ({ "--stagger": stagger.get(s.id) ?? 0 } as CSSProperties)}
+          >
+            <StepRow step={s} live={live} />
+          </li>
+        ))}
+      </ol>
+      <span aria-hidden className="pointer-events-none absolute inset-0 rounded-xl border border-border" />
     </div>
   );
 }
@@ -162,7 +189,7 @@ export const StepRow = memo(
   function StepRow({ step: s, live }: { step: SisterStep; live: boolean }) {
     const running = live && s.endedAt === null;
     const verb = running ? PRESENT[s.kind] : s.failed ? "Could not read" : s.cut ? CUT[s.kind] : PAST[s.kind];
-    const thread = s.kind === "thread" && s.thread && !s.thread.id.includes(":") ? s.thread : null;
+    const thread = s.kind === "thread" && s.thread && !s.failed && !s.cut && !s.thread.id.includes(":") ? s.thread : null;
     return (
       <ActionLine
         glyph={<StepGlyph step={s} running={running} />}

@@ -330,3 +330,39 @@ it("the quiet line goes when the wait ends without a send of the draft", () => {
   act(() => noteComposerSent("m1", "Hold the publish instead."));
   expect(document.querySelector("[data-told]")).toBeNull();
 });
+
+it("at the foot the page follows growth she makes, and growth his press makes grows down from where he pressed", () => {
+  // jsdom lays nothing out: the page's own observer fires when the test says its content grew, and the scroller keeps a top.
+  const observers: { cb: (entries: unknown[]) => void; target: Element }[] = [];
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private readonly cb: (entries: unknown[]) => void) {}
+    observe(target: Element) { observers.push({ cb: this.cb, target }); }
+    unobserve() {}
+    disconnect() {}
+  });
+  try {
+    h.view = base([ex({ answer: "a", endedAt: Date.now(), steps: [{ id: "c1", kind: "board", name: "the board", thread: null, since: 1, endedAt: 2, found: null, failed: false }] })]);
+    draw();
+    const el = document.querySelector<HTMLElement>("[data-sister-face] > .overflow-y-auto")!;
+    let top = 0;
+    let height = 1000;
+    Object.defineProperty(el, "scrollTop", { configurable: true, get: () => top, set: (v: number) => void (top = v) });
+    Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => height });
+    const grow = (by: number) => {
+      height += by;
+      observers.filter((o) => o.target.parentElement === el).forEach((o) => o.cb([]));
+    };
+    // He is at the foot.
+    top = height;
+    fireEvent.scroll(el);
+    grow(100);
+    expect(top).toBe(1100);
+    const line = document.querySelector<HTMLElement>("[data-history-line]")!;
+    fireEvent.pointerDown(line);
+    fireEvent.click(line);
+    grow(160);
+    expect(top).toBe(1100);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

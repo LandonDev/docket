@@ -77,7 +77,8 @@ export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['stat
       if (step) {
         step.endedAt = row.ts
         step.failed = e.isError || READ_NOTHING.test(e.output.slice(e.output.indexOf('\n') + 1))
-        const thread = sources.find((s) => s.kind === 'thread')
+        // The thread a read links to is the one the host says it read; a refused read links to none.
+        const thread = step.failed ? undefined : sources.find((s) => s.kind === 'thread')
         if (step.kind === 'thread' && thread) step.thread = { id: thread.id, type: thread.type ?? null }
         if (step.kind === 'find' && !step.failed) step.found = sources.filter((s) => s.kind === 'thread').length
       }
@@ -132,8 +133,8 @@ function endStep(step: SisterStep, ex: SisterExchange): void {
 /** A read she started: a step, its call's id its key. A call the harness sends again (fuller input) is the same step. */
 function addStep(c: Draft, id: string, tool: string, name: string, input: unknown, at: number): void {
   const kind = KIND[tool] ?? 'other'
-  const { thread, seq } = (input ?? {}) as { thread?: unknown; seq?: unknown }
-  const step: SisterStep = { id, kind, name, thread: kind === 'thread' && typeof thread === 'string' ? { id: thread, type: null } : null, since: at, endedAt: null, found: null, failed: false }
+  const { seq } = (input ?? {}) as { seq?: unknown }
+  const step: SisterStep = { id, kind, name, thread: null, since: at, endedAt: null, found: null, failed: false }
   if (kind === 'thread' && typeof seq === 'number') step.around = true
   const i = c.steps.findIndex((s) => s.id === id)
   if (i >= 0) {

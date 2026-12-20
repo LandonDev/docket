@@ -45,7 +45,7 @@ export interface SisterStep {
   kind: 'board' | 'log' | 'thread' | 'find' | 'other'
   /** What it was on, in words: a thread's title (text, never markup), the query. */
   name: string
-  /** A thread read's thread, to open it: its id and type. */
+  /** A thread read's thread, to open it: its id and type, as the host's own line names what it read; null while it runs, and for a refused read. */
   thread: { id: string; type: string | null } | null
   since: number
   /** When its answer came back; null while it runs. */
