@@ -10,8 +10,10 @@ off, or in Classic, nothing looks or acts differently.
 - Cut from origin/master `1b7409c4a`. On top, in order: a merge of `origin/r7-projects-host` (A5), then picks of
   `r7-projects-screens`, `r7-one-kind-of-thread` and `r7-ship-steps` (A6), ending at `77c78575f`. CLAUDE.md is
   master's, whole.
-- This slice's own commits are `77c78575f..r7-new-shape`. The last one only adds `.handoff-pictures/`, which the
-  train drops. Rebase only these once the bases are on master.
+- Then three base fixes, picked from the bases' newer tips so the typecheck is clean: `e651ab020` (projects-host),
+  `8d82b9ae2` (one kind), `6b159c9da` (ship steps). They drop out once those tips are under this branch.
+- This slice's own commits are the three after those picks, and the pictures commit. The last one only adds
+  `.handoff-pictures/`, which the train drops. Rebase only these once the bases are on master.
 
 ## What is built
 
@@ -79,4 +81,8 @@ RulesDialog and MasterRulesDialog tests rerun.
 - `scripts/claudeMdBudget.test.ts` "links every file in docs/agents exactly once" fails on this file, as it already
   does on the bases' hand-offs: the brief adds no CLAUDE.md line. The train takes or drops hand-offs as it does theirs.
 
-typecheck and guards: left to landing
+## Left for the next release
+
+Nothing: the door, the words, the project in the head and the project sheet are all whole.
+
+typecheck: clean at the hand-off's head (`~/r7-ship/tc.sh`); guards: left to landing
