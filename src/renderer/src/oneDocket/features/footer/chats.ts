@@ -1,4 +1,4 @@
-import { useMemo, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useMemo, useLayoutEffect, useRef } from "react";
 import { useEnvironmentStatuses } from "../../../lib/connection";
 import { leafIds } from "../../../lib/layout";
 import { useSessionMetasWhere } from "../../../lib/tcserver/metaSelect";
@@ -11,7 +11,6 @@ import { useWorkspaceTabs } from "../../../stores/workspace";
 import { hostOf } from "../../navigation/host";
 import { threadKey } from "../../navigation/routes";
 import type { FramePorts, ThreadRef } from "../../ports";
-import { listed, projectsVersion, subscribe as subscribeProjects } from "../projects/store";
 import { scopeIndex, type Scope } from "./scopes";
 
 export type Chat = {
@@ -58,16 +57,13 @@ export function useFooterPorts(ports: FramePorts): FooterPorts {
 export function useChatScope({ current, identity }: FooterPorts) {
   const native = useWorkspaceCatalog();
   const statuses = useEnvironmentStatuses();
-  const lists = useSyncExternalStore(subscribeProjects, projectsVersion);
   const index = useMemo(() => {
     const host = (env: string) => {
       const wire = identity.wireHost(env);
       return wire === env ? hostOf(env, statuses.get(env), null) : wire;
     };
-    return { host, ...scopeIndex(native.workspaces, native.projects, identity, key => listed(key).list) };
-    // A list the window just read changes the choices: the store's count says so.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [native, statuses, identity, lists]);
+    return { host, ...scopeIndex(native.workspaces, native.projects, identity) };
+  }, [native, statuses, identity]);
   return { ...index, current, statuses };
 }
 

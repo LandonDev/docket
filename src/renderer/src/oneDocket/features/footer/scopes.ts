@@ -3,8 +3,6 @@ import type { WorkspaceMeta, ProjectMeta } from "../../../lib/tcserver/types";
 import { workspaceByPath } from "../../../lib/tcserver/workspaces";
 import type { WorkspaceRef } from "../../ports";
 import { ownerTab } from "../../identity";
-import { projectOfRow, type ProjectList } from "@shared/work/workspaceProjects";
-import { applied, homeRepo, liveProjects, NO_PROJECT, startOf, type ProjectStart } from "../projects/filing";
 
 export type Owner = {
   environmentId: string;
@@ -35,8 +33,6 @@ export function scopeIndex(
   workspaces: readonly WorkspaceMeta[],
   projects: readonly ProjectMeta[],
   identity: WorkspaceIdentity,
-  /** A job's saved project list. Once he has applied one, the job's choices are its projects. */
-  listOf: (key: JobKey) => ProjectList | null | undefined = () => undefined,
 ) {
   const global = home(false);
   const work = home(true);
@@ -55,12 +51,7 @@ export function scopeIndex(
     const tab = ownerTab(identity, member, row.linkFrom);
     const group = identity.groupFor(member);
     if (!tab || !group) return;
-    const list = tab.job && listOf(tab.job.key);
-    // In a tab read by project the tick stands on the thread's project, or on the tab for one filed in none.
-    const filedIn = applied(list) && project
-      ? projectOfRow(list, identity.wireHost(host), project, group.kind === "job" ? "work" : "code") : undefined;
-    const choice = applied(list) ? (filedIn && filedIn.state !== "earlier" ? filedIn.id : tab.key) : group.key;
-    return { key: tab.key, choice, label: tab.label, place: tab.label + " workspace chats" };
+    return { key: tab.key, choice: group.key, label: tab.label, place: tab.label + " workspace chats" };
   }
 
   return { scopeOf };

@@ -414,6 +414,7 @@ Read the file a task touches before changing that subject.
   line.ts (`lineMaster`, `masterProgress`, `firstNeed`), Usage.tsx (`LineUsage`), Away.tsx (`LineAway`), AllChats.tsx
   and door.ts (`useAllChatsMounted`); usage lines from doors/RunningUsage.tsx (`RunningUsage`, `ModelLine`) and
   usageLines.ts (`shortNames`); one dataset with Overview (`sharedDataset`, `masterNeeds`, overview/model.ts).
+  A workspace read by project: oneDocket/features/projects/ (store.ts `useProjects`, `listed`, `readProjects`; filing.ts `filer`, `bandOf`, `homeRepo`, `startOf`, `applied`; begin.ts `beginInProject`; side.ts `projectSide`; Review.tsx, ReviewProjects.tsx, ReviewSheet.tsx, ReviewDialogs.tsx, reviewRules.ts).
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.
