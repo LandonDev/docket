@@ -3,11 +3,12 @@ import { electronScale } from '../../looks'
 import { DEFAULT_TOKENS, htmlRenderTheme } from '@shared/htmlRender'
 import { previewStoredPage } from '../../htmlRender'
 import type { RecordOf, Store } from './store'
-import { pictureType, unpackPage } from './pageFile'
+import { pictureType } from './pageFile'
+import { archiveJob } from './archiveJobs'
 
 function snippet(m: MadeRow, words: string, dark: boolean) {
   const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  const text = words.replace(/\s+/g, ' ').trim().slice(0, 320)
+  const text = words.slice(0, 640).replace(/\s+/g, ' ').trim().slice(0, 320)
   const content = text.startsWith(m.title) ? text.slice(m.title.length).trim() : text
   const lines = content.match(/.{1,38}(?:\s|$)|.{1,38}/gu) ?? []
   const fit = (s: string, limit: number) => {
@@ -48,7 +49,7 @@ export function renderPageThumbs(store: Store, r: RecordOf, read: () => Promise<
   queue = queue
     .then(async () => {
       if (!current()) return
-      const html = unpackPage(await read())
+      const html = await archiveJob({ kind: 'readPage', bytes: await read() })
       const images = { light: '', dark: '' }
       for (const mode of ['light', 'dark'] as const) {
         const vars = htmlRenderTheme(DEFAULT_TOKENS[mode], mode).variables

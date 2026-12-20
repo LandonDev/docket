@@ -1,3 +1,6 @@
+import { constants, fstatSync, lstatSync, realpathSync } from 'node:fs'
+import { open, type FileHandle } from 'node:fs/promises'
+import { CALL_BYTES, reserveDaily } from './limits'
 import { randomUUID } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
 import type { MadeKind, MadeRow } from '@shared/contract-resources-made'
@@ -6,26 +9,39 @@ import { openChecked } from '../../taskLog'
 import { journal } from '../files/jobHistory'
 import { saveFile, versionWord } from '../files/save'
 import { makeFile, versionOf, withFileLocks } from '../files/write'
-import { fenced, leaf, type House } from './house'
+import { fenced, folderOf, leaf, type House } from './house'
 import { fileRef, homeRow, type RecordOf, Store } from './store'
 import { renderPageThumbs, photoThumb, textThumbs } from './thumbs'
 import { entriesOf } from './pageFile'
 
-export async function checkedBytes(path: string, allowed: (name: string) => boolean | Promise<boolean>) {
+// A bounded stream from the admitted descriptor. A growing source cannot enlarge the buffer.
+export async function streamBytes(fh: FileHandle, size: number) {
+  const bytes = Buffer.alloc(size)
+  const stream = fh.createReadStream({ start: 0, end: size, autoClose: false })
+  let offset = 0
+  for await (const chunk of stream) {
+    if (offset + chunk.length > size) throw new Error('The source file grew. Try again.')
+    bytes.set(chunk, offset)
+    offset += chunk.length
+  }
+  if (offset !== size) throw new Error('The source file changed. Try again.')
+  return bytes
+}
+export async function checkedBytes(path: string, allowed: (name: string) => boolean | Promise<boolean>, max = CALL_BYTES) {
   const opened = await openChecked(path, allowed)
   if (!opened) throw new Error('That file is outside this thread’s reach.')
   try {
-    if (opened.st.nlink !== 1 || opened.st.size > 256 * 1024 * 1024) throw new Error('That file cannot be previewed.')
-    return await opened.fh.readFile()
+    if (opened.st.nlink !== 1 || opened.st.size > max) throw new Error('That file cannot be previewed.')
+    return await streamBytes(opened.fh, opened.st.size)
   } finally {
     await opened.fh.close()
   }
 }
 
-export async function readBytes(store: Store, r: RecordOf) {
+export async function readBytes(store: Store, r: RecordOf, max?: number) {
   if (r.trash) throw new Error('This file is in Trash.')
   fenced(store.ctx, r.house, r.path, r.row.private)
-  return checkedBytes(r.path, (path) => path === r.path)
+  return checkedBytes(r.path, (path) => path === r.path, max)
 }
 
 export function previewWords(path: string, bytes: Uint8Array) {
@@ -55,6 +71,7 @@ export interface Filing {
   source: RecordOf['source']
   title: string
   ext: string
+  sourceBytes?: number
   bytes: Uint8Array
   words: string
   picture?: Uint8Array
@@ -76,29 +93,57 @@ export async function file(store: Store, input: Filing) {
       throw new Error('Choose a regular file. Only Docket writes run records.')
     const path = old?.path ?? join(h.folder, leaf(title) + input.ext)
     const info = fenced(ctx, h, path, input.private, true)
-    const fence = { roots: [h.folder] }
+    // Open once, compare the directory identity after every await at the Files boundary,
+    // and on Linux address the write through that descriptor even across a parent swap.
+    const dir = await open(h.folder, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
+    let stamp: number
     let target = path
-    if (old) {
-      if (!info || info.mtimeMs !== old.stamp) throw new Error('This resource changed outside Docket.')
-      const expect = versionWord(await versionOf(path))
-      const before = await readBytes(store, old)
-      if (before.equals(input.bytes)) return old
-      const history = await journal({ ...ctx, sessionId: input.by.sessionId, scope: { workspaceId: h.job } }).stage(before)
-      try {
-        fenced(ctx, h, path, input.private)
-        const saved = await saveFile(fence, refKey(fileRef(ctx, path)), path, input.bytes, expect)
-        if ('conflict' in saved) throw new Error('The file changed during filing.')
-        history.publish('undo', path, saved.version)
-      } catch (e) {
-        history.cancel()
-        throw e
+    let refund: (() => unknown) | undefined
+    try {
+      const held = fstatSync(dir.fd)
+      const bindWrite = (admitted: string) => {
+        const current = lstatSync(folderOf(ctx, h))
+        if (admitted !== target || held.ino !== current.ino || held.dev !== current.dev)
+          throw new Error('The Resources folder changed during filing.')
+        if (process.platform !== 'linux') return admitted
+        const pinned = '/proc/self/fd/' + dir.fd
+        if (realpathSync(pinned) !== h.folder) throw new Error('The Resources folder moved.')
+        return join(pinned, basename(target))
       }
-    } else {
-      if (info) target = join(h.folder, leaf(title) + ' (' + randomUUID().slice(0, 8) + ')' + input.ext)
-      fenced(ctx, h, target, input.private, true)
-      await makeFile(fence, h.folder, basename(target), input.bytes)
+      const fence = { roots: [h.root], bindWrite }
+      if (old) {
+        if (!info || info.mtimeMs !== old.stamp) throw new Error('This resource changed outside Docket.')
+        const expect = versionWord(await versionOf(bindWrite(path)))
+        const before = await readBytes(store, old)
+        if (before.equals(input.bytes)) return old
+        if (input.sourceBytes !== undefined) refund = reserveDaily(ctx.db, input.by.sessionId, input.sourceBytes)
+        const history = await journal({ ...ctx, sessionId: input.by.sessionId, scope: { workspaceId: h.job } }).stage(before)
+        try {
+          fenced(ctx, h, path, input.private)
+          const saved = await saveFile(fence, refKey(fileRef(ctx, path)), path, input.bytes, expect)
+          if ('conflict' in saved) throw new Error('The file changed during filing.')
+          bindWrite(path)
+          fenced(ctx, h, path, input.private)
+          history.publish('undo', path, saved.version)
+        } catch (e) {
+          history.cancel()
+          throw e
+        }
+      } else {
+        if (info) target = join(h.folder, leaf(title) + ' (' + randomUUID().slice(0, 8) + ')' + input.ext)
+        fenced(ctx, h, target, input.private, true)
+        if (input.sourceBytes !== undefined || input.source === 'tool')
+          refund = reserveDaily(ctx.db, input.by.sessionId, input.sourceBytes ?? input.bytes.length)
+        await makeFile(fence, h.folder, basename(target), input.bytes)
+      }
+      bindWrite(target)
+      stamp = fenced(ctx, h, target, input.private)!.mtimeMs
+    } catch (error) {
+      refund?.()
+      throw error
+    } finally {
+      await dir.close()
     }
-    const stamp = fenced(ctx, h, target, input.private)!.mtimeMs
     const at = input.at ?? Date.now()
     const row: MadeRow = {
       id,

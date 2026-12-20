@@ -91,8 +91,10 @@ assigns it. Code projects keep the repo link and project id. Work projects use t
 
 On the job’s home the folder is `Resources/<project>/<master>/` in the job. A repo with no job uses
 `.temp-code/resources/`. The host checks the current link, job, path components, Files sharing rules
-and git ignore status before writing. If the host cannot verify one local job home it refuses
-filing. A thread never supplies a destination. The folder watcher and
+and the real job root before writing. Only code checkout destinations run Git, from the checkout root
+with system and global config disabled. The host pins the directory, verifies its identity before and after
+writing, and writes through the open descriptor on Linux. A remote job cannot receive a local write.
+If an editor cannot use the house, it keeps its previous default. A thread never supplies a destination. The folder watcher and
 each list read pick up files that arrive there. Files marks hold pins and read state. The move hook follows
 a Files rename. Resources offers changes only for filed rows. Delete uses the job’s Trash. Undo restores
 the file. A tombstone keeps the original transcript from bringing a deleted copy back.
@@ -104,7 +106,9 @@ refresh and external links. Its first meta rule denies all network loads. The re
 There is no guest link. Pinned looks become a .tcpics zip with captions and notes. Current looks open on the prototype stage.
 The saved reader works without the thread. The full picture editor comes later.
 
-Archiving and deletion file outstanding pages and pictures before the thread loses them. **Review older
+Archive and Delete try each outstanding page and picture set and proceed even when filing fails.
+The host records failed source ids in `resource_filing_failures`. Backfill can retry surviving sources.
+Deleting a thread can remove the only remaining copy of an item that failed to file. **Review older
 files** in the tab lists batches and source sizes. Only the owner’s second press files that list. A change
 to its contents calls for another review. The scan has no display page limit. The backup script
 `scripts/box/restic-backup.sh` includes /srv/agents, and `70-backups.sh` leaves the job folders in it.
@@ -115,7 +119,16 @@ The window uses `resources.made.change` with the same owner check as Clear. All 
 tools use the app bridge’s own thread identity. `resource_file` copies an owned path or several pictures.
 `resources_list` and `resource_read` offer the caller’s house only. The latter returns words, never a
 host path. A thread may file proof pictures only from its own directory under ~/.one-docket-proof, into a
-code project in an unshared location. Private files have no search words or saved thumbnails.
+code project’s Git-ignored `.temp-code/resources/` outside every Work folder, including for a linked repo.
+Private files have no search words or saved thumbnails.
+
+`resource_file` takes at most 50 files, 25 MB each and 100 MB total. An HTML input is at most 2 MB.
+The host checks all open descriptors before streaming bytes and verifies each picture as it reads it.
+The folder scan skips new files over 25 MB. The `resourceWorker` entry handles page parsing and archive
+packing off the server loop. Existing transcript pages keep the publisher’s size limit.
+`resource_daily` records up to 500 MB per thread per UTC day, counting repeated inputs and picture notes.
+The allowance covers thread filing, automatic publish and updates to pinned looks. Owner Keep, archive
+and backfill can recover older material independently.
 
 ## Tests
 

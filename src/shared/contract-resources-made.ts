@@ -71,10 +71,11 @@ export const MadeListParamsSchema = z.object({
 })
 export type MadeListParams = z.infer<typeof MadeListParamsSchema>
 
+export const RESOURCE_FILES_MAX = 50
 export const ResourceInput = z
   .object({
     path: z.string().min(1).optional(),
-    paths: z.array(z.string().min(1)).min(1).optional(),
+    paths: z.array(z.string().min(1)).min(1).max(RESOURCE_FILES_MAX).optional(),
     title: z.string().optional(),
     kind: z.enum(['file', 'pictures', 'page', 'report', 'plan']).optional(),
     note: z.string().optional()

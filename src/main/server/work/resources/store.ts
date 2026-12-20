@@ -19,6 +19,12 @@ export function ensureResources(db: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS resource_workspace ON resources(workspace_id,master_id);
     CREATE UNIQUE INDEX IF NOT EXISTS resource_path ON resources(at) WHERE gone_at IS NULL;
     CREATE VIRTUAL TABLE IF NOT EXISTS resource_words USING fts5(id UNINDEXED,title,words);
+    CREATE TABLE IF NOT EXISTS resource_daily(
+      session TEXT NOT NULL,day TEXT NOT NULL,bytes INTEGER NOT NULL,PRIMARY KEY(session,day)
+    );
+    CREATE TABLE IF NOT EXISTS resource_filing_failures(
+      id TEXT PRIMARY KEY, session_id TEXT NOT NULL, failed_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS resource_thumbs(id TEXT PRIMARY KEY,version REAL,light TEXT,dark TEXT)
   `)
 }
@@ -42,6 +48,15 @@ export class Store {
     ensureResources(this.db)
     ensureFilesTables(this.db)
     this.marks = new MarkStore(this.db)
+  }
+  filingFailed(session: string, id: string) {
+    this.db.prepare('INSERT OR REPLACE INTO resource_filing_failures VALUES(?,?,?)').run(id, session, Date.now())
+  }
+  clearFailure(id: string) {
+    this.db.prepare('DELETE FROM resource_filing_failures WHERE id=?').run(id)
+  }
+  failures() {
+    return this.db.prepare('SELECT id,session_id AS session FROM resource_filing_failures').all() as { id: string; session: string }[]
   }
   remember(h: House) {
     this.db.prepare('INSERT OR REPLACE INTO resource_houses VALUES(?,?)').run(h.key, JSON.stringify(h))
@@ -103,6 +118,7 @@ export class Store {
         if (!m.private && !r.trash) this.db.prepare('INSERT INTO resource_words VALUES(?,?,?)').run(m.id, m.title, words ?? '')
         else this.db.prepare('DELETE FROM resource_thumbs WHERE id=?').run(m.id)
       } else this.db.prepare('UPDATE resource_words SET title=? WHERE id=?').run(m.title, m.id)
+      this.clearFailure(m.id)
       this.db.exec('RELEASE save_resource')
     } catch (e) {
       this.db.exec('ROLLBACK TO save_resource; RELEASE save_resource')
@@ -134,12 +150,11 @@ export class Store {
     if (!id) return
     const r = this.get(String(id))!
     const dest = this.houses().find((h) => h.folder === dirname(to) && h.workspaceId === r.house.workspaceId)
-    if (!dest) {
-      if (r.row.private) throw new Error('Keep private files in their project.')
+    // Files has already moved it. Retire a row that no longer belongs here.
+    if (!dest || !this.visible({ ...r, house: dest, path: to })) {
       this.put({ ...r, trash: 'outside' })
       return
     }
-    fenced(this.ctx, dest, to, r.row.private)
     this.put({ ...r, house: dest, path: to, row: { ...r.row, house: homeRow(dest), title: basename(to, extname(to)) } })
   }
   previews(m: MadeRow) {

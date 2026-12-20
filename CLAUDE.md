@@ -129,7 +129,7 @@ env -u ELECTRON_RUN_AS_NODE \
   [one-project-across-hosts.md](docs/agents/one-project-across-hosts.md)
 - **Chats outside every workspace** — a thread with no project or workspace is the
   home's. [chats-outside-workspaces.md](docs/agents/chats-outside-workspaces.md)
-- **Resources** — real files, Keep, the list and house rules in One Docket.
+- **Resources** — real files, Keep, private proofs, filing limits and retries in One Docket.
   [resources.md](docs/agents/resources.md)
 - **Thread notes** — `notes.md` per thread, `update_notes`, `post_status`; a host
   line never starts a turn. [thread-notes.md](docs/agents/thread-notes.md)
