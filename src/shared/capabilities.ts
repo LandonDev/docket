@@ -105,6 +105,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'app.htmlPreview': 'local',
   'app.htmlRender': 'local',
   'app.pageGuide': 'local',
+  'app.browserTools': 'local',
+  'app.browser': 'local',
   'app.citeSource': 'local',
   'app.spawnAgent': 'local',
   'app.sendToAgent': 'local',

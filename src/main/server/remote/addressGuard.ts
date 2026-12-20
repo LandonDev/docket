@@ -1,6 +1,7 @@
 import type { LookupAddress } from 'node:dns'
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
+import { v4Inside } from '../browser/addresses'
 
 /**
  * Where an outbound webhook may never go (R2 M3): loopback, link-local
@@ -62,6 +63,9 @@ function privateV6(ip: string): boolean {
   if (zeroThrough(10) && b[10] === 0xff && b[11] === 0xff) return privateV4(`${b[12]}.${b[13]}.${b[14]}.${b[15]}`) // ::ffff:a.b.c.d
   if (zeroThrough(12)) return true // ::a.b.c.d, deprecated
   if (b[0] === 0 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b) return true // 64:ff9b::/96 NAT64 can embed a private v4
+  // ::ffff:0:a.b.c.d (translated), and any other spelling the browser's fences read as an IPv4 address (browser/addresses.ts)
+  const four = v4Inside(ip)
+  if (four) return privateV4(four)
   if ((b[0] & 0xfe) === 0xfc) return true // fc00::/7 unique local, including fd00:ec2::254
   if (b[0] === 0xfe && (b[1] & 0xc0) === 0x80) return true // fe80::/10 link-local
   if (b[0] === 0xff) return true // multicast

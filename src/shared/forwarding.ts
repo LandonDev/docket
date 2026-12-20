@@ -25,8 +25,12 @@ export const FORWARD_FEATURE = 'threads.forward'
 export const BRIDGE_FORWARD_FEATURE = 'bridge.forward'
 export const BRIDGE_FORWARD_OFFER = 'mac-bridge.forward'
 
-/** The bridge calls the box carries between his computers: no computer use, no staged write (`peer.pull`). */
+/**
+ * The bridge calls the box carries between his computers: no computer use, no staged write (`peer.pull`). `browser.call`
+ * is a page on another Mac (docs/agents/browser.md "A page on another computer"); the target judges its asker again.
+ */
 export const BRIDGE_FORWARDED_METHODS: ReadonlySet<string> = new Set([
+  'browser.call',
   'mac.readFile',
   'mac.listDir',
   'mac.fetchFile',

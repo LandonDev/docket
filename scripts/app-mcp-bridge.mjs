@@ -26,6 +26,8 @@
  *   TEMP_CODE_COMPUTER_TOKEN  enables computer_* tools discovered from the app;
  *                      each call and cancellation carries this thread's token
  *   TEMP_CODE_COMPUTER_IMAGES  'parts' for MCP images, otherwise 'none'
+ *   TEMP_CODE_BROWSER  '1' lists the browser_* tools the app gives this thread (app.browserTools)
+ *   TEMP_CODE_BROWSER_IMAGES  'parts' for a browser_look picture as an MCP image, otherwise its words alone
  *   TEMP_CODE_SCOPE    'work' for a Work thread: the code tools (merge_branch, report_findings,
  *                      batch_gate, deploy_watch, batch_rules) are not
  *                      listed, and a call to one is refused here and by the app; a Work
@@ -1563,6 +1565,18 @@ export function toolContent(name, result) {
   return [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result) }]
 }
 
+/** What a browser_look answer says where the harness takes no pictures. */
+export const BROWSER_NO_PICTURE = '(a picture was taken, and this harness shows none: read the page in words instead)'
+
+/** A browser call's MCP result: its words, then its picture as an image part where the harness takes one. */
+export function browserResult(result, images) {
+  const text = typeof result?.text === 'string' ? result.text : JSON.stringify(result)
+  const image = result?.image
+  if (!image) return { content: [{ type: 'text', text }] }
+  if (images !== 'parts') return { content: [{ type: 'text', text: `${text}\n${BROWSER_NO_PICTURE}` }] }
+  return { content: [{ type: 'text', text }, { type: 'image', data: image.data, mimeType: image.mimeType }] }
+}
+
 /** The client deadline of one tool call: 0 is none. */
 export function clientTimeoutMs(name, args) {
   if (name === 'wait_for_agent') return args?.timeoutSeconds ? (args.timeoutSeconds + 30) * 1000 : 0
@@ -1629,10 +1643,12 @@ export function bridgeFor(env, send, notify) {
   // A Work reviewer has no browser or Work token. Only its own app identity reaches the root read.
   const browserToken = env.TEMP_CODE_BROWSER_REVIEW === '1' ? appToken : env.TEMP_CODE_BROWSER_TOKEN
   const browserCalls = new Set()
-  let browserToolsReady
+  let boxBrowserToolsReady
   const computerToken = env.TEMP_CODE_COMPUTER_TOKEN
   const computerImages = env.TEMP_CODE_COMPUTER_IMAGES === 'parts' ? 'parts' : 'none'
   const workToken = env.TEMP_CODE_WORK_TOKEN
+  const browserOn = env.TEMP_CODE_BROWSER === '1'
+  const browserImages = env.TEMP_CODE_BROWSER_IMAGES === 'parts' ? 'parts' : 'none'
   const list = {
     tools: toolsOf((env.TEMP_CODE_PROVIDERS || '').split(',').filter(Boolean)),
     macTools: env.TEMP_CODE_MAC_HOME === MAC_HOME ? MAC_TOOLS : macTools(env.TEMP_CODE_MAC_HOME),
@@ -1659,10 +1675,10 @@ export function bridgeFor(env, send, notify) {
   const askCalls = new Set()
   let workToolsReady = null
 
-  /** Fetch the app's schemas once, including a failed attempt; never ask without a token. */
-  function browserTools() {
+  /** The box engine's browser tools (browser/box/tools.ts): fetched once, including a failed attempt; never asked without a token. */
+  function boxBrowserTools() {
     if (!browserToken) return []
-    return browserToolsReady ??= appRequest('app.computerTools', { token: browserToken }).then((r) => r.tools).catch(() => [])
+    return boxBrowserToolsReady ??= appRequest('app.computerTools', { token: browserToken }).then((r) => r.tools).catch(() => [])
   }
 
   function computerTools() {
@@ -1676,6 +1692,21 @@ export function bridgeFor(env, send, notify) {
         })
     }
     return computerToolsReady
+  }
+
+  let browserToolsReady = null
+  /** The browser's tools as the app lists them for this thread, fetched once; none where its pages open nowhere. */
+  function browserTools() {
+    if (!browserOn) return []
+    if (!browserToolsReady) {
+      browserToolsReady = appRequest('app.browserTools', {})
+        .then((result) => (Array.isArray(result?.tools) ? result.tools : []))
+        .catch((err) => {
+          console.error(`[app-bridge] browser tools: ${String(err?.message ?? err).replace(/[\r\n]+/g, ' ')}`)
+          return []
+        })
+    }
+    return browserToolsReady
   }
 
   /** The Work tools of this thread's scope, fetched once; a failed attempt is asked again at the next list. Never asked without a token. */
@@ -1708,7 +1739,7 @@ export function bridgeFor(env, send, notify) {
         askCalls.delete(id)
       }
     }
-    if (browserToken && name?.startsWith('browser_') && (await browserTools()).some((t) => t.name === name)) {
+    if (browserToken && name?.startsWith('browser_') && (await boxBrowserTools()).some((t) => t.name === name)) {
       browserCalls.add(id)
       try {
         const result = await appRequest('app.computer', { call: id, tool: name, args: args ?? {}, token: browserToken, images: 'none' }, 0)
@@ -1726,6 +1757,14 @@ export function bridgeFor(env, send, notify) {
       } finally {
         computerCalls.delete(id)
       }
+    }
+    // A browser tool the app listed and Work did not: checked against its listed schema here and its own shape there; the
+    // app holds the deadline. A name Work lists (its own browser_open) is Work's call below, never the app's.
+    if (browserOn && name?.startsWith('browser_') && (await browserTools()).some((t) => t.name === name) && !(workToken && (await workTools()).some((t) => t.name === name))) {
+      const tools = await browserTools()
+      const wrong = argumentRefusal(name, args, tools)
+      if (wrong) return { content: [{ type: 'text', text: wrong }], isError: true }
+      return browserResult(await appRequest('app.browser', { tool: name, args: args ?? {} }, 0), browserImages)
     }
     // A Work tool (one the app listed for this thread): the app holds the deadline, as a held act or a long read may wait.
     if (workToken && (await workTools()).some((t) => t.name === name)) {
@@ -1789,7 +1828,14 @@ export function bridgeFor(env, send, notify) {
         })
       }
       if (method === 'ping') return answer({ result: {} })
-      if (method === 'tools/list') return answer({ result: { tools: list.seat ? REVIEW_SEAT_TOOLS : [...listFor(list), ...(await computerTools()), ...(await browserTools()), ...(await workTools())] } })
+      if (method === 'tools/list') {
+        if (list.seat) return answer({ result: { tools: REVIEW_SEAT_TOOLS } })
+        const work = await workTools()
+        // the box engine's tools where the box offers them; else the app's pages here or on his Mac, never a name Work lists
+        const box = await boxBrowserTools()
+        const browser = box.length ? box : (await browserTools()).filter((t) => !work.some((w) => w.name === t.name))
+        return answer({ result: { tools: [...listFor(list), ...(await computerTools()), ...browser, ...work] } })
+      }
       if (method === 'tools/call') return answer({ result: await callTool(params?.name, params?.arguments, id) })
       return answer({ error: { code: -32601, message: `method not found: ${method}` } })
     } catch (err) {

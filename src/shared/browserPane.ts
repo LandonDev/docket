@@ -11,12 +11,17 @@ export interface BrowserPage {
   threadId: string
   url: string
   title: string
-  port: number
+  /** the thread's dev server it is on; null on the web */
+  port: number | null
   state: BrowserPageState
   /** why it did not load, in his words */
   failure?: string
-  /** what failed: its server stopped answering, or the page itself stopped (its renderer crashed) */
-  failedBy?: 'server' | 'page'
+  /** what kind of failure, for the pane's words */
+  failureKind?: 'server' | 'refused' | 'certificate' | 'name' | 'unreachable' | 'crashed'
+  /** what the thread said the page needs of him */
+  needs?: string
+  /** the newest files it saved */
+  downloads?: { name: string; path: string; state: 'saving' | 'saved' | 'failed' }[]
   driver: BrowserPageDriver
   /** the page has somewhere to go back to (its history); Back is lit only then */
   canGoBack?: boolean
@@ -44,6 +49,12 @@ export const BROWSER_VIEW = {
   state: 'browser-view:state',
   /** open a page on one of the thread's servers (his press) */
   open: 'browser-view:open',
+  /** his address from the bar: the page in view goes there, or a new page opens */
+  go: 'browser-view:go',
+  /** show a saved file in its folder (his press; the app never opens one) */
+  reveal: 'browser-view:reveal',
+  /** open the page's address in his own browser (his press, on a page that does not open here) */
+  external: 'browser-view:external',
   show: 'browser-view:show',
   hide: 'browser-view:hide',
   freeze: 'browser-view:freeze',
@@ -56,6 +67,8 @@ export const BROWSER_VIEW = {
   pages: 'browser-view:pages',
   focus: 'browser-view:focus',
   key: 'browser-view:key',
+  /** what a page did that he would see in a browser, while he holds it: a dialog, a download */
+  notice: 'browser-view:notice',
   opened: 'browser-view:opened'
 } as const
 
@@ -66,3 +79,8 @@ export interface BrowserViewState {
   /** the thread's dev servers here, by port */
   servers: number[]
 }
+
+/** What a page did while he held it, said to him once (a toast): a dialog and how it was answered, a download. */
+export type BrowserNotice =
+  | { kind: 'dialog'; message: string; answer: string }
+  | { kind: 'download'; name: string; state: 'saved' | 'refused'; path?: string; why?: string }

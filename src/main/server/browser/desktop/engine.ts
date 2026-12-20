@@ -1,15 +1,21 @@
 import { EventEmitter } from 'node:events'
-import { appendFile, mkdir, rename, stat } from 'node:fs/promises'
+import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { appendFile, mkdir, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { session, WebContentsView, type BrowserWindow, type Rectangle, type WebContents } from 'electron'
+import { WebContentsView, type BrowserWindow, type DownloadItem, type Rectangle, type WebContents } from 'electron'
+import { parseTarget, type BrowserTarget } from '@shared/browserAddress'
 import { diffObservation, MORE_BELOW } from '@shared/computer/diff'
-import { BROWSER_VIEW, type BrowserPage, type BrowserPageDriver } from '@shared/browserPane'
-import { adoptLookView, lookServersOf, lookViewGrant, LOOK_OFF_FEATURES, setLookScheme, type LookScheme } from '../../../lookLive'
-import { IndexBook } from '../../work/browser/box/ax'
+import { BROWSER_VIEW, type BrowserNotice, type BrowserPage, type BrowserPageDriver } from '@shared/browserPane'
+import { lookEndpointOf, lookServersOf, refreshLookEndpoints, setLookScheme, type LookScheme } from '../../../lookLive'
+import { IndexBook } from '../box/ax'
 import { BrowserControlInterrupted, SessionControl } from '../control'
+import { classOfAddress, isLocalName, navigationRefusal } from '../fence'
+import { FILE_LIMITS, freeName, safeName, sizeWords, vetUpload } from '../files'
+import { consoleText, LOG_KINDS, PageLog, type LogKind } from '../logs'
 import { capSecrets, maskValues } from '../mask'
 import { agentPressRefusal, leaveKey, windowKey } from '../ownKeys'
-import { PageBook, type PageEntry } from '../pageBook'
+import { PageBook, type PageDownload, type PageEntry, type PageFailure } from '../pageBook'
+import { jarPartition, Jars, pagePreferences, type PageOwner } from '../session'
 import { runStep, type Step } from '../reader/act'
 import { debuggerLink, ReaderRefusal, type CdpLink } from '../reader/link'
 import { cutTitle, readPage, type PageRead } from '../reader/read'
@@ -28,6 +34,48 @@ const ACT_TRAIL_MS = 300
 const TIMINGS_MAX_BYTES = 2_000_000
 /** A still that has not come in this long is not coming. */
 const FREEZE_MAX_MS = 1_000
+/** How often the dev servers that vouch for a page's way to this computer are read again while such a page lives. */
+const GRANT_MS = 2_000
+/** An act waits this long for a download it began, and a new page it opened, before it answers. */
+const AFTER_ACT_MS = 3_000
+/** a window or a file a page asks for while he holds it is his only this soon after a press of his */
+const HIS_PRESS_MS = 1_000
+/** How long a loaded page draws off the edge before it is hidden: a frame or two. */
+const PARK_MS = 150
+/** a page that never stops loading is parked anyway, by then */
+const PARK_MAX_MS = 3_000
+/** A picture a thread asks for: at most this wide (§9: ≤ 1,400 tokens), and it comes in this long or not at all. */
+const LOOK_MAX_WIDTH = 1_280
+const LOOK_MAX_MS = 5_000
+/** `browser_find` answers at most this many lines, each cut. */
+const FIND_MAX = 20
+/** What `browser_find` reads of a page, at most: a long page whole, a huge one cut. */
+const FIND_READ_BYTES = 2_000_000
+const FIND_LINE_CHARS = 400
+/** Notes a page can pile up for the next answer: a page that opens dialogs in a loop fills these and no more. */
+const NOTES_MAX = 12
+const DIALOG_KINDS: ReadonlySet<string> = new Set(['confirm', 'prompt'])
+const DIALOG_ANSWERS: ReadonlySet<string> = new Set(['accepted', 'cancelled', 'answered'])
+/** An answer, at most: past it the rest is cut, whatever the page made of it. */
+const ANSWER_MAX_BYTES = 32_000
+const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max)}…` : s)
+
+/** What the engine asks of the app round it; each has a plain default, so a test or a proof gives only what it needs. */
+export interface BrowserFacts {
+  /** The key of a thread's workspace (server/workspaceKeys.ts): which sign-in jar its pages use. */
+  workspaceKey(threadId: string): string | undefined
+  /** Whether an address is one of Docket's own pages, here or on a linked computer. */
+  own(url: string): boolean
+  /** The folders a thread may upload from: its workspace, its attachments, its downloads. */
+  roots(threadId: string): string[]
+  /** Where a thread's downloads land; '' when it has no place, and then nothing is saved. */
+  downloads(threadId: string): string
+  /** A window to hold a page no pane shows, so a picture of it can be taken. */
+  hostWindow(): BrowserWindow | null
+  /** Each process's cost now (`app.getAppMetrics()`). */
+  metrics(): { pid: number; cpu: number; memoryKb: number }[]
+}
+const NO_FACTS: BrowserFacts = { workspaceKey: () => undefined, own: () => false, roots: () => [], downloads: () => '', hostWindow: () => null, metrics: () => [] }
 
 /** One live page behind a book entry. */
 interface Live {
@@ -38,16 +86,39 @@ interface Live {
   control: SessionControl
   /** the last full text the thread was given, for the diff after an act */
   last: string | null
-  /** notes the next answer starts with: it navigated, was handed back, woke from sleep */
+  /** the app's own notes the next answer starts with: it navigated, was handed back, woke from sleep */
   notes: string[]
+  /** notes whose words come from the page (a dialog's message, a popup's address, a download's name): given after the
+   *  untrusted mark, never before it */
+  pageNotes: string[]
+  /** popups the press in flight may still open: one an act, any while he holds the page */
+  popups: number
+  /** downloads the press in flight may still take: one an act, any while he holds the page */
+  saves: number
+  /** the book's id of the page */
+  id: string
   secrets: string[]
+  /** what the thread itself typed into a password field: kept first, whatever else the page shows (mask.ts) */
+  typed: string[]
+  /** the page's password fields as the last read found them, by frame and node */
+  passwordKeys: ReadonlySet<string>
   /** the window showing it */
   window: BrowserWindow | null
   acting: boolean
   /** when the last agent act on it ended: an input event that trails it is not his */
   actedAt: number
-  /** the page's fenced origin: the listener's literal loopback address and port (`http://127.0.0.1:5173`) */
-  origin: string
+  /** his last mouse-down or key-down in the page (`input-event`), spent by the one popup or file it allows */
+  pressedAt: number
+  /** the debugger's emulated size is on: the page is in no pane and is told it is a desktop window's size */
+  emulated: boolean
+  log: PageLog
+  /** an upload step waiting for the chooser its press opens */
+  chooser: ((at: { backend: number; sid: string } | null) => void) | null
+  /** the page's confirm and prompt armed by a `dialog` step: the remote object that holds what was asked */
+  armed: string | null
+  /** pages this page opened, and downloads it began, since the act in flight started */
+  opened: Promise<string | null>[]
+  saving: Promise<void>[]
 }
 
 export interface Timing {
@@ -62,6 +133,66 @@ export interface Timing {
 export interface BrowserAnswer {
   text: string
   timing: Timing
+  /** `browser_look`'s picture */
+  image?: { data: string; mimeType: string }
+}
+
+/** The one-shot answer to a page's next confirm or prompt, put on by a `dialog` step; it says what was asked. */
+const ARM = (accept: boolean, text: string | undefined): string => `(() => {
+  const real = { confirm: window.confirm, prompt: window.prompt };
+  const state = { fired: [], restore() { window.confirm = real.confirm; window.prompt = real.prompt } };
+  const said = (kind, message, answer) => { state.fired.push([kind, String(message === undefined ? '' : message).slice(0, 200), answer]); state.restore() };
+  window.confirm = (m) => { said('confirm', m, ${accept ? "'accepted'" : "'cancelled'"}); return ${String(accept)} };
+  window.prompt = (m, d) => { said('prompt', m, ${accept ? "'answered'" : "'cancelled'"}); return ${accept ? `${text === undefined ? "(d === undefined ? '' : String(d))" : JSON.stringify(text)}` : 'null'} };
+  return state
+})()`
+
+/** Why a load failed, in his words, by the network's own code. */
+function failureOf(code: number, host: string, port: number | null, missing = false): { failure: string; kind: PageFailure } {
+  if (port !== null) return { failure: BROWSER_WORDS.unreachable(`localhost:${port}`), kind: 'server' }
+  // the proxy looked the name up itself and found nothing
+  if (missing) return { failure: BROWSER_WORDS.siteName(host), kind: 'name' }
+  // refused by the fence's hook, or by its proxy
+  if (code === -20 || code === -10) return { failure: BROWSER_WORDS.siteRefused(host), kind: 'refused' }
+  if (code <= -200 && code > -300) return { failure: BROWSER_WORDS.siteCertificate(host), kind: 'certificate' }
+  if (code === -105 || code === -137) return { failure: BROWSER_WORDS.siteName(host), kind: 'name' }
+  return { failure: BROWSER_WORDS.siteUnreachable(host), kind: 'unreachable' }
+}
+
+/** How many files a downloads folder holds, and their bytes: every one counts, whatever page saved it. */
+/** Adds a typed secret to a list in place (pages share it), newest kept, sixteen at most. */
+function keepTyped(list: string[], text: string): void {
+  const at = list.indexOf(text)
+  if (at >= 0) list.splice(at, 1)
+  list.push(text)
+  if (list.length > 16) list.splice(0, list.length - 16)
+}
+
+function folderUse(dir: string): { files: number; bytes: number } {
+  let files = 0
+  let bytes = 0
+  try {
+    for (const name of readdirSync(dir)) {
+      const info = statSync(join(dir, name), { throwIfNoEntry: false })
+      if (!info?.isFile()) continue
+      files += 1
+      bytes += info.size
+    }
+  } catch {
+    // no folder yet: nothing saved
+  }
+  return { files, bytes }
+}
+
+/** The dev server port an address is on, when it names this computer; null on the web. */
+function portOfUrl(url: string): number | null {
+  try {
+    const u = new URL(url)
+    if (!isLocalName(u.hostname) && classOfAddress(u.hostname) !== 'loopback') return null
+    return Number(u.port || (u.protocol === 'https:' ? 443 : 80))
+  } catch {
+    return null
+  }
 }
 
 /** The name the thread last read for a ref ("Apply"), for the pointer's words; '' when it had none. */
@@ -78,6 +209,7 @@ function nameOf(read: string | null, ref: number): string {
 
 /** A path as a page's address takes it: always under the server's own origin, whatever was typed. */
 const pathOf = (path: string | undefined): string => (!path ? '/' : path.startsWith('/') ? path : `/${path}`)
+const NO_TIMING = (tool: string, started: number): Timing => ({ tool, queueMs: 0, engineMs: Math.round(performance.now() - started), settleMs: 0, readMs: 0, bytes: 0 })
 
 const hostOf = (url: string): string => {
   try {
@@ -90,26 +222,41 @@ const hostOf = (url: string): string => {
 }
 
 /**
- * The desktop engine (docs/agents/browser.md): pages are `WebContentsView`s owned by main, each in a live look's
- * session fence (lookLive.ts: only its own thread's dev server, in memory, no permission, no download, no popup, its
- * debugger held), read and driven through Electron's own debugger. The pane places a page's view in a window; a page
- * no window shows still reads and acts.
+ * The desktop engine (docs/agents/browser.md): pages are `WebContentsView`s owned by main, each in its workspace's
+ * sign-in jar behind the web fence (session.ts, fence.ts: the public web and its own thread's dev servers, nothing else
+ * of this computer or his networks, no permission, its debugger held), read and driven through Electron's own
+ * debugger. The pane places a page's view in a window; a page no window shows still reads and acts.
  */
 export class DesktopBrowser extends EventEmitter {
   readonly book = new PageBook()
   private readonly live = new Map<string, Live>()
+  /** what each thread typed into password fields, by jar (`typedOf`) */
+  private readonly typedBy = new Map<string, string[]>()
   /** Each page's refs, kept across a sleep or a failure: a number is never given twice on a page, so a ref the thread
    *  still holds from before can only be stale, never another element. */
   private readonly books = new Map<string, IndexBook>()
   private sweeper: NodeJS.Timeout | null = null
+  private grants: NodeJS.Timeout | null = null
   scheme: LookScheme | null = null
+  private readonly facts: BrowserFacts
+  private readonly jars: Jars
 
   constructor(
     /** why pages cannot open here, or null */
     private readonly refusal: () => string | null,
-    private readonly timingsFile: string | null
+    private readonly timingsFile: string | null,
+    facts: Partial<BrowserFacts> = {}
   ) {
     super()
+    this.facts = { ...NO_FACTS, ...facts }
+    this.jars = new Jars({
+      server: (threadId, port) => lookEndpointOf(threadId, port),
+      own: (url) => this.facts.own(url),
+      download: (owner, item, cancel) => this.download(owner, item, cancel),
+      request: (owner, line) => this.live.get(owner.pageId)?.log.request(line),
+      // what the fence refused a page is an error of the page's, for `browser_logs`
+      refused: (owner, url, why) => (owner ? this.live.get(owner.pageId)?.log.push('network', `refused ${url}: ${why}`, true) : undefined)
+    })
   }
 
   available(): string | null {
@@ -126,7 +273,20 @@ export class DesktopBrowser extends EventEmitter {
     const driver: BrowserPageDriver = live?.control.controller ? 'owner' : 'agent'
     const wc = live?.view.webContents
     const canGoBack = !!wc && !wc.isDestroyed() && wc.navigationHistory.canGoBack()
-    return { id: p.id, threadId: p.threadId, url: p.url, title: p.title, port: p.port, state: p.state, ...(p.failure ? { failure: p.failure, failedBy: p.failedBy ?? 'server' } : {}), driver, canGoBack }
+    return {
+      id: p.id,
+      threadId: p.threadId,
+      url: p.url,
+      title: p.title,
+      port: p.port,
+      state: p.state,
+      ...(p.failure ? { failure: p.failure } : {}),
+      ...(p.failureKind ? { failureKind: p.failureKind } : {}),
+      ...(p.needs ? { needs: p.needs } : {}),
+      ...(p.downloads.length ? { downloads: p.downloads.slice(-5).map((d) => ({ name: d.name, path: d.path, state: d.state })) } : {}),
+      driver,
+      canGoBack
+    }
   }
 
   private changed(threadId: string): void {
@@ -140,13 +300,40 @@ export class DesktopBrowser extends EventEmitter {
 
   // ── pages ────────────────────────────────────────────────────────────
 
-  /** A new page on the thread's own dev server; refused unless that server is the thread's and listening now. */
-  async open(threadId: string, port: number, path = '/'): Promise<PageEntry | string> {
+  /** What a fence asks of one thread: its own dev servers, and Docket's own pages. */
+  private fenceOf(threadId: string): { server(port: number): ReturnType<typeof lookEndpointOf>; own(url: string): boolean } {
+    return { server: (port) => lookEndpointOf(threadId, port), own: (url) => this.facts.own(url) }
+  }
+
+  /**
+   * Where a target loads, or why it does not: one of the thread's own dev servers, at the literal address its listener
+   * answers on (a name could resolve to another listener on the same number), or a web address the fence allows.
+   */
+  private async source(threadId: string, target: BrowserTarget): Promise<{ url: string; src: string; port: number | null } | string> {
+    if (target.kind === 'web') {
+      const why = navigationRefusal(target.url, this.fenceOf(threadId))
+      return why ? BROWSER_WORDS.refusedAddress(why) : { url: target.url, src: target.url, port: null }
+    }
+    await refreshLookEndpoints()
+    const host = lookEndpointOf(threadId, target.port)
+    if (!host) return BROWSER_WORDS.noSuchServer(target.port)
+    const path = pathOf(target.path)
+    return { url: `http://localhost:${target.port}${path}`, src: `http://${host}:${target.port}${path}`, port: target.port }
+  }
+
+  /**
+   * A new page for a thread: on its own dev server, or on the web. `fresh` gives it a session of the thread's own, in
+   * memory; `partition` is a popup's (its opener's session).
+   */
+  async open(threadId: string, target: BrowserTarget, o: { fresh?: boolean; partition?: string } = {}): Promise<PageEntry | string> {
     const why = this.refusal()
     if (why) return why
     const { perThread } = this.book.max
     if (this.book.of(threadId).length >= perThread) return BROWSER_WORDS.tooManyOfYours(perThread)
-    const entry = this.book.add(threadId, `http://localhost:${port}${pathOf(path)}`, port)
+    const at = await this.source(threadId, target)
+    if (typeof at === 'string') return at
+    const partition = o.partition ?? jarPartition(this.facts.workspaceKey(threadId), o.fresh ? threadId : undefined, threadId)
+    const entry = this.book.add(threadId, at.url, at.port, partition)
     const live = await this.attach(entry)
     if (typeof live === 'string') {
       this.book.retract(entry.id)
@@ -157,10 +344,12 @@ export class DesktopBrowser extends EventEmitter {
     return entry
   }
 
-  /** The live view for a book entry, at its address: made in the look fence, its debugger held, loading. */
+  /** The live view for a book entry, at its address: made in its jar behind the fence, its debugger held, loading. */
   private async attach(entry: PageEntry): Promise<Live | string> {
-    const grant = await lookViewGrant(entry.url, entry.threadId)
-    if (typeof grant === 'string') return BROWSER_WORDS.noSuchServer(entry.port)
+    const target = parseTarget(entry.url, [])
+    if (!target) return BROWSER_WORDS.notAddress
+    const at = await this.source(entry.threadId, target)
+    if (typeof at === 'string') return at
     // The ceiling holds as a page opens, not at the next sweep: the least recently used page no window shows sleeps
     // first, and with every awake page on screen the open is refused.
     while (this.live.size >= this.book.max.pages) {
@@ -168,47 +357,173 @@ export class DesktopBrowser extends EventEmitter {
       if (!spare) return BROWSER_WORDS.tooMany(this.book.max.pages)
       this.drop(spare.id, 'asleep')
     }
-    const view = new WebContentsView({
-      webPreferences: {
-        session: session.fromPartition(grant.partition, { cache: false }),
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        // Only so the look session's own preload runs in every frame of the page (it refuses dropped files there, as
-        // `hardenLookAttach` has it); sandboxed and isolated, with no Node, it brings nothing a page can reach.
-        nodeIntegrationInSubFrames: true,
-        nodeIntegrationInWorker: false,
-        webSecurity: true,
-        allowRunningInsecureContent: false,
-        webviewTag: false,
-        disableBlinkFeatures: LOOK_OFF_FEATURES,
-        backgroundThrottling: true,
-        devTools: false,
-        spellcheck: false
-      }
-    })
-    const wc = view.webContents
-    if (!adoptLookView(wc, grant.grant, grant.partition, this.scheme)) {
-      wc.close()
+    let jar: Awaited<ReturnType<Jars['jar']>>
+    try {
+      jar = await this.jars.jar(entry.partition)
+    } catch {
       return BROWSER_WORDS.cannotHold
     }
-    view.setBounds(HIDDEN_BOUNDS)
+    const view = new WebContentsView({ webPreferences: pagePreferences(jar.ses) })
+    const wc = view.webContents
     let book = this.books.get(entry.id)
     if (!book) this.books.set(entry.id, (book = new IndexBook()))
     book.forget(`${entry.id}:`)
-    const live: Live = { view, link: debuggerLink(wc), oopifs: new Map(), book, control: new SessionControl(entry.threadId, () => this.changed(entry.threadId)), last: null, notes: [], secrets: [], window: null, acting: false, actedAt: 0, origin: new URL(grant.src).origin }
+    const live: Live = {
+      view,
+      link: debuggerLink(wc),
+      oopifs: new Map(),
+      book,
+      control: new SessionControl(entry.threadId, () => this.changed(entry.threadId)),
+      last: null,
+      notes: [],
+      pageNotes: [],
+      popups: 0,
+      saves: 0,
+      id: entry.id,
+      secrets: [],
+      typed: this.typedOf(entry.threadId, entry.partition),
+      passwordKeys: new Set(),
+      window: null,
+      acting: false,
+      // never acted: no event can trail an act, however soon after the app started
+      actedAt: Number.NEGATIVE_INFINITY,
+      pressedAt: Number.NEGATIVE_INFINITY,
+      emulated: false,
+      log: new PageLog(),
+      chooser: null,
+      armed: null,
+      opened: [],
+      saving: []
+    }
+    const owner: PageOwner = { threadId: entry.threadId, pageId: entry.id, ownerDrives: () => !!live.control.controller }
+    const fenced = this.jars.adopt(entry.partition, wc, owner, {
+      popup: (url) => live.opened.push(this.popup(entry, live, url)),
+      refused: (url, reason) => this.note(live, BROWSER_WORDS.popupFailed(cut(url, 200), reason)),
+      chooser: (backend, sid) => {
+        const waiting = live.chooser
+        live.chooser = null
+        if (waiting) waiting({ backend, sid })
+        else this.note(live, BROWSER_WORDS.chooserUnasked)
+      }
+    })
+    if (!fenced) {
+      wc.close()
+      return BROWSER_WORDS.cannotHold
+    }
+    if (this.scheme) setLookScheme(wc, this.scheme)
+    view.setBounds(HIDDEN_BOUNDS)
     this.live.set(entry.id, live)
     this.watch(entry, live, wc)
     entry.state = 'loading'
+    entry.port = at.port
     delete entry.failure
-    delete entry.failedBy
+    delete entry.failureKind
     // The load first: a new view has no renderer until it navigates, and the debugger's calls wait for one.
-    void wc.loadURL(grant.src).catch(() => undefined)
+    void wc.loadURL(at.src).catch(() => undefined)
     await this.enable(live)
+    // Out of sight in one of his windows once its renderer is up, never in none (`hosted`).
+    this.hosted(live, entry.id)
     await this.hiddenSize(live, true)
     this.sweeper ??= setInterval(() => this.sweep(), SWEEP_MS)
     this.sweeper.unref?.()
+    // While a page on a dev server lives, the listeners that vouch for it are read again, and a connection whose
+    // server is no longer its thread's is closed.
+    this.grants ??= setInterval(() => {
+      if (![...this.live.keys()].some((id) => this.book.get(id)?.port != null)) return
+      void refreshLookEndpoints().then(() => this.jars.refresh())
+    }, GRANT_MS)
+    this.grants.unref?.()
     return live
+  }
+
+  /** A note the page's next answer starts with; a page cannot pile up more than a few. */
+  private note(live: Live, note: string): void {
+    if (live.pageNotes.length < NOTES_MAX && !live.pageNotes.includes(note)) live.pageNotes.push(note)
+  }
+
+  /**
+   * A page asked for a new window. It becomes a page of the same thread in the same session, but only when someone
+   * pressed for it: an agent's act in flight or just done, or his own hand on the page. A page that opens windows by
+   * itself opens none. Answers the new page's id, or null.
+   */
+  private async popup(opener: PageEntry, live: Live, url: string): Promise<string | null> {
+    // one window a press: a page that opens windows in a loop while an act runs gets one page, not sixteen
+    const byAct = !live.control.controller && (live.acting || performance.now() - live.actedAt < ACT_TRAIL_MS) && live.popups > 0
+    const his = this.hisPress(live)
+    const pressed = his !== null || byAct
+    if (byAct) live.popups -= 1
+    const shown = cut(url, 200)
+    if (!pressed) return this.note(live, BROWSER_WORDS.popupRefused(shown)), null
+    const target = parseTarget(url, [])
+    if (!target) return this.note(live, BROWSER_WORDS.popupFailed(shown, BROWSER_WORDS.notAddress)), null
+    const page = await this.open(opener.threadId, target, { partition: opener.partition })
+    if (typeof page === 'string') return this.note(live, BROWSER_WORDS.popupFailed(shown, page)), null
+    // a window his own press opened is his too, until he hands it back
+    if (his) await this.take(page.id, his).catch(() => undefined)
+    this.emit('opened', opener.threadId, page.id)
+    return page.id
+  }
+
+  /**
+   * A page's download, decided in the very call that offers it (so no save box ever opens): saved under the thread's
+   * downloads folder with a safe name and a size cap, or cancelled. Never opened.
+   */
+  /** He holds the page and pressed in it just now: his window id, the press spent; else null. */
+  private hisPress(live: Live): string | null {
+    const his = live.control.controller
+    if (!his || performance.now() - live.pressedAt > HIS_PRESS_MS) return null
+    live.pressedAt = Number.NEGATIVE_INFINITY
+    return his
+  }
+
+  private download(owner: PageOwner, item: DownloadItem, cancel: () => void): void {
+    const entry = this.book.get(owner.pageId)
+    const live = this.live.get(owner.pageId)
+    const dir = entry ? this.facts.downloads(entry.threadId) : ''
+    const name = safeName(item.getFilename())
+    const his = !!live?.control.controller
+    const refuse = (why: string): void => {
+      cancel()
+      if (live) this.note(live, BROWSER_WORDS.downloadRefused(name, why))
+      if (live && his) this.emit('notice', live.id, { kind: 'download', name, state: 'refused', why } satisfies BrowserNotice)
+    }
+    if (!entry || !live || !dir) return refuse('this thread has no folder for it')
+    // a file comes only when someone pressed for it, one a press: an act in flight or just done, or his own press just now
+    const pressed = his ? this.hisPress(live) !== null : (live.acting || performance.now() - live.actedAt <= AFTER_ACT_MS) && live.saves > 0
+    if (!pressed) return refuse('the page began it by itself')
+    if (!his) live.saves -= 1
+    if (item.getTotalBytes() > FILE_LIMITS.downloadBytes) return refuse(`larger than ${sizeWords(FILE_LIMITS.downloadBytes)}`)
+    // the folder itself is counted, whatever pages have closed since
+    const kept = folderUse(dir)
+    if (kept.files >= FILE_LIMITS.downloadsPerThread) return refuse('this thread has saved too many files')
+    if (kept.bytes >= FILE_LIMITS.downloadBytesPerThread) return refuse(`this thread has saved ${sizeWords(kept.bytes)}`)
+    try {
+      mkdirSync(dir, { recursive: true })
+    } catch {
+      return refuse('its folder could not be made')
+    }
+    const taken = new Set(this.book.all().flatMap((p) => p.downloads.map((d) => d.path)))
+    const saved = freeName(name, (n) => taken.has(join(dir, n)) || existsSync(join(dir, n)))
+    const d: PageDownload = { name: saved, path: join(dir, saved), bytes: 0, state: 'saving' }
+    item.setSavePath(d.path)
+    entry.downloads.push(d)
+    item.on('updated', () => {
+      d.bytes = item.getReceivedBytes()
+      if (d.bytes > FILE_LIMITS.downloadBytes || kept.bytes + d.bytes > FILE_LIMITS.downloadBytesPerThread) item.cancel()
+    })
+    live.saving.push(
+      new Promise<void>((done) =>
+        item.once('done', (_event, state) => {
+          d.bytes = item.getReceivedBytes()
+          d.state = state === 'completed' ? 'saved' : 'failed'
+          this.note(live, d.state === 'saved' ? BROWSER_WORDS.downloadSaved(d.name, sizeWords(d.bytes), d.path) : BROWSER_WORDS.downloadFailed(d.name))
+          if (his) this.emit('notice', live.id, { kind: 'download', name: d.name, state: d.state === 'saved' ? 'saved' : 'refused', ...(d.state === 'saved' ? { path: d.path } : { why: 'it did not finish' }) } satisfies BrowserNotice)
+          this.changed(entry.threadId)
+          done()
+        })
+      )
+    )
+    this.changed(entry.threadId)
   }
 
   private async enable(live: Live): Promise<void> {
@@ -218,12 +533,37 @@ export class DesktopBrowser extends EventEmitter {
       const sid = params['sessionId'] as string
       if (info.type !== 'iframe') return
       live.oopifs.set(info.targetId, sid)
+      // A frame of another site is its own target: its file choosers are taken at its own gate too, or one would put
+      // the system's open panel on his screen.
+      void link.send('Page.enable', {}, sid).then(() => link.send('Page.setInterceptFileChooserDialog', { enabled: true }, sid)).catch(() => undefined)
       void Promise.all(['DOM.enable', 'Accessibility.enable', 'Runtime.enable'].map((m) => link.send(m, {}, sid)))
         .then(() => link.send('Runtime.runIfWaitingForDebugger', {}, sid))
         .catch(() => undefined)
     })
     link.on('Target.detachedFromTarget', (params) => {
       for (const [frame, sid] of live.oopifs) if (sid === params['sessionId']) live.oopifs.delete(frame)
+    })
+    // The page's console and its uncaught errors, for `browser_logs`: a ring of the newest, each cut (logs.ts).
+    link.on('Runtime.consoleAPICalled', (params) => {
+      const text = consoleText(params['args'] as Parameters<typeof consoleText>[0])
+      // Electron's own warning in an unpacked build, not the page's
+      if (text.startsWith('%cElectron Security Warning')) return
+      live.log.push(params['type'] === 'error' || params['type'] === 'assert' ? 'errors' : 'console', text)
+    })
+    link.on('Runtime.exceptionThrown', (params) => {
+      const d = (params['exceptionDetails'] ?? {}) as { text?: string; url?: string; lineNumber?: number; exception?: { description?: string } }
+      live.log.push('errors', `${(d.exception?.description ?? d.text ?? 'error').split('\n')[0]}${d.url ? ` (${d.url}:${(d.lineNumber ?? 0) + 1})` : ''}`)
+    })
+    // A dialog draws no box and holds nothing (`disableDialogs`): it is answered No at once, and said in the next answer.
+    link.on('Page.javascriptDialogOpening', (params) => {
+      const kind = String(params['type'] ?? 'alert')
+      if (kind === 'beforeunload') return
+      const message = cut(String(params['message'] ?? ''), 200)
+      const answer = kind === 'alert' ? 'closed' : 'cancelled'
+      this.note(live, BROWSER_WORDS.dialog(kind, message, answer))
+      // while he holds the page he is told too, in the window, as a browser would show him
+      // (by the button he would have pressed)
+      if (live.control.controller) this.emit('notice', live.id, { kind: 'dialog', message, answer: kind === 'alert' ? 'OK' : 'Cancel' } satisfies BrowserNotice)
     })
     await Promise.all(['DOM.enable', 'Accessibility.enable', 'Runtime.enable'].map((m) => link.send(m, {}))).catch(() => undefined)
     await link.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }).catch(() => undefined)
@@ -239,6 +579,8 @@ export class DesktopBrowser extends EventEmitter {
     let opened = false
     wc.on('did-navigate', (_e, url) => {
       entry.url = url
+      entry.port = portOfUrl(url)
+      live.armed = null
       if (opened) renew(BROWSER_WORDS.navigated)
       opened = true
       this.changed(entry.threadId)
@@ -255,7 +597,7 @@ export class DesktopBrowser extends EventEmitter {
     wc.on('did-start-loading', () => {
       if (entry.state !== 'asleep') entry.state = 'loading'
       delete entry.failure
-      delete entry.failedBy
+      delete entry.failureKind
       this.changed(entry.threadId)
     })
     wc.on('did-stop-loading', () => {
@@ -266,18 +608,23 @@ export class DesktopBrowser extends EventEmitter {
       // -3 is a load the page itself stopped (a navigation replaced it)
       if (!isMain || code === -3) return
       entry.state = 'failed'
-      entry.failure = BROWSER_WORDS.unreachable(hostOf(url).split('/')[0]!)
-      entry.failedBy = 'server'
+      const failed = failureOf(code, hostOf(url).split('/')[0]!, portOfUrl(url), this.jars.unresolved(new URL(url).hostname))
+      entry.failure = failed.failure
+      entry.failureKind = failed.kind
       this.changed(entry.threadId)
     })
     wc.on('render-process-gone', () => {
       entry.state = 'failed'
       entry.failure = BROWSER_WORDS.crashed
-      entry.failedBy = 'page'
+      entry.failureKind = 'crashed'
       this.changed(entry.threadId)
     })
     wc.on('focus', () => this.emit('focus', entry.id, true))
     wc.on('blur', () => this.emit('focus', entry.id, false))
+    // his own press while he holds the page: the one thing that lets the page open a window or save a file for him
+    wc.on('input-event', (_event, input) => {
+      if (!live.acting && live.control.controller && (input.type === 'mouseDown' || input.type === 'keyDown' || input.type === 'rawKeyDown')) live.pressedAt = performance.now()
+    })
     wc.on('before-input-event', (event, input) => {
       // An agent's key is the page's alone. Electron runs this for the debugger's keys too, so while an act runs nothing
       // is stopped, nothing is played to his window and the keyboard goes nowhere; a press of his own chords is refused
@@ -309,12 +656,11 @@ export class DesktopBrowser extends EventEmitter {
       if (had?.view !== live.view) return
       this.live.delete(entry.id)
       void live.control.close()
+      live.chooser?.(null)
       if (this.book.get(entry.id)?.state !== 'asleep') {
         entry.state = 'failed'
-        if (!entry.failure) {
-          entry.failure = BROWSER_WORDS.unreachable(`localhost:${entry.port}`)
-          entry.failedBy = 'server'
-        }
+        entry.failure ??= BROWSER_WORDS.crashed
+        entry.failureKind ??= 'crashed'
       }
       this.changed(entry.threadId)
     })
@@ -339,6 +685,32 @@ export class DesktopBrowser extends EventEmitter {
     const { sleep, close } = this.book.sweep()
     for (const id of sleep) this.drop(id, 'asleep')
     for (const id of close) this.close(id)
+    // Memory, measured: over the ceiling, the least recently used page no window shows sleeps, until it holds.
+    for (let over = this.memoryMb() - this.book.max.memoryMb; over > 0; over = this.memoryMb() - this.book.max.memoryMb) {
+      const spare = this.book.spare('', (id) => this.live.has(id))
+      if (!spare) break
+      this.drop(spare.id, 'asleep')
+    }
+  }
+
+  /** Each awake page's renderer process and what it costs now, by page id. */
+  costs(): Map<string, { pid: number; cpu: number; memoryMb: number }> {
+    const by = new Map(this.facts.metrics().map((m) => [m.pid, m]))
+    const out = new Map<string, { pid: number; cpu: number; memoryMb: number }>()
+    for (const [id, live] of this.live) {
+      const wc = live.view.webContents
+      const pid = wc.isDestroyed() ? 0 : wc.getOSProcessId()
+      const m = by.get(pid)
+      if (m) out.set(id, { pid, cpu: m.cpu, memoryMb: Math.round(m.memoryKb / 1024) })
+    }
+    return out
+  }
+
+  private memoryMb(): number {
+    // two pages of one site may share a process: each process once
+    const seen = new Map<number, number>()
+    for (const c of this.costs().values()) seen.set(c.pid, c.memoryMb)
+    return [...seen.values()].reduce((n, mb) => n + mb, 0)
   }
 
   /** The page's view goes; its address stays in the book, and the next read or show opens it again. */
@@ -371,6 +743,18 @@ export class DesktopBrowser extends EventEmitter {
   /** Every page of a thread closed: it was archived. */
   closeThread(threadId: string): void {
     for (const p of this.book.of(threadId)) this.close(p.id)
+    for (const key of this.typedBy.keys()) if (key.startsWith(`${threadId}\0`)) this.typedBy.delete(key)
+  }
+
+  /**
+   * What a thread typed into password fields in one jar: one list for every page it opens there, so a page it opens
+   * later, where the jar fills the same password, masks it too. Kept while the app runs, never stored.
+   */
+  private typedOf(threadId: string, partition: string): string[] {
+    const key = `${threadId}\0${partition}`
+    let typed = this.typedBy.get(key)
+    if (!typed) this.typedBy.set(key, (typed = []))
+    return typed
   }
 
   // ── his side: where a page is drawn ──────────────────────────────────
@@ -381,11 +765,10 @@ export class DesktopBrowser extends EventEmitter {
     const live = await this.wake(entry)
     if (typeof live === 'string') return
     if (live.window && live.window !== win) this.detach(live)
-    if (live.window !== win) {
-      win.contentView.addChildView(live.view)
-      live.window = win
-      await this.hiddenSize(live, false)
-    }
+    // added, or raised above the window's own page, beneath which a page draws until it is first shown (`hosted`)
+    if (live.window !== win || !entry.shown) win.contentView.addChildView(live.view)
+    live.window = win
+    if (live.emulated) await this.hiddenSize(live, false)
     live.view.setBounds(bounds)
     live.view.setVisible(true)
     this.book.setShown(id, true)
@@ -415,6 +798,7 @@ export class DesktopBrowser extends EventEmitter {
    * window's size by the debugger's emulation, and told no longer once a window shows it at its real size.
    */
   private async hiddenSize(live: Live, hidden: boolean): Promise<void> {
+    live.emulated = hidden
     const { width, height } = HIDDEN_BOUNDS
     await (hidden ? live.link.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 0, mobile: false }) : live.link.send('Emulation.clearDeviceMetricsOverride')).catch(() => undefined)
   }
@@ -452,10 +836,30 @@ export class DesktopBrowser extends EventEmitter {
   }
 
   async take(id: string, viewer: string): Promise<void> {
+    const entry = this.book.get(id)
     const live = this.live.get(id)
     if (!live) return
     await live.control.take(viewer)
+    if (entry) delete entry.needs
+    // his page now: it may be heard
+    live.view.webContents.setAudioMuted(false)
     live.view.webContents.focus()
+  }
+
+  /**
+   * His own address from the bar: the page he is on goes there, or a new page opens. Read as the thread's own would be
+   * (its own servers, or the web past the fence); his plain words become a search.
+   */
+  async go(threadId: string, pageId: string | null, text: string): Promise<PageEntry | string> {
+    const target = parseTarget(text, await this.servers(threadId), { search: true })
+    if (!target) return BROWSER_WORDS.notAddress
+    const entry = pageId ? this.book.pick(threadId, pageId) : undefined
+    const live = entry ? this.live.get(entry.id) : undefined
+    if (!entry || !live) return this.open(threadId, target)
+    const at = await this.source(threadId, target)
+    if (typeof at === 'string') return at
+    void live.view.webContents.loadURL(at.src).catch(() => undefined)
+    return entry
   }
 
   async handBack(id: string, viewer: string): Promise<void> {
@@ -463,6 +867,8 @@ export class DesktopBrowser extends EventEmitter {
     const live = this.live.get(id)
     if (!entry || !live) return
     await live.control.release(viewer)
+    delete entry.needs
+    live.view.webContents.setAudioMuted(true)
     live.book.forget(`${id}:`)
     live.last = null
     live.notes.push(BROWSER_WORDS.handedBackNote)
@@ -491,7 +897,8 @@ export class DesktopBrowser extends EventEmitter {
         this.book.touch(entry.id)
         return run(entry, woken, t)
       })
-      return done(maskValues(text, woken.secrets))
+      const masked = maskValues(text, [...woken.typed, ...woken.secrets])
+      return done(Buffer.byteLength(masked) > ANSWER_MAX_BYTES ? `${Buffer.from(masked).subarray(0, ANSWER_MAX_BYTES).toString().replace(/\uFFFD$/, '')}\n… cut at 32 KB` : masked)
     } catch (err) {
       if (err instanceof BrowserControlInterrupted) return done(err.reason === 'ownerDrives' ? BROWSER_WORDS.ownerDrives : `${BROWSER_WORDS.refused}: ${err.message}`)
       if (err instanceof ReaderRefusal) return done(`${BROWSER_WORDS.refused}: ${err.error.message}`)
@@ -507,18 +914,26 @@ export class DesktopBrowser extends EventEmitter {
     return this.book.of(entry.threadId).filter((p) => p.id !== entry.id).map((p) => `${p.id} ${p.title || hostOf(p.url)}`)
   }
 
-  private async read(entry: PageEntry, live: Live, t: Timing, o: { root?: number; full?: boolean }): Promise<PageRead> {
+  private async read(entry: PageEntry, live: Live, t: Timing, o: { root?: number; full?: boolean; budget?: number }): Promise<PageRead> {
     const r0 = performance.now()
     const read = await readPage(live.link, '', live.oopifs, live.book, { page: entry.id, label: this.header(entry, live), others: this.others(entry), ...o })
     t.readMs += Math.round(performance.now() - r0)
-    // kept across a navigation, so a value the next page echoes stays hidden; capped, so a page cannot make it large
-    live.secrets = capSecrets([...live.secrets, ...read.secrets])
+    // kept across a navigation, so a value the next page echoes stays hidden; capped by size, and a value once kept is
+    // never let go for a newer one, so a page cannot push a real value out with decoy fields (mask.ts)
+    live.secrets = capSecrets([...live.typed, ...live.secrets, ...read.secrets])
+    live.passwordKeys = (read as Partial<PageRead>).frames?.passwords ?? live.passwordKeys
     entry.title = read.title || entry.title
     return read
   }
 
   private tail(read: PageRead): string {
     return read.below ? `\n${MORE_BELOW(read.below)}` : ''
+  }
+
+  /** What the page caused since the last answer, in its words: always after the untrusted mark. */
+  private pageNotes(live: Live): string {
+    const n = live.pageNotes.splice(0)
+    return n.length ? `${n.join('\n')}\n` : ''
   }
 
   private notes(live: Live): string {
@@ -533,31 +948,40 @@ export class DesktopBrowser extends EventEmitter {
     if (entry.state === 'failed') throw new ReaderRefusal({ kind: 'window_not_found', message: entry.failure ?? BROWSER_WORDS.crashed })
   }
 
-  /** `browser_open`: a new page on the thread's server, its first read in the same answer. */
-  async openTool(threadId: string, args: { port?: number; path?: string; page?: string }): Promise<BrowserAnswer> {
-    const started = performance.now()
-    let port = args.port
-    if (port === undefined) {
-      const servers = await this.servers(threadId)
-      if (servers.length !== 1) return { text: servers.length ? BROWSER_WORDS.whichServer(servers) : BROWSER_WORDS.noServer, timing: { tool: 'browser_open', queueMs: 0, engineMs: Math.round(performance.now() - started), settleMs: 0, readMs: 0, bytes: 0 } }
-      port = servers[0]!
+  /** What a `browser_open` means: a web address, one of the thread's servers, or its only server. */
+  private async targetOf(threadId: string, args: { url?: string; port?: number; path?: string }): Promise<BrowserTarget | string> {
+    if (args.url !== undefined) {
+      const target = parseTarget(args.url, args.url.trim().startsWith('/') ? await this.servers(threadId) : [])
+      if (!target) return BROWSER_WORDS.notAddress
+      return target.kind === 'server' && args.path ? { ...target, path: pathOf(args.path) } : target
     }
+    if (args.port !== undefined) return { kind: 'server', port: args.port, path: pathOf(args.path) }
+    const servers = await this.servers(threadId)
+    if (servers.length !== 1) return servers.length ? BROWSER_WORDS.whichServer(servers) : BROWSER_WORDS.noServer
+    return { kind: 'server', port: servers[0]!, path: pathOf(args.path) }
+  }
+
+  /** `browser_open`: a page on the web or on the thread's own server, its first read in the same answer. */
+  async openTool(threadId: string, args: { url?: string; port?: number; path?: string; page?: string; fresh?: boolean }): Promise<BrowserAnswer> {
+    const started = performance.now()
+    const said = (text: string): BrowserAnswer => ({ text: /^refused|^He is driving/.test(text) ? text : `${BROWSER_WORDS.refused}: ${text}`, timing: NO_TIMING('browser_open', started) })
+    const target = await this.targetOf(threadId, args)
+    if (typeof target === 'string') return said(target)
     const reuse = args.page && args.page !== 'new' ? this.book.pick(threadId, args.page) : undefined
     let entry: PageEntry | string
     if (reuse && this.live.get(reuse.id)?.control.controller) entry = BROWSER_WORDS.ownerDrives
     else if (reuse) {
-      if (reuse.port !== port) {
-        this.close(reuse.id)
-        entry = await this.open(threadId, port, args.path)
-      } else {
+      // the same page goes to the new address: checked as a new page's is, loaded at its fenced address
+      const at = await this.source(threadId, target)
+      if (typeof at === 'string') entry = at
+      else {
         entry = reuse
-        // at the page's own fenced origin: the fence answers the listener's literal address and no name
         const live = this.live.get(reuse.id)
-        if (live) void live.view.webContents.loadURL(`${live.origin}${pathOf(args.path)}`).catch(() => undefined)
-        else reuse.url = `http://localhost:${port}${pathOf(args.path)}`
+        if (live) void live.view.webContents.loadURL(at.src).catch(() => undefined)
+        else reuse.url = at.url
       }
-    } else entry = await this.open(threadId, port, args.path)
-    if (typeof entry === 'string') return { text: entry === BROWSER_WORDS.ownerDrives ? entry : `${BROWSER_WORDS.refused}: ${entry}`, timing: { tool: 'browser_open', queueMs: 0, engineMs: Math.round(performance.now() - started), settleMs: 0, readMs: 0, bytes: 0 } }
+    } else entry = await this.open(threadId, target, { fresh: !!args.fresh })
+    if (typeof entry === 'string') return said(entry)
     this.emit('opened', threadId, entry.id)
     const opened = entry
     const answer = await this.withPage(threadId, opened.id, 'browser_open', async (e, live, t) => {
@@ -565,7 +989,7 @@ export class DesktopBrowser extends EventEmitter {
       live.notes = live.notes.filter((n) => n !== BROWSER_WORDS.navigated)
       const read = await this.read(e, live, t, {})
       live.last = read.text
-      return `${this.notes(live)}${BROWSER_WORDS.untrusted}\n${read.text}${this.tail(read)}`
+      return `${this.notes(live)}${BROWSER_WORDS.untrusted}\n${this.pageNotes(live)}${read.text}${this.tail(read)}`
     })
     answer.timing.engineMs += Math.round(performance.now() - started) - answer.timing.engineMs - answer.timing.queueMs - answer.timing.settleMs - answer.timing.readMs
     return answer
@@ -577,7 +1001,139 @@ export class DesktopBrowser extends EventEmitter {
       if (entry.state === 'failed') return `${BROWSER_WORDS.refused}: ${entry.failure}`
       const read = await this.read(entry, live, t, { ...(args.ref !== undefined ? { root: args.ref } : {}), ...(args.full ? { full: true } : {}) })
       if (args.ref === undefined) live.last = read.text
-      return `${this.notes(live)}${BROWSER_WORDS.untrusted}\n${read.text}${this.tail(read)}`
+      return `${this.notes(live)}${BROWSER_WORDS.untrusted}\n${this.pageNotes(live)}${read.text}${this.tail(read)}`
+    })
+  }
+
+  /** `browser_find`: the lines of the whole page that hold the words, with their refs. */
+  findTool(threadId: string, args: { page?: string; query: string }): Promise<BrowserAnswer> {
+    return this.withPage(threadId, args.page, 'browser_find', async (entry, live, t) => {
+      if (entry.state === 'failed') return `${BROWSER_WORDS.refused}: ${entry.failure}`
+      // the whole page, past a read's usual cut: only the lines that hold the words are given
+      const read = await this.read(entry, live, t, { full: true, budget: FIND_READ_BYTES })
+      const query = args.query.trim().toLowerCase()
+      // masked before it is matched and cut: a hidden value is no answer to a query, and no cut leaves part of one
+      const masked = maskValues(read.text, [...live.typed, ...live.secrets])
+      // the header is the first line; every other is an element
+      const hits = masked.split('\n').slice(1).filter((line) => line.toLowerCase().includes(query))
+      if (!hits.length) return `${this.notes(live)}${BROWSER_WORDS.untrusted}\n${this.pageNotes(live)}${BROWSER_WORDS.noMatch(cut(args.query.trim(), 80))}`
+      const more = hits.length > FIND_MAX ? `\n… ${hits.length - FIND_MAX} more: narrow the words` : ''
+      return `${this.notes(live)}${hits.length} ${hits.length === 1 ? 'line' : 'lines'}\n${BROWSER_WORDS.untrusted}\n${this.pageNotes(live)}${hits.slice(0, FIND_MAX).map((line) => cut(line.trim(), FIND_LINE_CHARS)).join('\n')}${more}`
+    })
+  }
+
+  /**
+   * Out of sight in one of his windows, never in none. On macOS a page in no window, or one hidden before it first drew,
+   * drops a click that comes without a drawn frame and gives no picture, while one hidden after it drew takes both. So a
+   * page first draws visibly beneath the window's own page, where nothing of it shows (a page drawn off the window's
+   * edge counts as never drawn), and once it has loaded and drawn it is hidden in place, unless the pane shows it by
+   * then. Showing it raises it above the window's page.
+   */
+  private hosted(live: Live, id: string): boolean {
+    if (live.window && !live.window.isDestroyed()) return true
+    const win = this.facts.hostWindow()
+    if (!win || win.isDestroyed()) return false
+    live.view.setBounds(HIDDEN_BOUNDS)
+    win.contentView.addChildView(live.view, 0)
+    live.window = win
+    const park = (): void => {
+      if (live.window !== win || this.book.get(id)?.shown || live.view.webContents.isDestroyed()) return
+      live.view.setVisible(false)
+      live.view.setBounds(HIDDEN_BOUNDS)
+    }
+    const later = (): void => void setTimeout(park, PARK_MS).unref?.()
+    if (live.view.webContents.isLoading()) {
+      live.view.webContents.once('did-stop-loading', later)
+      setTimeout(park, PARK_MAX_MS).unref?.()
+    } else later()
+    return true
+  }
+
+  /** `browser_look`: a picture of the page or of one element, only when asked for. */
+  async lookTool(threadId: string, args: { page?: string; ref?: number; save?: boolean }): Promise<BrowserAnswer> {
+    let image: BrowserAnswer['image']
+    const answer = await this.withPage(threadId, args.page, 'browser_look', async (entry, live) => {
+      if (entry.state === 'failed') return `${BROWSER_WORDS.refused}: ${entry.failure}`
+      if (!this.hosted(live, entry.id)) return BROWSER_WORDS.noPicture
+      const { cssVisualViewport: v } = await live.link.send<{ cssVisualViewport: { clientWidth: number; clientHeight: number; pageX: number; pageY: number } }>('Page.getLayoutMetrics')
+      let clip = { x: v.pageX, y: v.pageY, width: v.clientWidth, height: v.clientHeight }
+      if (args.ref !== undefined) {
+        const node = live.book.nodes.get(args.ref)
+        if (!node || node.backend === null || !node.key.startsWith(`${entry.id}:`) || node.frame !== '') return `${BROWSER_WORDS.refused}: stale: [${args.ref}] is not an element of this page's own frame; read again`
+        await live.link.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: node.backend })
+        const [{ model }, at] = await Promise.all([
+          live.link.send<{ model: { border: number[] } }>('DOM.getBoxModel', { backendNodeId: node.backend }),
+          live.link.send<{ cssVisualViewport: { pageX: number; pageY: number } }>('Page.getLayoutMetrics')
+        ])
+        const xs = model.border.filter((_, i) => i % 2 === 0)
+        const ys = model.border.filter((_, i) => i % 2 === 1)
+        clip = { x: Math.min(...xs) + at.cssVisualViewport.pageX, y: Math.min(...ys) + at.cssVisualViewport.pageY, width: Math.max(1, Math.max(...xs) - Math.min(...xs)), height: Math.max(1, Math.max(...ys) - Math.min(...ys)) }
+      }
+      // The window's own capture, not the debugger's: a page hidden in its window draws no new frame for the
+      // debugger's screenshot (it waited out its five seconds on macOS), while this answers from the last one.
+      const rect = { x: Math.round(clip.x - v.pageX), y: Math.round(clip.y - v.pageY), width: Math.max(1, Math.round(clip.width)), height: Math.max(1, Math.round(clip.height)) }
+      let timer: NodeJS.Timeout | undefined
+      const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), LOOK_MAX_MS)))
+      const shot = await Promise.race([live.view.webContents.capturePage(rect, { stayHidden: !this.book.get(entry.id)?.shown }), late]).finally(() => clearTimeout(timer))
+      if (!shot || shot.isEmpty()) return `${BROWSER_WORDS.refused}: the page gave no picture; try again once it has drawn`
+      const size = shot.getSize()
+      const scaled = size.width > LOOK_MAX_WIDTH ? shot.resize({ width: LOOK_MAX_WIDTH, quality: 'good' }) : shot
+      image = { data: scaled.toJPEG(72).toString('base64'), mimeType: 'image/jpeg' }
+      const scale = scaled.getSize().width / clip.width
+      let saved = ''
+      if (args.save) {
+        const dir = this.facts.downloads(threadId)
+        if (dir) {
+          const path = join(dir, `look-${entry.id}-${Date.now()}.png`)
+          await mkdir(dir, { recursive: true })
+          await writeFile(path, shot.toPNG())
+          saved = ` · saved to ${path}`
+        }
+      }
+      return `picture of ${entry.id}${args.ref !== undefined ? ` [${args.ref}]` : ''} · ${Math.round(clip.width * scale)}×${Math.round(clip.height * scale)}${saved}`
+    })
+    return image ? { ...answer, image } : answer
+  }
+
+  /** `browser_logs`: the page's console, its errors and its requests since the last call. */
+  logsTool(threadId: string, args: { page?: string; kinds?: LogKind[]; since?: 'last' | 'open' }): Promise<BrowserAnswer> {
+    return this.withPage(threadId, args.page, 'browser_logs', async (_entry, live) => {
+      const kinds = args.kinds?.length ? args.kinds.filter((k) => LOG_KINDS.includes(k)) : (['console', 'errors'] as LogKind[])
+      const { text, left } = live.log.take(kinds, args.since ?? 'last', undefined, (line) => maskValues(line, [...live.typed, ...live.secrets]))
+      if (!text) return BROWSER_WORDS.noLogs
+      return `${left ? `… ${left} older lines left out\n` : ''}${BROWSER_WORDS.untrusted}\n${text}`
+    })
+  }
+
+  /** `browser_needs_you`: the page needs him (a sign-in, a code, a captcha); the pane asks him to take it over. */
+  needsTool(threadId: string, args: { page?: string; needs: string }): BrowserAnswer {
+    const started = performance.now()
+    const entry = this.book.pick(threadId, args.page)
+    if (!entry) return { text: args.page ? BROWSER_WORDS.noSuchPage(args.page) : BROWSER_WORDS.noPage, timing: NO_TIMING('browser_needs_you', started) }
+    entry.needs = cut(args.needs.replace(/\s+/g, ' ').trim(), 120)
+    this.changed(threadId)
+    this.emit('needs', threadId, entry.id, entry.needs)
+    return { text: BROWSER_WORDS.needsYou, timing: NO_TIMING('browser_needs_you', started) }
+  }
+
+  /** The page's confirm and prompt answered once, as a `dialog` step said; what the page asked is told when the act ends. */
+  private async arm(live: Live, accept: boolean, text?: string): Promise<void> {
+    await this.disarm(live)
+    const r = await live.link.send<{ result: { objectId?: string } }>('Runtime.evaluate', { expression: ARM(accept, text), returnByValue: false })
+    live.armed = r.result.objectId ?? null
+  }
+
+  private async disarm(live: Live): Promise<string[]> {
+    const id = live.armed
+    live.armed = null
+    if (!id) return []
+    const r = await live.link.send<{ result: { value?: unknown } }>('Runtime.callFunctionOn', { objectId: id, functionDeclaration: 'function () { this.restore(); return this.fired }', returnByValue: true }).catch(() => null)
+    const fired = Array.isArray(r?.result.value) ? (r.result.value as unknown[]) : []
+    // The array lives in the page's own realm, so the page may have written it: only the known words are taken, and the
+    // message, quoted and cut, goes after the untrusted mark with the rest of what the page caused.
+    return fired.slice(0, 4).flatMap((f) => {
+      if (!Array.isArray(f) || f.length !== 3 || !DIALOG_KINDS.has(f[0] as string) || !DIALOG_ANSWERS.has(f[2] as string)) return []
+      return [BROWSER_WORDS.dialog(f[0] as string, cut(typeof f[1] === 'string' ? f[1] : '', 200), f[2] as string)]
     })
   }
 
@@ -590,6 +1146,10 @@ export class DesktopBrowser extends EventEmitter {
       // Where his keyboard is before the act: an act never moves it (below).
       const his = live.window && !live.window.isDestroyed() && live.window.webContents.isFocused() ? live.window : null
       live.acting = true
+      live.popups = 1
+      live.saves = 0
+      live.opened.length = 0
+      live.saving.length = 0
       try {
         const page = {
           link: live.link,
@@ -599,9 +1159,31 @@ export class DesktopBrowser extends EventEmitter {
           page: entry.id,
           pressRefusal: (combo: string) => agentPressRefusal(combo, process.platform),
           history: { back: () => (history.canGoBack() ? (history.goBack(), true) : false), forward: () => (history.canGoForward() ? (history.goForward(), true) : false), reload: () => live.view.webContents.reload() },
-          pointer: (x: number, y: number, verb: string, ref?: number) => this.emit('pointer', entry.id, { x, y, label: [verb, ref === undefined ? '' : nameOf(live.last, ref)].filter(Boolean).join(' ') })
+          pointer: (x: number, y: number, verb: string, ref?: number) => this.emit('pointer', entry.id, { x, y, label: [verb, ref === undefined ? '' : nameOf(live.last, ref)].filter(Boolean).join(' ') }),
+          vetUpload: async (paths: string[]) => {
+            const vetted = await vetUpload(paths, this.facts.roots(threadId))
+            if (typeof vetted === 'string') throw new ReaderRefusal({ kind: 'action_unsupported', message: vetted })
+            return vetted.files
+          },
+          nextChooser: (ms: number) =>
+            new Promise<{ backend: number; sid: string } | null>((done) => {
+              live.chooser = done
+              setTimeout(() => {
+                if (live.chooser !== done) return
+                live.chooser = null
+                done(null)
+              }, ms)
+            }),
+          armDialog: (accept: boolean, text?: string) => this.arm(live, accept, text)
         }
         for (const [i, step] of [...args.steps, ...(args.wait ? [{ do: 'wait' as const, ...args.wait }] : [])].entries()) {
+          // What the thread types into a password field is a secret from here on, whatever the page does with it.
+          if ((step.do === 'type' || step.do === 'fill') && step.ref !== undefined && step.text) {
+            const node = live.book.nodes.get(step.ref)
+            if (node && live.passwordKeys.has(`${node.frame}:${node.backend}`)) keepTyped(live.typed, step.text.slice(0, 256))
+          }
+          // a file comes only from a press: one for each click or key press, none from typing or reading
+          if (step.do === 'click' || step.do === 'double_click' || step.do === 'press') live.saves = 1
           try {
             lines.push(await runStep(page, step))
           } catch (err) {
@@ -619,28 +1201,57 @@ export class DesktopBrowser extends EventEmitter {
         if (his && !his.isDestroyed() && !live.control.controller && !live.view.webContents.isDestroyed() && live.view.webContents.isFocused()) his.webContents.focus()
       }
       await this.settled(entry, live, t, ACT_SETTLE)
+      for (const line of await this.disarm(live)) this.note(live, line)
+      // What the act set going is waited for, a little: a page it opened, a file it saved.
+      let timer: NodeJS.Timeout | undefined
+      const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), AFTER_ACT_MS)))
+      const [openedIds] = (await Promise.race([Promise.all([Promise.all(live.opened.splice(0)), Promise.all(live.saving)]), late]).finally(() => clearTimeout(timer))) ?? [[]]
+      live.saving.length = 0
+      for (const d of entry.downloads) if (d.state === 'saving') this.note(live, BROWSER_WORDS.downloadComing(d.name))
       const navigated = live.notes.includes(BROWSER_WORDS.navigated)
       const read = await this.read(entry, live, t, {})
       const diff = diffObservation(live.last, read.text, { navigated })
       live.last = read.text
-      return `${lines.join('\n')}\n${this.notes(live)}${BROWSER_WORDS.untrusted}\n${diff.text}${diff.kind === 'full' ? this.tail(read) : ''}`
+      const head = `${lines.join('\n')}\n${this.notes(live)}`
+      const fromPage = this.pageNotes(live)
+      // A page the act opened is the thread's page from here on: its first read comes in this answer, as an open's does.
+      const newId = openedIds.filter((id): id is string => !!id).at(-1)
+      const fresh = newId ? this.book.get(newId) : undefined
+      const freshLive = newId ? this.live.get(newId) : undefined
+      if (fresh && freshLive) {
+        await this.settled(fresh, freshLive, t, OPEN_SETTLE).catch(() => undefined)
+        const first = await this.read(fresh, freshLive, t, {})
+        freshLive.last = first.text
+        this.book.touch(fresh.id)
+        return `${head}${BROWSER_WORDS.openedPage(fresh.id)}\n${BROWSER_WORDS.untrusted}\n${fromPage}${this.pageNotes(freshLive)}${maskValues(first.text, [...freshLive.typed, ...freshLive.secrets])}${this.tail(first)}`
+      }
+      return `${head}${BROWSER_WORDS.untrusted}\n${fromPage}${diff.text}${diff.kind === 'full' ? this.tail(read) : ''}`
     })
   }
 
   /** `browser_pages`: every page of the thread, or one closed. */
   pagesTool(threadId: string, args: { close?: string }): BrowserAnswer {
+    const started = performance.now()
     if (args.close) {
       const p = this.book.pick(threadId, args.close)
       // a page he holds is his: the thread cannot close it under him
-      if (p && this.live.get(p.id)?.control.controller) return { text: BROWSER_WORDS.ownerDrives, timing: { tool: 'browser_pages', queueMs: 0, engineMs: 0, settleMs: 0, readMs: 0, bytes: 0 } }
+      if (p && this.live.get(p.id)?.control.controller) return { text: BROWSER_WORDS.ownerDrives, timing: NO_TIMING('browser_pages', started) }
       if (p) this.close(p.id)
     }
     const pages = this.book.of(threadId)
+    const costs = this.costs()
     // each title is its page's own words, quoted and cut
-    const text = pages.length
-      ? `${BROWSER_WORDS.untrusted}\n` + pages.map((p) => `${p.id} ${JSON.stringify(p.title)} · ${hostOf(p.url)} · ${p.state === 'failed' ? (p.failure ?? 'failed') : p.state}${this.live.get(p.id)?.control.controller ? ' · he drives' : ''}`).join('\n')
-      : BROWSER_WORDS.noPage
-    return { text, timing: { tool: 'browser_pages', queueMs: 0, engineMs: 0, settleMs: 0, readMs: 0, bytes: Buffer.byteLength(text) } }
+    const line = (p: PageEntry): string =>
+      [
+        `${p.id} ${JSON.stringify(p.title)}`,
+        hostOf(p.url),
+        p.state === 'failed' ? (p.failure ?? 'failed') : p.state,
+        ...(costs.has(p.id) ? [`${costs.get(p.id)!.memoryMb} MB`] : []),
+        ...(this.live.get(p.id)?.control.controller ? ['he drives'] : []),
+        ...(p.needs ? [`asked of him: ${p.needs}`] : [])
+      ].join(' · ') + p.downloads.map((d) => `\n  ${d.state} ${d.name} (${sizeWords(d.bytes)}) ${d.path}`).join('')
+    const text = pages.length ? `${BROWSER_WORDS.untrusted}\n${pages.map((p) => { const l = this.live.get(p.id); return l ? maskValues(line(p), [...l.typed, ...l.secrets]) : line(p) }).join('\n')}` : BROWSER_WORDS.noPage
+    return { text, timing: { ...NO_TIMING('browser_pages', started), bytes: Buffer.byteLength(text) } }
   }
 
   /** One line a call, for the bench and the speed pass; past 2 MB the file starts over, its last run kept beside it. */

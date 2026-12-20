@@ -1,6 +1,6 @@
 import { browserPanePort, setPageFocused } from "../../../lib/browserPanePort";
 import { isLightScheme } from "../../../lib/appearance";
-import { BrowserSeat, openHere } from "./BrowserSeat";
+import { BrowserSeat, noticeToast, openHere } from "./BrowserSeat";
 import { browserStore } from "./store";
 
 /**
@@ -27,6 +27,8 @@ export function bindBrowserPane(): () => void {
   themes.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
   const offs = [
     b.onPages((threadId, pages) => browserStore.setPages(threadId, pages)),
+    // what a page he holds did that a browser would show him: one toast each
+    b.onNotice(noticeToast),
     // a thread opened a page: its pane opens beside it, on that page
     b.onOpened((threadId, pageId) => browserStore.seat(threadId, { open: true, page: pageId })),
     b.onFocus((pageId, focused, left) => {

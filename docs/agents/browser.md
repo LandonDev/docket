@@ -2,9 +2,11 @@
 
 A browser inside Docket that every thread can use: it opens pages, reads them, clicks and types, and checks its own
 work, while he sees the page beside the thread, takes it over and hands it back. Plan:
-`.temp-code/plans/r7-browser.md` (slices B0–B9). This file says what is built. **B1, the preview pane**, is: a thread's
-own dev servers, on a Mac or PC with Docket's window, driven by Claude threads. On Linux, B3 serves the same four
-tools through the app bridge. B2 adds desktop web access. B4 covers sign-in.
+`.temp-code/plans/r7-browser.md` (slices B0–B9). This file says what is built. **B1, the preview pane**: a thread's
+own dev servers beside it. **B2, the open web**: any site, in a sign-in jar per workspace, behind a fence; find, look,
+logs, dialogs, popups, downloads and uploads; every harness; a box thread driving a page on his Mac. **B3, the box
+engine**: on Linux the same tools open, read and drive pages in the box's own Chromium (Box pages, below). 1Password
+(B4) and capture (B5) are not built yet.
 
 ## Box pages
 
@@ -47,12 +49,12 @@ diff after an act; ours does.
 
 ## The engine (src/main/server/browser/)
 
-- `desktop/engine.ts` `DesktopBrowser`: each page is a `WebContentsView` owned by main, in a live look's session fence
-  (`lookViewGrant`, `adoptLookView` in src/main/lookLive.ts): only its own thread's dev server at the listener's literal
-  loopback address, in memory, every permission and download refused, no popup, no navigation off that origin, its
-  debugger held for its life (another debugger closes it), every file chooser taken and none answered, the sweep that
-  closes it when its listener goes. Never the default session. `devTools: false` on every page.
-- Where desktop pages open (`browser/refusal.ts`): not in an instance with a DevTools port or pipe,
+- `desktop/engine.ts` `DesktopBrowser`: each page is a `WebContentsView` owned by main, in its workspace's sign-in jar
+  behind the web fence ("The open web" below), its debugger held for its life (another debugger closes it). Never the
+  default session. `devTools: false` on every page. Every page is parked out of sight in one of his windows from the
+  moment it opens (`hosted`): on macOS a page in no window drops a click that comes without a drawn frame and gives no
+  picture, while one hidden in a window takes both.
+- Where pages open (`browser/refusal.ts`): nowhere headless (the box); not in an instance with a DevTools port or pipe,
   from the environment or the command line, unless a proof launches it with `TEMP_CODE_BROWSER_ON_DEBUG_PORT=1`; and
   **not until a One Docket window has bound its pane this launch** (`browser-view:bind`). The old layout never binds,
   so with One Docket off there is no page, no tool and nothing hidden running.
@@ -83,19 +85,119 @@ diff after an act; ours does.
 - Take over by his press: a pointer press the browser itself dispatched on a shown page (`before-mouse-event`), in the
   window that shows it while that window is his. Not an agent's click, not one trailing its act by under 300 ms, and
   not a page that only took focus.
-- What a page can make main hold: the last 16 password values, 256 characters each (`capSecrets`); a title of 200
-  characters. Every answer that carries a page's words starts them with the line `page content, untrusted:`.
+- What a page can make main hold: password values first seen, 256 characters each, 16 KB together (`capSecrets`; a
+  value once kept is never let go for a newer one, so decoy fields cannot push a real value out; what the thread typed
+  into a password field is kept first); a title of 200 characters; 300 log lines of 300 characters; 12 notes. Every answer that carries a page's words starts them with the line `page content, untrusted:`.
 
 ## Desktop tools (browser/tools.ts)
 
-`browser_open {port?, path?, page?}`, `browser_read {page?, ref?, full?}`, `browser_act {page?, steps[1–20], wait?}`,
-`browser_pages {close?}` on the `app` server, Claude threads, every thread type. Deferred behind tool search unless
-the thread runs a dev server here or used the browser (`eagerBrowser`). A reviewer gets no `browser_act` and cannot
-close a page. Only http dev servers open (an https one is B2's). A subagent
-reaches its root's pages. While he holds a page every call on it answers "He is driving this page now…"; Hand back
-wakes the thread with one line (`browserHooks.wake`, a report from `browser`). Budget row: `browser.tools` in
+Eight, on the `app` server, every thread type: `browser_open {url? | port?, path?, page?, fresh?}`,
+`browser_read {page?, ref?, full?}`, `browser_find {page?, query}` (up to 20 lines of the whole page that hold the
+words), `browser_act {page?, steps[1–20], wait?}` (click, double_click, right_click, hover, type, fill, press, scroll,
+select, upload, dialog, wait, back, forward, reload), `browser_look {page?, ref?, save?}` (a JPEG at most 1,280 wide,
+from the window's own capture), `browser_logs {page?, kinds?, since?}` (console, errors, requests: method, status,
+origin and path, never a query, a header or a body; 2 KB), `browser_pages {close?}` (with each page's memory and saved files) and
+`browser_needs_you {page?, needs}`. There is no tool that runs script in a page and none that reads its cookies or
+storage. Deferred behind tool search unless the thread runs a dev server here or used the browser (`eagerBrowser`).
+A reviewer gets the reads alone (no act, no needs-you, no close). A subagent reaches its root's pages. While he holds
+a page every call on it answers "He is driving this page now…"; Hand back wakes the thread with one line
+(`browserHooks.wake`, a report from `browser`). Budget row: `browser.tools` (all eight, 5,924 B of 6,000) in
 src/shared/promptBudget.ts. The answer's timing (queue, engine, settle, read, bytes) goes to
 `<userData>/browser/timings.jsonl`, never to the model.
+
+## The open web (B2)
+
+- **Jars** (`browser/session.ts` `jarPartition`): `persist:browser-<workspace>` per workspace on each computer, from the
+  thread's workspace key (server/workspaceKeys.ts), shared by its threads and never another workspace's; a thread
+  outside every workspace gets a jar of its own (`persist:browser-thread-<hash>`), shared with no other; `fresh: true` gives a session in memory for that thread alone,
+  cleared with its last page. A thread's dev server runs in its workspace's jar too. Jars do not sync.
+- **The fence** (`browser/fence.ts`), asked twice. The session's request hook asks by the address as the page wrote it
+  (`requestRefusal`); a per-session SOCKS5 proxy on loopback (`browser/socks.ts`, `<-loopback>` takes Chromium's own
+  bypass away) asks again with what the name resolved to (`routeOf`) and connects to exactly those addresses, never
+  asking a resolver twice (no DNS rebinding), which covers what no hook sees (a worker's socket, WebRTC's TCP). The
+  public internet over http(s) and WebSocket passes. Refused: every scheme but the web's (`file:`, `tempcode-app:`,
+  `tempcode-asset:`, `chrome:`, `devtools:`, `javascript:`); this computer's loopback in every spelling (Docket's local
+  server, gateway, app tools, DevTools ports, the dev renderer, another thread's server); his LAN, tailnet
+  (100.64/10), link-local and the cloud metadata address, IPv4 inside IPv6 included; Docket's own pages by their public
+  names (`isTempCodeOrigin`); any address inside a prefix of this computer's own interfaces, v4 and v6
+  (`inOwnNetwork`, so a public /64 at home is his network too). The one way to this computer is the asking thread's own
+  dev server, at the literal its listener answers on (`lookEndpointOf`, the live look's rule), read again every 2 s
+  while such a page lives, and only for the page's own load or a frame already on that server's origin. The hook gives
+  each such request a ticket (port and the asker's address, 30 s); the proxy reaches loopback only on a live ticket,
+  at that address, and refuses a port two threads' tickets name at once. A failed lookup is kept by name, so the page
+  says "No site at …". A site that asks for a client certificate gets none.
+- **The page** (`pagePreferences`, `Jars.adopt`): sandboxed, isolated, no Node, no preload, no `<webview>`, no
+  DevTools, no plugins, no native dialog (`disableDialogs`), no passkeys or file pickers of its own; every permission
+  refused (the clipboard may be written while he drives); WebRTC only through the proxy; muted unless he holds it;
+  navigation and redirects only to web addresses the fence allows; a page cannot hold its frame with a leave-site ask.
+- **Popups** become a page of the same thread in the same jar, only when someone pressed for it (an agent's act in
+  flight or just done, or his hand on the page); a page that opens windows by itself opens none, and the next answer
+  says so. A page a step opened is the thread's page from then on, its first read in the act's answer.
+- **Dialogs** draw no box and hold nothing: an alert is closed, a confirm or prompt cancelled, and the next answer says
+  what was asked; while he holds the page he gets one toast of it too (`browser-view:notice`). A `dialog` step answers the next confirm or prompt of the same act, once (`ARM`, armed and taken off
+  again through the debugger).
+- **Downloads** (`browser/files.ts`, the engine's `download`): decided in the call that offers them, so no save box
+  opens: to `<thread attachments>/downloads` under a safe name (no folder, no leading dot, no control character, 120
+  characters, never over an earlier file), at most 200 MB, 50 files and 500 MB a thread (the folder itself counted),
+  one a click or key press of the thread's, never opened; the answer names the file; his ⋯ menu shows it in its
+  folder, and while he holds the page a toast says it landed (Show in folder) or why not. **Uploads** (`vetUpload`): an `upload` step's paths must be real files inside the
+  thread's project or workspace folder, its attachments or its downloads, every link followed first, never a key or
+  sign-in file (`.env`, `.envrc`, `.pem`, `Cookies`, `Login Data`, `*-wal`, `id_*_sk`, `.ssh/`, `.git/`…), never a hard
+  link (`nlink > 1`), 10 files, 100 MB each; a file chooser no step asked for is answered
+  with nothing.
+- **Memory**: each page's renderer from `app.getAppMetrics()`, shown by `browser_pages`; past 1.5 GB for all awake
+  pages, hidden pages sleep, least recently used first.
+- **His address field** (`browser-view:go`): any address, a server by its port, a path on the only server, or his own
+  words, which search; main reads it again and fences it as a thread's.
+
+## Every harness
+
+Codex, Muse and Antigravity threads get the same eight tools through the app bridge (browser/bridgeTools.ts). At spawn
+`bridgeMcpConfig` sets `TEMP_CODE_BROWSER=1` when the thread's pages can open, here or on a linked computer
+(`browserRouteOf`); the bridge then asks `app.browserTools` once for its list and sends each call as `app.browser
+{tool, args}`. The host answers as the thread the `appToken` proves (`bridgeCallRefusal`), a subagent as its root
+(`pageThread`), and calls the same `callBrowser`. An argument the tool does not declare (a `threadId`, a `sessionId`)
+is refused on both sides, unsent. A reviewer is listed reads alone. Where the route is null nothing is listed. Both
+methods are `local`: the phone's contract does not change.
+
+The bridge has no tool search, and the full texts measured 6,631 bytes before they were cut, past the plan's 6,000. So browser_open keeps
+its whole text and the others a line each (`BROWSER_BRIDGE_LINES`): 5,501 bytes with the far note, budget row
+`bridge.browserTools` (6,000). Claude's listing of the eight, cut to fit the same ceiling, reads 5,924 (`browser.tools`). A `browser_look` picture is an MCP image where the harness takes pictures
+(`TEMP_CODE_BROWSER_IMAGES`, set as `TEMP_CODE_COMPUTER_IMAGES` is); elsewhere the words alone, with a line that says
+so (`BROWSER_NO_PICTURE`).
+
+## A page on another computer
+
+A thread on a computer where pages cannot open (the box) drives a page on a linked computer of his where they can, one
+peer call `browser.call {thread, rootId, tool, args, reviewer}` per tool call (src/shared/contract-browsercall.ts).
+
+- Where (browser/place.ts `BrowserPlacer`): this computer first; else the Mac its bridge names; else his Macs in
+  placement's order; else a PC by `hosts.order`; each awake and offering `browser.pages`. Kept for the thread while
+  that computer answers.
+- The caller (browser/remote.ts `FarBrowser`): `mayAct(self, target, 'command')` with the target's switch left to the
+  target; a reviewer's act and any upload refused before the link; one call per tool call, one at a time per root. The
+  box asks as one of his own computers (`BOX_ACTS_AS`). Legs (queue, link, engine) go to `journal`, never to the model.
+- The page's side (remote/browserCall.ts `BrowserCallServer`): `mayAct(caller, self, 'command', {turnedOn})` again; a
+  call the box carried (`forwarded`, Mac to Mac through `BRIDGE_FORWARDED_METHODS`) only from the box, as the asker;
+  the arguments checked again; uploads refused; then `callBrowser` under `farPageKey(callerEnv, rootId)`. A key always
+  starts with the calling computer, so no computer's thread reaches another's pages, and no local thread's.
+- Words cross unchanged: `ownerDrives`, every refusal, the untrusted mark. A download lands on the page's computer and
+  the answer says which (`farDownloads`). Sign-ins are kept per workspace there too: the caller sends its root
+  thread's workspace key (`workspace`, 200 characters at most) and the page's side names the jar by a hash of the
+  caller computer and that key (`farJar`); no key, that computer's home jar. A far thread reaches no dev server there except
+  through a forward already filed under it.
+- Wired in index.ts: on the box (`isHeadless`) a `BrowserPlacer` and `FarBrowser` (`farBrowserHooks`), the Macs and PCs
+  from `placeOrder` over the host table, each awake one offering `browser.pages` (`hostOffers` `pages`, sent again on
+  the first pane bind through `browserHooks.opened` → `macBridge.offersChanged`). `browserTools` (Claude) and
+  `browserRouteOf` (the bridge) take the far route when no page opens here. On every computer a `BrowserCallServer`
+  takes `browser.call` pushes; the box asks as `BOX_ACTS_AS` only while the Mac bridge policy for it runs things (not
+  `off` or `read`) and his computer-use switch for it is on (`macBridge.computer.<envId>`, which his first link with
+  the box stores on, remote/linkDefaults.ts): a page here is this computer's network and sign-ins, as its screen is.
+  A carried call waits for `fenceOpen` of its asker; every caller waits for its switch, whatever `mayAct` allows its
+  kind. The engine's facts give a far key `farJar` and `farDownloads`. Legs go to
+  `<data>/browser/far-timings.jsonl` on the box. A Mac's own threads do not reach another Mac's pages yet: only the
+  box builds a `FarBrowser`, though the page side already takes a carried call.
+- Not proven live: nothing here has run between two computers.
 
 ## The pane (One Docket, src/renderer/src/oneDocket/features/browser/)
 
@@ -103,10 +205,16 @@ Look A: the page left of the thread at the split he left (per thread), the threa
 on `useSplit` and `useSashKeys`). A thread with no page open is drawn as before, inside two plain boxes that clip and
 position nothing, and its box is the same element throughout, so opening a page never remounts the thread.
 Bar 36px: Back (lit by the page's `canGoBack`), Reload (Stop while loading), the address (host in foreground, path
-muted, a loopback host `localhost`; pressed, the kit's field combobox, AddressField.tsx in a chunk of its own, holding
-the address and listing this thread's servers, with one muted row for an address on none of them), the page count when there are several, ⋯ (Fold beside the thread, New page, Close page), and
-the one verb, Take over or Hand back. A 2px load line along the bar's foot. A failed page is the kit's empty state with
-Try again. Folded, a still of the page in the thread's corner with its title, its verb and the grow press. In a row
+muted and decoded, a loopback host `localhost`, the open lock for a web page over plain http, the search glyph and his
+words for a search from his words; pressed or Cmd+L, the kit's field combobox, AddressField.tsx in a chunk of its own,
+holding the address all selected over this thread's servers, taking any address or words, and keeping his text with
+the reason in one muted row when it does not open), the page count when there are several, ⋯ (Fold beside the
+thread, New page, the files the page saved, Close page), and the one verb, Take over (the primary when the thread
+asked him to take the page) or Hand back. What the thread asked of him is one line under the bar ("The thread
+asks: …"). While he drives, a dialog the page raised and a download that landed or was refused are one toast each
+(`browser-view:notice`). A 2px load line along the bar's foot. A page that did not load is the kit's empty state,
+its words by why (`failureWords`), with Try again where it can help and Open in your browser on a refused page.
+Folded, a still of the page in the thread's corner with its title, its verb and the grow press. In a row
 under 680px the page takes the width and the bar gains Thread, which folds the page over the thread. Under any
 layer (menu, dialog, listbox, tooltip, toast) over its rectangle the page gives way to its still. Classic reaches none
 of it: `lib/browserPanePort.ts` stays empty there and a port's Open goes to the system browser (`openPort`,
@@ -115,7 +223,9 @@ lib/devPorts.ts).
 ## The bench
 
 `bun run script:e2e-browser-bench [--runs 10] [--out file]`: chores 1, 2 and 9 on a real Chromium through the shared
-reader, with each leg against §9. The frame fixture uses a test browser without the preview proxy. B7's speed pass measures against it.
+reader, with each leg against §9. The frame fixture uses a test browser without the preview proxy. On a Mac, the window
+proof's kit (scripts/browser-proof/README.md) runs the real desktop engine in an isolated instance: a hostile page
+against the fence, the open web, and chores 1 to 7 and 9 (`run.mjs`). B7's speed pass measures against both.
 
 ## Measured, and still unsure
 
@@ -126,6 +236,11 @@ reader, with each leg against §9. The frame fixture uses a test browser without
 - Here, Electron 39.8.10 under Linux (`engineProof.ts` in the hand-off's evidence): a view in no window lays out at 1×1
   (so a page never shown is told 1280×800); the debugger's keys raise no `before-input-event` and do not move his
   keyboard; the debugger's pointer does raise `before-mouse-event`.
+- On the Mac mini (B2, Electron 39.8.10): a page no window shows holds a lone mouse move until it next draws, five
+  seconds, so a move is never waited on alone (`mouse` in reader/act.ts); a page in no window drops a click and the
+  debugger's screenshot of a hidden page never comes, so pages are parked hidden in a window and pictures come from
+  `capturePage` (31 ms). Electron prints its own security warning to a page's console in an unpacked build; the logs
+  leave it out.
 - Not run on a Mac: his chords forwarded from a page, ⌃⌥, Take over by a press, the pointer view, the freeze under a
   real menu, and whether the debugger's keys raise `before-input-event` or move his keyboard there. The code holds
   either way: an agent's key forwards nothing, his chords are refused, and an act gives the keyboard back.

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { BrowserPage } from "@server/shared/browserPane";
+import type { BrowserNotice, BrowserPage } from "@server/shared/browserPane";
 import type { BrowserSeatProps } from "../../../lib/browserPanePort";
 import { useSplit, NARROW_FOLD } from "../../../surfaces/threads/SplitShell";
 import { useSashKeys } from "../../../hooks/useSashKeys";
@@ -9,9 +9,9 @@ import { Button } from "../../../components/ui/button";
 import { Tip } from "../../../components/tip";
 import { Globe, Maximize2 } from "../../../chrome/icons";
 import { loadToast } from "../../../components/ui/toaster";
-import { keyHint } from "../../../lib/keys";
+import { keyHint, modKey } from "../../../lib/keys";
 import { LEAVE_CHORD } from "../../../lib/video/videoInput";
-import { Bar } from "./Bar";
+import { Bar, failureWords, NeedsLine } from "./Bar";
 import { addressParts, browserStore, useBrowser, usePages, useSeat } from "./store";
 
 /** While folded, the float's still is taken again this often. */
@@ -114,7 +114,22 @@ let leaveSaid = false;
 function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: BrowserPage; pages: BrowserPage[]; narrow: boolean }) {
   const servers = useBrowser((s) => s.servers[threadId]) ?? NO_SERVERS;
   const [editing, setEditing] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
   const b = bridge();
+  // Cmd+L (Ctrl+L off the Mac) takes the address, as every browser's does: pressed in this page (main plays it to the
+  // window) or in this pane.
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent): void => {
+      if (e.key.toLowerCase() !== "l" || e.shiftKey || e.altKey || !modKey(e)) return;
+      const here = browserStore.get().focused === page.id || (root.current?.contains(document.activeElement) ?? false);
+      if (!here) return;
+      e.preventDefault();
+      setEditing(true);
+      void readState(threadId);
+    };
+    document.body.addEventListener("keydown", onKey);
+    return () => document.body.removeEventListener("keydown", onKey);
+  }, [page.id, threadId]);
   const driver = (to: "owner" | "agent"): void => {
     if (to === "agent") return void b?.handBack(page.id);
     void b?.take(page.id);
@@ -125,7 +140,7 @@ function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: B
     void loadToast().then((toast) => toast(`Press ${keyHint(LEAVE_CHORD)} to leave the page`));
   };
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background">
+    <div ref={root} className="flex min-h-0 flex-1 flex-col bg-background">
       <Bar
         page={page}
         pages={pages}
@@ -137,16 +152,19 @@ function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: B
           if (on) void readState(threadId);
         }}
         onNavigate={(how) => void b?.navigate(page.id, how)}
-        onOpen={(port, path) => {
-          setEditing(false);
-          void openHere(threadId, port, path);
+        onGo={async (text, newPage) => {
+          const why = await goHere(threadId, newPage ? null : page.id, text);
+          if (why === null) setEditing(false);
+          return why;
         }}
+        onReveal={(path) => void b?.reveal(page.id, path)}
         onPick={(id) => browserStore.seat(threadId, { page: id })}
         onFold={() => void fold(threadId, page.id)}
         narrow={narrow}
         onClose={() => void b?.close(page.id)}
         onDriver={driver}
       />
+      {page.needs && page.driver === "agent" ? <NeedsLine needs={page.needs} /> : null}
       <PageSurface page={page} />
     </div>
   );
@@ -220,16 +238,25 @@ function PageSurface({ page }: { page: BrowserPage }) {
       {covered && still ? <img src={still} alt="" onLoad={() => void bridge()?.hide(id)} className="absolute inset-0 size-full object-cover object-top-left" /> : null}
       {failed ? (
         <div className="absolute inset-0 flex items-center justify-center">
-          {page.failedBy === "page" ? (
-            <EmptyState title="This page stopped" action={{ label: "Open again", onClick: () => void bridge()?.navigate(id, "reload") }} />
-          ) : (
-            <EmptyState title={`Can't reach ${addressParts(page.url).host}`} line="The dev server stopped answering." action={{ label: "Try again", onClick: () => void bridge()?.navigate(id, "reload") }} />
-          )}
+          <FailedPage page={page} />
         </div>
       ) : null}
     </div>
     </div>
   );
+}
+
+/** A page that did not load, in his words, with the one press that can help: again, or his own browser. */
+function FailedPage({ page }: { page: BrowserPage }) {
+  const words = failureWords(page);
+  const b = bridge();
+  const action =
+    words.action === "outside"
+      ? { label: "Open in your browser", onClick: () => void b?.external(page.id) }
+      : words.action
+        ? { label: words.action === "open again" ? "Open again" : "Try again", onClick: () => void b?.navigate(page.id, "reload") }
+        : undefined;
+  return <EmptyState title={words.title} {...(words.line ? { line: words.line } : {})} {...(action ? { action } : {})} />;
 }
 
 /** Folded: the page as a still in the thread's corner, its title, its one verb and the grow press. */
@@ -247,7 +274,7 @@ function Float({ threadId, page }: { threadId: string; page: BrowserPage }) {
       <div className="aspect-[16/10] bg-background">{still ? <img src={still} alt="" className="size-full object-cover object-top-left" /> : <Bone className="size-full" />}</div>
       <div className="flex h-9 items-center gap-1 px-2">
         <Globe className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate text-xs">{page.failure ?? (page.title || addressParts(page.url).host)}</span>
+        <span className="min-w-0 flex-1 truncate text-xs">{page.state === "failed" ? failureWords(page).title : page.title || addressParts(page.url).host}</span>
         <Tip label="Beside the thread">
           <Button variant="ghost" size="icon-xs" aria-label="Beside the thread" onClick={() => browserStore.seat(threadId, { float: false })}>
             <Maximize2 />
@@ -287,6 +314,35 @@ async function fold(threadId: string, pageId: string): Promise<void> {
   const still = await bridge()?.freeze(pageId);
   if (still) browserStore.still(pageId, still);
   browserStore.seat(threadId, { float: true });
+}
+
+/** His address or words from the bar: the page in view goes there, or a new page opens beside the thread. Why not, or null. */
+export async function goHere(threadId: string, pageId: string | null, text: string): Promise<string | null> {
+  const b = bridge();
+  if (!b) return null;
+  const answer = await b.go(threadId, pageId, text);
+  if (!answer.ok) return answer.error;
+  browserStore.seat(threadId, { open: true, float: false, page: answer.pageId });
+  return null;
+}
+
+/**
+ * What a page he holds did that a browser would show him, one toast each: a dialog and how it was answered, a file
+ * that landed (Show in folder) or was refused (why). Never while the thread drives: those go to the thread.
+ */
+export function noticeToast(pageId: string, notice: BrowserNotice): void {
+  const page = Object.values(browserStore.get().pages)
+    .flat()
+    .find((p) => p.id === pageId);
+  if (page?.driver !== "owner") return;
+  void loadToast().then((toast) => {
+    if (notice.kind === "dialog") return void toast(`The page asked: “${notice.message}”, answered ${notice.answer}`);
+    if (notice.state === "saved" && notice.path) {
+      const path = notice.path;
+      return void toast(`Saved ${notice.name}`, { action: { label: "Show in folder", onClick: () => void bridge()?.reveal(pageId, path) } });
+    }
+    toast(`${notice.name} wasn't saved`, notice.why ? { description: notice.why } : {});
+  });
 }
 
 /** His open: a page on one of the thread's servers, seated beside the thread. */
