@@ -16,7 +16,7 @@ const notes = [
   { id: "n2", picture: "a", x: 0.5, y: 0.83, text: "The button reads as disabled.", by: "you", at: at + 120_000, rev: 2, answers: [], done: true },
   { id: "n3", picture: "b", x: 0.5, y: 0.63, text: "Show the password rules under the field.", by: "you", at: at + 180_000, rev: 3, answers: [] },
 ]
-const view = { id: "set", title: "Sign-in", rev: 4, private: false, pictures, notes, names: { t1: "Rework sign-in" } }
+const view = { id: "set", title: "Sign-in", rev: 4, private: false, editable: true, pictures, notes, names: { t1: "Rework sign-in" } }
 const edit = async (): Promise<boolean> => true
 
 const pointAt = async (): Promise<void> => {
@@ -29,10 +29,31 @@ const pointAt = async (): Promise<void> => {
   await new Promise((r) => setTimeout(r, 50))
 }
 
+const openReply = async (): Promise<void> => {
+  const reply = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Reply")
+  if (!reply) throw new Error("Missing preview control: Reply")
+  reply.click()
+  await new Promise((r) => setTimeout(r, 50))
+}
+
+// The second picture's bytes never come: its place says so.
+const failSecond = async (): Promise<void> => {
+  const picture = document.querySelector<HTMLImageElement>('[data-picture="b"] img')
+  if (!picture) throw new Error("Missing preview picture: After")
+  picture.dispatchEvent(new window.Event("error"))
+  await new Promise((r) => setTimeout(r, 50))
+}
+
 export default [
   { name: "One at a time, with its notes", props: { view: { ...view, layout: "one" }, edit } },
   { name: "A spot chosen for a new note", props: { view: { ...view, layout: "one" }, edit }, prepare: pointAt },
+  { name: "A note with a reply open", props: { view: { ...view, layout: "one" }, edit }, prepare: openReply },
   { name: "Side by side", props: { view: { ...view, layout: "pair" }, edit } },
+  { name: "Side by side, a picture that did not load", props: { view: { ...view, layout: "pair" }, edit }, prepare: failSecond },
   { name: "All in a row", props: { view: { ...view, layout: "walk" }, edit } },
+  { name: "Read-only: a set that cannot be written here", props: { view: { ...view, layout: "one", editable: false }, edit } },
   { name: "Empty", props: { view: { ...view, layout: "one", pictures: [], notes: [] }, edit } },
 ]
+
+/** The made-up set, for the window's own pictures (PictureSet.preview.fixtures.tsx). */
+export const FIXTURE_SET = { ...view, layout: "one" }

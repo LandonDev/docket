@@ -1,8 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PictureSetView } from "@shared/contract-resources-pictures";
 import { NewPictureSet } from "./NewPictureSet";
-import { numbersOf, pictureData, PictureSetBody, PicturesReader, showSet, shownOf, walkHeights } from "./PictureSet";
+import { numbersOf, pictureData, PictureSetBody, PicturesReader, SAMPLE_SET, showSet, shownOf, walkHeights } from "./PictureSet";
 
 const { request, pushes, opens, toast, confirm } = vi.hoisted(() => ({
   request: vi.fn(),
@@ -24,9 +24,23 @@ vi.mock("../../../../components/ui/toaster", () => ({ loadToast: async () => toa
 vi.mock("../../../../lib/workErrorWords", () => ({ workErrorWords: (e: unknown) => (e instanceof Error ? e.message : "") }));
 vi.mock("../../../../chrome/confirmQueue", () => ({ confirmAction: confirm }));
 vi.mock("../../../../components/tip", () => ({ Tip: ({ children }: { children: React.ReactNode }) => children }));
-vi.mock("../../../../components/bones", () => ({
-  Region: ({ loading, children }: { loading: boolean; children: React.ReactNode }) => (loading ? <p>Loading</p> : children),
-}));
+vi.mock("../../../../components/bones", async () => {
+  const { createContext, useContext } = await import("react");
+  const InBones = createContext(false);
+  return {
+    // A wait is its bones: the drawing the region was given, as the engine lays it out unseen.
+    Region: ({ loading, bones, children }: { loading: boolean; bones: React.ReactNode | (() => React.ReactNode); children: React.ReactNode }) =>
+      loading ? (
+        <InBones.Provider value>
+          <div data-testid="bones">{typeof bones === "function" ? bones() : bones}</div>
+        </InBones.Provider>
+      ) : (
+        children
+      ),
+    Bone: (props: { className?: string; style?: React.CSSProperties }) => <span data-bone="" {...props} />,
+    useInBones: () => useContext(InBones),
+  };
+});
 vi.mock("../../../../chrome/menuRows", () => ({
   RowsMenu: ({ rows, onPick }: { rows: () => { id: string; label?: string; disabled?: boolean }[]; onPick: (id: string) => void }) => (
     <>
@@ -66,6 +80,7 @@ const view = (over: Partial<PictureSetView> = {}): PictureSetView => ({
   rev: 3,
   layout: "one",
   private: false,
+  editable: true,
   pictures: [
     { id: "a", src: "tempcode-asset://t/a", label: "Before", caption: "<b>The old form</b>", by: "you", at, w: 400, h: 300 },
     { id: "b", src: "tempcode-asset://t/b", label: "After", by: "t1", at, w: 800, h: 600 },
@@ -137,7 +152,7 @@ it("puts a note on the spot he points at", async () => {
   await waitFor(() => expect(field.disabled).toBe(true));
 });
 
-it("answers, closes and deletes a note, and edits a picture's caption, order and layout", async () => {
+it("answers, closes and deletes a note, and edits a picture's caption and order", async () => {
   const edit = vi.fn().mockResolvedValue(true);
   render(<PictureSetBody view={view()} edit={edit} />);
   fireEvent.click(screen.getAllByText("Reply")[0]);
@@ -157,8 +172,94 @@ it("answers, closes and deletes a note, and edits a picture's caption, order and
   fireEvent.change(screen.getByRole("textbox", { name: "Caption" }), { target: { value: "The new form" } });
   fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(edit).toHaveBeenLastCalledWith([{ op: "caption", picture: "a", label: "Before", caption: "The new form" }]));
+});
+
+const frameOf = (id: string) => document.querySelector<HTMLElement>(`[data-picture="${id}"]`);
+
+it("switches layouts in the window alone, from the set's own, and never writes one", () => {
+  const edit = vi.fn().mockResolvedValue(true);
+  render(<PictureSetBody view={view({ layout: "pair" })} edit={edit} />);
+  expect(frameOf("a")).toBeTruthy();
+  expect(frameOf("b")).toBeTruthy();
+  fireEvent.click(screen.getByText("One"));
+  expect(frameOf("b")).toBeNull();
+  expect(screen.getByText("1/2")).toBeTruthy();
+  fireEvent.click(screen.getByText("All"));
+  expect(frameOf("b")).toBeTruthy();
+  expect(screen.queryByLabelText("Next picture")).toBeNull();
+  expect(edit).not.toHaveBeenCalled();
+});
+
+it("offers no edit on a set that cannot be written, and still switches layouts without one", () => {
+  const edit = vi.fn().mockResolvedValue(true);
+  render(<PictureSetBody view={view({ editable: false })} edit={edit} />);
+  for (const name of ["Add picture", "New note", "More for this picture", "Point at a spot on Before for a note"]) expect(screen.queryByLabelText(name)).toBeNull();
+  for (const word of ["Reply", "Done", "Delete", "Edit caption…", "Move earlier", "Move later", "Remove picture"]) expect(screen.queryByText(word)).toBeNull();
+  expect(screen.queryByTestId("picture-file")).toBeNull();
+  // What he can read is all there: the picture, its notes and their pins.
+  expect(frameOf("a")!.querySelector("img")).toBeTruthy();
+  expect(screen.getByText("Too tight here")).toBeTruthy();
+  expect(frameOf("a")!.textContent).toBe("1");
   fireEvent.click(screen.getByText("Side by side"));
-  expect(edit).toHaveBeenLastCalledWith([{ op: "layout", layout: "pair" }]);
+  expect(frameOf("a")).toBeTruthy();
+  expect(frameOf("b")).toBeTruthy();
+  expect(screen.getByText("Better")).toBeTruthy();
+  expect(edit).not.toHaveBeenCalled();
+});
+
+it("shows no way to add to an empty set that cannot be written, and says who wrote a note the host cannot vouch for", () => {
+  const { unmount } = render(<PictureSetBody view={view({ pictures: [], notes: [], editable: false })} edit={vi.fn()} />);
+  expect(screen.queryByText("Add picture")).toBeNull();
+  expect(screen.getByText("No pictures")).toBeTruthy();
+  unmount();
+  const v = view();
+  render(<PictureSetBody view={{ ...v, notes: [{ ...v.notes[0], by: "someone", answers: [] }] }} edit={vi.fn()} />);
+  expect(screen.getByText(/^Someone, /)).toBeTruthy();
+});
+
+it("holds a bone in the picture's own shape until it loads, and says a picture that does not come is gone", () => {
+  render(<PictureSetBody view={view()} edit={vi.fn()} />);
+  const frame = frameOf("a")!;
+  expect(frame.querySelector("[data-bone]")).toBeTruthy();
+  expect(frame.style.aspectRatio).toBe("400 / 300");
+  fireEvent.load(frame.querySelector("img")!);
+  expect(frame.querySelector("[data-bone]")).toBeNull();
+  expect(frame.textContent).toBe("1");
+  // The next picture's bytes do not come: its line, in its own box, with no broken image and no pins.
+  fireEvent.click(screen.getByLabelText("Next picture"));
+  const next = frameOf("b")!;
+  expect(next.textContent).toBe("2");
+  fireEvent.error(next.querySelector("img")!);
+  const gone = frameOf("b")!;
+  expect(gone.textContent).toBe("This picture is gone.");
+  expect(gone.querySelector("img")).toBeNull();
+  expect(gone.querySelector("[data-bone]")).toBeNull();
+  expect(gone.style.aspectRatio).toBe("800 / 600");
+  // A thumb whose bytes do not come leaves its place empty, never a broken image.
+  const thumbs = screen.getByRole("list", { name: "Pictures" });
+  expect(thumbs.querySelectorAll("img")).toHaveLength(2);
+  fireEvent.error(thumbs.querySelectorAll("img")[1]);
+  expect(thumbs.querySelectorAll("img")).toHaveLength(1);
+});
+
+it("asks for the strip's and All's pictures only as they near the view", () => {
+  render(<PictureSetBody view={view()} edit={vi.fn()} />);
+  for (const img of screen.getByRole("list", { name: "Pictures" }).querySelectorAll("img")) expect([img.getAttribute("loading"), img.getAttribute("decoding")]).toEqual(["lazy", "async"]);
+  expect(frameOf("a")!.querySelector("img")!.getAttribute("loading")).toBeNull();
+  fireEvent.click(screen.getByText("All"));
+  for (const id of ["a", "b"]) expect([frameOf(id)!.querySelector("img")!.getAttribute("loading"), frameOf(id)!.querySelector("img")!.getAttribute("decoding")]).toEqual(["lazy", "async"]);
+});
+
+it("waits as bones drawn from the sample set, in the screen's own shape", () => {
+  render(<PicturesReader />);
+  act(() => showSet("box", "set", "Sign-in"));
+  const bones = screen.getByTestId("bones");
+  expect(within(bones).getAllByText(SAMPLE_SET.pictures[0].label!).length).toBeGreaterThan(0);
+  expect(within(bones).getByText(SAMPLE_SET.notes[0].text)).toBeTruthy();
+  // A bone for the picture and each of the strip's, no picture asked for, and the sample at rest: no edits offered.
+  expect(bones.querySelectorAll("[data-bone]")).toHaveLength(1 + SAMPLE_SET.pictures.length);
+  expect(bones.querySelector("img")).toBeNull();
+  expect(within(bones).queryByLabelText("New note")).toBeNull();
 });
 
 it("removes a picture only once he confirms", async () => {
@@ -175,7 +276,7 @@ it("removes a picture only once he confirms", async () => {
 
 it("shows every picture in All and both of a pair side by side, each with its own notes", () => {
   const { rerender } = render(<PictureSetBody view={view({ layout: "walk" })} edit={vi.fn()} />);
-  expect(screen.getAllByRole("img")).toHaveLength(2);
+  expect(document.querySelectorAll("[data-picture] img")).toHaveLength(2);
   expect(screen.getByText("Too tight here")).toBeTruthy();
   expect(screen.getByText("Better")).toBeTruthy();
   expect(screen.queryByLabelText("Next picture")).toBeNull();
@@ -207,8 +308,12 @@ it("reads the set with a watch, reads it again on a newer push or a new socket, 
   request.mockResolvedValueOnce(view({ rev: 4 }));
   act(() => opens.forEach((f) => f()));
   await screen.findByText("Too tight here");
-  request.mockRejectedValueOnce(new Error("Picture sets are refused here."));
+  // A layout is the window's own: no request. An edit his host refuses says why.
+  request.mockClear();
   fireEvent.click(screen.getByText("Side by side"));
+  expect(request).not.toHaveBeenCalled();
+  request.mockRejectedValueOnce(new Error("Picture sets are refused here."));
+  fireEvent.click(screen.getAllByText("Done")[0]);
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Picture sets are refused here."));
 });
 
