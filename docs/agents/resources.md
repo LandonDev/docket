@@ -109,7 +109,7 @@ own copy. A .tcpage zip holds page.json, preview.md and picture entries keyed by
 the HTML before storage and again before display. The saved copy drops scripts, remote images, frames,
 refresh and external links. Its first meta rule denies all network loads. The reader uses an empty sandbox.
 There is no guest link. Pinned looks become a .tcpics zip with captions and notes. Current looks open on the prototype stage.
-The saved reader works without the thread. The full picture editor comes later.
+The saved reader works without the thread. He and threads edit a set as below.
 
 Archive and Delete try each outstanding page and picture set and proceed even when filing fails.
 The host records failed source ids in `resource_filing_failures`. Backfill can retry surviving sources.
@@ -158,9 +158,68 @@ packing off the server loop. Existing transcript pages keep the publisher’s si
 The allowance covers thread filing, automatic publish and updates to pinned looks. Owner Keep, archive
 and backfill can recover older material independently.
 
+## Picture sets
+
+A `.tcpics` zip holds `set.json` (format 2: title, layout, pictures in order, notes, rev, private), its
+pictures by content hash, and `preview.md`, the words search reads (empty for a private set). R2's format 1
+reads as format 2: its caption becomes a label and its note a caption. The contract is
+`src/shared/contract-resources-pictures.ts`; the code is `src/main/server/work/resources/pictures.ts`.
+
+Every change is a list of ops (`add`, `remove`, `order`, `caption`, `layout`, `note`, `answer`, `done`) applied
+as one write. An op on a picture or note that is gone refuses the whole edit in words. A set holds 200
+pictures, 1000 notes and 100 MB at most; one added picture is 20 MB at most. `changeSet` takes the
+`pictures:<id>` lock, reads, applies, and writes through R2's `file()`, keeping the set's maker, source and house.
+On Linux the write goes through the held folder. A set that does not parse is never saved over.
+On a Mac or a PC a picture set can be read and made, not edited yet: `changeSet` (and so `addLooks`) refuses
+before it opens the set, and `editable` is false. `sets.editable` in pictures.ts is the switch tests turn.
+The view's `editable` is also false where the set is out of reach or not writable, and the window then offers
+no edit. The next release's first job, from the review: record the set's device and inode at every Docket write
+and check them on the open handle; write the old bytes back on error; keep a pending row and recover it at
+start-up. The unfinished in-place write is on the branch `r7-resources-r4-inplace`.
+
+A set is read entry by entry, never whole (setFile.ts). `zipList` reads only the central directory and refuses
+zip64, encryption, methods other than stored and deflate, duplicate names, more entries than a set holds, and
+an entry that claims more than 1100 times its packed size. `set.json` (8 MB at most) is parsed in the resource
+worker (`readSet`) under its time and heap limits; each picture inflates on zlib's pool with `maxOutputLength`
+at its declared size. Packing runs in the worker too (`packSet`, stored, not deflated). A picture fetch opens
+the set by its fenced real path, reads one entry, checks its hash, and caches it by the file's identity
+(64 MB, one read per picture in flight).
+
+The host vouches only for what it wrote: `resource_set_sums` keeps the hash of the last `set.json` it wrote.
+A set whose `set.json` differs (made outside Docket, or rewritten in place) shows every picture, note and answer
+by its maker, or `someone`; never `you`. The watcher lists a set it cannot read with no words.
+New pinned looks join a looks set through `addLooks`, which keeps his captions, order and notes.
+
+His window calls `resources.pictures.get` (with `watch`, a `resources-pictures` push per change),
+`resources.pictures.edit` and `resources.pictures.new`, with the same owner check as `resources.made.change`.
+An add from the window carries base64 `data`. `open` on a set answers `{ set }`. A picture reaches the window
+only as a `tempcode-asset://` URL that `bytesUrl` mints on the set's host: the token names the set and entry,
+never a path, and each fetch reads the set again and checks that it is still visible and the entry's hash
+matches. A set in Trash serves nothing.
+
+The window (`oneDocket/features/resources/pictures/PictureSet.tsx`) keeps which layout shows as its own state,
+starting from the set's `layout`: switching between One, Side by side and All is never an op. Where the view
+says `editable: false` it offers no edit (no Add picture, no note field or spot to point at, no Reply, Done or
+Delete, no picture menu) and no banner. While the set is read, its bones are the body itself drawn from
+`SAMPLE_SET`. Each picture holds a bone in its own shape until its bytes land; one that does not load says
+"This picture is gone." in that shape, with no pins and no broken image. The strip's and All's pictures are
+asked for only as they near the view. A `by` of `someone` reads "Someone".
+`pictures/PictureSet.preview.tsx#SetOpened` pictures the set in its dialog for `ui:preview`.
+
+A thread calls the deferred `pictures_edit` tool on a set in its own house. It adds by `path` only, opened
+through `resource_file`'s checks; size, links and the 100 MB call total are checked before any byte is read,
+and the added bytes count against `resource_daily`. A proof picture goes only into a private set.
+`resource_read` gives a thread the set's outline: ids, labels, captions, sizes and notes, no pictures.
+A set has no send, post or share of its own.
+
+One Docket's viewer is `oneDocket/features/resources/pictures/`: `PictureSet` (one at a time, side by side
+or all in a row; a numbered note on a spot, its answers and Done) and `NewPictureSet` from Resources.
+
 ## Tests
 
 `resources.test.ts` covers the host, archive, sweep and refusals. `actions.dom.test.tsx` covers window controls.
+`pictures.test.ts` covers the file, the ops, the requests, the asset scheme, the fence and `pictures_edit`;
+`pictures.dom.test.tsx` covers the viewer. The set edits that write run on Linux only.
 
 `today.test.ts` (each source, the scopes, paging, the cut, the cache), `pageTitles.test.ts`, `model.test.ts`
 (days, merging, the view kept, `bodyOf`), `houses.test.ts` (who is asked, where a row is housed, the key that
