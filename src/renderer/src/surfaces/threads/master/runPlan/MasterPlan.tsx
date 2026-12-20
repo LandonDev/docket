@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from "react";
+import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
 import { threadStateOf } from "../../../../components/ui/status";
 import type { BatchStepSpec } from "@server/shared/contract-batch";
 import { useEnvironments } from "../../../../lib/connection/status";
@@ -14,8 +14,8 @@ import { usePlan } from "./usePlan";
 /**
  * The run plan card on a master's page (both layouts: MasterView is shared). It reads the plan from the master's
  * host and lays it beside what the window already knows of the batch: the recipe and review bar its standing rules
- * hold, its end steps, the names of the computers. Until the work log's head slot lands (the master page's own
- * build), the card sits at the head of the master's transcript, on the transcript's column (`withPlanHead`).
+ * hold, its end steps, the names of the computers. One Docket's page draws it in its slot under the board's head
+ * (`MasterPlanSlot`); Classic, at the head of the master's transcript, on the transcript's column (`withPlanHead`).
  */
 
 /** A plan thread's computer as a row names it: the master's own when it names none, Docket's pick for "any". */
@@ -49,6 +49,20 @@ export function MasterPlan({ master, masterHost, steps, held, expected }: { mast
   }, [master, steps, masterHost, environments, sessions, states]);
   if (!master) return null;
   return <RunPlanCard store={store} facts={facts} held={held} expected={expected} />;
+}
+
+/** What the master's page knows of the batch, for the card in One Docket's slot (whose props are the master's ids alone). */
+export type PlanSlotFacts = { master: SessionMeta | null; steps: readonly BatchStepSpec[]; held: string | null; expected: boolean };
+export const PlanSlotContext = createContext<PlanSlotFacts | null>(null);
+
+/**
+ * The card in One Docket's slot under the board's head (`bindRunPlan`, oneDocket/features/master/faces.tsx): the same
+ * card, its batch's facts from the page around it (`PlanSlotContext`, MasterView.tsx). Nothing outside a master's page.
+ */
+export function MasterPlanSlot({ environmentId }: { masterId: string; environmentId: string }) {
+  const facts = useContext(PlanSlotContext);
+  if (!facts) return null;
+  return <MasterPlan master={facts.master} masterHost={environmentId} steps={facts.steps} held={facts.held} expected={facts.expected} />;
 }
 
 /**

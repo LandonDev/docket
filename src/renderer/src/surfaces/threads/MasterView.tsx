@@ -33,7 +33,7 @@ import { rightPanel } from "../../lib/rightPanel";
 import { sessionStore, useSessionMetasWhen } from "../../lib/tcserver/store";
 import { COLUMN_GUTTER_CLASS, ChatColumn, columnClass, heldRowOf, type ChatOpts, type ChatSlots } from "./chatSlots";
 import { registerToastAnchor } from "../../lib/toastAnchor";
-import { MasterPlan, withPlanHead } from "./master/runPlan/MasterPlan";
+import { MasterPlan, PlanSlotContext, withPlanHead } from "./master/runPlan/MasterPlan";
 import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
 import { DEFAULT_BATCH_STEPS, updateUnseen, type BatchState, type FeedSeen, type FeedSummary, type NeedsYou } from "@server/shared/contract-batch";
@@ -1705,6 +1705,7 @@ function MasterBoardView(props: ThreadViewProps) {
   // draws it in its own slot under the board's head (faces.RunPlan). Its steps are the batch's own.
   const endSteps = useSyncExternalStore(batch.subscribe, () => batch.get().rules.steps);
   const planHead = useMemo(() => (faces ? null : <MasterPlan master={meta ?? null} masterHost={masterHost} steps={endSteps ?? DEFAULT_BATCH_STEPS} held={hostHeld} expected={planned} />), [faces, meta, masterHost, endSteps, hostHeld, planned]);
+  const planSlot = useMemo(() => ({ master: meta ?? null, steps: endSteps ?? DEFAULT_BATCH_STEPS, held: hostHeld, expected: planned }), [meta, endSteps, hostHeld, planned]);
   const chat = useMemo(() => (faces ? null : withPlanHead({ renderSlots, renderChat }, strip ? { topSlot: strip } : undefined, planHead)), [faces, renderSlots, renderChat, strip, planHead]);
   // One Docket's page builds the chat's slots once: the field docks under the board column while the board shows, and
   // the whole chat (Transcript) takes the board's place while it is folded. Only one of them is mounted.
@@ -1762,7 +1763,11 @@ function MasterBoardView(props: ThreadViewProps) {
   const board = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <LiveHead holder={batch} onRetry={retryBoard} needs={waitsOnHim} seen={feed.seen} watch={watch} sight={sight} folded={foldedUnseen} onShowUnseen={backlog ? showUnseen : undefined} onAsk={maySend ? askStatus : undefined} held={hostHeld} />
-      {faces ? <faces.RunPlan masterId={masterId} environmentId={masterHost} /> : null}
+      {faces ? (
+        <PlanSlotContext.Provider value={planSlot}>
+          <faces.RunPlan masterId={masterId} environmentId={masterHost} />
+        </PlanSlotContext.Provider>
+      ) : null}
       <div className="relative flex min-h-0 min-w-0 flex-1" onKeyDown={onListKey}>
         <BoardDigestContext.Provider value={digests}>
           <AgentSummaryContext.Provider value={summaries}>

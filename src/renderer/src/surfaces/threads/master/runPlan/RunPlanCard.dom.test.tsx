@@ -28,7 +28,7 @@ vi.mock("../../../../lib/connection", () => ({
     }),
   },
 }));
-vi.mock("../../../../lib/connection/status", () => ({ useEnvironmentStatus: () => hello() }));
+vi.mock("../../../../lib/connection/status", () => ({ useEnvironmentStatus: () => hello(), useEnvironments: () => [{ id: "box", name: "The box", platform: "linux" }] }));
 // Base UI's panel unmounts only after its exit, which jsdom never runs: a stand-in that shows what it holds while open.
 vi.mock("../../../../components/ui/collapsible", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../../../components/ui/collapsible")>();
@@ -45,6 +45,8 @@ import { TooltipProvider } from "../../../../components/ui/tooltip";
 import { answerOf, fixtureFacts, largePlan, oneRoundPlan, smallPlan } from "./planFixture";
 import { RunPlanCard } from "./RunPlanCard";
 import { MOVED_WORDS, usePlan } from "./usePlan";
+import { MasterPlanSlot, PlanSlotContext } from "./MasterPlan";
+import type { SessionMeta } from "../../../../lib/tcserver/types";
 import type { PlanAnswer } from "./planWire";
 
 function Page({ expected }: { expected?: boolean }) {
@@ -290,6 +292,27 @@ describe("the run plan card", () => {
     draw();
     await settle();
     expect(document.body.textContent).toBe("");
+  });
+
+  it("fills One Docket's slot only on a master's page, from the batch's facts the page hands it", async () => {
+    answering({ "runPlan.get": answerOf(smallPlan()) });
+    const alone = render(<TooltipProvider><MasterPlanSlot masterId="m1" environmentId="box" /></TooltipProvider>);
+    await settle();
+    expect(document.querySelector("[data-run-plan]")).toBeNull();
+    expect(h.request).not.toHaveBeenCalled();
+    alone.unmount();
+    const master = { id: "m1", environmentId: "box", threadRules: null } as unknown as SessionMeta;
+    render(
+      <TooltipProvider>
+        <PlanSlotContext.Provider value={{ master, steps: [{ id: "gate", name: "Check", kind: "gate" }], held: null, expected: false }}>
+          <MasterPlanSlot masterId="m1" environmentId="box" />
+        </PlanSlotContext.Provider>
+      </TooltipProvider>,
+    );
+    await settle();
+    expect(h.request).toHaveBeenCalledWith("runPlan.get", { masterId: "m1" });
+    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
+    expect(screen.getByText("Check")).toBeTruthy();
   });
 
   it("shows bones while the first read is out where a plan is known to be there", async () => {

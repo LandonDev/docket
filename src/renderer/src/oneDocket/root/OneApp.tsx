@@ -8,7 +8,8 @@ import { bindPageAction } from "../../surfaces/pageAction";
 import { Keep } from "../features/resources/Keep";
 import { bindNeedLine } from "../features/clearNeed";
 import { bindReviews } from "../features/reviews/bind";
-import { bindMasterPage } from "../features/master/faces";
+import { bindMasterPage, bindRunPlan } from "../features/master/faces";
+import { MasterPlanSlot } from "../../surfaces/threads/master/runPlan/MasterPlan";
 import { MasterPage } from "../features/master/MasterPage";
 import { nameCleanUp } from "../../lib/threadMenu";
 import { bindBrowserPane } from "../features/browser";
@@ -89,6 +90,9 @@ const releaseReviews = bindReviews();
 import.meta.hot?.dispose(releaseReviews);
 const releaseMasterPage = bindMasterPage(MasterPage);
 import.meta.hot?.dispose(releaseMasterPage);
+// The run plan card under the master's board head: the shared card (surfaces/threads/master/runPlan/).
+const releaseRunPlan = bindRunPlan(MasterPlanSlot);
+import.meta.hot?.dispose(releaseRunPlan);
 // The thread menu's clean-up row is "Clean up…" here, so Resources (features/resources) keeps his word.
 const releaseCleanUp = nameCleanUp("Clean up");
 import.meta.hot?.dispose(releaseCleanUp);
