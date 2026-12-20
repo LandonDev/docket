@@ -22,18 +22,22 @@ function draft(sector: string, name: string, m: ProjectMember): WorkspaceProject
 
 /** Edits name only rows in this server-built list. A client never supplies a grant, a LifeOS id to adopt or a checkout. */
 export function editProjects(data: Inventory, projects: WorkspaceProject[], edits: ProjectEdit[]): void {
-  function get(id: string) {
+  function get(id: string, cancelling = false) {
     const p = projects.find(item => item.id === id)
     if (!p) throw new Error('Review the project list again.')
-    if (p.pending.length) throw new Error('This project is still syncing. Try again when both sides are ready.')
+    if (p.pending.length && !cancelling) throw new Error('This project is still syncing. Try again when both sides are ready.')
     return p
   }
   for (const edit of edits) {
-    const p = get(edit.projectId)
+    const p = get(edit.projectId, edit.op === 'archive' && edit.archived)
     switch (edit.op) {
       case 'rename': p.name = edit.name; break
       case 'rules': p.rules = projectRules(edit.rules, data.workspaceRules); break
-      case 'archive': p.state = edit.archived ? 'archived' : 'active'; break
+      case 'archive': {
+        p.state = edit.archived ? 'archived' : 'active'
+        p.pending = []
+        break
+      }
       case 'setHome': {
         if (edit.homeLinkId && !data.repos.some(r => r.homeLinkId === edit.homeLinkId))
           throw new Error('Choose a repo linked to this workspace.')
@@ -78,7 +82,7 @@ export function editProjects(data: Inventory, projects: WorkspaceProject[], edit
   }
 }
 
-export function propose(data: Inventory, life: LifeosProject[], review: ProjectReview, now: number): ProjectProposal {
+export function propose(data: Inventory, life: LifeosProject[] | null, review: ProjectReview, now: number): ProjectProposal {
   const cutoff = now - (review.days ?? 120) * 86_400_000
   const earlier: ProjectProposal['earlier'] = []
   // Earlier rows retain their own group for history and search. Reconsider them
@@ -100,7 +104,10 @@ export function propose(data: Inventory, life: LifeosProject[], review: ProjectR
   })
   projects.push(...added)
   const mirrors = data.rows.filter(m => m.kind === 'lifeos')
-  for (const row of life) {
+  for (const row of life ?? []) {
+    // A lost add reply can already be visible in the feed. Do not adopt a
+    // same-name row by guesswork while the keyed write resolves its identity.
+    if (projects.some(p => p.pending.includes('lifeos') && same(p.name, row.name))) continue
     const mirror = mirrors.find(m => m.ref === row._id)
     const member = mirror ?? emptyMember('lifeos', row._id, row.name)
     if (used(member) || row.status !== 'active') continue
@@ -127,9 +134,9 @@ export function propose(data: Inventory, life: LifeosProject[], review: ProjectR
   }
   editProjects(data, projects, review.edits ?? [])
   const list = { ...listOf(data), projects }
-  const toCreate = projects.filter(p => !p.lifeosProjectId && p.state === 'active' && !p.pending.length)
+  const toCreate = !life ? [] : projects.filter(p => !p.lifeosProjectId && p.state === 'active' && !p.pending.length)
     .map(p => ({ projectId: p.id, name: p.name }))
-  return { ...list, revision: digest([revision(list), data.revision, review, toCreate, earlier.map(m => [m.kind, m.ref, m.reason])]), earlier, toCreate }
+  return { ...list, savedRevision: data.revision, lifeosUnavailable: !life, revision: digest([!!life, revision(list), data.revision, review, toCreate, earlier.map(m => [m.kind, m.ref, m.reason])]), earlier, toCreate }
 }
 
 export function withEarlier(proposal: ProjectProposal): WorkspaceProject[] {
