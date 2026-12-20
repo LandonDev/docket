@@ -150,7 +150,7 @@ export function ModelsView({
     </Tabs>
   );
   return (
-    <section aria-label="Models" data-model-tests="" className="z-20 col-span-full row-start-2 row-end-4 flex min-h-0 min-w-0 flex-col bg-background text-[13px] leading-5">
+    <section aria-label="Models" data-model-tests="" className="z-20 col-span-full row-start-2 row-end-3 flex min-h-0 min-w-0 flex-col bg-background text-[13px] leading-5">
       <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
         <Button size="icon-sm" variant="ghost" aria-label="Back from Models" onClick={close}>
           <ChevronLeft />
