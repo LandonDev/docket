@@ -8,6 +8,7 @@ import { request as httpRequest } from 'node:http'
 import { WebSocket } from 'ws'
 import type { RunningServer } from '../index'
 import { FAILURE_LIMIT } from './auth'
+import { ownerText } from '@shared/windowProof'
 
 /**
  * The fixed port end to end against a real startServer on a temp database
@@ -44,6 +45,7 @@ beforeAll(async () => {
     claimShim: false,
     remotePort: 0,
     appPath: root,
+    ownerKey: OWNER_KEY,
     // A stand-in for the asset protocol handler: echoes what it was asked.
     assets: async (request) =>
       new Response(
@@ -126,6 +128,13 @@ interface Socket {
   frames: any[]
   closed: Promise<{ code: number; reason: string }>
   request: (method: string, params?: unknown) => Promise<any>
+}
+/** What an isolated copy's launcher names (src/main/ownerKey.ts): a socket that presses as him says it first. */
+const OWNER_KEY = 'this-copy-owner-key-0123456789'
+async function owner(): Promise<Socket> {
+  const socket = await open(`ws://127.0.0.1:${server.port}/`)
+  socket.ws.send(ownerText(OWNER_KEY))
+  return socket
 }
 function open(
   url: string,
@@ -932,7 +941,7 @@ describe('session.focus', () => {
     row('cap-busy', 'running')
     row('cap-focused', 'idle')
     row('cap-plain', 'idle')
-    const sock = await open(`ws://127.0.0.1:${server.port}/`)
+    const sock = await owner()
     // Slots are counted by handle, never by a row's status: the busy thread holds one as if its harness were up.
     const liveSpy = vi.spyOn(server.registry, 'liveIds').mockReturnValue(new Set(['cap-busy']))
     const running = server.registry.scheduler.counts().running
@@ -1018,7 +1027,7 @@ describe('session.events with subscribe', () => {
 describe('remote.settings.set', () => {
   it('closes the port when disabled and keeps a paired browser working when it returns', async () => {
     const cookie = await cookieFor(['approve'])
-    const local = await open(`ws://127.0.0.1:${server.port}`)
+    const local = await owner()
     const off = await local.request('remote.settings.set', { enabled: false })
     expect(off.ok).toBe(true)
     await waitFor(() => server.remote === null)

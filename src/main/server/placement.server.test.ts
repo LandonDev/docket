@@ -8,12 +8,19 @@ import type { RunningServer } from './index'
 import { pickHost, type ListedHost } from './placement'
 import { FakeLifeos } from './work/lifeos/fakeLifeos'
 import { memoryDeviceToken } from './work/lifeos/deviceToken'
+import { ownerText } from '@shared/windowProof'
+
+/** What an isolated copy's launcher names (src/main/ownerKey.ts): the test's own socket says it, as his window would. */
+const OWNER_KEY = 'this-copy-owner-key-0123456789'
 
 async function rpc<T = unknown>(server: RunningServer, method: string, params = {}): Promise<T> {
   const ws = new WebSocket(`ws://127.0.0.1:${server.port}`)
   try {
     return await new Promise<T>((resolve, reject) => {
-      ws.onopen = () => ws.send(JSON.stringify({ id: 'ask', method, params }))
+      ws.onopen = () => {
+        ws.send(ownerText(OWNER_KEY))
+        ws.send(JSON.stringify({ id: 'ask', method, params }))
+      }
       ws.onerror = () => reject(new Error(`socket error on ${method}`))
       ws.onmessage = (event) => {
         const frame = JSON.parse(String(event.data))
@@ -50,7 +57,7 @@ it('places Work on the connected peer and stops as soon as it signs out or switc
     mkdirSync(join(dataDir, 'out', 'renderer'), { recursive: true })
     writeFileSync(join(dataDir, 'out', 'renderer', 'index.html'), '<!doctype html>')
     lifeosSeamsFor.current = { transport, tokens: memoryDeviceToken(), hostName: name }
-    const server = await startServer(join(dataDir, 'app.db'), { dataDir, appPath: dataDir, claimShim: false, remotePort: 0 })
+    const server = await startServer(join(dataDir, 'app.db'), { dataDir, appPath: dataDir, claimShim: false, remotePort: 0, ownerKey: OWNER_KEY })
     servers.push(server)
     return server
   }

@@ -7,6 +7,10 @@ import { configure } from 'aliax-core'
 import { WebSocket } from 'ws'
 import type { Capability } from '@shared/capabilities'
 import type { RunningServer } from '../index'
+import { ownerText } from '@shared/windowProof'
+
+/** What an isolated copy's launcher names (src/main/ownerKey.ts): the test's own socket says it, as his window would. */
+const OWNER_KEY = 'this-copy-owner-key-0123456789'
 
 /**
  * Work through a real server on a temp database: the switch over the wire,
@@ -32,7 +36,7 @@ beforeAll(async () => {
   mkdirSync(join(root, 'out', 'renderer'), { recursive: true })
   writeFileSync(join(root, 'out', 'renderer', 'index.html'), '<!doctype html><html><body></body></html>')
   const { startServer } = await import('../index')
-  server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, appPath: root })
+  server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, appPath: root, ownerKey: OWNER_KEY })
 }, 60_000)
 afterAll(async () => {
   await server.close()
@@ -71,7 +75,11 @@ function open(url: string): Promise<Socket> {
     )
   })
 }
-const local = (): Promise<Socket> => open(`ws://127.0.0.1:${server.port}`)
+const local = async (): Promise<Socket> => {
+  const socket = await open(`ws://127.0.0.1:${server.port}`)
+  socket.ws.send(ownerText(OWNER_KEY))
+  return socket
+}
 /** A key's socket through the fixed port: a ticket, then the upgrade. */
 async function remote(caps: Capability[], client?: 'phone'): Promise<Socket> {
   const { token } = await server.remoteAuth.createKey({ name: `key-${caps.join('-')}`, audience: 'client', caps, createdBy: 'local', client })

@@ -5,6 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { configure } from 'aliax-core'
 import type { HostsAnswer } from '@shared/hostFacts'
 import type { RunningServer } from './index'
+import { ownerText } from '@shared/windowProof'
+
+/** What an isolated copy's launcher names (src/main/ownerKey.ts): the test's own socket says it, as his window would. */
+const OWNER_KEY = 'this-copy-owner-key-0123456789'
 
 /**
  * B2's wiring in index.ts on a real server (docs/agents/host-load.md "Host facts"): `hosts.facts` answers this host's
@@ -28,6 +32,7 @@ async function socket(): Promise<{ send: (frame: object) => void; frames: Frame[
   }
   ws.onerror = () => hello.reject(new Error('socket error'))
   await hello.promise
+  ws.send(ownerText(OWNER_KEY))
   const answer = async (id: string): Promise<Frame> => {
     const end = Date.now() + 5_000
     while (Date.now() < end) {
@@ -56,7 +61,7 @@ beforeAll(async () => {
   mkdirSync(join(root, 'out', 'renderer'), { recursive: true })
   writeFileSync(join(root, 'out', 'renderer', 'index.html'), '<!doctype html><html><body></body></html>')
   const { startServer } = await import('./index')
-  server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, appPath: root })
+  server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, appPath: root, ownerKey: OWNER_KEY })
 }, 60_000)
 
 afterAll(async () => {
