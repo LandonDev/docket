@@ -88,7 +88,7 @@ export function jobPages(workspaceKey: TabKey): Item[] {
 /** His playbook page (features/playbook): listed with the workspace in front, else with Docket's own pages; once. */
 export const yourWays = action("yourWays", "Your ways", BookOpen);
 
-export function directory(work: boolean, web = isWebMode(), away = awayHistoryMounted(), all = allChatsMounted(), asks = asksMounted(), ways = yourWaysMounted()): Group[] {
+export function directory(work: boolean, web = isWebMode(), away = awayHistoryMounted(), all = allChatsMounted(), ways = yourWaysMounted(), asks = asksMounted()): Group[] {
   const groups: Group[] = [];
   if (work) {
     const places = workPlaceRows().map(({ id, label, icon }) => ({
