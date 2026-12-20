@@ -1109,7 +1109,10 @@ the host exists, and that is the one door:
   files in cycles, and two loads of one cycle at the same time waited on each
   other forever under vitest (office and files, 2026-11-24, when
   files/handle.ts began to import saveAsWord.ts); main is CommonJS, so the
-  order costs the app nothing.
+  order costs the app nothing. `loadWork`'s own imports go one after another
+  for the same reason (standIn and the context met in one cycle, 1.0.540),
+  and index.ts loads Files' cross-host binding (`files/across`) only after
+  `workLoading`.
 - **`WORK_MODULES` is empty until that load has run** and is one array for
   the life of the process, so a reader that holds it sees it filled.
   `startWork(deps)` with no list throws before a load, since an empty
@@ -1120,8 +1123,10 @@ the host exists, and that is the one door:
   loads), the host gets an inert Work: the switch reads off and cannot be
   turned on, every other Work method answers why, no thread is listed a
   tool, and everything that is not Work runs as it always did.
-- Host code reaches into `work/` only for types, `work/load.ts` and
-  `work/toolInput.ts` (`inputShapeOf`, which imports nothing of Work).
+- Host code reaches into `work/` only for types, `work/load.ts`,
+  `work/toolInput.ts` (`inputShapeOf`, which imports nothing of Work), and
+  two leaves: `files/places/winDir.ts` (imports procTree alone) and
+  `links/rows.ts` (types alone).
   work/load.test.ts holds index.ts and apptools.ts to that. A pillar's own
   `index.ts` may import what it likes: it is loaded behind the guard.
 - **The scope rule is the exception, and it is the host's own.**
