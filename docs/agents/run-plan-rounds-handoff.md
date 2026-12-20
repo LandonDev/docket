@@ -139,3 +139,13 @@ Rebased onto origin/r7-run-plan-card 25368d169 (itself on r7-run-plan-host fdd6c
 rule (a folded card opens when the rev or the next press's label changes) covers this branch's presses: a change by the
 master or a new addition renames the foot's Start ("Start 2 threads") and opens the card. Test: `RunPlanCard.dom`
 "opens a card he folded once the master changes a thread or adds another". Touched tests rerun alone, all green.
+
+### Second look (security 8, council 8): the two left
+
+| Review | Done | Test |
+|---|---|---|
+| A master frees a later round by moving threads | Each approval records the round he approved it in (`approved.round`); a thread holds that round's place wherever it sits (`heldRound`), and a round passes through only if none held there was ever approved. The master's `move` of a thread he approved is refused after Start | `runPlan.test.ts` "a master cannot free a later round by moving its threads out: to the next round, or to a new last round" |
+| The changed and ways lines cut | Both lines wrap (`whitespace-normal`, `text-pretty`), at 1440 and 390; every field moved is read whole | pictures `RunPlanRounds.*` (a thread with three fields changed), `RunPlanRoundsNarrow.*` |
+| Pictures cut off the composer | The go's words are on the Send button's face, not only in a tip; the kit's `BusyLabel` while the host answers. New preview `oneDocket/features/justGo.preview.tsx#GoComposer`, dark and light, 1440 and 390 | `ComposerBar.dom` "names what a send does…" |
+
+Base: origin/r7-run-plan-card did not move (25368d169), so no rebase.

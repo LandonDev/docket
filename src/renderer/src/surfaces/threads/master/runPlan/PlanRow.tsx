@@ -79,12 +79,13 @@ function WaysNote({ row, indent }: { row: ThreadRow; indent: string }) {
     <>
       {row.changed.length ? (
         // What the master moved since his Start, with the value he approved: the new one sits in its column.
-        <span data-plan-changed className={cn("block truncate text-xs leading-4 text-foreground", indent)} title={row.changed.join(", ")}>
+        // Both lines wrap: each field moved, and each of his ways, is read whole, at any width.
+        <span data-plan-changed className={cn("block text-xs leading-4 whitespace-normal text-pretty text-foreground", indent)}>
           Changed: {row.changed.join(", ")}
         </span>
       ) : null}
       {row.ways.length ? (
-        <span data-plan-ways className={cn("block truncate text-xs leading-4 text-muted-foreground", indent)} title={row.ways.join(" ")}>
+        <span data-plan-ways className={cn("block text-xs leading-4 whitespace-normal text-pretty text-muted-foreground", indent)}>
           {row.ways.join(" ")}
         </span>
       ) : null}

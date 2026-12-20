@@ -104,8 +104,9 @@ no Start now: it would start nothing. After his first Start the master may not c
 **Nothing he has not seen strands what he has.** A thread he never approved holds no round (`holdsRound`). A round
 none of whose threads he ever approved is passed through when a later round holds approved work, so an addition in a
 round of its own never stalls the rounds after it. One look lets go every round its rule frees, one after another.
-**And the master frees nothing he holds.** A thread he approved keeps holding the round after it even once the master
-changed or dropped it, and its round is never passed through: only his Start on the changed thread, his own drop, or
+**And the master frees nothing he holds.** A thread he approved holds the round after the one he approved it in
+(`approved.round`, `heldRound`), wherever it sits now, and the master may not move it; it keeps holding even once the
+master changed or dropped it, and its round is never passed through: only his Start on the changed thread, his own drop, or
 his Start now on the next round frees it. The wait line names such a round.
 
 **What waits, in one line** (`waitLineOf`, `PlanView.waitLine`): a start the host could not make; before his first
@@ -176,8 +177,8 @@ message's words and never from a thread: `runPlan.sendGo` is a send and a go in 
 The window's half is One Docket's: his own message to a master that opens with the words "just go" ("just go",
 "Just go.", "just go, builds on Opus"; not "don't just go") is sent through `runPlan.sendGo` in place of the plain send
 (oneDocket/features/justGo.tsx, a `SessionActions` wrap over One Docket's layout alone), with the rev of the plan his
-card shows (`shownPlan`, usePlan.ts). While his words would carry a go, Send is named "Send and start the plan"; it
-is busy until the host answers; a refusal puts his words back in the field with why, and a plan that moved reads again
+card shows (`shownPlan`, usePlan.ts). While his words would carry a go, the Send button says "Send and start the
+plan" on its face; it is busy until the host answers; a refusal puts his words back in the field with why, and a plan that moved reads again
 and sends nothing. A message with Also send to, a new pass, a pause or a compaction keeps its own road. Classic sends as before. A thread that writes "just go", a
 steer or a queued message from another thread, and `tc-local` start nothing (`runPlan.server.test.ts` "lets nothing
 but his own stamped message carry a go").

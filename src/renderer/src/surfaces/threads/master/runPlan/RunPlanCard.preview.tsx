@@ -56,7 +56,8 @@ const added = (() => {
   const plan = largePlan(true);
   plan.threads.push(planThread("late", "r1", "The trail picker, second pass", "implementation", { pick: OPUS }));
   const moved = plan.threads.find((t) => t.round === "r3")!;
-  moved.changed = { by: "master", at: 5, fields: ["pick"], was: { pick: FABLE } };
+  moved.changed = { by: "master", at: 5, fields: ["pick", "computer", "brief"], was: { pick: FABLE, computer: "box" } };
+  moved.computer = "mac";
   moved.pick = ASTRA;
   plan.rounds[2]!.holdAt = 4;
   plan.ifLimited = OPUS;
@@ -125,7 +126,7 @@ export function RunPlanRounds() {
         <Moment label="Before Start: a row off his ways">
           <PlanCard view={offWays} presses={idle} onFold={fold} />
         </Moment>
-        <Moment label="A master's composer while his words carry a go: Send is named Send and start the plan (its tip), then busy until the host answers">
+        <Moment label="A master's composer while his words carry a go: Send says Send and start the plan on its face, then is busy until the host answers">
           <span className="flex items-center gap-3">
             <SendButton intent="send" disabled={false} words="Send and start the plan" onSubmit={() => undefined} onPause={() => undefined} />
             <SendButton intent="send" disabled busy words="Send and start the plan" onSubmit={() => undefined} onPause={() => undefined} />

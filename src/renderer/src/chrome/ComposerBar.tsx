@@ -1,6 +1,6 @@
 import { keyHint, modKey } from "../lib/keys";
 import { useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
-import { Button } from "../components/ui/button";
+import { BusyLabel, Button } from "../components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -229,6 +229,13 @@ export function SendButton({
     if (intent === "pause") onPause();
     else onSubmit(modKey(e));
   };
+  // A send that does more than send says so in words on the button itself, never only in a tip: he sees what Enter does.
+  if (words)
+    return (
+      <Button size="sm" rounded aria-busy={busy || undefined} data-intent={intent} data-send-words disabled={disabled} onClick={onClick}>
+        <BusyLabel busy={busy} label={words} />
+      </Button>
+    );
   return (
     <Tooltip>
       <TooltipTrigger
