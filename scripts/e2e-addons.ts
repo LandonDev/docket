@@ -9,7 +9,7 @@
  *   1. a mac thread in edits calls app.addonAdd as the bridge does: the admin
  *      card on mac, denied (nothing added), then allowed; the row lands on the
  *      box written by the thread, and mac follows it; a Full-access thread's
- *      add raises no card and lands, and its remove asks nothing
+ *      add also waits for the owner, and its remove asks nothing
  *   2. no FAKE_TOKEN in the grants file: needs-grant on both hosts; the value
  *      written: ready on both, and fake__whoami answers its sha256 prefix
  *   3. a person adds fakehttp on the box: needs-grant without the header's
@@ -46,6 +46,7 @@
  * marker or the box's live temp-code.service.
  */
 import './lib/asOwner'
+import { withAddonApproval } from './lib/fakeAddonApproval'
 import { ownerEnv } from './lib/ownerKey'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -370,7 +371,7 @@ try {
   check("mac routes the linked workspace's add-ons to the box", await until('the home is the box', 60_000, async () => (await rpc<{ home: { name: string } | null }>(mac, 'addons.list', { workspaceId: macWs.id })).home?.name === 'box'))
 
   // ── 1. a mac thread adds fake: the admin card, the row on the box ────
-  // Below Full access the add asks (src/shared/away.ts decideAsk); Full access allows it unasked, the half after this one.
+  // The owner can deny or allow the add, even when the thread has Full access.
   const macThread = await rpc<Meta>(mac, 'session.create', { provider: 'claude', projectId: macProject.id, title: 'Adds the fake add-on', threadType: 'chat', permission: 'edits' })
   const refusing = rpc<string>(mac, 'app.addonAdd', { sessionId: macThread.id, name: 'fake', description: 'A fake add-on for the proof', ...stdioSpec() }, 120_000)
   const deniedCard = await answerCard(mac, macThread.id, false)
@@ -389,14 +390,19 @@ try {
   check("mac's list has it after the follow", await until('mac follows', 30_000, async () => (await list(mac)).addons.some((a) => a.id === onBox?.id)))
   const fakeId = onBox!.id
 
-  // A Full-access thread's add raises no card and goes through; it removes its own row unasked too.
+  // Full access asks to add a server. The thread can still remove its own row unasked.
   const fullThread = await rpc<Meta>(mac, 'session.create', { provider: 'claude', projectId: macProject.id, title: 'Adds with full access', threadType: 'chat', permission: 'auto' })
-  const fullAdded = JSON.parse(await rpc<string>(mac, 'app.addonAdd', { sessionId: fullThread.id, name: 'fakefull', description: 'Added with full access', ...stdioSpec() }, 120_000)) as { id?: string; state?: string }
-  const fullCards = (await events(mac, fullThread.id)).filter((r) => r.event.type === 'approval-request')
+  const fullAnswer = await withAddonApproval(rpc, mac, 'app.addonAdd', {
+    sessionId: fullThread.id, name: 'fakefull', description: 'Added with full access', ...stdioSpec()
+  }, async () => {
+    check('Full access waits for the owner before adding the server', !(await list(box)).addons.some(a => a.name === 'fakefull'))
+  })
+  const fullAdded = JSON.parse(fullAnswer) as { id?: string }
   const fullRow = (await list(box)).addons.find((a) => a.name === 'fakefull')
-  check('a full-access thread\'s add raises no card and lands on the box', !!fullAdded.id && fullCards.length === 0 && fullRow?.writtenBy.sessionId === fullThread.id, JSON.stringify({ fullAdded, fullCards, fullRow }))
+  check('the approved add lands on the box under the full-access thread', !!fullAdded.id && fullRow?.id === fullAdded.id && fullRow.writtenBy.sessionId === fullThread.id, fullAnswer)
+  const beforeRemove = await lastSeq(mac, fullThread.id)
   const fullRemoved = JSON.parse(await rpc<string>(mac, 'app.addonRemove', { sessionId: fullThread.id, name: 'fakefull' })) as { removed?: string }
-  check('and removes it again with no card', fullRemoved.removed === 'fakefull' && (await events(mac, fullThread.id)).every((r) => r.event.type !== 'approval-request'), JSON.stringify(fullRemoved))
+  check('and removes it again with no new card', fullRemoved.removed === 'fakefull' && (await events(mac, fullThread.id)).every((r) => r.seq <= beforeRemove || r.event.type !== 'approval-request'), JSON.stringify(fullRemoved))
 
   // ── 2. the grant: needs-grant on both, then ready on both ─────────────
   const needs = await until('needs-grant on both', 30_000, async () => (await statusOf(mac, 'fake'))?.state === 'needs-grant' && (await statusOf(box, 'fake'))?.state === 'needs-grant')
