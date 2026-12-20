@@ -74,7 +74,7 @@ describe('what a release has live', () => {
       (async (input: RequestInfo | URL) => {
         const path = String(input).replace('https://github.com/LandonDev/docket/releases/', '')
         if (path === 'download/v1.0.537/latest.yml') return new Response(yml)
-        if (path === 'download/v1.0.537/temp-code-1.0.537-setup.exe') return new Response(body)
+        if (path === 'download/v1.0.537/temp-code-1.0.537-setup.exe') return new Response(new Uint8Array(body))
         return new Response('Not Found', { status: 404 })
       }) as typeof fetch
     expect(await halfOf('1.0.537', 'latest.yml', { fetch: serve(bytes), verify: true })).toBe('live')
