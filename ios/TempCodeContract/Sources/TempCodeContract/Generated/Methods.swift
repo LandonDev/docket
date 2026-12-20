@@ -725,13 +725,15 @@ public enum Methods {
                 public let tests: Tests
                 public let ask: Ask
                 public let lines: [String]
+                public let his: [String]?
 
-                public init(recipe: Recipe, review: Review, tests: Tests, ask: Ask, lines: [String]) {
+                public init(recipe: Recipe, review: Review, tests: Tests, ask: Ask, lines: [String], his: [String]? = nil) {
                     self.recipe = recipe
                     self.review = review
                     self.tests = tests
                     self.ask = ask
                     self.lines = lines
+                    self.his = his
                 }
             }
             public struct Item: Codable, Hashable, Sendable {
