@@ -122,7 +122,11 @@ vi.mock('../session', async (original) => {
   return { ...real, Jars }
 })
 vi.mock('../reader/act', () => ({ runStep: async (_page: unknown, step: { do: string; ref?: number }) => `${step.do}${step.ref ? ` [${step.ref}]` : ''}` }))
-vi.mock('../reader/settle', () => ({ settle: async () => ({ waitedMs: 0, settled: true, busy: false, reason: 'quiet' }), sleep: async () => {} }))
+vi.mock('../reader/settle', async (original) => ({
+  ...(await original<typeof import('../reader/settle')>()),
+  settle: async () => ({ waitedMs: 0, settled: true, busy: false, reason: 'quiet' }),
+  sleep: async () => {}
+}))
 vi.mock('../reader/read', async (original) => ({
   ...(await original<typeof import('../reader/read')>()),
   readPage: async (_link: unknown, _sid: string, _frames: unknown, book: IndexBook, o: { page: string; label: (url: string) => string }) => ({

@@ -150,7 +150,7 @@ env -u ELECTRON_RUN_AS_NODE \
   night under Away. No browser page is refused (§25.12).
   [computer-use.md](docs/agents/computer-use.md), [capture's aim](docs/agents/capture.md)
 - **In-app browser** — desktop and box pages with Back from Chromium history.
-  [browser.md](docs/agents/browser.md), [speed](docs/agents/browser-speed.md)
+  [browser.md](docs/agents/browser.md)
 - **Live video** — the computer an agent drives as H.264 on the NSL1 wire: `video.*`,
   who may watch (`mayWatch`). [live-video.md](docs/agents/live-video.md)
 - **Load** — each computer's CPU and memory, Docket's part (`load.get`), each thread's things (`running.get`); host facts.

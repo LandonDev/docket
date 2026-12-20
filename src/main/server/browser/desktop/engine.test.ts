@@ -120,7 +120,11 @@ vi.mock('../session', async (original) => {
   }
   return { ...real, Jars }
 })
-vi.mock('../reader/settle', () => ({ settle: async () => ({ waitedMs: 0, settled: true, busy: false, reason: 'quiet' }), sleep: async () => {}, trackLink: () => {}, isSessionBusy: () => false }))
+vi.mock('../reader/settle', async (original) => ({
+  ...(await original<typeof import('../reader/settle')>()),
+  settle: async () => ({ waitedMs: 0, settled: true, busy: false, reason: 'quiet' }),
+  sleep: async () => {}
+}))
 vi.mock('../reader/act', () => ({
   runStep: async (page: { armDialog(accept: boolean, text?: string): Promise<void> }, step: { do: string; accept?: boolean; text?: string }) => {
     h.duringAct?.()
