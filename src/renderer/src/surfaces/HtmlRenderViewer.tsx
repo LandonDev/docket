@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { htmlRenderPageUrl } from "@shared/htmlRender";
 import { Button } from "@renderer/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@renderer/components/ui/dialog";
@@ -17,10 +17,11 @@ import { closeHtmlRenderOverlay, htmlRenderOverlaySnapshot, subscribeHtmlRenderO
 export function HtmlRenderViewer() {
   const snap = useSyncExternalStore(subscribeHtmlRenderOverlay, htmlRenderOverlaySnapshot);
   // The last open page stays rendered while the exit plays.
-  const last = useRef(snap);
+  // State, not a ref: a ref read during render keeps the React Compiler off the whole viewer.
+  const [last, setLast] = useState(snap);
+  if (snap && snap !== last) setLast(snap);
   const close = useRef<HTMLButtonElement>(null);
-  if (snap) last.current = snap;
-  const shown = snap ?? last.current;
+  const shown = snap ?? last;
   if (!shown) return null;
   return (
     <Dialog
