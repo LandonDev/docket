@@ -71,7 +71,7 @@ export function ReviewKinds({ environmentId, blocked: pageBlocked, readOnly: pag
     <>
       <SettingSection
         of="reviews.kinds"
-        description={notHis ? NOT_YOUR_WINDOW : undefined}
+        description={notHis ? "These change only from your own window." : undefined}
         action={
           readOnly ? undefined : (
             <Button type="button" variant="ghost" size="sm" disabled={blocked} onClick={() => {
@@ -117,6 +117,7 @@ export function ReviewKinds({ environmentId, blocked: pageBlocked, readOnly: pag
           fresh={open.fresh}
           environmentId={environmentId}
           readOnly={readOnly || blocked}
+          why={notHis ? NOT_YOUR_WINDOW : undefined}
           onSave={save}
           onClose={() => setOpen(null)}
         />
@@ -229,13 +230,15 @@ function PlacesBody({ book, places, readOnly, onSave, onClose, pending, setPendi
         </PageRow>
         {TABLED_KINDS.map((kind) => (
           <PageRow key={kind} title={settingEntry(WORK_ROW[kind]).title}>
-            <ChoiceSelect
+            {readOnly ? (
+              <ValueWords>{own[kind] ? (recipes.find((r) => r.value === own[kind])?.label ?? own[kind]) : follows(kind)}</ValueWords>
+            ) : <ChoiceSelect
               label={`${place.name}: ${settingEntry(WORK_ROW[kind]).title}`}
               disabled={readOnly || pending}
               value={own[kind] ?? FOLLOW}
               options={[{ value: FOLLOW, label: follows(kind) }, ...recipes]}
               onChange={(v) => setDraft(withDefault(draft, place.place, kind, v === FOLLOW ? null : v))}
-            />
+            />}
           </PageRow>
         ))}
         <ErrorLine error={error} />

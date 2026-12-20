@@ -207,10 +207,16 @@ describe("Settings → Reviews: a window that may not change the kinds", () => {
   it("opens them to read with one plain line, before any edit", async () => {
     link.mayChange = false;
     await draw();
-    expect(screen.getByText("Kinds of review change only from your own window.")).toBeTruthy();
+    expect(screen.getByText("These change only from your own window.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "New kind…" })).toBeNull();
     const dialog = await openKind("Council");
     expect(within(dialog).queryByRole("button", { name: "Save" })).toBeNull();
+    // The kind as words, with why under its title: no control he cannot use.
+    expect(within(dialog).getByText("Kinds of review change only from your own window.")).toBeTruthy();
+    expect(within(dialog).queryAllByRole("combobox")).toHaveLength(0);
+    expect(within(dialog).queryAllByRole("switch")).toHaveLength(0);
+    expect(within(dialog).getByText("Any that ran pass")).toBeTruthy();
+    expect(dialog.querySelector('[data-seat="claude:claude-opus-5-5"]')!.textContent).toContain("High");
   });
 
   it("says a refused save in his words, with no code in front", async () => {
