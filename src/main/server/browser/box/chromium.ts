@@ -515,8 +515,10 @@ export class BoxChromium {
       this.pipe = new PipeLink(input, output)
       const cdp = await Cdp.open(this.pipe)
       try {
-        await cdp.send('Browser.getVersion', {}, undefined, START_MS)
-        if (this.opts.origins) await clearTempCodeLogins(cdp)
+        await Promise.all([
+          cdp.send('Browser.getVersion', {}, undefined, START_MS),
+          this.opts.origins ? clearTempCodeLogins(cdp) : Promise.resolve()
+        ])
       } finally {
         cdp.close()
       }

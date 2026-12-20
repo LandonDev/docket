@@ -24,6 +24,7 @@ export async function startOriginProxy(
   }
   const server = createServer((client) => {
     track(client)
+    client.setNoDelay(true)
     client.on('error', () => client.destroy())
     client.once('close', () => openRoutes.delete(client))
     client.setTimeout(10_000, () => client.destroy())
@@ -117,6 +118,7 @@ export async function startOriginProxy(
           if (client.destroyed) return upstream.destroy()
           connected = true
           client.setTimeout(0)
+          upstream.setNoDelay(true)
           client.write(reply(0))
           if (pending.length) upstream.write(pending)
           upstream.pipe(client).pipe(upstream)

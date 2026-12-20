@@ -31,10 +31,20 @@ export const refuse = (kind: ComputerError['kind'], message: string, more: Parti
 export function debuggerLink(contents: WebContents): CdpLink {
   const dbg = contents.debugger
   const closers = new Set<() => void>()
+  const listeners = new Map<string, Set<(params: Record<string, unknown>, sessionId: string | undefined) => void>>()
   let closed = false
+  const hear = (_e: unknown, m: string, params: Record<string, unknown>, sessionId?: string): void => {
+    const set = listeners.get(m)
+    if (!set) return
+    const sid = sessionId || undefined
+    for (const fn of [...set]) fn(params, sid)
+  }
+  dbg.on('message', hear)
   const end = (): void => {
     if (closed) return
     closed = true
+    dbg.off('message', hear)
+    listeners.clear()
     for (const fn of closers) fn()
   }
   dbg.once('detach', end)
@@ -47,11 +57,16 @@ export function debuggerLink(contents: WebContents): CdpLink {
       return Promise.race([dbg.sendCommand(method, params, sessionId || undefined) as Promise<T>, late]).finally(() => clearTimeout(timer))
     },
     on(method, fn) {
-      const hear = (_e: unknown, m: string, params: Record<string, unknown>, sessionId?: string): void => {
-        if (m === method) fn(params, sessionId || undefined)
+      let set = listeners.get(method)
+      if (!set) {
+        set = new Set()
+        listeners.set(method, set)
       }
-      dbg.on('message', hear)
-      return () => dbg.off('message', hear)
+      set.add(fn)
+      return () => {
+        set?.delete(fn)
+        if (set?.size === 0) listeners.delete(method)
+      }
     },
     onClose(fn) {
       if (fn) closers.add(fn)

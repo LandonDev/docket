@@ -19,7 +19,7 @@ import { jarPartition, Jars, pagePreferences, type PageOwner } from '../session'
 import { runStep, type Step } from '../reader/act'
 import { debuggerLink, ReaderRefusal, type CdpLink } from '../reader/link'
 import { cutTitle, readPage, type PageRead } from '../reader/read'
-import { settle } from '../reader/settle'
+import { isSessionBusy, settle, trackLink, type SettleOptions } from '../reader/settle'
 import { BROWSER_WORDS } from '../words'
 import type { KeysState } from '../../../keys/hooks'
 import { matchSite } from '../../../keys/site'
@@ -137,6 +137,8 @@ interface Live {
   filled: ReadonlySet<string>
   /** a filled field kept its value after the clear: the page answers the thread nothing until it loads another */
   held: boolean
+  /** pending loadURL promise for event-driven open/navigation settle */
+  loading: Promise<void> | null
 }
 
 export interface Timing {
@@ -255,6 +257,7 @@ export class DesktopBrowser extends EventEmitter {
   private readonly books = new Map<string, IndexBook>()
   private sweeper: NodeJS.Timeout | null = null
   private grants: NodeJS.Timeout | null = null
+  private timingsDirReady = false
   scheme: LookScheme | null = null
   private readonly facts: BrowserFacts
   private readonly jars: Jars
@@ -417,7 +420,8 @@ export class DesktopBrowser extends EventEmitter {
       signing: false,
       tainted: false,
       filled: new Set(),
-      held: false
+      held: false,
+      loading: null
     }
     const owner: PageOwner = { threadId: entry.threadId, pageId: entry.id, ownerDrives: () => !!live.control.controller }
     const fenced = this.jars.adopt(entry.partition, wc, owner, {
@@ -443,7 +447,7 @@ export class DesktopBrowser extends EventEmitter {
     delete entry.failure
     delete entry.failureKind
     // The load first: a new view has no renderer until it navigates, and the debugger's calls wait for one.
-    void wc.loadURL(at.src).catch(() => undefined)
+    live.loading = wc.loadURL(at.src).catch(() => undefined)
     await this.enable(live)
     // Out of sight in one of his windows once its renderer is up, never in none (`hosted`).
     this.hosted(live, entry.id)
@@ -552,6 +556,7 @@ export class DesktopBrowser extends EventEmitter {
 
   private async enable(live: Live): Promise<void> {
     const { link } = live
+    trackLink(link)
     link.on('Target.attachedToTarget', (params) => {
       const info = params['targetInfo'] as { type: string; targetId: string }
       const sid = params['sessionId'] as string
@@ -589,8 +594,10 @@ export class DesktopBrowser extends EventEmitter {
       // (by the button he would have pressed)
       if (live.control.controller) this.emit('notice', live.id, { kind: 'dialog', message, answer: kind === 'alert' ? 'OK' : 'Cancel' } satisfies BrowserNotice)
     })
-    await Promise.all(['DOM.enable', 'Accessibility.enable', 'Runtime.enable'].map((m) => link.send(m, {}))).catch(() => undefined)
-    await link.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }).catch(() => undefined)
+    await Promise.all([
+      ...['Page.enable', 'Network.enable', 'DOM.enable', 'Accessibility.enable', 'Runtime.enable'].map((m) => link.send(m, {})),
+      link.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true })
+    ]).catch(() => undefined)
   }
 
   private watch(entry: PageEntry, live: Live, wc: WebContents): void {
@@ -977,11 +984,36 @@ export class DesktopBrowser extends EventEmitter {
     return n.length ? `${n.join('\n')}\n` : ''
   }
 
-  private async settled(entry: PageEntry, live: Live, t: Timing, w: typeof ACT_SETTLE): Promise<void> {
+  private async settled(entry: PageEntry, live: Live, t: Timing, w: SettleOptions): Promise<void> {
     const s0 = performance.now()
-    await settle(live.link, '', w)
+    const checkFailed = (): void => {
+      if (entry.state === 'failed') {
+        t.settleMs += Math.round(performance.now() - s0)
+        throw new ReaderRefusal({ kind: 'window_not_found', message: entry.failure ?? BROWSER_WORDS.crashed })
+      }
+    }
+    let justLoaded = !!w.justLoaded
+    if (live.loading) {
+      const pending = live.loading
+      live.loading = null
+      let timer: NodeJS.Timeout | undefined
+      try {
+        await Promise.race([
+          pending,
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, w.maxMs)
+          })
+        ])
+      } finally {
+        clearTimeout(timer)
+      }
+      justLoaded = true
+    }
+    checkFailed()
+    const left = Math.max(0, w.maxMs - (performance.now() - s0))
+    await settle(live.link, '', { ...w, maxMs: left, justLoaded })
+    checkFailed()
     t.settleMs += Math.round(performance.now() - s0)
-    if (entry.state === 'failed') throw new ReaderRefusal({ kind: 'window_not_found', message: entry.failure ?? BROWSER_WORDS.crashed })
   }
 
   /** What a `browser_open` means: a web address, one of the thread's servers, or its only server. */
@@ -1013,7 +1045,7 @@ export class DesktopBrowser extends EventEmitter {
       else {
         entry = reuse
         const live = this.live.get(reuse.id)
-        if (live) void live.view.webContents.loadURL(at.src).catch(() => undefined)
+        if (live) live.loading = live.view.webContents.loadURL(at.src).catch(() => undefined)
         else reuse.url = at.url
       }
     } else entry = await this.open(threadId, target, { fresh: !!args.fresh })
@@ -1189,6 +1221,7 @@ export class DesktopBrowser extends EventEmitter {
       live.saves = 0
       live.opened.length = 0
       live.saving.length = 0
+      let failedStep = false
       try {
         const page = {
           link: live.link,
@@ -1234,6 +1267,7 @@ export class DesktopBrowser extends EventEmitter {
           try {
             lines.push(await runStep(page, step))
           } catch (err) {
+            failedStep = true
             const why = err instanceof ReaderRefusal ? err.error.message : (err as Error).message
             lines.push(`✗ ${step.do}: ${why}`)
             if (i < args.steps.length - 1) lines.push(BROWSER_WORDS.stoppedAt(i + 1, args.steps.length))
@@ -1247,7 +1281,9 @@ export class DesktopBrowser extends EventEmitter {
         // page meanwhile, nothing he types lands in a page the thread reads.
         if (his && !his.isDestroyed() && !live.control.controller && !live.view.webContents.isDestroyed() && live.view.webContents.isFocused()) his.webContents.focus()
       }
-      await this.settled(entry, live, t, ACT_SETTLE)
+      // If an explicit wait step just succeeded and the page is not navigating or fetching, skip the redundant post-act quiet wait.
+      const settleOpts = args.wait && !failedStep && entry.state !== 'loading' && !isSessionBusy(live.link, '') ? { ...ACT_SETTLE, quietMs: 0 } : ACT_SETTLE
+      await this.settled(entry, live, t, settleOpts)
       for (const line of await this.disarm(live)) this.note(live, line)
       // What the act set going is waited for, a little: a page it opened, a file it saved.
       let timer: NodeJS.Timeout | undefined
@@ -1391,7 +1427,10 @@ export class DesktopBrowser extends EventEmitter {
   /** One line a call, for the bench and the speed pass; past 2 MB the file starts over, its last run kept beside it. */
   private async journal(threadId: string, t: Timing): Promise<void> {
     if (!this.timingsFile) return
-    await mkdir(join(this.timingsFile, '..'), { recursive: true }).catch(() => undefined)
+    if (!this.timingsDirReady) {
+      await mkdir(join(this.timingsFile, '..'), { recursive: true }).catch(() => undefined)
+      this.timingsDirReady = true
+    }
     const size = await stat(this.timingsFile).then((f) => f.size, () => 0)
     if (size > TIMINGS_MAX_BYTES) await rename(this.timingsFile, `${this.timingsFile}.1`).catch(() => undefined)
     await appendFile(this.timingsFile, `${JSON.stringify({ at: Date.now(), threadId, ...t })}\n`).catch(() => undefined)
