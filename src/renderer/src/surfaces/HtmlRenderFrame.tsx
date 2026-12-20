@@ -8,8 +8,10 @@ import {
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
   readHtmlRenderContentHeight,
+  readHtmlRenderCopyRequest,
   readHtmlRenderEscape,
   readHtmlRenderLinkRequest,
+  readHtmlRenderPictureRequest,
   type HtmlRenderReference,
 } from "@shared/htmlRender";
 import { Maximize2 } from "../chrome/icons";
@@ -18,6 +20,9 @@ import { reveal } from "../components/ui/reveal";
 import { Tip } from "../components/tip";
 import { useHtmlRenderTheme } from "../hooks/useHtmlRenderTheme";
 import { openHtmlRenderOverlay } from "./htmlRenderOverlayStore";
+import { openLightbox } from "../chrome/lightboxStore";
+import { copyText } from "../lib/clipboard";
+import { LOCAL_ENVIRONMENT_ID } from "../lib/connection/registry";
 
 /**
  * An agent's HTML page inline in the thread (ported from T3 Code): the page
@@ -121,6 +126,36 @@ export function HtmlRenderDocument(props: {
     };
     window.addEventListener("message", openLink);
     return () => window.removeEventListener("message", openLink);
+  }, []);
+  // A kit page asks to copy a code block or to open its pictures large (pageKit/runtime.ts). Each is done only
+  // on his press in this frame, as a link is; a picture is one of the page's own, inlined as data.
+  useEffect(() => {
+    const ask = (event: MessageEvent) => {
+      const frame = frameRef.current;
+      if (frame === null || event.source !== frame.contentWindow) return;
+      const copy = readHtmlRenderCopyRequest(event.data);
+      const picture = copy ? undefined : readHtmlRenderPictureRequest(event.data);
+      if (!copy && !picture) return;
+      const pressed = document.activeElement === frame && navigator.userActivation?.isActive !== false;
+      const answer = (ok: boolean, id: string | number) =>
+        frame.contentWindow?.postMessage(ok ? htmlRenderResult(id) : { jsonrpc: "2.0", id, error: { code: -32000, message: "Not done" } }, "*");
+      if (copy) {
+        if (!pressed) return answer(false, copy.id);
+        void copyText(copy.text).then(() => answer(true, copy.id), () => answer(false, copy.id));
+        return;
+      }
+      if (!picture || !pressed) return picture && answer(false, picture.id);
+      const box = frame.getBoundingClientRect();
+      const at = picture.rect;
+      openLightbox(
+        picture.pictures.map((p) => ({ environmentId: LOCAL_ENVIRONMENT_ID, name: p.name, src: p.src })),
+        picture.index,
+        at ? new DOMRect(box.left + at.x, box.top + at.y, at.width, at.height) : undefined,
+      );
+      answer(true, picture.id);
+    };
+    window.addEventListener("message", ask);
+    return () => window.removeEventListener("message", ask);
   }, []);
   const { onContentHeight } = props;
   // A page posts its height once per change, so listen from the commit that

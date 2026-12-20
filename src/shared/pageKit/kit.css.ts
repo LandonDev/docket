@@ -116,8 +116,8 @@ export const KIT_CSS = [
   '.k-axis>span{position:absolute;left:var(--x);transform:translateX(-50%);white-space:nowrap}',
   '.k-axis>span:first-child{transform:none}',
   '.k-axis>span:last-child{transform:translateX(-100%)}',
-  // In a narrow frame every other tick goes, and the one before the last, so no two touch.
-  '@container kit (max-width:520px){.k-axis>span:nth-child(even):not(:last-child),.k-axis>span:nth-last-child(2){display:none}}',
+  // In a narrow frame the axis keeps its ends alone, so no two ticks touch; each row's figure says the rest.
+  '@container kit (max-width:520px){.k-axis>span:not(:first-child):not(:last-child){display:none}}',
 
   // Pictures: one height in a row, numbered under each with its caption, each with the image's hairline. A row
   // that does not fit wraps, and no picture is wider than half the column, so wide screenshots pair up and none
@@ -133,6 +133,178 @@ export const KIT_CSS = [
   '@container kit (max-width:520px){.k-pics{flex-direction:column;flex-wrap:nowrap}.k-pics figure{width:auto}.k-pics img{max-width:100%;max-height:none}}',
   '.k-pics.k-one figure{width:auto;max-width:100%}',
   '.k-pics.k-one img{max-width:100%;max-height:none}',
+  // Framed, a picture opens large on a press.
+  '.k-framed .k-pics img{cursor:zoom-in}',
+
+  // What a page may do: a hidden row stays hidden whatever a part's layout says; words for a screen reader alone.
+  '.k-page [hidden]{display:none!important}',
+  '.k-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}',
+  '.k-page :focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:4px}',
+  '.k-page ::selection{background:color-mix(in srgb,var(--accent) 30%,transparent)}',
+  // A sortable heading is the heading's own words with a chevron after them, shown once the column is sorted.
+  '.k-sort th button{all:unset;display:inline-flex;align-items:center;gap:4px;cursor:pointer;border-radius:4px}',
+  '.k-sort th.k-end button{flex-direction:row-reverse}',
+  '.k-sort th button svg{width:12px;height:12px;opacity:0}',
+  '.k-sort th[aria-sort] button{color:var(--foreground)}',
+  '.k-sort th[aria-sort] button svg{opacity:1}',
+  '.k-sort th[aria-sort=descending] button svg{transform:rotate(180deg)}',
+  '@media (hover:hover){.k-sort th button{transition:color 120ms ease}.k-sort th button:hover{color:var(--foreground)}.k-sort th:not([aria-sort]) button:hover svg{opacity:.5}}',
+  // The filter: the app's search field, 32px, a hairline, its glyph inside; above what it filters.
+  '.k-filtered{display:flex;flex-direction:column;gap:12px;min-width:0}',
+  '.k-filter{display:flex;align-items:center;gap:8px;width:min(240px,100%);height:32px;padding:0 10px;border:1px solid var(--input);border-radius:8px;color:var(--muted-foreground)}',
+  '.k-filter:focus-within{border-color:var(--ring)}',
+  '.k-filter svg{flex:none;width:16px;height:16px}',
+  '.k-filter input{all:unset;flex:1;min-width:0;font-size:13px;line-height:20px;color:var(--foreground)}',
+  '.k-filter input::placeholder{color:var(--muted-foreground)}',
+  '.k-filter input::-webkit-search-cancel-button{display:none}',
+  '.k-none{margin:0;font-size:13px;line-height:20px;color:var(--muted-foreground)}',
+
+  // A label over a column or a lane: quiet 12px, on its column's edge.
+  '.k-label{margin:0 0 8px;font-size:12px;line-height:16px;font-weight:500;color:var(--muted-foreground)}',
+  '.k-t{font-size:13px;line-height:20px;font-weight:500;color:var(--foreground)}',
+  '.k-d{font-size:12px;line-height:16px;color:var(--muted-foreground)}',
+
+  // Steps: up to five a row of regions on `card`, a chevron in the gap between; on end when narrow; more than five
+  // a numbered list down the page.
+  '.k-steps{display:flex;gap:20px;margin:0;padding:0;list-style:none}',
+  '.k-steps li{position:relative;flex:1 1 0;min-width:0;display:flex;flex-direction:column;padding:10px 12px;border-radius:8px;background:var(--card)}',
+  '.k-steps li+li::before{content:"";position:absolute;left:-13px;top:50%;width:5px;height:5px;border:solid var(--muted-foreground);border-width:1.5px 1.5px 0 0;transform:translateY(-50%) rotate(45deg)}',
+  '.k-n{display:flex;align-items:center;height:16px;font-size:12px;line-height:16px;color:var(--muted-foreground)}',
+  '.k-n svg{width:12px;height:12px}',
+  '.k-n.k-ok{color:var(--success)}.k-n.k-warn{color:var(--warning)}.k-n.k-bad{color:var(--destructive)}.k-n.k-info{color:var(--info)}',
+  '.k-steps .k-t{margin-top:4px}',
+  '.k-steps .k-d{margin-top:2px}',
+  '.k-steps.k-down{flex-direction:column;gap:8px}',
+  '.k-steps.k-down li{display:grid;grid-template-columns:20px minmax(0,1fr);column-gap:8px;padding:0;background:none}',
+  '.k-steps.k-down li::before{content:none}',
+  '.k-steps.k-down .k-n{grid-row:span 2;height:20px;justify-content:flex-end}',
+  '.k-steps.k-down .k-t{margin-top:0}',
+  '.k-steps.k-down .k-d{grid-column:2}',
+  '@container kit (max-width:520px){.k-steps:not(.k-down){flex-direction:column}.k-steps:not(.k-down) li+li::before{left:50%;top:-13px;transform:translateX(-50%) rotate(135deg)}}',
+
+  // Timeline: the time on the right edge of its own column, a dot on a hairline rail, what happened beside it.
+  '.k-time{display:grid;grid-template-columns:auto 8px minmax(0,1fr);column-gap:12px;margin:0;padding:0;list-style:none}',
+  '.k-time li{display:grid;grid-template-columns:subgrid;grid-column:1/-1;padding-bottom:16px}',
+  '.k-time li:last-child{padding-bottom:0}',
+  '.k-when{font-size:12px;line-height:20px;color:var(--muted-foreground);text-align:end;white-space:nowrap}',
+  '.k-dot{position:relative;align-self:stretch}',
+  '.k-dot::before{content:"";position:absolute;left:0;top:6px;width:8px;height:8px;border-radius:50%;background:var(--muted-foreground)}',
+  // The rail runs from under this dot to over the next, with a gap of 4px at each.
+  '.k-time li:not(:last-child) .k-dot::after{content:"";position:absolute;left:3.5px;top:18px;bottom:-14px;width:1px;background:var(--border)}',
+  '.k-dot.k-ok::before{background:var(--success)}.k-dot.k-warn::before{background:var(--warning)}.k-dot.k-bad::before{background:var(--destructive)}.k-dot.k-info::before{background:var(--info)}',
+  '.k-what{display:flex;flex-direction:column;min-width:0}',
+
+  // Before and after: two columns under quiet labels, a hairline between; one over the other when narrow.
+  '.k-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}',
+  '.k-pair>div{min-width:0;padding-inline-end:24px}',
+  '.k-pair>div+div{padding-inline:24px 0;border-inline-start:1px solid var(--border)}',
+  '.k-pair .k-text{font-size:13px;line-height:20px}',
+  '.k-pair .k-code{padding:0;font-size:12px}',
+  '@container kit (max-width:520px){.k-pair{grid-template-columns:minmax(0,1fr)}.k-pair>div{padding:0 0 16px}.k-pair>div+div{padding:16px 0 0;border-inline-start:0;border-top:1px solid var(--border)}}',
+  // One picture each: the after laid over the before and cut at a line he drags (or moves with the arrow keys).
+  '.k-slide{margin:0}',
+  '.k-stage{position:relative;display:grid;width:fit-content;max-width:100%;border-radius:8px;overflow:hidden;outline:1px solid var(--image-outline);outline-offset:-1px}',
+  '.k-stage img{grid-area:1/1;display:block;max-width:100%;max-height:480px;width:auto;height:auto}',
+  '.k-stage .k-after{clip-path:inset(0 0 0 var(--at))}',
+  '.k-stage::after{content:"";grid-area:1/1;justify-self:start;width:2px;margin-left:calc(var(--at) - 1px);background:var(--background);pointer-events:none}',
+  '.k-handle{grid-area:1/1;align-self:center;justify-self:start;z-index:1;display:flex;align-items:center;justify-content:center;width:24px;height:24px;margin-left:calc(var(--at) - 12px);border-radius:50%;background:var(--background);color:var(--foreground);pointer-events:none}',
+  '.k-handle svg{width:16px;height:16px}',
+  '.k-stage input{grid-area:1/1;z-index:2;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}',
+  '.k-stage:has(input:focus-visible) .k-handle{outline:2px solid var(--ring);outline-offset:2px}',
+  '.k-slide figcaption{display:flex;justify-content:space-between;width:fit-content;max-width:100%;min-width:100%;margin-top:8px;font-size:12px;line-height:16px;color:var(--muted-foreground)}',
+
+  // Checklist: a drawn box, the words beside it; a done line in muted ink. He cannot tick it.
+  '.k-check{display:grid;row-gap:4px;margin:0;padding:0;list-style:none;font-size:13px;line-height:20px}',
+  '.k-check li{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:8px}',
+  '.k-check svg{width:16px;height:16px;margin-top:2px;color:var(--muted-foreground)}',
+  '.k-check .k-done{color:var(--muted-foreground)}',
+
+  // Board: lanes side by side, 200px at least, each with its count on its heading's right edge; items on `card`.
+  '.k-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(200px,1fr);gap:16px;overflow-x:auto;scrollbar-width:none}',
+  '.k-board .k-label{display:flex;justify-content:space-between;gap:8px}',
+  '.k-board ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}',
+  '.k-board li{display:flex;flex-direction:column;min-width:0;padding:8px 12px;border-radius:8px;background:var(--card)}',
+  '.k-board .k-d{margin-top:2px}',
+  '@container kit (max-width:520px){.k-board{grid-auto-flow:row;grid-auto-columns:auto}}',
+
+  // Code and diff: the transcript's block, one card with a hairline; a file's name on its head with its counts.
+  '.k-box{position:relative;min-width:0;border:1px solid var(--border);border-radius:8px;background:var(--card);overflow:hidden}',
+  '.k-file{display:flex;justify-content:space-between;gap:12px;padding:6px 12px;border-bottom:1px solid var(--border);font-size:13px;line-height:20px}',
+  '.k-path{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono)}',
+  '.k-counts{display:flex;gap:4px;flex:none}',
+  '.k-code{margin:0;padding:12px;font-family:var(--font-mono);font-size:13px;line-height:20px;white-space:pre;overflow-x:auto;scrollbar-width:none;tab-size:2}',
+  // Copy sits on the block's corner, shown on hover or focus, as the reply's code block does.
+  '.k-copy{all:unset;position:absolute;right:6px;bottom:6px;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:4px;background:var(--card);color:var(--muted-foreground);cursor:pointer;opacity:0}',
+  '.k-file~.k-copy,.k-codebox>.k-copy:first-child{top:auto}',
+  '.k-copy svg{width:14px;height:14px}',
+  '.k-copy-done,.k-copied .k-copy-idle{display:none}.k-copied .k-copy-done{display:block;color:var(--success)}',
+  '.k-codebox:hover .k-copy,.k-copy:focus-visible,.k-copied{opacity:1}',
+  '@media (hover:hover){.k-copy{transition:opacity 120ms ease,color 120ms ease}.k-copy:hover{color:var(--foreground)}}',
+  '.k-copy:active{transform:scale(0.96)}',
+  '.k-diffs{display:flex;flex-direction:column;gap:16px}',
+  '.k-diff{padding-block:4px;font-family:var(--font-mono);font-size:12px;line-height:20px}',
+  '.k-diff>div{display:grid;grid-template-columns:36px 16px minmax(0,1fr);white-space:pre-wrap;overflow-wrap:anywhere}',
+  '.k-diff>div>:first-child{padding-inline-end:8px;text-align:end;color:var(--muted-foreground);user-select:none}',
+  '.k-diff>div>:nth-child(2){text-align:center;user-select:none}',
+  '.k-diff>div>:last-child{padding-inline-end:12px}',
+  '.k-diff .k-add{background:var(--add-bg)}.k-diff .k-add>:nth-child(2){color:var(--success)}',
+  '.k-diff .k-del{background:var(--del-bg)}.k-diff .k-del>:nth-child(2){color:var(--destructive)}',
+  '.k-diff .k-hunk{min-height:8px;margin-block:4px;background:var(--muted);color:var(--muted-foreground)}',
+
+  // Fold: one row with a chevron, closed by default; it turns at once.
+  '.k-fold>summary{display:flex;align-items:center;gap:6px;width:fit-content;max-width:100%;min-height:28px;list-style:none;cursor:pointer;font-size:13px;line-height:20px;font-weight:500;border-radius:4px}',
+  '.k-fold>summary::-webkit-details-marker{display:none}',
+  '.k-fold>summary svg{flex:none;width:16px;height:16px;color:var(--muted-foreground)}',
+  '.k-fold[open]>summary svg{transform:rotate(90deg)}',
+  '@media (hover:hover){.k-fold>summary svg{transition:color 120ms ease}.k-fold>summary:hover svg{color:var(--foreground)}}',
+  '.k-body{display:flex;flex-direction:column;gap:16px;padding:8px 0 0 22px}',
+  '.k-body>*,.k-panel>*{margin:0;min-width:0}',
+
+  // Tabs: the app's line of tabs, 13px, the open one in ink over a 2px rule; the row scrolls when narrow.
+  '.k-tablist{display:flex;gap:16px;border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none}',
+  '.k-tablist button{all:unset;position:relative;flex:none;height:32px;font-size:13px;line-height:32px;font-weight:500;color:var(--muted-foreground);cursor:pointer}',
+  '.k-tablist button[aria-selected=true]{color:var(--foreground)}',
+  '.k-tablist button[aria-selected=true]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--foreground)}',
+  '.k-tablist button:focus-visible{outline-offset:-2px}',
+  '@media (hover:hover){.k-tablist button{transition:color 120ms ease}.k-tablist button:hover{color:var(--foreground)}}',
+  '.k-panel{display:flex;flex-direction:column;gap:16px;padding-top:16px}',
+  '.k-panel:focus-visible{outline-offset:4px}',
+
+  // Lines and columns: 160px tall, a hairline at each tick, 12px muted ticks, one 2px line or one column a series.
+  '.k-xy{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px;font-size:12px;line-height:16px;color:var(--muted-foreground)}',
+  '.k-xy-ends{grid-template-columns:auto minmax(0,1fr) fit-content(30%)}',
+  '.k-y{position:relative;height:160px;margin-top:8px}',
+  // Ticks and line ends stand in the flow with no height, so their column is as wide as the widest, and each sits
+  // at its own place down the plot.
+  '.k-y>span{display:block;height:0;position:relative;top:var(--y);transform:translateY(-8px);text-align:end;white-space:nowrap}',
+  '.k-plot{position:relative;height:160px;margin-top:8px}',
+  '.k-plot>i{position:absolute;left:0;right:0;top:var(--y);height:1px;background:var(--border)}',
+  '.k-plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}',
+  '.k-plot polyline{fill:none;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}',
+  '.k-bands rect{fill:transparent}',
+  '@media (hover:hover){.k-bands rect{transition:fill 120ms ease}.k-bands rect:hover{fill:color-mix(in srgb,var(--foreground) 5%,transparent)}}',
+  '.k-ends{position:relative;height:160px;margin-top:8px;min-width:0}',
+  // A long name gives way, cut with an ellipsis; its figure never does.
+  '.k-ends>span{position:relative;display:flex;align-items:center;gap:6px;max-width:100%;height:0;top:var(--y);white-space:nowrap}',
+  '.k-ends span>*{flex:none}',
+  '.k-ends span>span{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}',
+  '.k-ends i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--c)}',
+  '.k-ends b{font-weight:400;color:var(--foreground)}',
+  '.k-x{grid-column:2;position:relative;height:16px;margin-top:8px}',
+  '.k-x>span{position:absolute;left:var(--x);transform:translateX(-50%);white-space:nowrap}',
+  '.k-x-line>span:first-child{transform:none}',
+  '.k-x-line>span:last-child{transform:translateX(-100%)}',
+  '.k-x .k-xh{display:none}',
+  '@container kit (max-width:520px){.k-x .k-xn{display:none}}',
+  '.k-cols{position:absolute;inset:0;display:flex;align-items:flex-end}',
+  '.k-col{flex:1 1 0;display:flex;justify-content:center;align-items:flex-end;height:100%;min-width:0}',
+  '@media (hover:hover){.k-col{transition:background-color 120ms ease}.k-col:hover{background:color-mix(in srgb,var(--foreground) 5%,transparent)}}',
+  // A column a band: its figure on its cap while they fit, its segments 2px apart, rounded at the top.
+  '.k-colbar{position:relative;display:flex;flex-direction:column-reverse;gap:2px;width:min(60%,32px);height:var(--h)}',
+  '.k-colbar>i{flex:var(--f) 0 0;min-height:1px;background:var(--c)}',
+  '.k-colbar>i:last-child{border-radius:4px 4px 0 0}',
+  '.k-colbar>b{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);padding-bottom:4px;font-weight:400;color:var(--foreground);white-space:nowrap}',
+  '@container kit (max-width:520px){.k-cols-many .k-colbar>b{display:none}}',
 
   // A part a newer app wrote: one quiet line.
   '.k-unknown{font-size:12px;line-height:16px;color:var(--muted-foreground)}'

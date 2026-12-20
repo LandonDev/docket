@@ -159,7 +159,9 @@ Read the file a task touches before changing that subject.
   (`readParts`, `PartError`, `PAGE_FORMAT`, `KIT`), `render.ts` (`renderParts`, `renderKitDocument`,
   `KIT_PAGE_POLICY`), `kit.css.ts` (`k-` classes), `inline.ts`, `chart.ts`, `guide.ts` (`PARTS_GUIDE`,
   `FREE_PAGE_GUIDE`), `base.css.ts` (the `tc-house` layer, `data-kit="off"`), `lint.ts` (`LINT_SCRIPT`,
-  `pageFindings`), `cost.ts` (`fieldReport`, `calls.jsonl`). Tokens: `htmlRenderTheme`,
+  `pageFindings`), `cost.ts` (`fieldReport`, `calls.jsonl`), `runtime.ts` (`KIT_SCRIPT`, `KIT_SCRIPT_HASH`: sort,
+  filter, tabs, the compare line, `tc/copy`, `tc/open-picture`, read by `readHtmlRenderCopyRequest` and
+  `readHtmlRenderPictureRequest`, answered in HtmlRenderFrame.tsx). Tokens: `htmlRenderTheme`,
   `HTML_RENDER_COLUMN_WIDTH` 768. A fenced thread's file and pictures: `pagePathReach`, `fencedPageReach`.
   Proofs: scripts/lib/pageShots.ts, scripts/page-shots.ts, scripts/page-cost.ts.
   docs/agents/pages.md (`docs/agents/pages.md`)

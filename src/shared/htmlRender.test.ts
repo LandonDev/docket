@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { declarations, resolve, themes } from '../renderer/src/lib/colourMath'
 import { FREE_PAGE_GUIDE } from './pageKit/guide'
 import {
+  readHtmlRenderCopyRequest,
+  readHtmlRenderPictureRequest,
   DEFAULT_TOKENS,
   HTML_RENDER_MAX_HEIGHT,
   HTML_RENDER_THEME_VARIABLES,
@@ -418,5 +420,29 @@ describe('the house styles', () => {
     for (const [, px] of house.matchAll(/font-size:var\(--text-[a-z]+,(\d+)px\)/g))
       expect([12, 13, 14, 15, 16]).toContain(Number(px))
     expect(house).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|box-shadow|gradient/i)
+  })
+})
+
+describe('a kit page asking its frame', () => {
+  const ask = (method: string, params: unknown) => ({ jsonrpc: '2.0', id: 'tc-kit-1', method, params })
+  it('reads a copy with its words, and nothing else', () => {
+    expect(readHtmlRenderCopyRequest(ask('tc/copy', { text: 'bun run gate' }))).toEqual({ id: 'tc-kit-1', text: 'bun run gate' })
+    expect(readHtmlRenderCopyRequest(ask('tc/copy', { text: '' }))).toBeUndefined()
+    expect(readHtmlRenderCopyRequest(ask('tc/copy', { text: 'x'.repeat(1_000_001) }))).toBeUndefined()
+    expect(readHtmlRenderCopyRequest(ask('tc/open-picture', { text: 'x' }))).toBeUndefined()
+    expect(readHtmlRenderCopyRequest({ method: 'tc/copy', params: { text: 'x' } })).toBeUndefined()
+  })
+
+  it("reads a page's own pictures as data, the one pressed and its box; a picture from anywhere else is refused", () => {
+    const pictures = [{ src: 'data:image/png;base64,AAAA', name: 'At rest' }, { src: 'data:image/svg+xml,%3Csvg%3E', extra: 1 }]
+    expect(readHtmlRenderPictureRequest(ask('tc/open-picture', { pictures, index: 1, rect: { x: 1, y: 2, width: 3, height: 4 } }))).toEqual({
+      id: 'tc-kit-1',
+      pictures: [{ src: 'data:image/png;base64,AAAA', name: 'At rest' }, { src: 'data:image/svg+xml,%3Csvg%3E', name: 'Picture' }],
+      index: 1,
+      rect: { x: 1, y: 2, width: 3, height: 4 }
+    })
+    expect(readHtmlRenderPictureRequest(ask('tc/open-picture', { pictures, index: 9 }))?.index).toBe(0)
+    for (const src of ['https://example.com/x.png', 'file:///etc/passwd', 'data:text/html,<script>', 'javascript:alert(1)'])
+      expect(readHtmlRenderPictureRequest(ask('tc/open-picture', { pictures: [{ src }], index: 0 }))).toBeUndefined()
   })
 })

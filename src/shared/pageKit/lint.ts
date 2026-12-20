@@ -113,7 +113,7 @@ var bad=[];texts.forEach(function(el){if(inSvg(el))return;var s=getComputedStyle
 bad.sort(function(a,b){return a[0]-b[0];});out.contrast={count:bad.length,examples:bad.slice(0,3)};
 root.removeChild(probe);
 if(mode==="contrast"||out.mock)return out;
-var sizes={},fonts={},norm=function(f){return f.toLowerCase().replace(/["'\s]/g,"");},sans=norm(getComputedStyle(root).getPropertyValue("--font-sans")),mono=norm(getComputedStyle(root).getPropertyValue("--font-mono"));
+var sizes={},fonts={},norm=function(f){return f.toLowerCase().replace(/["'\s]/g,"").replace(/blinkmacsystemfont/g,"system-ui");},sans=norm(getComputedStyle(root).getPropertyValue("--font-sans")),mono=norm(getComputedStyle(root).getPropertyValue("--font-mono"));
 texts.forEach(function(el){var s=getComputedStyle(el);if(!shown(el,s))return;var px=Math.round(parseFloat(s.fontSize)*100)/100;if(!sizes[px])sizes[px]=[px,0,name(el)];sizes[px][1]++;var f=norm(s.fontFamily);if(f&&f!==sans&&f!==mono&&!fonts[f]&&!inSvg(el))fonts[f]=[s.fontFamily.split(",")[0].trim(),name(el)];});
 out.sizes=Object.keys(sizes).map(function(k){return sizes[k];});out.fonts=Object.keys(fonts).map(function(k){return fonts[k];});
 var COLOUR=/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\(|\b(?:white|black|red|green|blue|gray|grey|orange|yellow|purple|pink|navy|teal|silver|gold|maroon|olive|lime|aqua|fuchsia|brown|beige|ivory|crimson|coral|salmon|tomato|indigo|violet|cyan|magenta)\b/i,PROPS=/^(?:--|color$|background|border|outline|box-shadow|text-shadow|fill$|stroke$|caret-color$|accent-color$|text-decoration|column-rule)/;

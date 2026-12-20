@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { chromePath, openPageBrowser, type PageBrowser } from '../../../scripts/lib/pageShots'
 import { DEFAULT_TOKENS, htmlRenderTheme, injectHtmlRenderBootstrap } from '../htmlRender'
 import { renderKitDocument } from './render'
+import { KIT_SCRIPT } from './runtime'
 import { readParts } from './schema'
 
 const dark = htmlRenderTheme(DEFAULT_TOKENS.dark, 'dark')
@@ -21,7 +22,19 @@ export const EVERY_PART = [
   { facts: [['Landings', 'Side by side'], ['Median wait', '9 min'], ['A long value', 'averyveryverylongwordwithoutanybreakthatcouldpushthepagewiderthanitsframe']] },
   '## Where the time went',
   { chart: { kind: 'bars', unit: 'min', rows: [['Waiting on reviews', 220], ['Building', 156], ['Waiting on him', 84, 'warn'], ['Landing', 20]] } },
-  { callout: "Overview's two views waits on your pick", text: 'Two looks are pinned. The build starts when you choose one.', tone: 'warn' }
+  { callout: "Overview's two views waits on your pick", text: 'Two looks are pinned. The build starts when you choose one.', tone: 'warn' },
+  { steps: [['Plan', 'One planner, his picks', 'done'], ['Build', 'In its own worktree', 'now'], ['Review', 'Opus, 9 or more'], ['Land', "On the master's word"]] },
+  { steps: ['One', 'Two', 'Three', 'Four', 'Five', 'Six with a long name that wraps past one line of the column'] },
+  { timeline: [['9:02 AM', 'Batch started', 'Six threads, two rounds'], ['11:40 AM', 'Side column landed', 'Score 9.5 after two rounds', 'ok'], ['2:15 PM', 'Overview stopped for a pick', null, 'warn']] },
+  { compare: { before: { facts: [['Landings', 'One at a time'], ['Median wait', '48 min']] }, after: { code: 'if (all === 0) return undefined\nreturn Math.round((done / all) * 100) // a long line that must scroll inside its own block' } } },
+  { checklist: [['Land the side column', true], 'Pick a look for Overview'] },
+  { board: { filter: true, lanes: [{ lane: 'Waiting', items: [["Overview's two views", 'Needs a pick']] }, { lane: 'At work', items: [['Usage at the side foot', 'Fixing its gate']] }, { lane: 'Landed', items: ['Side column', 'Progress line'] }] } },
+  { code: 'bun run gate --tier commit && bun scripts/release.ts --a-flag-long-enough-to-pass-the-width-of-a-narrow-frame', file: 'scripts/a/very/long/path/to/a/file/that/runs/past/the/frame.ts' },
+  { diff: '--- a/src/shared/progress.ts\n+++ b/src/shared/progress.ts\n@@ -41,3 +41,4 @@\n export function percent(done: number, all: number) {\n-  return Math.round(done / all * 100)\n+  if (all === 0) return undefined\n+  return Math.round((done / all) * 100) // and a comment long enough to wrap in a narrow frame\n }' },
+  { fold: 'Every run', open: true, parts: [{ table: { columns: ['Run', { name: 'Score', end: true }], rows: [['One', 9.1]], sort: true, filter: true } }] },
+  { tabs: [{ tab: 'Dark', parts: ['One'] }, { tab: 'Light', parts: ['Two'] }, { tab: 'A tab with a long name', parts: ['Three'] }, { tab: 'Phone', parts: ['Four'] }, { tab: 'Tablet', parts: ['Five'] }] },
+  { chart: { kind: 'line', x: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], series: { 'A series with a long name': [3, -2, -8, 1, 5, 9, 4, -3, null, 6, 12, 8], Codex: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 1] }, unit: '%' } },
+  { chart: { kind: 'columns', unit: 'min', x: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed'], series: { Wait: [1420, 65, 113, 12, 30, 8, 0, 51, 77, 20] } } }
 ]
 
 describe.skipIf(!chromePath())('kit pages in headless Chrome', () => {
@@ -44,6 +57,15 @@ describe.skipIf(!chromePath())('kit pages in headless Chrome', () => {
     ])`)
     expect(got).toEqual(['blocked', 'blocked', 'blocked'])
     expect(browser.reach()).toEqual([])
+  }, 30_000)
+
+  it('runs the kit script by its hash, and no script that differs by a letter', async () => {
+    await browser.load(page, 768, dark)
+    const ran = `(() => { const b = document.querySelector('.k-sort th button'); b.click(); return b.parentElement.getAttribute('aria-sort') })()`
+    expect(await browser.eval<string | null>(ran)).toBe('ascending')
+    await browser.load(page.replace(`<script>${KIT_SCRIPT}</script>`, `<script>${KIT_SCRIPT};window.extra=1</script>`), 768, dark)
+    expect(await browser.eval<string | null>(ran)).toBeNull()
+    expect(await browser.eval<unknown>('window.extra')).toBeUndefined()
   }, 30_000)
 
   it('still takes its theme from the frame, so the bootstrap ran ahead of the rule', async () => {
