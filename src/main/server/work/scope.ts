@@ -42,6 +42,8 @@ export interface ScopeFacts {
   links?(): readonly WorkspaceLink[]
   /** this host's environment id, for the links; absent: the one `setLinkSource` gave */
   host?: string
+  /** whether a thread was born the one kind (db.ts `session_one_kind`, work/oneKind.ts); absent: none was */
+  oneKind?(sessionId: string): boolean
 }
 
 /** Where `scopeFactsOf` reads the links: set once at boot by `scopePart`; a test sets its own. */
@@ -458,6 +460,13 @@ function everyThreadJob(facts: ScopeFacts, thread: SessionMeta): { name: string;
  * thread that is not marked from its own job, on this host: one of his own would lend it his servers.
  */
 export function batchMayHold(facts: ScopeFacts, master: SessionMeta, thread: SessionMeta): boolean {
+  // One kind (docs/agents/one-kind-of-thread.md): a master born the one kind holds every fenced thread of its own job,
+  // whatever its kind: Work threads, project and marked threads in any repo on the job's shelf, sub-masters. Never a
+  // thread that loads his servers, never another job's.
+  if (facts.oneKind?.(master.id)) {
+    const [a, b] = [fencedJobOf(facts, master), fencedJobOf(facts, thread)]
+    return !!a && !!b && a.host === b.host && a.id === b.id
+  }
   const workMaster = sessionScopeOf(master) === 'work'
   const workThread = sessionScopeOf(thread) === 'work'
   if (workMaster && workThread) return sameScope(facts, master, thread)
@@ -469,6 +478,16 @@ export function batchMayHold(facts: ScopeFacts, master: SessionMeta, thread: Ses
   if (workThread) return acrossLink(facts, master, thread, 'write')
   // A marked master holds only its own job's marked threads (R2-S8).
   return !marked(master) || (marked(thread) && oneJob(master, thread))
+}
+
+/** The job a fenced thread is walled into, by host and id: a Work thread's home here, a marked thread's link. Null for a
+ *  Work Chat, a Work thread with no Work home and every thread outside the fence. */
+export function fencedJobOf(facts: ScopeFacts, session: SessionMeta): { host: string; id: string } | null {
+  if (sessionScopeOf(session) === 'work') {
+    const home = workHomeOfSession(facts, session)
+    return typeof home === 'string' ? null : { host: hostOf(facts), id: home.id }
+  }
+  return marked(session) ? { host: session.linkFrom!.host, id: session.linkFrom!.workspaceId } : null
 }
 
 /**
@@ -696,6 +715,13 @@ function scopeAtBirth(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp |
     const home = workHomeOfSession(facts, starter)
     if (typeof home === 'string') throw new WorkRefused(`refused: ${home === 'chat' ? 'a Work Chat' : 'this Work thread'} has no job to link from, so it starts no code threads.`)
     if (!workspacesLinked(facts, sideOf(facts, home), sideOf(facts, named!))) throw new WorkRefused(notLinkedWords(named!.name, home.name))
+    // One kind (docs/agents/one-kind-of-thread.md): a thread born the one kind starts a project thread of its own job,
+    // with the job's Work tools and the code tools, behind the same fence, its sends held for his press. Only on the
+    // job's live link with its sector (`linkedJob`); else the older marked thread, which has code tools alone.
+    if (facts.oneKind?.(starter.id)) {
+      const job = linkedJob(facts, { host: hostOf(facts), workspaceId: home.id }, named!)
+      if (job?.sector) return { scope: 'code', linkFrom: { host: hostOf(facts), workspaceId: job.id, by: 'thread', projectSector: job.sector } }
+    }
     return { scope: 'code', linkFrom: { host: hostOf(facts), workspaceId: home.id, by: 'thread' } }
   }
   const from = work(asked.parentId) ?? starter

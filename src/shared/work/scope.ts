@@ -50,13 +50,19 @@ export interface WorkspaceWorkSettings {
    * he turned it off (absent reads as on: F-default-allow.md row 3a), never an entry in `mayUseDesktop`, which five places read as a list of hosts to dial.
    */
   windowsVm?: boolean
+  /**
+   * One kind of thread (docs/agents/one-kind-of-thread.md): a thread born in this workspace while it is on is the walled
+   * kind with both tool sets, its job's Work tools and the code tools. His press alone sets it (work/ctx.ts); off when absent.
+   */
+  oneKind?: boolean
 }
 export const WorkspaceWorkSettingsSchema = z.object({
   mayUseDesktop: z.array(z.string()).default([]),
   model: z.string().optional(),
   reasoning: z.string().optional(),
   voice: z.boolean().default(false),
-  windowsVm: z.boolean().default(true)
+  windowsVm: z.boolean().default(true),
+  oneKind: z.boolean().optional()
 })
 export const DEFAULT_WORKSPACE_WORK_SETTINGS: WorkspaceWorkSettings = Object.freeze({ mayUseDesktop: Object.freeze([]) as unknown as HostId[], voice: false, windowsVm: true })
 /** The defaults as a value of the caller's own: a fresh list each time, so one caller's change is never another's default. */

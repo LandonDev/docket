@@ -94,6 +94,12 @@ export function openDb(path: string): DatabaseSync {
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
+    -- One kind of thread (work/oneKind.ts): stamped once at birth, read by the host alone, never sent on the wire.
+    CREATE TABLE IF NOT EXISTS session_one_kind (
+      session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+      workspace_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS session_repos (
       session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
       link_id TEXT NOT NULL,
@@ -1426,6 +1432,16 @@ export class Store {
       if (repos.length) meta.openedRepos = repos
     }
     return meta
+  }
+
+  /** Stamp a thread the one kind, at its birth (work/oneKind.ts). `workspaceId` is the job whose flip it was born under. */
+  markOneKind(sessionId: string, workspaceId: string): void {
+    this.stmt('INSERT OR IGNORE INTO session_one_kind (session_id, workspace_id, created_at) VALUES (?, ?, ?)').run(sessionId, workspaceId, Date.now())
+  }
+
+  /** Whether the thread was born the one kind. */
+  isOneKind(sessionId: string): boolean {
+    return !!this.stmt('SELECT 1 FROM session_one_kind WHERE session_id = ?').get(sessionId)
   }
 
   openJobRepo(id: string, checkout: OpenedRepo | SessionRepo): SessionMeta {
