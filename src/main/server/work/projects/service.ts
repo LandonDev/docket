@@ -2,7 +2,7 @@ import { newProjectLinkId } from '@shared/projectLinks'
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { ProjectMeta } from '@shared/domain'
-import type { ProjectApply, ProjectChange, ProjectCreate, ProjectCreated, ProjectList, ProjectProposal, ProjectReview, WorkspaceProject } from '@shared/work/workspaceProjects'
+import { shipListProblem, type ProjectApply, type ProjectChange, type ProjectCreate, type ProjectCreated, type ProjectList, type ProjectProposal, type ProjectReview, type ProjectSetSteps, type WorkspaceProject } from '@shared/work/workspaceProjects'
 import { atomic, digest, emptyMember, inventory, listOf, publicList, saveProject, type Job } from './catalog'
 import { editProjects, projectRules, propose, withEarlier } from './proposal'
 import type { LifeosProject } from './mirrors'
@@ -136,6 +136,21 @@ export class WorkspaceProjects {
       if (after.some(p => !p.lifeosProjectId && p.state === 'active' && !p.pending.length))
         throw new Error('Preview this change with Review projects first.')
       atomic(this.db, () => this.save(job, data.projects, after))
+      return this.read(job)
+    })
+  }
+
+  /** His press alone (host.ts checks the caller): the project's whole list of ship steps, in order, or none. */
+  setSteps(input: ProjectSetSteps): Promise<ProjectList> {
+    return this.write(input.workspaceId, async job => {
+      const data = inventory(this.db, job)
+      if (data.revision !== input.revision) throw stale()
+      const project = data.projects.find(p => p.id === input.projectId)
+      if (!project || project.state === 'archived' || project.state === 'earlier') throw new Error('That project is not in this workspace.')
+      const problem = shipListProblem(input.steps)
+      if (problem) throw new Error(problem)
+      this.db.prepare('UPDATE workspace_projects SET steps=?, updated_at=? WHERE id=? AND sector=?')
+        .run(JSON.stringify(input.steps), Date.now(), project.id, job.sector)
       return this.read(job)
     })
   }

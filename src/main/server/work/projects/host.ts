@@ -1,4 +1,4 @@
-import { filing } from './filing'
+import { filing, shipOf } from './filing'
 import { z } from 'zod'
 import type { ClientRequest } from '@shared/contract'
 import { builtInSector, handled, NOT_HANDLED } from '@shared/work'
@@ -27,6 +27,8 @@ export function addedProject(result: { content: unknown[]; isError?: boolean }, 
 export function projectsPart(ctx: WorkCtx, deps: WorkPartDeps): void {
   if (!ctx.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspace_projects'").get()) return
   deps.registry.workspaceProject = (row, session) => filing(ctx, deps.registry.listWorkspaces(), row, session)
+  // The batch engine's read of a project's ship steps, here on the job's home where he saved them (batch.ts `ship`).
+  deps.registry.workspaceShip = row => shipOf(ctx, deps.registry.listWorkspaces(), row)
   if (deps.homeRoute) deps.registry.remoteProjectRules = (row, session) => {
     if (!ctx.enabled() || row.preambleEnabled === false) return
     const spaces = deps.registry.listWorkspaces()
@@ -110,7 +112,8 @@ export async function workspaceProjectRequest(req: ClientRequest, ctx: WorkCtx, 
     case 'work.projects.propose':
     case 'work.projects.apply':
     case 'work.projects.create':
-    case 'work.projects.edit': {
+    case 'work.projects.edit':
+    case 'work.projects.setSteps': {
       mustBePerson(by, req.method === 'work.projects.list' || req.method === 'work.projects.propose' ? 'approve' : 'admin')
       if (by.fromThread || by.client === 'phone' || by.via) throw new Error('Review projects in your own window.')
       const host = hosts.get(ctx)
@@ -126,6 +129,7 @@ export async function workspaceProjectRequest(req: ClientRequest, ctx: WorkCtx, 
         case 'work.projects.apply': return handled(await service.apply(req.params))
         case 'work.projects.create': return handled(await service.create(req.params))
         case 'work.projects.edit': return handled(await service.edit(req.params))
+        case 'work.projects.setSteps': return handled(await service.setSteps(req.params))
       }
     }
     default: return NOT_HANDLED
