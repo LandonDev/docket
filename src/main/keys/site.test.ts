@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { matchSite, siteMatches, siteOf } from './site'
+import { hostname } from 'node:os'
+import { matchSite, onThisComputer, ownHosts, siteMatches, siteOf } from './site'
 
 const ok = (page: string, saved: string): boolean => siteMatches(siteOf(page)!, siteOf(saved)!)
 
@@ -30,16 +31,22 @@ describe('the site check', () => {
   it('never fills plain http off this computer, nor http for an https item', () => {
     expect(ok('http://example.com', 'http://example.com')).toBe(false)
     expect(ok('http://localhost:5173', 'https://localhost')).toBe(false)
-    expect(ok('http://localhost:5173/login', 'http://localhost:5173')).toBe(true)
-    expect(ok('http://127.0.0.1:8080', 'http://127.0.0.1:8080')).toBe(true)
+    expect(ok('http://localhost:5173/login', 'http://localhost:5173')).toBe(false)
   })
 
-  it('takes only the exact origin, its port written out, on this computer and his networks', () => {
-    // any thread can start a server on another port: its script would read what is typed
-    expect(ok('http://localhost:6006', 'http://localhost')).toBe(false)
-    expect(ok('http://localhost:6006', 'http://localhost:5173')).toBe(false)
-    expect(ok('http://localhost:6006', 'http://localhost:6006')).toBe(true)
-    expect(ok('http://127.0.0.1:6006', 'http://localhost:6006')).toBe(false)
+  it('never fills a page on this computer, even its exact saved origin: a thread can listen there when his server is not running', () => {
+    expect(ok('http://localhost:3000', 'http://localhost:3000')).toBe(false)
+    expect(matchSite('http://localhost:3000', ['http://localhost:3000'], 'Dev')).toEqual({ refusal: 'http://localhost:3000 is on this computer, where any thread could be serving it, so nothing is typed' })
+    for (const host of ['localhost', 'app.localhost', '127.0.0.1', '127.8.9.1', '[::1]', '0.0.0.0', '[::]', '[::ffff:127.0.0.1]']) expect(onThisComputer(host, new Set()), host).toBe(true)
+    // its own addresses and its own name, bare and as .local
+    expect(onThisComputer('192.168.1.40', new Set(['192.168.1.40']))).toBe(true)
+    const name = hostname().toLowerCase()
+    expect(ownHosts().has(name)).toBe(true)
+    expect(ownHosts().has(name.endsWith('.local') ? name.slice(0, -6) : `${name}.local`)).toBe(true)
+    expect(siteMatches(siteOf('https://192.168.1.40:8443')!, siteOf('https://192.168.1.40:8443')!, new Set(['192.168.1.40']))).toBe(false)
+  })
+
+  it('takes only the exact origin, its port written out, on his networks', () => {
     expect(ok('https://192.168.1.5', 'https://192.168.1.5')).toBe(false)
     expect(ok('https://192.168.1.5:8443', 'https://192.168.1.5:8443')).toBe(true)
     expect(ok('https://nas.local', 'https://nas.local')).toBe(false)

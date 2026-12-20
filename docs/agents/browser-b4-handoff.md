@@ -27,6 +27,19 @@ and the sign-in need moved into the shared `threadNeed.tsx`), then the second lo
 - **Docs**: `docs/agents/browser.md` "Sign in with 1Password", DESIGN.md "The browser pane". Proof script:
   `scripts/browser-proof/signin-headless.ts`.
 
+## Fixes after the second look (council 9, security 8)
+
+1. **A rebuilt field.** Every page whose top frame loaded no new document after the last value went in is held,
+   whatever the clear reports: a framework may rebuild the field as a new node that holds the value. A held page
+   answers a thread's reads, finds, looks, logs and acts with the hold, until `browser_open` loads it again. Tests:
+   `signIn.test.ts` "holds a page whose top frame loaded nothing after the fill…", `signIn.engine.test.ts` "leaves a
+   thread no way to read the password back…" (the form rebuilds its password field after a failed submit).
+2. **A thread's own server.** No page on this computer is ever filled: loopback, `*.localhost`, its own addresses and
+   its own name, bare and as `.local`. The exact-origin rule stays for other hosts on his networks. Test:
+   `site.test.ts` "never fills a page on this computer…" (`http://localhost:3000` against an item saved for
+   `http://localhost:3000` is refused). The headless proof served its fixtures on localhost, so as it stands it is
+   now refused by this rule. Running it again needs an https fixture under its own name: left for the next release.
+
 ## Fixes after review (the review of 2026-12-19: security 6, council 8)
 
 1. **Read-back out of the field.** When a fill ends, whatever the outcome, every field a value went into is emptied
@@ -48,7 +61,7 @@ and the sign-in need moved into the shared `threadNeed.tsx`), then the second lo
 4. **Form encodings.** The scrub now catches the form encoding (`URLSearchParams`, both space forms), `encodeURI`,
    each URL form encoded once more, and HTML escaping. The test value holds `!'()*~&<"` and a space. The review's
    own case passes: `x=stand-in+fern+7Qz%21w&`.
-5. **Loopback.** On loopback and his networks (10/8, 172.16/12, 192.168/16, 169.254/16, `.local`, `.lan`,
+5. **Loopback.** (Since the second look: no page on this computer at all.) On loopback and his networks (10/8, 172.16/12, 192.168/16, 169.254/16, `.local`, `.lan`,
    `.home.arpa`, IPv6 local), only the exact saved origin, port written out, matches. `http://localhost:6006`
    against `http://localhost` is refused.
 6. **Unseen card.** A waiting ask is the thread's need: the row's amber mark with "Sign-in waits", and the line
