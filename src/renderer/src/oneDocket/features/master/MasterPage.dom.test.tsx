@@ -3,7 +3,7 @@
  * One Docket's master page (MasterPage.tsx): the master's transcript beside the board, mounted only while its face is
  * in front; bound faces join it under one segmented toggle, each mark on its tab while another face is in front; the
  * face he left kept per master and window (faceMemory.ts); bones while a face's code loads; narrow, the board's tab
- * named for the work log while it shows, for every master.
+ * named Board whether its log shows or not, for every master.
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { lazy } from "react";

@@ -3,7 +3,6 @@ import { News, MoreHorizontal, Plus } from "../../../chrome/icons";
 import { Button } from "../../../components/ui/button";
 import { UnreadMark } from "../../../components/ui/status";
 import { Toggle } from "../../../components/ui/toggle";
-import { resetWorkLog, WORK_LOG_KEY } from "../../../lib/threads/workLog";
 import { BoardColumn } from "../../../surfaces/threads/master/board.preview";
 import { SMALL_BOARD } from "../../../surfaces/threads/master/boardFixture";
 import { useSplit } from "../../../surfaces/threads/SplitShell";
@@ -76,8 +75,6 @@ const Transcript = () => (
 
 function Page({ id, face, width, log = true }: { id: string; face: MasterFace; width?: number; log?: boolean }) {
   keepFace("w", id, face);
-  localStorage.setItem(WORK_LOG_KEY, String(log));
-  resetWorkLog();
   const split = useSplit(64);
   return (
     <div ref={split.rootRef} className="flex h-[760px] flex-col bg-background" style={{ width }}>

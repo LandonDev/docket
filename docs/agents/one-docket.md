@@ -1234,7 +1234,8 @@ this section is drawn or read.
   the master's own live transcript, to watch what it does and thinks
   without asking it (his words of 2026-12-20). Transcript is mounted only
   while it is the face in front of an open pane, never with the field (that
-  stays under the board), and a jump from a log line or a card brings it
+  stays under the board; a host that gives the chat whole, without slots,
+  leaves the field in it), and a jump from a log line or a card brings it
   forward at its row (`toTranscript`). A master with no board has no
   Transcript face: its chat is already the page. The faces sit under one
   segmented toggle; the pane folds from the header's toggle named for them

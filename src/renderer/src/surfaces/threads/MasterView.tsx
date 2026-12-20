@@ -1720,6 +1720,7 @@ function MasterBoardView(props: ThreadViewProps) {
   const chat = useMemo(() => (faces ? null : withPlanHead({ renderSlots, renderChat }, strip ? { topSlot: strip } : undefined, planHead)), [faces, renderSlots, renderChat, strip, planHead]);
   // One Docket's page builds the chat's slots once: the field docks under the board column, and the transcript reads
   // in the pane's Transcript face, mounted only while that face is in front. A master with no board is its whole chat.
+  // A host that gives no slots (the desktop always does) leaves the chat whole: the face then holds the field too.
   const facesChat = useMemo(() => {
     if (!faces) return null;
     const opts: ChatOpts = { hearer: TO_THE_MASTER, ...(strip ? { topSlot: strip } : {}) };
