@@ -103,7 +103,7 @@ describe.runIf(process.platform === 'linux' && !!findChromium())('the tools on a
     const row = { ...rig.sessions.get(work)!, id: reviewer, parentId: work, agentType: 'reviewer' as const }
     rig.sessions.set(reviewer, row)
     setAppBridge({ port: 1, scriptPath: '/x', command: 'node', env: {} })
-    setAppToolsRegistry({ get: (id: string) => rig.sessions.get(id) ?? null } as never)
+    setAppToolsRegistry({ get: (id: string) => rig.sessions.get(id) ?? null, sisterOf: () => null } as never)
     setAppWork({ tools: rig.work.tools })
     const env = () => bridgeMcpConfig(reviewer)!.env as Record<string, string>
     const of = rig.work.tools.of.bind(rig.work.tools)
