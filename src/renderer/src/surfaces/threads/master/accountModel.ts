@@ -1,4 +1,5 @@
 import { archivedBy, updateUnseen, type FeedSeen, type FeedSummary, type TimelineEntry } from "@server/shared/contract-batch";
+import { logOnly, type LogEntry } from "@shared/contract-log";
 import { detailText, sentenceStart } from "@shared/statusWords";
 import { etaMoveWords } from "@shared/etaWords";
 import { clockTime } from "../../../lib/duration";
@@ -43,6 +44,10 @@ export type AccountItem =
   | { kind: "said"; key: string; at: number; who: string; text: string; mark: SaidMark; sessionId?: string; seq?: number }
   /** His message to the master; `seq` is its row, which the chat scrolls to. */
   | { kind: "you"; key: string; at: number; text: string; seq?: number }
+  /** A line only the work log holds (`batch.log`, One Docket's master page): what the master said to him (`said`), a
+   *  card that waited on him (`asked`, `open` until he answered), a page it made, a need raised or cleared (`on`), a run
+   *  plan (`started` once begun). `more`: the words were cut and the rest is at `seq` in its transcript. */
+  | { kind: "log"; key: string; at: number; line: LogLine; text: string; seq?: number; more?: true; open?: boolean; on?: boolean; pageId?: string; started?: boolean; /** what it said is newer than his last look: an update's unseen ink */ unseen?: boolean }
   | { kind: "day"; key: string; label: string }
   /** The unseen updates past the newest few. */
   | { kind: "more"; key: string; count: number; open: boolean }
@@ -57,7 +62,7 @@ export type AccountItem =
    *  (`seen`, "Seen updates": an update he read can be newer than one above the rule that he has not reached). */
   | { kind: "earlier"; key: string; open: boolean; seen: boolean }
   /** Older pages remain: the press that reads on. `unseen`: the pages held stop short of what he has seen, so some of what is new to him is still on the host. */
-  | { kind: "older"; key: string; busy: boolean; unseen: boolean; /** The last read of older pages failed. */ failed?: boolean }
+  | { kind: "older"; key: string; busy: boolean; unseen: boolean; /** The last read of older pages failed. */ failed?: boolean; /** The press at the foot of a log laid out at rest though its pages stop short of his mark (`gapAtRest`): it says "Load older updates", and claims nothing unseen. */ load?: true }
   /** The first read is out. */
   | { kind: "loading"; key: string }
   /** No read answered. */
@@ -65,7 +70,29 @@ export type AccountItem =
   /** A read of the newest page failed after one answered: one red line with Retry under the heading, the rows kept. */
   | { kind: "stale"; key: string };
 
-type Timed = Extract<AccountItem, { kind: "update" | "said" | "you" }>;
+type Timed = Extract<AccountItem, { kind: "update" | "said" | "you" | "log" }>;
+
+/** The kinds of line only the work log holds. */
+export type LogLine = "said" | "asked" | "page" | "need" | "plan";
+
+/** A line of the work log's own as an account row; null for one with nothing to say. */
+export function logOf(e: LogEntry): Omit<Extract<AccountItem, { kind: "log" }>, "kind" | "key"> | null {
+  const at = { at: e.at, ...(e.seq !== undefined ? { seq: e.seq } : {}) };
+  switch (e.kind) {
+    case "said":
+      return e.text?.trim() ? { ...at, line: "said", text: e.text.trim(), ...(e.more ? { more: true as const } : {}) } : null;
+    case "asked":
+      return { ...at, line: "asked", text: e.text?.trim() || "A question", open: e.closed === undefined };
+    case "page":
+      return e.pageId ? { ...at, line: "page", text: e.title?.trim() || "A page", pageId: e.pageId } : null;
+    case "need":
+      return e.text?.trim() ? { ...at, line: "need", text: e.text.trim(), on: !!e.on } : null;
+    case "plan":
+      return { ...at, line: "plan", text: e.title?.trim() || "", started: e.planState === "started" };
+    default:
+      return null;
+  }
+}
 
 /** One comma run of a title and what is said of it ("Inbox swipe, Usage cap"). */
 const after = (title: string, text: string | undefined, join = ": "): string => {
@@ -90,6 +117,13 @@ export function saidOf(e: TimelineEntry, now: number = Date.now()): Omit<Extract
     case "message":
     case "started":
     case "away":
+      return null;
+    // The work log's own lines are the master's, rows of their own (`logOf`), never a thread's line.
+    case "said" as never:
+    case "asked" as never:
+    case "page" as never:
+    case "need" as never:
+    case "plan" as never:
       return null;
     case "thread-status":
       return text ? { who: title, text, mark: null, sessionId: e.sessionId } : null;
@@ -142,6 +176,10 @@ function timedOf(entries: readonly TimelineEntry[], head: { at: number; line?: s
       // Hidden, his messages are no rows at all: the folds, the day headings and the rule are laid out without them.
       const text = messages ? e.text?.trim() : "";
       if (text) out.push({ kind: "you", key, at: e.at, text, ...(e.seq !== undefined ? { seq: e.seq } : {}) });
+    } else if (logOnly(e.kind)) {
+      // What the master said to him and did for him is its account, shown with its updates whatever the thread lines do.
+      const line = logOf(e as LogEntry);
+      if (line) out.push({ kind: "log", key, ...line });
     } else if (lines) {
       const said = saidOf(e, now);
       // A thread's own row (its post, its decision) is where its transcript opens; what happened to it has none.
@@ -208,6 +246,10 @@ export type AccountInput = {
   failed?: boolean;
   /** A read of the newest page failed after one answered, on a live link: the rows held may be behind. */
   stale?: boolean;
+  /** The account is the page's first thing (One Docket's work log, with no transcript beside it): when the pages held
+   *  stop short of what he has seen and hold no update new to him, they are laid out as at rest, the newest few in
+   *  view, with the press for older pages at the foot. Absent (Classic): that case is the rule over one fold. */
+  gapAtRest?: boolean;
   locale?: string;
 };
 
@@ -255,7 +297,10 @@ function accountRows(input: AccountInput): AccountItem[] {
 
   const archived = (t: Timed): boolean => archivedBy(input.summary, t.at);
   // What a summary covers is seen from the moment it lands, whatever mark this visit still draws its split from.
-  const timed = timedOf(input.entries, input.headAt === null ? null : { at: input.headAt, line: input.headLine }, input.seen, input.lines, input.now, messages).map((t) => (t.kind === "update" && t.unseen && archived(t) ? { ...t, unseen: false } : t));
+  // What the master said to him reads as its updates do: new to him while it is newer than his last look and not archived.
+  const timed = timedOf(input.entries, input.headAt === null ? null : { at: input.headAt, line: input.headLine }, input.seen, input.lines, input.now, messages).map((t) =>
+    t.kind === "update" && t.unseen && archived(t) ? { ...t, unseen: false } : t.kind === "log" && t.line === "said" && !!input.seen && t.at > looked && !archived(t) ? { ...t, unseen: true } : t,
+  );
   const headUnseen = input.headAt !== null && !!input.seen && updateUnseen(input.seen, input.headAt);
   const unseen = timed.filter((t) => t.kind === "update" && t.unseen).length;
   const above = (t: Timed): boolean => !archived(t) && (t.kind === "update" ? t.unseen : t.at > looked);
@@ -289,10 +334,12 @@ function accountRows(input: AccountInput): AccountItem[] {
   // The pages held stop short of what he has seen: there may be more that is new to him on the host, whether or not
   // any of what is held is, and it is one press away.
   const gap = !!input.seen && input.hasOlder && input.reached === false;
-  if (gap && (rest.length === 0 || input.more)) items.push({ kind: "older", key: "a:older:unseen", busy: input.busy, unseen: true, ...(input.olderFailed ? { failed: true } : {}) });
+  // Nothing held is new to him and the gap is the only reason to split: on a page that asks for it, no split at all.
+  const atRest = gap && unseen === 0 && !!input.gapAtRest;
+  if (gap && !atRest && (rest.length === 0 || input.more)) items.push({ kind: "older", key: "a:older:unseen", busy: input.busy, unseen: true, ...(input.olderFailed ? { failed: true } : {}) });
   // The rule parts what he has not seen from what he has, so it stands only under something: an update row he has not
   // seen, or the gap. The head says its own update is new: with that alone unseen, what he has seen lays out as at rest.
-  const split = unseen > 0 || gap;
+  const split = unseen > 0 || (gap && !atRest);
   if (split) {
     // "You last looked" is said of a look before everything above the rule. After a look that did not reach an
     // update (it was folded, or under the screen's foot), the rule is a line with no words.
@@ -329,6 +376,8 @@ function accountRows(input: AccountInput): AccountItem[] {
       if (input.hasOlder && !gap) items.push({ kind: "older", key: "a:older", busy: input.busy, unseen: false, ...(input.olderFailed ? { failed: true } : {}) });
     }
   }
+  // The pages stop short of his mark: what is older, and may be new to him, is one press away at the log's foot.
+  if (atRest) items.push({ kind: "older", key: "a:older", busy: input.busy, unseen: false, load: true, ...(input.olderFailed ? { failed: true } : {}) });
   return items;
 }
 

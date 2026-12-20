@@ -288,7 +288,7 @@ function ViewHeader({
   actions?: ReactNode;
   chatOpen: boolean;
   onToggleChat: (open: boolean) => void;
-  chatToggle?: ChatToggleWords;
+  chatToggle?: ChatToggleWords | false;
 }) {
   const heading = <span data-view-title className="min-w-0 truncate text-sm leading-5 font-semibold text-foreground">{title}</span>;
   const stacked = stackedHeader(lead, detail);
@@ -329,7 +329,7 @@ function ViewHeader({
       <div data-view-actions className="flex shrink-0 items-center gap-0.5">
         <TooltipProvider>
           <HeaderWidth.Provider value={width}>{actions}</HeaderWidth.Provider>
-          <ChatToggle open={chatOpen} onToggle={onToggleChat} words={chatToggle} />
+          {chatToggle === false ? null : <ChatToggle open={chatOpen} onToggle={onToggleChat} words={chatToggle} />}
         </TooltipProvider>
       </div>
     </div>
@@ -381,8 +381,9 @@ export function SplitShell({
   splitState?: SplitState;
   /** Under `NARROW_FOLD` of shell the board keeps the full width and the open chat lies over its body; absent, the board yields to the chat's 360px. */
   narrowFold?: boolean;
-  /** The toggle's word and glyph, when the chat column is not a conversation. */
-  chatToggle?: ChatToggleWords;
+  /** The toggle's word and glyph, when the chat column is not a conversation; false draws no toggle (the view folds
+   *  its column by a control of its own, or has nothing to put there yet). */
+  chatToggle?: ChatToggleWords | false;
   className?: string;
 }) {
   const ownSplit = useSplit(50);

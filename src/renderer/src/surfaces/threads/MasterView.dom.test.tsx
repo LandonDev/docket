@@ -9,6 +9,7 @@ vi.mock("../../lib/platform", () => ({ IS_MAC: true }));
 import type { BatchState, BoardDigest } from "@server/shared/contract-batch";
 import type { AgentEvent, EventRow } from "@server/shared/events";
 import type { Session } from "../../lib/session";
+import { masterFacesPort } from "../../lib/threads/masterFacesPort";
 import type { Link } from "../../lib/tcserver/store";
 import type { SessionMeta, ServerPush } from "../../lib/tcserver/types";
 
@@ -79,7 +80,7 @@ const { startThread, batch, link, boxLink, hosts, catalog, rowReads, shellRender
         } as T);
       // The host moves its mark to what he has seen and answers with it.
       if (method === "batch.seen") return Promise.resolve({ at: (params as { at: number }).at, lookedAt: Date.now() } as T);
-      if (method === "batch.timeline") {
+      if (method === "batch.timeline" || method === "batch.log") {
         const before = (params as { before?: number }).before;
         return Promise.resolve((this.timeline.get(before ?? "head") ?? { entries: [], before: null }) as T);
       }
@@ -3409,6 +3410,47 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(timelineReads()).toEqual([{ masterId: "m" }, { masterId: "m", before: 500 }]);
     expect(list.textContent).toContain("Eight threads started.");
     expect(list.querySelector("[data-account='older']")).toBeNull();
+  });
+
+  it("on One Docket's page reads the work log, heads it Work log, lists what the master said, and swaps the board for the transcript on Transcript", async () => {
+    // The layout's frame through the port, as One Docket binds it at load: the board column or Everything, and the actions.
+    masterFacesPort.faces = {
+      Page: ({ board, chat, showBoard, actions }) => (
+        <div data-test-page>
+          <div>{actions}</div>
+          {showBoard ? board : chat}
+        </div>
+      ),
+      RunPlan: () => <div data-test-run-plan />,
+    };
+    onTestFinished(() => void (masterFacesPort.faces = null));
+    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+    const shown = status("Home is half done.", 60_000);
+    link.status = shown;
+    link.timeline.set("head", {
+      entries: [
+        { kind: "status", at: shown.at, text: shown.line },
+        { kind: "said", at: shown.at - 60_000, text: "Two threads landed; the third waits on review.", seq: 12 },
+        { kind: "asked", at: shown.at - 120_000, text: "Which look?", requestId: "q1", seq: 9 },
+      ],
+      before: null,
+    } as never);
+    renderWithComposer();
+    await flush();
+    await flush();
+    expect(link.calls.filter((c) => c.method === "batch.log").map((c) => c.params)).toEqual([{ masterId: "m" }]);
+    expect(timelineReads()).toEqual([]);
+    const list = document.querySelector<HTMLElement>("[data-board-column='all']")!;
+    expect(list.textContent).toContain("Work log");
+    expect(list.querySelector("[data-line='said']")?.textContent).toContain("Two threads landed; the third waits on review.");
+    expect(list.querySelector("[data-line='asked']")?.textContent).toContain("Asked you");
+    expect(document.querySelector("[data-test-run-plan]")).toBeTruthy();
+    // The chat is not beside the board: Transcript shows it in the board's place, and never both.
+    expect(screen.queryByTestId("chat")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Transcript" }));
+    await flush();
+    expect(screen.getByTestId("chat")).toBeTruthy();
+    expect(document.querySelector("[data-board-column='all']")).toBeNull();
   });
 
   it("the timeline is read again once the batch moves, after its settle, and never for a step's log line", async () => {

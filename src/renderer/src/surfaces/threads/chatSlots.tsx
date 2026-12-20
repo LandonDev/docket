@@ -16,6 +16,8 @@ import { COLUMN_MAX_CLASS, LIST_SPACE, PANE_PAD_PX, columnBeside, type OutlinePl
 export type ChatOpts = {
   /** Rides the composer's top edge (the pass banner). */
   topSlot?: ReactNode;
+  /** Who hears what he types, said in the empty field: a view that seats the composer away from its transcript names the hearer. */
+  hearer?: string;
 };
 
 export type ChatSlots = {

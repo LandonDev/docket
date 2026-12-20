@@ -1601,7 +1601,24 @@ this is the short one.
   `waitWords`). `batch.timeline { masterId, before?, limit? }` pages the
   master's status rows and his messages with the `batch_timeline` facts
   (src/main/server/batchTimeline.ts), and answers `away`, his newest
-  stretch away (`AwayStretch`). Away on wakes a watching master with the
+  stretch away (`AwayStretch`). `batch.log` (the same params,
+  src/shared/contract-log.ts, which the Swift generator does not read)
+  answers that page with the lines only One Docket's work log draws, kept
+  in their own table `batch_log` (src/main/server/batchLog.ts), so
+  `batch.timeline`, the master's `<batch-news>` and the phone never see
+  them: `said`, a turn's closing words to him (its last text, counted as
+  closing when only post_status, update_notes, note_decision or a task
+  list followed it; the first 400 characters, `more` when cut, `seq` its
+  row), `asked`, a question or approval that waited on him (`closed` once
+  he answered; one the host answered itself is dropped), `page`, an
+  `html_render` page, `need`, a Needs you item raised or cleared, and
+  `plan`, a run plan proposed or started (`BatchLog.plan`, called by the
+  run plan's record). A line is kept once by its receipt (the row, or the
+  id it names). The first `batch.log` of a master whose older turns were
+  never read starts a fill on the reader worker, 20,000 rows a read, its
+  place kept in the settings (`batchLogFill:<id>`), and says `filling`
+  meanwhile; the answer never waits for it. The master's work and prompt
+  change in nothing. Away on wakes a watching master with the
   night order (`AWAY_NIGHT`); a running one hears it in its turn (Codex and
   Muse by `turn/steer`, their whisper), and one whose turn could not take
   it is woken as that turn settles, so at the turn's end at the latest;
@@ -1801,7 +1818,9 @@ this is the short one.
   `waitingFold`) and Landed the seen rows past three ("64 earlier",
   `landedFold`). Updates (master/accountModel.ts, AccountRows.tsx,
   timelineModel.ts, useTimeline.ts) is the master's account from
-  `batch.timeline`: the updates he has not seen in medium weight above one
+  `batch.timeline` (from `batch.log` on One Docket's page, where it is
+  headed Work log and lists the log's own lines with the updates, whatever
+  Show thread lines says: docs/agents/one-docket.md "The master page"): the updates he has not seen in medium weight above one
   rule ("You last looked at …", Mark seen), the newest five; with nothing
   unseen the newest three he has seen stay in view; the rest behind
   Earlier updates with his messages (a press lands in the chat), and every

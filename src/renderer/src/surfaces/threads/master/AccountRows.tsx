@@ -12,7 +12,7 @@ import { cn } from "../../../lib/cn";
 import { usePaneVisible } from "../../../hooks/paneVisibility";
 import { clockTime } from "../../../lib/duration";
 import { useSlowClock } from "../../../lib/turnClock";
-import { moreWords, stampWords, type AccountItem } from "./accountModel";
+import { moreWords, stampWords, type AccountItem, type LogLine } from "./accountModel";
 import { FoldLine, GroupHeading } from "./boardParts";
 
 /**
@@ -94,6 +94,10 @@ export type AccountPresses = {
   watch?: (el: Element, at: number) => () => void;
   /** The rule's element, until the answer is called: while it is off screen the head offers the way to it. */
   ruleRef?: (el: Element) => () => void;
+  /** The section's heading word; absent, "Updates" (One Docket's master page calls it "Work log"). */
+  label?: string;
+  /** Open a page the master made (a work log's `page` line). */
+  onPage?: (pageId: string, title: string) => void;
   /** What a later lane draws at the end of an update or a thread line (a time): one short, uncut span. */
   aside?: (item: Extract<AccountItem, { kind: "update" | "said" }>) => ReactNode;
 };
@@ -200,6 +204,132 @@ function Said({ item, presses, aside }: { item: Extract<AccountItem, { kind: "sa
   return (
     // At the moment of the line, where the thread has a row for it (its post, its decision); else as it stands now.
     <ItemButton size="xs" onClick={() => presses.onOpen?.(open, item.seq)} className={cn(GRID, "items-start gap-y-0 rounded-md border-0 py-0.5", ROW_PRESS)} data-account="said" data-mark={item.mark ?? undefined}>
+      {body}
+    </ItemButton>
+  );
+}
+
+/** The word in the name's column for each of the work log's own lines: what happened, said once. The log is history:
+ *  what still waits on him stands in Needs you above it, so nothing here is said in the warning tone. */
+const LOG_WORD: Record<Exclude<LogLine, "said">, (item: Extract<AccountItem, { kind: "log" }>) => string> = {
+  asked: () => "Asked you",
+  page: () => "Made a page",
+  need: (item) => (item.on ? "Raised" : "Cleared"),
+  plan: (item) => (item.started ? "Started the plan" : "Run plan"),
+};
+
+/** Whether an element's text runs past its line clamp, measured as it is drawn and again as its width changes. */
+function useClamped(): [(el: HTMLElement | null) => void, boolean] {
+  const [clamped, setClamped] = useState(false);
+  const ref = useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    const check = () => setClamped(el.scrollHeight > el.clientHeight + 1);
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(check);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  return [ref, clamped];
+}
+
+/**
+ * What the master said to him: its sentence on the updates' edge, in their ink (medium in the foreground while he
+ * has not seen it, muted once he has). Three lines at most. Only words that run past them, or that the host cut, make
+ * the row a press: it opens them whole in place, and words the host cut then have the rest one press further, in the
+ * transcript. Words that fit are a plain row.
+ */
+function MasterSaid({ item, presses }: { item: Extract<AccountItem, { kind: "log" }>; presses: AccountPresses }) {
+  const [whole, setWhole] = useState(false);
+  const [clampRef, clamped] = useClamped();
+  const opens = whole || clamped || !!item.more;
+  const seq = item.seq;
+  const toggle = () => setWhole((open) => !open);
+  const onClick = (e: MouseEvent<HTMLDivElement>) => {
+    if (!selectingIn(e.currentTarget)) toggle();
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    toggle();
+  };
+  return (
+    <div
+      role={opens ? "button" : undefined}
+      tabIndex={opens ? 0 : undefined}
+      aria-expanded={opens ? whole : undefined}
+      // Named as an update is: its time, whether it is new to him, then its words, so a reader hears the sentence
+      // (a label replaces the row's content, the sr-only "Not seen yet" with it).
+      aria-label={opens ? `${clockTime(item.at)}${item.unseen ? ", not seen yet" : ""}: ${item.text}` : undefined}
+      onClick={opens ? onClick : undefined}
+      onKeyDown={opens ? onKeyDown : undefined}
+      className={cn(GRID, "rounded-md py-1", opens && cn("focus-ring cursor-default", ROW_PRESS))}
+      data-account="log"
+      data-line="said"
+      data-unseen={item.unseen || undefined}
+    >
+      <Stamp at={item.at} />
+      <span className="flex min-w-0 flex-col items-start">
+        <span
+          ref={clampRef}
+          className={cn("min-w-0 text-[13px] leading-5 text-pretty whitespace-pre-line", item.unseen ? "font-medium text-foreground" : "text-muted-foreground", !whole && "line-clamp-3")}
+          data-said-text
+        >
+          {item.text}
+        </span>
+        {whole && item.more && seq !== undefined && presses.onJump ? (
+          // The rest is in the transcript: its own row, one press away.
+          <Button
+            variant="ghost"
+            size="xs"
+            className="-ms-2 mt-0.5 font-normal text-muted-foreground"
+            onClick={(e) => {
+              e.stopPropagation();
+              presses.onJump?.(seq);
+            }}
+          >
+            Read the rest
+          </Button>
+        ) : null}
+      </span>
+      {item.unseen ? <span className="sr-only">Not seen yet</span> : null}
+    </div>
+  );
+}
+
+/**
+ * A line only the work log holds. What the master said is `MasterSaid`. The others are a thing that happened, on the thread
+ * lines' grid: its word in the name's column, what it names after it, all in history's ink. A card opens the
+ * transcript at the card; a page opens the page.
+ */
+function Log({ item, presses }: { item: Extract<AccountItem, { kind: "log" }>; presses: AccountPresses }) {
+  if (item.line === "said") return <MasterSaid item={item} presses={presses} />;
+  const body = (
+    <>
+      <Stamp at={item.at} />
+      <span className={cn("min-h-5 text-xs leading-5", WHO_GRID)}>
+        <span className={WHO} data-said-who>
+          {LOG_WORD[item.line](item)}
+        </span>
+        {item.text ? (
+          <CutTip text={item.text}>
+            <span className={cn(LINE_WORDS, "text-muted-foreground")} data-said-text>
+              {item.text}
+            </span>
+          </CutTip>
+        ) : (
+          <span aria-hidden />
+        )}
+      </span>
+    </>
+  );
+  const seq = item.seq;
+  const pageId = item.pageId;
+  const press =
+    item.line === "page" && pageId && presses.onPage ? () => presses.onPage?.(pageId, item.text) : item.line === "asked" && seq !== undefined && presses.onJump ? () => presses.onJump?.(seq) : null;
+  if (!press) return <div className={cn(GRID, "py-0.5")} data-account="log" data-line={item.line}>{body}</div>;
+  return (
+    <ItemButton size="xs" onClick={press} className={cn(GRID, "items-start gap-y-0 rounded-md border-0 py-0.5", ROW_PRESS)} data-account="log" data-line={item.line}>
       {body}
     </ItemButton>
   );
@@ -330,7 +460,7 @@ export const AccountRow = memo(function AccountRow({ item, presses, first = fals
     case "head":
       return (
         <GroupHeading
-          label="Updates"
+          label={presses.label ?? "Updates"}
           id="updates"
           first={first}
           atRest
@@ -359,6 +489,8 @@ export const AccountRow = memo(function AccountRow({ item, presses, first = fals
       return <Said item={item} presses={presses} aside={presses.aside?.(item)} />;
     case "you":
       return <You item={item} presses={presses} />;
+    case "log":
+      return <Log item={item} presses={presses} />;
     case "day":
       return <h4 className="flex h-7 items-end px-2 pb-1 text-xs leading-4 text-muted-foreground" data-account="day">{item.label}</h4>;
     case "more":
@@ -386,7 +518,7 @@ export const AccountRow = memo(function AccountRow({ item, presses, first = fals
       return (
         // Its word on the sentences' edge: the button's own 8px of padding stand where the time column's gap does.
         <Button variant="ghost" size="xs" className="ms-[80px] w-fit font-normal text-muted-foreground" onClick={presses.onOlder} disabled={item.busy} aria-busy={item.busy || undefined} data-account="older" data-unseen={item.unseen || undefined}>
-          <BusyLabel busy={item.busy} label={item.unseen ? "Load older updates" : "Older"} />
+          <BusyLabel busy={item.busy} label={item.unseen || item.load ? "Load older updates" : "Older"} />
         </Button>
       );
     case "loading":

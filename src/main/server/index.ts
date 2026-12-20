@@ -438,6 +438,7 @@ import { MastersWatch } from './mastersWatch'
 import type { MasterBriefs } from '@shared/contract-batch'
 import type { EtaBoardResult, ThreadEta } from '@shared/contract-eta'
 import { hostBatchTimeline } from './batchTimeline'
+import { BatchLog } from './batchLog'
 import { gateQueue, lineName } from './gateQueue'
 import { STATUS_STALE_LINE } from './notesPrompts'
 import { StatusWake } from './statusWake'
@@ -3657,6 +3658,10 @@ export async function startServer(
   registry.onEvent((row) => statusSummaries.row(row))
   registry.setSummaryClaim((id, order) => statusSummaries.claim(id, order))
   batchTimeline.summaryOf = (id) => statusSummaries.state(id)
+  // A master's work log: its timeline with what it said to him, the cards that waited on him, its pages, its needs and
+  // run plans (batchLog.ts). One Docket's master page reads it; the master's own work changes in nothing.
+  const batchLog = new BatchLog({ store, meta: (id) => registry.get(id), timeline: batchTimeline, onEvent: (listener) => registry.onEvent(listener) })
+  batchLog.attach()
   // A flip is written once under each master's workspace it moved: a master's timeline reads its own workspace's alone.
   away.onChange((_snapshot, change) => {
     if (!change.any) return
@@ -3673,8 +3678,14 @@ export async function startServer(
     store,
     timeline: batchTimeline,
     // The notifier comes up later in the boot; a needs-you raised before it reaches the board alone.
-    needCleared: (masterId, id) => needsNotifier.current?.clearNeed(masterId, id),
-    needsYou: (masterId, item) => needsNotifier.current?.needsYou(masterId, item.title, item.id),
+    needCleared: (masterId, id) => {
+      batchLog.need(masterId, id, false)
+      needsNotifier.current?.clearNeed(masterId, id)
+    },
+    needsYou: (masterId, item) => {
+      batchLog.need(masterId, item.id, true, item.title)
+      needsNotifier.current?.needsYou(masterId, item.title, item.id)
+    },
     checkPick: recipePickProblem,
     deploy: onMac && !hostJobs.deploy.installed() ? peerDeploy : hostJobs.deploy,
     publish: onMac ? localPublish : peerPublish,
@@ -5808,6 +5819,7 @@ export async function startServer(
           if (!writtenByOwner(by)) throw new Error('Only the owner can ask for a summary.')
           return sendFrame({ id: req.id, ok: true, result: await statusSummaries.ask(req.params.masterId, by) })
         }
+        if (req.method === 'batch.log') return sendFrame({ id: req.id, ok: true, result: await batchLog.page(req.params.masterId, req.params.before, req.params.limit) })
         if (req.method === 'batch.board') boardWatch.ask(connection, req.params.masterId)
         // Marked as the ask comes, before its answer: a line that lands meanwhile is pushed, and folded over it.
         if (req.method === 'batch.masters') askedMasters = true

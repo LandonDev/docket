@@ -156,6 +156,7 @@ export const MANAGED_LANE_READS: ReadonlySet<string> = new Set([
   'batch.children',
   'batch.masters',
   'batch.timeline',
+  'batch.log',
   'eta.get',
   'eta.summaries',
   'eta.board',

@@ -8,7 +8,10 @@ import { ConfirmDialog } from "../../chrome/ConfirmDialog";
 import { RowsContextMenu, RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { HeldTip } from "../../components/heldTip";
 import { useThreadMenu } from "../../chrome/useThreadMenu";
-import { MoreHorizontal, PanelLeft, Plus } from "../../chrome/icons";
+import { FileText, MoreHorizontal, PanelLeft, Plus } from "../../chrome/icons";
+import { masterFacesPort, TO_THE_MASTER } from "../../lib/threads/masterFacesPort";
+import { openHtmlRenderOverlay } from "../htmlRenderOverlayStore";
+import { HTML_RENDER_MAX_HEIGHT } from "@shared/htmlRenderReference";
 import { Button } from "../../components/ui/button";
 import { Toggle } from "../../components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
@@ -28,7 +31,8 @@ import { useProjects, useWorkspaces } from "../../lib/tcserver/workspaces";
 import { useMetaById } from "../../lib/threads/agents";
 import { rightPanel } from "../../lib/rightPanel";
 import { sessionStore, useSessionMetasWhen } from "../../lib/tcserver/store";
-import { COLUMN_GUTTER_CLASS, chatOf, columnClass, heldRowOf } from "./chatSlots";
+import { COLUMN_GUTTER_CLASS, ChatColumn, chatOf, columnClass, heldRowOf, type ChatOpts, type ChatSlots } from "./chatSlots";
+import { registerToastAnchor } from "../../lib/toastAnchor";
 import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
 import { updateUnseen, type BatchState, type FeedSeen, type FeedSummary, type NeedsYou } from "@server/shared/contract-batch";
@@ -319,6 +323,7 @@ const FOLD_PX = 28;
 /** The Updates section's rows: an update is one line or two, a thread line one. */
 const UPDATE_LINE_PX = 28;
 const UPDATE_TWO_PX = 48;
+const UPDATE_THREE_PX = 68;
 const SAID_PX = 24;
 const RULE_PX = 32;
 const TASK_ROW_PX = 20;
@@ -401,7 +406,7 @@ const BoardList = memo(function BoardList({
   const getItemKey = useCallback((i: number) => items[i]?.key ?? i, [items]);
   // A change that arrives by itself moves: rows travel to their new places and what is new comes in (boardMotion.ts).
   const listOrder = useMemo(() => items.map((item) => item.key).join("\n"), [items]);
-  const entering = useCallback((): Entering[] => items.map((item) => ({ key: item.key, move: item.kind === "thread" || (item.kind === "account" && (item.item.kind === "update" || item.item.kind === "said")) })), [items]);
+  const entering = useCallback((): Entering[] => items.map((item) => ({ key: item.key, move: item.kind === "thread" || (item.kind === "account" && (item.item.kind === "update" || item.item.kind === "said" || item.item.kind === "log")) })), [items]);
   const moving = useListMotion(listOrder, scroller, entering);
   // The heading that stays on top, set as the virtualizer reads its range.
   const sticky = useRef(0);
@@ -791,8 +796,26 @@ function AnotherDialog({ id, layout, masterEnv, onSend, onClose }: { id: string;
   );
 }
 
+/** The master's field docked under the board column on One Docket's page: on the column's measure and its 12px text
+ *  edge, where every row of the board starts, with the working strip over it. Toasts stack above it as above any
+ *  footer (chatSlots.tsx `ChatFooter`). */
+function BoardFoot({ slots }: { slots: ChatSlots }) {
+  const anchored = !!slots.anchor;
+  const ref = useCallback((el: HTMLDivElement | null) => (anchored ? registerToastAnchor(el) : undefined), [anchored]);
+  return (
+    <div ref={ref} data-toast-anchor={slots.anchor || undefined} data-chat-footer="board" className={cn(BOARD_MEASURE_CLASS, "shrink-0 px-3 pb-2")}>
+      {/* The strip is the transcript column's, centred at 768px: here it takes the field's edges, so its glyph stands on
+          the field's + axis and Resume ends where the field does. */}
+      <div className="*:mx-0! *:max-w-none!">{slots.strip}</div>
+      {slots.composer}
+    </div>
+  );
+}
+
 function MasterBoardView(props: ThreadViewProps) {
   const { session } = props;
+  // One Docket's master page (lib/threads/masterFacesPort.ts): bound once at load, so it never changes under a view.
+  const faces = masterFacesPort.faces;
   const meta = useMetaById(session.id);
   const model = useMasterModel(session);
   const { layout, batch, view, digests, summaries, loaded, landed, openId, setOpenId } = model;
@@ -933,15 +956,20 @@ function MasterBoardView(props: ThreadViewProps) {
 
   // A trip into a child's full view comes back where it left: the split the
   // person set, the board's scroll, and the focus on the row that opened it.
-  const split = useSplit(50);
+  // On One Docket's page the split is the board's beside the pane of faces, which starts at about 400px.
+  const split = useSplit(faces ? 64 : 50);
   // His last look at the rows: counted only while they are what he sees. In a narrow pane the open chat lies over
   // them, and a shell not yet measured (0) counts as narrow, so no look starts before its width is known. The shell
   // leaves for an opened thread: measured again when it is back.
   const shellWidth = useShellWidth(split.rootRef, hasBoard && !openId);
-  const covered = chatOpen && shellWidth < NARROW_FOLD;
+  // On One Docket's page what lies over the rows in a narrow pane is the pane of faces, as its frame says.
+  const [facesCover, setFacesCover] = useState(false);
+  const covered = faces ? facesCover : chatOpen && shellWidth < NARROW_FOLD;
   const rowsShown = showBoard && !openId && !covered;
   // The master's account: its timeline read while the board shows, the mark of what he has seen (held still for the
   // visit, feedSeen.ts), and how he left the section (its three folds).
+  // On One Docket's page the account is the work log (`batch.log`): the timeline with what the master said to him,
+  // the cards that waited on him, its pages, its needs and run plans.
   const timeline = useTimeline(batch, session.id, masterHost, rowsShown);
   const headAt = status?.at ?? null;
   const entries = timeline.state.pages.entries;
@@ -991,8 +1019,11 @@ function MasterBoardView(props: ThreadViewProps) {
       // A host out of reach says so in the link's words: the red line is for a read that failed on a live link.
       // One cause, one red line: while the batch's own read says it could not refresh, the head's line stands for both, and its Retry asks both.
       stale: timeline.state.stale && !hostHeld && !boardStale,
+      // On One Docket's page the log is the page's first thing, with no transcript beside it: pages that stop short of
+      // his mark and hold nothing new to him are laid out as at rest, never as an empty split.
+      ...(faces ? { gapAtRest: true } : {}),
     }),
-    [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, boardView.messages, timeline.state.summary, timeline.state.pages, timeline.state.busy, timeline.state.olderFailed, timeline.state.loading, timeline.state.failed, timeline.state.stale, boardStale, hostHeld],
+    [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, boardView.messages, timeline.state.summary, timeline.state.pages, timeline.state.busy, timeline.state.olderFailed, timeline.state.loading, timeline.state.failed, timeline.state.stale, boardStale, hostHeld, faces],
   );
   // Keep the timeline to confirm the visible status. Only rows on screen can count as read.
   const account = useMemo(() => boardView.updates ? accountItems(accountInput) : [], [boardView.updates, accountInput]);
@@ -1113,6 +1144,8 @@ function MasterBoardView(props: ThreadViewProps) {
         if (row.kind === "update") return row.text.length > 70 ? UPDATE_TWO_PX : UPDATE_LINE_PX;
         if (row.kind === "rule") return RULE_PX;
         if (row.kind === "said" || row.kind === "you" || row.kind === "older") return SAID_PX;
+        // What the master said to him is up to three lines; the work log's other lines are one.
+        if (row.kind === "log") return row.line === "said" ? (row.text.length > 140 ? UPDATE_THREE_PX : row.text.length > 70 ? UPDATE_TWO_PX : UPDATE_LINE_PX) : SAID_PX;
         if (row.kind === "loading") return 2 * UPDATE_TWO_PX;
         return FOLD_PX;
       }
@@ -1318,16 +1351,26 @@ function MasterBoardView(props: ThreadViewProps) {
             onOpenChange={(open) => setMenu(open ? "add" : null)}
           />
         ) : null}
-        {/* The board's own fold, beside the conversation's: folded, the chat has the pane and the status sits above its composer. */}
-        <Tooltip>
-          <TooltipTrigger render={<Toggle size="sm" aria-label="Board" pressed onPressedChange={() => foldBoard()} />}>
-            <PanelLeft />
-          </TooltipTrigger>
-          <TooltipContent>Board</TooltipContent>
-        </Tooltip>
+        {/* The board's own fold, beside the conversation's: folded, the chat has the pane and the status sits above its
+            composer. On One Docket's page the chat is not beside the board: Transcript shows it in the board's place. */}
+        {faces ? (
+          <Tooltip>
+            <TooltipTrigger render={<Toggle size="sm" aria-label="Transcript" pressed={!boardView.board} onPressedChange={(on) => setBoardView({ board: !on })} />}>
+              <FileText />
+            </TooltipTrigger>
+            <TooltipContent>Transcript</TooltipContent>
+          </Tooltip>
+        ) : (
+          <Tooltip>
+            <TooltipTrigger render={<Toggle size="sm" aria-label="Board" pressed onPressedChange={() => foldBoard()} />}>
+              <PanelLeft />
+            </TooltipTrigger>
+            <TooltipContent>Board</TooltipContent>
+          </Tooltip>
+        )}
       </>
     ),
-    [candidateCount, doneCount, pausableCount, pausedCount, pick, rowCount, mayBatch, mayCreate, mayAdopt, maySend, mayEditRules, hostHeld, foldBoard, boardView.updates],
+    [candidateCount, doneCount, pausableCount, pausedCount, pick, rowCount, mayBatch, mayCreate, mayAdopt, maySend, mayEditRules, hostHeld, foldBoard, boardView.updates, boardView.board, faces, setBoardView],
   );
 
   // The presses of the rows that are not threads, stable across board renders: all go to the master's host.
@@ -1597,21 +1640,31 @@ function MasterBoardView(props: ThreadViewProps) {
       onOpen: openFromTimeline,
       opens: (id) => openableRef.current.has(id),
       onJump: (seq) => {
-        setChatOpen(true);
+        // On One Docket's page the transcript takes the board's place (Transcript).
+        if (faces) setBoardView({ board: false });
+        else setChatOpen(true);
         requestTranscriptJump(masterId, seq);
       },
       // The master's update: its chat goes to where it was posted (the chat opens if he had folded it; in a narrow
       // window it lies over the board), and the update he pressed counts as seen.
       onUpdate: (seq, at) => {
-        setChatOpen(true);
+        if (faces) setBoardView({ board: false });
+        else setChatOpen(true);
         requestTranscriptJump(masterId, seq);
         see(at);
       },
+      ...(faces
+        ? {
+            label: "Work log",
+            // A page the master made opens over the window, from the master's own host.
+            onPage: (pageId: string, title: string) => openHtmlRenderOverlay({ sessionId: masterId, pageId, title, height: HTML_RENDER_MAX_HEIGHT }, masterHost),
+          }
+        : {}),
       watch,
       ruleRef: sight.ref,
       };
     },
-    [setBoardView, timelineStore, markSeen, see, watch, sight, openFromTimeline, setChatOpen, masterId, masterHost, batchTitle, hostHeld, canSummarize],
+    [setBoardView, timelineStore, markSeen, see, watch, sight, openFromTimeline, setChatOpen, masterId, masterHost, batchTitle, hostHeld, canSummarize, faces],
   );
   // Something of the master's besides the head's update is unseen: the head offers the way to it while some of it is
   // folded away or still on the host, or its end (the rule) is off screen. The press opens what "N more" folds and
@@ -1647,7 +1700,16 @@ function MasterBoardView(props: ThreadViewProps) {
   // The chat's slots only when the pane hands new render functions, or the board folds: a board push renders no chat column, footer, transcript or composer.
   const { renderSlots, renderChat } = props;
   const strip = useMemo(() => (hasBoard && !showBoard ? <LiveStrip holder={batch} needsOf={needsNames} onShow={showTheBoard} held={!!hostHeld} /> : undefined), [hasBoard, showBoard, batch, needsNames, showTheBoard, hostHeld]);
-  const chat = useMemo(() => chatOf({ renderSlots, renderChat }, strip ? { topSlot: strip } : undefined), [renderSlots, renderChat, strip]);
+  const chat = useMemo(() => (faces ? null : chatOf({ renderSlots, renderChat }, strip ? { topSlot: strip } : undefined)), [faces, renderSlots, renderChat, strip]);
+  // One Docket's page builds the chat's slots once: the field docks under the board column while the board shows, and
+  // the whole chat (Transcript) takes the board's place while it is folded. Only one of them is mounted.
+  const facesChat = useMemo(() => {
+    if (!faces) return null;
+    const opts: ChatOpts = { hearer: TO_THE_MASTER, ...(strip ? { topSlot: strip } : {}) };
+    if (!renderSlots) return { whole: renderChat(opts), foot: null };
+    const slots = renderSlots(opts);
+    return { whole: <ChatColumn slots={slots} />, foot: <BoardFoot slots={slots} /> };
+  }, [faces, renderSlots, renderChat, strip]);
   // A row, or a subagent opened from a row's agent lines (it lives on its own host).
   const openHost = shownHost;
   if (openId && openHost) {
@@ -1695,6 +1757,7 @@ function MasterBoardView(props: ThreadViewProps) {
   const board = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <LiveHead holder={batch} onRetry={retryBoard} needs={waitsOnHim} seen={feed.seen} watch={watch} sight={sight} folded={foldedUnseen} onShowUnseen={backlog ? showUnseen : undefined} onAsk={maySend ? askStatus : undefined} held={hostHeld} />
+      {faces ? <faces.RunPlan masterId={masterId} environmentId={masterHost} /> : null}
       <div className="relative flex min-h-0 min-w-0 flex-1" onKeyDown={onListKey}>
         <BoardDigestContext.Provider value={digests}>
           <AgentSummaryContext.Provider value={summaries}>
@@ -1714,20 +1777,42 @@ function MasterBoardView(props: ThreadViewProps) {
     </div>
   );
 
+  const Page = faces && hasBoard ? faces.Page : null;
   return (
     <div ref={shell} className="relative flex min-h-0 min-w-0 flex-1">
-      <SplitShell
-        board={board}
-        chat={chat}
-        hasBoard={showBoard}
-        splitState={split}
-        collapsed={!chatOpen}
-        onToggleChat={setChatOpen}
-        title={title}
-        actions={actions}
-        held={heldRowOf(props, session)}
-        narrowFold
-      />
+      {Page ? (
+        <Page
+          masterId={masterId}
+          environmentId={masterHost}
+          workspaceId={session.workspaceId ?? ""}
+          title={title}
+          actions={actions}
+          held={heldRowOf(props, session)}
+          split={split}
+          board={
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {board}
+              {facesChat?.foot}
+            </div>
+          }
+          chat={facesChat?.whole}
+          showBoard={showBoard}
+          onCovered={setFacesCover}
+        />
+      ) : (
+        <SplitShell
+          board={board}
+          chat={chat ?? facesChat?.whole}
+          hasBoard={showBoard}
+          splitState={split}
+          collapsed={!chatOpen}
+          onToggleChat={setChatOpen}
+          title={title}
+          actions={actions}
+          held={heldRowOf(props, session)}
+          narrowFold
+        />
+      )}
       {adding ? <BatchAddDialog masterId={session.id} kind={adding} onClose={() => setAdding(null)} /> : null}
       {archiving ? (
         <ArchiveBatchDialog

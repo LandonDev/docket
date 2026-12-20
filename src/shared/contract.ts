@@ -28,6 +28,7 @@ import { RelayRequestSchemas } from './contract-relay'
 import { MacBridgeRulesRequestSchemas } from './contract-macbridge-rules'
 import { ProjectPlanRequestSchemas } from './contract-projectplan'
 import { BatchRequestSchemas, BatchRulesSchema } from './contract-batch'
+import { LogRequestSchemas } from './contract-log'
 import { ReviewPinsRequestSchemas, type ReviewPinsPush } from './contract-reviewPins'
 import { ReviewsRequestSchemas, type ReviewsPush } from './contract-reviews'
 import { EtaRequestSchemas } from './contract-eta'
@@ -309,6 +310,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...ProjectPlanRequestSchemas,
   // A master thread's batch (contract-batch.ts): its steps and its children.
   ...BatchRequestSchemas,
+  // A master's work log (contract-log.ts): the batch timeline with the lines One Docket's master page adds.
+  ...LogRequestSchemas,
   // Expected times (contract-eta.ts): a thread's, a batch's, a known kind of wait's, and the two tools over the bridge.
   ...EtaRequestSchemas,
   ...ReviewPinsRequestSchemas,

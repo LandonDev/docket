@@ -28,7 +28,9 @@ layout. The web app has no switch.
 
 `shell/AppShell.tsx` owns the panes, commands and overlays. It passes
 `ShellParts` to the chosen layout. Both layouts use `ShellBody`. Keep
-conversation, composer, master board and Work screens there.
+conversation, composer, master board and Work screens there. The one
+screen One Docket draws differently is a master's page, through a port the
+shared page reads ("The master page" below).
 
 | Root | What it mounts |
 | --- | --- |
@@ -1018,6 +1020,56 @@ the second title goes into the count (“Ship and 1 more”); both forms are
 drawn and the bar’s own width picks one. Classic draws no top and keeps
 “2 threads”. The slot is bound by `bindNeedLine` (`features/clearNeed.tsx`,
 `Top: NeedTop` from `features/needTop.tsx`).
+
+## The master page
+
+His pick of 2026-12-19 (look B, "Sister beside"). `MasterView` reads
+`lib/threads/masterFacesPort.ts`; One Docket fills it at load
+(`bindMasterPage`, oneDocket/features/master/faces.tsx). Empty, in Classic,
+the page is the board beside the master's chat, as before, and nothing of
+this section is drawn or read.
+
+- **The work log never leaves.** The board's Updates section reads
+  `batch.log` (docs/agents/master-threads.md) and is headed Work log: the
+  master's updates, his messages and the log's own lines, newest first,
+  under Needs you and over Working. What the master said to him is its
+  sentence on the updates' edge, in their ink (medium while newer than his
+  last look, muted after), three lines at most; only words that run past
+  them, or that the host cut, make the row a press that opens them whole,
+  named by its time and words, with the rest of cut words one press further
+  in the transcript. While `batch.log` answers `filling` the board reads its
+  head again every 800 ms (`FILL_AGAIN_MS`) until it stops. Where the
+  pages held stop short of his seen mark and hold no update new to him (a
+  long master), the log is laid out as at rest, the newest few in view and
+  Load older updates at its foot (`gapAtRest`), never as a rule over one
+  fold: here the log is the page's first thing, with no transcript beside
+  it. Classic keeps its split. A card that
+  waited on him, a page, a need and a run plan are one line each on the
+  thread lines' grid, the word in the name's column ("Asked you", "Made a
+  page", "Raised", "Cleared", "Run plan"), all history in muted ink: what
+  still waits on him stands in Needs you, never twice in the warning tone.
+  A card opens the transcript at the card; a page opens over the window.
+- **The master's field docks under the board column**, its empty field
+  saying who hears: "Tell the master what to do" (ChatOpts `hearer`). The
+  master's transcript is not mounted beside it.
+- **Transcript** is the board's fold, a toggle in the header: the master's
+  whole transcript in the board's place. The log and the transcript are
+  never both mounted. A jump from a line opens it at its row.
+- **The pane beside** (MasterPage.tsx, on SplitShell) holds the faces that
+  are bound, and nothing until one is: with none, the page is the board
+  alone and the header has nothing new. Each face is a sibling build that
+  binds itself (`bindSideFace`, a `Body` and a `Mark` drawn on its tab while
+  another face is in front). One face opens under its name, two under one
+  segmented toggle; the pane folds from the header's toggle named for them.
+  Under SplitShell's narrow width it lies over the board's body, and one row
+  of tabs (Work log, then each face) heads the page as the one control: the
+  header has no toggle there. While a face's code loads the pane draws bones
+  of a sample.
+- **The run plan card** binds into the slot under the board's head
+  (`bindRunPlan`); nothing is drawn while none is bound or none waits.
+- **The face he left** is kept per window in the return record under the
+  master's workspace, `master:<id>` (faceMemory.ts): open or folded, and
+  which face. A master with none opens on the log alone.
 
 ## Overview
 

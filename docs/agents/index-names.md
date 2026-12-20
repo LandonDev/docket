@@ -441,3 +441,14 @@ Read the file a task touches before changing that subject.
 `sisterReady`; the window's `LinksOutContext` and oneDocket/features/sister/ (`sisterFace`, `sisterMarkdown`,
 `tellMaster`). Proof: `scripts/proof-sister.ts`.
 
+
+## The master page (One Docket)
+The account is `docs/agents/one-docket.md` "The master page" and `docs/agents/master-threads.md` (`batch.log`).
+Host: src/main/server/batchLog.ts (`BatchLog`, `logStep`, `logRow`, `plainWords`, `saidText`, `LOG_ROWS_SQL`,
+`LOG_FILL_PREFIX` `batchLogFill:<id>`), the `batch_log` table (db.ts `addLogFact`, `logFacts`, `closeLogAsk`,
+`dropLogFact`), src/shared/contract-log.ts (`batch.log`, `LogEntrySchema`, `logOnly`, `LOG_SAID_CHARS`). Window:
+lib/threads/masterFacesPort.ts (`masterFacesPort`, `TO_THE_MASTER`), oneDocket/features/master/ (faces.tsx
+`bindMasterPage`, `bindSideFace`, `bindRunPlan`, `useBoundFaces`; MasterPage.tsx; faceMemory.ts `faceOf`,
+`keepFace`), surfaces/threads/MasterView.tsx (`BoardFoot`), master/accountModel.ts (`logOf`, `gapAtRest`),
+master/AccountRows.tsx (`MasterSaid`), master/useTimeline.ts (`lacksLog`, `FILL_AGAIN_MS`), ChatOpts `hearer`,
+SplitShell `chatToggle={false}`.

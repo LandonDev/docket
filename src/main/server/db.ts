@@ -384,6 +384,20 @@ export function openDb(path: string): DatabaseSync {
       payload    TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS batch_timeline_master ON batch_timeline(master_id, at);
+    -- The lines a master's work log adds to its timeline (batchLog.ts): what it
+    -- said to him, a card that waited on him, a page it made, a need raised or
+    -- cleared, a run plan. A table of its own, so nothing that reads
+    -- batch_timeline (batch.timeline, the master's news, the phone) sees them.
+    -- ref is the line's receipt: the row it was read from, or the id it names.
+    CREATE TABLE IF NOT EXISTS batch_log (
+      master_id TEXT NOT NULL,
+      at        INTEGER NOT NULL,
+      kind      TEXT NOT NULL,
+      ref       TEXT NOT NULL,
+      payload   TEXT NOT NULL,
+      PRIMARY KEY (master_id, kind, ref)
+    );
+    CREATE INDEX IF NOT EXISTS batch_log_master ON batch_log(master_id, at);
   `)
   // Migrations for databases created before these columns existed.
   for (const stmt of [
@@ -1447,6 +1461,27 @@ export class Store {
     ).run(masterId, at, kind, sessionId, payload, masterId, sessionId, seq)
   }
 
+  /** One line of a master's work log that its timeline does not hold (batchLog.ts). `ref` is its receipt (the row it
+   *  was read from, or the id of what it names): a line already kept is not kept twice. True when it was written. */
+  addLogFact(masterId: string, at: number, kind: string, ref: string, payload: string): boolean {
+    return this.stmt(`INSERT OR IGNORE INTO batch_log (master_id, at, kind, ref, payload) VALUES (?, ?, ?, ?, ?)`).run(masterId, at, kind, ref, payload).changes > 0
+  }
+
+  /** A master's log lines older than `before` and not before `since`, newest first, `limit` at most. */
+  logFacts(masterId: string, before: number, since: number, limit: number): { at: number; payload: string }[] {
+    return this.stmt(`SELECT at, payload FROM batch_log WHERE master_id = ? AND at < ? AND at >= ? ORDER BY at DESC, rowid DESC LIMIT ?`).all(masterId, before, since, limit) as unknown as { at: number; payload: string }[]
+  }
+
+  /** A line that should never have been kept (a card the host answered itself, which never waited on him). */
+  dropLogFact(masterId: string, kind: string, ref: string): void {
+    this.stmt(`DELETE FROM batch_log WHERE master_id = ? AND kind = ? AND ref = ?`).run(masterId, kind, ref)
+  }
+
+  /** The card of an `asked` line was answered at `at`: the line says so from now on. */
+  closeLogAsk(masterId: string, requestId: string, at: number): void {
+    this.stmt(`UPDATE batch_log SET payload = json_set(payload, '$.closed', ?) WHERE master_id = ? AND kind = 'asked' AND ref = ? AND json_extract(payload, '$.closed') IS NULL`).run(at, masterId, requestId)
+  }
+
   /** What one thread of the master's batch said (its status lines and decisions), newest first: what a start again
    *  carries (startAgain.ts). A far thread goes by `<env>:<id>`. */
   threadSaid(masterId: string, sessionId: string, limit: number): { text: string }[] {
@@ -1559,6 +1594,7 @@ export class Store {
     const delFold = this.stmt(`DELETE FROM session_folds WHERE session_id = ?`)
     const delNotes = this.stmt(`DELETE FROM session_notes WHERE session_id = ?`)
     const delTimeline = this.stmt(`DELETE FROM batch_timeline WHERE master_id = ?`)
+    const delLog = this.stmt(`DELETE FROM batch_log WHERE master_id = ?`)
     const delParked = this.stmt(`DELETE FROM parked_reports WHERE session_id = ?`)
     const delFacts = this.stmt(`DELETE FROM status_facts WHERE session_id = ?`)
     const delStop = this.stmt(`DELETE FROM limit_stops WHERE session_id = ?`)
@@ -1575,6 +1611,7 @@ export class Store {
       delFold.run(sid)
       delNotes.run(sid)
       delTimeline.run(sid)
+      delLog.run(sid)
       delParked.run(sid)
       delFacts.run(sid)
       delStop.run(sid)

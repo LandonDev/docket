@@ -1,4 +1,5 @@
 import type { BatchTimeline, TimelineEntry } from "@server/shared/contract-batch";
+import { logOnly } from "@shared/contract-log";
 
 /**
  * The master's timeline as the board holds it (docs/LAYOUT.md "Master"):
@@ -22,10 +23,16 @@ export const NO_PAGES: TimelinePages = { entries: [], before: undefined };
 export function entryKey(e: TimelineEntry): string {
   // His message is its row in the master's chat: two sent in one millisecond are two.
   if (e.kind === "message" && e.seq !== undefined) return `message:${String(e.seq)}`;
+  // A card the work log holds is one line from its asking to its answer (`batch.log`): its key is the card's.
+  const card = (e as { requestId?: string }).requestId;
+  if ((e.kind as string) === "asked" && card) return `asked:${card}`;
   return [e.kind, e.at, e.sessionId ?? e.stepId ?? "", e.stepStatus ?? "", e.on === undefined ? "" : e.on ? "on" : "off"].join(":");
 }
 
 const newestFirst = (a: TimelineEntry, b: TimelineEntry): number => b.at - a.at;
+
+/** When a work log's card was answered; undefined for an open card and every other line. */
+const closedOf = (e: TimelineEntry): number | undefined => (e as { closed?: number }).closed;
 
 /**
  * The newest page laid over what is held (the first read, and each read
@@ -39,8 +46,11 @@ export function withHead(held: TimelinePages, page: BatchTimeline): TimelinePage
   const keys = new Set(held.entries.map(entryKey));
   const fresh = page.entries.filter((e) => !keys.has(entryKey(e)));
   if (fresh.length === page.entries.length && page.entries.length > 0 && page.before !== null) return { entries: [...page.entries].sort(newestFirst), before: page.before };
-  if (fresh.length === 0) return held;
-  return { entries: [...fresh, ...held.entries].sort(newestFirst), before: held.before };
+  // A card he answered since it was read says so now: the newer answer of the same line stands.
+  const answered = new Map(page.entries.filter((e) => closedOf(e) !== undefined).map((e) => [entryKey(e), e]));
+  const entries = answered.size ? held.entries.map((e) => (closedOf(e) === undefined ? (answered.get(entryKey(e)) ?? e) : e)) : held.entries;
+  if (fresh.length === 0) return entries === held.entries || entries.every((e, i) => e === held.entries[i]) ? held : { entries, before: held.before };
+  return { entries: [...fresh, ...entries].sort(newestFirst), before: held.before };
 }
 
 /** An older page joined at the end; its cursor is the next one. */
@@ -70,7 +80,8 @@ export const TIMELINE_REACH_PAGES = 12;
  *  threads' lines do; his messages count only while he lists them (`messages`), so a page of them alone, hidden, is
  *  read past. */
 export function accountLines(entries: readonly TimelineEntry[], messages = true): number {
-  return entries.filter((e) => (e.kind === "status" || (messages && e.kind === "message")) && !!e.text?.trim()).length;
+  // The work log's own lines (what the master said to him, a card, a page, a need, a run plan) are drawn whatever.
+  return entries.filter((e) => (e.kind === "status" || (messages && e.kind === "message")) && !!e.text?.trim()).length + entries.filter((e) => logOnly(e.kind)).length;
 }
 
 /** Whether a read should go on to the next older page: too few lines drawn yet, more to ask for, and pages left to spend. */
