@@ -928,6 +928,20 @@ describe('Batches: the end of the batch', () => {
     expect(w.merges.map((m) => m.branch)).toEqual(['feat-a'])
   })
 
+  it('keeps an unverifiable private hold but still lands the next branch', async () => {
+    const w = world()
+    const b = w.make()
+    b.setRules('m', { land: 'all-at-once' })
+    const hold = { cwd: '/repo', target: 'master', push: true, subjects: [], head: 'c0ffee0000000000000000000000000000000000' }
+    b.hold(w.sessions.get('a')!, { ...hold, branch: 'tc/link-a-grant' })
+    b.hold(w.sessions.get('b')!, { ...hold, branch: 'feat-b' })
+    w.set('b', { status: 'idle' })
+    await b.review('m')
+    expect(b.get('m').held).toEqual(['a'])
+    expect(w.merges.map(m => m.branch)).toEqual(['feat-b'])
+    expect(w.reports[0].text).toContain('cannot verify')
+  })
+
   it('all at once: the held branches merge in landing order at the end, then the rest runs; a refused merge fails land and tells the master', async () => {
     const w = world()
     const b = w.make()

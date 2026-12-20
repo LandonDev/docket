@@ -692,6 +692,15 @@ it('an unmarked repo thread needs a unique source job and cannot cross into the 
   } finally { vi.unstubAllEnvs() }
 })
 
+it('rejects a malformed grant from the home before making a worktree', async () => {
+  const { call, tree, link, thread } = await linkedRepo()
+  const before = localGit(tree, 'worktree', 'list', '--porcelain')
+  box.db.prepare('UPDATE work_links_rows SET id = ? WHERE id = ?').run('invalid/grant', link.id)
+  await expect(call()).rejects.toThrow(/changed/)
+  expect(localGit(tree, 'worktree', 'list', '--porcelain')).toBe(before)
+  expect(peer.store.getSession(thread.id)?.openedRepo).toBeUndefined()
+})
+
 it('keeps the first checkout for old readers and rolls back a second open during a move', async () => {
   const { thread } = await linkedRepo()
   const first = { linkId: 'a', sector: job.sector, workspaceId: 'one', projectId: null, target: 'main', base: '/a', cwd: '/read', mode: 'read' as const, branch: null }
