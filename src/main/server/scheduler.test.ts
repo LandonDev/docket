@@ -55,6 +55,8 @@ beforeEach(async () => {
   db = openDb(join(root, 'test.db'))
   store = new Store(db)
   registry = new SessionRegistry(store)
+  // His lowest effort would raise these medium starts and tell each in its first message; this file tests other things.
+  registry.setPlaybook(null, { lines: [], floor: "off" })
   emits.clear()
   sends.clear()
   boots.length = 0
@@ -206,6 +208,8 @@ describe('boot', () => {
     // A new registry over the same store: the in-memory queue is gone.
     await registry.close()
     registry = new SessionRegistry(store)
+    // His lowest effort would raise these medium starts and tell each in its first message; this file tests other things.
+    registry.setPlaybook(null, { lines: [], floor: "off" })
     registry.scheduler.holdUntil(new BootResumer({ store, registry }).run())
     await settle()
     expect(status(held)).toBe('queued')
@@ -630,6 +634,8 @@ describe("a far caller's cap (callerCap)", () => {
     expect(status(c)).toBe('queued')
     await registry.close()
     registry = new SessionRegistry(store)
+    // His lowest effort would raise these medium starts and tell each in its first message; this file tests other things.
+    registry.setPlaybook(null, { lines: [], floor: "off" })
     wire()
     registry.scheduler.holdUntil(new BootResumer({ store, registry }).run())
     await settle()

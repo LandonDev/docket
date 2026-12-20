@@ -186,6 +186,8 @@ beforeEach(async () => {
   db = openDb(join(root, 'test.db'))
   store = new Store(db)
   registry = new SessionRegistry(store)
+  // His lowest effort would raise these medium starts and tell each in its first message; this file tests other things.
+  registry.setPlaybook(null, { lines: [], floor: "off" })
   setOrchestrationRegistry(registry)
   batches = new Batches({ registry, store, runGate: async () => ({ ok: true, log: 'stub', ms: 1, exitCode: 0 }), branchOf: async () => 'master' })
   batches.attach()
@@ -389,6 +391,8 @@ describe('the watching master', () => {
     batches.dispose()
     await registry.close()
     registry = new SessionRegistry(store)
+    // His lowest effort would raise these medium starts and tell each in its first message; this file tests other things.
+    registry.setPlaybook(null, { lines: [], floor: "off" })
     setOrchestrationRegistry(registry)
     batches = new Batches({ registry, store, runGate: async () => ({ ok: true, log: 'stub', ms: 1, exitCode: 0 }), branchOf: async () => 'master' })
     batches.attach()
