@@ -1,6 +1,6 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs'
 import { isAbsolute, resolve, sep } from 'node:path'
-import { applyOps, approve, begun, emptyPlan, PLAN_BRIEF_MAX, PLAN_GO_MS, PlanRefused, type PlanOp, type PlanThread, type RunPlan, type ThreadDraft } from '@shared/runPlan'
+import { applyOps, approve, begun, emptyPlan, PLAN_BRIEF_MAX, PLAN_GO_MS, PlanRefused, type PlanOp, type PlanThread, type PlanView, type RunPlan, type ThreadDraft } from '@shared/runPlan'
 import type { PlanChangeArg, PlanThreadArg, PlanThreadsArgs } from '@shared/contract-runplan'
 import type { RolePick } from '@shared/standingRules'
 import type { ThreadType } from '@shared/domain'
@@ -32,6 +32,8 @@ export interface ToolDeps {
   hash(plan: RunPlan, thread: PlanThread): string
   /** his press made early: look at the plan now */
   started?(masterId: string): void
+  /** how the plan reads now, for the notes beside each row where it differs from his ways */
+  view?(plan: RunPlan): PlanView
 }
 
 /** Whether a call is a run plan at all: a brief anywhere, rounds, changes or a rev. Else it is today's list. */
@@ -249,13 +251,13 @@ function changeOps(
 }
 
 /** The answer's line for each thread: id, title, round, kind, where it differs, and its state in words. */
-function lineOf(plan: RunPlan, t: PlanThread): string {
+function lineOf(plan: RunPlan, t: PlanThread, notes: readonly string[] = []): string {
   const round = plan.rounds.length > 1 ? `, round ${plan.rounds.findIndex((r) => r.id === t.round) + 1}` : ''
   const pick = t.pick ? `, ${[t.pick.model, t.pick.reasoning].filter(Boolean).join(' ')}` : ''
   const where = t.computer ? `, on ${t.computer}` : ''
   const after = t.after?.length ? `, after ${t.after.join(', ')}` : ''
   const state = t.runs.length ? ` (started: ${t.runs[t.runs.length - 1].sessionId})` : t.starting ? ' (starting)' : t.held ? ` (held: ${t.held.why})` : ''
-  return `- ${t.id}: "${t.title}" ${t.threadType}${round}${pick}${where}${after}${state}`
+  return `- ${t.id}: "${t.title}" ${t.threadType}${round}${pick}${where}${after}${state}${notes.length ? `. Against his ways: ${notes.join(' ')}` : ''}`
 }
 
 /**
@@ -313,7 +315,10 @@ export function proposePlan(deps: ToolDeps, caller: ToolCaller, args: PlanThread
   const tail = approvedByGo.length
     ? `He said go with his message: the host starts ${approvedByGo.length === 1 ? 'it' : 'them'} now, in order, and tells you their ids.`
     : 'It waits for his Start. End your turn; the host tells you when it starts them.'
-  return [head, ...live.map((t) => lineOf(plan, t)), tail].join('\n')
+  // His ways beside each row, as the card shows them, so the master can mend a row before he looks.
+  const view = deps.view?.(plan)
+  const notesOf = (id: string): string[] => view?.threads.find((v) => v.id === id)?.notes ?? []
+  return [head, ...live.map((t) => lineOf(plan, t, notesOf(t.id))), tail].join('\n')
 }
 
 function summary(ops: readonly PlanOp[]): string {

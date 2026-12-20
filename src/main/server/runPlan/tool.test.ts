@@ -72,7 +72,7 @@ describe('plan_threads, the run plan form', () => {
       })
     )
     expect(said).toMatch(/^noted: run plan rev 1, 2 threads in 2 rounds\./)
-    expect(said).toMatch(/- look-at-a: "Look at A" prototype, round 1\n- build-b: "Build B" implementation, round 2, gpt-6.3-astra high, on mac, after look-at-a\nIt waits for his Start\. End your turn/)
+    expect(said).toMatch(/- look-at-a: "Look at A" prototype, round 1\n- build-b: "Build B" implementation, round 2, gpt-6.3-astra high, on mac, after look-at-a\. Against his ways: Your recipe: fable High\. This row: GPT-6\.3 Astra High\.\nIt waits for his Start\. End your turn/)
     const plan = store.get('m')!
     expect(plan.rounds.map((r) => [r.id, r.name, r.begins])).toEqual([['r1', 'Looks', 'rest'], ['r2', 'Builds', 'press']])
     expect(plan.threads[1]).toMatchObject({ round: 'r2', pick: { model: 'gpt-6.3-astra', reasoning: 'high' }, computer: 'mac', after: ['look-at-a'], by: 'master' })
