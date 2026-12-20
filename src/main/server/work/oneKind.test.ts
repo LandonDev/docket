@@ -267,7 +267,8 @@ describe("the repo's instruction files", () => {
     // the fence is whole: no server but the app's, the user tier alone, so no repo settings, hooks or .mcp.json
     expect(kind.options.strictMcpConfig).toBe(true)
     expect(kind.options.settingSources).toEqual(['user'])
-    for (const other of [{ id: 'older' }, { agentType: 'reviewer' }, { linkFrom: mark('cosmic') }, { scope: 'work' as const, linkFrom: undefined }])
+    const others: Partial<SessionMeta>[] = [{ id: 'older' }, { agentType: 'reviewer' }, { linkFrom: mark('cosmic') }, { scope: 'work', linkFrom: undefined }]
+    for (const other of others)
       expect(build(other).append, JSON.stringify(other)).not.toContain('Run the tests.')
   })
 })
