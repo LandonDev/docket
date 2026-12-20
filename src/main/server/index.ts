@@ -4434,11 +4434,13 @@ export async function startServer(
   let runRecords: Promise<import('./work/resources/runRecord').RunRecords> | undefined
   const runsOf = () =>
     (runRecords ??= Promise.all([resourceHost(), import('./work/resources/runRecord'), import('./work/resources/runFacts')]).then(([host, { RunRecords }, { wholeTimeline }]) => {
-      const fenced = (masterId: string, sessionId: string, entry?: TimelineEntry) => {
-        // As the timeline judges a thread's words (batchTimeline.ts `sourceWork`); not known reads as fenced.
-        const far = crossHostAgents.fenceOf(masterId, sessionId)
-        const child = far === null ? registry.get(sessionId) : null
-        const work = far !== null ? (far ?? (entry?.work === true ? true : undefined)) : child ? entry?.work === true || fencedSession(child) : entry?.fenceKnown ? entry.work : entry?.work === true ? true : undefined
+      const fenced = (masterId: string, id: string, entry?: TimelineEntry) => {
+        // As the timeline judges a thread's words (batchTimeline.ts `sourceWork`); not known reads as fenced. A child
+        // comes as `<environmentId>:<sessionId>`: a far one's fence is the cross-host pointer's, a local one's its row.
+        const far = crossHostAgents.fenceOf(masterId, id)
+        const child = typeof far === 'boolean' ? null : registry.get(id.slice(id.indexOf(':') + 1))
+        const work =
+          typeof far === 'boolean' ? far : child ? entry?.work === true || fencedSession(child) : far === undefined ? (entry?.work === true ? true : undefined) : entry?.fenceKnown ? entry.work : entry?.work === true ? true : undefined
         const master = registry.get(masterId)
         return !master || !wordsReach(master, work)
       }
@@ -4469,7 +4471,11 @@ export async function startServer(
   batchRuns.onChange((state) =>
     void runsOf().then(
       (runs) => runs.changed(state.masterId, state.finishedAt != null),
-      () => console.warn('[resources] Run records are off on this host.')
+      (err) => {
+        // Said once a failed start, and the next push tries again.
+        if (runRecords) console.warn('[resources] Run records could not start:', err)
+        runRecords = undefined
+      }
     )
   )
   const reviewsWatchers = new Set<(p: { ids: string[]; sessionId?: string; masterId?: string }) => void>()
@@ -4509,6 +4515,9 @@ export async function startServer(
         if (review && meta) recordRound(db, (rounds) => recordKept(rounds, meta, review))
       }
       for (const w of reviewsWatchers) w(p)
+      // A review's round moves its batch's record too, on the record's own minute.
+      const masterId = p.masterId
+      if (masterId && runRecords) void runRecords.then((runs) => runs.touched(masterId), () => {})
     }
   })
   setReviews(reviewsEngine)

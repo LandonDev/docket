@@ -79,12 +79,12 @@ function table(part: Extract<Part, { kind: 'table' }>): string {
   // A table stacks into records in a narrow frame when its columns cannot stand side by side there: more than
   // three, or one that holds running text. A row that runs past one line starts every cell on its first line.
   const wraps = part.columns.some((column) => column.wrap)
-  const stack = part.columns.length > 3 || wraps
+  const stack = part.columns.filter((column) => !column.wide).length > 3 || wraps
   const long = wraps || [...part.rows, ...(part.total ? [part.total] : [])].some((row) => row.some((cell) => cell !== null && typeof cell === 'object' && cell.detail))
   const classes = (c: number, cell?: Cell) => {
     const column = part.columns[c]!
     const tone = cell === undefined ? undefined : cellTone(cell)
-    const list = [column.end && 'k-end', column.wrap && 'k-wrap', tone && `k-${tone}`].filter(Boolean)
+    const list = [column.end && 'k-end', column.wrap && 'k-wrap', column.wide && 'k-wide', tone && `k-${tone}`].filter(Boolean)
     return list.length ? ` class="${list.join(' ')}"` : ''
   }
   // A sortable table keeps each cell's key where its words would sort wrong: a number, a share, a length of time.

@@ -20,6 +20,8 @@ export interface Column {
   readonly end?: boolean
   /** Long words that may wrap. */
   readonly wrap?: boolean
+  /** A fact for a wide frame: a narrow one leaves the column out. */
+  readonly wide?: boolean
 }
 
 export interface Picture {
@@ -303,8 +305,8 @@ function readTable(table: unknown, at: string): Bare<Part> {
   if (!Array.isArray(columns) || columns.length === 0 || columns.length > 12) throw new PartError(`${at}: columns must be a list of 1 to 12 names, e.g. ${example}`)
   const cols = columns.map((column, i): Column => {
     if (typeof column === 'string' && column.trim()) return { name: column }
-    if (isObject(column) && typeof column.name === 'string') return { name: column.name, end: column.end === true, wrap: column.wrap === true }
-    throw new PartError(`${at}: column ${i + 1} must be a name or {name, end?, wrap?}, e.g. {"name": "Score", "end": true}; got ${shown(column)}`)
+    if (isObject(column) && typeof column.name === 'string') return { name: column.name, end: column.end === true, wrap: column.wrap === true, wide: column.wide === true || undefined }
+    throw new PartError(`${at}: column ${i + 1} must be a name or {name, end?, wrap?, wide?}, e.g. {"name": "Score", "end": true}; got ${shown(column)}`)
   })
   if (!Array.isArray(rows) || rows.length === 0) throw new PartError(`${at}: rows must be a list of rows, each a list of cells, e.g. ${example}`)
   if (rows.length > MAX_ROWS) throw new PartError(`${at}: ${rows.length} rows; a table holds at most ${MAX_ROWS}.`)

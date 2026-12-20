@@ -47,6 +47,7 @@ export const KIT_CSS = [
   // A line under a short figure stays one line; under a name or running text it wraps with it.
   '.k-table td:not(:first-child):not(.k-wrap) .k-sub{white-space:nowrap}',
   '@container kit (max-width:520px){' +
+    '.k-table .k-wide{display:none}' +
     '.k-stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}' +
     '.k-stack,.k-stack tbody,.k-stack tfoot,.k-stack tr{display:block}' +
     '.k-stack tr{padding:8px 0}' +
