@@ -31,14 +31,19 @@ export function defaultResource(ctx: WorkCtx, id: string, title: string, ext: st
     at = parent.masterId
   }
   const store = new Store(ctx)
-  const h = houseOf(ctx, s, all)
-  if (h.job !== ws || h.code) throw new Error('This is not the thread’s job.')
-  for (let n = 1; ; n++) {
-    const path = join(h.folder, leaf(title) + (n === 1 ? '' : ' ' + n) + ext)
-    if (!fenced(ctx, h, path, false, true)) {
-      store.remember(h)
-      return path
+  try {
+    const h = houseOf(ctx, s, all)
+    if (h.job !== ws || h.code) throw new Error('This is not the thread’s job.')
+    for (let n = 1; ; n++) {
+      const path = join(h.folder, leaf(title) + (n === 1 ? '' : ' ' + n) + ext)
+      if (!fenced(ctx, h, path, false, true)) {
+        store.remember(h)
+        return path
+      }
     }
+  } catch {
+    // Keep the editor's previous default (including LifeOS) if a local house is unavailable.
+    return undefined
   }
 }
 export function markCreated(ctx: WorkCtx, id: string, item: CanvasItem) {

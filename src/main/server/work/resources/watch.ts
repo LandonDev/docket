@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import type { MadeRow } from '@shared/contract-resources-made'
 import { fenced, folderOf, type House } from './house'
 import { kindOf, previewWords, readBytes } from './file'
+import { FILE_BYTES } from './limits'
 import { privateSet } from './pageFile'
 import { homeRow, Store, type RecordOf } from './store'
 import { renderPageThumbs, photoThumb, textThumbs } from './thumbs'
@@ -60,7 +61,7 @@ export class FolderWatch {
       } catch {
         continue
       }
-      if (!info || info.mtimeMs === old?.stamp) continue
+      if (!info || info.size > FILE_BYTES || info.mtimeMs === old?.stamp) continue
       const title = basename(name, extname(name))
       const row: MadeRow = {
         id: randomUUID(),
@@ -79,14 +80,14 @@ export class FolderWatch {
         img: string | undefined
       if (row.kind === 'looks' && !row.private) {
         try {
-          row.private = privateSet(await readBytes(store, record))
+          row.private = privateSet(await readBytes(store, record, FILE_BYTES))
         } catch {
           continue
         }
       }
-      if (!row.private && info.size <= 256 * 1024 * 1024) {
+      if (!row.private) {
         try {
-          const bytes = await readBytes(store, record)
+          const bytes = await readBytes(store, record, FILE_BYTES)
           words = previewWords(path, bytes)
           if (/\.(png|jpe?g|gif|webp)$/i.test(name)) img = await photoThumb(bytes)
         } catch {
@@ -97,7 +98,7 @@ export class FolderWatch {
       if (latest !== id || !store.visible(record)) continue
       store.put(record, words)
       store.savePreviews(row, img ? { light: img, dark: img } : textThumbs(row, words))
-      void renderPageThumbs(store, record, () => readBytes(store, record))
+      void renderPageThumbs(store, record, () => readBytes(store, record, FILE_BYTES))
     }
   }
 }

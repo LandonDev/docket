@@ -1,10 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ResourceAction, ResourceCall } from '@shared/contract-resources-made'
 import { noLooks, type ThreadLooks } from '@shared/looks'
 import type { SessionMeta } from '@shared/events'
 import { makeRig, type Rig, WS } from '../files/testkit'
+import { writeSeams } from '../files/write'
 import { closeFilesState } from '../files/handle'
 import { sweepAttachmentRoots } from '../../attachmentUploads'
 import { needClearRefusal } from '../../needClear'
@@ -36,6 +38,12 @@ function write(path: string, bytes: string | Buffer) {
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, bytes)
   return path
+}
+function privateHouse() {
+  const h = houseOf(rig.ctx, threads[5], threadMap(host.inputs), true)
+  execFileSync('git', ['init', '-q', h.root])
+  write(join(h.root, '.gitignore'), '.temp-code/\n')
+  return h
 }
 function house(i = 1) {
   return houseOf(rig.ctx, threads[i], threadMap(host.inputs))
@@ -74,6 +82,8 @@ beforeEach(() => {
   })
 })
 afterEach(() => {
+  delete writeSeams.beforeWrite
+  delete writeSeams.afterMake
   host.watch.close()
   closeFilesState(rig.db)
   rig.close()
@@ -175,7 +185,7 @@ it('rejects source, destination and later read links outside the house', async (
   expect(readFileSync(bad, 'utf8')).toBe('secret')
 })
 it('does not index private words or previews, and refuses shared or Work destinations', async () => {
-  const h = house(5)
+  const h = privateHouse()
   const args = {
     source: 'tool' as const,
     by: maker(threads[5]),
@@ -189,9 +199,15 @@ it('does not index private words or previews, and refuses shared or Work destina
   expect(host.store.previews(r.row)).toBeUndefined()
   expect(rig.db.prepare('SELECT * FROM resource_words').all()).toHaveLength(0)
   await expect(file(host.store, { ...args, house: house() })).rejects.toThrow()
-  rig.db.prepare('UPDATE workspaces SET path=? WHERE id=?').run(rig.team, WS)
+  expect(r.path.startsWith(join(rig.outside, '.temp-code', 'resources') + '/')).toBe(true)
+  expect(await host.tool(threads[5], { tool: 'resources_list', args: {} })).toMatchObject([{ title: 'Proof' }])
+  expect(await host.tool(threads[1], { tool: 'resources_list', args: {} })).toEqual([])
+  await expect(file(host.store, { ...args, house: house(5) })).rejects.toThrow('outside Work')
+  rig.db.prepare('UPDATE workspaces SET path=? WHERE id=?').run(rig.team, 'code1')
   rig.db.exec('DELETE FROM resource_folders')
-  await expect(file(host.store, { ...args, house: house(5) })).rejects.toThrow('shared')
+  await expect(file(host.store, { ...args, house: houseOf(rig.ctx, threads[5], threadMap(host.inputs), true) })).rejects.toThrow(
+    'shared'
+  )
   expect(host.store.visible(r)).toBe(false)
 })
 it('uses Files marks, rename, move, Trash and Undo without touching the original', async () => {
@@ -226,6 +242,9 @@ it('defaults only batch tools to their Resources folder and makes a Files mark',
   markCreated(rig.ctx, 't1', { title: 'Title', source: { at: 'file', path, host: rig.ctx.host } } as never)
   expect(rig.db.prepare('SELECT made_by FROM work_files_marks').get()?.made_by).toBe('Writer')
   expect(host.store.all()[0].row.by).toMatchObject({ sessionId: 't1', title: 'Writer' })
+  rig.db.prepare("UPDATE workspaces SET home='remote' WHERE id=?").run(WS)
+  expect(defaultResource(rig.ctx, 't1', 'Title', '.tcsheet')).toBeUndefined()
+  rig.db.prepare('UPDATE workspaces SET home=NULL WHERE id=?').run(WS)
   rig.db.exec('UPDATE sessions SET master_id=NULL')
   expect(defaultResource(rig.ctx, 't1', 'A', '.tcdoc')).toBeUndefined()
 })
@@ -302,7 +321,6 @@ it('keeps a plan kind, refuses ambiguous jobs and will not write a tracked fallb
   expect(() => house(5)).toThrow('more than one')
   rig.db.exec('DELETE FROM work_links_rows')
   const h = house(5)
-  const { execFileSync } = await import('node:child_process')
   execFileSync('git', ['init', '-q', h.root])
   const dest = join(h.folder, 'Note.txt')
   expect(() => fenced(rig.ctx, h, dest, false, true)).toThrow('ignore')
@@ -318,11 +336,228 @@ it('rejects an unverified custom sector and a job whose home moved', () => {
 it('keeps private sets out of search after a folder copy and refuses a Work house', async () => {
   const { packPictures } = await import('./pageFile')
   const packed = packPictures('A', 'repo', [{ id: 'a', caption: 'Secret', at: 1, data: png }], [], true)
+  const checkout = privateHouse()
+  write(join(checkout.folder, 'Proof.tcpics'), Buffer.from(packed.bytes))
   write(join(house(5).folder, 'Proof.tcpics'), Buffer.from(packed.bytes))
   write(join(house().folder, 'Proof.tcpics'), Buffer.from(packed.bytes))
+  await host.watch.scan(checkout)
   await host.watch.scan(house(5))
   await host.watch.scan(house())
   expect(host.store.all()).toHaveLength(1)
   expect(host.store.all()[0].row.private).toBe(true)
   expect(rig.db.prepare('SELECT * FROM resource_words').all()).toHaveLength(0)
+})
+
+it.each(['before', 'during', 'after'])(
+  'refuses a Resources parent swap %s the write without writing into the other job',
+  async (when) => {
+    const h = house()
+    const path = join(h.folder, 'Swap.txt')
+    fenced(rig.ctx, h, path, false, true)
+    const root = join(h.root, 'Resources')
+    const foreign = path.replace(h.root, rig.otherFolder)
+    mkdirSync(dirname(foreign), { recursive: true })
+    function swap() {
+      renameSync(root, root + '-old')
+      symlinkSync(join(rig.otherFolder, 'Resources'), root)
+    }
+    if (when === 'before') swap()
+    else if (when === 'during') writeSeams.beforeWrite = swap
+    else writeSeams.afterMake = swap
+    await expect(
+      file(host.store, {
+        house: h,
+        source: 'tool',
+        by: maker(threads[1]),
+        title: 'Swap',
+        ext: '.txt',
+        bytes: Buffer.from('mine'),
+        words: ''
+      })
+    ).rejects.toThrow()
+    expect(existsSync(foreign)).toBe(false)
+    expect(host.store.all()).toHaveLength(0)
+  }
+)
+it('replaces an existing set only in its original house', async () => {
+  const pic = write(join(attachments, 'child', 'looks', '1.png'), png)
+  looks.looks.push({ id: 'one', picture: pic, title: 'One', at: 1, note: 'first', round: 1 })
+  await host.looks('child')
+  looks.looks[0].note = 'updated'
+  await host.looks('child', undefined, true)
+  expect(await host.change({ act: 'open', id: 'looks:child' })).toMatchObject({ pictures: [{ note: 'updated' }] })
+})
+
+it('never asks Git about a Work house and retires rows moved outside it', async () => {
+  const h = house()
+  mkdirSync(join(h.folder, '.git'), { recursive: true })
+  const saved = await file(host.store, {
+    house: h,
+    source: 'tool',
+    by: maker(threads[1]),
+    title: 'Note',
+    ext: '.txt',
+    bytes: Buffer.from('ok'),
+    words: 'ok'
+  })
+  const to = join(h.root, 'Note.txt')
+  renameSync(saved.path, to)
+  host.store.moved(saved.path, to)
+  expect(host.store.get(saved.row.id)?.trash).toBe('outside')
+})
+it('refuses private proof in a checkout nested in a job', () => {
+  const nested = join(rig.folder, 'repo')
+  mkdirSync(nested)
+  rig.db.prepare("UPDATE workspaces SET path=? WHERE id='code1'").run(nested)
+  const h = privateHouse()
+  expect(() => fenced(rig.ctx, h, join(h.folder, 'Proof.tcpics'), true, true)).toThrow('outside Work')
+})
+
+it('files good pages despite a bad neighbor, then clears the failure on retry', async () => {
+  page('child', 'good')
+  const bad = join(pages, 'child', 'bad.html')
+  symlinkSync(page('other'), bad)
+  await host.archive('master01', true)
+  expect(host.store.all().map((r) => r.row.id)).toEqual(['page:child:good'])
+  expect(host.store.failures()).toMatchObject([{ id: 'page:child:bad' }])
+  rmSync(bad)
+  page('child', 'bad')
+  const summary = await host.backfill()
+  expect(summary.count).toBe(1)
+  await host.backfill(undefined, summary.token)
+  expect(host.store.failures()).toEqual([])
+})
+
+it.each(['linked folder', 'remote home', 'bad page', '.git', 'host down'])(
+  'Archive and Delete succeed with %s',
+  async (issue) => {
+    const { openDb, Store } = await import('../../db')
+    const { SessionRegistry } = await import('../../sessions')
+    const db = openDb(join(rig.base, 'sessions.db'))
+    const registry = new SessionRegistry(new Store(db))
+    try {
+      const s = await registry.create({ cwd: rig.folder }, { eager: false })
+      threads.push(thread(s.id, { masterId: 'master01' }))
+      const source = page(s.id)
+      registry.resourceHost = async () => host
+      if (issue === 'linked folder') symlinkSync(rig.otherFolder, join(rig.folder, 'Resources'))
+      if (issue === 'remote home') rig.db.prepare("UPDATE workspaces SET home='elsewhere' WHERE id=?").run(WS)
+      if (issue === 'bad page') {
+        rmSync(source)
+        symlinkSync(page('other'), source)
+      }
+      if (issue === '.git') mkdirSync(join(house().folder, '.git'), { recursive: true })
+      if (issue === 'host down')
+        registry.resourceHost = async () => {
+          throw new Error('unavailable')
+        }
+      await registry.setArchived(s.id, true)
+      expect(registry.get(s.id)?.archived).toBe(true)
+      await registry.delete(s.id)
+      expect(registry.get(s.id)).toBeFalsy()
+      if (issue === '.git') expect(host.store.all()).toHaveLength(1)
+      else if (issue !== 'host down') expect(host.store.failures()).toMatchObject([{ session: s.id, id: 'page:' + s.id + ':p' }])
+    } finally {
+      await registry.close()
+      db.close()
+    }
+  },
+  30000
+)
+
+it('preflights count, single and aggregate sizes, and page bytes before streaming', async () => {
+  const { FILE_BYTES, PAGE_BYTES } = await import('./limits')
+  const path = write(join(rig.folder, 'bogus.png'), 'bad')
+  const put = (paths: string[]) => host.tool(threads[1], { tool: 'resource_file', args: { paths } })
+  const many = Array<string>(51).fill(path)
+  expect(ResourceCall.safeParse({ tool: 'resource_file', args: { paths: many } }).success).toBe(false)
+  await expect(put(many)).rejects.toThrow('50 files')
+  truncateSync(path, FILE_BYTES + 1)
+  await expect(put([path])).rejects.toThrow('25 MB')
+  truncateSync(path, FILE_BYTES)
+  await expect(put(Array(5).fill(path))).rejects.toThrow('100 MB')
+  truncateSync(path, PAGE_BYTES + 1)
+  await expect(host.tool(threads[1], { tool: 'resource_file', args: { path, kind: 'page' } })).rejects.toThrow('2 MB')
+  const large = write(join(house().folder, 'big.md'), '')
+  truncateSync(large, FILE_BYTES + 1)
+  await host.watch.scan(house())
+  expect(host.store.all()).toHaveLength(0)
+  expect(rig.db.prepare('SELECT * FROM resource_daily').all()).toEqual([])
+})
+it('stops a growing descriptor, checks each picture, and keeps the input byte count on a failed write unchanged', async () => {
+  const { open } = await import('node:fs/promises')
+  const { streamBytes } = await import('./file')
+  const good = write(join(rig.folder, 'a.png'), png)
+  const bad = write(join(rig.folder, 'b.png'), 'this is not a picture')
+  const handle = await open(bad)
+  try {
+    await expect(streamBytes(handle, 1)).rejects.toThrow('grew')
+  } finally {
+    await handle.close()
+  }
+  await expect(host.tool(threads[1], { tool: 'resource_file', args: { paths: [good, bad, good] } })).rejects.toThrow('picture')
+  writeSeams.beforeWrite = () => {
+    throw new Error('disk full')
+  }
+  await expect(host.tool(threads[1], { tool: 'resource_file', args: { path: good } })).rejects.toThrow('disk full')
+  expect(rig.db.prepare('SELECT bytes FROM resource_daily').get()?.bytes).toBe(0)
+})
+it('shares the 500 MB day across concurrent calls and keeps separate threads independent', async () => {
+  const { DAILY_BYTES, reserveDaily } = await import('./limits')
+  const path = write(join(rig.folder, 'one.txt'), 'one')
+  reserveDaily(rig.db, 'child', DAILY_BYTES - 3)
+  const put = (s: SessionMeta) => host.tool(s, { tool: 'resource_file', args: { path } })
+  const calls = await Promise.allSettled([put(threads[1]), put(threads[1])])
+  expect(calls.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+  await expect(put(threads[1])).rejects.toThrow('500 MB')
+  await expect(put(threads[0])).resolves.toHaveProperty('id')
+  rig.db.exec("UPDATE resource_daily SET day='2000-01-01'")
+  await expect(put(threads[1])).resolves.toHaveProperty('id')
+})
+it('files only the calling code thread’s own proofs into the ignored checkout', async () => {
+  const checkout = privateHouse()
+  vi.stubEnv('HOME', rig.base)
+  try {
+    const source = (id: string) => write(join(rig.base, '.one-docket-proof', id, 'a.png'), png)
+    const put = (s: SessionMeta, id: string) => host.tool(s, { tool: 'resource_file', args: { path: source(id) } })
+    await expect(put(threads[1], 'child')).rejects.toThrow()
+    await expect(put(threads[5], 'other')).rejects.toThrow()
+    const { id } = (await put(threads[5], 'repo')) as { id: string }
+    const r = host.store.get(id)!
+    expect(r.row.private).toBe(true)
+    expect(dirname(r.path)).toBe(checkout.folder)
+    expect(existsSync(join(rig.folder, 'Resources'))).toBe(false)
+    expect(await host.tool(threads[5], { tool: 'resource_read', args: { id } })).toMatchObject({ id })
+    await expect(host.tool(threads[1], { tool: 'resource_read', args: { id } })).rejects.toThrow()
+    host.store.moved(r.path, join(rig.base, 'other.tcpics'))
+    expect(host.store.get(id)?.trash).toBe('outside')
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
+it('packs and opens HTML away from the main loop', async () => {
+  const path = write(join(rig.folder, 'local.html'), '<p>Readable</p><script>fetch("bad")</script>')
+  const { id } = (await host.tool(threads[1], { tool: 'resource_file', args: { path } })) as { id: string }
+  const answer = await host.change({ act: 'open', id })
+  expect(answer).toMatchObject({ html: expect.stringContaining('Readable') })
+  expect(answer).toMatchObject({ html: expect.not.stringContaining('fetch(') })
+})
+
+it('transfers multiple images to the worker and charges even repeated sources', async () => {
+  const path = write(join(rig.folder, 'picture.png'), png)
+  const { id } = (await host.tool(threads[1], { tool: 'resource_file', args: { paths: [path, path] } })) as { id: string }
+  expect(await host.change({ act: 'open', id })).toMatchObject({ pictures: [{ caption: 'picture.png' }, { caption: 'picture.png' }] })
+  expect(rig.db.prepare('SELECT bytes FROM resource_daily').get()?.bytes).toBe(2 * png.length)
+})
+it('records a linked page folder and retries a surviving project outside a batch', async () => {
+  const root = dirname(page('other'))
+  symlinkSync(root, join(pages, 'project'))
+  await host.archive('project', false)
+  expect(host.store.failures()).toMatchObject([{ id: 'pages:project' }])
+  rmSync(join(pages, 'project'))
+  page('project')
+  const listing = await host.backfill()
+  expect(listing.count).toEqual(1)
+  await host.backfill(undefined, listing.token)
+  expect(host.store.failures()).toEqual([])
 })

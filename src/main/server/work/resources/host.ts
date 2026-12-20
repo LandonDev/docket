@@ -13,7 +13,7 @@ import { fenced, houseOf, leaf, short, type Host, type House } from './house'
 import { FolderWatch } from './watch'
 import { resourceTool, type ToolInputs } from './tools'
 import { previewWords, readBytes } from './file'
-import { unpackPage, unpackPictures } from './pageFile'
+import { archiveJob } from './archiveJobs'
 import { textThumbs } from './thumbs'
 
 export type HostInputs = ToolInputs & { today(scope: MadeScope): Promise<MadeRow[]>; work(): Promise<WorkCtx> }
@@ -95,8 +95,8 @@ export class ResourceHost extends FilingHost {
   private async open(r: RecordOf): Promise<ResourceView> {
     const { row: m, path } = r
     this.store.mark(r, 'seen')
-    if (m.kind === 'page') return { html: unpackPage(await readBytes(this.store, r)) }
-    if (m.kind === 'looks') return { pictures: unpackPictures(await readBytes(this.store, r)) }
+    if (m.kind === 'page') return { html: await archiveJob({ kind: 'readPage', bytes: await readBytes(this.store, r) }) }
+    if (m.kind === 'looks') return { pictures: await archiveJob({ kind: 'readPictures', bytes: await readBytes(this.store, r) }) }
     if (/\.(txt|md|json|csv|log|xml|tsv)$/i.test(path)) return { text: previewWords(path, await readBytes(this.store, r)) }
     return { workspaceId: r.house.job, source: fileRef(this.store.ctx, path) }
   }

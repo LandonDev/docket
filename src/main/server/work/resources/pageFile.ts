@@ -97,7 +97,7 @@ export function entriesOf(bytes: Uint8Array, previewOnly = false) {
       if (e.name !== 'preview.md' && (previewOnly || (e.name !== 'page.json' && e.name !== 'set.json' && !imageEntry.test(e.name))))
         return false
       size += e.originalSize
-      if (size > 256 * 1024 * 1024) throw new Error('This archive is too large to preview.')
+      if (size > (previewOnly ? 2 : 128) * 1024 * 1024) throw new Error('This archive is too large to preview.')
       return true
     }
   })
@@ -128,6 +128,6 @@ export function unpackPictures(bytes: Uint8Array): { caption: string; src: strin
 
 // A copy or a rename outside the app must not turn private proof into indexed text.
 export function privateSet(bytes: Uint8Array) {
-  const set = unzipSync(bytes, { filter: (e) => e.name === 'set.json' && e.originalSize <= 256 * 1024 * 1024 })['set.json']
+  const set = unzipSync(bytes, { filter: (e) => e.name === 'set.json' && e.originalSize <= 2 * 1024 * 1024 })['set.json']
   return !set || JSON.parse(strFromU8(set)).private === true
 }

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { lstatSync, mkdirSync, realpathSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { devNull } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import type { DatabaseSync } from 'node:sqlite'
 import type { MadeRow } from '@shared/contract-resources-made'
@@ -60,16 +61,17 @@ function workspace(db: DatabaseSync, id: string) {
   return db.prepare('SELECT id,path,name,kind,sector,link_id,home FROM workspaces WHERE id=?').get(id) as Workspace | undefined
 }
 
-export function owner(ctx: Host, workspaceId: string) {
+export function owner(ctx: Host, workspaceId: string, checkout = false) {
   const { db, host } = ctx
   const w = workspace(db, workspaceId)
   if (!w?.path) throw new Error('This thread has no workspace folder.')
   const code = w.kind !== 'work'
-  const matches = code
-    ? allLinks(db).filter((l) =>
-        w.link_id && l.codeLinkId ? w.link_id === l.codeLinkId : l.codeHost === host && l.codeWorkspaceId === w.id
-      )
-    : []
+  const matches =
+    code && !checkout
+      ? allLinks(db).filter((l) =>
+          w.link_id && l.codeLinkId ? w.link_id === l.codeLinkId : l.codeHost === host && l.codeWorkspaceId === w.id
+        )
+      : []
   if (matches.length > 1) throw new Error('This workspace has more than one linked job.')
   const link = matches[0]
   const job = link ? workspace(db, link.workWorkspaceId) : w
@@ -88,6 +90,7 @@ export function owner(ctx: Host, workspaceId: string) {
       : null
   if ((home && home !== host) || (link && !home && link.workHost !== host)) throw new Error('File this on the job’s home computer.')
   const fallback = code && !link
+  if (!lstatSync(job.path).isDirectory()) throw new Error('A job folder cannot be a link.')
   const root = realpathSync(job.path)
   return {
     w,
@@ -100,7 +103,7 @@ export function owner(ctx: Host, workspaceId: string) {
   }
 }
 
-export function houseOf(ctx: Host, thread: MadeSession, sessions: ReadonlyMap<string, MadeSession>): House {
+export function houseOf(ctx: Host, thread: MadeSession, sessions: ReadonlyMap<string, MadeSession>, checkout = false): House {
   let s = thread
   const parents = new Set<string>()
   while (s.parentId) {
@@ -114,7 +117,7 @@ export function houseOf(ctx: Host, thread: MadeSession, sessions: ReadonlyMap<st
     ? ctx.db.prepare('SELECT name, workspace_id, lifeos_project_id FROM projects WHERE id=?').get(projectId)
     : null
   const workspaceId = String(project?.workspace_id ?? s.workspaceId ?? '')
-  const { w, job, root, code, fallback, sector, base } = owner(ctx, workspaceId)
+  const { w, job, root, code, fallback, sector, base } = owner(ctx, workspaceId, checkout)
   const projectRef = projectId
     ? code
       ? 'code:' + (w.link_id || w.id) + ':' + projectId
@@ -153,7 +156,7 @@ export function houseOf(ctx: Host, thread: MadeSession, sessions: ReadonlyMap<st
 
 /** Rebind the job at every read and write. Never traverse even an intermediate directory link. */
 export function folderOf(ctx: Host, h: House, create = false) {
-  const current = owner(ctx, h.workspaceId)
+  const current = owner(ctx, h.workspaceId, h.fallback)
   if (
     current.job !== h.job ||
     current.root !== h.root ||
@@ -163,6 +166,7 @@ export function folderOf(ctx: Host, h: House, create = false) {
     h.folder === current.base
   )
     throw new Error('This house moved.')
+  if (!lstatSync(h.root).isDirectory() || realpathSync(h.root) !== h.root) throw new Error('The job folder moved.')
   checkPath(h.folder)
   let at = h.root
   for (const part of relative(at, h.folder).split(sep)) {
@@ -177,26 +181,40 @@ export function fenced(ctx: Host, h: House, path: string, privateFile = false, c
   checkPath(path)
   if (!isAbsolute(path) || dirname(path) !== h.folder || resolve(path) !== path || basename(path).startsWith('.'))
     throw new Error('Outside this house.')
-  if (privateFile && (!h.code || !h.projectId)) throw new Error('Private pictures need a code project.')
+  if (privateFile) {
+    if (!h.code || !h.projectId || !h.fallback || h.job !== h.workspaceId)
+      throw new Error('Private pictures need a code project outside Work.')
+    for (const w of ctx.db.prepare("SELECT path FROM workspaces WHERE kind='work' AND path != ''").all()) {
+      const root = String(w.path)
+      if (within(path, resolve(root)) || (lstatSync(root, { throwIfNoEntry: false }) && within(path, realpathSync(root))))
+        throw new Error('Keep private pictures outside Work.')
+    }
+  }
   if (sharedOf(ctx, { at: 'file', host: ctx.host, path })) throw new Error('This place is shared.')
   folderOf(ctx, h, create)
   const info = lstatSync(path, { throwIfNoEntry: false })
   if (info && (!info.isFile() || info.nlink !== 1 || realpathSync(path) !== path))
     throw new Error('A resource must be a regular file in its house.')
   if (!info && !create) throw new Error('This file is missing.')
-  if (create) {
-    for (let dir = h.folder; ; dir = dirname(dir)) {
-      if (lstatSync(join(dir, '.git'), { throwIfNoEntry: false })) {
-        try {
-          execFileSync('git', ['-C', dir, '-c', 'core.fsmonitor=false', 'check-ignore', '-q', '--', relative(dir, path)], {
-            stdio: 'ignore'
-          })
-        } catch {
-          throw new Error('Git must ignore the Resources folder.')
-        }
-        break
+  // Only a checkout has a Git policy. A thread cannot select a nested repository.
+  if (create && h.fallback) {
+    for (let dir = h.folder; dir !== h.root; dir = dirname(dir)) {
+      if (lstatSync(join(dir, '.git'), { throwIfNoEntry: false }))
+        throw new Error('A Resources folder cannot hold a nested repository.')
+    }
+    const git = lstatSync(join(h.root, '.git'), { throwIfNoEntry: false })
+    if (privateFile && !git) throw new Error('Private pictures need an ignored code folder.')
+    if (git) {
+      if (git.isSymbolicLink()) throw new Error('The Git directory cannot be a link.')
+      try {
+        execFileSync('git', ['-C', h.root, '-c', 'core.fsmonitor=false', 'check-ignore', '-q', '--', relative(h.root, path)], {
+          stdio: 'ignore',
+          timeout: 3000,
+          env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull }
+        })
+      } catch {
+        throw new Error('Git must ignore the Resources folder.')
       }
-      if (dir === dirname(dir)) break
     }
   }
   return info

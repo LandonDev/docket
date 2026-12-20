@@ -243,6 +243,8 @@ export async function saveFile(fence: WriteFence, key: string, path: string, dat
       if (e instanceof FileRefused && e.code === 'gone') return { conflict: { gone: true } }
       throw e
     }
+    const admitted = real
+    real = fence.bindWrite?.(admitted) ?? admitted
     const info = await lstat(real)
     if (!info.isFile()) throw new FileRefused('gone', NOT_A_FILE)
     const before = await versionOf(real)
@@ -252,6 +254,7 @@ export async function saveFile(fence: WriteFence, key: string, path: string, dat
       if (there === undefined || !tried.includes(there)) return { conflict: { version: versionWord(before), changed: Math.round(before.mtimeMs) } }
       expect = versionWord(before)
     }
+    fence.bindWrite?.(admitted)
     const temp = tempOf(real)
     const out = await open(temp, 'wx', info.mode & 0o777)
     // The receipt is the version of the bytes written here, read off the staged file (a rename keeps its time), never
@@ -259,20 +262,23 @@ export async function saveFile(fence: WriteFence, key: string, path: string, dat
     let wrote: Version
     try {
       try {
+        fence.bindWrite?.(admitted)
         await out.writeFile(data)
+        if (fence.bindWrite) await out.chmod(info.mode & 0o777)
         await out.sync()
         const staged = await out.stat()
         wrote = { size: staged.size, mtimeMs: staged.mtimeMs, ...(staged.size <= HASH_MAX ? { sha256: createHash('sha256').update(data).digest('hex') } : {}) }
       } finally {
         await out.close()
       }
-      await chmod(temp, info.mode & 0o777).catch(() => {})
+      if (!fence.bindWrite) await chmod(temp, info.mode & 0o777).catch(() => {})
       // The file is looked at once more just before it is replaced, by its whole version (its hash where it has one,
       // so a rewrite of the same size that kept its time is seen): a writer that came while ours was written wins.
       const last = await lstat(real).catch(() => null)
       if (!last) return { conflict: { gone: true } }
       const now = await versionOf(real)
       if (last.ino !== info.ino || !sameWord(versionWord(now), expect)) return { conflict: { version: versionWord(now), changed: Math.round(now.mtimeMs) } }
+      fence.bindWrite?.(admitted)
       await rename(temp, real)
     } finally {
       await unlink(temp).catch(() => {})
@@ -280,7 +286,7 @@ export async function saveFile(fence: WriteFence, key: string, path: string, dat
     const dir = await open(dirname(real), 'r').catch(() => null)
     await dir?.sync().catch(() => {})
     await dir?.close()
-    fileWritten(real)
+    fileWritten(admitted)
     return { version: versionWord(wrote), changed: Math.round(wrote.mtimeMs) }
   })
 }

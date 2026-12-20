@@ -7,7 +7,9 @@ import type { ThreadLooks } from '@shared/looks'
 import { pageTitle, scopeThreads, type MadeSession } from '../../resources/today'
 import { houseOf } from './house'
 import { checkedBytes, file } from './file'
-import { packPage, packPictures, type Picture } from './pageFile'
+import type { Picture } from './pageFile'
+import { archiveJob } from './archiveJobs'
+import { FILE_BYTES, CALL_BYTES, checkDaily } from './limits'
 import { Store } from './store'
 
 export type Thread = MadeSession & { archived?: boolean; threadType?: string | null }
@@ -90,14 +92,16 @@ export class FilingHost {
     const path = join(root, id, page + '.html')
     return { path, info: exact(path) }
   }
-  async page(id: string, page: string, title?: string, keep = false, all = threadMap(this.inputs)) {
+  async page(id: string, page: string, title?: string, keep = false, all = threadMap(this.inputs), automatic = true) {
     const s = all.get(id)
     if (!s || (!keep && !shouldFile(s, all))) return
     const key = 'page:' + id + ':' + page
     if (this.store.get(key)) return
     const h = houseOf(this.store.ctx, s, all)
     const { path, info } = this.pagePath(id, page)
-    const html = (await checkedBytes(path, (real) => real === path)).toString('utf8')
+    const sourceBytes = automatic && !keep ? info.size : undefined
+    if (sourceBytes !== undefined) checkDaily(this.store.db, id, sourceBytes)
+    const html = (await checkedBytes(path, (real) => real === path, Math.min(info.size, FILE_BYTES))).toString('utf8')
     const name = title || (await this.inputs.pageTitles(id)).get(page) || pageTitle(html) || s.title
     return file(this.store, {
       id: key,
@@ -107,7 +111,8 @@ export class FilingHost {
       ext: '.tcpage',
       source: 'publish',
       at: info.mtimeMs,
-      ...packPage(name, html)
+      sourceBytes,
+      ...(await archiveJob({ kind: 'page', title: name, html }))
     })
   }
   async looks(id: string, all = threadMap(this.inputs), replace = false) {
@@ -118,11 +123,14 @@ export class FilingHost {
     const doc = this.inputs.looks(id)
     if (!doc.looks.length) return
     const pictures: Picture[] = []
+    let total = 0
     for (const look of doc.looks) {
       const picture = survivingPicture(this.inputs, id, look)
       if (!picture) continue
       const { path } = picture
-      const data = await checkedBytes(path, (real) => real === path)
+      total += picture.info.size
+      if (total > CALL_BYTES) throw new Error('A set can be at most 100 MB.')
+      const data = await checkedBytes(path, (real) => real === path, Math.min(picture.info.size, FILE_BYTES))
       pictures.push({ id: look.id, caption: look.title, note: look.note, w: look.width, h: look.height, at: look.at, data })
     }
     if (!pictures.length) return
@@ -137,7 +145,8 @@ export class FilingHost {
       at: Math.max(...pictures.map((p) => p.at)),
       picture: pictures[0].data,
       count: { n: pictures.length, noun: pictures.length === 1 ? 'look' : 'looks' },
-      ...packPictures(s.title, id, pictures, doc.notes)
+      sourceBytes: replace ? total : undefined,
+      ...(await archiveJob({ kind: 'pictures', title: s.title, by: id, items: pictures, notes: doc.notes }))
     })
   }
   /** No R1 source cap. The estimate reads only directory entries and stats, never creates a house. */
@@ -157,6 +166,9 @@ export class FilingHost {
             grew = true
           }
       }
+    const issues: { session: string; id: string }[] = []
+    const retry = new Set(this.store.failures().map((r) => r.session))
+    const checked: string[] = []
     const items: { id: string; page?: string; size: number; stamp: number; master: string }[] = []
     const pages = this.inputs.pagesRoot()
     const root = pages && canonicalRoot(pages)
@@ -169,31 +181,46 @@ export class FilingHost {
         top = all.get(top.parentId)!
       }
       const batch = top.isMaster ? top.id : top.masterId
-      if (!targets && (!batch || !all.get(batch)?.isMaster)) continue
+      if (!targets && !retry.has(s.id) && (!batch || !all.get(batch)?.isMaster)) continue
+      if (retry.has(s.id)) checked.push('archive:' + s.id)
       if (root && shouldFile(s, all)) {
         const dir = join(root, s.id)
-        if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() && realpathSync(dir) === dir) {
-          for (const name of await readdir(dir)) {
-            if (!name.endsWith('.html')) continue
-            const page = name.slice(0, -5)
-            if (!validId(page) || this.store.get('page:' + s.id + ':' + page)) continue
-            const { info } = this.pagePath(s.id, page)
-            items.push({ id: s.id, page, size: info.size, stamp: info.mtimeMs, master: batch ?? '' })
+        try {
+          const info = lstatSync(dir, { throwIfNoEntry: false })
+          if (info) {
+            if (!info.isDirectory() || realpathSync(dir) !== dir) throw new Error('Page folder moved.')
+            for (const name of await readdir(dir)) {
+              if (!name.endsWith('.html')) continue
+              const page = name.slice(0, -5)
+              const key = 'page:' + s.id + ':' + page
+              if (!validId(page) || this.store.get(key)) continue
+              try {
+                const { info } = this.pagePath(s.id, page)
+                items.push({ id: s.id, page, size: info.size, stamp: info.mtimeMs, master: batch ?? '' })
+              } catch {
+                issues.push({ session: s.id, id: key })
+              }
+            }
           }
+          if (retry.has(s.id)) checked.push('pages:' + s.id)
+        } catch {
+          issues.push({ session: s.id, id: 'pages:' + s.id })
         }
       }
       if (this.store.get('looks:' + s.id)) continue
-      const looks = this.inputs.looks(s.id).looks
-      let size = 0
-      for (const look of looks) {
-        size += survivingPicture(this.inputs, s.id, look)?.info.size ?? 0
+      try {
+        const looks = this.inputs.looks(s.id).looks
+        let size = 0
+        for (const look of looks) size += survivingPicture(this.inputs, s.id, look)?.info.size ?? 0
+        if (size) items.push({ id: s.id, size, stamp: Math.max(...looks.map((l) => l.at)), master: batch ?? '' })
+      } catch {
+        issues.push({ session: s.id, id: 'looks:' + s.id })
       }
-      if (size) items.push({ id: s.id, size, stamp: Math.max(...looks.map((l) => l.at)), master: batch ?? '' })
     }
-    return { all, items: items.sort((a, b) => (a.id + ':' + a.page).localeCompare(b.id + ':' + b.page)) }
+    return { all, issues, checked, items: items.sort((a, b) => (a.id + ':' + a.page).localeCompare(b.id + ':' + b.page)) }
   }
   async backfill(master?: string, confirm?: string, thread?: string) {
-    const { items, all } = await this.candidates(master, thread)
+    const { items, all, issues, checked } = await this.candidates(master, thread)
     const token = createHash('sha256').update(JSON.stringify(items)).digest('hex')
     const groups = new Map<string, { title: string; count: number; bytes: number }>()
     for (const item of items) {
@@ -208,15 +235,18 @@ export class FilingHost {
       count: items.length,
       bytes: items.reduce((n, i) => n + i.size, 0),
       filed: 0,
-      failed: 0
+      failed: issues.length
     }
     if (!thread && confirm === undefined) return summary
     if (!thread && confirm !== token) throw new Error('The list changed. Review it again.')
+    for (const key of checked) this.store.clearFailure(key)
+    for (const issue of issues) this.store.filingFailed(issue.session, issue.id)
     for (const item of items) {
       try {
-        const r = item.page ? await this.page(item.id, item.page, undefined, false, all) : await this.looks(item.id, all)
+        const r = item.page ? await this.page(item.id, item.page, undefined, false, all, false) : await this.looks(item.id, all)
         if (r) summary.filed++
       } catch {
+        this.store.filingFailed(item.id, item.page ? 'page:' + item.id + ':' + item.page : 'looks:' + item.id)
         summary.failed++
       }
       await new Promise<void>((done) => setImmediate(done))
@@ -224,7 +254,10 @@ export class FilingHost {
     return summary
   }
   async archive(id: string, master: boolean) {
-    const result = master ? await this.backfill(id, undefined, id) : await this.backfill(undefined, undefined, id)
-    if (result.failed) throw new Error('Could not keep every resource. Check the job folder and try again.')
+    try {
+      await this.backfill(master ? id : undefined, undefined, id)
+    } catch {
+      this.store.filingFailed(id, 'archive:' + id)
+    }
   }
 }

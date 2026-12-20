@@ -531,7 +531,7 @@ export const TOOLS = [
     }
   },
   ...[
-    ['resource_file','Keep a file or a set of pictures in this thread’s Resources.',{path:{type:'string'},paths:{type:'array',items:{type:'string'}},title:{type:'string'},kind:{type:'string',enum:['file','pictures','page','report','plan']},note:{type:'string'}}],
+    ['resource_file','Keep a file or a set of pictures in this thread’s Resources.',{path:{type:'string'},paths:{type:'array',minItems:1,maxItems:50,items:{type:'string'}},title:{type:'string'},kind:{type:'string',enum:['file','pictures','page','report','plan']},note:{type:'string'}}],
     ['resources_list','List files in this thread’s Resources.',{text:{type:'string'}}],
     ['resource_read','Read a resource by id.',{id:{type:'string'}}]
   ].map(([name,description,properties])=>({name,description,inputSchema:{type:'object',properties,...(name==='resource_read'?{required:['id']}:{})},_meta:{'anthropic/alwaysLoad':false}})),
