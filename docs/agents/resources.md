@@ -93,7 +93,9 @@ On the job’s home the folder is `Resources/<project>/<master>/` in the job. A 
 `.temp-code/resources/`. The host checks the current link, job, path components, Files sharing rules
 and the real job root before writing. Only code checkout destinations run Git, from the checkout root
 with system and global config disabled. The host pins the directory, verifies its identity before and after
-writing, and writes through the open descriptor on Linux. A remote job cannot receive a local write.
+writing, and writes through the open directory descriptor on Linux. Before writing any bytes, the host
+checks that the open file and its expected entry have the same device and inode. Off Linux, the host
+refuses to replace an existing resource because it cannot bind both paths of the rename. A remote job cannot receive a local write.
 If an editor cannot use the house, it keeps its previous default. A thread never supplies a destination. The folder watcher and
 each list read pick up files that arrive there. Files marks hold pins and read state. The move hook follows
 a Files rename. Resources offers changes only for filed rows. Delete uses the job’s Trash. Undo restores
@@ -126,7 +128,7 @@ Private files have no search words or saved thumbnails.
 The host checks all open descriptors before streaming bytes and verifies each picture as it reads it.
 The folder scan skips new files over 25 MB. The `resourceWorker` entry handles page parsing and archive
 packing off the server loop. Existing transcript pages keep the publisher’s size limit.
-`resource_daily` records up to 500 MB per thread per UTC day, counting repeated inputs and picture notes.
+`resource_daily` records up to 500 MB per thread per UTC day, counting repeated inputs, refused writes and picture notes.
 The allowance covers thread filing, automatic publish and updates to pinned looks. Owner Keep, archive
 and backfill can recover older material independently.
 

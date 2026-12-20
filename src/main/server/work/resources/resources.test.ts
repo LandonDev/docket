@@ -1,12 +1,15 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { open, rename } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ResourceAction, ResourceCall } from '@shared/contract-resources-made'
 import { noLooks, type ThreadLooks } from '@shared/looks'
 import type { SessionMeta } from '@shared/events'
 import { makeRig, type Rig, WS } from '../files/testkit'
-import { writeSeams } from '../files/write'
+import { handles } from '../../taskLog'
+import { saveFile, versionWord } from '../files/save'
+import { versionOf, writeSeams } from '../files/write'
 import { closeFilesState } from '../files/handle'
 import { sweepAttachmentRoots } from '../../attachmentUploads'
 import { needClearRefusal } from '../../needClear'
@@ -16,6 +19,11 @@ import { entriesOf, packPage, unpackPage, PAGE_CSP } from './pageFile'
 import { file } from './file'
 import { maker, threadMap } from './filing'
 import { defaultResource, markCreated } from './defaults'
+
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>()
+  return { ...fs, open: vi.fn(fs.open), rename: vi.fn(fs.rename) }
+})
 
 let rig: Rig, host: ResourceHost, threads: SessionMeta[], looks: ThreadLooks, pages: string, attachments: string
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
@@ -379,7 +387,7 @@ it.each(['before', 'during', 'after'])(
     expect(host.store.all()).toHaveLength(0)
   }
 )
-it('replaces an existing set only in its original house', async () => {
+it.runIf(process.platform === 'linux')('replaces an existing set only in its original house', async () => {
   const pic = write(join(attachments, 'child', 'looks', '1.png'), png)
   looks.looks.push({ id: 'one', picture: pic, title: 'One', at: 1, note: 'first', round: 1 })
   await host.looks('child')
@@ -484,8 +492,7 @@ it('preflights count, single and aggregate sizes, and page bytes before streamin
   expect(host.store.all()).toHaveLength(0)
   expect(rig.db.prepare('SELECT * FROM resource_daily').all()).toEqual([])
 })
-it('stops a growing descriptor, checks each picture, and keeps the input byte count on a failed write unchanged', async () => {
-  const { open } = await import('node:fs/promises')
+it('stops a growing descriptor, checks each picture, and charges a failed write', async () => {
   const { streamBytes } = await import('./file')
   const good = write(join(rig.folder, 'a.png'), png)
   const bad = write(join(rig.folder, 'b.png'), 'this is not a picture')
@@ -500,7 +507,7 @@ it('stops a growing descriptor, checks each picture, and keeps the input byte co
     throw new Error('disk full')
   }
   await expect(host.tool(threads[1], { tool: 'resource_file', args: { path: good } })).rejects.toThrow('disk full')
-  expect(rig.db.prepare('SELECT bytes FROM resource_daily').get()?.bytes).toBe(0)
+  expect(rig.db.prepare('SELECT bytes FROM resource_daily').get()?.bytes).toBe(png.length)
 })
 it('shares the 500 MB day across concurrent calls and keeps separate threads independent', async () => {
   const { DAILY_BYTES, reserveDaily } = await import('./limits')
@@ -561,3 +568,109 @@ it('records a linked page folder and retries a surviving project outside a batch
   await host.backfill(undefined, listing.token)
   expect(host.store.failures()).toEqual([])
 })
+
+// Simulate the short swap inside the OS operation itself. All the caller's folder checks
+// see the original directory, even the check immediately after the exclusive open.
+async function swapped<T>(run: () => Promise<T>) {
+  const root = join(rig.folder, 'Resources')
+  renameSync(root, root + '-held')
+  symlinkSync(join(rig.otherFolder, 'Resources'), root)
+  try {
+    return await run()
+  } finally {
+    rmSync(root)
+    renameSync(root + '-held', root)
+  }
+}
+
+for (const platform of ['darwin', 'win32'] as const) {
+  it.each(['missing', 'different'])(
+    'checks the open file on ' + platform + ' before writing when the intended entry is %s',
+    async (entry) => {
+      const original = Object.getOwnPropertyDescriptor(process, 'platform')!
+      const real = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+      const h = house(2)
+      const path = join(h.folder, 'Race.plist')
+      const foreign = path.replace(h.root, rig.otherFolder)
+      mkdirSync(dirname(foreign), { recursive: true })
+      const lookup = vi.spyOn(handles, 'pathOf').mockResolvedValue(platform === 'darwin' ? foreign : null)
+      let opened = false
+      const writeBytes = vi.fn()
+      vi.mocked(open).mockImplementation(async (name, flags, mode) => {
+        if (flags !== 'wx' || name !== path) return real.open(name, flags, mode)
+        const out = await swapped(() => real.open(name, flags, mode))
+        opened = true
+        if (entry === 'different') write(path, 'unrelated')
+        const originalWrite = out.writeFile.bind(out)
+        vi.spyOn(out, 'writeFile').mockImplementation((data, options) => {
+          writeBytes()
+          return originalWrite(data, options)
+        })
+        return out
+      })
+      try {
+        Object.defineProperty(process, 'platform', { ...original, value: platform })
+        await expect(
+          file(host.store, {
+            house: h,
+            source: 'tool',
+            by: maker(threads[2]),
+            title: 'Race',
+            ext: '.plist',
+            bytes: Buffer.from('mine'),
+            words: ''
+          })
+        ).rejects.toThrow()
+        expect(opened).toBe(true)
+        expect(writeBytes).not.toHaveBeenCalled()
+        expect(lookup).toHaveBeenCalled()
+        if (platform === 'darwin') expect(existsSync(foreign)).toBe(false)
+        else if (existsSync(foreign)) expect(readFileSync(foreign)).toHaveLength(0)
+        if (entry === 'different') expect(readFileSync(path, 'utf8')).toBe('unrelated')
+        expect(host.store.all()).toHaveLength(0)
+        expect(rig.db.prepare('SELECT bytes FROM resource_daily').get()?.bytes).toBe(4)
+      } finally {
+        Object.defineProperty(process, 'platform', original)
+        vi.mocked(open).mockReset()
+        lookup.mockRestore()
+      }
+    }
+  )
+  it('refuses a set replacement before a path-based rename on ' + platform, async () => {
+    const original = Object.getOwnPropertyDescriptor(process, 'platform')!
+    const real = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+    const h = house(2)
+    const input = {
+      id: 'looks:chat',
+      title: 'Current',
+      ext: '.tcpics',
+      source: 'looks' as const,
+      by: maker(threads[2]),
+      house: h,
+      words: ''
+    }
+    const kept = await file(host.store, { ...input, bytes: Buffer.from('original') })
+    const foreign = write(kept.path.replace(h.root, rig.otherFolder), 'other')
+    const version = versionWord(await versionOf(kept.path))
+    const next = Buffer.from('new')
+    vi.mocked(rename)
+      .mockClear()
+      .mockImplementation((from, to) => swapped(() => real.rename(from, to)))
+    vi.mocked(open).mockClear()
+    try {
+      Object.defineProperty(process, 'platform', { ...original, value: platform })
+      await expect(file(host.store, { ...input, bytes: next, sourceBytes: next.length })).rejects.toThrow('safely replace')
+      await expect(saveFile({ roots: [h.root], bindWrite: (path) => path }, 'test', kept.path, next, version)).rejects.toThrow(
+        'safely replace'
+      )
+      expect(vi.mocked(open).mock.calls.some(([, flags]) => flags === 'wx')).toBe(false)
+      expect(rename).not.toHaveBeenCalled()
+      expect(readFileSync(kept.path, 'utf8')).toBe('original')
+      expect(readFileSync(foreign, 'utf8')).toBe('other')
+      expect(rig.db.prepare('SELECT bytes FROM resource_daily').get()?.bytes).toBe(next.length)
+    } finally {
+      Object.defineProperty(process, 'platform', original)
+      vi.mocked(rename).mockReset()
+    }
+  })
+}
