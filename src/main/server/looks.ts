@@ -93,7 +93,7 @@ interface Kept {
 }
 
 /** Whether these bytes start as one of the four kinds of picture a look may be. */
-function isPicture(head: Buffer): boolean {
+export function isPicture(head: Buffer): boolean {
   if (head.length < 12) return false
   const png = head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
   const jpg = head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff
@@ -103,7 +103,7 @@ function isPicture(head: Buffer): boolean {
 }
 
 /** An opened file's bytes, read once and never past `max` + 1, then closed: what was checked is what is kept. */
-async function readOpened(fh: import('node:fs/promises').FileHandle, size: number, max: number): Promise<Buffer | null> {
+export async function readOpened(fh: import('node:fs/promises').FileHandle, size: number, max: number): Promise<Buffer | null> {
   try {
     const bytes = Buffer.alloc(Math.min(size, max + 1))
     const { bytesRead } = await fh.read(bytes, 0, bytes.length, 0)

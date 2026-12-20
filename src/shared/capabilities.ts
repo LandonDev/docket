@@ -72,6 +72,7 @@ export const CONTRACT_VERSION = 1
  *  `reviews`: it keeps reviews the host runs (`reviews.list`, `reviews.get`, the `reviews-changed` push; docs/agents/reviews.md).
  *  `reviews.view`: it answers `reviews.view`, a thread's review with its rounds for its panel, and lists reviews read from the
  *  rounds it records beside the ones it keeps.
+ *  `askList`: it keeps the list of what he asked for and merges another computer's (contract-askList.ts).
  *  `eta.jobs`: thread forecasts include stages and time between turns.
  *  `eta.summaries`: a single read of expected times for visible activity rows.
  *  `effort.persistent`: it knows the `persistent` effort (catalog.ts MODE_RUNGS); a host without it refuses a frame
@@ -79,7 +80,7 @@ export const CONTRACT_VERSION = 1
  *  `resources.made`: it answers `resources.made.list`, the Resources tab's read (contract-resources-made.ts).
  *  `watch.own`: the giver judges an `own` computer's window itself (`viewerEnv`, giverDevices.ts `watchOpen`), so the box
  *  asks it for that cell of the watch rule; a giver without it is never asked (video/published.ts `turnedOn`). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'rulesSync.playbook', 'playbook.suggestions', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', CROSS_HOST_PRESS, 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', PROJECT_THREAD_FEATURE, PROJECT_MOVE_FEATURE, 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'eta.jobs', 'reviewPins', 'reviews', 'reviews.view', 'away.history', 'watch.own', 'limits.fableReturn', 'resources.made'] as const
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'rulesSync.playbook', 'playbook.suggestions', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', CROSS_HOST_PRESS, 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', PROJECT_THREAD_FEATURE, PROJECT_MOVE_FEATURE, 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'eta.jobs', 'reviewPins', 'reviews', 'reviews.view', 'away.history', 'watch.own', 'limits.fableReturn', 'resources.made', 'askList'] as const
 export const SECTOR_DIRECTORY_FEATURE = 'lifeos.sectors.v1'
 export type HostFeature = (typeof HOST_FEATURES)[number]
 /** The host knows the `persistent` effort. */
@@ -116,6 +117,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'app.updateNotes': 'local',
   'app.postStatus': 'local',
   'app.noteDecision': 'local',
+  'app.noteAsks': 'local',
   'app.askUser': 'local',
   'app.askCancel': 'local',
   'app.planThreads': 'local',
@@ -363,6 +365,11 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'appearance.set': 'admin',
   'workspaceLayout.get': 'admin',
   'workspaceLayout.set': 'admin',
+  // What he asked for (contract-askList.ts): his words, so his computers alone read and merge them. A press is his
+  // own window's on the computer he sits at: no key makes one, his phone's included, until the phone's plan.
+  'askList.get': 'admin',
+  'askList.set': 'admin',
+  'askList.press': 'local',
   // Antigravity's Google sign-in (contract-antigravity.ts): anyone may look; a sign-in or sign-out changes the host's accounts, so admin.
   'antigravity.accounts': 'read',
   'antigravity.signIn.start': 'admin',

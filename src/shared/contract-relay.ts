@@ -387,6 +387,10 @@ export const RELAY_NOT_CARRIED: readonly ClientRequest['method'][] = [
   'appearance.set',
   'workspaceLayout.get',
   'workspaceLayout.set',
+  // What he asked for is kept in step the same way (remote/askListSync.ts); his window reads and presses on its own host.
+  'askList.get',
+  'askList.set',
+  'askList.press',
   // The one set of thread defaults lives on the box and every computer follows it (RulesSync): the phone writes the
   // report's master on a host it is paired with itself, never through another's relay.
   'defaults.set',

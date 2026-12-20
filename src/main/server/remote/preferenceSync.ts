@@ -2,11 +2,12 @@ import type { ServerPush } from '@shared/contract'
 import type { SyncPolicyValue } from '@shared/syncPolicy'
 import type { Peers } from './peers'
 
-/** Host-to-host exchange shared by appearance and workspace layout. */
+/** Host-to-host exchange shared by appearance, workspace layout and the ask list. */
 export interface PreferenceSyncDeps<T> {
   book: {
     get(): T
-    take(record: T): unknown
+    /** `from` names the link a record came from, for a book that logs what it refuses. */
+    take(record: T, from?: string): unknown
     onChange(listener: (record: T) => void): () => void
   }
   peers: Pick<Peers, 'get' | 'all'>
@@ -25,7 +26,7 @@ export class PreferenceSync<T> {
 
   constructor(
     private readonly deps: PreferenceSyncDeps<T>,
-    private readonly name: 'appearance' | 'workspaceLayout',
+    private readonly name: 'appearance' | 'workspaceLayout' | 'askList',
     private readonly readPush: (push: ServerPush) => T | undefined
   ) {}
 
@@ -79,7 +80,7 @@ export class PreferenceSync<T> {
   private takeFrom(id: string, record: T): void {
     this.source = id
     try {
-      this.deps.book.take(record)
+      this.deps.book.take(record, this.deps.peers.get(id)?.env.name ?? id)
     } finally {
       this.source = null
     }

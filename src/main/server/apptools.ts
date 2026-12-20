@@ -8,6 +8,8 @@ import { BatchStepSpecSchema, STATUS_MAX_CHARS } from '@shared/contract-batch'
 import { modeRefusal } from '@shared/rules'
 import { NOTE_DECISION_DESCRIPTION, NOTE_DECISION_MAX_CHARS, NOTE_DECISION_PARAMS, NOTE_DECISION_TOOL_NAME } from '@shared/away'
 import { PLAN_THREADS_DESCRIPTION, PLAN_THREADS_TOOL } from '@shared/contract-eta'
+import { LooseNoteAsksSchema, NOTE_ASKS_DESCRIPTION, NOTE_ASKS_PARAMS, NOTE_ASKS_TOOL_NAME } from '@shared/contract-askList'
+import { askTools } from './askList'
 import { PLAYBOOK_PARAMS, PLAYBOOK_TOOL_DESCRIPTION, PLAYBOOK_TOOL_NAME } from '@shared/playbook/tool'
 import { PLAN_THREADS_SHAPE, type PlanThreadsArgs } from '@shared/contract-runplan'
 import { isRunPlanCall, runPlans } from './runPlan'
@@ -1669,6 +1671,12 @@ export const NOTE_DECISION_SHAPE = {
   decision: z.string().min(1).describe(NOTE_DECISION_PARAMS.decision)
 }
 
+/** note_asks (askList.ts): what the person asked for, recorded, moved or listed. Loose items, checked by `readNoteAsks`. */
+export const NOTE_ASKS_SHAPE = {
+  asks: LooseNoteAsksSchema.shape.asks.describe(NOTE_ASKS_PARAMS.asks),
+  moves: LooseNoteAsksSchema.shape.moves.describe(NOTE_ASKS_PARAMS.moves)
+}
+
 export const UPDATE_NOTES_SHAPE = {
   section: z.string().min(1).max(80).describe(UPDATE_NOTES_PARAMS.section),
   mode: z.enum(['replace', 'append']).optional().describe(UPDATE_NOTES_PARAMS.mode),
@@ -2252,6 +2260,11 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
       tool(NOTE_DECISION_TOOL_NAME, NOTE_DECISION_DESCRIPTION, NOTE_DECISION_SHAPE, async (args) =>
         text(registry ? appNoteDecision(registry, session, args) : 'app registry not ready')
       ),
+      // note_asks on every thread: the list of what he asked for. No thread has to call it. A master and a chat that
+      // may become one take his notes, so they carry it; any other thread finds it by tool search.
+      (master || mayPin(session) ? <T,>(def: T): T => def : deferredTool)(
+        tool(NOTE_ASKS_TOOL_NAME, NOTE_ASKS_DESCRIPTION, NOTE_ASKS_SHAPE, async (args) => text((await askTools()?.note(liveCaller(session), args)) ?? 'app registry not ready'))
+      ),
       ...(codeToolsHidden(session, 'app.mergeBranch')
         ? []
         : [tool(MERGE_BRANCH_TOOL_NAME, MERGE_BRANCH_TOOL_DESCRIPTION, MERGE_BRANCH_SHAPE,
@@ -2527,6 +2540,7 @@ export const APP_TOOLS = [
   `mcp__app__${UPDATE_NOTES_TOOL_NAME}`,
   `mcp__app__${POST_STATUS_TOOL_NAME}`,
   `mcp__app__${NOTE_DECISION_TOOL_NAME}`,
+  `mcp__app__${NOTE_ASKS_TOOL_NAME}`,
   `mcp__app__${PLAN_THREADS_TOOL}`,
   `mcp__app__${HTML_PREVIEW_TOOL_NAME}`,
   `mcp__app__${HTML_RENDER_TOOL_NAME}`,

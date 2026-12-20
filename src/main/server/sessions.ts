@@ -762,6 +762,7 @@ const TOOL_WORDS: Record<string, Activity> = {
   update_notes: { text: 'Updating notes', kind: 'edit' },
   post_status: { text: 'Posting a status', kind: 'think' },
   note_decision: { text: 'Noting a decision', kind: 'think' },
+  note_asks: { text: 'Noting what you asked for', kind: 'think' },
   plan_complete: { text: 'Completing the plan', kind: 'think' },
   merge_branch: { text: 'Landing the branch', kind: 'edit' },
   report_findings: { text: 'Reporting findings', kind: 'think' },

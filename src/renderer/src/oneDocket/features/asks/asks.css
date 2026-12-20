@@ -1,0 +1,110 @@
+/* The page covers the pane as Away history does: the pane stays mounted under it, with its drafts and its scroll. */
+.one-window[data-show-asks] > :is(.app-shell, .one-side, [aria-label="Overview"], .row-start-3) {
+  visibility: hidden;
+}
+
+/* One set of columns for every row and heading of the page, so a fact is in the same place on every line:
+   the mark or picture, his words, where it belongs, the thread that has it, how often, and the end (since, a
+   release's day, Still wrong). The list is the container: it narrows when an ask is open beside it. */
+.asks-list {
+  container: asks / inline-size;
+}
+.asks-row {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr) var(--asks-place, 7.5rem) 10rem 3.75rem 6rem;
+  column-gap: 12px;
+  align-items: center;
+}
+.asks-list[data-all] .asks-row {
+  --asks-place: 11rem;
+}
+/* His words keep the room: the thread gives way first (the opened ask names it), then where it belongs. */
+@container asks (max-width: 840px) {
+  .asks-row {
+    grid-template-columns: 6rem minmax(0, 1fr) var(--asks-place, 7.5rem) 3.75rem 6rem;
+  }
+  .asks-row > [data-cell="thread"] {
+    display: none;
+  }
+}
+@container asks (max-width: 620px) {
+  .asks-row {
+    grid-template-columns: 6rem minmax(0, 1fr) 3.75rem 6rem;
+  }
+  .asks-row > [data-cell="place"] {
+    display: none;
+  }
+}
+/* Narrow: two lines a row, each fact on the row's left or right edge. */
+@container asks (max-width: 520px) {
+  .asks-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 8px;
+  }
+  .asks-row > [data-head] {
+    display: none;
+  }
+  .asks-row[data-head-row] > [data-cell="words"] {
+    grid-column: 1;
+  }
+  li.asks-row {
+    padding-block: 8px;
+  }
+  li.asks-row > [data-cell="words"] {
+    grid-area: 1 / 1;
+  }
+  li.asks-row > [data-cell="words"]:not([data-stack]) {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  li.asks-row > [data-cell="times"] {
+    grid-area: 1 / 2;
+    align-self: start;
+  }
+  li.asks-row > [data-cell="lead"] {
+    grid-area: 2 / 1;
+  }
+  li.asks-row > [data-cell="end"] {
+    grid-area: 2 / 2;
+  }
+  li.asks-row > [data-cell="lead"]:empty {
+    display: none;
+  }
+  /* Still wrong keeps its press on a narrow row: under the words, at the row's end. */
+  li.asks-row > [data-cell="end"]:has(button) {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+  /* A shipped ask with a picture: the picture, then his words beside it. */
+  li.asks-row[data-pictured] {
+    grid-template-columns: 4rem minmax(0, 1fr) auto;
+  }
+  li.asks-row[data-pictured] > [data-cell="lead"] {
+    grid-area: 1 / 1;
+  }
+  li.asks-row[data-pictured] > [data-cell="words"] {
+    grid-area: 1 / 2;
+  }
+  li.asks-row[data-pictured] > [data-cell="times"] {
+    grid-area: 1 / 3;
+  }
+}
+
+/* Still wrong stands at rest on the newest release, where he is looking. On an older one it shows under the
+   pointer or the keyboard: still one press, without the same two words down the whole page. */
+@media (hover: hover) and (pointer: fine) {
+  .asks-row > [data-cell="end"] > [data-quiet] {
+    opacity: 0;
+    transition: opacity var(--dur-hover) var(--ease-out);
+  }
+  .asks-row:is(:hover, :focus-within) > [data-cell="end"] > [data-quiet] {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .asks-row > [data-cell="end"] > [data-quiet] {
+    transition: none;
+  }
+}
