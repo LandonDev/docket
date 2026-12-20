@@ -131,3 +131,11 @@ Not done: the drop or P7 way out for a phone that cannot press (doc line still o
 Tests run alone, all green: `src/shared/runPlan.test.ts` (59), `src/main/server/runPlan/` (72), `surfaces/threads/master/runPlan/` (49), `oneDocket/features/justGo.test.ts` (9), `chrome/ComposerBar.dom.test.tsx` (18), `chrome/Composer.layout.dom.test.tsx` (16), `oneDocket/features/overview/Composer.dom.test.tsx` (7), `lib/oneDocketFence.test.ts` (6), `scripts/compilerRatchet.test.ts` (2). Typecheck and guards: left to landing.
 
 Decisions: a changed or master-dropped thread he approved holds again (reverses this build's first call); the composer's sign lives in two optional `SessionActions` fields so Classic draws nothing new; "Send and start what it plans" when no plan waits.
+
+### Second rebase (onto the card)
+
+Rebased onto origin/r7-run-plan-card 25368d169 (itself on r7-run-plan-host fdd6ccd01). The card's `Tally.failed` and its
+"failed" state are kept beside this branch's rule that waiting rows are no part of a round's counts. The card's reopen
+rule (a folded card opens when the rev or the next press's label changes) covers this branch's presses: a change by the
+master or a new addition renames the foot's Start ("Start 2 threads") and opens the card. Test: `RunPlanCard.dom`
+"opens a card he folded once the master changes a thread or adds another". Touched tests rerun alone, all green.

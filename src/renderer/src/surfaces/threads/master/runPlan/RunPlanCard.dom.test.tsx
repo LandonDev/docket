@@ -265,6 +265,28 @@ describe("the run plan card", () => {
     expect(h.request).toHaveBeenLastCalledWith("runPlan.start", { masterId: "m1", rev: 9, scope: { items: ["late"] } });
   });
 
+  it("opens a card he folded once the master changes a thread or adds another: a new Start he has not seen", async () => {
+    const plan = largePlan(true);
+    plan.rounds[1]!.releasedAt = 3;
+    plan.threads.push({ ...plan.threads[0]!, id: "late", title: "One more page", runs: [], approved: undefined });
+    let answer = answerOf(plan);
+    h.request.mockImplementation((method) => Promise.resolve(method === "runPlan.get" ? answer : undefined));
+    draw();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Fold the run plan" }));
+    expect(document.querySelector("[data-run-plan]")).toBeNull();
+    // The master changes a round-3 thread he approved: the press is now "Start 2 threads", and the card opens.
+    const next = structuredClone(plan);
+    const moved = next.threads.find((t) => t.round === "r3")!;
+    moved.changed = { by: "master", at: 5, fields: ["computer"], was: { computer: null } };
+    const alone = readAlone(next, fixtureFacts().recipe);
+    answer = answerOf({ ...next, rev: next.rev + 1 }, { view: { ...alone, threads: alone.threads.map((t) => (t.id === moved.id ? { ...t, state: "changed" as const } : t)) } });
+    await act(async () => h.push?.({ push: "run-plan", masterId: "m1", rev: next.rev + 1, seq: (next.seq ?? 0) + 1, state: "running", toApprove: 2 }));
+    await settle();
+    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Start 2 threads" })).toBeTruthy();
+  });
+
   it("folds to one line once nothing waits for him, and opens again on a press", async () => {
     const plan = largePlan(true);
     plan.rounds[1]!.releasedAt = 3;
