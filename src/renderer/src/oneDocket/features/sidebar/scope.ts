@@ -10,6 +10,7 @@ import { threadWorkspace } from "../../identity";
 import type { CatalogSnapshot } from "../../ports";
 import type { ActivityRow, ActivitySnapshot } from "../activity/activity";
 import type { ResultsSnapshot } from "../results/entry";
+import { applied, bandOf, homeRepo, NO_PROJECT, type Band, type Filing } from "../projects/filing";
 
 export const sections = ["Needs you", "Running", "Unread", "Waiting", "Review later"] as const;
 export type Section = (typeof sections)[number];
@@ -113,6 +114,10 @@ export const rested = (item: Item) => dormant(item.unread ? { ...item, unread: f
 /** The one unheaded place of a tab that holds a single place. */
 export const PLACE = "Threads";
 
+/** A section of a tab he has applied a project list for: the workspace's own, or a project's. Its heading is the
+ *  name, led by the home repo's image where the project has a repo. */
+export type Filed = { label: string; home?: WorkspaceGroup; band: Band };
+
 export function scope(
   target: WorkspaceKey | WorkspaceRef,
   identity: WorkspaceIdentity | undefined,
@@ -122,6 +127,7 @@ export function scope(
   floor: number,
   workOn = false,
   waiting?: readonly HostItem[],
+  filing?: Filing,
 ) {
   // Overview also compares one native member against its ungrouped counts.
   const key = typeof target === "string" ? target : refKey(target);
@@ -156,8 +162,36 @@ export function scope(
     item.mark = other;
     for (const child of item.children) label(child, place);
   }
+  // Once he has applied a project list the tab reads by project: the workspace's own threads under its key, then
+  // each project under its id, in the list's order. A project left as "earlier" has no section: its threads stay
+  // with the workspace. Until then the tab reads by repo, as above.
+  const filed = tab?.job && filing && applied(filing.list) ? new Map<string, Filed>([[tab.key, { label: NO_PROJECT, band: "live" }]]) : undefined;
+  if (filed && filing) for (const project of filing.list.projects) {
+    const band = bandOf(project.state);
+    if (band !== "earlier") filed.set(project.id, { label: project.name, home: homeRepo(identity!, filing.list, project.homeLinkId), band });
+  }
+  const sectionOf = (item: Item) => {
+    const id = filing?.of(item.row)?.id;
+    return id && filed?.has(id) ? id : key;
+  };
+  // In a project's section a row names what its heading does not: another project it is of (a workspace
+  // master's thread), else the repo it runs in when that is not the project's home, else its LifeOS project
+  // where a merged project gave that another name.
+  function labelFiled(item: Item, section: string) {
+    const heading = filed!.get(section)!;
+    const own = sectionOf(item);
+    const other = own !== section && own !== key ? filed!.get(own) : undefined;
+    const repo = groupOf(item);
+    const away = repo?.kind === "code" && repo.key !== heading.home?.key ? repo : undefined;
+    const life = item.row.lifeosProject && item.row.projectName?.toLowerCase() !== heading.label.toLowerCase() ? item.row.projectName : undefined;
+    item.project = other?.label ?? away?.label ?? life;
+    item.mark = other ? other.home : away;
+    for (const child of item.children) labelFiled(child, section);
+  }
   const groups = new Map<string, Item[]>();
-  if (chats) {
+  if (filed) {
+    for (const name of filed.keys()) groups.set(name, []);
+  } else if (chats) {
     groups.set("Chats", []);
     if (showWork) groups.set("Work Chats", []);
   } else {
@@ -170,8 +204,9 @@ export function scope(
   const places = [...sections, "Recent"];
   for (const root of roots.values()) {
     const place = chats ? undefined : projects ? home(root) : members[0];
-    const name = chats ? (root.row.scope === "work" ? "Work Chats" : "Chats") : projects && place ? place.key : PLACE;
-    label(root, place);
+    const name = filed ? sectionOf(root) : chats ? (root.row.scope === "work" ? "Work Chats" : "Chats") : projects && place ? place.key : PLACE;
+    if (filed) labelFiled(root, name);
+    else label(root, place);
     rank.set(root, chats ? 0 : root.row.isMaster ? (rested(root) ? -1 : -2) : places.indexOf(section(root) ?? "Recent"));
     groups.get(name)!.push(root);
   }
@@ -184,7 +219,8 @@ export function scope(
   for (const items of groups.values()) {
     items.sort((a, b) => rank.get(a)! - rank.get(b)! || stamp(a, b) || threadKey(a.row.ref).localeCompare(threadKey(b.row.ref)));
   }
-  return { key, groups, projects };
+  // The headings' names by section key: the projects' in a tab read by project, else the tab's places.
+  return { key, groups, projects: filed ? new Map([...filed].map(([id, { label }]) => [id, label])) : projects, filed };
 }
 
 // Overview and the workspace sidebar share the same ownership, unread and
