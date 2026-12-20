@@ -62,6 +62,7 @@ export const HtmlRenderRow = memo(function HtmlRenderRow({
         src={assetHref(htmlRenderPageUrl(reference, host))}
         title={reference.title}
         className="block size-full"
+        kit={reference.kit !== undefined}
         onContentHeight={setContentHeight}
       />
       <span className={`absolute right-2 top-2 flex ${reveal("html-render")}`}>
@@ -93,6 +94,8 @@ export function HtmlRenderDocument(props: {
   readonly className?: string;
   /** Receives the page's content height whenever it changes, so an inline frame can fit it. */
   readonly onContentHeight?: (height: number) => void;
+  /** A kit page (the reference carries `kit`): only its own script asks to copy or to open a picture. */
+  readonly kit?: boolean;
   /** Escape pressed inside the page, which this document never sees as a key; the viewer closes on it. */
   readonly onEscape?: () => void;
 }) {
@@ -128,7 +131,9 @@ export function HtmlRenderDocument(props: {
     return () => window.removeEventListener("message", openLink);
   }, []);
   // A kit page asks to copy a code block or to open its pictures large (pageKit/runtime.ts). Each is done only
-  // on his press in this frame, as a link is; a picture is one of the page's own, inlined as data.
+  // on his press in this frame, as a link is; a picture is one of the page's own, inlined as data. A free page's
+  // own script could ask too, so a page that is no kit page is answered no.
+  const { kit } = props;
   useEffect(() => {
     const ask = (event: MessageEvent) => {
       const frame = frameRef.current;
@@ -136,7 +141,7 @@ export function HtmlRenderDocument(props: {
       const copy = readHtmlRenderCopyRequest(event.data);
       const picture = copy ? undefined : readHtmlRenderPictureRequest(event.data);
       if (!copy && !picture) return;
-      const pressed = document.activeElement === frame && navigator.userActivation?.isActive !== false;
+      const pressed = kit === true && document.activeElement === frame && navigator.userActivation?.isActive !== false;
       const answer = (ok: boolean, id: string | number) =>
         frame.contentWindow?.postMessage(ok ? htmlRenderResult(id) : { jsonrpc: "2.0", id, error: { code: -32000, message: "Not done" } }, "*");
       if (copy) {
@@ -156,7 +161,7 @@ export function HtmlRenderDocument(props: {
     };
     window.addEventListener("message", ask);
     return () => window.removeEventListener("message", ask);
-  }, []);
+  }, [kit]);
   const { onContentHeight } = props;
   // A page posts its height once per change, so listen from the commit that
   // inserts the frame; a passive effect could run after a fast page's first post.

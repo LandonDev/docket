@@ -22,7 +22,7 @@ export const PART_GUIDES: Readonly<Record<string, string>> = {
   text: 'text: a string. **bold**, *italic*, `code`, [a link](https://…). A blank line starts a paragraph, "- " a list, "## " a section heading. A page that opens with text opens with its finding.',
   heading: 'heading: {"heading": "Each build", "detail"?: "Sorted by wait", "level"?: 1 or 2}',
   pictures: 'pictures: {"pictures": [["/abs/shot-1.png", "At rest"], ["/abs/shot-2.png", "Open"]], "size"?: "s"|"m"|"l"}: one row at one height that scrolls, numbered; one picture takes the column.',
-  table: 'table: {"table": {"columns": ["Build", {"name": "Score", "end": true}, {"name": "Notes", "wrap": true}], "rows": [["Side column", 9.5, "…"]], "total"?: [...], "caption"?: "…", "sort"?: true, "filter"?: true}}. A cell is words, a number, null or {"text", "tone"?, "detail"?}. Over three columns it stacks into records when narrow. sort: he sorts by a heading; filter: a field above the rows.',
+  table: 'table: {"table": {"columns": ["Build", {"name": "Score", "end": true}, {"name": "Notes", "wrap": true}], "rows": [["Side column", 9.5, "…"]], "total"?: [...], "caption"?: "…", "sort"?: true, "filter"?: true}}. A cell is words, a number, null or {"text", "tone"?, "detail"?}. Over three columns it stacks into records when narrow. sort: he sorts by a heading, while the table is wide enough to show its headings; filter: a field above the rows.',
   facts: 'facts: {"facts": [["Waited", "42 min"], ["Rounds", "2"]]}',
   scores: 'scores: {"scores": [{"value": "4 of 6", "label": "Landed", "note"?: "…"}, {"value": "1", "label": "Needs you", "tone"?: "warn"}]}: two to four numbers that carry the page.',
   callout: 'callout: {"callout": "The one sentence not to miss", "text"?: "…", "tone": "warn"|"info"|"bad"|"ok"}: warn for a call that is his.',
@@ -38,7 +38,7 @@ export const PART_GUIDES: Readonly<Record<string, string>> = {
   tabs: 'tabs: {"tabs": [{"tab": "Dark", "parts": ["…"]}, {"tab": "Light", "parts": ["…"]}]}: one panel open at a time. A fold or tabs holds no fold or tabs.'
 }
 
-/** The part list, about 3.6 KB for seventeen parts: what `page_guide` answers with nothing asked. */
+/** The part list, about 3.3 KB for seventeen parts: what `page_guide` answers with nothing asked. */
 export const PARTS_GUIDE = [
   'A page is a list of parts in one column, drawn by the host in Docket\'s look, light and dark, 320 to 768px wide. A part is an object with one key, its kind; a bare string is text. Add "id" to name a part.',
   ...Object.values(PART_GUIDES).map((line) => `- ${line}`),

@@ -142,7 +142,7 @@ export const KIT_CSS = [
   '.k-page :focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:4px}',
   '.k-page ::selection{background:color-mix(in srgb,var(--accent) 30%,transparent)}',
   // A sortable heading is the heading's own words with a chevron after them, shown once the column is sorted.
-  '.k-sort th button{all:unset;display:inline-flex;align-items:center;gap:4px;cursor:pointer;border-radius:4px}',
+  '.k-sort th button{all:unset;display:inline-flex;align-items:center;gap:4px;height:16px;vertical-align:top;cursor:pointer;border-radius:4px}',
   '.k-sort th.k-end button{flex-direction:row-reverse}',
   '.k-sort th button svg{width:12px;height:12px;opacity:0}',
   '.k-sort th[aria-sort] button{color:var(--foreground)}',
@@ -180,7 +180,8 @@ export const KIT_CSS = [
   '.k-steps.k-down .k-n{grid-row:span 2;height:20px;justify-content:flex-end}',
   '.k-steps.k-down .k-t{margin-top:0}',
   '.k-steps.k-down .k-d{grid-column:2}',
-  '@container kit (max-width:520px){.k-steps:not(.k-down){flex-direction:column}.k-steps:not(.k-down) li+li::before{left:50%;top:-13px;transform:translateX(-50%) rotate(135deg)}}',
+  // Narrow, every run of steps is the numbered list: five regions stood on end were too tall for what they say.
+  '@container kit (max-width:520px){.k-steps{flex-direction:column;gap:8px}.k-steps li{display:grid;grid-template-columns:20px minmax(0,1fr);column-gap:8px;padding:0;background:none}.k-steps li::before{content:none}.k-steps .k-n{grid-row:span 2;height:20px;justify-content:flex-end}.k-steps .k-t{margin-top:0}.k-steps .k-d{grid-column:2}}',
 
   // Timeline: the time on the right edge of its own column, a dot on a hairline rail, what happened beside it.
   '.k-time{display:grid;grid-template-columns:auto 8px minmax(0,1fr);column-gap:12px;margin:0;padding:0;list-style:none}',
@@ -199,7 +200,8 @@ export const KIT_CSS = [
   '.k-pair>div{min-width:0;padding-inline-end:24px}',
   '.k-pair>div+div{padding-inline:24px 0;border-inline-start:1px solid var(--border)}',
   '.k-pair .k-text{font-size:13px;line-height:20px}',
-  '.k-pair .k-code{padding:0;font-size:12px}',
+  // Code in a column wraps, as a diff's lines do: a column is narrow, and nothing may run past the frame.
+  '.k-pair .k-code{padding:0;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}',
   '@container kit (max-width:520px){.k-pair{grid-template-columns:minmax(0,1fr)}.k-pair>div{padding:0 0 16px}.k-pair>div+div{padding:16px 0 0;border-inline-start:0;border-top:1px solid var(--border)}}',
   // One picture each: the after laid over the before and cut at a line he drags (or moves with the arrow keys).
   '.k-slide{margin:0}',
@@ -239,7 +241,8 @@ export const KIT_CSS = [
   '.k-copy svg{width:14px;height:14px}',
   '.k-copy-done,.k-copied .k-copy-idle{display:none}.k-copied .k-copy-done{display:block;color:var(--success)}',
   '.k-codebox:hover .k-copy,.k-copy:focus-visible,.k-copied{opacity:1}',
-  '@media (hover:hover){.k-copy{transition:opacity 120ms ease,color 120ms ease}.k-copy:hover{color:var(--foreground)}}',
+  // As the app's reveal: it waits 100ms of hover, then fades in 120ms; focus shows it at once.
+  '@media (hover:hover){.k-copy{transition:opacity 120ms ease,color 120ms ease}.k-codebox:hover .k-copy{transition-delay:100ms,0ms}.k-copy:hover{color:var(--foreground)}}',
   '.k-copy:active{transform:scale(0.96)}',
   '.k-diffs{display:flex;flex-direction:column;gap:16px}',
   '.k-diff{padding-block:4px;font-family:var(--font-mono);font-size:12px;line-height:20px}',
@@ -267,6 +270,8 @@ export const KIT_CSS = [
   '.k-tablist button[aria-selected=true]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--foreground)}',
   '.k-tablist button:focus-visible{outline-offset:-2px}',
   '@media (hover:hover){.k-tablist button{transition:color 120ms ease}.k-tablist button:hover{color:var(--foreground)}}',
+  // Narrow, the tabs wrap: the phone's inline frame takes no touches, so a row that scrolls would hide some.
+  '@container kit (max-width:520px){.k-tablist{flex-wrap:wrap;column-gap:16px;row-gap:0;overflow:visible}}',
   '.k-panel{display:flex;flex-direction:column;gap:16px;padding-top:16px}',
   '.k-panel:focus-visible{outline-offset:4px}',
 
@@ -295,7 +300,10 @@ export const KIT_CSS = [
   '.k-x-line>span:first-child{transform:none}',
   '.k-x-line>span:last-child{transform:translateX(-100%)}',
   '.k-x .k-xh{display:none}',
-  '@container kit (max-width:520px){.k-x .k-xn{display:none}}',
+  '.k-x-cols>span{left:var(--l);width:var(--ww);transform:none;text-align:var(--aw);overflow:hidden;text-overflow:ellipsis}',
+  '.k-legend.k-narrow{display:none}',
+  // Narrow: fewer names under the plot, each with more room; lines' end names give way to the legend.
+  '@container kit (max-width:520px){.k-x .k-xn{display:none}.k-x-cols>span{width:var(--wn);text-align:var(--an)}.k-legend.k-narrow{display:flex}.k-ends span>span{display:none}}',
   '.k-cols{position:absolute;inset:0;display:flex;align-items:flex-end}',
   '.k-col{flex:1 1 0;display:flex;justify-content:center;align-items:flex-end;height:100%;min-width:0}',
   '@media (hover:hover){.k-col{transition:background-color 120ms ease}.k-col:hover{background:color-mix(in srgb,var(--foreground) 5%,transparent)}}',

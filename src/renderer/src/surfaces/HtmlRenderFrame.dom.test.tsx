@@ -102,8 +102,8 @@ describe("a kit page's asks", () => {
     method: "tc/open-picture",
     params: { pictures: [{ src: "data:image/png;base64,AAAA", name: "At rest" }, { src: "data:image/png;base64,BBBB", name: "Open" }], index: 1, rect: { x: 10, y: 20, width: 100, height: 50 } },
   };
-  const mount = () => {
-    const { container } = render(<HtmlRenderDocument src="tempcode-asset://page/s/p.html" title="Page" />);
+  const mount = (kit = true) => {
+    const { container } = render(<HtmlRenderDocument src="tempcode-asset://page/s/p.html" title="Page" kit={kit} />);
     const frame = container.querySelector("iframe")!;
     const answers = vi.spyOn(frame.contentWindow!, "postMessage");
     return { frame, answers };
@@ -133,6 +133,22 @@ describe("a kit page's asks", () => {
     expect(items.map((i) => [i.name, i.src])).toEqual([["At rest", "data:image/png;base64,AAAA"], ["Open", "data:image/png;base64,BBBB"]]);
     expect(index).toBe(1);
     expect(answers.mock.calls.slice(2).map(([m]) => (m as { id: string; result?: unknown }).result !== undefined)).toEqual([true, true]);
+    copied.mockRestore();
+    opened.mockRestore();
+  });
+
+  it("answers no to a page that is no kit page, even on his press: a free page's own script could ask", async () => {
+    const copied = vi.spyOn(clipboard, "copyText").mockResolvedValue();
+    const opened = vi.spyOn(lightbox, "openLightbox").mockImplementation(() => {});
+    const { frame, answers } = mount(false);
+    frame.focus();
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { data: copy, source: frame.contentWindow }));
+      window.dispatchEvent(new MessageEvent("message", { data: picture, source: frame.contentWindow }));
+    });
+    expect(copied).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
+    expect(answers.mock.calls.map(([m]) => (m as { error?: unknown }).error !== undefined)).toEqual([true, true]);
     copied.mockRestore();
     opened.mockRestore();
   });
