@@ -34,8 +34,8 @@ export function RowActions({ row }: { row: Made }) {
   const { environmentId: host, id } = row;
   const rows = (): MenuRow[] => [
     { kind: "item", id: "pin", label: row.pinned ? "Unpin" : "Pin" },
-    { kind: "item", id: "rename", label: "Rename…" },
-    { kind: "item", id: "move", label: "Move…" },
+    // Docket names a run record and keeps it in its master's house.
+    ...(row.kind === "run" ? [] : ([{ kind: "item", id: "rename", label: "Rename…" }, { kind: "item", id: "move", label: "Move…" }] as const)),
     { kind: "sep" },
     { kind: "item", id: "trash", label: "Delete", danger: true },
   ];

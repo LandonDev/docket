@@ -108,8 +108,8 @@ export type ResourceEstimate = {
 }
 export type ResourceView =
   | { html: string }
-  // A run record: its page from the house kit, drawn by the host.
-  | { kit: string }
+  // A run record: its page from the house kit, drawn by the host as a stored page the window shows by its usual URL.
+  | { page: { sessionId: string; pageId: string; title: string; kit: number } }
   | { pictures: { caption: string; src: string; note?: string }[] }
   | { text: string }
   | { workspaceId: string; source: unknown }
