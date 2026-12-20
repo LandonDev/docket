@@ -70,9 +70,9 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
   `addon_add`, `addon_remove` (deferred on Claude, always on the bridge),
   `addon_find`, `addon_call`. `addon_add` always asks, and only a person
   with an admin key may allow it (`assertMayAnswer`: "forbidden: approving
-  an add-on needs a person with an admin key"; a deny always passes), or,
-  for a code thread, the host itself while Away is on; a model never may,
-  and Away never allows a Work thread's `addon_add` or `addon_remove`.
+  an add-on needs a person with an admin key"). Away refuses add-on
+  management cards in code and Work alike. Full access leaves them for
+  the person. A model cannot approve them.
   `addon_remove` asks only over an add-on a person wrote last, and from a
   Work thread reaches only a row that thread can see; `addon_call`
   follows the permission (auto runs, edits runs a read-only tool, safe
@@ -209,10 +209,8 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
   the tool's input, its answer, the decision or a log. A toast's Enter
   key… opens the thread instead. The phone shows a plain Allow; with no
   value saved the tool answers that the key is not set yet.
-  Sign in, key and edit ask under safe and edits, run under full access,
-  and need a person with an admin key; Away allows a code thread's sign-in
-  and edit, never a key (`awayDenies`), and never any of them from a Work
-  thread, which reaches only rows its job can see. The Codex and Muse
+  Sign in, key and edit need an admin's press under every access mode.
+  A Work thread reaches only rows its job can see. The Codex and Muse
   bridge lists the same five under the same rules. The owner can say:
   "Set up the Slack MCP: read addon_recipe slack, add it, and sign me in."
 - **The page.** Settings → Add-ons (src/renderer/src/surfaces/settings/addons/,
@@ -253,7 +251,10 @@ the workspace’s managed sector key and has no switch here.
 The Outbox handles `work.addons.list`, `work.addons.grant`,
 `work.addons.revoke` and `work.addons.propose` on the job’s home.
 All four require admin and `mustBePerson`. The host checks the sector,
-workspace ID and server spec. A switch never changes `addons.for_work`.
+workspace ID, server spec and credential binding. Changing a saved
+key or rotating an OAuth token voids the grant. The host rejects a
+LifeOS token even through a named proxy when it recognizes the token
+or finds it among the known LifeOS keys. A switch never changes `addons.for_work`.
 A server already available to every job or owned by the workspace shows
 its scope in place of an editable grant. A workspace row still shadows
 a global namesake. Remove the name clash before granting the global row.

@@ -1182,5 +1182,7 @@ permission, the Project view explains why and offers only Cancel.
 The job’s Project settings sheet shows [Servers](add-ons.md#workspace-servers)
 below Code for a window that can change the home’s settings. The switch
 changes access to that job alone. Open a server to search all tools and
-review their shared rules. Save rules applies only the edits made in the
-dialog. The sheet never retries a change after a lost reply.
+review their shared rules. Each row shows failures, changed tools and
+calls waiting in this job. The editor names other jobs sharing the rules.
+Save rules applies only the edits made in the dialog. Closing a draft
+asks whether to discard it. The sheet never retries a change after a lost reply.

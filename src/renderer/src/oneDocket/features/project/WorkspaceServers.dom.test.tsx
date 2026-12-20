@@ -11,11 +11,14 @@ afterEach(() => {
 const server = {
   addonId: "a",
   enabled: true,
+  state: "ready",
+  waiting: 0,
+  sharedWith: [],
   name: "notes",
   granted: false,
   tools: [
-    { tool: "dev_update", words: "Update preview", rule: null, suggested: "held" },
-    { tool: "send", words: "Send message", rule: "off", suggested: "held" },
+    { tool: "dev_update", words: "Update preview", rule: null, effective: "held", suggested: "held" },
+    { tool: "send", words: "Send message", rule: "off", effective: "off", suggested: "held" },
   ],
 };
 function mount(request: ReturnType<typeof vi.fn>) {
@@ -35,8 +38,8 @@ it("reads and changes just this workspace at its home", async () => {
   expect(link).toHaveBeenCalledWith("home");
   expect(request).toHaveBeenCalledWith("work.addons.list", { workspaceId: "ws" }, { retry: false });
   fireEvent.click(toggle);
-  await screen.findByText("Held");
-  expect(screen.getByText("Off")).toBeTruthy();
+  await screen.findByText("Saved");
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
   expect(request).toHaveBeenCalledWith("work.addons.grant", { workspaceId: "ws", addonId: "a" }, { retry: false });
   fireEvent.click(toggle);
   await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
@@ -56,7 +59,7 @@ it("previews suggestions without applying them and protects existing rules", asy
     });
   mount(request);
   fireEvent.click(await screen.findByRole("button", { name: "Notes tools" }));
-  fireEvent.click(await screen.findByText("Suggest from last 60 days"));
+  fireEvent.click(await screen.findByRole("button", { name: "Suggest from last 60 days" }));
   fireEvent.click(await screen.findByText("Use suggestions"));
   expect(request).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByText("Save rules"));
@@ -65,15 +68,79 @@ it("previews suggestions without applying them and protects existing rules", asy
   );
 });
 
-it("offers a fresh read after a failed change and never retries the write", async () => {
+it("keeps focus and other controls available and rolls back only the refused row", async () => {
+  const write = Promise.withResolvers<void>();
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ servers: [server, { ...server, name: "team", addonId: "b" }] })
+    .mockReturnValueOnce(write.promise);
+  mount(request);
+  const [toggle, other] = await screen.findAllByRole("switch");
+  toggle.focus();
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(toggle.getAttribute("aria-busy")).toBe("true");
+  expect(document.activeElement).toBe(toggle);
+  expect(other.hasAttribute("disabled")).toBe(false);
+  expect(screen.queryByLabelText("Saving")).toBeNull();
+  await screen.findByLabelText("Saving");
+  fireEvent.click(toggle);
+  write.reject(new Error("refused: home offline"));
+  await screen.findByText("Home offline");
+  expect(toggle.closest("li")?.contains(screen.getByRole("alert"))).toBe(true);
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(document.activeElement).toBe(toggle);
+});
+
+it("names the other jobs, flags a changed tool and shows pending calls and server health", async () => {
+  const tools = [{ ...server.tools[1], changed: true, rule: null }];
+  mount(
+    vi.fn().mockResolvedValue({
+      servers: [
+        { ...server, sharedWith: ["Other job"], tools, waiting: 1, state: "failed" },
+        { ...server, name: "slack", addonId: "b", enabled: false },
+        { ...server, name: "third", addonId: "c", tools: [] },
+      ],
+    }),
+  );
+  await screen.findByText("Not responding · Changed · 1 call waiting");
+  expect(screen.getByText("Off")).toBeTruthy();
+  expect(screen.getByText("No tools listed")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Notes tools" }));
+  await screen.findByText(/also apply to Other job/);
+  expect(screen.getByText("Changed · Off until reviewed")).toBeTruthy();
+  expect(screen.getByTitle("send").textContent).toBe("Send message");
+  expect(screen.queryByText("send")).toBeNull();
+});
+
+it("keeps an unsaved draft when the owner returns to editing", async () => {
   const request = vi
     .fn()
     .mockResolvedValueOnce({ servers: [server] })
-    .mockRejectedValueOnce(new Error())
-    .mockResolvedValue({ servers: [] });
+    .mockResolvedValueOnce({ proposals: [{ tool: "dev_update", calls: 1, proposed: "runs" }] });
   mount(request);
-  fireEvent.click(await screen.findByRole("switch"));
+  fireEvent.click(await screen.findByRole("button", { name: "Notes tools" }));
+  fireEvent.click(await screen.findByText("Suggest"));
+  fireEvent.click(await screen.findByText("Use suggestions"));
+  fireEvent.click(screen.getByText("Cancel"));
+  fireEvent.click(await screen.findByText("Keep editing"));
+  const save = await screen.findByText("Save rules");
+  expect(save.closest("button")?.disabled).toBe(false);
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("finds one of forty tools by raw name without showing it twice", async () => {
+  const tools = Array.from({ length: 40 }, (_, i) => ({ ...server.tools[0], words: "Lookup " + i, tool: "find_" + i }));
+  mount(vi.fn().mockResolvedValue({ servers: [{ ...server, tools }] }));
+  fireEvent.click(await screen.findByRole("button", { name: "Notes tools" }));
+  fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "find_39" } });
+  expect(screen.getByTitle("find_39").textContent).toBe("Lookup 39");
+  expect(screen.queryByTitle("find_38")).toBeNull();
+});
+
+it("retries a failed list read and shows an empty answer", async () => {
+  mount(vi.fn().mockRejectedValueOnce(new Error()).mockResolvedValue({ servers: [] }));
   fireEvent.click(await screen.findByText("Retry"));
   await screen.findByText(/Add a server/);
-  expect(request.mock.calls.map((c) => c[0])).toEqual(["work.addons.list", "work.addons.grant", "work.addons.list"]);
 });

@@ -2090,7 +2090,7 @@ send is.
 ## Grants for one workspace
 
 The home keeps `work_addon_grants` by sector and add-on ID. Each row also
-records the workspace ID, spec digest and time. A new server at the same
+records the workspace ID, a digest of the spec and credentials, and time. A new server at the same
 name or a new job in the same sector needs its own grant. Deleting the
 workspace drops its grants. The grant carries no tool rules. The existing
 `work_outbox_tool_rules` still apply per add-on on that home.
@@ -2098,6 +2098,9 @@ workspace drops its grants. The grant carries no tool rules. The existing
 For a workspace grant, Held sets `waits` on the act. Neither Away, a
 matching Outbox grant nor automatic approval can release it. The send
 checks access, the server and the tool again. Off stops a pending send.
+A changed description or schema cannot loosen a rule. Off still
+refuses and any other changed rule holds until the owner reviews it.
+The home sends that same decision to a stand-in.
 The owner can still set Runs, including on writes. Treat any text read
 by the thread as a possible trigger for such a tool. These checks cover
 the app’s tools. They do not restrict shell commands or network access.

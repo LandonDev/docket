@@ -315,9 +315,9 @@ link in a list; the detail goes to the linked file.
 ## Workspace grant overhead
 
 `bun run script:measure-first-request --workspace-grants` runs offline.
-It measures the part the grant changes using 140 stand-in tools with large
-descriptions. Claude registers the tools for search. Their names cost 4,649
-bytes. The bridge adds only `addon_find` and `addon_call`, 907 bytes.
-The Work list with Mac tools went from 34,193 to 35,100 bytes, and a
-master’s from 41,384 to 42,291. The prompt budget test checks the extra
-bytes and the full bridge caps. These figures do not measure model tokens.
+The 140-tool stand-in costs 5,909 bytes of deferred Claude names.
+Adding 25 tools from a second server brings this to 6,774 bytes.
+The test checks the 6,144-byte single-server cap and a combined average
+of at most 43 bytes per name, including separators. The bridge adds
+only `addon_find` and `addon_call`, 907 bytes for either case. These
+figures measure registration overhead, not model tokens.
