@@ -7,7 +7,7 @@ import { agentPressRefusal } from '../ownKeys'
 import { capSecrets, maskValues } from '../mask'
 import { runStep, type Step } from '../reader/act'
 import { readPage } from '../reader/read'
-import { settle } from '../reader/settle'
+import { isSessionBusy, settle, trackLink } from '../reader/settle'
 import { IndexBook } from './ax'
 import { Cdp } from './cdp'
 import { BoxContexts } from './contexts'
@@ -146,9 +146,11 @@ export class BoxPages {
         if (session === sid && !(params.frame as { parentId?: string }).parentId) this.forget(page)
       })
       link.onClose(() => void this.close(page, true))
-      await this.enable(link, sid)
-      await link.send('Page.setInterceptFileChooserDialog', { enabled: true }, sid)
-      await link.send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId: context.browserContextId })
+      const pageLink = link
+      await Promise.all([
+        this.enable(pageLink, sid).then(() => pageLink.send('Page.setInterceptFileChooserDialog', { enabled: true }, sid)),
+        pageLink.send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId: context.browserContextId })
+      ])
       host.scope.owners.set(target, root)
       this.pages.set(page.id, page)
       return page
@@ -161,8 +163,11 @@ export class BoxPages {
   }
 
   private async enable(link: Cdp, sid: string): Promise<void> {
-    await Promise.all(['Page.enable', 'DOM.enable', 'Accessibility.enable', 'Runtime.enable'].map((m) => link.send(m, {}, sid)))
-    await link.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sid)
+    trackLink(link)
+    await Promise.all([
+      ...['Page.enable', 'Network.enable', 'DOM.enable', 'Accessibility.enable', 'Runtime.enable'].map((m) => link.send(m, {}, sid)),
+      link.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sid)
+    ])
   }
 
   async call(thread: string, name: string, args: Args, signal?: AbortSignal, reviewAccess?: () => boolean): Promise<string> {
@@ -244,7 +249,7 @@ export class BoxPages {
         check()
         const result = await page.link.send('Page.navigate', { url: url.href }, page.sid)
         if (result.errorText) throw new Error('The address was refused or unreachable.')
-        await settle(page.link, page.sid, { minMs: 0, quietMs: 150, maxMs: 8000 }, signal)
+        await settle(page.link, page.sid, { minMs: 0, quietMs: 150, maxMs: 8000, justLoaded: true }, signal)
         check()
         if (work && this.spaces.wiring.registry.get(thread)?.scope === 'work' && this.spaces.wiring.registry.get(thread)?.agentType !== 'reviewer') {
           this.work.show(thread, root, url.href, args.name || url.host, args.title || url.host)
@@ -304,7 +309,8 @@ export class BoxPages {
           output.push(step.do === 'fill' || step.do === 'type' ? step.do : line)
         }
       }
-      await settle(link, sid, { minMs: 0, quietMs: 120, maxMs: 1500 }, signal)
+      const skipQuiet = Boolean(args.wait) && !isSessionBusy(link, sid)
+      await settle(link, sid, { minMs: 0, quietMs: skipQuiet ? 0 : 120, maxMs: 1500 }, signal)
     }
     await guard()
     const read = await readPage(link, sid, p.oopifs, book, { page: target, label: (url) => p.id + ' · box · ' + display(url), others: [], root: args.ref, full: args.full, budget: 23_500 })

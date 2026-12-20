@@ -29,7 +29,7 @@ import { ADDRESS_NAME, IndexBook, observationText, readTree, withChrome, type Ax
 import { Cdp } from './cdp'
 import { ReaderRefusal as Refused, refuse } from '../reader/link'
 import { frameNodes, landsOn, pageFrames, type FrameCtx } from '../reader/frames'
-import { settle, sleep } from '../reader/settle'
+import { settle, sleep, trackLink } from '../reader/settle'
 import { keyOf, MODIFIER_BITS } from '../reader/keys'
 import { PAGE_HEIGHT, PAGE_WIDTH } from './display'
 
@@ -851,7 +851,8 @@ export class BoxComputerService {
     if (!sid) {
       sid = (await cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId: page.targetId, flatten: true })).sessionId
       this.attached.set(page.targetId, sid)
-      await Promise.all(['Page.enable', 'DOM.enable', 'Accessibility.enable', 'Runtime.enable'].map((m) => cdp.send(m, {}, sid)))
+      trackLink(cdp)
+      await Promise.all(['Page.enable', 'Network.enable', 'DOM.enable', 'Accessibility.enable', 'Runtime.enable'].map((m) => cdp.send(m, {}, sid)))
       await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sid)
       if (this.opts.browser.headed?.()) {
         // A covered page still acts focused, so keys and text sent through DevTools land in it; and a file
@@ -1036,7 +1037,7 @@ export class BoxComputerService {
       refuse('stale_element', 'the service restarted since that read; read the window again', { element: elements[0], reason: 'service-restarted' })
   }
 
-  /** The smart wait (§7), for a page: until the document is complete and nothing moved for `quietMs`, at most `maxMs`. */
+  /** The smart wait (§7), for a page: event-driven over navigation, tracked network requests, and isolated-world DOM mutations, honouring `quietMs` up to `maxMs`. */
   private async settle(page: Page, w: WaitOptions, signal?: AbortSignal): Promise<WaitReport> {
     const { cdp, sid } = await this.on(page)
     return settle(cdp, sid, w, signal, () => this.now())
