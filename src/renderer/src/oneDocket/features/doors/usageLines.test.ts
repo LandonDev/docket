@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyAccounts, type AccountsSnapshot } from "@server/shared/accounts";
 import { REAL_KEYS, realShape } from "./usageShape.fixtures";
-import { foldLines, lineSaid, lineWords, modelName, resetWords, runningKeys, runningLines, shortNames, type RunningLine } from "./usageLines";
+import { foldLines, lineSaid, lineWords, modelName, resetWords, runningKeys, runningLines, shortNames, spendsAt, type RunningLine } from "./usageLines";
 
 const NOW = Date.UTC(2026, 11, 19, 18, 0);
 const HOUR = 60 * 60_000;
@@ -100,15 +100,42 @@ describe("runningLines", () => {
 
   it("reads a model where routing sends it, not on an account its row names where the model has no room (2026-12-20)", () => {
     // His shape: two Fable rows, one on an account whose Fable cap is spent and closed to Fable; three Opus rows, one
-    // on an account its provider limits for under an hour. Both lines once drew empty with a warning-coloured reset.
+    // on an account its provider throttles for under an hour while routing still sends Opus to it. Both lines once
+    // drew empty with a warning-coloured reset.
     const snapshots = new Map([["mac", { snapshot: realShape(NOW) }], ["box", { snapshot: realShape(NOW) }]]);
     const lines = runningLines(REAL_KEYS, snapshots, NOW);
     expect(lines.map(line => [line.model, Math.round(line.share * 100), line.limited, lineWords(line, NOW).warn])).toEqual([
+      ["Opus 5.5", 28, false, false],
       ["Fable 5.2", 36, false, false],
-      ["Opus 5.5", 39, false, false],
     ]);
-    // The spent account stands in no line: each spends from the accounts with room, the one with the most among them.
-    expect(lines.map(line => line.accounts.map(row => row.account))).toEqual([["b", "d"], ["c", "d"]]);
+    // The Fable-spent account stands in no Fable line: it reads the open account with the most room. The throttled
+    // account stays in the Opus line at its windows' room, since routing keeps it open.
+    expect(lines.map(line => line.accounts.map(row => row.account))).toEqual([["e", "c", "d"], ["b", "d"]]);
+  });
+
+  it("reads a lone thread on a spent account at the open account with the most room, ties by name", () => {
+    const [fable] = runningLines([REAL_KEYS[0]!], new Map([["mac", { snapshot: realShape(NOW) }]]), NOW);
+    expect(fable!.accounts.map(row => [row.account, Math.round(row.share * 100)])).toEqual([["d", 93]]);
+    const tied = snapshot("claude", { one: { Weekly: 50, Fable: 0 }, zed: { Weekly: 60 }, two: { Weekly: 60 } });
+    expect(spendsAt("claude", tied.snapshot.providers.claude, "one", "claude-fable-5-2", NOW)?.account).toBe("two");
+  });
+
+  it("moves off an account routing has taken out whole, and off one whose sign-in expired", () => {
+    const made = realShape(NOW);
+    made.providers.claude.routing!.closed.c = { out: true };
+    const opus = (name: string) => spendsAt("claude", made.providers.claude, name, "claude-opus-5-5", NOW);
+    expect(opus("c")).toMatchObject({ account: "d", limited: false });
+    made.providers.claude.reports.find(r => r.profileName === "b")!.expired = true;
+    expect(spendsAt("claude", made.providers.claude, "b", "claude-fable-5-2", NOW)).toMatchObject({ account: "d", limited: false });
+  });
+
+  it("keeps a thread of a provider that holds its account on that account, limited when it is", () => {
+    const made = emptyAccounts();
+    made.providers.antigravity.profiles = ["one", "two"].map(name => ({ name, email: "", createdAt: 1, active: true }));
+    made.providers.antigravity.reports = [["one", 100], ["two", 10]].map(([name, used]) => ({
+      profileName: name, ok: true, fetchedAt: NOW, windows: [{ label: "5h", usedPercent: used, resetsAt: NOW + HOUR }],
+    })) as never;
+    expect(spendsAt("antigravity", made.providers.antigravity, "one", "gemini-4-neon", NOW)).toEqual({ account: "one", share: 0, resetsAt: NOW + HOUR, limited: true });
   });
 
   it("keeps a model limited, in the warning tone, when no account has room for it", () => {

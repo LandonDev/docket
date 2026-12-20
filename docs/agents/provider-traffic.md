@@ -861,7 +861,9 @@ routed to (aliax-core's `forward`). Two listeners:
     room on the named account on the open account with the most room
     (usageLines.ts `spendsAt`): routing's score weighs more than room
     (accountScore.ts), so this is close, not exact. The named account stands
-    only when none is open.
+    only when none is open, and always for Muse and Antigravity, whose threads
+    keep their account. A usage poll's throttle closes nothing, so where
+    routing keeps the model open `modelMeter` reads the windows, not zero.
   - *Spent Claude credits do not close an account.* A Claude `Credits`
     window is the extra-usage balance; core counted it full as no room for
     every model, so an account at Fable 0% took no thread from 12-12 while

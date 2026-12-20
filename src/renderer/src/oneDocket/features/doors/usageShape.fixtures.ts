@@ -15,7 +15,8 @@ const FABLE_MODELS = ["claude-fable-5-2", "claude-fable-5-1", "claude-fable-5"];
 
 type Row = { windows: Record<string, [used: number, hours: number | null]>; fableClosed?: true; rateLimitedFor?: number };
 
-/** Accounts a to f, as letters. b, d and f have Fable room; a, c and e spent it. e's provider also limits it for under an hour. */
+/** Accounts a to f, as letters. b, d and f have Fable room; a, c and e spent it. e's provider also throttles its usage
+ *  poll for under an hour, which closes nothing: routing still sends Opus there. */
 const ROWS: Record<string, Row> = {
   a: { windows: { "5h": [1, 4.8], Weekly: [66, 128.5], Fable: [100, 128.5] }, fableClosed: true },
   b: { windows: { "5h": [0, 4.8], Weekly: [33, 156.5], Fable: [64, 156.5] } },
@@ -49,8 +50,8 @@ export function realShape(now: number): AccountsSnapshot {
   return made;
 }
 
-/** The threads at work then, as `runningKeys` lists them: Fable on the Mac with two rows on a Fable-spent account,
- *  Opus on the box with one row on the account its provider limits for now. */
+/** The threads at work then, as `runningKeys` lists them: Fable on the Mac, one row on a Fable-spent account (a) and
+ *  one on an open one (b); Opus on the box on c, d and e, e being the throttled one. */
 export const REAL_KEYS = [
   ["mac", "claude", "claude", "claude-fable-5-2", "a"],
   ["mac", "claude", "claude", "claude-fable-5-2", "b"],

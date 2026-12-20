@@ -1,8 +1,8 @@
-import { pickedProviderOf, type AccountProvider, type AccountsSnapshot } from "@server/shared/accounts";
+import { isRoutedProvider, pickedProviderOf, type AccountProvider, type AccountsSnapshot, type ProviderAccounts } from "@server/shared/accounts";
 import { CATALOG, type ProviderId } from "@server/shared/catalog";
 import { codexBucketKey, codexModelName } from "@server/shared/codexBuckets";
 import { threadWorking } from "@server/shared/mastersRules";
-import { isLow, modelMeter, PROVIDER_NAME, untilShort, type ModelMeter } from "@server/shared/usageMeter";
+import { closedFor, isLow, modelMeter, PROVIDER_NAME, untilShort, type ModelMeter } from "@server/shared/usageMeter";
 import { clockTime } from "../../../lib/duration";
 
 /*
@@ -63,27 +63,33 @@ export interface RunningLine extends ModelMeter {
 /** Limited first, then the least room. */
 const tightness = (meter: ModelMeter): number => (meter.limited ? -1 : meter.share);
 
-const noRoom = (meter: ModelMeter): boolean => meter.limited || meter.share <= 0;
+/** No room for the model on the account: routing's verdict where the host judged the model, else the bars. */
+function noRoom(accounts: ProviderAccounts, name: string, model: string, meter: ModelMeter): boolean {
+  return closedFor(accounts, name, model) === null ? meter.limited || meter.share <= 0 : meter.limited;
+}
 
 /**
  * Where a model's turns spend while its thread names `account`. A thread's
  * account is the one its last request went out on, and that may have been a
  * side call on another model: a Fable thread can name an account whose Fable
- * cap is spent and that routing no longer sends Fable to. Where the model has
- * no room on the named account, routing sends it to an open account; the
- * line reads the one with the most room for it, close to routing's pick
- * (whose score weighs more than room). The named account stands only when no
- * account has room, and then it truly is limited.
+ * cap is spent and that routing no longer sends Fable to. For a provider the
+ * gateway routes (`isRoutedProvider`), where the named account has no room for
+ * the model or nothing to read, routing sends it to an open account; the line
+ * reads the one with the most room for it (ties by name), close to routing's
+ * pick (whose score weighs more than room). The named account stands when no
+ * account is open, and then it truly is limited. A provider whose threads keep
+ * their account (Muse, Antigravity) reads the named one alone.
  */
-export function spendsAt(provider: AccountProvider, accounts: AccountsSnapshot["providers"][AccountProvider], account: string, model: string, now: number): LineAccount | null {
+export function spendsAt(provider: AccountProvider, accounts: ProviderAccounts | undefined, account: string, model: string, now: number): LineAccount | null {
   const own = modelMeter(provider, accounts, account, model, now);
-  if (!own || !noRoom(own)) return own && { account, ...own };
+  if (!accounts || !isRoutedProvider(provider) || (own && !noRoom(accounts, account, model, own))) return own && { account, ...own };
   let best: LineAccount | null = null;
-  for (const { name } of accounts?.profiles ?? []) {
+  for (const { name } of accounts.profiles) {
     const meter = name === account ? null : modelMeter(provider, accounts, name, model, now);
-    if (meter && !noRoom(meter) && (!best || meter.share > best.share)) best = { account: name, ...meter };
+    if (!meter || noRoom(accounts, name, model, meter)) continue;
+    if (!best || meter.share > best.share || (meter.share === best.share && name.localeCompare(best.account) < 0)) best = { account: name, ...meter };
   }
-  return best ?? { account, ...own };
+  return best ?? (own && { account, ...own });
 }
 
 /**

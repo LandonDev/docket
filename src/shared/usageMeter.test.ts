@@ -326,6 +326,11 @@ describe('modelMeter: what one model has left on one account', () => {
     expect(modelMeter('claude', refused.providers.claude, 'a', OPUS, NOW)).toEqual({ share: 0, resetsAt: NOW + 20 * MIN, limited: true })
     const lifted = snapshot([report('a', [['5h', 40]], { rateLimit: { until: NOW - MIN } } as Partial<UsageReport>)])
     expect(modelMeter('claude', lifted.providers.claude, 'a', OPUS, NOW)).toEqual({ share: 0.6, resetsAt: null, limited: false })
+    // Routing still sends the model there (a usage poll's throttle closes nothing): the windows say the room.
+    const routed = snapshot([report('a', [['5h', 40, NOW + 4 * HOUR]], { rateLimit: { until: NOW + 20 * MIN } } as Partial<UsageReport>)], {
+      routing: { models: [OPUS], closed: {} },
+    })
+    expect(modelMeter('claude', routed.providers.claude, 'a', OPUS, NOW)).toEqual({ share: 0.6, resetsAt: NOW + 4 * HOUR, limited: false })
     const held = snapshot([report('a', [['5h', 10]])], { headroom: { a: throttle(NOW + 5 * MIN) } })
     expect(modelMeter('claude', held.providers.claude, 'a', OPUS, NOW)).toEqual({ share: 0.9, resetsAt: null, limited: false })
   })
