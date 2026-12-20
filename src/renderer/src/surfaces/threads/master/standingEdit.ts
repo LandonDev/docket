@@ -118,5 +118,7 @@ export function rulesOfForm(form: StandingForm, was: EffectiveRules = DEFAULT_ST
     tests: form.tests,
     ask: form.ask,
     lines: linesOf(form.lines),
+    // His playbook page is not the form's: it goes back as it came, or an unchanged form would read as changed.
+    ...(was.his ? { his: was.his } : {}),
   };
 }
