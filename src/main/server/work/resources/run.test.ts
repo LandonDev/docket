@@ -104,7 +104,7 @@ describe('a made-up batch, to run.json, to parts', () => {
   it('lists every thread of a big batch once: the open ones in one table, the landed in another', async () => {
     const batches = madeUpBatches()
     const b = batches.get('m-guide')!.state
-    const make = (i: number, status: string) => ({ ...b.children![0]!, sessionId: 'big-' + i, title: 'Big thread ' + i + '.', status, asks: false }) as typeof b.children[number]
+    const make = (i: number, status: string) => ({ ...b.children![0]!, sessionId: 'big-' + i, title: 'Big thread ' + i + '.', status, asks: false }) as NonNullable<typeof b.children>[number]
     const children = Array.from({ length: 80 }, (_, i) => make(i, i < 30 ? 'idle' : i < 40 ? 'queued' : i < 45 ? 'done' : 'running'))
     Object.assign(b, { children, landed: children.slice(0, 30).map((c) => c.sessionId), landedAt: {}, done: children.slice(40, 45).map((c) => c.sessionId), needs: [], blocked: null })
     const f = (await runFacts(madeUpSources(batches), 'm-guide', RUN_NOW))!
@@ -121,7 +121,7 @@ describe('a made-up batch, to run.json, to parts', () => {
     const batches = madeUpBatches()
     const b = batches.get('m-guide')!.state
     b.steps[0]!.name = '[x](https://e.com)'
-    const paused = b.children!.find((c) => !b.landed.includes(c.sessionId) && !b.needs.includes(c.sessionId) && c.status === 'running')!
+    const paused = b.children!.find((c) => !b.landed.includes(c.sessionId) && !c.asks && c.status === 'running')!
     paused.status = 'paused'
     const pausedTitle = paused.title
     const g = batches.get('m-guide')!
