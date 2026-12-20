@@ -344,9 +344,10 @@ describe('Read every Work thread: reads only', () => {
     }
     walk(join(root, 'src/main'))
     // Every call of `readReach` (the links, then the switch), by file: its definition and the registry's (2), a search
-    // hit and app_read_thread's digest (apptools.ts), and thread.fleet's read for another computer. A new caller fails
-    // here: a write, start, seed, hold or a parent's wait asks `reachConfirmed`, the links alone.
-    expect(reads).toEqual({ 'src/main/server/work/scope.ts': 1, 'src/main/server/sessions.ts': 2, 'src/main/server/apptools.ts': 2, 'src/main/server/fleet/threads.ts': 1 })
+    // hit and app_read_thread's digest (apptools.ts), thread.fleet's read for another computer, and a master's sister's
+    // reads of its batch threads (index.ts). A new caller fails here: a write, start, seed, hold or a parent's wait asks
+    // `reachConfirmed`, the links alone.
+    expect(reads).toEqual({ 'src/main/server/work/scope.ts': 1, 'src/main/server/sessions.ts': 2, 'src/main/server/apptools.ts': 2, 'src/main/server/fleet/threads.ts': 1, 'src/main/server/index.ts': 1 })
     // The grant asked straight, by file: its definition and `readReach`'s ask (scope.ts), and the local list's two
     // (apptools.ts: which Work threads it shows, and whether to show any).
     expect(grants).toEqual({ 'src/main/server/work/scope.ts': 2, 'src/main/server/apptools.ts': 2 })

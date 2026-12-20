@@ -224,8 +224,10 @@ describe('what a marked code thread keeps', () => {
     expect(names(true, false).filter((n) => code.includes(n))).toEqual(['plan_complete'])
     expect(names(true, true).filter((n) => code.includes(n))).toEqual(['plan_complete', 'batch_rules'])
     // A marked thread: every code tool but the gate early, the box's deploy, moving a thread and proposing a link (links_propose, his
-    // own code threads' alone since eae286773), and nothing else taken from a code thread's list.
-    const kept = (n: string): boolean => n !== 'batch_gate' && n !== 'deploy_watch' && n !== 'move_thread' && n !== 'links_propose'
+    // own code threads' alone since eae286773), asking for a review (review_request and review_read, since 0afa64403), and
+    // nothing else taken from a code thread's list.
+    const hidden = ['batch_gate', 'deploy_watch', 'move_thread', 'links_propose', 'review_request', 'review_read']
+    const kept = (n: string): boolean => !hidden.includes(n)
     expect(names(false, false, true)).toEqual(names(false, false).filter(kept))
     expect(names(false, true, true)).toEqual(names(false, true).filter(kept))
   })

@@ -110,6 +110,8 @@ async function rig(o: { ownerSaid?: string[]; shared?: boolean; routineRunId?: s
     log: () => {},
     push: (p: WorkPush) => pushes.push(p),
     reaches: (by: Caller) => by.kind !== 'remote',
+    // The thread's scope, as the tool's own (below): no batch row here, so a made document keeps the folder or LifeOS.
+    scopeOf: () => ({ sector: o.sector ?? null, workspaceId: o.workspace ? 'ws1' : null }),
     canvas: {
       get: (id: string) => items.get(id) ?? null,
       paneOf: (id: string) => o.pane ?? id,
