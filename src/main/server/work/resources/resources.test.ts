@@ -14,13 +14,13 @@ import { closeFilesState } from '../files/handle'
 import { sweepAttachmentRoots } from '../../attachmentUploads'
 import { needClearRefusal } from '../../needClear'
 import { houseOf, fenced, leaf } from './house'
-import { ResourceHost } from './host'
+import { placeWordsBytes, ResourceHost } from './host'
 import { entriesOf, packPage, unpackPage, PAGE_CSP } from './pageFile'
 import { file } from './file'
 import { maker, threadMap } from './filing'
 import { defaultResource, markCreated } from './defaults'
 import { resourceSearch } from './search'
-import { ftsQuery, PLACE_BYTES_MAX, PLACE_WORDS_BYTES, wordsHold } from './words'
+import { ftsQuery, PLACE_BYTES_MAX, PLACE_CACHE_BYTES, PLACE_WORDS_BYTES, wordsCost, wordsHold, wordsOf } from './words'
 import type { SearchAsk } from '../search/source'
 import type { WorkCtx } from '../modules'
 
@@ -745,4 +745,27 @@ describe('find (R6)', () => {
     expect((await search()).rows).toHaveLength(2)
     expect(reads()).toHaveLength(1)
   })
+  it('never keeps more than the cache cap of words from planted files, dropping the oldest', async () => {
+    const dir = join(rig.base, 'planted')
+    mkdirSync(dir, { recursive: true })
+    const rows = Array.from({ length: 200 }, (_, i) => {
+      const path = join(dir, `p${i}.md`)
+      let body = ''
+      for (let j = 0; body.length < PLACE_WORDS_BYTES; j++) body += `q${i}x${j.toString(36)} `
+      writeFileSync(path, body.slice(0, PLACE_WORDS_BYTES))
+      return { id: `md:${path}`, kind: 'report', title: `Planted ${i}`, by: { sessionId: 't1', title: 'Thread' }, createdAt: i, changedAt: i, open: { at: 'markdown', path } } as unknown as MadeRow
+    })
+    const each = wordsCost(wordsOf(readFileSync(join(dir, 'p0.md'), 'utf8')))
+    expect(each * rows.length).toBeGreaterThan(2 * PLACE_CACHE_BYTES)
+    vi.spyOn(host.deps, 'today').mockResolvedValue(rows)
+    const opened = vi.mocked(open)
+    opened.mockClear()
+    for (let i = 0; i < 5; i++) {
+      await host.list({ scope: { workspace: WS }, text: 'kumquat' })
+      expect(placeWordsBytes()).toBeLessThanOrEqual(PLACE_CACHE_BYTES)
+    }
+    const read = opened.mock.calls.filter(([p]) => String(p).startsWith(dir)).length
+    expect(read * each).toBeGreaterThan(PLACE_CACHE_BYTES)
+    expect(placeWordsBytes()).toBeGreaterThan(PLACE_CACHE_BYTES - 2 * each)
+  }, 60_000)
 })

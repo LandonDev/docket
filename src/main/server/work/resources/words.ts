@@ -14,6 +14,12 @@ export function ftsQuery(text: string) {
 }
 /** And this many bytes in all a search, read fresh: a file unchanged since its last read is not read again (host.ts `placeWords`). */
 export const PLACE_BYTES_MAX = 16 * 1024 * 1024
+/** The kept words of all plans kept in place, in memory, at most this many bytes (`wordsCost`): the oldest go first. */
+export const PLACE_CACHE_BYTES = 64 * 1024 * 1024
+/** About what sorted words hold in memory: two bytes a letter and a string's own cost each. */
+export function wordsCost(words: readonly string[]) {
+  return words.reduce((n, w) => n + 2 * w.length + 32, 0)
+}
 /** A text's words, sorted, for `termsHold`. */
 export function wordsOf(words: string): string[] {
   return [...new Set(words.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].sort()
