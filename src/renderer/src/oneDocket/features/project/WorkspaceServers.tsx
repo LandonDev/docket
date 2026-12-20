@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { ToolProposal, WorkspaceServer } from "@shared/contract-work-outbox";
 import type { ToolRule } from "@shared/addons";
 import { addonTitle } from "@shared/addonNames";
@@ -6,7 +6,9 @@ import { ConfirmDialog, DialogFooter, ErrorLine } from "../../../chrome/ConfirmD
 import { useSaved } from "../../../surfaces/settings/parts/useSaved";
 import { SaveMark } from "../../../surfaces/settings/parts/SaveMark";
 import { ListFilter, useListFilter } from "../../../surfaces/settings/parts/ListFilter";
-import { Modal, ModalBody } from "../../../chrome/Modal";
+import { ModalBody, ModalPanel, useClosingDialog } from "../../../chrome/Modal";
+import { PageRow } from "../../../components/page";
+import { Dialog } from "../../../components/ui/dialog";
 import { Bones } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { Switch } from "../../../components/ui/switch";
@@ -160,6 +162,7 @@ function ServerRow({
   const fixed = row.forWork || !!row.workspaceId;
   const name = addonTitle(row.name);
   const detail = details(row);
+  const detailId = useId();
   async function change(next: boolean) {
     if (saving) return;
     setPending(next);
@@ -167,33 +170,24 @@ function ServerRow({
     setPending(undefined);
   }
   return (
-    <li className="py-1">
-      <div className="flex min-h-9 items-center gap-3 pr-2">
-        <Button
-          variant="ghost"
-          aria-label={name + " tools"}
-          onClick={edit}
-          className="-ml-2 h-auto min-w-0 flex-1 justify-start px-2 py-1 text-left"
-        >
-          <span className="grid min-w-0 whitespace-normal [overflow-wrap:anywhere]">
-            <span>{name}</span>
-            {detail && <span className="text-xs font-normal text-muted-foreground">{detail}</span>}
-          </span>
-        </Button>
+    <li>
+      <PageRow
+        title={<span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>}
+        description={<span id={detailId}>{detail}</span>}
+        onOpen={edit}
+        openLabel={name + " tools, " + detail}
+        error={feedback.error && <span role="alert">{feedback.error}</span>}
+      >
         <SaveMark state={feedback.state} />
         <Switch
           aria-label={"Allow " + name}
+          aria-describedby={detailId}
           checked={fixed || (pending ?? row.granted)}
           disabled={fixed || (!row.enabled && !row.granted)}
           aria-busy={saving}
           onCheckedChange={(next) => void change(next)}
         />
-      </div>
-      {feedback.error && (
-        <div role="alert">
-          <ErrorLine error={feedback.error} />
-        </div>
-      )}
+      </PageRow>
     </li>
   );
 }
@@ -214,6 +208,7 @@ function ToolRules({
   const [busy, wait] = useState<"history" | "save">();
   const [error, fail] = useState("");
   const [discard, askDiscard] = useState(false);
+  const { root, closeThen } = useClosingDialog(close, busy === "save");
   const addonId = server.addonId;
   async function propose() {
     wait("history");
@@ -235,7 +230,8 @@ function ToolRules({
     fail("");
     try {
       await homeLink(environmentId).request("work.outbox.setRules", { addonId, rules: Object.fromEntries(draft) }, { retry: false });
-      saved();
+      closeThen(saved);
+      return;
     } catch {
       fail("Couldn’t save these rules. Check the server and try again.");
     }
@@ -245,19 +241,11 @@ function ToolRules({
   const rows = [...filter.shown];
   if (history) rows.sort((a, b) => (history.get(b.tool)?.calls ?? 0) - (history.get(a.tool)?.calls ?? 0));
   const proposed = server.tools.filter((t) => !t.rule && !t.changed && !draft.has(t.tool) && history?.has(t.tool));
-  const dismiss = () => (draft.size ? askDiscard(true) : close());
-  if (discard)
-    return (
-      <ConfirmDialog
-        title="Discard unsaved rules?"
-        confirmLabel="Discard"
-        keepLabel="Keep editing"
-        danger
-        onConfirm={() => {}}
-        onDone={close}
-        onCancel={() => askDiscard(false)}
-      />
-    );
+  const dismiss = () => {
+    if (busy === "save" || discard) return;
+    if (draft.size) askDiscard(true);
+    else closeThen(close);
+  };
   const start = !history ? (
     <Button
       variant="ghost"
@@ -284,79 +272,91 @@ function ToolRules({
     </Button>
   ) : null;
   return (
-    <Modal
-      title={addonTitle(server.name) + " tools"}
-      onClose={dismiss}
-      busy={busy === "save"}
-      size="md"
-      className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] sm:max-w-[520px]"
-    >
-      <ModalBody className="min-h-0 gap-3 text-[13px] [&>p]:shrink-0">
-        {!server.workspaceId && (
-          <p className="text-muted-foreground">
-            {server.sharedWith.length
-              ? "These rules also apply to " + new Intl.ListFormat("en").format(server.sharedWith) + "."
-              : "Other workspaces will share these rules if you grant them access."}
-          </p>
-        )}
-        {filter.offered && (
-          <div className="shrink-0">
-            <ListFilter filter={filter} label="Find a tool" />
-          </div>
-        )}
-        <div className="min-h-0 overflow-x-hidden overflow-y-auto">
-          {!server.tools.length && <p className="py-3 text-muted-foreground">This server hasn’t listed any tools.</p>}
-          {rows.map((t) => {
-            const suggestion = history?.get(t.tool);
-            return (
-              <div key={t.tool} className="flex min-h-11 items-center justify-between gap-3 border-b border-border py-1.5 last:border-0">
-                <div className="min-w-0 [overflow-wrap:anywhere]">
-                  <p title={t.tool}>{t.words}</p>
-                  {t.changed && <p className="text-xs text-muted-foreground">Changed · {labels[t.effective]} until reviewed</p>}
-                  {suggestion && (
-                    <p className="text-xs tabular-nums text-muted-foreground">
-                      {suggestion.calls} {suggestion.calls === 1 ? "call" : "calls"} · Suggested {labels[suggestion.proposed]}
-                    </p>
-                  )}
+    <Dialog {...root} onOpenChange={(open) => { if (!open) dismiss(); }}>
+      <ModalPanel
+        title={addonTitle(server.name) + " tools"}
+        busy={busy === "save"}
+        size="md"
+        className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] sm:max-w-[520px]"
+      >
+        <ModalBody className="min-h-0 gap-3 text-[13px] [&>p]:shrink-0">
+          {!server.workspaceId && (
+            <p className="text-muted-foreground">
+              {server.sharedWith.length
+                ? "These rules also apply to " + new Intl.ListFormat("en").format(server.sharedWith) + "."
+                : "Other workspaces will share these rules if you grant them access."}
+            </p>
+          )}
+          {filter.offered && (
+            <div className="shrink-0">
+              <ListFilter filter={filter} label="Find a tool" />
+            </div>
+          )}
+          <div className="min-h-0 overflow-x-hidden overflow-y-auto">
+            {!server.tools.length && <p className="py-3 text-muted-foreground">This server hasn’t listed any tools.</p>}
+            {rows.map((t) => {
+              const suggestion = history?.get(t.tool);
+              return (
+                <div key={t.tool} className="flex min-h-11 items-center justify-between gap-3 border-b border-border py-1.5 last:border-0">
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
+                    <p title={t.tool}>{t.words}</p>
+                    {t.changed && <p className="text-xs text-muted-foreground">Changed · {labels[t.effective]} until reviewed</p>}
+                    {suggestion && (
+                      <p className="text-xs tabular-nums text-muted-foreground">
+                        {suggestion.calls} {suggestion.calls === 1 ? "call" : "calls"} · Suggested {labels[suggestion.proposed]}
+                      </p>
+                    )}
+                  </div>
+                  <Select
+                    items={options}
+                    value={draft.get(t.tool) ?? (t.changed ? null : t.effective)}
+                    onValueChange={(value) => {
+                      if (value !== "runs" && value !== "held" && value !== "off") return;
+                      const next = new Map(draft);
+                      if (value === t.rule) next.delete(t.tool);
+                      else next.set(t.tool, value);
+                      set(next);
+                    }}
+                    disabled={!!busy}
+                  >
+                    <SelectTrigger size="sm" aria-label={t.words} className="w-24 shrink-0">
+                      <SelectValue placeholder={labels[t.effective]} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {options.map((o) => (
+                        <SelectItem key={o.value} value={o.value}>
+                          {o.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
-                <Select
-                  items={options}
-                  value={draft.get(t.tool) ?? (t.changed ? null : t.effective)}
-                  onValueChange={(value) => {
-                    if (value !== "runs" && value !== "held" && value !== "off") return;
-                    const next = new Map(draft);
-                    if (value === t.rule) next.delete(t.tool);
-                    else next.set(t.tool, value);
-                    set(next);
-                  }}
-                  disabled={!!busy}
-                >
-                  <SelectTrigger size="sm" aria-label={t.words} className="w-24 shrink-0">
-                    <SelectValue placeholder={labels[t.effective]} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {options.map((o) => (
-                      <SelectItem key={o.value} value={o.value}>
-                        {o.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            );
-          })}
-        </div>
-        <ErrorLine error={error} />
-      </ModalBody>
-      <DialogFooter
-        start={start}
-        onCancel={dismiss}
-        confirmLabel="Save rules"
-        onConfirm={() => void save()}
-        disabled={!draft.size}
-        pending={busy === "save"}
-        busy={busy === "history"}
-      />
-    </Modal>
+              );
+            })}
+          </div>
+          <ErrorLine error={error} />
+        </ModalBody>
+        <DialogFooter
+          start={start}
+          onCancel={dismiss}
+          confirmLabel="Save rules"
+          onConfirm={() => void save()}
+          disabled={!draft.size}
+          pending={busy === "save"}
+          busy={busy === "history"}
+        />
+      </ModalPanel>
+      {discard && (
+        <ConfirmDialog
+          title="Discard unsaved rules?"
+          confirmLabel="Discard"
+          keepLabel="Keep editing"
+          danger
+          onConfirm={() => {}}
+          onDone={() => closeThen(close)}
+          onCancel={() => askDiscard(false)}
+        />
+      )}
+    </Dialog>
   );
 }

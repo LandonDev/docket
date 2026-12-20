@@ -59,7 +59,7 @@ it("previews suggestions without applying them and protects existing rules", asy
       ],
     });
   mount(request);
-  fireEvent.click(await screen.findByRole("button", { name: "Notes tools" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Notes tools, / }));
   fireEvent.click(await screen.findByRole("button", { name: "Suggest from last 60 days" }));
   fireEvent.click(await screen.findByText("Use suggestions"));
   expect(request).toHaveBeenCalledTimes(2);
@@ -105,10 +105,12 @@ it("names the other jobs, flags a changed tool and shows pending calls and serve
       ],
     }),
   );
-  await screen.findByText("Not responding · Changed · 1 call waiting");
+  const detail = "Not responding · Changed · 1 call waiting";
+  await screen.findByText(detail);
+  expect(screen.getByRole("switch", { name: "Allow Notes", description: detail })).toBeTruthy();
   expect(screen.getByText("Off")).toBeTruthy();
   expect(screen.getByText("No tools listed")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Notes tools" }));
+  fireEvent.click(screen.getByRole("button", { name: "Notes tools, " + detail }));
   await screen.findByText(/also apply to Other job/);
   expect(screen.getByText("Changed · Off until reviewed")).toBeTruthy();
   expect(screen.getByTitle("send").textContent).toBe("Send message");
@@ -121,20 +123,26 @@ it("keeps an unsaved draft when the owner returns to editing", async () => {
     .mockResolvedValueOnce({ servers: [server] })
     .mockResolvedValueOnce({ proposals: [{ tool: "dev_update", calls: 1, proposed: "runs" }] });
   mount(request);
-  fireEvent.click(await screen.findByRole("button", { name: "Notes tools" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Notes tools, / }));
   fireEvent.click(await screen.findByText("Suggest"));
   fireEvent.click(await screen.findByText("Use suggestions"));
+  const editor = screen.getByRole("dialog");
   fireEvent.click(screen.getByText("Cancel"));
-  fireEvent.click(await screen.findByText("Keep editing"));
-  const save = await screen.findByText("Save rules");
-  expect(save.closest("button")?.disabled).toBe(false);
+  const keep = await screen.findByText("Keep editing");
+  expect(editor.isConnected).toBe(true);
+  fireEvent.click(keep);
+  await waitFor(() => expect(screen.getByRole("dialog")).toBe(editor));
+  expect(screen.getByText("Save rules").closest("button")?.disabled).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+  await waitFor(() => expect(editor.isConnected).toBe(false));
   expect(request).toHaveBeenCalledTimes(2);
 });
 
 it("finds one of forty tools by raw name without showing it twice", async () => {
   const tools = Array.from({ length: 40 }, (_, i) => ({ ...server.tools[0], words: "Lookup " + i, tool: "find_" + i }));
   mount(vi.fn().mockResolvedValue({ servers: [{ ...server, tools }] }));
-  fireEvent.click(await screen.findByRole("button", { name: "Notes tools" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Notes tools, / }));
   const filter = await screen.findByRole("searchbox");
   expect(filter.closest(".shrink-0")).toBeTruthy();
   fireEvent.change(filter, { target: { value: "find_39" } });
