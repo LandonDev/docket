@@ -4,6 +4,7 @@ import type { BrowserSeatProps } from "../../../lib/browserPanePort";
 import { useSplit, NARROW_FOLD } from "../../../surfaces/threads/SplitShell";
 import { useSashKeys } from "../../../hooks/useSashKeys";
 import { EmptyState } from "../../../surfaces/SurfaceSkeleton";
+import { Bone } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { Tip } from "../../../components/tip";
 import { Globe, Maximize2 } from "../../../chrome/icons";
@@ -19,7 +20,7 @@ const FLOAT_STILL_MS = 2_000;
 const bridge = (): Window["tcBrowser"] => (typeof window === "undefined" ? undefined : window.tcBrowser);
 
 /** Layers that draw over a live page: a view paints above the window, so the page gives way to its still under them. */
-const LAYERS = '[role="menu"],[role="dialog"],[role="alertdialog"],[role="listbox"],[role="tooltip"],[data-sonner-toast],[data-slot="popover-content"]';
+const LAYERS = '[role="menu"],[role="dialog"],[role="alertdialog"],[role="listbox"],[role="tooltip"],[data-sonner-toast],[data-slot="popover-content"],[data-slot="combobox-content"]';
 
 /** The split's bounds, in percent of the row (SplitShell's own). */
 const SPLIT_MIN = 30;
@@ -74,7 +75,7 @@ export function BrowserSeat({ session, children, narrow: fixed }: BrowserSeatPro
   const floating = seat.open && seat.float && !!page;
   const parked = shown && narrow;
   return (
-    <div ref={rootRef} className={`flex min-h-0 min-w-0 flex-1${shown ? " relative" : ""}`}>
+    <div ref={rootRef} className={`flex min-h-0 min-w-0 flex-1${shown ? " relative" : ""}${floating ? " @container" : ""}`}>
       {shown ? (
         <div data-board className="flex min-h-0 min-w-0 flex-col" style={{ flexBasis: narrow ? "100%" : `${String(split.split)}%`, flexGrow: 0, flexShrink: 1 }}>
           <PagePane threadId={threadId} page={page} pages={pages} narrow={narrow} />
@@ -98,7 +99,7 @@ export function BrowserSeat({ session, children, narrow: fixed }: BrowserSeatPro
             ? "invisible absolute inset-y-0 right-0 flex w-90 flex-col"
             : shown
               ? "relative flex min-h-0 min-w-90 flex-1 flex-col overflow-hidden"
-              : `flex min-h-0 min-w-0 flex-1 flex-col${floating ? " relative" : ""}`
+              : `flex min-h-0 min-w-0 flex-1 flex-col${floating ? ` relative ${FLOAT_ROOM}` : ""}`
         }
       >
         {children}
@@ -243,7 +244,7 @@ function Float({ threadId, page }: { threadId: string; page: BrowserPage }) {
   const b = bridge();
   return (
     <div data-slot="browser-float" className="absolute top-3 right-4 z-10 w-72 overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-overlay ring-1 ring-border">
-      <div className="aspect-[16/10] bg-background">{still ? <img src={still} alt="" className="size-full object-cover object-top-left" /> : null}</div>
+      <div className="aspect-[16/10] bg-background">{still ? <img src={still} alt="" className="size-full object-cover object-top-left" /> : <Bone className="size-full" />}</div>
       <div className="flex h-9 items-center gap-1 px-2">
         <Globe className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-xs">{page.failure ?? (page.title || addressParts(page.url).host)}</span>
@@ -261,6 +262,10 @@ function Float({ threadId, page }: { threadId: string; page: BrowserPage }) {
 }
 
 const NO_SERVERS: number[] = [];
+
+/** The float's room: where the row is wide enough, the thread keeps its words clear of the float's corner (its 18rem and
+ *  the 1rem it stands off the edge, and a gap); narrower, the float lies over the thread as a layer does. */
+const FLOAT_ROOM = "@min-[60rem]:pr-80";
 
 /** The thread's pages and servers as main has them now. */
 async function readState(threadId: string): Promise<void> {

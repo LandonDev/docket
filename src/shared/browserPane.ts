@@ -18,6 +18,8 @@ export interface BrowserPage {
   /** what failed: its server stopped answering, or the page itself stopped (its renderer crashed) */
   failedBy?: 'server' | 'page'
   driver: BrowserPageDriver
+  /** the page has somewhere to go back to (its history); Back is lit only then */
+  canGoBack?: boolean
 }
 
 export interface BrowserBounds {

@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BrowserPage } from "@server/shared/browserPane";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
+import { defineChunk } from "../../../lib/lazyChunk";
 import { Tip } from "../../../components/tip";
 import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { ArrowLeft, Globe, Layers, MessageSquare, MoreHorizontal, RefreshCw, X } from "../../../chrome/icons";
 import { addressParts } from "./store";
+
+/** The address field and its combobox stay out of One Docket's chunk; the bar warms it as it mounts. */
+const addressChunk = defineChunk("browserAddress", () => import("./AddressField"));
 
 /**
  * The pane's bar, 36px (docs/DESIGN.md "The browser pane"): back, reload (Stop while the page loads), the address (the
@@ -43,6 +47,17 @@ export function Bar({
   narrow?: boolean;
 }) {
   const loading = page?.state === "loading";
+  const address = page ? addressParts(page.url) : null;
+  const button = useRef<HTMLButtonElement>(null);
+  // Escape gives the keyboard back to the address it left
+  const [refocus, setRefocus] = useState(false);
+  useEffect(() => addressChunk.preload(), []);
+  useEffect(() => {
+    if (!editing && refocus) {
+      button.current?.focus();
+      setRefocus(false);
+    }
+  }, [editing, refocus]);
   const owner = page?.driver === "owner";
   const menu: MenuRow[] = [
     ...pages.map((p): MenuRow => ({ kind: "item", id: `page:${p.id}`, label: p.title || addressParts(p.url).host, checked: p.id === page?.id })),
@@ -52,7 +67,7 @@ export function Bar({
   return (
     <div data-slot="browser-bar" className="relative flex h-9 shrink-0 items-center gap-1 border-b border-border px-1.5">
       <Tip label="Back">
-        <Button variant="ghost" size="icon-sm" aria-label="Back" disabled={!page} onClick={() => onNavigate("back")}>
+        <Button variant="ghost" size="icon-sm" aria-label="Back" disabled={!page?.canGoBack} onClick={() => onNavigate("back")}>
           <ArrowLeft />
         </Button>
       </Tip>
@@ -63,19 +78,27 @@ export function Bar({
       </Tip>
       <div className="min-w-0 flex-1">
         {editing || !page ? (
-          <AddressField servers={servers} onOpen={(port, path) => onOpen(port, path, !page)} onCancel={() => onEdit(false)} />
+          <AddressSurface
+            servers={servers}
+            current={address ? `${address.host}${address.path}` : ""}
+            onOpen={(port: number, path: string) => onOpen(port, path, !page)}
+            onCancel={(how: "escape" | "blur") => {
+              if (how === "escape") setRefocus(true);
+              onEdit(false);
+            }}
+          />
         ) : (
           <button
+            ref={button}
             type="button"
-            aria-label="Address"
             onClick={() => onEdit(true)}
             className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-xs hover:bg-muted"
           >
             <Globe className="size-3.5 shrink-0 text-muted-foreground" />
             {/* The path gives way first, and whole before the host loses a letter. */}
             <span className="flex min-w-0">
-              <span className="min-w-0 truncate text-foreground">{addressParts(page.url).host}</span>
-              <span className="min-w-0 shrink-[999] truncate text-muted-foreground">{addressParts(page.url).path}</span>
+              <span className="min-w-0 truncate text-foreground">{address?.host}</span>
+              <span className="min-w-0 shrink-[999] truncate text-muted-foreground">{address?.path}</span>
             </span>
           </button>
         )}
@@ -133,62 +156,5 @@ export function Bar({
   );
 }
 
-/**
- * The address as a field: empty, it lists this thread's servers, and Return on one opens it; typed, a path or an address
- * on one of them opens as his act. Escape gives the bar back.
- */
-function AddressField({ servers, onOpen, onCancel }: { servers: number[]; onOpen: (port: number, path: string) => void; onCancel: () => void }) {
-  const [text, setText] = useState("");
-  const [at, setAt] = useState(0);
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => input.current?.focus(), []);
-  const typed = parseAddress(text, servers);
-  const list = text ? [] : servers;
-  const onKey = (e: KeyboardEvent<HTMLInputElement>): void => {
-    if (e.key === "Escape") onCancel();
-    else if (e.key === "ArrowDown" && list.length) setAt((i) => Math.min(list.length - 1, i + 1));
-    else if (e.key === "ArrowUp" && list.length) setAt((i) => Math.max(0, i - 1));
-    else if (e.key === "Enter") {
-      if (typed) onOpen(typed.port, typed.path);
-      else if (list[at] !== undefined) onOpen(list[at]!, "/");
-    } else return;
-    e.preventDefault();
-  };
-  return (
-    <div className="relative">
-      <Input ref={input} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} onBlur={onCancel} placeholder="Address" aria-label="Address" className="h-7 text-xs" />
-      {list.length ? (
-        <div role="listbox" aria-label="This thread's servers" className="absolute inset-x-0 top-8 z-10 rounded-xl bg-popover p-1 text-popover-foreground shadow-overlay ring-1 ring-border">
-          <div className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">This thread's servers</div>
-          {list.map((port, i) => (
-            <div
-              key={port}
-              role="option"
-              aria-selected={i === at}
-              onMouseEnter={() => setAt(i)}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                onOpen(port, "/");
-              }}
-              className={`flex h-7 cursor-default items-center gap-2 rounded-md px-2 text-xs ${i === at ? "bg-muted" : ""}`}
-            >
-              <Globe className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="tabular-nums">localhost:{port}</span>
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-/** What he typed, as one of the thread's servers and a path: `localhost:5173/checkout`, `5173/checkout`, `/checkout` (the only server). */
-export function parseAddress(text: string, servers: readonly number[]): { port: number; path: string } | null {
-  const t = text.trim();
-  if (!t) return null;
-  if (t.startsWith("/")) return servers.length === 1 ? { port: servers[0]!, path: t } : null;
-  const m = /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\])?:?(\d{2,5})(\/.*)?$/i.exec(t);
-  if (!m) return null;
-  const port = Number(m[1]);
-  return servers.includes(port) ? { port, path: m[2] ?? "/" } : null;
-}
+/** Until the chunk lands (it is warm before a press, all but always): a field of the same box that takes the keys. */
+const AddressSurface = addressChunk.surface("AddressField", <Input aria-label="Address" placeholder="Address" className="h-7 rounded-md text-xs" autoFocus />);

@@ -74,8 +74,9 @@ src/shared/promptBudget.ts. The answer's timing (queue, engine, settle, read, by
 Look A: the page left of the thread at the split he left (per thread), the thread never under 360px (`BrowserSeat`,
 on `useSplit` and `useSashKeys`). A thread with no page open is drawn as before, inside two plain boxes that clip and
 position nothing, and its box is the same element throughout, so opening a page never remounts the thread.
-Bar 36px: Back, Reload (Stop while loading), the address (host in foreground, path muted; pressed, a field that lists
-this thread's servers), the page count when there are several, ⋯ (Fold beside the thread, New page, Close page), and
+Bar 36px: Back (lit by the page's `canGoBack`), Reload (Stop while loading), the address (host in foreground, path
+muted, a loopback host `localhost`; pressed, the kit's field combobox, AddressField.tsx in a chunk of its own, holding
+the address and listing this thread's servers, with one muted row for an address on none of them), the page count when there are several, ⋯ (Fold beside the thread, New page, Close page), and
 the one verb, Take over or Hand back. A 2px load line along the bar's foot. A failed page is the kit's empty state with
 Try again. Folded, a still of the page in the thread's corner with its title, its verb and the grow press. In a row
 under 680px the page takes the width and the bar gains Thread, which folds the page over the thread. Under any

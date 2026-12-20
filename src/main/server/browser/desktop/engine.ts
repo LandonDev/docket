@@ -122,9 +122,11 @@ export class DesktopBrowser extends EventEmitter {
   }
 
   private face(p: PageEntry): BrowserPage {
-    const control = this.live.get(p.id)?.control
-    const driver: BrowserPageDriver = control?.controller ? 'owner' : 'agent'
-    return { id: p.id, threadId: p.threadId, url: p.url, title: p.title, port: p.port, state: p.state, ...(p.failure ? { failure: p.failure, failedBy: p.failedBy ?? 'server' } : {}), driver }
+    const live = this.live.get(p.id)
+    const driver: BrowserPageDriver = live?.control.controller ? 'owner' : 'agent'
+    const wc = live?.view.webContents
+    const canGoBack = !!wc && !wc.isDestroyed() && wc.navigationHistory.canGoBack()
+    return { id: p.id, threadId: p.threadId, url: p.url, title: p.title, port: p.port, state: p.state, ...(p.failure ? { failure: p.failure, failedBy: p.failedBy ?? 'server' } : {}), driver, canGoBack }
   }
 
   private changed(threadId: string): void {
