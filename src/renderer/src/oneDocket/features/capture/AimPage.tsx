@@ -105,7 +105,7 @@ export function AimPage({ bridge, links }: { bridge: AimBridge; links: SendDeps 
   const sending = useRef(false);
   const [room, setRoom] = useState<number | null>(null);
   /** the sheet's height with the list closed */
-  const closed = useRef(0);
+  const [closed, setClosed] = useState(0);
 
   const refreshTargets = useCallback(() => {
     void bridge.targets().then((next) => {
@@ -158,7 +158,7 @@ export function AimPage({ bridge, links }: { bridge: AimBridge; links: SendDeps 
     if (!el) return;
     const report = () => {
       const height = Math.ceil(el.getBoundingClientRect().height);
-      if (!el.querySelector("[data-aim-list]")) closed.current = height;
+      if (!el.querySelector("[data-aim-list]")) setClosed(height);
       bridge.size(height);
     };
     report();
@@ -179,24 +179,27 @@ export function AimPage({ bridge, links }: { bridge: AimBridge; links: SendDeps 
   const rows: ListRow[] = shown.map((t) => ({ target: t, id: rowId(t) }));
   const firstRecent = shown.findIndex((t) => t.why === "recent");
 
-  const send = async () => {
+  const sendNow = async (chosen: AimTarget) => {
+    const answer = await bridge.send({ notes, note: windowNote, target: chosen });
+    // No draft came back: the aim ended in main (Esc, a refused app, no picture) and the sheet is gone with it.
+    if (!answer.ok) return;
+    try {
+      bridge.sent(answer.capture.id, await deliver(answer.capture, links), chosen);
+    } catch (error) {
+      bridge.failed(answer.capture.id, failureOf(error));
+    }
+  };
+
+  const send = () => {
     if (!target || sending.current || state.sendable === false) return;
     sending.current = true;
     links.busy(true);
-    try {
-      const { why: _why, ...chosen } = target;
-      const answer = await bridge.send({ notes, note: windowNote, target: chosen as AimTarget });
-      // No draft came back: the aim ended in main (Esc, a refused app, no picture) and the sheet is gone with it.
-      if (!answer.ok) return;
-      try {
-        bridge.sent(answer.capture.id, await deliver(answer.capture, links), chosen as AimTarget);
-      } catch (error) {
-        bridge.failed(answer.capture.id, failureOf(error));
-      }
-    } finally {
+    const { why: _why, ...chosen } = target;
+    // a promise's finally, not a try's: the React Compiler takes no try without a catch
+    return sendNow(chosen as AimTarget).finally(() => {
       sending.current = false;
       links.busy(false);
-    }
+    });
   };
 
   const openList = (open: boolean) => {
@@ -233,17 +236,19 @@ export function AimPage({ bridge, links }: { bridge: AimBridge; links: SendDeps 
   };
 
   // Escape anywhere on the sheet: the list closes first (the search field's own), then the aim.
-  const escape = useRef<() => void>(() => undefined);
-  escape.current = () => (listOpen ? openList(false) : bridge.cancel());
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
       e.preventDefault();
-      escape.current();
+      if (listOpen) {
+        setListOpen(false);
+        setQuery("");
+        setActive(0);
+      } else bridge.cancel();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [listOpen, bridge]);
 
   const computer = target && target.kind !== "new-chat" ? list?.computers[target.environmentId] : list?.computers[HERE];
 
@@ -262,7 +267,7 @@ export function AimPage({ bridge, links }: { bridge: AimBridge; links: SendDeps 
           picture={state.picture}
           skipped={state.skipped}
           sendable={state.sendable}
-          listMax={room === null ? undefined : room - closed.current - LIST_FRAME}
+          listMax={room === null ? undefined : room - closed - LIST_FRAME}
           listOpen={listOpen}
           rows={rows}
           leads={searching || firstRecent < 0 ? undefined : firstRecent}

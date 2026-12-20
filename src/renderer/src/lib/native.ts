@@ -723,13 +723,14 @@ export const appshots = {
   aim: (): Promise<boolean> => api().appshots.aim(),
   /** The thread this window has in front, for capture's target rule. */
   front: (front: Parameters<typeof window.api.appshots.front>[0], fenced: string[]): void => api().appshots.front?.(front, fenced),
-  /** The key of his own that starts an aim, as this computer holds it. */
+  /** The key of his own that starts an aim, as this computer holds it; a preload with no key bridge says none is held here. */
   key: {
-    get: (): Promise<AimKeyState> => api().appshots.key.get(),
-    set: (key: string | null): Promise<AimKeyState> => api().appshots.key.set(key),
+    get: (): Promise<AimKeyState> => api().appshots.key?.get() ?? Promise.resolve(NO_AIM_KEY),
+    set: (key: string | null): Promise<AimKeyState> => api().appshots.key?.set(key) ?? Promise.resolve(NO_AIM_KEY),
   },
 };
 export type AimKeyState = Awaited<ReturnType<typeof window.api.appshots.key.get>>;
+const NO_AIM_KEY: AimKeyState = { key: null, held: false, error: null, available: false };
 
 /** The menu bar item (src/main/tray.ts): its setting on this Mac, and the master a press on a row asks this window to open. */
 export type TrayState = Awaited<ReturnType<typeof window.api.tray.get>>;

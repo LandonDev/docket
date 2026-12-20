@@ -121,7 +121,7 @@ export function SheetView(p: SheetViewProps) {
   return (
     <div data-aim-sheet className="flex flex-col bg-popover text-popover-foreground">
       {/* Past four marks the rows scroll; the foot stays where it is. */}
-      <ol ref={marksEdges} aria-label="Marks" className={`flex max-h-[17rem] flex-col overflow-y-auto ${OVERFLOW_FADE_Y_EDGE}`}>
+      <ol ref={marksEdges} aria-label="Marks" className={`flex max-h-[17rem] flex-col overflow-x-hidden overflow-y-auto ${OVERFLOW_FADE_Y_EDGE}`}>
         {p.window ? (
           <li className={ROW}>
             <span className="grid size-5 place-items-center">
@@ -137,7 +137,7 @@ export function SheetView(p: SheetViewProps) {
         {p.marks.map((m) => (
           <li key={m.n} data-mark={m.n} className={ROW}>
             {/* The mark's number as the screen draws it. */}
-            <span aria-hidden className="grid size-5 place-items-center rounded-full bg-mark text-[11px] font-semibold tabular-nums text-mark-foreground ring-2 ring-mark-foreground">
+            <span aria-hidden className="grid size-5 place-items-center rounded-full bg-mark text-[11px] font-medium tabular-nums text-mark-foreground ring-2 ring-mark-foreground">
               {m.n}
             </span>
             <div className="min-w-0">
@@ -194,7 +194,7 @@ export function SheetView(p: SheetViewProps) {
       {p.listOpen ? (
         <div data-aim-list className="border-t border-border p-1">
           <PickerFrame label="Find a thread" search={p.search} query={p.query} onQuery={p.onQuery} onSearchKey={p.onSearchKey} listId={listId} activeId={p.rows[p.active]?.id ?? null}>
-            <div id={listId} role="listbox" aria-label="Send to" className="flex flex-col overflow-y-auto" style={{ maxHeight: Math.max(LIST_MIN, Math.min(LIST_MAX, p.listMax ?? LIST_MAX)) }}>
+            <div id={listId} role="listbox" aria-label="Send to" className="flex flex-col overflow-x-hidden overflow-y-auto" style={{ maxHeight: Math.max(LIST_MIN, Math.min(LIST_MAX, p.listMax ?? LIST_MAX)) }}>
               {p.rows.length === 0 ? <PickerNote>No thread by that name</PickerNote> : null}
               {p.rows.map((row, i) => {
                 const why = whyWords(row.target.why);
