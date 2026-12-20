@@ -1,5 +1,6 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { projectPressUp, ROUTINE_UNKNOWN, routineRunUp } from '../provenance'
+import type { AddonRow } from '@shared/contract-addons'
 import type { OutboxItem } from '@shared/contract-work-outbox'
 import { errorText, needsHim, WORK_HOME, workspaceKindOf, type ActKind, type HeldItem, type LifeosOrigin } from '@shared/work'
 import { errorResult } from '../../addons/downstream'
@@ -179,7 +180,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       return { app: 'tempcode', threadId: root.id, host: ctx.host, ...(workspaceId ? { workspaceId } : {}), ...(routineRunOf(sessionId) ? { routineRunId: routineRunOf(sessionId)! } : {}) }
     }
     const gate = makeAddonGate({ outbox, store, addons, sessions: deps.registry, mcpUrl, isWorkScope, originOf: origin, modules: () => WORK_MODULES, ctx, log: ctx.log })
-    const authorize = async (sessionId: string, addon: import('@shared/contract-addons').AddonRow, tool: string, work: boolean) => {
+    const authorize = async (sessionId: string, addon: AddonRow, tool: string, work: boolean) => {
       const session = rowOf(deps.registry, sessionId)
       if (!session || session.agentType === 'reviewer') throw new Error('Cannot verify this thread for an add-on call.')
       const scope = workspaceIdOf(deps.registry, session)
@@ -193,8 +194,10 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       }
       const homeRule = granted && job ? await servers.check(job, addon, tool) : undefined
       const current = addons.get(addon.id)
-      if (!scope || !current || workspaceIdOf(deps.registry, rowOf(deps.registry, sessionId) ?? session) !== scope || specDigest(current.spec) !== specDigest(addon.spec) || !deps.addons ||
-          !visibleAddons(deps.addons, scope).some(r => r.id === addon.id) || (granted && !job))
+      const live = rowOf(deps.registry, sessionId)
+      if (!scope || !current || !live || workspaceIdOf(deps.registry, live) !== scope || !deps.addons ||
+          specDigest(current.spec) !== specDigest(addon.spec) || !visibleAddons(deps.addons, scope).some(r => r.id === addon.id) ||
+          (granted && !job))
         throw new Error('This workspace cannot use that server.')
       return { work: true, workspaceGrant: granted, homeRule }
     }
@@ -216,8 +219,10 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     })
     kinds.register(addonCallKind({ addons, async check(row, tool, sessionId) {
       if (!sessionId) throw new ActStale('The thread is no longer available.')
-      const access = await authorize(sessionId, row, tool, true)
-      if (access?.homeRule === 'off' || (!access?.homeRule && gate.peek({ row, tool, work: true, sessionId }) === 'refuse'))
+      const access = await authorize(sessionId, row, tool, true).catch(() => {
+        throw new ActStale('The thread no longer has access to this server.')
+      })
+      if (gate.peek({ row, tool, work: true, sessionId, ...access }) === 'refuse')
         throw new ActStale('This tool is now off.')
     }, ungated: (addonId, tool, args) => door.ungated(addonId, tool, args) }))
   }

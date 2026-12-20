@@ -285,7 +285,10 @@ describe('Claude: the driver\'s spawn', () => {
       expect(facts(options), threadType).toEqual(facts(chat))
       const app = toolsOf(options, 'app')
       expect(app.filter((tool) => !toolsOf(chat, 'app').includes(tool)), threadType).toEqual(own[threadType])
-      expect(toolsOf(chat, 'app').filter((tool) => !app.includes(tool)), threadType).toEqual([])
+      // Chat can pin itself as a master. Only its six deferred batch tools differ.
+      expect(toolsOf(chat, 'app').filter((tool) => !app.includes(tool)), threadType).toEqual([
+        'adopt_thread', 'archive_threads', 'batch_rules', 'needs_you', 'plan_threads', 'restart_elsewhere'
+      ])
     }
   })
 

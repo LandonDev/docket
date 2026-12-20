@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { OutboxItem, ToolProposal, WorkspaceServer } from '@shared/contract-work-outbox'
 import { visibleAddons, workspaceIdOf, WORK_UNSCOPED } from '../../addons/scope'
+import { addLink, allLinks, dropLink, ensureLinksRows } from '../links/store'
+import { JobRepos } from '../repoOpen'
 import { outbox, NOT_A_PERSON } from './index'
 import { cast, fakeSpec, LIFEOS_SPEC, makeRig, person, until, type Rig } from './rig'
 import { proposal } from './workspaceServers'
@@ -18,7 +20,9 @@ beforeEach(async () => {
   rig = await makeRig({ homeRoute: { box: true, ownHost: () => own } })
   cast(rig)
 })
-afterEach(async () => { await rig.close() })
+afterEach(async () => {
+  await rig.close()
+})
 
 it('runs reads, holds writes for one press even under Away and refuses Off on both lanes', async () => {
   const { id } = await rig.addon('tracker', null)
@@ -31,11 +35,11 @@ it('runs reads, holds writes for one press even under Away and refuses Off on bo
   await rig.bridgeCall('t-work', 'tracker__read', { key: 'k' })
   await call(id, 'echo')
   expect(await call(id, 'whoami')).toMatchObject({ isError: true })
-  expect(rig.downstream.map(d => d.tool)).toEqual(['read'])
+  expect(rig.downstream.map((d) => d.tool)).toEqual(['read'])
   const [item] = await rig.waiting()
   expect(item).toMatchObject({ state: 'held', pressOnly: true })
   expect(await rig.rpc('work.outbox.send', { ref: item.ref })).toMatchObject({ state: 'sent' })
-  expect(rig.downstream.map(d => d.tool)).toEqual(['read', 'echo'])
+  expect(rig.downstream.map((d) => d.tool)).toEqual(['read', 'echo'])
 })
 
 it('does not offer another sector a server or honor a stale binding or pending card after revoke', async () => {
@@ -58,7 +62,7 @@ it('excludes reviewers even under a granted root and refuses a call with a forge
   const { id } = await rig.addon('tracker', null)
   await grant(id)
   const reviewer = rig.thread('review', { agentType: 'reviewer', parentId: 't-work' })
-  expect(workspaceIdOf({ get: key => rig.sessions.get(key) ?? null, getProject: () => null }, reviewer)).toBe(WORK_UNSCOPED)
+  expect(workspaceIdOf({ get: (key) => rig.sessions.get(key) ?? null, getProject: () => null }, reviewer)).toBe(WORK_UNSCOPED)
   expect(await rig.claudeCall('review', id, 'read', {})).toMatchObject({ isError: true })
   expect(rig.downstream).toEqual([])
 })
@@ -77,7 +81,9 @@ it('will not let a thread grant, revoke, widen or change a tool to Runs', async 
   const by = { kind: 'model' as const, caps: ['admin', 'approve'], sessionId: 't-work' }
   for (const method of ['work.addons.grant', 'work.addons.revoke', 'work.outbox.setForWork', 'work.outbox.setRules']) {
     const params = { ...job, addonId, forWork: true, rules: { echo: 'runs' } }
-    await expect(outbox.handle!({ id: '1', method, params } as never, rig.work.ctx, by)).rejects.toThrow(NOT_A_PERSON)
+    const req = { id: '1', method, params } as never
+    await expect(outbox.handle!(req, rig.work.ctx, by)).rejects.toThrow(NOT_A_PERSON)
+    await expect(outbox.handle!(req, rig.work.ctx, { kind: 'local', caps: ['admin'], fromThread: true })).rejects.toThrow()
   }
 })
 
@@ -89,7 +95,7 @@ it('does not carry a grant across host demotion or a replacement server', async 
   expect(await call(id)).toMatchObject({ isError: true })
   own = true
   rig.addons.set({ id, name: 'tracker', workspaceId: null, spec: fakeSpec('--many', '1') }, person)
-  await until(() => !!rig.addons.tools(id)?.tools.some(t => t.name === 't000'))
+  await until(() => !!rig.addons.tools(id)?.tools.some((t) => t.name === 't000'))
   expect(visibleAddons(rig.addons, workspaceId)).toEqual([])
   expect(await call(id)).toMatchObject({ isError: true })
 })
@@ -98,8 +104,14 @@ it('counts distinct calls on both lanes across hot and cold history, without cha
   const { id: addonId } = await rig.addon('tracker', null)
   const { db } = rig.work.ctx
   const now = Date.now()
-  db.prepare("INSERT INTO sessions(id,workspace_id,provider,model,reasoning,agent_type,title,cwd,status,created_at,updated_at) VALUES('one',?,'claude','fake','high','agent','test','.','idle',?,?)").run(workspaceId, now, now)
-  for (const [seq, name, age] of [[1, 'mcp__tracker__read', 61], [2, 'mcp__app__tracker__read', 0], [3, 'addon_call', 1]] as const) {
+  db.prepare(
+    "INSERT INTO sessions(id,workspace_id,provider,model,reasoning,agent_type,title,cwd,status,created_at,updated_at) VALUES('one',?,'claude','fake','high','agent','test','.','idle',?,?)"
+  ).run(workspaceId, now, now)
+  for (const [seq, name, age] of [
+    [1, 'mcp__tracker__read', 61],
+    [2, 'mcp__app__tracker__read', 0],
+    [3, 'addon_call', 1]
+  ] as const) {
     const event = JSON.stringify({ type: 'tool-call', callId: String(seq), name, input: { tool: 'tracker__read' } })
     for (const table of ['events', 'cold.events'])
       db.prepare(`INSERT INTO ${table}(session_id,seq,ts,payload) VALUES('one',?,?,?)`).run(seq, now - age * 86400000, event)
@@ -115,4 +127,36 @@ it('proposes dev writes and holds live operations even with read hints', () => {
   expect(proposal('dev_update_record', 'held')).toBe('runs')
   for (const tool of ['server_send_command', 'server_restart', 'server_deploy', 'file_write', 'dev_update_live'])
     expect(proposal(tool, 'runs')).toBe('held')
+})
+
+it('ties a repo thread to its stamped job and checks the link on a cached tool call', async () => {
+  const db = rig.work.ctx.db
+  ensureLinksRows(db)
+  const link = {
+    workHost: 'env_box',
+    workWorkspaceId: workspaceId,
+    workName: 'School',
+    workSector: 'purdue',
+    codeHost: 'env_box',
+    codeWorkspaceId: 'ws-code',
+    codeLinkId: null,
+    codeName: 'Site'
+  }
+  addLink(db, link)
+  rig.deps.registry.projectSites = new JobRepos(rig.work, rig.deps, {
+    repoLinks: async () => allLinks(db),
+    projectJob: async () => {
+      throw new Error('Unexpected remote job')
+    }
+  })
+  rig.thread('project', { workspaceId: 'ws-code', linkFrom: { host: 'env_box', workspaceId, by: 'thread', projectSector: 'purdue' } })
+  const { id } = await rig.addon('tracker', null)
+  await grant(id)
+  await rig.bridgeCall('project', 'tracker__read', { key: 'task' })
+  expect(rig.downstream.map((d) => d.tool)).toEqual(['read'])
+  await rig.claudeCall('project', id, 'echo', { text: 'draft' })
+  expect(await rig.waiting()).toMatchObject([{ pressOnly: true, state: 'held' }])
+  dropLink(db, link)
+  expect(await rig.claudeCall('project', id, 'read', {})).toMatchObject({ isError: true })
+  expect(rig.downstream).toHaveLength(1)
 })

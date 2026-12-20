@@ -257,13 +257,10 @@ export function addonCallKind(deps: { addons: RuleAddons; check?(row: AddonRow, 
       return Object.entries(fixed).every(([key, value]) => Object.hasOwn(p.arguments, key) && canonical(p.arguments[key]) === canonical(value))
     },
     async execute(p, ctx) {
+      const before = deps.addons.get(p.addonId)
+      if (deps.check && before && specDigest(before.spec) === p.specDigest) await deps.check(before, p.tool, ctx.item.sessionId)
       const row = deps.addons.get(p.addonId)
       if (!row) throw new ActStale('the add-on was removed')
-      if (deps.check) {
-        await deps.check(row, p.tool, ctx.item.sessionId)
-        const live = deps.addons.get(row.id)
-        if (!live?.enabled || specDigest(live.spec) !== p.specDigest) throw new ActStale('The server changed.')
-      }
       if (specDigest(row.spec) !== p.specDigest) throw new ActStale('the add-on was changed since this call was held, so it now reaches another server')
       if (!row.enabled) throw new ActNotSent(`${row.name} is turned off`)
       const listed = deps.addons.tools(p.addonId)?.tools.find((t) => t.name === p.tool)
