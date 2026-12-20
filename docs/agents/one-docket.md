@@ -693,14 +693,19 @@ and one whose project was left as `earlier`, sits under No project.
 - **A master leads its project's section.** One started at the workspace
   leads No project, and its thread in a project carries that project's
   name on its row.
-- **A live project with no threads** keeps its heading, its name alone,
-  shut, with nothing to open: he applied it, so it stays in sight.
-  No project with no threads takes no room.
+- **A live project with no threads at all** keeps its heading, its name
+  alone, shut: he applied it, so it stays in sight, and a press on it
+  starts its first thread there, as New thread in does. One whose threads
+  are all finished is at rest, as a repo is: hidden, its count with Show
+  finished threads. No project with no threads takes no room.
 - **Paused and backlog projects** are one line under the live ones
   ("3 paused"); a press lists them, another puts them back. **Done and
   archived** ones have a line of their own after it ("1 finished"),
   shown with **Show finished threads**, so a finished project never
-  reads as paused or live. Each line stands before the projects it lists.
+  reads as paused or live. These are two gates: Show finished threads
+  lets the finished line be drawn at all, and the line's own press lists
+  the finished projects under it. Each line stands before the projects it
+  lists.
   Either kind stands with the live ones while a thread of it works, is
   unread or is the one he has open (`bandOf`). The host's list says
   active, done, archived and earlier today, so the paused line shows only
@@ -743,7 +748,8 @@ line and Retry; a failed first read offers Close alone. A window that may
 not apply reads the list and has no edits.
 
 New thread in's button says the project it is going to, busy, while a
-project's LifeOS mirror is made (`pick` answers a promise only then).
+project's LifeOS mirror is made (`pick` answers a promise only then). Chats
+and Work Chats stand under a separator, apart from the workspace's own choices.
 
 **A master's fold** lists only its threads that are still out: at work,
 queued, paused or held, with an unread one and the one he has open

@@ -25,7 +25,9 @@ import type { ResultsSnapshot } from "../results/entry";
 import { dormant, scope, section as stateOf, type Item } from "./scope";
 import { applied, filer, type Band } from "../projects/filing";
 import { projectSide } from "../projects/side";
-import { useProjects } from "../projects/store";
+import { listed as savedList, useProjects } from "../projects/store";
+import { scopeIndex } from "../footer/scopes";
+import { pick as startChoice } from "../footer/ScopeMenu";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { batchRows, column, defaultFold, FOLD_WORDS, FOLDS, movePlace, nextFold, orderPlaces, type Fold } from "./column";
 import { RunningMark } from "../../RunningMark";
@@ -338,8 +340,9 @@ function List({
       if (!showFinished) rest = active;
     }
     const count = working.length + rest.length;
-    // A live project with nothing to show keeps its heading, shut: he applied it, and it stays where he can see it.
-    const empty = !count && !term && name !== workspace && filed?.get(name)?.band === "live";
+    // A live project with no threads at all keeps its heading, shut: he applied it, and it stays where he can see
+    // it. One whose threads are all finished is a place at rest, as a repo's is: hidden, its count with Show finished.
+    const empty = !roots.length && !term && name !== workspace && filed?.get(name)?.band === "live";
     if (!count && !empty && (!home || term)) continue;
     // A paused or finished project stands with the live ones while a thread of it works, is unread or is open.
     const band = term || working.length > 0 || rest.some(item => item.unread || holdsOpen(item)) ? "live" : filed?.get(name)?.band ?? "live";
@@ -424,6 +427,14 @@ function List({
     const group = projects && ports.identity.groups.get(name as WorkspaceGroup["key"]);
     return group ? { label: group.label, mark: group } : undefined;
   };
+  // A new thread in one of the tab's projects, by the footer's own choice for it (footer/scopes.ts, `pick`).
+  function startIn(project: string) {
+    if (!tab) return;
+    const catalog = workspaceStore.getSnapshot();
+    const { choices } = scopeIndex(catalog.workspaces, catalog.projects, ports.identity, key => savedList(key).list);
+    const choice = choices({ key: tab.key, choice: tab.key, label: tab.label, place: tab.label }, false).find(each => each.key === project);
+    if (choice) void startChoice({ identity: ports.identity, navigate: ports.navigate, openThread: ports.openThread, rail: ports.rail, links: () => ports.workspaceLinks }, choice);
+  }
   // Every heading's name starts on one edge: a section with no image keeps the slot while another has one.
   const marked = !!filed && [...filed.values()].some(each => each.home);
   const sections = [];
@@ -507,14 +518,15 @@ function List({
           <ItemButton
             className="local-toggle local-section"
             aria-expanded={home || empty ? undefined : showing}
-            aria-description={placed && fold === "running" ? "Running only" : undefined}
+            aria-description={empty ? "No threads yet. Press to start one." : placed && fold === "running" ? "Running only" : undefined}
             aria-label={home && !count ? "Open " + title : undefined}
             // A mouse drags a heading. A finger scrolls the list: its way to move a place is the heading's menu.
             onPointerDown={placed ? event => { if (event.pointerType === "mouse") sortable.onItemPointerDown(name, event); } : undefined}
             onClick={event => {
               if (home) ports.navigate({ version: 2, kind: "chats", workspaceKey: home });
               else if (!placed) setSearchFolds(old => ({ ...old, [name]: !old[name] }));
-              else if (empty) sortable.consumeClick();
+              // A project with no threads yet: its press starts its first, as New thread in would.
+              else if (empty) { if (!event.detail || !sortable.consumeClick()) startIn(name); }
               else if (!event.detail || !sortable.consumeClick()) saveFolds({ [name]: nextFold(fold, working.length > 0) });
             }}
             onContextMenu={place && (event => {
