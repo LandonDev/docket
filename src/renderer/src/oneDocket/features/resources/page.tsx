@@ -164,16 +164,17 @@ function PageBody({ page, retry }: { page: PageShown; retry: () => void }) {
 
 /**
  * Why a page is not shown. A frame here that loaded with no size report holds the protocol's "not found": the page
- * is gone. On another computer it holds that or the computer's silence, and Retry asks again.
+ * is gone, and so it is on another computer that is online; on one that is not, Retry asks again.
  */
 function Unreached({ environmentId, loaded, retry }: { environmentId: string; loaded: boolean; retry: () => void }) {
   const host = hostStateNow(environmentId);
-  const here = !host || host.own;
-  const words = here ? (loaded ? "This page is gone." : "This page cannot be reached right now.") : `${host.name} did not answer.`;
+  // A computer that is online and sent an empty frame answered: its page is gone.
+  const gone = loaded && (!host || host.own || host.link.is === "online");
+  const words = gone ? "This page is gone." : !host || host.own ? "This page cannot be reached right now." : `${host.name} did not answer.`;
   return (
     <div className="flex items-center justify-between gap-2">
       <p role="alert" className="text-[13px] text-muted-foreground">{words}</p>
-      {here && loaded ? null : <Button size="sm" variant="secondary" onClick={retry}>Retry</Button>}
+      {gone ? null : <Button size="sm" variant="secondary" onClick={retry}>Retry</Button>}
     </div>
   );
 }

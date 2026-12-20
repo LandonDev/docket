@@ -72,7 +72,7 @@ kind filter can say what each holds.
   new frame by what the last was over the old (100vh and a margin) or in the same ratio (120vh). Any other report
   is growth and is followed. One bone holds the room until the page reports its size, which its bootstrap does
   before the frame's load. A frame here that loads with no report holds the protocol's "not found": "This page is
-  gone". On another computer it holds that or the computer's silence: "‹Computer› did not answer", with Retry. A
+  gone", and so on another computer that is online; on one that is not, "‹Computer› did not answer", with Retry. A
   frame not loaded in 15 s says "This page cannot be reached right now", with Retry. The stored file is drawn as
   it is: no rule is added to it, and the frame, its sandbox and a kit page's CSP are the shared
   `HtmlRenderDocument`'s, unchanged (`page.dom.test.tsx`). What an author chose stays theirs: a page

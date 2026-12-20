@@ -12,7 +12,8 @@ import { KIT_PAGE_POLICY } from "@shared/pageKit/render";
 import { KIT_SCRIPT_HASH } from "@shared/pageKit/runtime";
 vi.mock("../../../lib/hostState", async (real) => ({
   ...(await real<object>()),
-  hostStateNow: (id: string) => (id === "box1" ? { own: false, name: "The box" } : null),
+  hostStateNow: (id: string) =>
+    id === "box1" ? { own: false, name: "The box", link: { is: "offline" } } : id === "box2" ? { own: false, name: "The box", link: { is: "online" } } : null,
 }));
 
 import { ANSWER_WAIT_MS, PAGE_COLUMN, PAGE_INSET, PAGE_ROOM, PageReader, PageThumb, REACH_WAIT_MS, showPage } from "./page";
@@ -261,6 +262,17 @@ describe("PageReader", () => {
     act(() => void vi.advanceTimersByTime(ANSWER_WAIT_MS));
     expect(screen.getByRole("alert").textContent).toBe("The box did not answer.");
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    vi.useRealTimers();
+  });
+
+  it("says another computer's page is gone when that computer is online and sends an empty frame", () => {
+    vi.useFakeTimers();
+    render(<PageReader />);
+    act(() => showPage({ ...page, environmentId: "box2" }));
+    fireEvent.load(frameOf());
+    act(() => void vi.advanceTimersByTime(ANSWER_WAIT_MS));
+    expect(screen.getByRole("alert").textContent).toBe("This page is gone.");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     vi.useRealTimers();
   });
 
