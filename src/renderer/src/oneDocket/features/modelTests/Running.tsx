@@ -19,7 +19,7 @@ import { ask, stopRun } from "./store";
  */
 export function Running({ runs, tasks, where }: { runs: RunsAnswer["runs"]; tasks: readonly TestTask[]; where: (task: TestTask) => string }) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
       <div className="mx-auto flex w-full max-w-[768px] flex-col gap-10 px-6 py-5 max-sm:px-4">
         {runs.map((run) => (
           <RunBlock key={run.id} runId={run.id} title={run.title} stamp={`${run.progress.done}/${run.progress.failed}/${run.progress.live}/${run.progress.waiting}`} tasks={tasks} where={where} />

@@ -117,7 +117,7 @@ export function Judge({ rows, where, judged = false, onRevealed, onDone, initial
 
   return (
     <div className="flex min-h-0 flex-1 max-lg:flex-col">
-      <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-4 pt-2 pb-4 max-sm:px-2", open ? "max-lg:hidden" : null)}>
+      <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-4 pt-2 pb-4 max-sm:px-2", open ? "max-lg:hidden" : null)}>
         <div
           ref={grid}
           role="grid"
@@ -175,7 +175,7 @@ export function Judge({ rows, where, judged = false, onRevealed, onDone, initial
                         setOpen(true);
                       }}
                       className={cn(
-                        "flex size-8 items-center justify-center justify-self-center rounded-md outline-none max-sm:w-full max-sm:max-w-8 hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring",
+                        "flex size-8 items-center justify-center justify-self-center rounded-md max-sm:w-full max-sm:max-w-8 hover:bg-foreground/5",
                         cursor ? "bg-background ring-2 ring-ring" : null,
                       )}
                     >

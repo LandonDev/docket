@@ -59,18 +59,20 @@ const REPLIES = [
   "Done. Pricing page updated with plan cards, a comparison table, a FAQ section and testimonials for social proof.",
   "Added the pricing page.",
 ];
-const DIFF = `diff --git a/src/pages/Pricing.tsx b/src/pages/Pricing.tsx
---- a/src/pages/Pricing.tsx
-+++ b/src/pages/Pricing.tsx
-@@ -1,6 +1,9 @@
- export function Pricing() {
--  return <Banner title="Plans" />;
-+  return (
-+    <Plans>
-+      {PLANS.map((plan) => <Plan key={plan.name} {...plan} />)}
-+    </Plans>
-+  );
- }`;
+const DIFF = [
+  "diff --git a/src/pages/Pricing.tsx b/src/pages/Pricing.tsx",
+  "--- a/src/pages/Pricing.tsx",
+  "+++ b/src/pages/Pricing.tsx",
+  "@@ -1,6 +1,9 @@",
+  " export function Pricing() {",
+  "-\treturn <Banner title=\"Plans\" />;",
+  "+\treturn (",
+  "+\t\t<Plans>",
+  "+\t\t\t{PLANS.map((plan) => <Plan key={plan.name} {...plan} />)}",
+  "+\t\t</Plans>",
+  "+\t);",
+  " }",
+].join("\n");
 
 function results(letters: string[], failed?: string): BlindResult[] {
   return letters.map((letter, i) => ({

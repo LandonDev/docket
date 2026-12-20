@@ -100,7 +100,11 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
     try {
       const saved = await saveTask(input());
       const why = taskProblem(saved);
-      if (why) throw new Error(why);
+      if (why) {
+        setError(why);
+        setPending(null);
+        return;
+      }
       if (what === "start") {
         keepLineup(lineup);
         await startRun([saved.id], lineup);

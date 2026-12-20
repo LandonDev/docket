@@ -36,7 +36,7 @@ export function Tasks({
     setPicked(next);
   };
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
       <div className="mx-auto flex w-full max-w-[768px] flex-col px-6 pt-3 pb-5 max-sm:px-4">
         <div className="flex h-10 items-center gap-3 px-2">
           <Checkbox aria-label="Pick every test" checked={all} indeterminate={live.length > 0 && !all} onCheckedChange={(on) => setPicked(on ? new Set(ordered.map((t) => t.id)) : new Set())} />
