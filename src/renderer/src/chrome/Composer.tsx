@@ -187,6 +187,10 @@ type Props = {
   onSubmit: (text: string, attachments: Attachment[], intent: ComposerIntent, extra?: ComposerExtra) => boolean | string | void
   /** The one button's Pause face, shown when the box is empty mid-turn. */
   onPause?: () => void
+  /** What Send does with this text when it does more than send (One Docket's "just go": "Send and start the plan"); null for a plain send. */
+  sendWords?: (text: string) => string | null
+  /** A send this composer made still waits for the host's answer: the button turns busy. */
+  sendBusy?: boolean
   /** Rides on the box's top edge (the implementation board's pass banner). */
   topSlot?: ReactNode
   /** Why a message cannot go right now (the thread's host is unreachable): shown in place of the placeholder, send waits. */
@@ -275,6 +279,8 @@ export function Composer({
   onHandoffCardDismiss,
   onSubmit,
   onPause,
+  sendWords,
+  sendBusy = false,
   topSlot,
   threadType,
   onThreadTypeChange,
@@ -301,6 +307,7 @@ export function Composer({
   )
   /** The box holds /compact: mid-turn it waits its turn as the command, never steers in as words. */
   const [commandTyped, setCommandTyped] = useState(() => isCompactCommand(initialDraft ?? ''))
+  const [sendNote, setSendNote] = useState<string | null>(() => sendWords?.(initialDraft ?? '') ?? null)
   /** A /compact waits in the thread's queue (Compact, then send): mid-turn the next message waits behind it too. */
   const compactQueued = useSyncExternalStore(
     (l: () => void) => sessionStore.onQueueChange(l),
@@ -568,12 +575,13 @@ export function Composer({
   const syncHasValue = useCallback(
     (text: string, files: Attachment[]) => {
       setCommandTyped(isCompactCommand(text))
+      setSendNote(sendWords?.(text) ?? null)
       setHasValue(
         text.trim().length > 0 || files.length > 0 || !!inboxCard || !!noteCard || !!handoffCard
       )
       scheduleDraftSave()
     },
-    [inboxCard, noteCard, handoffCard, scheduleDraftSave]
+    [inboxCard, noteCard, handoffCard, scheduleDraftSave, sendWords]
   )
 
   useEffect(() => {
@@ -1300,7 +1308,9 @@ export function Composer({
                   intent={intent}
                   compactable={canCompactFirst}
                   command={commandTyped}
-                  disabled={!!refused || filing || uploading || (intent !== 'pause' && !sendable)}
+                  words={intent === 'pause' ? null : sendNote}
+                  busy={sendBusy}
+                  disabled={!!refused || filing || uploading || sendBusy || (intent !== 'pause' && !sendable)}
                   onSubmit={(invert) => submit(inputRef.current?.value() ?? '', invert)}
                   onPause={() => onPause?.()}
                 />
