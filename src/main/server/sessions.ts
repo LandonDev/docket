@@ -1,7 +1,7 @@
 import { withAudioKind } from '@shared/contract-attachments'
 import { isReviewSeat } from './reviews/seats'
 import { beforeHereFor, currentLedger, factsOfWorkspace } from './playbook/ledger'
-import { setOneKindSource } from './work/oneKind'
+import { ONE_KIND_WITHHELD, repoInstructions, setOneKindSource } from './work/oneKind'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import type { EventsPage } from '@shared/wire'
 import type { EventWindow, RemoteEventRead } from './wire'
@@ -1641,7 +1641,7 @@ export class SessionRegistry {
 
   constructor(private store: Store) {
     // The birth kind, for the harnesses (work/oneKind.ts): this host's rows alone.
-    setOneKindSource((id) => store.isOneKind?.(id) ?? false)
+    setOneKindSource({ kind: (id) => store.isOneKind?.(id) ?? false, instructions: (id) => store.oneKindInstructions?.(id) ?? null })
     this.masterArchive = new MasterArchive(store, {
       get: id => this.get(id),
       children: id => this.batchChildren(id),
@@ -5296,7 +5296,7 @@ export class SessionRegistry {
       : projectThread(meta) && meta.linkFrom!.host === hostOf(facts)
         ? this.store.listWorkspaces().find((w) => w.id === meta.linkFrom!.workspaceId && workspaceKindOf(w) === 'work') ?? null
         : null
-    if (!job) return null
+    if (!job || ONE_KIND_WITHHELD.includes(job.sector ?? '')) return null
     // A subagent is its parent's kind, whatever the flip says now.
     if (meta.parentId) return this.store.isOneKind(meta.parentId) ? job.id : null
     try {
@@ -5684,7 +5684,8 @@ export class SessionRegistry {
     // One kind of thread (work/oneKind.ts): read once, before the insert, and kept until the thread is archived.
     const kindJob = await this.oneKindJob(meta, stamp?.workspace ?? null)
     this.store.insertSession(meta)
-    if (kindJob) this.store.markOneKind(id, kindJob)
+    // A project thread of the kind keeps its repo's instruction files as its fresh checkout held them; a subagent its parent's.
+    if (kindJob) this.store.markOneKind(id, kindJob, meta.parentId ? this.store.oneKindInstructions(meta.parentId) : projectThread(meta) ? repoInstructions(meta.cwd) : null)
     if (internal.sisterOf) this.store.setSisterOf(id, internal.sisterOf)
     // A start his lowest effort raised: the thread hears it ahead of its first message, and its starter reads `floorNoteOf`.
     if (floored.note) {

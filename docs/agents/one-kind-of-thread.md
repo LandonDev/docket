@@ -9,10 +9,15 @@ a job, behind the fence, with both tool sets.
 `work_settings.oneKind` on the job's home (src/shared/work/scope.ts), off when absent. He sets it in One Docket's
 project sheet (oneDocket/features/project/OneKindSwitch.tsx, map row `job.oneKind`), which sends
 `work.workspace.set {patch: {oneKind}}` to the job's home. The home takes it from his press alone
-(work/oneKind.ts `mustPressOneKind`: his window or a client key of his with `admin`; never a thread's socket, a bare
-socket, a peer or an MCP key), and A1's door (localCaller.ts) refuses the whole method to a bare socket before the
-mount is asked. A stand-in refuses every settings write ("Change this job's settings on …"). Setting it back undoes
-it for new threads.
+(work/oneKind.ts `mustPressOneKind`: his window, or a client key of his with `admin` talking straight to this host;
+never a thread's socket, a bare socket, a peer (a socket still waiting to register counts), a relayed lane (`via`), one
+of his computers' own keys (`own`), a device or a pending key, or an MCP key), and A1's door (localCaller.ts) refuses
+the whole method to a bare socket before the mount is asked. A stand-in refuses every settings write ("Change this
+job's settings on …"). Setting it back undoes it for new threads.
+
+**Purdue is withheld** (`ONE_KIND_WITHHELD`, src/shared/work/scope.ts): there only his own press makes a project
+thread (the `fromJob` start), and the kind would let a thread start one. The home refuses the flip on for it, the sheet
+does not offer the switch, and a flip stored there before is never read (`oneKindAt`, `oneKindJob`).
 
 ## The kind is stamped at birth
 
@@ -22,7 +27,7 @@ a thread of the kind as the Work thread or project thread it is. A thread is bor
 
 - it is a Work thread of a job, or a project thread whose job is on this host, and his flip for that job is on now
   (`registry.oneKindAt`, wired in work/ctx.ts: read here, or at the job's home through `withJobSettings` for a
-  stand-in; a home that cannot answer reads as off);
+  stand-in; a home that cannot answer, or answers after `ONE_KIND_ASK_MS` (3 s), reads as off, and the start goes on);
 - a subagent takes its parent's kind exactly, whatever the flip says now.
 
 Never a reviewer, a Work Chat, a free code thread or his own thread from a job (`by: 'owner'`, which loads his
@@ -44,8 +49,12 @@ thread is the older walled kind there (it keeps its fence and loses only what th
    land step alone for a Work master) until A6 puts ship steps on the project.
 3. **The repo's instruction files.** A Claude project thread of the kind reads its checkout's `CLAUDE.md` and
    `.claude/CLAUDE.md` (drivers/claude.ts `withRepoInstructions`, work/oneKind.ts `repoInstructions`), on its
-   system prompt before the standing rule. The host reads them: regular files only, no link at any part of the path,
-   opened without following one, 40 KB each at most. The fence's setting tier stays user-only, so the repo's
+   system prompt before the standing rule. The host reads them once, at the thread's birth, from its freshly cut
+   worktree, and keeps them with the stamp (`session_one_kind.instructions`); a subagent takes its parent's copy. So
+   nothing the thread writes into its checkout later reaches its own prompt, after a restart or a compaction. The read
+   takes a regular file with one link, no link at any part of the path, the very file checked (device and inode),
+   opened without following a link or blocking, 40 KB each at most. What a landed `CLAUDE.md` says is what a code
+   thread in that repo reads too; review before merge is its control, as for any landing. The fence's setting tier stays user-only, so the repo's
    `.claude/settings.json`, hooks, `.mcp.json` and plugins never load. Codex already reads the checkout's
    `AGENTS.md` for a fenced thread, as for a code thread.
 
@@ -57,7 +66,7 @@ thread is the older walled kind there (it keeps its fence and loses only what th
 - Warm start. Every fenced thread spawns cold (claude.ts `warmable`): a warm `claude` reads the shared Work root at
   its spawn, which a running thread's shell can write before the next start puts it back.
 - The fence on every provider, the Outbox hold, sector keys, add-on scope, Purdue's withholds (keyed on its sector)
-  and A4's refusal of instruction files in a strict workspace's landings.
+  and A4's refusal of instruction files in a landing where Purdue's shelf holds the repo.
 
 ## First request
 
