@@ -171,6 +171,24 @@ describe("the seat beside a thread", () => {
     expect(container.querySelector("[data-browser-held]")).toBeNull();
   });
 
+  it("says a page that stopped stopped, not that its server did, and Open again brings it back", async () => {
+    const b = bridge();
+    const crashed = [page({ threadId: "t6", state: "failed", failure: "The page stopped. Open it again.", failedBy: "page" })];
+    b.state.mockResolvedValue({ refusal: null, pages: crashed, servers: [5173] });
+    window.tcBrowser = b as never;
+    browserStore.setPages("t6", crashed);
+    browserStore.seat("t6", { open: true, float: false, page: "p1" });
+    render(
+      <TooltipProvider>
+        <BrowserSeat session={{ id: "t6" } as Session}>thread</BrowserSeat>
+      </TooltipProvider>,
+    );
+    expect(screen.getByText("This page stopped")).toBeTruthy();
+    expect(screen.queryByText(/Can't reach/)).toBeNull();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Open again" })));
+    expect(b.navigate).toHaveBeenCalledWith("p1", "reload");
+  });
+
   it("folds to the float with its verb and grows back", async () => {
     window.tcBrowser = bridge() as never;
     browserStore.setPages("t3", [page({ threadId: "t3" })]);

@@ -1,9 +1,9 @@
-// Tiny CDP driver: `bun cdp.ts page|main '<expression>'` evaluates in the window's page (9241) or in main (9242) and
+// Tiny CDP driver: `bun cdp.ts page|main '<expression>'` evaluates in the window's page (9341) or in main (9342) and
 // prints the JSON value. `bun cdp.ts shot <file>` saves the window page's own picture (no native view in it).
 const [kind, arg] = process.argv.slice(2)
-const port = kind === 'main' ? 9242 : 9241
+const port = kind === 'main' ? 9342 : 9341
 const list = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[]
-const target = kind === 'main' ? list[0] : list.find((t) => t.type === 'page' && /5191|tempcode-app/.test(t.url))
+const target = kind === 'main' ? list[0] : list.find((t) => t.type === 'page' && /tempcode-app|localhost/.test(t.url))
 if (!target) throw new Error(`no target on ${port}: ${JSON.stringify(list.map((t) => [t.type, t.url]))}`)
 const ws = new WebSocket(target.webSocketDebuggerUrl)
 await new Promise((r) => ws.addEventListener('open', r))
@@ -20,7 +20,11 @@ const send = (method: string, params: object = {}): Promise<any> =>
     ws.addEventListener('message', hear)
     ws.send(JSON.stringify({ id: mine, method, params }))
   })
-if (kind === 'shot') {
+if (kind === 'click') {
+  const [x, y] = arg!.split(',').map(Number)
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+  console.log(`clicked ${x},${y}`)
+} else if (kind === 'shot') {
   const r = await send('Page.captureScreenshot', { format: 'png' })
   await Bun.write(arg!, Buffer.from(r.data, 'base64'))
   console.log(`saved ${arg}`)

@@ -17,6 +17,7 @@ export interface PageEntry {
   state: PageState
   /** why it failed, in his words */
   failure?: string
+  failedBy?: 'server' | 'page'
   /** when the thread last read or acted on it */
   lastUse: number
   /** while a window shows it */
