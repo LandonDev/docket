@@ -100,7 +100,13 @@ The turn that just ended committed or merged work but did not update the notes. 
  *  turn; a master left settled with news past STATUS_FRESH_MS is woken with `statusFreshLine` in its place.
  *  It asks for a post only when there is something to say: a status is added as a thing happens, never rewritten to look fresh. */
 export const STATUS_STALE_LINE = `<notes-reminder reason="status">
-Your batch has moved since your last status. If something happened that the person would want to know (a part of the goal is done, something broke, something needs them), say it with ${POST_STATUS_TOOL_NAME} before this turn ends: one plain sentence. If nothing did, post nothing.
+Your batch has moved since your last status. Say with ${POST_STATUS_TOOL_NAME} before this turn ends what you are doing now and why, or what just happened: one plain sentence. If your status still says it, post nothing.
+</notes-reminder>`
+
+/** Whispered to a top master whose last QUIET_REPLIES replies posted no status (statusWake.ts QuietReplies): he reads
+ *  its status, not its transcript. Read at the next wake, never a turn; dropped if it posts first. */
+export const STATUS_QUIET_LINE = `<notes-reminder reason="status">
+Your last replies posted no status, and the person reads your status, not your transcript. Before this turn ends, say with ${POST_STATUS_TOOL_NAME} what you are doing now and why: one plain sentence. If it still says that, post nothing.
 </notes-reminder>`
 
 /** A watching master's wake for a fresh status (statusWake.ts): its status is older than STATUS_FRESH_MS (`minutes`;

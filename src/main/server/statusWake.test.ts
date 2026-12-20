@@ -7,9 +7,9 @@ import { appPostStatus } from './apptools'
 import { hostBatchTimeline, type BatchTimeline } from './batchTimeline'
 import { openDb, Store } from './db'
 import { cancelMirrors } from './mirror'
-import { STATUS_STALE_LINE, statusFreshLine } from './notesPrompts'
+import { STATUS_QUIET_LINE, STATUS_STALE_LINE, statusFreshLine } from './notesPrompts'
 import { SessionRegistry } from './sessions'
-import { STATUS_FRESH_MS, StatusWake, quietSince, statusWakeDue, type StatusWakeDeps, type StatusWakeFacts } from './statusWake'
+import { QUIET_REPLIES, QuietReplies, STATUS_FRESH_MS, StatusWake, quietSince, statusWakeDue, type StatusWakeDeps, type StatusWakeFacts } from './statusWake'
 
 /**
  * A master's status kept fresh while its batch moves (statusWake.ts): when
@@ -107,7 +107,7 @@ describe('the watch', () => {
   it('wakes a quiet master that has news since its status, once, with the line that says how old the status is', async () => {
     const { watch, wakes, asked } = setup()
     expect(await watch.check()).toEqual(['m1'])
-    expect(wakes).toEqual([{ id: 'm1', text: statusFreshLine(20), drop: [STATUS_STALE_LINE] }])
+    expect(wakes).toEqual([{ id: 'm1', text: statusFreshLine(20), drop: [STATUS_STALE_LINE, STATUS_QUIET_LINE] }])
     expect(asked).toEqual(['m1'])
     // The next minute's pass wakes nobody: one wake an interval.
     expect(await watch.check()).toEqual([])
@@ -266,6 +266,27 @@ describe('on a real host', () => {
     tick()
     post(m, 'The outbox is half built.')
     expect(timeline.unreadNews(m)).toBe(false)
+  })
+
+  it('holds the quiet line for a master after two replies without a status, and drops it when it posts', async () => {
+    const { master: m } = await batch()
+    const quiet = (): boolean => registry.holdsNotice(m, (t) => t === STATUS_QUIET_LINE)
+    registry.append(m, { type: 'turn-complete' } as AgentEvent)
+    expect(quiet()).toBe(false)
+    registry.append(m, { type: 'turn-complete' } as AgentEvent)
+    expect(quiet()).toBe(true)
+    // It posts in its next turn: the held line no longer holds, and that reply counts none.
+    registry.append(m, { type: 'tool-call', callId: 'c1', name: 'mcp__app__post_status', input: { status: 'Reading the outbox report.' } } as AgentEvent)
+    expect(quiet()).toBe(false)
+    registry.append(m, { type: 'turn-complete' } as AgentEvent)
+    registry.append(m, { type: 'turn-complete' } as AgentEvent)
+    expect(quiet()).toBe(false)
+  })
+
+  it('never holds the quiet line for a thread that is no master', async () => {
+    const { a } = await batch()
+    for (let i = 0; i < 4; i++) registry.append(a, { type: 'turn-complete' } as AgentEvent)
+    expect(registry.holdsNotice(a, (t) => t === STATUS_QUIET_LINE)).toBe(false)
   })
 
   /** A batch thread's settle report, woken into the master as the registry delivers one. */
@@ -470,5 +491,32 @@ describe('on a real host', () => {
     expect(sent).toHaveLength(1)
     expect(sent[0].text).not.toContain('Your batch has moved since your last status')
     expect(sent[0].text.match(/reason="status"/g)).toHaveLength(1)
+  })
+})
+
+describe('a master that replies without a status (QuietReplies, STATUS_QUIET_LINE)', () => {
+  it('asks at the second silent reply, and every second after, and forgets on a post', () => {
+    const q = new QuietReplies()
+    expect(q.turnEnded('m', false)).toBe(false)
+    expect(q.quiet('m')).toBe(false)
+    expect(q.turnEnded('m', false)).toBe(true)
+    expect(q.quiet('m')).toBe(true)
+    expect(q.turnEnded('m', false)).toBe(false)
+    expect(q.turnEnded('m', false)).toBe(true)
+    // A post mid-turn: a held line is no longer true; a reply that posted starts the count again.
+    q.posted('m')
+    expect(q.quiet('m')).toBe(false)
+    expect(q.turnEnded('m', true)).toBe(false)
+    expect(q.turnEnded('m', false)).toBe(false)
+    expect(q.turnEnded('m', false)).toBe(true)
+    expect(QUIET_REPLIES).toBe(2)
+  })
+
+  it('asks for what it is doing now and why, in one plain sentence, and never a rewrite', () => {
+    for (const line of [STATUS_QUIET_LINE, STATUS_STALE_LINE]) {
+      expect(line).toContain('what you are doing now and why')
+      expect(line).toContain('one plain sentence')
+      expect(line).toContain('post nothing')
+    }
   })
 })

@@ -34,8 +34,10 @@ import {
   asksQuestion,
   wrapAsk,
   STATUS_BACK_LINE,
+  STATUS_QUIET_LINE,
   wrapSteer
 } from './notesPrompts'
+import { QuietReplies } from './statusWake'
 import { wrapThreadWord, type WordFrom } from '@shared/threadWord'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, statSync } from 'node:fs'
@@ -1631,6 +1633,9 @@ export class SessionRegistry {
   /** A completed plan's file as the open turn found it (null: none to read): a turn that leaves it otherwise reopens it. */
   private readonly planAtTurnStart = new Map<string, string | null>()
   private turnNoted = new Set<string>()
+  /** The running turn called post_status; and each top master's replies since its last post (STATUS_QUIET_LINE). */
+  private turnPosted = new Set<string>()
+  private readonly quietReplies = new QuietReplies()
   /** A turn ended with a commit and no notes update: a reminder turn is owed. */
   private notesDue = new Set<string>()
   /** One reminder turn per user turn: a model that ignores it is not nagged. */
@@ -8878,6 +8883,8 @@ export class SessionRegistry {
       this.notesReminded.delete(id)
       this.turnCommitted.delete(id)
       this.turnNoted.delete(id)
+      this.turnPosted.delete(id)
+      this.quietReplies.forget(id)
       this.notesDue.delete(id)
       this.notesReminderSent.delete(id)
       this.lastNotesAt.delete(id)
@@ -10007,6 +10014,11 @@ export class SessionRegistry {
     // call that commits or merges, and whether update_notes ran.
     if (event.type === 'tool-call' || event.type === 'assistant-text') this.outputs.set(sessionId, (this.outputs.get(sessionId) ?? 0) + 1)
     if (event.type === 'tool-call') {
+      if (isPostStatusCall(event.name)) {
+        this.turnPosted.add(sessionId)
+        this.quietReplies.posted(sessionId)
+        this.dropNotices(sessionId, (t) => t === STATUS_QUIET_LINE)
+      }
       if (isNotesCall(event.name)) this.turnNoted.add(sessionId)
       else if (isCommitCall(event.name, event.input)) this.turnCommitted.add(sessionId)
       // Work is an edit or a commit that went through (its result clean), never a call alone: a read or a denied edit
@@ -10511,6 +10523,9 @@ export class SessionRegistry {
       }
       this.turnCommitted.delete(sessionId)
       this.turnNoted.delete(sessionId)
+      // A top master that ended QUIET_REPLIES replies without a status hears so at its next wake (never a turn).
+      if (this.topMaster(sessionId) && this.quietReplies.turnEnded(sessionId, this.turnPosted.has(sessionId))) this.holdNotice(sessionId, STATUS_QUIET_LINE)
+      this.turnPosted.delete(sessionId)
     }
     // A completed plan is open again once a turn changed its file (by any tool, a shell's too), never because a message
     // came: a question answered leaves it complete. Read at the turn's end, whichever way it ends.

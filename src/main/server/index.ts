@@ -494,7 +494,7 @@ import type { EtaBoardResult, ThreadEta } from '@shared/contract-eta'
 import { hostBatchTimeline } from './batchTimeline'
 import { BatchLog } from './batchLog'
 import { gateQueue, lineName } from './gateQueue'
-import { STATUS_STALE_LINE } from './notesPrompts'
+import { STATUS_QUIET_LINE, STATUS_STALE_LINE } from './notesPrompts'
 import { StatusWake } from './statusWake'
 import { BoardWatch } from './boardWatch'
 import { canSign, hasReleaseCheckout, LocalPublish, MacPublish } from './remote/macPublish'
@@ -4381,7 +4381,8 @@ export async function startServer(
     void (async () => {
       const woken = new Set(await statusWake.check())
       const stale = await boardDigests.tellStale(batchRuns.openMasters())
-      for (const id of stale) if (!woken.has(id)) registry.whisper(id, STATUS_STALE_LINE)
+      // A master already holding the quiet-replies line (sessions.ts) hears one line about its status, not two.
+      for (const id of stale) if (!woken.has(id) && !registry.holdsNotice(id, (t) => t === STATUS_QUIET_LINE)) registry.whisper(id, STATUS_STALE_LINE)
     })().catch((err: unknown) => console.warn('[status] the stale watch failed', err))
   }, STALL_CHECK_MS)
   staleStatusTimer.unref?.()

@@ -157,7 +157,7 @@ it('every thread is offered the tool, and its call reads as a note, not as other
 
 it('the words about a status ask for a post in plain words, never a rewrite at every wake', () => {
   // Where every harness reads how a status is worded: the banned words, one good line and one bad one.
-  for (const word of ['lane codes', 'shas', 'counts of threads', 'review rounds', "'landed'", "'gate'", "'green'", "'rebase'", 'what is left', 'Good: ', 'Bad: ']) expect(POST_STATUS_DESCRIPTION).toContain(word)
+  for (const word of ['lane codes', 'shas', 'counts of threads', 'review rounds', "'landed'", "'gate'", "'green'", "'rebase'", 'what you are doing now and why', 'Good: ', 'Bad: ']) expect(POST_STATUS_DESCRIPTION).toContain(word)
   expect(POST_STATUS_PARAMS.status).toContain(String(STATUS_MAX_CHARS))
   for (const text of [NOTES_MECHANICS, WORK_NOTES_MECHANICS]) expect(text).toContain('Its first line is your status: post_status sets it')
   for (const line of [STATUS_STALE_LINE, STATUS_BACK_LINE]) {
@@ -166,8 +166,8 @@ it('the words about a status ask for a post in plain words, never a rewrite at e
     expect(line).not.toMatch(/rewrite|update_notes/)
   }
   expect(MASTER_MECHANICS).toContain('You are his one account of it.')
-  // Posted whenever the picture changes, one plain sentence (the playbook's talking chapter has the rest).
-  expect(MASTER_MECHANICS).toContain('post_status when the picture changes (a part done, something broke, a time moved, he is needed): one plain sentence')
+  // Posted at nearly every reply: what it is doing now and why, one plain sentence (the talking chapter has the rest).
+  expect(MASTER_MECHANICS).toContain('post_status at nearly every reply, one plain sentence of what you are doing now and why, or what you just found')
   expect(MASTER_MECHANICS).not.toMatch(/rewrite your status|At every wake/)
 })
 

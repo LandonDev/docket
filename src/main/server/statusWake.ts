@@ -1,5 +1,5 @@
 import type { SessionMeta } from '@shared/events'
-import { STATUS_STALE_LINE, statusFreshLine } from './notesPrompts'
+import { STATUS_QUIET_LINE, STATUS_STALE_LINE, statusFreshLine } from './notesPrompts'
 
 /**
  * A master's status kept fresh while its batch moves (docs/master-threads.md
@@ -96,10 +96,49 @@ export class StatusWake {
       if (!this.deps.unreadNews(masterId)) continue
       const minutes = statusAt === null ? null : Math.max(1, Math.round((now - statusAt) / 60_000))
       // The wake's own line says what the held stale line would.
-      if (!this.deps.wake(masterId, statusFreshLine(minutes), [STATUS_STALE_LINE])) continue
+      if (!this.deps.wake(masterId, statusFreshLine(minutes), [STATUS_STALE_LINE, STATUS_QUIET_LINE])) continue
       this.wokenAt.set(masterId, now)
       woken.push(masterId)
     }
     return woken
+  }
+}
+
+/** How many replies in a row a master may end without a status before the host reminds it (STATUS_QUIET_LINE): he reads
+ *  its status, not its transcript, so a master working for many replies in silence leaves him guessing. */
+export const QUIET_REPLIES = 2
+
+/**
+ * A master's replies since its last post (docs/master-threads.md "The master's status"): each turn of a top master
+ * that ends without post_status counts one; a post clears the count. At QUIET_REPLIES, and every QUIET_REPLIES after
+ * while it stays silent, the turn's end answers true and the caller whispers STATUS_QUIET_LINE, read at the next wake
+ * and never a turn of its own. A line still held when the master posts is dropped (`quiet` false).
+ */
+export class QuietReplies {
+  private readonly counts = new Map<string, number>()
+
+  /** A master's turn ended; `posted`: it called post_status in it. True when the reminder is due now. */
+  turnEnded(masterId: string, posted: boolean): boolean {
+    if (posted) {
+      this.counts.delete(masterId)
+      return false
+    }
+    const n = (this.counts.get(masterId) ?? 0) + 1
+    this.counts.set(masterId, n)
+    return n % QUIET_REPLIES === 0
+  }
+
+  /** It posted mid-turn: a reminder held for it no longer holds. */
+  posted(masterId: string): void {
+    this.counts.delete(masterId)
+  }
+
+  /** Whether the master has replied without a status since its last post: a held reminder is still true. */
+  quiet(masterId: string): boolean {
+    return (this.counts.get(masterId) ?? 0) >= QUIET_REPLIES
+  }
+
+  forget(masterId: string): void {
+    this.counts.delete(masterId)
   }
 }
