@@ -153,8 +153,11 @@ it("lists All chats in Pages on a thread's route and opens the same picker", asy
   await Promise.all([menuChunk.load(), tooltipChunk.load()]);
   warmMenus();
   await setup(2);
+  // The picker mounts once the thread in front has its chat; Pages redraws when it does.
+  const { allChatsMounted } = await import("./door");
+  await waitFor(() => expect(allChatsMounted()).toBe(true), { timeout: 4000 });
   fireEvent.click(screen.getByRole("button", { name: "Pages" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Open All chats" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open All chats" }, { timeout: 3000 }));
   expect(await screen.findByRole("textbox", { name: "Find a chat" })).toBeTruthy();
 });
 

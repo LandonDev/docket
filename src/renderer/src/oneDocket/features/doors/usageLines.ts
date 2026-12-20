@@ -142,3 +142,17 @@ export function lineSaid(line: RunningLine, now: number): string {
   const others = rest.map(row => `account ${row.account}, ${lineWords(row, now).words}`);
   return [`${PROVIDER_NAME[line.provider]} ${line.model}, ${lineWords(line, now).words}, account ${first!.account}`, ...others].join("; ");
 }
+
+/**
+ * A short word for each shown line whose provider's mark another shown line shares, where a line draws no name (the
+ * status line between 761 and 1280px): the first all-letter word of its name that its siblings' names lack ("Fable",
+ * "Opus"; "Astra", "Sol"), else its whole name. A line whose mark is its own gets none: the mark says it.
+ */
+export function shortNames(lines: readonly Pick<RunningLine, "provider" | "model">[]): (string | null)[] {
+  return lines.map((line) => {
+    const siblings = lines.filter((other) => other !== line && other.provider === line.provider);
+    if (!siblings.length) return null;
+    const theirs = new Set(siblings.flatMap((other) => other.model.split(" ")));
+    return line.model.split(" ").find((word) => /^[A-Za-z]+$/.test(word) && !theirs.has(word)) ?? line.model;
+  });
+}

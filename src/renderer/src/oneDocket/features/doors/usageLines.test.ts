@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyAccounts, type AccountsSnapshot } from "@server/shared/accounts";
-import { foldLines, lineSaid, lineWords, modelName, resetWords, runningKeys, runningLines, type RunningLine } from "./usageLines";
+import { foldLines, lineSaid, lineWords, modelName, resetWords, runningKeys, runningLines, shortNames, type RunningLine } from "./usageLines";
 
 const NOW = Date.UTC(2026, 11, 19, 18, 0);
 const HOUR = 60 * 60_000;
@@ -129,4 +129,13 @@ describe("lineWords", () => {
     expect(resetWords(NOW + 2 * HOUR, NOW)).toMatch(/^resets \d{1,2}:\d{2} [AP]M$/);
     expect(resetWords(NOW + 72 * HOUR, NOW)).toBe("resets in 3d");
   });
+});
+
+it("gives a short word only to the lines whose mark another shown line shares", () => {
+  const line = (provider: "claude" | "codex" | "antigravity", model: string) => ({ provider, model });
+  expect(shortNames([line("claude", "Fable 5.2"), line("claude", "Opus 5.5"), line("codex", "GPT-6.3 Astra")])).toEqual(["Fable", "Opus", null]);
+  expect(shortNames([line("codex", "GPT-6.3 Astra"), line("codex", "GPT-6.2 Sol")])).toEqual(["Astra", "Sol"]);
+  // Two names with no word of their own keep the whole name.
+  expect(shortNames([line("claude", "Fable 5.2"), line("claude", "Fable 5.1")])).toEqual(["Fable 5.2", "Fable 5.1"]);
+  expect(shortNames([line("antigravity", "Gemini 4 Neon")])).toEqual([null]);
 });

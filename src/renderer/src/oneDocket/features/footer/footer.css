@@ -43,12 +43,28 @@
 }
 /* As the window narrows the least fact goes first, and whole: each model's name (its mark, the tip and the label
    still name it), then Away's word and track, then at 760px every word. */
+.one-status .one-name-short {
+  display: none;
+}
 @media (max-width: 1280px) {
   .one-status [data-slot="line-name"] {
     display: none;
   }
   .one-status .one-usage-line {
     grid-template-columns: 1rem 2.5rem auto;
+  }
+  /* Two shown models with one mark ("Fable", "Opus") keep a short word, so the mark still says which is which. */
+  .one-status .one-usage-line[data-shared] {
+    grid-template-columns: 1rem auto 2.5rem auto;
+  }
+  .one-status .one-usage-line[data-shared] [data-slot="line-name"] {
+    display: block;
+  }
+  .one-status .one-name-full {
+    display: none;
+  }
+  .one-status .one-name-short {
+    display: inline;
   }
 }
 @media (max-width: 1100px) {
@@ -67,8 +83,12 @@
   .one-status :is(.one-status-word, .one-master, [data-slot="line-name"], [data-slot="line-words"]) {
     display: none;
   }
-  .one-status .one-usage-line {
+  .one-status .one-usage-line,
+  .one-status .one-usage-line[data-shared] {
     grid-template-columns: 1rem 1.75rem;
+  }
+  .one-status .one-usage-line[data-shared] [data-slot="line-name"] {
+    display: none;
   }
 }
 @media (pointer: coarse) {
