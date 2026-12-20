@@ -140,7 +140,7 @@ env -u ELECTRON_RUN_AS_NODE \
 - **Computer use** — `tc-computer` (Swift; Rust on Windows), the `computer_*` tools,
   confirmations. A one-time code is his and never in a record; screen proofs run at
   night under Away. No browser page is refused (§25.12).
-  [computer-use.md](docs/agents/computer-use.md), [capture's aim](docs/agents/capture-aim-handoff.md)
+  [computer-use.md](docs/agents/computer-use.md), [capture](docs/agents/capture.md)
 - **Live video** — the computer an agent drives as H.264 on the NSL1 wire: `video.*`,
   who may watch (`mayWatch`). [live-video.md](docs/agents/live-video.md)
 - **Load** — each computer's CPU and memory, Docket's part (`load.get`); host facts.
