@@ -5,7 +5,10 @@ import type { BrowserPage } from "@server/shared/browserPane";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import { browserPanePort } from "../../../lib/browserPanePort";
 import type { Session } from "../../../lib/session";
-import { Bar, parseAddress } from "./Bar";
+import { useState } from "react";
+import { Bar } from "./Bar";
+import { parseAddress } from "./address";
+import { REFUSED_ADDRESS } from "./AddressField";
 import { BrowserSeat } from "./BrowserSeat";
 import { bindBrowserPane } from "./index";
 import { browserStore } from "./store";
@@ -53,7 +56,8 @@ afterEach(() => {
 describe("the browser pane's bar", () => {
   it("names the page by its host and path, and its one verb by who drives", () => {
     bar();
-    expect(screen.getByRole("button", { name: "Address" }).textContent).toBe("localhost:5173/checkout");
+    // the address is the button's name: a reader hears the page, not the word "Address"
+    expect(screen.getByRole("button", { name: "localhost:5173/checkout" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Take over" })).toBeTruthy();
     cleanup();
     bar({ page: page({ driver: "owner" }) });
@@ -75,14 +79,59 @@ describe("the browser pane's bar", () => {
     expect(screen.getByRole("button", { name: "Pages" }).textContent).toBe("2");
   });
 
-  it("lists the thread's servers in the empty field, and Return opens the one picked", () => {
+  it("names a loopback server localhost wherever it is drawn", () => {
+    bar({ page: page({ url: "http://127.0.0.1:9391/slow" }) });
+    expect(screen.getByRole("button", { name: "localhost:9391/slow" })).toBeTruthy();
+  });
+
+  it("lights Back only when the page has somewhere to go back to", () => {
+    bar();
+    expect((screen.getByRole("button", { name: "Back" }) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    bar({ page: page({ canGoBack: true }) });
+    expect((screen.getByRole("button", { name: "Back" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("opens the field holding the page's address, all selected, over the thread's servers, and Return opens the one picked", async () => {
     const onOpen = vi.fn();
     bar({ editing: true, servers: [5173, 6006], onOpen });
-    expect(screen.getByRole("listbox", { name: "This thread's servers" })).toBeTruthy();
-    const field = screen.getByRole("textbox", { name: "Address" });
+    const field = (await screen.findByRole("combobox", { name: "Address" })) as HTMLInputElement;
+    expect(field.value).toBe("localhost:5173/checkout");
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
+    expect(await screen.findByRole("listbox", { name: "This thread's servers" })).toBeTruthy();
     fireEvent.keyDown(field, { key: "ArrowDown" });
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    expect(field.getAttribute("aria-activedescendant")).toBeTruthy();
     fireEvent.keyDown(field, { key: "Enter" });
     expect(onOpen).toHaveBeenCalledWith(6006, "/", false);
+  });
+
+  it("says an address on no server of the thread opens nothing here", async () => {
+    const onOpen = vi.fn();
+    bar({ editing: true, servers: [5173], onOpen });
+    const field = await screen.findByRole("combobox", { name: "Address" });
+    fireEvent.change(field, { target: { value: "example.com" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(await screen.findByText(REFUSED_ADDRESS)).toBeTruthy();
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "localhost:5173/cart" } });
+    expect(screen.queryByText(REFUSED_ADDRESS)).toBeNull();
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onOpen).toHaveBeenCalledWith(5173, "/cart", false);
+  });
+
+  it("gives the keyboard back to the address on Escape", async () => {
+    function Editing() {
+      const [editing, setEditing] = useState(true);
+      return <Bar page={page()} pages={[page()]} servers={[5173]} editing={editing} onEdit={setEditing} onNavigate={noop} onOpen={noop} onPick={noop} onFold={noop} onClose={noop} onDriver={noop} />;
+    }
+    render(
+      <TooltipProvider>
+        <Editing />
+      </TooltipProvider>,
+    );
+    fireEvent.keyDown(await screen.findByRole("combobox", { name: "Address" }), { key: "Escape" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "localhost:5173/checkout" }));
   });
 
   it("takes only an address on one of the thread's own servers", () => {
@@ -200,6 +249,8 @@ describe("the seat beside a thread", () => {
     );
     expect(document.querySelector("[data-slot=browser-float]")).toBeTruthy();
     expect(document.querySelector("[data-slot=browser-bar]")).toBeNull();
+    // no still yet: a bone where the picture comes
+    expect(document.querySelector("[data-slot=browser-float] [data-bone]")).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Beside the thread" })));
     expect(browserStore.seatOf("t3").float).toBe(false);
   });

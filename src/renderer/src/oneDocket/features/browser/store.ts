@@ -81,11 +81,15 @@ const NONE: BrowserPage[] = [];
 export const usePages = (threadId: string): BrowserPage[] => useBrowser((s) => s.pages[threadId] ?? NONE);
 export const useSeat = (threadId: string): Seat => useBrowser((s) => s.seats[threadId] ?? CLOSED);
 
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
 /** A page's address as the bar draws it: the host in foreground, the path muted. */
 export function addressParts(url: string): { host: string; path: string } {
   try {
     const u = new URL(url);
-    return { host: u.host, path: `${u.pathname === "/" ? "" : u.pathname}${u.search}` };
+    // a loopback server goes by one name everywhere: localhost, as the servers list says it
+    const host = LOOPBACK.has(u.hostname) ? `localhost${u.port ? `:${u.port}` : ""}` : u.host;
+    return { host, path: `${u.pathname === "/" ? "" : u.pathname}${u.search}` };
   } catch {
     return { host: url, path: "" };
   }

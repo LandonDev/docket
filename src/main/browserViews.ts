@@ -17,6 +17,8 @@ import { isLookScheme } from './lookLive'
 
 const POINTER_SIZE = { width: 180, height: 56 }
 const POINTER_MS = 1_400
+/** The label's fade, in and out (the pointer page's transition). */
+const POINTER_FADE_MS = 120
 
 let engineP: Promise<DesktopBrowser> | null = null
 
@@ -59,9 +61,13 @@ class Pointer {
     view.setBounds({ x, y, ...POINTER_SIZE })
     void view.webContents.executeJavaScript(`show(${JSON.stringify(p.label.slice(0, 40))})`).catch(() => undefined)
     if (entry.timer) clearTimeout(entry.timer)
+    // the label fades out as it came in, then the view goes
     entry.timer = setTimeout(() => {
-      if (!win.isDestroyed()) win.contentView.removeChildView(view)
-    }, POINTER_MS)
+      void view.webContents.executeJavaScript('hide()').catch(() => undefined)
+      entry.timer = setTimeout(() => {
+        if (!win.isDestroyed()) win.contentView.removeChildView(view)
+      }, POINTER_FADE_MS)
+    }, POINTER_MS - POINTER_FADE_MS)
   }
 }
 
@@ -72,7 +78,7 @@ html,body{margin:0;background:transparent;overflow:hidden;font:500 11px/16px -ap
 #l{position:absolute;left:14px;top:18px;padding:2px 6px;border-radius:4px;background:#1a1a1a;color:#f5f5f5;white-space:nowrap;opacity:0;transition:opacity 120ms ease-out}
 #l.on{opacity:1}
 </style><svg id="p" viewBox="0 0 24 24"><path d="M4 2l15 8.5-6.6 1.6L9.8 19z" fill="#f5f5f5" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="round"/></svg><div id="l"></div>
-<script>function show(t){const l=document.getElementById('l');l.textContent=t;l.className='';void l.offsetWidth;l.className='on'}</script>`
+<script>function show(t){const l=document.getElementById('l');l.textContent=t;l.className='';void l.offsetWidth;l.className='on'}function hide(){document.getElementById('l').className=''}</script>`
 
 export function registerBrowserViews(o: Pick<BrowserViewsOptions, 'headless' | 'debugPort'>): void {
   // Kept for the launch: One Docket is a restart switch, so a launch that bound a pane has one until it quits.

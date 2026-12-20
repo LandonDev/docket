@@ -149,6 +149,14 @@ describe('the desktop engine', () => {
     expect(h.made).toHaveLength(2)
   })
 
+  it('tells the window whether the page has somewhere to go back to', async () => {
+    const e = engine()
+    await e.openTool('t1', {})
+    expect(e.pagesOf('t1')[0]!.canGoBack).toBe(false)
+    ;(h.made[0] as unknown as { navigationHistory: { canGoBack: () => boolean } }).navigationHistory.canGoBack = () => true
+    expect(e.pagesOf('t1')[0]!.canGoBack).toBe(true)
+  })
+
   it('marks a page the fence closed as failed, opens it again on Try again, and closes an archived thread\'s pages', async () => {
     const e = engine()
     await e.openTool('t1', {})
