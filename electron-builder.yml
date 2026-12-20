@@ -46,8 +46,14 @@ files:
 asar: false
 # ELECTRON_RUN_AS_NODE leaks into agent shells and even rides through
 # `open` — with the fuse off the installed app simply ignores it.
+# The fuses: no run as plain Node, and no debugger opened from outside: neither `--inspect` on the command line nor
+# SIGUSR1 (the inspector flag), nor NODE_OPTIONS from the environment. A thread's shell runs as the same user as the
+# app; any of these would give it the main process, which holds the window's secret (docs/agents/remote-access.md
+# "The local socket"). The app's own `node:inspector` Session (doctorProfile.ts) is not a flag and still works.
 electronFuses:
   runAsNode: false
+  enableNodeCliInspectArguments: false
+  enableNodeOptionsEnvironmentVariable: false
 npmRebuild: false
 # docket://setup?link=… opens the setup dialog with that link (src/main/server/devices/setup/launchLink.ts): the
 # bundle's CFBundleURLTypes on a Mac, the per-user registry keys on Windows.

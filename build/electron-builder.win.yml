@@ -8,6 +8,11 @@
 # every exclusion above it (the first Windows pack carried src/, docs/ and ios/). Two configs
 # joined by `extends` merge their file sets into one, which is the only form that composes.
 extends: ./electron-builder.yml
+# The same fuses as the Mac's, said again here so a change to either file is seen in both (scripts/fuses.test.ts).
+electronFuses:
+  runAsNode: false
+  enableNodeCliInspectArguments: false
+  enableNodeOptionsEnvironmentVariable: false
 files:
   # A package manager installs one platform's binaries: the builder's. None of those belong in a
   # Windows app: the Claude Agent SDK's own CLI (a Mach-O or ELF `claude`) above all.

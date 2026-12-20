@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ClientRequest } from '@shared/contract'
 import type { Capability, Principal } from '@shared/capabilities'
 import { FenceError, fenceRequest } from './fence'
-import { OWNER_READ_METHODS, ownerReader, ownerSecret } from './ownerReads'
+import { OWNER_READ_METHODS, ownerCaller, ownerReader, ownerSecret } from './ownerReads'
 
 let dir: string
 let root: string
@@ -143,4 +143,12 @@ describe('ownerSecret', () => {
     expect(ownerSecret('C:\\Users\\l\\AppData\\Roaming\\Microsoft\\Credentials\\x', { home: 'C:\\Users\\l', dataDir: 'C:\\Users\\l\\AppData\\Local\\Docket', platform: 'win32' })).toBe(true)
     expect(ownerSecret('C:\\Users\\l\\Desktop\\shot.png', { home: 'C:\\Users\\l', dataDir: 'C:\\Users\\l\\AppData\\Local\\Docket', platform: 'win32' })).toBe(false)
   })
+})
+
+it('takes no local socket that proved nothing for his desktop (localCaller.ts)', () => {
+  expect(ownerReader({ kind: 'local', socket: true })).toBe(false)
+  expect(ownerReader({ kind: 'local', socket: true, ownWindow: true })).toBe(true)
+  expect(ownerReader({ kind: 'local' })).toBe(true)
+  expect(ownerCaller({ kind: 'local', caps: ['read', 'operate'], bare: true })).toBe(false)
+  expect(ownerCaller({ kind: 'local', caps: ['read', 'operate', 'approve', 'admin'] })).toBe(true)
 })

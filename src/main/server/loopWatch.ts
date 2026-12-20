@@ -87,6 +87,13 @@ export interface Watchdog {
   stackAtMs?: readonly number[]
   retryAtMs?: readonly number[]
   killAtMs?: number
+  /**
+   * Read a stuck stack by opening the inspector with SIGUSR1 (default on). Off in a packaged app: its fuses turn the
+   * inspector's signal off (electron-builder.yml `enableNodeCliInspectArguments: false`, so no shell can open a
+   * debugger into the process that holds the window's secret), and a SIGUSR1 nothing listens for could end the app.
+   * The kernel's line is still written.
+   */
+  signalStack?: boolean
 }
 
 /**
@@ -311,7 +318,7 @@ export function startLoopWatch(log: (line: string) => void, o: { lateMs?: number
     }
   })
   worker.on('error', () => {})
-  if (dog) {
+  if (dog && dog.signalStack !== false) {
     // The port SIGUSR1 opens the inspector on: a free one of this machine's, so two instances never share one.
     const probe = createServer()
     probe.unref()

@@ -1,5 +1,5 @@
 import { posix, win32 } from 'node:path'
-import { allows, type Capability, type Principal } from '@shared/capabilities'
+import { allows, bareLocal, type Capability, type Principal } from '@shared/capabilities'
 import { isSecretPath } from '@shared/secretPaths'
 import { FENCED_PARAMS, realSpelling } from './fence'
 import { CREDENTIAL_PATHS, WINDOWS_CREDENTIAL_PATHS } from './macBridgeRules'
@@ -33,17 +33,18 @@ export const OWNER_WIDE_METHODS: ReadonlySet<string> = new Set(Object.keys(FENCE
 
 /**
  * Whether this caller is his own desktop, for `OWNER_READ_METHODS` and every Work verb (remote/fence.ts
- * `ownerWorkPath`): the loopback socket, or a client key with `admin` that is no given computer's (`device`) and no
- * claim still waiting (`pending`), or one of his own computers' (`own`). An `mcp` key never is, whatever it holds.
+ * `ownerWorkPath`): the loopback socket once it proved it is his (not bare, localCaller.ts), or a client key with
+ * `admin` that is no given computer's (`device`) and no claim still waiting (`pending`), or one of his own computers'
+ * (`own`). An `mcp` key never is, whatever it holds.
  */
 export function ownerReader(principal: Principal): boolean {
-  if (principal.kind === 'local') return true
+  if (principal.kind === 'local') return !bareLocal(principal)
   return ownerKey(principal.audience, principal.caps)
 }
 
 /** `ownerReader` for a Work module's caller (work/modules.ts `Caller`): never a call from another host over the host link (`peer`). */
-export function ownerCaller(by: { kind: string; caps: readonly string[]; audience?: string; peer?: string }): boolean {
-  if (by.kind === 'local') return true
+export function ownerCaller(by: { kind: string; caps: readonly string[]; audience?: string; peer?: string; bare?: boolean }): boolean {
+  if (by.kind === 'local') return !by.bare
   return by.kind === 'remote' && !by.peer && ownerKey(by.audience, by.caps)
 }
 

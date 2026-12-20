@@ -239,6 +239,7 @@ import { readLocalTempCodeOrigins, readTempCodeOrigins } from './remote/tempcode
 import { startRemoteListener, type RemoteListener } from './remote/listener'
 import { fenceCaller, type CallerFence } from './remote/callerFence'
 import { ownerHolds, ownerReader, ownerSecret } from './remote/ownerReads'
+import { noteShort, sweepShort } from './remote/shortKeys'
 import { createMcpHandler } from './remote/mcp'
 import { isThreadNotice, Notifier } from './remote/notifier'
 import { MacPresenceWatcher, type PresenceSource } from '../presence'
@@ -977,7 +978,9 @@ export async function startServer(
   // and the watchdog: what the main thread does while its loop is still stopped, and on the box's service a restart
   // by systemd after two minutes of it (`watchdogFor`).
   const dog = watchdogFor({ prodData: !!options.prodData, headless: isHeadless(), env: process.env })
-  const stopLoopWatch = startLoopWatch(recordLoopBlock, dog ? { watchdog: { file: join(logDir, 'stalls.log'), kill: dog.kill } } : {})
+  // A packaged app's fuses turn the inspector's signal off, so its watchdog reads no stack by SIGUSR1; Electron sets
+  // `defaultApp` only when it runs an unpacked app (the box's service, a dev build), which keeps the stack.
+  const stopLoopWatch = startLoopWatch(recordLoopBlock, dog ? { watchdog: { file: join(logDir, 'stalls.log'), kill: dog.kill, signalStack: (process as { defaultApp?: boolean }).defaultApp === true } } : {})
   registry.checkpoints = checkpointTurns
   registry.onEvent((row) => void checkpointTurns.observe(row))
   const offCheckpointEdits = onLiveEdit((push) => void checkpointTurns.liveEdit(push))
@@ -2117,6 +2120,11 @@ export async function startServer(
       const caller = { principal: lane.principal, connection: lane.connection, connectionId: 'relay', alive: lane.alive }
       if (req.method === 'video.open') return { handled: true, result: await videoRpc.open(req.params, caller, (ask) => screenWheel.open(lane.envId, ask, videoPublishing)) }
       if (req.method === 'video.close') return { handled: true, result: videoRpc.close(req.params.stream, caller) }
+      if (req.method === 'computer.drive' && screenEnvOf(req.params.computer)) {
+        // Take over and its hand back are his press, on a relayed lane as at the door (localCaller.ts `OWNER_PRESSES`).
+        const notHis = ownerPressRefusal(lane.principal, req.method, { operator: false })
+        if (notHis) throw new Error(notHis)
+      }
       if (req.method === 'computer.drive' && screenEnvOf(req.params.computer)) return { handled: true, result: await screenWheel.drive(lane.envId, req.params.computer, req.params.driver, videoRpc.viewerOf(lane.principal), { faceId: req.params.faceId }) }
       return { handled: false }
     },
@@ -2785,7 +2793,12 @@ export async function startServer(
   rekeys.sweep()
   deviceBindings.setSwaps({ fullKey: (envId, keyId) => rekeys.swapping(envId, keyId), waiting: (envId) => rekeys.waiting(envId) })
   peerCalls.onRegister((envId) => rekeys.registered(envId))
-  const rekeySweep = setInterval(() => rekeys.sweep(), 60_000)
+  const rekeySweep = setInterval(() => {
+    rekeys.sweep()
+    // A key a bare local socket made lives a day (remote/shortKeys.ts).
+    for (const key of sweepShort(store, { consumedBy: (id) => remoteAuth.consumedBy(id), pairingOpen: (id) => remoteAuth.listPairings().some((p) => p.id === id), revokeKey: (id) => remoteAuth.revokeKey(id) }))
+      console.log(`[remote] a key a local script made ended after a day: ${key}`)
+  }, 60_000)
   rekeySweep.unref()
   // A removed computer is off the bridge's routes (devices/binding.ts mayRoute).
   peerCalls.setRoutable((envId) => deviceBindings.mayRoute(envId))
@@ -5764,6 +5777,9 @@ export async function startServer(
         )
         if (remote.handled) {
           if (req.method.startsWith('remote.environments.')) peers.refresh()
+          // What a bare local socket made lives a day (remote/shortKeys.ts).
+          if (bare() && req.method === 'remote.keys.create') noteShort(store, { key: (remote.result as { key?: { id?: string } })?.key?.id })
+          if (bare() && req.method === 'remote.pairings.create') noteShort(store, { pairing: (remote.result as { pairing?: { id?: string } })?.pairing?.id })
           return sendFrame({ id: req.id, ok: true, result: remote.result })
         }
         const harness = await handleHarness(req, harnessSync)
@@ -5784,7 +5800,8 @@ export async function startServer(
         }
         const extension = await handleM3a(req, m3a)
         if (extension.handled) { sendFrame({ id: req.id, ok: true, result: extension.result }); return }
-        const fsGit = await handleFsGit(req, ownerReader(principal) ? isOwnerSecret : undefined)
+        // Every local socket keeps the secret-path check, a bare one too: it is past the path fence as the window is.
+        const fsGit = await handleFsGit(req, ownerReader(principal) || principal.kind === 'local' ? isOwnerSecret : undefined)
         if (fsGit.handled) return sendFrame({ id: req.id, ok: true, result: fsGit.result })
         const checkpoint = await handleCheckpoint(req, checkpointTurns)
         if (checkpoint.handled) return sendFrame({ id: req.id, ok: true, result: checkpoint.result })
