@@ -216,3 +216,8 @@ it("a row stands for the reads that fell off the front, so the count matches the
   expect(line()!.textContent).toBe("Working for 14s · 11 reads");
 });
 
+
+it("an ended answer with no read and no end on record draws no line", () => {
+  render(view(ex({ state: "stopped", answer: "" })));
+  expect(line()).toBeNull();
+});

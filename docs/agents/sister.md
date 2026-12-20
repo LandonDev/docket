@@ -117,7 +117,7 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
   line "Would settle it: …", two lines at most; then Tell the master. No foot lists where she looked.
 - By day (living.ts): today's newest three answers stand open; today's older ones fold to two lines (his question with
   its time, her answer in one line, `leadOf`), a press opens one and Fold closes it again; an earlier day is one row
-  ("Yesterday", "6 answers") until he opens it. His opens and folds are kept per window and master (`keepFolds`).
+  ("Yesterday 6 answers", the chevron after, its words on the page's left edge) until he opens it. His opens and folds are kept per window and master (`keepFolds`).
 - His questions as a list by day: beside the page when the pane is 1,056px or wider (`JumpList`, a container query on
   the face, the field keeping the page's column), behind **On this page** at the page's head when narrower. A press
   opens the answer and its day and brings it to the top; the row she is reading for wears the working mark.
@@ -137,16 +137,18 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
   with `stepsBefore` counting the rest) and settles it in place on its result, so a push redraws one row (`StepRow`
   is memoed by value). The running read wears the spinner and a present verb ("Reading"), a settled one the past
   ("Read", "Searched for … found in 3 threads", a thread read at a search's row "around a match", `around`), a
-  failed one "Could not read", one her failure or a stop cut short "Stopped reading" (`cut`). Over the rows one line,
+  failed one "Could not read", one her failure or a stop cut short "Stopped reading" (`cut`). A thread read links
+  to the thread the host's own line says it read, never to the id her call named: none while it runs, none refused. Over the rows one line,
   "Working for 14s · 5 reads", that shimmers only while no read runs (one moving mark at a time); her words stream
   under the rows. Past `SISTER_STEPS_MAX` a first row says "20 earlier reads". With no read the line alone, kept
-  still once she ends ("Worked for 4s"). An older host's single `reading` shows as one live row. Queued: "Waiting to
+  still once she ends ("Worked for 4s"); with no end on record (an older host's) no line. An older host's single `reading` shows as one live row. Queued: "Waiting to
   start" alone. Send turns into Stop.
 - When she ends, the rows hold `FOLD_HOLD_MS` and fold to that line in the past ("Worked for 14s · 5 reads"), a
   press opens them again; a failed exchange keeps them open over its failure. Motion: a row lands with
   `.step-land` (fade and 4px rise, staggered only in a burst), the verb morphs as it settles, the fold rides
   `.collapsible-auto` and the table's height glides on the layout spring; nothing he reads moves (the page follows
-  its foot while pinned, through a glide too, and the browser anchors the rest). Reduced motion keeps the fades and drops every move.
+  its foot while pinned, through a glide too, but growth his own press made grows down from where he pressed, and
+  the page stops following until he is at the foot again; the browser anchors the rest). Reduced motion keeps the fades and drops every move.
 - Her field docked at the foot: Enter asks, Shift+Enter breaks the line. A question asked while
   she answers waits above the field as **Next** (with a way to drop it) and goes when she is done; the host refuses a
   second question into her live turn (`SISTER_BUSY`), and a question it refuses that way waits as Next too and goes

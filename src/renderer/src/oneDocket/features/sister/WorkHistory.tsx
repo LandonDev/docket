@@ -87,6 +87,8 @@ export function WorkHistory({ exchange: e }: { exchange: SisterExchange }) {
 
   // With no read, the line alone: it shimmers while she works and stays, still, once she ends, so her words never jump.
   if (e.state === "queued" || steps.length === 0) {
+    // An ended answer with no read and no end on record (an older host's) has nothing to say: a bare "Worked" is not drawn.
+    if (!live && workedMs(e, now) === null) return null;
     const words = historyWords(e, now, 0);
     return (
       <p data-history-line className={STILL_LINE}>

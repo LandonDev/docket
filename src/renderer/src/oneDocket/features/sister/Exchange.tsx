@@ -26,11 +26,12 @@ export function DaySection({ day, alone, folds, onFolds, onTell, told = null }: 
       ) : (
         <div className="-mx-2 flex">
           <Button variant="ghost" size="xs" aria-expanded={shown} onClick={() => onFolds({ ...folds, days: toggled(folds.days, day.key, !shown) })}>
-            <ChevronRight className={cn("size-3", DISCLOSURE_CHEVRON, shown && "rotate-90")} />
+            {/* Its words on the page's left edge with Today and the questions; the chevron after, as on her history line. */}
             <span className="font-medium">{day.label}</span>
             <span className="text-muted-foreground tabular-nums">
               {n} {n === 1 ? "answer" : "answers"}
             </span>
+            <ChevronRight className={cn("size-3", DISCLOSURE_CHEVRON, shown && "rotate-90")} />
           </Button>
         </div>
       )}
