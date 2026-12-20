@@ -38,9 +38,9 @@ const waiting = new Map<string, () => void>()
 /**
  * Put the draft in the master's field (a field on screen takes it at once; with none, the master's kept draft holds it
  * for the next one that mounts). `back` runs once, when he sends a message that still carries the draft's head line:
- * the page brings him back to her answer. Another Tell replaces the wait; an hour ends it.
+ * the page brings him back to her answer. A send without it, another Tell or an hour ends the wait (`ended`).
  */
-export function tellMaster(masterId: string, e: Pick<SisterExchange, 'question' | 'askedAt' | 'answer'>, back?: () => void): void {
+export function tellMaster(masterId: string, e: Pick<SisterExchange, 'question' | 'askedAt' | 'answer'>, back?: () => void, ended?: () => void): void {
   const draft = tellDraft(e)
   const merge = (held: ComposerDraft | undefined): ComposerDraft => {
     // A second press of the same Tell leaves the field as it is: the draft is there once.
@@ -55,23 +55,24 @@ export function tellMaster(masterId: string, e: Pick<SisterExchange, 'question' 
   waiting.get(masterId)?.()
   if (!back) return
   const head = draft.split('\n')[0]!
+  // His send ends the wait: with the draft's head line it brings him back; without it he changed or dropped the draft,
+  // and the wait ends with no return. An hour, another Tell or `endTell` end it too; `ended` hears every end but a return.
   const off = onComposerSent(masterId, (text) => {
-    if (text.includes(head)) {
-      stop()
-      back()
-    }
+    if (!text.includes(head)) return stop(true)
+    stop(false)
+    back()
   })
-  // An hour ends the wait on its own, sent or not.
-  const timer = setTimeout(() => stop(), RETURN_FOR_MS)
-  const stop = () => {
+  const timer = setTimeout(() => stop(true), RETURN_FOR_MS)
+  const stop = (quiet = true) => {
     clearTimeout(timer)
     off()
     if (waiting.get(masterId) === stop) waiting.delete(masterId)
+    if (quiet) ended?.()
   }
   waiting.set(masterId, stop)
 }
 
-/** Whether a Tell of this master still waits for his send (the face's quiet line reads it). */
+/** Whether a Tell of this master still waits for his send (the face's quiet line shows only while it does). */
 export const tellWaiting = (masterId: string): boolean => waiting.has(masterId)
 
 /** End a master's wait without a return: the window that drew it is gone. */

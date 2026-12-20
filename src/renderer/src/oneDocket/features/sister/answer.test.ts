@@ -71,6 +71,8 @@ describe('the page cap', async () => {
     expect(capAt([part(0, 280), part(296, 330, true), part(336, 600)])).toBe(296)
     // Enough of the part under it: the cap stands.
     expect(capAt([part(0, 200), part(216, 250, true), part(266, 600)])).toBe(360)
+    // The cap falling in the gap under a heading, before its part begins: end above the heading.
+    expect(capAt([part(0, 300), part(316, 345, true), part(361, 600)])).toBe(316)
     // A page shorter than the cap.
     expect(capAt([part(0, 120)])).toBe(360)
   })

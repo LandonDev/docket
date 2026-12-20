@@ -32,12 +32,14 @@ export const PAGE_CAP = 360;
  * offsets in the page, in px.
  */
 export function capAt(parts: readonly { top: number; bottom: number; heading: boolean }[], cap = PAGE_CAP): number {
-  const cut = parts.findIndex((p) => p.top < cap && p.bottom > cap);
-  if (cut < 0) return cap;
-  const at = parts[cut]!;
-  const before = parts[cut - 1];
-  if (at.heading) return Math.max(at.top, 0) || cap;
-  if (before?.heading && cap - at.top < 40) return before.top || cap;
+  // The first part that runs past the cap, whether the cap cuts it or it starts below the cap.
+  const i = parts.findIndex((p) => p.bottom > cap);
+  if (i < 0) return cap;
+  const at = parts[i]!;
+  const before = parts[i - 1];
+  if (at.heading && at.top < cap) return at.top > 0 ? at.top : cap;
+  // A heading just above it with under 40px of its part in view: end above the heading.
+  if (before?.heading && cap - Math.max(at.top, before.bottom) < 40) return before.top > 0 ? before.top : cap;
   return cap;
 }
 
@@ -47,15 +49,29 @@ export function SisterPageBlock({ page }: { page: SisterPage }) {
   const edges = useOverflowEdges<HTMLDivElement>("y", { content: true });
   const box = useRef<HTMLDivElement | null>(null);
   const [cap, setCap] = useState(PAGE_CAP);
+  // Measured where the parts land, and again whenever they move (a font arriving, the pane's width, a table settling),
+  // so the cap is read from the page as he sees it, not from its first layout.
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const origin = el.getBoundingClientRect().top - el.scrollTop;
-    const parts = [...el.querySelectorAll<HTMLElement>("[data-part]")].map((p) => {
-      const r = p.getBoundingClientRect();
-      return { top: r.top - origin, bottom: r.bottom - origin, heading: p.dataset.part === "heading" };
-    });
-    setCap(capAt(parts));
+    const measure = () => {
+      const origin = el.getBoundingClientRect().top - el.scrollTop;
+      const parts = [...el.querySelectorAll<HTMLElement>("[data-part]")].map((p) => {
+        const r = p.getBoundingClientRect();
+        return { top: r.top - origin, bottom: r.bottom - origin, heading: p.dataset.part === "heading" };
+      });
+      setCap(capAt(parts));
+    };
+    measure();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    ro?.observe(el);
+    if (el.firstElementChild) ro?.observe(el.firstElementChild);
+    let live = true;
+    void document.fonts?.ready.then(() => live && measure());
+    return () => {
+      live = false;
+      ro?.disconnect();
+    };
   }, [page]);
   return (
     <figure className="flex flex-col gap-3 border-y border-border py-4" data-sister-page>

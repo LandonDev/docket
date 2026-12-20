@@ -139,3 +139,15 @@ On the rebase onto origin/master (the sister landed, c1143719c): her face keeps 
 (`sister.restore`, now the seventh call her face may make), the refused master's one empty state, the question held as
 Next when the host says she is busy, and the field's length cap; the living page, its forms and Tell are as above. My
 commits are squashed to one; the pictures follow it.
+
+**Second look (security 9, council 9), three small fixes.**
+- `sealed` (shared/forward.ts) breaks the host's tags in any case (`</USER-STEER>`, `<Master-Message>`), for forwards
+  and Tell alike; forward.test.ts and tell.test.ts.
+- "In the master's field" goes whenever the wait ends: a send without the draft's head line (he changed or dropped
+  it) ends the wait with no return, as do an hour and another Tell; `tellMaster` takes an `ended` callback and the face
+  ends a page-less wait with `tellWaiting`/`endTell` at unmount; tell.test.ts and SisterFace.dom.
+- The page cap is measured again whenever its parts move (a ResizeObserver on the box and its content, and once the
+  fonts are in), and `capAt` also ends above a heading when the cap falls in the gap before its part. Proved in
+  headless Chrome on the real component with the Living page's data: the cap ended at 288px above "Still out" at
+  768px and at 348px at 368px (`.handoff-pictures/cap.768.png`, `cap.368.png`). The ui-preview stills draw the
+  markup without running scripts, so they still show the first layout's 360px.
