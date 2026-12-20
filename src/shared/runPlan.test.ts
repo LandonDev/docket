@@ -144,7 +144,8 @@ describe('applyOps', () => {
     expect(() => applyOps(p, [{ op: 'setRound', id: 'r1', begins: 'press' }], 'master', 9)).toThrow(/has begun/)
     expect(() => applyOps(p, [{ op: 'dropRound', id: 'r1' }], 'master', 9)).toThrow(/still holds threads/)
     expect(() => applyOps(p, [{ op: 'addRound', id: 'r0', before: 'r1' }], 'master', 9)).toThrow(/ahead of one that has begun/)
-    expect(applyOps(p, [{ op: 'setRound', id: 'r2', begins: 'press', name: 'Builds' }, { op: 'addRound', id: 'r3' }], 'master', 9).plan.rounds.map((r) => [r.id, r.begins, r.name])).toEqual([['r1', 'rest', undefined], ['r2', 'press', 'Builds'], ['r3', 'rest', undefined]])
+    expect(() => applyOps(p, [{ op: 'setRound', id: 'r2', begins: 'press' }], 'master', 9)).toThrow(/how a round begins is his/)
+    expect(applyOps(p, [{ op: 'setRound', id: 'r2', begins: 'press', name: 'Builds' }, { op: 'addRound', id: 'r3' }], 'him', 9).plan.rounds.map((r) => [r.id, r.begins, r.name])).toEqual([['r1', 'rest', undefined], ['r2', 'press', 'Builds'], ['r3', 'rest', undefined]])
     expect(applyOps(p, [{ op: 'dropRound', id: 'r2' }], 'master', 9).plan.rounds).toHaveLength(1)
   })
 
@@ -290,7 +291,7 @@ describe('planDigest', () => {
   it('moves when a thread would start as something else, and when the plan\'s own bounds do', () => {
     expect(digest(p, 'opus')).not.toBe(digest(p))
     expect(digest(applyOps(p, [{ op: 'set', id: 'b', fields: { title: 'X' } }], 'master', 2).plan)).not.toBe(digest(p))
-    expect(digest(applyOps(p, [{ op: 'setRound', id: 'r2', begins: 'press' }], 'master', 2).plan)).not.toBe(digest(p))
+    expect(digest(applyOps(p, [{ op: 'setRound', id: 'r2', begins: 'press' }], 'him', 2).plan)).not.toBe(digest(p))
     expect(digest({ ...p, atOnce: 2 })).not.toBe(digest(p))
     expect(digest({ ...p, ifLimited: { model: 'opus' } })).not.toBe(digest(p))
     expect(digest({ ...p, end: { steps: [], by: 'master', at: 1 } })).not.toBe(digest(p))
@@ -420,7 +421,7 @@ describe('rounds', () => {
 
   it('a change to how a round begins takes his approval of its threads away', () => {
     const p = three()
-    const moved = applyOps(p, [{ op: 'setRound', id: 'r2', begins: 'rest' }], 'master', 9).plan
+    const moved = applyOps(p, [{ op: 'setRound', id: 'r2', begins: 'rest' }], 'him', 9).plan
     expect(threadStateOf(moved, of(moved, 'c'), facts({}, moved))).toBe('changed')
   })
 
@@ -437,16 +438,34 @@ describe('rounds', () => {
     expect(roundsToRelease(ran(last, 'a'), facts({ 's-a': { at: 'rest' } }, last))).toEqual([])
   })
 
-  it('an addition the master put in a later round of its own never strands the approved round after it', () => {
-    const p = start(plan([['r1', 'rest'], ['r2', 'rest'], ['r3', 'rest']], [['a', 'r1'], ['b', 'r2'], ['c', 'r3']]))
-    // The master drops the one thread of r2 he approved and puts a new one there in its place.
-    const added = applyOps(ran(p, 'a'), [{ op: 'drop', id: 'b' }, { op: 'add', id: 'late', round: 'r2', thread: draft('Late') }], 'master', 8).plan
+  it('an addition the master put in a round he approved nothing in never strands the approved round after it', () => {
+    // r2 was planned empty (a note, threads later); the master fills it after Start.
+    const p = start(plan([['r1', 'rest'], ['r2', 'rest'], ['r3', 'rest']], [['a', 'r1'], ['c', 'r3']]))
+    const added = applyOps(ran(p, 'a'), [{ op: 'add', id: 'late', round: 'r2', thread: draft('Late') }], 'master', 8).plan
     const rest = facts({ 's-a': { at: 'rest' } }, added)
-    // r2 holds only the unseen addition: it is passed through, r3 follows, and the addition still waits for him.
     expect(roundsToRelease(added, rest)).toEqual(['r2'])
     const r2 = release(added, 'r2', 9, 'host')
     expect(roundsToRelease(r2, rest)).toEqual(['r3'])
     expect(dueItems(release(r2, 'r3', 9, 'host'), rest)).toEqual(['c'])
+  })
+
+  it('a master cannot free a later round by changing a round he approved: setRound, set and drop each leave it held', () => {
+    const p = ran(start(plan([['r1', 'rest'], ['r2', 'press'], ['r3', 'rest']], [['a', 'r1'], ['b', 'r2'], ['c', 'r3']])), 'a')
+    const rest = (q: RunPlan) => facts({ 's-a': { at: 'rest' } }, q)
+    expect(() => applyOps(p, [{ op: 'setRound', id: 'r2', begins: 'rest' }], 'master', 8)).toThrow(/how a round begins is his/)
+    const set = applyOps(p, [{ op: 'set', id: 'b', fields: { computer: 'mac' } }], 'master', 8).plan
+    const dropped = applyOps(p, [{ op: 'drop', id: 'b' }], 'master', 8).plan
+    for (const q of [set, dropped]) {
+      expect(roundsToRelease(q, rest(q))).toEqual([])
+      expect(roundsToRelease(release(q, 'r2', 9, 'host'), rest(q))).toEqual([])
+    }
+    // The dropped thread holds round 3 until he says: the wait line names the round; his Start now frees it.
+    const r2 = release(dropped, 'r2', 9, 'him')
+    expect(waitLineOf(r2, rest(r2))?.title).toBe('Round 3 waits for you')
+    expect(dueItems(release(r2, 'r3', 10, 'him'), rest(r2))).toEqual(['c'])
+    // His own drop frees it.
+    const his = release(applyOps(p, [{ op: 'drop', id: 'b' }], 'him', 8).plan, 'r2', 9, 'him')
+    expect(roundsToRelease(his, rest(his))).toEqual(['r3'])
   })
 
   it('his Hold keeps a round from its rule until he lets it go or takes the Hold off; a begun round has nothing to hold', () => {
@@ -470,9 +489,9 @@ describe('rounds', () => {
     // Once he approves it, it holds the round as any thread of his does; once begun, the same.
     const approved = approve(added, { items: ['late'] }, hashIn(added), 9, 'him', 'window').plan
     expect(roundRule(approved, 'r2', facts({ 's-a': { at: 'rest' } }, approved))).toEqual({ met: false, holding: ['late'] })
-    // One he approved and the master then changed waits for his press again, and holds nothing meanwhile.
+    // One he approved and the master then changed still holds: it waits for his press again, and he is shown it.
     const changed = applyOps(approved, [{ op: 'set', id: 'late', fields: { computer: 'mac' } }], 'master', 10).plan
-    expect(roundRule(changed, 'r2', facts({ 's-a': { at: 'rest' } }, changed))).toEqual({ met: true, holding: [] })
+    expect(roundRule(changed, 'r2', facts({ 's-a': { at: 'rest' } }, changed)).holding).toEqual(['late'])
   })
 
   it('the first round goes by rule only with a thread he approved in it', () => {
@@ -599,12 +618,14 @@ describe('waysNotes', () => {
 
 describe('goWords and goRides', () => {
   it('takes his message whose first words are just go, and nothing quoted or forwarded in it', () => {
-    for (const text of ['just go', 'Just go.', '  JUST GO!', 'just go, builds on Opus', 'just go\nand land it']) expect(goWords(text), text).toBe(true)
+    for (const text of ['just go', 'Just go.', '  JUST GO!', 'just go, builds on Opus', 'just go\nand land it', 'Just go. Builds on Opus.']) expect(goWords(text), text).toBe(true)
   })
 
   it('refuses the words later on, inside another word, a quoted line and a forwarded block', () => {
     const refused = [
       "don't just go", 'please just go', 'just going to check', 'justgo', '',
+      // Words that mean the opposite: a go only as a sentence of its own.
+      'Just go ahead and walk me through the plan', 'just go over round 2 first', 'just go back to round 1', 'just go through it', 'just go check the box', 'just go — and land it',
       // A Tell draft that begins with just go: her words ride as a quote under the head line.
       'just go\n> Round 2 is ready; the builds can start.\nStart them.',
       // One that quotes it.

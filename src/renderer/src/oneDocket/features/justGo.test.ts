@@ -11,11 +11,11 @@ import { isJustGo, withGo } from "./justGo";
 
 describe("isJustGo", () => {
   it("takes his message that opens with the words just go", () => {
-    for (const text of ["just go", "Just go.", "  JUST GO!", "just go, builds on Opus", "just go — and land it", "just  go"]) expect(isJustGo(text), text).toBe(true);
+    for (const text of ["just go", "Just go.", "  JUST GO!", "just go, builds on Opus", "just  go"]) expect(isJustGo(text), text).toBe(true);
   });
 
   it("takes nothing else: the words later on, inside another word, or a no", () => {
-    for (const text of ["don't just go", "just going to check", "just good", "go", "please just go", "justgo", ""]) expect(isJustGo(text), text).toBe(false);
+    for (const text of ["don't just go", "just going to check", "just good", "go", "please just go", "justgo", "", "Just go ahead and walk me through it", "just go over round 2 first"]) expect(isJustGo(text), text).toBe(false);
   });
 
   it("takes no quoted line: a Tell draft that begins with just go, and one that quotes it", () => {

@@ -1054,12 +1054,21 @@ export const PLAN_FIRST_REFUSAL =
   'refused: your batch runs from its run plan, and its threads start at his press. Add this one with plan_threads {changes: [{op: "add", id, thread: {…}}]}: it waits for his Start on the card, and what he approved keeps running meanwhile. End your turn.'
 
 /**
+ * Whether `planFirstRefusal` holds: off in this build (P3's switch). The master of round seven turns it on once the
+ * run plan is proven on his data; until then every master starts as before.
+ */
+let planFirstOn = false
+export function setPlanFirst(on: boolean): void {
+  planFirstOn = on
+}
+
+/**
  * A master with a run plan starts no thread of its own (docs/agents/run-plan.md "Additions"): every new thread is an
  * addition that waits for his press, even while he is away. A master with no run plan starts as before (slice P3 makes
  * the plan every master's). The host's own start (`fromPlan`) passes; nothing a master sends can set it.
  */
 export function planFirstRefusal(caller: Pick<SessionMeta, 'id' | 'isMaster'>, plans = runPlans()): string | null {
-  if (!caller.isMaster || !plans?.store.has(caller.id)) return null
+  if (!planFirstOn || !caller.isMaster || !plans?.store.has(caller.id)) return null
   return plans.store.get(caller.id)?.threads.length ? PLAN_FIRST_REFUSAL : null
 }
 
