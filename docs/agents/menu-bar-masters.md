@@ -25,7 +25,9 @@ linked to.
      in its one state's sentence ("The box is offline", "Mac mini no longer
      lets this computer in"; `awaySaid` in mastersWatch.ts over
      src/shared/hostState.ts, from the peer link's `refused` and
-     `downSince`; its rows stay as last heard), and "Open Docket".
+     `downSince`; its rows stay as last heard), then "Capture" where this
+     computer has it (a press aims as the double ⌘ does, no window opened;
+     `beginAim`, docs/agents/capture.md) and "Open Docket".
   With none: "No masters at work". No counts, no headings, no host names on
   a row. Each group is sorted by title, so a row keeps its place between
   looks. A title is cut at 60 characters, at a word (`fitLine`). The line

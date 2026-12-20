@@ -593,4 +593,4 @@ full record.
 
 ## Capture's aim
 
-`tc-computer aim` is capture's native engine (docs/computer-protocol.md §32): the double ⌘, the panels, the event tap, hover, marks, the frozen pictures and the lines Electron reads. Its rules are `AimKit` (tested on the box by scripts/computer-text-test.sh), its live parts `Aim`; `aim-measure` is the live harness for the timings and the proofs (`--proof`), never shipped. The appshot helper stays until slice S2 shows parity. S0's numbers, what S1 does and does not do yet, and each choice: [capture-aim-handoff.md](capture-aim-handoff.md).
+`tc-computer aim` is capture's native engine (docs/computer-protocol.md §32): the double ⌘, the panels, the event tap, hover, marks, the frozen pictures and the lines Electron reads. Its rules are `AimKit` (tested on the box by scripts/computer-text-test.sh), its live parts `Aim`; `aim-measure` is the live harness for the timings and the proofs (`--proof`), never shipped. Electron's side is src/main/aim (the sheet, the drafts, the send). The appshot helper stays for a base built before the engine. The whole account, with S0's numbers: [capture.md](capture.md).

@@ -12,7 +12,7 @@ The list is grouped by what a row in the group changes (`SETTINGS_GROUPS` and `S
 
 - **This Mac** ("This PC" on Windows, "This browser" at `/ui`): this app and this computer. Every rule about this
   Mac lives here, and nothing here changes another machine. General, Appearance, Editor, Shortcuts, Updates,
-  Appshots, Computer use, Threads (`here`), Sharing, Publish.
+  Capture, Computer use, Threads (`here`), Sharing, Publish.
 - **Everywhere**: one set, kept on the box, read by every computer, the same heading in every window. New threads
   (`defaults`), Reviews, Subagents (`orchestration`), Away, Add-ons, Skills, AI accounts. Sync is the Computers
   place's Sync view (below).
@@ -162,8 +162,8 @@ back on a refusal, its reason under the row.
   its language server runs for and the memory it holds (`serverWords` over `lsp.status`, read every 5 s), a server's
   failure as the row's red line; Read the licence… opens the JetBrains licence, Check for update once accepted.
 - **Shortcuts** (`Keybindings.tsx`, page `keybindings`). Find a shortcut narrows every group. From any app: Open
-  capture (`CaptureKeyRow`, work/capture/, on a desktop with Work on for this computer; `<userData>/capture.json`)
-  and Appshot, the double ⌘ (a Mac's alone), "Turned on in Appshots". Then `KEYBINDING_GROUPS` (lib/settings.ts),
+  quick add (`CaptureKeyRow`, work/capture/, on a desktop with Work on for this computer; `<userData>/capture.json`)
+  and Capture, the double ⌘ (a Mac's alone), "Turned on in Capture". Then `KEYBINDING_GROUPS` (lib/settings.ts),
   with Find a setting under App and the old Hosts group named Computers. Every row's name is in sentence case ("Go to
   file", "New thread about result"; Work and Quick Look keep their capitals); the menu bar keeps its own words
   (src/shared/menuTree.ts), and `shortcutFor(group, name)` reads a row by this name.
@@ -173,8 +173,11 @@ back on a refusal, its reason under the row.
   another computer"). Then, while this window
   reaches another computer, one open row, Other computers (`updates.others`), which opens the Computers place: each
   computer's version, how far behind and its Update… (`useComputerUpdate`, computers/update.ts) are on its page.
-- **Appshots** (`surfaces/AppshotsSettings.tsx`, Mac desktop). Appshots, Add the window to, Shutter sound (`appshots.*`
-  through lib/appshots.ts); a macOS grant only while it is missing (`Permissions missingOnly`).
+- **Capture** (`surfaces/AppshotsSettings.tsx`, page `appshots`, Mac desktop; it was Appshots). A double ⌘ (marks what you
+  point at, takes the window at once, does nothing: `enabled` and `onDouble` in one choice), Capture key (`appshots.key`,
+  the quick add key's row over `aimKey`; main keeps a key only when this computer could hold it), Add the window to,
+  Shutter sound (`appshots.*` through lib/appshots.ts); a macOS grant only while it is missing (`Permissions missingOnly`).
+  docs/agents/capture.md.
 - **Computer use** (`Computer.tsx`, Mac desktop; "Available on a Mac" in a window elsewhere). See docs/LAYOUT.md
   "Settings → Computer use".
 - **Threads** (`here`, `computers/ThreadsPage.tsx`): under its title, only while another machine registers under this
