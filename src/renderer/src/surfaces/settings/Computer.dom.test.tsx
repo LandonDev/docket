@@ -29,7 +29,11 @@ const link = {
 };
 vi.mock("../../lib/connection", () => ({ registry: { primary: () => link } }));
 vi.mock("../../components/choice-select", async () => await import("../../components/choice-select-body"));
-vi.mock("../../lib/native", () => ({ openUrl: (url: string) => host.openUrl(url), thisDesktopInLine: () => "this Mac" }));
+vi.mock("../../lib/native", async (original) => ({
+  ...(await original<typeof import("../../lib/native")>()),
+  openUrl: (url: string) => host.openUrl(url),
+  thisDesktopInLine: () => "this Mac",
+}));
 const bridge = vi.hoisted(() => ({ hosts: [] as unknown[], asked: [] as unknown[][] }));
 vi.mock("../../lib/macBridge", () => ({ useMacBridgeHosts: () => bridge.hosts, refreshMacBridgeHosts: async () => bridge.hosts }));
 vi.mock("../../lib/settings/computerName", async (original) => ({

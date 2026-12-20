@@ -23,7 +23,8 @@ const h = vi.hoisted(() => ({
   ensure: vi.fn(),
 }));
 
-vi.mock("../lib/connection/status", () => ({
+vi.mock("../lib/connection/status", async (original) => ({
+  ...(await original<typeof import("../lib/connection/status")>()),
   useEnvironments: () => h.environments,
   useEnvironmentStatuses: () => h.statuses,
 }));
