@@ -446,8 +446,8 @@ const browser = {
     return () => void ipcRenderer.removeListener(BROWSER_VIEW.opened, listener)
   },
   /** The page took or lost the keyboard: main sees it, the window cannot. */
-  onFocus: (cb: (pageId: string, focused: boolean) => void): (() => void) => {
-    const listener = (_e: unknown, pageId: string, focused: boolean): void => cb(pageId, focused)
+  onFocus: (cb: (pageId: string, focused: boolean, left: boolean) => void): (() => void) => {
+    const listener = (_e: unknown, pageId: string, focused: boolean, left?: boolean): void => cb(pageId, focused, left === true)
     ipcRenderer.on(BROWSER_VIEW.focus, listener)
     return () => void ipcRenderer.removeListener(BROWSER_VIEW.focus, listener)
   },

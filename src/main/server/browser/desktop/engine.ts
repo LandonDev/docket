@@ -283,6 +283,7 @@ export class DesktopBrowser extends EventEmitter {
       if (leaveKey(input)) {
         event.preventDefault()
         win.webContents.focus()
+        this.emit('left', entry.id)
         return
       }
       if (windowKey(input, process.platform)) {

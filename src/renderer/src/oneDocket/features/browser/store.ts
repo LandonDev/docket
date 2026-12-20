@@ -21,7 +21,7 @@ export type Seat = {
 const KEY = "docket.browserPane";
 const CLOSED: Seat = { open: false, float: false, page: null, split: 62 };
 
-type State = { pages: Record<string, BrowserPage[]>; servers: Record<string, number[]>; refusal: string | null; seats: Record<string, Seat>; stills: Record<string, string> };
+type State = { pages: Record<string, BrowserPage[]>; servers: Record<string, number[]>; refusal: string | null; seats: Record<string, Seat>; stills: Record<string, string>; /** the page that holds the keyboard, as main says */ focused: string | null };
 
 const readSeats = (): Record<string, Seat> => {
   try {
@@ -32,7 +32,7 @@ const readSeats = (): Record<string, Seat> => {
   }
 };
 
-let state: State = { pages: {}, servers: {}, refusal: null, seats: typeof localStorage === "undefined" ? {} : readSeats(), stills: {} };
+let state: State = { pages: {}, servers: {}, refusal: null, seats: typeof localStorage === "undefined" ? {} : readSeats(), stills: {}, focused: null };
 const listeners = new Set<() => void>();
 const set = (next: Partial<State>): void => {
   state = { ...state, ...next };
@@ -53,6 +53,9 @@ export const browserStore = {
   },
   setServers(threadId: string, servers: number[], refusal: string | null): void {
     set({ servers: { ...state.servers, [threadId]: servers }, refusal });
+  },
+  focus(pageId: string, on: boolean): void {
+    if (on ? state.focused !== pageId : state.focused === pageId) set({ focused: on ? pageId : null });
   },
   seatOf: (threadId: string): Seat => state.seats[threadId] ?? CLOSED,
   /** The page as it was when the pane folded: the float's picture (a hidden page gives no still). */

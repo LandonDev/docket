@@ -29,7 +29,12 @@ export function bindBrowserPane(): () => void {
     b.onPages((threadId, pages) => browserStore.setPages(threadId, pages)),
     // a thread opened a page: its pane opens beside it, on that page
     b.onOpened((threadId, pageId) => browserStore.seat(threadId, { open: true, page: pageId })),
-    b.onFocus((_pageId, focused) => setPageFocused(focused)),
+    b.onFocus((pageId, focused, left) => {
+      setPageFocused(focused);
+      browserStore.focus(pageId, focused);
+      // ⌃⌥ in the page: the keyboard lands on Hand back, one Return from giving the page back
+      if (left) document.querySelector<HTMLElement>("[data-browser-verb]")?.focus();
+    }),
     // a key of Docket's pressed in a page, played to the window as the page did not hear it
     b.onKey((init) => document.body.dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true, composed: true }))),
   ];

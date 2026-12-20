@@ -152,6 +152,25 @@ describe("the seat beside a thread", () => {
     expect(onFold).toHaveBeenCalled();
   });
 
+  it("wears the focus ring only while he drives the page and it holds the keyboard", async () => {
+    const b = bridge();
+    const mine = [page({ threadId: "t5", id: "p9", driver: "owner" })];
+    b.state.mockResolvedValue({ refusal: null, pages: mine, servers: [5173] });
+    window.tcBrowser = b as never;
+    browserStore.setPages("t5", mine);
+    browserStore.seat("t5", { open: true, float: false, page: "p9" });
+    const { container } = render(
+      <TooltipProvider>
+        <BrowserSeat session={{ id: "t5" } as Session}>thread</BrowserSeat>
+      </TooltipProvider>,
+    );
+    expect(container.querySelector("[data-browser-held]")).toBeNull();
+    await act(async () => browserStore.focus("p9", true));
+    expect(container.querySelector("[data-browser-held]")).toBeTruthy();
+    await act(async () => browserStore.focus("p9", false));
+    expect(container.querySelector("[data-browser-held]")).toBeNull();
+  });
+
   it("folds to the float with its verb and grows back", async () => {
     window.tcBrowser = bridge() as never;
     browserStore.setPages("t3", [page({ threadId: "t3" })]);

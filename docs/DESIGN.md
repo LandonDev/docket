@@ -2252,7 +2252,10 @@ The kinds, each a hand-made body built from components/ui:
   page's host in foreground, its path muted, a 14px globe before it; pressed, a 28px `Input` whose empty list is
   "This thread's servers"), the page count when there are several, ⋯, and the one verb at the end (Take over as
   `secondary` while the agent drives, Hand back as the primary while he holds it). A page loading draws a 2px accent
-  band along the bar's foot, still where motion is reduced. A page that did not load is `EmptyState`: "Can't reach
+  band along the bar's foot, still where motion is reduced. In a narrow bar the path gives way first, and whole
+  before the host loses a letter. While he drives and the page holds the keyboard it wears the one focus ring, the
+  page 2px inside it; ⌃⌥ puts the keyboard on Hand back, and one toast says so once a launch ("Press ⌃⌥ to leave
+  the page"), never where the row holds the page alone. A page that did not load is `EmptyState`: "Can't reach
   localhost:5173", "The dev server stopped answering.", Try again. Folded, the page is a 288px still in the thread's
   top right on the popover fill (12px radius, the overlay shadow) over a 36px row: globe, title, the grow press, the
   verb. In a row under 680px the page takes the width and a Thread glyph stands before the verb. The agent's pointer is a

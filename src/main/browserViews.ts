@@ -98,6 +98,11 @@ export function registerBrowserViews(o: Pick<BrowserViewsOptions, 'headless' | '
         if (!at || at.win.isDestroyed()) return
         at.win.webContents.send(BROWSER_VIEW.focus, pageId, focused)
       })
+      // ⌃⌥ in a page he drives: the window has the keyboard again, and is told he left by the chord.
+      e.on('left', (pageId: string) => {
+        const at = placed.get(pageId)
+        if (at && !at.win.isDestroyed()) at.win.webContents.send(BROWSER_VIEW.focus, pageId, false, true)
+      })
       // His pointer press on a live page he does not hold is Take over (the engine tells a real press from an agent's
       // click and from a page that only took focus): only in the window that shows the page, while that window is his.
       e.on('press', (pageId: string) => {

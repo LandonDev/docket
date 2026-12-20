@@ -69,12 +69,13 @@ export function Bar({
             type="button"
             aria-label="Address"
             onClick={() => onEdit(true)}
-            className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-xs outline-none hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+            className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-xs hover:bg-muted"
           >
             <Globe className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="truncate">
-              <span className="text-foreground">{addressParts(page.url).host}</span>
-              <span className="text-muted-foreground">{addressParts(page.url).path}</span>
+            {/* The path gives way first, and whole before the host loses a letter. */}
+            <span className="flex min-w-0">
+              <span className="min-w-0 truncate text-foreground">{addressParts(page.url).host}</span>
+              <span className="min-w-0 shrink-[999] truncate text-muted-foreground">{addressParts(page.url).path}</span>
             </span>
           </button>
         )}
@@ -119,7 +120,7 @@ export function Bar({
         </Tip>
       ) : null}
       {page ? (
-        <Button variant={owner ? "default" : "secondary"} size="xs" onClick={() => onDriver(owner ? "agent" : "owner")}>
+        <Button data-browser-verb variant={owner ? "default" : "secondary"} size="xs" onClick={() => onDriver(owner ? "agent" : "owner")}>
           {owner ? "Hand back" : "Take over"}
         </Button>
       ) : null}

@@ -51,6 +51,7 @@ export function BrowserPanePreview({ scene = "beside" }: { scene?: Scene }) {
   useLayoutEffect(() => {
     window.tcBrowser = fake(pages) as never;
     browserStore.setPages("preview", pages);
+    browserStore.focus("p1", scene === "owner");
     browserStore.seat("preview", { open: true, float: scene === "float" || scene === "narrowFloat", page: "p1" });
     if (scene === "float" || scene === "narrowFloat") browserStore.still("p1", STILL);
     setReady(true);
