@@ -11,7 +11,7 @@ import type { WorkTool } from './modules'
 import type { StandIns } from './home/standIn'
 import { allLinks } from './links/rows'
 import { codeSideIs, linkBranch, notItsProjectWords, notLinkedWords } from './links/rule'
-import { repoNotice } from './preamble'
+import { REPO_SEND_RULE, repoNotice } from './preamble'
 
 const input = z.object({ workspaceId: z.string().min(1), projectId: z.string().min(1).optional(), mode: z.enum(['read', 'write']).optional() }).strict()
 // No paths cross this boundary. Both computers resolve the grant and checkout themselves.
@@ -173,13 +173,14 @@ export class JobRepos {
     if (!job && !this.source(id)) return null
     if (job && (job.home ? !this.linked.has(job.id) : !allLinks(this.deps.db).some(l =>
       l.workHost === this.deps.environmentId && l.workWorkspaceId === job.id && l.workSector === job.sector))) return null
-    const list = this.deps.registry.rowOf(id)?.scope === 'work' ? 'app_linked_workspaces' : 'repo_list'
+    const work = this.deps.registry.rowOf(id)?.scope === 'work'
+    const list = work ? 'app_linked_workspaces' : 'repo_list'
     return {
       name: 'repo_open', input, readOnly: false,
-      description: `Open a repo from ${list} by workspaceId. Read gives a detached copy of origin HEAD. Write (default) gives a private branch for merge_branch. An optional local projectId picks the target. Sends will wait for approval.`,
+      description: `Open a repo from ${list} by workspaceId. Read gives a detached copy of origin HEAD. Write (default) gives a private branch for merge_branch. An optional local projectId picks the target. ${work ? 'Sends will wait for approval.' : REPO_SEND_RULE}`,
       run: async (args, ctx) => {
         const repo = await this.open(id, input.parse(args), ctx.signal)
-        return { content: [{ type: 'text', text: repoNotice(repo, id) }],
+        return { content: [{ type: 'text', text: repoNotice(repo, id, work) }],
           structuredContent: { repo: repo.workspaceId, projectId: repo.projectId, cwd: repo.cwd, mode: repo.mode, branch: repo.branch, target: repo.target } }
       }
     }

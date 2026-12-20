@@ -665,12 +665,21 @@ it('an unmarked repo thread needs a unique source job and cannot cross into the 
     }
     const source = await make('source')
     const target = await make('target')
-    const thread = await box.registry.create({ workspaceId: source.ws.id, threadType: 'chat' }, { eager: false })
+    const thread = await box.registry.create({ workspaceId: source.ws.id, threadType: 'chat', provider: 'codex' }, { eager: false })
     const list = () => box.work.tools.listing(thread).map(t => t.name)
     expect(list()).toContain('repo_open')
     const open = () => box.work.tools.call(thread, 'repo_open', { workspaceId: target.ws.id }, new AbortController().signal)
     const result = await open()
     expect(result.structuredContent).toMatchObject({ repo: target.ws.id })
+    const warning = 'Only Docket’s send tools wait for the owner’s approval. Sends through raw servers or the shell do not.'
+    expect(box.work.tools.listing(thread).find(t => t.name === 'repo_open')?.description).toContain(warning)
+    expect(result.content[0]).toMatchObject({ text: expect.stringContaining(warning) })
+    await box.registry.send(thread.id, 'Continue.')
+    const prompt = sent.mock.calls[0]?.[0]
+    expect(prompt).toContain(warning)
+    expect(prompt).toContain(box.registry.rowOf(thread.id)!.openedRepo!.cwd)
+    expect(prompt).toContain(`merge_branch with repo "${target.ws.id}"`)
+    expect(prompt).toContain(PROJECT_MATERIAL_RULE)
     expect(box.registry.rowOf(thread.id)?.cwd).toBe(source.ws.path)
     const other = addLink(box.db, { ...source.link, workWorkspaceId: 'other', workSector: 'cosmic' })
     expect(list()).not.toContain('repo_open')
