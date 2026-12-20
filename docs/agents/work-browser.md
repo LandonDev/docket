@@ -156,7 +156,7 @@ awake. The code is `src/main/server/browser/box/`; the protocol's
 §28 is its wire.
 
 - **One Chromium per workspace** (`spaces.ts`, `chromium.ts`). Up to three run at
-  once, including the private Forms and Outlook browser. Each runs sandboxed
+  once. Forms and Outlook have a fourth, private slot. Each runs sandboxed
   with its own profile, proxy and, when video runs, private display. The host
   speaks DevTools through inherited pipes. Chromium opens no debugging port.
   The browser starts on first use and stops after five idle minutes.
@@ -180,7 +180,13 @@ awake. The code is `src/main/server/browser/box/`; the protocol's
 - **The tools** in `pages.ts` open, read, act on and list the root thread's pages.
   Work sends input through `workSteps.ts`. Each step uses a fresh computer
   observation of the same window and must pass the existing hold. A held
-  step stops the rest. Reviewers can read, but cannot act or close a page.
+  step stops the rest. Opening a page, including a GET that reuses a
+  page, does not wait for a press. A site can change state on a GET.
+  Work reviewers get no Work or browser token. Through their own app
+  connection they can only list and read pages their root already has
+  open. Work checks the root's access on each call. Both layouts get
+  tools where the host offers them. Classic adds no pane. Work keeps
+  its canvas. A box code page has no Watch or Take over yet.
   The older `box_browser_open`, `box_browser_observe`, `box_browser_act` and
   `box_browser_batch` stay on until B8. Setting `browser.legacyBoxTools` to
   `false` hides them and refuses calls from cached lists. These four tools
@@ -292,8 +298,12 @@ Headed and headless Chromium send web traffic through a SOCKS5 proxy.
 It checks the destination, every DNS answer and the connected address.
 It closes open connections when a route becomes private. It blocks the
 local server, gateway and scoped gateways, app tools, private networks,
-tunnels and linked Docket routes. A preview has its own proxy and temporary
-context for one verified dev listener. Docket addresses stay blocked.
+tunnels and linked Docket routes. It blocks every port on every interface
+of this box, including its public IPv4 and IPv6 addresses. It reads the
+interfaces at startup and on each connection. A preview has its own proxy and temporary
+context for one verified loopback listener. Docket addresses stay blocked.
+The local proxies accept any local client. A future shell network fence
+must cover these sockets too.
 The tools check the page again before input and reads. At startup the
 browser clears old Docket session cookies. Imports and exports omit them.
 
@@ -304,7 +314,8 @@ add a Host. The box proxy applies to Chromium started by TempCode.
 
 ## Logins
 
-The carrier and workspace browsers have separate profiles.
+Only the carrier takes login imports. A fenced project thread has its own
+profile for that repo and source job, separate from plain code threads.
 
 - **Carrier cookies from his Mac** (`logins.ts`, `exportLogins.ts`): he runs
   `bun src/main/server/browser/box/exportLogins.ts > logins.json` on the
@@ -335,9 +346,15 @@ Connections reads, browser/health.ts) and Outlook's own on
 (`outlook.office.com` keeps only a client id). The export takes both
 (`OUTLOOK_SITES`).
 
-The profile directories use mode 0700. The private pipe closes the local
-debugging port. Filesystem access still follows the Linux account. The
-browser tools give a thread no path to read another profile.
+**Open risk before B4.** The browser tools separate profiles, but all
+thread shells and browsers run as the same Linux user. Mode 0700 does
+not stop a shell from reading or changing another workspace's profile.
+Chromium's basic password store leaves cookies readable to that user.
+A shell can also plant a carrier import or use the display's X cookie
+to send input past a hold. Before adding sign-ins, put each workspace
+profile and display credentials, plus the carrier and its import folder,
+under paths that every thread's filesystem fence hides. If a harness
+cannot enforce that fence, run the browsers under a separate Unix user.
 
 ## Not built here
 

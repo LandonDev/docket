@@ -1,4 +1,6 @@
-import { chatKey, ownWorkspaceKey, type KeyRow, type KeyThread } from '@shared/workspaceKey'
+import type { SessionMeta } from '@shared/events'
+import { fencedSession } from '@shared/work/ids'
+import { chatKey, ownWorkspaceKey, type KeyRow } from '@shared/workspaceKey'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import type { ComputerSessionRow } from '@shared/contract-computer'
@@ -34,16 +36,23 @@ export interface Workspace {
 export type WorkspaceHost = BoxBrowserHost & { scope: Workspace; picture: ComputerPreviews }
 
 /** A linked job controls Away for a repo. It does not supply the repo's cookies. */
-export function browserWorkspace(thread: KeyThread | null | undefined, host: string, store: {
+export function browserWorkspace(thread: Partial<Pick<SessionMeta, 'projectId' | 'workspaceId' | 'linkFrom' | 'scope'>> | null | undefined, host: string, store: {
   listWorkspaces(): readonly KeyRow[]
   getProject(id: string): { workspaceId?: string | null } | null | undefined
 }): string | undefined {
   if (!thread) return
   const id = thread.projectId ? store.getProject(thread.projectId)?.workspaceId : thread.workspaceId
-  if (!id) return thread.projectId ? undefined : chatKey(thread.scope)
+  if (!id && thread.projectId) return
   const rows = store.listWorkspaces()
-  const row = rows.find((w) => w.id === id)
-  return row && ownWorkspaceKey(row, host, rows)
+  const row = id && rows.find((w) => w.id === id)
+  if (id && !row) return
+  const key = row ? ownWorkspaceKey(row, host, rows) : chatKey(thread.scope)
+  // A plain code caller must never inherit a sign-in made under a Work hold.
+  if (thread.linkFrom?.by === 'thread') {
+    return 'fenced:' + JSON.stringify([key, thread.linkFrom.host, thread.linkFrom.workspaceId])
+  }
+  if (row && (row.kind === 'work') !== fencedSession(thread)) return
+  return key
 }
 
 export function profileRoot(dir: string, key: string): string {
@@ -71,10 +80,12 @@ export class BoxSpaces {
     })
   }
 
-  private key(id: string): string | undefined {
+  key(id: string): string | undefined {
     const { registry, workspaceOf } = this.wiring
     const pane = registry.rootSessionOf(id) || id
-    if (!registry.get(id) || !registry.get(pane)) return
+    const child = registry.get(id)
+    const root = registry.get(pane)
+    if (!child || !root || child.archived || root.archived) return
     const key = workspaceOf?.(pane)
     if (!key || (id !== pane && workspaceOf?.(id) !== key)) return
     return key

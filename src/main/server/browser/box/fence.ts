@@ -1,6 +1,6 @@
 import { isIP } from 'node:net'
 import { isForbiddenHostname, isPrivateAddress } from '../../remote/addressGuard'
-import { isTempCodeOrigin, type TempCodeOrigins } from '../../remote/tempcodeOrigins'
+import { address, isTempCodeOrigin, type TempCodeOrigins } from '../../remote/tempcodeOrigins'
 import { lookPorts, refreshLookPorts, type LookPort } from '../../lookPorts'
 
 /** The local-only listeners are never advertised to peers. Read them again for every connection. */
@@ -29,6 +29,12 @@ export function denied(host: string, port: number, origins: TempCodeOrigins, gra
   const authority = isIP(host) === 6 ? `[${host}]` : host
   const url = new URL(`http://${authority}:${port}`)
   if (isTempCodeOrigin(url.href, origins)) return true
-  if (grant) return !isIP(host) || url.hostname !== grant.port.host || port !== grant.port.port || !grant.current()
+  if (grant) {
+    const loopback = url.hostname === '127.0.0.1' || url.hostname === '[::1]'
+    return !loopback || !isIP(host) || url.hostname !== grant.port.host || port !== grant.port.port || !grant.current()
+  }
+  // Linux routes even a public address of this host locally, on every port.
+  const target = address(url.hostname)
+  if (origins.lanAddresses.some((local) => address(local) === target)) return true
   return isIP(host) ? isPrivateAddress(host) : isForbiddenHostname(host)
 }

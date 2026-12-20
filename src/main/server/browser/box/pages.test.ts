@@ -1,5 +1,6 @@
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { OutboxItem } from '@shared/contract-work-outbox'
 import { ComputerSocket } from '../../computer/rpc'
 import { setLookPorts } from '../../lookPorts'
@@ -26,6 +27,7 @@ describe.runIf(process.platform === 'linux' && !!findChromium())('the tools on a
   let site: TestSite
   let port: number
   let carrier: BoxBrowserHost
+  let narrowed = false
   const work = 't-work'
   const code = 't-code'
   const run = async (name: string, args: Record<string, unknown>) => {
@@ -34,7 +36,9 @@ describe.runIf(process.platform === 'linux' && !!findChromium())('the tools on a
   }
   const ref = (text: string, label: string) => Number(/\[(\d+)\]/.exec(text.split('\n').find((l) => l.includes(label)) ?? '')?.[1])
   beforeAll(async () => {
-    rig = await makeRig({ modules: [outbox, browser] })
+    rig = await makeRig({ modules: [outbox, {
+      ...browser, callRefusal: (_ctx, call) => narrowed && call.sessionId === work && call.tool === 'browser_open' ? 'narrowed' : null
+    }] })
     cast(rig)
     ensureCanvasTables(rig.deps.db)
     site = await serveTestSite({
@@ -44,11 +48,13 @@ describe.runIf(process.platform === 'linux' && !!findChromium())('the tools on a
     })
     port = Number(new URL(site.url).port)
     setLookPorts({ read: () => [work, code].map((sessionId) => ({ host: '127.0.0.1' as const, port, sessionId, key: sessionId })), refresh: async () => {} })
+    const { bridgeCallRefusal } = await import('../../apptools')
     carrier = wireBoxBrowser({
+      reviewCaller: (sessionId, appToken) => bridgeCallRefusal('app.computer', { sessionId, appToken }) === null,
       dataDir: rig.dir, workTools: () => rig.work.tools, workspaceOf: (id) => rig.sessions.get(id)?.workspaceId ?? undefined,
       origins: () => ({ listenerPorts: [], lanAddresses: [], remoteRoutes: [] }),
       registry: {
-        get: (id: string) => rig.sessions.get(id) ?? null, rootSessionOf: (id: string) => id,
+        get: (id: string) => rig.sessions.get(id) ?? null, rootSessionOf: (id: string) => rig.sessions.get(id)?.parentId ?? id,
         requestApproval: async () => true, awayFor: () => rig.away.enabled, onMeta() {}, onRemoved() {}
       } as unknown as BoxRegistry,
       store: rig.deps.store, videoOn: () => false, log: () => {}
@@ -88,6 +94,73 @@ describe.runIf(process.platform === 'linux' && !!findChromium())('the tools on a
     }
     rig.away.enabled = false
   }, 60000)
+
+  it('limits Work reviewers to the root’s already open pages while its Work grant lasts', async () => {
+    const { bridgeMcpConfig, setAppBridge, setAppToolsRegistry, setAppWork } = await import('../../apptools')
+    const { bridgeFor } = await import(join(import.meta.dirname, '../../../../../scripts/app-mcp-bridge.mjs'))
+    const box = browserHooks.box!
+    const reviewer = 'review'
+    const row = { ...rig.sessions.get(work)!, id: reviewer, parentId: work, agentType: 'reviewer' as const }
+    rig.sessions.set(reviewer, row)
+    setAppBridge({ port: 1, scriptPath: '/x', command: 'node', env: {} })
+    setAppToolsRegistry({ get: (id: string) => rig.sessions.get(id) ?? null } as never)
+    setAppWork({ tools: rig.work.tools })
+    const env = () => bridgeMcpConfig(reviewer)!.env as Record<string, string>
+    const of = rig.work.tools.of.bind(rig.work.tools)
+    let granted = false
+    const mount = vi.spyOn(rig.work.tools, 'of').mockImplementation((session) => {
+      const current = of(session)
+      return current && !granted ? { ...current, tools: current.tools.filter((t) => t.name !== 'browser_open') } : current
+    })
+    try {
+      expect(box.offered(reviewer)).toBe(false)
+      expect(box.list(reviewer)).toEqual([])
+      expect(env().TEMP_CODE_BROWSER_TOKEN).toBeUndefined()
+      expect(env().TEMP_CODE_BROWSER_REVIEW).toBeUndefined()
+      expect(await box.call(reviewer, 'browser_read', {})).toMatch(/^refused:/)
+      granted = true
+      const first = await run('browser_open', { port, path: '/shop' })
+      expect(first).toContain('Checkout')
+      const page = /p\d+/.exec(first)![0]
+      expect(box.offered(reviewer)).toBe(true)
+      expect(box.list(reviewer).map((t) => t.name)).toEqual(['browser_read', 'browser_pages'])
+      expect(() => box.tokenFor(reviewer)).toThrow()
+      const config = env()
+      expect(config.TEMP_CODE_BROWSER_TOKEN).toBeUndefined()
+      expect(config.TEMP_CODE_WORK_TOKEN).toBeUndefined()
+      expect(config.TEMP_CODE_BROWSER_REVIEW).toBe('1')
+      expect(box.check(reviewer, 'wrong')).toBe(false)
+      expect(await box.call(reviewer, 'browser_open', { url: 'https://example.org' })).toMatch(/^refused:/)
+      expect(await box.call(reviewer, 'browser_act', { steps: [] })).toMatch(/^refused:/)
+      expect(await box.call(reviewer, 'browser_pages', { close: 'p1' })).toMatch(/^refused:/)
+      const socket = new ComputerSocket(null)
+      const bridge = bridgeFor(config, async (method: string, p: Parameters<ComputerSocket['call']>[0]) =>
+        method === 'app.computerTools' ? socket.tools(p) : socket.call(p))
+      const read = async () => (await bridge.reply({ id: 7, method: 'tools/call', params: { name: 'browser_read', arguments: {} } })).result.content[0].text
+      expect(await read()).toContain('Coupon')
+      bridge.close()
+      expect(await run('browser_open', { port, path: '/mask' })).toContain('Password')
+      expect(await box.call(reviewer, 'browser_read', { page })).toContain('Coupon')
+      expect(await run('browser_read', {})).toContain('Password')
+      const pending = box.call(reviewer, 'browser_read', { page })
+      narrowed = true
+      expect(await pending).toMatch(/^refused:/)
+      expect(box.offered(reviewer)).toBe(false)
+      narrowed = false
+      rig.sessions.set(reviewer, { ...row, workspaceId: 'other' })
+      expect(box.offered(reviewer)).toBe(false)
+      rig.sessions.set(reviewer, row)
+      granted = false
+      expect(await box.call(reviewer, 'browser_read', {})).toMatch(/^refused:/)
+    } finally {
+      narrowed = false
+      mount.mockRestore()
+      setAppWork(null)
+      setAppBridge(null)
+      setAppToolsRegistry(null as never)
+      rig.sessions.delete(reviewer)
+    }
+  }, 30000)
 
   it('checks the setting at listing and call time', async () => {
     rig.deps.store.setSetting(LEGACY_BOX_TOOLS, 'false')
@@ -129,13 +202,32 @@ describe.runIf(process.platform === 'linux' && !!findChromium())('the tools on a
     bridge.close()
   }, 30000)
 
+  it('revokes access for a missing workspace even when the bridge cached the listing', async () => {
+    const box = browserHooks.box!
+    const saved = rig.sessions.get(code)!
+    const token = box.tokenFor(code)
+    try {
+      rig.sessions.set(code, { ...saved, workspaceId: null })
+      expect(box.offered(code)).toBe(false)
+      expect(box.list(code)).toEqual([])
+      expect(() => box.tokenFor(code)).toThrow()
+      expect(new ComputerSocket(null).tools({ sessionId: code, token }).tools).toEqual([])
+      expect(await box.call(code, 'browser_read', {})).toMatch(/^refused:/)
+    } finally { rig.sessions.set(code, saved) }
+  })
+
   it('assigns distinct preview ids to one viewer across workspaces', async () => {
     const spaces = boxSpaces()!
     const viewer = { connection: {}, send() {} }
     const start = async (threadId: string) => {
       const h = spaces.get(threadId)
+      const dir = join(h.scope.root, 'import')
+      mkdirSync(dir, { recursive: true })
+      const file = join(dir, 'logins.json')
+      writeFileSync(file, '{"cookies":[]}')
       const read = await h.sessions.run({ threadId, permission: () => 'auto' }, 'computer_observe', { app: 'Chromium', screenshot: false })
       expect(read.isError, read.body).toBe(false)
+      expect(existsSync(file)).toBe(true)
       return spaces.previews.start(viewer, { threadId, maxEdge: 640 })
     }
     const a = await start(work)

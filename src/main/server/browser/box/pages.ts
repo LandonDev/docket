@@ -161,7 +161,7 @@ export class BoxPages {
     await link.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sid)
   }
 
-  async call(thread: string, name: string, args: Args, signal?: AbortSignal): Promise<string> {
+  async call(thread: string, name: string, args: Args, signal?: AbortSignal, reviewAccess?: () => boolean): Promise<string> {
     const root = this.spaces.wiring.registry.rootSessionOf(thread) || thread
     const generation = this.generations.get(root)
     const run = async () => {
@@ -171,16 +171,20 @@ export class BoxPages {
         const meta = registry.get(thread)
         const parent = registry.get(root)
         if (!meta || !parent || meta.archived || parent.archived) throw new Error('This thread is closed.')
-        if (meta.agentType === 'reviewer' && (name === 'browser_act' || args.close || (name === 'browser_open' && args.page && args.page !== 'new'))) throw new Error('A reviewer only reads pages.')
         const work = fencedSession(parent) || fencedSession(meta)
+        // Work reviewers must come through the root's Work mount, never directly as the child.
+        if (meta.agentType === 'reviewer' && (work || name === 'browser_act' || args.close || (name === 'browser_open' && args.page && args.page !== 'new'))) throw new Error('A reviewer only reads pages.')
         const check = () => {
+          if (reviewAccess && (!reviewAccess() || (name !== 'browser_read' && name !== 'browser_pages') || args.close !== undefined)) {
+            throw new Error('Work review access changed.')
+          }
           if (!h.scope.belongs(thread) || this.generations.get(root) !== generation || signal?.aborted) throw new Error('The browser session changed. Read the page again.')
           if (this.work.driving(root)) throw new Error(words.ownerDrives)
         }
         check()
         h.scope.busy++
         try {
-          const answer = await this.run(h, thread, root, work, name, args, check, signal)
+          const answer = await this.run(h, thread, root, work, name, args, check, signal, !!reviewAccess)
           check()
           return answer
         } finally {
@@ -196,7 +200,7 @@ export class BoxPages {
     try { return await result } finally { if (this.queues.get(root) === result) this.queues.delete(root) }
   }
 
-  private async run(h: WorkspaceHost, thread: string, root: string, work: boolean, name: string, args: Args, check: () => void, signal?: AbortSignal): Promise<string> {
+  private async run(h: WorkspaceHost, thread: string, root: string, work: boolean, name: string, args: Args, check: () => void, signal?: AbortSignal, reviewing = false): Promise<string> {
     const mine = () => [...this.pages.values()].filter((p) => p.host === h && p.root === root && h.scope.owners.get(p.target) === root)
     const id = args.close ?? args.page
     let page = id ? mine().find((p) => p.id === id) : mine().at(-1)
@@ -236,8 +240,11 @@ export class BoxPages {
     if (!page) return words.noPage
     const p = page
     const { link, sid, book, target } = p
-    this.pages.delete(p.id)
-    this.pages.set(p.id, p)
+    // A reviewer looking at an older page cannot redirect the root's next unqualified action.
+    if (!reviewing) {
+      this.pages.delete(p.id)
+      this.pages.set(p.id, p)
+    }
     const guard = async () => {
       check()
       const { targetInfo } = await link.send<{ targetInfo: { url: string } }>('Target.getTargetInfo', { targetId: target })
@@ -288,7 +295,7 @@ export class BoxPages {
     p.summary = bounded(maskValues(`${p.id} · box · agent · ${display(read.url)} · ${JSON.stringify(read.title)}`, p.secrets), 1000)
     const text = maskValues(read.text, p.secrets)
     const answer = act ? diffObservation(p.previous, text).text : text
-    if (!args.ref) p.previous = text
+    if (!reviewing && !args.ref) p.previous = text
     return bounded(words.untrusted + '\n' + maskValues([...output, answer].join('\n'), p.secrets), act ? 12_000 : 24_000)
   }
 }

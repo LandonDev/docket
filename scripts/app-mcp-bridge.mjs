@@ -1599,7 +1599,8 @@ export function bridgeFor(env, send, notify) {
   const session = env.TEMP_CODE_SESSION
   const appToken = env.TEMP_CODE_APP_TOKEN
   const macToken = env.TEMP_CODE_MAC_TOKEN
-  const browserToken = env.TEMP_CODE_BROWSER_TOKEN
+  // A Work reviewer has no browser or Work token. Only its own app identity reaches the root read.
+  const browserToken = env.TEMP_CODE_BROWSER_REVIEW === '1' ? appToken : env.TEMP_CODE_BROWSER_TOKEN
   const browserCalls = new Set()
   let browserToolsReady
   const computerToken = env.TEMP_CODE_COMPUTER_TOKEN

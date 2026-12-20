@@ -11,9 +11,9 @@ tools through the app bridge. B2 adds desktop web access. B4 covers sign-in.
 The server picks the root thread and workspace from its own records.
 `browser/box/spaces.ts` hashes the workspace's own key into
 `<userData>/browser/box/<hash>/profile`. A linked job and a repo keep separate
-cookies. The private Forms and Outlook carriers keep the old profile under
-`work-browser/box`. The box runs at most three Chromium processes with their
-helpers. Closing the last page frees an unused slot. Otherwise the browser
+cookies. Work-fenced project threads use a separate profile per repo and
+source job. Up to three workspace browsers can run. Forms and Outlook
+share a fourth slot and the old profile under `work-browser/box`. Closing the last page frees an unused slot. Otherwise the browser
 uses a five-minute idle timer, subject to the holds in
 [work-browser.md](work-browser.md). DevTools uses a private pipe.
 
@@ -23,8 +23,14 @@ with `fresh: true` uses a temporary context for this root until its last
 page closes. Each preview uses a separate context for its verified listener.
 `browser_act` returns changes since the last read. Work checks input through
 its computer sessions and stops on a held step. Use refs for Work clicks.
-A takeover invalidates old refs. Page text carries an untrusted label.
+A Work reviewer can list and read its root's open pages through Work while
+the root has access. A takeover invalidates old refs. Page text carries an untrusted label.
 Read and action replies have byte limits of 24,000 and 12,000 respectively.
+
+The tools follow the thread in both layouts. Classic adds no pane. A Work
+page can appear on the existing canvas. A code page on the box runs unseen
+and has no Watch or Take over yet. See [Work browser](work-browser.md#logins)
+for the limits of profile isolation from shells on the box.
 
 ## Where it comes from
 

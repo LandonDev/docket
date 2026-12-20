@@ -96,6 +96,8 @@ export interface BoxRegistry extends ComputerRegistry {
  * A standalone test can supply its own isolated host without a workspace registry.
  */
 export interface BoxWiring {
+  /** A Work reviewer uses only its existing authenticated app connection. */
+  reviewCaller?: (thread: string, appToken: string) => boolean
   workTools?: () => import('../../work/ctx').WorkToolMount | undefined
   workspaceOf?: (thread: string) => string | undefined
   slots?: BrowserSlots
@@ -158,7 +160,7 @@ function makeHost(o: BoxWiring, scope?: Workspace): BoxBrowserHost | null {
     const rows = started.db.prepare("SELECT session_id FROM work_browser_drive WHERE (driver = 'owner' OR needs IS NOT NULL) AND since > ?").all(now - ASKED_MAX_MS)
     return rows.some((r) => scope.belongs(String(r.session_id)))
   }
-  const browser = new BoxChromium({ root, log, origins: o.origins, reserve: o.slots?.reserve, busy: occupied, holding: () => (scope?.busy ?? inUse) > 0, video: () => (videoOn() ? videoToolsAt(o.dataDir) : null) })
+  const browser = new BoxChromium({ root, log, origins: o.origins, reserve: scope ? o.slots?.reserve : undefined, busy: occupied, holding: () => (scope?.busy ?? inUse) > 0, video: () => (videoOn() ? videoToolsAt(o.dataDir) : null) })
   if (browser.unavailable()) return null
   const stage = new BoxStage({ endpoint: () => browser.endpoint(), wm: () => browser.wm }, { closed: closedToAgents, log })
   const paneOf = (thread: string): string => {
@@ -196,7 +198,7 @@ function makeHost(o: BoxWiring, scope?: Workspace): BoxBrowserHost | null {
         lastPage.set(thread, targetId)
         lastPage.set(paneOf(thread), targetId)
       },
-      use: (cdp) => takeImports(root, cdp, log),
+      use: scope ? undefined : (cdp) => takeImports(root, cdp, log),
       log
     })
     if (scope) scope.service = made

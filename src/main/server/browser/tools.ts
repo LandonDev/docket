@@ -70,11 +70,12 @@ export function browserTools(session: SessionMeta, metaOf: (id: string) => Pick<
   const threadId = pageThread(session, metaOf)
   const eager = eagerBrowser(threadId)
   const reviewer = session.agentType === 'reviewer'
-  return BROWSER_TOOL_NAMES.filter((name) => !reviewer || name !== 'browser_act').map((name) => {
+  const reviewOnly = reviewer && box?.viaWork(session.id)
+  return BROWSER_TOOL_NAMES.filter((name) => !reviewer || (name !== 'browser_act' && (!reviewOnly || name !== 'browser_open'))).map((name) => {
     const def = tool(
       name,
-      (box ? BOX_DESCRIPTIONS : BROWSER_DESCRIPTIONS)[name],
-      (box ? BOX_SHAPES : BROWSER_SHAPES)[name] as z.ZodRawShape,
+      reviewOnly && name === 'browser_pages' ? 'List the pages your root already has open.' : (box ? BOX_DESCRIPTIONS : BROWSER_DESCRIPTIONS)[name],
+      reviewOnly && name === 'browser_pages' ? {} : (box ? BOX_SHAPES : BROWSER_SHAPES)[name] as z.ZodRawShape,
       async (args, extra) => {
         if (box) used.add(threadId)
         const text = box ? await box.call(session.id, name, args, (extra as { signal?: AbortSignal } | undefined)?.signal) : await callBrowser(host!, threadId, name, args as Args, reviewer)

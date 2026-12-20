@@ -33,6 +33,10 @@ describe('the browser tools', () => {
       await tools[0]!.handler(args, { signal } as never)
       expect(call).toHaveBeenCalledWith('child', 'browser_open', args, signal)
       expect(browserTools(meta('closed'), () => null, null)).toEqual([])
+      browserHooks.box.viaWork = () => true
+      const reviewer = browserTools(meta('child', { parentId: 'root', agentType: 'reviewer', scope: 'work' }), (id) => meta(id), null)
+      expect(reviewer.map((t) => t.name)).toEqual(['browser_read', 'browser_pages'])
+      expect(reviewer[1]!.inputSchema).toEqual({})
     } finally {
       browserHooks.box = null
     }

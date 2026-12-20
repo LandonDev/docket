@@ -3471,6 +3471,7 @@ export async function startServer(
           origins: () => m.boxOrigins(tempCodeOrigins(), ownPort, runningGateway()?.status(), appToolsListenerPort()),
           workspaceOf: (id) => m.browserWorkspace(registry.get(id), environmentId, store),
           workTools: () => work?.tools,
+          reviewCaller: (sessionId, appToken) => bridgeCallRefusal('app.computer', { sessionId, appToken }) === null,
           registry,
           store,
           dataDir: options.dataDir ?? dirname(dbPath),
