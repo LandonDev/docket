@@ -431,6 +431,8 @@ export const bundleMapText = (chunks: unknown, head: { sha: string | null; clean
  * two ways and differ from folder to folder (2026-12-19).
  */
 export function moduleName(id: string, root: string): string {
+  // Rollup's helper modules wrap a path ("\0/abs/x.js?commonjs-module"): the same rule inside the wrapper.
+  if (id.startsWith('\0')) return `\0${moduleName(id.slice(1), root)}`
   const own = id.startsWith(`${root}/`) ? id.slice(root.length + 1) : id
   if (!own.startsWith('/')) return own
   const at = own.indexOf('/node_modules/')
