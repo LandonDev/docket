@@ -503,6 +503,14 @@ describe('Batches: land', () => {
     expect(w.pushes).toHaveLength(1)
   })
 
+  it('answers a private landing check without recording a remote hold', () => {
+    const b = world().make()
+    b.setRules('m', { land: 'all-at-once' })
+    const probe = { masterId: 'm', environmentId: MACID, sessionId: 'x1', phase: 'check' as const, branch: 'private', target: 'master', subjects: [] }
+    expect(b.remoteLanding(probe)).toEqual({ hold: true })
+    expect(b.get('m').held).toEqual([])
+  })
+
   it('keeps a thread out of the archive when only its second checkout has commits to land', async () => {
     const root = mkdtempSync(join(tmpdir(), 'batch-shelf-'))
     try {
@@ -529,9 +537,6 @@ describe('Batches: land', () => {
     const a = w.sessions.get('a')!
     expect(b.hold(a, { cwd: '/repo', branch: 'feat-a', target: 'master', push: true, subjects: ['a: one'] })).toBeNull()
     b.setRules('m', { land: 'all-at-once' })
-    const probe = { masterId: 'm', environmentId: MACID, sessionId: 'x1', phase: 'check' as const, branch: 'private', target: 'master', subjects: [] }
-    expect(b.remoteLanding(probe)).toEqual({ hold: true })
-    expect(b.get('m').held).toEqual([])
     const text = b.hold(a, { cwd: '/repo', branch: 'feat-a', target: 'master', push: true, subjects: ['a: one'] })
     expect(text).toBe('HELD: the batch lands all at once; the master will merge feat-a when every thread is done. Your work is recorded; you are done with it.')
     const state = b.get('m')
