@@ -4,15 +4,15 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { diffObservation } from '@shared/computer/diff'
 import { parseObservation } from '@shared/computer/observation'
-import { IndexBook } from '../box/ax'
+import { IndexBook, observationText, readTree, type AxNode } from '../box/ax'
 import { Cdp } from '../box/cdp'
 import { type BoxChromium, findChromium } from '../box/chromium'
-import { serveTestSite, type TestSite } from '../box/testSite'
+import { SITE_PAGES, serveTestSite, type TestSite } from '../box/testSite'
 import { testBrowser } from '../box/testTools'
 import { runStep, type ActPage } from './act'
 import type { CdpLink } from './link'
 import { readPage } from './read'
-import { settle } from './settle'
+import { settle, trackLink } from './settle'
 
 /**
  * The shared reader on a real Chromium (the box's), over the socket link: what the desktop engine runs over Electron's
@@ -33,6 +33,20 @@ ${Array.from({ length: 60 }, (_, i) => `<p>Line ${i}</p>`).join('')}
 <a href="#" style="display:block;margin-top:3000px">Far link</a>
 </main><script>function apply(){ if (document.getElementById('c').value.trim()==='SPRING20') document.getElementById('total').textContent='Total $64.00' }</script>`
 
+/**
+ * Reached B7 speed budgets held as a build test (MUST 3): only rows that both catch a real regression back toward
+ * pre-B7 polling / serial walks / quadratic formatting and keep generous headroom (~2.3x–3x) so the loaded Linux
+ * gate does not flake. Rows whose timing is dominated by honoured caller waits (120 ms ACT settle) live in the bench.
+ */
+export const BROWSER_SPEED_BUDGETS = {
+  afterDomP50Ms: 120,
+  openToFirstReadP50Ms: 160,
+  frameChoreP50Ms: 360,
+  largeTreeFormatMs: 65
+} as const
+
+const APP_SHELL = `<!doctype html><title>App shell</title><style>html,body{margin:0;height:100vh;overflow:hidden}#list{height:100vh;overflow:auto}#list a{display:block;height:30px;line-height:30px}</style><div id="list">${Array.from({ length: 300 }, (_, i) => `<a href="#row-${i + 1}">Row ${i + 1}</a>`).join('')}</div>`
+
 const bin = findChromium()
 const d = bin && process.platform === 'linux' ? describe : describe.skip
 
@@ -51,11 +65,12 @@ d('the shared reader on a real page', () => {
   beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), 'tc-reader-'))
     browser = testBrowser(root, bin!, { pid: false, headed: false }).browser
-    site = await serveTestSite({ '/': SHOP, '/next': '<!doctype html><title>Next</title><h1>Next page</h1>' })
+    site = await serveTestSite({ ...SITE_PAGES, '/': SHOP, '/appshell': APP_SHELL, '/next': '<!doctype html><title>Next</title><h1>Next page</h1>', '/paid': '<!doctype html><title>Paid</title><h1>Thanks for the payment</h1>' })
     cdp = await Cdp.open(await browser.endpoint())
+    trackLink(cdp as CdpLink)
     const { targetId } = await cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' })
     sid = (await cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true })).sessionId
-    await Promise.all(['Page.enable', 'DOM.enable', 'Accessibility.enable', 'Runtime.enable'].map((m) => cdp.send(m, {}, sid)))
+    await Promise.all(['Page.enable', 'Network.enable', 'DOM.enable', 'Accessibility.enable', 'Runtime.enable'].map((m) => cdp.send(m, {}, sid)))
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, sid)
   }, 60_000)
 
@@ -102,6 +117,109 @@ d('the shared reader on a real page', () => {
     console.log(`[reader timings] read p50 ${p50(times)} ms over ${times.length}`)
     expect(p50(times)).toBeLessThan(500)
   })
+
+  it('holds the B7 speed pass budgets on shop open, cross-site frame, and 2,000-row formatting', async () => {
+    const afterDom: number[] = []
+    const openMs: number[] = []
+    const frameMs: number[] = []
+    for (let i = 0; i < 5; i++) {
+      const { targetId } = await cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' })
+      const { sessionId: tabSid } = await cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true })
+      await Promise.all(['Page.enable', 'Network.enable', 'DOM.enable', 'Accessibility.enable', 'Runtime.enable'].map((m) => cdp.send(m, {}, tabSid)))
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, tabSid)
+      const tabBook = new IndexBook()
+      const tabRead = () => readPage(cdp as CdpLink, tabSid, new Map(), tabBook, { page: `b${i}`, label: () => `b${i} · shop`, others: [] })
+      let dom = 0
+      const offDom = cdp.on('Page.domContentEventFired', (_, s) => { if (s === tabSid) dom = performance.now() })
+      const t0 = performance.now()
+      await cdp.send('Page.navigate', { url: site.url }, tabSid)
+      await settle(cdp, tabSid, { minMs: 0, quietMs: 150, maxMs: 8_000 })
+      const first = await tabRead()
+      offDom()
+      expect(dom).toBeGreaterThan(0)
+      expect(first.text).toContain('Checkout')
+      afterDom.push(performance.now() - dom)
+      openMs.push(performance.now() - t0)
+      await cdp.send('Target.closeTarget', { targetId })
+    }
+    for (let i = 0; i < 5; i++) {
+      const { targetId } = await cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' })
+      const { sessionId: tabSid } = await cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true })
+      const oopifs = new Map<string, string>()
+      const off = cdp.on('Target.attachedToTarget', (p, parent) => {
+        if (parent === tabSid) oopifs.set(String((p.targetInfo as { targetId: string }).targetId), String(p.sessionId))
+      })
+      await Promise.all([
+        cdp.send('Page.enable', {}, tabSid),
+        cdp.send('Network.enable', {}, tabSid),
+        cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, tabSid)
+      ])
+      const tabBook = new IndexBook()
+      const tabPage: ActPage = { link: cdp as CdpLink, sid: tabSid, oopifs, book: tabBook, page: targetId, history: { back: () => false, forward: () => false, reload: () => {} } }
+      const tabRead = () => readPage(cdp as CdpLink, tabSid, oopifs, tabBook, { page: targetId, label: () => 'f · frame', others: [] })
+      const f0 = performance.now()
+      await cdp.send('Page.navigate', { url: `${site.url}/frames` }, tabSid)
+      await settle(cdp, tabSid, { minMs: 0, quietMs: 150, maxMs: 8_000 })
+      const first = await tabRead()
+      const refOf = (label: string): number => Number(/\[(\d+)\]/.exec(first.text.split('\n').find((l) => l.includes(label)) ?? '')?.[1])
+      await runStep(tabPage, { do: 'fill', ref: refOf('Card name'), text: 'Test' })
+      await runStep(tabPage, { do: 'click', ref: refOf('Pay now') })
+      await settle(cdp, tabSid, { minMs: 0, quietMs: 120, maxMs: 1_500 })
+      expect((await tabRead()).text).toContain('Thanks for the payment')
+      frameMs.push(performance.now() - f0)
+      off()
+      await cdp.send('Target.closeTarget', { targetId })
+    }
+    // 2,000-row AX tree + budget truncation (pre-B7 quadratic observationText took ~94 ms; B7 takes ~10–25 ms)
+    const childIds = Array.from({ length: 2_000 }, (_, i) => `r${i}`)
+    const hugeNodes: AxNode[] = [
+      { nodeId: 'root', role: { value: 'RootWebArea' }, name: { value: 'Huge' }, childIds },
+      ...childIds.map((id, i) => ({
+        nodeId: id,
+        backendDOMNodeId: i + 10,
+        role: { value: 'link' },
+        name: { value: `Row ${i} — pipeline configuration option details for item ${i}` }
+      }))
+    ]
+    const formatSamples: number[] = []
+    for (let i = 0; i < 3; i++) {
+      const f0 = performance.now()
+      const tree = readTree(hugeNodes, new IndexBook(), { page: 'huge' })
+      const out = observationText({ app: 'huge', window: 'Huge', width: 1280, height: 800, loading: false, others: [] }, tree, null, 23_500)
+      expect(out.text).toContain('Row 0')
+      formatSamples.push(performance.now() - f0)
+    }
+    const stats = {
+      afterDom: Math.round(p50(afterDom)),
+      openToFirstRead: Math.round(p50(openMs)),
+      frameChore: Math.round(p50(frameMs)),
+      largeTreeFormat: Math.round(p50(formatSamples))
+    }
+    console.log('[reader speed row]', stats)
+    expect(stats.afterDom).toBeLessThanOrEqual(BROWSER_SPEED_BUDGETS.afterDomP50Ms)
+    expect(stats.openToFirstRead).toBeLessThanOrEqual(BROWSER_SPEED_BUDGETS.openToFirstReadP50Ms)
+    expect(stats.frameChore).toBeLessThanOrEqual(BROWSER_SPEED_BUDGETS.frameChoreP50Ms)
+    expect(stats.largeTreeFormat).toBeLessThanOrEqual(BROWSER_SPEED_BUDGETS.largeTreeFormatMs)
+  }, 30_000)
+
+  it('clips an app-shell page with a 100vh body and a scrolled inner overflow:auto list', async () => {
+    const { targetId } = await cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' })
+    const { sessionId: tabSid } = await cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true })
+    try {
+      await Promise.all(['Page.enable', 'Network.enable', 'DOM.enable', 'Accessibility.enable', 'Runtime.enable'].map((m) => cdp.send(m, {}, tabSid)))
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, tabSid)
+      await cdp.send('Page.navigate', { url: `${site.url}/appshell` }, tabSid)
+      await settle(cdp as CdpLink, tabSid, { minMs: 0, quietMs: 150, maxMs: 4_000 })
+      // Scroll inner overflow:auto container to Row 150 (149 * 30 px = 4470 px) while document.scrollHeight stays 800 px.
+      await cdp.send('Runtime.evaluate', { expression: 'document.getElementById("list").scrollTop = 149 * 30' }, tabSid)
+      const res = await readPage(cdp as CdpLink, tabSid, new Map(), new IndexBook(), { page: 'app', label: () => 'app · shell', others: [] })
+      expect(res.below).toBeGreaterThan(0)
+      expect(res.text).toContain('"Row 150"')
+      expect(res.text).not.toContain('"Row 1"')
+    } finally {
+      await cdp.send('Target.closeTarget', { targetId })
+    }
+  }, 15_000)
 
   it('dots a password out of everything the thread reads, the page echoing it included', async () => {
     const r = await read()
