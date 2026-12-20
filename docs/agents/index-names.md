@@ -466,3 +466,11 @@ lib/threads/masterFacesPort.ts (`masterFacesPort`, `TO_THE_MASTER`), oneDocket/f
 `keepFace`), surfaces/threads/MasterView.tsx (`BoardFoot`), master/accountModel.ts (`logOf`, `gapAtRest`),
 master/AccountRows.tsx (`MasterSaid`), master/useTimeline.ts (`lacksLog`, `FILL_AGAIN_MS`), ChatOpts `hearer`,
 SplitShell `chatToggle={false}`.
+
+- **A thread's folder** (docs/agents/build-cache.md, linked from Releases) — `bun run ready`
+  (scripts/ready.ts: node_modules by bun.lock, `--own`, `--copy <package>`; scripts/lib/readyDeps.ts `planDeps`,
+  `linkTree`, `unshare`), typecheck seeds (scripts/lib/tscSeed.ts `leavesSeed`, `warmCheckout`,
+  `TEMP_CODE_TSC_SEED` from the landing's step: gateRun.ts `seed`), `bun run build:changed` (scripts/build-changed.ts,
+  scripts/lib/buildParts.ts: `partKey`, `PART_BLIND`, `packageReads`, `PACKAGE_PARTS`, `FOLDER_BOUND`, `storeKey`,
+  `moduleName`, `takeLock`); `TEMP_CODE_BUILD_PARTS` holds only while build:changed runs (`partsAsked`), and the
+  gate, release and deploy clear it.
