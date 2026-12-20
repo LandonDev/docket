@@ -26,7 +26,7 @@ const find = (query: string, window: ListWindow = MAC) => searchSettings(query, 
 describe("the Settings list", () => {
   it("groups a Mac's list by place, in order", () => {
     expect(labels(MAC)).toEqual([
-      ["This Mac", ["General", "Appearance", "Editor", "Shortcuts", "Updates", "Appshots", "Computer use", "Threads", "Sharing", "Publish"]],
+      ["This Mac", ["General", "Appearance", "Editor", "Shortcuts", "Updates", "Capture", "Computer use", "Threads", "Sharing", "Publish"]],
       ["Everywhere", ["New threads", "Reviews", "Subagents", "Away", "Add-ons", "Skills", "AI accounts"]],
       // The Windows VM stands right under the computer that holds it.
       ["Computers", ["The box", "Windows VM", "PURDUE-LT"]],

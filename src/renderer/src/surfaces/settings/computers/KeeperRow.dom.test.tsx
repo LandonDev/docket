@@ -15,6 +15,7 @@ const admission = { cap: 8, pinned: null, default: 8, running: 0, queued: 0, mem
 let answers: Record<string, unknown> = {};
 let platform = "darwin";
 const requests: { method: string; params: unknown }[] = [];
+const statuses: Record<string, EnvironmentStatus> = {};
 
 const link = {
   environmentId: "env_mini",
@@ -49,7 +50,8 @@ beforeEach(() => {
   platform = "darwin";
   Object.assign(registry, {
     environment: () => undefined,
-    statusOf: (): EnvironmentStatus => ({ ...IDLE_STATUS, transport: "open", lastHello: { build: { platform } } as unknown as EnvironmentStatus["lastHello"] }),
+    // The same object while the platform holds, as the registry gives: useSyncExternalStore loops on a new one per read.
+    statusOf: (): EnvironmentStatus => (statuses[platform] ??= { ...IDLE_STATUS, transport: "open", lastHello: { build: { platform } } as unknown as EnvironmentStatus["lastHello"] }),
   });
 });
 
