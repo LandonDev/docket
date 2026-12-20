@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
-import type { SisterExchange, SisterView } from '@shared/contract-sister'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import type { SisterExchange, SisterStep, SisterView } from '@shared/contract-sister'
 import { Loaded, PageBones } from './SisterFace'
 
 /**
@@ -15,6 +16,13 @@ const ex = (over: Partial<SisterExchange>): SisterExchange => ({
   id: 1, question: '', askedAt: clock - 4 * minute, answer: '', state: 'done', firstWordAt: null, endedAt: null, model: 'claude-opus-5-5',
   sources: [], unknown: null, reading: null, error: null, ...over
 })
+/** One read, `at` seconds after the question and `took` long; `took` null while it runs. */
+const read = (id: string, kind: SisterStep['kind'], name: string, at: number, took: number | null, over: Partial<SisterStep> = {}): Omit<SisterStep, 'since' | 'endedAt'> & { at: number; took: number | null } => ({
+  id, kind, name, thread: null, found: null, failed: false, at, took, ...over
+})
+const steps = (askedAt: number, list: ReturnType<typeof read>[]): SisterStep[] =>
+  list.map(({ at, took, ...s }) => ({ ...s, since: askedAt + at * 1000, endedAt: took === null ? null : askedAt + (at + took) * 1000 }))
+const onThread = (id: string, type = 'implementation') => ({ thread: { id, type } })
 const thread = (id: string, name: string, type = 'implementation') => ({ kind: 'thread' as const, id, name, changedAt: clock - 20 * minute, type })
 const week = JSON.stringify({
   title: 'The week so far',
@@ -35,25 +43,34 @@ const made: SisterExchange[] = [
   ex({ id: 5, question: 'Who is on Opus right now?', askedAt: clock - 3 * 60 * minute, answer: 'Four threads, all reviews.', unknown: null }),
   ex({
     id: 6, question: 'Why did the captions go back?', askedAt: clock - 62 * minute,
+    endedAt: clock - 62 * minute + 19_000,
+    steps: steps(clock - 62 * minute, [read('c1', 'board', 'the board', 1, 1), read('c2', 'thread', 'Review the captions', 2, 6, onThread('t6', 'review')), read('c3', 'log', 'the work log', 9, 2)]),
     answer: 'The council sent Review the captions back at round 2 with two findings. Fourteen captions still credit the old photographer, and every map repeats its caption as alt text.\n\nThe thread is fixing both now. Its next review should start about 3:10 PM.\n\n```tell\nWhen Review the captions passes round 3, land it before the map threads.\n```',
     sources: [thread('t6', 'Review the captions'), { kind: 'log', id: 'm', name: 'the work log', changedAt: clock - 30 * minute }]
   }),
   ex({
     id: 7, question: 'Which threads are left, and when do they finish?', askedAt: clock - 38 * minute,
+    endedAt: clock - 38 * minute + 11_000,
+    steps: steps(clock - 38 * minute, [read('c1', 'board', 'the board', 1, 2)]),
     answer: 'Five are left. Two are moving, one waits on you.\n\n| Thread | State | Done by |\n|---|---|---|\n| Check the map links | Working | 2:50 PM |\n| Redraw the ridge map | Working | 3:10 PM |\n| Review the captions | In review | 3:40 PM |\n| Choose a cover photo | Needs you | After your pick |\n| Translate the safety page | Queued | 4:30 PM |',
     sources: [{ kind: 'board', id: 'm', name: 'the board', changedAt: null }]
   }),
   ex({
     id: 8, question: 'Give me the week on one page', askedAt: clock - 9 * minute,
+    endedAt: clock - 9 * minute + 41_000,
+    steps: steps(clock - 9 * minute, [read('c1', 'log', 'the work log', 1, 3), read('c2', 'board', 'the board', 5, 1), read('c3', 'find', '“sent back”', 7, 2, { found: 8 })]),
     answer: `Here is the week.\n\n\`\`\`page\n${week}\n\`\`\`\n\nThe cover photo is the one pick that waits on you.`,
     sources: [{ kind: 'log', id: 'm', name: 'the work log', changedAt: clock - 30 * minute }, { kind: 'board', id: 'm2', name: 'the board', changedAt: null }]
   })
 ]
 const reading: SisterExchange[] = [
   ...made.slice(2, 6),
-  ex({ id: 9, question: 'Will the printer take a 3 mm bleed?', askedAt: clock - 6 * minute, answer: 'I could not find out. No thread has asked the printer; the only figure is 3 mm, in Price the print run from Dec 12.', unknown: { settle: "The printer's own answer" }, sources: [thread('t9', 'Price the print run'), { kind: 'log', id: 'm', name: 'the work log', changedAt: null }] }),
-  ex({ id: 10, question: 'Did the ferry times page build?', askedAt: clock - 4 * minute, state: 'failed', error: 'Her model stopped answering. Ask again.' }),
-  ex({ id: 11, question: 'What is still waiting on me?', askedAt: clock - 20_000, state: 'reading', reading: { name: 'Pick the title font', since: clock - 14_000 } })
+  ex({ id: 9, question: 'Will the printer take a 3 mm bleed?', askedAt: clock - 6 * minute, endedAt: clock - 6 * minute + 24_000, steps: steps(clock - 6 * minute, [read('c1', 'find', '“bleed”', 1, 2, { found: 1 }), read('c2', 'thread', 'Price the print run', 4, 5, onThread('t9')), read('c3', 'log', 'the work log', 10, 2)]), answer: 'I could not find out. No thread has asked the printer; the only figure is 3 mm, in Price the print run from Dec 12.', unknown: { settle: "The printer's own answer" }, sources: [thread('t9', 'Price the print run'), { kind: 'log', id: 'm', name: 'the work log', changedAt: null }] }),
+  ex({ id: 10, question: 'Did the ferry times page build?', askedAt: clock - 4 * minute, endedAt: clock - 4 * minute + 31_000, state: 'failed', error: 'Her model stopped answering. Ask again.', steps: steps(clock - 4 * minute, [read('c1', 'board', 'the board', 1, 1), read('c2', 'thread', 'Build the ferry times', 3, 28, { ...onThread('t10'), failed: true })]) }),
+  ex({
+    id: 11, question: 'What is still waiting on me?', askedAt: clock - 20_000, state: 'reading', reading: { name: 'Pick the title font', since: clock - 4_000 },
+    steps: steps(clock - 20_000, [read('c1', 'board', 'the board', 1, 2), read('c2', 'find', '“needs you”', 4, 3, { found: 2 }), read('c3', 'thread', 'Choose a cover photo', 8, 7, onThread('t3', 'prototype')), read('c4', 'thread', 'Pick the title font', 16, null, onThread('t4', 'implementation'))])
+  })
 ]
 function view(exchanges: SisterExchange[], more = false): SisterView {
   return { masterId: 'm', exists: exchanges.length > 0, refusal: null, pick: { same: true }, runsOn: { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', context1m: false, fast: false }, exchanges, more, seenTo: 0 }
@@ -100,3 +117,44 @@ export const Refused = () => (
     <Loaded view={{ ...view([]), refusal: 'No sister on this job: its sector is withheld.' }} masterId="m" environmentId="preview" now={clock} />
   </div>
 )
+
+/**
+ * One answer through its life, alone on the pane: what the transcript's states look like, oldest first. The clock is
+ * the preview's, so the seconds read the same in every picture.
+ */
+const asked = clock - 20_000
+const ask = 'Which threads wait on me, and what do they need?'
+const many = [
+  read('r1', 'board', 'the board', 1, 1),
+  read('r2', 'find', '“needs you”', 2, 1, { found: 3 }),
+  read('r3', 'thread', 'Choose a cover photo', 3, 2, onThread('t1', 'prototype')),
+  read('r4', 'thread', 'Pick the title font', 5, 2, onThread('t2')),
+  read('r5', 'thread', 'Approve the print proof', 7, null, onThread('t3', 'review'))
+]
+const thirty = Array.from({ length: 30 }, (_, i) =>
+  i % 5 === 0
+    ? read(`r${i}`, 'find', `“${['cover', 'proof', 'font', 'map', 'ferry', 'bleed'][i / 5]}”`, i * 2, i === 29 ? null : 1, { found: i % 3 })
+    : read(`r${i}`, 'thread', ['Check the map links', 'Redraw the ridge map', 'Review the captions', 'Translate the safety page'][i % 4]!, i * 2, i === 29 ? null : 1, onThread(`t${i}`, i % 4 === 2 ? 'review' : 'implementation'))
+)
+const settled = many.map((r, i) => (i === many.length - 1 ? { ...r, took: 2 } : r))
+const table = 'Three wait on you.\n\n| Thread | Needs | Since |\n|---|---|---|\n| Choose a cover photo | Your pick of three | 1:12 PM |\n| Pick the title font | A yes on Source Serif | 11:40 AM |\n| Approve the print proof | Your sign-off | 9:05 AM |\n\nThe cover photo blocks the print run, so it is the one to do first.'
+const long = `${table}\n\n## Why the cover blocks the rest\n\nThe printer needs the cover at 300 dpi by Monday. Choose a cover photo has three crops ready, each checked for the 3 mm bleed. Once you pick, Approve the print proof can send the whole book in one file.\n\n| Crop | Width | Height | Bleed |\n|---|---|---|---|\n| Ridge at dawn | 3,508 px | 4,961 px | 3 mm |\n| Ferry in fog | 3,508 px | 4,961 px | 3 mm |\n| Herbarium sheet | 3,307 px | 4,677 px | 2 mm |\n\nThe herbarium crop falls short of the bleed and would need its edge redrawn.`
+const one = (e: Partial<SisterExchange>, height = 560) => <Pane exchanges={[ex({ id: 1, question: ask, askedAt: asked, ...e })]} height={height} />
+
+export const Queued = () => one({ state: 'queued' }, 320)
+export const ReadingOne = () => one({ state: 'reading', steps: steps(asked, [read('r1', 'board', 'the board', 1, null)]) }, 360)
+export const ReadingFive = () => one({ state: 'reading', steps: steps(asked, many) }, 480)
+export const ReadingThirty = () => one({ state: 'reading', askedAt: clock - 61_000, steps: steps(clock - 61_000, thirty) }, 1320)
+export const Answering = () => one({ state: 'answering', firstWordAt: clock - 2000, answer: 'Three wait on you. The cover photo blocks the print run', steps: steps(asked, settled) }, 520)
+export const DoneFolded = () => one({ endedAt: asked + 14_000, answer: table, steps: steps(asked, settled) }, 520)
+/** The same answer with its reads opened by his press on the line. */
+export const DoneOpened = () => <Pressed>{one({ endedAt: asked + 14_000, answer: table, steps: steps(asked, settled) }, 700)}</Pressed>
+export const Failed = () => one({ state: 'failed', endedAt: asked + 31_000, error: 'Her model stopped answering. Ask again.', steps: steps(asked, [...many.slice(0, 4), { ...many[4]!, took: 24, failed: true }]) }, 520)
+export const LongTable = () => one({ endedAt: asked + 22_000, answer: long, steps: steps(asked, settled) }, 1100)
+
+/** Presses the history's line once it is drawn, as he would: the preview's way to show it opened. */
+function Pressed({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => box.current?.querySelector<HTMLElement>('[data-history-line]')?.click(), [])
+  return <div ref={box}>{children}</div>
+}
