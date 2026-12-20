@@ -110,6 +110,16 @@ export const THREAD_MENU_METHODS: Readonly<Record<string, CoreMethod>> = {
   delete: "session.delete",
 };
 
+/** The clean-up row's word and its form's title: "Resources" in Classic. One Docket names it "Clean up" at load
+ *  (oneDocket/root/OneApp.tsx), so its Resources tab, what threads made for him, keeps his word. */
+let cleanUpWord = "Resources";
+export const cleanUpTitle = (): string => cleanUpWord;
+export function nameCleanUp(word: string): () => void {
+  const was = cleanUpWord;
+  cleanUpWord = word;
+  return () => void (cleanUpWord = was);
+}
+
 export type ThreadMenuExtra = { open?: boolean; newPass?: boolean };
 
 /** Compact runs as a turn, so only a thread with no turn in flight offers it:
@@ -235,7 +245,7 @@ export function threadMenuRows(facts: ThreadMenuFacts, extra: ThreadMenuExtra = 
   if (type === "prototype" && facts.projectId && !facts.parentId && !facts.work) rows.push({ kind: "item", id: "prototypes", label: "Prototypes", icon: GalleryHorizontal });
   if (facts.play && !facts.draft) rows.push({ kind: "item", id: "save-play", label: "Save as a play…", icon: ListPlus });
   // Drawn only with something to remove: most threads hold none, and a row that can only be refused is noise.
-  if (facts.removable) rows.push({ kind: "item", id: "resources", label: "Resources…", icon: Blocks, hint: String(facts.removable) });
+  if (facts.removable) rows.push({ kind: "item", id: "resources", label: `${cleanUpWord}…`, icon: Blocks, hint: String(facts.removable) });
   // A Work thread with no project (a Work chat of a job, or one in Work Chats) is pinned here too: the host takes the
   // threads it started into its batch (sessions.ts `bringIn`). A Work master is a chat or research thread
   // (docs/agents/work-scope.md), so no other Work type is offered the pin; one that holds it can still lose it.

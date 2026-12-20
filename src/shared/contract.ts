@@ -42,6 +42,7 @@ import { HostRequestSchemas } from './contract-host'
 import { HostDevicesRequestSchemas } from './contract-hostdevices'
 import { ResourcesRequestSchemas } from './contract-resources'
 import { SisterRequestSchemas } from './contract-sister'
+import { ResourcesMadeRequestSchemas } from './contract-resources-made'
 import { PortsRequestSchemas } from './contract-ports'
 import { WipRequestSchemas } from './contract-wip'
 import { DevServerRequestSchemas } from './contract-devservers'
@@ -335,6 +336,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...ResourcesRequestSchemas,
   // The sister of a master (contract-sister.ts): outside the phone's contract.
   ...SisterRequestSchemas,
+  // What threads made for him (contract-resources-made.ts): the Resources tab's list.
+  ...ResourcesMadeRequestSchemas,
   ...PortsRequestSchemas,
   // Work in progress kept on the box (contract-wip.ts): a host's batch threads, at each settle.
   ...WipRequestSchemas,

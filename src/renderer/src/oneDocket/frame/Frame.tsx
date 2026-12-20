@@ -781,6 +781,8 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
           </div>
         </div>
       )}
+      {/* A tab's Resources covers the pane, never the side column (features/resources/ResourcesPage.tsx). */}
+      {!overview && route.kind !== "utility" && slot("resources")}
       {!overview && route.kind === "thread" && (
         <div className="col-start-2 row-start-3 flex min-w-0">
           {slot("footer")}
