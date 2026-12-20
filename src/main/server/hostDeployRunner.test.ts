@@ -50,7 +50,7 @@ describe('deploy-runner.sh', () => {
   it('his now (host.deploy {now: true}) reaches box-update as BOX_DRAIN=0, once; a plain deploy drains', async () => {
     writeFileSync(fakeUpdate, '#!/bin/sh\necho "drain=$BOX_DRAIN"\n')
     const trigger = new DeployTrigger({ dir, version: '1.0.270', pollMs: 5 })
-    await trigger.deploy('v1.0.273', 'urgent', undefined, true)
+    await trigger.deploy('v1.0.273', 'urgent', undefined, undefined, true)
     expect(read('now')).toBe('1\n')
     expect(trigger.log.snapshot().text).toContain('== now: the restart does not wait for running work')
     run()

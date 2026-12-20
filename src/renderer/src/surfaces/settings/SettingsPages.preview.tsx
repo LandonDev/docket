@@ -177,6 +177,8 @@ const ANSWERS: Record<string, unknown> = {
   "limits.settings": { resume: true, fableFallback: true },
   "limits.settings.set": { resume: true, fableFallback: false },
   "keeper.get": { offered: true, on: false },
+  // The box drains before its updates: its two rows (ThreadsRows.tsx `DrainRows`).
+  "drain.settings": { windowMinutes: 5, ceilingMinutes: 20, applies: true },
   "keeper.set": { offered: true, on: true },
   // Update when idle (D2): this computer's switch, off on the giver until he turns it on.
   "updates.idle.get": { offered: true, on: false },
