@@ -41,8 +41,10 @@
   words about the goal, the banned words (lane codes, shas, counts of
   threads, review rounds, "landed", "gate", "green", "rebase"), one good
   line and one bad one; the notes mechanics say "post_status sets it", and
-  the master's prompt asks for a post when the picture changes, not only
-  at milestones and not at every wake. A post counts as a note for the notes streak
+  a master's prompt asks for a post at nearly every reply: what it does
+  now and why, or what it just found. After two replies with no post the
+  app whispers `STATUS_QUIET_LINE` once (`QuietReplies`, statusWake.ts); a
+  post resets it. A post counts as a note for the notes streak
   and the commit reminder. Proof: postStatus.test.ts.
 - The app reminds the thread twice: a `<notes-reminder reason="context">`
   whispered into the live turn when the context meter passes 0.7 of the

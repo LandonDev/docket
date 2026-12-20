@@ -1754,7 +1754,12 @@ this is the short one.
   width and medium while he has not seen it, then its age and the place
   for the batch's finish (`finish`); stale (`statusStale`), Ask sends
   `ASK_STATUS` as his message, the age staying muted; bones before the first
-  answer, "Couldn't load the batch" with Retry, "No status yet". One list,
+  answer, "Couldn't load the batch" with Retry, "No status yet". Under the
+  sentence a muted live line says what the master does now from the host's
+  record (`liveLine`, master/liveLine.ts: what it runs, "Waiting on <its
+  thread>", "Idle since 3:40 PM"), never a path, command or id; it stays
+  away while the status says the same words, is held 2.5 s (`LIVE_HOLD_MS`) and changes in place. The head sits on the
+  board, so the line shows with the log hidden. One list,
   no switch: Needs you, Updates, then the work, in four groups (`BOARD_GROUPS`,
   `boardGroupOf` and `waitOf` in master/boardModel.ts), no counts, an
   empty one not drawn, the top one's heading kept at the list's top
@@ -1843,7 +1848,13 @@ this is the short one.
   rule ("You last looked at …", Mark seen), the newest five; with nothing
   unseen the newest three he has seen stay in view; the rest behind
   Earlier updates with his messages (a press lands in the chat), and every
-  thread's line in its place in time behind Show thread lines. The
+  thread's line in its place in time behind Show thread lines. A stretch
+  of seen updates, each within 30 minutes of the next (`STRETCH_GAP_MS`,
+  `stretchesOf`), keeps its newest in view and folds the rest under one
+  line ("9 earlier", `stretchWords`); a stretch that runs up to the head
+  folds whole, since the head already says its newest. A fold hides two
+  or more, opens in place, keeps its key as new posts join, and closes on
+  a new visit (`BoardView.stretches`). Unseen updates never fold. The
   mark is the host's (`FeedSeen`), one for the whole board (Updates, a
   row's new line, a new landing); the split holds still for a visit, and
   an update is seen once its own row has been readable on screen 1.5 s in
