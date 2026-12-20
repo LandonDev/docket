@@ -121,6 +121,7 @@ export { ICON_STROKE, wrap, type IconComponent, type IconProps } from "./iconWra
  */
 export { Activity } from "./icons/Activity";
 export { ArrowTurnForward } from "./icons/ArrowTurnForward";
+export { ArrowUpRight } from "./icons/ArrowUpRight";
 export { BadgeCheck } from "./icons/BadgeCheck";
 export { Bold } from "./icons/Bold";
 export { BookOpen } from "./icons/BookOpen";
@@ -145,6 +146,7 @@ export { MousePointerClick } from "./icons/MousePointerClick";
 export { MoveVertical } from "./icons/MoveVertical";
 export { PictureInPicture } from "./icons/PictureInPicture";
 export { Pipette } from "./icons/Pipette";
+export { Pointer } from "./icons/Pointer";
 export { Regex } from "./icons/Regex";
 export { RotateCcw } from "./icons/RotateCcw";
 export { ScanText } from "./icons/ScanText";

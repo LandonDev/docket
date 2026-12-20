@@ -197,7 +197,7 @@
   from { transform: translateX(-100%); }
   to { transform: translateX(250%); }
 }
-@media (prefers-reduced-motion: reduce) {
+:where([data-motion="reduced"]) {
   .t-load-line { animation: none; }
 }
 

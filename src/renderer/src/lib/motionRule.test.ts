@@ -58,6 +58,7 @@ const ESSENTIAL = /spinner|working-|shimmer|stream-step|z-fade/;
 /** Keyframe animations reduced motion stops, each with what still moves. */
 const STILLED: Record<string, string> = {
   'thead tr.stream-rise': "a table's header row born mid-stream: its card fades in instead",
+  ".t-load-line": "the browser pane's page-load band: the line stays drawn, still, while the page loads",
 };
 
 /** The properties a fade or a colour change moves: reduced motion keeps them (docs/DESIGN.md "Reduced motion"). */

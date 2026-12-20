@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { outFile } from '../../appRoot'
 import { withFileLocks } from '../files/write'
@@ -32,7 +32,7 @@ export function archiveJob<T extends ArchiveJob>(job: T): Promise<Answer<T>> {
     [job.kind === 'readBoard' ? 'resources:board-worker' : 'resources:archive-worker'],
     () =>
       new Promise<Answer<T>>((resolve, reject) => {
-        const path = process.env.VITEST ? join(__dirname, 'resourceWorker.ts') : outFile('main', 'resourceWorker.js')
+        const path = process.env.VITEST ? fileURLToPath(new URL('./resourceWorker.ts', import.meta.url)) : outFile('main', 'resourceWorker.js')
         // The host only needs the first picture for the thumbnail. The other buffers, allocated
         // by streamBytes, belong to this job alone. Hand them over instead of copying the batch.
         const transferList = job.kind === 'pictures' ? job.items.slice(1).map((p) => p.data.buffer as ArrayBuffer) : []

@@ -20,16 +20,13 @@ import {
   type InternalNode,
   type NodeProps,
 } from "@xyflow/react";
-import Cursor01Icon from "@hugeicons/core-free-icons/Cursor01Icon";
-import ArrowUpRight01Icon from "@hugeicons/core-free-icons/ArrowUpRight01Icon";
 import type { Board as BoardData, BoardOp } from "@shared/board";
 import type { BoardAnswer, BoardVersion } from "@shared/contract-board";
 import type { ServerPush } from "@shared/contract";
 import type { SessionMeta } from "@shared/events";
 import { clockWords } from "@shared/etaWords";
 import { Modal, ModalBody } from "../../../../chrome/Modal";
-import { Minus, Plus, Square, StickyNote } from "../../../../chrome/icons";
-import { wrap } from "../../../../chrome/iconWrap";
+import { ArrowUpRight as Arrow, Minus, Plus, Pointer, Square, StickyNote } from "../../../../chrome/icons";
 import { Region } from "../../../../components/bones";
 import { Tip } from "../../../../components/tip";
 import { Avatar } from "../../../../components/ui/avatar";
@@ -55,9 +52,6 @@ import type { BoardLayout, OpenBoard } from "./store";
  * what it touched carries the thread's mark and name for a few seconds. Every word is drawn as React text, never as
  * markup.
  */
-
-const Pointer = wrap(Cursor01Icon, "Pointer");
-const Arrow = wrap(ArrowUpRight01Icon, "Arrow");
 
 type Tool = "select" | "box" | "arrow" | "note";
 const TOOLS: { tool: Tool; label: string; key: string; Icon: typeof Square }[] = [
