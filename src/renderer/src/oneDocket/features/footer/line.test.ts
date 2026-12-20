@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { threadsAtWork, workspaceIdentity } from "../../identity";
+import { sumByTab, threadsAtWork, workingByTab, workspaceIdentity } from "../../identity";
 import type { WorkspaceMeta } from "../../../lib/tcserver/types";
 import type { ActivityRow, ActivitySnapshot } from "../activity/activity";
 import { dataset, masterNeeds, needing, running, sharedDataset } from "../overview/model";
@@ -29,11 +29,11 @@ const lead = row("Lead", {
 });
 const other = row("Other", { isMaster: true, status: "running", createdAt: 20, workspace: school });
 const member = (id: string, master: ActivityRow, extra: Partial<ActivityRow> = {}) =>
-  row(id, { master: master.ref, status: "running", createdAt: 30, workspace: master.workspace, ...extra });
+  row(id, { master: master.ref, status: "running", createdAt: 30, workspace: master.workspace, atWork: 1, ...extra });
 const rows = [
-  lead, member("a1", lead), member("a2", lead, { status: "done" }),
-  other, member("b1", other), member("b2", other, { status: "waiting", needsYou: true }),
-  row("Lone", { status: "running" }),
+  lead, member("a1", lead), member("a2", lead, { status: "done", atWork: 0 }),
+  other, member("b1", other), member("b2", other, { status: "waiting", needsYou: true, atWork: 0 }),
+  row("Lone", { status: "running", atWork: 1 }),
 ];
 const activity: ActivitySnapshot = { version: 1, revision: 1, hosts: [box], rows };
 const data = dataset(activity, identity, undefined, {}, 0);
@@ -65,9 +65,10 @@ it("counts what needs him as Overview's Needs you does, and opens the first of t
   expect(firstNeed([])).toBeNull();
 });
 
-it("counts the threads at work as the tabs and Overview's Running do", () => {
-  expect(threadsAtWork(identity, data.items)).toBe(threadsAtWork(identity, dataset(activity, identity, undefined, {}, 0).items));
-  expect(threadsAtWork(identity, data.items)).toBeGreaterThan(0);
+it("counts the threads at work as the tabs and Overview's Running do: each batch's under its master, once", () => {
+  // a1 and b1 at work in their batches, Lone on its own.
+  expect(threadsAtWork(identity, data.items)).toBe(3);
+  expect(sumByTab(workingByTab(identity, data.items))).toBe(3);
 });
 
 it("works the dataset out once for every reader of the same snapshots", () => {
