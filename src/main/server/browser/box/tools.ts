@@ -12,14 +12,22 @@ import type { BoxPages } from './pages'
 
 type Name = typeof BROWSER_TOOL_NAMES[number]
 
+// Build each schema before indexing it so the parsed union keeps browser_act's typed steps.
+const inputs = {
+  browser_open: z.object(BOX_SHAPES.browser_open).strict(),
+  browser_read: z.object(BOX_SHAPES.browser_read).strict(),
+  browser_act: z.object(BOX_SHAPES.browser_act).strict(),
+  browser_pages: z.object(BOX_SHAPES.browser_pages).strict()
+}
+
 // Carry the reviewer check through Work without adding an argument a tool caller can supply.
 const reviewAccess = new AsyncLocalStorage<() => boolean>()
 
 function call(pages: BoxPages, thread: string, tool: string, args: unknown, signal?: AbortSignal): Promise<string> {
   if (!BROWSER_TOOL_NAMES.includes(tool as Name)) return Promise.resolve('refused: unknown browser tool')
-  const parsed = z.object(BOX_SHAPES[tool as Name]).strict().safeParse(args)
+  const parsed = inputs[tool as Name].safeParse(args)
   if (!parsed.success) return Promise.resolve('refused: check this browser tool’s arguments')
-  if ('steps' in parsed.data && Array.isArray(parsed.data.steps)) {
+  if ('steps' in parsed.data) {
     for (const s of parsed.data.steps) {
       if ((s.do === 'fill' && !s.ref) || ((s.do === 'type' || s.do === 'fill') && s.text === undefined) ||
           (s.do === 'press' && !s.key) || (s.do === 'select' && (!s.ref || !s.values?.length))) {
