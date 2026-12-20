@@ -8,7 +8,7 @@ The host reads, for the threads of a scope, what it already holds:
 
 | Kind | Read from | Opens in |
 |---|---|---|
-| Page | `html-renders/<thread>/*.html` | the page viewer (`openHtmlRenderOverlay`) |
+| Page | `html-renders/<thread>/*.html` | the page reader (`page.tsx`) |
 | Looks | `looks:<thread>` settings row, one row a thread, its newest thumb | the prototype thread itself |
 | Plan, Report | `sessions.plan_path` (a report path is under `.temp-code/reports/`) | the markdown reader (`open.tsx`) |
 | Plan, Report written by hand | `.md` files in `.temp-code/plans/` and `.temp-code/reports/` of the scope's project folders and workspace paths | the markdown reader |
@@ -63,8 +63,17 @@ kind filter can say what each holds.
   empty when that is its maker's own name; the column is not drawn when every row shares one house, `oneHouse`),
   and the time. Today's and yesterday's rows say the hour; older
   ones the day.
+- **Reading a page** (`page.tsx`). A page opens in the large dialog, its title and its maker and time in the
+  head. The page sits in the 768 column it was drawn for, inside the dialog's 20px inset, on the app's background
+  (the page paints that ground too, so it has no edge of its own). The frame takes the height the page reports,
+  so a short page gets a short dialog and the dialog's one scroller scrolls a long one; a page that never reports
+  fills 70% of the window after 4 s. The stored file is drawn as it is: no rule is added to it, and the frame,
+  its sandbox and a kit page's CSP are the shared `HtmlRenderDocument`'s, unchanged (`page.dom.test.tsx`). What
+  an author chose stays theirs: a page that paints itself dark in the light look, an image wider than 768.
+  Classic keeps `openHtmlRenderOverlay`.
 - **Previews** (look C): the same days as tiles. A page draws its own first screen in the sandboxed page
-  frame, scaled, and only while its tile is within 600px of the screen; a look shows its thumb; a plan or a
+  frame, in the reader's room (808 wide, the same 20px inset) scaled to the tile, so its text keeps a margin
+  at any tile width, and only while its tile is within 600px of the screen; a look shows its thumb; a plan or a
   report draws its first lines (a 40-line head read, `fs.readPreview`) without the heading its caption says;
   a Work file shows its kind's glyph. Filed rows store light and dark previews. Pages use the isolated
   preview window when available. Headless hosts keep a text preview. Private files keep no thumbnail.
@@ -139,7 +148,7 @@ names it.
 - **The page** lists each thread once: past 12, open threads in Threads and landed ones in Landed. An ended
   record names its day ("Finished Dec 19, 7:42 AM"); a cut timeline (`RUN_TIMELINE_MAX`) is said on the page.
 - **Opening.** `resources.made.open` answers `{ page }`: `runPage.ts` writes the parts as a kit page under the
-  page store (`run_<hash>/v<hash>.html`, one file a version) and the window opens it in the page viewer, local or
+  page store (`run_<hash>/v<hash>.html`, one file a version) and the window opens it in the page reader, local or
   remote, like any page. Classic has none of it.
 - **Tests.** `run.test.ts` on `run.fixtures.ts` (three masters: live, finished, stopped). Pictures:
   `bun scripts/run-record-shots.ts --out <dir>`.

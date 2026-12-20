@@ -76,7 +76,7 @@ describe("PageReader", () => {
     act(() => showPage(page));
     act(() => void vi.advanceTimersByTime(4000));
     const box = frameOf().parentElement!;
-    expect(box.className).toContain("flex-1");
+    expect(box.className).toContain("h-[70vh]");
     expect(box.style.height).toBe("");
     vi.useRealTimers();
   });

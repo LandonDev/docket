@@ -8,7 +8,7 @@ import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
 import { HtmlRenderDocument } from "../../../surfaces/HtmlRenderFrame";
 
 /**
- * A page's room (docs/agents/pages.md "In Resources"): the column it was drawn for, the dialog's 20px inset round
+ * A page's room (docs/agents/resources.md "Reading a page"): the column it was drawn for, the dialog's 20px inset round
  * it, on the page's own ground. The reader and a tile draw it the same way, the tile small. The page itself is
  * the stored file as it is, in the same sandboxed frame as everywhere else.
  */
@@ -18,6 +18,8 @@ export const PAGE_INSET = 20;
 export const PAGE_ROOM = PAGE_COLUMN + 2 * PAGE_INSET;
 /** A page that never says its height is not waited for longer than this: its frame fills the reader. */
 const SIZE_WAIT_MS = 4000;
+/** The room held while a page loads: its bones' height. */
+const LOADING_HEIGHT = 160;
 /** Taller than any page; it bounds a page whose height follows its frame's. */
 const MAX_PAGE_HEIGHT = 40_000;
 
@@ -56,8 +58,8 @@ export function PageReader() {
       description={page.made}
       size="lg"
       // The page paints the app's background, so the dialog is that ground too: the page has no edge of its own. The
-      // width is the room's (PAGE_ROOM; page.test.tsx holds the two equal).
-      className="h-[calc(100vh-4rem)] bg-background sm:max-w-[min(808px,calc(100%-2rem))]"
+      // width is the room's (PAGE_ROOM; page.test.tsx holds the two equal); the height is the page's, to the window's.
+      className="bg-background sm:max-w-[min(808px,calc(100%-2rem))]"
       data-page-reader=""
     >
       <PageBody key={page.environmentId + page.sessionId + page.pageId} page={page} />
@@ -67,7 +69,8 @@ export function PageReader() {
 
 function PageBody({ page }: { page: PageShown }) {
   const close = useModalClose();
-  // The page's own height, so the dialog's one scroller scrolls it; "fill" for a page that never says.
+  // The page's own height, so the dialog fits a short page and its one scroller scrolls a long one; "fill" (most of
+  // the window) for a page that never says.
   const [height, setHeight] = useState<number | "fill" | null>(null);
   useEffect(() => {
     if (height !== null) return;
@@ -76,8 +79,8 @@ function PageBody({ page }: { page: PageShown }) {
   }, [height]);
   const fill = height === "fill";
   return (
-    <div data-page-room="" className={fill ? "relative flex min-h-0 flex-1 flex-col pt-4 pb-5" : "relative pt-4 pb-5"} style={{ paddingInline: PAGE_INSET }}>
-      <div className={fill ? "min-h-0 flex-1" : undefined} style={fill ? undefined : { height: height ?? HTML_RENDER_MIN_HEIGHT, opacity: height === null ? 0 : 1 }}>
+    <div data-page-room="" className="relative pt-4 pb-5" style={{ paddingInline: PAGE_INSET }}>
+      <div className={fill ? "h-[70vh]" : undefined} style={fill ? undefined : { height: height ?? LOADING_HEIGHT, opacity: height === null ? 0 : 1 }}>
         <HtmlRenderDocument
           src={assetHref(htmlRenderPageUrl({ sessionId: page.sessionId, pageId: page.pageId }, page.environmentId))}
           title={page.title}
