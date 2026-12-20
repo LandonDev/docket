@@ -207,8 +207,9 @@ env -u ELECTRON_RUN_AS_NODE \
   only. Its block is the playbook's core, chapters behind `playbook`; his page
   (his press alone) lies under every master's rules.
   [master-threads.md](docs/agents/master-threads.md), [master-playbook.md](docs/agents/master-playbook.md)
-- **The sister** — a master's second session that only answers, from host-run reads of
-  its batch; she starts, changes and sends nothing, and no list holds her.
+- **The sister** — a master's second session that answers from host-run reads of its
+  batch and files pages to his Resources; else she starts, changes and sends nothing;
+  no list holds her.
   [sister.md](docs/agents/sister.md)
 - [Run plans](docs/agents/run-plan.md) — a master's `plan_threads`, started on his press.
 - **Work editors** — what the document, sheet and deck kinds share: keys, Print and

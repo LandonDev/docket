@@ -63,11 +63,15 @@ function closePage(): void {
 /** A page made for him, read in the app's large dialog. Mounted once by the Resources screen. */
 export function PageReader() {
   const page = useSyncExternalStore(subscribe, () => shown);
+  return page ? <PageModal page={page} onClose={closePage} /> : null;
+}
+
+/** The reader's dialog for one page, for a place that keeps its own open page rather than the Resources screen's. */
+export function PageModal({ page, onClose }: { page: PageShown; onClose: () => void }) {
   const [attempt, setAttempt] = useState(0);
-  if (!page) return null;
   return (
     <Modal
-      onClose={closePage}
+      onClose={onClose}
       title={page.title}
       description={page.made}
       size="lg"
@@ -77,12 +81,12 @@ export function PageReader() {
       className="h-[calc(100vh-4rem)] bg-background sm:max-w-[min(808px,calc(100%-2rem))]"
       data-page-reader=""
     >
-      <PageBody key={`${page.environmentId}/${page.sessionId}/${page.pageId}/${attempt}`} page={page} retry={() => setAttempt((n) => n + 1)} />
+      <PageBody key={`${page.environmentId}/${page.sessionId}/${page.pageId}/${attempt}`} page={page} onClose={onClose} retry={() => setAttempt((n) => n + 1)} />
     </Modal>
   );
 }
 
-function PageBody({ page, retry }: { page: PageShown; retry: () => void }) {
+function PageBody({ page, onClose, retry }: { page: PageShown; onClose: () => void; retry: () => void }) {
   const close = useModalClose();
   const room = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -144,7 +148,7 @@ function PageBody({ page, retry }: { page: PageShown; retry: () => void }) {
           className="block size-full"
           onLoad={() => setLoaded(true)}
           onContentHeight={fit}
-          onEscape={() => (close ? close(closePage) : closePage())}
+          onEscape={() => (close ? close(onClose) : onClose())}
         />
       </div>
       {reach === "shown" ? null : (

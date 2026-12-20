@@ -13,7 +13,6 @@ export type MadeKind = (typeof MADE_KINDS)[number]
 
 /** Rows a page holds at most; the host reads at most this many per source and scope. */
 export const MADE_PAGE_MAX = 100
-export const MADE_SOURCE_MAX = 500
 export const MADE_TEXT_MAX = 200
 
 export const MadeScopeSchema = z.union([z.object({ master: id }), z.object({ project: id }), z.object({ workspace: id })])

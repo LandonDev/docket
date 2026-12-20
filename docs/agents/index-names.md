@@ -278,14 +278,14 @@ Read the file a task touches before changing that subject.
   docs/agents/one-project-across-hosts.md (`docs/agents/one-project-across-hosts.md`)
 - **Chats outside every workspace** — a thread with no project or workspace is
   the home's, whatever its cwd. docs/agents/chats-outside-workspaces.md (`docs/agents/chats-outside-workspaces.md`)
-- **Resources** — what a master's threads made for him: `resources.made.list`
-  (src/shared/contract-resources-made.ts, host feature `resources.made`) reads pages, looks, plans, reports and
-  Work documents a host holds (src/main/server/resources/today.ts; a page's title from its `html_render` result,
-  pageTitles.ts); One Docket's list by day or as previews (oneDocket/features/resources/: `useMade`, `merge`,
+- **Resources** — what was made on purpose for him: `resources.made.list`
+  (src/shared/contract-resources-made.ts, host feature `resources.made`) lists the rows `madeFor` counts (store.ts:
+  filed by a thread or the sister, a real file, or kept with Keep; host.ts `carryKept`), the scope's threads from
+  src/main/server/resources/today.ts (`scopeThreads`; a page's title from its `html_render` result, pageTitles.ts); One Docket's list by day or as previews (oneDocket/features/resources/: `useMade`, `merge`,
   `houseKey`, `bodyOf`, `openMade`), the tab's page from Pages (the frame's `resources` slot, place.ts), a
   master page face (ResourcesFace.tsx, `bindSideFace`); there the thread menu's clean-up row is "Clean up…"
   (`nameCleanUp`, lib/threadMenu.ts). `docs/agents/resources.md`
-- **Finding resources** — `resource_words` (store.ts `put`, `find`), server/work/resources/words.ts (`termsOf`, `ftsQuery`, `wordsOf`, `termsHold`, `PLACE_WORDS_BYTES`, `PLACE_BYTES_MAX`, `PLACE_CACHE_BYTES`, `wordsCost`), the `resources.made` search source (server/work/resources/search.ts `resourceSearch`, kind `made`), the tab's find (host.ts `inside`, `placeWords`, `keepWords`, today.ts `pageOf`). `docs/agents/resources.md` "Find"
+- **Finding resources** — `resource_words` (store.ts `put`, `find`), server/work/resources/words.ts (`termsOf`, `ftsQuery`), the `resources.made` search source (server/work/resources/search.ts `resourceSearch`, kind `made`), the tab's find (host.ts `inside`, store.ts `find`). `docs/agents/resources.md` "Find"
 - **Picture sets** — `.tcpics` (src/shared/contract-resources-pictures.ts, server/work/resources/pictures.ts: `changeSet`, `addLooks`, `pictureReader`), `resources.pictures.get/edit/new`, the `resources-pictures` push, `bytesUrl`/`serveFileAsset` (server/media.ts), the `pictures_edit` tool, the viewer (oneDocket/features/resources/pictures/: `PictureSet`, `NewPictureSet`). `docs/agents/resources.md` "Picture sets"
 - **Thread notes** — `notes.md` per thread, `update_notes`, `post_status` (a status
   posted in plain words as a thing happens), the reminders, host

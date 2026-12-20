@@ -5,7 +5,7 @@ import { createContext, useContext, useState } from "react";
 import { SISTER_TITLE, type SisterSource } from "@shared/sister";
 import { FileText } from "../../../chrome/icons";
 import { change, failed, SavedReader } from "../resources/actions";
-import { PageReader, showPage } from "../resources/page";
+import { PageModal, type PageShown } from "../resources/page";
 
 /** The host her page lives on: set once at her face's root, read by each answer's rows. */
 export const SisterHost = createContext<string | null>(null);
@@ -18,12 +18,14 @@ export const SisterHost = createContext<string | null>(null);
 export function MadeResources({ exchange }: { exchange: SisterExchange }) {
   const host = useContext(SisterHost);
   const [shown, setShown] = useState<{ title: string; value: ResourceView } | null>(null);
+  // Her page opens in this answer's own dialog: several open answers each hold their rows, and one press opens one.
+  const [page, setPage] = useState<PageShown | null>(null);
   if (!host || !exchange.made?.length) return null;
   const open = (m: SisterSource) =>
     void change<ResourceView>(host, { act: "open", id: m.id }).then(
       (value) =>
         "page" in value
-          ? showPage({ environmentId: host, ...value.page, made: m.changedAt === null ? SISTER_TITLE : `${SISTER_TITLE}, ${clockWords(m.changedAt, Date.now())}`, kit: true })
+          ? setPage({ environmentId: host, ...value.page, made: m.changedAt === null ? SISTER_TITLE : `${SISTER_TITLE}, ${clockWords(m.changedAt, Date.now())}`, kit: true })
           : setShown({ title: m.name, value }),
       failed,
     );
@@ -47,7 +49,7 @@ export function MadeResources({ exchange }: { exchange: SisterExchange }) {
         ))}
       </ul>
       {shown && <SavedReader title={shown.title} value={shown.value} close={() => setShown(null)} />}
-      <PageReader />
+      {page && <PageModal page={page} onClose={() => setPage(null)} />}
     </>
   );
 }

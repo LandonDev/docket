@@ -39,7 +39,7 @@ living page (look B, without Keep and Update) and Tell the master are built.
 - **Withheld:** only a pinned master has one; a master in a withheld sector (`SISTER_WITHHELD_SECTORS`: Purdue) has
   none until he says.
 
-## How "only answers" holds
+## How her walls hold
 
 Names and lists live in src/shared/sister.ts. Every check is an allow-list, so a tool a later harness adds is refused
 until it is named there.
@@ -98,12 +98,12 @@ The page is the kit's (docs/agents/pages.md): a part's words never become markup
 | Words only: a picture part anywhere (top, fold, tabs, compare) is refused, so she names no file on disk | sisterPage.ts `picturesIn` | "holds words only" |
 | Inside Resources only: the path is the master's house folder and a leaf of her title (`file`, `leaf`, `bindWrite`) | filing's `file()` | "cannot write outside Resources" |
 | Never overwrites: each act is a new id; `file()` refuses a refile whose maker or source differ | `file()` "This resource moved." | "never overwrites" |
-| Size and count: one page a call, parts as `readParts` caps them (200 parts), the HTML at most 2 MB (`PAGE_BYTES`), her 500 MB a day (`checkDaily` before the page is packed, `reserveDaily` on her own id, atomic) | sisterPage.ts, limits.ts | "keeps the page and daily limits" |
+| Size and count: one page a call, parts as `readParts` caps them (200 parts), the HTML and the parts it keeps at most 2 MB together (`PAGE_BYTES`), her 500 MB a day (`checkDaily` before the page is packed, `reserveDaily` on her own id, atomic) | sisterPage.ts, limits.ts | "keeps the page and daily limits" |
 
 Her answer's tool result carries a `<sources>` line of kind `resource`; `foldExchanges` puts it in the exchange's
 `made`, not its sources (reads.test.ts), and the face draws a row for each under her words: `MadeResources`
 (features/sister/MadeResource.tsx), mounted in her answer beside the From line, its host from `SisterHost` at
-`SisterFace`'s root (MadeResource.dom.test.tsx). Her `{bars}` and single-score fences become kit parts (`fromFence`). The page file keeps her parts beside its sealed copy (`packPage`), so the row and Resources open it as the kit draws it: the host draws the parts as a stored page (`filedKitPage`, runPage.ts) and the page reader (`page.tsx`) opens it with `kit`, the same wall as a kit page in a thread: only the kit's own script asks to copy or to open a picture, on his press, and the page reaches nothing (resources.test.ts "opens as a kit page", MadeResource.dom.test.tsx). A page that keeps no parts opens sealed, as before. Her prompt names the act
+`SisterFace`'s root (MadeResource.dom.test.tsx). Her `{bars}` and single-score fences become kit parts (`fromFence`). The page file keeps her parts beside its sealed copy (`packPage`), so the row and Resources open it as the kit draws it: the host draws the parts as a stored page (`filedKitPage`, runPage.ts) and the page reader's dialog (`page.tsx` `PageModal`, held by her row so one press opens one) opens it with `kit`, the same wall as a kit page in a thread: only the kit's own script asks to copy or to open a picture, on his press, and the page reaches nothing (resources.test.ts "opens as a kit page", MadeResource.dom.test.tsx). A page that keeps no parts opens sealed, as before. Her prompt names the act
 once: use it when he asks for something to keep, never for a quick answer.
 
 ## Her first request

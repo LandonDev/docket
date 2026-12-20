@@ -405,7 +405,7 @@ export function reachesAppTools(provider: SessionMeta['provider']): boolean {
  */
 export function bridgeCallRefusal(method: string, params: unknown, info: AppBridgeInfo | null = bridge, denied: (sessionId: string) => readonly string[] = harnessDeniedOf): string | null {
   const { sessionId, appToken } = (params ?? {}) as { sessionId?: unknown; appToken?: unknown }
-  // A master's sister makes no bridge call but those her list names (none today): she only answers (docs/agents/sister.md).
+  // A master's sister makes no bridge call but those her list names (none today): her one act is her own tool, not the bridge (docs/agents/sister.md).
   if ((method.startsWith('app.') || method.startsWith('mac.')) && typeof sessionId === 'string' && registry?.sisterOf(sessionId)) return sisterMethodRefusal(method)
   // A review seat reports and does nothing else: no Mac, no other thread, no Work, no add-on, no page (reviews/engine.ts).
   if (typeof sessionId === 'string' && isReviewSeat(sessionId) && (method.startsWith('mac.') || (method.startsWith('app.') && method !== 'app.reportReview'))) return `forbidden: ${method} is not available to a reviewer`

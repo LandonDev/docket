@@ -2,7 +2,7 @@ import type { HookJSONOutput, McpSdkServerConfigWithInstance, Options } from '@a
 import { SISTER_BUILTINS, SISTER_SERVER, SISTER_TOOLS, SISTER_TOOLS_ON_USE, sisterToolName, sisterToolRefusal } from '@shared/sister'
 
 /**
- * The sister's Claude Code options (docs/agents/sister.md "How only answers holds"). Applied last, over whatever the
+ * The sister's Claude Code options (docs/agents/sister.md "How her walls hold"). Applied last, over whatever the
  * driver built, so nothing a thread type, the Mac bridge, Work or his own servers added survives:
  *
  *  - `tools: ['ToolSearch']`: no other built-in exists in her process. No shell, no file tool, no web, no agent.

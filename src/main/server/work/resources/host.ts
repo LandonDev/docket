@@ -8,7 +8,7 @@ import { newestFirst, pageOf, scopeThreads } from '../../resources/today'
 import { restoreRows, trashFiles } from '../files/trash'
 import { renameVerb, moveVerb } from '../files/verbs'
 import { workspaceHere } from '../files/policy'
-import { FilingHost, shouldFile, threadMap } from './filing'
+import { FilingHost, threadMap } from './filing'
 import type { MadeSession } from '../../resources/today'
 import { fileRef, isIn, madeFor, Store, type RecordOf } from './store'
 import { fenced, houseOf, leaf, short, type Host, type House } from './house'
@@ -21,7 +21,7 @@ import { file, previewWords, readBytes } from './file'
 import { archiveJob } from './archiveJobs'
 import { dropRunPage, filedKitPage, runPage } from './runPage'
 import { CALL_BYTES } from './limits'
-import { pagePartsOf, pictureType } from './pageFile'
+import { pictureType } from './pageFile'
 import { editSet, isSet, newSet, onSetChange, readSetFile, setWords, viewOf, vouch, type Who } from './pictures'
 import { textThumbs } from './thumbs'
 import { fileSisterPage } from './sisterPage'
@@ -55,14 +55,12 @@ export class ResourceHost extends FilingHost {
     this.boards = new Boards(this.store)
     this.carryKept()
   }
-  /** Before Keep had its own source, a kept page was filed as `publish`. Keep was offered only on a thread Docket files
-   *  nothing from on its own (`shouldFile` false), so such a page is one he kept: it becomes `keep`, once. */
+  /** Before Keep had its own source, a kept page was filed as `publish`. Keep was offered only on a workspace chat,
+   *  and Docket filed pages on its own only from a thread with a project or a master, so a `publish` page housed with
+   *  neither is one he kept, whether or not its thread is still here: it becomes `keep`, once. */
   private carryKept() {
-    const all = threadMap(this.deps)
-    for (const r of this.store.all()) {
-      const s = r.source === 'publish' ? all.get(r.row.id.split(':')[1] ?? '') : undefined
-      if (s && !shouldFile(s, all)) this.store.put({ ...r, source: 'keep' })
-    }
+    for (const r of this.store.all())
+      if (r.source === 'publish' && r.row.kind === 'page' && !r.house.projectId && !r.house.masterId) this.store.put({ ...r, source: 'keep' })
   }
   /** The sister's one act (sisterPage.ts): a page of her words into her master's Resources. */
   async sisterPage(master: SessionMeta, sister: Pick<SessionMeta, 'id' | 'model' | 'provider' | 'reasoning'>, title: string, parts: unknown) {
@@ -222,11 +220,11 @@ export class ResourceHost extends FilingHost {
     this.store.mark(r, 'seen')
     if (m.kind === 'page') {
       const bytes = await readBytes(this.store, r)
-      // A kit page opens as the kit drew it, with its script and the kit's wall; any other page opens sealed.
-      const parts = pagePartsOf(bytes)
+      // A kit page (its parts read in the worker, with the sealed copy) opens as the kit drew it, with its script and the kit's wall; any other page opens sealed.
+      const { html, parts } = await archiveJob({ kind: 'readPage', bytes })
       const root = this.inputs.pagesRoot()
       if (parts !== undefined && root) return { page: await filedKitPage(root, r, bytes, parts) }
-      return { html: await archiveJob({ kind: 'readPage', bytes }) }
+      return { html }
     }
     if (isSet(r)) return { set: m.id }
     if (m.kind === 'run') return { page: await runPage(this.inputs.pagesRoot(), r, await readBytes(this.store, r)) }

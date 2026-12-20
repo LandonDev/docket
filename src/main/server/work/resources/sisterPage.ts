@@ -58,9 +58,10 @@ export async function fileSisterPage(
   const name = title.trim().slice(0, 200) || 'Untitled'
   // The house theme goes in with the page, as every filed page's does: the saved reader adds none.
   const html = injectHtmlRenderBootstrap(renderKitDocument(parts, name))
-  const htmlBytes = Buffer.byteLength(html)
-  if (htmlBytes > PAGE_BYTES) throw new Error('A page can be at most 2 MB.')
-  checkDaily(store.db, sister.id, htmlBytes)
+  // The file keeps her parts beside the page, so both count against the page's size and her day.
+  const bytes = Buffer.byteLength(html) + Buffer.byteLength(JSON.stringify(wire))
+  if (bytes > PAGE_BYTES) throw new Error('A page can be at most 2 MB.')
+  checkDaily(store.db, sister.id, bytes)
   const by: MadeRow['by'] = { sessionId: sister.id, title: SISTER_TITLE, model: sister.model, provider: sister.provider, reasoning: sister.reasoning ?? null }
   return file(store, {
     house: toolHouse(store, inputs, master),
@@ -68,7 +69,7 @@ export async function fileSisterPage(
     source: 'tool',
     title: name,
     ext: '.tcpage',
-    sourceBytes: htmlBytes,
+    sourceBytes: bytes,
     ...(await archiveJob({ kind: 'page', title: name, html, parts: wire }))
   })
 }

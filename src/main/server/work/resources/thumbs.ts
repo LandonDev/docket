@@ -49,7 +49,7 @@ export function renderPageThumbs(store: Store, r: RecordOf, read: () => Promise<
   queue = queue
     .then(async () => {
       if (!current()) return
-      const html = await archiveJob({ kind: 'readPage', bytes: await read() })
+      const { html } = await archiveJob({ kind: 'readPage', bytes: await read() })
       const images = { light: '', dark: '' }
       for (const mode of ['light', 'dark'] as const) {
         const vars = htmlRenderTheme(DEFAULT_TOKENS[mode], mode).variables

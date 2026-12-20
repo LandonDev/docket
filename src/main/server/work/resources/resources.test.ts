@@ -120,7 +120,7 @@ it('splits repeated pictures once and reseals untrusted markup at open', () => {
     '<meta http-equiv="refresh" content="0;url=https://invalid"><base href="https://invalid"><script>fetch(1)</script><iframe src="https://invalid"></iframe><img src="https://invalid" onerror="alert(1)"><a href="https://invalid">x</a>'
   const { bytes } = packPage('x', bad + '<img src="' + src + '"><img src="' + src + '">')
   expect(Object.keys(entriesOf(bytes)).filter((k) => k.startsWith('pictures/'))).toHaveLength(1)
-  const html = unpackPage(bytes)
+  const html = unpackPage(bytes).html
   expect(html).toContain(PAGE_CSP)
   expect(html).not.toMatch(/<script|<iframe|refresh|onerror|https:/)
   expect(html.split(src)).toHaveLength(3)
@@ -139,17 +139,19 @@ it('files a project page at publish but lists a page only once he keeps it', asy
   expect(host.store.db.prepare('SELECT source FROM resources ORDER BY id').all().map((r) => r.source)).toEqual(['keep', 'keep'])
   await expect(host.change({ act: 'keep', sessionId: 'chat', pageId: '../p' })).rejects.toThrow()
 })
-it('carries a page he kept before Keep had its own source into the list, and leaves a turn\'s page out', async () => {
-  page('project')
-  page('chat')
+it('carries a page he kept before Keep had its own source into the list, even when its chat is gone, and leaves a turn\'s page out', async () => {
+  threads.push(thread('gone'))
+  for (const id of ['project', 'chat', 'gone']) page(id)
   await host.page('project', 'p')
   // The old Keep filed a chat's page as `publish`.
   await host.page('chat', 'p', undefined, true)
-  expect(host.store.all().map((r) => r.source)).toEqual(['publish', 'publish'])
+  await host.page('gone', 'p', undefined, true)
+  expect(host.store.all().map((r) => r.source)).toEqual(['publish', 'publish', 'publish'])
   host.watch.close()
+  threads = threads.filter((s) => s.id !== 'gone')
   host = new ResourceHost(rig.ctx, host.deps)
-  expect((await list()).rows.map((r) => r.id)).toEqual(['page:chat:p'])
-  expect(Object.fromEntries(host.store.all().map((r) => [r.row.id, r.source]))).toEqual({ 'page:chat:p': 'keep', 'page:project:p': 'publish' })
+  expect((await list()).rows.map((r) => r.id).sort()).toEqual(['page:chat:p', 'page:gone:p'])
+  expect(Object.fromEntries(host.store.all().map((r) => [r.row.id, r.source]))).toEqual({ 'page:chat:p': 'keep', 'page:gone:p': 'keep', 'page:project:p': 'publish' })
 })
 it('lists only what was made on purpose: never a turn\'s page, looks or a run record', async () => {
   const by = maker(threads[1])
@@ -328,7 +330,7 @@ it('allows a host data alias but refuses links under it and keeps a surviving th
 })
 it('puts the rule in the real head even when the input forges a head in an attribute', () => {
   const { bytes } = packPage('x', '<html title="<head>"><head data-x=">"><title>Hi</title></head><body>Page</body>')
-  const html = unpackPage(bytes)
+  const html = unpackPage(bytes).html
   expect(html.startsWith('<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"')).toBe(true)
   expect(html.indexOf(PAGE_CSP)).toBeLessThan(html.indexOf('Hi'))
 })
@@ -795,7 +797,7 @@ describe("the sister's one act: a page of her words into her master's Resources"
     const drawn = readFileSync(join(dir, page.pageId + '.html'), 'utf8')
     for (const word of ['id="tc-theme"', 'Building', '4 of 6']) expect(drawn).toContain(word)
     // The file keeps a sealed copy too, for thumbs and find; trashed, the drawn page goes with it.
-    expect(unpackPage(readFileSync(host.store.get(made.id)!.path))).toContain('4 of 6')
+    expect(unpackPage(readFileSync(host.store.get(made.id)!.path)).html).toContain('4 of 6')
     await host.change({ act: 'trash', id: made.id })
     expect(existsSync(dir)).toBe(false)
   })
@@ -808,6 +810,9 @@ describe("the sister's one act: a page of her words into her master's Resources"
   it('keeps the page and daily limits, counted against her own day', async () => {
     const big = Array.from({ length: 25 }, () => ({ code: 'x'.repeat(100_000) }))
     await expect(host.sisterPage(threads[0], sister, 'Big', big)).rejects.toThrow('A page can be at most 2 MB.')
+    // Her parts are kept in the file too: a key no part reads, never drawn on the page, still counts.
+    const padded = [{ text: 'ok', pad: 'x'.repeat(2_100_000) }]
+    await expect(host.sisterPage(threads[0], sister, 'Padded', padded)).rejects.toThrow('A page can be at most 2 MB.')
     const { DAILY_BYTES, reserveDaily } = await import('./limits')
     reserveDaily(rig.db, 'sister01', DAILY_BYTES - 3)
     await expect(host.sisterPage(threads[0], sister, 'Full', parts)).rejects.toThrow('filed its 500 MB')

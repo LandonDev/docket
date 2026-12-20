@@ -1,7 +1,7 @@
 import type { ProviderId } from './catalog'
 
 /**
- * The sister of a master thread (docs/agents/sister.md): a second session that only answers. Every name and list
+ * The sister of a master thread (docs/agents/sister.md): a second session that answers and files pages to his Resources. Every name and list
  * that says what she may reach lives here, and each is an allow-list: a tool a later harness adds, a bridge method a
  * later build adds and a provider a later driver adds are refused until named here.
  */

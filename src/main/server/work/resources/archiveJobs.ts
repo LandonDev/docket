@@ -18,7 +18,7 @@ export type ArchiveJob =
 type Answer<T extends ArchiveJob> = T extends { kind: 'readBoard' }
   ? Unpacked
   : T extends { kind: 'readPage' }
-  ? string
+  ? { html: string; parts: unknown }
   : T extends { kind: 'readSet' }
     ? ReturnType<typeof parseSet>
     : T extends { kind: 'packSet' }

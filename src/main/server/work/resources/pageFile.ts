@@ -103,13 +103,8 @@ export function entriesOf(bytes: Uint8Array, previewOnly = false) {
     }
   })
 }
-/** A kit page's parts, or undefined for a page that is no kit page. */
-export function pagePartsOf(bytes: Uint8Array): unknown {
-  const entries = unzipSync(bytes, { filter: (e) => e.name === 'page.json' && e.originalSize <= 32 * 1024 * 1024 })
-  if (!entries['page.json']) return undefined
-  return (JSON.parse(strFromU8(entries['page.json'])) as { parts?: unknown }).parts
-}
-export function unpackPage(bytes: Uint8Array) {
+/** A stored page, sealed, and the parts a kit page keeps (undefined for any other page). */
+export function unpackPage(bytes: Uint8Array): { html: string; parts: unknown } {
   const entries = entriesOf(bytes)
   const page = JSON.parse(strFromU8(entries['page.json']))
   if (typeof page.html !== 'string') throw new Error('This file has no page.')
@@ -118,5 +113,5 @@ export function unpackPage(bytes: Uint8Array) {
     (_: string, key: string, ext: string) =>
       entries[key] ? 'data:image/' + ext + ';base64,' + Buffer.from(entries[key]).toString('base64') : ''
   )
-  return sealedPage(html).html
+  return { html: sealedPage(html).html, parts: page.parts }
 }
