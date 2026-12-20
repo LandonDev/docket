@@ -280,11 +280,10 @@ it('can undo a saved merge with the original LifeOS member and no new writes the
   expect(JSON.stringify(merged)).not.toContain('Stay warm')
   host = new WorkspaceProjects(db, ports)
   const undone = await host.edit({ ...review, revision: merged.revision, edit: {
-    op: 'moveOut', projectId: a.id, member: { kind: 'code', ref: b.members[0].ref },
-
+    op: 'moveOut', projectId: a.id, member: { kind: 'code', ref: b.members[0].ref }
   } })
   expect(undone.projects[1]).toMatchObject({ id: b.id, name: 'Winter', lifeosProjectId: b.lifeosProjectId,
-    state: 'done', steps, rules: 'Stay warm', homeLinkId: b.homeLinkId, branch: b.branch, members: b.members })
+    state: 'done', steps, rules: 'Stay warm', homeLinkId: b.homeLinkId, branch: b.branch, members: current.projects[1].members })
   expect(ports.add).toHaveBeenCalledTimes(2)
 })
 
@@ -363,4 +362,56 @@ it('keeps a replayed create from bringing a merged project back', async () => {
   await expect(host.create(create)).rejects.toThrow('changed')
   expect(receipts.size).toBe(2)
   expect((await host.list('job')).projects).toHaveLength(1)
+})
+
+it('keeps a lost reply and its new mirror in one group across a later Apply', async () => {
+  const add = ports.add
+  ports.add = async (...args) => { await add(...args); throw new Error('lost') }
+  await host.create(create)
+  row('mirror', create.name, 1, false, null, 'life-0')
+  const sheet = await host.propose(review)
+  await host.apply({ ...review, revision: sheet.revision })
+  ports.add = add
+  await host.retry()
+  const list = await host.list(job.workspaceId)
+  expect(list.projects).toMatchObject([{ lifeosProjectId: 'life-0', threads: 1, pending: [] }])
+  expect(receipts.size).toBe(1)
+})
+
+it('reserves the code member while a checkout is late and joins that checkout on retry', async () => {
+  vi.useFakeTimers()
+  try {
+    const code = ports.code
+    let resume!: () => void
+    const wait = new Promise<void>(resolve => { resume = resolve })
+    ports.code = vi.fn(async (...args: Parameters<ProjectPorts['code']>) => { await wait; return code(...args) })
+    const start = host.create(create)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect((await start).projects[0].pending).toEqual(['repo'])
+    const retry = host.retry()
+    await vi.advanceTimersByTimeAsync(3000)
+    await retry
+    expect(ports.code).toHaveBeenCalledOnce()
+    resume()
+    await vi.advanceTimersByTimeAsync(0)
+    const sheet = await host.propose(review)
+    expect(sheet.earlier).toEqual([])
+    expect(sheet.projects).toHaveLength(1)
+    await host.retry()
+    expect((await host.list(job.workspaceId)).projects[0].pending).toEqual([])
+    expect(ports.code).toHaveBeenCalledOnce()
+  } finally { vi.useRealTimers() }
+})
+
+it('does not multiply the timeout by the number of projects in a review', async () => {
+  vi.useFakeTimers()
+  try {
+    for (const name of ['A', 'B', 'C']) row(name, name)
+    ports.add = () => new Promise(() => {})
+    const preview = await host.propose(review)
+    const apply = host.apply({ ...review, revision: preview.revision })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect((await apply).projects.map(p => p.pending)).toEqual([['lifeos'], ['lifeos'], ['lifeos']])
+    expect((await host.propose(review)).toCreate).toEqual([])
+  } finally { vi.useRealTimers() }
 })
