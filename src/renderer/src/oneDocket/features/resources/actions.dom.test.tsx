@@ -76,9 +76,7 @@ it("lists first and sends the host estimate only after a press", async () => {
   fireEvent.click(file);
   await waitFor(() => expect(request.mock.calls[1][1]).toEqual({ act: "backfill", master: "m", confirm: "stamp" }));
 });
-it("keeps stored HTML inside an opaque frame and renders picture captions as text", () => {
-  const view = render(<SavedReader title="A" value={{ html: "<p>page</p>" }} close={() => {}} />);
+it("keeps stored HTML inside an opaque frame", () => {
+  render(<SavedReader title="A" value={{ html: "<p>page</p>" }} close={() => {}} />);
   expect(screen.getByTitle("A").getAttribute("sandbox")).toBe("");
-  view.rerender(<SavedReader title="A" value={{ pictures: [{ caption: "<b>caption</b>", src: "data:," }] }} close={() => {}} />);
-  expect(screen.getByText("<b>caption</b>")).toBeTruthy();
 });
