@@ -4579,6 +4579,27 @@ describe('landings that wait share one check', () => {
     }
   })
 
+  it("a merge refused with the target where the stack left it (a dirty project checkout) is each one's answer at once: no member goes back in line to pay a check of its own for the same refusal", async () => {
+    const repo = stackRepo({
+      git: {
+        fastForwardMerge: async () => {
+          throw new MergeRefusal('the checkout at /repo has uncommitted changes to tracked files; commit or discard them before merging')
+        }
+      }
+    })
+    const [a, b, c] = ['a', 'b', 'c'].map((k) => repo.thread(k))
+    const line = await repo.lineUp([a, b, c])
+    line.open()
+    await repo.drained()
+    // One check, for all three, and no other.
+    expect(repo.gates).toEqual(['c+b+a+T0'])
+    expect(repo.report(c)).toMatch(/NOT LANDED\. refused: the checkout at \/repo has uncommitted changes to tracked files; commit or discard them before merging$/m)
+    for (const t of [a, b]) expect(repo.report(t)).toMatch(/refused: the checkout at \/repo has uncommitted changes .* waiting landings went as one\.\)/)
+    // Nothing went in: no green row.
+    for (const t of [a, b, c]) expect(reg.notices(t.id, 'gate')).toEqual([])
+    expect(repo.landed).toEqual([])
+  })
+
   it('a merge that went in while its push failed is said for each of them, under neither word, and rows each check that passed', async () => {
     const repo = stackRepo({
       git: {

@@ -2373,15 +2373,17 @@ ${bundle.diff}
         }
       } catch (err) {
         const merge = err instanceof MergeRefusal ? (err.unknown ? ('unknown' as const) : err.merged ? ('unpushed' as const) : null) : null
-        if (!merge) {
-          // Nothing merged: the target moved under the stack (a push of his, Merge anyway) or the checkout was not fit.
-          // One race refuses no one: each goes back in line and is rebased again at its turn, the one whose turn it was
-          // by itself now, where its own refusal (if any) says why.
-          console.warn(`[landing] a stack of ${members.length} on ${run.target} merged nothing (${err instanceof Error ? err.message : String(err)}): back in line`)
+        // Nothing merged because the target moved under the stack (a push of his, Merge anyway): one race refuses no one.
+        // Each goes back in line and is rebased again at its turn, the one whose turn it was by itself now. Any other
+        // refusal with the target where the stack left it (the project checkout dirty or on another branch) would refuse
+        // each of them again after a check of its own: it is each one's answer now, and costs no check more.
+        if (!merge && (await this.git.headOf(run.cwd, run.target).then((at) => at !== onto, () => false))) {
+          console.warn(`[landing] the target moved under a stack of ${members.length} on ${run.target} (${err instanceof Error ? err.message : String(err)}): back in line`)
           this.stage(flight, { at: 'gate', step, since: this.now() })
           return giveUp(false)
         }
-        rowed()
+        // A check that passed rows only where its commit went in; refused with nothing merged, it lands no row.
+        if (merge) rowed()
         const why = err instanceof Error ? err.message : String(err)
         landings = new Map(members.map((m) => [m, { kind: 'refused', why: m === top ? why : `${why} (${m.seat.run.branch} was stacked under ${top.seat.run.branch} and shares that merge: ${members.length} waiting landings went as one.)`, gate: verdicts.get(m)!, rebased: false, ...(merge ? { merge } : {}) } satisfies Landing]))
       }

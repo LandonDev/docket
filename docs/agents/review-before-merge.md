@@ -349,13 +349,17 @@ a rebase conflict had waited a median 21 minutes for nothing; the thread sat in 
   - The step runs once, on the top commit. Green: each landing's last reads (`lastReads`: its branch still at its
     commit; a marked thread's paths read on its own change against the member below it, and its access), then one
     fast-forward of the target to the top commit, which holds each landing's own commit, and one push. The target
-    never rests on a commit the step did not run on. Each landing answers its own commit, rows its own green gate
+    never rests on a commit the step did not run on. Master's history does pass through each member's own commit,
+    though, and a member below may be broken where a member above fixed it (the step judged the top only), so a `git
+    bisect` can stop on such a commit. Each landing answers its own commit, rows its own green gate
     row and review row, and tells the batch (`onLanded`) as a lone one does. Only then is each branch brought along
     to its commit (`bringAlong`); one that cannot be (work not committed in its way, a commit made meanwhile) has
     landed all the same, and its answer says to rebase there.
   - The merge refused with nothing merged (the target moved under the stack: a push of his, Merge anyway): no one is
     refused for it and no row is written. Each goes back in line, the one whose turn it was goes on by itself, and
-    each is rebased again at its turn. A merge that went in here and could not be pushed, or that cannot be read
+    each is rebased again at its turn. Refused with the target where the stack left it (the project checkout dirty, or
+    on another branch), each member's answer is that refusal at once: going back in line would only pay a check each
+    for the same refusal. A merge that went in here and could not be pushed, or that cannot be read
     back, is each member's answer, with its green row.
   - Red, cut short, or a member falling out after the check (moved, cancelled, his access lowered): nothing merges
     and no branch has moved. A red check is no landing's verdict and lands no row. Each landing goes back to its
