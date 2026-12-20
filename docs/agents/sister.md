@@ -102,9 +102,9 @@ The page is the kit's (docs/agents/pages.md): a part's words never become markup
 | Never overwrites: each act is a new id, filed under the `resources:inputs` lock every thread's filing takes; `file()` refuses a refile whose maker or source differ | `file()` "This resource moved." | "never overwrites" |
 | Size and count: one page a call, parts as `readParts` caps them (200 parts), the HTML and the parts it keeps at most 2 MB together (`PAGE_BYTES`), her 500 MB a day (`checkDaily` before the page is packed, `reserveDaily` on her own id, atomic) | sisterPage.ts, limits.ts | "keeps the page and daily limits" |
 
-Her answer's tool result carries a `<sources>` line of kind `resource`; `foldExchanges` puts it in the exchange's
+Her answer's tool result carries a `<sources>` line of kind `resource`; `foldExchanges` keeps her `file_page` call out of the steps and the reading line (it reads nothing) and puts it in the exchange's
 `made`, not its sources (reads.test.ts), and the face draws a row for each under her words: `MadeResources`
-(features/sister/MadeResource.tsx), mounted in her answer beside the From line, its host from `SisterHost` at
+(features/sister/MadeResource.tsx), mounted in her answer (Exchange.tsx `Answer`) under her words, its host from `SisterHost` at
 `SisterFace`'s root (MadeResource.dom.test.tsx). Her `{bars}` and single-score fences become kit parts (`fromFence`). The page file keeps her parts beside its sealed copy (`packPage`), so the row and Resources open it as the kit draws it: the host draws the parts as a stored page (`filedKitPage`, runPage.ts) and the page reader's dialog (`page.tsx` `PageModal`, held by her row so one press opens one) opens it with `kit`, the same wall as a kit page in a thread: only the kit's own script asks to copy or to open a picture, on his press, and the page reaches nothing (resources.test.ts "opens as a kit page", MadeResource.dom.test.tsx). Only her act's page is drawn so (host.ts `hers`: source `tool`, maker a session with `sister_of`); any other page, parts or not, opens sealed (resources.test.ts "opens a page with parts that she did not file sealed"). Her prompt names the act
 once: use it when he asks for something to keep or the answer is a page he will come back to, never for a quick answer.
 

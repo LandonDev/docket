@@ -177,6 +177,9 @@ describe('her answers as exchanges', () => {
     const [e] = foldExchanges(rows, 'idle', () => null)
     expect(e!.made).toEqual([{ kind: 'resource', id: 'r1', name: 'Where it stands', changedAt: 9 }])
     expect(e!.sources.map((s) => s.kind)).toEqual(['board'])
+    // Filing reads nothing: no step, and no "Reading" while it files.
+    const filing = foldExchanges([row(1, { type: 'user-text', text: 'q' }), row(2, { type: 'tool-call', callId: 'b', name: 'mcp__sister__batch_now', input: {} }), row(3, { type: 'tool-call', callId: 'f', name: 'mcp__sister__file_page', input: { title: 'T' } })], 'running', () => null)[0]!
+    expect([filing.steps!.map((s) => s.id), filing.reading]).toEqual([['b'], null])
   })
 
   it('keeps what would settle it when she could not know', () => {

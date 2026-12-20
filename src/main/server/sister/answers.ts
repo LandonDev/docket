@@ -66,6 +66,11 @@ export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['stat
       c.reading = null
       if (c.state === 'reading') c.state = 'answering'
     } else if (e.type === 'tool-call' && !e.partial && !e.parentCallId && e.name.startsWith(PREFIX)) {
+      // Filing a page reads nothing: no step and no "Reading"; its row shows under her answer once filed (`made`).
+      if (e.name === `${PREFIX}file_page`) {
+        c.reading = null
+        continue
+      }
       c.reading = { name: readingWords(e.name, e.input, titleOf), since: row.ts }
       if (e.name === `${PREFIX}cannot_know`) {
         const settle = (e.input as { settle?: unknown } | null)?.settle
