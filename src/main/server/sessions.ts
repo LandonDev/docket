@@ -250,7 +250,7 @@ import {
 } from './mirror'
 import type { ForeignThreadRead } from './crossHostAgents'
 import { removePages } from './htmlRender'
-import { composePreambled, decidePreamble, normalizePreamble } from './projectPreamble'
+import { composePreambled, decidePreamble, normalizePreamble, PROJECT_RULE_WAIT_MS } from './projectPreamble'
 import { MasterRules } from './masterRules'
 import { PlaybookPages } from './playbook/pages'
 import type { Fact } from '@shared/playbook/facts'
@@ -5993,7 +5993,7 @@ export class SessionRegistry {
       const read = project && this.remoteProjectRules(project, meta)
       if (read) {
         let timer: ReturnType<typeof setTimeout> | undefined
-        const timeout = new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), 3000) })
+        const timeout = new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), PROJECT_RULE_WAIT_MS) })
         remoteRules = await Promise.race([read, timeout]).finally(() => clearTimeout(timer))
         if (this.closed) return 'failed'
       }

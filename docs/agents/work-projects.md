@@ -59,11 +59,12 @@ host and row ID. A Work member uses its LifeOS ID, even before its first thread.
 The home repo uses the workspace link ID. The host stores `BatchStepSpec[]` without
 running the steps. The wire limits rule input to 8,192 characters. `proposal.ts` drops repeated workspace lines and checks the
 2,048-byte limit in UTF-8. `filing.ts` checks membership and the current link
-before supplying rules for a new thread. On another computer the first
-message asks the confirmed home. Code needs the repo and project links,
-Work mirrors need the LifeOS ID. The usual first-message stamp holds the
-result. Stand-ins keep no list offline. If the home cannot answer, omit
-the project rules and show that the list is unavailable. Folding a copy
+before supplying rules for a new thread. A code start asks for remote
+rules only when local links identify one remote job. It never lists job
+homes to send a message. A stand-in mirror uses its own home and LifeOS ID.
+The host waits at most 400 ms, then sends silently without remote project
+rules. The first-message stamp keeps any rules it received in time.
+Stand-ins keep no list offline. The list view reports an unavailable home. Folding a copy
 leaves its groups in that computer’s database. The previous-settings view
 does not offer these groups. Only the current home supplies the list.
 
