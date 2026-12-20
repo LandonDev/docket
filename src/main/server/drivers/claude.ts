@@ -835,6 +835,9 @@ export function fenceReviewSeat(options: Options, seat: boolean): Options {
     return { continue: true }
   }
   options.hooks = { ...(options.hooks ?? {}), PreToolUse: [{ hooks: [fence] }, ...(options.hooks?.PreToolUse ?? [])] }
+  return options
+}
+
 /**
  * The repo's own instruction files for a project thread born the one kind (docs/agents/one-kind-of-thread.md), as
  * its checkout held them at its birth (work/oneKind.ts), on the system prompt as a code thread's Claude Code reads them. Nothing of the repo's settings tier comes with them: no
