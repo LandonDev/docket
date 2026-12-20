@@ -5386,6 +5386,8 @@ export async function startServer(
     const offBootResume = bootResumer.onDone((notice) => sendFrame({ push: 'boot-resume', ...notice }))
     let offReviewPins: (() => void) | undefined
     let offReviews: (() => void) | undefined
+    let offPictures: (() => void) | undefined
+    const watchedSets = new Set<string>()
     // Away from computer: every change of the state or the tally, to every client.
     const offAway = away.onChange((snapshot) => sendFrame({ push: 'away', ...snapshot }))
     const offAppearance = appearanceBook.onChange((appearance) => sendFrame({ push: 'appearance', appearance }))
@@ -6445,6 +6447,29 @@ export async function startServer(
             }
             const home = await resourceHost()
             const result = req.method === 'resources.made.list' ? await home.list(req.params) : await home.change(req.params)
+            sendFrame({ id: req.id, ok: true, result })
+            break
+          }
+          // Picture sets: his window only, as Resources; their pictures reach it only as asset-scheme tokens.
+          case 'resources.pictures.get':
+          case 'resources.pictures.edit':
+          case 'resources.pictures.new': {
+            if (needClearRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null })) {
+              throw new Error('Only your window can open or change Resources.')
+            }
+            const home = await resourceHost()
+            let result
+            if (req.method === 'resources.pictures.new') result = await home.newPictures(req.params.scope, req.params.title, req.params.ops)
+            else if (req.method === 'resources.pictures.edit') result = await home.editPictures(req.params.id, req.params.ops)
+            else {
+              result = await home.pictures(req.params.id)
+              if (req.params.watch) {
+                watchedSets.add(req.params.id)
+                offPictures ??= home.onPictures((id, rev) => {
+                  if (watchedSets.has(id)) emitPush({ push: 'resources-pictures', id, rev })
+                })
+              }
+            }
             sendFrame({ id: req.id, ok: true, result })
             break
           }
@@ -8322,6 +8347,7 @@ export async function startServer(
       offMoved()
       offReviewPins?.()
       offReviews?.()
+      offPictures?.()
       unsubscribeAccounts?.()
       offMacBridge?.()
       if (localSink) localSinks.delete(localSink)

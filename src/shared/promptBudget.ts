@@ -6,14 +6,15 @@
  * Each budget is what this code measured on 2026-11-11 plus 10%, rounded up
  * to the next KiB. Raising one is a reviewed one-line change with a reason.
  */
-// Three deferred Resources schemas, measured as part of each tools/list.
-const RESOURCES_TOOLS = 1024
+// Three deferred Resources schemas and pictures_edit, measured as part of each tools/list.
+const RESOURCES_TOOLS = 1024 + 768
 export const PROMPT_BUDGET = {
   /** A 140-tool workspace grant, deferred names on Claude and the two bridge tools. */
   'grant.claudeNames': 6_144,
   'grant.bytesPerName': 43,
   'grant.bridge': 1_024,
   'resources.tools': 1536,
+  'pictures.tool': 768,
   /** The claude system-prompt append per thread type (orchestration.ts, mechanicsFor and the type's words). */
   'claude.chat': 9_216,
   'claude.planning': 10_240,

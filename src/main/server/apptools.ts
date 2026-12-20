@@ -1,4 +1,4 @@
-import { ResourceInput, type ResourceCall } from '@shared/contract-resources-made'
+import { ResourceCall, ResourceInput } from '@shared/contract-resources-made'
 import { LinkedTaskSchema, type LinkedTask, type LinkedTaskReceipt } from '@shared/contract-work-links'
 import { sisterMethodRefusal } from '@shared/sister'
 import { raiseStart } from '@shared/playbook/floor'
@@ -2253,6 +2253,8 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
         async (args) => resourceCall(session, { tool: 'resources_list', args }))),
       deferredTool(tool('resource_read', 'Read a resource by id.', { id: z.string() },
         async (args) => resourceCall(session, { tool: 'resource_read', args }))),
+      deferredTool(tool('pictures_edit', 'Change a picture set. ops: add{path,label?,caption?,at?} remove{picture|note} order{pictures} caption{picture,label?,caption?} layout{layout:one|pair|walk} note{picture,x,y,text} (x,y 0-1) answer{note,text} done{note,done}.', { set: z.string(), ops: z.array(z.record(z.string(), z.unknown())) },
+        async (args) => resourceCall(session, ResourceCall.parse({ tool: 'pictures_edit', args })))),
       // The skill tools on every thread, deferred: found by tool search. A change to a person's skill raises a card on the call's own row.
       deferredTool(tool(SKILL_LIST_TOOL, SKILL_LIST_DESCRIPTION, {}, async () => text(skillTools ? await skillList(skillTools, liveCaller(session)) : SKILLS_NOT_READY))),
       deferredTool(
@@ -2566,6 +2568,7 @@ export const APP_TOOLS = [
   `mcp__app__${BUILD_LOOK_TOOL_NAME}`,
   'mcp__app__resource_file',
   'mcp__app__resource_read',
+  'mcp__app__pictures_edit',
   'mcp__app__resources_list',
   `mcp__app__${SKILL_LIST_TOOL}`,
   `mcp__app__${SKILL_WRITE_TOOL}`,

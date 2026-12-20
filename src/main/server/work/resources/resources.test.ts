@@ -154,7 +154,8 @@ it('estimates without filing, rejects stale presses and retains pages and looks 
   rmSync(pages, { recursive: true })
   expect((await list()).rows).toHaveLength(2)
   expect(await host.change({ act: 'open', id: 'page:child:p' })).toMatchObject({ html: expect.stringContaining('Hello') })
-  expect(await host.change({ act: 'open', id: 'looks:child' })).toMatchObject({ pictures: [{ caption: 'Look', note: 'Caption' }] })
+  expect(await host.change({ act: 'open', id: 'looks:child' })).toEqual({ set: 'looks:child' })
+  expect((await host.pictures('looks:child')).pictures).toMatchObject([{ label: 'Look', caption: 'Caption' }])
 })
 it('copies only owned files and never accepts a path, run record or another house on read', async () => {
   const path = write(join(rig.folder, 'source.txt'), 'private words')
@@ -260,7 +261,7 @@ it('defaults only batch tools to their Resources folder and makes a Files mark',
 it('keeps all three calls behind the session-bound bridge envelope', async () => {
   const url = new URL('../../../../../scripts/app-mcp-bridge.mjs', import.meta.url).href
   const bridge = await import(/* @vite-ignore */ url)
-  for (const tool of ['resource_file', 'resource_read', 'resources_list']) {
+  for (const tool of ['resource_file', 'resource_read', 'resources_list', 'pictures_edit']) {
     expect(bridge.METHOD_FOR[tool]).toBe('app.resource')
     expect(bridge.wireArgs(tool, { id: 'r' })).toEqual({ call: { tool, args: { id: 'r' } } })
     expect(bridge.TOOLS.find((t: { name: string }) => t.name === tool)._meta['anthropic/alwaysLoad']).toBe(false)
@@ -387,13 +388,14 @@ it.each(['before', 'during', 'after'])(
     expect(host.store.all()).toHaveLength(0)
   }
 )
-it.runIf(process.platform === 'linux')('replaces an existing set only in its original house', async () => {
+it.runIf(process.platform === 'linux')('adds to an existing looks set in its original house and keeps what is in it', async () => {
   const pic = write(join(attachments, 'child', 'looks', '1.png'), png)
   looks.looks.push({ id: 'one', picture: pic, title: 'One', at: 1, note: 'first', round: 1 })
   await host.looks('child')
   looks.looks[0].note = 'updated'
   await host.looks('child', undefined, true)
-  expect(await host.change({ act: 'open', id: 'looks:child' })).toMatchObject({ pictures: [{ note: 'updated' }] })
+  expect(await host.change({ act: 'open', id: 'looks:child' })).toEqual({ set: 'looks:child' })
+  expect((await host.pictures('looks:child')).pictures).toMatchObject([{ id: 'one', caption: 'first' }])
 })
 
 it('never asks Git about a Work house and retires rows moved outside it', async () => {
@@ -553,7 +555,8 @@ it('packs and opens HTML away from the main loop', async () => {
 it('transfers multiple images to the worker and charges even repeated sources', async () => {
   const path = write(join(rig.folder, 'picture.png'), png)
   const { id } = (await host.tool(threads[1], { tool: 'resource_file', args: { paths: [path, path] } })) as { id: string }
-  expect(await host.change({ act: 'open', id })).toMatchObject({ pictures: [{ caption: 'picture.png' }, { caption: 'picture.png' }] })
+  expect(await host.change({ act: 'open', id })).toEqual({ set: id })
+  expect((await host.pictures(id)).pictures).toMatchObject([{ label: 'picture.png' }, { label: 'picture.png' }])
   expect(rig.db.prepare('SELECT bytes FROM resource_daily').get()?.bytes).toBe(2 * png.length)
 })
 it('records a linked page folder and retries a surviving project outside a batch', async () => {

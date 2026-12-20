@@ -2,6 +2,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { realpathSync } from 'node:fs'
 import { RESOURCE_FILES_MAX, type ResourceCall } from '@shared/contract-resources-made'
+import { PICTURE_BYTES_MAX, type PictureOp } from '@shared/contract-resources-pictures'
 import type { SessionMeta } from '@shared/events'
 import { openChecked } from '../../taskLog'
 import { within, sharedOf } from '../files/policy'
@@ -10,10 +11,11 @@ import { checkPath, houseOf, type House } from './house'
 import { streamBytes, file, previewWords, readBytes } from './file'
 import { pictureType, type Picture } from './pageFile'
 import { archiveJob } from './archiveJobs'
-import { FILE_BYTES, CALL_BYTES, PAGE_BYTES, checkDaily } from './limits'
+import { FILE_BYTES, CALL_BYTES, PAGE_BYTES, checkDaily, reserveDaily } from './limits'
 import { maker, threadMap, validId, type Inputs } from './filing'
 import type { Store, RecordOf } from './store'
 import type { FolderWatch } from './watch'
+import { editSet, isSet, outlineOf, readSet } from './pictures'
 
 export type ToolInputs = Inputs & { ownFile(id: string, path: string): Promise<boolean> }
 export function toolHouse(store: Store, inputs: Inputs, s: SessionMeta, checkout = false) {
@@ -105,13 +107,49 @@ async function fileSources(store: Store, inputs: ToolInputs, s: SessionMeta, a: 
     await Promise.allSettled(files.map((f) => f.fh.close()))
   }
 }
+type AddOp = Extract<PictureOp, { op: 'add' }>
+// Every picture a thread adds is admitted, and the whole edit's sizes checked, before the first byte is read.
+async function editPictures(store: Store, inputs: ToolInputs, s: SessionMeta, h: House, allowed: (r: RecordOf) => boolean, set: string, ops: readonly PictureOp[]) {
+  const target = store.get(set)
+  const opened = new Map<AddOp, Awaited<ReturnType<typeof source>>>()
+  try {
+    let total = 0
+    for (const op of ops) {
+      if (op.op !== 'add') continue
+      if (op.data || !op.path) throw new Error('Add a picture by its path.')
+      const proof = within(resolve(s.cwd, op.path), proofRoot())
+      if (proof && !target?.row.private) throw new Error('Proof pictures go only into a private set.')
+      const f = await source(store, inputs, s, proof ? toolHouse(store, inputs, s, true) : h, op.path)
+      opened.set(op, f)
+      if (f.st.nlink !== 1) throw new Error('A resource cannot be a link.')
+      if (f.st.size > PICTURE_BYTES_MAX) throw new Error('That picture is too large.')
+      total += f.st.size
+      if (total > CALL_BYTES) throw new Error('Choose at most 100 MB of files per call.')
+    }
+    if (total) reserveDaily(store.db, s.id, total)
+    const who = {
+      by: s.id,
+      async add(op: AddOp) {
+        const f = opened.get(op)!
+        const data = await streamBytes(f.fh, f.st.size)
+        pictureType(data)
+        return data
+      }
+    }
+    return outlineOf((await editSet(store, set, ops, who, allowed)).doc)
+  } finally {
+    await Promise.allSettled([...opened.values()].map((f) => f.fh.close()))
+  }
+}
 export async function resourceTool(store: Store, watch: FolderWatch, inputs: ToolInputs, s: SessionMeta, call: ResourceCall) {
   // Concurrent callers cannot multiply the per-call buffer allowance.
   if (call.tool === 'resource_file') return withFileLocks(['resources:inputs'], () => fileSources(store, inputs, s, call.args))
   const h = toolHouse(store, inputs, s)
-  await watch.scan(h)
   const checkoutKey = h.code && h.projectId && !h.fallback ? toolHouse(store, inputs, s, true).key : undefined
-  const allowed = (r: RecordOf) => r.house.key === h.key || (r.row.private && r.house.key === checkoutKey)
+  const allowed = (r: RecordOf) => r.house.key === h.key || (!!r.row.private && r.house.key === checkoutKey)
+  if (call.tool === 'pictures_edit')
+    return withFileLocks(['resources:inputs'], () => editPictures(store, inputs, s, h, allowed, call.args.set, call.args.ops))
+  await watch.scan(h)
   if (call.tool === 'resources_list') {
     const text = call.args.text?.toLowerCase()
     return store
@@ -122,5 +160,6 @@ export async function resourceTool(store: Store, watch: FolderWatch, inputs: Too
   const r = store.get(call.args.id)
   if (!r || !allowed(r) || !store.visible(r)) throw new Error('No such resource in this house.')
   const bytes = await readBytes(store, r, CALL_BYTES)
+  if (isSet(r)) return { id: r.row.id, title: r.row.title, kind: r.row.kind, ...outlineOf(readSet(bytes).doc) }
   return { id: r.row.id, title: r.row.title, kind: r.row.kind, text: previewWords(r.path, bytes) }
 }
