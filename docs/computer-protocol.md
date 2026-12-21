@@ -3184,13 +3184,18 @@ the video calls.
   before congestion, after 1 wire-clean slow probe, with a 1 s cooldown and
   +60%/250 ms steps below half) and clamps strictly there; permanent thin links
   (`provenBitrate == 0`) and probing above `provenBitrate` stay strictly on
-  conservative +10%/s. On the transport-less path, `pauseQueueUs` and
-  `windowWithoutTransport` are bounded against poisoned base depth, backlogged
-  inter-ACK delivery rate (`ackedDeliveryBps`, RTT-independent and drop-immune)
-  caps cuts to `ackedDeliveryBps * 0.85` when the link carries less than
-  target, and `pausedWithoutTransport` enforces both a direct oldest-frame age
-  limit and wire-rate byte pacing so thin links and squeezes cannot queue
-  multi-second backlogs.
+  conservative +10%/s; generation resets preserve `sawCongestion`,
+  `provenBitrate`, and `lastDecreaseUs`. On the transport-less path,
+  `pauseQueueUs` and `windowWithoutTransport` are bounded against poisoned base
+  depth (slow-starting for the first four frames after a slow initial IDR),
+  backlogged inter-ACK delivery rate (`ackedDeliveryBps`, RTT-independent and
+  drop-immune, sampled only under demanding/flow-limited wire stretch and with
+  excess-over-`minWireRtt` single-frame fallback after the first ACK so
+  app-limited relayed streams, high-RTT fast links, and slow initial IDRs never
+  trip congestion) caps cuts to `ackedDeliveryBps * 0.85` when the link carries
+  less than target, and `pausedWithoutTransport` enforces both a direct
+  oldest-frame age limit and wire-rate byte pacing so thin links and squeezes
+  cannot queue multi-second backlogs.
   Each stream holds the capture it joined, so a capture's end, or a stop,
   never reaches another capture of the same window; a start that finds its
   capture over answers `window_not_found`. A 10 ms clock runs the flow's

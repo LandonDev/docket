@@ -204,12 +204,13 @@ import Testing
         }
         check(squeeze.targetBitrate > provedBefore && squeeze.targetBitrate <= provedBefore * 14 / 10)
 
-        // 7. Generation reset preserves congestion memory (`sawCongestion` and `provenBitrate`, S7).
+        // 7. Generation reset preserves congestion memory (`sawCongestion`, `provenBitrate`, and `lastDecreaseUs` cooldown, S7/S9).
         let prevProven = squeeze.provenBitrate
         let prevRate = squeeze.targetBitrate
+        let prevDecrease = squeeze.lastDecreaseUs
         squeeze.reset(keepingLinkMemory: true)
         squeeze.targetBitrate = prevRate
-        check(squeeze.sawCongestion && squeeze.provenBitrate == prevProven && squeeze.targetBitrate == prevRate)
+        check(squeeze.sawCongestion && squeeze.provenBitrate == prevProven && squeeze.lastDecreaseUs == prevDecrease && squeeze.targetBitrate == prevRate)
 
         // 6. Timestamped encoder drop excuses AND counts ONLY for the interval containing it, surviving pipelined acks,
         // later drops, and idle-gap resets (S5/S51).
@@ -364,6 +365,59 @@ import Testing
             tNow += 10_000
         }
         check(subOneFps.targetBitrate >= 15_000_000)
+
+        // M5/S11: High-RTT fast link (350 ms RTT, 100 Mbit/s) sending 64-100 KB frames must NOT be misclassified
+        // as thin (neither before nor after a prior sawCongestion cut).
+        var highRtt = Flow()
+        highRtt.configure(1_000_000, 20_000_000, 40_000_000, fps: 60)
+        highRtt.sawCongestion = true
+        for seq in UInt32(1)...20 {
+            let sentAt = 10_000_000 + UInt64(seq) * 500_000
+            let ackAt = sentAt + 355_000 // 350 ms propagation + 5 ms serialization
+            check(highRtt.enqueue(seq, 80_000, sentAt, sentAt) && highRtt.sent(seq, sentAt))
+            highRtt.update(sentAt + 350_000)
+            check(highRtt.ack(seq, ackAt))
+        }
+        check(highRtt.ackedDeliveryBps == 0 && !highRtt.lastFrameOverload && highRtt.targetBitrate >= 20_000_000)
+
+        // M6: App-limited relayed stream (100 ms RTT, 2.5 Mbit/s light typing on 20 Mbit/s target) with jitter
+        // spikes and a 60 ms RTT step must NOT record send rate as wire capacity or cut targetBitrate.
+        var appRelay = Flow()
+        appRelay.configure(1_000_000, 20_000_000, 40_000_000, fps: 60)
+        var pendingApp: [(UInt32, UInt64)] = []
+        for seq in UInt32(1)...180 {
+            let now = 10_000_000 + UInt64(seq) * 16_667
+            while let first = pendingApp.first, first.1 <= now {
+                pendingApp.removeFirst()
+                check(appRelay.ack(first.0, first.1))
+            }
+            let rtt: UInt64 = seq >= 60 ? 180_000 : ((seq % 15 == 0) ? 155_000 : 100_000)
+            check(appRelay.enqueue(seq, 5_200, now, now) && appRelay.sent(seq, now))
+            pendingApp.append((seq, now + rtt))
+            appRelay.update(now)
+        }
+        for (s, t) in pendingApp { check(appRelay.ack(s, t)) }
+        check(appRelay.ackedDeliveryBps == 0 && !appRelay.sawCongestion && appRelay.targetBitrate >= 20_000_000)
+
+        // M7: A slow first IDR keyframe (450 ms before first ACK, e.g. relayed decoder startup) must NOT trip
+        // singleFrameOverload or poison sawCongestion, so fast ramp still works once ACKs arrive.
+        var slowIdr = Flow()
+        slowIdr.configure(1_000_000, 8_000_000, 40_000_000, fps: 60)
+        check(slowIdr.enqueue(1, 200_000, 10_000_000, 10_050_000) && slowIdr.sent(1, 10_050_000))
+        for step in 1...40 { slowIdr.update(10_050_000 + UInt64(step) * 10_000) }
+        check(!slowIdr.sawCongestion && slowIdr.targetBitrate == 8_000_000)
+        check(slowIdr.ack(1, 10_500_000))
+        check(!slowIdr.sawCongestion && slowIdr.targetBitrate == 8_000_000)
+
+        // S8: Permanent thin link draining to 1 frame near its steady wire RTT must keep ackedDeliveryBps pacing.
+        var thinKeep = Flow()
+        thinKeep.configure(1_000_000, 8_000_000, 40_000_000, fps: 60)
+        check(thinKeep.enqueue(1, 60_000, 10_000_000, 10_000_000) && thinKeep.sent(1, 10_000_000) && thinKeep.ack(1, 10_120_000))
+        thinKeep.ackedDeliveryBps = 4_800_000
+        thinKeep.lastDeliveryUpdateUs = 10_120_000
+        thinKeep.sawCongestion = true
+        check(thinKeep.enqueue(2, 60_000, 10_200_000, 10_200_000) && thinKeep.sent(2, 10_200_000) && thinKeep.ack(2, 10_330_000))
+        check(thinKeep.ackedDeliveryBps == 4_800_000)
     }
 
     /// ACKs arrive after 55ms while capture continues, matching an uncongested 50ms path.

@@ -177,8 +177,12 @@ pub struct FlowControl {
     /// Backlogged inter-ACK wire delivery rate estimator (drop-immune, RTT-independent) for thin links and squeezes.
     last_ack_us: u64,
     delivery_span_start_us: u64,
+    delivery_span_first_sent_us: u64,
     delivery_span_bytes: u64,
     delivery_span_frames: u32,
+    delivery_span_stretched: u32,
+    delivery_span_drops: u64,
+    delivery_span_flow_limited: bool,
     acked_delivery_bps: f64,
     last_delivery_update_us: u64,
     last_frame_overload: bool,
@@ -232,8 +236,12 @@ impl Default for FlowControl {
             proven_bitrate: 0,
             last_ack_us: 0,
             delivery_span_start_us: 0,
+            delivery_span_first_sent_us: 0,
             delivery_span_bytes: 0,
             delivery_span_frames: 0,
+            delivery_span_stretched: 0,
+            delivery_span_drops: 0,
+            delivery_span_flow_limited: false,
             acked_delivery_bps: 0.0,
             last_delivery_update_us: 0,
             last_frame_overload: false,
@@ -278,13 +286,16 @@ impl FlowControl {
         self.configure(minimum, initial, maximum, fps);
     }
 
-    /// Resets per-generation sequence/queue state while preserving congestion memory across encoder resizes.
+    /// Resets per-generation sequence/queue state while preserving congestion memory (`saw_congestion`,
+    /// `proven_bitrate`, and `last_decrease_us` cooldown) across encoder resizes.
     pub fn reset_generation(&mut self) {
-        let (rate, prev_congestion, prev_proven) = (self.target_bitrate, self.saw_congestion, self.proven_bitrate);
+        let (rate, prev_congestion, prev_proven, prev_decrease) =
+            (self.target_bitrate, self.saw_congestion, self.proven_bitrate, self.last_decrease_us);
         self.reset();
         self.target_bitrate = rate;
         self.saw_congestion = prev_congestion;
         self.proven_bitrate = prev_proven;
+        self.last_decrease_us = prev_decrease;
     }
 
     /// Reads the viewer wait from an acknowledgement payload: 4 bytes of big-endian microseconds, or zero when absent or malformed.
@@ -533,12 +544,21 @@ impl FlowControl {
         self.ack_rtt_us = if self.acknowledged != 0 { self.ack_rtt_us * 0.875 + rtt * 0.125 } else { rtt };
         let wire_wait = if viewer_wait_us <= raw_rtt { viewer_wait_us } else { 0 };
         let wire_rtt = raw_rtt - wire_wait;
-        // Asymmetric smoothing: drains swiftly when a FIFO queue clears (snapping once back within 25 ms of
-        // min_wire_rtt since FIFO delivery proves the queue ahead has emptied), rises at 0.25 so bursts register.
+        // Asymmetric smoothing: drains swiftly when a FIFO queue clears (snapping only when wire_rtt_us actually
+        // recovered from >= 100 ms elevated queueing back within 25 ms of min_wire_rtt with <= 1 frame left, so
+        // permanent thin links keep pacing), rises at 0.25 so bursts register.
         let base_wire = self.min_wire_rtt.overall(wire_rtt);
+        let excess_wire_us = wire_rtt.saturating_sub(base_wire);
+        let busy_bytes = self.bytes as u64 >= (self.target_bitrate / 80).min(65_536);
+        let flow_limited_before_pop = !self.transport_available
+            && busy_bytes
+            && (self.frames.len() >= self.window as usize || self.bytes + self.largest_frame > Self::MAX_BYTES || self.paused_without_transport(now));
         self.wire_rtt_us = if self.acknowledged == 0 {
             wire_rtt as f64
-        } else if wire_rtt <= base_wire + Self::FAST_PROBE_MAX_WIRE_SPREAD_US && self.frames.len() <= 1 {
+        } else if wire_rtt <= base_wire + Self::FAST_PROBE_MAX_WIRE_SPREAD_US
+            && self.frames.len() <= 1
+            && self.wire_rtt_us >= base_wire as f64 + 100_000.0
+        {
             self.acked_delivery_bps = 0.0;
             self.last_frame_overload = false;
             wire_rtt as f64
@@ -556,52 +576,6 @@ impl FlowControl {
         self.record_depth(frame.captured_us, now, viewer_wait_us);
         // Sample continuous demand only: idle gaps and tiny updates are not capacity evidence.
         if !self.transport_available {
-            // Backlogged inter-ACK wire delivery rate: when this frame was already sent before the previous ack
-            // arrived, `now - last_ack_us` is pure wire drain time (RTT cancels out; immune to encoder frame drops).
-            if self.last_ack_us != 0 && frame.sent_us <= self.last_ack_us && now >= self.last_ack_us {
-                if self.delivery_span_start_us == 0 {
-                    self.delivery_span_start_us = self.last_ack_us;
-                }
-                self.delivery_span_bytes += frame.bytes as u64;
-                self.delivery_span_frames += 1;
-                let span = now - now.min(self.delivery_span_start_us);
-                if span >= 200_000 && self.delivery_span_frames >= 2 {
-                    let rate = self.delivery_span_bytes as f64 * 8_000_000.0 / span as f64;
-                    if self.acked_delivery_bps == 0.0 || rate < self.acked_delivery_bps {
-                        self.acked_delivery_bps = if self.acked_delivery_bps == 0.0 { rate } else { self.acked_delivery_bps * 0.5 + rate * 0.5 };
-                    } else {
-                        self.acked_delivery_bps = self.acked_delivery_bps * 0.75 + rate * 0.25;
-                    }
-                    self.last_delivery_update_us = now;
-                    if span >= 500_000 {
-                        self.delivery_span_start_us = now;
-                        self.delivery_span_bytes = 0;
-                        self.delivery_span_frames = 0;
-                    }
-                }
-            } else {
-                self.delivery_span_start_us = 0;
-                self.delivery_span_bytes = 0;
-                self.delivery_span_frames = 0;
-                let min_rtt_us = if self.saw_congestion { 250_000 } else { 400_000 };
-                let min_bytes = if self.saw_congestion { 32_768 } else { 65_536 };
-                if wire_rtt >= min_rtt_us && frame.bytes >= min_bytes {
-                    let bound = frame.bytes as f64 * 8_000_000.0 / wire_rtt as f64;
-                    if bound < self.target_bitrate as f64 * 0.75 || self.saw_congestion {
-                        self.acked_delivery_bps = if self.acked_delivery_bps == 0.0 {
-                            bound
-                        } else {
-                            (self.acked_delivery_bps * 0.5 + bound * 0.5).min(bound)
-                        };
-                        self.last_delivery_update_us = now;
-                        if bound < self.target_bitrate as f64 * 0.75 {
-                            self.last_frame_overload = true;
-                        }
-                    }
-                }
-            }
-            self.last_ack_us = now;
-
             let gap = self.previous_sent_us != 0 && frame.sent_us.wrapping_sub(self.previous_sent_us) > 3 * self.frame_interval_us();
             if self.previous_sent_us != 0 {
                 while self.encoder_drop_times.front().is_some_and(|&t| t <= self.previous_sent_us) {
@@ -618,6 +592,94 @@ impl FlowControl {
                     drops_in_interval += 1;
                 }
             }
+
+            // Backlogged inter-ACK wire delivery rate: only sampled when the sender was flow-limited or
+            // actively demanding bitrate (>= 50% of target or encoder-dropped) AND the wire genuinely
+            // bottlenecked (flow-limited or multiple stretched ACKs with real queue excess), preventing
+            // app-limited relayed streams or single RTT jitter steps from cutting bitrate.
+            if self.last_ack_us != 0 && frame.sent_us <= self.last_ack_us && now >= self.last_ack_us {
+                if self.delivery_span_start_us == 0 {
+                    self.delivery_span_start_us = self.last_ack_us;
+                    self.delivery_span_first_sent_us = if self.previous_sent_us != 0 { self.previous_sent_us } else { frame.sent_us };
+                    self.delivery_span_bytes = 0;
+                    self.delivery_span_frames = 0;
+                    self.delivery_span_stretched = 0;
+                    self.delivery_span_drops = 0;
+                    self.delivery_span_flow_limited = false;
+                }
+                let ack_delta = now - self.last_ack_us;
+                let send_delta = if self.previous_sent_us != 0 && frame.sent_us >= self.previous_sent_us {
+                    frame.sent_us - self.previous_sent_us
+                } else {
+                    0
+                };
+                if ack_delta > send_delta + 2_000 {
+                    self.delivery_span_stretched += 1;
+                }
+                self.delivery_span_bytes += frame.bytes as u64;
+                self.delivery_span_frames += 1;
+                self.delivery_span_drops += drops_in_interval;
+                if flow_limited_before_pop {
+                    self.delivery_span_flow_limited = true;
+                }
+                let ack_span = now - now.min(self.delivery_span_start_us);
+                let send_span = frame.sent_us.saturating_sub(self.delivery_span_first_sent_us);
+                if ack_span >= 200_000 && self.delivery_span_frames >= 2 {
+                    let send_rate = if send_span > 0 {
+                        self.delivery_span_bytes as f64 * 8_000_000.0 / send_span as f64
+                    } else {
+                        self.target_bitrate as f64
+                    };
+                    let sender_demanding =
+                        self.delivery_span_flow_limited || self.delivery_span_drops > 0 || send_rate >= self.target_bitrate as f64 * 0.5;
+                    let wire_bottlenecked = self.delivery_span_flow_limited
+                        || (self.delivery_span_stretched >= 2
+                            && ((excess_wire_us >= 50_000 && ack_span >= send_span + 30_000) || ack_span >= send_span + 100_000));
+                    if sender_demanding && wire_bottlenecked {
+                        let rate = self.delivery_span_bytes as f64 * 8_000_000.0 / ack_span as f64;
+                        if self.acked_delivery_bps == 0.0 || rate < self.acked_delivery_bps {
+                            self.acked_delivery_bps = if self.acked_delivery_bps == 0.0 { rate } else { self.acked_delivery_bps * 0.5 + rate * 0.5 };
+                        } else {
+                            self.acked_delivery_bps = self.acked_delivery_bps * 0.75 + rate * 0.25;
+                        }
+                        self.last_delivery_update_us = now;
+                    }
+                    if ack_span >= 500_000 {
+                        self.delivery_span_start_us = now;
+                        self.delivery_span_first_sent_us = frame.sent_us;
+                        self.delivery_span_bytes = 0;
+                        self.delivery_span_frames = 0;
+                        self.delivery_span_stretched = 0;
+                        self.delivery_span_drops = 0;
+                        self.delivery_span_flow_limited = false;
+                    }
+                }
+            } else {
+                self.delivery_span_start_us = 0;
+                self.delivery_span_first_sent_us = 0;
+                self.delivery_span_bytes = 0;
+                self.delivery_span_frames = 0;
+                self.delivery_span_stretched = 0;
+                self.delivery_span_drops = 0;
+                self.delivery_span_flow_limited = false;
+                // Single-frame serialization fallback: divide by excess above propagation floor (`excess_wire_us`)
+                // only after the first ACK (`acknowledged >= 1`) so high-RTT fast links never look thin.
+                let min_excess_us = if self.saw_congestion { 250_000 } else { 400_000 };
+                if self.acknowledged >= 1 && excess_wire_us >= min_excess_us && frame.bytes >= 65_536 {
+                    let bound = frame.bytes as f64 * 8_000_000.0 / excess_wire_us as f64;
+                    if bound < self.target_bitrate as f64 * 0.75 {
+                        self.acked_delivery_bps = if self.acked_delivery_bps == 0.0 {
+                            bound
+                        } else {
+                            (self.acked_delivery_bps * 0.5 + bound * 0.5).min(bound)
+                        };
+                        self.last_delivery_update_us = now;
+                        self.last_frame_overload = true;
+                    }
+                }
+            }
+            self.last_ack_us = now;
+
             let drop_in_gap = self.previous_sent_us != 0 && drops_in_interval > 0;
             if gap {
                 self.sample_start_us = 0;
@@ -718,8 +780,12 @@ impl FlowControl {
         self.encoder_drop_times.clear();
         self.last_ack_us = 0;
         self.delivery_span_start_us = 0;
+        self.delivery_span_first_sent_us = 0;
         self.delivery_span_bytes = 0;
         self.delivery_span_frames = 0;
+        self.delivery_span_stretched = 0;
+        self.delivery_span_drops = 0;
+        self.delivery_span_flow_limited = false;
         self.acked_delivery_bps = 0.0;
         self.last_delivery_update_us = 0;
         self.last_frame_overload = false;
@@ -738,11 +804,18 @@ impl FlowControl {
     }
 
     fn window_without_transport(&mut self) {
-        self.window = if self.acknowledged != 0 {
+        let raw = if self.acknowledged != 0 {
             let capped_peak = self.peak_depth_us().min(self.admission_age_us());
             clamp_f64((capped_peak as f64 * f64::from(self.frame_rate) / 1_000_000.0).ceil() + 2.0, 2.0, f64::from(self.frame_limit())) as u32
         } else {
             1
+        };
+        // Slow-start the frame window after a slow initial IDR (>= 250 ms) until 4 frames are acked so a single
+        // slow keyframe cannot immediately open a 50-90 frame burst into a thin link before inter-ACK rate is measured.
+        self.window = if self.acknowledged < 4 && self.peak_depth_us() >= Self::PAUSE_AGE_US {
+            raw.min(self.acknowledged as u32 + 2)
+        } else {
+            raw
         };
     }
 
@@ -858,15 +931,21 @@ impl FlowControl {
         let demand_slow = self.probe_start_us != 0
             && ((self.probe_acks >= 8 && self.probe_bytes >= 65_536) || (self.probe_drops > 0 && self.probe_acks >= 2) || starved);
 
+        let base_cap_us = self.base_depth_us().min(1_000_000);
+        let oldest_sent_age_us = self.frames.front().filter(|f| f.sent).map_or(0, |f| now - now.min(f.sent_us));
         let queue_congested = self.frames.len() >= 2 && self.bytes as u64 >= (self.target_bitrate / 80).min(65_536) && state >= Pressure::Congested;
         let delivery_congested = self.acked_delivery_bps > 0.0
             && self.acked_delivery_bps < self.target_bitrate as f64 * 0.80
             && (state >= Pressure::Building
                 || self.wire_queue_us() >= 50_000
                 || self.last_frame_overload
-                || (!self.frames.is_empty() && self.oldest_age(now) >= self.base_depth_us().min(500_000) + self.pause_queue_us() / 2));
-        let single_frame_overload =
-            !self.frames.is_empty() && self.bytes >= 65_536 && self.oldest_age(now) >= (self.base_depth_us().min(500_000) + self.pause_queue_us() / 2).max(350_000);
+                || (!self.frames.is_empty() && self.oldest_age(now) >= base_cap_us + self.pause_queue_us() / 2));
+        // Require at least one acknowledged frame and measure from `sent_us` above `base + pause_queue` so a slow
+        // initial Retina IDR (decoder startup) or a high-RTT fast link never trips congestion before probing.
+        let single_frame_overload = self.acknowledged > 0
+            && !self.frames.is_empty()
+            && self.bytes >= 65_536
+            && oldest_sent_age_us >= base_cap_us + self.pause_queue_us();
 
         if (queue_congested || delivery_congested || single_frame_overload) && (self.last_decrease_us == 0 || now.wrapping_sub(self.last_decrease_us) >= 500_000) {
             let mut next = self.target_bitrate * 3 / 4;
@@ -1269,11 +1348,12 @@ mod tests {
         }
         assert!(squeeze.target_bitrate > proved_before && squeeze.target_bitrate <= proved_before * 14 / 10);
 
-        // 7. Generation reset preserves congestion memory (`saw_congestion` and `proven_bitrate`, S7).
+        // 7. Generation reset preserves congestion memory (`saw_congestion`, `proven_bitrate`, and `last_decrease_us` cooldown, S7/S9).
         let prev_proven = squeeze.proven_bitrate;
         let prev_rate = squeeze.target_bitrate;
+        let prev_decrease = squeeze.last_decrease_us;
         squeeze.reset_generation();
-        assert!(squeeze.saw_congestion && squeeze.proven_bitrate == prev_proven && squeeze.target_bitrate == prev_rate);
+        assert!(squeeze.saw_congestion && squeeze.proven_bitrate == prev_proven && squeeze.last_decrease_us == prev_decrease && squeeze.target_bitrate == prev_rate);
 
         // 6. Timestamped encoder drop excuses AND counts ONLY for the interval containing it, surviving pipelined acks,
         // later drops, and idle-gap resets (S5/S51).
@@ -1466,6 +1546,59 @@ mod tests {
             t_now += 10_000;
         }
         assert!(sub_one_fps.target_bitrate >= 15_000_000, "sub-1-fps recovery deadlocked at {}", sub_one_fps.target_bitrate);
+
+        // M5/S11: High-RTT fast link (350 ms RTT, 100 Mbit/s) sending 64-100 KB frames must NOT be misclassified
+        // as thin (neither before nor after a prior saw_congestion cut).
+        let mut high_rtt = configured(1_000_000, 20_000_000, 40_000_000, 60);
+        high_rtt.saw_congestion = true;
+        for seq in 1..=20u32 {
+            let sent_at = 10_000_000 + u64::from(seq) * 500_000;
+            let ack_at = sent_at + 355_000;
+            assert!(high_rtt.enqueue(seq, 80_000, sent_at, sent_at) && high_rtt.sent(seq, sent_at));
+            high_rtt.update(sent_at + 350_000);
+            assert!(high_rtt.ack(seq, ack_at, 0));
+        }
+        assert!(high_rtt.acked_delivery_bps == 0.0 && !high_rtt.last_frame_overload && high_rtt.target_bitrate >= 20_000_000);
+
+        // M6: App-limited relayed stream (100 ms RTT, 2.5 Mbit/s light typing on 20 Mbit/s target) with jitter
+        // spikes and a 60 ms RTT step must NOT record send rate as wire capacity or cut target_bitrate.
+        let mut app_relay = configured(1_000_000, 20_000_000, 40_000_000, 60);
+        let mut pending_app: VecDeque<(u32, u64)> = VecDeque::new();
+        for seq in 1..=180u32 {
+            let now = 10_000_000 + u64::from(seq) * 16_667;
+            while pending_app.front().is_some_and(|&(_, t)| t <= now) {
+                let (s, t) = pending_app.pop_front().unwrap();
+                assert!(app_relay.ack(s, t, 0));
+            }
+            let rtt = if seq >= 60 { 180_000 } else if seq % 15 == 0 { 155_000 } else { 100_000 };
+            assert!(app_relay.enqueue(seq, 5_200, now, now) && app_relay.sent(seq, now));
+            pending_app.push_back((seq, now + rtt));
+            app_relay.update(now);
+        }
+        for (s, t) in pending_app {
+            assert!(app_relay.ack(s, t, 0));
+        }
+        assert!(app_relay.acked_delivery_bps == 0.0 && !app_relay.saw_congestion && app_relay.target_bitrate >= 20_000_000);
+
+        // M7: A slow first IDR keyframe (450 ms before first ACK, e.g. relayed decoder startup) must NOT trip
+        // single_frame_overload or poison saw_congestion, so fast ramp still works once ACKs arrive.
+        let mut slow_idr = configured(1_000_000, 8_000_000, 40_000_000, 60);
+        assert!(slow_idr.enqueue(1, 200_000, 10_000_000, 10_050_000) && slow_idr.sent(1, 10_050_000));
+        for step in 1..=40u64 {
+            slow_idr.update(10_050_000 + step * 10_000);
+        }
+        assert!(!slow_idr.saw_congestion && slow_idr.target_bitrate == 8_000_000);
+        assert!(slow_idr.ack(1, 10_500_000, 0));
+        assert!(!slow_idr.saw_congestion && slow_idr.target_bitrate == 8_000_000);
+
+        // S8: Permanent thin link draining to 1 frame near its steady wire RTT must keep acked_delivery_bps pacing.
+        let mut thin_keep = configured(1_000_000, 8_000_000, 40_000_000, 60);
+        assert!(thin_keep.enqueue(1, 60_000, 10_000_000, 10_000_000) && thin_keep.sent(1, 10_000_000) && thin_keep.ack(1, 10_120_000, 0));
+        thin_keep.acked_delivery_bps = 4_800_000.0;
+        thin_keep.last_delivery_update_us = 10_120_000;
+        thin_keep.saw_congestion = true;
+        assert!(thin_keep.enqueue(2, 60_000, 10_200_000, 10_200_000) && thin_keep.sent(2, 10_200_000) && thin_keep.ack(2, 10_330_000, 0));
+        assert_eq!(thin_keep.acked_delivery_bps, 4_800_000.0);
     }
 
     #[test]

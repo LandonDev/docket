@@ -118,8 +118,9 @@ enum VideoRampBench {
                 }
                 flow.update(now)
                 if legacyRamp {
-                    // Emulate pre-ramp screen-relay (+10%/1s + Video.swift probeAtTheEdge): keep flow's own congestion
-                    // cuts verbatim, clamp any fast upward step back to legacyTarget, and apply +10%/1s when clear.
+                    // Emulates only the pre-ramp upward probing rule (+10%/s + Video.swift probeAtTheEdge) on top of
+                    // the current FlowControl cuts and pausing. Full before/after thin-link delay comparisons run
+                    // against the baseline commit (see r9-screens-smooth-flow-handoff.md).
                     if flow.targetBitrate < beforeAck {
                         legacyTarget = flow.targetBitrate
                         legacyLastCutUs = now

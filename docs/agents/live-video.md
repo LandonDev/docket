@@ -1333,24 +1333,33 @@ added, both probes climbed only +10% once a second — taking ~10 s to climb fro
   congestion, after 1 wire-clean slow probe, +60%/250 ms below half and
   +25%/250 ms above, clamped strictly at `provenBitrate`); permanent thin links
   (`provenBitrate == 0`) and probing above `provenBitrate` stay strictly on
-  conservative +10%/s. Generation resets (encoder resizes) keep `sawCongestion`
-  and `provenBitrate` so a resize on a thin link never re-enables unclamped
-  fast probing.
+  conservative +10%/s. Generation resets (encoder resizes) keep `sawCongestion`,
+  `provenBitrate`, and `lastDecreaseUs` so a resize on a thin link never loses
+  cooldown or re-enables unclamped fast probing.
 - **Thin-link delay bounds and delivery-rate cuts.** Without TCP stats,
   `FlowControl` estimates backlogged inter-ACK wire delivery rate
-  (`ackedDeliveryBps`, RTT-independent and drop-immune; seeded immediately if a
-  single ≥64 KB frame takes ≥400 ms on the wire), caps `pauseQueueUs()` (250 ms
-  at high fps) and `windowWithoutTransport()` so a slow initial keyframe or
-  queue spike cannot cause positive-feedback bufferbloat, enforces a direct
-  oldest-frame age bound and wire-rate in-flight byte pacing in
-  `pausedWithoutTransport`, and cuts `targetBitrate` directly under
-  `ackedDeliveryBps * 0.85` when the link carries less than target.
+  (`ackedDeliveryBps`, RTT-independent and drop-immune, sampled only when the
+  sender is flow-limited or demanding ≥50%/encoder-dropped and the wire
+  genuinely stretches multiple ACKs so app-limited relayed links and jitter
+  steps never cut bitrate; single-frame fallback divides only by wire excess
+  above `minWireRtt` after the first ACK so high-RTT fast links and slow
+  initial IDRs never trip congestion), caps `pauseQueueUs()` (250 ms at high
+  fps) and `windowWithoutTransport()` so a slow initial keyframe or queue spike
+  cannot cause positive-feedback bufferbloat, enforces a direct oldest-frame
+  age bound and wire-rate in-flight byte pacing in `pausedWithoutTransport`,
+  and cuts `targetBitrate` directly under `ackedDeliveryBps * 0.85` when the
+  link carries less than target. Measured on Mac mini M5 Pro (`capture-proof
+  --video-ramp`, 2560×1654/20M worst-case scroll vs `694f258ac2`): 100M/50ms
+  18.5 → 94.8 fps (jitter 137 → 25 ms), 8M/50ms p95 702 → 329 ms, 5M/60ms p50/p95
+  928/2,483 → 71/552 ms, 2M/80ms p50/p95 3,811/10,491 → 1,405/1,690 ms (end
+  target 8.0 → 1.0 Mbit/s).
 - **Windows.** `native/tc-computer-win/src/flow.rs` shares the exact same rules.
   Windows Media Foundation does not drop frames via low-latency rate control so
   it does not call `encoder_dropped`; its CBR MFT satisfies the ≥50% demand
   gate whenever frames flow, so an uncongested local wire climbs to
-  `MAX_BITRATE` in ~1 s. Reproducible offscreen VideoToolbox bench (supports
-  `--legacy-ramp` for before/after):
+  `MAX_BITRATE` in ~1 s. Reproducible offscreen VideoToolbox bench
+  (`--legacy-ramp` emulates legacy upward probing only; full thin-link
+  before/after runs against the baseline commit):
   `cd native/tc-computer && swift run -c release capture-proof --video-ramp`.
 
 ## A Windows PC (`tc-computer.exe`)

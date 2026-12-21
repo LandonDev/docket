@@ -117,7 +117,9 @@ public struct FlowControl: Sendable {
     var provenBitrate: UInt64 = 0
     /// Backlogged inter-ACK wire delivery rate estimator (drop-immune, RTT-independent) for thin links and squeezes.
     var lastAckUs: UInt64 = 0
-    var deliverySpanStartUs: UInt64 = 0, deliverySpanBytes: UInt64 = 0, deliverySpanFrames: UInt32 = 0
+    var deliverySpanStartUs: UInt64 = 0, deliverySpanFirstSentUs: UInt64 = 0
+    var deliverySpanBytes: UInt64 = 0, deliverySpanFrames: UInt32 = 0, deliverySpanStretched: UInt32 = 0
+    var deliverySpanDrops: UInt64 = 0, deliverySpanFlowLimited = false
     var ackedDeliveryBps: Double = 0
     var lastDeliveryUpdateUs: UInt64 = 0
     var lastFrameOverload = false
@@ -135,16 +137,18 @@ public struct FlowControl: Sendable {
 
     /// Restores the idle transport state while keeping the configured bitrate limits.
     /// Pass `keepingLinkMemory: true` across encoder generation resets (resizes) on the same stream so congestion
-    /// memory (`sawCongestion`, `provenBitrate`) survives instead of re-enabling unclamped fast probing on a thin link.
+    /// memory (`sawCongestion`, `provenBitrate`, `lastDecreaseUs`) survives instead of losing cooldown or re-enabling
+    /// unclamped fast probing on a thin link.
     public mutating func reset(keepingLinkMemory: Bool = false) {
         let minimum = minBitrate, initial = initialBitrate, maximum = maxBitrate
         let fps = frameRate
-        let prevCongestion = sawCongestion, prevProven = provenBitrate
+        let prevCongestion = sawCongestion, prevProven = provenBitrate, prevDecrease = lastDecreaseUs
         self = FlowControl()
         configure(minimum, initial, maximum, fps: fps)
         if keepingLinkMemory {
             sawCongestion = prevCongestion
             provenBitrate = prevProven
+            lastDecreaseUs = prevDecrease
         }
     }
 
@@ -327,12 +331,18 @@ public struct FlowControl: Sendable {
         ackRttUs = acknowledged != 0 ? ackRttUs * 0.875 + rtt * 0.125 : rtt
         let wireWait = viewerWaitUs <= rawRtt ? viewerWaitUs : 0
         let wireRtt = rawRtt - wireWait
-        // Asymmetric smoothing: drains swiftly when a FIFO queue clears (snapping once back within 25 ms of
-        // minWireRtt since FIFO delivery proves the queue ahead has emptied), rises at 0.25 so bursts register.
+        // Asymmetric smoothing: drains swiftly when a FIFO queue clears (snapping only when wireRttUs actually
+        // recovered from >= 100 ms elevated queueing back within 25 ms of minWireRtt with <= 1 frame left, so
+        // permanent thin links keep pacing), rises at 0.25 so bursts register.
         let baseWire = minWireRtt.overall(wireRtt)
+        let excessWireUs = wireRtt > baseWire ? wireRtt - baseWire : 0
+        let busyBytes = UInt64(bytes) >= min(targetBitrate / 80, 65_536)
+        let flowLimitedBeforePop = !transportAvailable && busyBytes
+            && (frames.count >= window || bytes + largestFrame > Self.maxBytes || pausedWithoutTransport(now))
         if acknowledged == 0 {
             wireRttUs = Double(wireRtt)
-        } else if wireRtt <= baseWire + Self.fastProbeMaxWireSpreadUs && frames.count <= 1 {
+        } else if wireRtt <= baseWire + Self.fastProbeMaxWireSpreadUs && frames.count <= 1
+            && wireRttUs >= Double(baseWire) + 100_000 {
             wireRttUs = Double(wireRtt)
             ackedDeliveryBps = 0
             lastFrameOverload = false
@@ -350,42 +360,6 @@ public struct FlowControl: Sendable {
         recordDepth(frame.capturedUs, now, viewerWaitUs)
         // Sample continuous demand only: idle gaps and tiny updates are not capacity evidence.
         if !transportAvailable {
-            // Backlogged inter-ACK wire delivery rate: when this frame was already sent before the previous ack
-            // arrived, `now - lastAckUs` is pure wire drain time (RTT cancels out; immune to encoder frame drops).
-            if lastAckUs != 0 && frame.sentUs <= lastAckUs && now >= lastAckUs {
-                if deliverySpanStartUs == 0 { deliverySpanStartUs = lastAckUs }
-                deliverySpanBytes += UInt64(frame.bytes)
-                deliverySpanFrames += 1
-                let span = now - min(now, deliverySpanStartUs)
-                if span >= 200_000 && deliverySpanFrames >= 2 {
-                    let rate = Double(deliverySpanBytes) * 8_000_000.0 / Double(span)
-                    if ackedDeliveryBps == 0 || rate < ackedDeliveryBps {
-                        ackedDeliveryBps = ackedDeliveryBps == 0 ? rate : ackedDeliveryBps * 0.5 + rate * 0.5
-                    } else {
-                        ackedDeliveryBps = ackedDeliveryBps * 0.75 + rate * 0.25
-                    }
-                    lastDeliveryUpdateUs = now
-                    if span >= 500_000 {
-                        deliverySpanStartUs = now; deliverySpanBytes = 0; deliverySpanFrames = 0
-                    }
-                }
-            } else {
-                deliverySpanStartUs = 0; deliverySpanBytes = 0; deliverySpanFrames = 0
-                // A single large frame taking >= 400 ms on the wire (e.g. initial IDR on a 2 Mbit/s link),
-                // or >= 250 ms once congestion has been seen, bounds wire capacity even at 1 frame in flight.
-                let minRttUs: UInt64 = sawCongestion ? 250_000 : 400_000
-                let minBytes = sawCongestion ? 32_768 : 65_536
-                if wireRtt >= minRttUs && frame.bytes >= minBytes {
-                    let bound = Double(frame.bytes) * 8_000_000.0 / Double(wireRtt)
-                    if bound < Double(targetBitrate) * 0.75 || sawCongestion {
-                        ackedDeliveryBps = ackedDeliveryBps == 0 ? bound : min(ackedDeliveryBps * 0.5 + bound * 0.5, bound)
-                        lastDeliveryUpdateUs = now
-                        if bound < Double(targetBitrate) * 0.75 { lastFrameOverload = true }
-                    }
-                }
-            }
-            lastAckUs = now
-
             let gap = previousSentUs != 0 && frame.sentUs &- previousSentUs > 3 * frameIntervalUs()
             if previousSentUs != 0 {
                 while let first = encoderDropTimes.first, first <= previousSentUs {
@@ -398,6 +372,65 @@ public struct FlowControl: Sendable {
                 if dropsInInterval == 0 { firstDropInInterval = t }
                 dropsInInterval += 1
             }
+
+            // Backlogged inter-ACK wire delivery rate: only sampled when the sender was flow-limited or
+            // actively demanding bitrate (>= 50% of target or encoder-dropped) AND the wire genuinely
+            // bottlenecked (flow-limited or multiple stretched ACKs with real queue excess), preventing
+            // app-limited relayed streams or single RTT jitter steps from cutting bitrate.
+            if lastAckUs != 0 && frame.sentUs <= lastAckUs && now >= lastAckUs {
+                if deliverySpanStartUs == 0 {
+                    deliverySpanStartUs = lastAckUs
+                    deliverySpanFirstSentUs = previousSentUs != 0 ? previousSentUs : frame.sentUs
+                    deliverySpanBytes = 0; deliverySpanFrames = 0; deliverySpanStretched = 0
+                    deliverySpanDrops = 0; deliverySpanFlowLimited = false
+                }
+                let ackDelta = now - lastAckUs
+                let sendDelta = previousSentUs != 0 && frame.sentUs >= previousSentUs ? frame.sentUs - previousSentUs : 0
+                if ackDelta > sendDelta + 2_000 { deliverySpanStretched += 1 }
+                deliverySpanBytes += UInt64(frame.bytes)
+                deliverySpanFrames += 1
+                deliverySpanDrops += dropsInInterval
+                if flowLimitedBeforePop { deliverySpanFlowLimited = true }
+                let ackSpan = now - min(now, deliverySpanStartUs)
+                let sendSpan = frame.sentUs > deliverySpanFirstSentUs ? frame.sentUs - deliverySpanFirstSentUs : 0
+                if ackSpan >= 200_000 && deliverySpanFrames >= 2 {
+                    let sendRate = sendSpan > 0 ? Double(deliverySpanBytes) * 8_000_000.0 / Double(sendSpan) : Double(targetBitrate)
+                    let senderDemanding = deliverySpanFlowLimited || deliverySpanDrops > 0 || sendRate >= Double(targetBitrate) * 0.5
+                    let wireBottlenecked = deliverySpanFlowLimited
+                        || (deliverySpanStretched >= 2 && ((excessWireUs >= 50_000 && ackSpan >= sendSpan + 30_000) || ackSpan >= sendSpan + 100_000))
+                    if senderDemanding && wireBottlenecked {
+                        let rate = Double(deliverySpanBytes) * 8_000_000.0 / Double(ackSpan)
+                        if ackedDeliveryBps == 0 || rate < ackedDeliveryBps {
+                            ackedDeliveryBps = ackedDeliveryBps == 0 ? rate : ackedDeliveryBps * 0.5 + rate * 0.5
+                        } else {
+                            ackedDeliveryBps = ackedDeliveryBps * 0.75 + rate * 0.25
+                        }
+                        lastDeliveryUpdateUs = now
+                    }
+                    if ackSpan >= 500_000 {
+                        deliverySpanStartUs = now; deliverySpanFirstSentUs = frame.sentUs
+                        deliverySpanBytes = 0; deliverySpanFrames = 0; deliverySpanStretched = 0
+                        deliverySpanDrops = 0; deliverySpanFlowLimited = false
+                    }
+                }
+            } else {
+                deliverySpanStartUs = 0; deliverySpanFirstSentUs = 0
+                deliverySpanBytes = 0; deliverySpanFrames = 0; deliverySpanStretched = 0
+                deliverySpanDrops = 0; deliverySpanFlowLimited = false
+                // Single-frame serialization fallback: divide by excess above propagation floor (`excessWireUs`)
+                // only after the first ACK (`acknowledged >= 1`) so high-RTT fast links never look thin.
+                let minExcessUs: UInt64 = sawCongestion ? 250_000 : 400_000
+                if acknowledged >= 1 && excessWireUs >= minExcessUs && frame.bytes >= 65_536 {
+                    let bound = Double(frame.bytes) * 8_000_000.0 / Double(excessWireUs)
+                    if bound < Double(targetBitrate) * 0.75 {
+                        ackedDeliveryBps = ackedDeliveryBps == 0 ? bound : min(ackedDeliveryBps * 0.5 + bound * 0.5, bound)
+                        lastDeliveryUpdateUs = now
+                        lastFrameOverload = true
+                    }
+                }
+            }
+            lastAckUs = now
+
             let dropInGap = previousSentUs != 0 && dropsInInterval > 0
             if gap {
                 sampleStartUs = 0; sampleBytes = 0; sampleAcks = 0
@@ -465,7 +498,9 @@ public struct FlowControl: Sendable {
         deliverySamples.removeAll()
         sampleStartUs = 0; sampleBytes = 0; sampleAcks = 0; previousSentUs = 0
         probeStartUs = 0; probeBytes = 0; probeAcks = 0; probeDrops = 0; encoderDropTimes.removeAll()
-        lastAckUs = 0; deliverySpanStartUs = 0; deliverySpanBytes = 0; deliverySpanFrames = 0
+        lastAckUs = 0; deliverySpanStartUs = 0; deliverySpanFirstSentUs = 0
+        deliverySpanBytes = 0; deliverySpanFrames = 0; deliverySpanStretched = 0
+        deliverySpanDrops = 0; deliverySpanFlowLimited = false
         ackedDeliveryBps = 0; lastDeliveryUpdateUs = 0; lastFrameOverload = false
         goodputBps = 0
         updateWindow()
@@ -480,7 +515,10 @@ public struct FlowControl: Sendable {
 
     mutating func windowWithoutTransport() {
         let cappedPeak = min(peakDepthUs(), admissionAgeUs())
-        window = acknowledged != 0 ? Int(min(max((Double(cappedPeak) * Double(frameRate) / 1_000_000.0).rounded(.up) + 2.0, 2.0), Double(frameLimit()))) : 1
+        let raw = acknowledged != 0 ? Int(min(max((Double(cappedPeak) * Double(frameRate) / 1_000_000.0).rounded(.up) + 2.0, 2.0), Double(frameLimit()))) : 1
+        // Slow-start the frame window after a slow initial IDR (>= 250 ms) until 4 frames are acked so a single
+        // slow keyframe cannot immediately open a 50-90 frame burst into a thin link before inter-ACK rate is measured.
+        window = (acknowledged < 4 && peakDepthUs() >= Self.pauseAgeUs) ? min(raw, Int(acknowledged) + 2) : raw
     }
 
     mutating func updateWindow() { transportAvailable ? windowWithTransport() : windowWithoutTransport() }
@@ -553,11 +591,16 @@ public struct FlowControl: Sendable {
         let demandSlow = probeStartUs != 0
             && ((probeAcks >= 8 && probeBytes >= 65_536) || (probeDrops > 0 && probeAcks >= 2) || starved)
 
+        let baseCapUs = min(baseDepthUs(), 1_000_000)
+        let oldestSentAgeUs: UInt64 = frames.first.flatMap { $0.sent ? now - min(now, $0.sentUs) : nil } ?? 0
         let queueCongested = frames.count >= 2 && UInt64(bytes) >= min(targetBitrate / 80, 65_536) && state >= .congested
         let deliveryCongested = ackedDeliveryBps > 0 && ackedDeliveryBps < Double(targetBitrate) * 0.80
             && (state >= .building || wireQueueUs() >= 50_000 || lastFrameOverload
-                || (!frames.isEmpty && oldestAge(now) >= min(baseDepthUs(), 500_000) + pauseQueueUs() / 2))
-        let singleFrameOverload = !frames.isEmpty && bytes >= 65_536 && oldestAge(now) >= max(min(baseDepthUs(), 500_000) + pauseQueueUs() / 2, 350_000)
+                || (!frames.isEmpty && oldestAge(now) >= baseCapUs + pauseQueueUs() / 2))
+        // Require at least one acknowledged frame and measure from `sentUs` above `base + pauseQueue` so a slow
+        // initial Retina IDR (decoder startup) or a high-RTT fast link never trips congestion before probing.
+        let singleFrameOverload = acknowledged > 0 && !frames.isEmpty && bytes >= 65_536
+            && oldestSentAgeUs >= baseCapUs + pauseQueueUs()
 
         if (queueCongested || deliveryCongested || singleFrameOverload) && (lastDecreaseUs == 0 || now &- lastDecreaseUs >= 500_000) {
             var next = targetBitrate * 3 / 4
