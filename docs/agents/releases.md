@@ -155,7 +155,10 @@ for an older release shows “No release notes for this version”.
      `.claude/settings.json` turns the trailer off; do not add one by hand.
 2. **`bun run release:publish` publishes HEAD's 1.0.N** (scripts/
    release-publish.sh): the fast path, about five minutes on the Mac. A
-   clean tree on master; master and the `v1.0.N` tag pushed and a draft
+   clean tree on master (origin's as last fetched, or this checkout's own:
+   "A publish from a clean tree" below; a tree with any changed or untracked
+   file is refused with the files named and what to do); master pushed when
+   origin does not hold the commit yet, the `v1.0.N` tag pushed, and a draft
    release opened first (its notes are the commit subjects since the last
    `v1.0.*` tag, newest first, cut at whole lines to 100,000 characters
    with "… and N more commits since vPREV" last: scripts/lib/release-notes.sh,
@@ -181,7 +184,8 @@ for an older release shows “No release notes for this version”.
    `GATE_SKIP=1` runs no gate and no proofs, to retry a failed upload.
    Before the build, the `install` phase runs `bun install --frozen-lockfile`
    unless the SHA-256 of `bun.lock` matches `node_modules/.tc-installed-lock`, written only
-   after a successful install. ONE electron-builder call (`--mac zip`, the `sign` phase)
+   after a successful install, then adds what a fresh tree still lacks
+   (`install_publish_extras`, "A publish from a clean tree" below). ONE electron-builder call (`--mac zip`, the `sign` phase)
    packs, signs with the Developer ID Application identity in the login
    Keychain and zips, writing `Contents/Resources/app-update.yml` (the
    feed config electron-updater reads; electron-builder writes it only in
@@ -196,8 +200,8 @@ for an older release shows “No release notes for this version”.
    (`install.sh` stamped with the signing team in place of `@DOCKET_TEAM@`, and `install.ps1`;
    scripts/install/, docs/agents/pc-setup.md "From nothing") go up to
    the draft while the zip is checked the way Squirrel's ShipIt will
-   (the `check` phase; against /Applications/Docket.app, else TempCode.app, when one is there
-   and never on a dry run; scripts/sqrlcheck.swift compiled once per version
+   (the `check` phase: against every installed copy of the app on this Mac,
+   "The ShipIt check and the installed app" below; scripts/sqrlcheck.swift compiled once per version
    into ~/Library/Caches/temp-code-release) and refused
    without an app-update.yml naming github LandonDev/docket; a bundle
    that still lacks the file sets that feed itself (update.ts
@@ -222,14 +226,19 @@ for an older release shows “No release notes for this version”.
    `TEMP_CODE_DMG=1`) builds and uploads the dmg too, for a fresh install;
    both for a release someone else will download. `--dry-run` runs every
    local phase with its timing on any commit and pushes, releases and
-   uploads nothing; `--pack-only [dir]` is the tarball alone. After the total line,
+   uploads nothing (it reads the installed app as a real publish does, and
+   changes nothing of it); `--pack-only [dir]` is the tarball alone. After the total line,
    before the proofs, the `windows` phase adds the Windows files to the live
    release (scripts/release-publish-win.sh, scripts/release-win.ts): the
    unsigned installer with its blockmap, the zip, then `latest.yml`, read
    back. It is on by default and never fails or holds back the Mac's
    release: a failure is `phase ✗ windows` and one `proof ✗ windows <why>,
    log <path>` line, the exit stays 0, and the app shows it as it shows a red
-   proof. `--no-win` (or `TEMP_CODE_WIN=0`) leaves it out; the same script
+   proof. `--no-win` (or `TEMP_CODE_WIN=0`) leaves it out. A Mac with no
+   `cargo-xwin` runs none of it and prints one line, `phase – windows left
+   to the box: no cargo-xwin on this Mac`: the batch's publish step reads
+   that as files still owed and builds them on the box at once ("Each half
+   apart" below). The same script
    run at a release's tag adds the files to it later
    ([windows-build.md](windows-build.md) "The release"). It refuses a
    version the feed already serves. Apple silicon only; Intel is out of
@@ -243,13 +252,15 @@ for an older release shows “No release notes for this version”.
    src/renderer/src/surfaces/settings/computers/ComputerPage.tsx and PublishPage.tsx).
    Publish… on New release runs `bun scripts/release.ts
    --notes-file <tmp>` (the notes in a file under the tmp dir, named by
-   `TC_RELEASE_NOTES_FILE` and removed when the scripts close; a peer's
-   publish with the train off carries no notes) then `bun run
-   release:publish` through the login shell in the
+   `TC_RELEASE_NOTES_FILE` and removed when the script closes; a peer's
+   publish with the train off carries no notes) through the login shell in the
    checkout the `release.checkout` setting names (default
-   ~/IdeaProjects/temp-code, the field beside the button), the notes
+   ~/IdeaProjects/temp-code, the field beside the button), then `bun run
+   release:publish` in a clean tree of the commit that cut left, never in
+   that checkout ("A publish from a clean tree" below). The notes are
    prefilled from the commit subjects since the last `v1.0.*` tag; it refuses
-   a dirty tree, a branch other than master and a version the feed already
+   changed tracked files, a branch other than master (the cut commits to that
+   checkout's master) and a version the feed already
    serves before starting, and the scripts' own refusals come through as the
    log's last lines. The log folds open under its row (last 40 lines,
    following, Stop kills the scripts' process group; one line once it passed). When the script
@@ -265,18 +276,23 @@ for an older release shows “No release notes for this version”.
 The batch publish peer modules are `remote/peerPublish.ts` (box) and
 `remote/macPublish.ts` (Mac), with the `publish` offer and `publish.start` /
 `publish.stop` contract in `src/shared/contract-publish.ts`. The box has
-already cut and pushed the release: the Mac fetches origin, pulls the named
-branch with `--ff-only`, checks HEAD against the requested SHA and HEAD's
-package.json against the requested `1.0.N`, then calls
-`Publisher.publish(notes, { train: false })`. That mode runs only
-`bun run release:publish`; the button still cuts then publishes. Progress
+already cut and pushed the release: the Mac asks its Keychain for a signing
+identity, fetches the named branch by its exact ref into the release
+checkout's repository (`+refs/heads/<branch>:refs/remotes/origin/<branch>`,
+no tags; a name that is not a plain branch name is refused, `isBranchName`),
+holds the requested SHA to that branch and its package.json to the requested
+`1.0.N`, then calls `Publisher.publish(notes, { train: false, at })`. That
+mode runs only `bun run release:publish`, in a clean tree of that commit; the
+checkout's own branch and files are never pulled, moved or read, so it may be
+behind or hold files of his. The button still cuts then publishes. Progress
 streams over `peer.progress`, the call returns the exit and a one-line
 outcome ("Published 1.0.N in 4m12s"), and Stop kills the Publisher's
 process group. Only a saved host whose caller id matches the link may ask.
-Each Mac sends `hasReleaseCheckout` on `peer.register`. The box honors a
+Each Mac sends `hasReleaseCheckout` and `canSign` on `peer.register`
+("Which Mac can sign" below). The box honors a
 linked “Releases run on” Mac first. Otherwise it tries the thread's Mac,
 the giver's Mac and the default Mac, skipping publishers that reported no
-checkout. Older Macs stay eligible. Before Git runs, the Mac checks again
+checkout or no signing identity. Older Macs stay eligible. Before Git runs, the Mac checks again
 for a `.git` file or directory. If missing, it names the Mac and folder in
 the refusal. A dropped link fails the call. The batch engine
 (batch.ts) drives it as the `publish` step; `batch.stopStep` stops it. When
@@ -310,6 +326,88 @@ numbers are in docs/release-gate.md "The publish, phase by phase".
 Never build into or swap /Applications/Docket.app (TempCode.app before the
 rename, docs/agents/name-and-icon.md) yourself: the installed
 app replaces itself from the feed, and only from the feed.
+
+## A publish from a clean tree
+
+His words, 2026-12-21: "Now that the mini is getting setup to release the macbook is going offline now get
+everything done without it". The app's Publish had failed on every release since 1.0.539, and a master had published
+540 to 543 by hand. It ran `release:publish` in the person's own checkout, and the script refuses a dirty tree. Every
+checkout of this repo, on every one of his computers, holds untracked files that stay: `PROJECT.md` (the log every
+thread adds to), editor locks, other threads' worktrees. Hiding them from git would be wrong: electron-builder's
+`files` is a deny-list, so a file at the root is packed into the app. That checkout may also be far behind (the
+mini's was 134 commits behind).
+
+So the app never publishes from a person's checkout. It makes a tree for the run and removes it after
+(src/main/server/releaseTree.ts `ReleaseTrees`), on the Mac that publishes (hostJobs.ts `Publisher`) and on the box
+for the Windows files (publishWin.ts):
+
+- **What it is**: `git worktree add --detach` at the release's whole commit id, off the checkout's repository,
+  in `<the app's trees>/publish/publish-1.0.N` (`windows-1.0.N` on the box; `treesRootOf`, under the home folder, no
+  space in the path). Nothing is cloned or downloaded. The checkout's files, branch and index are not touched, and
+  nothing of it but committed objects can reach the tree. The tree is read back before use: at that commit, with
+  `git status --porcelain --untracked-files=all` empty.
+- **Which commit**: a peer's publish names it (`publish.start`'s SHA, held to origin's branch as the Mac fetched
+  it, above). The button's is the checkout's HEAD after its cut. The Windows build's is the `v1.0.N` tag's, fetched
+  by its exact ref (`+refs/tags/v1.0.N:refs/tags/v1.0.N`, never `--tags`: a whole tag fetch on the box is refused
+  by one old tag that moved, v1.0.348) and held to the release's commit. The Publisher also fetches the tag of the
+  version the feed serves, by its exact ref, since the notes and the proofs count from it and a checkout that is
+  behind may not hold it.
+- **One at a time, and the disk**: a tree with its install, `out/` and `dist/` is 5 to 6 GB, and twelve old ones
+  once filled a Mac (ENOSPC in the Windows pack, 2026-11-24). One `ReleaseTrees` per host holds one tree; a second
+  is refused. Before a tree is made, every tree an earlier run left in that folder is removed (names of the two
+  shapes above only), and the disk is asked: under 15 GB free for a Mac's publish (`TREE_MIN_FREE_BYTES`), or 10 GB
+  for the box's Windows build (`WIN_MIN_FREE_BYTES`), the run is refused in plain words, with nothing made. The
+  tree is removed when the run ends, passed, failed or stopped, before the job says done. A tree left by a quit is
+  removed at the app's next start (`Publisher.sweepTrees`) and before the next tree.
+- **What a fresh tree lacks** (scripts/lib/release-install.sh `install_publish_extras`, inside the `install`
+  phase): `bun install` runs no postinstall, so `node_modules/electron` has no `dist/` and no `path.txt`, and
+  `infra/hub` has a lockfile of its own. Only the proofs after the release use them (the soaks start Electron,
+  `hub:test` runs in infra/hub); the app that ships holds neither, since electron-builder packs its own download of
+  Electron, checked against its checksums. Each is copied from the checkout the tree was made off when that copy is
+  the same (Electron's `dist/version` and its package.json; the hub's package-lock.json, byte for byte), else
+  installed (`bun node_modules/electron/install.js`, `bun install --frozen-lockfile` in infra/hub). A failure is one
+  `install:` line saying which proofs will be red, never a failed publish.
+- **master in a detached tree**: release-publish.sh takes a HEAD that origin's master holds, as last fetched, and
+  then pushes only the `v1.0.N` tag: the commit is on origin already, and the checkout's own master, which may hold
+  commits of his that are not this release's, is not pushed. A HEAD only this checkout's master holds (the train's
+  own publish, the button's cut) pushes master first, as before.
+- **By hand** nothing changes in a clean tree: `bun run release:publish`. In a dirty one the script names the
+  files and prints the two commands that make a clean tree at the commit beside the checkout.
+- **Stop** kills the running script's process group; pressed while the tree is being made, no script starts.
+  Either way the tree is removed and the log ends `== stopped (SIGTERM)`.
+
+### The ShipIt check and the installed app
+
+Squirrel's ShipIt holds an update to the designated requirement of the app already installed. So the `check` phase
+holds the new zip to every installed copy on the publishing Mac (scripts/lib/release-shipit.sh `installed_apps`):
+the bundle the app that started the publish runs from (`TEMP_CODE_INSTALLED_APP`, set by the Publisher from
+`installedAppOf`: the outermost `.app` of its own executable, none on a dev run), then `Docket.app` and, from before
+the rename, `TempCode.app` in `/Applications` and in `~/Applications`. The Mac mini's app is in `~/Applications`; the
+check once looked in `/Applications` alone, found nothing, and compared the new app with itself. Each copy found is
+one `check: against the installed app at <path>` line; a zip that fails any of them is refused there
+("REFUSING TO PUBLISH …"), before the draft is promoted, with the copy named. With no installed copy at all the line
+says the check against one is SKIPPED and the zip is held to the app it was made from, which proves the zip whole
+and nothing about an install. Without a Swift toolchain the same question goes through codesign (`shipit_holds`:
+the installed app's requirement from `codesign -d -r-`, then `--verify --deep --strict -R`). A dry run makes the
+same reads.
+
+### Which Mac can sign
+
+`canSign` (remote/macPublish.ts) is what `security find-identity -v -p codesigning` lists for a "Developer ID
+Application" identity when it is asked: names only, no key read. It was asked once per process and kept, and a
+question that failed counted as "may sign", so the mini said it could sign with no certificate, a publish fell to it
+and failed. Now:
+
+- it is asked at each registration (one answer repeated for 10 s, `SIGNING_ANSWER_MS`), and a question that fails is
+  `false`: a Mac whose identities cannot be listed is never chosen;
+- a running Mac asks again every 5 minutes (`SigningWatch`) and registers again on every link when the answer
+  changed, so a certificate added tonight puts that Mac into the choice within minutes, with no restart;
+- the Mac asks afresh before each publish (`canSignNow`) and refuses at once, before any git, in words the box
+  reads (`noSigningIdentity`, shared/contract-publish.ts). The box then marks that Mac as unable
+  (peerCalls.ts `cannotSign`) and throws `MacCannotSign`; the step logs it and chooses again: another Mac that can
+  publish, or the wait for one. The same Mac saying so twice in one run is a failure.
+
+Nothing here reads a key, changes a Keychain or sets up signing: which Mac holds the certificate stays his.
 
 ## A publish that checks before it says failed
 
@@ -355,17 +453,26 @@ ENOENT"), and two masters published at once twice. Each false failure made a mas
   settles `retry`, and those that joined it take the lock again rather than fail. One still waiting for its Mac ends,
   skipped, when a later version is in line behind it. The lock is in memory: a restart empties it, and each step
   found running then reads the feed by itself.
-- **Each half apart**: the step passes on the Mac half. Its Windows files are looked for once the Mac's own run is
-  seen to end; where it was not (the link dropped, the release was found live by the feed, a restart), the Mac's own
-  Windows pass is first given `WIN_GRACE_MS` (12 min) from when the Mac half went live. Missing after that, the box
-  builds them from the release's tag (windows-build.md "When the Mac's pass fails"), and the master hears how it
-  ended. `winOwed` keeps that debt across a restart. "Live" in the engine's reads means the feed file names this
+- **Each half apart, and done only with both looked at**: the Mac half going live is said, counted and announced at
+  once (his Macs fetch it then), and the step's line reads "v1.0.N is live for the Mac; its Windows files next". The
+  step ends only when the Windows files' fate is known (`windowsBeforeDone`), so nothing after it, such as a deploy
+  that restarts the box under the build, starts first. The Mac's own Windows pass is heard out through its phase
+  line, which comes before the proofs (the step never waits for those): passed or failed, the release is read; "left
+  to the box" (no cargo-xwin), the box builds at once; `--no-win`, nothing is owed. Where no line came (the link
+  dropped, the release was found live by the feed, a restart), the Mac's pass is given `WIN_GRACE_MS` (12 min) from
+  when the Mac half went live. Missing after that, the box builds the files from the release's tag (windows-build.md
+  "When the Mac's pass fails"). The step then passes as "v1.0.N published in 6m02s; Windows files live", "…; Windows
+  files added from this host in 4m10s" or "…; Windows files NOT on it", and the master hears the last two in a
+  sentence. The Windows half never fails the step. Stop during that wait ends the wait, not the release: the step
+  passes on the Mac half and the files are still looked after. `winOwed` keeps the debt, and its count of builds cut
+  short, across a restart: a step found running then reads the feed and takes up the same wait. "Live" in the engine's reads means the feed file names this
   version and the file it names is there at its size, not its hash; the box's build reads the installer whole and
   holds it to the feed's sha512 before it builds and again before it uploads.
 - `bun run release:publish` asked for a version that is already published and served by the feed says so and
   exits 0 at once, building nothing; a draft, or a release the feed does not serve, is still refused.
 - Proofs: src/shared/releaseFeed.test.ts, batch.test.ts "a publish that checks before it says failed", publishLock,
-  publishWin, peerPublish and macChoice tests, scripts/releaseUpload.test.ts against a stand-in for GitHub on
+  publishWin, releaseTree (the tree on a real repository: his untracked files stay out and stay put), hostJobs
+  (the cut in the checkout, the publish in the tree, each failure), macPublish, peerPublish and macChoice tests, scripts/releaseUpload.test.ts against a stand-in for GitHub on
   loopback (a 408 on the installer then success; the feed file last; the Mac's pass adding the files mid-build), and
   releasePublish.test.ts running release-publish.sh against a fake gh. No real release is read or touched by them.
 

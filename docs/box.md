@@ -5642,14 +5642,18 @@ The Mac advertises `publish`; `publish.start` carries the box
 thread's caller, the 40-character commit SHA, branch, `1.0.N` version and
 notes. Only a saved host may call, and its caller id must match the link.
 
-The Mac uses the Publisher's login-shell git in its release checkout to
-fetch origin and pull the named branch with `--ff-only`. It refuses a HEAD
-that differs from the requested SHA or a HEAD package.json version that
-differs from the requested version. It then runs the Publisher with
-`train: false`: only `bun run release:publish`, since running release.ts
-again would cut another release. The local button still cuts then
-publishes. The Publisher's dirty-tree, master-branch, feed-version and
-running-job checks still apply.
+The Mac uses the Publisher's login-shell git in its release checkout's
+repository to fetch the named branch by its exact ref. It refuses a
+requested SHA that is not on that branch, or whose package.json version
+differs from the requested version, and a Mac whose Keychain holds no
+signing identity refuses before any git. It then runs the Publisher with
+`train: false`: only `bun run release:publish`, in a clean tree of that
+commit made for the run and removed after it, since running release.ts
+again would cut another release. The checkout's own branch and files are
+never pulled or read, so its dirty-tree and master-branch checks apply to
+the local button alone, which still cuts then publishes; the feed-version
+and running-job checks apply to both (docs/agents/releases.md "A publish
+from a clean tree").
 
 The box picks the thread's bridge peer when it is a Mac online with the
 offer, else the default Mac among the registered publishers, by the rule

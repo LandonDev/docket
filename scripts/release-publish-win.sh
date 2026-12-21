@@ -112,7 +112,7 @@ if [ "$DRY" = 0 ]; then
   bun scripts/release-upload.ts check --tag "v$VERSION" >>"$LOG" 2>"$WHY" || fail "$(tail -1 "$WHY")"
   # The release's own build: its files come from the commit its tag names.
   [ "$(git rev-parse -q --verify "v$VERSION^{commit}")" = "$SHA" ] ||
-    fail "HEAD is not v$VERSION: check out the release's tag first"
+    fail "HEAD is not v$VERSION: fetch that tag by its exact ref (git fetch --no-tags origin +refs/tags/v$VERSION:refs/tags/v$VERSION) and check it out in a clean tree first"
   already_live "nothing built or uploaded"
 fi
 

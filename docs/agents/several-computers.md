@@ -364,9 +364,10 @@ more.
     giver's, else the default Mac. A Mac that reports `hasReleaseCheckout:
     false` or `canSign: false` on `peer.register` is never asked, his pick
     included; `canSign` is whether `security find-identity -v -p codesigning`
-    lists a Developer ID Application identity (macPublish.ts, asked once per
-    process; it reads names, no key). Older Macs omit both and keep their
-    place. With no Mac that can publish linked, `resolveMac` throws
+    lists a Developer ID Application identity when it is asked (macPublish.ts:
+    at each registration, every 5 minutes while the app runs, and before each
+    publish; it reads names, no key; releases.md "Which Mac can sign"). Older
+    Macs omit both and keep their place. With no Mac that can publish linked, `resolveMac` throws
     `PublishWaits` naming the Mac and why, and the batch's publish step waits
     for it (releases.md "A publish that checks before it says failed");
   - an add-on sign-in from the box (addons/signInPeer.ts `macFor`).

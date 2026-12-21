@@ -156,13 +156,20 @@ never share the Mac with the pack). It never holds back or fails the Mac's relea
 - **When the Mac's pass fails** (GitHub 408 and 503 on three of four releases in December 2026): the
   batch's publish step reads the release once the Mac's run is over, and when its Mac half is live and
   its Windows files are not there, the box builds them itself (src/main/server/publishWin.ts): the
-  release's tag fetched and held to the commit the release named, a clean worktree of its own at the
-  tag under the app's gates folder, `scripts/release-publish-win.sh` there (its own install and build,
-  niced, stopped at an hour, `WIN_BUILD_MS`), the tree removed after. The step stays passed either way; the master hears each half apart
+  release's tag fetched by its exact ref and held to the commit the release named, a clean tree of its
+  own at that commit under the app's gates folder (releaseTree.ts: what an earlier build left is removed
+  first, and under 10 GB free it is refused), `scripts/release-publish-win.sh` there (its own install
+  and build, niced, stopped at an hour, `WIN_BUILD_MS`), the tree removed after. The publish step waits
+  for this before it ends, and passes either way; the master hears each half apart
   ("both halves are live now", or "Windows files NOT on it" with why). A build a restart cut runs once
   more after boot. Wherever the Mac's run was not seen to end, its own pass is given 12 minutes first
   (`winOwed`, `WIN_GRACE_MS`).
-- **By hand:** check out its tag (`git checkout v1.0.N` in a clean clone) and run
+- **A Mac with no cargo-xwin** (one that only signs, the Mac mini) does not try: release-publish.sh
+  prints `phase – windows left to the box: no cargo-xwin on this Mac`, and the box builds the files at
+  once, without the 12 minutes.
+- **By hand:** fetch the tag by its exact ref (`git fetch --no-tags origin
+  +refs/tags/v1.0.N:refs/tags/v1.0.N`; a plain `git fetch --tags` on the box is refused by an old tag
+  that moved), check it out in a clean tree (`git worktree add --detach ../win-1.0.N v1.0.N`) and run
   `scripts/release-publish-win.sh`: it builds `out/` itself (without `--built`), refuses a HEAD that is
   not the release's tag and a release that is still a draft, and adds the files.
 - **"Restart to update" during the pass ends it**: the app's Publisher runs the script, and the
