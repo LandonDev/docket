@@ -6603,6 +6603,7 @@ never cut (`StatusMark`'s `wrap`).
 | Sheet (transitions) | fade + slide 16px from its edge, `--dur-drawer` `--ease-drawer` | fade + slide 16px back by the same edge, `--dur-slow` | fade only, `--dur-fast` both ways |
 | Popover, menu, select (transitions) | fade + scale 0.95→1 from the trigger, `--dur-base` | fade + scale →0.98, `--dur-fast` `--ease-exit` | fade only |
 | Context menu (transitions) | fade at the pointer, `--dur-fast` | fade, `--dur-fast` | same |
+| A send to the master with its transcript out of view (`SendWash`, One Docket's master page: the Transcript tab, or the fold control) | the press tone (foreground at 12%) at once, held for the first half of `--dur-slow` | fade over the second half, `--ease-out` | none: the working mark is the change |
 | Tooltip (13px regular on 20px lines, 24px tall) | after 300ms (`TOOLTIP` in lib/ease.ts), fade + scale 0.98→1, `--dur-fast` `--ease-drawer`; neighbours in one `TooltipProvider` (a closing line's or a notice's actions, the title bar's groups, a split view's header, a rail row's hover actions) open at once within the 120ms grace, the label moving instead of reopening | fade + scale →0.98, `--dur-fast` | fade |
 | Toast (sonner, on `--layer-toast`; index.css overrides its 400-500ms defaults, out-specifying its injected stylesheet) | rise and fade, `--dur-base` `--ease-out`, no height or shadow transition | fade, `--dur-fast` `--ease-exit` | fade, `--dur-fast` |
 | Right panel (a toggle in place; the thread takes its width at once, so no frame lays out the transcript) | slides in from the row's right edge (`translate-x-full`→0) and fades, `--dur-slow` `--ease-out`; mounted open (a tab switch, a launch) it is just there; a section's body fades `--dur-fast` | drawn over the thread, inert: a quarter of its width back out and a fade, `--dur-fast` `--ease-exit` | fade only |
@@ -6966,12 +6967,14 @@ face in front. With an empty box the pill behind the tab in front ends
 comes. A tab's name says its mark in words ("Transcript: watching",
 "Resources: a new resource"): for a state it is the vocabulary's own word,
 since a tab's name is a place where no line is at hand. Folded, the fold
-control wears one dot for whatever the faces hold unseen and no state.
-When he sends to the master with the transcript out of view, the
-Transcript tab (folded, the fold control) takes the working mark at the
-press and washes once in the press tone (foreground at 12%, opacity alone,
-240ms, held for its first third); nothing travels, and reduced motion
-draws the mark alone.
+control stands for the tabs: one dot in its corner for whatever the faces
+hold unseen, and the vocabulary's working mark in its glyph's place while
+the master's turn runs; its name says both, joined once ("…: working, a
+new answer"). When he sends to the master with the transcript out of view,
+the Transcript tab (folded, the fold control) takes the working mark at
+the press and washes once in the press tone ("Motion values"); a mark
+that comes by his press from nothing grows in as a status glyph does.
+Nothing travels, and reduced motion draws the mark alone.
 
 Overview has two views, Running and Needs you, as one segmented `Tabs`
 in its header; each name carries its count in muted tabular figures and

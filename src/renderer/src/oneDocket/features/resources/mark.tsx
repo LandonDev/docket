@@ -13,9 +13,10 @@ import { askOne } from "./useMade";
  *
  * One rule for seen: he had the Resources face before him (the pane open on it, the page shown) once the hosts had
  * said what the master holds. The mark is how far he saw: the time the newest resource was made, kept in this
- * window's return record (faceMemory.ts), so it holds across a restart; it does not go to his other computers. A
- * master this window never looked at starts seen, so nothing old raises a dot. A resource made while he looks is
- * read into the list at once (`again`) and is seen.
+ * window's return record (faceMemory.ts), so it holds across a restart. That record is this window's and does not
+ * go to his other computers; what does go is the host's own mark that he opened a resource (`MadeRow.seen`), and a
+ * resource opened anywhere raises no dot anywhere. A master this window never looked at starts seen, so nothing old
+ * raises a dot. A resource made while he looks is read into the list at once (`again`) and is seen.
  *
  * No host pushes a new resource. The tab asks each of the master's computers for the newest ones when it mounts,
  * when a thread of the batch starts or ends a turn, when he opens the face and when the page comes back in view,
@@ -68,8 +69,12 @@ export const useNewerResources = (masterId: string, environmentId: string): numb
 const SETTLE_MS = 1_500;
 const GAP_MS = 15_000;
 
-/** The time the newest of these rows was made; 0 with none. */
-export const newestMade = (rows: readonly { madeAt: number }[]): number => rows.reduce((max, row) => Math.max(max, row.madeAt), 0);
+/**
+ * The time the newest of these rows was made; 0 with none. A resource he has opened counts for nothing here: the
+ * host keeps that mark with the resource (`MadeRow.seen`, set when he opens it), so one opened on another computer
+ * of his raises no dot on this one.
+ */
+export const newestMade = (rows: readonly { madeAt: number; seen?: boolean }[]): number => rows.reduce((max, row) => (row.seen ? max : Math.max(max, row.madeAt)), 0);
 
 type Member = { id: string; masterId?: string | null; environmentId: string; status: string };
 
@@ -164,7 +169,9 @@ export function ResourcesUnseen({ masterId, environmentId }: { masterId: string;
   if (!unseenResource(useNews(masterId, environmentId))) return null;
   return (
     <>
-      <span className="sr-only">: a new resource</span>
+      <span hidden data-fold-says>
+        a new resource
+      </span>
       <UnreadMark className="absolute top-0 right-0" />
     </>
   );

@@ -154,6 +154,21 @@ describe("the Resources tab's dot", () => {
     expect(dot()).toBeTruthy();
   });
 
+  it("raises nothing for a new resource he already opened, on this computer or another: the host keeps that mark", async () => {
+    made = [100];
+    render(<Tab front={false} />);
+    await settle();
+    asks.mockImplementation(async (at, ask) => ({ at, environmentId: ask.environmentId, list: { rows: [{ madeAt: 100 }, { madeAt: 200, seen: true }] as never, counts: {} } }));
+    turn("running");
+    await settle(15_000);
+    expect(dot()).toBeNull();
+    // One he has not opened still shows.
+    asks.mockImplementation(async (at, ask) => ({ at, environmentId: ask.environmentId, list: { rows: [{ madeAt: 100 }, { madeAt: 200, seen: true }, { madeAt: 300, seen: false }] as never, counts: {} } }));
+    turn("idle");
+    await settle(15_000);
+    expect(dot()).toBeTruthy();
+  });
+
   it("learns nothing and calls nothing seen while no computer answers", async () => {
     made = null;
     render(<Tab front />);
@@ -208,7 +223,10 @@ describe("the Resources tab's dot", () => {
     made = [100, 200];
     turn("running");
     await settle(15_000);
-    expect(screen.getByRole("button", { name: "Faces: a new resource" }).querySelectorAll("[data-slot=unread-mark]")).toHaveLength(1);
+    // Its words stand in a hidden piece the page joins into the control's name (MasterPage.tsx `FoldSays`).
+    const control = screen.getByRole("button", { name: "Faces" });
+    expect(control.querySelector("[data-fold-says]")!.textContent).toBe("a new resource");
+    expect(control.querySelectorAll("[data-slot=unread-mark]")).toHaveLength(1);
     expect(asks).toHaveBeenCalledTimes(2);
   });
 });

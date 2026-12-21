@@ -30,6 +30,17 @@ export type MadeState = {
   retry(): void;
 };
 
+/**
+ * A list's first page read again, laid over the pages already held. With one page held the new head is the list.
+ * With more, the head's rows come first and replace their older copies, the rest of what was held stays in place,
+ * and the held cursor stands: it names the last row held (`<changedAt>|<id>`), so the next page still follows it.
+ */
+export function withHead(held: MadeList, head: MadeList, page = PAGE): MadeList {
+  if (held.rows.length <= page) return head;
+  const fresh = new Set(head.rows.map((row) => row.id));
+  return { rows: [...head.rows, ...held.rows.filter((row) => !fresh.has(row.id))], counts: head.counts, ...(held.next ? { next: held.next } : {}) };
+}
+
 /** One computer's page, or why it gave none. */
 export async function askOne(at: number, ask: Ask, kinds: readonly MadeKind[], text: string, cursor?: string, more: { pinned?: boolean; limit?: number } = {}): Promise<Answer> {
   const params = { scope: ask.scope, ...(kinds.length ? { kind: [...kinds] } : {}), ...(text ? { text } : {}), ...(cursor ? { cursor } : {}), ...(more.pinned === undefined ? {} : { pinned: more.pinned }), limit: more.limit ?? PAGE };
@@ -46,8 +57,9 @@ export async function askOne(at: number, ask: Ask, kinds: readonly MadeKind[], t
 /**
  * What a scope's threads made, from every computer asked, merged newest first. Each computer pages on its own
  * cursor; More asks only those with a page left. A change of the kinds or the words asks again from the top, and
- * the last answer stays on screen until the new one lands: bones only on a scope's first read. `again` asks from the
- * top once more each time it changes (a master's face, told a newer resource was made: mark.tsx).
+ * the last answer stays on screen until the new one lands: bones only on a scope's first read. `again` reads each
+ * computer's first page once more each time it changes (a master's face, told a newer resource was made:
+ * mark.tsx) and keeps the pages already loaded.
  */
 export function useMade(asks: readonly Ask[], kinds: readonly MadeKind[], text: string, again = 0): MadeState {
   const scope = JSON.stringify(asks);
@@ -79,7 +91,25 @@ export function useMade(asks: readonly Ask[], kinds: readonly MadeKind[], text: 
       clearTimeout(timer);
     };
     // `key` names the asks, kinds and words whole.
-  }, [key, attempt, again]);
+  }, [key, attempt]);
+
+  // Told a newer resource was made: read each computer's first page and lay it over what is held (`withHead`), so
+  // the pages he loaded with More stay under him. A list not yet read, or of another query, is left to its own ask.
+  useEffect(() => {
+    if (again === 0) return undefined;
+    let alive = true;
+    void Promise.all(asks.map((ask, at) => askOne(at, ask, kinds, words))).then((answered) => {
+      if (!alive) return;
+      setHeld((prev) => (prev?.key !== key ? prev : { ...prev, lists: prev.lists.map((each) => {
+        const head = answered.find((a) => a.at === each.at && a.list)?.list;
+        return head ? { ...each, list: withHead(each.list, head) } : each;
+      }) }));
+    });
+    return () => {
+      alive = false;
+    };
+    // `key` names the asks, kinds and words whole.
+  }, [again]);
 
   // Another scope's answer is never shown under this one.
   const shown = held?.asks === scope ? held : null;

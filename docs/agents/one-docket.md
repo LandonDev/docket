@@ -1325,11 +1325,13 @@ this section is drawn or read.
   ("Transcript, Sister and Resources"). Folded on a wide window no
   tab shows, so each bound face's `Unseen` (the sister's new answer, a new
   resource) is the kit's `UnreadMark` in that toggle's top corner, one dot
-  however many faces hold something, and the toggle's name gains each
-  face's words (": a new answer", ": a new resource"; SplitShell's
-  `ChatToggleWords.mark`). The control says what is unseen and nothing of
-  who works: the board's head says the master, and her answer raises the
-  dot when it is done.
+  however many faces hold something. The control stands for the tabs it
+  folds: it also wears the Transcript's working mark, in its glyph's place,
+  while the master's turn runs (`FoldWorking`), and nothing while the
+  master watches or rests, which the board's head says. Its name gains what
+  is said there, joined once (`FoldSays`): ": working, a new answer, a new
+  resource". Her working shows only on her tab; her answer raises the dot
+  when it is done.
 - **The three tabs are one control** (his words of 2026-12-21: "put a
   loading spinner on sister when it is working too and an unread badge on
   resources when there is a new one"). Each face's tab ends in the same
@@ -1345,9 +1347,12 @@ this section is drawn or read.
   the hosts had said what the master holds. The mark is the time the
   newest resource he saw was made, kept in the window's return record
   (`resources:<id>`, faceMemory.ts): it holds across a restart and stays
-  on this computer. A master this window never looked at starts seen, so
-  nothing old raises a dot; a resource made while he looks is read into
-  the list at once and is seen. No host pushes a new resource, so the tab
+  on this computer. What goes to every computer is the host's own mark
+  that he opened a resource (`MadeRow.seen`): one he opened anywhere
+  raises no dot anywhere. A master this window never looked at starts
+  seen, so nothing old raises a dot; a resource made while he looks is
+  read into the list at once, over the pages he already loaded
+  (`withHead`, useMade.ts), and is seen. No host pushes a new resource, so the tab
   asks the master's computers (`resources.made.list`, the newest five
   unpinned) when it mounts, when a thread of the batch starts or ends a
   turn, when he opens the face and when the page comes back in view,
@@ -1381,11 +1386,12 @@ this section is drawn or read.
   field as before. While the Transcript face is not in front, the place
   the transcript lives (its tab; folded, the fold control) also washes
   once in the kit's press tone (`SendWash`: opacity alone, `--dur-slow`,
-  none under reduced motion). Nothing travels across the page: a send is
-  frequent and comes from a key. Folded, the fold control shows the
-  spinner in its glyph's place only from the press until the host says
-  the turn runs; then the board's head says it. A message sent into a
-  running turn washes the same way; the sign is already there.
+  held for its first half, none under reduced motion), and a mark that
+  comes by his press from nothing grows in as a status glyph does
+  (`glyph-in`). Nothing travels across the page: a send is frequent and
+  comes from a key. Folded, the fold control takes the working mark at the
+  press and keeps it until the turn ends. A message sent into a running
+  turn washes the same way; the sign is already there.
 - **The run plan card** binds into the slot under the board's head
   (`bindRunPlan`); nothing is drawn while none is bound or none waits.
   Nothing binds it on master yet.

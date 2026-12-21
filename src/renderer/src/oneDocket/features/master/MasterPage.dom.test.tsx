@@ -46,6 +46,17 @@ const bind = (id: "sister" | "resources", face: SideFace) => releases.push(bindS
 // Her mark as her build draws it: a dot for an answer unseen, never while her face is before him.
 const sister: SideFace = { Body: ({ masterId }) => <div data-testid="sister">Asking about {masterId}</div>, Mark: ({ front }) => (front ? null : <span data-testid="sister-mark" />) };
 const resources: SideFace = { Body: () => <div data-testid="resources">Kept</div> };
+/** What a face says on the folded control, as its build draws it: the corner dot and its words for the page to join. */
+const says = (words: string) => (
+  <>
+    <span hidden data-fold-says>
+      {words}
+    </span>
+    <span data-slot="unread-mark" />
+  </>
+);
+/** The fold control's name is joined from what stands in it, a moment after it changes. */
+const joined = () => act(async () => {});
 /** A face's box on its tab. */
 const boxOf = (tab: HTMLElement) => tab.querySelector<HTMLElement>("[data-tab-mark]")!;
 
@@ -169,8 +180,9 @@ describe("the master page", () => {
       keepFace("w1", "m1", { open: true, face: "sister" });
       push("running");
       const view = render(<Page />);
-      const mark = () => [...box(view).children].find((child) => child.getAttribute("data-slot") === "status-mark")!;
-      // The mark is the box's own child, with the kit's glyph box in it.
+      const mark = () => box(view).querySelector<HTMLElement>("[data-slot=status-mark]")!;
+      // The mark stands in the box, with the kit's glyph box in it.
+      expect(mark().closest("[data-tab-mark]")).toBe(box(view));
       expect([mark().getAttribute("data-state"), mark().getAttribute("aria-hidden"), !!mark().querySelector("[data-slot=status-glyph]")]).toEqual(["working", "true", true]);
       expect(tab(view).textContent).toBe("Transcript: working");
       push("watching");
@@ -232,10 +244,10 @@ describe("the master page", () => {
       }
     });
 
-    it("stands after the name where the transcript is the one face, and never on the fold control", () => {
+    it("stands after the name where the transcript is the one face; folded, the control says nothing of watching", () => {
       push("watching");
       const view = render(<Page />);
-      // Folded: the board's head says the master's state; the control says only what it opens.
+      // Folded and watching: the board's head says the master's state; the control says only what it opens.
       const control = screen.getByRole("button", { name: "Transcript" });
       expect(control.querySelector("[data-slot=status-mark]")).toBeNull();
       act(() => fireEvent.click(control));
@@ -390,30 +402,60 @@ describe("the master page", () => {
       expect(washes()).toHaveLength(0);
     });
 
-    it("folded, the fold control washes and spins from the press until the host says the turn runs, and stops on a failed send", () => {
+    it("folded, the fold control washes at the press and wears the working mark until the turn ends, and stops on a failed send", async () => {
       bind("sister", sister);
       open();
       const view = render(<Page />);
       const control = () => view.container.querySelector<HTMLElement>("[data-view-header] [data-send-wash]")!.closest("button")!;
+      const mark = () => control().querySelector("[data-slot=status-mark]");
       expect(control()).toBe(screen.getByRole("button", { name: "Transcript and Sister" }));
-      expect(control().querySelector("[data-slot=spinner]")).toBeNull();
+      expect(mark()).toBeNull();
 
       press();
+      await joined();
       expect(control()).toBe(screen.getByRole("button", { name: "Transcript and Sister: working" }));
-      expect(control().querySelector("[data-slot=spinner]")).toBeTruthy();
+      // The status vocabulary's own working mark, hidden from a screen reader: the name says it.
+      expect([mark()!.getAttribute("data-state"), mark()!.getAttribute("aria-hidden")]).toEqual(["working", "true"]);
       expect(washes().map((each) => each.on)).toContain(control().querySelector("[data-send-wash]"));
 
-      // The host answers: the board's head says it now, the control goes back to what it opens.
+      // The host answers: the turn runs, and the mark stays for as long as it does.
       push("running");
+      await joined();
+      expect(control()).toBe(screen.getByRole("button", { name: "Transcript and Sister: working" }));
+      expect(mark()).toBeTruthy();
+      // The turn ends behind its batch: the control says nothing of watching.
+      push("watching");
+      await joined();
       expect(control()).toBe(screen.getByRole("button", { name: "Transcript and Sister" }));
-      expect(control().querySelector("[data-slot=spinner]")).toBeNull();
+      expect(mark()).toBeNull();
 
       push("idle");
       press("Again");
-      expect(control().querySelector("[data-slot=spinner]")).toBeTruthy();
+      await joined();
+      expect(mark()).toBeTruthy();
       fail();
-      expect(control().querySelector("[data-slot=spinner]")).toBeNull();
+      await joined();
+      expect(mark()).toBeNull();
       expect(control()).toBe(screen.getByRole("button", { name: "Transcript and Sister" }));
+    });
+
+    it("grows the mark in when it comes by his press, and never at mount or for a state the host brought", () => {
+      bind("sister", sister);
+      keepFace("w1", "m1", { open: true, face: "sister" });
+      open();
+      const view = render(<Page />);
+      const grown = () => boxOf(tab(view)).querySelector("[data-grow]");
+      press();
+      expect(grown()!.className).toContain("glyph-in");
+      fail();
+      // The host starts a turn of its own: the mark appears as any state does, with no entrance.
+      push("running");
+      expect(boxOf(tab(view)).querySelector("[data-slot=status-mark]")).toBeTruthy();
+      expect(grown()).toBeNull();
+      cleanup();
+      // A page drawn over a running turn: nothing animates at mount.
+      const again = render(<Page />);
+      expect(boxOf(within(pane(again)).getByRole("tab", { name: /^Transcript/ })).querySelector("[data-grow]")).toBeNull();
     });
   });
 
@@ -489,11 +531,12 @@ describe("the master page", () => {
     expect(masterFacesPort.faces).toBeNull();
   });
 
-  it("puts her unseen answer on the fold control while the pane is folded, once, and never while it is open", () => {
+  it("puts her unseen answer on the fold control while the pane is folded, once, and never while it is open", async () => {
     let fresh = true;
-    const Unseen = () => (fresh ? <><span className="sr-only">: a new answer</span><span data-slot="unread-mark" /></> : null);
+    const Unseen = () => (fresh ? says("a new answer") : null);
     bind("sister", { ...sister, Unseen });
     const view = render(<Page />);
+    await joined();
     const control = screen.getByRole("button", { name: "Transcript and Sister: a new answer" });
     expect(control.querySelectorAll("[data-slot=unread-mark]")).toHaveLength(1);
     act(() => fireEvent.click(control));
@@ -504,16 +547,24 @@ describe("the master page", () => {
     expect(screen.getByRole("button", { name: "Transcript and Sister" }).querySelector("[data-slot=unread-mark]")).toBeNull();
   });
 
-  it("with both faces bound, folded, the control names all three and carries what each holds unseen", () => {
+  it("with both faces bound, folded, the control names all three and joins what each holds unseen into one name", async () => {
     let made = false;
-    bind("sister", { ...sister, Unseen: () => <><span className="sr-only">: a new answer</span><span data-slot="unread-mark" /></> });
-    bind("resources", { ...resources, Unseen: () => (made ? <><span className="sr-only">: a new resource</span><span data-slot="unread-mark" /></> : null) });
+    bind("sister", { ...sister, Unseen: () => says("a new answer") });
+    bind("resources", { ...resources, Unseen: () => (made ? says("a new resource") : null) });
     const view = render(<Page />);
+    await joined();
     expect(screen.getByRole("button", { name: "Transcript, Sister and Resources: a new answer" }).querySelectorAll("[data-slot=unread-mark]")).toHaveLength(1);
-    // A new resource too: each face says its own words; the dots stand in one corner.
+    // A new resource too: each face says its own words, the page joins them once; the dots stand in one corner.
     made = true;
     view.rerender(<Page />);
-    expect(screen.getByRole("button", { name: "Transcript, Sister and Resources: a new answer: a new resource" }).querySelectorAll("[data-slot=unread-mark]")).toHaveLength(2);
+    await joined();
+    expect(screen.getByRole("button", { name: "Transcript, Sister and Resources: a new answer, a new resource" }).querySelectorAll("[data-slot=unread-mark]")).toHaveLength(2);
+    // His send on top: the state first, then what is unseen.
+    act(() => sessionStore.mutate((prev) => [...prev, { ...newSession("local", "claude", "/w", undefined, undefined, { projectId: null, workspaceId: "w1" }), id: "m1", status: "idle", blocks: [] }]));
+    push("idle");
+    act(() => sessionStore.appendOptimisticUser("m1", "Go"));
+    await joined();
+    expect(screen.getByRole("button", { name: "Transcript, Sister and Resources: working, a new answer, a new resource" })).toBeTruthy();
     // The folded pane stays mounted but inert: its tabs are out of reach, so the control carries the mark.
     for (const tab of screen.getAllByRole("tab")) expect(tab.closest("[inert]")).not.toBeNull();
   });

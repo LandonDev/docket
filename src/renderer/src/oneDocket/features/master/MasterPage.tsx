@@ -1,7 +1,6 @@
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { PanelRight } from "../../../chrome/icons";
 import { Bones } from "../../../components/bones";
-import { Spinner } from "../../../components/ui/spinner";
 import { STATUS_WORD, StatusMark } from "../../../components/ui/status";
 import { Tabs, TabsIndicator, TabsList, TabsTrigger, TABS_PILL_TRIGGER } from "../../../components/ui/tabs";
 import { cn } from "../../../lib/cn";
@@ -24,10 +23,10 @@ import { useBoundFaces, useTranscriptSign, type SideFace, type TranscriptSign } 
  * faces share one segmented toggle at its head. Under SplitShell's narrow width the pane lies over the board's body
  * and one row of tabs heads the page instead: Board, then each face. That row is
  * the one control there; the header has no toggle. Folded wide, no tab shows, so a face's unseen dot (the sister's new
- * answer, a new resource) sits in the fold control's corner instead (`SideFace.Unseen`). The master's sign does not
- * stay there: folded, the board's head is before him and says the master's state and live line already. Only his own
- * send shows on the control, from the press until the host says the turn runs (`SendWash`, `FoldWorking`). The page
- * keeps the face he left for this window (faceMemory.ts).
+ * answer, a new resource) sits in the fold control's corner instead (`SideFace.Unseen`), and the control wears the
+ * Transcript's working mark while the master's turn runs (`FoldWorking`): it stands for the tabs it folds. It says
+ * nothing while the master watches or rests; the board's head says those. The page keeps the face he left for this
+ * window (faceMemory.ts).
  */
 
 const FACES: readonly { id: FaceId; label: string }[] = [
@@ -60,11 +59,18 @@ function MarkBox({ id, children }: { id: string; children: ReactNode }) {
  * a tab's name has no room for a watching thread's line, so this is a place "where no line is at hand", and the line
  * itself stands at the transcript's foot.
  */
-function TranscriptMark({ state }: { state: TranscriptSign | null }) {
+function TranscriptMark({ state, pressed }: { state: TranscriptSign | null; pressed: boolean }) {
+  // Come by his press from nothing, the mark grows in as a glyph does when a state changes (`glyph-in`, the status
+  // mark's own entrance; reduced motion fades): something moves where his send went. Never at mount, and never for
+  // a state the host brought.
+  const [shown, setShown] = useState({ state, grow: false });
+  if (shown.state !== state) setShown({ state, grow: shown.state === null && state !== null && pressed });
   return state ? (
     <>
       <span className="sr-only">: {STATUS_WORD[state].toLowerCase()}</span>
-      <StatusMark state={state} word={false} aria-hidden />
+      <span data-grow={shown.grow ? "" : undefined} className={cn("grid place-items-center", shown.grow && "glyph-in")}>
+        <StatusMark state={state} word={false} aria-hidden />
+      </span>
     </>
   ) : null;
 }
@@ -74,7 +80,7 @@ function TranscriptMark({ state }: { state: TranscriptSign | null }) {
  * control): the place washes once in the kit's press tone and lets it go, as a pressed control does. The working
  * mark beside it comes at the same press and stays (`signFromPress`), so the wash only draws the eye; nothing is
  * lost without it. A send is frequent and comes from a key, so nothing travels across the page and nothing bounces:
- * opacity alone, `--dur-slow`, held for the first third so it can be seen at all. A second send starts it again.
+ * opacity alone, `--dur-slow`, held for the first half so it can be seen at all. A second send starts it again.
  * Reduced motion draws no wash: the mark is the whole change.
  */
 function SendWash({ cue }: { cue: number }) {
@@ -89,7 +95,7 @@ function SendWash({ cue }: { cue: number }) {
     wash.animate(
       [
         { opacity: 1, offset: 0 },
-        { opacity: 1, offset: 0.35, easing: EASE_OUT_CSS },
+        { opacity: 1, offset: 0.5, easing: EASE_OUT_CSS },
         { opacity: 0, offset: 1 },
       ],
       { duration: DUR.slow * 1000 },
@@ -98,9 +104,37 @@ function SendWash({ cue }: { cue: number }) {
   return <span ref={ref} aria-hidden data-send-wash className="pointer-events-none absolute inset-0 rounded-md bg-foreground/12 opacity-0" />;
 }
 
-/** The fold control's glyph while his send is on its way and the pane is folded: the app's spinner in the panel
- *  glyph's place, until the host says the turn runs and the board's head takes over. */
-const FoldWorking = (() => <Spinner aria-hidden className="size-4" />) as unknown as typeof PanelRight;
+/** The fold control's glyph while the master's turn runs and the pane is folded: the status vocabulary's own working
+ *  mark in the panel glyph's place, the one the Transcript tab would wear. SplitShell asks for an icon and passes it
+ *  nothing, so the mark stands in as one. */
+const FoldWorking = (() => <StatusMark state="working" word={false} aria-hidden />) as unknown as typeof PanelRight;
+
+/**
+ * What the folded control says beyond its label, joined once into its name: ": working, a new answer, a new
+ * resource". Each piece is a hidden `data-fold-says` span (the page's own, and each face's `Unseen`), so a face
+ * says its words without knowing what else is said. The pieces come and go on their own, so the DOM is watched.
+ */
+function FoldSays({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    const box = ref.current;
+    if (!box) return undefined;
+    const read = (): void => setSaid([...box.querySelectorAll("[data-fold-says]")].map((piece) => piece.textContent ?? "").filter(Boolean).join(", "));
+    read();
+    const watch = new MutationObserver(read);
+    watch.observe(box, { childList: true, subtree: true, characterData: true });
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <>
+      {said ? <span className="sr-only">: {said}</span> : null}
+      <span ref={ref} className="contents">
+        {children}
+      </span>
+    </>
+  );
+}
 
 /** The room a box takes at a tab's end: 4px after the name and 4px before the tab's edge, as a chip's trailing glyph
  *  sits. That is 12px more than a tab's own 10px. */
@@ -195,7 +229,7 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
   const marks: Partial<Record<string, ReactNode>> = {};
   for (const { id } of faces) {
     const Mark = id === "transcript" ? undefined : bound[id]?.Mark;
-    marks[id] = id === "transcript" ? <TranscriptMark state={sign} /> : Mark ? <Mark masterId={masterId} environmentId={environmentId} front={front === id} /> : null;
+    marks[id] = id === "transcript" ? <TranscriptMark state={sign} pressed={pressed} /> : Mark ? <Mark masterId={masterId} environmentId={environmentId} front={front === id} /> : null;
   }
   const pick = (next: string) => (next === "log" ? setFace({ ...face, open: false }) : setFace({ open: true, face: next as FaceId }));
   // Words she placed in the master's draft: the field is before him, the log with it.
@@ -213,12 +247,19 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
     const Unseen = id === "transcript" ? undefined : bound[id]?.Unseen;
     return Unseen ? [<Unseen key={id} masterId={masterId} environmentId={environmentId} />] : [];
   });
-  // His send while the pane is folded lands there too: the control washes once and spins until the host says the turn
-  // runs. After that the board's head says the master's state, and the control says only what the faces hold unseen.
+  // Folded, the control stands for the tabs: it wears the Transcript's working mark while the master's turn runs,
+  // from his press to the turn's end, and the dot for what the faces hold unseen. His send washes it once.
+  const working = !face.open && sign === "working";
   const foldMark = face.open ? undefined : (
     <>
-      {pressed ? <span className="sr-only">: {STATUS_WORD.working.toLowerCase()}</span> : null}
-      {unseen}
+      <FoldSays>
+        {working ? (
+          <span hidden data-fold-says>
+            {STATUS_WORD.working.toLowerCase()}
+          </span>
+        ) : null}
+        {unseen}
+      </FoldSays>
       <SendWash cue={cue.n} />
     </>
   );
@@ -267,7 +308,7 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
       held={held}
       narrowFold
       // Narrow: the row of tabs is the one control.
-      chatToggle={narrow ? false : { label: named(faces.map((f) => f.label)), icon: !face.open && pressed ? FoldWorking : PanelRight, mark: foldMark }}
+      chatToggle={narrow ? false : { label: named(faces.map((f) => f.label)), icon: working ? FoldWorking : PanelRight, mark: foldMark }}
     />
   );
 }

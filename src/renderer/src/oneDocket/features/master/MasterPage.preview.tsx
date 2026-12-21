@@ -40,7 +40,9 @@ const exchanges = [
 const view = { masterId: "m", exists: true, refusal: null, pick: { same: true }, runsOn: { provider: "claude", model: "claude-opus-5-5", reasoning: "high", context1m: false, fast: false }, exchanges, more: false, seenTo: 2 } as const;
 const Dot = () => (
   <>
-    <span className="sr-only">: a new answer</span>
+    <span hidden data-fold-says>
+      a new answer
+    </span>
     <UnreadMark className="absolute top-0 right-0" />
   </>
 );
@@ -49,7 +51,9 @@ holdPorts({ identity: { environmentId: "preview" }, getRoute: () => ({ tab: "w" 
 /** A corner dot with its words, as a face's `Unseen` draws it. */
 const Corner = ({ words }: { words: string }) => (
   <>
-    <span className="sr-only">: {words}</span>
+    <span hidden data-fold-says>
+      {words}
+    </span>
     <UnreadMark className="absolute top-0 right-0" />
   </>
 );

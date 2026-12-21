@@ -56,9 +56,10 @@ describe("a master's unseen resources", () => {
     expect(less.keep).toBeNull();
   });
 
-  it("reads the newest by when it was made, not when it last changed", () => {
+  it("reads the newest by when it was made, not when it last changed, and passes over one he has opened", () => {
     expect(newestMade([{ madeAt: 5 }, { madeAt: 9 }, { madeAt: 2 }])).toBe(9);
     expect(newestMade([])).toBe(0);
+    expect(newestMade([{ madeAt: 5, seen: false }, { madeAt: 9, seen: true }])).toBe(5);
   });
 
   it("asks again when a thread of the batch starts or ends a turn, and names each computer once", () => {

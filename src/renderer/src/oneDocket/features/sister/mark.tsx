@@ -51,7 +51,9 @@ export function SisterUnseen({ masterId, environmentId }: { masterId: string; en
   if (state.phase !== "ready" || !unseen(state.view)) return null;
   return (
     <>
-      <span className="sr-only">: a new answer</span>
+      <span hidden data-fold-says>
+        a new answer
+      </span>
       <UnreadMark className="absolute top-0 right-0" />
     </>
   );

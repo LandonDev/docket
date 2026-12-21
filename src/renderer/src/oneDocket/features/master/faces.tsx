@@ -34,7 +34,9 @@ export type SideFace = {
    *  nothing he is already looking at. The box keeps its room; the mark never moves a tab. */
   Mark?: ComponentType<{ masterId: string; environmentId: string; front: boolean }>;
   /** What the face holds unseen, on the pane's fold control while the pane is folded on a wide window, where no tab
-   *  shows: the kit's `UnreadMark` in the control's corner with hidden words for its name, or nothing. */
+   *  shows: the kit's `UnreadMark` in the control's corner and its words in a hidden `data-fold-says` span, which the
+   *  page joins into the control's name with whatever else is said there (": a new answer, a new resource"); or
+   *  nothing. */
   Unseen?: ComponentType<{ masterId: string; environmentId: string }>;
 };
 
