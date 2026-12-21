@@ -66,6 +66,7 @@ import { subscribeAppshots } from '../lib/appshots'
 import { BranchPicker } from './BranchPicker'
 import { CwdPicker } from './CwdPicker'
 import { DraftHostPicker } from './DraftHostPicker'
+import { draftPlacePort } from '../lib/draftPlacePort'
 import { InboxMiniCard } from './InboxMiniCard'
 import { NoteMiniCard } from './NoteMiniCard'
 import { HandoffMiniCard } from './HandoffMiniCard'
@@ -1547,6 +1548,8 @@ export function DraftRow({
   // New master from this… with a new folder: the host makes it at the first send (masterSuccessor.ts), so the row names
   // it, still, where the folder and the branch would be picked; a pick there would act on the old checkout.
   const newFolder = useSyncExternalStore(sessionStore.subscribe, () => (sessionId ? (sessionStore.get(sessionId)?.draftSuccessor?.folder ?? null) : null))
+  const Seat = draftPlacePort.Seat
+  const branchPicker = <BranchPicker cwd={cwd} branch={branch} enabled={enabled && !busy} needsRepo={needsBranch(threadType)} onChange={onBranchChange} onClose={onClose} />
   return (
     <Collapsible open={draft}>
       <CollapsibleContent>
@@ -1558,7 +1561,7 @@ export function DraftRow({
             </span>
           ) : (
             <CwdPicker
-              cwd={cwd}
+              cwd={(sessionId ? draftPlacePort.folderOf?.(sessionId) : undefined) ?? cwd}
               recents={recents}
               enabled={enabled}
               onCwdChange={onCwdChange}
@@ -1570,7 +1573,10 @@ export function DraftRow({
           )}
           {/* A Work draft has one home, a job's or Work Chats': no computer to pick. */}
           {sessionId && enabled && !work ? <DraftHostPicker sessionId={sessionId} onClose={onClose} /> : null}
-          {work || newFolder ? null : <BranchPicker cwd={cwd} branch={branch} enabled={enabled && !busy} needsRepo={needsBranch(threadType)} onChange={onBranchChange} onClose={onClose} />}
+          {work || newFolder ? null : Seat && sessionId ? (
+            // A layout's own control for where the thread works (lib/draftPlacePort.ts); the classic app has none.
+            <Seat sessionId={sessionId} enabled={enabled && !busy} master={!!master} onClose={onClose}>{branchPicker}</Seat>
+          ) : branchPicker}
           {!threadType || !onThreadTypeChange ? null : (!work || everyType) && master !== undefined && onMasterChange ? (
             <DraftType sessionId={sessionId} threadType={threadType} master={master} lead={work} work={work} onThreadTypeChange={onThreadTypeChange} onMasterChange={onMasterChange} onClose={onClose} />
           ) : (

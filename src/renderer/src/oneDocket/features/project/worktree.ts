@@ -4,12 +4,14 @@ import { segmentsText } from "../../../lib/composerText";
 import { registry } from "../../../lib/connection";
 import { dialogErrorWords } from "../../../lib/dialogErrorWords";
 import { nameInLine } from "../../../lib/hostWords";
-import { draftKeyOf, movedDraftKey, projectDrafts, projectDraftsStore } from "../../../lib/projectDrafts";
+import { draftKeyOf, movedDraftKey, projectDrafts, projectDraftsStore, type DraftPlace } from "../../../lib/projectDrafts";
+import { newThreadContext } from "../../../lib/projectHostChoice";
 import type { Session } from "../../../lib/session";
 import { sessionStore } from "../../../lib/tcserver/store";
 import type { ProjectMeta, WireProjectMeta } from "../../../lib/tcserver/types";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { withDraftProgress } from "../../../lib/workspacePolicy";
+import { fileWorkDraft } from "../../../stores/project";
 
 /**
  * A new thread's own worktree (docs/agents/one-docket.md "A thread's own worktree"). A repo draft works in the
@@ -221,4 +223,49 @@ export async function makeWorktree(draft: Session, pick: NewWorktree): Promise<S
   const next = made ? fileIn(draft, made) : draft;
   worktreePicks.set(draft.id, null);
   return next;
+}
+
+const placeOf = (p: Pick<ProjectMeta, "id" | "environmentId" | "workspaceId" | "cwd">): DraftPlace =>
+  ({ environmentId: p.environmentId, projectId: p.id, workspaceId: p.workspaceId, cwd: p.cwd });
+
+/** The repo copy a draft's project belongs to, when that project is a worktree. */
+export function worktreeRepo(sessionId: string) {
+  const draft = sessionStore.get(sessionId);
+  if (!draft?.projectId) return undefined;
+  const { projects, workspaces } = workspaceStore.getSnapshot();
+  const filed = projects.find(p => p.id === draft.projectId && p.environmentId === draft.environmentId);
+  if (filed?.mode !== "worktree") return undefined;
+  return workspaces.find(w => w.id === filed.workspaceId && w.environmentId === filed.environmentId);
+}
+
+/** The draft works in a worktree he made before: filed in its project now, his words and picks with it. */
+export function workInWorktree(sessionId: string, project: Pick<ProjectMeta, "id" | "environmentId" | "workspaceId" | "cwd">): void {
+  worktreePicks.set(sessionId, null);
+  const draft = sessionStore.get(sessionId);
+  if (draft?.projectId === project.id && draft.environmentId === project.environmentId) return;
+  fileWorkDraft(sessionId, placeOf(project));
+}
+
+/**
+ * The draft works in the repo's own folder again. A draft filed in a worktree goes back to the repo's home project
+ * (`place`, start.ts), on the computer it is on where the home project has a copy there.
+ */
+export function workInFolder(sessionId: string): void {
+  worktreePicks.set(sessionId, null);
+  const repo = worktreeRepo(sessionId);
+  if (!repo) return;
+  const { projects, workspaces } = workspaceStore.getSnapshot();
+  const placed = newThreadContext({ projectId: null, workspaceId: repo.id, cwd: repo.path }, projects, null);
+  const home = placed.projectId ? projects.find(p => p.id === placed.projectId && p.workspaceId === placed.workspaceId) : undefined;
+  const here = home && (home.environmentId === repo.environmentId ? home : projects.find(p =>
+    !p.archived && p.environmentId === repo.environmentId && p.workspaceId === repo.id && !!home.linkId && p.linkId === home.linkId));
+  if (here ?? home) return void fileWorkDraft(sessionId, placeOf((here ?? home)!));
+  const at = workspaces.find(w => w.id === placed.workspaceId && w.path === placed.cwd) ?? repo;
+  fileWorkDraft(sessionId, { environmentId: at.environmentId, projectId: null, workspaceId: at.id, cwd: at.path });
+}
+
+/** The draft works in a worktree made at its first send; a draft filed in another worktree leaves it first. */
+export function workInNew(sessionId: string, pick: NewWorktree): void {
+  workInFolder(sessionId);
+  worktreePicks.set(sessionId, pick);
 }

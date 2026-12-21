@@ -16,6 +16,7 @@ import { resourcesFace } from "../features/resources/face";
 import { sisterFace } from "../features/sister";
 import { nameCleanUp } from "../../lib/threadMenu";
 import { bindBrowserPane } from "../features/browser";
+import { bindWorktreeSeat } from "../features/project/WorktreeControl";
 import { GoActions } from "../features/justGo";
 import { bindActivityCommand } from "../features/doors/activityCommand";
 import { bindRunning } from "../features/running/bind";
@@ -114,6 +115,9 @@ const releaseCleanUp = nameCleanUp("Clean up");
 import.meta.hot?.dispose(releaseCleanUp);
 const releaseBrowserPane = bindBrowserPane();
 import.meta.hot?.dispose(releaseBrowserPane);
+// Where a repo draft's thread works: the repo's folder, a worktree he has, or a new one (features/project/worktree.ts).
+const releaseWorktreeSeat = bindWorktreeSeat();
+import.meta.hot?.dispose(releaseWorktreeSeat);
 const releaseRunning = bindRunning();
 import.meta.hot?.dispose(releaseRunning);
 
