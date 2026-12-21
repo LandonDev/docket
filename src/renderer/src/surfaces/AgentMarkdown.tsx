@@ -57,6 +57,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   text,
   streaming,
   revealFromStart,
+  leadMs: leadGiven,
   className,
   size = "prose",
   cwd,
@@ -67,6 +68,9 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   /** The row was born live: reveal from its first word, even when its first
    *  commit already carried most of the reply. */
   revealFromStart?: boolean;
+  /** The reveal's seed lead where no transcript says which host the words
+   *  come from (the sister's page); a transcript's own stands otherwise. */
+  leadMs?: number;
   className?: string;
   size?: keyof typeof SIZE_CLASS;
   cwd?: string;
@@ -80,7 +84,8 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   // each step fading in whole (lib/streamReveal.ts). History mounts at full
   // text; a row born live reveals from its first word, with the lead its
   // host calls for.
-  const leadMs = useRevealLead();
+  const leadOwn = useRevealLead();
+  const leadMs = leadGiven ?? leadOwn;
   const shown = useSmoothText(source, streaming, { fromStart: revealFromStart, leadMs });
   const [reveal] = useState(createStreamReveal);
   useEffect(() => reveal.arm(), [reveal]);

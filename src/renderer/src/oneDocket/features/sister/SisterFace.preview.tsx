@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { SisterExchange, SisterStep, SisterView } from '@shared/contract-sister'
 import { Loaded, PageBones } from './SisterFace'
+import { newSent, putSent } from './sent'
 
 /**
  * Her living page at the pane's widths. Made-up words by default (the master "Publish the guide", a trail guide's
@@ -82,9 +83,9 @@ function real(): SisterExchange[] | null {
   return doc.evidence.map((e, i) => ex({ id: i + 1, question: e.question, answer: e.answer, askedAt: clock - (doc.evidence.length - i) * 4 * minute, sources: e.sources.map((kind, j) => ({ kind: kind as never, id: String(j), name: kind === 'board' ? 'the board' : kind === 'log' ? 'the work log' : `A ${kind}`, changedAt: null })) }))
 }
 /** The pane as the master page gives it: a fixed height, her page scrolling inside, her field at its foot. */
-const Pane = ({ exchanges, more = false, height = 1180, width }: { exchanges: SisterExchange[]; more?: boolean; height?: number; width?: number }) => (
+const Pane = ({ exchanges, more = false, height = 1180, width, masterId = 'm' }: { exchanges: SisterExchange[]; more?: boolean; height?: number; width?: number; masterId?: string }) => (
   <div className="flex w-[calc(100vw-48px)] flex-col bg-background" style={{ height, width }}>
-    <Loaded view={view(exchanges, more)} masterId="m" environmentId="preview" now={clock} onEarlier={more ? async () => {} : undefined} />
+    <Loaded view={view(exchanges, more)} masterId={masterId} environmentId="preview" now={clock} onEarlier={more ? async () => {} : undefined} />
   </div>
 )
 
@@ -155,6 +156,14 @@ export const Quick = () => one({ endedAt: asked + 4_000, answer: 'Three wait on 
 /** Past the reads the host keeps: one row stands for the rest. */
 export const ManyEarlier = () => one({ state: 'reading', askedAt: clock - 61_000, steps: steps(clock - 61_000, thirty.slice(20)), stepsBefore: 20 }, 640)
 export const LongTable = () => one({ endedAt: asked + 22_000, answer: long, steps: steps(asked, settled) }, 1100)
+
+/** His question in the pass of his press: on the page, at work, before the host has a row for it (sent.ts). */
+const asking = 'And what is still waiting on me?'
+putSent('sent', newSent(asking, 8, clock - 1000))
+export const JustSent = () => <Pane exchanges={made.slice(5)} height={1500} masterId="sent" />
+/** The send did not go: his words stay on the page with the reason, and one press sends them again. */
+putSent('unsent', { ...newSent(asking, 8, clock - 1000), failed: 'The studio Mac is out of reach.' })
+export const NotSent = () => <Pane exchanges={made.slice(6, 7)} height={720} masterId="unsent" />
 
 /** Presses the history's line once it is drawn, as he would: the preview's way to show it opened. */
 function Pressed({ children }: { children: ReactNode }) {

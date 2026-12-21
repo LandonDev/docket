@@ -1,6 +1,6 @@
 import type { SisterExchange } from '@shared/contract-sister'
 import { describe, expect, it } from 'vitest'
-import { dayLabel, dayShown, daysOf, isOpen, NO_FOLDS, opening, pageNow } from './living'
+import { dayLabel, dayShown, daysOf, isOpen, NO_FOLDS, openRule, opening, pageNow } from './living'
 
 const now = new Date(2026, 11, 19, 15, 0).getTime()
 const ex = (id: number, askedAt: number, state: SisterExchange['state'] = 'done') =>
@@ -17,12 +17,24 @@ describe('the living page by day', () => {
     expect(dayLabel(now - 3 * 86_400_000, now)).not.toBe('Today')
   })
   it('opens the newest three by rule, his choice over it, and one still being written always', () => {
-    expect([0, 1, 2, 3].map((rank) => isOpen(ex(1, now), rank, NO_FOLDS))).toEqual([true, true, true, false])
-    expect(isOpen(ex(1, now, 'answering'), 9, NO_FOLDS)).toBe(true)
-    const folds = opening(NO_FOLDS, ex(7, now), 'day')
-    expect(isOpen(ex(7, now), 9, folds)).toBe(true)
+    const page = [1, 2, 3, 4].map((id) => ex(id, now - (5 - id) * 60_000))
+    const rule = openRule(page, now)
+    expect(page.map((e) => isOpen(e, rule, NO_FOLDS))).toEqual([false, true, true, true])
+    expect(isOpen(ex(1, now, 'answering'), rule, NO_FOLDS)).toBe(true)
+    const folds = opening(NO_FOLDS, ex(1, now), 'day')
+    expect(isOpen(ex(1, now), rule, folds)).toBe(true)
     expect(folds.days.has('day')).toBe(true)
-    expect(isOpen(ex(8, now), 0, { ...NO_FOLDS, folded: new Set([8]) })).toBe(false)
+    expect(isOpen(ex(4, now), rule, { ...NO_FOLDS, folded: new Set([4]) })).toBe(false)
+  })
+  it('reads the rule when the page is drawn: an answer that comes after stands open, and none folds by itself', () => {
+    const page = [1, 2, 3].map((id) => ex(id, now - (5 - id) * 60_000))
+    const rule = openRule(page, now)
+    const grown = [...page, ex(4, now), ex(5, now)]
+    expect(grown.map((e) => isOpen(e, rule, NO_FOLDS))).toEqual([true, true, true, true, true])
+    // Drawn again, the rule is read again.
+    expect(grown.map((e) => isOpen(e, openRule(grown, now), NO_FOLDS))).toEqual([false, false, true, true, true])
+    // An earlier day's answers are behind their day's row, never open by rule.
+    expect(isOpen(ex(1, now - 86_400_000), openRule([ex(1, now - 86_400_000)], now), NO_FOLDS)).toBe(false)
   })
 })
 

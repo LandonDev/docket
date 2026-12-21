@@ -26,4 +26,9 @@ describe('sisterMarkdown', () => {
     expect(sisterMarkdown('Run `curl https://x.example` then\n```\n![a](b)\n```')).toBe('Run `curl https://x.example` then\n```\n![a](b)\n```')
     expect(sisterMarkdown('**Build the log** landed at 2:10 PM.\n\n| Thread | State |\n|---|---|\n| A | done |')).toBe('**Build the log** landed at 2:10 PM.\n\n| Thread | State |\n|---|---|\n| A | done |')
   })
+  it("draws her h1 as an h2, so nothing in an answer reads at the level of his question", () => {
+    expect(sisterMarkdown('# The week\n\nThree landed.\n\n## By day\n\n> # Quoted')).toBe('## The week\n\nThree landed.\n\n## By day\n\n> ## Quoted')
+    // A hash in a sentence, a tag-like word and code are no heading.
+    expect(sisterMarkdown('Issue #12 is open.\n\n```\n# a comment\n```\n\n`# not this`')).toBe('Issue #12 is open.\n\n```\n# a comment\n```\n\n`# not this`')
+  })
 })

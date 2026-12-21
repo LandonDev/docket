@@ -28,11 +28,16 @@ export function useTranscriptThread(): { sessionId?: string; threadHost?: string
   return { sessionId, threadHost: sessionId ? sessionStore.environmentOf(sessionId) : undefined };
 }
 
-/** The streaming reveal's seed lead for the transcript's thread: a thread
- *  on another host starts with the lead that covers the link's jitter. */
-export function useRevealLead(): number {
-  const host = useTranscriptHost();
+/** The streaming reveal's seed lead for words that come from `host`: another
+ *  computer's start with the lead that covers the link's jitter. One rule for
+ *  a thread's transcript and for a surface with no thread (the sister's page). */
+export function revealLeadFor(host: string | undefined): number {
   return host && host !== registry.primaryEnvironmentId ? LEAD_REMOTE_MS : LEAD_LOCAL_MS;
+}
+
+/** The streaming reveal's seed lead for the transcript's thread. */
+export function useRevealLead(): number {
+  return revealLeadFor(useTranscriptHost());
 }
 
 /** The id of the thread's first message while the transcript holds the thread from its start; null while older history is still to load. */

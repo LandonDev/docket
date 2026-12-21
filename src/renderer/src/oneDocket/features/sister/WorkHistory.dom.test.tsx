@@ -221,3 +221,20 @@ it("an ended answer with no read and no end on record draws no line", () => {
   render(view(ex({ state: "stopped", answer: "" })));
   expect(line()).toBeNull();
 });
+
+it("folds once her words begin, as a thread's working group does, and opens again while a later read runs", async () => {
+  MotionGlobalConfig.skipAnimations = true;
+  const steps = [step("a"), step("b")];
+  const { rerender } = render(view(ex({ steps })));
+  expect(line()!.getAttribute("aria-expanded")).toBe("true");
+  // Her first words: she still writes, and her reads settled a while ago, so they fold in the same pass and her
+  // words are seen from the first.
+  rerender(view(ex({ state: "answering", answer: "Three wait", steps })));
+  expect(line()!.getAttribute("aria-expanded")).toBe("false");
+  expect(line()!.textContent).toMatch(/^Working for /);
+  // She reads once more mid-answer: the rows are back for as long as it runs.
+  rerender(view(ex({ state: "answering", answer: "Three wait", steps: [...steps, step("c", { endedAt: null })] })));
+  expect(line()!.getAttribute("aria-expanded")).toBe("true");
+  rerender(view(ex({ state: "answering", answer: "Three wait on you.", steps: [...steps, step("c")] })));
+  await waitFor(() => expect(line()!.getAttribute("aria-expanded")).toBe("false"), { timeout: FOLD_HOLD_MS + 500 });
+});

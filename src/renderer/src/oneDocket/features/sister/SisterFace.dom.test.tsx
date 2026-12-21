@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import { noteComposerSent, takeComposerDraft } from "../../../lib/composerDrafts";
 import { keepFolds, NO_FOLDS } from "./living";
+import { clearSent, SENT_ID } from "./sent";
 import { SisterFace } from "./SisterFace";
 
 const h = vi.hoisted(() => ({
@@ -46,6 +47,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   keepFolds("m1", NO_FOLDS);
+  clearSent("m1");
   takeComposerDraft("m1");
 });
 
@@ -369,4 +371,265 @@ it("at the foot the page follows growth she makes, and growth his press makes gr
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+const again = () => <TooltipProvider><SisterFace masterId="m1" environmentId="env" /></TooltipProvider>;
+const askIt = (words: string) => {
+  const field = screen.getByLabelText("Ask the sister");
+  fireEvent.change(field, { target: { value: words } });
+  fireEvent.keyDown(field, { key: "Enter" });
+};
+
+it("his question is on the page in the pass of his press, at work, before the host answers", () => {
+  // The host never answers in this test: everything asserted is drawn by the press alone.
+  h.open.mockImplementationOnce(() => new Promise(() => {}));
+  h.view = base([ex({ id: 4, answer: "It landed." })]);
+  draw();
+  askIt("What needs me?");
+  const row = document.querySelector<HTMLElement>(`[data-exchange="${SENT_ID}"]`)!;
+  expect(row.querySelector("h3")!.textContent).toBe("What needs me?");
+  expect(row.querySelector("[data-history-line]")!.textContent).toMatch(/^Working/);
+  // It arrives on a page already drawn, so it lands; the answer drawn with the page stands still.
+  expect(row.classList.contains("step-land")).toBe(true);
+  expect(document.querySelector('[data-exchange="4"]')!.classList.contains("step-land")).toBe(false);
+  // She is at work from the press: Stop stands in Ask's place, and the field is empty for his next question.
+  expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+  expect((screen.getByLabelText("Ask the sister") as HTMLTextAreaElement).value).toBe("");
+});
+
+it("the host's row takes his question's place: one heading, the same row, never two", async () => {
+  h.view = base([ex({ id: 4, answer: "It landed." })]);
+  const { rerender } = draw();
+  askIt("What needs me?");
+  const row = document.querySelector<HTMLElement>(`[data-exchange="${SENT_ID}"]`)!;
+  const line = row.querySelector("[data-history-line]")!;
+  h.view = base([ex({ id: 4, answer: "It landed." }), ex({ id: 9, question: "What needs me?", state: "reading", askedAt: Date.now() + 900 })]);
+  rerender(again());
+  expect(screen.getAllByRole("heading", { level: 3 }).map((n) => n.textContent)).toEqual(["Where is the log at?", "What needs me?"]);
+  // The same element, so nothing remounts and nothing replays: its working line too.
+  const taken = document.querySelector<HTMLElement>('[data-exchange="9"]')!;
+  expect(taken).toBe(row);
+  expect(taken.querySelector("[data-history-line]")).toBe(line);
+  expect(document.querySelector(`[data-exchange="${SENT_ID}"]`)).toBeNull();
+  // And it stays the same row once the host has answered and he asks again.
+  h.view = base([ex({ id: 4, answer: "It landed." }), ex({ id: 9, question: "What needs me?", answer: "One pick.", endedAt: Date.now() })]);
+  rerender(again());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Ask" })).toBeTruthy());
+  askIt("And the review?");
+  expect(document.querySelector('[data-exchange="9"]')).toBe(row);
+  expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(3);
+});
+
+it("a send that fails says so on his question and keeps his words, and one press sends it again", async () => {
+  h.open.mockImplementationOnce(async () => {
+    throw new Error("Its computer is out of reach.");
+  });
+  h.view = base([ex({ id: 4, answer: "It landed." })]);
+  const { unmount } = draw();
+  askIt("What needs me?");
+  const notSent = await waitFor(() => {
+    const el = document.querySelector<HTMLElement>("[data-not-sent]");
+    expect(el).toBeTruthy();
+    return el!;
+  });
+  expect(notSent.closest("[data-exchange]")!.querySelector("h3")!.textContent).toBe("What needs me?");
+  expect(screen.getByRole("alert").textContent).toMatch(/^Not sent\. .*out of reach\./);
+  // She is not at work, and nothing says she is.
+  expect(notSent.closest("[data-exchange]")!.querySelector("[data-history-line]")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  // His words outlive her face: drawn again, the question is still there.
+  unmount();
+  draw();
+  expect(screen.getByRole("heading", { level: 3, name: "What needs me?" })).toBeTruthy();
+  const stood = screen.getByRole("heading", { level: 3, name: "What needs me?" }).closest("li")!;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  // The same row: it does not leave the page and land again where it stood.
+  expect(screen.getByRole("heading", { level: 3, name: "What needs me?" }).closest("li")).toBe(stood);
+  expect(h.open).toHaveBeenCalledTimes(2);
+  expect(h.open).toHaveBeenLastCalledWith("env", "m1", "What needs me?");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getAllByRole("heading", { level: 3, name: "What needs me?" })).toHaveLength(1);
+});
+
+it("a question waiting as Next waits behind one that did not go", async () => {
+  let fail: (e: Error) => void = () => {};
+  h.open.mockImplementationOnce(() => new Promise((_ok, no) => void (fail = no)));
+  h.view = base([ex({ id: 4, answer: "It landed." })]);
+  draw();
+  askIt("What needs me?");
+  askIt("And the review?");
+  expect(document.querySelector("[data-next]")!.textContent).toContain("And the review?");
+  await act(async () => fail(new Error("Its computer is out of reach.")));
+  expect(document.querySelector("[data-not-sent]")).toBeTruthy();
+  expect(h.open).toHaveBeenCalledTimes(1);
+  expect(document.querySelector("[data-next]")!.textContent).toContain("And the review?");
+});
+
+it("an answer that stood open when he asked stays open: nothing folds by itself as answers come", () => {
+  const three = [1, 2, 3].map((n) => ex({ id: n, question: `Question ${n}?`, askedAt: today(0, n), answer: `Answer ${n}.` }));
+  h.view = base(three);
+  const { rerender } = draw();
+  // She answers one at a time: each comes in a pass of its own.
+  const four = [...three, ex({ id: 4, question: "Question 4?", askedAt: today(0, 4), answer: "Answer 4." })];
+  h.view = base(four);
+  rerender(again());
+  h.view = base([...four, ex({ id: 5, question: "Question 5?", askedAt: today(0, 5), state: "reading" })]);
+  rerender(again());
+  expect(document.querySelectorAll('[data-exchange] [aria-expanded="false"]:not([data-history-line])')).toHaveLength(0);
+  expect(document.querySelector('[data-exchange="1"]')!.textContent).toContain("Answer 1.");
+  // The oldest may now be folded by hand.
+  expect(screen.getByRole("button", { name: "Fold Question 1?" })).toBeTruthy();
+});
+
+it("Start over draws the page again: the next sister's first answers stand open", async () => {
+  h.view = base([10, 11, 12, 13].map((n) => ex({ id: n, question: `Old ${n}?`, askedAt: today(0, n), answer: "Old." })));
+  const { rerender } = draw();
+  h.view = base([]);
+  rerender(again());
+  h.view = base([ex({ id: 1, question: "New one?", askedAt: today(1), answer: "New." })]);
+  rerender(again());
+  expect(document.querySelector('[data-exchange="1"]')!.textContent).toContain("New.");
+});
+
+it("a kept page replaced by the host's newer one is a page read again: the newest three open, not all of it", () => {
+  const first = [1, 2, 3].map((n) => ex({ id: n, question: `Question ${n}?`, askedAt: today(0, n), answer: `Answer ${n}.` }));
+  h.view = base(first);
+  const { rerender } = draw();
+  h.view = base([...first, ...[4, 5, 6].map((n) => ex({ id: n, question: `Question ${n}?`, askedAt: today(0, n), answer: `Answer ${n}.` }))]);
+  rerender(again());
+  expect(document.querySelectorAll('[data-exchange] h3 [aria-expanded="false"]')).toHaveLength(3);
+  expect(document.querySelector('[data-exchange="6"]')!.textContent).toContain("Answer 6.");
+});
+
+it("under the question he just sent the page follows her reads, then comes back to his question and stays once her words land", async () => {
+  const observers: { cb: (entries: unknown[]) => void; target: Element }[] = [];
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private readonly cb: (entries: unknown[]) => void) {}
+    observe(target: Element) { observers.push({ cb: this.cb, target }); }
+    unobserve() {}
+    disconnect() {}
+  });
+  try {
+    h.open.mockImplementationOnce(() => new Promise(() => {}));
+    h.view = base([ex({ id: 4, answer: "It landed." })]);
+    const { rerender } = draw();
+    const el = document.querySelector<HTMLElement>("[data-sister-face] > .overflow-y-auto")!;
+    let top = 0;
+    let height = 1000;
+    Object.defineProperty(el, "scrollTop", { configurable: true, get: () => top, set: (v: number) => void (top = v) });
+    Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => height });
+    const grow = (by: number) => {
+      height += by;
+      observers.filter((o) => o.target.parentElement === el).forEach((o) => o.cb([]));
+    };
+    expect(el.className).not.toContain("overflow-anchor");
+    askIt("What needs me?");
+    // The press brings the page to its foot, wherever he was: his question, on its runway. Parked there, the
+    // browser's own anchoring is off, so her words' redraws cannot carry the page.
+    expect(top).toBe(1000);
+    expect(el.className).toContain("[overflow-anchor:none]");
+    const reading = ex({ id: 9, question: "What needs me?", state: "reading", askedAt: Date.now(), steps: [{ id: "c1", kind: "board", name: "the board", thread: null, since: 1, endedAt: null, found: null, failed: false }] });
+    h.view = base([ex({ id: 4, answer: "It landed." }), reading]);
+    rerender(again());
+    grow(120);
+    expect(top).toBe(1120);
+    // Her words: the page comes back to his question (its head 12px under the pane's top), and what runs past the
+    // foot waits for his own scroll.
+    el.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
+    const row = document.querySelector<HTMLElement>('[data-exchange="9"]')!;
+    row.getBoundingClientRect = () => ({ top: 1012 - top }) as DOMRect;
+    h.view = base([ex({ id: 4, answer: "It landed." }), { ...reading, state: "answering", answer: "One pick: the cover photo." }]);
+    rerender(again());
+    expect(top).toBe(1000);
+    grow(400);
+    h.view = base([ex({ id: 4, answer: "It landed." }), { ...reading, state: "answering", answer: "One pick: the cover photo. It blocks the print run." }]);
+    rerender(again());
+    grow(400);
+    expect(top).toBe(1000);
+    // She ends, and the page is no longer parked: it still stands on his question, never at the answer's foot.
+    h.view = base([ex({ id: 4, answer: "It landed." }), { ...reading, state: "done", answer: "One pick: the cover photo. It blocks the print run.", endedAt: Date.now() }]);
+    rerender(again());
+    await waitFor(() => expect(document.querySelector('[data-exchange="9"][data-settled]')).toBeTruthy(), { timeout: 5000 });
+    await waitFor(() => expect(el.className).not.toContain("overflow-anchor"), { timeout: 2000 });
+    grow(40);
+    expect(top).toBe(1000);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}, 10_000);
+
+it("Stop before the host has her at work stops her: the row says so at once, and the host is told the moment it takes the question", async () => {
+  let took: (v: { ok: boolean }) => void = () => {};
+  h.open.mockImplementationOnce(() => new Promise((ok) => void (took = ok)));
+  h.view = base([ex({ id: 4, answer: "It landed." })]);
+  const { rerender } = draw();
+  askIt("What needs me?");
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  // She has no turn to stop yet, so nothing is sent that would do nothing; the page already says it.
+  expect(h.stop).not.toHaveBeenCalled();
+  const row = document.querySelector<HTMLElement>(`[data-exchange="${SENT_ID}"]`)!;
+  expect(row.querySelector("[data-end=stopped]")!.textContent).toBe("Stopped before she answered.");
+  expect(row.querySelector("[data-history-line]")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  // The host takes the question: now she is at work, and is stopped.
+  await act(async () => took({ ok: true }));
+  expect(h.stop).toHaveBeenCalledWith("env", "m1");
+  // Her row comes, still at work for a beat: it reads stopped, as he left it, until the host says how it ended.
+  h.view = base([ex({ id: 4, answer: "It landed." }), ex({ id: 9, question: "What needs me?", state: "reading", askedAt: Date.now() })]);
+  rerender(again());
+  const taken = document.querySelector<HTMLElement>('[data-exchange="9"]')!;
+  expect(taken).toBe(row);
+  expect(taken.querySelector("[data-end=stopped]")).toBeTruthy();
+  // And draws what it drew: no "Worked for" line grows in the pass of the takeover.
+  expect(taken.querySelector("[data-history-line]")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+});
+
+it("a new question waits as Next behind one that did not go, which he can send again or take off the page", async () => {
+  h.open.mockImplementationOnce(async () => {
+    throw new Error("Its computer is out of reach.");
+  });
+  h.view = base([ex({ id: 4, answer: "It landed." })]);
+  draw();
+  askIt("What needs me?");
+  await waitFor(() => expect(document.querySelector("[data-not-sent]")).toBeTruthy());
+  askIt("And the review?");
+  // His first question keeps its place and its words; the new one waits.
+  expect(h.open).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("heading", { level: 3, name: "What needs me?" })).toBeTruthy();
+  expect(document.querySelector("[data-next]")!.textContent).toContain("And the review?");
+  // He takes the one that did not go off the page: the next goes.
+  // Its control has its own name: Next's "Do not ask it" is another button on the page at this moment.
+  expect(screen.getAllByRole("button", { name: "Do not ask it" })).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Take it off the page" }));
+  await waitFor(() => expect(h.open).toHaveBeenLastCalledWith("env", "m1", "And the review?"));
+  expect(screen.queryByRole("heading", { level: 3, name: "What needs me?" })).toBeNull();
+});
+
+it("an answer his own press opens or folds stands still: only an arrival lands", () => {
+  const exchanges = [1, 2, 3, 4, 5].map((n) => ex({ id: n, question: `Question ${n}?`, askedAt: today(0, n), answer: `Answer ${n} first. More words.` }));
+  h.view = base(exchanges);
+  draw();
+  fireEvent.click(document.querySelector<HTMLElement>('[data-exchange="1"] button')!);
+  expect(document.querySelector('[data-exchange="1"]')!.classList.contains("step-land")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Fold Question 1?" }));
+  expect(document.querySelector('[data-exchange="1"]')!.classList.contains("step-land")).toBe(false);
+});
+
+it("a question he stopped on its way that the host then refuses stays the stopped row it is, and is never asked later", async () => {
+  let refuse: (e: Error) => void = () => {};
+  h.open.mockImplementationOnce(() => new Promise((_ok, no) => void (refuse = no)));
+  h.view = base([ex({ id: 4, answer: "It landed." })]);
+  const { rerender } = draw();
+  askIt("What needs me?");
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await act(async () => refuse(new Error("She is answering; ask when she is done.")));
+  // Nothing vanishes under his eye: it reads stopped, with no Try again and no red line.
+  const row = screen.getByRole("heading", { level: 3, name: "What needs me?" }).closest("li")!;
+  expect(row.querySelector("[data-end=stopped]")).toBeTruthy();
+  expect(row.querySelector("[data-not-sent]")).toBeNull();
+  expect(document.querySelector("[data-next]")).toBeNull();
+  h.view = base([ex({ id: 4, answer: "It landed, and more." })]);
+  rerender(again());
+  expect(h.open).toHaveBeenCalledTimes(1);
 });

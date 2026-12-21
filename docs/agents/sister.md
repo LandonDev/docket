@@ -150,10 +150,13 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
 
 **The living page** (look B of `.temp-code/reports/r7-sister-answers-looks.md`): one page that grows, oldest first.
 
-- Each question a heading (`h3`, 15/22 semibold) with its time on the right edge; her answer under it in the 768px
-  column. Between the two, her working history (WorkHistory.tsx); after her words, when she could not know, one muted
+- Each question a heading (`h3`, the 16/24 semibold title, so a heading of her own in the answer, 15px, reads under
+  it; `sisterMarkdown` draws her `#` as `##`, since the prose's h1 is 16px too) with its time on the right edge; her answer under it in the 768px column, in the transcript's own prose
+  (`AgentMarkdown`, 14/22). 40px part two answers, 4px to 12px the parts of one. Between the two, her working history (WorkHistory.tsx); after her words, when she could not know, one muted
   line "Would settle it: …", two lines at most; then Tell the master. No foot lists where she looked.
-- By day (living.ts): today's newest three answers stand open; today's older ones fold to two lines (his question with
+- By day (living.ts): today's newest three answers stand open when the page is drawn (`openRule`, read once a draw;
+  a page read again whole, after Start over, its Undo or a kept page replaced, is drawn again), and an answer that
+  arrives after stands open too, so nothing folds by itself when he asks again; today's older ones fold to two lines (his question with
   its time, her answer in one line, `leadOf`), a press opens one and Fold closes it again; an earlier day is one row
   ("Yesterday 6 answers", the chevron after, its words on the page's left edge) until he opens it. His opens and folds are kept per window and master (`keepFolds`).
 - His questions as a list by day: beside the page when the pane is 1,056px or wider (`JumpList`, a container query on
@@ -183,16 +186,49 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
   ("Read", "Searched for … found in 3 threads", a thread read at a search's row "around a match", `around`), a
   failed one "Could not read", one her failure or a stop cut short "Stopped reading" (`cut`). A thread read links
   to the thread the host's own line says it read, never to the id her call named: none while it runs, none refused. Over the rows one line,
-  "Working for 14s · 5 reads", that shimmers only while no read runs (one moving mark at a time); her words stream
-  under the rows. Past `SISTER_STEPS_MAX` a first row says "20 earlier reads". With no read the line alone, kept
+  "Working for 14s · 5 reads", that shimmers only while no read runs (one moving mark at a time). Past `SISTER_STEPS_MAX` a first row says "20 earlier reads". With no read the line alone, kept
   still once she ends ("Worked for 4s"); with no end on record (an older host's) no line. An older host's single `reading` shows as one live row. Queued: "Waiting to
   start" alone. Send turns into Stop.
-- When she ends, the rows hold `FOLD_HOLD_MS` and fold to that line in the past ("Worked for 14s · 5 reads"), a
-  press opens them again; a failed exchange keeps them open over its failure. Motion: a row lands with
-  `.step-land` (fade and 4px rise, staggered only in a burst), the verb morphs as it settles, the fold rides
-  `.collapsible-auto` and the table's height glides on the layout spring; nothing he reads moves (the page follows
-  its foot while pinned, through a glide too, but growth his own press made grows down from where he pressed, and
-  the page stops following until he is at the foot again; the browser anchors the rest). Reduced motion keeps the fades and drops every move.
+- When her words begin (or she ends with none) the rows fold to that line, as a thread's working group folds when
+  its prose begins, so her answer stands right under his question and is seen from its first word; a read that
+  ended only just now holds them `FOLD_HOLD_MS` first, so its settle is seen. A read she starts after her first
+  words opens them again while it runs, a press opens them at any time, and a failed exchange keeps them open
+  over its failure. The line turns to the past ("Worked for 14s · 5 reads") only once her words are all
+  on the page. Motion: a row lands with `.step-land` (fade and 4px rise, staggered only in a burst), the verb morphs
+  as it settles, the fold rides `.collapsible-auto` and the table's height glides on the layout spring. Reduced
+  motion keeps the fades and drops every move.
+- **His question at the press** (sent.ts): the page draws it in the pass of his press, at work ("Working for 1s"),
+  before `sister.open` answers. The host's row takes its place in the pass that first sees it (`hostRowOf`: the
+  first exchange newer than the page held at the press that carries his words, or any such once the host took the
+  question), keeping the row's key (`rowKeys`) and the press as its start (`pageExchanges`), so nothing is drawn
+  twice, nothing remounts and her clock runs on. A send that fails stays on the page with his words, "Not sent."
+  and the reason, **Try again** and a way to take it off the page; a new question waits as Next behind it, so no
+  question of his is replaced unseen. **Stop** works from the press: before the host has her at work the row reads
+  "Stopped before she answered." at once and the host is told the moment it takes the question (`stopSent`,
+  `stopWanted`); the host's row reads stopped until the host says how it ended. His presses live in a store
+  outside her face, so a send's answer lands whether her face is drawn or not. A question sent again keeps its
+  row; one he stopped on its way that the host then refuses stays the stopped row it is and is never asked later.
+- **Her words on the app's reveal** (Exchange.tsx `Answer`): the transcript's own `AgentMarkdown`, streaming while
+  she writes, and for a section that came to the page at work with no word yet `revealFromStart`, so an answer
+  that reaches the host whole (on his data her model's 1,846 characters came in one millisecond) still plays out a
+  phrase at a time inside the reveal's 1.5 s. The lead is the remote one for a master on another computer
+  (`leadMs`). The section reports its reveal under a turn of its own (`RevealTurnContext`), as a transcript row
+  does: until the last word is shown the line keeps working and what ends a section waits (what would settle it,
+  Tell the master, Fold), then lands. A section drawn with the page is history and stands whole.
+- **Where the page stands** (SisterFace.tsx, footGlide.ts): his send rides his question to the pane's top (the
+  park: `DUR.drawer` on `EASE_DRAWER`), its row as tall as the pane (the runway) so there is room under it. Her
+  reads land under it; if they outgrow the pane the page follows its foot by a scroll glide (`DUR.drawer` on
+  `EASE_OUT`; from more than 2.5 panes away a glide starts that far short). These are the transcript's own values
+  (docs/DESIGN.md "Motion values"); its engine is part of its row window, so her one scroller has a small glide of
+  its own on them. When her words begin the page comes back to his question, once, and stays: he reads the answer
+  from its first line, and what runs past the pane's foot waits for his own scroll (the pane's own scroll anchoring
+  is off while it is parked there: the reveal redraws her words, and an anchor that moved with them carried the
+  page 40px). Once the section has settled the runway retires over `--dur-base`, as the transcript's does, and the
+  page is no longer parked. A wheel, a touch, a key or a press ends a glide at once; growth his own press made
+  grows down from where he pressed, and the page stops following until he is at the foot again. A page opens at
+  its foot with no motion. Only an arrival lands with the one entrance (`.step-land`): his question at the press, a
+  question asked from another window, the foot of a section once her words are shown; a row the page opened with,
+  or one his own press opens or folds, stands still. Reduced motion puts the page where it goes in the same pass.
 - Her field docked at the foot: Enter asks, Shift+Enter breaks the line. A question asked while
   she answers waits above the field as **Next** (with a way to drop it) and goes when she is done; the host refuses a
   second question into her live turn (`SISTER_BUSY`), and a question it refuses that way waits as Next too and goes
@@ -206,6 +242,9 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
   Her picker claims no ⌘. (`claimShortcut={false}`: the master's composer owns it). An older host's `runsOn` names
   no `context1m` or `fast` and ignores both, so against it the picker draws no Context or Speed row (`ModelPicker`'s
   `settings.omit`).
+- An answer that ends with no words says so on the transcript's line with the state's mark ("Stopped before she
+  answered.", her failure's reason in red). A page she filed is a row in the transcript's hairline frame, its name
+  over its kind.
 - A failure reads in his words. An older Docket that does not know the calls says to update Docket on that computer,
   only for that refusal's exact shape (`olderDocket`: `bad request:` with the issue on the path `["method"]`); any
   other failure is the host's own sentence.
@@ -244,4 +283,6 @@ sister's one act" (her act and its refusals), sister/hidden.test.ts (on a real r
 list, listener, search and read, quiet, refused doors and providers, following her master, her model), sister/options.test.ts (each option kept, refused and used by her next answer),
 promptBudget.test.ts (her three rows), surfaces/AgentMarkdownBody.linksOut.dom.test.tsx (no link out), and in
 oneDocket/features/sister/ the face (SisterFace.dom), her options row (SisterOptions.dom), the page's shape by day (living), her answer's blocks and a
-page's parts (answer), the markdown, and Tell the master with its wall (tell); sister/prompt.test.ts (the forms named).
+page's parts (answer), the markdown, Tell the master with its wall (tell), his question from the press (sent: the takeover with no double
+and no jump, a failure that keeps his words), her words' reveal and the settle (Exchange.reveal.dom), her reads'
+fold (WorkHistory.dom) and the page's glide (footGlide.dom); sister/prompt.test.ts (the forms named).

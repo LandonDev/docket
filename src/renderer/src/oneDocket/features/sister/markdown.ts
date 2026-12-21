@@ -4,6 +4,9 @@
  * web becomes its words, then the address as code; a bare address, with a scheme or `www.`, becomes code. What she
  * read could have put any of them in her words, and a fetch or a press would carry what she read out of the app. This
  * is the first wall; the second is her face's `LinksOutContext` off, which draws every link but a thread's as words.
+ *
+ * And one rule of the page's type: his question is the page's 16px title, so a `#` heading of hers, which the prose
+ * would draw at the same 16px, is drawn as her `##` (15px): nothing in an answer reads at the level of his question.
  */
 const CODE = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g
 const WEB = /\b(?:(?:https?|ftp|wss?):\/\/|www\.)[^\s<>()`]+/gi
@@ -29,6 +32,8 @@ export function sisterMarkdown(text: string): string {
         // <https://…> autolinks and raw tags
         .replace(/<((?:https?|ftp|wss?):[^>\s]+)>/gi, (_m, url: string) => `\`${url}\``)
         .replace(/<\/?[a-z][^>]*>/gi, (tag) => `\`${tag}\``)
+        // her h1 reads as an h2: `# Title` at a line's start, under any quote marks
+        .replace(/^((?:[ \t]*>)*[ \t]{0,3})#(?=[ \t])/gm, '$1##')
     )
   }
   // Then every bare address outside code, the spans made above included, becomes code.

@@ -3,7 +3,7 @@ import { dayShort } from '../../../lib/duration'
 
 /**
  * The living page's shape (docs/agents/sister.md "The living page"): her answers by day, oldest first. Today's
- * newest three are open; today's older ones fold to his question and her answer in one line; an earlier day sits
+ * newest three are open when the page is drawn; today's older ones fold to his question and her answer in one line; an earlier day sits
  * behind one line ("Yesterday", "6 answers") until he opens it. His own opens and folds are kept per window, per
  * master, for as long as the window lives.
  */
@@ -39,12 +39,22 @@ export function daysOf(exchanges: readonly SisterExchange[], now: number): Day[]
 export type Folds = { opened: ReadonlySet<number>; folded: ReadonlySet<number>; days: ReadonlySet<string> }
 export const NO_FOLDS: Folds = { opened: new Set(), folded: new Set(), days: new Set() }
 
-/** Whether an answer stands open: his choice first, then the rule. One still being written is always open. */
-export function isOpen(e: SisterExchange, rank: number, folds: Folds): boolean {
+/**
+ * The answers the rule opens: today's newest three. The page reads it once, when it is drawn, and every answer that
+ * comes after stands open too (`since`): an answer he was reading when he asked again never folds by itself.
+ */
+export type OpenRule = { open: ReadonlySet<number>; since: number }
+export function openRule(exchanges: readonly SisterExchange[], now: number): OpenRule {
+  const today = daysOf(exchanges, now).filter((d) => d.today)
+  return { open: new Set(today.flatMap((d) => d.exchanges.slice(-OPEN_NEWEST).map((e) => e.id))), since: exchanges.at(-1)?.id ?? 0 }
+}
+
+/** Whether an answer stands open: his choice first, then the rule as the page read it. One still being written is always open. */
+export function isOpen(e: SisterExchange, rule: OpenRule, folds: Folds): boolean {
   if (live(e)) return true
   if (folds.opened.has(e.id)) return true
   if (folds.folded.has(e.id)) return false
-  return rank < OPEN_NEWEST
+  return rule.open.has(e.id) || e.id > rule.since
 }
 
 const live = (e: SisterExchange) => e.state === 'queued' || e.state === 'reading' || e.state === 'answering'

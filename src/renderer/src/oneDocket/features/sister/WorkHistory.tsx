@@ -41,9 +41,9 @@ export function workedMs(e: SisterExchange, now: number): number | null {
 }
 
 /** The line over her reads, in the words of a folded turn: "Working for 14s · 3 reads", then "Worked for …". */
-export function historyWords(e: SisterExchange, now: number, steps: number, before = 0): string {
+export function historyWords(e: SisterExchange, now: number, steps: number, before = 0, live = isLive(e)): string {
   if (e.state === "queued") return "Waiting to start";
-  const worked = formatWorkingDuration(workedMs(e, now), !isLive(e));
+  const worked = formatWorkingDuration(workedMs(e, now), !live);
   const n = steps + before;
   return n ? `${worked} · ${n} ${n === 1 ? "read" : "reads"}` : worked;
 }
@@ -54,17 +54,24 @@ export function historyWords(e: SisterExchange, now: number, steps: number, befo
  * working mark and says it in the present ("Reading the board"), then settles in place ("Read the board"). While no
  * read runs (she is starting, or writing) the line itself shimmers, so one thing moves at a time.
  *
- * It opens on its own while she works and, once she ends, holds FOLD_HOLD_MS and folds to the line, which he can
- * open again. A failed answer keeps it open. His press decides it from then on. Mounted ended it is folded and
+ * It opens on its own while she reads and folds to the line when her words begin (or she ends with none), FOLD_HOLD_MS
+ * after her last read settled if that was only just now; he can open it again. The line itself keeps working until
+ * her words are all on the page (`wordsLanding`). A failed answer keeps it open. His press decides it from then on. Mounted ended it is folded and
  * nothing moves; mounted at work it is open and nothing moves.
  */
-export function WorkHistory({ exchange: e }: { exchange: SisterExchange }) {
-  const live = isLive(e);
+export function WorkHistory({ exchange: e, wordsLanding = false }: { exchange: SisterExchange; /** She has ended and her words are still landing on the page: the line keeps working, its time stopped at her end. */ wordsLanding?: boolean }) {
+  const atWork = isLive(e);
+  const live = atWork || wordsLanding;
   const steps = stepsOf(e);
   const before = e.stepsBefore ?? 0;
-  const now = useClock(live);
+  const now = useClock(atWork);
   const [saved, setSaved] = useState<boolean | null>(null);
-  const held = useFoldHold(live);
+  // Her reads are her work: they stand open while she has no word yet, and once her words begin the work has moved
+  // on and they fold, as a thread's working group folds when its prose begins, so her answer stands right under his
+  // question and is seen from its first word. A read that is running, or ended a beat ago (the fold's hold, so its
+  // settle is seen), keeps them open: one she starts after her first words opens them again for as long as it runs.
+  const wordless = atWork && e.state !== "answering" && !e.answer;
+  const held = useFoldHold(atWork && steps.some((s) => s.endedAt === null)) || wordless;
   const auto = saved === null;
   const open = steps.length > 0 && (auto ? held || e.state === "failed" : saved);
   const running = live && steps.some((s) => s.endedAt === null);
@@ -89,7 +96,7 @@ export function WorkHistory({ exchange: e }: { exchange: SisterExchange }) {
   if (e.state === "queued" || steps.length === 0) {
     // An ended answer with no read and no end on record (an older host's) has nothing to say: a bare "Worked" is not drawn.
     if (!live && workedMs(e, now) === null) return null;
-    const words = historyWords(e, now, 0);
+    const words = historyWords(e, now, 0, 0, live);
     return (
       <p data-history-line className={STILL_LINE}>
         <MorphText state={live ? "live" : "settled"} className="min-w-0">
@@ -99,7 +106,7 @@ export function WorkHistory({ exchange: e }: { exchange: SisterExchange }) {
     );
   }
 
-  const words = historyWords(e, now, steps.length, before);
+  const words = historyWords(e, now, steps.length, before, live);
   const phrase = live && !running ? <WorkingText words={words}>{words}</WorkingText> : words;
   return (
     <div data-work-history className="flex min-w-0 flex-col">

@@ -31,23 +31,28 @@ export function MadeResources({ exchange }: { exchange: SisterExchange }) {
     );
   return (
     <>
-      <ul className="-mx-2 flex flex-col" data-made>
-        {exchange.made.map((m) => (
-          <li key={m.id}>
-            <button
-              type="button"
-              onClick={() => open(m)}
-              className="grid w-full grid-cols-[16px_minmax(0,1fr)] gap-x-3 rounded-md px-2 py-1.5 text-start outline-none hover:bg-(--chrome-hover) focus-visible:bg-(--chrome-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-            >
-              <FileText className="mt-0.5 size-4 text-muted-foreground" />
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate text-[13px] leading-5 text-foreground">{m.name}</span>
-                <span className="truncate text-xs leading-4 text-muted-foreground">Page, in Resources</span>
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      {/* A thing she made, not a line of her words: the transcript's own frame (a hairline, 12px radius, a rule
+          between two), a row for each page, its name over its kind as on the Resources list. */}
+      <div className="relative overflow-clip rounded-xl">
+        <ul className="flex flex-col divide-y divide-border" data-made>
+          {exchange.made.map((m) => (
+            <li key={m.id}>
+              <button
+                type="button"
+                onClick={() => open(m)}
+                className="grid w-full grid-cols-[16px_minmax(0,1fr)] gap-x-3 px-3 py-2 text-start outline-none transition-colors duration-(--dur-hover) hover:bg-(--chrome-hover) focus-visible:bg-(--chrome-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+              >
+                <FileText className="mt-0.5 size-4 text-muted-foreground" />
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate text-[13px] leading-5 font-medium text-foreground">{m.name}</span>
+                  <span className="truncate text-xs leading-4 text-muted-foreground">Page, in Resources</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <span aria-hidden className="pointer-events-none absolute inset-0 rounded-xl border border-border" />
+      </div>
       {shown && <SavedReader title={shown.title} value={shown.value} close={() => setShown(null)} />}
       {page && <PageModal page={page} onClose={() => setPage(null)} />}
     </>
