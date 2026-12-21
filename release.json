@@ -1,5 +1,5 @@
 {
-  "n": 543,
-  "notes": "Round nine, fixes: thread transcripts load whole and fast; no false reconnects and a quick return after a real drop; the sister opens at once, streams, and has a first-class transcript; running threads cost a Mac far less.",
-  "ts": 1797847505714
+  "n": 544,
+  "notes": "Round nine, more fixes: the window no longer freezes for seconds on a big thread list; Sister and Resources tabs carry their marks and a send to the master shows at once; a Mac runs more threads at once.",
+  "ts": 1797850002981
 }
