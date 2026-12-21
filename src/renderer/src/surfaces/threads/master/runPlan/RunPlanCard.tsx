@@ -262,8 +262,8 @@ export function RunPlanCard({ store, facts, held, expected, className }: { store
       return (
         <div role="alert" className={cn("flex h-6 items-center gap-2 text-xs text-muted-foreground", className)}>
           <span className="min-w-0 flex-1 truncate">Couldn't load the run plan</span>
-          <Button variant="ghost" size="xs" className="-me-2 shrink-0" onClick={store.retry}>
-            Try again
+          <Button variant="ghost" size="xs" className="-me-2 shrink-0 aria-disabled:opacity-50" disabled={store.retrying} focusableWhenDisabled onClick={store.retry}>
+            <BusyLabel busy={store.retrying} label="Try again" align="end" />
           </Button>
         </div>
       );

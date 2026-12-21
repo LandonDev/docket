@@ -283,7 +283,11 @@ planned rows too. Now (`MasterView.tsx`, `usePlan.ts`):
   no plan too. A mount paints it in its first commit with no bones, then always sends one quiet `runPlan.get`: the
   answer replaces the card where it stands, and a read that fails leaves the card as it was.
 - **Every read ends.** `runPlan.get` goes with `retry: false` and `RUN_PLAN_GET_TIMEOUT_MS` (10 s); bones it held
-  give way to "Couldn't load the run plan" and Try again. No read is sent for a page with no master yet.
+  give way to "Couldn't load the run plan" and Try again. A push that lands while a read is out does not start it
+  again: one more read goes when it ends, so pushes cannot hold bones up. Try again keeps the failed line, its
+  button busy, until the answer replaces it. No read is sent for a page with no master yet.
+- **An answer for a master he has left** (a press that lands late) is kept for his return and drawn nowhere: the
+  card he is on keeps its own plan and rev.
 - `runPlan.*` for the master in focus rides the interactive lane (`lane.ts`), beside `batch.*` and `sister.*`.
 
 ## Not yet

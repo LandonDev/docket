@@ -389,15 +389,35 @@ describe("the run plan card", () => {
     expect(presses()).toBe(1);
   });
 
-  it("says a failed read of a plan known to be there, and Try again reads it again", async () => {
-    let reads = 0;
-    h.request.mockImplementation(() => (reads++ === 0 ? Promise.reject(new Error("socket closed")) : Promise.resolve(answerOf(smallPlan()))));
+  it("says a failed read of a plan known to be there, and Try again keeps that line, busy, until the answer replaces it", async () => {
+    h.request.mockImplementationOnce(() => Promise.reject(new Error("socket closed")));
+    draw(true);
+    await settle();
+    let answer!: (value: unknown) => void;
+    h.request.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    // His press never brings the bones back: the line he pressed stays, its button busy and still his to focus.
+    expect(h.request).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("alert").textContent).toContain("Couldn't load the run plan");
+    expect(document.querySelector("[data-region][aria-busy]")).toBeNull();
+    const again = screen.getByRole("alert").querySelector("button")!;
+    expect(again.getAttribute("aria-disabled")).toBe("true");
+    expect(again.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(again);
+    expect(h.request).toHaveBeenCalledTimes(2);
+    await act(async () => answer(answerOf(smallPlan())));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
+  });
+
+  it("gives Try again back when its read fails too", async () => {
+    h.request.mockImplementation(() => Promise.reject(new Error("socket closed")));
     draw(true);
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await settle();
-    expect(reads).toBe(2);
-    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("Couldn't load the run plan");
+    expect(screen.getByRole("alert").querySelector("button")!.getAttribute("aria-disabled")).not.toBe("true");
   });
 
   it("draws nothing for a failed read where no plan is known", async () => {
@@ -506,9 +526,6 @@ describe("the run plan card", () => {
   it("keeps the kept card when the quiet read fails, with no bones and no alert", async () => {
     oneLink();
     answering({ "runPlan.get": answerOf(smallPlan()) });
-    draw(true).unmount();
-    await settle();
-    answering({ "runPlan.get": answerOf(smallPlan()) });
     const first = draw(true);
     await settle();
     first.unmount();
@@ -573,6 +590,54 @@ describe("the run plan card", () => {
     await settle();
     expect(hasKnownPlan("m1", "box")).toBe(false);
     expect(drawn.at(-1)).toBe(false);
+  });
+
+  it("keeps a read's deadline when pushes land while it is out, and reads once more when it ends", async () => {
+    vi.useFakeTimers();
+    let reads = 0;
+    h.request.mockImplementation(() => (reads++ === 0 ? new Promise(() => undefined) : Promise.resolve(answerOf(smallPlan()))));
+    draw(true);
+    expect(document.querySelector("[data-region][aria-busy]")).not.toBeNull();
+    // Two pushes while the first read is out: neither starts it again, so its ten seconds are not counted anew.
+    for (const seq of [5, 6]) {
+      await act(async () => {
+        vi.advanceTimersByTime(4_000);
+        h.push!({ push: "run-plan", masterId: "m1", rev: 4, seq, state: "proposed", toApprove: 3 });
+      });
+      expect(reads).toBe(1);
+    }
+    // At its deadline the bones go, and the one read the pushes asked for goes out and lands.
+    await act(async () => {
+      vi.advanceTimersByTime(RUN_PLAN_GET_TIMEOUT_MS - 8_000);
+    });
+    expect(reads).toBe(2);
+    expect(document.querySelector("[data-region][aria-busy]")).toBeNull();
+    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
+  });
+
+  it("keeps a press's late answer off the card of another master: it names that master's own rev next", async () => {
+    oneLink();
+    const other = { ...smallPlan(), masterId: "m2", rev: 9, seq: 9 };
+    let land!: (value: unknown) => void;
+    h.request.mockImplementation((method: string, params: { masterId: string }) => {
+      if (method === "runPlan.start" && params.masterId === "m1") return new Promise((resolve) => (land = resolve));
+      return Promise.resolve(answerOf(params.masterId === "m2" ? other : smallPlan()));
+    });
+    function On({ id }: { id: string }) {
+      const store = usePlan(id, "box");
+      return <RunPlanCard store={store} facts={fixtureFacts()} held={null} expected />;
+    }
+    const page = render(<TooltipProvider><On id="m1" /></TooltipProvider>);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(h.request).toHaveBeenLastCalledWith("runPlan.start", { masterId: "m1", rev: 4, scope: "all" });
+    // He moves to another master before the host answers the press.
+    page.rerender(<TooltipProvider><On id="m2" /></TooltipProvider>);
+    await settle();
+    await act(async () => land({ ...answerOf({ ...smallPlan(), rev: 5, seq: 5 }), approved: [] }));
+    expect(shownPlan("m1")?.rev).toBe(5);
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(h.request).toHaveBeenLastCalledWith("runPlan.start", { masterId: "m2", rev: 9, scope: "all" });
   });
 
   it("makes no runPlan.get request when masterId is empty", async () => {

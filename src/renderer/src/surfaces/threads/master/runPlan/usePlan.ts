@@ -20,8 +20,9 @@ export type Refusal = { words: string; moved: boolean };
 export type PlanStore = {
   answer: PlanAnswer | null;
   read: PlanRead;
-  /** Read again after a failed read. */
+  /** Read again after a failed read: the failed line stays, `retrying`, until the answer replaces it. */
   retry: () => void;
+  retrying: boolean;
   /** The press in flight, by its label; null at rest. */
   pressing: string | null;
   /** Why the last press did not go, in words, and whether it was only that the plan moved (a look again, not a fault);
@@ -144,7 +145,9 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
   // The rev a press names (what he saw) and the seq a push is read against (every write, the host's own too).
   const rev = useRef<number | null>(null);
   const seq = useRef<number | null>(null);
-  const reqSeq = useRef(0);
+  const [retrying, setRetrying] = useState(false);
+  // The master the card is on now: an answer that lands for one he has left is kept for his return and drawn nowhere.
+  const on = useRef(key);
   const ask = useRef<() => Promise<void>>(() => Promise.resolve());
   const may = useMayPress(environmentId);
 
@@ -152,15 +155,18 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
     const normalized: PlanAnswer = { plan: next.plan ?? null, view: next.view ?? null, warnings: next.warnings, finish: next.finish };
     if (normalized.plan) shown.set(masterId, { rev: normalized.plan.rev, waits: (normalized.view?.toApprove ?? 0) > 0 });
     else shown.delete(masterId);
+    if (plans) keep(plans, masterId, normalized);
+    if (on.current !== key) return;
     rev.current = normalized.plan?.rev ?? null;
     seq.current = normalized.plan?.seq ?? null;
-    if (plans) keep(plans, masterId, normalized);
     setSlot({ key, answer: normalized, read: "ready" });
   }, [key, masterId]);
 
   useEffect(() => {
     let alive = true;
+    on.current = key;
     setRefused(null);
+    setRetrying(false);
     if (!masterId || !environmentId) {
       rev.current = null;
       seq.current = null;
@@ -196,26 +202,26 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
     };
     const markFailed = () =>
       setSlot((was) => (was.key === key && was.read === "ready" ? was : { key, answer: null, read: "failed" }));
+    // A push that lands while a read is out does not start the read again (its deadline would start again too, and
+    // bones could stand for as long as pushes come): one more read goes once this one ends.
+    let again = false;
     const get = (): Promise<void> => {
       cancelInflight();
-      const myReq = ++reqSeq.current;
+      again = false;
       const controller = new AbortController();
       inflight = controller;
-      timer = setTimeout(() => {
-        timer = null;
-        if (inflight === controller) inflight = null;
-        controller.abort();
-        if (alive && reqSeq.current === myReq) markFailed();
-      }, RUN_PLAN_GET_TIMEOUT_MS);
+      // Ends this read once, unless a later one took its place: its answer or its failure, then the read a push asked for.
+      const end = (settle: () => void) => {
+        if (inflight !== controller) return;
+        cancelInflight();
+        if (!alive) return;
+        settle();
+        if (again) void get();
+      };
+      timer = setTimeout(() => end(markFailed), RUN_PLAN_GET_TIMEOUT_MS);
       return link.request<PlanAnswer>(RUN_PLAN_GET, { masterId }, { retry: false, signal: controller.signal, timeoutMs: RUN_PLAN_GET_TIMEOUT_MS }).then(
-        (next) => {
-          if (inflight === controller) cancelInflight();
-          if (alive && reqSeq.current === myReq) take(next ?? { plan: null }, plans);
-        },
-        () => {
-          if (inflight === controller) cancelInflight();
-          if (alive && reqSeq.current === myReq) markFailed();
-        },
+        (next) => end(() => take(next ?? { plan: null }, plans)),
+        () => end(markFailed),
       );
     };
     ask.current = get;
@@ -229,7 +235,9 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
     const offPush = link.onPush((push) => {
       const moved = alive ? planPush(push, masterId) : null;
       // A start or a round let go moves the seq alone: the card reads again to show it.
-      if (moved && (moved.seq !== seq.current || moved.rev !== rev.current)) void get();
+      if (!moved || (moved.seq === seq.current && moved.rev === rev.current)) return;
+      if (inflight) again = true;
+      else void get();
     });
     return () => {
       alive = false;
@@ -241,8 +249,10 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
   }, [key, masterId, environmentId, take]);
 
   const retry = useCallback(() => {
-    setSlot((was) => ({ key, answer: was.key === key ? was.answer : null, read: "loading" }));
-    void ask.current();
+    setRetrying(true);
+    void ask.current().then(() => {
+      if (on.current === key) setRetrying(false);
+    });
   }, [key]);
 
   const press = useCallback(
@@ -266,6 +276,7 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
         },
         (error: unknown) => {
           setPressing(null);
+          if (on.current !== key) return;
           const words = error instanceof Error ? error.message : String(error ?? "");
           if (words.trim().startsWith(PLAN_MOVED)) {
             setRefused({ words: MOVED_WORDS, moved: true });
@@ -276,10 +287,10 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
         },
       );
     },
-    [environmentId, masterId, pressing, take],
+    [environmentId, key, masterId, pressing, take],
   );
 
   const answer = slot.key === key ? slot.answer : kept;
   const read: PlanRead = slot.key === key ? slot.read : !masterId || kept ? "ready" : "loading";
-  return { answer, read, retry, pressing, refused, press, may };
+  return { answer, read, retry, retrying, pressing, refused, press, may };
 }

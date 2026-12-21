@@ -105,16 +105,16 @@ stands in the content's place. `Bones` is a `Region` that is always loading.
    (`lib/bonesGuard.test.ts`).
 9. **Whoever owns a component owns its sample drawing.** Change a component's
    required props and the bones that draw it must still compile.
-10. **Bones are a promise: draw them only for what is truly coming, and make
-    the read behind them end.** A region's `loading` is true only when its
-    host has said the thing is there (a need it raised, a push, an answer
-    read before), never on a guess from nearby data: a master's planned rows
-    once stood for "a run plan is coming" and drew a card that never came
-    (docs/agents/run-plan.md "The card's read on the master's page"). What
-    may not exist simply arrives. Every read that holds bones is bounded (a
-    timeout, no silent retry without end) and settles to its failed state
-    (rule 7). A screen seen before paints what it last read and refreshes
-    behind it: bones never stand over content the window already holds.
+10. **For what may not exist at all, bones are a promise.** Such a region's
+    `loading` is true only when its host has said the thing is there (a need
+    it raised, a push, an answer read before), never on a guess from nearby
+    data: a master's planned rows once stood for "a run plan is coming" and
+    drew a card that never came (docs/agents/run-plan.md "The card's read on
+    the master's page"). What may not exist simply arrives. Every read that
+    holds bones is bounded (a timeout that a later push or ask does not
+    start again, no silent retry without end) and settles to its failed
+    state (rule 7). A screen seen before paints what it last read and
+    refreshes behind it: bones never stand over content the window holds.
 
 What the engine does for you, so no screen does it itself: the 150 ms hold
 (a read that answers sooner shows no bones and costs the sample's layout and

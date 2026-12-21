@@ -9,8 +9,8 @@ import type { PlanReview } from "./planWire";
 import { ASTRA, FABLE, OPUS, answerOf, fixtureFacts, largePlan, liveStates, planThread, smallPlan } from "./planFixture";
 import { SendButton } from "../../../../chrome/ComposerBar";
 import { planView, readAlone, type PlanView } from "./planModel";
-import { PlanCard, PlanLine, type CardPresses } from "./RunPlanCard";
-import { MOVED_WORDS } from "./usePlan";
+import { PlanCard, PlanLine, RunPlanCard, type CardPresses } from "./RunPlanCard";
+import { MOVED_WORDS, type PlanStore } from "./usePlan";
 
 /** The fold control, drawn as the page draws it (a press here does nothing). */
 const fold = () => undefined;
@@ -193,6 +193,24 @@ export function RunPlanNarrow() {
         <PlanCard view={large} presses={idle} onFold={fold} />
         <PlanCard view={small} presses={idle} onFold={fold} />
         <PlanCard view={running} presses={idle} onFold={fold} />
+      </div>
+    </TooltipProvider>
+  );
+}
+
+const unread = (retrying: boolean): PlanStore => ({ answer: null, read: "failed", retry: () => undefined, retrying, pressing: null, refused: null, press: () => undefined, may: true });
+
+/** The line a failed read leaves where the host said a plan is there: at rest, and while his Try again is out. */
+export function RunPlanFailedRead() {
+  return (
+    <TooltipProvider>
+      <div className="flex w-full max-w-[768px] flex-col gap-8 p-6">
+        <Moment label="The plan could not be read">
+          <RunPlanCard store={unread(false)} facts={fixtureFacts()} held={null} expected />
+        </Moment>
+        <Moment label="Try again pressed: the line stays until the answer replaces it">
+          <RunPlanCard store={unread(true)} facts={fixtureFacts()} held={null} expected />
+        </Moment>
       </div>
     </TooltipProvider>
   );
