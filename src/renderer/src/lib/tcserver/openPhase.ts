@@ -86,28 +86,47 @@ function closesOf(link: OpenLink): { n: number } {
   return held;
 }
 
-/** A remote host's second phase, one task after another. */
-const remoteChains = new Map<string, Promise<void>>();
+/** A remote host's second phase, keyed by host and lane (`high` vs `normal`), tracking which socket owns it. */
+const remoteChains = new Map<string, { at: number; transport: unknown; chain: Promise<void> }>();
+
+export type AfterOpenOptions = {
+  /** `high`: control asks (`hosts.facts`, `remote.ticket`) run in their own second-phase lane so a slow `doctor.get` never delays them. */
+  priority?: "high" | "normal";
+};
 
 /** Run `task` in the second phase of this open (call it from an `onOpen` listener). */
-export function afterOpen(link: OpenLink, task: Task): void {
+export function afterOpen(link: OpenLink, task: Task, options: AfterOpenOptions = {}): void {
   const count = closesOf(link);
   const at = count.n;
   const opened = link.transport;
+  const alive = (): boolean => count.n === at && link.transport === opened && link.connected;
   const run = async (): Promise<void> => {
-    if (count.n !== at || link.transport !== opened || !link.connected) return;
+    if (!alive()) return;
     try {
       await task();
     } catch {
       // a loader's own failure is its own: the next open asks again
     }
   };
+  const schedule = async (): Promise<void> => {
+    if (!alive()) return;
+    await whenUsable();
+    if (!alive()) return;
+    await whenHeld();
+    if (!alive()) return;
+    await idleSlot();
+    await run();
+  };
   if (link.environmentId === LOCAL_ENVIRONMENT_ID) {
-    void whenUsable().then(whenHeld).then(idleSlot).then(run);
+    void schedule();
     return;
   }
-  const chain = (remoteChains.get(link.environmentId) ?? Promise.resolve()).then(whenUsable).then(whenHeld).then(idleSlot).then(run);
-  remoteChains.set(link.environmentId, chain);
+  const lane = `${link.environmentId}\0${options.priority ?? "normal"}`;
+  const prev = remoteChains.get(lane);
+  // A new socket starts a fresh chain: tasks queued for a closed socket drop immediately instead of holding the new open behind idleSlot waits.
+  const base = prev && prev.at === at && prev.transport === opened ? prev.chain : Promise.resolve();
+  const chain = base.then(schedule);
+  remoteChains.set(lane, { at, transport: opened, chain });
 }
 
 /** Test seam. */

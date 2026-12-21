@@ -6,6 +6,7 @@ import type { HostEntry, HostFacts, HostsAnswer, ThreadsFact } from "@shared/hos
 import type { CheckoutsFact } from "@shared/checkouts";
 import type { HostMark } from "@shared/hostOrder";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
+import { isConnectionFailure } from "./connection/link";
 import { afterOpen } from "./tcserver/openPhase";
 
 /**
@@ -25,9 +26,11 @@ type State = {
   marks: Readonly<Record<string, Readonly<Record<string, HostMark>>>>;
   /** Under each link id, every other computer it lists, by environment id, while that link is open. */
   rows: Readonly<Record<string, Readonly<Record<string, HostEntry>>>>;
+  /** Links whose host refused `hosts.facts` (an older build), so callers do not wait forever on it. */
+  unsupported: Readonly<Record<string, true>>;
 };
 
-export const hostFactsStore = createStore<State>(() => ({ facts: {}, ids: {}, orders: {}, marks: {}, rows: {} }));
+export const hostFactsStore = createStore<State>(() => ({ facts: {}, ids: {}, orders: {}, marks: {}, rows: {}, unsupported: {} }));
 
 const NO_ORDER: readonly string[] = [];
 
@@ -81,17 +84,23 @@ export function takeAnswer(linkId: string, answer: HostsAnswer): void {
   const own = answer.hosts.find((h) => h.own);
   if (own) takeOwn(linkId, own, true);
   const rows = Object.fromEntries(answer.hosts.filter((h) => !h.own).map((h) => [h.environmentId, h]));
-  hostFactsStore.setState((s) => ({ rows: { ...s.rows, [linkId]: rows } }));
+  hostFactsStore.setState((s) => {
+    if (!s.unsupported[linkId]) return { rows: { ...s.rows, [linkId]: rows } };
+    const { [linkId]: _gone, ...unsupported } = s.unsupported;
+    return { rows: { ...s.rows, [linkId]: rows }, unsupported };
+  });
   takeOrder(linkId, answer.order);
   takeMarks(linkId, answer.marks);
 }
 
 /** A link that closed: what it said of other computers is no longer known (its own facts stay, as on Overview). */
 export function dropRows(linkId: string): void {
-  if (!hostFactsStore.getState().rows[linkId]) return;
-  hostFactsStore.setState((s) => {
-    const { [linkId]: _gone, ...rows } = s.rows;
-    return { rows };
+  const s = hostFactsStore.getState();
+  if (!s.rows[linkId] && !s.unsupported[linkId]) return;
+  hostFactsStore.setState((cur) => {
+    const { [linkId]: _gone, ...rows } = cur.rows;
+    const { [linkId]: _unsup, ...unsupported } = cur.unsupported;
+    return { rows, unsupported };
   });
 }
 
@@ -102,9 +111,28 @@ function feed(id: string): void {
   const link = registry.link(id);
   // A far computer's lane does not carry `hosts.facts`: the box's list says it (lib/farHosts.ts).
   if (!link || fed.has(id) || registry.environment(id)?.via) return;
-  // An older Docket does not know the read: it has no line. Nothing on the first paint shows it: the open's second phase.
+  // An older Docket does not know the read: mark unsupported so far hosts do not stay paused on it.
+  // High priority in the second phase so doctor.get never delays hosts.facts; retried on connection blips so a
+  // single timeout never drops the socket from the box's hostsSinks for the rest of the session.
   const ask = (): void =>
-    afterOpen(link, () => link.request<HostsAnswer>("hosts.facts", {}).then((answer) => takeAnswer(id, answer), () => {}));
+    afterOpen(
+      link,
+      () => {
+        const opened = link.transport;
+        return link.request<HostsAnswer>("hosts.facts", {}, { retry: true }).then(
+          (answer) => {
+            if (link.transport === opened && link.connected) takeAnswer(id, answer);
+          },
+          (err: unknown) => {
+            if (link.transport !== opened || !link.connected) return;
+            if (!isConnectionFailure(err)) {
+              hostFactsStore.setState((s) => (s.unsupported[id] ? s : { unsupported: { ...s.unsupported, [id]: true } }));
+            }
+          },
+        );
+      },
+      { priority: "high" },
+    );
   const offs = [
     link.onPush((push) => {
       if (push.push === "hosts") (push.host.own ? takeOwn(id, push.host) : takeRow(id, push.host));
@@ -177,5 +205,5 @@ export function resetHostFactsForTest(): void {
   feeding = null;
   for (const off of fed.values()) off();
   fed.clear();
-  hostFactsStore.setState({ facts: {}, ids: {}, orders: {}, marks: {}, rows: {} });
+  hostFactsStore.setState({ facts: {}, ids: {}, orders: {}, marks: {}, rows: {}, unsupported: {} });
 }

@@ -130,6 +130,28 @@ describe("the second phase's release and its socket", () => {
     await flush();
     expect(asked).toEqual([{ id: 2 }]);
   });
+
+  it("runs high-priority control tasks without waiting behind a slow normal task, and drops a closed socket's chain", async () => {
+    markUsable();
+    const link = { ...fakeLink("env_box"), transport: { id: 1 } as unknown };
+    const steps: string[] = [];
+    let finishDoctor!: () => void;
+    afterOpen(link, () => {
+      steps.push("doctor");
+      return new Promise<void>((resolve) => (finishDoctor = resolve));
+    });
+    afterOpen(link, () => void steps.push("hosts.facts"), { priority: "high" });
+    await flush();
+    expect(steps).toEqual(["doctor", "hosts.facts"]);
+    // Socket drops and reopens while old doctor is still pending: new socket's task does not queue behind the dead socket.
+    link.close();
+    link.connected = true;
+    link.transport = { id: 2 };
+    afterOpen(link, () => void steps.push("new-socket-task"));
+    await flush();
+    expect(steps).toEqual(["doctor", "hosts.facts", "new-socket-task"]);
+    finishDoctor();
+  });
 });
 
 /** The asks a host hears on open, by phase: the window's own loaders against a scripted socket. */

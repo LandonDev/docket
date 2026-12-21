@@ -3,18 +3,27 @@ import {
   BACKOFF,
   FAST_RETRY_MS,
   FAST_RETRY_WINDOW_MS,
+  FOREGROUND_FRESH_MS,
   HEARTBEAT_GRACE_MISSES,
   HEARTBEAT_METHOD,
   HEARTBEAT_MISS_MS,
   HEARTBEAT_MISSES,
   HEARTBEAT_MS,
   PROBE_LIMIT_MS,
+  PROBE_TIMEOUT_MS,
   ROUTE_GIVE_UP_MS,
+  SPARE_GIVE_UP_MS,
+  STALL_DRAIN_MS,
+  STALL_MAX_GRACES,
   Supervisor,
+  TRANSIENT_CLOSE_CODES,
   VISIBLE_RETRY_MS,
   backoffDelay,
+  isPushback,
   type SupervisorOptions,
 } from "./supervisor";
+import { KIND_CHANGED_CLOSE } from "@server/shared/contract-devices";
+import { RELAY_CLOSE_HOST_CLOSED, RELAY_CLOSE_UNREACHABLE } from "@server/shared/contract-relay";
 import { FakeClock, FakeTransport, HELLO, flush } from "./testing";
 import type { Environment, EnvironmentStatus } from "./types";
 
@@ -185,7 +194,7 @@ describe("Supervisor", () => {
     const live = await openOnTunnel(h);
     void h.supervisor.probe("foreground");
     await flush();
-    await h.clock.advance(5_000);
+    await h.clock.advance(PROBE_TIMEOUT_MS);
     expect(live.state).toBe("closed");
     expect(live.closeReason?.message).toContain("probe on foreground failed");
     expect(h.sessions.at(-1)).toBeNull();
@@ -203,9 +212,9 @@ describe("Supervisor", () => {
     void h.supervisor.probe("foreground");
     await flush();
     // The host is still sending a catch-up ahead of the probe's answer.
-    for (let t = 0; t < 4; t++) {
+    for (let t = 0; t < 3; t++) {
       live.bytesIn += 1_000_000;
-      await h.clock.advance(5_000);
+      await h.clock.advance(PROBE_TIMEOUT_MS);
       expect(live.state).toBe("open");
     }
     live.requests[0].resolve([]);
@@ -219,9 +228,9 @@ describe("Supervisor", () => {
     const live = await openOnTunnel(h);
     void h.supervisor.probe("foreground");
     await flush();
-    for (let t = 0; t < PROBE_LIMIT_MS / 5_000; t++) {
+    for (let t = 0; t < PROBE_LIMIT_MS / PROBE_TIMEOUT_MS; t++) {
       live.bytesIn += 1_000;
-      await h.clock.advance(5_000);
+      await h.clock.advance(PROBE_TIMEOUT_MS);
     }
     expect(live.state).toBe("closed");
     expect(live.closeReason?.message).toContain("probe on foreground failed");
@@ -744,5 +753,149 @@ describe("Supervisor retry pace while visible (M6)", () => {
     h.transports[1].answerHello();
     await flush();
     expect(h.supervisor.status).toMatchObject({ transport: "open", route: 1 });
+  });
+});
+
+describe("Supervisor false-drop and fast-recovery guards", () => {
+  it("a 5 s main-thread stall during heartbeat grants a short drain window instead of closing a live socket", async () => {
+    const { h, live } = await openOne(true);
+    await h.clock.advance(HEARTBEAT_MS);
+    expect(asks(live)).toBe(1);
+    // Main thread blocks 7 s across the 5 s miss deadline (2 s overshoot > STALL_OVERSHOOT_MS).
+    await h.clock.stall(HEARTBEAT_MISS_MS + 2_000);
+    expect(live.state).toBe("open");
+    // A fresh ask was sent for the drain window; answering within STALL_DRAIN_MS keeps the session.
+    expect(asks(live)).toBe(2);
+    await h.clock.advance(500);
+    live.receive(64, h.clock.now());
+    await h.clock.advance(STALL_DRAIN_MS);
+    expect(live.state).toBe("open");
+    expect(h.transports).toHaveLength(1);
+  });
+
+  it("a stall overshoot on a truly dead socket (e.g. wake from sleep) still closes promptly", async () => {
+    const { h, live } = await openOne(true);
+    await h.clock.advance(HEARTBEAT_MS);
+    // Laptop slept 60 s across the miss deadline: one drain grace fires, then normal misses close the socket.
+    await h.clock.stall(60_000);
+    expect(live.state).toBe("open");
+    await h.clock.advance(STALL_DRAIN_MS);
+    expect(live.state).toBe("open");
+    await h.clock.advance(HEARTBEAT_MISS_MS);
+    expect(live.state).toBe("closed");
+    expect(h.transports).toHaveLength(2);
+  });
+
+  it("a 5 s main-thread stall during a probe does not close a healthy socket, and repeated stalls are capped", async () => {
+    const { h, live } = await openOne(true);
+    void h.supervisor.probe("online");
+    await flush();
+    // Main thread stalls past PROBE_TIMEOUT_MS: grants STALL_DRAIN_MS so the reply can land.
+    await h.clock.stall(PROBE_TIMEOUT_MS + 2_500);
+    expect(live.state).toBe("open");
+    live.requests[0].resolve([]);
+    await flush();
+    expect(live.state).toBe("open");
+    expect(h.transports).toHaveLength(1);
+
+    // Truly silent probe with repeated stall overshoots closes once STALL_MAX_GRACES is exhausted.
+    void h.supervisor.probe("online");
+    await flush();
+    await h.clock.stall(PROBE_TIMEOUT_MS + 2_000);
+    for (let i = 0; i < STALL_MAX_GRACES; i++) {
+      expect(live.state).toBe("open");
+      await h.clock.stall(STALL_DRAIN_MS + 2_000);
+    }
+    expect(live.state).toBe("closed");
+  });
+
+  it("a probe answered with a host wire error (e.g. asleep Mac) keeps the socket open", async () => {
+    const { h, live } = await openOne(true);
+    const probe = h.supervisor.probe("carrier");
+    await flush();
+    live.requests[0].reject(new Error("unavailable: the Mac is asleep"));
+    await probe;
+    expect(live.state).toBe("open");
+    expect(h.supervisor.session).toBe(live.asTransport());
+    expect(h.transports).toHaveLength(1);
+  });
+
+  it("skips a foreground probe on a fresh socket that received a frame recently, and still probes quiet or stale ones", async () => {
+    const { h, live } = await openOne(true);
+    h.supervisor.markFresh(true);
+    await h.clock.advance(FOREGROUND_FRESH_MS - 1_000);
+    await h.supervisor.probe("foreground");
+    expect(live.requests).toHaveLength(0);
+    // Once quiet for FOREGROUND_FRESH_MS, foreground probes normally.
+    await h.clock.advance(1_000);
+    const p1 = h.supervisor.probe("foreground");
+    await flush();
+    const probeReq1 = live.requests.find((r) => r.method === "workspace.list");
+    expect(probeReq1).toBeDefined();
+    probeReq1!.resolve([]);
+    await p1;
+    // Non-foreground triggers (online) still probe even when fresh and recent.
+    live.requests.length = 0;
+    live.receive(64, h.clock.now());
+    const p2 = h.supervisor.probe("online");
+    await flush();
+    expect(live.requests.map((r) => r.method)).toEqual(["workspace.list"]);
+    live.requests.shift()!.resolve([]);
+    await p2;
+  });
+
+  it("treats relay/kind transient closes (4010, 4011, 4020) as fast retries when visible, not overload pushback", async () => {
+    expect([...TRANSIENT_CLOSE_CODES].sort()).toEqual([RELAY_CLOSE_UNREACHABLE, RELAY_CLOSE_HOST_CLOSED, KIND_CHANGED_CLOSE].sort());
+    for (const code of [KIND_CHANGED_CLOSE, RELAY_CLOSE_UNREACHABLE, RELAY_CLOSE_HOST_CLOSED]) {
+      expect(isPushback({ kind: "network", code, message: "transient" })).toBe(false);
+    }
+    expect(isPushback({ kind: "network", code: 1013, message: "overloaded" })).toBe(true);
+    const { h, live } = await openOne(true);
+    live.close({ kind: "network", code: 4010, message: "host unreachable" });
+    await flush();
+    expect(h.supervisor.status.nextRetryAt! - h.clock.now()).toBe(FAST_RETRY_MS[0]);
+  });
+
+  it("gives a sole-route spare dial SPARE_GIVE_UP_MS before falling back to a fresh ticket", async () => {
+    const h = harness(
+      { spare: { url: (route) => `${route.url}?ticket=spare&spare=1`, spent: () => undefined } },
+      { routes: [ROUTES.tunnel] },
+    );
+    h.supervisor.start();
+    await flush();
+    expect(h.transports).toHaveLength(1);
+    await h.clock.advance(ROUTE_GIVE_UP_MS + 500);
+    // Still waiting on the spare past 2.5 s (busy box), up to SPARE_GIVE_UP_MS.
+    expect(h.transports).toHaveLength(1);
+    expect(h.tickets).toEqual([]);
+    await h.clock.advance(SPARE_GIVE_UP_MS - ROUTE_GIVE_UP_MS - 500);
+    expect(h.transports[0].state).toBe("closed");
+    expect(h.tickets).toEqual([ROUTES.tunnel.url]);
+    expect(h.transports).toHaveLength(2);
+  });
+
+  it("a failed probe on a paused lane holds without dialing", async () => {
+    const { h, live } = await openOne(true);
+    h.supervisor.setPaused(true);
+    void h.supervisor.probe("carrier");
+    await flush();
+    await h.clock.advance(PROBE_TIMEOUT_MS);
+    expect(live.state).toBe("closed");
+    expect(h.supervisor.status).toMatchObject({ transport: "reconnecting", nextRetryAt: null });
+    expect(h.transports).toHaveLength(1);
+    expect(h.tickets).toHaveLength(1);
+  });
+
+  it("a stray frame right after probe start does not double a blackhole probe timeout", async () => {
+    const { h, live } = await openOne(true);
+    void h.supervisor.probe("online");
+    await flush();
+    await h.clock.advance(50);
+    live.receive(64, h.clock.now());
+    // Silence for PROBE_TIMEOUT_MS after that stray frame: closes at ~8,050 ms, not 16,000 ms.
+    await h.clock.advance(PROBE_TIMEOUT_MS - 1);
+    expect(live.state).toBe("open");
+    await h.clock.advance(1);
+    expect(live.state).toBe("closed");
   });
 });

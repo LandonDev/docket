@@ -43,6 +43,8 @@ export const PEER_REQUEST_TIMEOUT_MS = 30_000
  * `heardWithinMs` instead.
  */
 export const PEER_PING_MS = 15_000
+/** Missed pings in a row before a silent half-open peer socket is terminated so it reconnects (45–60 s). */
+export const PEER_MISSED_PONGS = 3
 const HELLO_TIMEOUT_MS = 10_000
 /** The listener's close code for a revoked key: no retry until the environment is saved again. */
 const KEY_REVOKED = 4001
@@ -85,8 +87,9 @@ export class PeerLink {
   build: BuildFacts | null = null
   /** Features named by the last hello; null until this link has heard one. */
   features: readonly string[] | null = null
-  /** When this link last heard its host (a frame or a pong); 0 while none is up. */
+  /** When this link last heard its host (a frame, ping or pong); 0 while none is up. */
   heardAt = 0
+  private missedPongs = 0
   private ping: NodeJS.Timeout | null = null
   /** The route the open socket was made on; null while there is none. Code-only updates cross only a secure one (shared/codeUpdate.ts routeIsSecure). */
   route: { url: string; kind: string } | null = null
@@ -155,7 +158,10 @@ export class PeerLink {
         reject(new Error('no hello frame'))
       }, HELLO_TIMEOUT_MS)
       ws.on('message', (data) => {
-        if (this.ws === ws) this.heardAt = Date.now()
+        if (this.ws === ws) {
+          this.heardAt = Date.now()
+          this.missedPongs = 0
+        }
         let frame: ServerFrame
         try {
           frame = JSON.parse(String(data)) as ServerFrame
@@ -261,15 +267,32 @@ export class PeerLink {
     return read
   }
 
-  /** The link opened on `ws`: it counts as heard now, and on every pong of the ping that keeps it so. */
+  /** The link opened on `ws`: it counts as heard now, and on every ping/pong; past PEER_MISSED_PONGS silent ticks it terminates so a half-open socket reconnects. */
   private heard(ws: WebSocket): void {
     this.stopPing()
     this.heardAt = Date.now()
-    ws.on('pong', () => {
-      if (this.ws === ws) this.heardAt = Date.now()
-    })
+    this.missedPongs = 0
+    const mark = (): void => {
+      if (this.ws === ws) {
+        this.heardAt = Date.now()
+        this.missedPongs = 0
+      }
+    }
+    ws.on('pong', mark)
+    ws.on('ping', mark)
     this.ping = setInterval(() => {
-      if (this.ws === ws && ws.readyState === WebSocket.OPEN) ws.ping()
+      if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return
+      if (this.missedPongs >= PEER_MISSED_PONGS) {
+        this.log(`${this.env.name}: no pong after ${this.missedPongs} pings, terminating silent peer link`)
+        ws.terminate()
+        return
+      }
+      this.missedPongs++
+      try {
+        ws.ping()
+      } catch {
+        ws.terminate()
+      }
     }, PEER_PING_MS)
     this.ping.unref()
   }
@@ -278,6 +301,7 @@ export class PeerLink {
     if (this.ping) clearInterval(this.ping)
     this.ping = null
     this.heardAt = 0
+    this.missedPongs = 0
   }
 
   private failPending(err: Error): void {

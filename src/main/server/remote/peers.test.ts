@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { ENVIRONMENTS_PREFIX } from './environments'
 import { answerLost, replyOverLink } from './peerCalls'
-import { PEER_PING_MS, PeerLink, Peers, connectedLine, type PeerEvents } from './peers'
+import { PEER_MISSED_PONGS, PEER_PING_MS, PeerLink, Peers, connectedLine, type PeerEvents } from './peers'
 
 /** A host: hello first, then every request echoed back as its result, plus whatever the test pushes. */
 async function fakeHost(environmentId: string, onRequest?: (method: string, params: unknown) => boolean | void) {
@@ -408,4 +408,34 @@ it('closing during ticket mint leaves the host link closed', async () => {
   await connecting
   expect(link.connected).toBe(false)
   expect(host.tickets).toEqual([])
+})
+
+it('terminates a silent half-open peer socket after PEER_MISSED_PONGS missed pings, while incoming ping resets the count', async () => {
+  const host = await fakeHost('env_a')
+  cleanup.push(host.close)
+  const env = { id: 'env_a', name: 'A', routes: [{ url: `ws://127.0.0.1:${host.port}/ws`, kind: 'loopback' as const }], addedAt: 1, caps: ['admin' as const], keyName: 'k' }
+  const store = storeWith({ [`${ENVIRONMENTS_PREFIX}env_a`]: JSON.stringify({ ...env, key: 'tc_x.secret' }) })
+  const closed: number[] = []
+  const link = new PeerLink(env, { store, environmentId: 'env_me', fetch: ticketFetch as unknown as typeof fetch }, { onClose: (_id, code) => closed.push(code) })
+  cleanup.push(async () => link.close())
+  vi.useFakeTimers({ toFake: ['setInterval'] })
+  try {
+    await link.connect()
+    expect(link.connected).toBe(true)
+    const ws = (link as unknown as { ws: { ping: () => void; emit: (ev: string) => void } }).ws
+    // Silence outgoing pings so no pong comes back (simulating a half-open dead TCP socket).
+    ws.ping = () => {}
+    // Two missed pings do not drop yet; an incoming ping resets the counter and refreshes heardAt.
+    vi.advanceTimersByTime(PEER_PING_MS * (PEER_MISSED_PONGS - 1))
+    expect(link.connected).toBe(true)
+    link.heardAt = 1
+    ws.emit('ping')
+    expect(Date.now() - link.heardAt).toBeLessThan(1_000)
+    // Now miss PEER_MISSED_PONGS in a row (3 pings + 1 check tick = 4 intervals): the dead socket is terminated so recovery can dial fresh.
+    vi.advanceTimersByTime(PEER_PING_MS * (PEER_MISSED_PONGS + 1))
+  } finally {
+    vi.useRealTimers()
+  }
+  await vi.waitFor(() => expect(link.connected).toBe(false))
+  expect(closed.length).toBeGreaterThanOrEqual(1)
 })

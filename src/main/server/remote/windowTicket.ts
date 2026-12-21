@@ -22,12 +22,14 @@ import type { Principal } from '@shared/capabilities'
 
 export type Ticket = { ticket: string; expiresIn: number }
 
-/** The peer has this long to answer before HTTPS starts beside it. A warm round trip to the box is well under it. */
-export const TICKET_HEDGE_MS = 500
+/** The peer has this long to answer before HTTPS starts beside it (rides out 600–900 ms box lag without duplicating tickets). */
+export const TICKET_HEDGE_MS = 1_000
 /** A peer ask still out this long is given up (HTTPS is already running). */
-export const PEER_TICKET_TIMEOUT_MS = 4_000
-/** A peer link that heard nothing for this long (past a missed ping, peers.ts PEER_PING_MS) is skipped: HTTPS at once. */
-export const PEER_HEARD_MS = 20_000
+export const PEER_TICKET_TIMEOUT_MS = 6_000
+/** HTTPS ticket mint deadline: rides out 3.5–4.5 s tunnel hiccups without stalling real failures. */
+export const WINDOW_TICKET_HTTPS_TIMEOUT_MS = 6_000
+/** A peer link that heard nothing for this long (two missed 15 s pings plus margin) is skipped: HTTPS at once. */
+export const PEER_HEARD_MS = 35_000
 
 /** What one HTTPS ask learned on its way. */
 export type HttpsTiming = { connectMs?: number | 'reused'; answerMs?: number; boxMs?: number; boxLoopMs?: number }

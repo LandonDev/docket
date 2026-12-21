@@ -309,9 +309,9 @@ What keeps SQLite off the loop and a long thread off an agent's tool call. The n
 - **A dropped link comes back fast.** In the first 10 s after the link went, a visible window tries
   again after 250 ms and then every 300 ms (`FAST_RETRY_MS`: a try that cannot reach the host costs one local ask),
   and a dial with another way behind it gives up
-  at 2.5 s (`ROUTE_GIVE_UP_MS`); a key route dials on a spare ticket minted over the live socket
-  (lib/connection/spareTicket.ts); the window ticket skips its peer hedge when the peer link has heard nothing
-  lately; the shown thread's resume is asked first and read in one query, the open's second phase after it.
+  at 2.5 s (`ROUTE_GIVE_UP_MS`; a sole-route spare ticket dial waits 5 s, `SPARE_GIVE_UP_MS`); a key route dials on a spare ticket minted over the live socket
+  (lib/connection/spareTicket.ts, TTL counted from ask time); the window ticket skips its peer hedge when the peer link has heard nothing
+  in 35 s (`PEER_HEARD_MS`); same-build reconnects skip fresh `catalog.get`, `doctor.get`, and `commands.list`; the shown thread's resume is asked first and read in one query, the open's second phase after it.
   `reconnect-code` went 1,253 → 567 ms with this (2026-12-10, the box): the socket now opens in 221 to 275 ms,
   and the rest is the resume's seven or eight turns on the 60 ms link.
 - **Nothing for a screen no one sees.** A spinner turns only where it can be seen; a meta push reaches only the

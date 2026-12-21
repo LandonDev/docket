@@ -236,10 +236,14 @@
   loop's worst lag that second).
 - A window's ticket to a saved host (`remote.environments.ticket`, asked of
   this machine's own server) goes first over the socket this host already
-  holds to that host (the peer link, same saved key), and `POST
-  /api/ticket` starts beside it when the peer has not answered in 500 ms or
-  failed; the first ticket back is used (windowTicket.ts `windowTicket`;
-  the route is checked against the saved row first, either way). A given
+  holds to that host (the peer link, same saved key, `PEER_TICKET_TIMEOUT_MS`
+  6 s, skipped if quiet past `PEER_HEARD_MS` 35 s), and `POST /api/ticket`
+  (`WINDOW_TICKET_HTTPS_TIMEOUT_MS` 6 s) starts beside it when the peer has
+  not answered in 1 s (`TICKET_HEDGE_MS`) or failed; the first ticket back
+  is used (windowTicket.ts `windowTicket`;
+  the route is checked against the saved row first, either way). A silent
+  half-open peer link terminates after `PEER_MISSED_PONGS` (3) missed 15 s
+  pings so it reconnects fresh (peers.ts). A given
   computer's window still asks its box over the proved socket
   (`devices.ticket`). Each ask writes one stall line: `ticket env= via=
   ms= wait= peer= https= connect= answer= box= boxloop= outcome=`: `wait`
@@ -280,7 +284,10 @@
   own heartbeat. When 10 s pass with no frame in, it asks `away.get` (from
   memory, no effect, `read`); 5 s with nothing at all in after the ask is a
   miss (judged a macrotask after its deadline, so a frame the busy window
-  had not yet dispatched counts), and two misses in a row close the socket
+  had not yet dispatched counts; if the timer overshot by > 1 s due to a
+  local main-thread stall, a bounded 2 s drain window `STALL_DRAIN_MS` runs
+  up to `STALL_MAX_GRACES` = 2 times before counting a miss), and two misses
+  in a row close the socket
   (`local`) and redial at once: a dead link is found 20 s after its last
   frame. While a press of his is out (a request in the `ui` lane, or an
   Outbox or send-now decision: supervisor.ts `PRESS_METHODS`), three
@@ -289,15 +296,22 @@
   focus) earns none. Any frame counts,
   a push or part of a long answer. A hidden window sends no heartbeat
   (`ConnectionRegistry.setVisible`, from the window hooks), and coming on
-  screen probes as before. A dial that reached no hello, or a socket the
-  link took (no close code of the host's own), waits at most
-  `VISIBLE_RETRY_MS` (2 s, jittered) for its next dial while the window is
-  visible, so the link's return is met within that, not after a doubled
-  backoff; a hidden window keeps the 1 s to 5 min backoff, and a host that
-  pushed back (1008, 1011, 1013, 4xxx) keeps it in either. A redial never
-  sends a write again: a press cut by the close fails with
-  `connection closed` (registry.test.ts), and only `SAFE_READS` are asked
-  again (link.ts).
+  screen probes unless the socket is already fresh and received a frame
+  inside `FOREGROUND_FRESH_MS` (10 s). A probe waits `PROBE_TIMEOUT_MS` (8 s,
+  up to `PROBE_LIMIT_MS` 32 s while bytes arrive, with the same bounded local
+  stall drain), and a host wire error (e.g. an asleep relayed Mac answering
+  `unavailable:`) proves the socket is alive and keeps it open. A dial that
+  reached no hello, or a socket the link took (including transient close
+  codes 4010/4011/4020), waits at most `VISIBLE_RETRY_MS` (2 s, jittered)
+  for its next dial while the window is visible, so the link's return is met
+  within that, not after a doubled backoff; a hidden window keeps the 1 s to
+  5 min backoff, and a host that pushed back (1008, 1011, 1013, other 4xxx)
+  keeps it in either. A failed probe on a paused relayed lane holds instead
+  of dialing. A redial never sends a write again: a press cut by the close
+  fails with `connection closed` (registry.test.ts), and only `SAFE_READS`
+  are asked again (link.ts). On a transient reconnect to the same host build,
+  fresh `catalog.get`, `doctor.get`, and `commands.list` caches are reused
+  and dropped only when `lastHello.build` changes (`onBuildChanged`).
 - Webhook targets (remote/addressGuard.ts, R2 M3): a key's webhook URL and
   a hub subscription URL must be https to a public host; loopback, RFC 1918,
   CGNAT, link-local (169.254.169.254), v6 unique-local/link-local, `.internal`,

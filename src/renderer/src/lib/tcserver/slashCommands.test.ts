@@ -113,10 +113,19 @@ describe("slashCommandStore", () => {
     expect(slashCommandStore.isStale("elsewhere", "claude", "/repo")).toBe(true);
   });
 
-  it("re-reads every known list when the socket reopens", async () => {
+  it("keeps fresh lists across a quick reconnect and re-reads stale or failed ones", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(1_000_000);
     await slashCommandStore.refresh("local", "claude", "/repo");
     await slashCommandStore.refresh("local", "codex", "/repo");
+    expect(link.calls).toHaveLength(2);
+    // Quick reconnect inside COMMANDS_STALE_MS: fresh lists are not redundantly re-fetched.
     link.lists.set("local|claude:/repo", [cmd("review"), cmd("deploy")]);
+    link.open();
+    await tick();
+    expect(link.calls).toHaveLength(2);
+    // Past COMMANDS_STALE_MS: reopening re-reads every stale list.
+    vi.setSystemTime(1_000_000 + COMMANDS_STALE_MS);
     link.open();
     await tick();
     expect(link.calls).toHaveLength(4);
@@ -124,6 +133,20 @@ describe("slashCommandStore", () => {
       "review",
       "deploy",
     ]);
+    // A failed entry is always stale and re-reads even on an immediate reconnect.
+    link.request = () => Promise.reject(new Error("offline"));
+    await slashCommandStore.refresh("local", "claude", "/failed");
+    expect(slashCommandStore.getSnapshot().get(commandKey("local", "claude", "/failed"))?.failed).toBe(true);
+    let retried = 0;
+    link.request = <T,>(method: string, params?: unknown) => {
+      retried++;
+      link.calls.push({ method, params });
+      return Promise.resolve([cmd("recovered")] as T);
+    };
+    link.open();
+    await tick();
+    expect(retried).toBe(1);
+    expect(slashCommandStore.peek("local", "claude", "/failed")?.map((c) => c.name)).toEqual(["recovered"]);
   });
 
   it("notifies subscribers with a new snapshot", async () => {

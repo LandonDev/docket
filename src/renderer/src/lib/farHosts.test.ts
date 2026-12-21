@@ -94,15 +94,22 @@ describe("startFarHosts", () => {
     hostFactsStore.setState({ rows: { env_box: { env_mini: row("env_mini", "own", "down") } } });
     await flush();
     expect(registry.environment("env_mini")?.via).toBe("env_box");
-    // Down when it joined: not one dial, however long the window stays on screen.
-    await clock.advance(60_000);
+    // Down when it joined: not one dial, however long the window stays on screen (keep the box socket alive).
+    for (let i = 0; i < 12; i++) {
+      await clock.advance(5_000);
+      transports[0].receive(32, clock.now());
+    }
     expect(transports.filter((t) => t.url.includes("host=env_mini"))).toHaveLength(0);
     expect(registry.statusOf("env_mini")).toMatchObject({ transport: "connecting", nextRetryAt: null });
     // The box's link dropped: what it said is gone, its computers stay, still quiet.
+    transports[0].drop();
     hostFactsStore.setState({ rows: {} });
     await clock.advance(10_000);
     expect(registry.has("env_mini")).toBe(true);
     expect(transports.filter((t) => t.url.includes("host=env_mini"))).toHaveLength(0);
+    // The box reconnects and reports env_mini down, then up: env_mini dials once it says up.
+    transports.filter((t) => t.url.includes("host=env_box")).at(-1)!.answerHello(hello(GIVER));
+    await flush();
     hostFactsStore.setState({ rows: { env_box: { env_mini: row("env_mini", "own", "down") } } });
     hostFactsStore.setState({ rows: { env_box: { env_mini: row("env_mini", "own", "up") } } });
     await flush();
@@ -113,6 +120,75 @@ describe("startFarHosts", () => {
     expect(registry.statusOf("env_mini").transport).toBe("open");
     hostFactsStore.setState({ rows: { env_box: {} } });
     expect(registry.has("env_mini")).toBe(false);
+  });
+
+  it("pauses relayed lanes while the carrier box is down (even on carrier probe failure) and waits for hosts.facts on reconnect", async () => {
+    const transports: FakeTransport[] = [];
+    const clock = new FakeClock();
+    const registry = new ConnectionRegistry({
+      clock,
+      resolveUrl: async (env, route) => `${route.url}?host=${env.id}`,
+      transport: (url, profile) => {
+        const t = new FakeTransport(url, profile);
+        transports.push(t);
+        return t.asTransport();
+      },
+    });
+    registry.setVisible(true);
+    registry.add(BOX);
+    await flush();
+    transports[0].answerHello(hello(GIVER));
+    await flush();
+    stop = startFarHosts(registry);
+    hostFactsStore.setState({ rows: { env_box: { env_mini: row("env_mini", "own", "up") } } });
+    await flush();
+    const mini = (): FakeTransport[] => transports.filter((t) => t.url.includes("host=env_mini"));
+    expect(mini()).toHaveLength(1);
+    mini()[0].answerHello(hello(GIVER, "env_mini"));
+    await flush();
+    // Carrier drops: live relayed lane stays open until its probe fails, and once closed does NOT redial while the box is down.
+    transports[0].drop();
+    hostFactsStore.setState({ rows: {} });
+    await flush();
+    expect(mini()[0].state).toBe("open");
+    await clock.advance(30_000);
+    expect(mini()[0].state).toBe("closed");
+    expect(mini()).toHaveLength(1);
+    // Box reconnects, but hosts.facts hasn't answered yet: relayed lane still waits instead of storming tickets.
+    transports.filter((t) => t.url.includes("host=env_box")).at(-1)!.answerHello(hello(GIVER));
+    await flush();
+    expect(mini()).toHaveLength(1);
+    // hosts.facts reports env_mini up: dials at once.
+    hostFactsStore.setState({ rows: { env_box: { env_mini: row("env_mini", "own", "up") } } });
+    await flush();
+    expect(mini()).toHaveLength(2);
+  });
+
+  it("unpauses relayed lanes on an older box that refuses hosts.facts", async () => {
+    const transports: FakeTransport[] = [];
+    const clock = new FakeClock();
+    const registry = new ConnectionRegistry({
+      clock,
+      resolveUrl: async (env, route) => `${route.url}?host=${env.id}`,
+      transport: (url, profile) => {
+        const t = new FakeTransport(url, profile);
+        transports.push(t);
+        return t.asTransport();
+      },
+    });
+    registry.setVisible(true);
+    registry.add(BOX);
+    await flush();
+    transports[0].answerHello(hello(GIVER));
+    await flush();
+    const miniEnv = relayedEnvironment(BOX, row("env_mini", "own", "up"));
+    registry.add(miniEnv, { paused: true });
+    stop = startFarHosts(registry);
+    await flush();
+    expect(transports.filter((t) => t.url.includes("host=env_mini"))).toHaveLength(0);
+    hostFactsStore.setState({ unsupported: { env_box: true } });
+    await flush();
+    expect(transports.filter((t) => t.url.includes("host=env_mini"))).toHaveLength(1);
   });
 
   it("a computer the box says went down stops being dialled, after the dial already out", async () => {

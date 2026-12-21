@@ -197,9 +197,10 @@ export function resetCatalogProbes(): void {
   catalogAt.clear();
 }
 
-/** A host gone from the registry: its kept catalog stamp goes with its models. */
+/** A host gone from the registry (or restarted on a new build): drop its catalog and doctor cache stamps. */
 export function forgetCatalog(environmentId: string): void {
   catalogAt.delete(environmentId);
+  doctors.delete(environmentId);
 }
 
 export function availabilityFromDoctor(doctor: Doctor): Record<HarnessId, boolean> {

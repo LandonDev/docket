@@ -70,6 +70,7 @@ export class SpareTicket {
     const session = this.session;
     if (!session || !this.visible || this.timer) return;
     const generation = this.generation;
+    const askedAt = this.clock.now();
     this.timer = this.clock.setTimeout(() => {
       this.timer = null;
       this.mint();
@@ -77,9 +78,12 @@ export class SpareTicket {
     session.request<{ ticket: string; expiresIn: number }>("remote.ticket", {}).then(
       (minted) => {
         if (generation !== this.generation || typeof minted?.ticket !== "string") return;
-        this.spare = { ticket: minted.ticket, until: this.clock.now() + minted.expiresIn * 1000 - SPARE_MARGIN_MS };
+        // Count TTL from when the ask left, not when the reply arrived, so a slow reply never stores an expired spare.
+        const until = askedAt + minted.expiresIn * 1000 - SPARE_MARGIN_MS;
+        if (until <= this.clock.now()) return;
+        this.spare = { ticket: minted.ticket, until };
       },
-      // An older host, a cookie session or a key in farewell: no spare, the dial asks for a ticket as before.
+      // An older host, a cookie session, a slow reply or a key in farewell: never tears down the live socket.
       () => {},
     );
   }

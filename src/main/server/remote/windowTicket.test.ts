@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { PEER_HEARD_MS, TICKET_HEDGE_MS, readServerTiming, refusedTicketCounts, socketTicket, ticketLine, ticketServerTiming, windowTicket, type HttpsTiming, type Ticket } from './windowTicket'
+import { PEER_HEARD_MS, PEER_TICKET_TIMEOUT_MS, TICKET_HEDGE_MS, readServerTiming, refusedTicketCounts, socketTicket, ticketLine, ticketServerTiming, windowTicket, type HttpsTiming, type Ticket } from './windowTicket'
 import type { Principal } from '@shared/capabilities'
 
 const flush = async (): Promise<void> => {
@@ -136,7 +136,7 @@ describe('the box time in Server-Timing', () => {
     const r = rig()
     const got = r.ask()
     await flush()
-    expect(r.peerAsks[0]!.opts).toEqual({ timeoutMs: 4_000, heardWithinMs: PEER_HEARD_MS })
+    expect(r.peerAsks[0]!.opts).toEqual({ timeoutMs: PEER_TICKET_TIMEOUT_MS, heardWithinMs: PEER_HEARD_MS })
     r.peerAsks[0]!.reject(new Error('unavailable: box has been quiet 40 s'))
     await flush()
     expect(r.httpsAsks).toHaveLength(1)

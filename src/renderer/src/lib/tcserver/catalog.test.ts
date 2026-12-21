@@ -217,6 +217,10 @@ describe("probeDoctor", () => {
     await probeDoctor("local", { force: true });
     expect(link.calls).toHaveLength(2);
     expect(availabilityFromDoctor(first)).toMatchObject({ claude: true, codex: false, cursor: true, fx: false, grok: false });
+    // forgetCatalog clears doctor cache too (used on build change / host removal).
+    forgetCatalog("local");
+    await probeDoctor("local");
+    expect(link.calls).toHaveLength(3);
   });
 
   it("caches no failure: a refused read is asked again, and the availability probe stays unprobed", async () => {

@@ -8,7 +8,7 @@ import { ownSyncState, type SyncState } from './syncState'
 // `hostWords`. Every surface that names a computer's state reads these two and nothing else. Every part is optional:
 // a part no lane has built yet, or an older Docket does not send, is absent and draws nothing.
 
-/** This window's own link to the computer, as its registry says it, the 1.5 s grace already applied (a drop inside it
+/** This window's own link to the computer, as its registry says it, the degraded grace already applied (a drop inside it
  *  reads `open`). */
 export type OwnLink = {
   transport: 'connecting' | 'open' | 'reconnecting' | 'offline' | 'unauthorized'

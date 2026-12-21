@@ -64,4 +64,27 @@ describe("SpareTicket", () => {
     await flush();
     expect(spare.url(KEY)).toBeNull();
   });
+
+  it("counts TTL from when the mint was asked, discards already-stale replies, and never closes the live socket", async () => {
+    const clock = new FakeClock();
+    const spare = new SpareTicket(clock);
+    spare.setVisible(true);
+    const live = open();
+    spare.setSession(live as unknown as Transport);
+    // Reply takes 10 s: valid window is 30 s - 5 s margin = 25 s from askedAt, so 15 s left.
+    await clock.advance(10_000);
+    live.requests.shift()!.resolve({ ticket: "tk_slow", expiresIn: 30 });
+    await flush();
+    expect(spare.url(KEY)).toBe(`${KEY.url}?ticket=tk_slow&spare=1`);
+    await clock.advance(15_001);
+    expect(spare.url(KEY)).toBeNull();
+    // Reply so slow it is already past its margin when it arrives: discarded, live socket untouched.
+    const second = open();
+    spare.setSession(second as unknown as Transport);
+    await clock.advance(26_000);
+    second.requests.shift()!.resolve({ ticket: "tk_expired", expiresIn: 30 });
+    await flush();
+    expect(spare.url(KEY)).toBeNull();
+    expect(second.state).toBe("open");
+  });
 });

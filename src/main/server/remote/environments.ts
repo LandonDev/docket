@@ -416,5 +416,5 @@ export async function mintTicket(ctx: HostContext, id: string, url: string, timi
   }
   const body = (await response.json().catch(() => null)) as { ticket?: unknown; expiresIn?: unknown } | null
   if (!body || typeof body.ticket !== 'string') throw new HostError('unavailable', `${origin} sent no ticket`)
-  return { ticket: body.ticket, expiresIn: typeof body.expiresIn === 'number' ? body.expiresIn : 30_000 }
+  return { ticket: body.ticket, expiresIn: typeof body.expiresIn === 'number' ? body.expiresIn : 30 }
 }

@@ -14,7 +14,8 @@ import type { EnvironmentStatus, TransportState } from "./types";
  * at once (edges-38).
  */
 
-export const DEGRADED_GRACE_MS = 1500;
+/** Grace before showing "Reconnecting…": rides out a fast 1–2 s reconnect or a brief window stall. */
+export const DEGRADED_GRACE_MS = 4_000;
 
 export type Degraded = {
   kind: Exclude<TransportState, "open">;
@@ -80,7 +81,7 @@ function watchDown(): void {
 }
 
 /** `degradedFor` on this module's own clock, for a read outside React (a menu as it opens, a toast's presses):
- *  a link that left open under 1.5 s ago is not held yet, as the composer's line is not. */
+ *  a link that left open inside the grace is not held yet, as the composer's line is not. */
 export function degradedNow(id: string, status: EnvironmentStatus = registry.statusOf(id)): Degraded | null {
   watchDown();
   if (status.transport === "open") {

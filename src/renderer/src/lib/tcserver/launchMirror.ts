@@ -57,7 +57,8 @@ export function hydrateFromLaunchMirror(snapshot: LaunchMirrorSnapshot | null): 
   if (!snapshot) return null;
   // The saved hosts first, so the rail groups their rows under their own
   // sections from the first frame; loadSavedEnvironments confirms them later.
-  for (const env of snapshot.environments) registry.add(savedEnvironment(env));
+  // Relayed computers start paused until their carrier connects and hosts.facts confirms they are up.
+  for (const env of snapshot.environments) registry.add(savedEnvironment(env), env.via ? { paused: true } : undefined);
   sessionStore.hydrate(snapshot.hosts);
   workspaceStore.hydrate(snapshot.hosts);
   return snapshot;

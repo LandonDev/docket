@@ -7,7 +7,7 @@ import type { RemoteAuth } from './auth'
 import type { PushRegistry } from './push'
 import { STUCK_MINUTES_DEFAULT } from './notifier'
 import { addEnvironment, listEnvironments, mintTicket, pairEnvironment, removeEnvironment, ticketRoute, updateEnvironment } from './environments'
-import { windowTicket } from './windowTicket'
+import { WINDOW_TICKET_HTTPS_TIMEOUT_MS, windowTicket } from './windowTicket'
 
 /** The remote listener's fixed loopback port behind the Cloudflare tunnel. */
 export const REMOTE_DEFAULT_PORT = 7677
@@ -200,7 +200,7 @@ export async function handleRemote(req: ClientRequest, ctx: RemoteContext): Prom
       return result(
         await windowTicket(id, waitedMs, {
           peer: () => ctx.peerAsk?.(id) ?? null,
-          https: (timing) => mintTicket(hostContext(ctx), id, url, timing),
+          https: (timing) => mintTicket({ ...hostContext(ctx), timeoutMs: WINDOW_TICKET_HTTPS_TIMEOUT_MS }, id, url, timing),
           log: ctx.logTicket ?? (() => {})
         })
       )

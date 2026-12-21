@@ -187,10 +187,10 @@ export class ConnectionRegistry {
         link.setSession(session);
         // The box's socket went: each lane it carries is asked once, and one that does not answer is dialled again.
         if (!session) this.probeCarried(environment.id);
-        // The spare's mint is never one of the asks before the window is usable: it waits for the open's second phase.
+        // The spare's mint waits for the open's second phase (high priority so doctor.get never delays it).
         if (keyed) {
           if (!session) spare.setSession(null);
-          else afterOpen(link, () => spare.setSession(session));
+          else afterOpen(link, () => spare.setSession(session), { priority: "high" });
         }
       },
     });
@@ -422,17 +422,29 @@ export class ConnectionRegistry {
       entry.environment = { ...entry.environment, name: said };
       this.environmentList = this.environments();
     }
-    // A new build there may carry what the old one would not (EnvLink's refusals): the box's for every lane it carries.
+    // A new build there may carry what the old one would not (EnvLink's refusals) and may have changed models/CLIs.
     const was = this.statusSnapshot.get(id)?.lastHello?.build;
     const now = status.lastHello?.build;
-    if (entry && was && now && (was.version !== now.version || was.sha !== now.sha)) {
-      entry.link.forgetUnrelayed();
+    const buildChanged = !!(entry && was && now && (was.version !== now.version || was.sha !== now.sha));
+    if (buildChanged) {
+      entry!.link.forgetUnrelayed();
       for (const e of this.entries.values()) if (e.environment.via === id) e.link.forgetUnrelayed();
     }
     const next = new Map(this.statusSnapshot);
     next.set(id, status);
     this.statusSnapshot = next;
     this.emit();
+    if (buildChanged) for (const l of this.buildListeners) l(id);
+  }
+
+  private buildListeners = new Set<(environmentId: string) => void>();
+
+  /** Fires when an environment answers with a different build version or commit than its previous hello. */
+  onBuildChanged(listener: (environmentId: string) => void): () => void {
+    this.buildListeners.add(listener);
+    return () => {
+      this.buildListeners.delete(listener);
+    };
   }
 
   private emit(): void {

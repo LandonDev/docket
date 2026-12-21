@@ -6207,11 +6207,14 @@ export async function startServer(
         // The giver's own window: its Computers group (devices/giverDevices.ts), what the box heard merged in.
         if (req.method === 'devices.computers') {
           const link = boxLink()
-          const bindings = link ? await link.request<{ bindings: DeviceBinding[] }>('devices.list').then((a) => a.bindings, () => []) : []
-          const giver = link ? await link.request<{ giver: GiverRecord | null }>('devices.giver').then((a) => a.giver, () => null) : null
+          const [bindings, giver, offers] = await Promise.all([
+            link ? link.request<{ bindings: DeviceBinding[] }>('devices.list').then((a) => a.bindings, () => [] as DeviceBinding[]) : Promise.resolve([] as DeviceBinding[]),
+            link ? link.request<{ giver: GiverRecord | null }>('devices.giver').then((a) => a.giver, () => null) : Promise.resolve(null),
+            giverOffers.offered()
+          ])
           // The box's own row: what it holds of what this Mac gives (static grants, the ones it refreshes) and the last sync.
           const box = link ? { envId: link.id, name: link.env.name, holds: boxHolds(giverSource, link.id), syncedAt: link.lastSyncAt ?? null } : null
-          return sendFrame({ id: req.id, ok: true, result: { computers: giverDevices.rows(bindings), giver, box, offers: await giverOffers.offered() } })
+          return sendFrame({ id: req.id, ok: true, result: { computers: giverDevices.rows(bindings), giver, box, offers } })
         }
         if (req.method === 'devices.computer') {
           const { envId, action } = req.params

@@ -68,9 +68,12 @@
   lib/perfMarks.ts; at most `RELEASE_AFTER_MS`) and one more idle slot, so the
   inbox and the doctor never share the socket with the rows the window waits
   for; a
-  hidden window runs them at once; one at a time on a remote host; and only
-  on the transport that queued them, with no close since (a route swapped
-  with no close between asks once). One `doctor.get` answers both the
+  hidden window runs them at once; one at a time per priority lane on a remote
+  host (`high` for `hosts.facts` and `remote.ticket` so a slow `doctor.get`
+  never delays them); a replacement socket starts a fresh chain so closed-socket
+  tasks never delay it; and only on the transport that queued them, with no
+  close since (a route swapped with no close between asks once). One
+  `doctor.get` answers both the
   connect report and which CLIs are installed (`probeDoctor` shares the
   ask). lib/tcserver/openPhase.test.ts counts a host's asks on open by
   phase for the stores main.tsx connects and the parts App starts, with no

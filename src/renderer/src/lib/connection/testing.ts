@@ -40,6 +40,18 @@ export class FakeClock implements Clock {
     this.t = end;
     await flush();
   }
+  /** Jump the clock by `ms` without firing intermediate timers first (simulates a main-thread stall). */
+  async stall(ms: number): Promise<void> {
+    this.t += ms;
+    for (;;) {
+      const due = [...this.timers].filter((x) => x.at <= this.t).sort((a, b) => a.at - b.at)[0];
+      if (!due) break;
+      this.timers = this.timers.filter((x) => x !== due);
+      due.fn();
+      await flush();
+    }
+    await flush();
+  }
 }
 
 export const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));

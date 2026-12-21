@@ -127,11 +127,12 @@ class SlashCommandStore {
     return request;
   }
 
-  /** After a reconnect every list the composer has seen on that host may be out of date. */
+  /** After a reconnect only stale or failed lists are re-read; fresh entries stay cached instead of flooding the socket. */
   private refreshAll(environmentId: string): void {
+    const now = Date.now();
     for (const key of this.state.keys()) {
       const [env, provider, cwd] = splitKey(key);
-      if (env === environmentId) void this.refresh(env, provider, cwd);
+      if (env === environmentId && this.isStale(env, provider, cwd, now)) void this.refresh(env, provider, cwd);
     }
   }
 

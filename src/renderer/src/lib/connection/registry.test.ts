@@ -526,5 +526,34 @@ describe("/ui's host name", () => {
     expect(h.transports[1].requests.some((r) => r.method === "work.outbox.decide")).toBe(false);
     off();
   });
+
+  it("fires onBuildChanged before link.onOpen when a host reconnects on a new build, and not on same-build reconnects", async () => {
+    const h = harness();
+    const events: string[] = [];
+    const offBuild = h.registry.onBuildChanged((id) => events.push(`build:${id}`));
+    const link = h.registry.add(localEnvironment(4000));
+    link.onOpen(() => events.push("open"));
+    await flush();
+    const buildA = { release: 541, version: "1.0.541", sha: "a".repeat(40), platform: "linux" };
+    const buildB = { release: 542, version: "1.0.542", sha: "b".repeat(40), platform: "linux" };
+    h.transports[0].answerHello({ ...HELLO, build: buildA });
+    await flush();
+    expect(events).toEqual(["open"]);
+    // Same-build reconnect: onBuildChanged does not fire.
+    h.transports[0].drop();
+    await flush();
+    await h.clock.advance(2_000);
+    h.transports[1].answerHello({ ...HELLO, build: buildA });
+    await flush();
+    expect(events).toEqual(["open", "open"]);
+    // New-build reconnect: onBuildChanged fires before link.onOpen so caches clear before open listeners run.
+    h.transports[1].drop();
+    await flush();
+    await h.clock.advance(5_000);
+    h.transports[2].answerHello({ ...HELLO, build: buildB });
+    await flush();
+    expect(events).toEqual(["open", "open", "build:local", "open"]);
+    offBuild();
+  });
 });
 

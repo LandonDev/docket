@@ -1,5 +1,6 @@
 import type { WireProfile } from "@server/shared/wire";
 import { kindsOf } from "@server/shared/computerKind";
+import { isConnectionFailure } from "./link";
 import { Transport } from "./transport";
 import {
   IDLE_STATUS,
@@ -33,10 +34,10 @@ export type Backoff = { baseMs: number; capMs: number; resetAfterMs: number; jit
 export const BACKOFF: Backoff = { baseMs: 1_000, capMs: 300_000, resetAfterMs: 30_000, jitter: 0.25 };
 /** How often a session on a later route tries the earlier (better) ones. */
 export const PREFLIGHT_MS = 2 * 60_000;
-/** A probe fails after this long with nothing at all arriving on the socket. */
-export const PROBE_TIMEOUT_MS = 5_000;
+/** A probe fails after this long with nothing at all arriving on the socket (clears measured 5–6 s box stalls). */
+export const PROBE_TIMEOUT_MS = 8_000;
 /** A socket still delivering (its answer queued behind others) is given this long in all. */
-export const PROBE_LIMIT_MS = 30_000;
+export const PROBE_LIMIT_MS = 32_000;
 /** A cheap read the probe sends over the live session. */
 export const PROBE_METHOD = "workspace.list";
 /** A visible window asks once when this long passes with no frame in. */
@@ -45,6 +46,15 @@ export const HEARTBEAT_MS = 10_000;
 export const HEARTBEAT_MISS_MS = 5_000;
 /** Misses in a row that close the socket and redial: a dead link is found 20 s after its last frame. */
 export const HEARTBEAT_MISSES = 2;
+/** Timer fire past its deadline by more than this means our own main thread stalled (a long task or throttling),
+ *  not that the remote host went silent: grant one short drain window before counting a miss or closing. */
+export const STALL_OVERSHOOT_MS = 1_000;
+/** Short window after a local main-thread stall so queued incoming frames or a delayed ask can land. */
+export const STALL_DRAIN_MS = 2_000;
+/** Cap on consecutive local-stall drain windows so a dead socket after sleep/wake still closes promptly. */
+export const STALL_MAX_GRACES = 2;
+/** A foreground focus event skips probing a fresh socket that received a frame inside this window. */
+export const FOREGROUND_FRESH_MS = HEARTBEAT_MS;
 /** More misses allowed while a person's press is out (sent in the `ui` lane, or one of PRESS_METHODS): a host
  *  stalled for a few seconds should not lose that press's answer to our close. 35 s from the last frame. A
  *  window's own bookkeeping (a read mark, a focus) earns none: the dead-link row waited 35 s behind a read mark. */
@@ -71,17 +81,24 @@ export const FAST_RETRY_WINDOW_MS = 10_000;
 /** The fast waits' jitter, smaller than the backoff's: many windows of one person, not a fleet. */
 export const FAST_RETRY_JITTER = 0.1;
 /**
- * A dial with another way behind it (a later route, or a fresh ticket after a spare) is given up past this with
- * no hello: a LAN address away from home swallows the connect, and the tunnel waited out the 10 s hello timeout.
+ * A dial with another route behind it is given up past this with no hello: a LAN address away from home swallows
+ * the connect, and the tunnel waited out the 10 s hello timeout.
  */
 export const ROUTE_GIVE_UP_MS = 2_500;
+/** A spare ticket dial on the sole/last route gets longer before giving up so a busy box does not waste a valid spare. */
+export const SPARE_GIVE_UP_MS = 5_000;
 
 export type ProbeTrigger = "foreground" | "online" | "offline" | "retry" | "carrier";
 
-/** A close the host chose with a code that asks us to stay away (overloaded, policy, its own 4xxx). */
+/** Transient close codes (contract-relay.ts RELAY_CLOSE_UNREACHABLE/RELAY_CLOSE_HOST_CLOSED and
+ *  contract-devices.ts KIND_CHANGED_CLOSE), kept inline so first paint imports no zod/Work (supervisor.test.ts pins them). */
+export const TRANSIENT_CLOSE_CODES: ReadonlySet<number> = new Set([4010, 4011, 4020]);
+
+/** A close the host chose with a code that asks us to stay away (overloaded, policy, contract/farewell 4xxx). */
 export function isPushback(reason: CloseReason): boolean {
   const code = reason.code;
-  return code !== undefined && (code === 1008 || code === 1011 || code === 1013 || code >= 4000);
+  if (code === undefined || TRANSIENT_CLOSE_CODES.has(code)) return false;
+  return code === 1008 || code === 1011 || code === 1013 || code >= 4000;
 }
 
 /** The delay before attempt `attempt` (0-based, after that many failures). */
@@ -307,7 +324,7 @@ export class Supervisor {
       if (spareUrl) {
         const transport = this.open(spareUrl, route);
         try {
-          const hello = await this.dial(transport, true);
+          const hello = await this.dial(transport, i < routes.length - 1 ? ROUTE_GIVE_UP_MS : SPARE_GIVE_UP_MS);
           this.options.spare?.spent();
           if (generation !== this.generation) {
             transport.close({ kind: "local", message: "superseded" });
@@ -334,7 +351,7 @@ export class Supervisor {
       if (generation !== this.generation) return;
       const transport = this.open(url, route);
       try {
-        const hello = await this.dial(transport, i < routes.length - 1);
+        const hello = await this.dial(transport, i < routes.length - 1 ? ROUTE_GIVE_UP_MS : null);
         if (generation !== this.generation) {
           transport.close({ kind: "local", message: "superseded" });
           return;
@@ -361,10 +378,10 @@ export class Supervisor {
     this.scheduleRetry(lastError, this.visible);
   }
 
-  /** Open `transport`; with `giveUp`, a dial with no hello by ROUTE_GIVE_UP_MS closes as a network failure. */
-  private dial(transport: Transport, giveUp: boolean): Promise<Hello> {
-    if (!giveUp) return transport.open();
-    const timer = this.clock.setTimeout(() => transport.close({ kind: "network", message: "no answer in time" }), ROUTE_GIVE_UP_MS);
+  /** Open `transport`; with `giveUpMs`, a dial with no hello by then closes as a network failure. */
+  private dial(transport: Transport, giveUpMs: number | null): Promise<Hello> {
+    if (giveUpMs === null) return transport.open();
+    const timer = this.clock.setTimeout(() => transport.close({ kind: "network", message: "no answer in time" }), giveUpMs);
     return transport.open().finally(() => this.clock.clearTimeout(timer));
   }
 
@@ -444,17 +461,17 @@ export class Supervisor {
       this.set({ ...this.status, transport: "unauthorized", lastError: reason.message, nextRetryAt: null });
       return;
     }
+    if (!this.online) {
+      this.set({ ...this.status, transport: "offline", lastError: reason.message, nextRetryAt: null });
+      return;
+    }
+    if (this.paused) return this.hold(reason.message);
     if (reason.kind === "local") {
       // A failed probe closes with `local` and reconnects at once.
       this.set({ ...this.status, transport: this.pendingState(), lastError: reason.message, nextRetryAt: null });
       void this.attempt();
       return;
     }
-    if (!this.online) {
-      this.set({ ...this.status, transport: "offline", lastError: reason.message, nextRetryAt: null });
-      return;
-    }
-    if (this.paused) return this.hold(reason.message);
     // The link went (no close of the host's choosing): a visible window meets its return soon.
     this.scheduleRetry(reason.message, this.visible && !isPushback(reason));
   }
@@ -504,6 +521,16 @@ export class Supervisor {
 
   private probeSession(session: Transport, trigger: ProbeTrigger): Promise<void> {
     if (this.probing) return this.probing;
+    // Focus events fire constantly while switching windows: a fresh session that already received a frame recently
+    // is alive without sending workspace.list across every linked computer.
+    if (
+      trigger === "foreground" &&
+      this.status.fresh &&
+      session.lastFrameAt > 0 &&
+      this.clock.now() - session.lastFrameAt < FOREGROUND_FRESH_MS
+    ) {
+      return Promise.resolve();
+    }
     this.probing = (async () => {
       const ok = await this.withTimeout(
         session,
@@ -528,34 +555,63 @@ export class Supervisor {
    * answer's lateness: the host answers a socket's frames in order, so a
    * probe behind a long answer waits while those bytes still arrive. Every
    * `ms` with frames received gives it another `ms`, up to PROBE_LIMIT_MS;
-   * a socket that took nothing for `ms` is dead. Closing a socket that was
-   * delivering a catch-up made the window ask for it all again on the next
-   * one (2026-11-23: six sockets in two minutes, each 8 MiB deep).
+   * a socket that took nothing for `ms` is dead. A local main-thread stall
+   * (timer firing > STALL_OVERSHOOT_MS late) grants a bounded drain window
+   * so queued frames can dispatch before judging silence. A host error frame
+   * (e.g. an asleep relayed Mac answering `unavailable:`) proves the socket
+   * is alive; only a connection/timeout failure means dead.
    */
   private withTimeout(session: Transport, request: Promise<unknown>, ms: number): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
       const startedAt = this.clock.now();
       let seen = session.bytesIn ?? 0;
+      let seenAt = session.lastFrameAt ?? 0;
       let timer: unknown = null;
-      const arm = (): void => {
-        timer = this.clock.setTimeout(() => {
-          const now = session.bytesIn ?? 0;
-          if (now > seen && this.clock.now() - startedAt + ms <= PROBE_LIMIT_MS) {
-            seen = now;
-            arm();
-          } else resolve(false);
-        }, ms);
+      let settled = false;
+      let stallGraces = 0;
+      const done = (ok: boolean): void => {
+        if (settled) return;
+        settled = true;
+        if (timer !== null) this.clock.clearTimeout(timer);
+        timer = null;
+        resolve(ok);
       };
-      arm();
+      const arm = (waitMs: number): void => {
+        const expectedAt = this.clock.now() + waitMs;
+        timer = this.clock.setTimeout(() => {
+          const overshoot = this.clock.now() - expectedAt;
+          // Yield one macrotask so a frame queued while the window was busy dispatches first.
+          timer = this.clock.setTimeout(() => {
+            timer = null;
+            if (settled) return;
+            const now = session.bytesIn ?? 0;
+            const nowAt = this.clock.now();
+            const frameAt = session.lastFrameAt ?? 0;
+            if (now > seen) {
+              seen = now;
+              stallGraces = 0;
+              // Wait only the remaining silence window from the last frame so a stray frame right after probe start
+              // cannot double the silence timeout to 2 × ms.
+              const nextWait = frameAt > seenAt ? Math.max(0, ms - (nowAt - frameAt)) : ms;
+              seenAt = frameAt;
+              if (nextWait > 0 && nowAt - startedAt + nextWait <= PROBE_LIMIT_MS) {
+                arm(nextWait);
+                return;
+              }
+            }
+            if (overshoot > STALL_OVERSHOOT_MS && stallGraces < STALL_MAX_GRACES) {
+              stallGraces++;
+              arm(STALL_DRAIN_MS);
+            } else {
+              done(false);
+            }
+          }, 0);
+        }, waitMs);
+      };
+      arm(ms);
       request.then(
-        () => {
-          this.clock.clearTimeout(timer);
-          resolve(true);
-        },
-        () => {
-          this.clock.clearTimeout(timer);
-          resolve(false);
-        },
+        () => done(true),
+        (err: unknown) => done(!isConnectionFailure(err)),
       );
     });
   }
@@ -585,23 +641,32 @@ export class Supervisor {
     }, delay ?? Math.max(0, every - quietFor()));
   }
 
-  private beat(session: Transport, misses: number): void {
+  private beat(session: Transport, misses: number, stallGraces = 0, waitMs?: number): void {
     const before = session.bytesIn ?? 0;
-    session.request(HEARTBEAT_METHOD, undefined).catch(() => undefined);
+    const missMs = waitMs ?? this.options.heartbeatMissMs ?? HEARTBEAT_MISS_MS;
+    if (waitMs === undefined) session.request(HEARTBEAT_METHOD, undefined).catch(() => undefined);
+    const expectedAt = this.clock.now() + missMs;
     this.heartbeatTimer = this.clock.setTimeout(() => {
+      const overshoot = this.clock.now() - expectedAt;
       // Judged one macrotask later: a window that was busy when the deadline passed may hold a frame not yet
       // dispatched, and that frame is the link alive.
       this.heartbeatTimer = this.clock.setTimeout(() => {
         this.heartbeatTimer = null;
         if (this.session !== session || session.state !== "open") return;
         if ((session.bytesIn ?? 0) !== before) return this.armHeartbeat(session);
+        // If our own JS main thread was stalled past the deadline, allow a short drain window (with a fresh ask)
+        // before counting this as remote silence; capped so a dead socket after sleep/wake still closes promptly.
+        if (overshoot > STALL_OVERSHOOT_MS && stallGraces < STALL_MAX_GRACES) {
+          session.request(HEARTBEAT_METHOD, undefined).catch(() => undefined);
+          return this.beat(session, misses, stallGraces + 1, STALL_DRAIN_MS);
+        }
         const allowed = HEARTBEAT_MISSES + (this.holdsUnrepeatable(session) ? HEARTBEAT_GRACE_MISSES : 0);
         if (misses + 1 < allowed) return this.beat(session, misses + 1);
         const message = "heartbeat: the link went silent";
         session.close({ kind: "local", message });
         this.lost(session, { kind: "local", message });
       }, 0);
-    }, this.options.heartbeatMissMs ?? HEARTBEAT_MISS_MS);
+    }, missMs);
   }
 
   /** A press of his is out on the session, which nothing sends again after a close: its answer is worth a longer wait. */

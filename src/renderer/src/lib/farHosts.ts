@@ -107,11 +107,20 @@ export function startFarHosts(target: ConnectionRegistry = registry): () => void
     try {
       const s = hostFactsStore.getState();
       const plan = planFarHosts(target.environmentsSnapshot(), s.rows, s.ids, (id) => target.statusOf(id));
-      const down = (env: Environment): boolean => s.rows[env.via!]?.[env.id]?.link === "down";
+      // Pause closed relayed lanes while their carrier is down, while the box says the host is down, or while
+      // hosts.facts has not answered yet on a box that supports it (a live relayed session stays open when paused).
+      const pausedFor = (env: Environment): boolean => {
+        const via = env.via;
+        if (!via) return false;
+        if (target.statusOf(via).transport !== "open") return true;
+        const listed = s.rows[via];
+        if (!listed) return !s.unsupported[via];
+        const row = listed[env.id];
+        return row ? row.link === "down" : true;
+      };
       for (const id of plan.remove) target.remove(id);
-      for (const env of plan.add) target.add(env, { paused: down(env) });
-      // A box that has not answered says nothing: its computers keep the last word it gave.
-      for (const env of target.environmentsSnapshot()) if (env.via && s.rows[env.via]?.[env.id]) target.setPaused(env.id, down(env));
+      for (const env of plan.add) target.add(env, { paused: pausedFor(env) });
+      for (const env of target.environmentsSnapshot()) if (env.via) target.setPaused(env.id, pausedFor(env));
     } finally {
       busy = false;
     }

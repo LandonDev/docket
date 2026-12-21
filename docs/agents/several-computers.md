@@ -963,7 +963,7 @@ account: [host-load.md "Host facts"](host-load.md#host-facts).
 ## One state for a computer
 
 Lane H1a of plan two. src/shared/hostState.ts folds what a window knows of a computer into one state and says it in
-one set of words: `hostState` takes this window's own link (its registry status with the 1.5 s grace), the box's
+one set of words: `hostState` takes this window's own link (its registry status with the 4 s grace, `DEGRADED_GRACE_MS`), the box's
 presence of the computer and its facts; `hostWords` gives the word, the sentence, a detail with its time and the
 dot's tone. The table and the rules are docs/DESIGN.md "A computer's state".
 

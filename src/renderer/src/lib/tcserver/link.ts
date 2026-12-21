@@ -51,6 +51,9 @@ const TAG = "[docket:server]";
  * the cookie on the upgrade, and that is its only environment. Saved remote
  * hosts come from the main process once the local link is up.
  */
+/** Previous onBuildChanged registration, so repeated initServerLink calls in tests do not stack. */
+let offBuildChanged: (() => void) | null = null;
+
 export function initServerLink(): void {
   if (typeof window !== "undefined") {
     window.__docket = { registry, sessionStore, environment: environmentStore, loadSavedEnvironments, smoke, open: docketOpen };
@@ -60,6 +63,12 @@ export function initServerLink(): void {
   }
   // The bridge dispatches server commands over the environment's link.
   bindServer(registry);
+  // A host that answered with a new build may have changed its models or installed CLIs: drop its caches.
+  offBuildChanged?.();
+  offBuildChanged = registry.onBuildChanged((id) => {
+    forgetCatalog(id);
+    dropHarnessAvailability(id);
+  });
   registry.onLink((link, event) => {
     if (event !== "added") {
       dropHarnessModels(link.environmentId);
@@ -71,12 +80,12 @@ export function initServerLink(): void {
     link.onOpen(() => focusSignal.reopened(link.environmentId));
     // A far computer's catalog and doctor are asked only where its rows are on screen: its model picker asks for both.
     if (registry.environment(link.environmentId)?.via) return;
-    // Each host's model catalog, so a picker on its thread shows its rows; a new socket asks again whatever the 60 s.
-    link.onOpen(() => void refreshCatalog(link.environmentId, { force: true }).catch(() => undefined));
-    // Its providers' doctor after the first paint (openPhase.ts): one `doctor.get` answers the report and which
-    // CLIs are installed (the pickers keep every provider until it has).
+    // Each host's model catalog, honoring its 60 s cache on a transient reconnect to the same build.
+    link.onOpen(() => void refreshCatalog(link.environmentId).catch(() => undefined));
+    // Its providers' doctor after the first paint (openPhase.ts), honoring its 30 s cache on a transient reconnect
+    // to the same build so a brief drop does not re-run CLI probes.
     link.onOpen(() =>
-      afterOpen(link, () => Promise.all([report(link), probeHarnessAvailability({ environmentId: link.environmentId, force: true })])),
+      afterOpen(link, () => Promise.all([report(link), probeHarnessAvailability({ environmentId: link.environmentId })])),
     );
     if (link.environmentId === LOCAL_ENVIRONMENT_ID) link.onOpen(() => void loadSavedEnvironments(link));
   });
@@ -156,7 +165,7 @@ export async function loadSavedEnvironments(local: EnvLink = registry.linkOf(LOC
 
 async function report(link: EnvLink): Promise<void> {
   try {
-    const doctor = await probeDoctor(link.environmentId, { force: true });
+    const doctor = await probeDoctor(link.environmentId);
     const providers = Object.entries(doctor)
       .map(([id, r]) => `${id} ${!r?.found ? "missing" : r.error ? "error" : "ok"}`)
       .join(", ");
