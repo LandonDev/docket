@@ -708,7 +708,9 @@ in the prose among them), option, menu item and tab, unlayered so it beats a uti
 `outline-none`, and so a row in a tight list never clips it. An element it
 does not name (a scroll region, a `pre`, a `div` with `tabIndex`, a checkbox
 root) takes `focus-ring`, the same outline; a row whose focus sits in its
-field (a question's free-form option) wears it too. Nothing draws a second band
+field (a question's free-form option) wears it too. A popover's own list
+that takes the focus on open (tabIndex -1, no tab stop, the Usage view's)
+draws no ring, as a popover's body draws none. Nothing draws a second band
 (`focus-visible:ring`); a field keeps `focus-field`. `lib/focusGuard.test.ts`
 holds it.
 

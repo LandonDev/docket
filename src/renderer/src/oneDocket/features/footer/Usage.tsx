@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { ACCOUNT_PROVIDERS, type AccountProvider, type AccountsSnapshot } from "@server/shared/accounts";
 import { meterFor, type UsageMeter } from "@server/shared/usageMeter";
 import { MeterDetails } from "../../../chrome/UsageMeter";
@@ -75,10 +75,13 @@ export function UsageView({ lines, meters, now, onAccounts }: { lines: readonly 
   // focus stays off the line, whose tip would cover the page.
   const edges = useOverflowEdges<HTMLDivElement>("y", { content: true });
   const scroller = useRef<HTMLDivElement | null>(null);
-  const holdScroller = (el: HTMLDivElement | null) => {
-    scroller.current = el;
-    edges(el);
-  };
+  const holdScroller = useCallback(
+    (el: HTMLDivElement | null) => {
+      scroller.current = el;
+      edges(el);
+    },
+    [edges],
+  );
   const leaving = useRef(false);
   const focusOnOpen = () => {
     leaving.current = false;
@@ -91,19 +94,22 @@ export function UsageView({ lines, meters, now, onAccounts }: { lines: readonly 
   return (
     <PopoverContent initialFocus={focusOnOpen} finalFocus={() => !leaving.current} side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-72 gap-0 overflow-hidden p-0">
       <div ref={holdScroller} tabIndex={-1} data-usage-scroll className={`min-h-0 overflow-x-hidden overflow-y-auto px-3 outline-none ${OVERFLOW_FADE_Y_EDGE}`}>
-        {folded.length > 0 && (
-          <div data-folded className={`${LINE_COLUMNS} border-b border-border py-3 last:border-0`}>
-            {folded.map(line => <ModelLine key={`${line.provider}:${line.model}`} line={line} now={now} />)}
-          </div>
-        )}
-        {/* The folded lines above count the accounts their threads spend from; what follows pools every account. With
-            nothing above it, the label would head the view alone, so it goes. */}
-        {folded.length > 0 && meters.length > 0 && <p data-pooled className="pt-3 text-xs text-muted-foreground">All accounts</p>}
-        {meters.map(row => (
-          <div key={row.provider} className="grid gap-3 border-b border-border py-3 last:border-0">
-            <Meter {...row} />
-          </div>
-        ))}
+        {/* One list in the scroller, so its edges hear every resize of what it holds. */}
+        <div>
+          {folded.length > 0 && (
+            <div data-folded className={`${LINE_COLUMNS} border-b border-border py-3 last:border-0`}>
+              {folded.map(line => <ModelLine key={`${line.provider}:${line.model}`} line={line} now={now} />)}
+            </div>
+          )}
+          {/* The folded lines above count the accounts their threads spend from; what follows pools every account. With
+              nothing above it, the label would head the view alone, so it goes. */}
+          {folded.length > 0 && meters.length > 0 && <p data-pooled className="pt-3 text-xs text-muted-foreground">All accounts</p>}
+          {meters.map(row => (
+            <div key={row.provider} className="grid gap-3 border-b border-border py-3 last:border-0">
+              <Meter {...row} />
+            </div>
+          ))}
+        </div>
       </div>
       {/* Its hairline parts it from the list; its ghost's word stands on the view's text edge. */}
       {onAccounts && (
