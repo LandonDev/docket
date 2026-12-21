@@ -6,7 +6,7 @@ import { useSashKeys } from "../../../hooks/useSashKeys";
 import { EmptyState } from "../../../surfaces/SurfaceSkeleton";
 import { Bone } from "../../../components/bones";
 import { BusyLabel, Button } from "../../../components/ui/button";
-import { Tip } from "../../../components/tip";
+import { Tip, TruncateTip } from "../../../components/tip";
 import { Globe, Maximize2, X } from "../../../chrome/icons";
 import { workErrorWords } from "../../../lib/workErrorWords";
 import { loadToast } from "../../../components/ui/toaster";
@@ -115,10 +115,11 @@ let leaveSaid = false;
 const SEAT_TAKE_TIMEOUT_MS = 10_000;
 const SEAT_ERROR_MS = 120_000;
 
-function seatDriverError(err: unknown, to: "owner" | "agent"): string {
-  const worded = workErrorWords(err);
-  if (worded) return worded.replace(/\.$/, "");
-  return to === "owner" ? "Try again" : "Try again";
+function seatDriverError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  if (/\btimed out\b|^timeout\b/i.test(raw)) return "The page did not answer. Try again";
+  const worded = workErrorWords(err, { host: "this computer" });
+  return worded ? worded.replace(/\.$/, "") : "Try again";
 }
 
 function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
@@ -214,7 +215,7 @@ function usePageDriver(page: BrowserPage, opts: { onTook?: () => void; toastOnEr
       })
       .catch((err: unknown) => {
         if (!mounted.current || activePageId.current !== targetId) return;
-        const reason = seatDriverError(err, to);
+        const reason = seatDriverError(err);
         if (opts.toastOnError) {
           const title = to === "owner" ? "Couldn't take over" : "Couldn't hand it back";
           const description = pageName ? `${pageName}: ${reason}` : reason;
@@ -290,10 +291,14 @@ function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: B
       {driverError ? (
         <div data-slot="browser-driver-error" role="status" className="flex h-8 shrink-0 items-center gap-1 border-b border-border px-3 text-xs">
           <span className="shrink-0 text-muted-foreground">{driverError.to === "owner" ? "Couldn't take over:" : "Couldn't hand back:"}</span>
-          <span className="min-w-0 flex-1 truncate text-foreground" title={driverError.reason}>{driverError.reason}</span>
-          <Button variant="ghost" size="icon-xs" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label="Dismiss" onClick={clearDriverError}>
-            <X className="size-3.5" />
-          </Button>
+          <TruncateTip text={driverError.reason}>
+            <span className="min-w-0 flex-1 truncate text-foreground">{driverError.reason}</span>
+          </TruncateTip>
+          <Tip label="Dismiss">
+            <Button variant="ghost" size="icon-xs" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label="Dismiss" onClick={clearDriverError}>
+              <X className="size-3.5" />
+            </Button>
+          </Tip>
         </div>
       ) : null}
       {ask ? (

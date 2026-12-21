@@ -410,8 +410,19 @@ describe("the port", () => {
     });
     fireEvent.click(btn);
     await vi.waitFor(() => expect(document.querySelector("[data-slot=browser-driver-error]")?.textContent).toBe("Couldn't take over:Another window holds this page"));
+    expect(document.querySelector("[data-slot=browser-driver-error] [title]")).toBeNull();
     expect(calls).toBe(1);
     expect(btn.disabled).toBe(false);
+
+    // A local page timeout uses plain wording without retrying past the deadline.
+    calls = 0;
+    b.take.mockImplementation(async () => {
+      calls++;
+      throw new Error("timed out");
+    });
+    fireEvent.click(btn);
+    await vi.waitFor(() => expect(document.querySelector("[data-slot=browser-driver-error]")?.textContent).toBe("Couldn't take over:The page did not answer. Try again"));
+    expect(calls).toBe(1);
 
     // An arriving SignInAsk is never hidden by a lingering Take over failure strip, and Dismiss clears the strip.
     act(() => {

@@ -20,6 +20,9 @@ function rig(rows: ComputerSessionRow[]) {
     async stop(id) {
       log.push(`stop ${id}`)
       return { stopped: true }
+    },
+    flush() {
+      log.push('flush')
     }
   })
   const hook: ComputerDriveHook<{ driver: string }> = {
@@ -46,7 +49,7 @@ describe('computer.drive', () => {
     expect(r.log).toEqual(['drive t1 owner'])
     r.land()
     expect(await done).toEqual({ driver: 'owner' })
-    expect(r.log).toEqual(['drive t1 owner', 'landed', 'stop t1', 'stop t1-sub'])
+    expect(r.log).toEqual(['drive t1 owner', 'landed', 'flush', 'stop t1', 'stop t1-sub', 'flush'])
   })
 
   it("leaves a session already marked his, and stops nothing at Hand back", async () => {
@@ -59,7 +62,7 @@ describe('computer.drive', () => {
     const back = driveComputer('browser:t1', 'agent')
     r.land()
     await back
-    expect(r.log).toEqual(['drive t1 agent', 'landed'])
+    expect(r.log).toEqual(['drive t1 agent', 'landed', 'flush'])
   })
 
   it("reads which sessions drove it before the change: one the change marks his is still stopped", async () => {
@@ -108,6 +111,7 @@ describe('computer.drive', () => {
     vi.useFakeTimers()
     try {
       const stopStarted = vi.fn()
+      const flushed = vi.fn()
       configureComputerDrive('vm', { holds: () => () => true, drive: async () => ({ driver: 'owner' }) })
       configureDriveSessions({
         sessions: () => ({
@@ -116,12 +120,17 @@ describe('computer.drive', () => {
         stop: () => {
           stopStarted()
           return new Promise(() => undefined)
-        }
+        },
+        flush: flushed
       })
       const pending = driveComputer('vm:windows', 'owner')
+      await Promise.resolve()
+      // Driver change pushes immediately before waiting on the slow agent stop.
+      expect(flushed).toHaveBeenCalledTimes(1)
       await vi.advanceTimersByTimeAsync(2_100)
       await expect(pending).resolves.toEqual({ driver: 'owner' })
       expect(stopStarted).toHaveBeenCalledTimes(1)
+      expect(flushed).toHaveBeenCalledTimes(2)
     } finally {
       vi.useRealTimers()
     }

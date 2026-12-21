@@ -22,10 +22,11 @@ export interface ComputerDriveHook<T = unknown> {
   drive(id: string, driver: ComputerDriver): Promise<T>
 }
 
-/** What the host's computer methods give: every session row it lists, and Stop for each (computer/rpc.ts ComputerRpc). */
+/** What the host's computer methods give: every session row it lists, Stop for each, and immediate row push (computer/rpc.ts ComputerRpc). */
 export interface DriveSessions {
   sessions(): { sessions: readonly ComputerSessionRow[] }
   stop(sessionId: string): Promise<{ stopped: boolean }>
+  flush?(): void
 }
 
 export const NOT_DRIVABLE = 'refused: a window on his own computer takes no input from the picture'
@@ -63,6 +64,8 @@ export async function driveComputer<T = unknown>(computer: string, driver: Compu
   const holds = hook.holds(named.id)
   const live = driver === 'owner' ? (sessions?.sessions().sessions ?? []).filter((r) => r.driver !== 'owner' && holds(r.threadId)) : []
   const answer = (await hook.drive(named.id, driver)) as T
+  // Push the new driver state immediately so viewers swap to the drive stream without waiting for a mid-turn agent unwind.
+  sessions?.flush?.()
   if (live.length) {
     // Each stop aborts the in-flight agent call synchronously; bound how long Take over blocks on its unwind
     // so a slow mid-turn tool cannot time out Take over after the owner already holds the wheel.
@@ -82,6 +85,7 @@ export async function driveComputer<T = unknown>(computer: string, driver: Compu
       })
     ])
     if (timer) clearTimeout(timer)
+    sessions?.flush?.()
   }
   return answer
 }

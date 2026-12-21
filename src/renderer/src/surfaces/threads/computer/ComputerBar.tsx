@@ -141,7 +141,9 @@ function usePress(title: string) {
       .catch((err: unknown) => {
         const why = workErrorWords(err);
         if (said?.(why, err)) return;
-        return loadToast().then((toast) => toast.error(failed, { description: why ? `${title}: ${why}` : title }));
+        const prefix = new RegExp(`^${failed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[.:\\s]*`, "i");
+        const detail = why ? why.replace(prefix, "").trim() : "";
+        return loadToast().then((toast) => toast.error(failed, { description: detail ? `${title}: ${detail}` : title }));
       })
       .finally(() => {
         pressing.current = false;
