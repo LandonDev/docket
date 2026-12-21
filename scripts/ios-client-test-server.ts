@@ -2255,6 +2255,8 @@ const HELD_START_MS = 4_000
 stub('send', async (sessionId, text, opts) => {
   record('send', sessionId, { text, newPass: opts?.newPass ?? null, provider: opts?.provider ?? null, model: opts?.model ?? null, reasoning: opts?.reasoning ?? null })
   registry.append(sessionId, { type: 'user-text', text, model: opts?.model, reasoning: opts?.reasoning, newPass: opts?.newPass })
+  // As the real send: the first row is stored, so startWith's hook runs (a build's plan handoff, linkPlanHandoff).
+  opts?.onStored?.()
   if (text === HELD_START_TEXT) {
     setTimeout(() => registry.append(sessionId, { type: 'status', status: 'running' }), HELD_START_MS)
     return

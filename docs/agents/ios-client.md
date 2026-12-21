@@ -664,7 +664,10 @@
   `plan.implement`; `Client/ProjectSettings.swift` the preamble, review and
   plan drafts the project settings sheet (`Shell/ProjectSettingsSheet.swift`)
   saves over `project.setPreamble`, `review.set` and `plans.set`, admin
-  only, with the reason on a lesser key. DEBUG
+  only, with the reason on a lesser key. The test server's `create` stub
+  passes the host's options through and its `send` stub calls `onStored`,
+  so a build's plan link lands where the host puts it: in `startWith`,
+  once the first row is stored, never in `create`. DEBUG
   hooks: `TC_TEST_ACTION=start-now|resume|pause|queue:<text>` beside the L4 ones.
   A master opens on its Board (`ios/TempCode/Sources/Thread/Master/**`:
   MasterView, BoardHead, BoardRows, BoardTimelineView and StepConsole, the
