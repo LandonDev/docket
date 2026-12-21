@@ -6,7 +6,7 @@ import { Field } from "../../../chrome/DialogField";
 import { folderName } from "../../../chrome/CwdPicker";
 import { ROW_CONTROL } from "../../../chrome/composerRow";
 import { ChevronDown, Folder, FolderPlus, GitBranch, GitFork, MoreHorizontal } from "../../../chrome/icons";
-import { ModalPanel, useClosingDialog } from "../../../chrome/Modal";
+import { ModalBody, ModalPanel, useClosingDialog } from "../../../chrome/Modal";
 import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { Region } from "../../../components/bones";
 import { ChoiceCombobox } from "../../../components/choice-combobox";
@@ -206,7 +206,7 @@ export function WorktreeControl({ sessionId, repo, worktrees, current, folder, e
         trigger={trigger}
         label="Where this thread works"
         // The tip says what a narrow row's glyph alone cannot: the branch, and the folder it is in.
-        tip={{ label: pick ? `${name}: a new worktree, made when you send` : `${name === folderWord && !current ? "" : `${name} in `}${prettyCwd(current ? current.cwd : repo.path)}` }}
+        tip={{ label: pick ? (pick.branch ? `${name}: a new worktree, made when you send` : "A new worktree on a branch Docket names, made when you send") : `${name === folderWord && !current ? "" : `${name} in `}${prettyCwd(current ? current.cwd : repo.path)}` }}
         rows={rows}
         onPick={choose}
         onOpenChange={(next) => {
@@ -298,7 +298,7 @@ export function NewWorktreeDialog({ repo, worktrees, pick, branches, onClose, on
     <Dialog {...root}>
       <ModalPanel onClose={onClose} title="New worktree" description={folderName(repo.path)} size="sm">
         <form onSubmit={submit}>
-          <div className="flex flex-col gap-4 px-5 py-4">
+          <ModalBody>
             <BranchField
               value={branch}
               onChange={setBranch}
@@ -316,7 +316,7 @@ export function NewWorktreeDialog({ repo, worktrees, pick, branches, onClose, on
               </Region>
             )}
             <ErrorLine error={error} />
-          </div>
+          </ModalBody>
           <Footer onCancel={() => closeThen(onClose)} confirmLabel="Use" />
         </form>
       </ModalPanel>
