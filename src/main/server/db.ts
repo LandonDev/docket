@@ -3272,6 +3272,52 @@ export class Store {
     return r ? { sessionId, seq: r.seq, ts: r.ts, event: JSON.parse(r.payload) as AgentEvent } : null
   }
 
+  /**
+   * Indexed read of a sister's rows for the newest `maxExchanges` exchanges
+   * before `beforeSeq` (docs/agents/sister.md). Skips `thinking` rows (which
+   * foldExchanges ignores) and runs on the interactive reader worker pool when
+   * up, flushing pending writes only when this sister itself has buffered rows.
+   */
+  async sisterEventsAsync(
+    sessionId: string,
+    opts: { beforeSeq?: number; maxExchanges?: number } = {}
+  ): Promise<{ rows: EventRow[]; hasMore: boolean }> {
+    const beforeSeq = opts.beforeSeq ?? Number.MAX_SAFE_INTEGER
+    const maxExchanges = Math.max(1, opts.maxExchanges ?? 20)
+    if (this.pendingEvents.some((p) => p.sessionId === sessionId)) this.flushEvents()
+    const run = async (query: <T>(sql: string, params: (string | number)[]) => Promise<T[]>): Promise<{ rows: EventRow[]; hasMore: boolean }> => {
+      const table = this.eventsTable(sessionId)
+      const starts = await query<{ seq: number }>(
+        `SELECT seq FROM ${table} WHERE session_id = ? AND seq < ? AND json_extract(payload, '$.type') = 'user-text' ORDER BY seq DESC LIMIT ?`,
+        [sessionId, beforeSeq, maxExchanges + 1]
+      )
+      if (!starts.length) return { rows: [], hasMore: false }
+      const hasMore = starts.length > maxExchanges
+      const fromSeq = (hasMore ? starts[maxExchanges - 1]! : starts[starts.length - 1]!).seq
+      const raw = await query<PageRaw>(
+        `SELECT seq, ts, payload FROM ${table} WHERE session_id = ? AND seq >= ? AND seq < ? AND json_extract(payload, '$.type') != 'thinking' ORDER BY seq`,
+        [sessionId, fromSeq, beforeSeq]
+      )
+      return {
+        rows: raw.map((r) => ({ sessionId, seq: r.seq, ts: r.ts, event: JSON.parse(r.payload) as AgentEvent })),
+        hasMore
+      }
+    }
+    const syncRun = (): Promise<{ rows: EventRow[]; hasMore: boolean }> =>
+      run(async <T,>(sql: string, params: (string | number)[]) => this.stmt(sql).all(...params) as unknown as T[])
+    if (!this.reader?.available) return syncRun()
+    const tableBefore = this.eventsTable(sessionId)
+    try {
+      const result = await run(<T,>(sql: string, params: (string | number)[]) =>
+        this.reader!.query<T>(sql, params, { priority: 'interactive' })
+      )
+      if (this.moving === sessionId || tableBefore !== this.eventsTable(sessionId)) return syncRun()
+      return result
+    } catch {
+      return syncRun()
+    }
+  }
+
   /** Events in (`afterSeq`, `beforeSeq`). With `tail`, only the rows that
    *  fold into about the last `tail` transcript rows (a prompt, a tool call,
    *  or one assistant/thinking message each), cut at a row boundary; a log

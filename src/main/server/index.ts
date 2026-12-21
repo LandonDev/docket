@@ -4258,6 +4258,7 @@ export async function startServer(
     children: (masterId) => registry.batchChildren(masterId).filter((c) => !registry.sisterOf(c.id)),
     subagents: (id) => registry.treeIds(id).filter((x) => x !== id && !registry.sisterOf(x)).flatMap((x) => registry.get(x) ?? []),
     board: (masterId) => boardDigests.board(masterId, () => batchRuns.get(masterId)),
+    boardSummary: (masterId) => boardDigests.sisterSummary(masterId, () => batchRuns.get(masterId)),
     // The master page's read, so she and he see one log (batch.log: the timeline with the master's words, cards, pages,
     // needs and run plans).
     log: (masterId, before, limit) => batchLog.page(masterId, before, limit),
@@ -4294,8 +4295,8 @@ export async function startServer(
     const master = masterId ? registry.get(masterId) : null
     return master ? batchNow(sisterReads, master) : null
   }
-  // Which sockets asked `sister.get` for which master: only they hear the `sister` push.
-  const sisterWatch = new Map<number, Set<string>>()
+  // Which sockets asked `sister.get` for which master, and whether each accepts compact `sister.delta` pushes.
+  const sisterWatch = new Map<number, Map<string, { deltas: boolean; lastLegacyAt: number }>>()
   // A thread's review as the host records it today (reviews/list.ts): read, never written.
   const reviewsDeps: ReviewsDeps = {
     db,
@@ -5576,6 +5577,18 @@ export async function startServer(
     const offSister = sisters.onChange((masterId, exchange) => {
       if (sisterWatch.get(connection)?.has(masterId)) emitPush({ push: 'sister', masterId, exchange })
     })
+    const offSisterDelta = sisters.onDelta((masterId, d) => {
+      const watch = sisterWatch.get(connection)?.get(masterId)
+      if (!watch) return
+      if (watch.deltas) emitPush({ push: 'sister.delta', masterId, exchangeId: d.id, delta: d.delta, firstWordAt: d.firstWordAt, ...(d.replace ? { replace: true } : {}) })
+      else {
+        // Legacy sockets expect full exchange snapshots at the older ~120 ms cadence, never 30 fps full copies.
+        const now = Date.now()
+        if (now - watch.lastLegacyAt < 120) return
+        watch.lastLegacyAt = now
+        emitPush({ push: 'sister', masterId, exchange: d.exchange })
+      }
+    })
     const offSisterRuns = sisters.onRuns((masterId, runs) => {
       if (sisterWatch.get(connection)?.has(masterId)) emitPush({ push: 'sister.runs', masterId, ...runs })
     })
@@ -6438,9 +6451,14 @@ export async function startServer(
           switch (req.method) {
             case 'sister.get': {
               let watched = sisterWatch.get(connection)
-              if (!watched) sisterWatch.set(connection, (watched = new Set()))
-              watched.add(req.params.masterId)
-              return sendFrame({ id: req.id, ok: true, result: sisters.view(req.params.masterId, req.params.before, req.params.limit) })
+              if (!watched) sisterWatch.set(connection, (watched = new Map()))
+              const prev = watched.get(req.params.masterId)
+              watched.set(req.params.masterId, { deltas: Boolean(req.params.deltas || prev?.deltas), lastLegacyAt: prev?.lastLegacyAt ?? 0 })
+              return sendFrame({
+                id: req.id,
+                ok: true,
+                result: await sisters.viewAsync(req.params.masterId, req.params.before, req.params.limit, { warm: req.params.warm })
+              })
             }
             case 'sister.open':
               await sisters.open(req.params.masterId, req.params.text, userTextByOf(principal))
@@ -8736,6 +8754,7 @@ export async function startServer(
       offBoardSeen()
       boardWatch.drop(connection)
       offSister()
+      offSisterDelta()
       offSisterRuns()
       sisterWatch.delete(connection)
       offCatalog()

@@ -1,0 +1,409 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { SisterExchange } from '@shared/contract-sister'
+import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
+import { withSources } from '@shared/sister'
+import { BoardDigests } from '../boardDigest'
+import { openDb, Store } from '../db'
+import { foldExchanges, SisterFolder } from './answers'
+import { SISTER_DELTA_COALESCE_MS, Sisters, type SisterDelta, type SisterRegistry, type SisterStore } from './open'
+
+const row = (seq: number, event: AgentEvent, ts = seq * 1000, sessionId = 'sis'): EventRow => ({ seq, sessionId, ts, event })
+const titles = (id: string) => (id === 't1' ? 'Build the log' : null)
+
+describe('SisterFolder', () => {
+  it('matches foldExchanges identically across multi-exchange histories and preserves settled exchange identity', () => {
+    const rows: EventRow[] = [
+      row(1, { type: 'user-text', text: 'First question?', model: 'claude-fable-5-2' }, 1000),
+      row(2, { type: 'thinking', text: 'pondering', delta: false }, 1100),
+      row(3, { type: 'tool-call', callId: 'c1', name: 'mcp__sister__batch_now', input: {} }, 1200),
+      row(4, { type: 'tool-result', callId: 'c1', output: withSources([{ kind: 'board', id: 'm1', name: 'the board', changedAt: 5 }], 'rows'), isError: false }, 1300),
+      row(5, { type: 'tool-call', callId: 'c2', name: 'mcp__sister__thread_read', input: { thread: 't1' } }, 1400),
+      row(6, { type: 'tool-result', callId: 'c2', output: withSources([{ kind: 'thread', id: 't1', name: 'Build the log', type: 'implementation', changedAt: 9 }], 'ok'), isError: false }, 1500),
+      row(7, { type: 'assistant-text', text: 'Part ', delta: true, msgId: 'm1', blockIndex: 0 }, 1600),
+      row(8, { type: 'assistant-text', text: 'one.', delta: true, msgId: 'm1', blockIndex: 0 }, 1700),
+      row(9, { type: 'assistant-text', text: 'Part one.', delta: false, msgId: 'm1', blockIndex: 0 }, 1800),
+      row(10, { type: 'tool-call', callId: 'c3', name: 'mcp__sister__file_page', input: { title: 'Summary', parts: [] } }, 1900),
+      row(11, { type: 'tool-result', callId: 'c3', output: withSources([{ kind: 'resource', id: 'r1', name: 'Summary', changedAt: 20 }], 'filed'), isError: false }, 2000),
+      row(12, { type: 'turn-complete' }, 2100),
+      row(13, { type: 'user-text', text: 'Second question?', model: 'claude-fable-5-2' }, 3000),
+      row(14, { type: 'tool-call', callId: 'c4', name: 'mcp__sister__cannot_know', input: { settle: 'A test run' } }, 3100),
+      row(15, { type: 'assistant-text', text: 'Not ', delta: true, msgId: 'm2', blockIndex: 0 }, 3200),
+      row(16, { type: 'assistant-text', text: 'sure.', delta: true, msgId: 'm2', blockIndex: 0 }, 3300)
+    ]
+
+    const folder = new SisterFolder(titles)
+    const kinds: string[] = []
+    for (const r of rows) kinds.push(folder.feed(r).kind)
+    // Duplicate seq is ignored cleanly.
+    expect(folder.feed(rows[15]!).kind).toBe('none')
+
+    const beforeNextDelta = folder.exchanges()
+    expect(beforeNextDelta).toEqual(foldExchanges(rows, 'running', titles))
+
+    // Streaming another delta updates exchange #2 without replacing settled exchange #1's object reference.
+    const res = folder.feed(row(17, { type: 'assistant-text', text: ' Yet.', delta: true, msgId: 'm2', blockIndex: 0 }, 3400))
+    expect(res).toEqual({ kind: 'delta', id: 13, delta: ' Yet.', firstWordAt: 3200 })
+    const afterNextDelta = folder.exchanges()
+    expect(afterNextDelta[0]).toBe(beforeNextDelta[0])
+    expect(afterNextDelta[1]!.answer).toBe('Not sure. Yet.')
+
+    // Matching final block emits 'none' (no redundant wire push).
+    const sameFinal = folder.feed(row(18, { type: 'assistant-text', text: 'Not sure. Yet.', delta: false, msgId: 'm2', blockIndex: 0 }, 3500))
+    expect(sameFinal.kind).toBe('none')
+
+    // Reconcile live status when session stopped without turn-complete.
+    expect(folder.setLive('idle')).toBe(true)
+    expect(folder.exchanges()).toEqual(foldExchanges([...rows, row(17, { type: 'assistant-text', text: ' Yet.', delta: true, msgId: 'm2', blockIndex: 0 }, 3400)], 'idle', titles))
+
+    // Milestone vs delta classification checks: thinking = none, user/tools/first-word/turn-complete = milestone, follow-up text = delta.
+    expect(kinds[0]).toBe('milestone')
+    expect(kinds[1]).toBe('none')
+    expect(kinds[2]).toBe('milestone')
+    expect(kinds[6]).toBe('milestone')
+    expect(kinds[7]).toBe('delta')
+    expect(kinds[8]).toBe('none')
+    expect(kinds[11]).toBe('milestone')
+  })
+})
+
+describe('Sisters RAM cache, immediate milestones, delta coalescing and warm-up', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function harness(opts: { sisterStatus?: SessionMeta['status']; sisterContext1m?: boolean; withSister?: boolean } = {}) {
+    let now = 10_000
+    const master: SessionMeta = {
+      id: 'm1',
+      title: 'Master',
+      provider: 'claude',
+      model: 'claude-fable-5-2',
+      reasoning: 'high',
+      context1m: false,
+      fast: false,
+      status: 'running',
+      isMaster: true,
+      workspaceId: 'w1',
+      createdAt: 1,
+      updatedAt: 1
+    } as SessionMeta
+    const sister: SessionMeta = {
+      id: 's1',
+      title: 'Sister',
+      provider: 'claude',
+      model: 'claude-fable-5-2',
+      reasoning: 'high',
+      context1m: opts.sisterContext1m ?? false,
+      fast: false,
+      status: opts.sisterStatus ?? 'idle',
+      workspaceId: 'w1',
+      createdAt: 1,
+      updatedAt: 1
+    } as SessionMeta
+
+    const sisterEventListeners = new Set<(r: EventRow) => void>()
+    const sisterMetaListeners = new Set<(m: SessionMeta) => void>()
+    const sisterEventsAsync = vi.fn(async () => ({
+      rows: [
+        row(1, { type: 'user-text', text: 'Old Q?' }, 1000, 's1'),
+        row(2, { type: 'assistant-text', text: 'Old A.', delta: false, msgId: 'old', blockIndex: 0 }, 1100, 's1'),
+        row(3, { type: 'turn-complete' }, 1200, 's1')
+      ],
+      hasMore: false
+    }))
+    const eventsSync = vi.fn(() => [])
+    const preconnectIdle = vi.fn(() => true)
+    const preconnectSister = vi.fn()
+    const tune = vi.fn(async (_id: string, patch: { model?: string; context1m?: boolean; fast?: boolean }) => {
+      if (patch.model !== undefined) sister.model = patch.model
+      if (patch.context1m !== undefined) sister.context1m = patch.context1m
+      if (patch.fast !== undefined) sister.fast = patch.fast
+    })
+    const settings = new Map<string, string>()
+    let hasSister = opts.withSister ?? true
+
+    const registry: SisterRegistry = {
+      get: (id) => (id === 'm1' ? master : hasSister && id === 's1' ? sister : null),
+      getProject: () => null,
+      resolveThreadDefaults: () => ({ provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high', context1m: false, fast: false }) as never,
+      sisterOf: (id) => (hasSister && id === 's1' ? 'm1' : null),
+      create: vi.fn(async () => sister),
+      send: vi.fn(async () => {}),
+      tune,
+      interrupt: vi.fn(async () => {}),
+      setArchived: vi.fn(async () => {}),
+      delete: vi.fn(async () => {}),
+      events: eventsSync,
+      sisterEventsAsync,
+      preconnectIdle,
+      preconnectSister,
+      onMeta: () => () => {},
+      onRemoved: () => () => {},
+      onSisterMeta: (l) => {
+        sisterMetaListeners.add(l)
+        return () => sisterMetaListeners.delete(l)
+      },
+      onSisterEvent: (l) => {
+        sisterEventListeners.add(l)
+        return () => sisterEventListeners.delete(l)
+      }
+    }
+    const store: SisterStore = {
+      sisterFor: (m) => (hasSister && m === 'm1' ? 's1' : null),
+      sistersOf: () => (hasSister ? ['s1'] : []),
+      rowExists: () => true,
+      getSetting: (k) => settings.get(k) ?? null,
+      setSetting: (k, v) => {
+        if (v === null) settings.delete(k)
+        else settings.set(k, v)
+      }
+    }
+    const sisters = new Sisters({ registry, store, now: () => now })
+    const detach = sisters.attach()
+    const milestones: SisterExchange[] = []
+    const deltas: SisterDelta[] = []
+    sisters.onChange((_m, ex) => milestones.push(ex))
+    sisters.onDelta((_m, d) => deltas.push(d))
+    return {
+      sisters,
+      detach,
+      milestones,
+      deltas,
+      sisterEventsAsync,
+      eventsSync,
+      preconnectIdle,
+      preconnectSister,
+      tune,
+      emitEvent: (r: EventRow) => {
+        for (const l of sisterEventListeners) l(r)
+      },
+      advance: (ms: number) => {
+        now += ms
+        vi.advanceTimersByTime(ms)
+      },
+      setHasSister: (v: boolean) => (hasSister = v)
+    }
+  }
+
+  it('loads once via interactive worker read and answers subsequent views from RAM with zero DB reads', async () => {
+    const h = harness()
+    try {
+      const first = await h.sisters.viewAsync('m1')
+      expect(first.exchanges).toHaveLength(1)
+      expect(h.sisterEventsAsync).toHaveBeenCalledTimes(1)
+      expect(h.eventsSync).toHaveBeenCalledTimes(0)
+
+      const second = await h.sisters.viewAsync('m1')
+      const third = h.sisters.view('m1')
+      expect(second.exchanges[0]!.answer).toBe('Old A.')
+      expect(third.exchanges[0]!.answer).toBe('Old A.')
+      expect(h.sisterEventsAsync).toHaveBeenCalledTimes(1)
+      expect(h.eventsSync).toHaveBeenCalledTimes(0)
+    } finally {
+      h.detach()
+    }
+  })
+
+  it('pushes milestones at 0ms and coalesces streaming deltas on leading+trailing edge without double-firing', async () => {
+    vi.useFakeTimers()
+    const h = harness()
+    try {
+      await h.sisters.viewAsync('m1')
+
+      // user-text -> 0ms milestone
+      h.emitEvent(row(4, { type: 'user-text', text: 'Live Q?' }, 10_000, 's1'))
+      expect(h.milestones).toHaveLength(1)
+      expect(h.milestones[0]!.question).toBe('Live Q?')
+
+      // first word -> 0ms milestone
+      h.emitEvent(row(5, { type: 'assistant-text', text: 'Hello ', delta: true, msgId: 'm', blockIndex: 0 }, 10_010, 's1'))
+      expect(h.milestones).toHaveLength(2)
+      expect(h.milestones[1]!.answer).toBe('Hello ')
+      expect(h.deltas).toHaveLength(0)
+
+      // Next delta -> leading edge immediately (0ms)
+      h.emitEvent(row(6, { type: 'assistant-text', text: 'world', delta: true, msgId: 'm', blockIndex: 0 }, 10_020, 's1'))
+      expect(h.deltas).toHaveLength(1)
+      expect(h.deltas[0]!.delta).toBe('world')
+
+      // Two rapid follow-ups within SISTER_DELTA_COALESCE_MS coalesce into ONE trailing emit
+      h.advance(10)
+      h.emitEvent(row(7, { type: 'assistant-text', text: ' one', delta: true, msgId: 'm', blockIndex: 0 }, 10_030, 's1'))
+      h.advance(10)
+      h.emitEvent(row(8, { type: 'assistant-text', text: ' two', delta: true, msgId: 'm', blockIndex: 0 }, 10_040, 's1'))
+      expect(h.deltas).toHaveLength(1)
+
+      h.advance(SISTER_DELTA_COALESCE_MS)
+      expect(h.deltas).toHaveLength(2)
+      expect(h.deltas[1]!.delta).toBe(' one two')
+
+      // A delta right after the trailing flush MUST NOT immediately double-fire (existing.lastSentAt is retained).
+      h.advance(5)
+      h.emitEvent(row(9, { type: 'assistant-text', text: ' three', delta: true, msgId: 'm', blockIndex: 0 }, 10_060, 's1'))
+      expect(h.deltas).toHaveLength(2)
+      h.advance(SISTER_DELTA_COALESCE_MS)
+      expect(h.deltas).toHaveLength(3)
+      expect(h.deltas[2]!.delta).toBe(' three')
+
+      // turn-complete -> 0ms milestone, clears delta state
+      h.emitEvent(row(10, { type: 'turn-complete' }, 10_100, 's1'))
+      expect(h.milestones).toHaveLength(3)
+      expect(h.milestones[2]!.state).toBe('done')
+      expect(h.milestones[2]!.answer).toBe('Hello world one two three')
+      // Still zero extra DB reads during the entire turn.
+      expect(h.sisterEventsAsync).toHaveBeenCalledTimes(1)
+    } finally {
+      h.detach()
+    }
+  })
+
+  it('warm: true preconnects TLS when no sister exists, pre-boots when matching, and tunes before boot when settings drifted', async () => {
+    const hNone = harness({ withSister: false })
+    try {
+      await hNone.sisters.viewAsync('m1', undefined, 20, { warm: true })
+      expect(hNone.preconnectSister).toHaveBeenCalledTimes(1)
+      expect(hNone.preconnectIdle).not.toHaveBeenCalled()
+    } finally {
+      hNone.detach()
+    }
+
+    const hMatch = harness({ withSister: true, sisterContext1m: false })
+    try {
+      await hMatch.sisters.viewAsync('m1', undefined, 20, { warm: true })
+      expect(hMatch.tune).not.toHaveBeenCalled()
+      expect(hMatch.preconnectIdle).toHaveBeenCalledWith('s1', { boot: true })
+    } finally {
+      hMatch.detach()
+    }
+
+    const hDrift = harness({ withSister: true, sisterContext1m: true })
+    try {
+      await hDrift.sisters.viewAsync('m1', undefined, 20, { warm: true })
+      await Promise.resolve()
+      expect(hDrift.tune).toHaveBeenCalledWith('s1', { context1m: false, fast: false })
+      expect(hDrift.preconnectIdle).toHaveBeenCalledWith('s1', { boot: true })
+    } finally {
+      hDrift.detach()
+    }
+
+    const hBusy = harness({ withSister: true, sisterStatus: 'running', sisterContext1m: true })
+    try {
+      await hBusy.sisters.viewAsync('m1', undefined, 20, { warm: true })
+      expect(hBusy.tune).not.toHaveBeenCalled()
+      expect(hBusy.preconnectIdle).not.toHaveBeenCalled()
+    } finally {
+      hBusy.detach()
+    }
+  })
+})
+
+describe('Store.sisterEventsAsync and BoardDigests.sisterSummary', () => {
+  it('pages backwards by user-text, skips thinking rows, and avoids flushing unrelated sessions', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-sister-db-'))
+    const db = openDb(join(dir, 'test.db'))
+    const store = new Store(db)
+    try {
+      const baseMeta = (id: string, title: string, status: SessionMeta['status']): SessionMeta => ({
+        id,
+        parentId: null,
+        projectId: null,
+        workspaceId: null,
+        threadType: 'chat',
+        planPath: null,
+        provider: 'claude',
+        model: 'claude-fable-5-2',
+        reasoning: 'high',
+        agentType: 'explorer',
+        title,
+        cwd: dir,
+        status,
+        archived: false,
+        pinned: false,
+        permission: 'safe',
+        fast: false,
+        ultrafast: false,
+        context1m: false,
+        busySince: null,
+        pausedAt: null,
+        frozenActiveElapsed: 0,
+        threadRules: null,
+        nativeId: null,
+        createdAt: 1,
+        updatedAt: 1
+      })
+      store.insertSession(baseMeta('sis', 'Sister', 'idle'))
+      store.insertSession(baseMeta('other', 'Other', 'running'))
+      for (let i = 1; i <= 5; i++) {
+        store.appendEvent('sis', { type: 'user-text', text: `Q${i}` })
+        store.appendEvent('sis', { type: 'thinking', text: `think ${i}`, delta: false })
+        store.appendEvent('sis', { type: 'assistant-text', text: `A${i}`, delta: false, msgId: `m${i}`, blockIndex: 0 })
+        store.appendEvent('sis', { type: 'turn-complete' })
+      }
+      store.flushEvents()
+
+      // Queue an unrelated session's pending event and spy on flushEvents.
+      const flushSpy = vi.spyOn(store, 'flushEvents')
+      store.appendEvent('other', { type: 'assistant-text', text: 'noise', delta: true, msgId: 'o', blockIndex: 0 })
+
+      const page1 = await store.sisterEventsAsync('sis', { maxExchanges: 2 })
+      expect(flushSpy).not.toHaveBeenCalled()
+      expect(page1.hasMore).toBe(true)
+      expect(page1.rows.some((r) => r.event.type === 'thinking')).toBe(false)
+      const ex1 = foldExchanges(page1.rows, 'idle', () => null)
+      expect(ex1.map((e) => e.question)).toEqual(['Q4', 'Q5'])
+
+      const page2 = await store.sisterEventsAsync('sis', { beforeSeq: ex1[0]!.id, maxExchanges: 2 })
+      expect(page2.hasMore).toBe(true)
+      const ex2 = foldExchanges(page2.rows, 'idle', () => null)
+      expect(ex2.map((e) => e.question)).toEqual(['Q2', 'Q3'])
+
+      const page3 = await store.sisterEventsAsync('sis', { beforeSeq: ex2[0]!.id, maxExchanges: 2 })
+      expect(page3.hasMore).toBe(false)
+      const ex3 = foldExchanges(page3.rows, 'idle', () => null)
+      expect(ex3.map((e) => e.question)).toEqual(['Q1'])
+
+      // Pending row for THIS sister DOES flush so live state is never missed.
+      store.appendEvent('sis', { type: 'user-text', text: 'Q6' })
+      const pageLive = await store.sisterEventsAsync('sis', { maxExchanges: 1 })
+      expect(flushSpy).toHaveBeenCalledTimes(1)
+      expect(foldExchanges(pageLive.rows, 'running', () => null).map((e) => e.question)).toEqual(['Q6'])
+    } finally {
+      db.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('sisterSummary skips building digests for done/landed children and queues no background reads', async () => {
+    const readTail = vi.fn(async () => [])
+    const todos = vi.fn(() => null)
+    const digests = new BoardDigests({
+      children: () => [],
+      meta: () => null,
+      masterOf: () => 'm1',
+      todos,
+      notesText: (id) => (id === 'c2' ? '## State\nBuilding the thing\n' : '## State\nOld done line\n'),
+      readTail,
+      watched: () => false,
+      readLastStatus: async () => ({ line: 'All clear', at: 5000 })
+    })
+    const res = await digests.sisterSummary('m1', () => ({
+      masterId: 'm1',
+      children: [
+        { sessionId: 'c1', environmentId: '', title: 'Done task', status: 'done', provider: 'claude', model: 'claude-fable-5-2' },
+        { sessionId: 'c2', environmentId: '', title: 'Live task', status: 'running', provider: 'claude', model: 'claude-fable-5-2' }
+      ],
+      landed: [],
+      pending: [],
+      steps: [],
+      needs: []
+    }) as never)
+    expect(res.status?.line).toBe('All clear')
+    expect(res.digests['c1']).toBeUndefined()
+    expect(res.digests['c2']?.state).toBe('Building the thing')
+    expect(readTail).not.toHaveBeenCalled()
+    expect(todos).not.toHaveBeenCalled()
+  })
+})

@@ -1,4 +1,4 @@
-import type { BatchBoard, BatchChild, BoardDigest } from '@shared/contract-batch'
+import type { BatchBoard, BatchChild, BatchState, BoardDigest, MasterStatus } from '@shared/contract-batch'
 import type { BatchLog, LogEntry } from '@shared/contract-log'
 import type { SessionSearchResult } from '@shared/contract-m3a'
 import type { SessionMeta } from '@shared/events'
@@ -20,6 +20,8 @@ export interface SisterReadDeps {
   /** A thread's subagents at any depth on this host. */
   subagents(id: string): SessionMeta[]
   board(masterId: string): Promise<BatchBoard>
+  /** Fast summary for `<batch-now>`: skips building full digests/ETAs for landed children. Falls back to `board`. */
+  boardSummary?(masterId: string): Promise<{ status: MasterStatus | null; state: BatchState; digests: Record<string, Pick<BoardDigest, 'state' | 'question'>> }>
   /** The batch's log, newest first, `before` an entry's time: the master page's own read (`batch.log`). */
   log(masterId: string, before?: number, limit?: number): Promise<BatchLog>
   /** The one reach rule, with the master as the reader: the sister reads nothing her master may not. */
@@ -180,7 +182,7 @@ export async function readFind(deps: SisterReadDeps, master: SessionMeta, query:
 export const SISTER_NOW_MAX = 3072
 
 export async function batchNow(deps: SisterReadDeps, master: SessionMeta): Promise<string> {
-  const board = await deps.board(master.id)
+  const board = deps.boardSummary ? await deps.boardSummary(master.id) : await deps.board(master.id)
   const now = deps.now()
   const zone = deps.timeZone
   const state = board.state

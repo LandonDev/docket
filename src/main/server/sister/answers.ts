@@ -26,60 +26,178 @@ const KIND: Record<string, SisterStep['kind']> = { batch_now: 'board', log: 'log
 const READ_NOTHING = /^(The read failed|Not read:|The master is gone)/
 
 /** `finals`: each block's whole text as the harness closed it; `streaming`: the pieces of blocks not closed yet. */
-type Draft = SisterExchange & { steps: SisterStep[]; stepsBefore: number; finals: string[]; streaming: Map<string, string>; seen: Set<string> }
+type Draft = SisterExchange & {
+  steps: SisterStep[]
+  stepsBefore: number
+  finals: string[]
+  streaming: Map<string, string>
+  seen: Set<string>
+  /** Cached joined answer text for the draft; invalidated when `finals` or `streaming` change. */
+  joined: string | null
+  /** Last materialized immutable snapshot of this draft; invalidated whenever mutated. */
+  snap: SisterExchange | null
+}
 
-/** Rows of one session, in order, into exchanges, oldest first. `live`: her row's status now. */
-export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['status'] | null, titleOf: (id: string) => string | null): SisterExchange[] {
-  const out: SisterExchange[] = []
-  let cur: Draft | null = null
-  const close = (): void => {
-    if (!cur) return
-    const { finals, streaming, seen: _seen, ...ex } = cur
-    if (ex.endedAt !== null) for (const step of ex.steps) endStep(step, ex)
-    out.push({ ...ex, answer: [...finals, ...streaming.values()].filter(Boolean).join('\n\n') })
-    cur = null
+/** Result of feeding one event row into a `SisterFolder`. */
+export type SisterFeedResult =
+  | { kind: 'none' }
+  | { kind: 'milestone'; id: number }
+  | { kind: 'delta'; id: number; delta: string; firstWordAt: number; replace?: true }
+
+const LIVE_STATUSES = new Set<string>(['starting', 'running', 'waiting', 'queued'])
+
+/**
+ * Incremental exchange folder for one sister session.
+ * Feeds each row in O(1) without re-reading SQLite or re-folding earlier exchanges.
+ * Settled exchanges keep their immutable object identity across subsequent turns.
+ */
+export class SisterFolder {
+  private readonly settled: SisterExchange[] = []
+  private cur: Draft | null = null
+  private lastSeqValue = 0
+
+  constructor(private readonly titleOf: (id: string) => string | null) {}
+
+  get lastSeq(): number {
+    return this.lastSeqValue
   }
-  for (const row of rows) {
+
+  get count(): number {
+    return this.settled.length + (this.cur ? 1 : 0)
+  }
+
+  private closeCurrent(): void {
+    const cur = this.cur
+    if (!cur) return
+    if (cur.endedAt !== null) for (const step of cur.steps) endStep(step, cur)
+    this.settled.push(this.materialize(cur))
+    this.cur = null
+  }
+
+  private answerOf(cur: Draft): string {
+    if (cur.joined !== null) return cur.joined
+    const parts: string[] = []
+    for (const f of cur.finals) if (f) parts.push(f)
+    for (const s of cur.streaming.values()) if (s) parts.push(s)
+    return (cur.joined = parts.join('\n\n'))
+  }
+
+  private materialize(cur: Draft): SisterExchange {
+    if (cur.snap) return cur.snap
+    const answer = this.answerOf(cur)
+    const snap: SisterExchange = {
+      id: cur.id,
+      question: cur.question,
+      askedAt: cur.askedAt,
+      answer,
+      state: cur.state,
+      firstWordAt: cur.firstWordAt,
+      endedAt: cur.endedAt,
+      model: cur.model,
+      sources: cur.sources.slice(),
+      ...(cur.made ? { made: cur.made.slice() } : {}),
+      unknown: cur.unknown,
+      reading: cur.reading,
+      steps: cur.steps.map((s) => ({ ...s })),
+      stepsBefore: cur.stepsBefore,
+      error: cur.error
+    }
+    cur.snap = snap
+    return snap
+  }
+
+  /** Feed one event row in order. Duplicate/older persisted seqs are ignored. */
+  feed(row: EventRow): SisterFeedResult {
+    if (row.seq > 0) {
+      if (row.seq <= this.lastSeqValue) return { kind: 'none' }
+      this.lastSeqValue = row.seq
+    }
     const e = row.event
     if (e.type === 'user-text') {
-      close()
-      cur = {
-        id: row.seq, question: e.text, askedAt: row.ts, answer: '', state: 'reading', firstWordAt: null, endedAt: null, model: e.model ?? null,
-        sources: [], unknown: null, reading: null, steps: [], stepsBefore: 0, error: null, finals: [], streaming: new Map(), seen: new Set()
+      this.closeCurrent()
+      this.cur = {
+        id: row.seq,
+        question: e.text,
+        askedAt: row.ts,
+        answer: '',
+        state: 'reading',
+        firstWordAt: null,
+        endedAt: null,
+        model: e.model ?? null,
+        sources: [],
+        unknown: null,
+        reading: null,
+        steps: [],
+        stepsBefore: 0,
+        error: null,
+        finals: [],
+        streaming: new Map(),
+        seen: new Set(),
+        joined: '',
+        snap: null
       }
-      continue
+      return { kind: 'milestone', id: this.cur.id }
     }
-    if (!cur) continue
-    const c: Draft = cur
+    const c = this.cur
+    if (!c) return { kind: 'none' }
     if (e.type === 'assistant-text' && !e.parentCallId) {
-      if (!e.text) continue
-      // A block streams as pieces, then the harness closes it with its whole text, which may carry no block id: the
-      // whole text replaces every piece still streaming, so a block is never drawn twice.
-      if (e.delta) {
-        const key = `${e.msgId ?? ''}:${e.blockIndex ?? 0}`
-        c.streaming.set(key, (c.streaming.get(key) ?? '') + e.text)
-      } else {
-        c.streaming.clear()
-        c.finals.push(e.text)
-      }
+      if (!e.text) return { kind: 'none' }
+      const wasFirstWord = c.firstWordAt === null
+      const wasReading = c.reading !== null || c.state === 'reading'
+      const prevJoined = this.answerOf(c)
+      c.snap = null
       c.firstWordAt ??= row.ts
       c.reading = null
       if (c.state === 'reading') c.state = 'answering'
-    } else if (e.type === 'tool-call' && !e.partial && !e.parentCallId && e.name.startsWith(PREFIX)) {
+      if (e.delta) {
+        const key = `${e.msgId ?? ''}:${e.blockIndex ?? 0}`
+        const hadKey = c.streaming.has(key)
+        const onlyStreamingKey = c.streaming.size === 0 || (c.streaming.size === 1 && hadKey)
+        const prevPiece = c.streaming.get(key) ?? ''
+        c.streaming.set(key, prevPiece + e.text)
+        if (onlyStreamingKey) {
+          const sep = !hadKey && c.finals.length > 0 && prevJoined.length > 0 ? '\n\n' : ''
+          const appended = sep + e.text
+          c.joined = prevJoined + appended
+          // First word transitions state reading -> answering and clears `reading`: send full milestone once;
+          // subsequent chunks ride compact `sister.delta` frames.
+          if (wasFirstWord || wasReading) return { kind: 'milestone', id: c.id }
+          return { kind: 'delta', id: c.id, delta: appended, firstWordAt: c.firstWordAt }
+        }
+        c.joined = null
+        const full = this.answerOf(c)
+        if (wasFirstWord || wasReading) return { kind: 'milestone', id: c.id }
+        return { kind: 'delta', id: c.id, delta: full, firstWordAt: c.firstWordAt, replace: true }
+      }
+      c.streaming.clear()
+      c.finals.push(e.text)
+      c.joined = null
+      const full = this.answerOf(c)
+      // When the harness closes a streamed block with the exact text already streamed, avoid redundant wire traffic.
+      if (!wasFirstWord && !wasReading && full === prevJoined) return { kind: 'none' }
+      return { kind: 'milestone', id: c.id }
+    }
+    if (e.type === 'tool-call' && !e.partial && !e.parentCallId && e.name.startsWith(PREFIX)) {
+      c.snap = null
       // Filing a page reads nothing: no step and no "Reading"; its row shows under her answer once filed (`made`).
       if (e.name === `${PREFIX}file_page`) {
+        if (c.reading === null) return { kind: 'none' }
         c.reading = null
-        continue
+        return { kind: 'milestone', id: c.id }
       }
-      c.reading = { name: readingWords(e.name, e.input, titleOf), since: row.ts }
+      c.reading = { name: readingWords(e.name, e.input, this.titleOf), since: row.ts }
       if (e.name === `${PREFIX}cannot_know`) {
         const settle = (e.input as { settle?: unknown } | null)?.settle
         c.unknown = { settle: typeof settle === 'string' ? settle.slice(0, 400) : '' }
       } else addStep(c, e.callId, e.name.slice(PREFIX.length), c.reading.name, e.input, row.ts)
-    } else if (e.type === 'tool-result' && !e.parentCallId) {
+      return { kind: 'milestone', id: c.id }
+    }
+    if (e.type === 'tool-result' && !e.parentCallId) {
       const sources = sourcesOf(e.output)
       const step = c.steps.find((s) => s.id === e.callId && s.endedAt === null)
+      let changed = false
       if (step) {
+        changed = true
         step.endedAt = row.ts
         step.failed = e.isError || READ_NOTHING.test(e.output.slice(e.output.indexOf('\n') + 1))
         // The thread a read links to is the one the host says it read; a refused read links to none.
@@ -91,42 +209,98 @@ export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['stat
         const key = `${source.kind}:${source.id}`
         if (c.seen.has(key)) continue
         c.seen.add(key)
+        changed = true
         if (source.kind === 'resource') (c.made ??= []).push(source)
         else c.sources.push(source satisfies SisterSource)
       }
-    } else if (e.type === 'turn-complete') {
+      if (!changed) return { kind: 'none' }
+      c.snap = null
+      return { kind: 'milestone', id: c.id }
+    }
+    if (e.type === 'turn-complete') {
+      c.snap = null
       c.state = 'done'
       c.endedAt = row.ts
       c.reading = null
-    } else if (e.type === 'status') {
-      if (e.status === 'queued') c.state = 'queued'
-      else if (e.status === 'stopped' && c.state !== 'done') {
+      for (const step of c.steps) endStep(step, c)
+      return { kind: 'milestone', id: c.id }
+    }
+    if (e.type === 'status') {
+      if (e.status === 'queued') {
+        if (c.state === 'queued') return { kind: 'none' }
+        c.snap = null
+        c.state = 'queued'
+        return { kind: 'milestone', id: c.id }
+      }
+      if (e.status === 'stopped' && c.state !== 'done') {
+        c.snap = null
         c.state = 'stopped'
         c.endedAt = row.ts
         c.reading = null
-      } else if (e.status === 'error' && c.state !== 'done') {
+        for (const step of c.steps) endStep(step, c)
+        return { kind: 'milestone', id: c.id }
+      }
+      if (e.status === 'error' && c.state !== 'done') {
+        c.snap = null
         c.state = 'failed'
         c.endedAt = row.ts
         c.reading = null
-      } else if ((e.status === 'idle' || e.status === 'done') && c.state !== 'done' && c.state !== 'failed' && c.state !== 'stopped') {
+        for (const step of c.steps) endStep(step, c)
+        return { kind: 'milestone', id: c.id }
+      }
+      if ((e.status === 'idle' || e.status === 'done') && c.state !== 'done' && c.state !== 'failed' && c.state !== 'stopped') {
+        c.snap = null
         c.state = c.finals.length || c.streaming.size ? 'done' : 'stopped'
         c.endedAt = row.ts
         c.reading = null
+        for (const step of c.steps) endStep(step, c)
+        return { kind: 'milestone', id: c.id }
       }
-    } else if (e.type === 'error') {
-      c.error = e.message.slice(0, 400)
+      return { kind: 'none' }
     }
+    if (e.type === 'error') {
+      c.snap = null
+      c.error = e.message.slice(0, 400)
+      return { kind: 'milestone', id: c.id }
+    }
+    return { kind: 'none' }
   }
-  close()
-  // The newest exchange of a sister that is not at work has ended, whatever its last row says.
-  const last = out[out.length - 1]
-  if (last && (last.state === 'reading' || last.state === 'answering') && live !== null && !['starting', 'running', 'waiting', 'queued'].includes(live)) {
-    last.state = last.answer ? 'done' : 'stopped'
-    last.reading = null
-    last.endedAt ??= (last.steps ?? []).reduce((at, s) => Math.max(at, s.endedAt ?? s.since), last.firstWordAt ?? last.askedAt)
-    for (const step of last.steps ?? []) endStep(step, last)
+
+  /** Reconcile the newest exchange against her live session status (if idle/stopped/error after crash or close). */
+  setLive(live: SessionMeta['status'] | null): boolean {
+    const c = this.cur
+    if (!c) return false
+    if ((c.state === 'reading' || c.state === 'answering') && live !== null && !LIVE_STATUSES.has(live)) {
+      c.snap = null
+      const answer = this.answerOf(c)
+      c.state = answer ? 'done' : 'stopped'
+      c.reading = null
+      c.endedAt ??= c.steps.reduce((at, s) => Math.max(at, s.endedAt ?? s.since), c.firstWordAt ?? c.askedAt)
+      for (const step of c.steps) endStep(step, c)
+      return true
+    }
+    return false
   }
-  return out
+
+  /** All folded exchanges in order, oldest first. */
+  exchanges(): SisterExchange[] {
+    if (!this.cur) return this.settled.slice()
+    return [...this.settled, this.materialize(this.cur)]
+  }
+
+  /** The newest exchange snapshot, or null when empty. */
+  newest(): SisterExchange | null {
+    if (this.cur) return this.materialize(this.cur)
+    return this.settled[this.settled.length - 1] ?? null
+  }
+}
+
+/** Rows of one session, in order, into exchanges, oldest first. `live`: her row's status now. */
+export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['status'] | null, titleOf: (id: string) => string | null): SisterExchange[] {
+  const folder = new SisterFolder(titleOf)
+  for (const row of rows) folder.feed(row)
+  folder.setLive(live)
+  return folder.exchanges()
 }
 
 /** Her answer's end closes a read still open; a failure or a stop cut it short, and it says so. */

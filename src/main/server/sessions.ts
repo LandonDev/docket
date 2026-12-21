@@ -2587,7 +2587,8 @@ export class SessionRegistry {
    *  so the snapshot still precedes the agent's first write. Never throws:
    *  a failure here only costs undo for that turn. */
   private armBaseline(sessionId: string): Promise<void> {
-    if (this.closed) return Promise.resolve()
+    // A sister has no shell or file tools and can never edit the repo: skip checkpoint baseline work.
+    if (this.closed || this.store.sisterOf(sessionId)) return Promise.resolve()
     const cwd = checkpointCwd(this.store.getSession(sessionId))
     if (!this.checkpoints || !cwd) return Promise.resolve()
     const armed = this.checkpoints.ensure(sessionId, cwd).catch(() => {})
@@ -3424,11 +3425,26 @@ export class SessionRegistry {
     const now = Date.now()
     const last = this.focusBoots.get(id)
     if (last !== undefined && now - last < FOCUS_BOOT_EVERY_MS) return false
-    if (!this.scheduler.hasRoom()) return false
+    if (!this.scheduler.hasRoom() && !this.store.sisterOf(id)) return false
     this.focusBoots.set(id, now)
     this.focusBooted.add(id)
     void this.handleFor(id).catch(() => this.focusBooted.delete(id))
     return true
+  }
+
+  /** Warm the upstream TLS connection for a sister's resolved model before her first question exists. */
+  preconnectSister(runsOn: { provider: string; model: string }, master: Pick<SessionMeta, 'projectId' | 'workspaceId'>): void {
+    if (!this.preconnect || (runsOn.provider !== 'claude' && runsOn.provider !== 'codex')) return
+    const meta = {
+      provider: runsOn.provider,
+      model: runsOn.model,
+      projectId: master.projectId ?? null,
+      workspaceId: master.workspaceId ?? null,
+      account: null,
+      updatedAt: Date.now()
+    } as unknown as SessionMeta
+    const account = this.limits?.routeFor(meta, this.pinOf(meta), { fresh: true }).current ?? null
+    this.preconnect(runsOn.provider, account)
   }
 
   /**
@@ -5034,6 +5050,10 @@ export class SessionRegistry {
     return this.store.events(sessionId, opts)
   }
 
+  sisterEventsAsync(sessionId: string, opts: { beforeSeq?: number; maxExchanges?: number } = {}): Promise<{ rows: EventRow[]; hasMore: boolean }> {
+    return this.store.sisterEventsAsync(sessionId, opts)
+  }
+
   /** The log window read on the reader worker, with the profile's byte budget. */
   eventsAsync(sessionId: string, opts: RemoteEventRead): Promise<EventsPage>
   eventsAsync(sessionId: string, opts: EventWindow): Promise<EventRow[]>
@@ -6372,6 +6392,12 @@ export class SessionRegistry {
     const handleAt = performance.now()
     // No harness boots for an item the release no longer holds.
     if (handing && !handing.holds()) return heldBack()
+    // A sister's `<batch-now>` lead depends only on her master's batch, not on her harness handle:
+    // start building it in parallel with `handleFor` so cold boot and board read never serialize.
+    const sisterCommand = !opts?.forward && isCompactCommand(text)
+    const sisterLeadP = sisterTurn && !sisterCommand && !opts?.prepared && this.sisterLead
+      ? this.sisterLead(sessionId).catch(() => null)
+      : null
     try {
       handle = await this.handleFor(sessionId)
       this.spans.handleWait(sessionId, performance.now() - handleAt)
@@ -6558,7 +6584,11 @@ export class SessionRegistry {
       // /compact is the command alone: the held lines (and the reports they carry) wait for the turn after it.
       // A watchdog's retry goes as it was handed (`prepared`): its held lines are in it already.
       // A sister's lead is the batch as it stands now (sister/now.ts), ahead of every question; no Work notice.
-      const lead = sisterTurn ? (command || opts?.prepared ? null : await this.sisterLead?.(sessionId).catch(() => null) ?? null) : first && !command && !opts?.prepared ? await this.firstNoticeOf(sessionId) : null
+      const lead = sisterTurn
+        ? (sisterLeadP ? await sisterLeadP : null)
+        : first && !command && !opts?.prepared
+          ? await this.firstNoticeOf(sessionId)
+          : null
       const held = command || opts?.prepared ? null : this.takeNotices(sessionId)
       if (held) newsHeard = held.heard
       const notices = command ? '' : [lead, held?.text].filter(Boolean).join('\n\n')

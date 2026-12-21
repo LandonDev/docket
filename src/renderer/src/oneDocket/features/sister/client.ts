@@ -1,11 +1,16 @@
 import type { SisterExchange, SisterPush, SisterView } from '@shared/contract-sister'
 import type { SisterPick } from '@shared/sister'
-import { useEffect, useState } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { registry } from '../../../lib/connection'
+import { sisterCache } from './cache'
 
 /**
- * A master's sister as this window sees her: one `sister.get` on the master's host, then the `sister` push, which the
- * host sends only to a socket that asked for this master (docs/agents/sister.md). Her id never reaches the window.
+ * A master's sister as this window sees her: one shared reactive entry per
+ * (environmentId, masterId), hydrated immediately from the bounded RAM +
+ * IndexedDB cache (`cache.ts`), deduplicating `sister.get` across SisterFace,
+ * SisterMark and SisterUnseen, and consuming incremental `sister.delta` pushes
+ * so streaming redraws only the active exchange (docs/agents/sister.md).
+ * Her id never reaches the window.
  */
 export type SisterState = { phase: 'loading' } | { phase: 'failed'; error: string } | { phase: 'ready'; view: SisterView }
 
@@ -15,16 +20,39 @@ export type SisterState = { phase: 'loading' } | { phase: 'failed'; error: strin
  */
 export const SISTER_WINDOW_METHODS = ['sister.get', 'sister.open', 'sister.model', 'sister.stop', 'sister.startOver', 'sister.restore', 'sister.seen'] as const
 
+const UI_LANE_METHODS = new Set<string>(['sister.get', 'sister.open', 'sister.model', 'sister.stop', 'sister.startOver', 'sister.restore'])
+
 export const call = <T,>(environmentId: string, method: (typeof SISTER_WINDOW_METHODS)[number], params: Record<string, unknown>): Promise<T> => {
   if (!(SISTER_WINDOW_METHODS as readonly string[]).includes(method)) return Promise.reject(new Error(`The sister's face makes no ${String(method)} call.`))
   const link = registry.link(environmentId)
-  return link ? link.request<T>(method as never, params as never, { retry: false }) : Promise.reject(new Error(OUT_OF_REACH))
+  if (!link) return Promise.reject(new Error(OUT_OF_REACH))
+  const opts = UI_LANE_METHODS.has(method) ? { retry: false, lane: 'ui' as const } : { retry: false }
+  return link.request<T>(method as never, params as never, opts)
 }
 
-/** One exchange into the view: replaced by id, or added at the end. */
+/** One exchange into the view: replaced by id, or added at the end. Unchanged exchanges keep object identity. */
 export function withExchange(view: SisterView, exchange: SisterExchange): SisterView {
   const at = view.exchanges.findIndex((e) => e.id === exchange.id)
   const exchanges = at >= 0 ? view.exchanges.map((e, i) => (i === at ? exchange : e)) : [...view.exchanges, exchange].sort((a, b) => a.id - b.id)
+  return { ...view, exists: true, exchanges }
+}
+
+/** Apply a streaming text delta to one exchange in the view without allocating new objects for earlier exchanges. */
+export function withDelta(view: SisterView, id: number, delta: string, firstWordAt: number, replace?: true): SisterView {
+  const at = view.exchanges.findIndex((e) => e.id === id)
+  if (at < 0) return view
+  const prev = view.exchanges[at]!
+  const answer = replace ? delta : prev.answer + delta
+  if (answer === prev.answer && prev.state === 'answering' && prev.reading === null && prev.firstWordAt !== null) return view
+  const nextEx: SisterExchange = {
+    ...prev,
+    answer,
+    state: prev.state === 'reading' ? 'answering' : prev.state,
+    firstWordAt: prev.firstWordAt ?? firstWordAt,
+    reading: null
+  }
+  const exchanges = view.exchanges.slice()
+  exchanges[at] = nextEx
   return { ...view, exists: true, exchanges }
 }
 
@@ -56,76 +84,305 @@ const OUT_OF_REACH = 'Its computer is out of reach.'
 /** The host's refusal of a question sent while she answers (src/main/server/sister/open.ts `SISTER_BUSY`): the question waits, it is no failure. */
 export const sisterBusy = (error: string): boolean => error.startsWith('She is answering')
 
-/** Her last whole view per master, for a few seconds: a fold, a tab's mark and her face each mount a reader, and
- *  each would ask again. Any exchange pushed, and any call of hers, drops it. */
-const REUSE_MS = 5_000
-const recent = new Map<string, { view: SisterView; at: number }>()
-const keyOf = (environmentId: string, masterId: string): string => `${environmentId}\n${masterId}`
-const fresh = (key: string): SisterView | undefined => {
-  const hit = recent.get(key)
-  return hit && Date.now() - hit.at < REUSE_MS ? hit.view : undefined
+/** Optional lazy chunk preloader registered by `sister/index.ts` so clicking Sister never waits on JS chunk load. */
+let facePreloader: (() => void) | null = null
+let facePreloaded = false
+export function registerSisterPreload(fn: () => void): void {
+  facePreloader = fn
 }
-const keep = (key: string, view: SisterView): void => void recent.set(key, { view, at: Date.now() })
+function preloadFaceSoon(): void {
+  if (facePreloaded || !facePreloader) return
+  facePreloaded = true
+  const run = facePreloader
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(() => run(), { timeout: 500 })
+  else setTimeout(run, 150)
+}
+
+/** Minimum gap between background revalidates for an already-synced master while mounted. */
+const REVALIDATE_MS = 15_000
+/** Minimum gap between host warm-up (`warm: true`) requests when toggling into the Sister face. */
+const WARM_COOLDOWN_MS = 60_000
+/** Debounce persistence writes during active streaming so IndexedDB never sees a write per delta. */
+const PERSIST_DEBOUNCE_MS = 800
+
+type Entry = {
+  environmentId: string
+  masterId: string
+  state: SisterState
+  /** Last time a live `sister.get` answered on the current socket. */
+  fetchedAt: number
+  /** Whether a live `sister.get` is already in flight (deduplicates concurrent mounts). */
+  inFlight: Promise<void> | null
+  /** Last time this entry requested `warm: true` on the host. */
+  warmedAt: number
+  /** Whether the user loaded earlier history pages onto this entry (preserved across quiet refreshes). */
+  loadedEarlier: boolean
+  listeners: Set<() => void>
+  offPush?: () => void
+  offOpen?: () => void
+  offHydrate?: () => void
+  persistTimer?: ReturnType<typeof setTimeout>
+}
+
+const entries = new Map<string, Entry>()
+const keyOf = (environmentId: string, masterId: string): string => `${environmentId}\n${masterId}`
+
+let registryHooked = false
+function ensureGlobalHooks(): void {
+  if (registryHooked) return
+  registryHooked = true
+  void sisterCache.hydrate()
+  registry.onLink((link, event) => {
+    if (event === 'removed') {
+      sisterCache.forgetHost(link.environmentId)
+      for (const [k, entry] of [...entries]) {
+        if (entry.environmentId !== link.environmentId) continue
+        detachLink(entry)
+        if (entry.listeners.size === 0) entries.delete(k)
+      }
+      return
+    }
+    if (event === 'added') {
+      for (const entry of entries.values()) {
+        if (entry.environmentId === link.environmentId && entry.listeners.size > 0) {
+          attachLink(entry)
+          void fetchEntry(entry, { force: true })
+        }
+      }
+    }
+  })
+}
+
+function notify(entry: Entry): void {
+  for (const listener of entry.listeners) listener()
+}
+
+function schedulePersist(entry: Entry, immediate = false): void {
+  if (entry.state.phase !== 'ready') return
+  const view = entry.state.view
+  if (entry.persistTimer) {
+    clearTimeout(entry.persistTimer)
+    entry.persistTimer = undefined
+  }
+  if (immediate) {
+    sisterCache.put(entry.environmentId, entry.masterId, view)
+    return
+  }
+  entry.persistTimer = setTimeout(() => {
+    entry.persistTimer = undefined
+    if (entry.state.phase === 'ready') sisterCache.put(entry.environmentId, entry.masterId, entry.state.view)
+  }, PERSIST_DEBOUNCE_MS)
+}
+
+function setReady(entry: Entry, view: SisterView, opts: { persistImmediate?: boolean; fetched?: boolean } = {}): void {
+  entry.state = { phase: 'ready', view }
+  if (opts.fetched) entry.fetchedAt = Date.now()
+  schedulePersist(entry, !!opts.persistImmediate)
+  notify(entry)
+}
+
+function detachLink(entry: Entry): void {
+  entry.offPush?.()
+  entry.offPush = undefined
+  entry.offOpen?.()
+  entry.offOpen = undefined
+}
+
+function attachLink(entry: Entry): void {
+  detachLink(entry)
+  const link = registry.link(entry.environmentId)
+  if (!link) return
+  entry.offPush = link.onPush((push) => {
+    const p = push as SisterPush | { push: string }
+    if ((p.push !== 'sister' && p.push !== 'sister.delta' && p.push !== 'sister.runs') || !('masterId' in p) || p.masterId !== entry.masterId) return
+    if ('view' in p) {
+      setReady(entry, p.view, { persistImmediate: true, fetched: true })
+      return
+    }
+    if (entry.state.phase !== 'ready') {
+      // A push arrived while initial load hadn't settled yet; trigger a fresh fetch if none is in flight.
+      if (!entry.inFlight) void fetchEntry(entry, { force: true })
+      return
+    }
+    if (p.push === 'sister.runs') {
+      setReady(entry, { ...entry.state.view, pick: p.pick, runsOn: p.runsOn }, { persistImmediate: true })
+      return
+    }
+    if (p.push === 'sister.delta') {
+      const next = withDelta(entry.state.view, p.exchangeId, p.delta, p.firstWordAt, p.replace)
+      if (next !== entry.state.view) setReady(entry, next, { persistImmediate: false })
+      return
+    }
+    const next = withExchange(entry.state.view, p.exchange)
+    const settled = p.exchange.state === 'done' || p.exchange.state === 'stopped' || p.exchange.state === 'failed'
+    setReady(entry, next, { persistImmediate: settled })
+  })
+  entry.offOpen = link.onOpen(() => {
+    // Reconnected: quietly refresh in background without dropping the visible view to a skeleton.
+    if (entry.listeners.size > 0) void fetchEntry(entry, { force: true })
+  })
+}
+
+function getEntry(environmentId: string, masterId: string): Entry {
+  ensureGlobalHooks()
+  const key = keyOf(environmentId, masterId)
+  let entry = entries.get(key)
+  if (!entry) {
+    const cached = sisterCache.getSync(environmentId, masterId)
+    entry = {
+      environmentId,
+      masterId,
+      state: cached ? { phase: 'ready', view: cached } : { phase: 'loading' },
+      fetchedAt: 0,
+      inFlight: null,
+      warmedAt: 0,
+      loadedEarlier: false,
+      listeners: new Set()
+    }
+    entry.offHydrate = sisterCache.onHydrate(() => {
+      if (entry!.state.phase !== 'loading') return
+      const late = sisterCache.getSync(environmentId, masterId)
+      if (!late) return
+      entry!.state = { phase: 'ready', view: late }
+      notify(entry!)
+    })
+    entries.set(key, entry)
+  } else if (entry.state.phase === 'loading') {
+    const cached = sisterCache.getSync(environmentId, masterId)
+    if (cached) entry.state = { phase: 'ready', view: cached }
+  }
+  return entry
+}
+
+function fetchEntry(entry: Entry, opts: { force?: boolean; warm?: boolean } = {}): Promise<void> {
+  const now = Date.now()
+  const needsWarm = !!opts.warm && (entry.warmedAt === 0 || now - entry.warmedAt > WARM_COOLDOWN_MS)
+  if (!opts.force && !needsWarm) {
+    if (entry.inFlight) return entry.inFlight
+    if (entry.fetchedAt > 0 && now - entry.fetchedAt < REVALIDATE_MS && entry.state.phase === 'ready') return Promise.resolve()
+  }
+  if (needsWarm) entry.warmedAt = now
+  const params: Record<string, unknown> = { masterId: entry.masterId, deltas: true, ...(opts.warm ? { warm: true } : {}) }
+  const run = call<SisterView>(entry.environmentId, 'sister.get', params).then(
+    (view) => {
+      // Preserve older exchanges loaded via "Earlier answers" across background refreshes when this is the same session.
+      const prev = entry.state.phase === 'ready' ? entry.state.view : null
+      let merged = view
+      if (entry.loadedEarlier && prev && view.exists && view.exchanges.length > 0 && prev.exchanges.length > 0) {
+        const prevIds = new Set(prev.exchanges.map((e) => e.id))
+        const overlaps = view.exchanges.some((e) => prevIds.has(e.id))
+        if (overlaps && prev.exchanges[0]!.id < view.exchanges[0]!.id) {
+          merged = withEarlier(view, prev)
+        } else if (!overlaps) {
+          entry.loadedEarlier = false
+        }
+      }
+      setReady(entry, merged, { persistImmediate: true, fetched: true })
+    },
+    (err: unknown) => {
+      // Keep an already-painted cached view visible on transient background refresh failures.
+      if (entry.state.phase !== 'ready') {
+        entry.state = { phase: 'failed', error: err instanceof Error ? err.message : String(err) }
+        notify(entry)
+      }
+    }
+  )
+  const tracked = run.finally(() => {
+    if (entry.inFlight === tracked) entry.inFlight = null
+  })
+  entry.inFlight = tracked
+  return tracked
+}
+
+/** Called when SisterFace actually mounts (via `sister/index.ts`) so the host pre-boots her idle harness & TLS. */
+export function warmSister(masterId: string, environmentId: string): void {
+  const entry = getEntry(environmentId, masterId)
+  void fetchEntry(entry, { warm: true })
+}
 
 export function useSister(masterId: string, environmentId: string): { state: SisterState; reload: () => void; earlier: () => Promise<void> } {
-  const [state, setState] = useState<SisterState>(() => {
-    const view = fresh(keyOf(environmentId, masterId))
-    return view ? { phase: 'ready', view } : { phase: 'loading' }
-  })
-  const [round, setRound] = useState(0)
+  const entry = getEntry(environmentId, masterId)
+  const state = useSyncExternalStore(
+    (listener) => {
+      const wasEmpty = entry.listeners.size === 0
+      entry.listeners.add(listener)
+      if (wasEmpty) attachLink(entry)
+      return () => {
+        entry.listeners.delete(listener)
+        if (entry.listeners.size === 0) detachLink(entry)
+      }
+    },
+    () => entry.state
+  )
+
   useEffect(() => {
-    let live = true
-    const key = keyOf(environmentId, masterId)
-    const link = registry.link(environmentId)
-    const off = link?.onPush((push) => {
-      const p = push as SisterPush | { push: string }
-      if ((p.push !== 'sister' && p.push !== 'sister.runs') || !('masterId' in p) || p.masterId !== masterId) return
-      if ('view' in p) keep(key, p.view)
-      else recent.delete(key)
-      setState((now) =>
-        now.phase !== 'ready'
-          ? now
-          : 'view' in p
-            ? { phase: 'ready', view: p.view }
-            : p.push === 'sister.runs'
-              ? { phase: 'ready', view: { ...now.view, pick: p.pick, runsOn: p.runsOn } }
-              : { phase: 'ready', view: withExchange(now.view, p.exchange) }
-      )
-    })
-    const kept = round === 0 ? fresh(key) : undefined
-    ;(kept ? Promise.resolve(kept) : call<SisterView>(environmentId, 'sister.get', { masterId })).then(
-      (view) => {
-        if (!kept) keep(key, view)
-        if (live) setState({ phase: 'ready', view })
-      },
-      (err: unknown) => live && setState({ phase: 'failed', error: err instanceof Error ? err.message : String(err) })
-    )
-    return () => {
-      live = false
-      off?.()
-    }
-  }, [masterId, environmentId, round])
-  const earlier = async (): Promise<void> => {
-    if (state.phase !== 'ready') return
-    const oldest = state.view.exchanges[0]?.id
-    if (oldest === undefined) return
-    const page = await call<SisterView>(environmentId, 'sister.get', { masterId, before: oldest })
-    setState((now) => (now.phase === 'ready' ? { phase: 'ready', view: withEarlier(now.view, page) } : now))
+    preloadFaceSoon()
+    void fetchEntry(entry)
+  }, [entry])
+
+  const reload = (): void => {
+    void fetchEntry(entry, { force: true })
   }
-  return { state, reload: () => setRound((n) => n + 1), earlier }
+
+  const earlier = async (): Promise<void> => {
+    if (entry.state.phase !== 'ready') return
+    const oldest = entry.state.view.exchanges[0]?.id
+    if (oldest === undefined) return
+    const page = await call<SisterView>(environmentId, 'sister.get', { masterId, before: oldest, deltas: true })
+    if (entry.state.phase === 'ready') {
+      entry.loadedEarlier = true
+      setReady(entry, withEarlier(entry.state.view, page), { persistImmediate: false })
+    }
+  }
+
+  return { state, reload, earlier }
 }
 
-/** One of her own calls, which may change what `sister.get` answers: the kept view goes first. */
+/** One of her own calls. Keeps cached view visible (no skeleton flash) and updates store cleanly. */
 const change = (environmentId: string, masterId: string, method: (typeof SISTER_WINDOW_METHODS)[number], params: Record<string, unknown>): Promise<{ ok: true }> => {
-  recent.delete(keyOf(environmentId, masterId))
   return call<{ ok: true }>(environmentId, method, { masterId, ...params })
 }
 
 export const sisterCalls = {
   open: (environmentId: string, masterId: string, text: string) => change(environmentId, masterId, 'sister.open', { text }),
   stop: (environmentId: string, masterId: string) => change(environmentId, masterId, 'sister.stop', {}),
-  startOver: (environmentId: string, masterId: string) => change(environmentId, masterId, 'sister.startOver', {}),
-  restore: (environmentId: string, masterId: string) => change(environmentId, masterId, 'sister.restore', {}),
+  startOver: (environmentId: string, masterId: string) =>
+    change(environmentId, masterId, 'sister.startOver', {}).then((res) => {
+      sisterCache.forgetMaster(environmentId, masterId)
+      const entry = entries.get(keyOf(environmentId, masterId))
+      if (entry) {
+        entry.fetchedAt = 0
+        entry.loadedEarlier = false
+      }
+      return res
+    }),
+  restore: (environmentId: string, masterId: string) =>
+    change(environmentId, masterId, 'sister.restore', {}).then((res) => {
+      const entry = entries.get(keyOf(environmentId, masterId))
+      if (entry) {
+        entry.fetchedAt = 0
+        entry.loadedEarlier = false
+      }
+      return res
+    }),
   model: (environmentId: string, masterId: string, pick: SisterPick) => change(environmentId, masterId, 'sister.model', { pick }),
-  seen: (environmentId: string, masterId: string, to: number) => change(environmentId, masterId, 'sister.seen', { to })
+  seen: (environmentId: string, masterId: string, to: number) => {
+    const entry = entries.get(keyOf(environmentId, masterId))
+    if (entry?.state.phase === 'ready' && to > entry.state.view.seenTo) {
+      setReady(entry, { ...entry.state.view, seenTo: to }, { persistImmediate: false })
+    }
+    return change(environmentId, masterId, 'sister.seen', { to })
+  }
+}
+
+/** Test seam: clear in-memory store entries and cache. */
+export function resetSisterClient(): void {
+  for (const entry of entries.values()) {
+    detachLink(entry)
+    entry.offHydrate?.()
+    if (entry.persistTimer) clearTimeout(entry.persistTimer)
+  }
+  entries.clear()
+  sisterCache.clear()
+  facePreloaded = false
 }

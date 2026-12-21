@@ -120,14 +120,21 @@ Measured by `src/main/server/promptBudget.test.ts` (src/shared/promptBudget.ts):
 Outside the Swift generator: the phone's contract is unchanged. Her id never reaches the window: every call names the
 master.
 
-- `sister.get { masterId, before?, limit? }` → `SisterView`: whether she exists, why not (`refusal`), his pick, what she
+- `sister.get { masterId, before?, limit?, deltas?, warm? }` → `SisterView`: whether she exists, why not (`refusal`), his pick, what she
   runs on, the newest exchanges, his seen mark. The socket hears the `sister` push for that master from then on, and
-  no other socket does (index.ts `sisterWatch`).
+  no other socket does (index.ts `sisterWatch`). With `deltas: true`, streaming text chunks ride compact `sister.delta`
+  pushes (~32 ms leading+trailing coalesced) instead of full exchange snapshots, while milestones (`user-text`, tool calls,
+  first word, `turn-complete`) push immediately (0 ms) and `PushCoalescer` emits sister frames directly without flushing
+  other threads' coalesced previews ahead of her. With `warm: true` (sent when the Sister face mounts), the host
+  preconnects TLS and pre-boots her idle harness (reconciling any drifted model/context/speed settings first) so her next
+  question skips cold CLI startup. All `sister.*` calls classify into the `interactive` lane (lane.ts).
 - `sister.open`, `sister.model`, `sister.stop`, `sister.startOver`, `sister.restore` (Undo of Start over: her newest
   archived session comes back while no newer one took her place), `sister.seen`.
-- An exchange is folded from her own rows (sister/answers.ts `foldExchanges`): his `user-text` row, her text after it,
-  the sources from her tool results' host lines, what her newest read is on, `cannot_know`'s words. No new event type,
-  no table.
+- An exchange is folded incrementally in RAM (`SisterFolder`, sister/answers.ts) from her own rows: `Sisters.viewAsync`
+  hydrates once off the interactive SQLite worker pool (`Store.sisterEventsAsync`, backwards `user-text` scan skipping
+  `thinking` rows and unrelated pending flushes) and serves repeat opens and live updates from RAM with zero SQLite reads.
+  Her `<batch-now>` lead (`BoardDigests.sisterSummary`) skips building digests for landed/done children and runs in
+  parallel with harness boot (`sessions.ts`). No new event type, no table.
 
 ## The face (One Docket)
 
@@ -150,8 +157,12 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
   opens the answer and its day and brings it to the top; the row she is reading for wears the working mark.
 - At the head: **Start over** while she is not answering; under it **Earlier answers** while the host says older
   ones exist (`sister.get` with `before`, the page put in front, his place kept).
-- Her face, her tab's mark and the fold's dot each read her through `useSister` (client.ts). Her last whole view is
-  reused for five seconds, so a fold asks no `sister.get` again; an exchange pushed, or any call of hers, drops it.
+- Her face, her tab's mark and the fold's dot share one reactive store per `(environmentId, masterId)` (`useSister`,
+  client.ts) backed by a bounded RAM + IndexedDB cache (`SisterViewCache`, cache.ts: 32 masters, 20 exchanges / 160 KB
+  per entry, 2 MB RAM, 14 d TTL, LRU). Warm opens and reloads paint immediately from cache with no skeleton while
+  revalidating quietly in the background (`lane: 'ui'`, deduplicated across `SisterMark`, `SisterUnseen` and `SisterFace`);
+  `sister/index.ts` preloads the lazy `SisterFace` chunk on idle when a master opens and calls `warmSister` on mount.
+  `sister.delta` pushes update only the active exchange, preserving settled exchange identity.
 - **The form that fits** (answer.ts, page.ts): words and markdown tables as markdown; a page as a ```page fence of
   JSON in the house kit's part shapes (text, heading, table, facts, scores, bars, timeline), checked field by field and
   drawn by the window from plain parts in the app's type (SisterPage.tsx): words and numbers only, never markup or

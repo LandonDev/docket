@@ -90,8 +90,8 @@ function namedSession(req: ClientRequest): string | null {
   const params = 'params' in req ? (req.params as Record<string, unknown> | undefined) : undefined
   if (!params || typeof params !== 'object') return null
   if (typeof params.sessionId === 'string') return params.sessionId
-  // A master's batch (batch.get, batch.children, …) names the master.
-  if (req.method.startsWith('batch.') && typeof params.masterId === 'string') return params.masterId
+  // A master's batch (batch.get, batch.children, …) and sister (sister.get, sister.open, …) name the master.
+  if ((req.method.startsWith('batch.') || req.method.startsWith('sister.')) && typeof params.masterId === 'string') return params.masterId
   return null
 }
 

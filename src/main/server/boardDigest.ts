@@ -306,6 +306,25 @@ export class BoardDigests {
     return { children, digests, state: state(), status, ...(eta ? { eta } : {}) }
   }
 
+  /** Lightweight board summary for a sister's `<batch-now>` lead: master status + state + only active children's
+   *  status/question lines, without building digests/todos/ETAs for hundreds of landed children or queueing reads. */
+  async sisterSummary(masterId: string, state: () => BatchState): Promise<{ status: MasterStatus | null; state: BatchState; digests: Record<string, Pick<BoardDigest, 'state' | 'question'>> }> {
+    if (!this.masterLines.has(masterId)) await this.ensureMaster(masterId)
+    const batch = state()
+    const landed = new Set(batch.landed)
+    const digests: Record<string, Pick<BoardDigest, 'state' | 'question'>> = {}
+    for (const child of batch.children ?? []) {
+      if (landed.has(child.sessionId) || child.status === 'done') continue
+      const lines = this.lines.get(child.sessionId)
+      const st = this.stateOf(child.sessionId)
+      const q = child.status === 'waiting' && lines?.questions.size ? [...lines.questions.values()].at(-1) : undefined
+      if (st || q) digests[child.sessionId] = { ...(st ? { state: st } : {}), ...(q ? { question: q } : {}) }
+    }
+    const own = this.ownLine(masterId)
+    const status: MasterStatus | null = own ? { ...own, movedAt: null, stale: false } : null
+    return { status, state: batch, digests }
+  }
+
   /** The master's status now, its newest status row read first when this host has not yet. */
   async status(masterId: string): Promise<MasterStatus | null> {
     await this.ensureMaster(masterId)

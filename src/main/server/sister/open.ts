@@ -4,7 +4,7 @@ import type { SisterExchange, SisterRuns, SisterView } from '@shared/contract-si
 import { SISTER_PAGE } from '@shared/contract-sister'
 import type { EventRow, SessionMeta, UserTextBy } from '@shared/events'
 import { parseSisterPick, SISTER_PICK_SAME, SISTER_TITLE, sisterPickKey, sisterProviderRefusal, type SisterPick } from '@shared/sister'
-import { foldExchanges } from './answers'
+import { foldExchanges, SisterFolder } from './answers'
 
 /**
  * The sister's lifecycle on her master's computer (docs/agents/sister.md): made at his first question, her model his
@@ -24,6 +24,12 @@ export interface SisterRegistry {
   setArchived(id: string, archived: boolean): Promise<void>
   delete(id: string): Promise<void>
   events(id: string, opts: { beforeSeq?: number; tail?: number }): EventRow[]
+  /** Optional interactive worker-pool read for sister exchanges; falls back to `events`. */
+  sisterEventsAsync?(id: string, opts: { beforeSeq?: number; maxExchanges?: number }): Promise<{ rows: EventRow[]; hasMore: boolean }>
+  /** Preconnect TLS and optionally pre-boot an idle sister harness. */
+  preconnectIdle?(sessionId: string, opts?: { boot?: boolean }): boolean
+  /** Preconnect TLS before a sister session exists. */
+  preconnectSister?(runsOn: { provider: string; model: string }, master: Pick<SessionMeta, 'projectId' | 'workspaceId'>): void
   onMeta(listener: (meta: SessionMeta) => void): () => void
   onRemoved(listener: (ids: string[]) => void): () => void
   onSisterMeta(listener: (meta: SessionMeta) => void): () => void
@@ -47,11 +53,23 @@ export interface SisterDeps {
   now?: () => number
 }
 
+/** Compact streaming text delta emitted on delta-capable sockets (~100 B instead of resending the whole exchange). */
+export interface SisterDelta {
+  id: number
+  delta: string
+  firstWordAt: number
+  replace?: true
+  /** Full exchange snapshot for legacy sockets that do not consume `sister.delta`. */
+  exchange: SisterExchange
+}
+
 /** Why a question waits: she is answering one. */
 export const SISTER_BUSY = 'She is answering; ask when she is done.'
 
-/** How many of her rows one fold reads at most: a page of exchanges, deltas and all. */
+/** How many of her rows one legacy sync fold reads at most: a page of exchanges, deltas and all. */
 export const SISTER_FOLD_ROWS = 4000
+/** Streaming text delta coalesce window (leading-edge): 0 ms on first chunk, smooth ~31 fps after. */
+export const SISTER_DELTA_COALESCE_MS = 32
 const seenKey = (masterId: string): string => `sister.seen:${masterId}`
 
 /** What she runs on: the model, its effort, the 1M window and fast mode. */
@@ -86,15 +104,41 @@ export function sisterPickRefusal(pick: SisterPick): string | null {
   return null
 }
 
+interface CachedSister {
+  folder: SisterFolder
+  /** Whether older exchanges before what this folder holds exist in SQLite. */
+  hasMore: boolean
+  /** How many exchanges this cache was seeded to hold (at least SISTER_PAGE). */
+  capacity: number
+}
+
+interface PendingDelta {
+  id: number
+  delta: string
+  firstWordAt: number
+  replace?: true
+  timer: ReturnType<typeof setTimeout> | null
+  lastSentAt: number
+}
+
 export class Sisters {
   private readonly listeners = new Set<(masterId: string, exchange: SisterExchange) => void>()
+  private readonly deltaListeners = new Set<(masterId: string, delta: SisterDelta) => void>()
   private readonly runsListeners = new Set<(masterId: string, runs: SisterRuns) => void>()
   /** Each master whose sister a window has read, with his model and options as last seen: a change of his is pushed once. */
   private readonly followed = new Map<string, string>()
-  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
+  /** Incremental folded exchange cache per live sister sessionId: avoids SQLite reads on `view` and streaming pushes. */
+  private readonly cache = new Map<string, CachedSister>()
+  /** In-flight cold loads per sister sessionId, with live rows queued until the seed finishes. */
+  private readonly loading = new Map<string, { promise: Promise<CachedSister>; queued: EventRow[]; masterId: string | null }>()
+  /** Coalesced streaming text deltas per masterId (leading edge 0ms, then 24ms). */
+  private readonly deltas = new Map<string, PendingDelta>()
   private readonly offs: (() => void)[] = []
 
   constructor(private readonly deps: SisterDeps) {}
+
+  private readonly titleOf = (id: string): string | null =>
+    this.deps.registry.sisterOf(id) ? null : (this.deps.registry.get(id)?.title ?? null)
 
   /** Follow her masters and hear her rows. Returns the detach. */
   attach(): () => void {
@@ -117,33 +161,46 @@ export class Sisters {
     this.offs.push(
       registry.onRemoved((ids) => {
         for (const id of ids) {
+          this.evictSession(id)
           if (registry.sisterOf(id)) continue
           for (const sister of store.sistersOf(id)) {
+            this.evictSession(sister)
             if (store.rowExists(id)) void registry.setArchived(sister, true).catch(() => {})
             else void registry.delete(sister).catch(() => {})
           }
         }
       })
     )
-    const heard = (sessionId: string): void => {
-      const masterId = registry.sisterOf(sessionId)
-      if (masterId) this.schedule(masterId, sessionId)
-    }
-    this.offs.push(registry.onSisterEvent((row) => heard(row.sessionId)))
-    this.offs.push(registry.onSisterMeta((meta) => heard(meta.id)))
+    this.offs.push(registry.onSisterEvent((row) => this.onEvent(row)))
+    this.offs.push(registry.onSisterMeta((meta) => this.onMeta(meta)))
     return () => {
       for (const off of this.offs.splice(0)) off()
-      for (const t of this.timers.values()) clearTimeout(t)
-      this.timers.clear()
+      for (const d of this.deltas.values()) if (d.timer) clearTimeout(d.timer)
+      this.deltas.clear()
+      this.cache.clear()
+      this.loading.clear()
     }
   }
   /** Sisters archived because their master was: a restore of the master restores only these. */
   private readonly followedArchive = new Set<string>()
 
-  /** Her newest exchange moved: heard by the server, which pushes it to the sockets that asked. */
+  private evictSession(sessionId: string): void {
+    const masterId = this.deps.registry.sisterOf(sessionId)
+    this.cache.delete(sessionId)
+    this.loading.delete(sessionId)
+    if (masterId) this.clearDelta(masterId)
+  }
+
+  /** Her newest exchange moved (milestone, or fallback for delta-unaware sockets): heard by the server. */
   onChange(listener: (masterId: string, exchange: SisterExchange) => void): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  /** Her streaming answer text moved by a delta: delta-capable sockets receive `sister.delta`, others `sister`. */
+  onDelta(listener: (masterId: string, delta: SisterDelta) => void): () => void {
+    this.deltaListeners.add(listener)
+    return () => this.deltaListeners.delete(listener)
   }
 
   /** What she runs on moved: his pick, or the master's model while she follows him. */
@@ -154,6 +211,139 @@ export class Sisters {
 
   private tellRuns(masterId: string, runs: SisterRuns): void {
     for (const l of this.runsListeners) l(masterId, runs)
+  }
+
+  private tellExchange(masterId: string, exchange: SisterExchange): void {
+    for (const l of this.listeners) l(masterId, exchange)
+  }
+
+  private tellDelta(masterId: string, delta: SisterDelta): void {
+    if (this.deltaListeners.size > 0) {
+      for (const l of this.deltaListeners) l(masterId, delta)
+    } else {
+      // Backwards compatibility for callers/tests wired only to `onChange`.
+      this.tellExchange(masterId, delta.exchange)
+    }
+  }
+
+  private clearDelta(masterId: string): void {
+    const d = this.deltas.get(masterId)
+    if (!d) return
+    if (d.timer) clearTimeout(d.timer)
+    this.deltas.delete(masterId)
+  }
+
+  private flushDelta(masterId: string, sessionId: string): void {
+    const d = this.deltas.get(masterId)
+    if (!d) return
+    if (d.timer) clearTimeout(d.timer)
+    this.deltas.delete(masterId)
+    const cached = this.cache.get(sessionId)
+    const exchange = cached?.folder.newest()
+    if (!exchange) return
+    this.tellDelta(masterId, { id: d.id, delta: d.delta, firstWordAt: d.firstWordAt, ...(d.replace ? { replace: true } : {}), exchange })
+  }
+
+  /** Leading+trailing delta throttle: emits immediately after a quiet pause (`>= SISTER_DELTA_COALESCE_MS`),
+   *  otherwise coalesces into one delta at the end of the current window. */
+  private emitOrBatchDelta(masterId: string, sessionId: string, part: { id: number; delta: string; firstWordAt: number; replace?: true }): void {
+    const now = this.deps.now ? this.deps.now() : Date.now()
+    const existing = this.deltas.get(masterId)
+    if (existing && existing.id === part.id) {
+      const elapsed = now - existing.lastSentAt
+      if (elapsed >= SISTER_DELTA_COALESCE_MS && !existing.timer && !existing.delta) {
+        const exchange = this.cache.get(sessionId)?.folder.newest()
+        if (exchange) {
+          existing.lastSentAt = now
+          this.tellDelta(masterId, { id: part.id, delta: part.delta, firstWordAt: part.firstWordAt, ...(part.replace ? { replace: true } : {}), exchange })
+        }
+        return
+      }
+      if (part.replace) {
+        existing.delta = part.delta
+        existing.replace = true
+      } else {
+        existing.delta += part.delta
+      }
+      if (!existing.timer) {
+        const wait = Math.max(1, SISTER_DELTA_COALESCE_MS - elapsed)
+        existing.timer = setTimeout(() => {
+          existing.timer = null
+          const out = existing.delta
+          const rep = existing.replace
+          existing.delta = ''
+          delete existing.replace
+          existing.lastSentAt = this.deps.now ? this.deps.now() : Date.now()
+          if (!out) return
+          const exchange = this.cache.get(sessionId)?.folder.newest()
+          if (exchange) this.tellDelta(masterId, { id: existing.id, delta: out, firstWordAt: existing.firstWordAt, ...(rep ? { replace: true } : {}), exchange })
+        }, wait)
+      }
+      return
+    }
+    if (existing) this.flushDelta(masterId, sessionId)
+    // Leading edge: emit at once and record timestamp so rapid follow-ups batch cleanly for SISTER_DELTA_COALESCE_MS.
+    const exchange = this.cache.get(sessionId)?.folder.newest()
+    if (exchange) this.tellDelta(masterId, { id: part.id, delta: part.delta, firstWordAt: part.firstWordAt, ...(part.replace ? { replace: true } : {}), exchange })
+    this.deltas.set(masterId, { id: part.id, delta: '', firstWordAt: part.firstWordAt, timer: null, lastSentAt: now })
+  }
+
+  private onEvent(row: EventRow): void {
+    const masterId = this.deps.registry.sisterOf(row.sessionId)
+    if (!masterId) return
+    const cached = this.cache.get(row.sessionId)
+    if (cached) {
+      const res = cached.folder.feed(row)
+      if (res.kind === 'none') return
+      if (res.kind === 'delta') {
+        this.emitOrBatchDelta(masterId, row.sessionId, res)
+        return
+      }
+      // Milestone (user-text, tool-call, tool-result, first word, turn-complete, status, error): push immediately (0ms).
+      this.clearDelta(masterId)
+      const newest = cached.folder.newest()
+      if (newest) this.tellExchange(masterId, newest)
+      return
+    }
+    const inflight = this.loading.get(row.sessionId)
+    if (inflight) {
+      inflight.queued.push(row)
+      inflight.masterId = masterId
+      return
+    }
+    // Brand-new sister starting at seq 1: seed RAM cache immediately with ZERO SQLite reads.
+    if (row.seq === 1) {
+      const folder = new SisterFolder(this.titleOf)
+      const entry: CachedSister = { folder, hasMore: false, capacity: SISTER_PAGE }
+      this.cache.set(row.sessionId, entry)
+      const res = folder.feed(row)
+      if (res.kind === 'milestone') {
+        const newest = folder.newest()
+        if (newest) this.tellExchange(masterId, newest)
+      }
+      return
+    }
+    // Existing sister after a server restart that got an event before any `sister.get`: load async, then emit.
+    void this.ensureLoaded(row.sessionId, SISTER_PAGE, masterId, row).then((entry) => {
+      const newest = entry.folder.newest()
+      if (newest) this.tellExchange(masterId, newest)
+    })
+  }
+
+  private onMeta(meta: SessionMeta): void {
+    const masterId = this.deps.registry.sisterOf(meta.id)
+    if (!masterId) return
+    if (meta.archived) {
+      this.evictSession(meta.id)
+      return
+    }
+    const cached = this.cache.get(meta.id)
+    if (!cached) return
+    if (cached.folder.setLive(meta.status)) {
+      this.clearDelta(masterId)
+      const newest = cached.folder.newest()
+      if (newest) this.tellExchange(masterId, newest)
+    }
   }
 
   /** A master's model and its options, as one key: his row moving any other way is not hers. */
@@ -173,25 +363,53 @@ export class Sisters {
     if (pick.same) this.tellRuns(meta.id, { pick, runsOn: this.runsOn(meta, pick) })
   }
 
-  /** Coalesced: a stream of deltas folds once per 120 ms. */
-  private schedule(masterId: string, sessionId: string): void {
-    if (this.timers.has(masterId)) return
-    this.timers.set(
-      masterId,
-      setTimeout(() => {
-        this.timers.delete(masterId)
-        const exchanges = this.fold(sessionId)
-        const newest = exchanges[exchanges.length - 1]
-        if (newest) for (const l of this.listeners) l(masterId, newest)
-      }, 120)
-    )
+  private async ensureLoaded(sessionId: string, minExchanges: number, masterId: string | null = null, initialRow?: EventRow): Promise<CachedSister> {
+    const hit = this.cache.get(sessionId)
+    if (hit && (!hit.hasMore || hit.folder.count >= minExchanges)) return hit
+    const existing = this.loading.get(sessionId)
+    if (existing) {
+      if (initialRow) existing.queued.push(initialRow)
+      return existing.promise
+    }
+    const capacity = Math.max(SISTER_PAGE, minExchanges)
+    const queued: EventRow[] = initialRow ? [initialRow] : []
+    const load = (async (): Promise<CachedSister> => {
+      const { registry } = this.deps
+      let rows: EventRow[]
+      let hasMore: boolean
+      if (registry.sisterEventsAsync) {
+        const res = await registry.sisterEventsAsync(sessionId, { maxExchanges: capacity })
+        rows = res.rows
+        hasMore = res.hasMore
+      } else {
+        rows = registry.events(sessionId, { tail: SISTER_FOLD_ROWS })
+        const folded = foldExchanges(rows, registry.get(sessionId)?.status ?? null, this.titleOf)
+        const first = folded[0]
+        hasMore = first !== undefined && first.id > 1 && registry.events(sessionId, { beforeSeq: first.id, tail: 1 }).length > 0
+      }
+      const folder = new SisterFolder(this.titleOf)
+      for (const r of rows) folder.feed(r)
+      for (const r of queued) folder.feed(r)
+      folder.setLive(registry.get(sessionId)?.status ?? null)
+      const entry: CachedSister = { folder, hasMore, capacity }
+      // Only install into cache if the session wasn't archived/deleted while loading.
+      const meta = registry.get(sessionId)
+      if (meta && !meta.archived) this.cache.set(sessionId, entry)
+      return entry
+    })()
+    this.loading.set(sessionId, { promise: load, queued, masterId })
+    try {
+      return await load
+    } finally {
+      if (this.loading.get(sessionId)?.promise === load) this.loading.delete(sessionId)
+    }
   }
 
-  private fold(sessionId: string, before?: number): SisterExchange[] {
+  private foldSync(sessionId: string, before?: number): SisterExchange[] {
     const { registry } = this.deps
     const rows = registry.events(sessionId, { ...(before !== undefined ? { beforeSeq: before } : {}), tail: SISTER_FOLD_ROWS })
     // An answer drawn from the `<batch-now>` lead alone read nothing by a tool: it has no reads, and the window says only how long she worked.
-    return foldExchanges(rows, registry.get(sessionId)?.status ?? null, (id) => (registry.sisterOf(id) ? null : (registry.get(id)?.title ?? null)))
+    return foldExchanges(rows, registry.get(sessionId)?.status ?? null, this.titleOf)
   }
 
   /** The master as a master, or why it has no sister here. */
@@ -231,14 +449,34 @@ export class Sisters {
     return served(model, reasoning, false, false)
   }
 
+  /** Synchronous view (kept for tests and sync callers); reads from RAM cache when warm. */
   view(masterId: string, before?: number, limit = SISTER_PAGE): SisterView {
     const got = this.masterOrRefusal(masterId)
     const pick = this.pick(masterId)
     const id = this.deps.store.sisterFor(masterId)
-    const exchanges = id ? this.fold(id, before) : []
-    const page = exchanges.slice(-limit)
     if ('master' in got) this.followed.set(masterId, Sisters.masterKey(got.master))
     const runsOn = 'master' in got ? this.runsOn(got.master, pick) : { provider: 'claude', model: '', reasoning: null, context1m: false, fast: false }
+    let page: SisterExchange[]
+    let more: boolean
+    if (!id) {
+      page = []
+      more = false
+    } else if (before === undefined) {
+      const hit = this.cache.get(id)
+      if (hit && (!hit.hasMore || hit.folder.count >= limit)) {
+        const all = hit.folder.exchanges()
+        page = all.slice(-limit)
+        more = hit.hasMore || all.length > page.length
+      } else {
+        const exchanges = this.foldSync(id)
+        page = exchanges.slice(-limit)
+        more = exchanges.length > page.length || (page[0] !== undefined && page[0].id > 1 && this.deps.registry.events(id, { beforeSeq: page[0].id, tail: 1 }).length > 0)
+      }
+    } else {
+      const exchanges = this.foldSync(id, before)
+      page = exchanges.slice(-limit)
+      more = exchanges.length > page.length || (page[0] !== undefined && page[0].id > 1 && this.deps.registry.events(id, { beforeSeq: page[0].id, tail: 1 }).length > 0)
+    }
     return {
       masterId,
       exists: !!id,
@@ -246,7 +484,79 @@ export class Sisters {
       pick,
       runsOn,
       exchanges: page,
-      more: exchanges.length > page.length || (page[0] !== undefined && page[0].id > 1 && !!id && this.deps.registry.events(id, { beforeSeq: page[0].id, tail: 1 }).length > 0),
+      more,
+      seenTo: Number(this.deps.store.getSetting(seenKey(masterId)) ?? 0) || 0
+    }
+  }
+
+  /** Async view for `sister.get`: answers from RAM in <0.1ms when warm, else reads via interactive worker pool.
+   *  With `opts.warm`, preconnects TLS and pre-boots her existing idle harness so the next question skips CLI boot. */
+  async viewAsync(masterId: string, before?: number, limit = SISTER_PAGE, opts?: { warm?: boolean }): Promise<SisterView> {
+    const got = this.masterOrRefusal(masterId)
+    const pick = this.pick(masterId)
+    const id = this.deps.store.sisterFor(masterId)
+    if ('master' in got) this.followed.set(masterId, Sisters.masterKey(got.master))
+    const runsOn = 'master' in got ? this.runsOn(got.master, pick) : { provider: 'claude', model: '', reasoning: null, context1m: false, fast: false }
+
+    if (opts?.warm && 'master' in got) {
+      if (id) {
+        const her = this.deps.registry.get(id)
+        if (her && (her.status === 'idle' || her.status === 'done')) {
+          const needsTune = her.model !== runsOn.model || !!her.context1m !== runsOn.context1m || !!her.fast !== runsOn.fast
+          if (needsTune) {
+            void this.deps.registry
+              .tune(id, {
+                ...(her.model !== runsOn.model ? { model: runsOn.model } : {}),
+                context1m: runsOn.context1m,
+                fast: runsOn.fast
+              })
+              .then(() => {
+                const cur = this.deps.registry.get(id)
+                if (cur && (cur.status === 'idle' || cur.status === 'done')) this.deps.registry.preconnectIdle?.(id, { boot: true })
+              })
+              .catch(() => {})
+          } else {
+            try {
+              this.deps.registry.preconnectIdle?.(id, { boot: true })
+            } catch {
+              // Best-effort warm; never fails `sister.get`.
+            }
+          }
+        }
+      } else {
+        this.deps.registry.preconnectSister?.(runsOn, got.master)
+      }
+    }
+
+    let page: SisterExchange[]
+    let more: boolean
+    if (!id) {
+      page = []
+      more = false
+    } else if (before === undefined) {
+      const entry = await this.ensureLoaded(id, limit, masterId)
+      const all = entry.folder.exchanges()
+      page = all.slice(-limit)
+      more = entry.hasMore || all.length > page.length
+    } else if (this.deps.registry.sisterEventsAsync) {
+      const res = await this.deps.registry.sisterEventsAsync(id, { beforeSeq: before, maxExchanges: limit })
+      const exchanges = foldExchanges(res.rows, this.deps.registry.get(id)?.status ?? null, this.titleOf)
+      page = exchanges.slice(-limit)
+      more = res.hasMore || exchanges.length > page.length
+    } else {
+      const exchanges = this.foldSync(id, before)
+      page = exchanges.slice(-limit)
+      more = exchanges.length > page.length || (page[0] !== undefined && page[0].id > 1 && this.deps.registry.events(id, { beforeSeq: page[0].id, tail: 1 }).length > 0)
+    }
+
+    return {
+      masterId,
+      exists: !!id,
+      refusal: 'refusal' in got ? got.refusal : null,
+      pick,
+      runsOn,
+      exchanges: page,
+      more,
       seenTo: Number(this.deps.store.getSetting(seenKey(masterId)) ?? 0) || 0
     }
   }
@@ -281,11 +591,14 @@ export class Sisters {
     // The window and the speed change only by a tune (a new row starts slow); the model rides it too, so the 1M
     // window is weighed against the model she moves to. Her effort rides the send. Nothing moved, nothing reboots.
     const her = this.deps.registry.get(id)
-    await this.deps.registry.tune(id, {
-      ...(her && her.model !== runsOn.model ? { model: runsOn.model } : {}),
-      context1m: runsOn.context1m,
-      fast: runsOn.fast
-    })
+    const needsTune = !her || her.model !== runsOn.model || !!her.context1m !== runsOn.context1m || !!her.fast !== runsOn.fast
+    if (needsTune) {
+      await this.deps.registry.tune(id, {
+        ...(her && her.model !== runsOn.model ? { model: runsOn.model } : {}),
+        context1m: runsOn.context1m,
+        fast: runsOn.fast
+      })
+    }
     await this.deps.registry.send(id, text, { by, provider: runsOn.provider, model: runsOn.model, ...(runsOn.reasoning ? { reasoning: runsOn.reasoning } : {}) })
   }
 
@@ -307,7 +620,10 @@ export class Sisters {
   /** Start over: her session goes to the archive; his next question makes a new one. */
   async startOver(masterId: string): Promise<void> {
     const id = this.deps.store.sisterFor(masterId)
-    if (id) await this.deps.registry.setArchived(id, true)
+    if (id) {
+      this.evictSession(id)
+      await this.deps.registry.setArchived(id, true)
+    }
   }
 
   /** Undo of Start over: her newest archived session comes back, unless a newer one has taken her place. No list holds an archived sister, so this is the one way back. */
@@ -315,6 +631,7 @@ export class Sisters {
     if (this.deps.store.sisterFor(masterId)) throw new Error('She has newer answers now; the earlier ones stay in the archive.')
     const newest = this.deps.store.sistersOf(masterId)[0]
     if (!newest) throw new Error('There is nothing to bring back.')
+    this.evictSession(newest)
     await this.deps.registry.setArchived(newest, false)
   }
 

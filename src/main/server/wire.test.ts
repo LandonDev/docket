@@ -800,6 +800,17 @@ describe('PushCoalescer', () => {
     expect(kinds(out)).toEqual(['events', 'queue', 'events'])
   })
 
+  it('sister pushes emit immediately without flushing other threads\' coalesced previews ahead of them', () => {
+    const out: ServerPush[] = []
+    const c = new PushCoalescer((f) => out.push(f), 100)
+    c.push({ push: 'live-edit', cwd: '/p', sessionIds: ['other'], edit: { path: 'x', kind: 'changed', diff: null, ts: 1 } })
+    c.push({ push: 'sister.delta', masterId: 'm1', exchangeId: 1, delta: 'hello ', firstWordAt: 100 })
+    c.push({ push: 'sister.runs', masterId: 'm1', pick: { same: true }, runsOn: { provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high', context1m: false, fast: false } })
+    expect(kinds(out)).toEqual(['sister.delta', 'sister.runs'])
+    vi.advanceTimersByTime(100)
+    expect(kinds(out)).toEqual(['sister.delta', 'sister.runs', 'live-edits'])
+  })
+
   it('joins build lines of one run and keeps separate runs apart', () => {
     const out: ServerPush[] = []
     const c = new PushCoalescer((f) => out.push(f), 100)

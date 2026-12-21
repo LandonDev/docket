@@ -105,8 +105,18 @@ export const SisterPickSchema = z.union([
 ])
 
 export const SisterRequestSchemas = [
-  /** → SisterView. The socket hears the `sister` push for this master from now on. `before`: exchanges older than this id. */
-  request('sister.get', z.object({ masterId: id, before: z.number().int().optional(), limit: z.number().int().min(1).max(SISTER_PAGE_MAX).optional() })),
+  /** → SisterView. The socket hears the `sister` push for this master from now on. `before`: exchanges older than this id.
+   *  `deltas`: client accepts compact `sister.delta` text-chunk pushes during streaming. `warm`: face is open, pre-warm idle harness/TLS. */
+  request(
+    'sister.get',
+    z.object({
+      masterId: id,
+      before: z.number().int().optional(),
+      limit: z.number().int().min(1).max(SISTER_PAGE_MAX).optional(),
+      deltas: z.boolean().optional(),
+      warm: z.boolean().optional()
+    })
+  ),
   /** → { ok: true }. His question. Makes her at the first one. Starts and changes nothing else. */
   request('sister.open', z.object({ masterId: id, text: z.string().min(1).max(SISTER_QUESTION_MAX) })),
   /** → { ok: true }. His pick of her model and its options; refused when the model does not serve one; it applies
@@ -122,10 +132,13 @@ export const SisterRequestSchemas = [
   request('sister.seen', z.object({ masterId: id, to: z.number().int().min(0) }))
 ] as const
 
-/** To the sockets that asked `sister.get` for this master: her view moved (one exchange, or all of it). */
+/** To the sockets that asked `sister.get` for this master: her view moved (one exchange, a text delta, or all of it). */
 export type SisterPush =
   | { push: 'sister'; masterId: string; exchange: SisterExchange }
   | { push: 'sister'; masterId: string; view: SisterView }
+  /** Streaming text chunk for an exchange on a delta-capable socket (`deltas: true` on `sister.get`).
+   *  Appends `delta` onto `exchange.answer` without resending the whole exchange; `replace` replaces the full answer text. */
+  | { push: 'sister.delta'; masterId: string; exchangeId: number; delta: string; firstWordAt: number; replace?: true }
   /** His pick moved, or the master's model while she follows it: what she runs on from her next answer. A name of
    *  its own, so a window older than it, which reads every `sister` push as an exchange or a view, never sees it. */
   | ({ push: 'sister.runs'; masterId: string } & SisterRuns)
