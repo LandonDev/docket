@@ -1,5 +1,5 @@
 {
-  "n": 548,
-  "notes": "Round nine: One Docket loads far less at start; video bitrate climbs on a clean link and stays under a slow one; the batch's end no longer sticks after a restart.",
-  "ts": 1797877559810
+  "n": 549,
+  "notes": "The master page's tabs keep even spacing in every state: each tab has a leading glyph, and a working or unread sign takes its place.",
+  "ts": 1797880246135
 }
