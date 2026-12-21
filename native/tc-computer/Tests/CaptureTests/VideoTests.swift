@@ -194,14 +194,18 @@ private final class Recorder: VideoOutput, @unchecked Sendable {
         let (session, recorder, queue) = try encoder(PixelSize(width: 640, height: 400), mode: .budget, last: last)
         queue.sync { session.offer(last, again: false) }
         #expect(await settle(recorder, count: 1))
-        // Still refresh refines with P-frames (no forced IDR) and keeps a flow update deferred until motion resumes
+        #expect(queue.sync { session.appliedBitrate } == 8_000_000)
+        // Still refresh refines with P-frames at 1.5x flow bitrate (no forced IDR) and defers flow updates until motion resumes
         session.encodeLast()
         #expect(await settle(recorder, count: 2))
+        #expect(queue.sync { session.appliedBitrate } == 12_000_000)
         session.setBitrate(6_000_000)
         session.encodeLast()
         #expect(await settle(recorder, count: 3))
+        #expect(queue.sync { session.appliedBitrate } == 12_000_000)
         queue.sync { session.offer(try! picture(640, 400, frame: 1), again: false) }
         #expect(await settle(recorder, count: 4))
+        #expect(queue.sync { session.appliedBitrate } == 6_000_000)
         #expect(recorder.encoded.map(\.keyframe) == [true, false, false, false])
         #expect(recorder.failed.isEmpty)
         queue.sync { session.close() }

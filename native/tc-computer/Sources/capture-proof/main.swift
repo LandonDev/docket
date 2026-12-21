@@ -23,6 +23,12 @@ if arguments.contains("--video-ramp") {
     exit(code)
 }
 
+if arguments.contains("--sharp-bench") {
+    let content = argument("--content") ?? "both"
+    let code = VideoSharpBench.run(content: content)
+    exit(code)
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 

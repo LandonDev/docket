@@ -352,21 +352,26 @@ public final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
     private var generation: UInt32 = 0
     private var keyNext = true
     private var bitrate: Int
+    /// Last bitrate applied to the underlying VTCompressionSession (for tests).
+    internal private(set) var appliedBitrate: Int
+    private let stillBoost: Bool
     private var sharpening = false
     private var lastPTS: Int64 = 0
     private var failures = 0
     private var closed = false
 
     /// Every call but the four of `VideoEncoder` runs on `queue`, the capture's.
-    public init(spec: VideoEncoderSpec, rate: VideoRate? = nil, output: any VideoOutput, queue: DispatchQueue, last: @escaping () -> VideoPicture?) {
+    public init(spec: VideoEncoderSpec, rate: VideoRate? = nil, stillBoost: Bool = true, output: any VideoOutput, queue: DispatchQueue, last: @escaping () -> VideoPicture?) {
         self.spec = spec
         self.rate = rate ?? .standard(spec.mode)
+        self.stillBoost = stillBoost
         self.output = output
         self.queue = queue
         self.last = last
         size = spec.size
         startSize = spec.size
         bitrate = spec.bitrate
+        appliedBitrate = spec.bitrate
     }
 
     // MARK: VideoEncoder
@@ -441,6 +446,7 @@ public final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
 
     private func applyBitrate(_ session: VTCompressionSession, overrideRate: Int? = nil) {
         let rateBps = overrideRate ?? bitrate
+        appliedBitrate = rateBps
         _ = VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: rateBps as CFTypeRef)
         if rate.dataRateLimits {
             let bytes = Double(rateBps) / 8 * VideoTuning.dataRateWindowSeconds
@@ -484,7 +490,7 @@ public final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
         }
         // On still-frame refresh passes (`again`), refine stopped text with P-frames at up to 1.5x the flow's target
         // bitrate (never forcing an IDR that would spike latency when motion resumes); restore flow bitrate on live frames.
-        if again && !sharpening {
+        if stillBoost && again && !sharpening {
             sharpening = true
             if spec.mode == .budget {
                 let boosted = min(ComputerDefaults.VideoStream.maxBitrate, max(bitrate, (bitrate * 3) / 2))

@@ -451,6 +451,26 @@ fn a_still_window_is_sent_again_and_the_repeats_skip_the_pacing() {
 }
 
 #[test]
+fn a_still_budget_window_boosts_bitrate_1_5x_and_restores_on_motion() {
+    let mut rig = Rig::ready();
+    let stream = rig.stream(json!({ "mode": "budget", "bitrate": 8_000_000 }));
+    rig.picture(mono_us(), (640, 400));
+    assert!(eventually(|| rig.records().len() == 1));
+    rig.ack(stream, 1, 1);
+    assert!(rig.acked(stream, 1));
+    // Still refresh after 150 ms boosts budget encoder to 1.5x (12 Mbit/s) without forcing an IDR
+    assert!(eventually(|| rig.records().len() >= 2));
+    assert!(eventually(|| rig.fake.log.lock().unwrap().iter().any(|l| l == "setBitrate 12000000")));
+    let second = rig.records()[1].clone();
+    assert_eq!(second.flags & 1, 0);
+    rig.ack(stream, 1, 2);
+    assert!(rig.acked(stream, 2));
+    // Live motion frame restores flow bitrate (8 Mbit/s)
+    rig.fake.feed.lock().unwrap().push_back(Ok(Picture::solid(640, 400, [180, 180, 180, 255], mono_us())));
+    assert!(eventually(|| rig.fake.log.lock().unwrap().iter().any(|l| l == "setBitrate 8000000")));
+}
+
+#[test]
 fn a_picture_after_a_rest_with_the_same_pixels_is_no_change() {
     let mut rig = Rig::ready();
     let one = rig.stream(json!({}));

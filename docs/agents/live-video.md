@@ -234,16 +234,16 @@ the one rule for both ends:
 - Even numbers. Never under 1024×640 points: a smaller room grows in its
   shape. The shape held between 5:4 and 32:9: past it the long side is cut,
   and the picture keeps a matte.
-- Never more pixels than the host's cap (`GUEST_CAPS`: 9,216,000, staying
-  under the H.264 Level 5.2 hardware decode cap of 4096×2304 / 9.43M px),
-  never wider than 4096 or taller than 2400. Over a cap the scale steps down
-  200, 175, 150, 125, 100, then the size, in its shape.
+- Never more pixels than the host's cap (`GUEST_CAPS`: 9,216,000 until M0's
+  numbers set `work.winvm.maxPixels`), never wider than 4096 or taller than
+  2400 (his Mac decodes H.264 in hardware to there). Over a cap the scale
+  steps down 200, 175, 150, 125, 100, then the size, in its shape.
 - His screens: the ASUS (3200×1800 points, dpr 2) gives 4000×2250 at 125%,
   the MacBook (1728×1117, dpr 2) 3456×2234 at 200%, the LG (3840×1620)
   3840×1620 at 100%.
 - `sizeAskDue(asked, room, restedMs)`: a viewer asks only once the room has
-  rested 300 ms (`SIZE_REST_MS`) and moved 16 points or more from its last
-  ask, so a window dragged to a size is one ask, at its end.
+  rested 400 ms and moved 16 points or more from its last ask, so a window
+  dragged to a size is one ask, at its end.
 
 `video.size` (`VideoRpc.size`, video/rpc.ts) takes `video.paste`'s gate (a
 `drive` stream the same socket opened, while he drives) and two rules more,
@@ -415,9 +415,9 @@ refresh rate when it starts, so the display is 120 Hz for the browser's
 whole life and lives exactly as long as the browser does.
 
 - The driver refuses a pixel clock above 300 MHz unless told otherwise, and
-  falls back to a mode of its own. 2560×1600 at 120 Hz is 504 MHz and
-  4000×2250 at 120 Hz is 1,098 MHz, so the config says `DacSpeed 2000`. The
-  Xorg log in `display/Xorg.log` names the mode it took.
+  falls back to a mode of its own. 2560×1600 at 120 Hz is 504 MHz, so the
+  config says `DacSpeed 1000`. The Xorg log in `display/Xorg.log` names
+  the mode it took.
 - `BoxXDisplay` takes any scale (`headedScale.test.ts` runs 2 and 1.5). The
   numbers behind 2 are in "The proofs".
 
