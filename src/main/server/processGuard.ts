@@ -252,13 +252,25 @@ export function environFromPsE(text: string, args?: string): string | null {
 
 /** Parse `ps -ww -E -o pid=,command= -p <csv>` output into per-pid NUL-separated mark strings. */
 export function parsePsEBatch(text: string, byPid: ReadonlyMap<number, GuardProc>): Map<number, string | null> {
-  const out = new Map<number, string | null>()
+  const rawByPid = new Map<number, string>()
+  let currentPid: number | null = null
   for (const line of text.split('\n')) {
     const m = /^\s*(\d+)\s+(.*)$/.exec(line)
-    if (!m) continue
-    const pid = Number(m[1])
-    const proc = byPid.get(pid)
-    out.set(pid, environFromPsE(m[2]!, proc?.args))
+    if (m) {
+      const pid = Number(m[1])
+      if (byPid.has(pid) && !rawByPid.has(pid)) {
+        currentPid = pid
+        rawByPid.set(pid, m[2]!)
+        continue
+      }
+    }
+    if (currentPid !== null && line.length > 0) {
+      rawByPid.set(currentPid, `${rawByPid.get(currentPid)!}\n${line}`)
+    }
+  }
+  const out = new Map<number, string | null>()
+  for (const [pid, raw] of rawByPid) {
+    out.set(pid, environFromPsE(raw, byPid.get(pid)?.args))
   }
   return out
 }
@@ -320,6 +332,8 @@ export class ProcessGuard {
   private readonly markers = new Map<string, GuardMarkers>()
   private scanned: { at: number; rows: Promise<GuardProc[]> } | null = null
   private timer: NodeJS.Timeout | null = null
+  private timerKind: 'timeout' | 'interval' | null = null
+  private armedIdle = false
   private started = false
   private fixedEveryMs: number | null = null
   private ticking: Promise<void> | null = null
@@ -337,6 +351,8 @@ export class ProcessGuard {
     this.fixedEveryMs = everyMs ?? null
     if (everyMs !== undefined) {
       this.timer = setInterval(() => void this.tick(), everyMs)
+      this.timerKind = 'interval'
+      this.armedIdle = false
       this.timer.unref?.()
       return
     }
@@ -355,18 +371,36 @@ export class ProcessGuard {
 
   private scheduleNext(): void {
     if (!this.started || this.fixedEveryMs !== null) return
-    if (this.timer) clearTimeout(this.timer)
+    if (this.timer) {
+      if (this.timerKind === 'interval') clearInterval(this.timer)
+      else clearTimeout(this.timer)
+    }
+    const delay = this.nextDelayMs()
+    this.armedIdle = delay > GUARD_TICK_MS
+    this.timerKind = 'timeout'
     this.timer = setTimeout(() => {
       this.timer = null
+      this.timerKind = null
+      this.armedIdle = false
       void this.tick().finally(() => this.scheduleNext())
-    }, this.nextDelayMs())
+    }, delay)
     this.timer.unref?.()
+  }
+
+  /** Shorten an armed idle delay immediately when active work or a SIGTERM follow-up appears. */
+  private wakeToActive(): void {
+    if (this.started && this.fixedEveryMs === null && this.armedIdle) this.scheduleNext()
   }
 
   stop(): void {
     this.started = false
-    if (this.timer) clearTimeout(this.timer)
+    this.armedIdle = false
+    if (this.timer) {
+      if (this.timerKind === 'interval') clearInterval(this.timer)
+      else clearTimeout(this.timer)
+    }
     this.timer = null
+    this.timerKind = null
   }
 
   /** The calls open right now, for a test. */
@@ -383,6 +417,7 @@ export class ProcessGuard {
       const input = ev.input && typeof ev.input === 'object' ? (ev.input as Record<string, unknown>) : {}
       // A call's row comes more than once (ahead of its input, then whole; on Muse at every update): a call spared or moved stays so.
       this.calls.set(ev.callId, { threadId: row.sessionId, startedAt: this.now(), background: input.run_in_background === true || this.calls.get(ev.callId)?.background === true })
+      this.wakeToActive()
       return
     }
     if (ev.type === 'status' && SETTLE_STATUSES.has(ev.status)) void this.turnEnded(row.sessionId)
@@ -617,6 +652,7 @@ export class ProcessGuard {
     const inTree = new Set(tree.map((r) => r.pid))
     const guarded = (pid: number): boolean => pid === own || ledger.has(pid) || harness.has(pid)
     const left = new Set(inTree)
+    const beforeTerminated = this.terminated.size
     for (const pgid of new Set(tree.map((r) => r.pgid))) {
       const members = all.filter((r) => r.pgid === pgid)
       const ours = inTree.has(pgid) || members.every((r) => inTree.has(r.pid))
@@ -628,6 +664,7 @@ export class ProcessGuard {
       if (guarded(pid)) continue
       if (this.deps.kill(pid, 'SIGTERM')) this.terminated.set(pid, now)
     }
+    if (this.terminated.size > beforeTerminated) this.wakeToActive()
   }
 
   private async markersFor(r: GuardProc): Promise<GuardMarkers> {
@@ -660,23 +697,31 @@ const darwinEnviron = (pid: number, args?: string): Promise<string | null> =>
     () => null
   )
 
-const DARWIN_PS_BATCH = 50
+const DARWIN_PS_BATCH = 25
 
-/** macOS batched environment read: one `ps -E` per chunk of 50 pids instead of one child per pid. */
+/** macOS batched environment read: one `ps -E` per chunk of 25 pids instead of one child per pid.
+ *  A chunk whose `ps` timed out, hit maxBuffer, or produced no stdout leaves its pids omitted so
+ *  `warmMarkers` never permanently caches failed/truncated reads as unmarked. */
 const darwinEnvironBatch = async (procs: readonly GuardProc[]): Promise<Map<number, string | null>> => {
   const out = new Map<number, string | null>()
-  const byPid = new Map(procs.map((p) => [p.pid, p]))
   for (let i = 0; i < procs.length; i += DARWIN_PS_BATCH) {
     const chunk = procs.slice(i, i + DARWIN_PS_BATCH)
-    const stdout = await execFileOffBudget('ps', ['-ww', '-E', '-o', 'pid=,command=', '-p', chunk.map((p) => p.pid).join(',')], {
+    const chunkByPid = new Map(chunk.map((p) => [p.pid, p]))
+    const res = await execFileOffBudget('ps', ['-ww', '-E', '-o', 'pid=,command=', '-p', chunk.map((p) => p.pid).join(',')], {
       timeout: 5_000,
-      maxBuffer: 8 * 1024 * 1024
+      maxBuffer: 16 * 1024 * 1024
     }).then(
-      (res) => res.stdout,
-      (err: { stdout?: string }) => err.stdout ?? ''
+      ({ stdout }) => ({ stdout, failed: false }),
+      (err: { stdout?: string; killed?: boolean; signal?: string | null; code?: string | number }) => {
+        const truncated = Boolean(err.killed || err.signal || err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
+        const stdout = err.stdout ?? ''
+        // `ps` exits 1 when one of the listed pids exited before ps read it; stdout still holds the rest.
+        // Timeouts, signals, maxBuffer truncation, or empty stdout mean the chunk failed and must stay uncached.
+        return { stdout, failed: truncated || !stdout }
+      }
     )
-    for (const [pid, env] of parsePsEBatch(stdout, byPid)) out.set(pid, env)
-    for (const p of chunk) if (!out.has(p.pid)) out.set(p.pid, null)
+    if (res.failed) continue
+    for (const [pid, env] of parsePsEBatch(res.stdout, chunkByPid)) out.set(pid, env)
   }
   return out
 }

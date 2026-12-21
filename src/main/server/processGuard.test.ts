@@ -520,6 +520,93 @@ describe('the marks', () => {
     expect(markersOf(parsed.get(501) ?? null)).toMatchObject({ threadId: null, callId: null })
   })
 
+  it('parsePsEBatch keeps marks after multiline env values and ignores digit-prefixed continuation lines', () => {
+    const rows = [
+      proc(500, 100, 500, 'bash -c sleep 10'),
+      proc(501, 100, 501, 'node worker.js')
+    ]
+    const byPid = new Map(rows.map((r) => [r.pid, r]))
+    const out = [
+      '  500 bash -c sleep 10 BASH_FUNC_foo%%=() {',
+      '  999 bogus continuation line',
+      '  500 another continuation line',
+      '} TEMP_CODE_THREAD=t1 TEMP_CODE_CALL=c1',
+      '  501 node worker.js TEMP_CODE_THREAD=t2'
+    ].join('\n')
+    const parsed = parsePsEBatch(out, byPid)
+    expect(parsed.has(999)).toBe(false)
+    expect(markersOf(parsed.get(500) ?? null)).toMatchObject({ threadId: 't1', callId: 'c1' })
+    expect(markersOf(parsed.get(501) ?? null)).toMatchObject({ threadId: 't2', callId: null })
+  })
+
+  it('leaves pids omitted from a failed environBatch uncached so they are retried', async () => {
+    const rows: GuardProc[] = [
+      proc(10, 1, 10, 'Electron'),
+      proc(100, 10, 100, 'claude'),
+      proc(500, 100, 500, 'bash', 9 * 1024 * 1024)
+    ]
+    let batchFails = true
+    let batchCalls = 0
+    const singleCalls: number[] = []
+    const kills: string[] = []
+    const guard = new ProcessGuard({
+      scan: async () => rows,
+      environ: async (pid) => {
+        singleCalls.push(pid)
+        return batchFails ? '' : MARKED
+      },
+      environBatch: async () => {
+        batchCalls++
+        // Empty map simulates a failed/truncated ps chunk leaving pids omitted.
+        return batchFails ? new Map() : new Map([[500, MARKED]])
+      },
+      kill: (pid, sig) => {
+        kills.push(`${sig} ${pid}`)
+        return true
+      },
+      ledgerPids: () => new Set(),
+      backgroundCalls: () => new Set(),
+      harnessPids: () => new Set([100]),
+      capBytes: () => 8 * 1024 * 1024 * 1024,
+      ownPid: 10,
+      log: () => {}
+    })
+    // First sweep: batch returns empty map, so warmMarkers caches nothing; markersFor falls back to single environ.
+    // To verify warmMarkers itself didn't cache an empty mark for an omitted pid, run with a throwing/omitted batch
+    // on a call that isn't inspected yet, then succeed on the next sweep.
+    expect(batchCalls).toBe(0)
+    await guard.tick()
+    expect(batchCalls).toBe(0) // idle/no orphans/no open calls
+    // Open a call: batch returns omitted (empty map), single fallback sees MARKED immediately and kills it.
+    batchFails = false
+    const guard2 = new ProcessGuard({
+      scan: async () => rows,
+      environ: async (pid) => {
+        singleCalls.push(pid)
+        return MARKED
+      },
+      environBatch: async () => {
+        batchCalls++
+        return new Map() // failed batch omits pid 500
+      },
+      kill: (pid, sig) => {
+        kills.push(`${sig} ${pid}`)
+        return true
+      },
+      ledgerPids: () => new Set(),
+      backgroundCalls: () => new Set(),
+      harnessPids: () => new Set([100]),
+      capBytes: () => 8 * 1024 * 1024 * 1024,
+      ownPid: 10,
+      log: () => {}
+    })
+    guard2.observeEvent(bashCall('t1', 'c1', { command: 'vitest' }))
+    await guard2.tick()
+    expect(batchCalls).toBe(1)
+    expect(singleCalls).toContain(500)
+    expect(kills).toEqual(['SIGTERM -500'])
+  })
+
   it('skips unrelated desktop subtrees and batches environ reads during open calls and killCall', async () => {
     const rows: GuardProc[] = [
       proc(10, 1, 10, 'Electron'),
@@ -605,6 +692,37 @@ describe('the marks', () => {
       const afterActive = scans
       await vi.advanceTimersByTimeAsync(GUARD_TICK_MS + 100)
       expect(scans).toBe(afterActive + 1)
+      guard.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shortens an armed idle timer immediately when a Bash call opens', async () => {
+    vi.useFakeTimers()
+    try {
+      let scans = 0
+      const guard = new ProcessGuard({
+        scan: async () => {
+          scans++
+          return []
+        },
+        environ: async () => '',
+        kill: () => true,
+        ledgerPids: () => new Set(),
+        backgroundCalls: () => new Set(),
+        harnessPids: () => new Set(),
+        capBytes: () => 8 * 1024 ** 3,
+        ownPid: 10,
+        log: () => {}
+      })
+      guard.start()
+      // Armed for 30s idle; after 5s a Bash call opens -> must reschedule to GUARD_TICK_MS (10s), not wait 25s more.
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(scans).toBe(0)
+      guard.observeEvent(bashCall('t1', 'c1', { command: 'sleep 30' }))
+      await vi.advanceTimersByTimeAsync(GUARD_TICK_MS + 100)
+      expect(scans).toBe(1)
       guard.stop()
     } finally {
       vi.useRealTimers()

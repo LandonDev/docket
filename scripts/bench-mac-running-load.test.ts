@@ -39,6 +39,11 @@ describe('mac-running-load parsers and helpers', () => {
       profileAt: null
     })
     expect(() => parseBenchFlags(['--mode', 'bogus'])).toThrow()
+    expect(() => parseBenchFlags(['--min-free-pct', '15%'])).toThrow(/--min-free-pct/)
+    expect(() => parseBenchFlags(['--min-free-pct', '-1'])).toThrow(/--min-free-pct/)
+    expect(() => parseBenchFlags(['--min-free-pct', '101'])).toThrow(/--min-free-pct/)
+    expect(() => parseBenchFlags(['--max-swap-delta-mb', 'nope'])).toThrow(/--max-swap-delta-mb/)
+    expect(() => parseBenchFlags(['--max-swap-delta-mb', '-10'])).toThrow(/--max-swap-delta-mb/)
   })
 
   it('parses macOS and POSIX ps CPU times', () => {

@@ -204,23 +204,41 @@ it('times the wait apart from the run, and the stall log keeps an interactive re
   expect(readFileSync(join(root, 'stalls.log'), 'utf8')).toMatch(/ reader-wait priority=interactive lock_wait_ms=\d+ run_ms=\d+ queued=0 busy=0 workers=1 inflight=/)
 })
 
-it('checkpoint worker starts with adaptive idle polling and checkpoints frames when the WAL grows', async () => {
+it('checkpoint worker backs off to idlePollMs when quiet and snaps back to pollMs when WAL grows', async () => {
   expect(CHECKPOINT_IDLE_POLL_MS).toBeGreaterThanOrEqual(1_000)
+  // Drain schema creation frames before starting the worker so the WAL begins quiet.
+  db.exec('CREATE TABLE IF NOT EXISTS cp_test (id INTEGER PRIMARY KEY, body TEXT)')
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
   const checkpoints: { schema: string; frames: number }[] = []
+  const polls: { active: boolean; moved: boolean; nextMs: number }[] = []
   const worker = startCheckpointWorker(db, path, {
-    frames: 2,
+    frames: 8,
     pollMs: 25,
-    idlePollMs: 100,
-    onCheckpoint: (schema, frames) => checkpoints.push({ schema, frames })
+    idlePollMs: 200,
+    onCheckpoint: (schema, frames) => checkpoints.push({ schema, frames }),
+    onPoll: (info) => polls.push(info)
   })
   try {
     expect(await worker.ready).toBe(true)
-    db.exec('CREATE TABLE IF NOT EXISTS cp_test (id INTEGER PRIMARY KEY, body TEXT)')
+    // Sit quiet past one idle cycle: worker backs off to idlePollMs (200 ms) rather than polling every 25 ms.
+    await new Promise((resolve) => setTimeout(resolve, 260))
+    expect(polls.length).toBeGreaterThanOrEqual(1)
+    expect(polls.length).toBeLessThanOrEqual(4)
+    expect(polls.every((p) => !p.active && p.nextMs === 200)).toBe(true)
+
+    // Small write below the checkpoint threshold: worker sees WAL growth and snaps back to pollMs (25 ms).
+    const beforeSmall = polls.length
+    db.prepare('INSERT INTO cp_test (body) VALUES (?)').run('small')
+    await vi.waitFor(() => expect(polls.slice(beforeSmall).some((p) => p.active && p.nextMs === 25)).toBe(true), { timeout: 5_000 })
+
+    // Larger burst crossing frames=8: worker checkpoints promptly, then returns to idlePollMs once quiet.
     const ins = db.prepare('INSERT INTO cp_test (body) VALUES (?)')
     db.exec('BEGIN')
     for (let i = 0; i < 40; i++) ins.run('x'.repeat(2048))
     db.exec('COMMIT')
     await vi.waitFor(() => expect(checkpoints.some((c) => c.schema === 'main' && c.frames > 0)).toBe(true), { timeout: 5_000 })
+    const afterCp = polls.length
+    await vi.waitFor(() => expect(polls.slice(afterCp).some((p) => !p.active && p.nextMs === 200)).toBe(true), { timeout: 5_000 })
   } finally {
     await worker.stop()
   }

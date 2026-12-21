@@ -946,7 +946,14 @@ export function sharedInterval(everyMs: number): {
       callbacks.add(fn)
       if (!timer) {
         timer = setInterval(() => {
-          for (const cb of [...callbacks]) cb()
+          for (const cb of [...callbacks]) {
+            if (!callbacks.has(cb)) continue
+            try {
+              cb()
+            } catch (err) {
+              console.error('[claude] shared interval callback error:', err)
+            }
+          }
         }, everyMs)
         timer.unref?.()
       }
@@ -2778,6 +2785,8 @@ export const claudeDriver: HarnessDriver = {
       },
       async dispose(): Promise<void> {
         disposed = true
+        stopWatchdog()
+        stopForgotten()
         releaseApp()
         clearSettle(state)
         clearNoticeResult(state)

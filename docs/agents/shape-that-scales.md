@@ -127,11 +127,13 @@ proof and the sizing rules; the pieces, by name:
   in one transaction every 10 s (`Store.putFolds`, `FOLD_LAND_MS`), the WAL
   checkpoint worker backs off to 1 s when quiet (`CHECKPOINT_IDLE_POLL_MS`),
   `ProcessGuard` filters unrelated desktop subtrees and batches macOS `ps -E`
-  reads (`environBatch`, `GUARD_IDLE_TICK_MS`), `threadCaps` applies on macOS too
-  (`binaries.ts`), Claude handles share one watchdog and one forgotten-task timer
-  (`sharedInterval`), `providerRequest` and its ticker skip redundant meta pushes
-  for short, streaming or tool-running turns, and macOS matches the box's 60 s
-  idle release and watch park.
+  reads (`environBatch`, `GUARD_IDLE_TICK_MS`), Claude handles share one watchdog
+  and one forgotten-task timer (`sharedInterval`), `providerRequest` and its
+  ticker skip redundant meta pushes for short requests (< 15 s) and turns whose
+  activity is not Thinking / Waiting for the provider (such as tool-running or
+  compaction), and macOS matches the box's 60 s idle release and watch park.
+  (`threadCaps` stays Linux-only so inherited `GOMAXPROCS` / Bun caps do not slow
+  agent builds on Macs.)
 - A project switch: `bun run script:measure-project-switch`
   (scripts/measure-project-switch.ts, on the Mac: a TEMP_CODE_PROFILE=1
   build under a fresh userData, paired read-only to the box and revoked at

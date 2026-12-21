@@ -264,7 +264,7 @@ it('the provider ticker pushes only a working row past the threshold, never an i
   expect(pushed).toEqual([])
 })
 
-it('providerRequest and its ticker skip redundant meta pushes for short requests and actively streaming or tool-running threads', async () => {
+it('providerRequest and its ticker skip redundant meta pushes for short requests and tool-running turns', async () => {
   const id = await live()
   vi.useFakeTimers()
   const t0 = Date.now()

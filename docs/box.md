@@ -4079,8 +4079,8 @@ All times below are in milliseconds.
   line for completed transactions reads
   `flush n=<n> rows=<n> ser.p95=<ms> write.p95=<ms> commit.p95=<ms> max=<ms>`.
   `max` is the largest sum of those three phases for one batch.
-  Streamed pieces wait up to 40 ms or 64 rows for one transaction
-  (db.ts `PIECE_FLUSH_MS`), so `n` counts far fewer of them.
+  Streamed pieces wait up to 500 ms or 512 rows for one transaction
+  (db.ts `PIECE_FLUSH_MS`, `PIECE_FLUSH_ROWS`), so `n` counts far fewer of them.
 - `checkpoint schema=<main|cold> frames=<n> ms=<ms>` is written only for
   a checkpoint of 500 ms or more (`CHECKPOINT_LINE_MS`); the rest are in
   the hourly `checkpoints n=<n> frames=<n> p95=<ms> max=<ms>`.
@@ -4331,8 +4331,8 @@ thread's sends go past it, and so does a parked thread waking. Settings →
 Threads (this Mac) and each computer's page have Threads at once: "118 of
 120 running, 7 waiting".
 
-**Idle release.** A harness idle for two minutes on a desktop, one on the
-box (headless Linux), is put down (`IDLE_DISPOSE_MS`, sessions.ts
+**Idle release.** A harness idle for one minute on Linux and macOS, two on
+Windows, is put down (`IDLE_DISPOSE_MS`, sessions.ts
 `sweepIdle`, every 20 s); the session stays listed and its next send resumes
 it. A thread still starting, or with a card waiting on him, is never put
 down, and a harness booted ahead of a send (`focusBoot`) counts from that
@@ -4344,7 +4344,7 @@ browser stops after 5 idle minutes (chromium.ts `IDLE_STOP_MS`).
 
 **Parking a quiet watch.** A `watching` thread whose harness is quiet (the
 driver's `quiet()`: no turn open, no background task, cron, steer or whisper
-of its own) for 90 s on a desktop, 60 s on the box (`WATCH_PARK_MS`), is put
+of its own) for 60 s on Linux and macOS, 90 s on Windows (`WATCH_PARK_MS`), is put
 down and the row stays `watching` (`registry.parked`). It is kept while its
 tree listens on a port or runs any process started 30 s or more after the
 harness (threadPorts.ts `workUnder`, `HARNESS_BOOT_MS`: MCP servers start

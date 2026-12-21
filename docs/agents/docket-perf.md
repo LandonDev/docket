@@ -223,8 +223,8 @@ What one running thread holds on the box, and how many run at once (docs/box.md 
   threads for claude (17 → 11 threads, 4 MB less PSS) and sets `GOMAXPROCS=4` for agy (16 to 22 → 8 threads),
   with no change in turn latency over the bench; no other child gets them. Other allocator knobs measured as
   noise and were left out.
-- **Put down sooner.** An idle harness goes after one minute on the box (two on a desktop, Pi's 30), and a quiet
-  `watching` thread is parked after 60 s on the box (90 on a desktop), freeing its slot and its process tree.
+- **Put down sooner.** An idle harness goes after one minute on Linux and macOS (two on Windows, Pi's 30), and a quiet
+  `watching` thread is parked after 60 s on Linux and macOS (90 on Windows), freeing its slot and its process tree.
 - **A smaller warm pool.** Each warm shape retires three minutes after its last start (ten before), and the pool
   keeps one shape while free memory is under 25% of the budget or more than ten threads run.
 - **Admission reads the real room.** The Linux reserve is the larger of 15% and 8 GiB (25% before), each provider
@@ -240,9 +240,12 @@ What keeps SQLite off the loop and a long thread off an agent's tool call. The n
 - **Streamed pieces land together.** A slow `event flush` was the writer's own fsync: with `synchronous = NORMAL`
   the first commit after each WAL restart syncs the WAL's header, and the box made 60,367 transactions an hour at
   1.8 rows each, with a restart every 1,000 frames. A streamed piece (`assistant-text` or `thinking` with
-  `delta: true`) now waits up to 40 ms or 64 rows (db.ts `PIECE_FLUSH_MS`, `PIECE_FLUSH_ROWS`); any other row
+  `delta: true`) now waits up to 500 ms or 512 rows (db.ts `PIECE_FLUSH_MS`, `PIECE_FLUSH_ROWS`; raised from 40 ms / 64 rows
+  so many concurrent streaming threads share leaf pages per transaction); any other row
   lands on the next tick and takes the waiting pieces with it, and every read flushes first, so no reader sees a
-  gap. The checkpoint worker waits for 8,000 frames (dbWorkers.ts `CHECKPOINT_FRAMES`; 20,000 is still "behind").
+  gap. Deferred fold watermarks commit in one transaction every 10 s (`Store.putFolds`, sessions.ts `FOLD_LAND_MS`).
+  The checkpoint worker waits for 8,000 frames (dbWorkers.ts `CHECKPOINT_FRAMES`; 20,000 is still "behind") and backs off
+  from 100 ms to 1 s when the WAL is quiet (`CHECKPOINT_IDLE_POLL_MS`).
   20 threads streaming for 20 s: 4,626 to 5,605 transactions at 2.5 to 3.1 rows → 551 to 578 at 25 rows; 24 to 26
   WAL restarts → 1; time inside flushes 255 to 278 ms → 134 to 141 ms. `openDb` also sets `temp_store = MEMORY`
   and a 16 MiB page cache. Not done: `synchronous = OFF` (a power cut could corrupt the file) and a checkpoint

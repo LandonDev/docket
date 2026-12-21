@@ -52,6 +52,7 @@ export type CheckpointMessage =
   | { type: 'ready' }
   | { type: 'unavailable'; reason: string }
   | { type: 'checkpoint'; schema: string; frames: number; ms: number }
+  | { type: 'poll'; active: boolean; moved: boolean; nextMs: number }
   | { type: 'error'; message: string }
 
 /**
@@ -65,7 +66,7 @@ export type CheckpointMessage =
 const CHECKPOINT_WORKER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads')
 const { DatabaseSync } = require('node:sqlite')
-const { file, cold, frames, pollMs, idlePollMs } = workerData
+const { file, cold, frames, pollMs, idlePollMs, reportPolls } = workerData
 const post = (m) => parentPort.postMessage(m)
 try {
   const db = new DatabaseSync(file)
@@ -117,8 +118,10 @@ try {
       timer = null
       try {
         const { moved, active } = poll()
+        const nextMs = moved ? 0 : active ? pollMs : idlePollMs
+        if (reportPolls) post({ type: 'poll', active, moved, nextMs })
         if (moved) setImmediate(safely)
-        else schedule(active ? pollMs : idlePollMs)
+        else schedule(nextMs)
       } catch (e) {
         if (timer) clearTimeout(timer)
         post({ type: 'error', message: String(e && e.message || e) })
@@ -151,6 +154,8 @@ export interface CheckpointWorkerOptions {
   watchMs?: number
   /** Every checkpoint the worker ran; defaults to the stall log. */
   onCheckpoint?: (schema: string, frames: number, ms: number) => void
+  /** Optional test hook reporting each poll's active state and scheduled delay. */
+  onPoll?: (info: { active: boolean; moved: boolean; nextMs: number }) => void
   log?: (line: string) => void
 }
 
@@ -180,7 +185,8 @@ export function startCheckpointWorker(
         cold: coldPathFor(path),
         frames: options.frames ?? CHECKPOINT_FRAMES,
         pollMs: options.pollMs ?? CHECKPOINT_POLL_MS,
-        idlePollMs: Math.max(options.pollMs ?? CHECKPOINT_POLL_MS, options.idlePollMs ?? CHECKPOINT_IDLE_POLL_MS)
+        idlePollMs: Math.max(options.pollMs ?? CHECKPOINT_POLL_MS, options.idlePollMs ?? CHECKPOINT_IDLE_POLL_MS),
+        reportPolls: Boolean(options.onPoll)
       }
     })
   } catch (error) {
@@ -231,6 +237,9 @@ export function startCheckpointWorker(
       }
       case 'checkpoint':
         onCheckpoint(message.schema, message.frames, message.ms)
+        return
+      case 'poll':
+        options.onPoll?.({ active: message.active, moved: message.moved, nextMs: message.nextMs })
         return
       case 'unavailable':
         handBack(message.reason)

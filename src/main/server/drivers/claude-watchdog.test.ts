@@ -78,3 +78,35 @@ it('sharedInterval coalesces multiple handles onto one timer and stops it when t
   expect(ticker.size()).toBe(0)
   expect(ticker.hasTimer()).toBe(false)
 })
+
+it('sharedInterval isolates throwing callbacks and skips callbacks removed earlier in the same tick', async () => {
+  vi.useFakeTimers()
+  const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const ticker = sharedInterval(5_000)
+    let ranAfterThrow = 0
+    let ranRemoved = 0
+    let stopRemoved: () => void = () => {}
+    const stopBad = ticker.add(() => {
+      stopRemoved()
+      throw new Error('boom')
+    })
+    stopRemoved = ticker.add(() => {
+      ranRemoved++
+    })
+    const stopGood = ticker.add(() => {
+      ranAfterThrow++
+    })
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(ranRemoved).toBe(0)
+    expect(ranAfterThrow).toBe(1)
+    expect(errSpy).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(ranAfterThrow).toBe(2)
+    stopBad()
+    stopGood()
+    expect(ticker.hasTimer()).toBe(false)
+  } finally {
+    errSpy.mockRestore()
+  }
+})

@@ -133,12 +133,16 @@ export function parseBenchFlags(argv: readonly string[]): BenchOptions {
       case '--out':
         outPath = resolve(next())
         break
-      case '--max-swap-delta-mb':
+      case '--max-swap-delta-mb': {
         maxSwapDeltaMb = Number(next())
+        if (!Number.isFinite(maxSwapDeltaMb) || maxSwapDeltaMb < 0) throw new Error('Invalid --max-swap-delta-mb')
         break
-      case '--min-free-pct':
+      }
+      case '--min-free-pct': {
         minFreePct = Number(next())
+        if (!Number.isFinite(minFreePct) || minFreePct < 0 || minFreePct > 100) throw new Error('Invalid --min-free-pct')
         break
+      }
       default:
         throw new Error(`Unknown flag ${flag}`)
     }
@@ -146,7 +150,7 @@ export function parseBenchFlags(argv: readonly string[]): BenchOptions {
   return { mode, stateThreads, curve, windowSec, warm, headless, profileAt, outPath, maxSwapDeltaMb, minFreePct }
 }
 
-// ── pure parsers (unit-tested in mac-running-load.test.ts) ──────────────
+// ── pure parsers (unit-tested in bench-mac-running-load.test.ts) ────────
 
 export function percentile(values: readonly number[], p: number): number | null {
   if (!values.length) return null
@@ -788,6 +792,25 @@ async function readDarwinPsSnapshot(
   return out
 }
 
+async function attachDarwinFdCounts(snap: Map<number, ProcSnapshot>): Promise<void> {
+  const pids = [...snap.keys()]
+  for (let i = 0; i < pids.length; i += 40) {
+    const chunk = pids.slice(i, i + 40)
+    try {
+      const res = await execFileP('lsof', ['-nP', '-Fd', '-p', chunk.join(',')], {
+        maxBuffer: 16 * 1024 * 1024,
+        timeout: 10_000
+      }).catch((e: { stdout?: string }) => ({ stdout: e.stdout ?? '' }))
+      for (const [pid, count] of parseLsofFdCounts(res.stdout)) {
+        const entry = snap.get(pid)
+        if (entry) entry.fds = count
+      }
+    } catch {
+      // ignore transient lsof exit
+    }
+  }
+}
+
 async function readSystemHealth(): Promise<{ freePct: number | null; swapUsedMB: number; vmStat?: VmStatSnapshot }> {
   if (process.platform === 'darwin') {
     const [pctRaw, swapRaw, vmRaw] = await Promise.all([
@@ -1080,10 +1103,17 @@ function startMacLoadProvider(): ProviderController {
       if (marker === 'STREAM') {
         const mySignal = roundAbort.signal
         ctrl.activeStreaming++
+        let ended = false
+        const finishStream = (): void => {
+          if (ended) return
+          ended = true
+          ctrl.activeStreaming = Math.max(0, ctrl.activeStreaming - 1)
+        }
         const stream = streamingSse(model, id, mySignal)
+        let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
         const tracked = new ReadableStream<Uint8Array>({
           async start(c) {
-            const reader = stream.getReader()
+            reader = stream.getReader()
             try {
               while (true) {
                 const { done, value } = await reader.read()
@@ -1094,11 +1124,12 @@ function startMacLoadProvider(): ProviderController {
             } catch {
               try { c.close() } catch {}
             } finally {
-              ctrl.activeStreaming = Math.max(0, ctrl.activeStreaming - 1)
+              finishStream()
             }
           },
-          cancel() {
-            ctrl.activeStreaming = Math.max(0, ctrl.activeStreaming - 1)
+          async cancel() {
+            finishStream()
+            await reader?.cancel().catch(() => {})
           }
         })
         return new Response(tracked, { headers })
@@ -1514,6 +1545,7 @@ class MacLoadRig {
       process.platform === 'darwin'
         ? await readDarwinPsSnapshot(this.appPid, this.marker, knownHarness, false)
         : await readLinuxSnapshot(this.appPid, this.marker, knownHarness)
+    const tSnap0 = performance.now()
 
     await this.startLoopSampler()
     await this.startFrameSampler()
@@ -1522,28 +1554,32 @@ class MacLoadRig {
     const remainingMs = Math.max(0, durationSec * 1000 - (performance.now() - t0))
     if (remainingMs > 0) await sleep(remainingMs)
 
-    const elapsedSec = (performance.now() - t0) / 1000
+    const frameElapsedSec = (performance.now() - t0) / 1000
     const loopLag = await this.stopLoopSampler()
-    const windowFrames = await this.stopFrameSampler(elapsedSec)
-    // Run macOS `top -l 1` AFTER stopping loop/frame samplers so `top` itself never perturbs
-    // event-loop lag or frame times; wakeups come from proc_pid_rusage across the window.
+    const windowFrames = await this.stopFrameSampler(frameElapsedSec)
+    // Read endSnap immediately after stopping samplers (before lsof / top) so CPU, wakeup, and disk
+    // deltas divide by the exact interval between startSnap and endSnap without post-window skew.
+    const endSnap =
+      process.platform === 'darwin'
+        ? await readDarwinPsSnapshot(this.appPid, this.marker, knownHarness, false)
+        : await readLinuxSnapshot(this.appPid, this.marker, knownHarness)
+    const elapsedSec = Math.max(0.001, (performance.now() - tSnap0) / 1000)
+    const bytesAfter = dirTotalBytes(this.data)
+    const stallsAfter = this.stallsLineCount()
+    if (process.platform === 'darwin') await attachDarwinFdCounts(endSnap)
+    // Run macOS `top -l 2 -s 1` AFTER endSnap and loop/frame samplers so `top` never perturbs
+    // event-loop lag, frame times, or elapsedSec, while still capturing footprint, CPU%, and idlew fallback.
     const topSamples =
       process.platform === 'darwin'
         ? await execFileP(
             'top',
-            ['-l', '1', '-stats', 'pid,cpu,mem,rprvt,idlew,th,ports,csw,command'],
+            ['-l', '2', '-s', '1', '-stats', 'pid,cpu,mem,rprvt,idlew,th,ports,csw,command'],
             { maxBuffer: 32 * 1024 * 1024, timeout: 15_000 }
           ).then(
             ({ stdout }) => parseMacTopSamples(stdout),
             () => [] as TopSample[]
           )
         : ([] as TopSample[])
-    const endSnap =
-      process.platform === 'darwin'
-        ? await readDarwinPsSnapshot(this.appPid, this.marker, knownHarness, true)
-        : await readLinuxSnapshot(this.appPid, this.marker, knownHarness)
-    const bytesAfter = dirTotalBytes(this.data)
-    const stallsAfter = this.stallsLineCount()
     const sysHealth = await readSystemHealth()
 
     // Capture CPU profiles AFTER stopping loop/frame/CPU samplers so profiler serialization
