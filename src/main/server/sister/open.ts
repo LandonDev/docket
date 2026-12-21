@@ -132,8 +132,8 @@ export class Sisters {
   /** Incremental folded exchange cache per live sister sessionId: avoids SQLite reads on `view` and streaming pushes. */
   private readonly cache = new Map<string, CachedSister>()
   /** In-flight cold loads per sister sessionId, with live rows queued until the seed finishes. */
-  private readonly loading = new Map<string, { promise: Promise<CachedSister>; queued: EventRow[]; masterId: string | null }>()
-  /** Coalesced streaming text deltas per masterId (leading edge 0ms, then 24ms). */
+  private readonly loading = new Map<string, { promise: Promise<CachedSister>; queued: EventRow[]; masterId: string | null; hadLive: boolean }>()
+  /** Coalesced streaming text deltas per masterId (leading edge 0ms, then 32ms). */
   private readonly deltas = new Map<string, PendingDelta>()
   private readonly offs: (() => void)[] = []
 
@@ -243,7 +243,7 @@ export class Sisters {
     if (!d.delta) return
     const cached = this.cache.get(sessionId)
     const exchange = cached?.folder.newest()
-    if (!exchange) return
+    if (!exchange || exchange.id !== d.id) return
     const offset = d.replace ? undefined : Math.max(0, exchange.answer.length - d.delta.length)
     this.tellDelta(masterId, { id: d.id, delta: d.delta, firstWordAt: d.firstWordAt, ...(offset !== undefined ? { offset } : {}), ...(d.replace ? { replace: true } : {}), exchange })
   }
@@ -257,7 +257,7 @@ export class Sisters {
       const elapsed = now - existing.lastSentAt
       if (elapsed >= SISTER_DELTA_COALESCE_MS && !existing.timer && !existing.delta) {
         const exchange = this.cache.get(sessionId)?.folder.newest()
-        if (exchange) {
+        if (exchange && exchange.id === part.id) {
           existing.lastSentAt = now
           const offset = part.replace ? undefined : Math.max(0, exchange.answer.length - part.delta.length)
           this.tellDelta(masterId, { id: part.id, delta: part.delta, firstWordAt: part.firstWordAt, ...(offset !== undefined ? { offset } : {}), ...(part.replace ? { replace: true } : {}), exchange })
@@ -281,7 +281,7 @@ export class Sisters {
           existing.lastSentAt = this.deps.now ? this.deps.now() : Date.now()
           if (!out) return
           const exchange = this.cache.get(sessionId)?.folder.newest()
-          if (exchange) {
+          if (exchange && exchange.id === existing.id) {
             const offset = rep ? undefined : Math.max(0, exchange.answer.length - out.length)
             this.tellDelta(masterId, { id: existing.id, delta: out, firstWordAt: existing.firstWordAt, ...(offset !== undefined ? { offset } : {}), ...(rep ? { replace: true } : {}), exchange })
           }
@@ -292,7 +292,7 @@ export class Sisters {
     if (existing) this.flushDelta(masterId, sessionId)
     // Leading edge: emit at once and record timestamp so rapid follow-ups batch cleanly for SISTER_DELTA_COALESCE_MS.
     const exchange = this.cache.get(sessionId)?.folder.newest()
-    if (exchange) {
+    if (exchange && exchange.id === part.id) {
       const offset = part.replace ? undefined : Math.max(0, exchange.answer.length - part.delta.length)
       this.tellDelta(masterId, { id: part.id, delta: part.delta, firstWordAt: part.firstWordAt, ...(offset !== undefined ? { offset } : {}), ...(part.replace ? { replace: true } : {}), exchange })
     }
@@ -308,6 +308,8 @@ export class Sisters {
       // Queue into any in-flight reload (including a larger-page reload while `cached` still serves) so no row is lost.
       inflight.queued.push(row)
       inflight.masterId = masterId
+      // When uncached, no live push fires below: mark so `ensureLoaded` notifies watching sockets once seeded.
+      if (!cached) inflight.hadLive = true
     }
     if (cached) {
       const res = cached.folder.feed(row)
@@ -335,11 +337,8 @@ export class Sisters {
       }
       return
     }
-    // Existing sister after a server restart that got an event before any `sister.get`: load async, then emit.
-    void this.ensureLoaded(row.sessionId, SISTER_PAGE, masterId, row).then((entry) => {
-      const newest = entry.folder.newest()
-      if (newest) this.tellExchange(masterId, newest)
-    })
+    // Existing sister after a server restart that got an event before any `sister.get`: load async, then emit inside `ensureLoaded`.
+    void this.ensureLoaded(row.sessionId, SISTER_PAGE, masterId, row)
   }
 
   private onMeta(meta: SessionMeta): void {
@@ -380,11 +379,20 @@ export class Sisters {
     if (hit && (!hit.hasMore || hit.folder.count >= minExchanges)) return hit
     const existing = this.loading.get(sessionId)
     if (existing) {
-      if (initialRow) existing.queued.push(initialRow)
+      if (initialRow) {
+        existing.queued.push(initialRow)
+        if (!hit) existing.hadLive = true
+        if (masterId) existing.masterId = masterId
+      }
       return existing.promise
     }
     const capacity = Math.max(SISTER_PAGE, minExchanges)
-    const queued: EventRow[] = initialRow ? [initialRow] : []
+    const state: { promise: Promise<CachedSister>; queued: EventRow[]; masterId: string | null; hadLive: boolean } = {
+      promise: Promise.resolve() as unknown as Promise<CachedSister>,
+      queued: initialRow ? [initialRow] : [],
+      masterId,
+      hadLive: Boolean(initialRow)
+    }
     const load = (async (): Promise<CachedSister> => {
       const { registry } = this.deps
       let rows: EventRow[]
@@ -401,19 +409,27 @@ export class Sisters {
       }
       const folder = new SisterFolder(this.titleOf)
       for (const r of rows) folder.feed(r)
-      for (const r of queued) folder.feed(r)
+      for (const r of state.queued) folder.feed(r)
       folder.setLive(registry.get(sessionId)?.status ?? null)
       const entry: CachedSister = { folder, hasMore, capacity }
-      // Only install into cache if the session wasn't archived/deleted while loading.
+      // Only install into cache (and emit deferred live rows) if the session wasn't evicted/archived while loading.
+      const stillCurrent = this.loading.get(sessionId) === state
       const meta = registry.get(sessionId)
-      if (meta && !meta.archived) this.cache.set(sessionId, entry)
+      if (stillCurrent && meta && !meta.archived) {
+        this.cache.set(sessionId, entry)
+        if (state.hadLive && state.masterId) {
+          const newest = folder.newest()
+          if (newest) this.tellExchange(state.masterId, newest)
+        }
+      }
       return entry
     })()
-    this.loading.set(sessionId, { promise: load, queued, masterId })
+    state.promise = load
+    this.loading.set(sessionId, state)
     try {
       return await load
     } finally {
-      if (this.loading.get(sessionId)?.promise === load) this.loading.delete(sessionId)
+      if (this.loading.get(sessionId) === state) this.loading.delete(sessionId)
     }
   }
 

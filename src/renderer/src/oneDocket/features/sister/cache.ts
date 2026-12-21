@@ -225,9 +225,11 @@ export class SisterViewCache {
         this.evictToBounds()
         this.hydrated = true
         if (added) for (const fn of this.onHydrateListeners) fn()
+        this.onHydrateListeners.clear()
       })
       .catch(() => {
         this.hydrated = true
+        this.onHydrateListeners.clear()
       })
       .finally(() => {
         this.hydrating = null
@@ -235,7 +237,12 @@ export class SisterViewCache {
     return this.hydrating
   }
 
+  isHydrated(): boolean {
+    return this.hydrated
+  }
+
   onHydrate(listener: () => void): () => void {
+    if (this.hydrated) return () => {}
     this.onHydrateListeners.add(listener)
     return () => this.onHydrateListeners.delete(listener)
   }
@@ -301,9 +308,9 @@ export class SisterViewCache {
     void this.persistence?.clear().catch(() => {})
   }
 
-  /** Test seam: inspect entry count and RAM bytes. */
-  stats(): { entries: number; bytes: number } {
-    return { entries: this.entries.size, bytes: this.totalBytes }
+  /** Test seam: inspect entry count, RAM bytes, and hydrate listener count. */
+  stats(): { entries: number; bytes: number; hydrateListeners: number } {
+    return { entries: this.entries.size, bytes: this.totalBytes, hydrateListeners: this.onHydrateListeners.size }
   }
 
   private removeKey(key: string): void {

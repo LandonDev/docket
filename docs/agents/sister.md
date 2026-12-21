@@ -126,7 +126,8 @@ master.
   pushes (`offset`-checked, ~32 ms leading+trailing coalesced) instead of full exchange snapshots (legacy sockets stay
   on a 120 ms leading+trailing full-exchange fallback), while milestones (`user-text`, tool calls, first word,
   `turn-complete`) push immediately (0 ms) and `PushCoalescer` emits sister frames directly without flushing other
-  threads' coalesced previews ahead of her. With `warm: true` (sent when the Sister face mounts), the host preconnects
+  threads' coalesced previews ahead of her. With `warm: true` (sent when the Sister face mounts, and gated on the same
+  `operate` caller check as `sister.open` so read-only keys cannot tune or boot a harness), the host preconnects
   TLS and pre-boots her idle harness (reconciling any drifted model/context/speed settings first, skipping only the
   scheduler's running-thread cap while still respecting low-memory, held, and queued-work guards) so her next question
   skips cold CLI startup. All `sister.*` calls classify into the `interactive` lane (lane.ts).

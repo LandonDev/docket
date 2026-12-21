@@ -104,6 +104,8 @@ const REVALIDATE_MS = 15_000
 const WARM_COOLDOWN_MS = 60_000
 /** Debounce persistence writes during active streaming so IndexedDB never sees a write per delta. */
 const PERSIST_DEBOUNCE_MS = 800
+/** Upper bound on idle per-master client entries retained in memory. */
+export const SISTER_CLIENT_MAX_ENTRIES = 64
 
 type Entry = {
   environmentId: string
@@ -111,8 +113,14 @@ type Entry = {
   state: SisterState
   /** Last time a live `sister.get` answered on the current socket. */
   fetchedAt: number
+  /** Monotonic sequence for invalidating out-of-order `sister.get` / `earlier` answers across reloads, unmounts and resets. */
+  fetchSeq: number
   /** Whether a live `sister.get` is already in flight (deduplicates concurrent mounts). */
   inFlight: Promise<void> | null
+  /** True while `inFlight` was launched to reconcile a delta gap (prevents a request storm on rapid chunks). */
+  reconciling: boolean
+  /** If a mismatched delta arrived during a pre-gap `inFlight`, remember what text length it reached so at most one reconcile follows if needed. */
+  missedDelta: { id: number; endLen: number } | null
   /** Last time this entry requested `warm: true` on the host. */
   warmedAt: number
   /** Whether the user loaded earlier history pages onto this entry (preserved across quiet refreshes). */
@@ -129,6 +137,34 @@ type Entry = {
 const entries = new Map<string, Entry>()
 const keyOf = (environmentId: string, masterId: string): string => `${environmentId}\n${masterId}`
 
+function cancelPersist(entry: Entry): void {
+  if (entry.persistTimer) {
+    clearTimeout(entry.persistTimer)
+    entry.persistTimer = undefined
+  }
+}
+
+function disposeEntry(entry: Entry): void {
+  detachLink(entry)
+  cancelPersist(entry)
+  entry.offHydrate?.()
+  entry.offHydrate = undefined
+  entry.fetchSeq++
+  entry.inFlight = null
+  entry.reconciling = false
+  entry.missedDelta = null
+}
+
+function evictIdleEntries(): void {
+  if (entries.size <= SISTER_CLIENT_MAX_ENTRIES) return
+  for (const [k, entry] of entries) {
+    if (entries.size <= SISTER_CLIENT_MAX_ENTRIES) break
+    if (entry.listeners.size > 0 || entry.inFlight) continue
+    disposeEntry(entry)
+    entries.delete(k)
+  }
+}
+
 let registryHooked = false
 function ensureGlobalHooks(): void {
   if (registryHooked) return
@@ -140,8 +176,17 @@ function ensureGlobalHooks(): void {
       for (const [k, entry] of [...entries]) {
         if (entry.environmentId !== link.environmentId) continue
         detachLink(entry)
+        cancelPersist(entry)
         entry.fetchedAt = 0
-        if (entry.listeners.size === 0) entries.delete(k)
+        entry.fetchSeq++
+        entry.inFlight = null
+        entry.reconciling = false
+        entry.missedDelta = null
+        if (entry.listeners.size === 0) {
+          entry.offHydrate?.()
+          entry.offHydrate = undefined
+          entries.delete(k)
+        }
       }
       return
     }
@@ -163,10 +208,7 @@ function notify(entry: Entry): void {
 function schedulePersist(entry: Entry, immediate = false): void {
   if (entry.state.phase !== 'ready') return
   const view = entry.state.view
-  if (entry.persistTimer) {
-    clearTimeout(entry.persistTimer)
-    entry.persistTimer = undefined
-  }
+  cancelPersist(entry)
   if (immediate) {
     sisterCache.put(entry.environmentId, entry.masterId, view)
     return
@@ -214,8 +256,15 @@ function attachLink(entry: Entry): void {
     if (p.push === 'sister.delta') {
       const prev = entry.state.view.exchanges.find((e) => e.id === p.exchangeId)
       if (!prev || (!p.replace && p.offset !== undefined && prev.answer.length !== p.offset)) {
-        // Missed an earlier exchange or streaming chunk (e.g., returned while she was mid-answer): reconcile cleanly.
-        void fetchEntry(entry, { force: true })
+        // Missed an earlier exchange or streaming chunk (e.g., returned while she was mid-answer): reconcile cleanly without flooding.
+        if (!entry.inFlight) {
+          void fetchEntry(entry, { force: true, reconcile: true })
+        } else if (!entry.reconciling) {
+          entry.missedDelta = {
+            id: p.exchangeId,
+            endLen: p.replace ? p.delta.length : (p.offset ?? 0) + p.delta.length
+          }
+        }
         return
       }
       const next = withDelta(entry.state.view, p.exchangeId, p.delta, p.firstWordAt, p.replace)
@@ -243,7 +292,10 @@ function getEntry(environmentId: string, masterId: string): Entry {
       masterId,
       state: cached ? { phase: 'ready', view: cached } : { phase: 'loading' },
       fetchedAt: 0,
+      fetchSeq: 0,
       inFlight: null,
+      reconciling: false,
+      missedDelta: null,
       warmedAt: 0,
       loadedEarlier: false,
       listeners: new Set(),
@@ -256,30 +308,44 @@ function getEntry(environmentId: string, masterId: string): Entry {
           if (created.listeners.size === 0) {
             detachLink(created)
             // While unmounted this entry hears no pushes: keep the cached view for 0 ms paint on return,
-            // but force a quiet background refresh on remount so missed streaming chunks or completions catch up.
+            // invalidate any in-flight fetch, and force a quiet background refresh on remount.
             created.fetchedAt = 0
+            created.fetchSeq++
+            created.inFlight = null
+            created.reconciling = false
+            created.missedDelta = null
+            evictIdleEntries()
           }
         }
       },
       getSnapshot: () => created.state
     }
     entry = created
-    entry.offHydrate = sisterCache.onHydrate(() => {
-      if (entry!.state.phase !== 'loading') return
-      const late = sisterCache.getSync(environmentId, masterId)
-      if (!late) return
-      entry!.state = { phase: 'ready', view: late }
-      notify(entry!)
-    })
+    if (!sisterCache.isHydrated() && entry.state.phase === 'loading') {
+      entry.offHydrate = sisterCache.onHydrate(() => {
+        entry!.offHydrate = undefined
+        if (entry!.state.phase !== 'loading') return
+        const late = sisterCache.getSync(environmentId, masterId)
+        if (!late) return
+        entry!.state = { phase: 'ready', view: late }
+        notify(entry!)
+      })
+    }
     entries.set(key, entry)
-  } else if (entry.state.phase === 'loading') {
-    const cached = sisterCache.getSync(environmentId, masterId)
-    if (cached) entry.state = { phase: 'ready', view: cached }
+    evictIdleEntries()
+  } else {
+    // LRU touch.
+    entries.delete(key)
+    entries.set(key, entry)
+    if (entry.state.phase === 'loading') {
+      const cached = sisterCache.getSync(environmentId, masterId)
+      if (cached) entry.state = { phase: 'ready', view: cached }
+    }
   }
   return entry
 }
 
-function fetchEntry(entry: Entry, opts: { force?: boolean; warm?: boolean } = {}): Promise<void> {
+function fetchEntry(entry: Entry, opts: { force?: boolean; warm?: boolean; reconcile?: boolean } = {}): Promise<void> {
   const now = Date.now()
   const needsWarm = !!opts.warm && (entry.warmedAt === 0 || now - entry.warmedAt > WARM_COOLDOWN_MS)
   if (!opts.force && !needsWarm) {
@@ -287,24 +353,39 @@ function fetchEntry(entry: Entry, opts: { force?: boolean; warm?: boolean } = {}
     if (entry.fetchedAt > 0 && now - entry.fetchedAt < REVALIDATE_MS && entry.state.phase === 'ready') return Promise.resolve()
   }
   if (needsWarm) entry.warmedAt = now
-  const params: Record<string, unknown> = { masterId: entry.masterId, deltas: true, ...(opts.warm ? { warm: true } : {}) }
+  const seq = ++entry.fetchSeq
+  entry.reconciling = !!opts.reconcile
+  if (opts.reconcile) entry.missedDelta = null
+  const params: Record<string, unknown> = { masterId: entry.masterId, deltas: true, ...(needsWarm ? { warm: true } : {}) }
   const run = call<SisterView>(entry.environmentId, 'sister.get', params).then(
     (view) => {
+      if (seq !== entry.fetchSeq) return
       // Preserve older exchanges loaded via "Earlier answers" across background refreshes when this is the same session.
       const prev = entry.state.phase === 'ready' ? entry.state.view : null
       let merged = view
       if (entry.loadedEarlier && prev && view.exists && view.exchanges.length > 0 && prev.exchanges.length > 0) {
         const prevIds = new Set(prev.exchanges.map((e) => e.id))
         const overlaps = view.exchanges.some((e) => prevIds.has(e.id))
-        if (overlaps && prev.exchanges[0]!.id < view.exchanges[0]!.id) {
-          merged = withEarlier(view, prev)
+        const firstNewId = view.exchanges[0]!.id
+        if (overlaps && prev.exchanges[0]!.id < firstNewId) {
+          // Only prepend exchanges strictly older than `view`'s first exchange (never place a newer live push at the front).
+          const olderOnly: SisterView = { ...prev, exchanges: prev.exchanges.filter((e) => e.id < firstNewId) }
+          merged = withEarlier(view, olderOnly)
         } else if (!overlaps) {
           entry.loadedEarlier = false
+        }
+      }
+      if (entry.missedDelta) {
+        const missed = entry.missedDelta
+        const ex = merged.exchanges.find((e) => e.id === missed.id)
+        if (ex && (ex.answer.length >= missed.endLen || ex.state === 'done' || ex.state === 'stopped' || ex.state === 'failed')) {
+          entry.missedDelta = null
         }
       }
       setReady(entry, merged, { persistImmediate: true, fetched: true })
     },
     (err: unknown) => {
+      if (seq !== entry.fetchSeq) return
       // Keep an already-painted cached view visible on transient background refresh failures.
       if (entry.state.phase !== 'ready') {
         entry.state = { phase: 'failed', error: err instanceof Error ? err.message : String(err) }
@@ -313,7 +394,14 @@ function fetchEntry(entry: Entry, opts: { force?: boolean; warm?: boolean } = {}
     }
   )
   const tracked = run.finally(() => {
-    if (entry.inFlight === tracked) entry.inFlight = null
+    if (entry.inFlight === tracked) {
+      entry.inFlight = null
+      entry.reconciling = false
+      if (seq === entry.fetchSeq && entry.missedDelta && entry.listeners.size > 0) {
+        entry.missedDelta = null
+        void fetchEntry(entry, { force: true, reconcile: true })
+      }
+    }
   })
   entry.inFlight = tracked
   return tracked
@@ -342,7 +430,9 @@ export function useSister(masterId: string, environmentId: string): { state: Sis
     if (entry.state.phase !== 'ready') return
     const oldest = entry.state.view.exchanges[0]?.id
     if (oldest === undefined) return
+    const seq = entry.fetchSeq
     const page = await call<SisterView>(environmentId, 'sister.get', { masterId, before: oldest, deltas: true })
+    if (seq !== entry.fetchSeq) return
     if (entry.state.phase === 'ready') {
       entry.loadedEarlier = true
       setReady(entry, withEarlier(entry.state.view, page), { persistImmediate: false })
@@ -365,7 +455,12 @@ export const sisterCalls = {
       sisterCache.forgetMaster(environmentId, masterId)
       const entry = entries.get(keyOf(environmentId, masterId))
       if (entry) {
+        cancelPersist(entry)
         entry.fetchedAt = 0
+        entry.fetchSeq++
+        entry.inFlight = null
+        entry.reconciling = false
+        entry.missedDelta = null
         entry.loadedEarlier = false
       }
       return res
@@ -374,7 +469,12 @@ export const sisterCalls = {
     change(environmentId, masterId, 'sister.restore', {}).then((res) => {
       const entry = entries.get(keyOf(environmentId, masterId))
       if (entry) {
+        cancelPersist(entry)
         entry.fetchedAt = 0
+        entry.fetchSeq++
+        entry.inFlight = null
+        entry.reconciling = false
+        entry.missedDelta = null
         entry.loadedEarlier = false
       }
       return res
@@ -389,12 +489,15 @@ export const sisterCalls = {
   }
 }
 
+/** Test seam: inspect in-memory client entry count. */
+export function sisterClientEntryCount(): number {
+  return entries.size
+}
+
 /** Test seam: clear in-memory store entries and cache. */
 export function resetSisterClient(): void {
   for (const entry of entries.values()) {
-    detachLink(entry)
-    entry.offHydrate?.()
-    if (entry.persistTimer) clearTimeout(entry.persistTimer)
+    disposeEntry(entry)
   }
   entries.clear()
   sisterCache.clear()

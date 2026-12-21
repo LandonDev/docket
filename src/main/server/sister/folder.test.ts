@@ -345,6 +345,75 @@ describe('Sisters RAM cache, immediate milestones, delta coalescing and warm-up'
       h.detach()
     }
   })
+
+  it('notifies watching listeners when a live event arrives during a cold uncached viewAsync, and stays silent when none arrives', async () => {
+    const h = harness()
+    try {
+      const changes: SisterExchange[] = []
+      h.sisters.onChange((_m, ex) => changes.push(ex))
+
+      let resolveCold!: (v: { rows: EventRow[]; hasMore: boolean }) => void
+      h.sisterEventsAsync.mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            resolveCold = r
+          })
+      )
+      const p1 = h.sisters.viewAsync('m1', undefined, 20)
+      // Live event arrives while cache is still empty and cold load is in flight.
+      h.emitEvent(row(2, { type: 'assistant-text', text: 'Live while cold.', delta: true, msgId: 'a1', blockIndex: 0 }, 1100, 's1'))
+      expect(changes).toHaveLength(0)
+
+      resolveCold({
+        rows: [row(1, { type: 'user-text', text: 'Q1?' }, 1000, 's1')],
+        hasMore: false
+      })
+      const v1 = await p1
+      expect(v1.exchanges[0]!.answer).toBe('Live while cold.')
+      // Other watching sockets receive the deferred live exchange once seeded.
+      expect(changes).toHaveLength(1)
+      expect(changes[0]!.answer).toBe('Live while cold.')
+
+      // Separate cold load with NO live events during load emits zero spurious pushes.
+      const hQuiet = harness()
+      try {
+        const quietChanges: SisterExchange[] = []
+        hQuiet.sisters.onChange((_m, ex) => quietChanges.push(ex))
+        hQuiet.sisterEventsAsync.mockResolvedValueOnce({
+          rows: [row(1, { type: 'user-text', text: 'Q1?' }, 1000, 's1')],
+          hasMore: false
+        })
+        await hQuiet.sisters.viewAsync('m1', undefined, 20)
+        expect(quietChanges).toHaveLength(0)
+      } finally {
+        hQuiet.detach()
+      }
+    } finally {
+      h.detach()
+    }
+  })
+
+  it('ignores stale pending deltas if the newest exchange id moved before flush', async () => {
+    vi.useFakeTimers()
+    const h = harness()
+    try {
+      const deltas: { id: number; delta: string; offset?: number }[] = []
+      h.sisters.onDelta((_m, d) => deltas.push({ id: d.id, delta: d.delta, offset: d.offset }))
+      h.emitEvent(row(1, { type: 'user-text', text: 'Q1?' }, 1000, 's1'))
+      h.emitEvent(row(2, { type: 'assistant-text', text: 'Hi', delta: true, msgId: 'a1', blockIndex: 0 }, 1010, 's1'))
+      // Second delta within 32ms coalesces into pending timer.
+      h.emitEvent(row(3, { type: 'assistant-text', text: ' there', delta: true, msgId: 'a1', blockIndex: 0 }, 1020, 's1'))
+      // New exchange arrives (milestone clears delta; next question starts id=4).
+      h.emitEvent(row(4, { type: 'user-text', text: 'Q2?' }, 1025, 's1'))
+      vi.advanceTimersByTime(50)
+      // Only the leading delta for exchange 1 was emitted; no mismatched flush against exchange 4.
+      expect(deltas).toHaveLength(1)
+      expect(deltas[0]!.id).toBe(1)
+    } finally {
+      h.detach()
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('Store.sisterEventsAsync and BoardDigests.sisterSummary', () => {

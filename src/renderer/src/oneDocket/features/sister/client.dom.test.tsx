@@ -12,7 +12,7 @@ import {
   type CachedSisterView,
   type SisterCachePersistence
 } from './cache'
-import { resetSisterClient, sisterCalls, useSister, warmSister, withDelta } from './client'
+import { resetSisterClient, SISTER_CLIENT_MAX_ENTRIES, sisterCalls, sisterClientEntryCount, useSister, warmSister, withDelta } from './client'
 
 type PushFn = (push: SisterPush) => void
 type OpenFn = () => void
@@ -156,6 +156,11 @@ describe('SisterViewCache', () => {
     fresh.onHydrate(woke)
     await fresh.hydrate()
     expect(woke).toHaveBeenCalledTimes(1)
+    expect(fresh.isHydrated()).toBe(true)
+    expect(fresh.stats().hydrateListeners).toBe(0)
+    // Registering onHydrate after hydration completes does not accumulate listeners.
+    fresh.onHydrate(vi.fn())
+    expect(fresh.stats().hydrateListeners).toBe(0)
     expect(fresh.getSync('env1', 'stale')).toBeNull()
     expect(rows.has('env1\0stale')).toBe(false)
     expect(fresh.getSync('env1', `m${SISTER_CACHE_MAX_ENTRIES + 3}`)).not.toBeNull()
@@ -286,5 +291,128 @@ describe('useSister shared store, cache hydration and streaming deltas', () => {
     // Calling warmSister again within cooldown is a no-op.
     warmSister('m1', 'env1')
     expect(mock.request).toHaveBeenCalledTimes(1)
+  })
+
+  it('omits warm: true when re-warming within WARM_COOLDOWN_MS even after unmount resets fetchedAt', async () => {
+    mock.request.mockResolvedValue(view([ex(1)]))
+    warmSister('m1', 'env1')
+    const first = render(<Probe label="face" />)
+    await waitFor(() => expect(mock.request).toHaveBeenCalledTimes(1))
+    expect(mock.request).toHaveBeenNthCalledWith(1, 'sister.get', { masterId: 'm1', deltas: true, warm: true }, { retry: false, lane: 'ui' })
+
+    first.unmount()
+    warmSister('m1', 'env1')
+    await waitFor(() => expect(mock.request).toHaveBeenCalledTimes(2))
+    expect(mock.request).toHaveBeenNthCalledWith(2, 'sister.get', { masterId: 'm1', deltas: true }, { retry: false, lane: 'ui' })
+  })
+
+  it('coalesces a rapid mismatched delta burst into a single reconcile sister.get', async () => {
+    const v0 = view([ex(1, { state: 'answering', answer: 'Start', endedAt: null })])
+    mock.request.mockResolvedValueOnce(v0)
+    render(<Probe label="face" />)
+    await waitFor(() => expect(screen.getByTestId('face').textContent).toBe('Start'))
+
+    let resolveReconcile!: (v: SisterView) => void
+    mock.request.mockImplementationOnce(
+      () =>
+        new Promise<SisterView>((r) => {
+          resolveReconcile = r
+        })
+    )
+
+    // Five consecutive mismatched deltas while reconcile is in flight produce exactly ONE reconcile call.
+    await act(async () => {
+      for (let i = 0; i < 5; i++) {
+        mock.emitPush({ push: 'sister.delta', masterId: 'm1', exchangeId: 1, delta: `c${i}`, firstWordAt: 1_001_100, offset: 50 + i * 2 })
+      }
+    })
+    expect(mock.request).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      resolveReconcile(view([ex(1, { state: 'answering', answer: 'Start synced', endedAt: null })]))
+    })
+    expect(screen.getByTestId('face').textContent).toBe('Start synced')
+  })
+
+  it('drops stale out-of-order sister.get answers, cancels pending persist on startOver, and never prepends newer live exchanges before older ones', async () => {
+    let resolveFirst!: (v: SisterView) => void
+    let resolveSecond!: (v: SisterView) => void
+    mock.request
+      .mockImplementationOnce(() => new Promise<SisterView>((r) => (resolveFirst = r)))
+      .mockImplementationOnce(() => new Promise<SisterView>((r) => (resolveSecond = r)))
+
+    function ProbeWithControls({ onCtrl }: { onCtrl: (c: { reload: () => void; earlier: () => Promise<void> }) => void }) {
+      const { state, reload, earlier } = useSister('m1', 'env1')
+      onCtrl({ reload, earlier })
+      return <div data-testid="ctrl">{state.phase === 'ready' ? state.view.exchanges.map((e) => `${e.id}:${e.answer}`).join('|') : state.phase}</div>
+    }
+
+    let ctrl!: { reload: () => void; earlier: () => Promise<void> }
+    render(<ProbeWithControls onCtrl={(c) => (ctrl = c)} />)
+    await waitFor(() => expect(mock.request).toHaveBeenCalledTimes(1))
+
+    // Force a second fetch while first is still in flight; second resolves first, then stale first resolves later.
+    await act(async () => {
+      ctrl.reload()
+    })
+    expect(mock.request).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      resolveSecond(view([ex(2, { answer: 'Newer' }), ex(3, { answer: 'Latest' })], { more: true }))
+    })
+    expect(screen.getByTestId('ctrl').textContent).toBe('2:Newer|3:Latest')
+
+    await act(async () => {
+      resolveFirst(view([ex(1, { answer: 'Stale' })]))
+    })
+    // Stale first response must be ignored.
+    expect(screen.getByTestId('ctrl').textContent).toBe('2:Newer|3:Latest')
+
+    // Load earlier page (ex 1), then push a newer live exchange (ex 4), then refresh returns [2, 3]:
+    // ex 4 must NOT be prepended in front of ex 2!
+    mock.request.mockResolvedValueOnce(view([ex(1, { answer: 'Oldest' })], { more: false }))
+    await act(async () => {
+      await ctrl.earlier()
+    })
+    expect(screen.getByTestId('ctrl').textContent).toBe('1:Oldest|2:Newer|3:Latest')
+
+    await act(async () => {
+      mock.emitPush({ push: 'sister', masterId: 'm1', exchange: ex(4, { state: 'answering', answer: 'Live4', endedAt: null }) })
+    })
+    expect(screen.getByTestId('ctrl').textContent).toBe('1:Oldest|2:Newer|3:Latest|4:Live4')
+
+    mock.request.mockResolvedValueOnce(view([ex(2, { answer: 'Newer' }), ex(3, { answer: 'Latest' })], { more: true }))
+    await act(async () => {
+      ctrl.reload()
+    })
+    await waitFor(() => expect(screen.getByTestId('ctrl').textContent).toBe('1:Oldest|2:Newer|3:Latest'))
+
+    // Streaming delta schedules debounced persistTimer (800ms); startOver cancels it and forgets cache.
+    vi.useFakeTimers()
+    try {
+      await act(async () => {
+        mock.emitPush({ push: 'sister.delta', masterId: 'm1', exchangeId: 3, delta: '+', firstWordAt: 1_003_100, offset: 6 })
+      })
+      mock.request.mockResolvedValueOnce({ ok: true })
+      await act(async () => {
+        await sisterCalls.startOver('env1', 'm1')
+      })
+      vi.advanceTimersByTime(1000)
+      expect(sisterCache.getSync('env1', 'm1')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('bounds idle client entries to SISTER_CLIENT_MAX_ENTRIES', async () => {
+    mock.request.mockResolvedValue(view([]))
+    for (let i = 0; i < SISTER_CLIENT_MAX_ENTRIES + 12; i++) {
+      warmSister(`m-${i}`, 'env1')
+    }
+    await waitFor(() => expect(mock.request).toHaveBeenCalledTimes(SISTER_CLIENT_MAX_ENTRIES + 12))
+    // Wait for all in-flight promises to clear, then trigger one more idle creation to run eviction.
+    await Promise.resolve()
+    await Promise.resolve()
+    warmSister('m-extra', 'env1')
+    await waitFor(() => expect(sisterClientEntryCount()).toBeLessThanOrEqual(SISTER_CLIENT_MAX_ENTRIES))
   })
 })

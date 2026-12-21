@@ -6486,16 +6486,31 @@ export async function startServer(
               let watched = sisterWatch.get(connection)
               if (!watched) sisterWatch.set(connection, (watched = new Map()))
               const prev = watched.get(req.params.masterId)
-              watched.set(req.params.masterId, {
-                deltas: Boolean(req.params.deltas || prev?.deltas),
-                lastLegacyAt: prev?.lastLegacyAt ?? 0,
-                legacyTimer: prev?.legacyTimer ?? null,
-                pendingLegacy: prev?.pendingLegacy ?? null
-              })
+              if (prev) {
+                if (req.params.deltas && !prev.deltas) {
+                  prev.deltas = true
+                  if (prev.legacyTimer) {
+                    clearTimeout(prev.legacyTimer)
+                    prev.legacyTimer = null
+                  }
+                  prev.pendingLegacy = null
+                }
+              } else {
+                watched.set(req.params.masterId, {
+                  deltas: Boolean(req.params.deltas),
+                  lastLegacyAt: 0,
+                  legacyTimer: null,
+                  pendingLegacy: null
+                })
+              }
+              // Warming tunes settings and boots an idle harness, so require the same caller gate as `sister.open` (operate).
+              const warm =
+                Boolean(req.params.warm) &&
+                callerRefusal({ id: req.id, method: 'sister.open', params: { masterId: req.params.masterId, text: '' } }) === null
               return sendFrame({
                 id: req.id,
                 ok: true,
-                result: await sisters.viewAsync(req.params.masterId, req.params.before, req.params.limit, { warm: req.params.warm })
+                result: await sisters.viewAsync(req.params.masterId, req.params.before, req.params.limit, { warm })
               })
             }
             case 'sister.open':
