@@ -10051,8 +10051,9 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
   }
 
   // The fault's own sequence, as the live batch ran it. Without boot's hold (take `gating.all = true` out of
-  // `holdForBoot`) the deploy is asked for twice and the last line answers "The batch's own steps are running,
-  // nothing new started: starting." with no step running: the answer release 547 gave.
+  // `holdForBoot`) the deploy is asked for twice, which is the assertion that fails. On release 547's engine the
+  // second follower's hold then leaked, and the last line answered "The batch's own steps are running, nothing new
+  // started: starting." with no step running; the one-follower rule (next test) now lets that hold go.
   it("the fault's sequence, with boot's hold: a review in the new process before boot looked at the rows starts nothing, the deploy is asked for once, the publish fails, the rules are set, the master lands, and batch_gate starts", async () => {
     const { w, b2 } = await restartedInDeploy('held')
     // A thread settles while the host still resumes its threads: the batch is reviewed before boot's own look.

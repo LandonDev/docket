@@ -4652,7 +4652,8 @@ export class Batches {
    * A guard held by nothing is let go: no run of the steps in flight (`working`), no deploy followed, no step running,
    * nothing of a landing's queued. No path should leave one (a hold handed to a follower that died once did: release
    * 547); one that does is freed at the next review or batch_gate instead of holding the batch until the host
-   * restarts, and the land step's log says so. True when it let go.
+   * restarts, and the land step's log says so. True when it let go. A hold left beside a step that still reads
+   * running is not let go here: that step is taken for a run, and an end resets it when it starts (`finish`).
    */
   private freeStuck(row: StoredBatch): boolean {
     const id = row.masterId
