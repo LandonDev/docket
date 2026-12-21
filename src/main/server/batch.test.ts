@@ -10297,9 +10297,88 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
     b.landed(w.landed('b'))
     await flush()
     await b.resumeAfterBoot()
+    // Reopened before boot read it: the cut publish is no step to call lost or to follow on the feed.
+    expect(steps(b.get('m')).publish[0]).toBe('pending')
     // The end runs again from its gate, on the head that has the landing.
     await until(() => w.runs.some((r) => r.step === 'gate'))
     await until(() => w.publish.calls.length === 1)
+    expect(steps(b.get('m')).publish).toEqual(['running', 'v1.0.277 on the Mac'])
+    expect(w.reports.some((r) => /restarted/.test(r.text))).toBe(false)
+    b.dispose()
+  })
+
+  it("a landing under boot's hold on a batch whose publish waited for its Mac: the wait is not resumed, the step is not left running, and the new cycle runs", async () => {
+    const w = world()
+    w.store.setSetting(
+      'batch:m',
+      JSON.stringify({
+        masterId: 'm',
+        rules: { land: 'as-they-finish', steps: [S.land, S.gate, S.release, S.publish], then: 'notify' },
+        version: '1.0.9',
+        released: 'c0ffee0000000000000000000000000000000000',
+        armed: false,
+        ranChildren: ['b', 'a'],
+        publishWait: { mac: 'MacBook Pro', since: 1 },
+        phase: { at: 'steps', run: 'r1', next: 3, said: {}, gated: true },
+        steps: [
+          { id: 'gate', status: 'passed', detail: 'passed', at: 1, log: [] },
+          { id: 'release', status: 'passed', detail: 'release-9 tagged', at: 1, log: [] },
+          { id: 'publish', status: 'running', detail: 'waiting for MacBook Pro', at: 1, log: [] }
+        ],
+        landed: ['a']
+      })
+    )
+    w.set('b', { status: 'running' })
+    const b = w.make({ publishPollMs: 5, feedRereadMs: 60_000, releaseState: fakeFeed({ feed: '1.0.8' }).releaseState })
+    b.holdForBoot()
+    b.landed(w.landed('b'))
+    await flush()
+    await b.resumeAfterBoot()
+    await flush()
+    // A thread still out: no cycle yet, and nothing of the old one is left running.
+    expect(steps(b.get('m')).publish[0]).toBe('pending')
+    expect(guard(b).own('m')).toBe(false)
+    expect(w.publish.calls).toEqual([])
+    w.set('b', { status: 'idle' })
+    void b.review('m')
+    await until(() => w.publish.calls.length === 1)
+    expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
+    b.dispose()
+  })
+
+  it("the feed's watch of a publish the restart cut ends when a later cycle begins the step again: it writes nothing on the live publish", async () => {
+    const w = world()
+    w.store.setSetting(
+      'batch:m',
+      JSON.stringify({
+        masterId: 'm',
+        rules: { land: 'as-they-finish', steps: [S.land, S.gate, S.release, S.publish], then: 'notify' },
+        version: '1.0.9',
+        released: 'c0ffee0000000000000000000000000000000000',
+        armed: false,
+        ranChildren: ['b', 'a'],
+        phase: { at: 'steps', run: 'r1', next: 3, said: {}, gated: true },
+        steps: [
+          { id: 'gate', status: 'passed', detail: 'passed', at: 1, log: [] },
+          { id: 'release', status: 'passed', detail: 'release-9 tagged', at: 1, log: [] },
+          { id: 'publish', status: 'running', detail: 'v1.0.9 on the Mac', at: 1, log: [] }
+        ],
+        landed: ['a']
+      })
+    )
+    w.set('b', { status: 'idle' })
+    const b = w.make({ publishPollMs: 5, feedRereadMs: 15, releaseState: fakeFeed({ feed: '1.0.8' }).releaseState })
+    b.holdForBoot()
+    await b.resumeAfterBoot()
+    await until(() => /reading the feed each minute/.test(steps(b.get('m')).publish[1] as string))
+    // A landing after boot: the end runs again, and its own publish is asked of the Mac.
+    b.landed(w.landed('b'))
+    await until(() => w.publish.calls.length === 1)
+    expect(steps(b.get('m')).publish).toEqual(['running', 'v1.0.277 on the Mac'])
+    // Several reads of the feed later, the old watch has touched nothing.
+    await new Promise((r) => setTimeout(r, 80))
+    expect(steps(b.get('m')).publish).toEqual(['running', 'v1.0.277 on the Mac'])
+    expect(w.reports.some((r) => /restarted/.test(r.text))).toBe(false)
     b.dispose()
   })
 

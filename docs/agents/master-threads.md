@@ -942,8 +942,8 @@ this is the short one.
   release-N: a quick update for the Mac on 1.0.M (Restart to update)" or "FAILED on <head> at …" with the log tail) once the gating is
   released; a call while the batch's steps run answers where they stand
   (`runWords`) and starts nothing. A branch the master landed itself with `merge_branch` (for a thread that
-  could not) is a landing of its own batch (`landed`): `batch_gate` takes it, the land step counts it, and it
-  arms the end; a sub-master's own landing stays its batch above's. It fetches origin first when a far
+  could not) is a landing of its own batch (`landed`): `batch_gate` takes it, the land step counts it, it
+  arms the end, and the batch's `landed` list and `landedCount` hold the master's own id for every reader; a sub-master's own landing stays its batch above's. It fetches origin first when a far
   thread landed, and tags only the head its gate judged: the gate and its
   release are one turn at the queue, so no landing goes between them, and a
   head moved from outside the queue sends the gate round again by itself
@@ -966,7 +966,8 @@ this is the short one.
   batch's guard is held (`holdForBoot`, called before the engine follows the registry): a thread that settles
   while the host still resumes its threads starts no end, resumes no saved run and asks for no deploy; its
   review reads, writes and tells nothing and is run after the look; a landing is recorded but resets no step
-  (the look reopens its batch's end steps unless a run it started holds the batch),
+  (the look reopens its batch's end steps first, as a landing's always did, unless the row holds a deploy to
+  follow: the end gives way to the landing once that deploy has ended),
   and its own commands wait, owed on the row; `batch_gate` answers "this host has just started…; call again in
   a moment". The hold has a limit (`BOOT_HOLD_MS`, ten minutes): a boot resume that has not ended by then is
   looked past once, said in the log, so a thread that never comes back cannot hold every batch. Without the hold a review took the saved run for one his returned master left

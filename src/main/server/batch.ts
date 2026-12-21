@@ -910,6 +910,18 @@ export class Batches {
     for (const row of this.rows.values()) {
       const master = this.deps.registry.get(row.masterId)
       if (this.pruneNeeds(row, master)) this.save(row)
+      // A landing under boot's hold reset no step (`reopen`). Its batch's end steps reopen now, before anything
+      // below reads them, as a landing's always did: a step the restart cut is run again by the cycle the landing
+      // armed (not called lost, not waited on, not followed on the feed), and that cycle starts from pending steps.
+      // The one row left as it is holds a deploy to follow: the box is still updating, and the end gives way to the
+      // landing once the deploy has ended (`landedLate`).
+      if (this.reopenAtBoot.has(row.masterId)) {
+        const running = this.byKind(row, 'deploy')
+        if (!(running && this.step(row, running.id).status === 'running' && row.deployRef)) {
+          this.reopen(row)
+          this.save(row)
+        }
+      }
       const publish = this.byKind(row, 'publish')
       // A publish that waited for its Mac when the host went down waits on: the end resumes at it (the run's record
       // owes it), and its board line keeps the wait's start.
@@ -1069,19 +1081,6 @@ export class Batches {
         if (members.some((m) => m.remote)) this.hostChecks.add(id)
         this.schedule(id)
       }
-    }
-    // A landing under boot's hold reset no step (`reopen`). Where no run above holds the batch, its end steps
-    // reopen now, as a landing's always do: the cycle it armed starts from pending steps, and no step reads what the
-    // cycle before it left (a deploy that takes a passed publish for this cycle's asks for a tag not made yet). Where
-    // one does, it is a landing while the end runs, and the end gives way to it (`landedLate`).
-    for (const id of this.reopenAtBoot) {
-      const row = this.rows.get(id)
-      if (!row || this.gating.has(id)) continue
-      this.reopen(row)
-      this.save(row)
-      // A lost publish's batch waited for his rules call; the landing opened a new cycle, as one right after boot
-      // does, and its review runs below.
-      publishTold.delete(id)
     }
     this.reopenAtBoot.clear()
     // The reviews that came while boot held every batch run now; one whose guard a run above holds waits for it to
@@ -3960,6 +3959,9 @@ export class Batches {
   private async publishLostAtBoot(master: SessionMeta, row: StoredBatch, stepId: string): Promise<void> {
     const version = row.version!
     const step = this.step(row, stepId)
+    const began = step.startedAt
+    /** Still the publish the restart cut: not a step a landing reopened, nor one a later cycle began again. */
+    const mine = (): boolean => this.step(row, stepId) === step && step.status === 'running' && step.startedAt === began && row.version === version
     // The Mac's run may go on without this host: the feed is read each minute until the publish's own deadline,
     // counted from when the Mac was asked.
     const deadline = (row.publishAsked ?? step.startedAt ?? step.at ?? this.now()) + PUBLISH_DEADLINE_MS
@@ -3968,14 +3970,14 @@ export class Batches {
     try {
       for (;;) {
         found = await this.releaseFound(version)
-        if (this.disposed || this.step(row, stepId).status !== 'running') return
+        if (this.disposed || !mine()) return
         if ((found && shipped(found)) || (found && superseded(found)) || this.now() >= deadline) break
         const now = this.step(row, stepId)
         now.detail = `this host restarted during the publish; reading the feed each minute, ${Math.ceil((deadline - this.now()) / 60_000)} min left`
         now.at = this.now()
         this.save(row)
         await Promise.race([this.pause(this.deps.feedRereadMs ?? FEED_REREAD_MS), wait.woken()])
-        if (this.disposed) return
+        if (this.disposed || !mine()) return
         if (wait.stopped()) break
       }
     } finally {
