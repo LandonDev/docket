@@ -1349,18 +1349,19 @@ added, both probes climbed only +10% once a second — taking ~10 s to climb fro
   age bound and wire-rate in-flight byte pacing in `pausedWithoutTransport`,
   and cuts `targetBitrate` directly under `ackedDeliveryBps * 0.85` when the
   link carries less than target. Measured on Mac mini M5 Pro (`capture-proof
-  --video-ramp`, 2560×1654/20M worst-case scroll vs `694f258ac2`): 100M/50ms
-  18.5 → 94.8 fps (jitter 137 → 25 ms), 8M/50ms p95 702 → 329 ms, 5M/60ms p50/p95
-  928/2,483 → 71/552 ms, 2M/80ms p50/p95 3,811/10,491 → 1,405/1,690 ms (end
-  target 8.0 → 1.0 Mbit/s).
+  --video-ramp`, 2560×1654/20M worst-case scroll at `31cbb8dc67` vs `694f258ac2`):
+  100M/50ms 18.5 → 94.8 fps (jitter 137 → 25 ms), 5M/60ms p50/p95
+  928/2,483 → 233/541 ms, 2M/80ms p50/p95 3,811/10,491 → 1,092/2,206 ms (end
+  target 8.0 → 1.70 Mbit/s).
 - **Windows.** `native/tc-computer-win/src/flow.rs` shares the exact same rules.
   Windows Media Foundation does not drop frames via low-latency rate control so
   it does not call `encoder_dropped`; its CBR MFT satisfies the ≥50% demand
-  gate whenever frames flow, so an uncongested local wire climbs to
-  `MAX_BITRATE` in ~1 s. Reproducible offscreen VideoToolbox bench
-  (`--legacy-ramp` emulates legacy upward probing only; full thin-link
-  before/after runs against the baseline commit):
-  `cd native/tc-computer && swift run -c release capture-proof --video-ramp`.
+  gate whenever frames flow, so an uncongested local wire is expected to climb
+  to `MAX_BITRATE` in ~1 s (verified by `flow.rs` unit tests; live Windows VM
+  and real relayed-link measurements are not yet run on this slice).
+  Reproducible offscreen VideoToolbox bench (`--legacy-ramp` emulates legacy
+  upward probing only; full thin-link before/after runs against the baseline
+  commit): `cd native/tc-computer && swift run -c release capture-proof --video-ramp`.
 
 ## A Windows PC (`tc-computer.exe`)
 
@@ -1845,6 +1846,12 @@ is first seen in the owner's own use:
 - **A Mac's window watched from another device.** The publish leg is proven
   between two hosts on one machine with a recorded stream, not from a real
   Mac through the real box to a real viewer.
+- **Thin-link flow control on a real relay and live Windows VM.** The
+  transport-less `ackedDeliveryBps` delivery estimator, bounded `pauseQueueUs`
+  and `windowWithoutTransport`, and post-squeeze recovery rules have been
+  measured on the offscreen Mac VideoToolbox bench (`capture-proof --video-ramp`)
+  with a shaped token-bucket link and in Swift/Rust unit simulations; no live
+  relayed WebSocket link or live Windows VM run has verified them yet.
 - **The Mac's encode time.** The rule is a p95 under 12 ms at 2560×1664; it
   measured 9.0 ms in one quiet run and 12.38 ms in another.
 - **Windows.** No hardware encoder (the rig has no GPU), no PrintWindow

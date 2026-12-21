@@ -3164,7 +3164,7 @@ the video calls.
   paused. An ack of another generation is ignored; an ack of a later frame
   credits the frames before it. A new generation starts the flow again at
   sequence 1 and keeps the bitrate and link congestion memory (`sawCongestion`,
-  `provenBitrate`) it learned. No frame goes out until a keyframe: at the
+  `provenBitrate`, `lastDecreaseUs`) it learned. No frame goes out until a keyframe: at the
   start, in a new generation, and after a frame the flow refused, the frames
   that lean on it are dropped and a keyframe asked for. In `budget` the Mac
   encoder's own low-latency rate-control drops
@@ -3187,7 +3187,9 @@ the video calls.
   conservative +10%/s; generation resets preserve `sawCongestion`,
   `provenBitrate`, and `lastDecreaseUs`. On the transport-less path,
   `pauseQueueUs` and `windowWithoutTransport` are bounded against poisoned base
-  depth (slow-starting for the first four frames after a slow initial IDR),
+  depth (slow-starting for the first four frames after a slow initial IDR;
+  `admissionAgeUs` caps the base contribution at 500 ms so paths with base RTT
+  above ~750 ms are window-capped rather than allowed to queue unboundedly),
   backlogged inter-ACK delivery rate (`ackedDeliveryBps`, RTT-independent and
   drop-immune, sampled only under demanding/flow-limited wire stretch and with
   excess-over-`minWireRtt` single-frame fallback after the first ACK so

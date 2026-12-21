@@ -204,15 +204,14 @@ import Testing
         }
         check(squeeze.targetBitrate > provedBefore && squeeze.targetBitrate <= provedBefore * 14 / 10)
 
-        // 7. Generation reset preserves congestion memory (`sawCongestion`, `provenBitrate`, and `lastDecreaseUs` cooldown, S7/S9).
+        // 6. Generation reset preserves congestion memory (`sawCongestion`, `provenBitrate`, and `lastDecreaseUs` cooldown, S7/S9)
+        // while resetting targetBitrate back to initialBitrate for the caller to restore (S3).
         let prevProven = squeeze.provenBitrate
-        let prevRate = squeeze.targetBitrate
         let prevDecrease = squeeze.lastDecreaseUs
         squeeze.reset(keepingLinkMemory: true)
-        squeeze.targetBitrate = prevRate
-        check(squeeze.sawCongestion && squeeze.provenBitrate == prevProven && squeeze.lastDecreaseUs == prevDecrease && squeeze.targetBitrate == prevRate)
+        check(squeeze.sawCongestion && squeeze.provenBitrate == prevProven && squeeze.lastDecreaseUs == prevDecrease && squeeze.targetBitrate == squeeze.initialBitrate)
 
-        // 6. Timestamped encoder drop excuses AND counts ONLY for the interval containing it, surviving pipelined acks,
+        // 7. Timestamped encoder drop excuses AND counts ONLY for the interval containing it, surviving pipelined acks,
         // later drops, and idle-gap resets (S5/S51).
         var dropGap = Flow()
         dropGap.configure(1_000_000, 8_000_000, 40_000_000, fps: 60)
@@ -418,6 +417,69 @@ import Testing
         thinKeep.sawCongestion = true
         check(thinKeep.enqueue(2, 60_000, 10_200_000, 10_200_000) && thinKeep.sent(2, 10_200_000) && thinKeep.ack(2, 10_330_000))
         check(thinKeep.ackedDeliveryBps == 4_800_000)
+        // S5: Idle expiry clears ackedDeliveryBps after >= 2 s even if the burst ended with deliverySpanFrames > 0.
+        thinKeep.deliverySpanFrames = 1
+        thinKeep.update(12_500_000)
+        check(thinKeep.ackedDeliveryBps == 0 && thinKeep.deliverySpanFrames == 0)
+
+        // M2: Routine 1-frame LAN jitter (35 ms on 5 ms RTT, >=64 KB) and an 80 ms viewer hold across 2 frames
+        // (where oldestSentAge exceeds base+pauseQueue while standingNetworkQueue is 0) must NOT trip singleFrameOverload.
+        var lan = Flow()
+        lan.configure(1_000_000, 20_000_000, 40_000_000, fps: 120)
+        check(lan.enqueue(1, 20_000, 10_000_000, 10_000_000) && lan.sent(1, 10_000_000) && lan.ack(1, 10_005_000))
+        check(lan.enqueue(2, 80_000, 10_010_000, 10_010_000) && lan.sent(2, 10_010_000))
+        lan.update(10_045_000) // 1 frame of 80 KB at 35 ms (> 26.7 ms old base+pauseQueue): must NOT cut
+        check(!lan.sawCongestion && lan.targetBitrate == 20_000_000)
+        check(lan.ack(2, 10_046_000))
+        check(lan.enqueue(3, 40_000, 10_050_000, 10_050_000) && lan.sent(3, 10_050_000) && lan.ack(3, 10_135_000, 80_000))
+        check(lan.enqueue(4, 40_000, 10_140_000, 10_140_000) && lan.sent(4, 10_140_000))
+        check(lan.enqueue(5, 40_000, 10_148_000, 10_148_000) && lan.sent(5, 10_148_000))
+        lan.update(10_215_000) // 75 ms into 80 ms viewer hold with 80 KB in flight across 2 frames: must NOT cut
+        check(!lan.sawCongestion && lan.targetBitrate == 20_000_000)
+        check(lan.ack(4, 10_225_000, 80_000) && lan.ack(5, 10_233_000, 80_000))
+        check(!lan.sawCongestion && lan.targetBitrate == 20_000_000)
+
+        // M3 & S2: A busy 20 Mbit/s, 60 fps stream on a 40 ms RTT link with ONE 400 ms transient stall followed by
+        // a fast burst must NOT collapse to ~1-5 Mbit/s (cut stays >= 11 Mbit/s and recovers cleanly).
+        var stallBusy = Flow()
+        stallBusy.configure(1_000_000, 20_000_000, 40_000_000, fps: 60)
+        var sbPending: [(UInt32, UInt64)] = []
+        var sbSeq: UInt32 = 0
+        for step in UInt64(1)...120 {
+            let now = 10_000_000 + step * 16_667
+            let ackAt: UInt64 = (step >= 40 && step < 64) ? (10_000_000 + 64 * 16_667 + (step - 40) * 500) : (now + 40_000)
+            while let first = sbPending.first, first.1 <= now {
+                sbPending.removeFirst()
+                check(stallBusy.ack(first.0, first.1))
+            }
+            if !stallBusy.paused(now) && stallBusy.frames.count < stallBusy.window {
+                sbSeq += 1
+                check(stallBusy.enqueue(sbSeq, 42_000, now, now) && stallBusy.sent(sbSeq, now))
+                sbPending.append((sbSeq, ackAt))
+            }
+            stallBusy.update(now)
+        }
+        for (s, t) in sbPending { check(stallBusy.ack(s, t)) }
+        check(stallBusy.targetBitrate >= 11_000_000)
+
+        // S6: App-limited 60%-utilized relayed stream (12 Mbit/s on 20 Mbit/s target) with two 55 ms jitter spikes
+        // must NOT record send rate as wire capacity or cut targetBitrate.
+        var midApp = Flow()
+        midApp.configure(1_000_000, 20_000_000, 40_000_000, fps: 60)
+        var maPending: [(UInt32, UInt64)] = []
+        for seq in UInt32(1)...90 {
+            let now = 10_000_000 + UInt64(seq) * 16_667
+            while let first = maPending.first, first.1 <= now {
+                maPending.removeFirst()
+                check(midApp.ack(first.0, first.1))
+            }
+            let rtt: UInt64 = (seq == 30 || seq == 42) ? 155_000 : 100_000
+            check(midApp.enqueue(seq, 25_000, now, now) && midApp.sent(seq, now))
+            maPending.append((seq, now + rtt))
+            midApp.update(now)
+        }
+        for (s, t) in maPending { check(midApp.ack(s, t)) }
+        check(midApp.ackedDeliveryBps == 0 && midApp.targetBitrate >= 20_000_000)
     }
 
     /// ACKs arrive after 55ms while capture continues, matching an uncongested 50ms path.
