@@ -1229,22 +1229,35 @@ this section is drawn or read.
 - **The master's field docks under the board column**, log shown or hidden,
   its empty field saying who hears: "Tell the master what to do" (ChatOpts
   `hearer`).
-- **The pane beside** (MasterPage.tsx, on SplitShell) holds the faces:
-  those bound (OneApp.tsx binds the sister first, then Resources with
+- **The pane beside** (MasterPage.tsx, on SplitShell) holds the faces,
+  **Transcript** first (his words of 2026-12-21: "transcript tab should be
+  first"), built in: the master's own live transcript, to watch what it
+  does and thinks without asking it (his words of 2026-12-20). After it
+  come those bound (OneApp.tsx binds the sister, then Resources, with
   `bindSideFace`: a `Body`, a `Mark` drawn on its tab while another face is
-  in front, and an `Unseen` for the fold), then **Transcript**, built in:
-  the master's own live transcript, to watch what it does and thinks
-  without asking it (his words of 2026-12-20). Transcript is mounted only
+  in front, and an `Unseen` for the fold). Transcript is mounted only
   while it is the face in front of an open pane, never with the field (that
   stays under the board; a host that gives the chat whole, without slots,
   leaves the field in it), and a jump from a log line or a card brings it
   forward at its row (`toTranscript`). A master with no board has no
   Transcript face: its chat is already the page. The faces sit under one
   segmented toggle; the pane folds from the header's toggle named for them
-  ("Sister, Resources and Transcript"). Folded on a wide window no
-  tab shows, so the first face's `Unseen` (the sister's new answer) is the
-  kit's `UnreadMark` in that toggle's top corner, once, and the toggle's
-  name gains ": a new answer" (SplitShell's `ChatToggleWords.mark`).
+  ("Transcript, Sister and Resources"). Folded on a wide window no
+  tab shows, so the first bound face's `Unseen` (the sister's new answer)
+  is the kit's `UnreadMark` in that toggle's top corner, once, and the
+  toggle's name gains ": a new answer" (SplitShell's `ChatToggleWords.mark`).
+- **The Transcript tab's sign** says, whichever face is in front, that the
+  master works (its turn runs) or watches (its turn ended behind what it
+  left running): `StatusMark`'s own glyph for the state (the spinner, the
+  ring; docs/DESIGN.md "Status vocabulary"), so it looks as it does on a
+  thread's row, and the tab's name says it in words ("Transcript:
+  working"). Nothing at rest, and nothing for Needs you, paused or failed:
+  the board's head and Needs you say those. It reads the master's own
+  state (`transcriptSign`, faces.tsx), not its batch's: a batch at work
+  under a master at rest is the board's to say. The sign's 14px box is
+  always there, so the tab keeps its width and its neighbours their place.
+  The fold control carries no sign: folded, the board's head is in view
+  and says the master's state and live line already.
   Under SplitShell's narrow width it lies over the board's body, and one row
   of tabs (Board, then each face) heads
   the page as the one control: the header has no pane toggle there. While a
@@ -1257,8 +1270,9 @@ this section is drawn or read.
   faces' bodies carry no heading of their tab's name.
 - **The face he left** is kept per window in the return record under the
   master's workspace, `master:<id>` (faceMemory.ts): open or folded, and
-  which face, Transcript included. A master with none opens on the board
-  alone.
+  which face. A master with none opens on the board alone, and its pane,
+  once he opens it, on Transcript, the first face; a face he left stays as
+  he left it.
 
 ## Overview
 

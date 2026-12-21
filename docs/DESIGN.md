@@ -6945,14 +6945,19 @@ name's column ("Asked you", "Made a page", "Raised", "Cleared", "Run plan")
 and what it names after it, all in history's muted ink: what waits on him
 is said once, in Needs you. What the master said is three lines at most; a
 row is a press only when there is more to open. A pane folded by default
-holds the faces: Sister and Resources once bound, then Transcript, the
-master's own transcript to watch, mounted only while it is in front. They
-sit under one segmented `Tabs` at the header's 36px, its pill gliding, the
-pane a third of the page to start and dragged by the sash. Narrow, the pane
-lies over the board's body and one row of tabs (Board first) is the one
-control. A face's mark sits on its tab only
+holds the faces: Transcript first, the master's own transcript to watch,
+mounted only while it is in front, then Sister and Resources once bound.
+They sit under one segmented `Tabs` at the header's 36px, its pill gliding,
+the pane a third of the page to start and dragged by the sash. Narrow, the
+pane lies over the board's body and one row of tabs (Board first) is the
+one control. A face's mark sits on its tab only
 while another face is in front; bones of a sample stand in while a face's
-code loads.
+code loads. The Transcript tab carries the master's state whichever face
+is in front: the status vocabulary's own glyph, the spinner while the
+master works and the ring while it watches, nothing at rest, 4px after the
+name in a 14px box that is always there (4px from the tab's edge), so the
+name and the tabs after it never move when it comes and goes. The tab's
+name says the state in words.
 
 Overview has two views, Running and Needs you, as one segmented `Tabs`
 in its header; each name carries its count in muted tabular figures and

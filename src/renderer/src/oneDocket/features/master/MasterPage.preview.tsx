@@ -1,8 +1,10 @@
 import type { SisterExchange } from "@shared/contract-sister";
+import type { SessionMeta } from "@shared/events";
 import { News, MoreHorizontal, Plus } from "../../../chrome/icons";
 import { Button } from "../../../components/ui/button";
 import { UnreadMark } from "../../../components/ui/status";
 import { Toggle } from "../../../components/ui/toggle";
+import { sessionStore } from "../../../lib/tcserver/store";
 import { BoardColumn } from "../../../surfaces/threads/master/board.preview";
 import { SMALL_BOARD } from "../../../surfaces/threads/master/boardFixture";
 import { useSplit } from "../../../surfaces/threads/SplitShell";
@@ -15,8 +17,9 @@ import { bindSideFace } from "./faces";
 import { MasterPage } from "./MasterPage";
 
 /**
- * A master's page with both faces bound, as OneApp binds them: open on the sister, on Resources and on the master's
- * transcript, folded with her unseen answer on the fold control, and the board with its work log hidden. Made-up words
+ * A master's page with both faces bound, as OneApp binds them: open on the master's transcript, on the sister and on
+ * Resources, the Transcript tab's sign in its three states (working, watching, at rest), folded with her unseen answer
+ * on the fold control, and the board with its work log hidden. Made-up words
  * (a trail guide's batch) beside the board's own fixture; Resources draws its first frame, its bones, since its rows
  * come from the hosts.
  */
@@ -73,8 +76,13 @@ const Transcript = () => (
   </div>
 );
 
-function Page({ id, face, width, log = true }: { id: string; face: MasterFace; width?: number; log?: boolean }) {
+/** The master's own state, in the window's store as a host's push leaves it: what the Transcript tab's sign reads. */
+const at = (id: string, status: SessionMeta["status"]): void =>
+  sessionStore.adopt({ id, environmentId: "preview", status, archived: false, workspaceId: "w", projectId: null, createdAt: clock, updatedAt: clock } as SessionMeta, { created: true });
+
+function Page({ id, face, width, log = true, status }: { id: string; face: MasterFace; width?: number; log?: boolean; status?: SessionMeta["status"] }) {
   keepFace("w", id, face);
+  if (status) at(id, status);
   const split = useSplit(64);
   return (
     <div ref={split.rootRef} className="flex h-[760px] flex-col bg-background" style={{ width }}>
@@ -98,6 +106,12 @@ function Page({ id, face, width, log = true }: { id: string; face: MasterFace; w
 const open = (face: FaceId): MasterFace => ({ open: true, face });
 export const OpenOnSister = () => <Page id="m-sister" face={open("sister")} />;
 export const OpenOnTranscript = () => <Page id="m-transcript" face={open("transcript")} />;
+/** The sign: the master's turn runs, the transcript in front and behind the sister. */
+export const WorkingOnTranscript = () => <Page id="m-working" face={open("transcript")} status="running" />;
+export const WorkingBehindSister = () => <Page id="m-working-sister" face={open("sister")} status="running" />;
+/** The sign: its turn ended and it watches what it left running. */
+export const WatchingOnTranscript = () => <Page id="m-watching" face={open("transcript")} status="watching" />;
+export const WatchingBehindSister = () => <Page id="m-watching-sister" face={open("sister")} status="watching" />;
 export const LogHidden = () => <Page id="m-hidden" face={{ open: false, face: "sister" }} log={false} />;
 export const LogHiddenOnTranscript = () => <Page id="m-hidden-transcript" face={open("transcript")} log={false} />;
 export const OpenOnResources = () => <Page id="m-resources" face={open("resources")} />;
@@ -117,6 +131,10 @@ export const NarrowOnResources = () => {
 export const NarrowOnTranscript = () => {
   narrow();
   return <Page id="m-narrow-transcript" face={open("transcript")} />;
+};
+export const NarrowWorking = () => {
+  narrow();
+  return <Page id="m-narrow-working" face={open("transcript")} status="running" />;
 };
 export const NarrowLogHidden = () => {
   narrow();

@@ -1,9 +1,13 @@
 import { useSyncExternalStore, type ComponentType } from "react";
+import type { SessionMeta } from "@shared/events";
+import { useSessionMetaValue } from "../../../lib/tcserver/store";
 import { masterFacesPort } from "../../../lib/threads/masterFacesPort";
+import { displayStatus } from "../displayStatus";
 
 /**
  * The faces beside a master's board (docs/agents/one-docket.md "The master page"): Sister and Resources, each
- * a sibling build that binds its own, and the run plan card at the board's head. The page imports none of them:
+ * a sibling build that binds its own, the sign the built-in Transcript face wears on its tab, and the run plan card
+ * at the board's head. The page imports none of them:
  * each binds once at load (oneDocket/root/OneApp.tsx), and a face bound after the page is drawn shows at once.
  * Until a face is bound its tab shows the page's own empty line.
  */
@@ -28,6 +32,26 @@ export type SideFace = {
    *  shows: the kit's `UnreadMark` in the control's corner with hidden words for its name, or nothing. */
   Unseen?: ComponentType<{ masterId: string; environmentId: string }>;
 };
+
+/** What the Transcript tab says of the master whose transcript it holds: its turn runs, or its turn ended and it
+ *  watches what it left running (docs/agents/background-work-and-watching.md). */
+export type TranscriptSign = "working" | "watching";
+
+/**
+ * The master's own state as the Transcript tab's sign, or nothing at rest. It is the state a thread's row reads
+ * (`displayStatus`), from the master's own turn: a batch at work under a master at rest is the board's to say
+ * (`masterRunning`), not the transcript's. Needs you, paused, failed and done draw no sign here: the board's head
+ * and its Needs you say them.
+ */
+export function transcriptSign(meta: SessionMeta): TranscriptSign | null {
+  const { state } = displayStatus({ ...meta, failure: meta.failure?.summary });
+  return state === "working" || state === "watching" ? state : null;
+}
+
+/** The sign of this master, followed: a render only when it changes. */
+export function useTranscriptSign(masterId: string): TranscriptSign | null {
+  return useSessionMetaValue(masterId, transcriptSign) ?? null;
+}
 
 export type RunPlanCard = ComponentType<{ masterId: string; environmentId: string }>;
 
