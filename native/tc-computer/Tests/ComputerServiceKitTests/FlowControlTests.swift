@@ -159,6 +159,23 @@ import Testing
             seq += 1
         }
         check(squeeze.targetBitrate >= 20_000_000)
+
+        // 4. Deep squeeze (< initial/2 = 4M): once the wire clears, recovers past 16M within 4 s.
+        var deep = Flow()
+        deep.configure(1_000_000, 8_000_000, 40_000_000, fps: 60)
+        deep.targetBitrate = 2_000_000
+        check(deep.enqueue(1, 100_000, 10_000_000, 10_000_000) && deep.sent(1, 10_000_000))
+        check(deep.enqueue(2, 100_000, 10_016_667, 10_016_667) && deep.sent(2, 10_016_667))
+        deep.update(10_500_000) // cut 2M -> 1.5M
+        check(deep.targetBitrate == 1_500_000)
+        check(deep.ack(1, 10_510_000) && deep.ack(2, 10_520_000))
+        var dseq: UInt32 = 3
+        for i in 0..<240 { // 4.0 s on clear wire
+            let now = 10_600_000 + UInt64(i) * 16_667
+            check(deep.enqueue(dseq, 15_000, now, now) && deep.sent(dseq, now) && deep.ack(dseq, now + 5_000))
+            dseq += 1
+        }
+        check(deep.targetBitrate >= 16_000_000)
     }
 
     /// ACKs arrive after 55ms while capture continues, matching an uncongested 50ms path.

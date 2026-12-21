@@ -13,6 +13,10 @@ import Foundation
 /// Uses synthetic scrolling dense-text NV12 frames (no window, no Screen Recording permission needed) and runs
 /// the production `VideoEncoderSession`, `FlowControl`, and `FramePacer` through token-bucket link schedules.
 enum VideoRampBench {
+    private struct BenchError: Error, CustomStringConvertible {
+        let description: String
+    }
+
     struct LinkPhase {
         let untilUs: UInt64
         /// Bits per second (0 = unlimited).
@@ -207,43 +211,61 @@ enum VideoRampBench {
         }
     }
 
-    /// Pre-renders 60 scrolling dense-text NV12 frames once so the bench exercises real VideoToolbox complexity
-    /// without spending CPU rendering during the 120 fps encode loop.
+    /// Pre-renders 60 complex scrolling UI/code NV12 frames once so the bench exercises realistic VideoToolbox
+    /// bitrate demand (~16–22 Mbit/s at 2560×1654@120: fixed sidebar/header + multi-column syntax-colored
+    /// scrolling code + diff highlights + per-frame changing text badges) without CPU overhead during encode.
     private static func makeTextFrames(width: Int, height: Int, count: Int) throws -> [CVPixelBuffer] {
         let cs = CGColorSpaceCreateDeviceRGB()
         var out: [CVPixelBuffer] = []
         out.reserveCapacity(count)
-        let lines = (0..<64).map { i in
-            String(format: "%02d  const rate_%02d = Math.min(maxBitrate, target + target / 4); // flow ramp probe line %04d", i, i, i * 137)
-        }
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 16, weight: .regular),
-            .foregroundColor: NSColor(calibratedWhite: 0.92, alpha: 1)
-        ]
-        // Render one tall backing bitmap (height * 2) and copy scrolling strips into NV12 buffers.
-        let tallH = height + count * 18 + 64
+        let tallH = height + count * 22 + 128
         guard let ctx = CGContext(
             data: nil, width: width, height: tallH, bitsPerComponent: 8, bytesPerRow: width * 4,
             space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         ) else {
-            throw ComputerFailure.captureFailed("CGContext failed")
+            throw BenchError(description: "CGContext failed")
         }
-        ctx.setFillColor(red: 0.08, green: 0.09, blue: 0.11, alpha: 1)
+        ctx.setFillColor(red: 0.07, green: 0.08, blue: 0.10, alpha: 1)
         ctx.fill(CGRect(x: 0, y: 0, width: width, height: tallH))
+        let mono = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
+        let palette: [NSColor] = [
+            NSColor(calibratedRed: 0.92, green: 0.94, blue: 0.98, alpha: 1),
+            NSColor(calibratedRed: 0.54, green: 0.82, blue: 0.99, alpha: 1),
+            NSColor(calibratedRed: 0.62, green: 0.90, blue: 0.62, alpha: 1),
+            NSColor(calibratedRed: 0.98, green: 0.78, blue: 0.48, alpha: 1),
+            NSColor(calibratedRed: 0.95, green: 0.56, blue: 0.68, alpha: 1)
+        ]
         let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = nsCtx
-        for row in 0..<(tallH / 24) {
-            let line = lines[row % lines.count]
-            let y = CGFloat(row * 24 + 8)
-            for col in 0..<2 {
-                let x = CGFloat(32 + col * (width / 2))
-                (line as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: attrs)
+        let cols = 3
+        let colW = (width - 240) / cols
+        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
+        let alphabet = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_(){}[]:;.,=+-*/<>\"'")
+        for row in 0..<(tallH / 18) {
+            let y = CGFloat(row * 18 + 2)
+            if row % 7 == 0 {
+                ctx.setFillColor(red: 0.10, green: 0.18, blue: 0.13, alpha: 1)
+                ctx.fill(CGRect(x: 220, y: y, width: CGFloat(width - 240), height: 17))
+            } else if row % 11 == 0 {
+                ctx.setFillColor(red: 0.22, green: 0.11, blue: 0.13, alpha: 1)
+                ctx.fill(CGRect(x: 220, y: y, width: CGFloat(width - 240), height: 17))
+            }
+            for col in 0..<cols {
+                var chars: [Character] = []
+                chars.reserveCapacity(68)
+                for _ in 0..<68 {
+                    seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                    chars.append(alphabet[Int((seed >> 33) % UInt64(alphabet.count))])
+                }
+                let text = String(format: "%04d ", row) + String(chars)
+                let attrs: [NSAttributedString.Key: Any] = [.font: mono, .foregroundColor: palette[(row + col) % palette.count]]
+                (text as NSString).draw(at: NSPoint(x: CGFloat(228 + col * colW), y: y), withAttributes: attrs)
             }
         }
         NSGraphicsContext.restoreGraphicsState()
         guard let base = ctx.data?.assumingMemoryBound(to: UInt8.self) else {
-            throw ComputerFailure.captureFailed("CGContext data missing")
+            throw BenchError(description: "CGContext data missing")
         }
         let bgraStride = width * 4
         let pbAttrs = [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary
@@ -251,24 +273,41 @@ enum VideoRampBench {
             var made: CVPixelBuffer?
             guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, pbAttrs, &made) == kCVReturnSuccess,
                   let pb = made else {
-                throw ComputerFailure.captureFailed("CVPixelBufferCreate failed")
+                throw BenchError(description: "CVPixelBufferCreate failed")
             }
             CVPixelBufferLockBaseAddress(pb, [])
             let yBase = CVPixelBufferGetBaseAddressOfPlane(pb, 0)!.assumingMemoryBound(to: UInt8.self)
             let yStride = CVPixelBufferGetBytesPerRowOfPlane(pb, 0)
             let uvBase = CVPixelBufferGetBaseAddressOfPlane(pb, 1)!.assumingMemoryBound(to: UInt8.self)
             let uvStride = CVPixelBufferGetBytesPerRowOfPlane(pb, 1)
-            let offsetRow = f * 18
+            let offsetRow = f * 22
+            // Keep a fixed left sidebar (x < 216) and top chrome (y < 48) with a moving highlight bar
+            // so the encoder sees real split-pane scroll + non-uniform UI changes.
+            let barY = 64 + (f * 23) % max(1, height - 100)
             for y in 0..<height {
                 let srcRow = base + (offsetRow + y) * bgraStride
                 let dstY = yBase + y * yStride
                 let doUV = (y & 1) == 0
                 let dstUV = doUV ? uvBase + (y >> 1) * uvStride : nil
+                let inHeader = y < 48
+                let inBar = y >= barY && y < barY + 20
                 var x = 0
                 while x < width {
-                    let b = Int(srcRow[x * 4])
-                    let g = Int(srcRow[x * 4 + 1])
-                    let r = Int(srcRow[x * 4 + 2])
+                    let b: Int, g: Int, r: Int
+                    if inHeader {
+                        r = 26; g = 30; b = 38
+                    } else if x < 216 {
+                        let stripe = ((y / 28) == (f % 18))
+                        r = stripe ? 44 : 20; g = stripe ? 56 : 22; b = stripe ? 88 : 28
+                    } else if inBar && x >= 220 && x < width - 20 {
+                        b = min(255, Int(srcRow[x * 4]) + 32)
+                        g = min(255, Int(srcRow[x * 4 + 1]) + 22)
+                        r = min(255, Int(srcRow[x * 4 + 2]) + 18)
+                    } else {
+                        b = Int(srcRow[x * 4])
+                        g = Int(srcRow[x * 4 + 1])
+                        r = Int(srcRow[x * 4 + 2])
+                    }
                     dstY[x] = UInt8(clamping: ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16)
                     if let dstUV, (x & 1) == 0 {
                         dstUV[x] = UInt8(clamping: ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128)

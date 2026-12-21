@@ -29,6 +29,7 @@ public struct FlowControl: Sendable {
     public static let fastProbeMaxWireSpreadUs: UInt64 = 10_000
     public static let fastProbeSpreadWindowUs: UInt64 = 1_000_000
     public static let fastProbeRecoveryClears = 2
+    public static let fastProbeDeepRecoveryCooldownUs: UInt64 = 1_000_000
 
     public struct TransportSample: Sendable {
         public var minRttUs: UInt64 = 0, rttUs: UInt64 = 0, deliveryRateBps: UInt64 = 0
@@ -290,7 +291,14 @@ public struct FlowControl: Sendable {
         ackRttUs = acknowledged != 0 ? ackRttUs * 0.875 + rtt * 0.125 : rtt
         let wireWait = viewerWaitUs <= rawRtt ? viewerWaitUs : 0
         let wireRtt = rawRtt - wireWait
-        wireRttUs = acknowledged != 0 ? wireRttUs * 0.875 + Double(wireRtt) * 0.125 : Double(wireRtt)
+        // Asymmetric smoothing: drains fast (0.5) when a squeeze clears, rises at 0.25 so bursts still register.
+        if acknowledged == 0 {
+            wireRttUs = Double(wireRtt)
+        } else if Double(wireRtt) < wireRttUs {
+            wireRttUs = wireRttUs * 0.5 + Double(wireRtt) * 0.5
+        } else {
+            wireRttUs = wireRttUs * 0.75 + Double(wireRtt) * 0.25
+        }
         minWireRtt.push(now, wireRtt, Self.baseWindowUs)
         peakWireRtt.push(now, wireRtt, Self.fastProbeSpreadWindowUs)
         recordDepth(frame.capturedUs, now, viewerWaitUs)
@@ -401,11 +409,14 @@ public struct FlowControl: Sendable {
         let probeInterval = probeStartUs != 0 ? now - min(now, probeStartUs) : 0
         let state = networkPressure(now)
         if state >= .building { cleanProbes = 0 }
-        let decCooldownOk = !sawCongestion || now &- lastDecreaseUs >= 2_000_000
         let wireClean = state == .clear && standingNetworkQueueUs(now) == 0
             && wireQueueUs() <= Self.fastProbeMaxWireQueueUs
             && wireSpreadUs(now) <= Self.fastProbeMaxWireSpreadUs
-        let fastAllowed = wireClean && (!sawCongestion || cleanProbes >= Self.fastProbeRecoveryClears)
+        let deepSqueeze = wireClean && targetBitrate < initialBitrate / 2
+        let cooldownUs: UInt64 = deepSqueeze ? Self.fastProbeDeepRecoveryCooldownUs : 2_000_000
+        let decCooldownOk = !sawCongestion || now &- lastDecreaseUs >= cooldownUs
+        let neededClears = deepSqueeze ? 1 : Self.fastProbeRecoveryClears
+        let fastAllowed = wireClean && (!sawCongestion || cleanProbes >= neededClears)
         let demandFast = probeStartUs != 0 && ((probeAcks >= 4 && probeBytes >= 16_384) || (probeDrops > 0 && probeAcks >= 4))
         let demandSlow = probeStartUs != 0 && ((probeAcks >= 8 && probeBytes >= 65_536) || (probeDrops > 0 && probeAcks >= 8))
 
@@ -418,8 +429,11 @@ public struct FlowControl: Sendable {
             cleanProbes = 0
         } else if fastAllowed && demandFast && probeInterval >= Self.fastProbeIntervalUs
             && (lastIncreaseUs == 0 || now &- lastIncreaseUs >= Self.fastProbeIntervalUs) && decCooldownOk {
-            // Uncongested low-queue wire: ramp swiftly (+25% per 250 ms) to reach the link's carrying capacity.
-            targetBitrate = min(maxBitrate, targetBitrate + targetBitrate / 4)
+            // Uncongested low-queue wire: +40%/250ms while recovering below initialBitrate, +25%/250ms above.
+            let step = targetBitrate < initialBitrate ? (targetBitrate * 2) / 5 : targetBitrate / 4
+            targetBitrate = min(maxBitrate, targetBitrate + step)
+            // Once a deep squeeze unlocks clean recovery, keep fast ramp unlocked until congestion returns.
+            if cleanProbes >= 1 && cleanProbes < Self.fastProbeRecoveryClears { cleanProbes = Self.fastProbeRecoveryClears }
             lastIncreaseUs = now
             probeStartUs = now; probeBytes = 0; probeAcks = 0; probeDrops = 0
         } else if demandSlow && probeInterval >= 1_000_000 && state == .clear

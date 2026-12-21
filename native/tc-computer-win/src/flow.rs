@@ -239,6 +239,7 @@ impl FlowControl {
     pub const FAST_PROBE_MAX_WIRE_SPREAD_US: u64 = 10_000;
     pub const FAST_PROBE_SPREAD_WINDOW_US: u64 = 1_000_000;
     pub const FAST_PROBE_RECOVERY_CLEARS: u32 = 2;
+    pub const FAST_PROBE_DEEP_RECOVERY_COOLDOWN_US: u64 = 1_000_000;
 
     /// Applies the configured bitrate limits and starts at the configured initial rate.
     pub fn configure(&mut self, minimum: u64, initial: u64, maximum: u64, fps: u32) {
@@ -478,7 +479,14 @@ impl FlowControl {
         self.ack_rtt_us = if self.acknowledged != 0 { self.ack_rtt_us * 0.875 + rtt * 0.125 } else { rtt };
         let wire_wait = if viewer_wait_us <= raw_rtt { viewer_wait_us } else { 0 };
         let wire_rtt = raw_rtt - wire_wait;
-        self.wire_rtt_us = if self.acknowledged != 0 { self.wire_rtt_us * 0.875 + wire_rtt as f64 * 0.125 } else { wire_rtt as f64 };
+        // Asymmetric smoothing: drains fast (0.5) when a squeeze clears, rises at 0.25 so bursts still register.
+        self.wire_rtt_us = if self.acknowledged == 0 {
+            wire_rtt as f64
+        } else if (wire_rtt as f64) < self.wire_rtt_us {
+            self.wire_rtt_us * 0.5 + wire_rtt as f64 * 0.5
+        } else {
+            self.wire_rtt_us * 0.75 + wire_rtt as f64 * 0.25
+        };
         self.min_wire_rtt.push(now, wire_rtt, Self::BASE_WINDOW_US);
         self.peak_wire_rtt.push(now, wire_rtt, Self::FAST_PROBE_SPREAD_WINDOW_US);
         self.record_depth(frame.captured_us, now, viewer_wait_us);
@@ -669,12 +677,15 @@ impl FlowControl {
         if state >= Pressure::Building {
             self.clean_probes = 0;
         }
-        let dec_cooldown_ok = !self.saw_congestion || now.wrapping_sub(self.last_decrease_us) >= 2_000_000;
         let wire_clean = state == Pressure::Clear
             && self.standing_network_queue_us(now) == 0
             && self.wire_queue_us() <= Self::FAST_PROBE_MAX_WIRE_QUEUE_US
             && self.wire_spread_us(now) <= Self::FAST_PROBE_MAX_WIRE_SPREAD_US;
-        let fast_allowed = wire_clean && (!self.saw_congestion || self.clean_probes >= Self::FAST_PROBE_RECOVERY_CLEARS);
+        let deep_squeeze = wire_clean && self.target_bitrate < self.initial_bitrate / 2;
+        let cooldown_us = if deep_squeeze { Self::FAST_PROBE_DEEP_RECOVERY_COOLDOWN_US } else { 2_000_000 };
+        let dec_cooldown_ok = !self.saw_congestion || now.wrapping_sub(self.last_decrease_us) >= cooldown_us;
+        let needed_clears = if deep_squeeze { 1 } else { Self::FAST_PROBE_RECOVERY_CLEARS };
+        let fast_allowed = wire_clean && (!self.saw_congestion || self.clean_probes >= needed_clears);
         let demand_fast = self.probe_start_us != 0 && ((self.probe_acks >= 4 && self.probe_bytes >= 16_384) || (self.probe_drops > 0 && self.probe_acks >= 4));
         let demand_slow = self.probe_start_us != 0 && ((self.probe_acks >= 8 && self.probe_bytes >= 65_536) || (self.probe_drops > 0 && self.probe_acks >= 8));
 
@@ -698,8 +709,16 @@ impl FlowControl {
             && (self.last_increase_us == 0 || now.wrapping_sub(self.last_increase_us) >= Self::FAST_PROBE_INTERVAL_US)
             && dec_cooldown_ok
         {
-            // Uncongested low-queue wire: ramp swiftly (+25% per 250 ms) to reach the link's carrying capacity.
-            self.target_bitrate = self.max_bitrate.min(self.target_bitrate + self.target_bitrate / 4);
+            // Uncongested low-queue wire: +40%/250ms while recovering below initial_bitrate, +25%/250ms above.
+            let step = if self.target_bitrate < self.initial_bitrate {
+                (self.target_bitrate * 2) / 5
+            } else {
+                self.target_bitrate / 4
+            };
+            self.target_bitrate = self.max_bitrate.min(self.target_bitrate + step);
+            if self.clean_probes >= 1 && self.clean_probes < Self::FAST_PROBE_RECOVERY_CLEARS {
+                self.clean_probes = Self::FAST_PROBE_RECOVERY_CLEARS;
+            }
             self.last_increase_us = now;
             self.probe_start_us = now;
             self.probe_bytes = 0;
@@ -1020,6 +1039,22 @@ mod tests {
             seq += 1;
         }
         assert!(squeeze.target_bitrate >= 20_000_000);
+
+        // 4. Deep squeeze (< initial/2 = 4M): once the wire clears, recovers past 16M within 4 s.
+        let mut deep = configured(1_000_000, 8_000_000, 40_000_000, 60);
+        deep.target_bitrate = 2_000_000;
+        assert!(deep.enqueue(1, 100_000, 10_000_000, 10_000_000) && deep.sent(1, 10_000_000));
+        assert!(deep.enqueue(2, 100_000, 10_016_667, 10_016_667) && deep.sent(2, 10_016_667));
+        deep.update(10_500_000);
+        assert_eq!(deep.target_bitrate, 1_500_000);
+        assert!(deep.ack(1, 10_510_000, 0) && deep.ack(2, 10_520_000, 0));
+        let mut dseq = 3u32;
+        for i in 0..240u64 {
+            let now = 10_600_000 + i * 16_667;
+            assert!(deep.enqueue(dseq, 15_000, now, now) && deep.sent(dseq, now) && deep.ack(dseq, now + 5_000, 0));
+            dseq += 1;
+        }
+        assert!(deep.target_bitrate >= 16_000_000);
     }
 
     #[test]
