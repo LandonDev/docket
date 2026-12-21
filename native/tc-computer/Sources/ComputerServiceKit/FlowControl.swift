@@ -29,7 +29,7 @@ public struct FlowControl: Sendable {
     public static let sampleIntervalUs: UInt64 = 10_000
     public static let idleSampleIntervalUs: UInt64 = 100_000
     public static let fastProbeIntervalUs: UInt64 = 250_000
-    public static let fastProbeMaxWireQueueUs: UInt64 = 5_000
+    public static let fastProbeMaxWireQueueUs: UInt64 = 10_000
     public static let fastProbeMaxWireSpreadUs: UInt64 = 15_000
     public static let fastProbeSpreadWindowUs: UInt64 = 1_000_000
     public static let fastProbeDeepRecoveryCooldownUs: UInt64 = 1_000_000
@@ -327,11 +327,17 @@ public struct FlowControl: Sendable {
         ackRttUs = acknowledged != 0 ? ackRttUs * 0.875 + rtt * 0.125 : rtt
         let wireWait = viewerWaitUs <= rawRtt ? viewerWaitUs : 0
         let wireRtt = rawRtt - wireWait
-        // Asymmetric smoothing: drains fast (0.5) when a squeeze clears, rises at 0.25 so bursts still register.
+        // Asymmetric smoothing: drains swiftly when a FIFO queue clears (snapping once back within 15 ms of
+        // minWireRtt since FIFO delivery proves the queue ahead has emptied), rises at 0.25 so bursts register.
+        let baseWire = minWireRtt.overall(wireRtt)
         if acknowledged == 0 {
             wireRttUs = Double(wireRtt)
+        } else if wireRtt <= baseWire + Self.fastProbeMaxWireSpreadUs && frames.count <= 1 {
+            wireRttUs = Double(wireRtt)
+            ackedDeliveryBps = 0
+            lastFrameOverload = false
         } else if Double(wireRtt) < wireRttUs {
-            wireRttUs = wireRttUs * 0.5 + Double(wireRtt) * 0.5
+            wireRttUs = wireRttUs * 0.25 + Double(wireRtt) * 0.75
         } else {
             wireRttUs = wireRttUs * 0.75 + Double(wireRtt) * 0.25
         }

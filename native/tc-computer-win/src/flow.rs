@@ -257,7 +257,7 @@ impl FlowControl {
     pub const SAMPLE_INTERVAL_US: u64 = 10_000;
     pub const IDLE_SAMPLE_INTERVAL_US: u64 = 100_000;
     pub const FAST_PROBE_INTERVAL_US: u64 = 250_000;
-    pub const FAST_PROBE_MAX_WIRE_QUEUE_US: u64 = 5_000;
+    pub const FAST_PROBE_MAX_WIRE_QUEUE_US: u64 = 10_000;
     pub const FAST_PROBE_MAX_WIRE_SPREAD_US: u64 = 15_000;
     pub const FAST_PROBE_SPREAD_WINDOW_US: u64 = 1_000_000;
     pub const FAST_PROBE_DEEP_RECOVERY_COOLDOWN_US: u64 = 1_000_000;
@@ -533,11 +533,17 @@ impl FlowControl {
         self.ack_rtt_us = if self.acknowledged != 0 { self.ack_rtt_us * 0.875 + rtt * 0.125 } else { rtt };
         let wire_wait = if viewer_wait_us <= raw_rtt { viewer_wait_us } else { 0 };
         let wire_rtt = raw_rtt - wire_wait;
-        // Asymmetric smoothing: drains fast (0.5) when a squeeze clears, rises at 0.25 so bursts still register.
+        // Asymmetric smoothing: drains swiftly when a FIFO queue clears (snapping once back within 15 ms of
+        // min_wire_rtt since FIFO delivery proves the queue ahead has emptied), rises at 0.25 so bursts register.
+        let base_wire = self.min_wire_rtt.overall(wire_rtt);
         self.wire_rtt_us = if self.acknowledged == 0 {
             wire_rtt as f64
+        } else if wire_rtt <= base_wire + Self::FAST_PROBE_MAX_WIRE_SPREAD_US && self.frames.len() <= 1 {
+            self.acked_delivery_bps = 0.0;
+            self.last_frame_overload = false;
+            wire_rtt as f64
         } else if (wire_rtt as f64) < self.wire_rtt_us {
-            self.wire_rtt_us * 0.5 + wire_rtt as f64 * 0.5
+            self.wire_rtt_us * 0.25 + wire_rtt as f64 * 0.75
         } else {
             self.wire_rtt_us * 0.75 + wire_rtt as f64 * 0.25
         };
