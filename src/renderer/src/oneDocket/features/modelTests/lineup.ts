@@ -12,15 +12,17 @@ export type Allowed = Readonly<Record<string, { approved?: boolean | "orchestrat
 /**
  * The models a run may seat: every model he can start a thread on. They are the rows of the catalogs (this window's
  * host first, then each computer it reaches: `catalog.get`, the read the thread model picker draws from) that his
- * rules have not turned off. A model several harnesses serve is seated once, on the first in the catalog's own order
- * of providers, so on Claude Code or Codex where one of them serves it. Each runs at high effort or the nearest its
+ * rules have not turned off. A model several harnesses serve is seated once, on the first computer that lists it
+ * and there on the first in the catalog's own order of providers, so on Claude Code or Codex where one serves it. Each runs at high effort or the nearest its
  * model has.
  */
 export function offeredSeats(catalogs: readonly SeatCatalog[], allowed: Allowed): Seat[] {
   const seen = new Set<string>();
   const seats: Seat[] = [];
-  for (const provider of SEAT_PROVIDERS) {
-    for (const catalog of catalogs) {
+  // Catalog by catalog, in the order they are given (this window's host, then each other as it answered): a catalog
+  // that lands later adds its new models after the ones already drawn, so no row moves under his pointer.
+  for (const catalog of catalogs) {
+    for (const provider of SEAT_PROVIDERS) {
       for (const model of catalog[provider]?.models ?? []) {
         if (seen.has(model.id) || (allowed[`${provider}:${model.id}`]?.approved ?? false) === false) continue;
         seen.add(model.id);
@@ -115,12 +117,15 @@ function readCatalogs(onCatalog: (at: number, catalog: SeatCatalog) => void, onF
  */
 export function useOfferedSeats(): { seats: Seat[] | null; failed: boolean; retry: () => void } {
   const [allowed, setAllowed] = useState<Allowed | null>(null);
-  const [catalogs, setCatalogs] = useState<readonly (SeatCatalog | undefined)[]>([]);
+  /** This host's catalog, and the others in the order they answered. */
+  const [home, setHome] = useState<SeatCatalog | null>(null);
+  const [others, setOthers] = useState<readonly SeatCatalog[]>([]);
   const [failed, setFailed] = useState(false);
   const [turn, setTurn] = useState(0);
   useEffect(() => {
     let live = true;
     setFailed(false);
+    setOthers([]);
     ask<{ rules: { models: Allowed } }>("rules.get", { workspaceId: null }).then(
       (answer) => live && setAllowed(answer.rules.models),
       () => live && setFailed(true),
@@ -128,11 +133,8 @@ export function useOfferedSeats(): { seats: Seat[] | null; failed: boolean; retr
     readCatalogs(
       (at, catalog) => {
         if (!live) return;
-        setCatalogs((was) => {
-          const next = [...was];
-          next[at] = catalog;
-          return next;
-        });
+        if (at === 0) setHome(catalog);
+        else setOthers((was) => [...was, catalog]);
       },
       () => live && setFailed(true),
     );
@@ -140,7 +142,7 @@ export function useOfferedSeats(): { seats: Seat[] | null; failed: boolean; retr
       live = false;
     };
   }, [turn]);
-  const seats = useMemo(() => (allowed && catalogs[0] ? offeredSeats(catalogs.filter((c): c is SeatCatalog => !!c), allowed) : null), [allowed, catalogs]);
+  const seats = useMemo(() => (allowed && home ? offeredSeats([home, ...others], allowed) : null), [allowed, home, others]);
   return { seats, failed: failed && seats === null, retry: () => setTurn((n) => n + 1) };
 }
 
@@ -171,9 +173,15 @@ export function savedLineup(offered: readonly Seat[], picks: readonly string[] |
   return kept.length ? kept : firstPicks(offered);
 }
 
-export function keepLineup(lineup: readonly Seat[]): void {
+/**
+ * Keeps his picks. `offered`: the seats on offer when he made them; a pick he saved before that is not offered now
+ * (its computer is out of reach) is kept as it was, so a run started meanwhile does not forget it.
+ */
+export function keepLineup(lineup: readonly Seat[], offered: readonly Seat[] = lineup): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(lineup.map(seatKey)));
+    const here = new Set(offered.map(seatKey));
+    const away = (savedPicks() ?? []).filter((key) => !here.has(key));
+    localStorage.setItem(KEY, JSON.stringify([...away, ...lineup.map(seatKey)]));
   } catch {
     // A window that cannot keep it starts from the first three next time.
   }
@@ -191,7 +199,8 @@ export function usePicks(offered: readonly Seat[], fenced: boolean): { lineup: S
   const picks = useMemo(() => (picked ? offered.filter((s) => picked.has(seatKey(s))) : savedLineup(offered)), [offered, picked]);
   const lineup = useMemo(() => seatsFor(picks, fenced), [picks, fenced]);
   const pick = (seat: Seat, on: boolean) => {
-    const next = new Set(picked ?? savedLineup(offered).map(seatKey));
+    // From his saved picks too, offered now or not: a seat that lands after his first tick is still ticked.
+    const next = new Set(picked ?? [...(savedPicks() ?? []), ...savedLineup(offered).map(seatKey)]);
     if (on) next.add(seatKey(seat));
     else next.delete(seatKey(seat));
     setPicked(next);

@@ -426,7 +426,7 @@ function Revealed({ task, letters, initialRecord, onAgain, onNext }: { task: Jud
                 )}
                 {seat ? (
                   // On a phone the words would cut the model's name: the press keeps its place as a glyph.
-                  <Button variant="ghost" size="sm" className="-me-2.5 text-muted-foreground hover:text-foreground max-sm:-me-2 max-sm:px-2" aria-label={`What ${l} did`} onClick={() => setRecord(l)}>
+                  <Button variant="ghost" size="sm" className="-me-2.5 text-muted-foreground hover:text-foreground max-sm:-me-2 max-sm:h-11 max-sm:min-w-11 max-sm:px-2" aria-label={`What ${l} did`} onClick={() => setRecord(l)}>
                     <span className="max-sm:hidden">What it did</span>
                     <ListView className="sm:hidden" />
                   </Button>

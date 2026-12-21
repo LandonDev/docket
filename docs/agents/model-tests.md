@@ -98,8 +98,10 @@ attempt gets nothing of the fence:
   copy with no remote, nothing from it lands, and no one answers. Where his house rules speak of landing, it skips
   those steps.
 
-**The risk, said once where he reads it** (`FENCE_OFF_RISK_LINE`, on the switch): with the fence off an attempt is a
-full-access thread nobody watches, so a brief made from someone else's text can act on his computer as he can.
+**The risk, said once where he reads it** (`FENCE_OFF_RISK_LINE`, on the switch): "Off, nobody watches an attempt: a
+brief made from someone else's text can act on the computer that runs it as a thread of yours can." It names the
+computer that runs the attempt (often the box, not the one his window is on) and the access a thread of his has (his
+New threads setting, which is not always full access).
 
 ## An attempt with the fence on
 
@@ -370,7 +372,11 @@ counts (none at zero), and at the right New test… and a gear. Below 640px the
 tabs take a row of their own. The gear opens his settings for tests in a
 popover: one switch, Fence new tests (`tests.settings.set { settings:
 { fenced } }`, kept as he flips it; a refusal puts the switch back and says
-why under it). It says nothing of the risk: the test's own switch does.
+why under it). It says nothing of the risk: the test's own switch does. A
+read of his settings that fails says so with Retry (`useRunSettingsRead`),
+in the popover and on a new test's switch, which is drawn only once his
+default is known: never bones for good, never "off" by guess. The page's own
+reload reads them again when the link is back.
 
 - **To judge.** The judging table (`Judge.tsx`). Every test whose attempts
   have all ended is a row; every result a cell under its letter. ← → move
@@ -416,8 +422,8 @@ why under it). It says nothing of the risk: the test's own switch does.
   opens the run sheet (`RunSheet.tsx`: models, at once, what it will take
   from `tests.run.estimate`; At once starts at his saved default,
   `tests.settings.get`). With a fenced test among the ticked ones the sheet
-  offers only the models a fence holds, and one line under them says why
-  (`FENCE_PROVIDERS_LINE`). A press on a test opens it to edit, with Remove…,
+  offers only the models a fence holds, and one line under them names the
+  fenced test and says why (`fencedRunLine`). A press on a test opens it to edit, with Remove…,
   which asks first (`useConfirm`): the test goes, its runs and judgements
   stay.
 
@@ -473,9 +479,11 @@ turned off. The catalogs are `catalog.get`, the read the thread model picker
 draws from: this window's host first, then each other computer whose link is
 open, each joining as it answers. So Gemini 4 Neon (Antigravity) and Muse
 Code's models are subjects wherever a computer in reach serves them. A model
-several harnesses serve is seated once, on the first in the catalog's order
-of providers (`SEAT_PROVIDERS`), so on Claude Code or Codex where one of
-them serves it. Each seat runs at high effort or the nearest its model has
+several harnesses serve is seated once, on the first computer that lists it
+and there on the first in the catalog's order of providers
+(`SEAT_PROVIDERS`), so on Claude Code or Codex where one of them serves it.
+A catalog that lands later adds its new models after the ones already drawn,
+so no row moves under his pointer. Each seat runs at high effort or the nearest its model has
 (`clampReasoning` on the catalog's own row). Nothing is offered until his
 rules and this host's catalog have answered: the list is bones meanwhile, and
 a read that fails says so with Retry. No provider and no model is written
@@ -484,7 +492,9 @@ into the page.
 A fenced test is offered only the seats `fenceable` allows (`seatsFor`). His
 picks are kept by seat in this window's localStorage; a seat his rules drop,
 or one a fenced test cannot take, leaves the lineup and comes back with it
-(`usePicks`). The first time the picks are the current Fable, Opus and GPT
+(`usePicks`). A fenced run keeps every model he ticked, and a pick whose
+computer is out of reach when a run starts is kept as it was (`keepLineup`).
+A refusal names a model by its label (`seatName`). The first time the picks are the current Fable, Opus and GPT
 (`firstPicks`: the first of each family the catalog lists, so no version is
 named and a new Opus takes the old one's place), where offered. A model only another computer serves is named by that
 computer's catalog (`useModelName` in parts.tsx).

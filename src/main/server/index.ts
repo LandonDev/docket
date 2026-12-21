@@ -13,7 +13,7 @@ import { seatRoomOf } from './modelTests/room'
 import { testEstimateFacts } from './modelTests/facts'
 import type { ModelTestsPush } from '@shared/contract-modelTests'
 import type { SisterExchange } from '@shared/contract-sister'
-import type { Seat, SeatRoom, TestTask } from '@shared/modelTests'
+import { seatName, type Seat, type SeatRoom, type TestTask } from '@shared/modelTests'
 import { effectivePreamble, substitutePreamble } from '@shared/preamble'
 import { uiOpener, type UiOpener } from './uiOpen'
 import { dropAnswers, failAnswers, FAILED_ANSWER } from './answerSeams'
@@ -4855,7 +4855,7 @@ export async function startServer(
   // Why this computer cannot run a seat's model: the catalog does not offer it here, or its app was looked for and not found.
   const testRunsHere = (seat: Seat): string | null => {
     const label = CATALOG[seat.provider]?.label ?? seat.provider
-    if (!modelInfo(seat.provider, seat.model)) return `${seat.model} does not run on ${hostLabel()}: ${label} does not offer it here`
+    if (!modelInfo(seat.provider, seat.model)) return `${seatName(seat)} does not run on ${hostLabel()}: ${label} does not offer it here`
     const apps = doctorVersions()
     if (DOCTOR_APPS.has(seat.provider) && Object.keys(apps).length && apps[seat.provider] === undefined) return `${label} is not set up on ${hostLabel()}`
     return null

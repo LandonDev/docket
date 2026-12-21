@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { ProviderId } from './catalog'
+import { CATALOG, type ProviderId } from './catalog'
 
 /**
  * Model tests (docs/agents/model-tests.md): a task he would give a real
@@ -181,17 +181,21 @@ export const FENCE_PROVIDERS_LINE = 'A fenced test runs on Claude Code and Codex
 export const FENCE_NO_NETWORK_LINE = 'Fenced attempts have no network.'
 /**
  * The risk of the default, said once where he reads it (the fence's control): with the fence off an attempt is a
- * thread with his access that nobody watches.
+ * thread nobody watches, with the access a thread of his has (his New threads settings), on whichever computer
+ * runs it (often the box, not the one his window is on).
  */
-export const FENCE_OFF_RISK_LINE = 'Off, each attempt is a full-access thread nobody watches: a brief made from someone else\u2019s text can act on this computer as you can.'
+export const FENCE_OFF_RISK_LINE = 'Off, nobody watches an attempt: a brief made from someone else\u2019s text can act on the computer that runs it as a thread of yours can.'
 
 /** Why a fenced test cannot seat these models, or null: the fence is proven on two harnesses alone. */
 export function fenceProblem(task: Pick<TestTask, 'fenced' | 'lineup'>, lineup: readonly Seat[]): string | null {
   if (!task.fenced) return null
   const out = (task.lineup ?? lineup).filter((s) => !fenceable(s.provider))
   if (!out.length) return null
-  return `${FENCE_PROVIDERS_LINE} Take ${[...new Set(out.map((s) => s.model))].join(', ')} out of its models, or turn off Fence attempts.`
+  return `${FENCE_PROVIDERS_LINE} Take ${[...new Set(out.map(seatName))].join(', ')} out of its models, or turn off Fence attempts.`
 }
+
+/** A seat's model as he reads it: the catalog's label, else its id (a model only another computer's catalog knows). */
+export const seatName = (s: Pick<Seat, 'provider' | 'model'>): string => CATALOG[s.provider]?.models.find((m) => m.id === s.model)?.label ?? s.model
 
 // ── a run ────────────────────────────────────────────────────────────────
 

@@ -20,3 +20,14 @@ it("a fenced run seats what the fence holds and keeps his other picks for next t
   keepLineup(result.current.picks);
   expect(savedLineup(offered).map(seatKey)).toEqual(offered.map(seatKey));
 });
+
+it("keeps a pick whose computer is out of reach when a run starts without it", () => {
+  keepLineup(offered);
+  // Gemini's computer is away: the offer is the two others, and he starts a run with one of them.
+  const reached = [opus, astra];
+  const { result } = renderHook(() => usePicks(reached, false));
+  expect(result.current.picks.map(seatKey)).toEqual(reached.map(seatKey));
+  keepLineup([opus], reached);
+  // Back in reach: Gemini is still ticked, and what he unticked stays unticked.
+  expect(savedLineup(offered).map(seatKey)).toEqual([opus, neon].map(seatKey));
+});

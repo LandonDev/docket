@@ -4,6 +4,7 @@ import { CATALOG } from "@shared/catalog";
 import { FENCE_PROVIDERS, fenceable } from "@shared/modelTests";
 import { FIXTURE_ALLOWED, FIXTURE_CATALOG } from "./fixtures";
 import { fenceChoice, firstPicks, offeredSeats, savedLineup, seatsFor } from "./lineup";
+import { fencedRunLine } from "./RunSheet";
 
 describe("a result's change", () => {
   it("keeps each file's name before its hunks and drops the header lines", () => {
@@ -98,6 +99,20 @@ describe("the seats a run may use", () => {
     // A saved test keeps its own whatever his default; his press wins over all.
     expect(fenceChoice({ ...none, saved: false, his: true, pasted: true })).toEqual({ fenced: false, known: true });
     expect(fenceChoice({ chosen: false, saved: true, pasted: true, his: true })).toEqual({ fenced: false, known: true });
+  });
+
+  it("adds a later catalog's models after the ones already listed, so no row moves under his pointer", () => {
+    const here = { claude: FIXTURE_CATALOG.claude, codex: FIXTURE_CATALOG.codex };
+    const first = names([here], FIXTURE_ALLOWED);
+    // Another computer's catalog lands: its new models follow, and what was listed keeps its place.
+    const later = names([here, { claude: { ...FIXTURE_CATALOG.claude, models: [{ id: "claude-far-1.0", label: "Far 1.0", reasoning: [] }, ...FIXTURE_CATALOG.claude.models] }, antigravity: FIXTURE_CATALOG.antigravity }], { ...FIXTURE_ALLOWED, "claude:claude-far-1.0": { approved: true } });
+    expect(later.slice(0, first.length)).toEqual(first);
+    expect(later.slice(first.length).sort()).toEqual(["antigravity:gemini-4-neon", "claude:claude-far-1.0"].sort());
+  });
+
+  it("names the fenced test in a run's one line", () => {
+    expect(fencedRunLine(["Reply to a refund request"])).toBe("\u201cReply to a refund request\u201d is fenced, so this run takes Claude Code and Codex alone.");
+    expect(fencedRunLine(["A", "B"])).toBe("2 of these tests are fenced, so this run takes Claude Code and Codex alone.");
   });
 
   it("picks each family's current model the first time, with no version named: a new Opus takes the old one's place", () => {

@@ -64,6 +64,8 @@ function rowsOf(runId: string, list: JudgeListAnswer["tasks"]): JudgeRow[] {
 /** Reads tasks, runs and each run's judging list again. A newer read drops an older one's answer. */
 export async function reload(): Promise<void> {
   const mine = ++generation;
+  // His settings too, when the last read of them failed (the link is back).
+  if (settings === null && settingsFailed) readSettings();
   try {
     const [{ tasks }, { runs }] = await Promise.all([ask<TasksAnswer>("tests.tasks.list"), ask<RunsAnswer>("tests.run.list")]);
     const lists = await Promise.all(runs.map((run) => ask<JudgeListAnswer>("tests.judge.list", { runId: run.id })));
@@ -169,18 +171,41 @@ const subscribeSettings = (listener: () => void) => {
   return () => void settingsListeners.delete(listener);
 };
 
-/** His run settings (`tests.settings.get`); null until they are read, or when they could not be. */
+let settingsFailed = false;
+
+/** Read his run settings, once at a time; a read that fails says so (`settingsFailed`) until one answers. */
+function readSettings(): void {
+  if (settingsAsked) return;
+  settingsAsked = true;
+  if (settingsFailed) {
+    settingsFailed = false;
+    for (const listener of settingsListeners) listener();
+  }
+  ask<SettingsAnswer>("tests.settings.get").then(
+    (answer) => setSettings(answer.settings),
+    () => {
+      settingsAsked = false;
+  settingsFailed = false;
+      settingsFailed = true;
+      for (const listener of settingsListeners) listener();
+    },
+  );
+}
+
+/**
+ * His run settings (`tests.settings.get`): `settings` null until they are read; `failed` when the read did not
+ * answer (the box out of reach), with `retry`. The tests' own reload asks again too, so a link that comes back does.
+ */
+export function useRunSettingsRead(): { settings: RunSettings | null; failed: boolean; retry: () => void } {
+  useEffect(readSettings, []);
+  const now = useSyncExternalStore(subscribeSettings, () => settings);
+  const failed = useSyncExternalStore(subscribeSettings, () => settingsFailed);
+  return { settings: now, failed: failed && now === null, retry: readSettings };
+}
+
+/** His run settings; null until they are read, or when they could not be. */
 export function useRunSettings(): RunSettings | null {
-  useEffect(() => {
-    if (settingsAsked) return;
-    settingsAsked = true;
-    ask<SettingsAnswer>("tests.settings.get").then(
-      (answer) => setSettings(answer.settings),
-      // Asked again by the next view that needs them.
-      () => void (settingsAsked = false),
-    );
-  }, []);
-  return useSyncExternalStore(subscribeSettings, () => settings);
+  return useRunSettingsRead().settings;
 }
 
 /** Saves part of his settings; what he sees is what the host kept, and a refusal rejects with the host's words. */

@@ -319,7 +319,33 @@ it("seats only what a fence holds in a run with a fenced test, and says why once
   const sheet = await screen.findByRole("dialog", { name: "Run 2 tests" });
   expect(await within(sheet).findByRole("checkbox", { name: "Fable 5.2" })).toBeTruthy();
   expect(within(sheet).queryByRole("checkbox", { name: "Gemini 4 Neon" })).toBeNull();
-  expect(within(sheet).getAllByText(FENCE_PROVIDERS_LINE)).toHaveLength(1);
+  // One line, and it names the test that is fenced.
+  expect(within(sheet).getAllByText(/Claude Code and Codex alone/)).toHaveLength(1);
+  expect(within(sheet).getByText("\u201cReply to a refund request\u201d is fenced, so this run takes Claude Code and Codex alone.")).toBeTruthy();
+});
+
+it("says his settings could not be read, with Retry, in the popover and on a new test's switch; never bones for good, never off by guess", async () => {
+  const host = fixtureHost("twelve", { fenced: true });
+  let down = true;
+  const calls = vi.fn((method: string, params: Record<string, unknown>) => (method === "tests.settings.get" && down ? Promise.reject(new Error("the box is out of reach")) : host(method, params)));
+  answerWith(calls);
+  render(
+    <TooltipProvider>
+      <Live view="tests" />
+    </TooltipProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Test settings" }));
+  expect(await screen.findByText("The settings could not be read.")).toBeTruthy();
+  expect(screen.queryByRole("switch", { name: "Fence new tests" })).toBeNull();
+  // A new test's switch is not drawn off by guess: his default is on, and the dialog says it could not be read.
+  fireEvent.click((await screen.findAllByRole("button", { name: "New test…" }))[0]!);
+  expect(await screen.findByText("Your default for the fence could not be read.")).toBeTruthy();
+  expect(screen.queryByRole("switch", { name: "Fence attempts" })).toBeNull();
+  expect(screen.queryByText(FENCE_OFF_RISK_LINE)).toBeNull();
+  down = false;
+  fireEvent.click(within(screen.getByRole("dialog", { name: "New test" })).getByRole("button", { name: "Retry" }));
+  const fence = await screen.findByRole("switch", { name: "Fence attempts" });
+  expect(fence.getAttribute("aria-checked")).toBe("true");
 });
 
 it("keeps his default for new tests from the header's settings", async () => {

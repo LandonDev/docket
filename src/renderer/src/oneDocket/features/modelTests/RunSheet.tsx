@@ -30,7 +30,13 @@ const SAMPLE_SEATS: Seat[] = [
  * the room it has now. With a fenced test among them (`fenced`) the run
  * seats only the models a fence holds, and one line says so.
  */
-export function RunSheet({ taskIds, fenced = false, onClose, onStarted }: { taskIds: string[]; fenced?: boolean; onClose: () => void; onStarted: () => void }) {
+/** Why a run with fenced tests in it seats fewer models: which test is fenced, said once. */
+export function fencedRunLine(titles: readonly string[]): string {
+  if (titles.length === 1) return `\u201c${titles[0]}\u201d is fenced, so this run takes Claude Code and Codex alone.`;
+  return titles.length ? `${titles.length} of these tests are fenced, so this run takes Claude Code and Codex alone.` : FENCE_PROVIDERS_LINE;
+}
+
+export function RunSheet({ taskIds, fenced = false, fencedTitles = [], onClose, onStarted }: { taskIds: string[]; fenced?: boolean; /** The fenced tests among them, by title. */ fencedTitles?: readonly string[]; onClose: () => void; onStarted: () => void }) {
   const offer = useOfferedSeats();
   const offered = useMemo(() => offer.seats ?? [], [offer.seats]);
   const { lineup, picks, pick } = usePicks(offered, fenced);
@@ -70,7 +76,7 @@ export function RunSheet({ taskIds, fenced = false, onClose, onStarted }: { task
     setPending(true);
     setError("");
     try {
-      keepLineup(picks);
+      keepLineup(picks, offered);
       await startRun(taskIds, lineup, Number(atOnce));
       onStarted();
       onClose();
@@ -121,7 +127,7 @@ export function RunSheet({ taskIds, fenced = false, onClose, onStarted }: { task
               </div>
             )}
           </Loaded>
-          {leavesOut ? <p className="m-0 mt-1 text-xs text-muted-foreground">{FENCE_PROVIDERS_LINE}</p> : null}
+          {leavesOut ? <p className="m-0 mt-1 text-xs text-muted-foreground text-pretty">{fencedRunLine(fencedTitles)}</p> : null}
         </div>
         <Field label="At once">
           <ChoiceSelect label="At once" className="w-24" value={atOnce} onChange={(n) => ((chose.current = true), setAtOnce(n))} options={AT_ONCE.map((n) => ({ value: n, label: n }))} />

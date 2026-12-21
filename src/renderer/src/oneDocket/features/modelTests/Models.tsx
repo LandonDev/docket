@@ -18,7 +18,7 @@ import { Running } from "./Running";
 import { RUN_DEFAULTS } from "@shared/modelTests";
 import { refusalWords } from "../../../lib/settingsHome";
 import { SwitchRow } from "./parts";
-import { reload, saveSettings, useModelTests, useRunSettings, type JudgeRow, type Snapshot } from "./store";
+import { reload, saveSettings, useModelTests, useRunSettingsRead, type JudgeRow, type Snapshot } from "./store";
 import { TaskDialog, kindWord } from "./TaskDialog";
 import { Tasks } from "./Tasks";
 import "./models.css";
@@ -234,7 +234,7 @@ export function ModelsView({
  */
 function TestSettings({ initialOpen = false }: { initialOpen?: boolean }) {
   const [open, setOpen] = useState(initialOpen);
-  const settings = useRunSettings();
+  const { settings, failed, retry } = useRunSettingsRead();
   const [error, setError] = useState("");
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -244,7 +244,21 @@ function TestSettings({ initialOpen = false }: { initialOpen?: boolean }) {
         </PopoverTrigger>
       </Tip>
       <PopoverContent align="end" aria-label="Test settings" className="w-64 gap-0 p-3">
-        <Loaded data={settings} sample={RUN_DEFAULTS} label="Loading the settings">
+        <Loaded
+          data={settings}
+          sample={RUN_DEFAULTS}
+          label="Loading the settings"
+          failed={
+            failed ? (
+              <div className="flex min-h-7 items-center justify-between gap-3">
+                <span className="text-muted-foreground">The settings could not be read.</span>
+                <Button variant="ghost" size="sm" onClick={retry}>
+                  Retry
+                </Button>
+              </div>
+            ) : null
+          }
+        >
           {(s) => (
             <SwitchRow
               setting

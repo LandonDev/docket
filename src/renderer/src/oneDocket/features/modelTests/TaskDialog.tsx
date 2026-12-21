@@ -16,7 +16,7 @@ import { refusalWords } from "../../../lib/settingsHome";
 import type { WorkspaceIdentity } from "../../identity";
 import { fenceChoice, keepLineup, seatsFor, useOfferedSeats, usePicks } from "./lineup";
 import { ModelName, SwitchRow } from "./parts";
-import { removeTask, saveTask, startRun, useRunSettings } from "./store";
+import { removeTask, saveTask, startRun, useRunSettingsRead } from "./store";
 
 /** A kind as a sentence's first word: "Web screen". */
 export const kindWord = (kind: string): string => (kind ? kind[0]!.toUpperCase() + kind.slice(1) : kind);
@@ -32,12 +32,8 @@ export function homeCopy(identity: WorkspaceIdentity, key: string | null): { env
 }
 
 /** What the Models list looks like while his rules and the catalog are read: its bones are drawn from these. */
-const SAMPLE_SEATS: Seat[] = [
-  { provider: "claude", model: "claude-fable-5-2", reasoning: "high" },
-  { provider: "claude", model: "claude-opus-5-5", reasoning: "high" },
-  { provider: "codex", model: "gpt-6.3-astra", reasoning: "high" },
-  { provider: "codex", model: "gpt-6.2-sol", reasoning: "high" },
-];
+// Twelve rows, near what his rules leave of the catalogs, so the dialog does not grow when the list lands.
+const SAMPLE_SEATS: Seat[] = Array.from({ length: 12 }, (_, i) => ({ provider: i % 2 ? "codex" : "claude", model: `gpt-6.3-astra-${i}`, reasoning: "high" }));
 
 /**
  * A test, made or edited: the words every model gets, where it starts and
@@ -58,7 +54,7 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
   const [from, setFrom] = useState<"nothing" | "repo">(task?.start.kind ?? "nothing");
   const [commit, setCommit] = useState(task?.start.kind === "repo" ? task.start.commit : "");
   const [setup, setSetup] = useState(task?.setup ?? "");
-  const settings = useRunSettings();
+  const { settings, failed: settingsFailed, retry: readSettingsAgain } = useRunSettingsRead();
   /** His own press on the switch; null until he makes one. */
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [pasted, setPasted] = useState(false);
@@ -102,7 +98,7 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
       ...(fenceKnown ? { fenced } : {}),
     };
   };
-  const problem = !title.trim() || !kind || !brief.trim() ? "" : from === "repo" && !copy ? "That workspace has no checkout on the box." : from === "repo" && !commit ? "Pick a commit." : null;
+  const problem = !title.trim() || !kind || !brief.trim() || !fenceKnown ? "" : from === "repo" && !copy ? "That workspace has no checkout on the box." : from === "repo" && !commit ? "Pick a commit." : null;
 
   /** Asks first: the test goes for good; what its runs made and what he judged stay. */
   async function remove() {
@@ -127,7 +123,7 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
         return;
       }
       if (what === "start") {
-        keepLineup(picks);
+        keepLineup(picks, offered);
         await startRun([saved.id], lineup);
       }
       onClose();
@@ -183,12 +179,31 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
             <Input aria-label="Before it starts" value={setup} onChange={(e) => setSetup(e.target.value)} placeholder="Run first" />
           </div>
         ) : null}
-        <SwitchRow
-          label="Fence attempts"
-          checked={fenced}
-          onCheckedChange={setChosen}
-          description={fenced ? (leavesOut ? `${FENCE_NO_NETWORK_LINE} ${FENCE_PROVIDERS_LINE}` : FENCE_NO_NETWORK_LINE) : FENCE_OFF_RISK_LINE}
-        />
+        {/* A new test's switch is drawn only once it is known where it stands (his default read): never "off" by guess. */}
+        <Loaded
+          data={fenceKnown ? fenced : null}
+          sample={false}
+          label="Loading your default for the fence"
+          failed={
+            !fenceKnown && settingsFailed ? (
+              <div className="flex min-h-7 items-center gap-3">
+                <span className="text-muted-foreground">Your default for the fence could not be read.</span>
+                <Button variant="ghost" size="sm" onClick={readSettingsAgain}>
+                  Retry
+                </Button>
+              </div>
+            ) : null
+          }
+        >
+          {(on) => (
+            <SwitchRow
+              label="Fence attempts"
+              checked={on}
+              onCheckedChange={setChosen}
+              description={on ? (leavesOut ? `${FENCE_NO_NETWORK_LINE} ${FENCE_PROVIDERS_LINE}` : FENCE_NO_NETWORK_LINE) : FENCE_OFF_RISK_LINE}
+            />
+          )}
+        </Loaded>
         {task ? null : (
           <div className="flex flex-col">
             <span className="text-xs font-medium text-muted-foreground">Models</span>

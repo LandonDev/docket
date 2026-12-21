@@ -5,6 +5,7 @@ import {
   FENCE_OFF_RISK_LINE,
   fenceable,
   fenceProblem,
+  seatName,
   estimateRun,
   judgmentComplete,
   judgmentProblem,
@@ -217,7 +218,10 @@ describe('the fence: his switch, off unless he turns it on', () => {
     expect(fenceable('antigravity') || fenceable('muse') || fenceable('cursor')).toBe(false)
     expect(fenceProblem({ fenced: false }, [opus, neon])).toBeNull()
     expect(fenceProblem({ fenced: true }, [opus])).toBeNull()
-    expect(fenceProblem({ fenced: true }, [opus, neon])).toBe('A fenced test runs on Claude Code and Codex alone. Take gemini-4-neon out of its models, or turn off Fence attempts.')
+    expect(fenceProblem({ fenced: true }, [opus, neon])).toBe(`A fenced test runs on Claude Code and Codex alone. Take ${seatName(neon)} out of its models, or turn off Fence attempts.`)
+    // He reads the model's name, not its id; a model no catalog here knows reads as its id.
+    expect(seatName(opus)).toBe('Opus 5.5')
+    expect(seatName({ provider: 'antigravity', model: 'far-model-9' })).toBe('far-model-9')
     // Its own lineup is the one that counts.
     expect(fenceProblem({ fenced: true, lineup: [opus] }, [neon])).toBeNull()
   })
@@ -232,7 +236,10 @@ describe('the fence: his switch, off unless he turns it on', () => {
   })
 
   it('says the risk of the default plainly', () => {
-    expect(FENCE_OFF_RISK_LINE).toMatch(/full-access thread nobody watches/)
-    expect(FENCE_OFF_RISK_LINE).toMatch(/someone else\u2019s text can act on this computer as you can/)
+    expect(FENCE_OFF_RISK_LINE).toMatch(/nobody watches an attempt/)
+    // The computer that runs it (often the box), never "this computer" (the one his window is on); and the access a
+    // thread of his has, which is his New threads setting, not always full.
+    expect(FENCE_OFF_RISK_LINE).toMatch(/someone else\u2019s text can act on the computer that runs it as a thread of yours can/)
+    expect(FENCE_OFF_RISK_LINE).not.toMatch(/this computer|full-access/)
   })
 })
