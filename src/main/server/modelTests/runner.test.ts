@@ -264,7 +264,13 @@ describe('a run', () => {
   })
 
   it('starts a test saved with the old "Allow network" on: nothing reads it, and no run is refused for it', () => {
-    store.putTask({ ...taskFrom({ title: 'Fetch', kind: 'written answer', brief: 'Fetch the page.' }, 1, 'net'), network: true })
+    // As a row from before the switch stands: "Allow network" on, and no word of the fence.
+    const { fenced: _fenced, ...old } = { ...taskFrom({ title: 'Fetch', kind: 'written answer', brief: 'Fetch the page.' }, 1, 'net'), network: true }
+    store.putTask(old as never)
+    expect(store.task('net')!.fenced).toBe(false)
+    expect(store.tasks().find((t) => t.id === 'net')!.fenced).toBe(false)
+    // His default for new tests does not reach back to it when he edits it.
+    expect(taskFrom({ title: 'Fetch 2', kind: 'written answer', brief: 'x' }, 2, 'x', store.task('net')!, { fenced: true }).fenced).toBe(false)
     expect(runner.start({ taskIds: ['net'], lineup: [fable] }).state).toBe('running')
     expect(taskFrom({ title: 'Fetch', kind: 'written answer', brief: 'x', network: true }, 1, 'n2').network).toBe(false)
   })

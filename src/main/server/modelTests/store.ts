@@ -8,6 +8,12 @@ import type { AttemptResult, AttemptState, Judgment, Seat, TestAttempt, TestRun,
  * filters by. `trial_sessions` is the trial mark on disk (fence.ts), loaded
  * before the registry reads a row.
  */
+/** A task as it was saved; one from before "Fence attempts" reads not fenced, to every reader. */
+function taskOf(json: string): TestTask {
+  const task = JSON.parse(json) as TestTask
+  return { ...task, fenced: task.fenced === true }
+}
+
 export class TestStore {
   constructor(private readonly db: DatabaseSync) {
     db.exec(`
@@ -25,11 +31,11 @@ export class TestStore {
 
   // ── tasks ──
   tasks(): TestTask[] {
-    return (this.db.prepare('SELECT json FROM test_tasks ORDER BY updated_at DESC').all() as { json: string }[]).map((r) => JSON.parse(r.json) as TestTask)
+    return (this.db.prepare('SELECT json FROM test_tasks ORDER BY updated_at DESC').all() as { json: string }[]).map((r) => taskOf(r.json))
   }
   task(id: string): TestTask | null {
     const row = this.db.prepare('SELECT json FROM test_tasks WHERE id = ?').get(id) as { json: string } | undefined
-    return row ? (JSON.parse(row.json) as TestTask) : null
+    return row ? taskOf(row.json) : null
   }
   putTask(task: TestTask): void {
     this.db.prepare('INSERT OR REPLACE INTO test_tasks (id, updated_at, json) VALUES (?, ?, ?)').run(task.id, task.updatedAt, JSON.stringify(task))
