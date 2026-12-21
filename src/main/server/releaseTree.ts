@@ -11,7 +11,9 @@
  *      nothing is cloned and the checkout's own files and branches are not touched;
  *   4. the tree is read back: at that commit, with nothing changed and nothing untracked.
  *
- * One tree at a time for each root: a second is refused while the first is held.
+ * One tree at a time for each root: a second is refused while the first is held. The one tree that gives way is the
+ * night's (nightProofs.ts, made with `yields`): a publish that needs the slot tells it to stop and takes it once it
+ * is gone, so the computer proofs of an old release never hold up a new one.
  */
 import { execFile } from 'node:child_process'
 import { readdir, rm, statfs } from 'node:fs/promises'
@@ -22,8 +24,10 @@ export interface TreeAsk {
   repo: string
   /** the commit the tree is at, whole */
   sha: string
-  /** the tree's folder name under the root: `publish-1.0.544`, `windows-1.0.544` */
+  /** the tree's folder name under the root: `publish-1.0.544`, `windows-1.0.544`, `night-1.0.544` */
   name: string
+  /** this tree gives way: called when another tree is asked for; its holder stops its run and drops the tree */
+  yields?: () => void
   /** the least free space the run needs, in bytes (TREE_MIN_FREE_BYTES when unset) */
   minFreeBytes?: number
 }
@@ -49,22 +53,30 @@ export interface ReleaseTreesDeps {
   list?: (root: string) => Promise<string[]>
   /** bytes free for this user on the disk that holds `dir`, the nearest folder that exists; null when it cannot be read */
   freeBytes?: (dir: string) => Promise<number | null>
+  /** how long a tree that gives way is waited for (TREE_YIELD_MS) */
+  yieldMs?: number
 }
 
 /** What a publish needs free before it starts: its tree is 5 to 6 GB, and the Mac's disk once filled mid-pack. */
 export const TREE_MIN_FREE_BYTES = 15 * 1024 ** 3
 
 /** The names a tree may have: what `sweep` removes, and nothing else in the root. */
-const TREE_NAME = /^(?:publish|windows)-1\.0\.\d+$/
+const TREE_NAME = /^(?:publish|windows|night)-1\.0\.\d+$/
+
+/** How long a tree that gives way has to be gone before the one asking is refused. */
+export const TREE_YIELD_MS = 60_000
 
 const GB = 1024 ** 3
 const gb = (bytes: number): string => `${(bytes / GB).toFixed(1)} GB`
 
 export class ReleaseTrees implements ReleaseTreesLike {
   /** the tree in use: one at a time */
-  private held: string | null = null
+  private held: { dir: string; yields?: () => void; gone: Promise<void>; left: () => void } | null = null
+  private yieldMs: number
 
-  constructor(private readonly deps: ReleaseTreesDeps) {}
+  constructor(private readonly deps: ReleaseTreesDeps) {
+    this.yieldMs = deps.yieldMs ?? TREE_YIELD_MS
+  }
 
   private git(args: string[], cwd: string): Promise<string> {
     return (this.deps.git ?? runGit)(args, cwd)
@@ -93,7 +105,7 @@ export class ReleaseTrees implements ReleaseTreesLike {
     const names = await (this.deps.list ?? listDirs)(this.deps.root).catch(() => [] as string[])
     for (const name of names) {
       const dir = join(this.deps.root, name)
-      if (!TREE_NAME.test(name) || dir === this.held) continue
+      if (!TREE_NAME.test(name) || dir === this.held?.dir) continue
       await this.remove(dir, repo)
     }
   }
@@ -105,12 +117,22 @@ export class ReleaseTrees implements ReleaseTreesLike {
   private async makeNow(ask: TreeAsk): Promise<ReleaseTree> {
     if (!TREE_NAME.test(ask.name)) throw new Error(`"${ask.name}" is not a release tree's name`)
     if (!/^[a-f0-9]{40}$/i.test(ask.sha)) throw new Error('a release tree is made at a whole commit id')
-    if (this.held) throw new Error(`another release tree is in use here (${this.held}): one at a time`)
+    if (this.held?.yields) {
+      // The night's tree: its run is told to stop, and this one waits for it to be gone.
+      const holder = this.held
+      holder.yields!()
+      let timer: NodeJS.Timeout | undefined
+      await Promise.race([holder.gone, new Promise<void>((resolve) => ((timer = setTimeout(resolve, this.yieldMs)), timer.unref?.()))]).finally(() => clearTimeout(timer))
+    }
+    if (this.held) throw new Error(`another release tree is in use here (${this.held.dir}): one at a time`)
     const dir = join(this.deps.root, ask.name)
-    this.held = dir
+    let left!: () => void
+    const mine = { dir, ...(ask.yields ? { yields: ask.yields } : {}), gone: new Promise<void>((resolve) => (left = resolve)), left: () => left() }
+    this.held = mine
     const drop = async (): Promise<void> => {
       await this.remove(dir, ask.repo)
-      if (this.held === dir) this.held = null
+      if (this.held === mine) this.held = null
+      mine.left()
     }
     try {
       await this.sweepNow(ask.repo)

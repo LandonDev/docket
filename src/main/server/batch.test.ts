@@ -9889,6 +9889,38 @@ describe('Batches: a publish that checks before it says failed', () => {
     await run.catch(() => undefined)
   })
 
+  it("the next version's publish does not wait for this one's Windows files: the line is free once the Mac half is live", async () => {
+    const feed = fakeFeed()
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm', createdAt: 2 }), meta('n'), meta('c', { masterId: 'n', createdAt: 3 })] })
+    w.set('n', { isMaster: true })
+    w.registry.hasCompletedTurn = () => true
+    let releases = 0
+    w.setOutcome((o) =>
+      o.step === 'release' && ++releases === 2
+        ? { log: `pushed master at ${o.expect ?? 'c0ffee0000000000000000000000000000000000'} and release-278 to origin\nreleased v278 (tag release-278, package.json 1.0.278) — publish it with: bun run release:publish` }
+        : {}
+    )
+    // The box's build of v277's Windows files never ends in this test.
+    const windowsHalf = { build: () => ({ done: new Promise<{ ok: boolean; text: string }>(() => {}), stop: () => {} }) }
+    const b = w.make({ ...quick, releaseState: feed.releaseState, windowsHalf })
+    for (const [m, child] of [['m', 'a'], ['n', 'c']]) {
+      b.setRules(m, { steps: [S.land, S.gate, S.release, S.publish] })
+      b.landed(w.landed(child))
+    }
+    void b.review('m')
+    await until(() => w.publish.calls.length === 1)
+    void b.review('n')
+    await until(() => steps(b.get('n')).publish[1] === 'after the publish of v1.0.277')
+    feed.live('1.0.277', 'absent')
+    w.publish.line('phase ✓ total 4m12s 1.0.277')
+    w.publish.line('phase – windows left to the box: no cargo-xwin on this Mac')
+    // v277's step still waits for its Windows files; v278 is asked of the Mac all the same.
+    await until(() => w.publish.calls.length === 2)
+    expect(w.publish.calls[1].args.version).toBe('1.0.278')
+    expect(steps(b.get('m')).publish).toEqual(['running', 'v1.0.277 is live for the Mac; its Windows files next'])
+    b.dispose()
+  })
+
   it('a publish asked for without the Windows files (--no-win) owes none: nothing is built, and the step passes on the Mac half', async () => {
     const feed = fakeFeed()
     const builds: string[] = []

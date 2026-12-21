@@ -33,7 +33,7 @@ import { asOwner } from './lib/ownerKey'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, loadavg } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:net'
@@ -93,6 +93,7 @@ import { CHORE_TASKS, closeChores, useChoreServer } from './lib/choreTasks'
 import { startChoreServer } from './lib/choreServer'
 import { ScreenTally } from './lib/choreBench'
 import { buildIsCurrent, type BuildStamp } from './lib/soakJudge'
+import { gateStateDir } from './lib/gateDir'
 
 const ROOT = repoRoot()
 const clock = (): string => new Date().toTimeString().slice(0, 8)
@@ -107,7 +108,7 @@ try {
   process.exit(2)
 }
 // gate.ts's gateDir, read here: a bundle holding gate.ts would run its CLI (import.meta.main is true inside the bundle).
-const GATE_DIR = join(resolve(ROOT, execFileSync('git', ['-C', ROOT, 'rev-parse', '--git-dir'], { encoding: 'utf8' }).trim()), 'temp-code-gate')
+const GATE_DIR = gateStateDir(ROOT)
 const BASELINE = baselinePath(GATE_DIR)
 
 /** A missing file is no rows; one that cannot be read fails the step, unless --rebaseline writes it anew. */

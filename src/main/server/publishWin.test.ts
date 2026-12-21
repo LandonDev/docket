@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { WIN_COMMAND, WindowsHalf } from './publishWin'
+import { WIN_COMMAND, WindowsHalf, winCommand } from './publishWin'
 
 const SHA = 'c0ffee0000000000000000000000000000000000'
 
@@ -13,6 +13,7 @@ function rig(opts: { tagAt?: string; exit?: number; lines?: string[]; hang?: boo
       gits.push(args.join(' '))
       if (args[0] === 'fetch' && opts.fetchFails) throw new Error(`Command failed: git fetch\n${opts.fetchFails}`)
       // The tag names the release's commit unless a test says otherwise; the tree's own HEAD is always the commit asked for.
+      if (args[0] === 'rev-parse' && args[1] === '--absolute-git-dir') return '/repo/.git\n'
       if (args[0] === 'rev-parse') return `${args.includes('HEAD') ? SHA : (opts.tagAt ?? SHA)}\n`
       return ''
     },
@@ -41,7 +42,10 @@ describe("the Windows half built from the release's tag", () => {
     // By the commit the tag was held to, in a tree read back clean (releaseTree.ts).
     expect(r.gits).toContain(`worktree add --detach --force /data/gates/abc/publish/windows-1.0.537 ${SHA}`)
     expect(r.gits).toContain('status --porcelain --untracked-files=all')
-    expect(r.shells).toEqual([{ run: WIN_COMMAND, cwd: '/data/gates/abc/publish/windows-1.0.537' }])
+    // Its log, which a red build's proof line names, is kept in the project checkout's git dir: the tree's own goes with the tree.
+    expect(r.shells).toEqual([{ run: `TEMP_CODE_GATE_DIR='/repo/.git/temp-code-gate' ${WIN_COMMAND}`, cwd: '/data/gates/abc/publish/windows-1.0.537' }])
+    expect(winCommand("/it's/.git/temp-code-gate")).toBe(`TEMP_CODE_GATE_DIR='/it'\\''s/.git/temp-code-gate' ${WIN_COMMAND}`)
+    expect(winCommand(null)).toBe(WIN_COMMAND)
     expect(WIN_COMMAND).toMatch(/nice -n 10 sh scripts\/release-publish-win\.sh$/)
     // Removed after, however it ended.
     expect(r.gits.at(-2)).toBe('worktree remove --force /data/gates/abc/publish/windows-1.0.537')

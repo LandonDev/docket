@@ -57,6 +57,10 @@ export interface WindowsHalfDeps {
  *  refused on the box otherwise). */
 export const WIN_COMMAND = 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository GIT_CONFIG_VALUE_0=all nice -n 10 sh scripts/release-publish-win.sh'
 
+/** The command with the gate's state folder named (scripts/lib/gateDir.ts): the project checkout's own git dir, so
+ *  the build's log, which its proof line names, is still there when the tree is gone. */
+export const winCommand = (gateDir: string | null): string => (gateDir ? `TEMP_CODE_GATE_DIR='${gateDir.replace(/'/g, `'\\''`)}' ${WIN_COMMAND}` : WIN_COMMAND)
+
 /** The most one build of the Windows half may take, install and upload included: a hung build would hold the line
  *  for every later release's. */
 export const WIN_BUILD_MS = 60 * 60_000
@@ -98,7 +102,11 @@ export class WindowsHalf implements WindowsHalfLike {
         onLine(`== the Windows files of ${tag}, built here from a clean tree at the tag`)
         let said = ''
         let why = ''
-        const child = this.deps.shell(WIN_COMMAND, tree.dir, (line) => {
+        const gitDir = await git(['rev-parse', '--absolute-git-dir'], job.cwd).then(
+          (out) => out.trim(),
+          () => ''
+        )
+        const child = this.deps.shell(winCommand(gitDir ? `${gitDir}/temp-code-gate` : null), tree.dir, (line) => {
           onLine(line)
           if (line.startsWith('windows: ')) said = line.slice('windows: '.length)
           if (line.startsWith('proof ✗ windows ')) why = line.slice('proof ✗ windows '.length)

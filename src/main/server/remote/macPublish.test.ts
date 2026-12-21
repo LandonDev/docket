@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 import { noSigningIdentity, readNoSigningIdentity, type PublishStartArgs } from '@shared/contract-publish'
 import type { Publisher } from '../hostJobs'
 import { HostLog } from '../hostJobs'
-import { LocalPublish, MacPublish, SigningWatch, canSign, canSignLater, canSignNow, forgetSigningAnswer, hasSigningIdentity, isBranchName, macPublishOffers, SIGNING_ANSWER_MS } from './macPublish'
+import { LocalPublish, MacPublish, SigningWatch, canSign, canSignLater, forgetSigningAnswer, hasSigningIdentity, isBranchName, macPublishOffers, SIGNING_ANSWER_MS } from './macPublish'
 
 const checkout = mkdtempSync(join(tmpdir(), 'mac-publish-'))
 writeFileSync(join(checkout, '.git'), 'gitdir: /worktree')
@@ -58,7 +58,7 @@ function setup(
     hostName: () => 'Mac Mini',
     environments: () => [{ id: BOX, name: 'Box' }],
     link: () => request,
-    canSign: () => state.canSign ?? true,
+    canSign: async () => state.canSign ?? true,
     publisher: publisher as unknown as Publisher
   })
   const finish = (exit: number) => log.setStatus({ ...log.status, phase: 'done', exit })
@@ -334,14 +334,14 @@ describe('canSign', () => {
     expect(asked).toHaveLength(3)
   })
 
-  it('a question that fails is no, never a guess; off a Mac nothing is said', () => {
+  it('a question that fails is no, never a guess; off a Mac nothing is said', async () => {
     forgetSigningAnswer()
     expect(canSign('darwin', () => { throw new Error('security: timed out') }, 5_000)).toBe(false)
     forgetSigningAnswer()
     expect(canSign('linux', () => ID)).toBeUndefined()
     expect(canSign('win32', () => ID)).toBeUndefined()
-    // A publish about to start asks this moment: no kept answer (off a Mac, still nothing).
-    expect(canSignNow()).toBe(process.platform === 'darwin' ? canSign() : undefined)
+    // The same question without holding the process: what a publish about to start, and the watch, go by.
+    expect(await canSignLater('linux')).toBeUndefined()
   })
 
   it('watched: a changed answer is said once, the same answer never, and nothing off a Mac', async () => {
@@ -358,6 +358,8 @@ describe('canSign', () => {
       can = true
       await vi.advanceTimersByTimeAsync(1_000)
       expect(changes).toEqual([true])
+      // What a registration says from then on: the watch's latest answer, asked of nothing in line.
+      expect(watch.known()).toBe(true)
       await vi.advanceTimersByTimeAsync(5_000)
       expect(changes).toEqual([true])
       can = false
@@ -375,6 +377,7 @@ describe('canSign', () => {
       off.start()
       await vi.advanceTimersByTimeAsync(5_000)
       expect(offAsks).toBe(1)
+      expect(off.known()).toBeUndefined()
       expect(changes).toEqual([true, false])
       expect(await canSignLater('linux')).toBeUndefined()
     } finally {

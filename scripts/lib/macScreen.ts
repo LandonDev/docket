@@ -10,7 +10,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { classifyScreen, DISMISS_POLL_MS, DISMISS_WAIT_MS, IDLE_LAUNCH_MIN_S, parseLockPolicy, type LockPolicy, type ScreenCover } from '../../src/shared/screenState'
 
 /** `locked`: a password is needed; `saver`: a passwordless screen saver is up (locked false); `asleep`: the main display sleeps. */
@@ -23,6 +23,7 @@ export const SCREEN_SKIP_LINE = 'skipped: the Mac is locked or asleep'
 // (whole seconds since the last HID input) and `passwordAt` (CGSSessionScreenLockedTime, -1 when absent) let it be classified.
 export const SCREEN_SOURCE = String.raw`import CoreGraphics
 import Foundation
+import { gateStateDir } from './gateDir'
 let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
 let locked = session["CGSSessionScreenIsLocked"] as? Bool ?? false
 let onConsole = session["kCGSSessionOnConsoleKey"] as? Bool ?? true
@@ -155,8 +156,7 @@ export function gateScreenSkip(
   root: string,
   platform: NodeJS.Platform = process.platform,
   read: () => MacScreen | null = () => {
-    const gitDir = execFileSync('git', ['-C', root, 'rev-parse', '--git-dir'], { encoding: 'utf8', timeout: 400 }).trim()
-    return readMacScreen(join(resolve(root, gitDir), 'temp-code-gate', 'logs'))
+    return readMacScreen(join(gateStateDir(root, process.env, (r) => execFileSync('git', ['-C', r, 'rev-parse', '--git-dir'], { encoding: 'utf8', timeout: 400 }).trim()), 'logs'))
   }
 ): string | null {
   if (!gate || platform !== 'darwin') return null

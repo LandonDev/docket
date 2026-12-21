@@ -277,12 +277,14 @@ fi
 # publish left (proofs_base, scripts/lib/release-baseline.sh; gate.ts --after-release),
 # each red row tried once more alone. Their phase and proof lines reach the
 # app; the gate's whole output and each row's log stay under
-# <git-dir>/temp-code-gate. Red proofs never change this script's exit.
+# <git-dir>/temp-code-gate (or $TEMP_CODE_GATE_DIR). Red proofs never change this script's exit.
 run_proofs() {
   if [ -n "$GATE_SKIP" ]; then echo "phase – proofs skipped"; return 0; fi
   if [ "$GATED" = 1 ]; then echo "phase – proofs in the gate"; return 0; fi
   PREV=$(proofs_base "$VERSION" "$FEED_BEFORE")
-  PROOFS_LOG="$(git rev-parse --git-dir)/temp-code-gate/proofs.log"
+  # The gate's state folder: this checkout's own, or the one the app names for a tree that is removed after the
+  # run (scripts/lib/gateDir.ts), so the proofs' logs and what they leave for the next publish outlive the tree.
+  PROOFS_LOG="${TEMP_CODE_GATE_DIR:-$(git rev-parse --git-dir)/temp-code-gate}/proofs.log"
   mkdir -p "$(dirname "$PROOFS_LOG")"
   { TEMP_CODE_SOAK_BUILD_DONE="$STAGE/build.done" bun run gate --tier publish --after-release="$PREV" 2>&1 || true; } |
     tee "$PROOFS_LOG" | grep --line-buffered -E '^(phase|proof) ' || true

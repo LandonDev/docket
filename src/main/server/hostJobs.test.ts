@@ -315,6 +315,7 @@ function fakeGit(state: { dirty?: string; branch?: string; version?: string; cut
     if (key === 'rev-parse --abbrev-ref HEAD') return `${state.branch ?? 'master'}\n`
     if (key === 'show HEAD:package.json') return JSON.stringify({ version: state.version ?? '1.0.273' })
     if (key === 'rev-parse HEAD') return `${HEAD_SHA}\n`
+    if (key === 'rev-parse --absolute-git-dir') return '/checkout/.git\n'
     if (args[0] === 'show' && /^[a-f0-9]{40}:package\.json$/.test(args[1] ?? '')) return JSON.stringify({ version: state.cut ?? state.version ?? '1.0.273' })
     if (args[0] === 'fetch') return ''
     if (key === 'show origin/master:package.json') {
@@ -436,6 +437,10 @@ describe('Publisher', () => {
       expect(spawned[1]).toMatchObject({ cwd: join(root, 'trees', 'publish-1.0.273'), step: 'publish' })
       // The app that started it names its own bundle: the ShipIt check's first reference.
       expect(spawned[1].env.TEMP_CODE_INSTALLED_APP).toBe('/Users/me/Applications/Docket.app')
+      // The gate's state goes to the checkout's own git dir, not the tree's: the rows that passed, the computer
+      // proofs the night owes and every proof's log are still there when the tree is removed.
+      expect(spawned[1].env.TEMP_CODE_GATE_DIR).toBe('/checkout/.git/temp-code-gate')
+      expect(spawned[0].env.TEMP_CODE_GATE_DIR).toBeUndefined()
       // The tag of the release the feed serves, by its exact ref: the notes and the proofs count from it.
       expect(calls).toContainEqual(['fetch', '-q', '--no-tags', 'origin', '+refs/tags/v1.0.270:refs/tags/v1.0.270'])
       expect(publisher.log.snapshot().text).toContain(`== release tree at ${HEAD_SHA.slice(0, 10)}`)

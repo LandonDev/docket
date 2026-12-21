@@ -85,6 +85,8 @@ import { trackChild } from './spawnBudget'
 export const DEPLOY_DIR_DEFAULT = '/run/temp-code/deploy'
 export const RELEASE_CHECKOUT_KEY = 'release.checkout'
 export const RELEASE_CHECKOUT_DEFAULT = '~/IdeaProjects/temp-code'
+/** Names the gate's state folder to a script run in a release tree (scripts/lib/gateDir.ts reads it). */
+export const GATE_DIR_ENV = 'TEMP_CODE_GATE_DIR'
 /** The one-time command the refusal names when the trigger is not installed (from the Mac checkout). */
 export const DEPLOY_INSTALL_HINT = 'bash scripts/box/apply.sh --from 87 --through 87'
 export const DEPLOY_NOT_INSTALLED = `Deploy from the app is not installed on this host; run \`${DEPLOY_INSTALL_HINT}\` from the Mac checkout once`
@@ -819,12 +821,15 @@ export class Publisher {
         // behind may not hold it. By its exact ref: a whole tag fetch fails on one old tag that moved.
         if (job.feed && releaseNumber(job.feed) !== null && job.feed !== version)
           await git(['fetch', '-q', '--no-tags', 'origin', `+refs/tags/v${job.feed}:refs/tags/v${job.feed}`]).catch(() => undefined)
+        // The gate's state (the rows that passed, the computer proofs the night owes, every proof's log) is kept in
+        // the checkout's own git dir, as when the publish ran there: the tree's own goes with the tree.
+        const gateDir = join((await git(['rev-parse', '--absolute-git-dir'])).trim(), 'temp-code-gate')
         tree = await this.trees.make({ repo: job.checkout, sha, name: `publish-${version}` })
         this.log.append(`== release tree at ${sha.slice(0, 10)}, made for this run and removed after it: ${tree.dir}\n`)
         if (this.stopping) ended = stopped
         else {
           const installed = this.deps.installedApp?.() ?? null
-          ended = await script('publish', tree.dir, installed ? { ...this.deps.env, TEMP_CODE_INSTALLED_APP: installed } : this.deps.env)
+          ended = await script('publish', tree.dir, { ...this.deps.env, [GATE_DIR_ENV]: gateDir, ...(installed ? { TEMP_CODE_INSTALLED_APP: installed } : {}) })
         }
       }
     } catch (err) {

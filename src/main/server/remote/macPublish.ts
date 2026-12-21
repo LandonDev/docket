@@ -27,8 +27,8 @@ export interface MacPublishDeps {
   hostName: () => string
   publisher: Publisher
   git?: (args: string[], cwd: string) => Promise<string>
-  /** Whether this Mac can sign, asked now (`canSign`); a test's answer */
-  canSign?: () => boolean | undefined
+  /** Whether this Mac can sign, asked now (`canSignLater`); a test's answer */
+  canSign?: () => Promise<boolean | undefined> | boolean | undefined
   log?: (line: string) => void
 }
 
@@ -96,8 +96,8 @@ export class MacPublish {
       const cwd = publisher.checkout()
       if (!hasReleaseCheckout(cwd))
         throw new Error(`On ${this.deps.hostName()}, ${cwd} is not a checkout of temp-code.`)
-      // Asked now, of the Keychain: what this Mac said when it linked may be hours old.
-      if ((this.deps.canSign ?? canSignNow)() === false) throw new Error(noSigningIdentity(this.deps.hostName()))
+      // Asked now, of the Keychain, without holding the process: what this Mac said when it linked may be old.
+      if ((await (this.deps.canSign ?? canSignLater)()) === false) throw new Error(noSigningIdentity(this.deps.hostName()))
       if (!isBranchName(args.branch)) throw new Error(`"${args.branch}" is not a branch name`)
       const git = (argv: string[]): Promise<string> =>
         this.deps.git ? this.deps.git(argv, cwd) : publisher.git(argv, cwd)
@@ -186,11 +186,13 @@ const runSecurity: RunSecurity = (cmd, args) => execFileSync(cmd, args, { encodi
 let answered: { at: number; can: boolean } | null = null
 /**
  * Whether this Mac can sign a release: what `security find-identity -v -p codesigning` lists now, as
- * release-publish.sh looks for it (identities by name; no key is read). Asked each time it is wanted, of the
- * Keychain, with one answer repeated for `SIGNING_ANSWER_MS`: said in peer.register so the box never asks a Mac that
- * cannot sign (remote/macChoice.ts `canPublish`), asked again before a publish starts here (`MacPublish.run`), and
- * watched while the app runs (`SigningWatch`, through `canSignLater`, which holds nothing up), since a certificate is
- * added or expires without the app restarting.
+ * release-publish.sh looks for it (identities by name; no key is read). Never asked once and kept for the life of
+ * the process: a certificate is added or expires without the app restarting. Three askers:
+ *   - `SigningWatch` asks every few minutes through `canSignLater`, which holds nothing up, and its latest answer is
+ *     what peer.register says, so the box never asks a Mac that cannot sign (remote/macChoice.ts `canPublish`);
+ *   - `MacPublish.run` asks through `canSignLater` before each publish starts here;
+ *   - this, the same question in line, answers a registration made before the watch's first answer (one answer is
+ *     repeated for `SIGNING_ANSWER_MS`).
  * A question that fails is `false`, not a guess: a Mac whose identities cannot be listed is not known to sign.
  * Undefined off a Mac only.
  */
@@ -209,12 +211,6 @@ export function canSign(platform: NodeJS.Platform = process.platform, run: RunSe
 
 /** The kept answer dropped: the next `canSign` asks the Keychain. */
 export const forgetSigningAnswer = (): void => void (answered = null)
-
-/** The Keychain asked this moment, no kept answer: what a publish about to start goes by. */
-export const canSignNow = (): boolean | undefined => {
-  forgetSigningAnswer()
-  return canSign()
-}
 
 /**
  * The same question without holding the process: what the watch asks, every few minutes, of a tool that may be slow
@@ -273,6 +269,11 @@ export class SigningWatch {
   stop(): void {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+  }
+
+  /** The latest answer; undefined before the first one, and off a Mac. */
+  known(): boolean | undefined {
+    return this.last
   }
 }
 

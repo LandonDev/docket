@@ -367,6 +367,18 @@ for the Windows files (publishWin.ts):
   the same (Electron's `dist/version` and its package.json; the hub's package-lock.json, byte for byte), else
   installed (`bun node_modules/electron/install.js`, `bun install --frozen-lockfile` in infra/hub). A failure is one
   `install:` line saying which proofs will be red, never a failed publish.
+- **What outlives the tree**: the gate keeps its state in `<git-dir>/temp-code-gate`, and a tree's own git dir
+  goes with the tree. So the app names the folder that lasts, the release checkout's own git dir, in
+  `TEMP_CODE_GATE_DIR` (scripts/lib/gateDir.ts `gateStateDir`; gate.ts, the computer bench, release-publish.sh's
+  `proofs.log` and release-publish-win.sh's `windows.log` all read it; the box's Windows build is given the project
+  checkout's). `rows-green.json` (a red row runs again at the next publish), `computer-due.json` (what the night
+  owes), each row's log and every path a `proof ✗ … log <path>` line names are there after the tree is gone, in
+  the same place as when the publish ran in the checkout. A thread's own worktree is told nothing and keeps its own.
+- **The night's computer proofs** (src/main/server/nightProofs.ts, docs/release-gate.md "The computer proofs at
+  night") used to need the release checkout clean at the due commit. That checkout is no longer moved, so they make
+  a tree of their own at the due commit (`night-1.0.N`, the same `ReleaseTrees`), prepare it (packages, Electron's
+  own files, the build the proofs read: `NIGHT_PREP`) and remove it after. It is the one tree that gives way: a
+  publish that needs the slot stops that run (`yields`), and the rows stay due.
 - **master in a detached tree**: release-publish.sh takes a HEAD that origin's master holds, as last fetched, and
   then pushes only the `v1.0.N` tag: the commit is on origin already, and the checkout's own master, which may hold
   commits of his that are not this release's, is not pushed. A HEAD only this checkout's master holds (the train's
@@ -398,12 +410,13 @@ Application" identity when it is asked: names only, no key read. It was asked on
 question that failed counted as "may sign", so the mini said it could sign with no certificate, a publish fell to it
 and failed. Now:
 
-- it is asked at each registration (one answer repeated for 10 s, `SIGNING_ANSWER_MS`), and a question that fails is
-  `false`: a Mac whose identities cannot be listed is never chosen;
-- a running Mac asks again every 5 minutes (`SigningWatch`) and registers again on every link when the answer
-  changed, so a certificate added tonight puts that Mac into the choice within minutes, with no restart;
-- the Mac asks afresh before each publish (`canSignNow`) and refuses at once, before any git, in words the box
-  reads (`noSigningIdentity`, shared/contract-publish.ts). The box then marks that Mac as unable
+- a running Mac asks every 5 minutes (`SigningWatch`, through `canSignLater`, which holds nothing up) and registers
+  again on every link when the answer changed, so a certificate added tonight puts that Mac into the choice within
+  minutes, with no restart. What `peer.register` says is the watch's latest answer; a registration made before its
+  first is asked in line once. A question that fails is `false`: a Mac whose identities cannot be listed is never
+  chosen;
+- the Mac asks afresh before each publish (`canSignLater` again) and refuses at once, before any git, in words the
+  box reads (`noSigningIdentity`, shared/contract-publish.ts). The box then marks that Mac as unable
   (peerCalls.ts `cannotSign`) and throws `MacCannotSign`; the step logs it and chooses again: another Mac that can
   publish, or the wait for one. The same Mac saying so twice in one run is a failure.
 
@@ -451,7 +464,9 @@ ENOENT"), and two masters published at once twice. Each false failure made a mas
   joins the first (its line "v1.0.N, with the publish "…" started") and reports that result; another version waits
   until every publish ahead of it is gone, then reads the feed first. A publish held before it ran (its master gone)
   settles `retry`, and those that joined it take the lock again rather than fail. One still waiting for its Mac ends,
-  skipped, when a later version is in line behind it. The lock is in memory: a restart empties it, and each step
+  skipped, when a later version is in line behind it. A publish whose Mac half is live frees the line (`free`): its
+  own step may wait up to an hour more for the Windows files, and the next version's publish does not wait with it;
+  one of the same version still joins it and takes its whole result. The lock is in memory: a restart empties it, and each step
   found running then reads the feed by itself.
 - **Each half apart, and done only with both looked at**: the Mac half going live is said, counted and announced at
   once (his Macs fetch it then), and the step's line reads "v1.0.N is live for the Mac; its Windows files next". The

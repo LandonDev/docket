@@ -3462,6 +3462,8 @@ export class Batches {
     const byFeed = async (found: ReleaseState | null, words: string): Promise<PublishEnd | null> => {
       if (found && shipped(found)) {
         if (!begun) show(`v${version} is live`)
+        // The Mac half is out: the next version's publish need not wait for this one's Windows files.
+        entered.free()
         await this.passLive(master, row, stepId, found, sha, cwd, `${words}: ${foundWords(found)}`)
         return this.disposed ? 'failed' : 'passed'
       }
@@ -3622,6 +3624,8 @@ export class Batches {
       }
       this.save(row)
       this.deps.announce?.(published)
+      // The line is free for the next version's publish; this step's own wait is for the Windows files alone.
+      entered.free()
       // Ended, the Mac's own Windows pass is over and what the release holds now says whether it worked; the link
       // dropped before its phase line, its pass may still run there, and it is given its time first (`windowsTail`).
       let macEnded = outcome !== 'live'

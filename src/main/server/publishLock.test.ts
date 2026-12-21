@@ -70,4 +70,31 @@ describe('one publish at a time on a host', () => {
     expect(lock.newerThan('1.0.537')).toBe('1.0.539')
     expect(lock.newerThan('1.0.539')).toBeNull()
   })
+
+  it('a publish whose Mac half is live frees the line for the next version, and is still joined by its own', async () => {
+    const lock = new PublishLock()
+    const first = lock.enter('1.0.544', 'm')
+    const next = lock.enter('1.0.545', 'n')
+    if (first.joined || next.joined) throw new Error('joined')
+    expect(next.behind).toEqual({ version: '1.0.544', by: 'm' })
+    let started = false
+    void next.turn.then(() => (started = true))
+    await new Promise((r) => setTimeout(r, 5))
+    expect(started).toBe(false)
+    // v544 is live for the Mac; its step still waits for the Windows files, up to an hour.
+    first.free()
+    await next.turn
+    expect(started).toBe(true)
+    // Another master publishing v544 still joins it, and takes its whole result when it ends.
+    const joiner = lock.enter('1.0.544', 'o')
+    expect(joiner.joined).toBeDefined()
+    first.settle({ status: 'passed', detail: 'v1.0.544 published in 6m02s; Windows files added from this host in 4m10s', text: '' })
+    expect(await joiner.joined).toMatchObject({ status: 'passed', detail: expect.stringContaining('Windows files added') })
+    // A version that enters now is behind v545 alone: the freed one holds nobody back.
+    const third = lock.enter('1.0.546', 'p')
+    if (third.joined) throw new Error('joined')
+    expect(third.behind).toEqual({ version: '1.0.545', by: 'n' })
+    first.leave()
+    expect(lock.versions).toEqual(['1.0.545', '1.0.546'])
+  })
 })

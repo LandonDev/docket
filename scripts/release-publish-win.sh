@@ -66,7 +66,8 @@ done
 REPO="LandonDev/docket"
 VERSION=$(sed -n 's/^  "version": "\(1\.0\.[0-9]*\)",$/\1/p' package.json)
 SHA=$(git rev-parse HEAD)
-LOG="$(git rev-parse --absolute-git-dir)/temp-code-gate/windows.log"
+# In the gate's state folder: this checkout's own, or the one the app names for a tree it removes after the run.
+LOG="${TEMP_CODE_GATE_DIR:-$(git rev-parse --absolute-git-dir)/temp-code-gate}/windows.log"
 mkdir -p "$(dirname "$LOG")"
 : >"$LOG"
 WHY=$(mktemp "${TMPDIR:-/tmp}/tc-win-why.XXXXXX")

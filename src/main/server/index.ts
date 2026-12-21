@@ -1566,7 +1566,8 @@ export async function startServer(
           idleS: () => personIdle.getSystemIdleTime(),
           busy: () => (hostJobs.publish.log.status.phase === 'running' ? 'a publish is running' : null),
           watchTouch: startTouchWatch,
-          startGate: (cwd, args) => startNightGate(loginShell(), scriptsEnv(), cwd, args),
+          trees: releaseTrees,
+          startGate: (cwd, args, gateDir) => startNightGate(loginShell(), { ...scriptsEnv(), TEMP_CODE_GATE_DIR: gateDir }, cwd, args),
           tell: (words) => options.tell?.(words),
           log: (line) => console.log(line)
         })
@@ -1968,6 +1969,10 @@ export async function startServer(
     return [...saved, ...registered]
   }
   const hostNameOf = (id: string): string | null => knownHosts().find((e) => e.id === id)?.name ?? relayRoster.nameOf(id)
+  // Whether this Mac can sign is asked of its Keychain now and then: a changed answer registers again on every link,
+  // so the box's choice of a Mac to publish on follows the Keychain (remote/macPublish.ts `SigningWatch`).
+  const signingWatch = new SigningWatch({ changed: () => macBridge.offersChanged() })
+  signingWatch.start()
   // The Mac bridge (docs/box.md): this host as the Mac, answering the hosts it
   // links to under its own policy; and as the box, asking a registered Mac.
   const macBridge = new MacBridge({
@@ -1990,7 +1995,8 @@ export async function startServer(
       ...relayServer.registration(envId),
       ...machineSaid(options.machine),
       hasReleaseCheckout: hasReleaseCheckout(hostJobs.publish.checkout()),
-      canSign: canSign()
+      // The watch's latest answer (it asks without holding the process); before its first, asked in line once.
+      canSign: signingWatch.known() ?? canSign()
     }),
     registerFailed: (envId, why) => {
       linkRefusals.note(envId, `host=${envId}`, 'peer.register', why ?? 'no answer')
@@ -2180,10 +2186,6 @@ export async function startServer(
   })
   // What a publish left on the disk when the app quit under it goes at the next start (gigabytes each).
   queueMicrotask(() => void hostJobs.publish.sweepTrees())
-  // Whether this Mac can sign is asked of its Keychain now and then: a changed answer registers again on every link,
-  // so the box's choice of a Mac to publish on follows the Keychain (remote/macPublish.ts `SigningWatch`).
-  const signingWatch = new SigningWatch({ changed: () => macBridge.offersChanged() })
-  signingWatch.start()
   // A linked host's thread signs in to an add-on in this Mac's browser (addons/signInPeer.ts).
   const addonSignInMac = new AddonSignInMac({
     environments: () => listEnvironments(store).map((e) => ({ id: e.id })),

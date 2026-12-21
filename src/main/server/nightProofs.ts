@@ -7,6 +7,7 @@ import type { MacPresence } from '@shared/macPresence'
 import { PhaseTracker } from '@shared/releasePhases'
 import { spawnLowered } from './childPriority'
 import { adoptTree, killTree, treeSpawnOptions } from './procTree'
+import type { ReleaseTree, ReleaseTreesLike } from './releaseTree'
 import { trackChild } from './spawnBudget'
 
 /**
@@ -15,10 +16,18 @@ import { trackChild } from './spawnBudget'
  * computer code changed, its proofs leave a due record in the release
  * checkout's gate dir (src/shared/computerProofsDue.ts). This Mac runs them
  * once per release, the first time Away is on for Code, the Mac has been
- * idle five minutes and the screen is unlocked and awake: the gate, from the
- * Publish checkout, as a child of this app, so the proofs hold Docket's own
- * Accessibility and Screen Recording grants. The gate's run settles the
- * record and rows-green.json itself; a red row tells him in one line.
+ * idle five minutes and the screen is unlocked and awake: the gate, as a
+ * child of this app, so the proofs hold Docket's own Accessibility and Screen
+ * Recording grants. The gate's run settles the record and rows-green.json
+ * itself; a red row tells him in one line.
+ *
+ * Where it runs: a clean tree of the due commit, made for the run and removed
+ * after it (releaseTree.ts), as the publish's own is. The release checkout is
+ * no longer moved to a release (it may be far behind, and hold files of his),
+ * so it cannot be the place; only its git dir is, for the gate's state. The
+ * tree gets its packages and its build first (`NIGHT_PREP`: the proofs read
+ * `out/` and never build), and it gives way to a publish: asked for the
+ * slot, the run stops and the rows stay due.
  *
  * A touch from him ends the run at once: a listen-only watch of his keys,
  * clicks, pointer and wheel (TOUCH_SOURCE) starts first, and the gate only
@@ -33,6 +42,9 @@ import { trackChild } from './spawnBudget'
 export const NIGHT_TICK_MS = 60_000
 /** After SIGTERM, the gate ends each proof's group and SIGKILLs it 5 s later; this is the gate's own last chance. */
 export const NIGHT_KILL_GRACE_MS = 10_000
+
+/** A run that settled nothing (its tree could not be made or prepared, the gate died) is not tried again sooner. */
+export const NIGHT_RETRY_MS = 30 * 60_000
 
 /** The service's mark on every event it posts ("tccp"). */
 export const TC_EVENT_MARK = 0x7463_6370
@@ -64,12 +76,19 @@ export function nightGateArgs(due: ComputerDue): string[] {
   return ['run', 'gate', '--tier', 'publish', '--computer', '--only', SCREEN_ROWS.join(','), `--after-release=${due.release}`]
 }
 
-/** The checkout must be the commit the due release was cut from, clean: the run proves that code and nothing else. */
-export function checkoutRefusal(c: { head: string; dirty: boolean }, due: ComputerDue): string | null {
-  if (c.dirty) return 'the release checkout has uncommitted changes'
-  if (c.head !== due.head) return `the release checkout is not at v${due.version}'s commit; the next publish's proofs set it again`
-  return null
-}
+/** The line the night's command prints when the tree could not be made ready; the gate never started. */
+export const NIGHT_PREP_FAILED = 'night: the tree could not be prepared (install or build failed)'
+
+/**
+ * What a fresh tree needs before the rows can run, in one shell line: its packages, Electron's own files (the proofs
+ * start the app; scripts/lib/release-install.sh, when that commit has it), and the build the proofs read. Quiet:
+ * only the gate's own lines are read. A failure prints `NIGHT_PREP_FAILED` and the gate does not start.
+ */
+export const NIGHT_PREP = [
+  'bun install --frozen-lockfile >/dev/null 2>&1',
+  `{ sh -c '. scripts/lib/release-install.sh && install_publish_extras /dev/null' >/dev/null 2>&1 || true; }`,
+  'TEMP_CODE_REQUIRE_NATIVE=1 bunx electron-vite build >/dev/null 2>&1'
+].join(' && ')
 
 /** A started child the runner reads lines from and stops. */
 export interface NightChild {
@@ -91,8 +110,11 @@ export interface NightProofsDeps {
   busy(): string | null
   /** The touch watch, compiled into `dir`; null when it cannot be built. */
   watchTouch(dir: string): Promise<NightChild | null>
-  /** The gate in the checkout, with these arguments. */
-  startGate(cwd: string, args: string[]): NightChild
+  /** The clean tree of the due commit (releaseTree.ts): made for the run, removed after it, and it gives way to a publish. */
+  trees: Pick<ReleaseTreesLike, 'make'>
+  /** The gate in that tree, with these arguments, its state kept in `gateDir` (the checkout's own, which lasts). */
+  startGate(cwd: string, args: string[], gateDir: string): NightChild
+  now?(): number
   /** One plain line for him. */
   tell(words: string): void
   readFile?(path: string): string | null
@@ -105,6 +127,8 @@ export class NightProofs {
   private ticking = false
   /** Why the last tick did not run them: for a look from a console. */
   last = ''
+  /** when a run for a commit last settled nothing: not tried again for `NIGHT_RETRY_MS` */
+  private readonly tried = new Map<string, number>()
 
   constructor(private readonly deps: NightProofsDeps) {}
 
@@ -136,15 +160,17 @@ export class NightProofs {
     const p = deps.presence()
     const verdict = nightVerdict({ due, away: deps.away(), screen: p.screen, saver: p.saver, power: p.power, idleS: deps.idleS(), busy: deps.busy() })
     if (!verdict.run || !due) return void (this.last = verdict.run ? '' : verdict.why)
-    const [porcelain, head] = await Promise.all([deps.git(['status', '--porcelain', '--untracked-files=no'], cwd), deps.git(['rev-parse', 'HEAD'], cwd)])
-    const refusal = checkoutRefusal({ head: head.trim(), dirty: porcelain.trim() !== '' }, due)
-    if (refusal) return void (this.last = refusal)
+    const now = deps.now ?? Date.now
+    const triedAt = this.tried.get(due.head)
+    if (triedAt !== undefined && now() - triedAt < NIGHT_RETRY_MS) return void (this.last = `a run for v${due.version} settled nothing ${Math.round((now() - triedAt) / 60_000)} min ago; it is tried again after ${NIGHT_RETRY_MS / 60_000} min`)
     // The watch first: no proof starts without it.
     const touch = await deps.watchTouch(join(dir, 'logs'))
     if (!touch) return void (this.last = 'the touch watch could not start')
     const run: { gate: NightChild | null; touch: NightChild } = { gate: null, touch }
     this.running = run
     let touched = false
+    /** a publish asked for the tree's slot */
+    let yielded = false
     touch.onExit(() => {
       if (this.running !== run) return
       // A watch gone is as good as a touch: the run never goes on unwatched.
@@ -167,17 +193,53 @@ export class NightProofs {
       this.running = null
       return void (this.last = 'the touch watch could not start')
     }
+    // The tree of the due commit: that code and nothing else. A publish that needs the slot stops the run.
+    let tree: ReleaseTree
+    try {
+      tree = await deps.trees.make({
+        repo: cwd,
+        sha: due.head,
+        name: `night-${due.version}`,
+        yields: () => {
+          yielded = true
+          deps.log?.('[night proofs] a publish needs the tree: stopping the run')
+          run.gate?.stop()
+        }
+      })
+    } catch (err) {
+      touch.stop()
+      this.running = null
+      this.tried.set(due.head, now())
+      return void (this.last = err instanceof Error ? err.message : String(err))
+    }
+    if (touched || yielded || this.running !== run) {
+      touch.stop()
+      this.running = null
+      await tree.drop()
+      return void (this.last = yielded ? 'stopped for a publish; still due' : 'stopped by his touch; still due')
+    }
     deps.log?.(`[night proofs] running the computer proofs for v${due.version}`)
     const phases = new PhaseTracker()
-    const gate = deps.startGate(cwd, nightGateArgs(due))
+    let unprepared = false
+    const gate = deps.startGate(tree.dir, nightGateArgs(due), dir)
     run.gate = gate
-    gate.onLine((line) => phases.feed(line))
+    gate.onLine((line) => {
+      if (line.trim() === NIGHT_PREP_FAILED) unprepared = true
+      phases.feed(line)
+    })
     gate.onExit(() => {
       this.running = null
       touch.stop()
+      // Removed however it ended: its packages and its build are gigabytes.
+      void tree.drop()
+      if (yielded) return void (this.last = 'stopped for a publish; still due')
       if (touched) return void (this.last = 'stopped by his touch; still due')
       const notice = nightNotice(due.version, phases.proofs)
-      this.last = notice ?? `ran for v${due.version}`
+      // Still due on this commit, and not red: the run settled nothing, and is not tried again at once.
+      const after = parseDue(read(join(dir, COMPUTER_DUE_FILE)))
+      const unsettled = after?.head === due.head && after.red?.for !== after.version
+      if (unsettled) this.tried.set(due.head, now())
+      this.last = notice ?? (unprepared ? NIGHT_PREP_FAILED : unsettled ? `ran for v${due.version} and settled nothing` : `ran for v${due.version}`)
       if (notice) deps.tell(notice)
     })
   }
@@ -242,9 +304,15 @@ export function nightChild(child: ChildProcess, graceMs = NIGHT_KILL_GRACE_MS): 
   }
 }
 
+/** The night's whole command: the tree made ready, then the gate. */
+export function nightCommand(args: string[]): string {
+  const gate = ['bun', ...args].map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(' ')
+  return `${NIGHT_PREP} || { echo '${NIGHT_PREP_FAILED}'; exit 1; }; ${gate}`
+}
+
 /** The gate through his login shell, below the server, as the Publish button's scripts run (hostJobs.ts). */
 export function startNightGate(shell: string, env: NodeJS.ProcessEnv, cwd: string, args: string[]): NightChild {
-  const command = ['bun', ...args].map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(' ')
+  const command = nightCommand(args)
   const child = trackChild(adoptTree(spawnLowered('job')(shell, ['-lc', command], { cwd, env, ...treeSpawnOptions(), stdio: ['ignore', 'pipe', 'pipe'] })))
   child.stderr?.resume()
   return nightChild(child)

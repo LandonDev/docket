@@ -79,6 +79,31 @@ describe("a release's clean tree", () => {
     await expect(r.trees.make({ repo: '/repo', sha: SHA, name: 'windows-1.0.544' })).resolves.toBeTruthy()
   })
 
+  it("the night's tree gives way: a publish that needs the slot tells it to stop, and takes the slot once it is gone", async () => {
+    const r = rig()
+    let asked = 0
+    let night!: { dir: string; drop: () => Promise<void> }
+    night = await r.trees.make({
+      repo: '/repo',
+      sha: SHA,
+      name: 'night-1.0.543',
+      yields: () => {
+        asked++
+        // Its run stops, and its tree goes a moment later.
+        setTimeout(() => void night.drop(), 5)
+      }
+    })
+    const publish = await r.trees.make({ repo: '/repo', sha: SHA, name: 'publish-1.0.544' })
+    expect(asked).toBe(1)
+    expect(publish.dir).toBe('/data/publish/publish-1.0.544')
+    expect(r.removed).toContain('/data/publish/night-1.0.543')
+    await publish.drop()
+    // One that does not go in time is not removed from under its run: the asker is refused.
+    const slow = new ReleaseTrees({ root: '/data/publish', git: async (args) => (args[0] === 'rev-parse' ? `${SHA}\n` : ''), remove: async () => {}, list: async () => [], freeBytes: async () => 100 * GB, yieldMs: 10 })
+    await slow.make({ repo: '/repo', sha: SHA, name: 'night-1.0.543', yields: () => {} })
+    await expect(slow.make({ repo: '/repo', sha: SHA, name: 'publish-1.0.544' })).rejects.toThrow('another release tree is in use here (/data/publish/night-1.0.543): one at a time')
+  })
+
   it('a tree that is not at the commit, or not clean, or not made, is removed and refused with why', async () => {
     const wrong = rig({ head: 'beef'.repeat(10) })
     await expect(wrong.trees.make({ repo: '/repo', sha: SHA, name: 'publish-1.0.544' })).rejects.toThrow('no clean tree at c0ffee0000: the tree is at beefbeefbe, not c0ffee0000')

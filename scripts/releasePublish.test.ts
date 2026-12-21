@@ -81,6 +81,12 @@ describe('release-publish.sh', () => {
     expect(at('SKIPPED')).toBeLessThan(promoted)
   })
 
+  it("keeps the proofs' and the Windows pass's logs where the app says, when it runs them in a tree it will remove", () => {
+    expect(code).toContain('PROOFS_LOG="${TEMP_CODE_GATE_DIR:-$(git rev-parse --git-dir)/temp-code-gate}/proofs.log"')
+    const win = readFileSync(resolve(__dirname, 'release-publish-win.sh'), 'utf8')
+    expect(win).toContain('LOG="${TEMP_CODE_GATE_DIR:-$(git rev-parse --absolute-git-dir)/temp-code-gate}/windows.log"')
+  })
+
   it("names the bundle and its files by electron-builder.yml's productName", () => {
     expect(code).toContain("PRODUCT=$(sed -n 's/^productName: //p' electron-builder.yml)")
     expect(code).toContain('APP=$PWD/dist/mac-arm64/$PRODUCT.app')

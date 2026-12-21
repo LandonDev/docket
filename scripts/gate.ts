@@ -55,6 +55,7 @@ import { readMacScreen, readyMacScreen, SCREEN_SKIP_NOTE, type MacScreen } from 
 import { flakesInLog } from './lib/legRerun'
 import { FAILED_TESTS_HEAD } from '../src/shared/gate'
 import { COMPUTER_DUE_FILE, dueLine, markDue, parseDue, SCREEN_ROWS, settleDue, type ComputerDue, type RowVerdict } from '../src/shared/computerProofsDue'
+import { gateStateDir } from './lib/gateDir'
 
 export type Tier = 'commit' | 'publish'
 
@@ -888,10 +889,10 @@ function git(repo: string, args: string[]): string {
   })
 }
 
-/** The per-worktree state dir: <git-dir>/temp-code-gate. */
+/** The per-worktree state dir: <git-dir>/temp-code-gate, or the folder a release tree's run was given
+ *  (scripts/lib/gateDir.ts: the release checkout's own, which outlives the tree). */
 export function gateDir(repo: string): string {
-  const dir = resolve(repo, git(repo, ['rev-parse', '--git-dir']).trim())
-  return join(dir, 'temp-code-gate')
+  return gateStateDir(repo, process.env, (r) => git(r, ['rev-parse', '--git-dir']).trim())
 }
 
 function headOf(repo: string): string | undefined {

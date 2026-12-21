@@ -823,11 +823,21 @@ bench's apps on his screen while he works. Instead:
 - **Run.** The installed app on the Mac (src/main/server/nightProofs.ts,
   prod data only) looks once a minute. It runs them when something is due
   and not already red on that release, Away is on for Code, the screen is
-  unlocked and awake, he has been idle five minutes, no publish is running,
-  and the Publish checkout is clean at the due commit. It runs
-  `bun run gate --tier publish --computer --only <the four rows>
-  --after-release=<that release>` in that checkout as its own child, so the
-  proofs hold Docket's Accessibility and Screen Recording grants. Running
+  unlocked and awake, he has been idle five minutes and no publish is
+  running. It runs `bun run gate --tier publish --computer --only <the four
+  rows> --after-release=<that release>` as its own child, so the proofs hold
+  Docket's Accessibility and Screen Recording grants. Where: a clean tree of
+  the due commit made for the run and removed after it (`night-1.0.N`,
+  src/main/server/releaseTree.ts), since the app no longer publishes from the
+  release checkout or moves it (docs/agents/releases.md "A publish from a
+  clean tree"). The tree is prepared first, quietly: `bun install
+  --frozen-lockfile`, Electron's own files, and the build the proofs read
+  (`NIGHT_PREP`; the proofs never build). The gate's state stays in the
+  release checkout's git dir (`TEMP_CODE_GATE_DIR`), where the publish left
+  the due record. A publish that starts meanwhile takes the tree's slot: the
+  run stops and the rows stay due. A run that settled nothing (no tree, a
+  tree that could not be prepared, a gate that died) is not tried again for
+  30 minutes (`NIGHT_RETRY_MS`). Running
   from the Away switch needs no new timer or setting: Away is already his
   word that he has left, and the idle and lock reads are the ones the gate
   takes.
