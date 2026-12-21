@@ -1,5 +1,11 @@
 # The iOS client: ios/TempCodeClient and ios/TempCode
 
+- The iPhone and Duo use the same host catalog. `CatalogChoice` and
+  `PlanBuild` read labels and effort levels from `catalog.get`. The host
+  enables Opus 5.6 by default and offers Sonnet 5.6 when enabled. Each
+  supports a million tokens. A new draft follows the host's default.
+  `ModelName.short` formats cached IDs before the catalog arrives.
+  Model IDs are strings, so these additions need no Swift schema change.
 - docs/IOS-DESIGN.md fixes the phone's design: information architecture
   (Home in two levels shaped like the desktop's sidebar, a project as its shell in the detail; Inbox; Search), the thread
   screen per type (board, plan, fleet, sources as the hero with the chat as

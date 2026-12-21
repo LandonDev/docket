@@ -180,8 +180,8 @@ env -u ELECTRON_RUN_AS_NODE \
   cost. [shape-that-scales.md](docs/agents/shape-that-scales.md)
 - **The iOS contract** — `bun run gen:swift` makes `ios/TempCodeContract` from zod;
   never edit Generated/. [ios-contract.md](docs/agents/ios-contract.md)
-- [iOS](docs/agents/ios-client.md) — ios/TempCodeClient, docs/IOS-DESIGN.md, the look
-  guard, `tempcode://` links, simulator checks.
+- [iOS](docs/agents/ios-client.md) — host model catalog, docs/IOS-DESIGN.md,
+  look guard, `tempcode://`, simulator checks.
 - **The iPad** — the desk from 1,000 pt. [ipad-layout.md](docs/agents/ipad-layout.md)
 - [Read marks](docs/agents/read-and-unread.md) — the host owns the mark;
   `session.markRead`, review pins.
