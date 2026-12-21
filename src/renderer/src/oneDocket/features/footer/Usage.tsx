@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { ACCOUNT_PROVIDERS, type AccountProvider, type AccountsSnapshot } from "@server/shared/accounts";
 import { meterFor, type UsageMeter } from "@server/shared/usageMeter";
 import { MeterDetails } from "../../../chrome/UsageMeter";
@@ -68,8 +68,11 @@ export function LineUsage({ sessionId }: { sessionId?: string }) {
  */
 export function UsageView({ lines, meters, now, onAccounts }: { lines: readonly RunningLine[]; meters: ReturnType<typeof metersOf>; now: number; onAccounts?: () => void }) {
   const { folded } = foldLines(lines);
+  // Opened, the view holds the focus itself, as it did before it had a control: the foot's button would take it and
+  // scroll a long view to its end.
+  const popup = useRef<HTMLDivElement>(null);
   return (
-    <PopoverContent side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-72 gap-0 overflow-x-hidden overflow-y-auto px-3 py-0">
+    <PopoverContent ref={popup} initialFocus={popup} side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-72 gap-0 overflow-x-hidden overflow-y-auto px-3 py-0">
       {folded.length > 0 && (
         <div data-folded className={`${LINE_COLUMNS} border-b border-border py-3`}>
           {folded.map(line => <ModelLine key={`${line.provider}:${line.model}`} line={line} now={now} />)}
@@ -79,13 +82,14 @@ export function UsageView({ lines, meters, now, onAccounts }: { lines: readonly 
           nothing above it, the label would head the view alone, so it goes. */}
       {folded.length > 0 && meters.length > 0 && <p data-pooled className="pt-3 text-xs text-muted-foreground">All accounts</p>}
       {meters.map(row => (
-        <div key={row.provider} className="grid gap-3 border-b border-border py-3 last:border-0">
+        <div key={row.provider} className="grid gap-3 border-b border-border py-3 last:border-0 [&:has(+[data-foot])]:border-0">
           <Meter {...row} />
         </div>
       ))}
-      {/* The last block's hairline parts the foot; its ghost's word stands on the view's text edge. */}
+      {/* Held at the view's end while a long view scrolls under it, its own hairline over it; its ghost's word stands on
+          the view's text edge. */}
       {onAccounts && (
-        <div className="py-2">
+        <div data-foot className="sticky bottom-0 -mx-3 border-t border-border bg-popover px-3 py-2">
           <Button variant="ghost" size="xs" className="-mx-2 font-normal text-muted-foreground" onClick={onAccounts}>Manage accounts</Button>
         </div>
       )}

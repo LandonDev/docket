@@ -6926,10 +6926,10 @@ marks no other model’s line. Draw three lines at most, else the two
 tightest and “+N”; the view a press opens lists the folded lines first, and
 All accounts heads the pooled meters only below them. The lines are one
 button. Usage shows once on a screen. With no thread at work, keep the
-word Usage. Usage opens a popover; its foot, under the last meter's
-hairline, is Manage accounts, a muted ghost whose word stands on the
-popover's text edge: it closes the popover and opens Settings at AI
-accounts. Away is the moon, its word and the still
+word Usage. Usage opens a popover, the focus on the popover itself; its
+foot, held at its end with a hairline over it while a long view scrolls, is
+Manage accounts, a muted ghost whose word stands on the popover's text
+edge: it closes the popover and opens Settings at AI accounts. Away is the moon, its word and the still
 track. As the window narrows the least fact goes first, and whole: below
 1280px each model's name (its mark, tip and label still name it), save a
 short word ("Fable", "Opus") where two shown models share a mark; below
