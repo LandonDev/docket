@@ -996,7 +996,8 @@ export class DesktopBrowser extends EventEmitter {
     return n.length ? `${n.join('\n')}\n` : ''
   }
 
-  private async settled(entry: PageEntry, live: Live, t: Timing, w: SettleOptions): Promise<void> {
+  private async settled(entry: PageEntry, live: Live, t: Timing, w: SettleOptions, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return
     const s0 = performance.now()
     const checkFailed = (): void => {
       if (entry.state === 'failed') {
@@ -1009,21 +1010,30 @@ export class DesktopBrowser extends EventEmitter {
       const pending = live.loading
       live.loading = null
       let timer: NodeJS.Timeout | undefined
+      let onAbort: (() => void) | undefined
       try {
         await Promise.race([
           pending,
           new Promise<void>((resolve) => {
             timer = setTimeout(resolve, w.maxMs)
+            if (signal) {
+              if (signal.aborted) return resolve()
+              onAbort = () => resolve()
+              signal.addEventListener('abort', onAbort, { once: true })
+            }
           })
         ])
       } finally {
         clearTimeout(timer)
+        if (signal && onAbort) signal.removeEventListener('abort', onAbort)
       }
+      if (signal?.aborted) return
       justLoaded = true
     }
     checkFailed()
     const left = Math.max(0, w.maxMs - (performance.now() - s0))
-    await settle(live.link, '', { ...w, maxMs: left, justLoaded })
+    await settle(live.link, '', { ...w, maxMs: left, justLoaded }, signal)
+    if (signal?.aborted) return
     checkFailed()
     t.settleMs += Math.round(performance.now() - s0)
   }
@@ -1064,8 +1074,9 @@ export class DesktopBrowser extends EventEmitter {
     if (typeof entry === 'string') return said(entry)
     this.emit('opened', threadId, entry.id)
     const opened = entry
-    const answer = await this.withPage(threadId, opened.id, 'browser_open', async (e, live, t) => {
-      await this.settled(e, live, t, OPEN_SETTLE)
+    const answer = await this.withPage(threadId, opened.id, 'browser_open', async (e, live, t, signal) => {
+      await this.settled(e, live, t, OPEN_SETTLE, signal)
+      if (signal.aborted) throw new BrowserControlInterrupted('He is driving this page.', 'ownerDrives')
       // a held page that has not loaded its new document yet still tells nothing
       if (live.held) return BROWSER_WORDS.heldAfterSignIn
       live.notes = live.notes.filter((n) => n !== BROWSER_WORDS.navigated)
@@ -1251,12 +1262,17 @@ export class DesktopBrowser extends EventEmitter {
           },
           nextChooser: (ms: number) =>
             new Promise<{ backend: number; sid: string } | null>((done) => {
-              live.chooser = done
-              setTimeout(() => {
-                if (live.chooser !== done) return
-                live.chooser = null
-                done(null)
-              }, ms)
+              if (signal.aborted) return done(null)
+              const finish = (v: { backend: number; sid: string } | null): void => {
+                clearTimeout(timer)
+                signal.removeEventListener('abort', onAbort)
+                if (live.chooser === finish) live.chooser = null
+                done(v)
+              }
+              const onAbort = (): void => finish(null)
+              const timer = setTimeout(() => finish(null), ms)
+              live.chooser = finish
+              signal.addEventListener('abort', onAbort, { once: true })
             }),
           armDialog: (accept: boolean, text?: string) => this.arm(live, accept, text)
         }
@@ -1278,14 +1294,16 @@ export class DesktopBrowser extends EventEmitter {
           // a file comes only from a press: one for each click or key press, none from typing or reading
           if (step.do === 'click' || step.do === 'double_click' || step.do === 'press') live.saves = 1
           try {
-            lines.push(await runStep(page, step))
+            lines.push(await runStep(page, step, signal))
           } catch (err) {
+            if (signal.aborted) throw new BrowserControlInterrupted('He is driving this page.', 'ownerDrives')
             failedStep = true
             const why = err instanceof ReaderRefusal ? err.error.message : (err as Error).message
             lines.push(`✗ ${step.do}: ${why}`)
             if (i < args.steps.length - 1) lines.push(BROWSER_WORDS.stoppedAt(i + 1, args.steps.length))
             break
           }
+          if (signal.aborted) throw new BrowserControlInterrupted('He is driving this page.', 'ownerDrives')
         }
       } finally {
         live.acting = false
@@ -1297,13 +1315,24 @@ export class DesktopBrowser extends EventEmitter {
       if (signal.aborted) throw new BrowserControlInterrupted('He is driving this page.', 'ownerDrives')
       // If an explicit wait step just succeeded and the page is not navigating or fetching, skip the redundant post-act quiet wait.
       const settleOpts = args.wait && !failedStep && entry.state !== 'loading' && !isSessionBusy(live.link, '') ? { ...ACT_SETTLE, quietMs: 0 } : ACT_SETTLE
-      await this.settled(entry, live, t, settleOpts)
+      await this.settled(entry, live, t, settleOpts, signal)
       if (signal.aborted) throw new BrowserControlInterrupted('He is driving this page.', 'ownerDrives')
       for (const line of await this.disarm(live)) this.note(live, line)
       // What the act set going is waited for, a little: a page it opened, a file it saved.
       let timer: NodeJS.Timeout | undefined
-      const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), AFTER_ACT_MS)))
-      const [openedIds] = (await Promise.race([Promise.all([Promise.all(live.opened.splice(0)), Promise.all(live.saving)]), late]).finally(() => clearTimeout(timer))) ?? [[]]
+      let onLateAbort: (() => void) | undefined
+      const late = new Promise<null>((done) => {
+        if (signal.aborted) return done(null)
+        timer = setTimeout(() => done(null), AFTER_ACT_MS)
+        onLateAbort = () => done(null)
+        signal.addEventListener('abort', onLateAbort, { once: true })
+      })
+      const [openedIds] =
+        (await Promise.race([Promise.all([Promise.all(live.opened.splice(0)), Promise.all(live.saving)]), late]).finally(() => {
+          clearTimeout(timer)
+          if (onLateAbort) signal.removeEventListener('abort', onLateAbort)
+        })) ?? [[]]
+      if (signal.aborted) throw new BrowserControlInterrupted('He is driving this page.', 'ownerDrives')
       live.saving.length = 0
       for (const d of entry.downloads) if (d.state === 'saving') this.note(live, BROWSER_WORDS.downloadComing(d.name))
       const navigated = live.notes.includes(BROWSER_WORDS.navigated)

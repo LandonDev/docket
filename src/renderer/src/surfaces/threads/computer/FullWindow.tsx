@@ -3,6 +3,7 @@ import { Bone } from "@renderer/components/bones";
 import { cn } from "@renderer/lib/cn";
 import { Minimize2, PictureInPicture } from "../../../chrome/icons";
 import { driveName, handBack, tileScreen, type ComputerTile } from "../../../lib/computers";
+import { takeOverKey } from "../../../lib/takeOver";
 import { useComputer } from "../../../lib/computerTiles";
 import { useDriveHold } from "../../../lib/driveHold";
 import { DUR } from "../../../lib/ease";
@@ -399,7 +400,7 @@ export function FullWindow({ onOpenSession, reading = null }: { onOpenSession: (
   const focusOnDrive = useRef(false);
   const dialog = useRef<HTMLDivElement>(null);
   const onScopeKey = useFocusScope(dialog, !!target);
-  const stream = useLiveStream(target ? (tile?.entry ?? null) : null, !!target, box as RefObject<HTMLElement | null>, measure, { room, read: true });
+  const stream = useLiveStream(target ? (tile?.entry ?? null) : null, !!target, box as RefObject<HTMLElement | null>, measure, { room, read: true, takeKey: tile ? takeOverKey(tile) : null });
   const shownReading = reading ?? stream.reading;
   const floating = useFloatingBar(bar, shownReading?.link === "poor");
   // its Hand back wears the leave chord: no toast says it again

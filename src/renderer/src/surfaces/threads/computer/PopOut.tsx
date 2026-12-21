@@ -5,6 +5,7 @@ import { TooltipContainerProvider } from "@renderer/components/ui/tooltip";
 import { cn } from "@renderer/lib/cn";
 import { Desktop, Maximize2, Minimize2, X } from "../../../chrome/icons";
 import { driveName, handBack, tileScreen, type ComputerTile } from "../../../lib/computers";
+import { takeOverKey } from "../../../lib/takeOver";
 import { useComputer } from "../../../lib/computerTiles";
 import { useDriveHold } from "../../../lib/driveHold";
 import { onWindowFullScreen, setWindowFullScreen } from "../../../lib/native";
@@ -213,7 +214,7 @@ function PopOutBody({ host, threadId, name, title, onBack }: { host: string; thr
   const box = useRef<HTMLDivElement>(null);
   // it is what he watches: it takes the box's display, and he may drive from it
   const room = useRoom(title.defaultView);
-  const stream = useLiveStream(tile?.entry ?? null, true, box as RefObject<HTMLElement | null>, measure, { room, read: true });
+  const stream = useLiveStream(tile?.entry ?? null, true, box as RefObject<HTMLElement | null>, measure, { room, read: true, takeKey: tile ? takeOverKey(tile) : null });
   useDrivingInput(stream, box as RefObject<HTMLElement | null>, tileScreen(tile));
   useDriveHold(tile ? `${tile.entry.host}\n${driveName(tile)}` : null, !!tile?.driving, () => (tile ? handBack(tile) : Promise.resolve()));
   const [full, setFull] = useState(false);

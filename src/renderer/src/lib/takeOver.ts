@@ -52,6 +52,12 @@ export const takeOverKey = (tile: Pick<ComputerTile, "entry" | "computer" | "pan
   return `${tile.entry.host}\n${computer}`;
 };
 
+export const entryTakeOverKey = (entry: ComputerTile["entry"]): string | null => {
+  const computer = entry.row.computer ?? (entry.previewKey?.startsWith("screen:") ? entry.previewKey : null);
+  if (computer) return `${entry.host}\n${computer.startsWith("window:") ? `browser:${entry.row.threadId}` : computer}`;
+  return entry.row.threadId ? `${entry.host}\nbrowser:${entry.row.threadId}` : null;
+};
+
 function setKeyState(key: string, next: TakeOverStatus): void {
   const old = failTimers.get(key);
   if (old) {

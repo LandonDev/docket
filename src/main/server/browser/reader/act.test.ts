@@ -73,4 +73,23 @@ describe("an agent's select", () => {
     expect(Buffer.byteLength(line)).toBeLessThan(200)
     expect(line).not.toMatch(/SYSTEM/)
   })
+
+  it('refuses to dispatch input or keep waiting once signal is aborted by Take over', async () => {
+    const sent: string[] = []
+    const link = {
+      send: vi.fn(async (method: string) => {
+        sent.push(method)
+        return {}
+      }),
+      on: () => () => {},
+      onClose: () => {}
+    }
+    const p: ActPage = { link: link as never, sid: '', oopifs: new Map(), book: new IndexBook(), page: 'p1', history: { back: () => false, forward: () => false, reload: () => {} } }
+    const ac = new AbortController()
+    const waiting = runStep(p, { do: 'wait', ms: 5_000 }, ac.signal)
+    ac.abort()
+    await expect(waiting).rejects.toThrow(/cancelled/)
+    await expect(runStep(p, { do: 'type', text: 'late' }, ac.signal)).rejects.toThrow(/cancelled/)
+    expect(sent).not.toContain('Input.insertText')
+  })
 })

@@ -10,9 +10,9 @@ import { browserStore } from "./store";
 import { SamplePage, SignInPage, STILL } from "./BrowserPane.preview.fixtures";
 import type { KeyAsk } from "@server/shared/keys";
 
-type Scene = "beside" | "owner" | "pages" | "servers" | "failed" | "loading" | "float" | "narrow" | "narrowFloat" | "web" | "address" | "needs" | "refused" | "crashed" | "saved" | "search" | "missing" | "http" | "signIn" | "signInLong" | "narrowSignIn" | "signInSigning" | "signInFailed";
+type Scene = "beside" | "owner" | "pages" | "servers" | "failed" | "loading" | "float" | "narrow" | "narrowFloat" | "web" | "address" | "needs" | "refused" | "crashed" | "saved" | "search" | "missing" | "http" | "signIn" | "signInLong" | "narrowSignIn" | "signInSigning" | "signInFailed" | "driverError" | "driverErrorLong" | "driverErrorWithAsk" | "taking" | "floatTaking";
 
-const SIGN_IN: Scene[] = ["signIn", "signInLong", "narrowSignIn", "signInSigning", "signInFailed"];
+const SIGN_IN: Scene[] = ["signIn", "signInLong", "narrowSignIn", "signInSigning", "signInFailed", "driverErrorWithAsk"];
 /** A thread's ask on his card, as main pushes it: made-up names only. */
 const askOf = (scene: Scene): KeyAsk => ({
   id: "k1",
@@ -29,7 +29,7 @@ const askOf = (scene: Scene): KeyAsk => ({
 
 const page = (more: Partial<BrowserPage> = {}): BrowserPage => ({ id: "p1", threadId: "preview", url: "http://localhost:5173/checkout", title: "Checkout", port: 5173, state: "live", driver: "agent", ...more });
 
-const fake = (pages: BrowserPage[]) => ({
+const fake = (pages: BrowserPage[], scene: Scene) => ({
   bind: async () => {},
   state: async () => ({ refusal: null, pages, servers: [5173, 6006] }),
   open: async () => ({ ok: true as const, pageId: "p1" }),
@@ -42,7 +42,11 @@ const fake = (pages: BrowserPage[]) => ({
   freeze: async () => null,
   navigate: async () => {},
   close: async () => {},
-  take: async () => {},
+  take: async () => {
+    if (scene === "taking" || scene === "floatTaking") return new Promise<void>(() => undefined);
+    if (scene === "driverError" || scene === "driverErrorWithAsk") throw new Error("Another window holds this page.");
+    if (scene === "driverErrorLong") throw new Error("Another window on MacBook Pro holds this page right now, so hand it back there first before taking over from here.");
+  },
   handBack: async () => {},
   scheme: async () => {},
   onPages: () => () => {},
@@ -92,12 +96,12 @@ export function BrowserPanePreview({ scene = "beside" }: { scene?: Scene }) {
                 : [page({ driver: scene === "owner" ? "owner" : "agent", state: scene === "failed" ? "failed" : scene === "loading" ? "loading" : "live", ...(scene === "failed" ? { failureKind: "server" as const } : {}) })];
   const failed = scene === "failed" || scene === "refused" || scene === "crashed" || scene === "missing";
   useLayoutEffect(() => {
-    window.tcBrowser = fake(pages) as never;
+    window.tcBrowser = fake(pages, scene) as never;
     browserStore.setPages("preview", pages);
     browserStore.setAsks(SIGN_IN.includes(scene) ? [askOf(scene)] : []);
     browserStore.focus("p1", scene === "owner");
-    browserStore.seat("preview", { open: true, float: scene === "float" || scene === "narrowFloat", page: "p1" });
-    if (scene === "float" || scene === "narrowFloat") browserStore.still("p1", STILL);
+    browserStore.seat("preview", { open: true, float: scene === "float" || scene === "narrowFloat" || scene === "floatTaking", page: "p1" });
+    if (scene === "float" || scene === "narrowFloat" || scene === "floatTaking") browserStore.still("p1", STILL);
     setReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene]);
@@ -105,6 +109,10 @@ export function BrowserPanePreview({ scene = "beside" }: { scene?: Scene }) {
     if (!ready) return;
     setSurface(document.querySelector("[data-browser-page]"));
     if (scene === "servers" || scene === "address") document.querySelector<HTMLButtonElement>("[data-browser-address]")?.click();
+    if (scene === "driverError" || scene === "driverErrorLong" || scene === "driverErrorWithAsk" || scene === "taking" || scene === "floatTaking") {
+      const btn = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Take over");
+      btn?.click();
+    }
   }, [ready, scene]);
   if (!ready) return null;
   return (
@@ -117,6 +125,11 @@ export function BrowserPanePreview({ scene = "beside" }: { scene?: Scene }) {
       {surface && !failed && scene !== "loading" ? createPortal(SIGN_IN.includes(scene) ? <SignInPage /> : <SamplePage />, surface) : null}
     </TooltipProvider>
   );
+}
+
+/** Standalone preview of BrowserSeat's Take over states (inline refusal strip, truncated strip, alongside SignInAsk, busy bar, busy float). */
+export function BrowserTakeOverStates({ scene = "driverError" }: { scene?: "driverError" | "driverErrorLong" | "driverErrorWithAsk" | "taking" | "floatTaking" }) {
+  return <BrowserPanePreview scene={scene} />;
 }
 
 /** The same seat in a row that holds the page alone (a 390px window). */

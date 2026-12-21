@@ -925,7 +925,7 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
   For every computer kind (whole screen, Windows VM, box browser), a refusal
   or failure is said where he looks: the bar puts it in its line's
   place, in foreground, until his next press, a Take over that holds, or two
-  minutes (`setScreenRefused` / `useTakeOverState`, lib/takeOver.ts; `screenDriveLine`,
+  minutes (`setScreenRefused`, lib/screens.ts; `useTakeOverState`, lib/takeOver.ts; `screenDriveLine`,
   src/shared/video/screen.ts). The in-use refusal reads "In use. Try again
   after 2 idle minutes, or allow Take over in Settings there", an older
   computer's words too; any other is the computer's own sentence. No toast

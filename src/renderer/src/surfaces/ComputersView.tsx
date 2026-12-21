@@ -7,6 +7,7 @@ import { WindowControls } from "../chrome/WindowControls";
 import { useDocumentVisible } from "../hooks/paneVisibility";
 import { cn } from "../lib/cn";
 import { driveName, findComputer, handBack, screenRows, tileKey, tileScreen, viewKey, type ComputerTile, type ScreenGroup } from "../lib/computers";
+import { takeOverKey } from "../lib/takeOver";
 import { useComputers } from "../lib/computerTiles";
 import { registry } from "../lib/connection/registry";
 import { useHostHeld } from "../lib/connection/degraded";
@@ -141,7 +142,7 @@ function LivePicture({ tile, place, focusOnDrive, readStage, onReading }: { tile
   // no stream is asked for while the host's link is down past its grace: it is asked for again, as a place shown again,
   // when the link is back
   const full = useFullWindow();
-  const stream = useLiveStream(tile.entry, seen && linked && !locked && !away, box, measure, { take: place.stage, drive: place.stage, room: place.stage && !full ? place.room : undefined, read: place.stage });
+  const stream = useLiveStream(tile.entry, seen && linked && !locked && !away, box, measure, { take: place.stage, drive: place.stage, room: place.stage && !full ? place.room : undefined, read: place.stage, takeKey: takeOverKey(tile) });
   // the stage's Hand back wears the leave chord: no toast says it again
   useDrivingInput(stream, box, tileScreen(tile), { chordShown: place.stage });
   useEffect(() => {

@@ -7,6 +7,8 @@ import { restingVmTiles, type VmState } from "../lib/winvmWake";
 import fixtures, { barStates, screenFaces } from "./ComputersView.fixtures";
 import { Viewport } from "./threads/computer/Viewport";
 import { registry } from "../lib/connection/registry";
+import { takeOverKey, takeOverStore } from "../lib/takeOver";
+import { useLayoutEffect } from "react";
 
 // The list's glyphs read each computer's platform from the registry: the preview's computers, with no socket to open.
 for (const [id, name, platform] of [
@@ -80,6 +82,29 @@ export function ComputersBarStates({ width = 1440, height = 900 }: { width?: num
           </div>
         </figure>
       ))}
+    </div>
+  );
+}
+
+// `#TakeOverBarStates`: the bar while Take over is confirming (busy Take over, keeping the earlier line) and after a failure (inline reason in foreground).
+export function TakeOverBarStates({ mode = "taking" }: { mode?: "taking" | "failed" }) {
+  // barStates[4] is the awake Windows VM driven by a thread ("Travel budget for nationals" / "Typing in Excel") with Take over + Stop.
+  const awakeState = barStates[4]!;
+  const tile = awakeState.props.tiles[0]!;
+  const key = takeOverKey(tile);
+  useLayoutEffect(() => {
+    if (mode === "taking") {
+      takeOverStore.setState({ byKey: { [key]: { status: "taking", since: Date.now(), attempt: 1 } } });
+    } else {
+      takeOverStore.setState({ byKey: { [key]: { status: "failed", reason: "The box did not answer. Try again once it is connected", at: Date.now() } } });
+    }
+    return () => takeOverStore.setState({ byKey: {} });
+  }, [key, mode]);
+  return (
+    <div className="flex flex-col gap-4 p-4">
+      <div className="flex w-full flex-col border border-border bg-background" style={{ maxWidth: 960, height: 420 }}>
+        <ComputersPage {...awakeState.props} size={{ width: 960, height: 420 - HEADER }} />
+      </div>
     </div>
   );
 }

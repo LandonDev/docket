@@ -26,6 +26,7 @@ import { attachKeyboardHold } from "../../../lib/video/keyboardHold";
 import { closeFullWindow } from "../../../lib/fullWindow";
 import { pixelRatioOf, sharpWidth } from "../../../lib/video/support";
 import type { ComputerEntry } from "../../../lib/computerSessions";
+import { entryTakeOverKey, useTakeOverState } from "../../../lib/takeOver";
 import { reducedMotion } from "../../../lib/motion";
 
 /**
@@ -485,6 +486,7 @@ export function useLiveStream(
     room,
     guestSize,
     read = false,
+    takeKey,
   }: {
     take?: boolean;
     /** false for a place that only shows it: a tile */
@@ -494,6 +496,8 @@ export function useLiveStream(
     room?: Room;
     guestSize?: GuestSizeSetting;
     read?: boolean;
+    /** Take over store key (`takeOverKey(tile)`): holds DRIVEN face, focus ring and input while `taking` until confirmed. */
+    takeKey?: string | null;
   } = {},
 ): LiveStream {
   const pictureCanvas = useRef<HTMLCanvasElement>(null);
@@ -534,13 +538,16 @@ export function useLiveStream(
   // the Windows VM's Size and Detail are the host's setting: every place that drives it asks by them
   const vms = useVmStates();
   const hostSize = entry?.row.computer === "vm:windows" ? guestSizeSettingOf(vms[entry.host]?.display) : undefined;
-  // he drives the page of a row kept for him: its stream is the one his input goes down
+  // he drives the page of a row kept for him: the drive stream opens underneath as soon as the host confirms,
+  // while the picture's DRIVEN face, focus ring and keyboard/pointer wait until Take over finishes confirming it.
+  const taking = useTakeOverState(takeKey !== undefined ? takeKey : entry ? entryTakeOverKey(entry) : null).status === "taking";
   const video = useComputerVideo(entry ?? NO_ENTRY, { run: on, boxWidth, canvas: videoCanvas, box, onClick, take, drive: drive && entry?.row.driver === "owner", room, guestSize: guestSize ?? hostSize, onReading: read ? setTiming : undefined });
+  const confirmedDrive = taking ? null : video.drive;
   // a whole screen has no 4 fps picture: the preview is never asked for one, and video that gave way there has stopped
   const screen = !!screenEnvOf(entry?.previewKey);
   const picture = useComputerPreview(entry ?? NO_ENTRY, { run: on && video.gaveWay && !screen, boxWidth, canvas: pictureCanvas, box, onClick });
   const frame = streamSize(video.state);
-  usePictureCursor(videoCanvas, video.drive && !video.gaveWay ? video.cursor : null, frame?.width);
+  usePictureCursor(videoCanvas, confirmedDrive && !video.gaveWay ? video.cursor : null, frame?.width);
   const width = frame?.width;
   const height = frame?.height;
   const reading = useMemo(
@@ -549,7 +556,7 @@ export function useLiveStream(
   );
   if (video.gaveWay && screen) return { state: SCREEN_GAVE_WAY, retry: video.retry, canvas: videoCanvas, ring, mode: "video", drive: null };
   if (video.gaveWay) return { state: picture.state, retry: picture.retry, canvas: pictureCanvas, ring, mode: "picture", drive: null };
-  return { state: video.state, retry: video.retry, canvas: videoCanvas, ring, mode: "video", drive: video.drive, reading };
+  return { state: video.state, retry: video.retry, canvas: videoCanvas, ring, mode: "video", drive: confirmedDrive, reading };
 }
 
 /** The live face from a stream: its canvas, hidden until the first frame, and the ring a click plays. */

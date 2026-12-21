@@ -75,6 +75,9 @@ vi.mock("../../../lib/video/streams", () => ({
         setGuestSize: (size) => void (stream.size = size),
         paste: async (text) => void stream.pasted.push(text),
         copy: async () => (stream.copies++, "copied in the VM"),
+        update: (next) => {
+          stream.want = next;
+        },
         retry: () => void stream.retried++,
         release: () => void stream.released++,
       };
@@ -569,5 +572,30 @@ describe("driving the page from the picture", () => {
     await flush();
     expect(stream.copies).toBe(1);
     expect(written).toEqual(["copied in the VM"]);
+  });
+
+  it("holds the picture's DRIVEN face and keyboard capture while Take over is still confirming the drive stream", async () => {
+    const { takeOverStore, entryTakeOverKey, resetTakeOver } = await import("../../../lib/takeOver");
+    try {
+      const ownedEntry: ComputerEntry = { ...entry(), row: { ...entry().row, computer: "vm:windows", driver: "owner" } };
+      const key = entryTakeOverKey(ownedEntry)!;
+      takeOverStore.setState({ byKey: { [key]: { status: "taking", since: Date.now(), attempt: 1 } } });
+      mount({ entry: ownedEntry });
+      await flush();
+      const stream = h.acquired[0];
+      // Drive stream opens underneath so waitForDrive can confirm it
+      expect(stream.want.drive).toBe(true);
+      await act(async () => stream.set({ status: "live", width: 1280, height: 800 }));
+      // While still confirming (`taking`), picture does not flash DRIVEN / role="application" or capture keys
+      expect(screen.queryByRole("application")).toBeNull();
+      expect(screen.getByRole("img")).toBeTruthy();
+      // Once Take over settles to idle, DRIVEN activates atomically
+      await act(async () => {
+        resetTakeOver();
+      });
+      expect(screen.getByRole("application")).toBeTruthy();
+    } finally {
+      resetTakeOver();
+    }
   });
 });

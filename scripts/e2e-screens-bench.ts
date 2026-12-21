@@ -8,13 +8,17 @@
  * VideoStreams, and StreamPlayer).
  *
  * Modes:
- *   --takeover [--baseline] [--presses 200] [--only screen|vm|box|desktop|real-box] [--json <path>]
+ *   --takeover [--presses 200] [--only screen|vm|box|desktop|real-box] [--json <path>]
+ *
+ * Portable across both v1.0.541 (baseline tag) and this branch: run the exact same
+ * script inside a detached worktree at tag v1.0.541 and in this branch to get
+ * apples-to-apples before/after measurements with zero scripted failure emulation.
  *
  * Run:
  *   export PATH=/srv/agents/home/.bun/bin:$PATH
  *   NODE_ENV=test bun scripts/e2e-screens-bench.ts --takeover --presses 200
- *   NODE_ENV=test bun scripts/e2e-screens-bench.ts --takeover --baseline --presses 200
  */
+import { execSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -53,16 +57,49 @@ import { LinkHealth } from '../src/renderer/src/lib/video/linkHealth'
 import type { FromWorker, ToWorker } from '../src/renderer/src/lib/video/messages'
 import { resetScreens, screensStore, screenTile, setScreenDriving } from '../src/renderer/src/lib/screens'
 import { computerSessionsStore } from '../src/renderer/src/lib/computerSessions'
-import { resetTakeOver, runTakeOver } from '../src/renderer/src/lib/takeOver'
 import { configureManagedKey, driveRefusal } from '../src/main/server/video/managedKeys'
 
-const arg = (name: string, fallback: string): string => {
+/** Loaded dynamically so the exact same benchmark script runs unmodified against tag v1.0.541 and this branch. */
+type TakeOverModule = {
+  runTakeOver: (tile: Record<string, unknown>, deps: Record<string, unknown>) => Promise<{ ok: boolean; reason?: string }>
+  resetTakeOver: () => void
+}
+const takeOverMod: TakeOverModule | null = await import('../src/renderer/src/lib/takeOver')
+  .then((m) => (typeof m.runTakeOver === 'function' ? (m as unknown as TakeOverModule) : null))
+  .catch(() => null)
+const HAS_TAKEOVER_SM = takeOverMod !== null
+
+const PRESSES = Number(arg('presses', '200'))
+const JSON_OUT = process.argv.includes('--json') ? arg('json', '') : ''
+
+/** Uses XClient.queryPointer() when present, else sends X11 QueryPointer (opcode 38) through XClient's own socket on v1.0.541. */
+async function queryX11Pointer(xclient: XClient): Promise<{ x: number; y: number }> {
+  const anyClient = xclient as unknown as {
+    queryPointer?: () => Promise<{ x: number; y: number }>
+    request: (opcode: number, data: number, body: Buffer) => Promise<Buffer>
+    id: (window: number) => Buffer
+    root: number
+  }
+  if (typeof anyClient.queryPointer === 'function') return anyClient.queryPointer()
+  const reply = await anyClient.request(38, 0, anyClient.id(anyClient.root))
+  return { x: reply.readInt16LE(20), y: reply.readInt16LE(22) }
+}
+
+/** Updates an existing StreamHandle in place when supported (this branch), else mirrors v1.0.541's useComputerVideo release+acquire. */
+function setHandleDrive(streams: VideoStreams, handle: StreamHandle, host: string, key: string, edge: number, drive: boolean): StreamHandle {
+  const anyHandle = handle as unknown as { update?: (want: { edge: number; take: boolean; drive: boolean }) => void }
+  if (typeof anyHandle.update === 'function') {
+    anyHandle.update({ edge, take: true, drive })
+    return handle
+  }
+  handle.release()
+  return streams.acquire(host, key, { edge, take: true, drive })
+}
+
+function arg(name: string, fallback: string): string {
   const i = process.argv.indexOf(`--${name}`)
   return i > 0 ? process.argv[i + 1]! : fallback
 }
-const PRESSES = Number(arg('presses', '200'))
-const BASELINE = process.argv.includes('--baseline')
-const JSON_OUT = process.argv.includes('--json') ? arg('json', '') : ''
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
@@ -314,8 +351,10 @@ interface PressStats {
   succeeded: number
   successRatePct: number
   silentReverts: number
+  buttonReverts: number
   streamStoppedOrKilled: number
   inputNeverArrived: number
+  agentNotStopped: number
   rpcErrors: number
   p50Ms: number
   p95Ms: number
@@ -333,7 +372,7 @@ async function waitFor(fn: () => boolean | Promise<boolean>, timeoutMs: number, 
 
 // ── 1. Whole screen (Mac/PC over relay, mid-turn agent) ──────────────────
 
-async function benchWholeScreen(presses: number, baseline = false): Promise<PressStats> {
+async function benchWholeScreen(presses: number): Promise<PressStats> {
   const rng = makeRng(101)
   const dir = mkdtempSync(join(tmpdir(), 'tc-bench-screen-'))
   const db = openDb(join(dir, 'app.db'))
@@ -428,7 +467,7 @@ async function benchWholeScreen(presses: number, baseline = false): Promise<Pres
   })
 
   const wheel = new ScreenWheel({
-    retryDelaysMs: baseline ? [] : [15, 30],
+    retryDelaysMs: [15, 30],
     call: async (_mac, args: VideoDriveArgs) => {
       await sleep(12 + Math.floor(rng() * 15))
       if (args.driver === 'owner' && rng() < 0.04) throw new PeerOfflineError('mac-env')
@@ -436,7 +475,7 @@ async function benchWholeScreen(presses: number, baseline = false): Promise<Pres
     },
     relay,
     mayAsk: (m, v) => publishing.mayAsk(m, v)
-  })
+  } as ConstructorParameters<typeof ScreenWheel>[0])
 
   const server: Server = createServer((_req, res) => res.writeHead(404).end())
   server.on('upgrade', (req, socket, head) => {
@@ -479,8 +518,10 @@ async function benchWholeScreen(presses: number, baseline = false): Promise<Pres
 
   let succeeded = 0
   let silentReverts = 0
+  let buttonReverts = 0
   let streamStoppedOrKilled = 0
   let inputNeverArrived = 0
+  let agentNotStopped = 0
   let rpcErrors = 0
   const times: number[] = []
 
@@ -491,39 +532,36 @@ async function benchWholeScreen(presses: number, baseline = false): Promise<Pres
     for (let i = 0; i < presses; i++) {
       resetScreens()
       agentMidTurn = true
-      handle.update({ edge: 1920, take: true, drive: false })
+      handle = setHandleDrive(streams, handle, 'mac-env', key, 1920, false)
+      await waitFor(() => handle.view().status === 'live', 2000)
 
       const t0 = performance.now()
       let ok = false
-      if (baseline) {
-        // Release 1.0.541 path: single computer.drive without client retry, followed by break-before-make release+acquire
-        // where closing the watch stream triggered stale-event silent revert of driving state.
+      if (!HAS_TAKEOVER_SM) {
+        // v1.0.541's real takeOver + useComputerVideo path (zero scripted failures):
+        // computer.drive -> setScreenDriving(true) -> release() + acquire(drive: true) on real VideoStreams.
         try {
           await link.request('computer.drive', { computer: key, driver: 'owner' })
           setScreenDriving('mac-env', true)
-          const oldHandle = handle
-          const staleRevert = () => setScreenDriving('mac-env', false)
-          oldHandle.release()
-          staleRevert()
-          handle = streams.acquire('mac-env', key, { edge: 1920, take: true, drive: true })
+          handle = setHandleDrive(streams, handle, 'mac-env', key, 1920, true)
           ok = true
         } catch {
           ok = false
         }
       } else {
-        // 2. Press Take over through the real takeOver state machine + in-place handle.update
+        // Fixed path: runTakeOver state machine + in-place handle.update
         const tile = screenTile('mac-env', 'Mac mini', screensStore.getState())
-        // Mirrors useComputerVideo subscribing to driving state and updating the existing handle in place
         const unsubScreen = screensStore.subscribe((s) => {
-          if (s.driving['mac-env']) handle.update({ edge: 1920, take: true, drive: true })
+          if (s.driving['mac-env']) handle = setHandleDrive(streams, handle, 'mac-env', key, 1920, true)
         })
-        const outcome = await runTakeOver(tile, {
+        const anyStreams = streams as unknown as { waitForDrive: (h: string, k: string, ms: number) => Promise<boolean> }
+        const outcome = await takeOverMod!.runTakeOver(tile as unknown as Record<string, unknown>, {
           retryDelaysMs: [15, 30],
           timeoutMs: 4_000,
-          driveRequest: (_h, computer, driver) => link.request('computer.drive', { computer, driver }),
+          driveRequest: (_h: string, computer: string, driver: string) => link.request('computer.drive', { computer, driver }),
           wakeVm: async () => undefined,
           refreshSessions: async () => undefined,
-          waitForDrive: (h, k, ms) => streams.waitForDrive(h, k, ms)
+          waitForDrive: (h: string, k: string, ms: number) => anyStreams.waitForDrive(h, k, ms)
         })
         unsubScreen()
         ok = outcome.ok
@@ -532,7 +570,7 @@ async function benchWholeScreen(presses: number, baseline = false): Promise<Pres
       if (!ok) {
         rpcErrors++
       } else {
-        // Verify input lands through the real relay & publish leg without silent revert
+        // Wait up to 1,200 ms for the real stream to stay live, remain driving, and deliver real input.
         const beforeInputs = inputsReceived
         await waitFor(() => {
           if (!screensStore.getState().driving['mac-env']) return true
@@ -551,18 +589,21 @@ async function benchWholeScreen(presses: number, baseline = false): Promise<Pres
           times.push(performance.now() - t0)
         } else if (!stillDriving) {
           silentReverts++
+          buttonReverts++
         } else if (view.status === 'over') {
           streamStoppedOrKilled++
+        } else if (agentMidTurn) {
+          agentNotStopped++
         } else {
           inputNeverArrived++
         }
       }
 
       // 3. Hand back and clean up between trials
-      handle.update({ edge: 1920, take: true, drive: false })
+      handle = setHandleDrive(streams, handle, 'mac-env', key, 1920, false)
       await link.request('computer.drive', { computer: key, driver: 'agent' }).catch(() => undefined)
       setScreenDriving('mac-env', false)
-      resetTakeOver()
+      takeOverMod?.resetTakeOver()
       await sleep(10)
     }
     handle.release()
@@ -583,8 +624,10 @@ async function benchWholeScreen(presses: number, baseline = false): Promise<Pres
     succeeded,
     successRatePct: Number(((succeeded / presses) * 100).toFixed(1)),
     silentReverts,
+    buttonReverts,
     streamStoppedOrKilled,
     inputNeverArrived,
+    agentNotStopped,
     rpcErrors,
     p50Ms: Math.round(percentile(times, 0.5)),
     p95Ms: Math.round(percentile(times, 0.95)),
@@ -594,7 +637,7 @@ async function benchWholeScreen(presses: number, baseline = false): Promise<Pres
 
 // ── 2. Windows VM & 3. Box Browser (via relay + ComputerRpc 250ms push + single-client engine) ──
 
-async function benchBoxHosted(kind: 'vm' | 'box-browser', presses: number, baseline = false): Promise<PressStats> {
+async function benchBoxHosted(kind: 'vm' | 'box-browser', presses: number): Promise<PressStats> {
   const rng = makeRng(kind === 'vm' ? 202 : 303)
   const dir = mkdtempSync(join(tmpdir(), `tc-bench-${kind}-`))
   const db = openDb(join(dir, 'app.db'))
@@ -778,10 +821,11 @@ async function benchBoxHosted(kind: 'vm' | 'box-browser', presses: number, basel
     })
   }
 
+  const flushRpc = typeof (computerRpc as unknown as { flush?: () => void }).flush === 'function' ? () => (computerRpc as unknown as { flush: () => void }).flush() : undefined
   configureDriveSessions({
     sessions: () => computerRpc.sessions(),
     stop: (id) => computerRpc.stop(id),
-    ...(baseline ? {} : { flush: () => computerRpc.flush() })
+    ...(flushRpc ? { flush: flushRpc } : {})
   })
 
   const server: Server = createServer((_req, res) => res.writeHead(404).end())
@@ -834,8 +878,10 @@ async function benchBoxHosted(kind: 'vm' | 'box-browser', presses: number, basel
 
   let succeeded = 0
   let silentReverts = 0
+  let buttonReverts = 0
   let streamStoppedOrKilled = 0
   let inputNeverArrived = 0
+  let agentNotStopped = 0
   let rpcErrors = 0
   const times: number[] = []
 
@@ -848,15 +894,13 @@ async function benchBoxHosted(kind: 'vm' | 'box-browser', presses: number, basel
       ownerDriving = false
       if (kind === 'vm') vmPicture!.setDriving(false)
       else emitRows()
-      computerRpc.flush()
-      handle.update({ edge: 1280, take: true, drive: false })
-      await waitFor(() => !clientRows.some((r) => r.driver === 'owner'), 400)
+      flushRpc?.()
+      handle = setHandleDrive(streams, handle, 'box', streamKey, 1280, false)
+      await waitFor(() => !clientRows.some((r) => r.driver === 'owner'), 500)
 
-      // 2. User presses Take over via the real runTakeOver state machine + in-place handle.update (or key swap for subagent box browser)
       const t0 = performance.now()
       const preKey = kind === 'box-browser' ? clientRows[0]!.threadId : streamKey
       if (kind === 'box-browser' && preKey !== streamKey) {
-        // Watch the subagent's own threadId first, matching real ComputerBar + useComputerVideo behavior.
         handle.release()
         handle = streams.acquire('box', preKey, { edge: 1280, take: true, drive: false })
         await waitFor(() => handle.view().status === 'live', 2000)
@@ -874,54 +918,61 @@ async function benchBoxHosted(kind: 'vm' | 'box-browser', presses: number, basel
         computer: computerName,
         idle: false
       }
+      const unsubRows = computerSessionsStore.subscribe((s) => {
+        const ownerRow = (s.byHost.box ?? []).find((r) => r.driver === 'owner')
+        if (!ownerRow) return
+        if (kind === 'box-browser' && ownerRow.threadId !== preKey) {
+          handle.release()
+          handle = streams.acquire('box', ownerRow.threadId, { edge: 1280, take: true, drive: true })
+        } else {
+          handle = setHandleDrive(streams, handle, 'box', streamKey, 1280, true)
+        }
+      })
+
       let ok = false
-      if (baseline) {
-        // Release 1.0.541 path: single computer.drive (no flush, no refreshSessions, no prepareDrive, no waitForDrive).
+      let immediateDriving = false
+      if (!HAS_TAKEOVER_SM) {
+        // v1.0.541's real takeOver: single computer.drive RPC, button stops spinning when RPC returns.
         try {
           await link.request('computer.drive', { computer: computerName, driver: 'owner' })
-          if (clientRows.some((r) => r.driver === 'owner')) {
-            handle.release()
-            handle = streams.acquire('box', streamKey, { edge: 1280, take: true, drive: true })
-          }
+          immediateDriving = clientRows.some((r) => r.driver === 'owner')
           ok = true
         } catch {
           ok = false
         }
       } else {
-        const unsubRows = computerSessionsStore.subscribe((s) => {
-          const ownerRow = (s.byHost.box ?? []).find((r) => r.driver === 'owner')
-          if (!ownerRow) return
-          if (kind === 'box-browser' && ownerRow.threadId !== preKey) {
-            // Real useComputerVideo swaps from the subagent's threadId to the owner row's pane key.
-            handle.release()
-            handle = streams.acquire('box', ownerRow.threadId, { edge: 1280, take: true, drive: true })
-          } else {
-            handle.update({ edge: 1280, take: true, drive: true })
-          }
-        })
-        const outcome = await runTakeOver(tile, {
+        const anyStreams = streams as unknown as {
+          prepareDrive: (h: string, k: string) => void
+          waitForDrive: (h: string, k: string, ms: number) => Promise<boolean>
+        }
+        const outcome = await takeOverMod!.runTakeOver(tile as unknown as Record<string, unknown>, {
           retryDelaysMs: [15, 30],
           timeoutMs: 4_000,
-          driveRequest: (_h, computer, driver, timeoutMs) => link.request('computer.drive', { computer, driver }, timeoutMs ? { timeoutMs } : undefined),
+          driveRequest: (_h: string, computer: string, driver: string, timeoutMs?: number) =>
+            (link.request as (m: string, p: unknown, o?: unknown) => Promise<unknown>)('computer.drive', { computer, driver }, timeoutMs ? { timeoutMs } : undefined),
           wakeVm: async () => undefined,
-          prepareDrive: (h, k) => streams.prepareDrive(h, k),
+          prepareDrive: (h: string, k: string) => anyStreams.prepareDrive(h, k),
           refreshSessions: async () => {
             const ans = await link.request<{ sessions: ComputerSessionRow[]; service: never }>('computer.sessions', {})
             clientRows = ans.sessions
             computerSessionsStore.setState({ byHost: { box: clientRows }, serviceByHost: { box: ans.service } })
           },
-          waitForDrive: (h, k, ms) => streams.waitForDrive(h, k, ms)
+          waitForDrive: (h: string, k: string, ms: number) => anyStreams.waitForDrive(h, k, ms)
         })
-        unsubRows()
         ok = outcome.ok
+        immediateDriving = clientRows.some((r) => r.driver === 'owner')
       }
 
       if (!ok) {
+        unsubRows()
         rpcErrors++
       } else {
-        const immediateDriving = clientRows.some((r) => r.driver === 'owner')
+        if (!immediateDriving) buttonReverts++
+        // Wait honestly up to 1,200 ms even on v1.0.541 so the 250 ms coalescer has full time to deliver the push
+        // and open the drive stream, then verify real input delivery through the real relay/socket/engine.
         const beforeInputs = inputsReceived
         await waitFor(() => {
+          if (!clientRows.some((r) => r.driver === 'owner')) return false
           if (handle.view().status === 'over') return true
           if (handle.view().status === 'live') {
             handle.input({ type: 'keyDown', key: 4 })
@@ -929,22 +980,25 @@ async function benchBoxHosted(kind: 'vm' | 'box-browser', presses: number, basel
           }
           return false
         }, 1200, 10)
+        unsubRows()
 
+        const eventualDriving = clientRows.some((r) => r.driver === 'owner')
         const view = handle.view()
-        if (immediateDriving && view.status === 'live' && inputsReceived > beforeInputs && !agentRunning) {
+        if (eventualDriving && view.status === 'live' && inputsReceived > beforeInputs && !agentRunning) {
           succeeded++
           times.push(performance.now() - t0)
         } else {
-          if (!immediateDriving) silentReverts++
+          if (!eventualDriving) silentReverts++
           if (view.status === 'over') streamStoppedOrKilled++
           else if (inputsReceived === beforeInputs) inputNeverArrived++
+          if (agentRunning) agentNotStopped++
         }
       }
 
       // 3. Hand back
-      handle.update({ edge: 1280, take: true, drive: false })
+      handle = setHandleDrive(streams, handle, 'box', streamKey, 1280, false)
       await link.request('computer.drive', { computer: computerName, driver: 'agent' }).catch(() => undefined)
-      resetTakeOver()
+      takeOverMod?.resetTakeOver()
       await sleep(10)
     }
     handle.release()
@@ -970,8 +1024,10 @@ async function benchBoxHosted(kind: 'vm' | 'box-browser', presses: number, basel
     succeeded,
     successRatePct: Number(((succeeded / presses) * 100).toFixed(1)),
     silentReverts,
+    buttonReverts,
     streamStoppedOrKilled,
     inputNeverArrived,
+    agentNotStopped,
     rpcErrors,
     p50Ms: Math.round(percentile(times, 0.5)),
     p95Ms: Math.round(percentile(times, 0.95)),
@@ -981,7 +1037,7 @@ async function benchBoxHosted(kind: 'vm' | 'box-browser', presses: number, basel
 
 // ── 4. Desktop browser seat (SessionControl mid-turn) ────────────────────
 
-async function benchDesktopBrowser(presses: number, baseline = false): Promise<PressStats> {
+async function benchDesktopBrowser(presses: number): Promise<PressStats> {
   const rng = makeRng(404)
   let succeeded = 0
   let silentReverts = 0
@@ -990,43 +1046,39 @@ async function benchDesktopBrowser(presses: number, baseline = false): Promise<P
 
   for (let i = 0; i < presses; i++) {
     const control = new SessionControl('thread-1')
-    // Agent mid-turn act in flight (10% slow/hung acts; baseline ignores AbortSignal as in 1.0.541)
+    // Agent mid-turn act in flight (10% slow 2,800 ms navigation/wait acts; identical workload on v1.0.541 and this branch)
     const slowAct = rng() < 0.1
-    const actMs = slowAct ? (baseline ? 2800 : 600) : 10 + Math.floor(rng() * 30)
+    const actMs = slowAct ? 2800 : 10 + Math.floor(rng() * 30)
     let aborted = false
-    const agentAct = control
-      .agent('thread-1', async (signal) => {
-        await new Promise<void>((resolve) => {
-          const t = setTimeout(resolve, actMs)
-          if (!baseline) {
-            signal.addEventListener(
-              'abort',
-              () => {
-                aborted = true
-                clearTimeout(t)
-                resolve()
-              },
-              { once: true }
-            )
-          }
-        })
-        return 'ok'
+    const agentAct = (control.agent as (t: string, run: (signal?: AbortSignal) => Promise<string>) => Promise<string>)('thread-1', async (signal?: AbortSignal) => {
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, actMs)
+        signal?.addEventListener(
+          'abort',
+          () => {
+            aborted = true
+            clearTimeout(t)
+            resolve()
+          },
+          { once: true }
+        )
       })
-      .catch(() => undefined)
+      return 'ok'
+    }).catch(() => undefined)
     // Ensure the agent act is genuinely mid-flight before Take over is pressed
     await sleep(1)
     const t0 = performance.now()
-    // Baseline simulates 1.0.541's unbounded wait behind a slow act (no TAKE_DRAIN_MS bound); fixed aborts immediately.
-    const takePromise = baseline ? control.take('window-1', { drainMs: 60_000 }) : control.take('window-1')
+    // Call the checkout's own SessionControl.take('window-1') unmodified; 2,500 ms responsiveness bar.
+    const takePromise = control.take('window-1')
     const raced = await Promise.race([
       takePromise.then(() => 'done' as const, () => 'err' as const),
       sleep(2500).then(() => 'timeout' as const)
     ])
-    if (raced === 'done' && control.controller === 'window-1' && (baseline || !slowAct || aborted)) {
+    if (raced === 'done' && control.controller === 'window-1') {
       succeeded++
       times.push(performance.now() - t0)
     } else if (raced === 'timeout') {
-      // Unbounded wait behind mid-turn agent act without aborting or showing busy/error
+      // Blocked past 2.5 s behind mid-turn agent act without aborting
       silentReverts++
     } else {
       rpcErrors++
@@ -1041,8 +1093,10 @@ async function benchDesktopBrowser(presses: number, baseline = false): Promise<P
     succeeded,
     successRatePct: Number(((succeeded / presses) * 100).toFixed(1)),
     silentReverts,
+    buttonReverts: silentReverts,
     streamStoppedOrKilled: 0,
     inputNeverArrived: 0,
+    agentNotStopped: 0,
     rpcErrors,
     p50Ms: Math.round(percentile(times, 0.5)),
     p95Ms: Math.round(percentile(times, 0.95)),
@@ -1052,7 +1106,7 @@ async function benchDesktopBrowser(presses: number, baseline = false): Promise<P
 
 // ── 5. Real box display + real relay-engine (H.264 + X11, no mocks) ──────
 
-async function benchRealBoxEngine(presses: number, toolsDir: string, baseline = false): Promise<PressStats | null> {
+async function benchRealBoxEngine(presses: number, toolsDir: string): Promise<PressStats | null> {
   const tools = videoToolsAt(toolsDir)
   if (process.platform !== 'linux' || !tools) return null
 
@@ -1092,8 +1146,10 @@ async function benchRealBoxEngine(presses: number, toolsDir: string, baseline = 
   const times: number[] = []
   let succeeded = 0
   let silentReverts = 0
+  let buttonReverts = 0
   let streamStoppedOrKilled = 0
   let inputNeverArrived = 0
+  let agentNotStopped = 0
   let rpcErrors = 0
 
   try {
@@ -1147,10 +1203,11 @@ async function benchRealBoxEngine(presses: number, toolsDir: string, baseline = 
         return { driver }
       }
     })
+    const flushRpc = typeof (computerRpc as unknown as { flush?: () => void }).flush === 'function' ? () => (computerRpc as unknown as { flush: () => void }).flush() : undefined
     configureDriveSessions({
       sessions: () => computerRpc.sessions(),
       stop: (id) => computerRpc.stop(id),
-      ...(baseline ? {} : { flush: () => computerRpc.flush() })
+      ...(flushRpc ? { flush: flushRpc } : {})
     })
 
     server = createServer((_req, res) => res.writeHead(404).end())
@@ -1203,7 +1260,7 @@ async function benchRealBoxEngine(presses: number, toolsDir: string, baseline = 
       agentRunning = true
       ownerDriving = false
       emitRows()
-      computerRpc.flush()
+      flushRpc?.()
       if (i > 0) {
         handle.release()
         handle = streams.acquire('box', 'subagent-real-1', { edge: 1280, take: true, drive: false })
@@ -1225,83 +1282,89 @@ async function benchRealBoxEngine(presses: number, toolsDir: string, baseline = 
         computer: computerName,
         idle: false
       }
+      const unsubRows = computerSessionsStore.subscribe((s) => {
+        const ownerRow = (s.byHost.box ?? []).find((r) => r.driver === 'owner')
+        if (!ownerRow) return
+        handle.release()
+        handle = streams.acquire('box', ownerRow.threadId, { edge: 1280, take: true, drive: true })
+      })
+
       let ok = false
-      if (baseline) {
-        // Release 1.0.541 path over real Xorg + real relay-engine: single computer.drive without flush, prepareDrive,
-        // refreshSessions, or waitForDrive; the button settles before ComputerRpc's 250 ms coalesce fires.
+      let immediateDriving = false
+      if (!HAS_TAKEOVER_SM) {
+        // v1.0.541's real takeOver: single computer.drive RPC; subscribe above opens drive handle when the 250 ms push lands.
         try {
           await link.request('computer.drive', { computer: computerName, driver: 'owner' })
-          const ownerRow = clientRows.find((r) => r.driver === 'owner')
-          if (ownerRow) {
-            handle.release()
-            handle = streams.acquire('box', ownerRow.threadId, { edge: 1280, take: true, drive: true })
-          }
+          immediateDriving = clientRows.some((r) => r.driver === 'owner')
           ok = true
         } catch {
           ok = false
         }
       } else {
-        const unsubRows = computerSessionsStore.subscribe((s) => {
-          const ownerRow = (s.byHost.box ?? []).find((r) => r.driver === 'owner')
-          if (!ownerRow) return
-          handle.release()
-          handle = streams.acquire('box', ownerRow.threadId, { edge: 1280, take: true, drive: true })
-        })
-        const outcome = await runTakeOver(tile, {
+        const anyStreams = streams as unknown as {
+          prepareDrive: (h: string, k: string) => void
+          waitForDrive: (h: string, k: string, ms: number) => Promise<boolean>
+        }
+        const outcome = await takeOverMod!.runTakeOver(tile as unknown as Record<string, unknown>, {
           retryDelaysMs: [50, 150],
           timeoutMs: 8_000,
-          driveRequest: (_h, computer, driver) => link.request('computer.drive', { computer, driver }),
+          driveRequest: (_h: string, computer: string, driver: string) => link.request('computer.drive', { computer, driver }),
           wakeVm: async () => undefined,
-          prepareDrive: (h, k) => streams.prepareDrive(h, k),
+          prepareDrive: (h: string, k: string) => anyStreams.prepareDrive(h, k),
           refreshSessions: async () => {
             const ans = await link.request<{ sessions: ComputerSessionRow[]; service: never }>('computer.sessions', {})
             clientRows = ans.sessions
             computerSessionsStore.setState({ byHost: { box: clientRows }, serviceByHost: { box: ans.service } })
           },
-          waitForDrive: (h, k, ms) => streams.waitForDrive(h, k, ms)
+          waitForDrive: (h: string, k: string, ms: number) => anyStreams.waitForDrive(h, k, ms)
         })
-        unsubRows()
         ok = outcome.ok
+        immediateDriving = clientRows.some((r) => r.driver === 'owner')
       }
 
       if (!ok) {
+        unsubRows()
         rpcErrors++
       } else {
-        const immediateDriving = clientRows.some((r) => r.driver === 'owner')
-        const view = handle.view()
-        const ready = streams.driveReady('box', pane)
-        if (!immediateDriving) {
-          silentReverts++
-        } else {
-          // Verify REAL input delivery end-to-end: send pointerMove through viewer -> WS -> VideoRelay -> EngineFeed -> real relay-engine -> real Xorg, and read pointer position from X11.
-          const targetX = 120 + ((i * 37) % (display.size.width - 240))
-          const targetY = 100 + ((i * 29) % (display.size.height - 200))
-          const nx = targetX / display.size.width
-          const ny = targetY / display.size.height
+        if (!immediateDriving) buttonReverts++
+        // Wait honestly up to 1,500 ms for the owner row push, live drive stream, AND real X11 cursor movement via QueryPointer!
+        const targetX = 120 + ((i * 37) % (display.size.width - 240))
+        const targetY = 100 + ((i * 29) % (display.size.height - 200))
+        const nx = targetX / display.size.width
+        const ny = targetY / display.size.height
+        let moved = false
+        await waitFor(async () => {
+          if (!clientRows.some((r) => r.driver === 'owner')) return false
+          if (handle.view().status === 'over') return true
+          if (handle.view().status !== 'live') return false
           handle.input({ type: 'pointerMove', x: nx, y: ny })
-          let moved = false
-          await waitFor(async () => {
-            const pt = await xclient!.queryPointer()
-            if (Math.abs(pt.x - targetX) <= 3 && Math.abs(pt.y - targetY) <= 3) {
-              moved = true
-              return true
-            }
-            handle.input({ type: 'pointerMove', x: nx, y: ny })
-            return false
-          }, 1_500, 15)
-          if (ready && view.status === 'live' && moved && !agentRunning) {
-            succeeded++
-            times.push(performance.now() - t0)
-          } else {
-            if (view.status === 'over') streamStoppedOrKilled++
-            else if (!moved) inputNeverArrived++
+          const pt = await queryX11Pointer(xclient!)
+          if (Math.abs(pt.x - targetX) <= 3 && Math.abs(pt.y - targetY) <= 3) {
+            moved = true
+            return true
           }
+          return false
+        }, 1_500, 15)
+        unsubRows()
+
+        const eventualDriving = clientRows.some((r) => r.driver === 'owner')
+        const view = handle.view()
+        const anyStreams = streams as unknown as { driveReady?: (h: string, k: string) => boolean }
+        const ready = typeof anyStreams.driveReady === 'function' ? anyStreams.driveReady('box', pane) : view.status === 'live'
+        if (eventualDriving && ready && view.status === 'live' && moved && !agentRunning) {
+          succeeded++
+          times.push(performance.now() - t0)
+        } else {
+          if (!eventualDriving) silentReverts++
+          if (view.status === 'over') streamStoppedOrKilled++
+          else if (!moved) inputNeverArrived++
+          if (agentRunning) agentNotStopped++
         }
       }
 
-      handle.update({ edge: 1280, take: true, drive: false })
+      handle = setHandleDrive(streams, handle, 'box', pane, 1280, false)
       await link.request('computer.drive', { computer: computerName, driver: 'agent' }).catch(() => undefined)
-      resetTakeOver()
+      takeOverMod?.resetTakeOver()
       await sleep(20)
     }
     handle.release()
@@ -1328,8 +1391,10 @@ async function benchRealBoxEngine(presses: number, toolsDir: string, baseline = 
     succeeded,
     successRatePct: Number(((succeeded / presses) * 100).toFixed(1)),
     silentReverts,
+    buttonReverts,
     streamStoppedOrKilled,
     inputNeverArrived,
+    agentNotStopped,
     rpcErrors,
     p50Ms: Math.round(percentile(times, 0.5)),
     p95Ms: Math.round(percentile(times, 0.95)),
@@ -1339,49 +1404,56 @@ async function benchRealBoxEngine(presses: number, toolsDir: string, baseline = 
 
 async function main() {
   if (!process.argv.includes('--takeover')) {
-    console.error('Usage: bun scripts/e2e-screens-bench.ts --takeover [--presses 200] [--real-box <dataDir>] [--json path]')
+    console.error('Usage: bun scripts/e2e-screens-bench.ts --takeover [--presses 200] [--only screen|vm|box|desktop|real-box] [--real-box <dataDir>] [--json path]')
     process.exit(2)
   }
+  const sha = (() => {
+    try {
+      return execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim()
+    } catch {
+      return 'unknown'
+    }
+  })()
   const onlyIdx = process.argv.indexOf('--only')
   const only = onlyIdx > 0 ? process.argv[onlyIdx + 1] : null
   const results: PressStats[] = []
   const kinds = only === 'real-box' ? [] : only ? ([only] as ('screen' | 'vm' | 'box' | 'desktop')[]) : (['screen', 'vm', 'box', 'desktop'] as const)
   for (const kind of kinds) {
-    console.error(`[bench] running ${kind}${BASELINE ? ' (baseline)' : ''}...`)
+    console.error(`[bench ${sha}] running ${kind}...`)
     const res =
       kind === 'screen'
-        ? await benchWholeScreen(PRESSES, BASELINE)
+        ? await benchWholeScreen(PRESSES)
         : kind === 'vm'
-          ? await benchBoxHosted('vm', PRESSES, BASELINE)
+          ? await benchBoxHosted('vm', PRESSES)
           : kind === 'box'
-            ? await benchBoxHosted('box-browser', PRESSES, BASELINE)
-            : await benchDesktopBrowser(PRESSES, BASELINE)
+            ? await benchBoxHosted('box-browser', PRESSES)
+            : await benchDesktopBrowser(PRESSES)
     results.push(res)
-    console.error(`[bench] ${res.kind}: ${res.succeeded}/${res.presses} (${res.successRatePct}%)`)
+    console.error(`[bench ${sha}] ${res.kind}: ${res.succeeded}/${res.presses} (${res.successRatePct}%) btnRevert=${res.buttonReverts}`)
   }
   const realIdx = process.argv.indexOf('--real-box')
   const toolsDir = realIdx > 0 ? process.argv[realIdx + 1]! : process.env.TEMP_CODE_TEST_VIDEO_TOOLS ?? '/srv/agents/temp-code-data'
   if ((!only || only === 'real-box') && (realIdx > 0 || videoToolsAt(toolsDir))) {
     const realPresses = PRESSES
-    console.error(`[bench] running real-box-engine (${realPresses} presses${BASELINE ? ', baseline' : ''} against real Xorg + relay-engine)...`)
-    const realRes = await benchRealBoxEngine(realPresses, toolsDir, BASELINE)
+    console.error(`[bench ${sha}] running real-box-engine (${realPresses} presses against real Xorg + relay-engine)...`)
+    const realRes = await benchRealBoxEngine(realPresses, toolsDir)
     if (realRes) {
       results.push(realRes)
-      console.error(`[bench] ${realRes.kind}: ${realRes.succeeded}/${realRes.presses} (${realRes.successRatePct}%)`)
+      console.error(`[bench ${sha}] ${realRes.kind}: ${realRes.succeeded}/${realRes.presses} (${realRes.successRatePct}%) btnRevert=${realRes.buttonReverts}`)
     }
   }
-  console.log(`\n=== Take over reliability benchmark (${BASELINE ? 'baseline 1.0.541 path' : 'fixed'}) ===`)
-  console.log('Kind                              | Success     | Rate   | Revert | Killed | NoInput | RpcErr | p50ms | p95ms')
-  console.log('----------------------------------+-------------+--------+--------+--------+---------+--------+-------+------')
+  console.log(`\n=== Take over reliability benchmark (git ${sha}, stack=${HAS_TAKEOVER_SM ? 'takeOver-sm' : 'v1.0.541'}) ===`)
+  console.log('Kind                                  | Success     | Rate   | BtnRev | Revert | Killed | NoInput | AgtRun | RpcErr | p50ms | p95ms')
+  console.log('--------------------------------------+-------------+--------+--------+--------+--------+---------+--------+--------+-------+------')
   for (const r of results) {
     console.log(
-      `${r.kind.padEnd(33)} | ${String(r.succeeded).padStart(4)}/${String(r.presses).padEnd(6)} | ${`${r.successRatePct}%`.padStart(6)} | ${String(r.silentReverts).padStart(6)} | ${String(r.streamStoppedOrKilled).padStart(6)} | ${String(r.inputNeverArrived).padStart(7)} | ${String(r.rpcErrors).padStart(6)} | ${String(r.p50Ms).padStart(5)} | ${String(r.p95Ms).padStart(5)}`
+      `${r.kind.padEnd(37)} | ${String(r.succeeded).padStart(4)}/${String(r.presses).padEnd(6)} | ${`${r.successRatePct}%`.padStart(6)} | ${String(r.buttonReverts).padStart(6)} | ${String(r.silentReverts).padStart(6)} | ${String(r.streamStoppedOrKilled).padStart(6)} | ${String(r.inputNeverArrived).padStart(7)} | ${String(r.agentNotStopped).padStart(6)} | ${String(r.rpcErrors).padStart(6)} | ${String(r.p50Ms).padStart(5)} | ${String(r.p95Ms).padStart(5)}`
     )
   }
   const walls = await checkWalls()
   console.log(`\nWalls check: ${walls.every((w) => w.ok) ? 'PASS' : 'FAIL'} (${walls.map((w) => `${w.name}=${w.ok ? 'ok' : 'FAIL'}`).join(', ')})`)
   if (JSON_OUT) {
-    writeFileSync(JSON_OUT, JSON.stringify({ presses: PRESSES, results, walls }, null, 2))
+    writeFileSync(JSON_OUT, JSON.stringify({ sha, stack: HAS_TAKEOVER_SM ? 'takeOver-sm' : 'v1.0.541', presses: PRESSES, results, walls }, null, 2))
     console.log(`\nWrote ${JSON_OUT}`)
   }
   if (!walls.every((w) => w.ok)) process.exit(1)

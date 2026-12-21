@@ -3,6 +3,10 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComputerTile } from "../../../lib/computers";
 import { registry } from "../../../lib/connection/registry";
+import { computerSessionsStore } from "../../../lib/computerSessions";
+import { resetDriveHold } from "../../../lib/driveHold";
+import { resetTakeOver } from "../../../lib/takeOver";
+import { videoStreams } from "../../../lib/video/streams";
 import { closeFullWindow, fullWindowTarget, openFullWindow } from "../../../lib/fullWindow";
 import { saveMotionPreference } from "../../../lib/motion";
 import { BAR_LEAVE_MS, BAR_REST_MS, EDGE, FullWindow, FullWindowView, growFrom, inEdge } from "./FullWindow";
@@ -58,12 +62,17 @@ beforeEach(() => {
   h.holds.length = 0;
   h.heldKey = null;
   toastError.mockReset();
+  vi.spyOn(videoStreams, "waitForDrive").mockResolvedValue({ ok: true });
   vi.spyOn(registry, "link").mockImplementation(
     (host: string) =>
       ({
         request: async (method: string, params: unknown) => {
           calls.push({ host, method, params });
           if (fail === method) throw new Error("no");
+          const p = params as { computer?: string; driver?: string } | null;
+          if (method === "computer.drive" && p?.driver === "owner" && p.computer) {
+            computerSessionsStore.setState({ byHost: { [host]: [{ ...tile().entry.row, computer: p.computer, driver: "owner" }] } });
+          }
           return null;
         },
       }) as never,
@@ -72,6 +81,9 @@ beforeEach(() => {
 afterEach(() => {
   act(() => closeFullWindow());
   cleanup();
+  resetTakeOver();
+  resetDriveHold();
+  computerSessionsStore.setState({ byHost: {} });
   vi.useRealTimers();
   vi.restoreAllMocks();
 });

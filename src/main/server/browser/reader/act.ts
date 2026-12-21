@@ -200,6 +200,7 @@ async function waitFor(p: ActPage, w: Extract<Step, { do: 'wait' }>, signal?: Ab
   const deadline = performance.now() + Math.min(w.ms ?? WAIT_MAX_MS, WAIT_MAX_MS)
   if (w.text === undefined && w.gone === undefined && w.url === undefined) {
     await sleep(Math.min(w.ms ?? 0, WAIT_MAX_MS), signal)
+    if (signal?.aborted) return refuse('cancelled', 'cancelled')
     return `waited ${Math.min(w.ms ?? 0, WAIT_MAX_MS)} ms`
   }
   const wantText = JSON.stringify(w.text ?? null)
@@ -274,6 +275,7 @@ async function waitFor(p: ActPage, w: Extract<Step, { do: 'wait' }>, signal?: Ab
 
 /** One step, done; its line for the answer. */
 export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promise<string> {
+  if (signal?.aborted) return refuse('cancelled', 'cancelled')
   markAct(p.link, p.sid)
   switch (s.do) {
     case 'click':
@@ -303,6 +305,7 @@ export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promis
           await landsOn(p.link, await pageFrames(p.link, p.sid, p.oopifs), point, null, undefined, 'the browser')
         }
       } else return refuse('action_unsupported', `${s.do} needs a ref, or x and y`)
+      if (signal?.aborted) return refuse('cancelled', 'cancelled')
       const label = s.do === 'hover' ? 'Hovered' : s.do === 'right_click' ? 'Right-clicked' : 'Pressed'
       p.pointer?.(point[0], point[1], label, s.ref)
       await mouse(p, point, s.do === 'hover' ? 'none' : s.do === 'right_click' ? 'right' : 'left', s.do === 'double_click' ? 2 : 1)
@@ -315,6 +318,7 @@ export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promis
         p.pointer?.(point[0], point[1], s.do === 'fill' ? 'Filled' : 'Typed in', s.ref)
         await onNode(p, s.ref, s.do === 'fill' ? `function () { ${ELEMENT} el.focus(); if (typeof el.select === "function") el.select(); else document.execCommand("selectAll") }` : `function () { ${ELEMENT} el.focus() }`)
       }
+      if (signal?.aborted) return refuse('cancelled', 'cancelled')
       // text goes in as text, never a key per character: a pasted value, a value no layout types
       if (s.text) await p.link.send('Input.insertText', { text: s.text }, p.sid)
       else if (s.do === 'fill') await press(p, 'Delete')
@@ -324,6 +328,7 @@ export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promis
       const own = p.pressRefusal?.(s.key)
       if (own) refuse('action_unsupported', own)
       if (s.ref !== undefined) await onNode(p, s.ref, `function () { ${ELEMENT} el.focus() }`)
+      if (signal?.aborted) return refuse('cancelled', 'cancelled')
       await press(p, s.key)
       return `press ${s.key}${s.ref !== undefined ? ` in [${s.ref}]` : ''}`
     }
@@ -335,6 +340,7 @@ export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promis
       ])
       const point: [number, number] = refPoint ?? [Math.round(metrics!.cssVisualViewport.clientWidth / 2), Math.round(metrics!.cssVisualViewport.clientHeight / 2)]
       const deltaY = s.deltaY ?? (s.deltaX ? 0 : Math.round(metrics!.cssVisualViewport.clientHeight * 0.8))
+      if (signal?.aborted) return refuse('cancelled', 'cancelled')
       await p.link.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: point[0], y: point[1], deltaX: s.deltaX ?? 0, deltaY }, p.sid)
       return `scroll ${s.ref !== undefined ? `[${s.ref}] ` : ''}by ${deltaY}`
     }
@@ -391,9 +397,11 @@ export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promis
       // a button that opens the chooser: pressed, and the chooser it opens is answered with these files
       const opening = p.nextChooser(2_000)
       const point = await centreOf(p, s.ref)
+      if (signal?.aborted) return refuse('cancelled', 'cancelled')
       p.pointer?.(point[0], point[1], 'Uploaded to', s.ref)
       await mouse(p, point, 'left', 1)
       const chooser = await opening
+      if (signal?.aborted) return refuse('cancelled', 'cancelled')
       if (!chooser) return refuse('action_unsupported', `[${s.ref}] opened no file chooser`, { element: s.ref })
       await p.link.send('DOM.setFileInputFiles', { files, backendNodeId: chooser.backend }, chooser.sid || p.sid)
       return `upload [${s.ref}] ${names}`
