@@ -617,12 +617,14 @@ first wanted; nothing of it is in the first paint.
   use the worker's `requestAnimationFrame` clock backed by a 25–40 ms fallback
   timer (above one 60 Hz frame so healthy display rAF fires first) so a stalled
   main thread or throttled window never queues frames or starves source ACKs.
-  Whenever multiple frames are due at once (including decoded frames whose
-  successor is already in the decoder and due during a burst or post-stall
-  catch-up), the viewer retires superseded frames undrawn in sequence order and
-  paints only the single newest due frame; unbroken pre-draw skip runs are
-  bounded to 16 ms (~1 display frame at 60 Hz) so steady decoder backlog never
-  freezes the picture at 0 fps.
+  Whenever multiple frames are due at once (including decoded frames behind a
+  real decoder backlog — at least two newer due frames pending or a newer frame
+  already ≥16 ms overdue — during a burst or post-stall catch-up), the viewer
+  retires superseded frames undrawn in sequence order and paints only the single
+  newest due frame; normal 1-frame hardware-decoder pipelining never triggers a
+  skip, and unbroken pre-draw skip runs are bounded to 16 ms (~1 display frame
+  at 60 Hz, anchored to the last draw under continuous load) so steady decoder
+  backlog never freezes the picture at 0 fps.
 - **Acks.** Every frame is acked in the order it came, drawn or passed
   over, with how long it waited in the viewer. Closing a stream acks what
   still waits.

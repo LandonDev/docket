@@ -405,7 +405,7 @@ describe("a live stream in the worker", () => {
     expect(r.frames.every((f) => f.closed)).toBe(true);
   });
 
-  it("bounds pre-draw skips under steady backlog so the picture still draws at least once per display frame", () => {
+  it("bounds pre-draw skips under steady multi-frame backlog so the picture still draws at least once per display frame", () => {
     const r = rig({ auto: false, drive: true });
     const picture = r.surface();
     r.player.show(picture);
@@ -413,22 +413,49 @@ describe("a live stream in the worker", () => {
     r.send(1, { at: 1000 });
     r.decoders[0].out(1);
     const drawTimes = [r.state.now];
-    // Feed a continuous stream where the decoder always has a newer due frame queued (steady overload):
-    // every 4 ms a new frame arrives and the previous frame finishes decoding with the newer frame already due.
+    // Feed a continuous multi-frame backlog (2 newer due frames always queued in pending):
+    // every 4 ms a new frame arrives and the oldest pending frame finishes decoding.
     r.send(2, { at: 1004 });
+    r.send(3, { at: 1008 });
     for (let seq = 2; seq <= 30; seq++) {
       r.state.now += 4;
-      r.send(seq + 1, { at: 1000 + seq * 4 });
+      r.send(seq + 2, { at: 1000 + (seq + 1) * 4 });
       const before = picture.drew.length;
       r.decoders[0].out(seq);
       if (picture.drew.length > before) drawTimes.push(r.state.now);
     }
     r.decoders[0].out(31);
-    // Never freezes at 0 fps: must draw periodically (~every 16-20 ms) while still dropping superseded frames.
-    expect(drawTimes.length).toBeGreaterThanOrEqual(6);
-    for (let i = 1; i < drawTimes.length; i++) expect(drawTimes[i] - drawTimes[i - 1]).toBeLessThanOrEqual(20);
+    r.decoders[0].out(32);
+    // Never freezes at 0 fps: anchored to lastDrawAt so draws land every <= 16 ms while still skipping superseded frames.
+    expect(drawTimes.length).toBeGreaterThanOrEqual(8);
+    for (let i = 1; i < drawTimes.length; i++) expect(drawTimes[i] - drawTimes[i - 1]).toBeLessThanOrEqual(16);
     expect(r.player.dropped).toBeGreaterThan(15);
-    expect(r.socket().acks()).toEqual(Array.from({ length: 31 }, (_, i) => [1, i + 1]));
+    expect(r.socket().acks()).toEqual(Array.from({ length: 32 }, (_, i) => [1, i + 1]));
+    expect(r.frames.every((f) => f.closed)).toBe(true);
+  });
+
+  it.each([17, 16, 8])("does not drop frames under drive when a pipelined decoder holds 1 frame back (%s ms spacing)", (stepMs) => {
+    const r = rig({ auto: false, drive: true });
+    const picture = r.surface();
+    r.player.show(picture);
+    // Frame 1 arrives and enters the pipelined decoder; it outputs only once frame 2 arrives one frame period later.
+    r.send(1, { at: 1000 });
+    const drawTimes: number[] = [];
+    for (let seq = 1; seq <= 24; seq++) {
+      r.state.now = 1000 + seq * stepMs;
+      r.send(seq + 1, { at: 1000 + seq * stepMs });
+      const before = picture.drew.length;
+      r.decoders[0].out(seq);
+      if (picture.drew.length > before) drawTimes.push(r.state.now);
+    }
+    r.state.now = 1000 + 25 * stepMs;
+    r.decoders[0].out(25);
+    drawTimes.push(r.state.now);
+    // Zero frames dropped: every frame draws at full source cadence (60 fps / 120 fps), never halved to 30/60 fps.
+    expect(r.player.dropped).toBe(0);
+    expect(picture.drew).toHaveLength(25);
+    for (let i = 1; i < drawTimes.length; i++) expect(drawTimes[i] - drawTimes[i - 1]).toBe(stepMs);
+    expect(r.socket().acks()).toEqual(Array.from({ length: 25 }, (_, i) => [1, i + 1]));
     expect(r.frames.every((f) => f.closed)).toBe(true);
   });
 
