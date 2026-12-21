@@ -13,9 +13,12 @@ import { ensureHostFeed, hostFactsStore } from "./hostFacts";
  * computer's, the giver and the other `own` ones; a given or managed computer's, none (`mayOpenLane`).
  *
  * A computer stays while the box is out of reach: only the box's answer, its key or its removal drops one, so a
- * blip clears nothing. While the box says a computer's link is down its lane dials nothing (the box would refuse each
- * dial with a 503, a ticket minted for it, every 2 s in every visible window); the box saying it came back dials it
- * at once. The phone does the same (EnvironmentClient.applyRelayState).
+ * blip clears nothing. Closed relayed lanes pause while the carrier box itself is not open (preventing ticket
+ * storms while the box is down or connecting) and while the box's current or last known word says the computer's
+ * link is down (the box would refuse each dial with a 503, a ticket minted for it, every 2 s in every visible
+ * window). Once the carrier reopens, computers that were up (or have no prior word yet) unpause and redial at
+ * once without waiting behind `hosts.facts`, while any computer last seen down stays paused until the box says it
+ * came back. Live relayed sessions stay open when paused. The phone does the same (EnvironmentClient.applyRelayState).
  */
 
 /** A far computer as the registry holds it: the box's routes and key under the computer's own id. */
@@ -107,16 +110,16 @@ export function startFarHosts(target: ConnectionRegistry = registry): () => void
     try {
       const s = hostFactsStore.getState();
       const plan = planFarHosts(target.environmentsSnapshot(), s.rows, s.ids, (id) => target.statusOf(id));
-      // Pause closed relayed lanes while their carrier is down, while the box says the host is down, or while
-      // hosts.facts has not answered yet on a box that supports it (a live relayed session stays open when paused).
+      // Pause closed relayed lanes while their carrier is not open, or while the carrier's current or last known
+      // word says the computer is down (a live relayed session stays open when paused). Once the carrier reopens,
+      // computers that were up redial immediately without waiting behind second-phase hosts.facts.
       const pausedFor = (env: Environment): boolean => {
         const via = env.via;
         if (!via) return false;
         if (target.statusOf(via).transport !== "open") return true;
-        const listed = s.rows[via];
-        if (!listed) return !s.unsupported[via];
-        const row = listed[env.id];
-        return row ? row.link === "down" : true;
+        const row = s.rows[via]?.[env.id];
+        if (row) return row.link === "down";
+        return s.lastLinks[via]?.[env.id] === "down";
       };
       for (const id of plan.remove) target.remove(id);
       for (const env of plan.add) target.add(env, { paused: pausedFor(env) });

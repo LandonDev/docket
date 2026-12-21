@@ -53,7 +53,14 @@ class SlashCommandStore {
     if (!current) return;
     for (const off of current.detach) off();
     this.links.delete(environmentId);
-    this.set(new Map([...this.state].filter(([key]) => !key.startsWith(`${environmentId}|`))));
+    this.forget(environmentId);
+  }
+
+  /** Drop cached slash-command entries for one host (e.g. when its build changes) while keeping its link attached. */
+  forget(environmentId: string): void {
+    const prefix = `${environmentId}|`;
+    for (const key of [...this.inflight.keys()]) if (key.startsWith(prefix)) this.inflight.delete(key);
+    this.set(new Map([...this.state].filter(([key]) => !key.startsWith(prefix))));
   }
 
   /** Test seam. */

@@ -6,7 +6,6 @@ import type { HostEntry, HostFacts, HostsAnswer, ThreadsFact } from "@shared/hos
 import type { CheckoutsFact } from "@shared/checkouts";
 import type { HostMark } from "@shared/hostOrder";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
-import { isConnectionFailure } from "./connection/link";
 import { afterOpen } from "./tcserver/openPhase";
 
 /**
@@ -26,11 +25,12 @@ type State = {
   marks: Readonly<Record<string, Readonly<Record<string, HostMark>>>>;
   /** Under each link id, every other computer it lists, by environment id, while that link is open. */
   rows: Readonly<Record<string, Readonly<Record<string, HostEntry>>>>;
-  /** Links whose host refused `hosts.facts` (an older build), so callers do not wait forever on it. */
-  unsupported: Readonly<Record<string, true>>;
+  /** Last known link state (`up` | `down`) of each relayed host under each carrier, kept across carrier blips
+   *  so previously-up far hosts redial at once on carrier reopen while asleep (`down`) ones stay paused. */
+  lastLinks: Readonly<Record<string, Readonly<Record<string, HostEntry["link"]>>>>;
 };
 
-export const hostFactsStore = createStore<State>(() => ({ facts: {}, ids: {}, orders: {}, marks: {}, rows: {}, unsupported: {} }));
+export const hostFactsStore = createStore<State>(() => ({ facts: {}, ids: {}, orders: {}, marks: {}, rows: {}, lastLinks: {} }));
 
 const NO_ORDER: readonly string[] = [];
 
@@ -64,7 +64,10 @@ export function takeOwn(linkId: string, entry: Pick<HostEntry, "environmentId" |
 
 /** Another computer a link lists: its entry whole, as the push or the answer gave it. */
 export function takeRow(linkId: string, entry: HostEntry): void {
-  hostFactsStore.setState((s) => ({ rows: { ...s.rows, [linkId]: { ...s.rows[linkId], [entry.environmentId]: entry } } }));
+  hostFactsStore.setState((s) => ({
+    rows: { ...s.rows, [linkId]: { ...s.rows[linkId], [entry.environmentId]: entry } },
+    lastLinks: { ...s.lastLinks, [linkId]: { ...s.lastLinks[linkId], [entry.environmentId]: entry.link } },
+  }));
 }
 
 export function takeOrder(linkId: string, order: readonly string[]): void {
@@ -83,24 +86,27 @@ export function takeMarks(linkId: string, marks: Readonly<Record<string, HostMar
 export function takeAnswer(linkId: string, answer: HostsAnswer): void {
   const own = answer.hosts.find((h) => h.own);
   if (own) takeOwn(linkId, own, true);
-  const rows = Object.fromEntries(answer.hosts.filter((h) => !h.own).map((h) => [h.environmentId, h]));
-  hostFactsStore.setState((s) => {
-    if (!s.unsupported[linkId]) return { rows: { ...s.rows, [linkId]: rows } };
-    const { [linkId]: _gone, ...unsupported } = s.unsupported;
-    return { rows: { ...s.rows, [linkId]: rows }, unsupported };
-  });
+  const far = answer.hosts.filter((h) => !h.own);
+  const rows = Object.fromEntries(far.map((h) => [h.environmentId, h]));
+  const links = Object.fromEntries(far.map((h) => [h.environmentId, h.link]));
+  hostFactsStore.setState((s) => ({
+    rows: { ...s.rows, [linkId]: rows },
+    lastLinks: { ...s.lastLinks, [linkId]: links },
+  }));
   takeOrder(linkId, answer.order);
   takeMarks(linkId, answer.marks);
 }
 
-/** A link that closed: what it said of other computers is no longer known (its own facts stay, as on Overview). */
-export function dropRows(linkId: string): void {
+/** A link that closed: what it said of other computers is no longer known (its own facts stay, as on Overview,
+ *  and `lastLinks` stays across a blip so `farHosts` knows which far computers were down when the carrier returns). */
+export function dropRows(linkId: string, forgetLastLinks = false): void {
   const s = hostFactsStore.getState();
-  if (!s.rows[linkId] && !s.unsupported[linkId]) return;
+  if (!s.rows[linkId] && (!forgetLastLinks || !s.lastLinks[linkId])) return;
   hostFactsStore.setState((cur) => {
     const { [linkId]: _gone, ...rows } = cur.rows;
-    const { [linkId]: _unsup, ...unsupported } = cur.unsupported;
-    return { rows, unsupported };
+    if (!forgetLastLinks) return { rows };
+    const { [linkId]: _links, ...lastLinks } = cur.lastLinks;
+    return { rows, lastLinks };
   });
 }
 
@@ -111,28 +117,33 @@ function feed(id: string): void {
   const link = registry.link(id);
   // A far computer's lane does not carry `hosts.facts`: the box's list says it (lib/farHosts.ts).
   if (!link || fed.has(id) || registry.environment(id)?.via) return;
-  // An older Docket does not know the read: mark unsupported so far hosts do not stay paused on it.
-  // High priority in the second phase so doctor.get never delays hosts.facts; retried on connection blips so a
-  // single timeout never drops the socket from the box's hostsSinks for the rest of the session.
-  const ask = (): void =>
+  // High priority in the second phase so doctor.get never delays hosts.facts; starts without holding the high lane
+  // open across retry backoffs (so SpareTicket never waits behind it), and aborts on link.onClose so a stale retry
+  // never leaks into phase 1 of the replacement socket.
+  const ask = (): void => {
+    const opened = link.transport;
+    const ac = new AbortController();
+    const offClose = link.onClose(() => ac.abort());
     afterOpen(
       link,
       () => {
-        const opened = link.transport;
-        return link.request<HostsAnswer>("hosts.facts", {}, { retry: true }).then(
-          (answer) => {
-            if (link.transport === opened && link.connected) takeAnswer(id, answer);
-          },
-          (err: unknown) => {
-            if (link.transport !== opened || !link.connected) return;
-            if (!isConnectionFailure(err)) {
-              hostFactsStore.setState((s) => (s.unsupported[id] ? s : { unsupported: { ...s.unsupported, [id]: true } }));
-            }
-          },
-        );
+        if (ac.signal.aborted || link.transport !== opened || !link.connected) {
+          offClose();
+          return;
+        }
+        void link
+          .request<HostsAnswer>("hosts.facts", {}, { retry: true, signal: ac.signal })
+          .then(
+            (answer) => {
+              if (!ac.signal.aborted && link.transport === opened && link.connected) takeAnswer(id, answer);
+            },
+            () => undefined,
+          )
+          .finally(() => offClose());
       },
       { priority: "high" },
     );
+  };
   const offs = [
     link.onPush((push) => {
       if (push.push === "hosts") (push.host.own ? takeOwn(id, push.host) : takeRow(id, push.host));
@@ -160,7 +171,7 @@ export function ensureHostFeed(): void {
       if (ids.has(id)) continue;
       off();
       fed.delete(id);
-      dropRows(id);
+      dropRows(id, true);
     }
   };
   feeding = registry.subscribe(each);
@@ -205,5 +216,5 @@ export function resetHostFactsForTest(): void {
   feeding = null;
   for (const off of fed.values()) off();
   fed.clear();
-  hostFactsStore.setState({ facts: {}, ids: {}, orders: {}, marks: {}, rows: {}, unsupported: {} });
+  hostFactsStore.setState({ facts: {}, ids: {}, orders: {}, marks: {}, rows: {}, lastLinks: {} });
 }

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installLaunchMirrorWriter, sameSummary, summarize, type WriterCatalogSource, type WriterSessionSource } from "./launchMirror";
+import { hydrateFromLaunchMirror, installLaunchMirrorWriter, sameSummary, summarize, type WriterCatalogSource, type WriterSessionSource } from "./launchMirror";
+import { registry } from "../connection";
+import { sessionStore } from "./store";
+import { workspaceStore } from "./workspaces";
 import type { MirrorCursor, MirrorWrite } from "@server/shared/launchMirror";
 import type { ProjectMeta, SessionMeta, WorkspaceMeta } from "./types";
 
@@ -281,5 +284,34 @@ describe("a Work subagent's record in the mirror", () => {
     expect(sameSummary(kept, meta({ parentId: "root", working: { things: [{ ...working.things[0], effect: "suggest" }] } }))).toBe(false);
     expect(sameSummary(kept, meta({ parentId: "root", working: null }))).toBe(false);
     expect(sameSummary(kept, meta({ parentId: "root", working: { things: [...working.things] } }))).toBe(true);
+  });
+});
+
+describe("hydrateFromLaunchMirror", () => {
+  it("starts mirrored relayed computers paused while their carrier box is not yet open", () => {
+    const addSpy = vi.spyOn(registry, "add").mockImplementation(() => ({}) as never);
+    const statusSpy = vi.spyOn(registry, "statusOf").mockImplementation((id) =>
+      ({ transport: id === "env_open_box" ? "open" : "connecting" }) as never,
+    );
+    const sessSpy = vi.spyOn(sessionStore, "hydrate").mockImplementation(() => undefined);
+    const wsSpy = vi.spyOn(workspaceStore, "hydrate").mockImplementation(() => undefined);
+    try {
+      hydrateFromLaunchMirror({
+        environments: [
+          { id: "env_box", name: "Box", routes: [{ url: "wss://box.example", kind: "tunnel" }] },
+          { id: "env_mini", name: "Mini", routes: [{ url: "wss://box.example", kind: "tunnel" }], via: "env_box" },
+          { id: "env_pc", name: "PC", routes: [{ url: "wss://open.example", kind: "tunnel" }], via: "env_open_box" },
+        ],
+        hosts: [],
+      });
+      expect(addSpy).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: "env_box" }), undefined);
+      expect(addSpy).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: "env_mini", via: "env_box" }), { paused: true });
+      expect(addSpy).toHaveBeenNthCalledWith(3, expect.objectContaining({ id: "env_pc", via: "env_open_box" }), undefined);
+    } finally {
+      addSpy.mockRestore();
+      statusSpy.mockRestore();
+      sessSpy.mockRestore();
+      wsSpy.mockRestore();
+    }
   });
 });

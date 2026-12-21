@@ -157,4 +157,15 @@ describe("slashCommandStore", () => {
     await slashCommandStore.refresh("local", "codex", "/repo");
     expect(seen).toEqual([1]);
   });
+
+  it("forget drops one host's cached commands on build change while keeping its link attached", async () => {
+    await slashCommandStore.refresh("local", "claude", "/repo");
+    expect(slashCommandStore.peek("local", "claude", "/repo")?.map((c) => c.name)).toEqual(["review"]);
+    link.lists.set("local|claude:/repo", [cmd("review"), cmd("new-in-upgrade")]);
+    slashCommandStore.forget("local");
+    expect(slashCommandStore.peek("local", "claude", "/repo")).toBeUndefined();
+    expect(slashCommandStore.isStale("local", "claude", "/repo")).toBe(true);
+    await slashCommandStore.refresh("local", "claude", "/repo");
+    expect(slashCommandStore.peek("local", "claude", "/repo")?.map((c) => c.name)).toEqual(["review", "new-in-upgrade"]);
+  });
 });

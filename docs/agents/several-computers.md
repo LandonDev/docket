@@ -1028,8 +1028,11 @@ any linked host, with no change of their own.
   If the giver moves to another key, the window learns of the move when it next connects.
 - **What stays.** A computer the window already links to itself is never relayed, and the first box by id that lists
   one carries it. A far computer stays while the box is out of reach: only the box's answer, its key or its removal
-  drops one, so a blip clears nothing. While the box says a computer's `link` is down its lane dials nothing
-  (`setPaused`; the box would refuse each dial with a 503); the box saying it came back dials it at once. A
+  drops one, so a blip clears nothing. Closed relayed lanes pause (`setPaused`) while the carrier box is not open
+  and while the box's current or last known word (`hostFactsStore.lastLinks`, kept across carrier blips) says the
+  computer's `link` is down (the box would refuse each dial with a 503); once the carrier reopens, computers that were
+  up unpause and redial at once without waiting behind `hosts.facts`, while any computer last seen down stays paused
+  until the box says it came back (live relayed sessions stay open when paused). A
   lane mints at the main process each time and keeps no spare ticket (the spare is the box socket's own), beats no
   heartbeat of its own (the box's speaks for the path; the box's lost socket probes its lanes), and asks a method
   the box will not carry once (`EnvLink`'s `NOT_RELAYED`). docket-perf.md "Host facts and far computers".
@@ -1037,7 +1040,9 @@ any linked host, with no change of their own.
   model picker asks for them. The lane does not carry `hosts.facts`: the box's list says the computer.
 - **First paint.** The launch mirror keeps a far computer's environment beside its rows (`launch_mirror_hosts.
   environment`, written with its first list), and the boot read lists it after the box it rides while that box is
-  saved (src/main/bootMirror.ts, `farOfSaved`); the server forgets it with its box.
+  saved (src/main/bootMirror.ts, `farOfSaved`); the server forgets it with its box. On hydrate, relayed environments
+  start paused while their carrier box is not yet open and unpause as soon as the carrier opens (unless the box's
+  last word said down).
 - **Its page.** Overview lists it with its meters, and its line opens its page in the Computers place
   (`ComputerDetail`, lane J1c), as for any computer the window links to. The page reads what the relay carries (`RELAY_METHODS`: `admission.get`, `limits.settings`,
   `keeper.get`, `doctor.get`, `antigravity.path`, `userServers.get`, `host.name.get`, `host.readiness`, `load.get`

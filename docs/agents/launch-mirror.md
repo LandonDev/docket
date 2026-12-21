@@ -24,7 +24,9 @@
   make them, `walSidecarsMissing`), the ask waits for the server; the file
   is never opened immutable. A server that does not start rejects the ask,
   like every call waiting for it, and the app quits with code 1. When the answer lands,
-  `hydrateFromLaunchMirror` registers the saved hosts in the registry so the
+  `hydrateFromLaunchMirror` registers the saved hosts in the registry (relayed
+  computers start paused while their carrier box is not yet open and unpause
+  immediately once it opens unless the box's last word said down) so the
   rail has their sections, and seeds the session and workspace stores; only
   then is environment zero added (`initServerLink`) and the first render's
   workspace read started, so the order is the one the synchronous read had.

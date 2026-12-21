@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HostEntry } from "@server/shared/hostFacts";
 import { ConnectionRegistry, localEnvironment, savedEnvironment } from "./connection/registry";
 import { FakeClock, FakeTransport, HELLO, flush } from "./connection/testing";
 import { IDLE_STATUS, type EnvironmentStatus, type Hello } from "./connection/types";
-import { hostFactsStore, resetHostFactsForTest } from "./hostFacts";
+import { dropRows, ensureHostFeed, hostFactsStore, resetHostFactsForTest, takeAnswer, takeRow } from "./hostFacts";
+import { markUsable, resetOpenPhase } from "./tcserver/openPhase";
 import { planFarHosts, relayedEnvironment, startFarHosts } from "./farHosts";
 
 const BOX = savedEnvironment({ id: "env_box", name: "The box", keyId: "k1", routes: [{ url: "wss://box.example/ws", kind: "tunnel" }] });
@@ -91,7 +92,7 @@ describe("startFarHosts", () => {
     transports[0].answerHello(hello(GIVER));
     await flush();
     stop = startFarHosts(registry);
-    hostFactsStore.setState({ rows: { env_box: { env_mini: row("env_mini", "own", "down") } } });
+    takeRow("env_box", row("env_mini", "own", "down"));
     await flush();
     expect(registry.environment("env_mini")?.via).toBe("env_box");
     // Down when it joined: not one dial, however long the window stays on screen (keep the box socket alive).
@@ -101,28 +102,28 @@ describe("startFarHosts", () => {
     }
     expect(transports.filter((t) => t.url.includes("host=env_mini"))).toHaveLength(0);
     expect(registry.statusOf("env_mini")).toMatchObject({ transport: "connecting", nextRetryAt: null });
-    // The box's link dropped: what it said is gone, its computers stay, still quiet.
+    // The box's link dropped: rows clear, lastLinks stays, its computers stay, still quiet.
     transports[0].drop();
-    hostFactsStore.setState({ rows: {} });
+    dropRows("env_box");
     await clock.advance(10_000);
     expect(registry.has("env_mini")).toBe(true);
     expect(transports.filter((t) => t.url.includes("host=env_mini"))).toHaveLength(0);
-    // The box reconnects and reports env_mini down, then up: env_mini dials once it says up.
+    // The box reconnects: lastLinks still remembers env_mini was down so it stays quiet until hosts.facts says up.
     transports.filter((t) => t.url.includes("host=env_box")).at(-1)!.answerHello(hello(GIVER));
     await flush();
-    hostFactsStore.setState({ rows: { env_box: { env_mini: row("env_mini", "own", "down") } } });
-    hostFactsStore.setState({ rows: { env_box: { env_mini: row("env_mini", "own", "up") } } });
+    expect(transports.filter((t) => t.url.includes("host=env_mini"))).toHaveLength(0);
+    takeRow("env_box", row("env_mini", "own", "up"));
     await flush();
     const dials = transports.filter((t) => t.url.includes("host=env_mini"));
     expect(dials).toHaveLength(1);
     dials[0].answerHello(hello(GIVER, "env_mini"));
     await flush();
     expect(registry.statusOf("env_mini").transport).toBe("open");
-    hostFactsStore.setState({ rows: { env_box: {} } });
+    hostFactsStore.setState({ rows: { env_box: {} }, lastLinks: { env_box: {} } });
     expect(registry.has("env_mini")).toBe(false);
   });
 
-  it("pauses relayed lanes while the carrier box is down (even on carrier probe failure) and waits for hosts.facts on reconnect", async () => {
+  it("pauses relayed lanes while carrier is down, then immediately redials previously-up hosts on carrier reopen while keeping down ones paused", async () => {
     const transports: FakeTransport[] = [];
     const clock = new FakeClock();
     const registry = new ConnectionRegistry({
@@ -140,31 +141,39 @@ describe("startFarHosts", () => {
     transports[0].answerHello(hello(GIVER));
     await flush();
     stop = startFarHosts(registry);
-    hostFactsStore.setState({ rows: { env_box: { env_mini: row("env_mini", "own", "up") } } });
+    takeAnswer("env_box", {
+      hosts: [row("env_mini", "own", "up"), row("env_mbp", "own", "down")],
+      order: [],
+    });
     await flush();
     const mini = (): FakeTransport[] => transports.filter((t) => t.url.includes("host=env_mini"));
+    const mbp = (): FakeTransport[] => transports.filter((t) => t.url.includes("host=env_mbp"));
     expect(mini()).toHaveLength(1);
+    expect(mbp()).toHaveLength(0);
     mini()[0].answerHello(hello(GIVER, "env_mini"));
     await flush();
-    // Carrier drops: live relayed lane stays open until its probe fails, and once closed does NOT redial while the box is down.
+    // Carrier drops: live relayed lane stays open until its probe fails, and once closed does NOT redial while box is down.
     transports[0].drop();
-    hostFactsStore.setState({ rows: {} });
+    dropRows("env_box");
     await flush();
     expect(mini()[0].state).toBe("open");
     await clock.advance(30_000);
     expect(mini()[0].state).toBe("closed");
     expect(mini()).toHaveLength(1);
-    // Box reconnects, but hosts.facts hasn't answered yet: relayed lane still waits instead of storming tickets.
+    expect(mbp()).toHaveLength(0);
+    // Box reconnects BEFORE hosts.facts answers: env_mini (last known up) immediately redials without waiting
+    // 4-6 s behind hosts.facts, while env_mbp (last known down) stays paused until fresh facts say up.
     transports.filter((t) => t.url.includes("host=env_box")).at(-1)!.answerHello(hello(GIVER));
     await flush();
-    expect(mini()).toHaveLength(1);
-    // hosts.facts reports env_mini up: dials at once.
-    hostFactsStore.setState({ rows: { env_box: { env_mini: row("env_mini", "own", "up") } } });
-    await flush();
     expect(mini()).toHaveLength(2);
+    expect(mbp()).toHaveLength(0);
+    // Fresh hosts.facts reports env_mbp up: now it dials once.
+    takeRow("env_box", row("env_mbp", "own", "up"));
+    await flush();
+    expect(mbp()).toHaveLength(1);
   });
 
-  it("unpauses relayed lanes on an older box that refuses hosts.facts", async () => {
+  it("does not leave relayed lanes stuck paused if hosts.facts never answered or timed out on an open carrier", async () => {
     const transports: FakeTransport[] = [];
     const clock = new FakeClock();
     const registry = new ConnectionRegistry({
@@ -178,17 +187,73 @@ describe("startFarHosts", () => {
     });
     registry.setVisible(true);
     registry.add(BOX);
-    await flush();
-    transports[0].answerHello(hello(GIVER));
-    await flush();
     const miniEnv = relayedEnvironment(BOX, row("env_mini", "own", "up"));
     registry.add(miniEnv, { paused: true });
     stop = startFarHosts(registry);
     await flush();
+    // Carrier still connecting: mini stays paused.
     expect(transports.filter((t) => t.url.includes("host=env_mini"))).toHaveLength(0);
-    hostFactsStore.setState({ unsupported: { env_box: true } });
+    // Carrier opens with no hosts.facts yet (e.g. cold boot, timeout, or older box): mini unpauses at once.
+    transports[0].answerHello(hello(GIVER));
     await flush();
     expect(transports.filter((t) => t.url.includes("host=env_mini"))).toHaveLength(1);
+  });
+
+  it("hostFacts feed aborts an in-flight hosts.facts on socket close so retries never leak into phase 1 of the next socket", async () => {
+    resetOpenPhase();
+    markUsable();
+    const { registry: globalReg } = await import("./connection/registry");
+    const closes = new Set<() => void>();
+    const subListeners = new Set<() => void>();
+    const signals: Array<AbortSignal | undefined> = [];
+    let envs: Environment[] = [BOX];
+    const fakeTransport = { id: "t1" };
+    const link = {
+      environmentId: "env_box",
+      connected: true,
+      profile: "local" as const,
+      transport: fakeTransport,
+      request: (_method: string, _params?: unknown, options?: { signal?: AbortSignal }) => {
+        signals.push(options?.signal);
+        return new Promise(() => {});
+      },
+      onPush: () => () => {},
+      onOpen: () => () => {},
+      onClose: (fn: () => void) => {
+        closes.add(fn);
+        return () => closes.delete(fn);
+      },
+    };
+    const envSpy = vi.spyOn(globalReg, "environmentsSnapshot").mockImplementation(() => envs);
+    const getEnvSpy = vi.spyOn(globalReg, "environment").mockImplementation((id) => envs.find((e) => e.id === id));
+    const linkSpy = vi.spyOn(globalReg, "link").mockImplementation((id) => (id === "env_box" ? (link as never) : undefined));
+    const subSpy = vi.spyOn(globalReg, "subscribe").mockImplementation((fn) => {
+      subListeners.add(fn);
+      return () => subListeners.delete(fn);
+    });
+    try {
+      ensureHostFeed();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(signals).toHaveLength(1);
+      expect(signals[0]?.aborted).toBe(false);
+      // Socket drops while hosts.facts is in flight: its AbortSignal aborts immediately so EnvLink.request
+      // cancels its retry loop instead of leaking into phase 1 of the replacement socket.
+      for (const fn of [...closes]) fn();
+      expect(signals[0]?.aborted).toBe(true);
+      // Removing the carrier forgets its lastLinks too.
+      takeRow("env_box", row("env_mini", "own", "down"));
+      expect(hostFactsStore.getState().lastLinks.env_box?.env_mini).toBe("down");
+      envs = [];
+      for (const fn of [...subListeners]) fn();
+      expect(hostFactsStore.getState().lastLinks.env_box).toBeUndefined();
+    } finally {
+      resetHostFactsForTest();
+      resetOpenPhase();
+      envSpy.mockRestore();
+      getEnvSpy.mockRestore();
+      linkSpy.mockRestore();
+      subSpy.mockRestore();
+    }
   });
 
   it("a computer the box says went down stops being dialled, after the dial already out", async () => {

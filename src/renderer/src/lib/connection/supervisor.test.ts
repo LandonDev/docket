@@ -844,16 +844,53 @@ describe("Supervisor false-drop and fast-recovery guards", () => {
     await p2;
   });
 
-  it("treats relay/kind transient closes (4010, 4011, 4020) as fast retries when visible, not overload pushback", async () => {
-    expect([...TRANSIENT_CLOSE_CODES].sort()).toEqual([RELAY_CLOSE_UNREACHABLE, RELAY_CLOSE_HOST_CLOSED, KIND_CHANGED_CLOSE].sort());
-    for (const code of [KIND_CHANGED_CLOSE, RELAY_CLOSE_UNREACHABLE, RELAY_CLOSE_HOST_CLOSED]) {
+  it("treats relay unreachable (4010) and kind-changed (4020) as capped fast retries, while backpressure (4011) stays pushback", async () => {
+    expect([...TRANSIENT_CLOSE_CODES].sort()).toEqual([RELAY_CLOSE_UNREACHABLE, KIND_CHANGED_CLOSE].sort());
+    for (const code of [KIND_CHANGED_CLOSE, RELAY_CLOSE_UNREACHABLE]) {
       expect(isPushback({ kind: "network", code, message: "transient" })).toBe(false);
     }
+    // 4011 is also sent on host backpressure, so it must stay exponential pushback.
+    expect(isPushback({ kind: "network", code: RELAY_CLOSE_HOST_CLOSED, message: "backpressure" })).toBe(true);
     expect(isPushback({ kind: "network", code: 1013, message: "overloaded" })).toBe(true);
     const { h, live } = await openOne(true);
-    live.close({ kind: "network", code: 4010, message: "host unreachable" });
+    // Repeated hello -> 4010 cycles get FAST_RETRY_MS.length fast retries, then fall into exponential backoff
+    // (no infinite 250 ms storm when a relayed host sends hello then closes with 4010).
+    let cur = live;
+    const waits: number[] = [];
+    for (let i = 0; i < FAST_RETRY_MS.length + 1; i++) {
+      cur.close({ kind: "network", code: RELAY_CLOSE_UNREACHABLE, message: "host unreachable" });
+      await flush();
+      const wait = h.supervisor.status.nextRetryAt! - h.clock.now();
+      waits.push(wait);
+      await h.clock.advance(wait);
+      cur = h.transports.at(-1)!;
+      cur.answerHello();
+      await flush();
+    }
+    expect(waits.slice(0, FAST_RETRY_MS.length)).toEqual(FAST_RETRY_MS.map(() => FAST_RETRY_MS[0]));
+    expect(waits[FAST_RETRY_MS.length]).toBeGreaterThanOrEqual(BACKOFF.baseMs * 4);
+    // Staying healthy for BACKOFF.resetAfterMs (with traffic keeping the heartbeat happy) resets the transient close budget.
+    for (let t = 0; t < BACKOFF.resetAfterMs; t += 5_000) {
+      await h.clock.advance(5_000);
+      cur.receive(32, h.clock.now());
+    }
+    cur.close({ kind: "network", code: RELAY_CLOSE_UNREACHABLE, message: "host unreachable" });
     await flush();
     expect(h.supervisor.status.nextRetryAt! - h.clock.now()).toBe(FAST_RETRY_MS[0]);
+  });
+
+  it("an actively streaming probe runs all the way to PROBE_LIMIT_MS instead of closing ~8 s early", async () => {
+    const { h, live } = await openOne(true);
+    void h.supervisor.probe("online");
+    await flush();
+    // Feed frames every 4 s (half of PROBE_TIMEOUT_MS): socket stays open right up to PROBE_LIMIT_MS (32 s).
+    for (let elapsed = 4_000; elapsed < PROBE_LIMIT_MS; elapsed += 4_000) {
+      await h.clock.advance(4_000);
+      live.receive(64, h.clock.now());
+    }
+    expect(live.state).toBe("open");
+    await h.clock.advance(4_000);
+    expect(live.state).toBe("closed");
   });
 
   it("gives a sole-route spare dial SPARE_GIVE_UP_MS before falling back to a fresh ticket", async () => {

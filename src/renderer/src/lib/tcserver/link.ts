@@ -22,6 +22,7 @@ import { forgetCatalog, probeDoctor, refreshCatalog } from "./catalog";
 import { afterOpen } from "./openPhase";
 import { dropHarnessModels, setDefaultCatalogEnvironment } from "../models";
 import { dropHarnessAvailability, probeHarnessAvailability } from "../harness/availability";
+import { slashCommandStore } from "./slashCommands";
 
 type SavedEnvironmentRow = { id: string; name: string; routes: { url: string; kind: "loopback" | "lan" | "tunnel" }[]; keyId?: string; platform?: string };
 
@@ -68,6 +69,7 @@ export function initServerLink(): void {
   offBuildChanged = registry.onBuildChanged((id) => {
     forgetCatalog(id);
     dropHarnessAvailability(id);
+    slashCommandStore.forget(id);
   });
   registry.onLink((link, event) => {
     if (event !== "added") {

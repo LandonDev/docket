@@ -301,17 +301,19 @@
   up to `PROBE_LIMIT_MS` 32 s while bytes arrive, with the same bounded local
   stall drain), and a host wire error (e.g. an asleep relayed Mac answering
   `unavailable:`) proves the socket is alive and keeps it open. A dial that
-  reached no hello, or a socket the link took (including transient close
-  codes 4010/4011/4020), waits at most `VISIBLE_RETRY_MS` (2 s, jittered)
-  for its next dial while the window is visible, so the link's return is met
-  within that, not after a doubled backoff; a hidden window keeps the 1 s to
-  5 min backoff, and a host that pushed back (1008, 1011, 1013, other 4xxx)
-  keeps it in either. A failed probe on a paused relayed lane holds instead
-  of dialing. A redial never sends a write again: a press cut by the close
-  fails with `connection closed` (registry.test.ts), and only `SAFE_READS`
-  are asked again (link.ts). On a transient reconnect to the same host build,
-  fresh `catalog.get`, `doctor.get`, and `commands.list` caches are reused
-  and dropped only when `lastHello.build` changes (`onBuildChanged`).
+  reached no hello, or a socket the link took (and up to `FAST_RETRY_MS.length`
+  transient 4010/4020 closes before falling into backoff so a failing relayed
+  lane cannot loop at 250 ms; backpressure close 4011 stays pushback), waits at
+  most `VISIBLE_RETRY_MS` (2 s, jittered) for its next dial while the window is
+  visible, so the link's return is met within that, not after a doubled
+  backoff; a hidden window keeps the 1 s to 5 min backoff, and a host that
+  pushed back (1008, 1011, 1013, 4011, other 4xxx) keeps it in either. A failed
+  probe on a paused relayed lane holds instead of dialing. A redial never sends
+  a write again: a press cut by the close fails with `connection closed`
+  (registry.test.ts), and only `SAFE_READS` are asked again (link.ts). On a
+  transient reconnect to the same host build, fresh `catalog.get`, `doctor.get`,
+  and `commands.list` caches are reused and dropped only when `lastHello.build`
+  changes (`onBuildChanged`).
 - Webhook targets (remote/addressGuard.ts, R2 M3): a key's webhook URL and
   a hub subscription URL must be https to a public host; loopback, RFC 1918,
   CGNAT, link-local (169.254.169.254), v6 unique-local/link-local, `.internal`,

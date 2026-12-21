@@ -90,11 +90,13 @@ export const SPARE_GIVE_UP_MS = 5_000;
 
 export type ProbeTrigger = "foreground" | "online" | "offline" | "retry" | "carrier";
 
-/** Transient close codes (contract-relay.ts RELAY_CLOSE_UNREACHABLE/RELAY_CLOSE_HOST_CLOSED and
- *  contract-devices.ts KIND_CHANGED_CLOSE), kept inline so first paint imports no zod/Work (supervisor.test.ts pins them). */
-export const TRANSIENT_CLOSE_CODES: ReadonlySet<number> = new Set([4010, 4011, 4020]);
+/** Transient close codes (contract-relay.ts RELAY_CLOSE_UNREACHABLE 4010 — shared with contract-devices.ts
+ *  FAREWELL_CLOSE — and contract-devices.ts KIND_CHANGED_CLOSE 4020), kept inline so first paint imports no
+ *  zod/Work (supervisor.test.ts pins them). RELAY_CLOSE_HOST_CLOSED (4011) is intentionally excluded because
+ *  hosts also send 4011 on backpressure, which must stay exponential pushback. */
+export const TRANSIENT_CLOSE_CODES: ReadonlySet<number> = new Set([4010, 4020]);
 
-/** A close the host chose with a code that asks us to stay away (overloaded, policy, contract/farewell 4xxx). */
+/** A close the host chose with a code that asks us to stay away (overloaded, backpressure 4011, policy, other 4xxx). */
 export function isPushback(reason: CloseReason): boolean {
   const code = reason.code;
   if (code === undefined || TRANSIENT_CLOSE_CODES.has(code)) return false;
@@ -176,6 +178,8 @@ export class Supervisor {
   private downSince: number | null = null;
   /** Fast waits taken since `downSince`. */
   private fastTries = 0;
+  /** Transient 4xxx closes (4010/4020) since the last healthy session stayed up for `BACKOFF.resetAfterMs`. */
+  private transientCloses = 0;
   /** The box says the host's link is down (a relayed lane, farHosts.ts): no dial until it says up or he presses Retry. */
   private paused = false;
 
@@ -207,6 +211,7 @@ export class Supervisor {
       // Back: a dial that still misses is met by the fast waits, as at the link's going.
       this.downSince = this.clock.now();
       this.fastTries = 0;
+      this.transientCloses = 0;
       void this.probe("retry");
       return;
     }
@@ -218,6 +223,7 @@ export class Supervisor {
   /** Stop for good (the environment was removed): close the session, retry nothing. */
   stop(): void {
     this.stopped = true;
+    this.transientCloses = 0;
     this.generation++;
     this.clearRetry();
     this.clearUp();
@@ -235,6 +241,7 @@ export class Supervisor {
   retry(): void {
     if (this.stopped) return;
     this.halted = false;
+    this.transientCloses = 0;
     if (this.status.transport === "unauthorized" || this.status.transport === "offline")
       this.status = { ...this.status, attempts: 0 };
     void this.probe("retry");
@@ -423,7 +430,10 @@ export class Supervisor {
     });
     this.upTimer = this.clock.setTimeout(() => {
       this.upTimer = null;
-      if (this.session === transport) this.set({ ...this.status, attempts: 0 });
+      if (this.session === transport) {
+        this.transientCloses = 0;
+        this.set({ ...this.status, attempts: 0 });
+      }
     }, this.backoff.resetAfterMs);
     this.set({
       ...this.status,
@@ -473,7 +483,12 @@ export class Supervisor {
       return;
     }
     // The link went (no close of the host's choosing): a visible window meets its return soon.
-    this.scheduleRetry(reason.message, this.visible && !isPushback(reason));
+    // Transient 4xxx closes (4010/4020) get at most FAST_RETRY_MS.length fast retries across short-lived opens
+    // (until a session stays up for BACKOFF.resetAfterMs), then fall into exponential backoff so a relayed lane
+    // whose hello precedes a 4010 close cannot loop at 250 ms forever.
+    const transient = reason.code !== undefined && TRANSIENT_CLOSE_CODES.has(reason.code);
+    const soon = this.visible && !isPushback(reason) && (!transient || this.transientCloses++ < FAST_RETRY_MS.length);
+    this.scheduleRetry(reason.message, soon);
   }
 
   /**
@@ -565,7 +580,6 @@ export class Supervisor {
     return new Promise<boolean>((resolve) => {
       const startedAt = this.clock.now();
       let seen = session.bytesIn ?? 0;
-      let seenAt = session.lastFrameAt ?? 0;
       let timer: unknown = null;
       let settled = false;
       let stallGraces = 0;
@@ -591,10 +605,12 @@ export class Supervisor {
               seen = now;
               stallGraces = 0;
               // Wait only the remaining silence window from the last frame so a stray frame right after probe start
-              // cannot double the silence timeout to 2 × ms.
-              const nextWait = frameAt > seenAt ? Math.max(0, ms - (nowAt - frameAt)) : ms;
-              seenAt = frameAt;
-              if (nextWait > 0 && nowAt - startedAt + nextWait <= PROBE_LIMIT_MS) {
+              // cannot double the silence timeout to 2 × ms, clamped to the remaining PROBE_LIMIT_MS budget so an
+              // actively streaming probe is never killed ~ms early.
+              const silenceWait = frameAt > 0 && frameAt >= startedAt ? Math.max(0, ms - (nowAt - frameAt)) : ms;
+              const remaining = PROBE_LIMIT_MS - (nowAt - startedAt);
+              const nextWait = Math.min(silenceWait, remaining);
+              if (nextWait > 0) {
                 arm(nextWait);
                 return;
               }
