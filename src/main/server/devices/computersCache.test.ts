@@ -45,6 +45,21 @@ describe('ComputersReadCache', () => {
     expect(next).toHaveBeenCalledTimes(1)
   })
 
+  it('does not write lastGood from an in-flight read started before invalidate()', async () => {
+    let now = 1_000
+    const cache = new ComputersReadCache<string>(5_000, () => now)
+    let resolveStale!: (v: { value: string; cacheable: boolean }) => void
+    const staleRead = cache.get(() => new Promise((r) => { resolveStale = r }))
+
+    // Invalidation happens while the old read is still in flight.
+    cache.invalidate()
+    resolveStale({ value: 'stale-offers', cacheable: true })
+    expect(await staleRead).toBe('stale-offers')
+
+    // A subsequent degraded read must return its own fallback rather than the pre-invalidation value.
+    expect(await cache.get(async () => ({ value: 'fresh-local-fallback', cacheable: false }))).toBe('fresh-local-fallback')
+  })
+
   it('bounds hung remote calls with a timeout fallback and status', async () => {
     const hung = new Promise<string>(() => {})
     expect(await withTimeoutStatus(hung, 'fallback', 30)).toEqual({ value: 'fallback', ok: false })

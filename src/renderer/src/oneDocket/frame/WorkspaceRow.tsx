@@ -122,32 +122,59 @@ function move(e: KeyboardEvent<HTMLElement>) {
   items[next]?.focus();
 }
 
+const FIT_STEPS = ["full", "counts", "history", "pages", "dense", "compact", "minimal"] as const;
+type MeasuredStep = { step: (typeof FIT_STEPS)[number]; room: number; widths: number[]; more: number };
+
+function pickFit(steps: readonly MeasuredStep[], selected: number, size: number, reserve: boolean) {
+  let best = { step: "full" as (typeof FIT_STEPS)[number], count: -1, room: 0, widths: [] as number[], more: 0 };
+  for (const m of steps) {
+    const { length: count } = interval(selected, m.room, m.widths, m.more, reserve);
+    if (count > best.count || best.count === 0) best = { step: m.step, count, room: m.room, widths: m.widths, more: m.more };
+    if (count === size || (["pages", "dense", "compact"].includes(m.step) && best.count >= 2)) break;
+  }
+  return best;
+}
+
 function useRoom(selected: number, size: number, keys: string, reserve: boolean) {
   const rail = useRef<HTMLDivElement>(null);
   const measure = useRef<HTMLDivElement>(null);
+  const measured = useRef<MeasuredStep[]>([]);
+  const selectedRef = useRef(selected);
+  const reserveRef = useRef(reserve);
   const [fit, setFit] = useState({ room: 0, widths: [] as number[], more: 0 });
+
   useLayoutEffect(() => {
+    selectedRef.current = selected;
+    reserveRef.current = reserve;
+  }, [selected, reserve]);
+
+  useLayoutEffect(() => {
+    selectedRef.current = selected;
+    reserveRef.current = reserve;
     const rack = measure.current!;
     const bar = rail.current!.closest("header");
     const read = () => {
       const room = () => rail.current!.getBoundingClientRect().width;
       const widthsOfTabs = () => Array.from(rack.children, (el) => el.getBoundingClientRect().width);
       const menuWidth = () => rack.nextElementSibling!.getBoundingClientRect().width;
-      // Count complete tabs including the cost of More. Keep the first
-      // layout on a tie, so a label only gives way for another whole tab.
-      let best = { step: "full", count: -1, room: 0, widths: [] as number[], more: 0 };
-      for (const step of ["full", "counts", "history", "pages", "dense", "compact", "minimal"]) {
-        if (bar) bar.dataset.fit = step;
+      const steps: MeasuredStep[] = [];
+      let best = { step: "full" as (typeof FIT_STEPS)[number], count: -1, room: 0, widths: [] as number[], more: 0 };
+      const curSelected = selectedRef.current;
+      const curReserve = reserveRef.current;
+      for (const step of FIT_STEPS) {
+        if (bar && bar.dataset.fit !== step) bar.dataset.fit = step;
         const available = room();
         const widths = widthsOfTabs();
         const more = menuWidth();
-        const { length: count } = interval(selected, available, widths, more, reserve);
+        steps.push({ step, room: available, widths, more });
+        const { length: count } = interval(curSelected, available, widths, more, curReserve);
         if (count > best.count || best.count === 0) best = { step, count, room: available, widths, more };
         // After the toolbar has given up its labels, compact the tabs
         // one detail at a time until the active tab has a neighbour.
         if (count === size || (["pages", "dense", "compact"].includes(step) && best.count >= 2)) break;
       }
-      if (bar) bar.dataset.fit = best.step;
+      measured.current = steps;
+      if (bar && bar.dataset.fit !== best.step) bar.dataset.fit = best.step;
       const { widths, more, room: available } = best;
       setFit((old) =>
         old.room === available && old.more === more && old.widths.length === widths.length && widths.every((w, i) => w === old.widths[i])
@@ -161,7 +188,42 @@ function useRoom(selected: number, size: number, keys: string, reserve: boolean)
     observer.observe(rack);
     if (bar) observer.observe(bar);
     return () => observer.disconnect();
-  }, [selected, size, keys, reserve]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- selected is handled via cached step geometry below.
+  }, [size, keys, reserve]);
+
+  // Tab selection changes only re-run pure JS interval arithmetic over cached step geometry
+  // unless overflow broke out early before measuring deeper compaction steps.
+  useLayoutEffect(() => {
+    const steps = measured.current;
+    if (!steps.length) return;
+    let best = pickFit(steps, selected, size, reserve);
+    const bar = rail.current?.closest("header");
+    const lastStep = steps[steps.length - 1]!.step;
+    const settled = best.count === size || steps.length === FIT_STEPS.length || (["pages", "dense", "compact"].includes(lastStep) && best.count >= 2);
+    if (!settled) {
+      // Rare narrow-window case where selecting a wider tab needs steps beyond what was previously measured.
+      const rack = measure.current!;
+      const room = () => rail.current!.getBoundingClientRect().width;
+      const widthsOfTabs = () => Array.from(rack.children, (el) => el.getBoundingClientRect().width);
+      const menuWidth = () => rack.nextElementSibling!.getBoundingClientRect().width;
+      const nextSteps = [...steps];
+      for (let i = steps.length; i < FIT_STEPS.length; i++) {
+        const step = FIT_STEPS[i]!;
+        if (bar && bar.dataset.fit !== step) bar.dataset.fit = step;
+        nextSteps.push({ step, room: room(), widths: widthsOfTabs(), more: menuWidth() });
+      }
+      measured.current = nextSteps;
+      best = pickFit(nextSteps, selected, size, reserve);
+    }
+    if (bar && bar.dataset.fit !== best.step) bar.dataset.fit = best.step;
+    const { widths, more, room: available } = best;
+    setFit((old) =>
+      old.room === available && old.more === more && old.widths.length === widths.length && widths.every((w, i) => w === old.widths[i])
+        ? old
+        : { room: available, widths, more },
+    );
+  }, [selected, size, reserve]);
+
   return { rail, measure, ...fit };
 }
 

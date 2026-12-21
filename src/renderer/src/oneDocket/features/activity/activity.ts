@@ -26,8 +26,11 @@ export type ActivityHost = {
   state: 'online' | 'offline' | 'stale' | 'unsupported'
   asOf: number
 }
+const NEEDS_JSON_ESCAPE = /["\\\u0000-\u001f]/
 export const threadKey = ({ host, sessionId }: ThreadRef): string =>
-  JSON.stringify(['thread', host, sessionId])
+  NEEDS_JSON_ESCAPE.test(host) || NEEDS_JSON_ESCAPE.test(sessionId)
+    ? JSON.stringify(['thread', host, sessionId])
+    : `["thread","${host}","${sessionId}"]`
 /** One record a press of Clear writes on a thread's host: its own need at the status it holds, or its held sends by id. */
 export type NeedTarget = { ref: ThreadRef; own?: SessionStatus; sends?: readonly string[] }
 
@@ -229,12 +232,24 @@ export function projectActivity(
   settled?: WeakMap<SessionMeta, ActivityRow>
 ): readonly ActivityRow[] {
   const { hosts, projects, briefs, summaries, digests } = input
-  const byEnv = new Map(hosts.map((h) => [h.environmentId, h]))
-  const projectOf = new Map(
-    projects.map((p) => [JSON.stringify([p.environmentId, p.id]), p])
-  )
-  const metas = input.metas.filter((m) => !m.archived)
-  const byId = new Map(metas.map((m) => [m.id, m]))
+  const byEnv = new Map<string, ActivityHost>()
+  for (let i = 0; i < hosts.length; i++) {
+    const h = hosts[i]!
+    byEnv.set(h.environmentId, h)
+  }
+  const projectOf = new Map<string, ProjectMeta>()
+  for (let i = 0; i < projects.length; i++) {
+    const p = projects[i]!
+    projectOf.set(`${p.environmentId}\0${p.id}`, p)
+  }
+  const metas: SessionMeta[] = []
+  const byId = new Map<string, SessionMeta>()
+  for (let i = 0; i < input.metas.length; i++) {
+    const m = input.metas[i]!
+    if (m.archived) continue
+    metas.push(m)
+    byId.set(m.id, m)
+  }
   const housed = housedIds(metas)
   const hostOf = (m: SessionMeta): string =>
     byEnv.get(m.environmentId)?.host ??
@@ -312,39 +327,70 @@ export function projectActivity(
       root = parent
     }
     const projectId = m.projectId ?? root.projectId
-    const project = projectId ? projectOf.get(JSON.stringify([m.environmentId, projectId])) : undefined
+    const project = projectId ? projectOf.get(`${m.environmentId}\0${projectId}`) : undefined
     const workspaceId = project?.workspaceId || m.workspaceId || root.workspaceId
-    // SessionStore replaces a meta on change. Reuse settled history while other threads stream.
-    const cacheable =
+    const mHost = hostOf(m)
+    // SessionStore replaces a meta on change. Reuse settled history (roots, batch children, and subagents)
+    // BEFORE allocating ref/key/master objects while other threads stream.
+    const maybeCacheable =
       settled &&
       (m.status === 'done' || m.status === 'idle') &&
       !m.isMaster &&
-      !m.parentId &&
-      !m.masterId &&
       !m.startedBy &&
       !m.treeHasLiveWork &&
       !m.background &&
+      (m.busySince == null || m.frozenActiveElapsed != null || m.pausedAt != null) &&
+      !m.busyWith &&
       !under.has(m.id) &&
       !input.signIns?.has(m.id)
-    const previous = cacheable && settled.get(m)
-    if (
-      previous &&
-      previous.ref.host === hostOf(m) &&
-      previous.projectName === project?.name &&
-      !previous.lifeosProject === !project?.lifeosProjectId &&
-      previous.workspace?.workspaceId === (workspaceId ?? undefined)
-    )
-      return previous
-    const ref = refOf(m)
+    if (maybeCacheable) {
+      const previous = settled.get(m)
+      if (
+        previous &&
+        !previous.needsYou &&
+        !previous.pendingChildren.length &&
+        previous.ref.host === mHost &&
+        previous.projectId === projectId &&
+        previous.projectName === project?.name &&
+        !previous.lifeosProject === !project?.lifeosProjectId &&
+        previous.workspace?.workspaceId === (workspaceId ?? undefined) &&
+        previous.housed === housed.has(m.id) &&
+        (previous.linkFrom ?? null) === (m.linkFrom ?? root.linkFrom ?? null)
+      ) {
+        const parentMeta = m.parentId ? byId.get(m.parentId) : undefined
+        const parentOk = parentMeta
+          ? previous.parent?.sessionId === parentMeta.id && previous.parent.host === hostOf(parentMeta)
+          : previous.parent === null
+        if (parentOk) {
+          const masterMeta = m !== root && root.isMaster ? root : root.masterId ? byId.get(root.masterId) : undefined
+          const masterOk = masterMeta
+            ? previous.master?.sessionId === masterMeta.id && previous.master.host === hostOf(masterMeta)
+            : previous.master === null
+          if (masterOk) {
+            const key = digests.size || summaries.size || pending.size ? threadKey(previous.ref) : ''
+            const batch = previous.master && briefs.size ? briefs.get(threadKey(previous.master)) : undefined
+            if (
+              (!key || (!digests.has(key) && !summaries.has(key) && !pending.get(key)?.length)) &&
+              (!batch?.blocked || batch.blocked.id !== m.id)
+            ) {
+              return previous
+            }
+          }
+        }
+      }
+    }
+    const ref: ThreadRef = { host: mHost, sessionId: m.id }
     const key = threadKey(ref)
+    const master = m !== root && root.isMaster ? refOf(root) : relation(root.masterId)
+    const batch = master ? briefs.get(threadKey(master)) : undefined
+    const blocked = batch?.blocked
+    const cacheable =
+      maybeCacheable && !digests.has(key) && !summaries.has(key) && !pending.get(key)?.length && (!blocked || blocked.id !== m.id)
     const brief = m.isMaster ? briefs.get(key) : undefined
     const batchOn = !!m.isMaster && masterRunning(m.status, brief, subs)
     const digest = digests.get(key)
     const summary = summaries.get(key)
     const workspace = workspaceId ? { host: ref.host, workspaceId } : null
-    const master = m !== root && root.isMaster ? refOf(root) : relation(root.masterId)
-    const batch = master ? briefs.get(threadKey(master)) : undefined
-    const blocked = batch?.blocked
     const landedAt = batch?.landedAt?.[`${ref.host}:${m.id}`] ?? batch?.landedAt?.[m.id]
     const resolved =
       (m.status === 'error' || m.status === 'stopped') &&

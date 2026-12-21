@@ -1,5 +1,5 @@
 import type { WorkspaceWorkSettings } from "@shared/work";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { registry, useEnvironmentStatuses } from "../../../lib/connection";
 import type { JobGroup, JobKey } from "../../identity";
 
@@ -11,7 +11,8 @@ const prefix = "docket.oneDocket.oneKind.v1.";
 /** Mount reads reuse a recent answer within this window so tab switches do not re-fetch `work.workspace.get`. */
 const FRESH_MS = 30_000;
 const held = new Map<JobKey, boolean>();
-const fetchedAt = new Map<JobKey, number>();
+/** Freshness timestamps keyed by `${key}\0${env}\0${workspaceId}` (or bare `key` after a local `putOneKind`). */
+const fetchedAt = new Map<string, number>();
 const flights = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
 
@@ -34,12 +35,20 @@ export function readOneKind(key: JobKey): boolean {
 }
 
 /** Take the flip the home answered: a read's, or his switch's save. */
-export function putOneKind(key: JobKey, on: boolean) {
+export function putOneKind(key: JobKey, on: boolean, reqKey?: string) {
   try {
     if (on) localStorage.setItem(prefix + key, "1");
     else localStorage.removeItem(prefix + key);
   } catch { /* This window still holds it. */ }
-  fetchedAt.set(key, Date.now());
+  const now = Date.now();
+  if (reqKey) fetchedAt.set(reqKey, now);
+  else {
+    fetchedAt.set(key, now);
+    const keyPrefix = `${key}\0`;
+    for (const existing of fetchedAt.keys()) {
+      if (existing.startsWith(keyPrefix)) fetchedAt.set(existing, now);
+    }
+  }
   if (readOneKind(key) === on) return;
   held.set(key, on);
   for (const listener of listeners) listener();
@@ -56,18 +65,21 @@ export function useOneKind(job: JobGroup | null | undefined): boolean {
   const workspaceId = job?.home?.id;
   const key = job?.key;
   const open = useEnvironmentStatuses().get(env ?? "")?.transport === "open";
+  const wasOpen = useRef(open);
   useEffect(() => {
+    const reconnected = open && !wasOpen.current;
+    wasOpen.current = open;
     if (!key || !env || !workspaceId || !open) return;
     const reqKey = `${key}\0${env}\0${workspaceId}`;
-    const last = fetchedAt.get(key);
-    if (last !== undefined && Date.now() - last < FRESH_MS) return;
+    const last = fetchedAt.get(reqKey) ?? fetchedAt.get(key);
+    if (!reconnected && last !== undefined && Date.now() - last < FRESH_MS) return;
     if (flights.has(reqKey)) return;
     const link = registry.link(env);
     if (!link) return;
     const req = link.request<WorkspaceWorkSettings>("work.workspace.get", { workspaceId }, { retry: false })
       .then(
         settings => {
-          putOneKind(key, settings?.oneKind === true);
+          putOneKind(key, settings?.oneKind === true, reqKey);
         },
         () => { /* Keep what is held. */ },
       )

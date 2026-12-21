@@ -166,9 +166,10 @@ const PROFILED = import.meta.env.DEV || import.meta.env.TEMP_CODE_PROFILE === "1
 
 // The root boundary owns a failed import as well as a failed first render.
 const alternateLayout = bootChoice();
-const LaunchApp = alternateLayout
-  ? lazy(defineChunk("One Docket", () => import("./oneDocket/root/OneApp")).load)
-  : App;
+const oneAppChunk = alternateLayout ? defineChunk("One Docket", () => import("./oneDocket/root/OneApp")) : null;
+// Preload the One Docket chunk in parallel with launchSnapshot/launchMirror/bootRead instead of waiting for first render.
+if (oneAppChunk) void oneAppChunk.load().catch(() => {});
+const LaunchApp = oneAppChunk ? lazy(oneAppChunk.load) : App;
 
 function Root() {
   const tree = (

@@ -52,8 +52,8 @@ export class ComputersReadCache<T> {
     const run = load()
       .then(({ value, cacheable }) => {
         if (cacheable) {
-          this.lastGood = value
           if (this.generation === gen) {
+            this.lastGood = value
             this.cached = { at: this.now(), value }
           }
           return value

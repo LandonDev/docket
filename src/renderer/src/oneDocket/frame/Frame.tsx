@@ -27,7 +27,7 @@ import { changePlace, placeState, schemeOf, showWorkspace } from "../../lib/plac
 import { leaveParked } from "../../lib/parked";
 import { registerToastAnchor } from "../../lib/toastAnchor";
 import { useLastSeen, useSeenFloor } from "../../lib/sessionSeen";
-import { useSessionMetasWhere } from "../../lib/tcserver/metaSelect";
+import { metasWhere } from "../../lib/tcserver/metaSelect";
 import type { SessionMeta } from "../../lib/tcserver/types";
 import { workspaceIdOf, workspaceStore, WORK_CHATS } from "../../lib/tcserver/workspaces";
 import { batchHome, housedIds, railMasters, threadRow } from "../../lib/workspaceSessions";
@@ -50,7 +50,7 @@ import { allowedPage, loadThreadOwner, openRoute, type Failure } from "../naviga
 import { provisional } from "../navigation/host";
 import { threadKey, validRoute, type Mode, type Route, type ThreadRef, type Utility } from "../navigation/routes";
 import { usePlaces } from "../navigation/usePlaces";
-import type { FramePorts, SlotName } from "../ports";
+import type { FramePorts, SlotName, Store } from "../ports";
 import { useFeatures } from "../ports/useFeatures";
 import { Boundary, type FrameProps } from "./Mount";
 import { inWorkspaceOrder, tabOrder, workspaceOrder, workspaceRows, type Row } from "./rows";
@@ -62,6 +62,58 @@ const overviewRoute = { version: 2, kind: "overview" } as const;
 const utility = (utility: Utility): Route => ({ version: 2, kind: "utility", utility });
 const chats: Route = { version: 2, kind: "chats", workspaceKey: "chats" };
 const isLiveMeta = (m: SessionMeta): boolean => !m.archived;
+const EMPTY_METAS: SessionMeta[] = [];
+const EMPTY_COUNTS = { working: new Map<WorkspaceKey, number>(), byKey: new Map<WorkspaceKey, number>() };
+const NOOP_SUB = () => () => {};
+const READ_EMPTY_METAS = () => EMPTY_METAS;
+const READ_EMPTY_COUNTS = () => EMPTY_COUNTS;
+
+function sameCountMap(a: ReadonlyMap<WorkspaceKey, number>, b: ReadonlyMap<WorkspaceKey, number>): boolean {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const [k, v] of a) if (b.get(k) !== v) return false;
+  return true;
+}
+
+/** Subscribe to live session metas ONLY while the native fallback is needed (before Activity + Overview connect). */
+function useLiveMetasWhen(needed: boolean): SessionMeta[] {
+  const selector = useMemo(() => (needed ? metasWhere(isLiveMeta) : null), [needed]);
+  return useSyncExternalStore(selector ? selector.subscribe : NOOP_SUB, selector ? selector.read : READ_EMPTY_METAS);
+}
+
+/** Narrow tab-count subscription over `ports.activity`: re-renders `Frame` only when a tab's working/unread count actually changes. */
+function useActivityTabCounts(
+  activityStore: Store<unknown> | null,
+  identity: ReturnType<typeof usePlaces>["identity"],
+  seen: Record<string, number>,
+  floor: number,
+  computeUnread: boolean,
+): { working: Map<WorkspaceKey, number>; byKey: Map<WorkspaceKey, number> } | null {
+  const reader = useMemo(() => {
+    if (!activityStore) return null;
+    let lastSnap: unknown = undefined;
+    let lastResult: { working: Map<WorkspaceKey, number>; byKey: Map<WorkspaceKey, number> } = EMPTY_COUNTS;
+    const read = () => {
+      let snap: ActivitySnapshot | undefined;
+      try {
+        snap = activityStore.getSnapshot() as ActivitySnapshot | undefined;
+      } catch {
+        return lastResult;
+      }
+      if (!snap || snap === lastSnap) return lastResult;
+      lastSnap = snap;
+      const roots = activityRoots(undefined, snap, undefined, seen, floor);
+      const working = workingByTab(identity, roots.values());
+      const byKey = computeUnread ? unreadByTab(identity, roots.values()) : EMPTY_COUNTS.byKey;
+      if (sameCountMap(lastResult.working, working) && sameCountMap(lastResult.byKey, byKey)) return lastResult;
+      lastResult = { working, byKey };
+      return lastResult;
+    };
+    return { subscribe: activityStore.subscribe, read };
+  }, [activityStore, identity, seen, floor, computeUnread]);
+  const value = useSyncExternalStore(reader ? reader.subscribe : NOOP_SUB, reader ? reader.read : READ_EMPTY_COUNTS);
+  return reader ? value : null;
+}
 
 export function canEscape(event: KeyboardEvent) {
   return (
@@ -85,7 +137,7 @@ export function canEscape(event: KeyboardEvent) {
 }
 
 export default function Frame({ actions, rail, titleActions, park, backRef, nativeOverlay, activityOpen, setActivityOpen }: FrameProps) {
-  const { slots, activitySnapshot: activity, ...providers } = useFeatures();
+  const { slots, ...providers } = useFeatures();
   const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, location, route, identity, workspaceLinks, snapshot, active, layout } = usePlaces();
   const child = useShownSubagent(route.kind === "thread" ? route.thread.sessionId : null);
   const displayed = displayedRoute(route, child, host);
@@ -172,17 +224,26 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   }
   const directory = useRef<HTMLDivElement>(null);
 
-  const metas = useSessionMetasWhere(isLiveMeta);
+  const needsNativeThreads = !providers.activity || !slots.overview || fallbackVisit;
+  const metas = useLiveMetasWhen(needsNativeThreads);
   const seen = useLastSeen();
   const floor = useSeenFloor();
   const labels = useTabGroupLabels();
+  const activityCounts = useActivityTabCounts(providers.activity, identity, seen, floor, !!slots.overview && !(overview && fallbackVisit));
   const threads = useMemo(() => {
+    if (!needsNativeThreads) return [];
+    let activitySnap: ActivitySnapshot | undefined;
+    try {
+      activitySnap = providers.activity?.getSnapshot() as ActivitySnapshot | undefined;
+    } catch {
+      activitySnap = undefined;
+    }
     const masters = railMasters(metas);
     const housed = housedIds(metas, masters);
     // Before Activity connects, fold the native batch rows under the same roots.
     type Child = { row: { ref: ThreadRef; atWork: number }; children?: Child[] };
     const batches = new Map<string, Child[]>();
-    if (!activity) {
+    if (!activitySnap) {
       for (const id of masters) batches.set(id, []);
       for (const m of metas) {
         const owner = batchHome(m, masters);
@@ -192,7 +253,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
         });
       }
     }
-    const byThread = new Map(activity?.rows.map(row => [threadKey(row.ref), row]));
+    const byThread = new Map(activitySnap?.rows.map(row => [threadKey(row.ref), row]));
     return metas
       .filter((m) => !m.archived && !m.parentId && !housed.has(m.id))
       .map((m) => {
@@ -217,15 +278,15 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
           activity: typeof step === "string" && step ? step : native.activity,
         };
       });
-  }, [metas, activity, identity, projects, workspaces, seen, floor, host]);
+  }, [needsNativeThreads, metas, providers.activity, identity, projects, workspaces, seen, floor, host]);
   const counts = useMemo(() => {
     // A tab counts every thread at work under the same roots as Overview once
     // its provider and slot register, retaining the native fallback.
-    const roots = activity && activityRoots(undefined, activity as ActivitySnapshot, undefined, seen, floor);
-    const working = workingByTab(identity, roots ? roots.values() : threads);
-    const byKey = unreadByTab(identity, slots.overview && !(overview && fallbackVisit) && roots ? roots.values() : threads);
+    if (activityCounts && !needsNativeThreads) return activityCounts;
+    const working = activityCounts ? activityCounts.working : workingByTab(identity, threads);
+    const byKey = activityCounts && slots.overview && !(overview && fallbackVisit) ? activityCounts.byKey : unreadByTab(identity, threads);
     return { working, byKey };
-  }, [threads, slots.overview, overview, fallbackVisit, activity, identity, seen, floor]);
+  }, [activityCounts, needsNativeThreads, threads, slots.overview, overview, fallbackVisit, identity]);
   const recents = useRailRecents();
   const candidates = useMemo(() => {
     const visible = new Set(recents.map(row => row.path));
@@ -233,7 +294,19 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     return workspaceRows(identity, visible, online, counts.byKey, labels, counts.working);
   }, [identity, recents, statuses, counts.byKey, counts.working, labels]);
   const [order, setOrder] = useState<readonly WorkspaceKey[]>([]);
-  const nextOrder = workspaceOrder(order, candidates, identity, threads);
+  const orderSource = useMemo(() => {
+    if (needsNativeThreads) return threads;
+    const known = new Set(order);
+    if (!candidates.some((c) => !known.has(c.key))) return [];
+    let rows: readonly { updatedAt: number; workspace: { host: string; workspaceId: string } | null }[] = [];
+    try {
+      rows = (providers.activity?.getSnapshot() as ActivitySnapshot | undefined)?.rows ?? [];
+    } catch {
+      rows = [];
+    }
+    return rows.map((row) => ({ updatedAt: row.updatedAt, row }));
+  }, [needsNativeThreads, threads, order, candidates, providers.activity]);
+  const nextOrder = workspaceOrder(order, candidates, identity, orderSource);
   if (nextOrder !== order) setOrder(nextOrder);
   const ordered = tabOrder(layout.order, nextOrder);
   const rows = inWorkspaceOrder(ordered, candidates, row => row.key);
@@ -378,7 +451,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
       setActivityOpen(false);
       if (!overview && !returnTo) {
         caller.current = { ...overviewCaller(displayed), location: visitLocation };
-        keepFallback(!slots.overview || !activity);
+        keepFallback(!slots.overview || !providers.activity);
         focus.current = null;
       }
       overviewDoor(true, () => {

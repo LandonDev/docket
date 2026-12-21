@@ -25,8 +25,11 @@ export const id = (v: unknown): v is string => typeof v === "string" && v.trim()
 export const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 export const workspaceRef = (v: unknown): v is WorkspaceRef & Record<string, unknown> => record(v) && id(v.host) && id(v.workspaceId);
 export const threadRef = (v: unknown): v is ThreadRef => record(v) && id(v.host) && id(v.sessionId);
-export const refKey = (w: WorkspaceRef) => JSON.stringify([w.host, w.workspaceId]);
-export const threadKey = (t: ThreadRef) => JSON.stringify([t.host, t.sessionId]);
+const NEEDS_JSON_ESCAPE = /["\\\u0000-\u001f]/;
+const pairKey = (a: string, b: string) =>
+  NEEDS_JSON_ESCAPE.test(a) || NEEDS_JSON_ESCAPE.test(b) ? JSON.stringify([a, b]) : `["${a}","${b}"]`;
+export const refKey = (w: WorkspaceRef) => pairKey(w.host, w.workspaceId);
+export const threadKey = (t: ThreadRef) => pairKey(t.host, t.sessionId);
 export const tabKey = (v: unknown): v is TabKey =>
   id(v) && /^(?:code:(?:wl_[^:\s]+|[^:\s]+:[^:\s]+)|job:[^:\s]+(?::[^:\s]+)?)$/.test(v);
 const key = (v: unknown): v is WorkspaceKey => v === "chats" || v === "workChats" || tabKey(v);

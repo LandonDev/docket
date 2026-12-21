@@ -238,4 +238,15 @@ describe("a sweep ends with its bone", () => {
     expect(bars.some((bar) => bar.isConnected)).toBe(false);
     expect(strays()).toEqual([]);
   });
+
+  it("a loaded region with no bones or covers skips getAnimations() on mount and unmount", () => {
+    const spy = vi.spyOn(Element.prototype, "getAnimations");
+    const { unmount } = render(
+      <Region loading={false} bones={null}>
+        <Row name="Already loaded" />
+      </Region>,
+    );
+    unmount();
+    expect(spy).not.toHaveBeenCalled();
+  });
 });

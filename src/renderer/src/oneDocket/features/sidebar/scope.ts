@@ -135,13 +135,17 @@ export function scope(
   const chats = key === "chats" || key === "workChats";
   const showWork = workOn || key === "workChats";
   const marked = withHeldSends(activity, identity, waiting);
-  const roots = activityRoots(undefined, marked.activity, results, seen, floor, (row) =>
+  const rawRoots = activityRoots(undefined, marked.activity, results, seen, floor, (row) =>
     {
       if (!identity) return !!((row.workspace && refKey(row.workspace) === key) || (row.linkFrom && refKey(row.linkFrom) === key));
       const owner = threadWorkspace(identity, row);
       return chats ? owner === "chats" || (showWork && owner === "workChats") : owner === key;
     },
   );
+  // Clone only this single tab's matched roots before mutating `project`/`mark` so the shared unfiltered roots cache stays immutable.
+  const cloneItem = (it: Item): Item => ({ ...it, children: it.children.length ? it.children.map(cloneItem) : it.children });
+  const roots = new Map<string, Item>();
+  for (const [id, root] of rawRoots) roots.set(id, cloneItem(root));
   // A tab is read by place: the job's own threads, then each linked repo in
   // the order it was linked. That order never follows activity, so a thread's
   // update cannot move a place. A tab of one place has one list and no heading.
@@ -223,55 +227,80 @@ export function scope(
   return { key, groups, projects: filed ? new Map([...filed].map(([id, { label }]) => [id, label])) : projects, filed };
 }
 
-// Overview and the workspace sidebar share the same ownership, unread and
-// pending-child rules. Only the workspace sidebar restricts roots up front.
-export function activityRoots(
+type RootsCacheEntry = {
+  activity: ActivitySnapshot;
+  results: ResultsSnapshot | undefined;
+  seen: Record<string, number>;
+  floor: number;
+  roots: Map<string, Item>;
+};
+/** Two-slot cache of full unfiltered roots so Frame (results=undefined) and Sidebar/Overview (results=live) share one build per tick. */
+const rootsCache: RootsCacheEntry[] = [];
+const EMPTY_PINS: number[] = [];
+const EMPTY_PENDING: ActivityRow["pendingChildren"] = [];
+
+function buildRoots(
   catalog: CatalogSnapshot | undefined,
   activity: ActivitySnapshot,
   results: ResultsSnapshot | undefined,
   seen: Record<string, number>,
   floor: number,
-  include: (row: ActivityRow) => boolean = () => true,
-) {
-  const labels = new Map<string, string>();
-  for (const project of catalog?.projects ?? []) {
-    if (!("label" in project) || typeof project.label !== "string") continue;
-    for (const copy of project.copies) labels.set(JSON.stringify([refKey(copy), copy.projectId]), project.label);
+  include?: (row: ActivityRow) => boolean,
+): Map<string, Item> {
+  let labels: Map<string, string> | null = null;
+  if (catalog?.projects?.length) {
+    labels = new Map<string, string>();
+    for (const project of catalog.projects) {
+      if (!("label" in project) || typeof project.label !== "string") continue;
+      for (const copy of project.copies) labels.set(`${copy.host}\0${copy.workspaceId}\0${copy.projectId}`, project.label);
+    }
   }
-  const pins = new Map<string, Set<number>>();
-  for (const { ref, available } of results?.pins ?? []) {
-    if (!available) continue;
-    const id = threadKey(ref);
-    if (!pins.has(id)) pins.set(id, new Set());
-    pins.get(id)!.add(ref.seq);
+  let pins: Map<string, Set<number>> | null = null;
+  if (results?.pins?.length) {
+    pins = new Map<string, Set<number>>();
+    for (const { ref, available } of results.pins) {
+      if (!available) continue;
+      const id = threadKey(ref);
+      let set = pins.get(id);
+      if (!set) {
+        set = new Set();
+        pins.set(id, set);
+      }
+      set.add(ref.seq);
+    }
   }
-  const rows = new Map(activity.rows.map((row) => [threadKey(row.ref), row]));
+  const rows = new Map<string, ActivityRow>();
+  for (const row of activity.rows) {
+    if (row.parentId) continue;
+    rows.set(threadKey(row.ref), row);
+  }
   const roots = new Map<string, Item>();
   const members = new Map<string, Item>();
-  function item(row: ActivityRow, nested = false): Item {
+  function item(id: string, row: ActivityRow, nested = false): Item {
     const unseen = row.updatedAt > (seen[row.ref.sessionId] ?? row.readAt ?? floor);
     const unread = unreadCanShow(row) && unseen;
-    const project = row.project ? labels.get(JSON.stringify([refKey(row.project), row.project.projectId])) : undefined;
+    const project = labels && row.project ? labels.get(`${row.project.host}\0${row.project.workspaceId}\0${row.project.projectId}`) : undefined;
+    const pinSet = pins?.get(id);
+    const pendingChildren = row.pendingChildren;
     return {
       row,
       project: row.projectName ?? project,
       unseen,
       // A missing master cannot surface this result. Keep the host's badge facts intact.
       orphanResult: !nested && !!row.housed && unread,
-      unread: rowUnread({ ...row, unread }),
-      pins: [...(pins.get(threadKey(row.ref)) ?? [])],
+      unread: unread ? rowUnread({ ...row, unread }) : false,
+      pins: pinSet ? [...pinSet] : EMPTY_PINS,
       children: [],
-      pending: (row.pendingChildren ?? []).filter((c) => !rows.has(threadKey(c.ref))),
+      pending: pendingChildren?.length ? pendingChildren.filter((c) => !rows.has(threadKey(c.ref))) : EMPTY_PENDING,
     };
   }
   for (const [id, row] of rows) {
-    if (row.parentId) continue;
     if (row.master && rows.get(threadKey(row.master))?.isMaster) {
-      members.set(id, item(row, true));
+      members.set(id, item(id, row, true));
       continue;
     }
-    if (include(row)) {
-      roots.set(id, item(row));
+    if (!include || include(row)) {
+      roots.set(id, item(id, row));
     }
   }
   // Link after indexing all levels so arrival order never drops a sub-master.
@@ -284,11 +313,43 @@ export function activityRoots(
   for (const child of members.values()) {
     if (!child.unread) continue;
     for (let at = child, hops = 0; at.row.master && hops < 8; hops++) {
-      const owner = roots.get(threadKey(at.row.master)) ?? members.get(threadKey(at.row.master));
+      const ownerId = threadKey(at.row.master);
+      const owner = roots.get(ownerId) ?? members.get(ownerId);
       if (!owner) break;
       owner.unread = true;
       at = owner;
     }
   }
   return roots;
+}
+
+// Overview and the workspace sidebar share the same ownership, unread and
+// pending-child rules. Only the workspace sidebar restricts roots up front.
+export function activityRoots(
+  catalog: CatalogSnapshot | undefined,
+  activity: ActivitySnapshot,
+  results: ResultsSnapshot | undefined,
+  seen: Record<string, number>,
+  floor: number,
+  include?: (row: ActivityRow) => boolean,
+) {
+  if (catalog !== undefined) return buildRoots(catalog, activity, results, seen, floor, include);
+  let full: Map<string, Item> | undefined;
+  for (const entry of rootsCache) {
+    if (entry.activity === activity && entry.results === results && entry.seen === seen && entry.floor === floor) {
+      full = entry.roots;
+      break;
+    }
+  }
+  if (!full) {
+    full = buildRoots(undefined, activity, results, seen, floor);
+    rootsCache.unshift({ activity, results, seen, floor, roots: full });
+    if (rootsCache.length > 2) rootsCache.pop();
+  }
+  if (!include) return full;
+  const filtered = new Map<string, Item>();
+  for (const [id, root] of full) {
+    if (include(root.row)) filtered.set(id, root);
+  }
+  return filtered;
 }

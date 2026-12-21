@@ -73,7 +73,7 @@ export function dataset(
     return { key: row.scope === 'work' ? `job:${host}:${workspaceId}` : `code:${host}:${workspaceId}`,
       name: workspaceId, target: row.workspace }
   }
-  const filed = new Map(projects.map(p => [JSON.stringify([p.environmentId, p.workspaceId, p.id]), p]))
+  const filed = new Map(projects.map(p => [`${p.environmentId}\0${p.workspaceId}\0${p.id}`, p]))
   const { activity: marked, held } = withHeldSends(activity, identity, waiting)
   const pins = new Map<string, Map<number, Pin>>()
   for (const pin of results?.pins ?? []) {
@@ -92,7 +92,7 @@ export function dataset(
     const native = row.workspace && identity?.groupFor(row.workspace)
     const mark = native?.kind === 'code' && native.key !== space.key ? native : undefined
     const repo = mark?.label
-    const project = row.project && filed.get(JSON.stringify([row.environmentId, row.project.workspaceId, row.project.projectId]))
+    const project = row.project && filed.get(`${row.environmentId}\0${row.project.workspaceId}\0${row.project.projectId}`)
     const group = sidebarSection(source)
     const pass = batchPass(source)
     const item: Item = {

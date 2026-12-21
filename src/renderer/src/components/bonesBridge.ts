@@ -66,12 +66,38 @@ function keepSweep(copy: HTMLElement, bars: Bars) {
  * animations run on, so a sweep must be found before its bar goes (`holdSweeps`).
  */
 function sweepsIn(root: Element): Animation[] {
-  const layers = [...root.querySelectorAll("[skullet-layer]")];
+  const layers = root.querySelectorAll("[skullet-layer]");
   // Skullet's image covers sit in the light DOM under the region, outside every layer.
-  const covers = [...root.querySelectorAll("[skullet-rect]")];
-  return [root, ...covers, ...layers.flatMap((layer) => [...(layer.shadowRoot?.children ?? []), ...layer.children])].flatMap(
-    (element) => element.getAnimations?.() ?? [],
-  );
+  const covers = root.querySelectorAll("[skullet-rect]");
+  // A loaded `<Region>` wrapper (`[data-region]`) never runs a shimmer sweep on itself;
+  // avoid calling `root.getAnimations()` (which forces a style/animation flush) when no layers or covers exist.
+  const regionRoot = root.hasAttribute("data-region");
+  if (regionRoot && !layers.length && !covers.length) return [];
+  const out: Animation[] = [];
+  if (!regionRoot) {
+    const anims = root.getAnimations?.();
+    if (anims?.length) out.push(...anims);
+  }
+  for (let i = 0; i < covers.length; i++) {
+    const anims = covers[i]!.getAnimations?.();
+    if (anims?.length) out.push(...anims);
+  }
+  for (let i = 0; i < layers.length; i++) {
+    const layer = layers[i]!;
+    const shadow = layer.shadowRoot?.children;
+    if (shadow) {
+      for (let j = 0; j < shadow.length; j++) {
+        const anims = shadow[j]!.getAnimations?.();
+        if (anims?.length) out.push(...anims);
+      }
+    }
+    const kids = layer.children;
+    for (let j = 0; j < kids.length; j++) {
+      const anims = kids[j]!.getAnimations?.();
+      if (anims?.length) out.push(...anims);
+    }
+  }
+  return out;
 }
 
 /**

@@ -612,4 +612,52 @@ describe('a need he cleared by hand', () => {
       expect(row).toMatchObject({ needsYou: true, clear: [{ ref: ref('c'), own: 'waiting' }] })
     })
   })
+
+  describe('settled cache', () => {
+    it('reuses settled batch child and subagent rows across ticks and invalidates when blocked or parent changes', () => {
+      const settled = new WeakMap()
+      const m = meta('m', { isMaster: true, status: 'watching', busySince: undefined })
+      const child = meta('c', { masterId: 'm', status: 'done', busySince: now - 5_000, frozenActiveElapsed: 4_000 })
+      const sub = meta('s', { parentId: 'c', status: 'idle', busySince: undefined })
+      const live = meta('live', { status: 'running', busySince: now - 50 })
+      const base: ActivityInput = {
+        hosts: [host],
+        metas: [m, child, sub, live],
+        projects: [],
+        briefs: new Map(),
+        summaries: new Map(),
+        digests: new Map()
+      }
+      const first = projectActivity(base, now, settled)
+      const second = projectActivity(
+        { ...base, metas: [m, child, sub, meta('live', { status: 'running', busySince: now - 50, updatedAt: now + 500 })] },
+        now + 500,
+        settled
+      )
+      expect(second[1]).toBe(first[1])
+      expect(second[2]).toBe(first[2])
+      expect(second[1]!.master).toEqual(ref('m'))
+      expect(second[2]!.parent).toEqual(ref('c'))
+      expect(second[2]!.master).toEqual(ref('m'))
+
+      // Marking the batch child as blocking the master invalidates its cached row.
+      const blockedBrief: HeldMaster = {
+        ...briefOfMeta(m),
+        blocked: { id: 'c', host: 'mac', why: 'needs review', since: now + 1000 }
+      }
+      const blocked = projectActivity(
+        { ...base, briefs: new Map([[threadKey(ref('m')), blockedBrief]]) },
+        now + 1000,
+        settled
+      )
+      expect(blocked[1]).not.toBe(first[1])
+      expect(blocked[1]!.needsYou).toBe(true)
+      expect(blocked[2]).toBe(first[2])
+
+      // Removing the parent invalidates the subagent's cached row (its parent/master relation changed).
+      const orphaned = projectActivity({ ...base, metas: [m, sub] }, now + 1500, settled)
+      expect(orphaned[1]).not.toBe(first[2])
+      expect(orphaned[1]!.parent).toBeNull()
+    })
+  })
 })

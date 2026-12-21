@@ -37,6 +37,23 @@ export function isCatalog(s: unknown): s is CatalogSnapshot {
     s.projects.every((p) => record(p) && list(p.key) && list(p.copies) && p.copies.every(project))
   );
 }
+/** Cache validated immutable ActivityRow objects so 32ms activity ticks only validate newly created rows. */
+const validActivityRows = new WeakSet<object>();
+
+function isValidActivityRow(row: unknown): boolean {
+  if (!record(row)) return false;
+  if (validActivityRows.has(row)) return true;
+  const ok =
+    threadRef(row.ref) &&
+    (row.workspace === null || workspaceRef(row.workspace)) &&
+    (row.project === null || project(row.project)) &&
+    (row.master === null || threadRef(row.master)) &&
+    "linkFrom" in row &&
+    "forecast" in row;
+  if (ok) validActivityRows.add(row);
+  return ok;
+}
+
 export function isActivity(s: unknown): s is ActivitySnapshot {
   return (
     record(s) &&
@@ -44,16 +61,7 @@ export function isActivity(s: unknown): s is ActivitySnapshot {
     Number.isSafeInteger(s.revision) &&
     list(s.hosts) &&
     list(s.rows) &&
-    s.rows.every(
-      (row) =>
-        record(row) &&
-        threadRef(row.ref) &&
-        (row.workspace === null || workspaceRef(row.workspace)) &&
-        (row.project === null || project(row.project)) &&
-        (row.master === null || threadRef(row.master)) &&
-        "linkFrom" in row &&
-        "forecast" in row,
-    )
+    s.rows.every(isValidActivityRow)
   );
 }
 

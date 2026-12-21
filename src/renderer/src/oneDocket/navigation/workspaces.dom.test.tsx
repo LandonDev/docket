@@ -51,13 +51,15 @@ describe("useDirectories work.lifeos push filtering and sign-out clearing", () =
     act(() => pushHandler({ push: "work.lifeos", status: { lifeos: { state: "connected" }, sectorGeneration: 1 } }));
     expect(req).toHaveBeenCalledTimes(2);
 
-    // Non-connected state (sign-out/revoked) clears stale sectors without re-querying and invalidates in-flight read.
-    act(() => pushHandler({ push: "work.lifeos", status: { lifeos: { state: "unauthenticated" }, sectorGeneration: 2 } }));
+    // Non-connected real LifeOS states ('signed-out', 'refused') clear stale sectors without re-querying and invalidate in-flight reads.
+    act(() => pushHandler({ push: "work.lifeos", status: { lifeos: { state: "signed-out" }, sectorGeneration: 2 } }));
     expect(req).toHaveBeenCalledTimes(2);
     await act(async () => {
       resolveFirst({ ok: true, value: { rows: [{ key: "custom", label: "Custom" }] } });
       await Promise.resolve();
     });
+    expect(req).toHaveBeenCalledTimes(2);
+    act(() => pushHandler({ push: "work.lifeos", status: { lifeos: { state: "refused" }, sectorGeneration: 3 } }));
     expect(req).toHaveBeenCalledTimes(2);
   });
 });

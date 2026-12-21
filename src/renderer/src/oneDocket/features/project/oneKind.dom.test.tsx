@@ -5,7 +5,7 @@ import { registry } from "../../../lib/connection";
 import type { JobGroup } from "../../identity";
 import { putOneKind, readOneKind, resetOneKindForTest, useOneKind } from "./oneKind";
 
-const statusMap = new Map([["env-1", { transport: "open" as const }]]);
+const statusMap = new Map<string, { transport: "open" | "closed" }>([["env-1", { transport: "open" }], ["env-2", { transport: "open" }]]);
 vi.mock("../../../lib/connection", async (original) => {
   const actual = await original<typeof import("../../../lib/connection")>();
   return { ...actual, useEnvironmentStatuses: () => statusMap };
@@ -19,19 +19,21 @@ const job = {
   copies: [],
 } as unknown as JobGroup;
 
-function Probe() {
-  return <output>{String(useOneKind(job))}</output>;
+function Probe({ target = job }: { target?: JobGroup }) {
+  return <output>{String(useOneKind(target))}</output>;
 }
 
 afterEach(() => {
   cleanup();
   resetOneKindForTest();
+  statusMap.set("env-1", { transport: "open" });
+  statusMap.set("env-2", { transport: "open" });
   window.localStorage.clear();
   vi.restoreAllMocks();
 });
 
 describe("oneKind freshness TTL and single-flight dedup", () => {
-  it("deduplicates concurrent mounts, skips remount refetch within 30 s, and respects putOneKind", async () => {
+  it("deduplicates concurrent mounts, skips remount refetch within 30 s, refreshes on reconnect/home change, and respects putOneKind", async () => {
     let resolveReq!: (v: { oneKind: boolean }) => void;
     const req = vi.fn(() => new Promise<{ oneKind: boolean }>((r) => { resolveReq = r; }));
     vi.spyOn(registry, "link").mockReturnValue({ request: req } as never);
@@ -49,12 +51,32 @@ describe("oneKind freshness TTL and single-flight dedup", () => {
     view.unmount();
     const view2 = render(<Probe />);
     expect(req).toHaveBeenCalledTimes(1);
+
+    // Link reconnect (closed -> open) bypasses the 30 s TTL and refreshes immediately.
+    statusMap.set("env-1", { transport: "closed" });
+    view2.rerender(<Probe />);
+    statusMap.set("env-1", { transport: "open" });
+    view2.rerender(<Probe />);
+    expect(req).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      resolveReq({ oneKind: false });
+      await Promise.resolve();
+    });
+
+    // Changing the job's home computer/workspace bypasses the previous home's TTL.
+    const moved = { ...job, home: { environmentId: "env-2", id: "ws-2" } } as unknown as JobGroup;
+    view2.rerender(<Probe target={moved} />);
+    expect(req).toHaveBeenCalledTimes(3);
+    await act(async () => {
+      resolveReq({ oneKind: true });
+      await Promise.resolve();
+    });
     view2.unmount();
 
     // Writing via putOneKind also refreshes the timestamp so a fresh mount skips the wire.
     resetOneKindForTest();
     putOneKind(job.key, false);
     render(<Probe />);
-    expect(req).toHaveBeenCalledTimes(1);
+    expect(req).toHaveBeenCalledTimes(3);
   });
 });

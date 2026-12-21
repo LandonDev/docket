@@ -29,69 +29,152 @@ const storeLineage: Lineage = {
 /** A held item's name in a thread's cleared record: where it is held and its id there. */
 export const sendId = (item: Pick<HostItem, 'ref'>) => `${item.ref.at}:${item.ref.id}`
 
+const EMPTY_HELD = new Map<string, number>()
+type HeldResult = { activity: ActivitySnapshot; held: Map<string, number> }
+let lastHeld: {
+  activity: ActivitySnapshot
+  identity: WorkspaceIdentity | undefined
+  waiting: readonly HostItem[]
+  result: HeldResult
+} | null = null
+
 // Match against all writers before a workspace filter can hide a duplicate ID.
 export function withHeldSends(
   activity: ActivitySnapshot,
   identity: WorkspaceIdentity | undefined,
   waiting: readonly HostItem[] = readWaiting(),
   lineage: Lineage = storeLineage
-) {
+): HeldResult {
+  if (!waiting.length) return { activity, held: EMPTY_HELD }
+  if (
+    lineage === storeLineage &&
+    lastHeld &&
+    lastHeld.activity === activity &&
+    lastHeld.identity === identity &&
+    lastHeld.waiting === waiting
+  ) {
+    return lastHeld.result
+  }
+  const activeWaiting: HostItem[] = []
+  for (const item of waiting) {
+    if (item.sessionId && needsHim(item)) activeWaiting.push(item)
+  }
+  if (!activeWaiting.length) {
+    const res: HeldResult = { activity, held: EMPTY_HELD }
+    if (lineage === storeLineage) lastHeld = { activity, identity, waiting, result: res }
+    return res
+  }
+  // Collect only the session IDs referenced by actionable waiting sends so we skip
+  // computing threadKey/threadWorkspace for thousands of unrelated rows on every tick.
+  const directIds = new Set<string>()
+  for (const item of activeWaiting) directIds.add(item.sessionId!)
   // Older sends can lack a sector. Only follow the writer across
   // computers when the session ID identifies a single thread.
   const writers = new Map<string, string | null>()
   function remember(key: string, writer: string) {
     writers.set(key, !writers.has(key) || writers.get(key) === writer ? writer : null)
   }
-  if (waiting.length) for (const row of activity.rows) {
-    const writer = threadKey(row.ref)
-    const project = identity && threadWorkspace(identity, row)
-    remember(JSON.stringify([null, row.ref.sessionId]), writer)
-    if (project) remember(JSON.stringify([project, row.ref.sessionId]), writer)
-  }
-  // A send he cleared by hand stays in the Outbox and leaves its thread's row (`needCleared.send`).
   const cleared = new Map<string, readonly string[]>()
-  for (const row of activity.rows) if (row.clearedSends) cleared.set(threadKey(row.ref), row.clearedSends)
+  const refs = new Map<string, ThreadRef>()
+  const rowByKey = new Map<string, ActivitySnapshot['rows'][number]>()
+  const indexRow = (row: ActivitySnapshot['rows'][number]) => {
+    const writer = threadKey(row.ref)
+    if (refs.has(writer)) return
+    refs.set(writer, row.ref)
+    rowByKey.set(writer, row)
+    if (row.clearedSends) cleared.set(writer, row.clearedSends)
+    const project = identity && threadWorkspace(identity, row)
+    remember(`\0${row.ref.sessionId}`, writer)
+    if (project) remember(`${project}\0${row.ref.sessionId}`, writer)
+  }
+  const presentDirect = new Set<string>()
+  for (const row of activity.rows) {
+    if (!directIds.has(row.ref.sessionId)) continue
+    presentDirect.add(row.ref.sessionId)
+    indexRow(row)
+  }
+  // Only query lineage and scan for ancestors if some waiting item's writer is unlisted/archived.
+  let ancestorIds: Set<string> | null = null
+  const aboveCache = new Map<string, readonly string[]>()
+  for (const item of activeWaiting) {
+    const sid = item.sessionId!
+    if (presentDirect.has(sid) && writers.has(`\0${sid}`)) continue
+    const above = aboveCache.get(sid) ?? lineage.above(sid)
+    aboveCache.set(sid, above)
+    for (const id of above) {
+      if (!directIds.has(id)) {
+        ancestorIds ??= new Set()
+        ancestorIds.add(id)
+      }
+    }
+  }
+  if (ancestorIds) {
+    for (const row of activity.rows) {
+      if (ancestorIds.has(row.ref.sessionId)) indexRow(row)
+    }
+  }
   const held = new Map<string, number>()
   const items = new Map<string, HostItem[]>()
   const writerOf = new Map<HostItem, ThreadRef>()
-  const refs = new Map(activity.rows.map((row) => [threadKey(row.ref), row.ref]))
-  for (const item of waiting) {
-    if (!item.sessionId || !needsHim(item)) continue
+  for (const item of activeWaiting) {
     const host = identity?.wireHost(item.environmentId) ?? item.environmentId
     const job = item.workspaceId && identity?.groupFor({ host, workspaceId: item.workspaceId })
     const project = item.sector ? 'job:' + item.sector : job && job.kind === 'job' ? job.key : null
-    const own = writers.get(JSON.stringify([project, item.sessionId])) ?? threadKey({ host, sessionId: item.sessionId })
+    const own = writers.get(`${project ?? ''}\0${item.sessionId}`) ?? threadKey({ host, sessionId: item.sessionId! })
     const listed = refs.has(own)
-    if ((listed ? cleared.get(own) : lineage.cleared(item.sessionId))?.includes(sendId(item))) continue
+    if ((listed ? cleared.get(own) : lineage.cleared(item.sessionId!))?.includes(sendId(item))) continue
     // An archived writer has no row: its send is said on the nearest thread above it that has one, so the row
     // and the opened thread's line count the same items. A clear is still written on the writer's own record.
     const up = listed
       ? undefined
-      : lineage
-          .above(item.sessionId)
-          .map((id) => writers.get(JSON.stringify([project, id])) ?? writers.get(JSON.stringify([null, id])))
+      : (aboveCache.get(item.sessionId!) ?? lineage.above(item.sessionId!))
+          .map((id) => writers.get(`${project ?? ''}\0${id}`) ?? writers.get(`\0${id}`))
           .find((at) => !!at && refs.has(at))
     const key = up ?? own
     held.set(key, (held.get(key) ?? 0) + 1)
     items.set(key, [...(items.get(key) ?? []), item])
-    writerOf.set(item, refs.get(own) ?? { host, sessionId: item.sessionId })
+    writerOf.set(item, refs.get(own) ?? { host, sessionId: item.sessionId! })
   }
-  if (!held.size) return { activity, held }
+  if (!held.size) {
+    const res: HeldResult = { activity, held }
+    if (lineage === storeLineage) lastHeld = { activity, identity, waiting, result: res }
+    return res
+  }
   // A send an agent wrote is its thread's to answer, as the host's head lists it: each
   // writer's items count for every parent above it, so the row he opens says them.
-  const parents = new Map(activity.rows.map((row) => [threadKey(row.ref), row.parent && threadKey(row.parent)]))
+  // Only walk/index parents if any matched writer actually has a parent row.
   const family = new Map(items)
-  for (const [writer, own] of items) {
-    const seen = new Set([writer])
-    for (let at = parents.get(writer); at && !seen.has(at); at = parents.get(at)) {
-      seen.add(at)
-      family.set(at, [...(family.get(at) ?? []), ...own])
-      held.set(at, (held.get(at) ?? 0) + own.length)
+  const affectedSessionIds = new Set<string>()
+  let hasParentedWriter = false
+  for (const writer of items.keys()) {
+    const row = rowByKey.get(writer)
+    if (row) {
+      affectedSessionIds.add(row.ref.sessionId)
+      if (row.parent) hasParentedWriter = true
     }
   }
-  const rows = activity.rows.map((row) => {
+  if (hasParentedWriter) {
+    const parents = new Map<string, { key: string; sessionId: string } | null>()
+    for (const row of activity.rows) {
+      parents.set(threadKey(row.ref), row.parent ? { key: threadKey(row.parent), sessionId: row.parent.sessionId } : null)
+    }
+    for (const [writer, own] of items) {
+      const seen = new Set([writer])
+      for (let at = parents.get(writer); at && !seen.has(at.key); at = parents.get(at.key)) {
+        seen.add(at.key)
+        affectedSessionIds.add(at.sessionId)
+        family.set(at.key, [...(family.get(at.key) ?? []), ...own])
+        held.set(at.key, (held.get(at.key) ?? 0) + own.length)
+      }
+    }
+  }
+  let rows: ActivitySnapshot['rows'] = activity.rows
+  for (let i = 0; i < activity.rows.length; i++) {
+    const row = activity.rows[i]!
+    if (!affectedSessionIds.has(row.ref.sessionId)) continue
     const own = family.get(threadKey(row.ref))
-    if (!own) return row
+    if (!own) continue
+    if (rows === activity.rows) rows = activity.rows.slice()
     // Clear writes each send on the thread that wrote it: the record is that thread's host's.
     const sends = new Map<string, { ref: ThreadRef; sends: string[] }>()
     for (const item of own) {
@@ -99,13 +182,15 @@ export function withHeldSends(
       const key = threadKey(ref)
       sends.set(key, { ref, sends: [...(sends.get(key)?.sends ?? []), sendId(item)] })
     }
-    return {
+    ;(rows as ActivitySnapshot['rows'][number][])[i] = {
       ...row,
       needsYou: true,
       actionPending: true,
       heldNeed: sendWords(own)?.words,
       clear: [...(row.clear ?? []), ...sends.values()]
     }
-  })
-  return { activity: { ...activity, rows }, held }
+  }
+  const res: HeldResult = { activity: rows === activity.rows ? activity : { ...activity, rows }, held }
+  if (lineage === storeLineage) lastHeld = { activity, identity, waiting, result: res }
+  return res
 }

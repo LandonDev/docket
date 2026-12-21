@@ -140,4 +140,23 @@ describe('withHeldSends for a writer with no row', () => {
     expect(activity.rows).toEqual(rows)
     expect(rows.map((r) => held.get(box(r.ref.sessionId)))).toEqual([undefined, undefined])
   })
+
+  it('short-circuits empty waiting lists and memoizes repeated calls with the default lineage', () => {
+    const snap = snapshot(row('chat'), row('other'))
+    const empty = withHeldSends(snap, undefined, [])
+    expect(empty.activity).toBe(snap)
+    expect(empty.held.size).toBe(0)
+
+    const waiting = [item({ sessionId: 'chat' })]
+    const first = withHeldSends(snap, undefined, waiting)
+    const second = withHeldSends(snap, undefined, waiting)
+    expect(second).toBe(first)
+    expect(first.activity.rows[0]!.heldNeed).toBe('1 mail to send')
+
+    // Non-actionable waiting items also return the original snapshot untouched.
+    const silent = [item({ sessionId: 'chat', state: 'sent' })]
+    const quiet = withHeldSends(snap, undefined, silent)
+    expect(quiet.activity).toBe(snap)
+    expect(quiet.held.size).toBe(0)
+  })
 })

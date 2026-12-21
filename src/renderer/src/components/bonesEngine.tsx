@@ -131,7 +131,10 @@ function markUnseen(root: HTMLElement) {
 export const previewScript = () => `(${markUnseen.toString()})(document.currentScript.previousElementSibling.firstElementChild);${INLINE_SCRIPT}`;
 
 /** A drawing larger than this is not handed to Skullet's memory: reading it would cost more than it saves. */
-const MOST_REMEMBERED = 6000;
+const MOST_REMEMBERED = 2000;
+/** Once a region's shape has been recorded, skip re-walking its full DOM for this window on rapid back/forth visits. */
+const REMEMBER_COOLDOWN_MS = 60_000;
+const rememberedAt = new Map<string, number>();
 
 /**
  * Hands a region's content to Skullet's memory, once: its next bones are then drawn from the shape
@@ -139,7 +142,12 @@ const MOST_REMEMBERED = 6000;
  * would go on watching the content; it is let go as soon as it has read it.
  */
 function remember(content: HTMLElement, id: string) {
+  const now = performance.now();
+  const prev = rememberedAt.get(id);
+  if (prev !== undefined && now - prev < REMEMBER_COOLDOWN_MS) return;
   if (!content.isConnected || content.querySelector("[skullet-loading]") || content.getElementsByTagName("*").length > MOST_REMEMBERED) return;
+  if (rememberedAt.size >= 64) rememberedAt.clear();
+  rememberedAt.set(id, now);
   markUnseen(content);
   const memory = new Memory(content, { id });
   // Letting go would read it a second time.
@@ -304,9 +312,24 @@ function watchLeaving() {
  * animation of the leaving bones (its bars in their shadow roots too) is hurried by
  * `BONES.leaveFaster`, so each bone has gone before the text over it is in.
  */
+/** Gather animations scoped to `root` and its Skullet shadow-root layers without flushing the whole document. */
+function scopedAnimations(root: Element): Animation[] {
+  if (typeof root.getAnimations !== "function") return document.getAnimations?.() ?? [];
+  const out = root.getAnimations({ subtree: true });
+  for (const layer of root.querySelectorAll("[skullet-layer]")) {
+    const children = layer.shadowRoot?.children;
+    if (!children) continue;
+    for (let i = 0; i < children.length; i++) {
+      const anims = children[i]?.getAnimations?.();
+      if (anims?.length) out.push(...anims);
+    }
+  }
+  return out;
+}
+
 function hurryLeaving(root: Element) {
   const hurry = () => {
-    for (const animation of document.getAnimations?.() ?? []) {
+    for (const animation of scopedAnimations(root)) {
       const target = (animation.effect as KeyframeEffect | null)?.target;
       if (!target || animation.effect?.getComputedTiming().iterations === Infinity || animation.playbackRate === BONES.leaveFaster) continue;
       const host = target.getRootNode() instanceof ShadowRoot ? (target.getRootNode() as ShadowRoot).host : target;
@@ -431,6 +454,7 @@ class Panes extends Component<PanesProps, PanesState> {
   state: PanesState = { id: 0, kind: this.props.kind, node: this.props.node, quiet: false, leaving: [] };
   private registry = new Map<number, Entry>();
   private timer = 0;
+  private idle = 0;
 
   static getDerivedStateFromProps(props: PanesProps, state: PanesState): Partial<PanesState> {
     if (props.kind === state.kind) return { node: props.node };
@@ -465,17 +489,30 @@ class Panes extends Component<PanesProps, PanesState> {
 
   componentWillUnmount() {
     clearTimeout(this.timer);
+    if (this.idle && typeof cancelIdleCallback === "function") cancelIdleCallback(this.idle);
   }
 
   /** Content is on screen: from now every wait counts from its own start, and the content is read for its shape once the reveal is over. */
   private landed() {
     clearTimeout(this.timer);
+    if (this.idle && typeof cancelIdleCallback === "function") {
+      cancelIdleCallback(this.idle);
+      this.idle = 0;
+    }
     if (this.state.kind !== "content") return;
     settled = true;
     const id = this.state.id;
     this.timer = window.setTimeout(() => {
-      const content = this.registry.get(id)?.element;
-      if (content) this.props.onContent(content);
+      const run = () => {
+        this.idle = 0;
+        const content = this.registry.get(id)?.element;
+        if (content) this.props.onContent(content);
+      };
+      if (typeof requestIdleCallback === "function") {
+        this.idle = requestIdleCallback(run, { timeout: 2000 });
+      } else {
+        run();
+      }
     }, BONES.rememberMs);
   }
 

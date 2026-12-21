@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { UnreadMark } from "../../../components/ui/status";
 import { useDocumentVisible, usePaneVisible } from "../../../hooks/paneVisibility";
-import { useSessionMetasDerived } from "../../../lib/tcserver/metaSelect";
+import { useSessionMetasWhere } from "../../../lib/tcserver/metaSelect";
+import type { SessionMeta } from "../../../lib/tcserver/types";
 import { useSessionMetaValue } from "../../../lib/tcserver/store";
 import { keepResourcesSeen, resourcesSeenTo } from "../master/faceMemory";
 import { masterAsks } from "./houses";
@@ -100,10 +101,11 @@ export function ResourcesMark({ masterId, environmentId, front }: { masterId: st
   // lives in a project): the seen mark stands beside it.
   const workspaceId = useSessionMetaValue(masterId, (meta) => meta.workspaceId ?? "") ?? "";
   // The master's computers, and each turn's start and end in its batch, as one string: a change of it is the signal.
-  const batch = useSessionMetasDerived(
-    useCallback((metas: readonly Member[]) => batchKey(metas, masterId), [masterId]),
-    Object.is,
+  // Use `useSessionMetasWhere` so unrelated thread pushes cost O(1) changed-id checks instead of scanning all metas.
+  const batchMetas = useSessionMetasWhere(
+    useCallback((meta: SessionMeta) => meta.id === masterId || meta.masterId === masterId, [masterId]),
   );
+  const batch = batchKey(batchMetas, masterId);
   const pane = usePaneVisible();
   const page = useDocumentVisible();
   const shown = pane && page;
