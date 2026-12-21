@@ -1313,12 +1313,20 @@ the default rate control and `budget` keeps low-latency rate control
 (`VideoTuning.qualityDataRateLimits` and `budgetDataRateLimits` are false).
 
 In `budget` the flow at first never raised the bitrate, though every ack came
-at once: low-latency rate control drops most frames of a busy window, and
-screen-relay's flow takes a gap of more than three frame intervals between
-sent frames as idle and starts its sample again, so it never saw the steady
-demand it needs before it probes. The stream now applies the flow's own probe
-beside it (§30 "The stream", `probeAtTheEdge` in ComputerService/Video.swift);
-the host's proof then ran `budget` at 60 to 86 fps and 12 to 16 Mbit/s.
+at once: low-latency rate control drops frames of a busy window, and
+screen-relay's flow takes a gap of more than three frame intervals between sent
+frames as idle and starts its sample again. Even after `probeAtTheEdge` was
+added, both the flow's own probe and `probeAtTheEdge` climbed only +10% once a
+second — taking ~10 s to climb from 8 → 20 Mbit/s (~17 s to 40 Mbit/s), leaving
+4 s bursts stuck near 9.5 Mbit/s. `FlowControl` (Swift `FlowControl.swift` and
+Rust `flow.rs`) now folds encoder drops directly into its upward demand sample
+(`encoderDropped()`, removing the duplicate `probeAtTheEdge` in `Video.swift`
+while keeping the separate drop-free goodput sample for congestion cuts) and
+uses a wire-queue/spread-gated fast ramp (+25%/250 ms on an uncongested
+low-queue wire with 0 standing network queue, ≤5 ms wire RTT queue, and ≤10 ms
+1 s wire RTT spread; +40%/250 ms when recovering below `initialBitrate` after a
+squeeze clears; constrained links with serialization spread stay on +10%/s).
+Reproducible offscreen VideoToolbox bench: `cd native/tc-computer && swift run -c release capture-proof --video-ramp`.
 
 ## A Windows PC (`tc-computer.exe`)
 

@@ -3166,11 +3166,19 @@ the video calls.
   sequence 1 and keeps the bitrate it had. No frame goes out until a
   keyframe: at the start, in a new generation, and after a frame the flow
   refused, the frames that lean on it are dropped and a keyframe asked for.
-  In `budget` the encoder's own drops leave gaps between sent frames that
-  the flow takes for idleness, so it would never probe; the stream applies
-  the flow's probe beside it (a tenth more a second while the encoder drops
-  admitted pictures, at least 8 acks come, the pressure is clear and the flow
-  made no cut in 2 s), and every cut stays the flow's (`probeAtTheEdge`).
+  In `budget` the encoder's own low-latency drops notify the flow directly
+  (`FlowControl.encoderDropped()`) so drop-induced gaps count as bitrate demand
+  rather than idleness (while the goodput sample used to cap congestion cuts
+  still resets on every gap). On an uncongested low-queue wire (standing
+  network queue 0, smoothed wire-only RTT within 5 ms of its 10 s minimum, 1 s
+  wire RTT spread within 10 ms), the flow probes upward every 250 ms (+25%
+  above `initialBitrate`, +40% when recovering below it) so fast links climb
+  promptly to capacity instead of crawling at +10%/s; constrained links with
+  serialization spread or congestion stay on conservative +10%/s probing, and
+  after a congestion cut fast ramp stays locked out until clean probes prove
+  the wire has cleared (2 clean probes after 2 s cooldown, or 1 clean probe
+  after 1 s cooldown when deeply throttled below `initialBitrate / 2` on a
+  clear wire). Every cut stays screen-relay's own.
   Each stream holds the capture it joined, so a capture's end, or a stop,
   never reaches another capture of the same window; a start that finds its
   capture over answers `window_not_found`. A 10 ms clock runs the flow's
