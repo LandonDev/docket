@@ -141,6 +141,16 @@ describe('the Outbox through the relay (milestone 46)', () => {
   })
 })
 
+describe("a thread's own worktree through the relay", () => {
+  it('carries project.create and the branch list to the computer the thread will run on, as an operate and a read there', () => {
+    expect(RELAY_METHODS['project.create']).toBe('link')
+    expect(RELAY_METHODS['project.branches']).toBe('link')
+    expect(METHOD_CAPABILITY['project.create']).toBe('operate')
+    expect(METHOD_CAPABILITY['project.branches']).toBe('read')
+    expect(RELAY_NOT_CARRIED).not.toContain('project.create')
+  })
+})
+
 describe('the computers through the relay', () => {
   it("Stop on a Mac's row reaches the Mac; the wheel and a paste stay on the box, whose rows alone take input", () => {
     expect(RELAY_METHODS['computer.stop']).toBe('link')

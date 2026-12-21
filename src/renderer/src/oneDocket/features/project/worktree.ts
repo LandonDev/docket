@@ -1,0 +1,224 @@
+import type { BranchList } from "@server/shared/domain";
+import { useSyncExternalStore } from "react";
+import { segmentsText } from "../../../lib/composerText";
+import { registry } from "../../../lib/connection";
+import { dialogErrorWords } from "../../../lib/dialogErrorWords";
+import { nameInLine } from "../../../lib/hostWords";
+import { draftKeyOf, movedDraftKey, projectDrafts, projectDraftsStore } from "../../../lib/projectDrafts";
+import type { Session } from "../../../lib/session";
+import { sessionStore } from "../../../lib/tcserver/store";
+import type { ProjectMeta, WireProjectMeta } from "../../../lib/tcserver/types";
+import { workspaceStore } from "../../../lib/tcserver/workspaces";
+import { withDraftProgress } from "../../../lib/workspacePolicy";
+
+/**
+ * A new thread's own worktree (docs/agents/one-docket.md "A thread's own worktree"). A repo draft works in the
+ * repo's folder unless he says otherwise in the draft's branch control:
+ *
+ * - a worktree he made before: the draft is filed in that worktree project at once (`fileWorkDraft`), as a Classic
+ *   window files a thread in it;
+ * - a new one: the pick is kept here by the draft's id and made at the first send, on the computer the thread
+ *   starts on (`makeWorktree`, called by `projectPolicy.prepare` after the checkout is chosen). A pick names a
+ *   branch and a ref, never a folder or a computer, so `place` and the computer picker move the draft and lose
+ *   nothing.
+ */
+export type NewWorktree = {
+  /** The branch the worktree is on: made when no such branch exists, opened when one does; "" names one for him. */
+  branch: string;
+  /** What a new branch forks from (a local or remote branch); null is the repo's current HEAD. */
+  baseRef: string | null;
+};
+
+const STORAGE_KEY = "docket.draftWorktree";
+/** Drafts whose pick is kept; the oldest go first. */
+const CAP = 32;
+type Kept = NewWorktree & { at: number };
+
+function load(): Map<string, Kept> {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
+    if (!raw || typeof raw !== "object") return new Map();
+    return new Map(Object.entries(raw as Record<string, Kept>).filter(([, pick]) =>
+      pick && typeof pick.branch === "string" && (pick.baseRef === null || typeof pick.baseRef === "string")));
+  } catch {
+    return new Map();
+  }
+}
+
+let picks = load();
+const listeners = new Set<() => void>();
+function write() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(picks))); } catch { /* The pick holds for this run. */ }
+  for (const listener of listeners) listener();
+}
+
+export const worktreePicks = {
+  get(id: string): NewWorktree | undefined {
+    const pick = picks.get(id);
+    return pick && { branch: pick.branch, baseRef: pick.baseRef };
+  },
+  set(id: string, pick: NewWorktree | null, now = Date.now()): void {
+    if (!pick && !picks.has(id)) return;
+    const next = new Map(picks);
+    next.delete(id);
+    if (pick) next.set(id, { branch: pick.branch.trim(), baseRef: pick.baseRef, at: now });
+    picks = new Map([...next].sort(([, a], [, b]) => b.at - a.at).slice(0, CAP));
+    write();
+  },
+  subscribe(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  },
+  /** Tests: read localStorage again. */
+  reload(): void {
+    picks = load();
+  },
+};
+
+// One object per pick: a snapshot must hold still between two reads.
+const shown = new Map<string, { of: Kept; pick: NewWorktree }>();
+function snapshot(id: string | undefined): NewWorktree | undefined {
+  const kept = id ? picks.get(id) : undefined;
+  if (!id || !kept) return undefined;
+  const last = shown.get(id);
+  if (last?.of === kept) return last.pick;
+  const pick = { branch: kept.branch, baseRef: kept.baseRef };
+  shown.set(id, { of: kept, pick });
+  return pick;
+}
+export function useWorktreePick(id: string | undefined): NewWorktree | undefined {
+  return useSyncExternalStore(worktreePicks.subscribe, () => snapshot(id));
+}
+
+type Row = Pick<ProjectMeta, "id" | "environmentId" | "workspaceId" | "mode" | "branch" | "archived" | "name" | "createdAt">;
+
+/** The repo copy's worktrees he can start another thread in: its worktree projects on that computer, newest first. */
+export function worktreesOf<P extends Row>(projects: readonly P[], at: { environmentId: string; workspaceId: string }): P[] {
+  return projects
+    .filter(p => p.environmentId === at.environmentId && p.workspaceId === at.workspaceId && p.mode === "worktree" && !p.archived && !!p.branch)
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** A remote pick (origin/fix) opens the local branch of that name, as the host does. */
+export const localBranch = (name: string): string => name.trim().replace(/^origin\//, "");
+
+export function branchExists(list: BranchList | null | undefined, name: string): boolean {
+  const branch = name.trim();
+  if (!list || !branch) return false;
+  return list.locals.includes(branch) || list.remotes.includes(branch) || list.remotes.includes(`origin/${branch}`);
+}
+
+/** What a typed branch name would open, read from the lists the form holds: a worktree he has, the repo's own
+ *  folder, a branch with no folder yet, or nothing (a new branch). */
+export function opens<P extends Row>(name: string, list: BranchList | null | undefined, worktrees: readonly P[]):
+  { kind: "worktree"; project: P } | { kind: "folder" } | { kind: "branch" } | null {
+  const branch = localBranch(name);
+  if (!branch) return null;
+  const project = worktrees.find(p => p.branch === branch);
+  if (project) return { kind: "worktree", project };
+  if (list?.current === branch) return { kind: "folder" };
+  return branchExists(list, name) ? { kind: "branch" } : null;
+}
+
+/** The name a worktree with no branch of his takes: the thread's typed name, else his message's first words. */
+export function autoName(title: string | undefined, words: string): string {
+  const named = title?.trim();
+  if (named) return named;
+  const first = words.replace(/[^\p{L}\p{N}\s-]+/gu, " ").trim().split(/\s+/).filter(Boolean).slice(0, 5).join(" ");
+  return first || "thread";
+}
+
+/** Why the worktree was not made, in his words: git's and the host's own lines each get a sentence. */
+export function worktreeFailure(err: unknown, pick: NewWorktree, host: string): string {
+  const raw = err instanceof Error ? err.message : String(err ?? "");
+  const on = nameInLine(host);
+  if (/invalid reference|not a valid object name|unknown revision|bad revision|not a commit/i.test(raw)) {
+    const ref = pick.baseRef ?? pick.branch;
+    return `The worktree was not made: “${ref}” is not a branch on ${on}. Pick another start.`;
+  }
+  if (/not a valid branch name|invalid branch name/i.test(raw)) {
+    return `The worktree was not made: “${pick.branch}” is not a name git takes for a branch.`;
+  }
+  if (/already (checked out|used by worktree)/i.test(raw)) {
+    return `The worktree was not made: “${localBranch(pick.branch)}” is open in another worktree on ${on}.`;
+  }
+  if (/need a git workspace|not a git repository/i.test(raw)) {
+    return "The worktree was not made: this folder is not a git repository.";
+  }
+  if (/does not relay to another host/i.test(raw)) {
+    return `The worktree was not made: ${on} takes no new worktree from this computer yet. Update Docket there.`;
+  }
+  const why = dialogErrorWords(err, host);
+  return why ? `The worktree was not made: ${why}` : "The worktree was not made.";
+}
+
+const hostOf = (environmentId: string) => registry.environment(environmentId)?.name ?? "its computer";
+
+/** His message's words as the held send kept them, for a worktree's name. */
+function wordsOf(id: string): string {
+  const record = Object.values(projectDraftsStore.getState().records).find(r => r.id === id);
+  return record ? segmentsText(record.segments) : "";
+}
+
+/** The draft filed in `project`: its session, and its record under the project's key, whatever send holds it. */
+function fileIn(draft: Session, project: Pick<ProjectMeta, "id" | "environmentId" | "workspaceId" | "cwd">): Session {
+  if (sessionStore.metaOf(draft.id)) throw new Error("This thread has already started.");
+  const place = { environmentId: project.environmentId, projectId: project.id, workspaceId: project.workspaceId, cwd: project.cwd };
+  const records = projectDraftsStore.getState().records;
+  const from = Object.keys(records).find(key => records[key]!.id === draft.id);
+  if (from) {
+    projectDrafts.move(from, movedDraftKey({
+      fromKey: from, toScope: draftKeyOf(place, workspaceStore.getSnapshot()), id: draft.id,
+      record: key => projectDrafts.get(key), sent: id => !!sessionStore.metaOf(id),
+    }));
+  }
+  const moved = { ...place, branch: undefined, worktreeCwd: undefined };
+  sessionStore.mutate(rows => rows.map(row => (row.id === draft.id ? { ...row, ...moved } : row)));
+  return { ...draft, ...moved };
+}
+
+/**
+ * The draft's pick made real, just before its first create: the worktree on the draft's own computer (the caller
+ * has chosen the checkout), the draft filed in it, the pick dropped. A branch that already has a folder opens that
+ * folder and makes nothing: a worktree project he has, or the repo's own checkout. A failure throws his words and
+ * leaves the draft and its pick as they were.
+ */
+export async function makeWorktree(draft: Session, pick: NewWorktree): Promise<Session> {
+  const env = draft.environmentId;
+  const host = hostOf(env);
+  const { workspaces, projects } = workspaceStore.getSnapshot();
+  const filed = draft.projectId ? projects.find(p => p.id === draft.projectId && p.environmentId === env) : undefined;
+  const workspaceId = filed ? filed.workspaceId : draft.workspaceId;
+  const repo = workspaces.find(w => w.id === workspaceId && w.environmentId === env);
+  if (!repo || !workspaceId) throw new Error("The worktree was not made: this draft is in no repo.");
+  if (!repo.git) throw new Error(worktreeFailure("not a git repository", pick, host));
+  const link = registry.link(env);
+  if (!link?.connected) throw new Error(worktreeFailure("not connected", pick, host));
+  const branch = localBranch(pick.branch);
+
+  const made = await withDraftProgress(draft.id, "Making the worktree…", async () => {
+    if (branch) {
+      const has = worktreesOf(projects, { environmentId: env, workspaceId }).find(p => p.branch === branch);
+      if (has) return has;
+      // The repo's own folder on that branch is the place itself: a second project row there would be a lie.
+      const list = await link.request<BranchList>("project.branches", { workspaceId }).catch(() => null);
+      if (list?.current === branch) return null;
+    }
+    try {
+      const meta = await link.request<WireProjectMeta>("project.create", {
+        workspaceId,
+        name: branch || autoName(draft.draftTitle, wordsOf(draft.id)),
+        mode: "worktree",
+        ...(branch ? { branch: pick.branch.trim() } : {}),
+        ...(pick.baseRef ? { baseRef: pick.baseRef } : {}),
+      });
+      await workspaceStore.refresh(link).catch(() => undefined);
+      return { ...meta, environmentId: env };
+    } catch (err) {
+      throw new Error(worktreeFailure(err, pick, host));
+    }
+  });
+  const next = made ? fileIn(draft, made) : draft;
+  worktreePicks.set(draft.id, null);
+  return next;
+}

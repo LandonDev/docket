@@ -111,6 +111,8 @@ export async function addProjectWorktree(
   name: string,
   opts: { branch?: string; baseRef?: string } = {}
 ): Promise<{ cwd: string; branch: string }> {
+  // A name git would read as a flag is no branch and no ref: it never reaches the command line.
+  for (const ref of [opts.branch, opts.baseRef]) if (ref?.startsWith('-')) throw new Error(`invalid reference: ${ref}`)
   const base = join(homedir(), '.temp-code', 'worktrees')
   mkdirSync(base, { recursive: true })
   // Registrations whose directory is gone would fail every add below.

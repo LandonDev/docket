@@ -13,6 +13,8 @@ import { ownerTab, type JobKey, type WorkspaceKey } from "../../identity";
 import { subscribe as subscribeProjects } from "../projects/store";
 import { projectOf } from "./door";
 import { readOneKind, subscribeOneKind } from "./oneKind";
+import { makeWorktree, worktreePicks } from "./worktree";
+import type { Session } from "../../../lib/session";
 
 // Keep an unsent draft attached to the job that opened it, even if a
 // second job shares this repo or the tabs move before the first send.
@@ -28,9 +30,16 @@ function pinned(id: string) {
 }
 
 type Context = Pick<FramePorts, "identity" | "workspaceLinks"> & Partial<Pick<FramePorts, "activity">>;
+/** Where a draft's thread will run: the repo copy whose branches and worktrees its control reads (worktree.ts). */
+export type RunsOn = { environmentId: string; workspaceId: string };
+type DraftAt = Pick<Session, "id" | "environmentId" | "projectId" | "workspaceId">;
+export type ProjectPolicy = WorkspacePolicy & { runsOn(draft: DraftAt): RunsOn | undefined };
+let current: ProjectPolicy | undefined;
+/** The same, of the policy in force; undefined while no One Docket page is mounted. */
+export const runsOn = (draft: DraftAt): RunsOn | undefined => current?.runsOn(draft);
 const unreachable = "This project's code is out of reach. Retry in Pages.";
 /** `standing` is the thread on screen: a new thread in its repo is filed in its project (home.ts). */
-export function projectPolicy({ identity, workspaceLinks, activity }: Context, active?: WorkspaceKey, standing?: string): WorkspacePolicy {
+export function projectPolicy({ identity, workspaceLinks, activity }: Context, active?: WorkspaceKey, standing?: string): ProjectPolicy {
   function project(host: string, workspaceId: string, pin?: string | null) {
     let member = { host, workspaceId };
     // A refresh can finish before React publishes the newly cloned copy.
@@ -56,6 +65,19 @@ export function projectPolicy({ identity, workspaceLinks, activity }: Context, a
     const origin = "linkFrom" in row ? row.linkFrom : undefined;
     const pin = !origin && pinned(id);
     return (pin && identity.tabsFor(ref).find(t => t.key === pin)) || ownerTab(identity, ref, origin);
+  }
+  function checkout(draft: Session) {
+    const host = draft.environmentId;
+    const filed = draft.projectId && workspaceStore.getSnapshot().projects.find(p =>
+      p.id === draft.projectId && p.environmentId === host && !p.archived);
+    const id = filed ? filed.workspaceId : draft.workspaceId;
+    if (!id || sessionStore.isProvisional(draft.id)) return;
+    const owner = project(host, id, pinned(draft.id));
+    if (!owner || owner.job.home?.environmentId === host) return;
+    const home = owner.job.home;
+    if (!home || !["ready", "readonly"].includes(workspaceLinks.state(owner.job))) throw new Error(unreachable);
+    rememberOrigin(draft.id, owner.job.key);
+    return prepareCheckout({ ...draft, workspaceId: id }, owner.repo, home.environmentId);
   }
   return {
     job(row) {
@@ -130,17 +152,26 @@ export function projectPolicy({ identity, workspaceLinks, activity }: Context, a
       return own ? { ...ctx, projectId: own.id, workspaceId: home.id, cwd: own.cwd } : { ...ctx, workspaceId: home.id, cwd: home.path };
     },
     prepare(draft) {
+      const moved = checkout(draft);
+      // His pick of a new worktree is made once the checkout is chosen, on that computer (worktree.ts). A master
+      // stays in the repo's folder: its batch lands on the folder's branch.
+      const pick = sessionStore.isProvisional(draft.id) || draft.draftMaster ? undefined : worktreePicks.get(draft.id);
+      if (!pick) return moved;
+      return (async () => makeWorktree(moved ? await moved : draft, pick))();
+    },
+    runsOn(draft) {
       const host = draft.environmentId;
       const filed = draft.projectId && workspaceStore.getSnapshot().projects.find(p =>
         p.id === draft.projectId && p.environmentId === host && !p.archived);
       const id = filed ? filed.workspaceId : draft.workspaceId;
-      if (!id || sessionStore.isProvisional(draft.id)) return;
-      const owner = project(host, id, pinned(draft.id));
-      if (!owner || owner.job.home?.environmentId === host) return;
-      const home = owner.job.home;
-      if (!home || !["ready", "readonly"].includes(workspaceLinks.state(owner.job))) throw new Error(unreachable);
-      rememberOrigin(draft.id, owner.job.key);
-      return prepareCheckout({ ...draft, workspaceId: id }, owner.repo, home.environmentId);
+      if (!id) return;
+      let owner: ReturnType<typeof project>;
+      try { owner = project(host, id, pinned(draft.id)); } catch { owner = undefined; }
+      const env = owner?.job.home?.environmentId;
+      // A job's repo thread runs on the job's home computer. With no copy there yet the repo is fetched at the
+      // send, so the lists he reads come from the copy the draft is on.
+      const home = env && env !== host ? owner?.repo.copies.find(w => w.environmentId === env) : undefined;
+      return home ? { environmentId: home.environmentId, workspaceId: home.id } : { environmentId: host, workspaceId: id };
     },
     origin(draft, host) {
       const pin = pinned(draft.id);
@@ -195,6 +226,12 @@ export function useProjectPolicy(ports: FramePorts) {
       const job = (owners.find(t => t.key === prior) ?? owners[0])?.job;
       if (job) rememberOrigin(id, job.key);
     }
-    return registerWorkspacePolicy(projectPolicy({ identity, workspaceLinks, activity }, key, id));
+    const policy = projectPolicy({ identity, workspaceLinks, activity }, key, id);
+    current = policy;
+    const off = registerWorkspacePolicy(policy);
+    return () => {
+      if (current === policy) current = undefined;
+      off();
+    };
   }, [identity, workspaceLinks, activity, key, id, target]);
 }

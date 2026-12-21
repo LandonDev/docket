@@ -330,6 +330,9 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'project.settings.get': 'link',
   'project.settings.set': 'link',
   'project.ensureLinked': 'link',
+  // a new thread's own worktree, made on the computer it will run on (One Docket's draft, docs/agents/one-docket.md
+  // "A thread's own worktree"); a managed computer still refuses it from afar (devices/managedFence.ts)
+  'project.create': 'link',
   'project.cloneAll': 'link',
   'checkouts.pull': 'link',
   'plans.set': 'link',

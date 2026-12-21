@@ -63,7 +63,8 @@ describe('managedLaneRefusal: a remote caller on a managed computer (a relayed l
     expect(managedLaneRefusal('away.history', PURDUE)).toBeNull()
     expect(managedLaneRefusal('away.set', PURDUE)).not.toBeNull()
     expect(managedLaneRefusal('host.name.set', PURDUE)).toBeNull()
-    for (const m of ['session.create', 'session.send', 'workspace.create', 'plans.set', 'hosts.set'])
+    // project.create crosses the relay for a thread's own worktree (contract-relay.ts): never onto a managed computer.
+    for (const m of ['session.create', 'session.send', 'workspace.create', 'project.create', 'plans.set', 'hosts.set'])
       expect(managedLaneRefusal(m, PURDUE), m).toMatch(/managed by Purdue, and .* does not reach it from afar/)
     for (const m of ['fs.read', 'fs.list', 'file.read', 'project.files', 'project.diff', 'project.show', 'project.blame', 'project.compare', 'github.prDiff', 'media.read', 'attachment.read', 'search.project', 'work.office.filesRead', 'work.files.read', 'work.files.export', 'work.history.compare', 'rules.get', 'accounts.list', 'a.method.added.later'])
       expect(managedLaneRefusal(m, PURDUE), m).not.toBeNull()

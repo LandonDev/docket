@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { compare, COMPARE_TTL_MS, defaultTarget } from './git'
+import { addProjectWorktree, compare, COMPARE_TTL_MS, defaultTarget } from './git'
 
 let dir: string
 const git = (...args: string[]): string =>
@@ -70,5 +70,54 @@ describe('the compare target', () => {
 
   it('a named branch that is gone still throws', async () => {
     await expect(compare(dir, 'deleted-branch')).rejects.toThrow('unknown branch: deleted-branch')
+  })
+})
+
+describe("a project's worktree", () => {
+  // Worktrees go under ~/.temp-code/worktrees: a home of the test's own.
+  let realHome: string | undefined
+  beforeEach(() => {
+    realHome = process.env.HOME
+    process.env.HOME = join(dir, 'home')
+  })
+  afterEach(() => {
+    process.env.HOME = realHome
+  })
+  const at = (cwd: string, ...args: string[]): string => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+
+  it('makes a new branch from the ref he picked, in a folder of its own', async () => {
+    git('checkout', '-q', '-b', 'side')
+    await writeFile(join(dir, 'b.txt'), 'two\n')
+    git('add', 'b.txt')
+    git('commit', '-q', '-m', 'second')
+    git('checkout', '-q', 'master')
+    const made = await addProjectWorktree(dir, 'feature', { branch: 'feature', baseRef: 'side' })
+    expect(made).toEqual({ cwd: join(dir, 'home', '.temp-code', 'worktrees', 'feature'), branch: 'feature' })
+    expect(at(made.cwd, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('feature')
+    expect(at(made.cwd, 'rev-parse', 'HEAD')).toBe(git('rev-parse', 'side'))
+    expect(git('rev-parse', '--abbrev-ref', 'HEAD')).toBe('master')
+  })
+
+  it('opens a branch that exists, and the folder that already holds it', async () => {
+    git('branch', 'old')
+    const first = await addProjectWorktree(dir, 'old', { branch: 'old', baseRef: 'master' })
+    expect(at(first.cwd, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('old')
+    expect(await addProjectWorktree(dir, 'again', { branch: 'old' })).toEqual(first)
+  })
+
+  it('names a branch itself when he gave none', async () => {
+    expect((await addProjectWorktree(dir, 'Fix the login flow')).branch).toBe('tc/fix-the-login-flow')
+  })
+
+  it("fails in git's words on a start that is no ref, and makes no folder", async () => {
+    await expect(addProjectWorktree(dir, 'feature', { branch: 'feature', baseRef: 'origin/gone' })).rejects.toThrow(/invalid reference: origin\/gone/)
+    expect(git('worktree', 'list').split('\n')).toHaveLength(1)
+  })
+
+  it('never hands git a name it would read as a flag', async () => {
+    await expect(addProjectWorktree(dir, 'x', { branch: 'x', baseRef: '--force' })).rejects.toThrow('invalid reference: --force')
+    await expect(addProjectWorktree(dir, 'x', { branch: '--detach' })).rejects.toThrow('invalid reference: --detach')
+    expect(git('worktree', 'list').split('\n')).toHaveLength(1)
+    expect(git('branch', '--list', 'x')).toBe('')
   })
 })
