@@ -1,5 +1,5 @@
 {
-  "n": 542,
-  "notes": "Round nine, first part: the Transcript tab comes first with a working and watching sign; a new thread can start on its own branch in its own worktree.",
-  "ts": 1797841608637
+  "n": 543,
+  "notes": "Round nine, fixes: thread transcripts load whole and fast; no false reconnects and a quick return after a real drop; the sister opens at once, streams, and has a first-class transcript; running threads cost a Mac far less.",
+  "ts": 1797847505714
 }
