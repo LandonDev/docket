@@ -9,7 +9,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { lazy } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { SessionMeta } from "@shared/events";
+import type { SessionMeta } from "../../../lib/tcserver/types";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { useSplit } from "../../../surfaces/threads/SplitShell";
 import { resetWorkLog, setWorkLogShown } from "../../../lib/threads/workLog";

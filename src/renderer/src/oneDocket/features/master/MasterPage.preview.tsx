@@ -1,5 +1,5 @@
 import type { SisterExchange } from "@shared/contract-sister";
-import type { SessionMeta } from "@shared/events";
+import type { SessionMeta } from "../../../lib/tcserver/types";
 import { News, MoreHorizontal, Plus } from "../../../chrome/icons";
 import { Button } from "../../../components/ui/button";
 import { UnreadMark } from "../../../components/ui/status";
@@ -78,7 +78,7 @@ const Transcript = () => (
 
 /** The master's own state, in the window's store as a host's push leaves it: what the Transcript tab's sign reads. */
 const at = (id: string, status: SessionMeta["status"]): void =>
-  sessionStore.adopt({ id, environmentId: "preview", status, archived: false, workspaceId: "w", projectId: null, createdAt: clock, updatedAt: clock } as SessionMeta, { created: true });
+  sessionStore.adopt({ id, environmentId: "preview", status, archived: false, workspaceId: "w", projectId: null, createdAt: clock, updatedAt: clock } as unknown as SessionMeta, { created: true });
 
 function Page({ id, face, width, log = true, status }: { id: string; face: MasterFace; width?: number; log?: boolean; status?: SessionMeta["status"] }) {
   keepFace("w", id, face);

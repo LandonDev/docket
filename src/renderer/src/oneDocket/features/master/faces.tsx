@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type ComponentType } from "react";
-import type { SessionMeta } from "@shared/events";
+import type { SessionMeta } from "../../../lib/tcserver/types";
 import { useSessionMetaValue } from "../../../lib/tcserver/store";
 import { masterFacesPort } from "../../../lib/threads/masterFacesPort";
 import { displayStatus } from "../displayStatus";

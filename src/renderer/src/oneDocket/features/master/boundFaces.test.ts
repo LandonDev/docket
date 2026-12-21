@@ -3,7 +3,7 @@
  * dot, Resources' with neither, both lazy; and the sign the Transcript face wears, read from the master's own state.
  */
 import { describe, expect, it } from "vitest";
-import type { SessionMeta } from "@shared/events";
+import type { SessionMeta } from "../../../lib/tcserver/types";
 import { resourcesFace } from "../resources/face";
 import { sisterFace } from "../sister";
 import { transcriptSign } from "./faces";
