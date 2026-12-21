@@ -120,6 +120,18 @@ proof and the sizing rules; the pieces, by name:
   to time the old queue). A thread's cost (descriptors, env, idle release, parking a quiet
   watch, the warm pool, the cgroup's room): docket-perf.md "A thread's cost
   on the host".
+- Running-thread load on macOS and Linux (`scripts/perf/mac-running-load.ts`,
+  isolated instance + loopback fake provider across rest, waiting, streaming and
+  tool states plus a 1–80 thread curve): streamed pieces batch at 500 ms / 512 rows
+  (`db.ts` `PIECE_FLUSH_MS`, `PIECE_FLUSH_ROWS`), deferred fold watermarks commit
+  in one transaction every 10 s (`Store.putFolds`, `FOLD_LAND_MS`), the WAL
+  checkpoint worker backs off to 1 s when quiet (`CHECKPOINT_IDLE_POLL_MS`),
+  `ProcessGuard` filters unrelated desktop subtrees and batches macOS `ps -E`
+  reads (`environBatch`, `GUARD_IDLE_TICK_MS`), `threadCaps` applies on macOS too
+  (`binaries.ts`), Claude handles share one watchdog and one forgotten-task timer
+  (`sharedInterval`), `providerRequest` and its ticker skip redundant meta pushes
+  for short, streaming or tool-running turns, and macOS matches the box's 60 s
+  idle release and watch park.
 - A project switch: `bun run script:measure-project-switch`
   (scripts/measure-project-switch.ts, on the Mac: a TEMP_CODE_PROFILE=1
   build under a fresh userData, paired read-only to the box and revoked at

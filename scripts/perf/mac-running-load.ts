@@ -852,10 +852,10 @@ export function aggregateGroup(
       cpuDelta += e.cpuSec
       diskWriteBytes += e.diskWriteBytes
     }
-    if (t1?.idlew != null && t2?.idlew != null && darwinTop && darwinTop.intervalSec > 0) {
-      wakeupsPerSec += Math.max(0, t2.idlew - t1.idlew) / darwinTop.intervalSec
-    } else if (s && elapsedSec > 0) {
+    if (s && elapsedSec > 0 && (e.wakeupsCum > 0 || s.wakeupsCum > 0)) {
       wakeupsPerSec += Math.max(0, e.wakeupsCum - s.wakeupsCum) / elapsedSec
+    } else if (t1?.idlew != null && t2?.idlew != null && darwinTop && darwinTop.intervalSec > 0) {
+      wakeupsPerSec += Math.max(0, t2.idlew - t1.idlew) / darwinTop.intervalSec
     }
   }
 
@@ -1519,27 +1519,25 @@ class MacLoadRig {
     await this.startFrameSampler()
     const t0 = performance.now()
 
-    // On macOS, run `top -l 2 -s <topSec>` during the measurement window for true physical footprint & idle wakeups!
-    const topIntervalSec = Math.max(2, Math.min(5, Math.floor(durationSec - 2)))
-    const topPromise =
-      process.platform === 'darwin'
-        ? execFileP(
-            'top',
-            ['-l', '2', '-s', String(topIntervalSec), '-stats', 'pid,cpu,mem,rprvt,idlew,th,ports,csw,command'],
-            { maxBuffer: 32 * 1024 * 1024, timeout: (topIntervalSec + 15) * 1000 }
-          ).then(
-            ({ stdout }) => parseMacTopSamples(stdout),
-            () => [] as TopSample[]
-          )
-        : Promise.resolve([] as TopSample[])
-
     const remainingMs = Math.max(0, durationSec * 1000 - (performance.now() - t0))
     if (remainingMs > 0) await sleep(remainingMs)
-    const topSamples = await topPromise
 
     const elapsedSec = (performance.now() - t0) / 1000
     const loopLag = await this.stopLoopSampler()
     const windowFrames = await this.stopFrameSampler(elapsedSec)
+    // Run macOS `top -l 1` AFTER stopping loop/frame samplers so `top` itself never perturbs
+    // event-loop lag or frame times; wakeups come from proc_pid_rusage across the window.
+    const topSamples =
+      process.platform === 'darwin'
+        ? await execFileP(
+            'top',
+            ['-l', '1', '-stats', 'pid,cpu,mem,rprvt,idlew,th,ports,csw,command'],
+            { maxBuffer: 32 * 1024 * 1024, timeout: 15_000 }
+          ).then(
+            ({ stdout }) => parseMacTopSamples(stdout),
+            () => [] as TopSample[]
+          )
+        : ([] as TopSample[])
     const endSnap =
       process.platform === 'darwin'
         ? await readDarwinPsSnapshot(this.appPid, this.marker, knownHarness, true)
@@ -1578,7 +1576,12 @@ class MacLoadRig {
       ;[profileTop, sampleMainTop, sampleHarnessTop] = await Promise.all([profileP, sampleMainP, sampleHarnessP])
     }
 
-    const darwinTop = topSamples.length >= 2 ? { s1: topSamples[0]!, s2: topSamples[1]!, intervalSec: topIntervalSec } : undefined
+    const darwinTop =
+      topSamples.length >= 2
+        ? { s1: topSamples[0]!, s2: topSamples[1]!, intervalSec: 1 }
+        : topSamples.length === 1
+          ? { s1: topSamples[0]!, s2: topSamples[0]!, intervalSec: 0 }
+          : undefined
     const app = aggregateGroup(startSnap, endSnap, elapsedSec, (r) => r === 'app', darwinTop)
     const harness = aggregateGroup(startSnap, endSnap, elapsedSec, (r) => r === 'harness', darwinTop)
     const tool = aggregateGroup(startSnap, endSnap, elapsedSec, (r) => r === 'tool', darwinTop)
