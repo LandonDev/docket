@@ -69,7 +69,8 @@ describe('release-publish.sh', () => {
     const reads = code.split('\n').filter((line) => line.includes('/Applications'))
     expect(reads[0]).toBe('installed_apps "$PRODUCT" /Applications "$HOME/Applications" >"$STAGE/installed-apps"')
     expect(code).not.toContain('REFERENCE=$APP')
-    const check = at('shipit_holds "$SQRL" "$installed" "$STAGE/unzipped/$PRODUCT.app" ||')
+    // The checker's own input is closed: it cannot eat the list of copies the loop reads.
+    const check = at('shipit_holds "$SQRL" "$installed" "$STAGE/unzipped/$PRODUCT.app" </dev/null ||')
     const refusal = at('refuse "the new zip does not satisfy the designated requirement of the installed app at $installed')
     const promoted = at('gh release edit "v$VERSION" --repo "$REPO" --draft=false')
     expect(check).toBeLessThan(refusal)
@@ -556,6 +557,21 @@ esac`)
     run(repo)
     expect(atOrigin('refs/heads/master')).toBe(next)
     expect(atOrigin('refs/tags/v1.0.10')).toBe(next)
+    // Only a release newer than the one the feed serves goes out, and never on a guess: HEAD may be any release on
+    // master, and an older one published now would take Latest from a later one.
+    const again = (): { status: number | null; stderr: string } => spawnSync('sh', [join(repo, 'scripts', 'release-publish.sh')], { cwd: repo, encoding: 'utf8', timeout: 60_000, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir, TMPDIR: dir } })
+    gitIn(repo, 'tag', '-d', 'v1.0.10')
+    script('curl', 'echo "version: 1.0.12"')
+    expect(again()).toMatchObject({ status: 1, stderr: expect.stringContaining('the feed serves v1.0.12, which is not older than v1.0.10: publishing this one would take Latest from it') })
+    script('curl', 'echo "version: 1.0.10"')
+    expect(again().stderr).toContain('the feed serves v1.0.10, which is not older than v1.0.10')
+    for (const unread of ['exit 7', 'echo "<html>502</html>"']) {
+      script('curl', unread)
+      expect(again()).toMatchObject({ status: 1, stderr: expect.stringContaining('the feed could not be read') })
+    }
+    // Refused before any tag is made here.
+    expect(gitIn(repo, 'tag', '--list', 'v1.0.10')).toBe('')
+    script('curl', 'echo "version: 1.0.8"')
     // A commit on neither master is refused.
     gitIn(repo, 'checkout', '-q', '--detach')
     gitIn(repo, 'commit', '-q', '--no-verify', '--allow-empty', '-m', 'off master')

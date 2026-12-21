@@ -3559,6 +3559,8 @@ export class Batches {
         // The same Mac saying so twice is a failure, not a loop.
         if (err instanceof MacCannotSign && !unsigned.has(err.mac)) {
           unsigned.add(err.mac)
+          // Asked again only as any Mac is: it is no longer the one this step holds to.
+          if (pinned === err.mac) pinned = null
           settled()
           if (this.disposed) return 'failed'
           this.logLine(row, stepId, `== ${why} It is not asked again until its Keychain says otherwise`)

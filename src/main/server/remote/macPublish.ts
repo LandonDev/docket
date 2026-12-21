@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ServerPush } from '@shared/contract'
@@ -27,7 +27,7 @@ export interface MacPublishDeps {
   hostName: () => string
   publisher: Publisher
   git?: (args: string[], cwd: string) => Promise<string>
-  /** Whether this Mac can sign, asked now (`canSignLater`); a test's answer */
+  /** Whether this Mac can sign, asked now (`canSign`); a test's answer */
   canSign?: () => Promise<boolean | undefined> | boolean | undefined
   /** This Mac just refused a publish for want of a signing identity (`SigningWatch.said`) */
   cannotSign?: () => void
@@ -99,13 +99,15 @@ export class MacPublish {
       if (!hasReleaseCheckout(cwd))
         throw new Error(`On ${this.deps.hostName()}, ${cwd} is not a checkout of temp-code.`)
       // Asked now, of the Keychain, without holding the process: what this Mac said when it linked may be old.
-      if ((await (this.deps.canSign ?? canSignLater)()) === false) {
+      if ((await (this.deps.canSign ?? canSign)()) === false) {
         // The box strikes this Mac from the choice on that answer: the watch takes it as said, so the next look
         // that finds an identity registers again (a read that failed only this once does not keep the Mac out).
         this.deps.cannotSign?.()
         throw new Error(noSigningIdentity(this.deps.hostName()))
       }
-      if (!isBranchName(args.branch)) throw new Error(`"${args.branch}" is not a branch name`)
+      // A release is master's and nothing else's: the tree runs that commit's own release script with this Mac's
+      // signing identity and GitHub sign-in, so no other branch's code is ever fetched to be built here.
+      if (args.branch !== RELEASE_BRANCH) throw new Error(`a release is published from ${RELEASE_BRANCH} alone, not from "${args.branch.slice(0, 60)}"`)
       const git = (argv: string[]): Promise<string> =>
         this.deps.git ? this.deps.git(argv, cwd) : publisher.git(argv, cwd)
       const tip = `refs/remotes/origin/${args.branch}`
@@ -177,71 +179,46 @@ export class MacPublish {
 
 export const hasReleaseCheckout = (cwd: string): boolean => existsSync(join(cwd, '.git'))
 
-/** A branch name as a refspec may carry it: no option, no second ref, no path out of refs/heads. */
-export const isBranchName = (name: string): boolean =>
-  /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(name) && !name.includes('..') && !name.includes('//') && !name.endsWith('/') && !name.endsWith('.lock')
+/** The one branch a release is published from: the only ref a peer's publish ever fetches (`MacPublish.run`). */
+export const RELEASE_BRANCH = 'master'
 
 /** `security find-identity -v -p codesigning`'s list names a Developer ID Application identity. */
 export const hasSigningIdentity = (listed: string): boolean => /"Developer ID Application: [^"]+"/.test(listed)
 
-/** How long one answer of the Keychain is repeated: a link that opens to three hosts at once asks once. */
-export const SIGNING_ANSWER_MS = 10_000
+type AskSecurity = () => Promise<string>
+const askSecurity: AskSecurity = () =>
+  new Promise((resolve, reject) => {
+    execFile('security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8', timeout: 5_000 }, (err, stdout) => (err ? reject(err) : resolve(String(stdout))))
+  })
 
-type RunSecurity = (cmd: string, args: string[]) => string
-const runSecurity: RunSecurity = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] })
-
-let answered: { at: number; can: boolean } | null = null
 /**
- * Whether this Mac can sign a release: what `security find-identity -v -p codesigning` lists now, as
- * release-publish.sh looks for it (identities by name; no key is read). Never asked once and kept for the life of
- * the process: a certificate is added or expires without the app restarting. Three askers:
- *   - `SigningWatch` asks every few minutes through `canSignLater`, which holds nothing up, and its latest answer is
- *     what peer.register says, so the box never asks a Mac that cannot sign (remote/macChoice.ts `canPublish`);
- *   - `MacPublish.run` asks through `canSignLater` before each publish starts here;
- *   - this, the same question in line, answers a registration made before the watch's first answer (one answer is
- *     repeated for `SIGNING_ANSWER_MS`).
+ * Whether this Mac can sign a release: what `security find-identity -v -p codesigning` lists at the moment it is
+ * asked, as release-publish.sh looks for it (identities by name; no key is read). Never asked once and kept for the
+ * life of the process, since a certificate is added or expires without the app restarting, and never asked in line:
+ * the tool may be slow (a Keychain being unlocked), and nothing waits on it but its asker. Two askers:
+ *   - `SigningWatch` asks at the start and every few minutes; its latest answer is what peer.register says, so the
+ *     box never asks a Mac that cannot sign (remote/macChoice.ts `canPublish`);
+ *   - `MacPublish.run` asks before each publish starts here.
  * A question that fails is `false`, not a guess: a Mac whose identities cannot be listed is not known to sign.
  * Undefined off a Mac only.
  */
-export function canSign(platform: NodeJS.Platform = process.platform, run: RunSecurity = runSecurity, now: number = Date.now()): boolean | undefined {
+export async function canSign(platform: NodeJS.Platform = process.platform, ask: AskSecurity = askSecurity): Promise<boolean | undefined> {
   if (platform !== 'darwin') return undefined
-  if (answered && now - answered.at < SIGNING_ANSWER_MS && now >= answered.at) return answered.can
-  let can = false
   try {
-    can = hasSigningIdentity(run('security', ['find-identity', '-v', '-p', 'codesigning']))
+    return hasSigningIdentity(await ask())
   } catch {
-    can = false
+    return false
   }
-  answered = { at: now, can }
-  return can
-}
-
-/** The kept answer dropped: the next `canSign` asks the Keychain. */
-export const forgetSigningAnswer = (): void => void (answered = null)
-
-/**
- * The same question without holding the process: what the watch asks, every few minutes, of a tool that may be slow
- * (a Keychain being unlocked). Its answer is kept as `canSign`'s is, so the registration that follows a change asks
- * nothing twice.
- */
-export function canSignLater(platform: NodeJS.Platform = process.platform): Promise<boolean | undefined> {
-  if (platform !== 'darwin') return Promise.resolve(undefined)
-  return new Promise((resolve) => {
-    execFile('security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8', timeout: 5_000 }, (err, stdout) => {
-      const can = !err && hasSigningIdentity(String(stdout))
-      answered = { at: Date.now(), can }
-      resolve(can)
-    })
-  })
 }
 
 /** How often a running Mac asks its Keychain again. */
 export const SIGNING_WATCH_MS = 5 * 60_000
 
 /**
- * The Mac's signing answer, watched: asked every `SIGNING_WATCH_MS`, and when it differs from the last one `changed`
- * runs (index.ts registers again on every link, so the box's choice follows the Keychain within minutes rather
- * than at the next relink). Off a Mac it never starts.
+ * The Mac's signing answer, watched: asked at the start and every `SIGNING_WATCH_MS`. `known()` is the latest
+ * answer, which is what a registration says (index.ts); when an answer differs from the one before it, the first
+ * included, `changed` runs AFTER the answer is kept, so the registration it starts says the new one. The box's choice
+ * so follows the Keychain within minutes rather than at the next relink. Off a Mac it stops at its first look.
  */
 export class SigningWatch {
   private timer: NodeJS.Timeout | null = null
@@ -250,15 +227,16 @@ export class SigningWatch {
 
   constructor(private readonly deps: { ask?: () => Promise<boolean | undefined> | boolean | undefined; changed: (can: boolean) => void; everyMs?: number }) {}
 
-  /** One look: the first answer is only kept; a later one that differs is said. */
-  private async look(first: boolean): Promise<void> {
+  private async look(): Promise<void> {
     if (this.asking) return
     this.asking = true
     try {
-      const now = await (this.deps.ask ?? canSignLater)()
+      const now = await (this.deps.ask ?? canSign)()
       if (now === undefined) return this.stop()
-      if (!first && now !== this.last && this.timer) this.deps.changed(now)
+      const before = this.last
+      // Kept first: `changed` registers again, and that registration reads `known()`.
       this.last = now
+      if (now !== before && this.timer) this.deps.changed(now)
     } catch {
       // not known this time: asked again at the next turn
     } finally {
@@ -268,9 +246,9 @@ export class SigningWatch {
 
   start(): void {
     if (this.timer) return
-    this.timer = setInterval(() => void this.look(false), this.deps.everyMs ?? SIGNING_WATCH_MS)
+    this.timer = setInterval(() => void this.look(), this.deps.everyMs ?? SIGNING_WATCH_MS)
     this.timer.unref?.()
-    void this.look(true)
+    void this.look()
   }
 
   stop(): void {

@@ -277,11 +277,18 @@ The batch publish peer modules are `remote/peerPublish.ts` (box) and
 `remote/macPublish.ts` (Mac), with the `publish` offer and `publish.start` /
 `publish.stop` contract in `src/shared/contract-publish.ts`. The box has
 already cut and pushed the release: the Mac asks its Keychain for a signing
-identity, fetches the named branch by its exact ref into the release
-checkout's repository (`+refs/heads/<branch>:refs/remotes/origin/<branch>`,
-no tags; a name that is not a plain branch name is refused, `isBranchName`),
-holds the requested SHA to that branch and its package.json to the requested
-`1.0.N`, then calls `Publisher.publish(notes, { train: false, at })`. That
+identity, refuses any branch but master (`RELEASE_BRANCH`: the tree runs that
+commit's own release script with this Mac's signing identity and GitHub
+sign-in, so no other branch's code is ever fetched to be built here), fetches
+it by its exact ref into the release checkout's repository
+(`+refs/heads/master:refs/remotes/origin/master`, no tags), holds the
+requested SHA to that branch and its package.json to the requested `1.0.N`,
+then calls `Publisher.publish(notes, { train: false, at })`. The Publisher
+refuses a version the feed already serves or has passed, and refuses outright
+when the feed cannot be read (`FEED_UNREAD`): the SHA may be any release on
+master, an old one too, and an older release published now would take Latest
+from a later one. release-publish.sh holds the same rule for a by-hand run
+(the feed must name a version older than HEAD's, or nothing is published). That
 mode runs only `bun run release:publish`, in a clean tree of that commit; the
 checkout's own branch and files are never pulled or moved and decide nothing,
 so it may be behind or hold files of his. The button still cuts then publishes. Progress
@@ -400,7 +407,8 @@ check once looked in `/Applications` alone, found nothing, and compared the new 
 one `check: against the installed app at <path>` line; a zip that fails any of them is refused there
 ("REFUSING TO PUBLISH …"), before the draft is promoted, with the copy named. With no installed copy at all the line
 says the check against one is SKIPPED and the zip is held to the app it was made from, which proves the zip whole
-and nothing about an install. Without a Swift toolchain the same question goes through codesign (`shipit_holds`:
+and nothing about an install. The checker's own input is closed, so it cannot read the list of copies. Without a
+Swift toolchain the same question goes through codesign (`shipit_holds`:
 the installed app's requirement from `codesign -d -r-`, then `--verify --deep --strict -R`). A dry run makes the
 same reads.
 
@@ -411,12 +419,13 @@ Application" identity when it is asked: names only, no key read. It was asked on
 question that failed counted as "may sign", so the mini said it could sign with no certificate, a publish fell to it
 and failed. Now:
 
-- a running Mac asks every 5 minutes (`SigningWatch`, through `canSignLater`, which holds nothing up) and registers
-  again on every link when the answer changed, so a certificate added tonight puts that Mac into the choice within
-  minutes, with no restart. What `peer.register` says is the watch's latest answer; a registration made before its
-  first is asked in line once. A question that fails is `false`: a Mac whose identities cannot be listed is never
-  chosen;
-- the Mac asks afresh before each publish (`canSignLater` again) and refuses at once, before any git, in words the
+- a running Mac asks at its start and every 5 minutes (`SigningWatch`; `canSign` is asynchronous, so a slow
+  Keychain holds nothing up and the question is never asked in line) and registers again on every link when the
+  answer changed, so a certificate added tonight puts that Mac into the choice within minutes, with no restart.
+  What `peer.register` says is the watch's latest answer, kept before the registration starts; one made in the
+  seconds before the first answer says nothing, as an older Mac does, and that first answer registers again. A
+  question that fails is `false`: a Mac whose identities cannot be listed is never chosen;
+- the Mac asks afresh before each publish and refuses at once, before any git, in words the
   box reads (`noSigningIdentity`, shared/contract-publish.ts). It tells its own watch (`SigningWatch.said`), so a
   read that failed only that once does not keep the Mac out: the next look that finds the identity registers again. The box then marks that Mac as unable
   (peerCalls.ts `cannotSign`) and throws `MacCannotSign`; the step logs it and chooses again: another Mac that can

@@ -225,7 +225,17 @@ export class NightProofs {
     deps.log?.(`[night proofs] running the computer proofs for v${due.version}`)
     const phases = new PhaseTracker()
     let unprepared = false
-    const gate = deps.startGate(tree.dir, nightGateArgs(due), dir)
+    let gate: NightChild
+    try {
+      gate = deps.startGate(tree.dir, nightGateArgs(due), dir)
+    } catch (err) {
+      // Not started: the tree's slot is given back at once, or a publish would wait on it and then be refused.
+      touch.stop()
+      this.running = null
+      await tree.drop()
+      this.tried.set(due.head, now())
+      return void (this.last = `the gate could not start: ${err instanceof Error ? err.message : String(err)}`)
+    }
     run.gate = gate
     gate.onLine((line) => {
       if (line.trim() === NIGHT_PREP_FAILED) unprepared = true

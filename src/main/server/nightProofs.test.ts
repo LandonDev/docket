@@ -165,6 +165,25 @@ describe('the night run', () => {
     expect(green.night.last).toBe('nothing is due')
   })
 
+  it('a gate that cannot start gives the tree back at once: no publish waits on a slot nobody uses', async () => {
+    const { night, touch, dropped, made } = setup({
+      startGate: () => {
+        throw new Error('spawn /bin/zsh EAGAIN')
+      }
+    })
+    const tick = night.tick()
+    await settle()
+    touch.say('ready')
+    await tick
+    expect(made).toHaveLength(1)
+    expect(dropped).toEqual([TREE])
+    expect(touch.stopped).toBe(1)
+    expect(night.last).toBe('the gate could not start: spawn /bin/zsh EAGAIN')
+    // Held against the commit for half an hour, as any run that settled nothing.
+    await night.tick()
+    expect(made).toHaveLength(1)
+  })
+
   it("the night's command makes the tree ready first, quietly, and says so when it cannot", () => {
     const command = nightCommand(['run', 'gate', "it's"])
     expect(command.startsWith(`${NIGHT_PREP} || { echo '${NIGHT_PREP_FAILED}'; exit 1; }; `)).toBe(true)

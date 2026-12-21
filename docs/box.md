@@ -5643,7 +5643,8 @@ thread's caller, the 40-character commit SHA, branch, `1.0.N` version and
 notes. Only a saved host may call, and its caller id must match the link.
 
 The Mac uses the Publisher's login-shell git in its release checkout's
-repository to fetch the named branch by its exact ref. It refuses a
+repository to fetch master by its exact ref (a call that names any other
+branch is refused: only master's code is ever built and signed there). It refuses a
 requested SHA that is not on that branch, or whose package.json version
 differs from the requested version, and a Mac whose Keychain holds no
 signing identity refuses before any git. It then runs the Publisher with

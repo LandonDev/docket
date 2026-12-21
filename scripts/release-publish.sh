@@ -229,6 +229,20 @@ else
     echo "v$VERSION is already published — commit something and let the train bump first" >&2
     exit 1
   fi
+  # Only a release newer than the one the feed serves goes out: publishing an older one would take Latest from it
+  # (2026-11-23), and HEAD may be any release on master. Unread, nothing is published on a guess.
+  FEED_NOW=$(feed_version latest-mac.yml 20 || true)
+  FEED_N=${FEED_NOW#1.0.}
+  case "$FEED_N" in
+    '' | *[!0-9]*)
+      echo "the feed could not be read (it must say which release is live before a newer one goes out): nothing published; try again" >&2
+      exit 1
+      ;;
+  esac
+  [ "$FEED_N" -lt "$N" ] || {
+    echo "the feed serves v$FEED_NOW, which is not older than v$VERSION: publishing this one would take Latest from it" >&2
+    exit 1
+  }
   echo "publishing $VERSION ($(git rev-parse --short HEAD)) signed as $IDENTITY, $([ "$NOTARIZE" = 1 ] && echo notarized || echo 'not notarized'), $([ "$DMG" = 1 ] && echo 'zip and dmg' || echo 'zip only')$([ "$WIN" = 1 ] && echo ', then the Windows installer')"
 
   # Push the source first: GitHub creates the v1.0.N tag at master's remote tip
@@ -445,7 +459,8 @@ installed_apps "$PRODUCT" /Applications "$HOME/Applications" >"$STAGE/installed-
 if [ -s "$STAGE/installed-apps" ]; then
   while IFS= read -r installed; do
     echo "check: against the installed app at $installed"
-    shipit_holds "$SQRL" "$installed" "$STAGE/unzipped/$PRODUCT.app" ||
+    # </dev/null: the checker must not read the list of copies this loop is reading.
+    shipit_holds "$SQRL" "$installed" "$STAGE/unzipped/$PRODUCT.app" </dev/null ||
       refuse "the new zip does not satisfy the designated requirement of the installed app at $installed: ShipIt would refuse this update there. If that copy is not a release build, remove it and publish again"
   done <"$STAGE/installed-apps"
 else

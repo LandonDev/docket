@@ -8,6 +8,7 @@ import type { HostLogPush } from '@shared/contract-host'
 import {
   DEPLOY_NOT_INSTALLED,
   DeployTrigger,
+  FEED_UNREAD,
   HostLog,
   Publisher,
   handleHost,
@@ -352,7 +353,7 @@ describe('Publisher', () => {
         'Mark all read in the rail'
       ]
     })
-    const publisher = new Publisher({ store: s, home, git, feedVersion: async () => null })
+    const publisher = new Publisher({ store: s, home, git, feedVersion: async () => '1.0.100' })
     expect(publisher.checkout()).toBe(checkout)
     const status = await publisher.status()
     expect(status.readable).toBe(true)
@@ -374,7 +375,7 @@ describe('Publisher', () => {
   it('refuses a dirty tree, a branch other than master, a published version and a running publish', async () => {
     const home = join(root, 'home')
     checkoutAt(join(home, 'IdeaProjects', 'temp-code'))
-    const make = (state: Parameters<typeof fakeGit>[0], feed: string | null = null) =>
+    const make = (state: Parameters<typeof fakeGit>[0], feed: string | null = '1.0.100') =>
       new Publisher({ store: store(), home, git: fakeGit(state).git, feedVersion: async () => feed, spawnScripts: () => fakeChild() as never, trees: fakeTrees().trees })
     await expect(make({ dirty: ' M src/a.ts\n' }).publish('notes')).rejects.toThrow('uncommitted changes')
     expect((await make({ dirty: '?? scratch.txt\n' }).status()).refusal).toBeNull()
@@ -382,6 +383,11 @@ describe('Publisher', () => {
     await expect(make({ version: '1.0.270', tag: 'v1.0.273' }).publish('notes')).rejects.toThrow('already published')
     await expect(make({}, '1.0.273').publish('notes')).rejects.toThrow('v1.0.273 is already published; the feed serves it')
     await expect(make({}).publish('   ')).rejects.toThrow('empty')
+    // A feed that cannot be read: nothing is published on a guess, by the button or for a peer, and no tree is made.
+    await expect(make({}, null).publish('notes')).rejects.toThrow(FEED_UNREAD)
+    await expect(make({}, null).publish('notes', { train: false, at: { sha: HEAD_SHA, version: '1.0.200' } })).rejects.toThrow('the feed could not be read')
+    const down = new Publisher({ store: store(), home, git: fakeGit({}).git, feedVersion: async () => Promise.reject(new Error('ENOTFOUND')), spawnScripts: () => fakeChild() as never, trees: fakeTrees().trees })
+    await expect(down.publish('notes')).rejects.toThrow(FEED_UNREAD)
     const running = make({})
     await running.publish('notes')
     await expect(running.publish('again')).rejects.toThrow('already running')
@@ -516,7 +522,7 @@ describe('Publisher', () => {
       store: store(),
       home,
       git: fakeGit({}).git,
-      feedVersion: async () => null,
+      feedVersion: async () => '1.0.100',
       spawnScripts: (opts) => {
         spawned.push(opts.step)
         return fakeChild() as never
@@ -541,7 +547,7 @@ describe('Publisher', () => {
       store: store(),
       home,
       git: fakeGit({}).git,
-      feedVersion: async () => null,
+      feedVersion: async () => '1.0.100',
       spawnScripts: (opts) => {
         spawned.push(opts.step)
         return fakeChild() as never
@@ -567,7 +573,7 @@ describe('Publisher', () => {
     const home = join(root, 'home')
     const checkout = checkoutAt(join(home, 'IdeaProjects', 'temp-code'))
     const t = fakeTrees()
-    const publisher = new Publisher({ store: store(), home, git: fakeGit({}).git, feedVersion: async () => null, trees: t.trees })
+    const publisher = new Publisher({ store: store(), home, git: fakeGit({}).git, feedVersion: async () => '1.0.100', trees: t.trees })
     await publisher.sweepTrees()
     expect(t.swept).toEqual([checkout])
     expect(installedAppOf('/Users/me/Applications/Docket.app/Contents/MacOS/Docket', 'darwin')).toBe('/Users/me/Applications/Docket.app')
@@ -670,7 +676,7 @@ describe('handleHost', () => {
   it('routes host.log to the job and registers the close, and leaves other methods alone', async () => {
     const dir = triggerDir()
     const deploy = new DeployTrigger({ dir, version: '1.0.270', pollMs: 5 })
-    const publish = new Publisher({ store: store(), home: root, git: fakeGit({}).git, feedVersion: async () => null })
+    const publish = new Publisher({ store: store(), home: root, git: fakeGit({}).git, feedVersion: async () => '1.0.100' })
     const offs: (() => void)[] = []
     const pushes: HostLogPush[] = []
     const caller = { connection: 9, send: (p: HostLogPush) => pushes.push(p), onClose: (off: () => void) => offs.push(off) }

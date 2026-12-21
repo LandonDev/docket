@@ -85,6 +85,8 @@ import { trackChild } from './spawnBudget'
 export const DEPLOY_DIR_DEFAULT = '/run/temp-code/deploy'
 export const RELEASE_CHECKOUT_KEY = 'release.checkout'
 export const RELEASE_CHECKOUT_DEFAULT = '~/IdeaProjects/temp-code'
+/** The refusal when the feed gives no version (no network, GitHub down): a publish needs to know what is live. */
+export const FEED_UNREAD = 'the feed could not be read, so nothing is published on a guess: it must say which release is live before a newer one goes out. Try again'
 /** Names the gate's state folder to a script run in a release tree (scripts/lib/gateDir.ts reads it). */
 export const GATE_DIR_ENV = 'TEMP_CODE_GATE_DIR'
 /** The one-time command the refusal names when the trigger is not installed (from the Mac checkout). */
@@ -743,7 +745,10 @@ export class Publisher {
       }
     }
     const feedN = releaseNumber(feed)
-    if (feedN !== null && next !== null && feedN >= next) throw new Error(`v1.0.${feedN} is already published; the feed serves it`)
+    // Unread, nothing is published on a guess: the commit a peer names may be any release on master, an old one
+    // too, and only the feed says it is newer than what his computers run (an older one would take Latest).
+    if (feedN === null) throw new Error(FEED_UNREAD)
+    if (next !== null && feedN >= next) throw new Error(`v1.0.${feedN} is already published; the feed serves it`)
     const target = next !== null ? `v1.0.${next}` : null
     this.stopping = false
     this.log.reset({ job: 'publish', phase: 'running', target, startedAt: this.deps.now(), finishedAt: null, exit: null, stoppable: true })

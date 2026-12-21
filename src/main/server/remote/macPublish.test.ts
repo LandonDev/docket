@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 import { noSigningIdentity, readNoSigningIdentity, type PublishStartArgs } from '@shared/contract-publish'
 import type { Publisher } from '../hostJobs'
 import { HostLog } from '../hostJobs'
-import { LocalPublish, MacPublish, SigningWatch, canSign, canSignLater, forgetSigningAnswer, hasSigningIdentity, isBranchName, macPublishOffers, SIGNING_ANSWER_MS } from './macPublish'
+import { LocalPublish, MacPublish, RELEASE_BRANCH, SigningWatch, canSign, hasSigningIdentity, macPublishOffers } from './macPublish'
 
 const checkout = mkdtempSync(join(tmpdir(), 'mac-publish-'))
 writeFileSync(join(checkout, '.git'), 'gitdir: /worktree')
@@ -120,12 +120,15 @@ describe('MacPublish', () => {
     await run
   })
 
-  it('takes only a plain branch name into the refspec', async () => {
-    for (const branch of ['--upload-pack=x', 'a:refs/heads/master', 'a..b', 'x y', 'a//b', 'a/', 'x.lock', '+x', '']) expect(isBranchName(branch)).toBe(false)
-    for (const branch of ['master', 'r9-publish-clean', 'release/1.0', 'a_b.c']) expect(isBranchName(branch)).toBe(true)
-    const { mac, publisher } = setup()
-    await expect(mac.run({ ...args, branch: 'a:refs/heads/master' }, context())).rejects.toThrow('"a:refs/heads/master" is not a branch name')
-    expect(publisher.git).not.toHaveBeenCalled()
+  it('publishes from master alone: no other branch is ever fetched to be built and signed here', async () => {
+    expect(RELEASE_BRANCH).toBe('master')
+    // A feature branch, a review branch, an option, a second ref: none reaches git.
+    for (const branch of ['r9-publish-clean', 'feature/x', '--upload-pack=x', 'master:refs/heads/master', 'refs/heads/master', 'Master', ' master']) {
+      const { mac, publisher } = setup()
+      await expect(mac.run({ ...args, branch }, context())).rejects.toThrow('a release is published from master alone')
+      expect(publisher.git).not.toHaveBeenCalled()
+      expect(publisher.publish).not.toHaveBeenCalled()
+    }
   })
 
   it('streams every append, returns the last meaningful failure line, and unsubscribes when done', async () => {
@@ -317,79 +320,74 @@ describe('canSign', () => {
   const ID = '  1) ABC "Developer ID Application: L (TEAM1)"\n     1 valid identities found\n'
   const NONE = '     0 valid identities found\n'
 
-  it('is what the Keychain lists when it is asked, not what it listed before', () => {
+  it('is what the Keychain lists each time it is asked, never an answer kept from before', async () => {
     expect(hasSigningIdentity(ID)).toBe(true)
     expect(hasSigningIdentity(NONE)).toBe(false)
     expect(hasSigningIdentity('  1) ABC "Apple Development: x (T1)"\n     1 valid identities found\n')).toBe(false)
-    forgetSigningAnswer()
-    const asked: string[][] = []
-    const run = (listed: string) => (cmd: string, argv: string[]) => {
-      asked.push([cmd, ...argv])
-      return listed
-    }
-    expect(canSign('darwin', run(NONE), 1_000)).toBe(false)
-    expect(asked).toEqual([['security', 'find-identity', '-v', '-p', 'codesigning']])
-    // One answer is repeated for a few seconds only (three links opening at once ask once)…
-    expect(canSign('darwin', run(ID), 1_000 + SIGNING_ANSWER_MS - 1)).toBe(false)
-    expect(asked).toHaveLength(1)
-    // …then the Keychain is asked again: a certificate added while the app runs is seen, and one removed too.
-    expect(canSign('darwin', run(ID), 1_000 + SIGNING_ANSWER_MS)).toBe(true)
-    expect(canSign('darwin', run(NONE), 1_000 + 3 * SIGNING_ANSWER_MS)).toBe(false)
-    expect(asked).toHaveLength(3)
+    let asks = 0
+    const listing = (text: string) => async () => (asks++, text)
+    expect(await canSign('darwin', listing(NONE))).toBe(false)
+    // A certificate added while the app runs is seen at the next ask, and one removed too.
+    expect(await canSign('darwin', listing(ID))).toBe(true)
+    expect(await canSign('darwin', listing(NONE))).toBe(false)
+    expect(asks).toBe(3)
   })
 
-  it('a question that fails is no, never a guess; off a Mac nothing is said', async () => {
-    forgetSigningAnswer()
-    expect(canSign('darwin', () => { throw new Error('security: timed out') }, 5_000)).toBe(false)
-    forgetSigningAnswer()
-    expect(canSign('linux', () => ID)).toBeUndefined()
-    expect(canSign('win32', () => ID)).toBeUndefined()
-    // The same question without holding the process: what a publish about to start, and the watch, go by.
-    expect(await canSignLater('linux')).toBeUndefined()
+  it('a question that fails is no, never a guess; off a Mac nothing is said and nothing is asked', async () => {
+    expect(await canSign('darwin', async () => Promise.reject(new Error('security: timed out')))).toBe(false)
+    let asks = 0
+    const ask = async () => (asks++, ID)
+    expect(await canSign('linux', ask)).toBeUndefined()
+    expect(await canSign('win32', ask)).toBeUndefined()
+    expect(asks).toBe(0)
   })
 
-  it('watched: a changed answer is said once, the same answer never, and nothing off a Mac', async () => {
+  it('watched: each new answer is kept BEFORE it is said, so the registration it starts says the new one', async () => {
     vi.useFakeTimers()
     try {
       let can: boolean | undefined = false
       let asks = 0
-      const changes: boolean[] = []
-      const watch = new SigningWatch({ ask: async () => (asks++, can), changed: (now) => changes.push(now), everyMs: 1_000 })
+      /** what a registration started by `changed` would say: `known()` at that moment */
+      const registered: (boolean | undefined)[] = []
+      const watch: SigningWatch = new SigningWatch({ ask: async () => (asks++, can), changed: () => registered.push(watch.known()), everyMs: 1_000 })
+      // Before the first answer a registration says nothing, as an older Mac does.
+      expect(watch.known()).toBeUndefined()
       watch.start()
+      await vi.advanceTimersByTimeAsync(0)
+      // The first answer registers: links that opened before it said nothing.
+      expect(registered).toEqual([false])
       await vi.advanceTimersByTimeAsync(3_000)
-      expect(changes).toEqual([])
-      // The certificate arrives while the app runs (the Mac mini's, 2026-12-21).
+      expect(registered).toEqual([false])
+      // The certificate arrives while the app runs (the Mac mini's, 2026-12-21): the box hears true, not the old false.
       can = true
       await vi.advanceTimersByTimeAsync(1_000)
-      expect(changes).toEqual([true])
-      // What a registration says from then on: the watch's latest answer, asked of nothing in line.
+      expect(registered).toEqual([false, true])
       expect(watch.known()).toBe(true)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(registered).toEqual([false, true])
       // A publish here was refused for want of an identity (one failed read), and the box struck this Mac from the
-      // choice: the next look, finding the identity, says so again, though the watch's own answer never changed.
+      // choice: the next look, finding the identity, says true again, though the watch's own answer never changed.
       watch.said(false)
       await vi.advanceTimersByTimeAsync(1_000)
-      expect(changes).toEqual([true, true])
-      changes.pop()
-      await vi.advanceTimersByTimeAsync(5_000)
-      expect(changes).toEqual([true])
+      expect(registered).toEqual([false, true, true])
+      // The certificate goes: the box hears false, not the old true.
       can = false
       await vi.advanceTimersByTimeAsync(1_000)
-      expect(changes).toEqual([true, false])
+      expect(registered).toEqual([false, true, true, false])
       watch.stop()
       can = true
       const before = asks
       await vi.advanceTimersByTimeAsync(5_000)
-      expect(changes).toEqual([true, false])
+      expect(registered).toHaveLength(4)
       expect(asks).toBe(before)
-      // Off a Mac the first answer is "nothing to say": the watch stops itself.
+      // Off a Mac the first answer is "nothing to say": the watch stops itself and says nothing.
       let offAsks = 0
-      const off = new SigningWatch({ ask: () => (offAsks++, undefined), changed: () => changes.push(true), everyMs: 1_000 })
+      const off = new SigningWatch({ ask: () => (offAsks++, undefined), changed: () => registered.push(true), everyMs: 1_000 })
       off.start()
       await vi.advanceTimersByTimeAsync(5_000)
       expect(offAsks).toBe(1)
       expect(off.known()).toBeUndefined()
-      expect(changes).toEqual([true, false])
-      expect(await canSignLater('linux')).toBeUndefined()
+      expect(registered).toHaveLength(4)
     } finally {
       vi.useRealTimers()
     }

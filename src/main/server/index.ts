@@ -498,7 +498,7 @@ import { gateQueue, lineName } from './gateQueue'
 import { STATUS_QUIET_LINE, STATUS_STALE_LINE } from './notesPrompts'
 import { StatusWake } from './statusWake'
 import { BoardWatch } from './boardWatch'
-import { canSign, hasReleaseCheckout, LocalPublish, MacPublish, SigningWatch } from './remote/macPublish'
+import { hasReleaseCheckout, LocalPublish, MacPublish, SigningWatch } from './remote/macPublish'
 import { PeerDeploy } from './remote/peerDeploy'
 import { PeerPublish } from './remote/peerPublish'
 import { macChoice } from './remote/macChoice'
@@ -1551,7 +1551,8 @@ export async function startServer(
   // directory and the Mac's release scripts, each a log sockets may tail.
   // A release is built in a clean tree of its commit, made for the run and removed after it, one at a time on this
   // host (releaseTree.ts): the Mac's publish and, on the box, a release's Windows files.
-  const releaseTrees = new ReleaseTrees({ root: join(treesRootOf(options.dataDir ?? dirname(dbPath)), 'publish') })
+  // Its git is the Publisher's: the one the login shell finds, since the app's own PATH may hold none.
+  const releaseTrees = new ReleaseTrees({ root: join(treesRootOf(options.dataDir ?? dirname(dbPath)), 'publish'), git: (args, cwd) => hostJobs.publish.git(args, cwd) })
   const hostJobs: HostJobs = { deploy: new DeployTrigger({ version: build.version, heard: (lines) => logDrain?.heard(lines), ended: () => logDrain?.ended() }), publish: new Publisher({ store, selfUpdate: options.selfUpdate, trees: releaseTrees, installedApp: () => installedAppOf() }) }
   // The computer proofs a publish left due, run on the installed app's Mac while he is away (nightProofs.ts).
   const personIdle = options.personIdle
@@ -1995,8 +1996,9 @@ export async function startServer(
       ...relayServer.registration(envId),
       ...machineSaid(options.machine),
       hasReleaseCheckout: hasReleaseCheckout(hostJobs.publish.checkout()),
-      // The watch's latest answer (it asks without holding the process); before its first, asked in line once.
-      canSign: signingWatch.known() ?? canSign()
+      // The watch's latest answer; before its first (seconds after the start) nothing is said, as an older Mac
+      // says nothing, and that first answer registers again. The Keychain is never asked in line.
+      canSign: signingWatch.known()
     }),
     registerFailed: (envId, why) => {
       linkRefusals.note(envId, `host=${envId}`, 'peer.register', why ?? 'no answer')

@@ -9972,6 +9972,21 @@ describe('Batches: a publish that checks before it says failed', () => {
     await run
     expect(steps(b.get('m')).publish[0]).toBe('passed')
 
+    // A Mac the step held to (it was busy with an earlier version) and that then has no identity is let go: the
+    // step waits for one that can, rather than ask the same Mac again and fail.
+    const held = ending({ releaseState: fakeFeed().releaseState })
+    const run3 = held.review()
+    await until(() => held.w.publish.calls.length === 1)
+    held.w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'a publish of v1.0.276 is already running' })
+    await until(() => held.w.publish.calls.length === 2)
+    held.w.publish.waitFor('a Mac that can publish', 'Mac mini has no signing identity')
+    held.w.publish.fail(new MacCannotSign('env_mac', 'On Mac mini, the Keychain holds no Developer ID Application identity'))
+    await until(() => steps(held.b.get('m')).publish[1] === 'waiting for a Mac that can publish: Mac mini has no signing identity')
+    expect(held.w.publish.calls).toHaveLength(2)
+    expect(held.w.reports.filter((r) => r.status === 'failed')).toEqual([])
+    expect(await held.b.stopStep('m', 'publish')).toEqual({ stopped: true })
+    await run3
+
     // The same Mac saying so twice in one run is a failure, said once, not a loop.
     const again = ending({ releaseState: fakeFeed().releaseState })
     const run2 = again.review()
