@@ -21,13 +21,6 @@ const form = (type?: string) => async (root: HTMLElement) => {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 };
 
-/** The form's start list, opened. */
-const start = async (root: HTMLElement) => {
-  await form()(root);
-  root.ownerDocument.querySelector<HTMLElement>("[role='dialog'] [aria-label='Start from']")?.click();
-  await shown(root, "[role='option']");
-};
-
 export default [
   { name: "The repo's folder", props: { scene: "folder" } },
   { name: "Reading the folder's branch", props: { scene: "loading" } },
@@ -40,8 +33,7 @@ export default [
   { name: "Menu, a new worktree picked", props: { scene: "new" }, prepare: menu },
   { name: "Menu, many worktrees", props: { scene: "many" }, prepare: menu },
   { name: "New worktree", props: { scene: "folder" }, prepare: form() },
-  { name: "New worktree, picking the start", props: { scene: "folder" }, prepare: start },
-  { name: "New worktree, the start in a repo of many branches", props: { scene: "branches" }, prepare: start },
+  { name: "New worktree, in a repo of many branches", props: { scene: "branches" }, prepare: form("late-fix") },
   { name: "New worktree, a branch that exists", props: { scene: "folder" }, prepare: form("spring-plan") },
   { name: "New worktree, a branch with a worktree", props: { scene: "folder" }, prepare: form("raised-beds") },
   { name: "New worktree, the folder's branch", props: { scene: "folder" }, prepare: form("main") },
