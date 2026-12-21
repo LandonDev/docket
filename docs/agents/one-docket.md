@@ -354,12 +354,20 @@ his message's first words (`autoName`); the host makes `tc/<name>`.
 While a draft is in a worktree the row's folder control still names the
 repo (`draftPlacePort.folderOf`). The control never waits for git: the
 folder's branch comes from the repo's own project row at once and from
-git when it answers, and the menu and the form open either way. Once the thread has started, its
+that copy's own computer when it answers (`project.branches` on its
+link, which the relay carries; never a read by path, since two of his
+computers may hold the same path), and the menu and the form open either
+way. A pick belongs to the repo it was made in (`repoKey`: the link id,
+so every copy of it): a draft he moves to another repo shows none and
+starts in that repo's folder. The form says a branch exists as the host
+will judge it: local, or on origin. Once the thread has started, its
 branch is the Changes head's, as for any thread.
 
 Not here: a master keeps the classic branch picker and stays in the
 repo's folder, since its batch lands on that folder's branch and New
-master from this… has its own New folder. A job's own draft names no
+master from this… has its own New folder. No worktree is made for a
+master's draft, and a draft that stood in a worktree when he made it a
+Master is filed back in the folder (`WorktreeSeat`). A job's own draft names no
 repo and has no control; a job's repo draft has it, and its worktree is
 made on the job's home computer. Where that computer has no copy of the
 repo yet, the lists come from the copy the draft is on and the names

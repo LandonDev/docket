@@ -1338,7 +1338,8 @@ draft's branch control says where the thread will work
 (oneDocket/features/project/WorktreeControl.tsx, seated through
 lib/draftPlacePort.ts; the classic row keeps its branch picker): the same
 24px ghost control in the same place, the branch glyph and the branch in
-12px mono, its folder's path in the tooltip; holding a new worktree it
+12px mono, the branch and its folder's path in the tooltip ("master in
+~/code/site", so a narrow row's glyph still says which); holding a new worktree it
 reads the folder-plus glyph and the branch, or "New branch" in sans when
 the name is left to Docket. The folder's branch comes from the repo's
 project row at once and from git when it answers; the control never waits

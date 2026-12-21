@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetMenus } from "../../../chrome/menuRows";
+import { registry } from "../../../lib/connection";
 import { draftPlacePort } from "../../../lib/draftPlacePort";
 import { newSession, type Session } from "../../../lib/session";
 import { sessionStore } from "../../../lib/tcserver/store";
@@ -207,6 +208,31 @@ describe("the draft's place control", () => {
     expect(worktreePicks.get("d")).toBeUndefined();
   });
 
+  it("keeps the start he picked when the branches could not be read", async () => {
+    worktreePicks.set("d", { branch: "late-fix", baseRef: "origin/late" });
+    mount({ branches: { list: { locals: [], remotes: [], current: null }, error: "The box did not answer. Try again." } });
+    const dialog = await form();
+    expect(within(dialog).getByRole("combobox").textContent).toContain("origin/late");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(worktreePicks.get("d")).toEqual({ branch: "late-fix", baseRef: "origin/late" });
+  });
+
+  it("hands the focus back once: not as the menu gives way to the form, only when the form is done", async () => {
+    const { onClose } = mount();
+    const dialog = await form();
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("shows a pick only in the repo it was made in", () => {
+    worktreePicks.set("d", { branch: "late-fix", baseRef: null }, "box:another-repo");
+    mount();
+    expect(screen.getByRole("button", { name: "Branch main" })).toBeTruthy();
+  });
+
   it("says when the branches could not be read, and still takes a name", async () => {
     mount({ branches: { list: { locals: [], remotes: [], current: null }, error: "The box is not connected. Try again once it is back." } });
     const dialog = await form();
@@ -221,9 +247,12 @@ describe("the seat in the draft row", () => {
   const picker = <span data-classic-picker />;
   const seat = (over: Partial<Parameters<typeof WorktreeSeat>[0]> = {}) =>
     render(<WorktreeSeat sessionId="d" enabled master={false} onClose={() => {}} {...over}>{picker}</WorktreeSeat>);
+  let asked: ReturnType<typeof vi.fn>;
   beforeEach(() => {
     vi.spyOn(sessionStore, "getSnapshot").mockImplementation(() => rows);
     vi.spyOn(start, "runsOn").mockReturnValue({ environmentId: "box", workspaceId: "site" });
+    asked = vi.fn(() => new Promise(() => {}));
+    vi.spyOn(registry, "linkOf").mockImplementation(env => ({ environmentId: env, request: (method: string, params: unknown) => asked(env, method, params) }) as never);
   });
 
   it("is One Docket's alone: unbound, the port holds nothing", () => {
@@ -244,6 +273,35 @@ describe("the seat in the draft row", () => {
   it("names the folder's branch from the repo's own project row before git answers", () => {
     seat();
     expect(screen.getByRole("button", { name: "Branch main" }).textContent).toBe("main");
+  });
+
+  it("asks the repo copy's own computer for the folder's branch, by the call the relay carries, never by path", async () => {
+    asked.mockResolvedValue({ locals: ["main", "dev"], remotes: [], current: "dev" });
+    seat();
+    await screen.findByRole("button", { name: "Branch dev" });
+    expect(asked).toHaveBeenCalledWith("box", "project.branches", { workspaceId: "site" });
+    expect(asked.mock.calls.every(([env]) => env === "box")).toBe(true);
+  });
+
+  it("names a detached folder as detached, and falls back to the project row when the computer cannot say", async () => {
+    asked.mockResolvedValue({ locals: ["main"], remotes: [], current: "HEAD" });
+    seat();
+    await screen.findByRole("button", { name: "Branch detached" });
+    cleanup();
+    asked.mockRejectedValue(new Error("no answer in 20s"));
+    seat();
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: "Branch main" })).toBeTruthy();
+  });
+
+  it("takes a draft that stood in a worktree back to the folder when he makes it a master", () => {
+    rows = rows.map(r => ({ ...r, projectId: "w1", cwd: "/wt/w1" }));
+    const view = seat();
+    expect(screen.getByRole("button", { name: "Worktree fix-login" })).toBeTruthy();
+    expect(filed).not.toHaveBeenCalled();
+    view.rerender(<WorktreeSeat sessionId="d" enabled master onClose={() => {}}>{picker}</WorktreeSeat>);
+    expect(filed).toHaveBeenCalledWith("d", { environmentId: "box", projectId: null, workspaceId: "site", cwd: "/code/site" });
+    expect(document.querySelector("[data-classic-picker]")).toBeTruthy();
   });
 
   it("leaves a master, and a folder that is no repo, the classic branch picker", () => {

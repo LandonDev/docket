@@ -13,7 +13,7 @@ import { draftProgress, registerWorkspacePolicy } from "../../../lib/workspacePo
 import { workspaceIdentity } from "../../identity";
 import type { WorkspaceLinks } from "../combine";
 import { projectPolicy } from "./start";
-import { autoName, makeWorktree, opens, worktreeFailure, worktreePicks, worktreesOf } from "./worktree";
+import { autoName, makeWorktree, opens, repoKey, worktreeFailure, worktreePicks, worktreesOf } from "./worktree";
 
 // One repo on two computers (linked), a job on the box that holds it, and a worktree project on each copy.
 const repo = { id: "site", environmentId: "local", name: "Site", path: "/site", linkId: "wl_site", git: true };
@@ -80,14 +80,30 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("a draft's pick of a new worktree", () => {
   it("is kept by the draft's id across a reload, and the oldest picks go first", () => {
-    worktreePicks.set("a", { branch: " fix/login ", baseRef: "origin/main" }, 1);
+    worktreePicks.set("a", { branch: " fix/login ", baseRef: "origin/main" }, undefined, 1);
     worktreePicks.reload();
     expect(worktreePicks.get("a")).toEqual({ branch: "fix/login", baseRef: "origin/main" });
-    for (let n = 0; n < 40; n++) worktreePicks.set(`d${n}`, { branch: "", baseRef: null }, 10 + n);
+    for (let n = 0; n < 40; n++) worktreePicks.set(`d${n}`, { branch: "", baseRef: null }, undefined, 10 + n);
     expect(worktreePicks.get("a")).toBeUndefined();
     expect(worktreePicks.get("d39")).toEqual({ branch: "", baseRef: null });
     worktreePicks.set("d39", null);
     expect(worktreePicks.get("d39")).toBeUndefined();
+  });
+
+  it("belongs to the repo it was made in: a draft he moves to another repo starts in that repo's folder", async () => {
+    const local = linkFor("local");
+    vi.spyOn(registry, "link").mockReturnValue(local as never);
+    // Made in the linked repo, read on either copy of it; another repo's draft does not see it.
+    worktreePicks.set("draft", { branch: "feature", baseRef: null }, repoKey(repo));
+    expect(repoKey(repo)).toBe(repoKey(copy));
+    expect(worktreePicks.get("draft", repoKey(copy))).toEqual({ branch: "feature", baseRef: null });
+    expect(worktreePicks.get("draft", "local:other")).toBeUndefined();
+    // He moved the draft to another repo since: the send makes nothing and drops the pick.
+    worktreePicks.set("draft", { branch: "feature", baseRef: null }, "local:other");
+    const draft = draftOn("local");
+    expect(await makeWorktree(draft, { branch: "feature", baseRef: null })).toBe(draft);
+    expect(local.request).not.toHaveBeenCalled();
+    expect(worktreePicks.get("draft")).toBeUndefined();
   });
 
   it("survives place: the draft moves to the job's home copy and its worktree is made there", async () => {
@@ -228,6 +244,11 @@ describe("a worktree that was not made", () => {
     } finally { workspaces[1] = copy as WorkspaceMeta; }
   });
 
+  it("says a repo with no commit has nothing to start from, never an empty name", () => {
+    expect(worktreeFailure(new Error("fatal: invalid reference: HEAD"), { branch: "", baseRef: null }, "MacBook"))
+      .toBe("This repo has no commit yet, so a worktree has nothing to start from.");
+  });
+
   it("names the branch when he gave no start", () => {
     expect(worktreeFailure(new Error("fatal: invalid reference: -x"), { branch: "-x", baseRef: null }, "MacBook"))
       .toBe("“-x” is not a branch on MacBook. Pick another start for the worktree.");
@@ -257,6 +278,9 @@ describe("what the control reads", () => {
     expect(opens("dev", list, trees)).toEqual({ kind: "branch" });
     expect(opens("remote-only", list, trees)).toEqual({ kind: "branch" });
     expect(opens("brand-new", list, trees)).toBeNull();
+    // The host adopts a local branch or origin's: another remote's name is a new local branch, and the form says so.
+    expect(opens("upstream/topic", { ...list, remotes: [...list.remotes, "upstream/topic"] }, trees)).toBeNull();
+    expect(opens("topic", { ...list, remotes: [...list.remotes, "upstream/topic"] }, trees)).toBeNull();
     expect(opens("  ", list, trees)).toBeNull();
     expect(opens("dev", null, trees)).toBeNull();
   });

@@ -154,7 +154,8 @@ export function projectPolicy({ identity, workspaceLinks, activity }: Context, a
     prepare(draft) {
       const moved = checkout(draft);
       // His pick of a new worktree is made once the checkout is chosen, on that computer (worktree.ts). A master
-      // stays in the repo's folder: its batch lands on the folder's branch.
+      // stays in the repo's folder: its batch lands on the folder's branch (the control refiles a master's draft
+      // that stood in a worktree, WorktreeControl.tsx).
       const pick = sessionStore.isProvisional(draft.id) || draft.draftMaster ? undefined : worktreePicks.get(draft.id);
       if (!pick) return moved;
       return (async () => makeWorktree(moved ? await moved : draft, pick))();

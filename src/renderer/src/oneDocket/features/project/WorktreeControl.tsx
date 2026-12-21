@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import type { BranchList } from "@server/shared/domain";
 import { BranchField } from "../../../chrome/BranchFields";
 import { DialogFooter as Footer, ErrorLine } from "../../../chrome/ConfirmDialog";
@@ -14,18 +14,19 @@ import { ChoiceSelect } from "../../../components/choice-select";
 import { TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import { Dialog } from "../../../components/ui/dialog";
-import { useProjectBranchesState } from "../../../hooks/useProjectBranches";
 import { cn } from "../../../lib/cn";
 import { registry } from "../../../lib/connection";
 import { dialogErrorWords } from "../../../lib/dialogErrorWords";
 import { draftPlacePort, type DraftPlaceSeatProps } from "../../../lib/draftPlacePort";
+import { subscribeGitChanged } from "../../../lib/gitChanged";
 import { prettyCwd } from "../../../lib/paths";
 import { normalizeProjectPath } from "../../../lib/recents";
 import { useSessionChrome, useSessionMeta } from "../../../lib/tcserver/store";
 import type { ProjectMeta, WorkspaceMeta } from "../../../lib/tcserver/types";
 import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
+import { onWorkspacePolicy, workspacePolicy } from "../../../lib/workspacePolicy";
 import { runsOn } from "./start";
-import { opens, useWorktreePick, workInFolder, workInNew, workInWorktree, worktreeRepo, worktreesOf, type NewWorktree } from "./worktree";
+import { opens, repoKey, useWorktreePick, workInFolder, workInNew, workInWorktree, worktreeRepo, worktreesOf, type NewWorktree } from "./worktree";
 
 /** Worktrees listed in the menu itself; the rest sit under More worktrees. */
 const SHOWN = 6;
@@ -45,19 +46,28 @@ export function WorktreeSeat({ sessionId, enabled, master, onClose, children }: 
   const session = useSessionChrome(sessionId);
   const sent = useSessionMeta(sessionId);
   const { projects, workspaces } = useWorkspaceCatalog();
-  if (!session || sent || master || session.blocks.length > 0) return <>{children}</>;
+  // The policy that says where a draft's thread runs registers after the first paint: the seat follows it.
+  useSyncExternalStore(onWorkspacePolicy, workspacePolicy, workspacePolicy);
+  const draft = !!session && !sent && session.blocks.length === 0;
+  const filed = session?.projectId ? projects.find(p => p.id === session.projectId && p.environmentId === session.environmentId) : undefined;
+  const inWorktree = draft && filed?.mode === "worktree";
+  // A master stays in the repo's folder (its batch lands on the folder's branch): a draft that stood in a worktree
+  // when he made it a master goes back to the folder, where the classic picker then names the folder's branch.
+  useEffect(() => {
+    if (master && inWorktree) workInFolder(sessionId);
+  }, [master, inWorktree, sessionId]);
+  if (!session || !draft || master) return <>{children}</>;
   const at = runsOn(session);
   const repo = at && workspaces.find(w => w.id === at.workspaceId && w.environmentId === at.environmentId);
   if (!at || !repo?.git || repo.kind === "work") return <>{children}</>;
-  const filed = session.projectId ? projects.find(p => p.id === session.projectId && p.environmentId === session.environmentId) : undefined;
   return (
-    <FolderBranch path={repo.path} enabled={enabled} known={rootBranch(projects, repo)}>
+    <FolderBranch repo={repo} enabled={enabled} known={rootBranch(projects, repo)}>
       {(folder) => (
         <WorktreeControl
           sessionId={sessionId}
           repo={repo}
           worktrees={worktreesOf(projects, at)}
-          current={filed?.mode === "worktree" ? filed : undefined}
+          current={inWorktree ? filed : undefined}
           folder={folder}
           enabled={enabled}
           onClose={onClose}
@@ -68,12 +78,34 @@ export function WorktreeSeat({ sessionId, enabled, master, onClose, children }: 
 }
 
 type FolderState = { branch: string | null; settled: boolean };
-/** The repo folder's own branch, read as the classic picker reads it; a worktree's is on its project row. */
-function FolderBranch({ path, enabled, known, children }: { path: string; enabled: boolean; known: string | null; children: (folder: FolderState) => ReactNode }) {
-  const { branches, settled } = useProjectBranchesState(path, enabled);
+/**
+ * The repo folder's own branch, asked of the computer that holds this copy by the call the relay carries
+ * (`project.branches`): a path alone does not say which computer, and two of his may hold the same path. Asked again
+ * when git changes under the window.
+ */
+function FolderBranch({ repo, enabled, known, children }: { repo: WorkspaceMeta; enabled: boolean; known: string | null; children: (folder: FolderState) => ReactNode }) {
+  const key = `${repo.environmentId}:${repo.id}`;
+  const [read, setRead] = useState<{ key: string; branch: string | null } | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    const ask = () => {
+      registry.linkOf(repo.environmentId).request<BranchList>("project.branches", { workspaceId: repo.id }).then(
+        // git's own word for a detached checkout is HEAD: no branch to name.
+        (list) => live && setRead({ key, branch: list.current === "HEAD" ? "detached" : list.current }),
+        () => live && setRead({ key, branch: null }),
+      );
+    };
+    ask();
+    const off = subscribeGitChanged(ask);
+    return () => {
+      live = false;
+      off();
+    };
+  }, [repo.environmentId, repo.id, key, enabled]);
+  const settled = read?.key === key;
   // Until git answers, and when it cannot (a computer too busy to), the branch the repo's own project row holds.
-  const branch = branches?.current ? `${branches.detached ? "detached " : ""}${branches.current}` : known;
-  return <>{children({ branch, settled })}</>;
+  return <>{children({ branch: (settled ? read.branch : null) ?? known, settled })}</>;
 }
 
 /** The branch the repo's own project row says its folder is on: read with the catalog, before git is asked. */
@@ -95,8 +127,10 @@ export function WorktreeControl({ sessionId, repo, worktrees, current, folder, e
   /** A preview's branch list; the app reads the repo's own. */
   branches?: BranchRead;
 }) {
-  const pick = useWorktreePick(sessionId);
+  const pick = useWorktreePick(sessionId, repoKey(repo));
   const [form, setForm] = useState(false);
+  // The menu closes as the form opens: the composer takes the focus back only when neither is up.
+  const toForm = useRef(false);
   const folderBranch = folder.branch;
   // The name alone waits for git, never the control: the menu and the form need no branch of the folder's.
   const waiting = !pick && !current && !folderBranch && !folder.settled;
@@ -129,7 +163,10 @@ export function WorktreeControl({ sessionId, repo, worktrees, current, folder, e
   };
 
   const choose = (id: string) => {
-    if (id === CREATE) return setForm(true);
+    if (id === CREATE) {
+      toForm.current = true;
+      return setForm(true);
+    }
     if (id === FOLDER) return workInFolder(sessionId);
     const project = worktrees.find(p => tree(p.id) === id);
     if (project) workInWorktree(sessionId, project);
@@ -162,11 +199,14 @@ export function WorktreeControl({ sessionId, repo, worktrees, current, folder, e
       <RowsMenu
         trigger={trigger}
         label="Where this thread works"
-        tip={{ label: pick ? "A new worktree, made when you send" : prettyCwd(current ? current.cwd : repo.path) }}
+        // The tip says what a narrow row's glyph alone cannot: the branch, and the folder it is in.
+        tip={{ label: pick ? `${name}: a new worktree, made when you send` : `${name === folderWord && !current ? "" : `${name} in `}${prettyCwd(current ? current.cwd : repo.path)}` }}
         rows={rows}
         onPick={choose}
         onOpenChange={(next) => {
-          if (!next && !form) onClose();
+          if (next) return;
+          if (toForm.current) toForm.current = false;
+          else onClose();
         }}
         finalFocus={false}
         side="top"
@@ -185,7 +225,7 @@ export function WorktreeControl({ sessionId, repo, worktrees, current, folder, e
           }}
           onFolder={() => workInFolder(sessionId)}
           onWorktree={(project) => workInWorktree(sessionId, project)}
-          onNew={(next) => workInNew(sessionId, next)}
+          onNew={(next) => workInNew(sessionId, next, repoKey(repo))}
         />
       ) : null}
     </div>
@@ -234,7 +274,8 @@ export function NewWorktreeDialog({ repo, worktrees, pick, branches, onClose, on
   const { list, error } = branches ?? read;
   const target = opens(branch, list, worktrees);
   // A start the repo no longer has (a branch deleted since he picked it) is not shown as picked.
-  const start = baseRef !== HEAD && list && !list.locals.includes(baseRef) && !list.remotes.includes(baseRef) ? HEAD : baseRef;
+  // A list that could not be read says nothing of his start: it stays as he picked it.
+  const start = baseRef !== HEAD && list && !error && !list.locals.includes(baseRef) && !list.remotes.includes(baseRef) ? HEAD : baseRef;
   const { root, closeThen } = useClosingDialog(onClose, false);
 
   const submit = (e: FormEvent) => {
@@ -284,6 +325,8 @@ const SCAN = 10;
 function StartField({ value, onChange, branches }: { value: string; onChange: (ref: string) => void; branches: BranchList | null }) {
   const locals = branches?.locals ?? [];
   const remotes = branches?.remotes ?? [];
+  // A start the list does not hold (a list that could not be read) is still shown as his.
+  const kept = value !== HEAD && !locals.includes(value) && !remotes.includes(value) ? [{ value, label: value }] : [];
   const Picker = locals.length + remotes.length > SCAN ? ChoiceCombobox : ChoiceSelect;
   return (
     <Field label="Start from">
@@ -294,6 +337,7 @@ function StartField({ value, onChange, branches }: { value: string; onChange: (r
         onChange={onChange}
         options={[
           { value: HEAD, label: branches?.current ? `Current HEAD (${branches.current})` : "Current HEAD" },
+          ...kept,
           ...locals.map((b) => ({ value: b, label: b, group: "Local" })),
           ...remotes.map((b) => ({ value: b, label: b, group: "Remote" })),
         ]}

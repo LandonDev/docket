@@ -1,5 +1,4 @@
 import type { BranchList } from "@server/shared/domain";
-import { branchExists } from "../../../chrome/BranchFields";
 import { useSyncExternalStore } from "react";
 import { segmentsText } from "../../../lib/composerText";
 import { registry } from "../../../lib/connection";
@@ -35,7 +34,12 @@ export type NewWorktree = {
 const STORAGE_KEY = "docket.draftWorktree";
 /** Drafts whose pick is kept; the oldest go first. */
 const CAP = 32;
-type Kept = NewWorktree & { at: number };
+/** `repo`: the repo the pick was made in (`repoKey`); a draft he then moves to another repo leaves it behind. */
+type Kept = NewWorktree & { at: number; repo?: string };
+
+/** A repo as every copy of it: its link id, else the one copy it has. */
+export const repoKey = (w: { environmentId: string; id: string; linkId?: string | null }): string =>
+  w.linkId ? `link:${w.linkId}` : `${w.environmentId}:${w.id}`;
 
 function load(): Map<string, Kept> {
   try {
@@ -56,15 +60,21 @@ function write() {
 }
 
 export const worktreePicks = {
-  get(id: string): NewWorktree | undefined {
+  /** The draft's pick; with `repo`, only while the draft is still in the repo it was made in. */
+  get(id: string, repo?: string): NewWorktree | undefined {
     const pick = picks.get(id);
-    return pick && { branch: pick.branch, baseRef: pick.baseRef };
+    if (!pick || (repo !== undefined && pick.repo !== undefined && pick.repo !== repo)) return undefined;
+    return { branch: pick.branch, baseRef: pick.baseRef };
   },
-  set(id: string, pick: NewWorktree | null, now = Date.now()): void {
+  /** The repo the draft's pick was made in, when it said. */
+  repoOf(id: string): string | undefined {
+    return picks.get(id)?.repo;
+  },
+  set(id: string, pick: NewWorktree | null, repo?: string, now = Date.now()): void {
     if (!pick && !picks.has(id)) return;
     const next = new Map(picks);
     next.delete(id);
-    if (pick) next.set(id, { branch: pick.branch.trim(), baseRef: pick.baseRef, at: now });
+    if (pick) next.set(id, { branch: pick.branch.trim(), baseRef: pick.baseRef, at: now, ...(repo ? { repo } : {}) });
     picks = new Map([...next].sort(([, a], [, b]) => b.at - a.at).slice(0, CAP));
     write();
   },
@@ -80,17 +90,18 @@ export const worktreePicks = {
 
 // One object per pick: a snapshot must hold still between two reads.
 const shown = new Map<string, { of: Kept; pick: NewWorktree }>();
-function snapshot(id: string | undefined): NewWorktree | undefined {
+function snapshot(id: string | undefined, repo?: string): NewWorktree | undefined {
   const kept = id ? picks.get(id) : undefined;
-  if (!id || !kept) return undefined;
+  if (!id || !kept || (repo !== undefined && kept.repo !== undefined && kept.repo !== repo)) return undefined;
   const last = shown.get(id);
   if (last?.of === kept) return last.pick;
   const pick = { branch: kept.branch, baseRef: kept.baseRef };
   shown.set(id, { of: kept, pick });
   return pick;
 }
-export function useWorktreePick(id: string | undefined): NewWorktree | undefined {
-  return useSyncExternalStore(worktreePicks.subscribe, () => snapshot(id));
+/** The draft's pick, live; with `repo`, only while the draft is in the repo the pick was made in. */
+export function useWorktreePick(id: string | undefined, repo?: string): NewWorktree | undefined {
+  return useSyncExternalStore(worktreePicks.subscribe, () => snapshot(id, repo));
 }
 
 type Row = Pick<ProjectMeta, "id" | "environmentId" | "workspaceId" | "mode" | "branch" | "archived" | "name" | "createdAt">;
@@ -105,8 +116,11 @@ export function worktreesOf<P extends Row>(projects: readonly P[], at: { environ
 /** A remote pick (origin/fix) opens the local branch of that name, as the host does. */
 export const localBranch = (name: string): string => name.trim().replace(/^origin\//, "");
 
-/** What a typed branch name would open, read from the lists the form holds: a worktree he has, the repo's own
- *  folder, a branch with no folder yet, or nothing (a new branch). */
+/**
+ * What a typed branch name would open, read from the lists the form holds: a worktree he has, the repo's own
+ * folder, a branch with no folder yet, or nothing (a new branch). A branch exists as the host will judge it
+ * (git.ts `branchExists`): local, or on origin. Another remote's name is a new local branch of that name.
+ */
 export function opens<P extends Row>(name: string, list: BranchList | null | undefined, worktrees: readonly P[]):
   { kind: "worktree"; project: P } | { kind: "folder" } | { kind: "branch" } | null {
   const branch = localBranch(name);
@@ -114,7 +128,7 @@ export function opens<P extends Row>(name: string, list: BranchList | null | und
   const project = worktrees.find(p => p.branch === branch);
   if (project) return { kind: "worktree", project };
   if (list?.current === branch) return { kind: "folder" };
-  return branchExists(list ?? null, name.trim()) ? { kind: "branch" } : null;
+  return list && (list.locals.includes(branch) || list.remotes.includes(`origin/${branch}`)) ? { kind: "branch" } : null;
 }
 
 /** The name a worktree with no branch of his takes: the thread's typed name, else his message's first words. */
@@ -135,6 +149,8 @@ export function worktreeFailure(err: unknown, pick: NewWorktree, host: string): 
   const On = on.charAt(0).toUpperCase() + on.slice(1);
   if (/invalid reference|not a valid object name|unknown revision|bad revision|not a commit/i.test(raw)) {
     const ref = pick.baseRef ?? pick.branch;
+    // A repo with no commit yet has no HEAD to start from, and he named nothing.
+    if (!ref) return "This repo has no commit yet, so a worktree has nothing to start from.";
     return `“${ref}” is not a branch on ${on}. Pick another start for the worktree.`;
   }
   if (/not a valid branch name|invalid branch name/i.test(raw)) {
@@ -193,6 +209,12 @@ export async function makeWorktree(draft: Session, pick: NewWorktree): Promise<S
   const workspaceId = filed ? filed.workspaceId : draft.workspaceId;
   const repo = workspaces.find(w => w.id === workspaceId && w.environmentId === env);
   if (!repo || !workspaceId) throw new Error("This draft is in no repo, so it has no worktree.");
+  // A pick made in another repo (he moved the draft since) is not this repo's: the thread starts in the folder.
+  const madeIn = worktreePicks.repoOf(draft.id);
+  if (madeIn !== undefined && madeIn !== repoKey(repo)) {
+    worktreePicks.set(draft.id, null);
+    return draft;
+  }
   if (!repo.git) throw new Error(worktreeFailure("not a git repository", pick, host));
   const link = registry.link(env);
   if (!link?.connected) throw new Error(worktreeFailure("not connected", pick, host));
@@ -271,7 +293,7 @@ export function workInFolder(sessionId: string): void {
 }
 
 /** The draft works in a worktree made at its first send; a draft filed in another worktree leaves it first. */
-export function workInNew(sessionId: string, pick: NewWorktree): void {
+export function workInNew(sessionId: string, pick: NewWorktree, repo: string): void {
   workInFolder(sessionId);
-  worktreePicks.set(sessionId, pick);
+  worktreePicks.set(sessionId, pick, repo);
 }
