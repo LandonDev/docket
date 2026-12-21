@@ -3,7 +3,7 @@
  * Her answer acts as a thread's message does (docs/agents/sister.md "Select, copy and the menu"): the transcript's own
  * menu on a right-click, its own Copy at the section's end, and a thread's link that opens the thread.
  */
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { SisterExchange } from "@shared/contract-sister";
 import { useContext } from "react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -33,6 +33,7 @@ vi.mock("../../../surfaces/AgentMarkdown", async () => {
 
 import { warmMenus } from "../../../chrome/menuRows";
 import { TooltipProvider } from "../../../components/ui/tooltip";
+import { IS_MAC } from "../../../lib/platform";
 import { workOpenPort } from "../../../lib/workSwitch";
 import { menuChunk } from "../../../surfaces/chunks";
 import { Answer } from "./Exchange";
@@ -117,6 +118,16 @@ it("a page of hers opened whole takes a selection too: its dialog is drawn outsi
   await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Copy message" })));
   expect(h.copied).toEqual(["## The week so far\n\nThirty-one landed."]);
   expect(screen.getByRole("dialog")).toBeTruthy();
+  // On the dialog's title there is no menu at all: the right-click stops at the dialog, not at the answer behind it.
+  await rightClick(within(dialog).getByText("The week so far"));
+  expect(rows()).toEqual([]);
+  // Select all takes the opened page's words, the focus being on the dialog.
+  window.getSelection()!.removeAllRanges();
+  fireEvent.keyDown(document, { key: "a", ...(IS_MAC ? { metaKey: true } : { ctrlKey: true }) });
+  const range = window.getSelection()!.getRangeAt(0);
+  expect(dialog.contains(range.commonAncestorContainer)).toBe(true);
+  expect(window.getSelection()!.toString()).toBe("Thirty-one landed.");
+  window.getSelection()!.removeAllRanges();
 });
 
 it("a thread's link in her words opens the thread", () => {

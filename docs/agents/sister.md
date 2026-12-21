@@ -282,7 +282,8 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
   `workOpenPort`, as a thread her history names does). Code blocks keep their Copy and tables scroll in their own
   box: both are `AgentMarkdown`'s. A page of hers opened whole takes a selection too (its dialog is drawn outside her
   scroller, so its body carries `select-text` itself) and has a menu of its own inside the dialog, Copy message for
-  the page, so a right-click there never reaches the answer's menu behind it.
+  the page; a right-click anywhere on the dialog stops there and never reaches the answer's menu behind it, and ⌘A
+  selects the opened page's words while the focus is anywhere in the dialog.
 - **What her field takes** (field.ts `fieldPaste`): words, pasted as any field takes them. `sister.open` carries words
   alone, `SISTER_QUESTION_MAX` of them, so a file or a picture cannot reach her: pasted with no words it is refused,
   pasted with words the words go in, and either way a toast says "The sister takes words only". Words copied from a

@@ -4,6 +4,7 @@ import { Button } from "../../../components/ui/button";
 import { ModalBody, ModalPanel } from "../../../chrome/Modal";
 import { Dialog } from "../../../components/ui/dialog";
 import { OVERFLOW_FADE_Y_EDGE, useOverflowEdges } from "../../../hooks/useOverflowEdges";
+import { useSelectAllWithin } from "../../../hooks/useSelectAllWithin";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table";
 import { copyText } from "../../../lib/clipboard";
 import { cn } from "../../../lib/cn";
@@ -51,6 +52,9 @@ export function capAt(parts: readonly { top: number; bottom: number; heading: bo
 
 export function SisterPageBlock({ page }: { page: SisterPage }) {
   const [whole, setWhole] = useState(false);
+  // The page opened whole: select all takes its words, as it takes her page's behind it (SisterFace.tsx).
+  const [wholeBody, setWholeBody] = useState<HTMLDivElement | null>(null);
+  useSelectAllWithin(wholeBody);
   const Body = pageKitPort.get() ?? PlainPage;
   const edges = useOverflowEdges<HTMLDivElement>("y", { content: true });
   const box = useRef<HTMLDivElement | null>(null);
@@ -100,16 +104,20 @@ export function SisterPageBlock({ page }: { page: SisterPage }) {
         <Body page={page} />
       </div>
       <Dialog open={whole} onOpenChange={setWhole}>
-        <ModalPanel title={page.title} size="lg">
-          {/* Whole, it reads and copies as it does in the page's flow: a dialog is drawn outside her scroller. Its
-              right-click is its own, inside the dialog (Copy message takes the page), so it never reaches the
-              answer's menu behind the dialog, where a press would count as one outside it. */}
-          <MessageMenu source={NO_SOURCE} onCopy={() => void copyText(pageMarkdown(page)).catch(() => {})}>
-            <ModalBody className="select-text">
-              <Body page={page} />
-            </ModalBody>
-          </MessageMenu>
-        </ModalPanel>
+        {/* The dialog is drawn in a portal, but its events rise through this tree: a right-click anywhere on it
+            (its title, its close, its backdrop) ends here and never opens the answer's menu behind the dialog,
+            where a press would count as one outside it. */}
+        <div className="contents" onContextMenu={(event) => event.stopPropagation()}>
+          <ModalPanel title={page.title} size="lg">
+            {/* Whole, it reads and copies as it does in the page's flow: a dialog is drawn outside her scroller.
+                Its words have a menu of their own, inside the dialog: Copy message takes the page. */}
+            <MessageMenu source={NO_SOURCE} onCopy={() => void copyText(pageMarkdown(page)).catch(() => {})}>
+              <ModalBody ref={setWholeBody} className="select-text">
+                <Body page={page} />
+              </ModalBody>
+            </MessageMenu>
+          </ModalPanel>
+        </div>
       </Dialog>
     </figure>
   );

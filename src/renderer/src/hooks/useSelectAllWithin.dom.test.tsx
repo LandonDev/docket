@@ -78,3 +78,31 @@ it("the focus on a control inside the pane holds his place there, whatever he pr
   expect(selectAll()).toBe(false);
   expect(selected()).toContain("First answer.");
 });
+
+function Whole() {
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  useSelectAllWithin(root);
+  return (
+    <>
+      <p>The page behind the dialog.</p>
+      <div role="dialog" tabIndex={-1} data-testid="dialog">
+        <button type="button">Close</button>
+        <div ref={setRoot}>
+          <p>The page opened whole.</p>
+        </div>
+      </div>
+    </>
+  );
+}
+
+it("words in a dialog are selected while the focus is anywhere in that dialog, with no press on them", () => {
+  render(<Whole />);
+  // A modal holds the focus on itself or its close button.
+  screen.getByTestId("dialog").focus();
+  expect(selectAll()).toBe(false);
+  expect(selected()).toBe("The page opened whole.");
+  window.getSelection()!.removeAllRanges();
+  screen.getByRole("button", { name: "Close" }).focus();
+  expect(selectAll()).toBe(false);
+  expect(selected()).toBe("The page opened whole.");
+});

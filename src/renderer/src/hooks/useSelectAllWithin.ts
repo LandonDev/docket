@@ -7,7 +7,8 @@ import { modKey } from "../lib/keys";
  * field's placeholder too) and then copies nothing, its selection holding no text. While `root` holds his place (his
  * last press was in it, or the focus is on a control inside it), the platform's select-all chord (`modKey` and A)
  * selects its contents and nothing else, and that selection copies. A field keeps its own select all, and a press
- * anywhere else gives the key back to the window.
+ * anywhere else gives the key back to the window. A `root` inside a dialog holds his place while the focus is
+ * anywhere in that dialog: a modal keeps the focus on itself or its close button, never on the words.
  */
 export function useSelectAllWithin(root: HTMLElement | null): void {
   useEffect(() => {
@@ -20,8 +21,9 @@ export function useSelectAllWithin(root: HTMLElement | null): void {
       if (event.defaultPrevented || event.key.toLowerCase() !== "a" || !modKey(event) || event.altKey || event.shiftKey) return;
       const at = document.activeElement;
       if (at instanceof HTMLElement && (at.isContentEditable || at.matches("input, textarea, select"))) return;
-      // The focus on a control says where he is; with the focus on nothing, his last press does.
-      const here = at && at !== document.body ? root.contains(at) : pressedInside;
+      // The focus on a control says where he is (in root, or in the dialog root is the words of); with the focus on
+      // nothing, his last press does.
+      const here = at && at !== document.body ? root.contains(at) || !!root.closest('[role="dialog"]')?.contains(at) : pressedInside;
       if (!here) return;
       event.preventDefault();
       const range = document.createRange();
