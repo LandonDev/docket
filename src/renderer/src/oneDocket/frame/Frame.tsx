@@ -66,7 +66,8 @@ const EMPTY_METAS: SessionMeta[] = [];
 const EMPTY_COUNTS = { working: new Map<WorkspaceKey, number>(), byKey: new Map<WorkspaceKey, number>() };
 const NOOP_SUB = () => () => {};
 const READ_EMPTY_METAS = () => EMPTY_METAS;
-const READ_EMPTY_COUNTS = () => EMPTY_COUNTS;
+const READ_NULL_COUNTS = () => null;
+const READ_NULL_ACTIVITY = () => undefined;
 
 function sameCountMap(a: ReadonlyMap<WorkspaceKey, number>, b: ReadonlyMap<WorkspaceKey, number>): boolean {
   if (a === b) return true;
@@ -81,6 +82,21 @@ function useLiveMetasWhen(needed: boolean): SessionMeta[] {
   return useSyncExternalStore(selector ? selector.subscribe : NOOP_SUB, selector ? selector.read : READ_EMPTY_METAS);
 }
 
+/** Subscribe to the full activity snapshot ONLY while fallback native Overview rows are rendered. */
+function useActivitySnapshotWhen(activityStore: Store<unknown> | null, needed: boolean): ActivitySnapshot | undefined {
+  const read = useMemo(() => {
+    if (!needed || !activityStore) return READ_NULL_ACTIVITY;
+    return () => {
+      try {
+        return activityStore.getSnapshot() as ActivitySnapshot | undefined;
+      } catch {
+        return undefined;
+      }
+    };
+  }, [activityStore, needed]);
+  return useSyncExternalStore(needed && activityStore ? activityStore.subscribe : NOOP_SUB, read);
+}
+
 /** Narrow tab-count subscription over `ports.activity`: re-renders `Frame` only when a tab's working/unread count actually changes. */
 function useActivityTabCounts(
   activityStore: Store<unknown> | null,
@@ -92,7 +108,7 @@ function useActivityTabCounts(
   const reader = useMemo(() => {
     if (!activityStore) return null;
     let lastSnap: unknown = undefined;
-    let lastResult: { working: Map<WorkspaceKey, number>; byKey: Map<WorkspaceKey, number> } = EMPTY_COUNTS;
+    let lastResult: { working: Map<WorkspaceKey, number>; byKey: Map<WorkspaceKey, number> } | null = null;
     const read = () => {
       let snap: ActivitySnapshot | undefined;
       try {
@@ -105,14 +121,13 @@ function useActivityTabCounts(
       const roots = activityRoots(undefined, snap, undefined, seen, floor);
       const working = workingByTab(identity, roots.values());
       const byKey = computeUnread ? unreadByTab(identity, roots.values()) : EMPTY_COUNTS.byKey;
-      if (sameCountMap(lastResult.working, working) && sameCountMap(lastResult.byKey, byKey)) return lastResult;
+      if (lastResult && sameCountMap(lastResult.working, working) && sameCountMap(lastResult.byKey, byKey)) return lastResult;
       lastResult = { working, byKey };
       return lastResult;
     };
     return { subscribe: activityStore.subscribe, read };
   }, [activityStore, identity, seen, floor, computeUnread]);
-  const value = useSyncExternalStore(reader ? reader.subscribe : NOOP_SUB, reader ? reader.read : READ_EMPTY_COUNTS);
-  return reader ? value : null;
+  return useSyncExternalStore(reader ? reader.subscribe : NOOP_SUB, reader ? reader.read : READ_NULL_COUNTS);
 }
 
 export function canEscape(event: KeyboardEvent) {
@@ -230,14 +245,10 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   const floor = useSeenFloor();
   const labels = useTabGroupLabels();
   const activityCounts = useActivityTabCounts(providers.activity, identity, seen, floor, !!slots.overview && !(overview && fallbackVisit));
+  const nativeActivitySnap = useActivitySnapshotWhen(providers.activity, needsNativeThreads);
   const threads = useMemo(() => {
     if (!needsNativeThreads) return [];
-    let activitySnap: ActivitySnapshot | undefined;
-    try {
-      activitySnap = providers.activity?.getSnapshot() as ActivitySnapshot | undefined;
-    } catch {
-      activitySnap = undefined;
-    }
+    const activitySnap = nativeActivitySnap;
     const masters = railMasters(metas);
     const housed = housedIds(metas, masters);
     // Before Activity connects, fold the native batch rows under the same roots.
@@ -278,7 +289,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
           activity: typeof step === "string" && step ? step : native.activity,
         };
       });
-  }, [needsNativeThreads, metas, providers.activity, identity, projects, workspaces, seen, floor, host]);
+  }, [needsNativeThreads, metas, nativeActivitySnap, identity, projects, workspaces, seen, floor, host]);
   const counts = useMemo(() => {
     // A tab counts every thread at work under the same roots as Overview once
     // its provider and slot register, retaining the native fallback.
@@ -298,13 +309,13 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     if (needsNativeThreads) return threads;
     const known = new Set(order);
     if (!candidates.some((c) => !known.has(c.key))) return [];
-    let rows: readonly { updatedAt: number; workspace: { host: string; workspaceId: string } | null }[] = [];
+    let rows: readonly ActivitySnapshot["rows"][number][] = [];
     try {
       rows = (providers.activity?.getSnapshot() as ActivitySnapshot | undefined)?.rows ?? [];
     } catch {
       rows = [];
     }
-    return rows.map((row) => ({ updatedAt: row.updatedAt, row }));
+    return rows.filter((row) => !row.parentId && !row.housed).map((row) => ({ updatedAt: row.updatedAt, row }));
   }, [needsNativeThreads, threads, order, candidates, providers.activity]);
   const nextOrder = workspaceOrder(order, candidates, identity, orderSource);
   if (nextOrder !== order) setOrder(nextOrder);

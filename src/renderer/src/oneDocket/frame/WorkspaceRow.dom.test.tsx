@@ -515,3 +515,38 @@ it("renders a peer's custom colour and mascot over a local look, including a lat
   expect(tabAppearance("job:one", "first", { color: null }).glyph.color)
     .toBe(tabAppearance("job:one", "job:one").glyph.color);
 });
+
+it("reuses cached step geometry on tab switches without forcing layout reads, and measures deeper steps on narrow overflow", () => {
+  const tabs = rows();
+  // First mount fits all 4 tabs at "full" (width 600 vs 100px per sample); switching active tab uses cached geometry with zero getBoundingClientRect calls.
+  const first = renderRow(tabs, [], false, 600);
+  let rectCalls = 0;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    rectCalls++;
+    return new DOMRect(0, 0, this.matches(".one-sample, .one-sample-more") ? 100 : 600, 32);
+  });
+  first.view.rerender(first.row(tabs[1]!.key));
+  expect(rectCalls).toBe(0);
+  first.view.unmount();
+
+  // Narrow viewport where tab 0+1 fit at "pages" (stopping early before compact/minimal), then selecting wide tab 3 triggers !settled fallback.
+  const widths = [80, 80, 80, 260];
+  let calls = 0;
+  const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    calls++;
+    if (this.matches(".one-sample-more")) return new DOMRect(0, 0, 72, 32);
+    if (this.matches(".one-sample")) {
+      const idx = this.parentElement ? Array.from(this.parentElement.children).indexOf(this) : 0;
+      const fit = this.closest("header")?.dataset.fit;
+      return new DOMRect(0, 0, fit === "compact" || fit === "minimal" ? 60 : (widths[idx] ?? 80), 32);
+    }
+    return new DOMRect(0, 0, 260, 32);
+  });
+  const view = render(first.row(tabs[0]!.key));
+  expect(calls).toBeGreaterThan(0);
+  calls = 0;
+  view.rerender(first.row(tabs[3]!.key));
+  expect(calls).toBeGreaterThan(0);
+  expect(screen.getAllByRole("button", { name: tabs[3]!.label }).length).toBeGreaterThan(0);
+  spy.mockRestore();
+});

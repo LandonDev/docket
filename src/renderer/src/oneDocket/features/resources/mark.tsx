@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { UnreadMark } from "../../../components/ui/status";
 import { useDocumentVisible, usePaneVisible } from "../../../hooks/paneVisibility";
-import { useSessionMetasWhere } from "../../../lib/tcserver/metaSelect";
+import { metasWhere } from "../../../lib/tcserver/metaSelect";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { useSessionMetaValue } from "../../../lib/tcserver/store";
 import { keepResourcesSeen, resourcesSeenTo } from "../master/faceMemory";
@@ -101,11 +101,24 @@ export function ResourcesMark({ masterId, environmentId, front }: { masterId: st
   // lives in a project): the seen mark stands beside it.
   const workspaceId = useSessionMetaValue(masterId, (meta) => meta.workspaceId ?? "") ?? "";
   // The master's computers, and each turn's start and end in its batch, as one string: a change of it is the signal.
-  // Use `useSessionMetasWhere` so unrelated thread pushes cost O(1) changed-id checks instead of scanning all metas.
-  const batchMetas = useSessionMetasWhere(
-    useCallback((meta: SessionMeta) => meta.id === masterId || meta.masterId === masterId, [masterId]),
-  );
-  const batch = batchKey(batchMetas, masterId);
+  // Combine `metasWhere` (O(1) changed-id filter) with `batchKey` (string equality) so unrelated pushes skip the scan
+  // AND streaming pushes inside the batch skip re-rendering the mark when no member's status changed.
+  const batchSelector = useMemo(() => {
+    const narrow = metasWhere((meta: SessionMeta) => meta.id === masterId || meta.masterId === masterId);
+    let lastMetas: SessionMeta[] | null = null;
+    let lastKey = "";
+    return {
+      subscribe: narrow.subscribe,
+      read: () => {
+        const next = narrow.read();
+        if (next === lastMetas) return lastKey;
+        lastMetas = next;
+        lastKey = batchKey(next, masterId);
+        return lastKey;
+      },
+    };
+  }, [masterId]);
+  const batch = useSyncExternalStore(batchSelector.subscribe, batchSelector.read);
   const pane = usePaneVisible();
   const page = useDocumentVisible();
   const shown = pane && page;

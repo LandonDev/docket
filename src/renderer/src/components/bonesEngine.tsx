@@ -131,7 +131,7 @@ function markUnseen(root: HTMLElement) {
 export const previewScript = () => `(${markUnseen.toString()})(document.currentScript.previousElementSibling.firstElementChild);${INLINE_SCRIPT}`;
 
 /** A drawing larger than this is not handed to Skullet's memory: reading it would cost more than it saves. */
-const MOST_REMEMBERED = 2000;
+const MOST_REMEMBERED = 6000;
 /** Once a region's shape has been recorded, skip re-walking its full DOM for this window on rapid back/forth visits. */
 const REMEMBER_COOLDOWN_MS = 60_000;
 const rememberedAt = new Map<string, number>();

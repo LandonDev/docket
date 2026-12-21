@@ -70,8 +70,8 @@ function sweepsIn(root: Element): Animation[] {
   // Skullet's image covers sit in the light DOM under the region, outside every layer.
   const covers = root.querySelectorAll("[skullet-rect]");
   // A loaded `<Region>` wrapper (`[data-region]`) never runs a shimmer sweep on itself;
-  // avoid calling `root.getAnimations()` (which forces a style/animation flush) when no layers or covers exist.
-  const regionRoot = root.hasAttribute("data-region");
+  // bridged copies (`data-bones="copy"`) inherit `data-region` and do run a fade animation on `root`.
+  const regionRoot = root.hasAttribute("data-region") && root.getAttribute("data-bones") !== "copy";
   if (regionRoot && !layers.length && !covers.length) return [];
   const out: Animation[] = [];
   if (!regionRoot) {

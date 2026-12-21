@@ -149,8 +149,6 @@ function useRoom(selected: number, size: number, keys: string, reserve: boolean)
   }, [selected, reserve]);
 
   useLayoutEffect(() => {
-    selectedRef.current = selected;
-    reserveRef.current = reserve;
     const rack = measure.current!;
     const bar = rail.current!.closest("header");
     const read = () => {
@@ -188,7 +186,6 @@ function useRoom(selected: number, size: number, keys: string, reserve: boolean)
     observer.observe(rack);
     if (bar) observer.observe(bar);
     return () => observer.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- selected is handled via cached step geometry below.
   }, [size, keys, reserve]);
 
   // Tab selection changes only re-run pure JS interval arithmetic over cached step geometry

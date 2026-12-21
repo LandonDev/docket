@@ -69,8 +69,8 @@ it("keeps the box master and Mac project in native activity without the pilot la
   }, { timeout: 10000 });
   expect(result.current.catalog).toBeNull();
   expect(result.current.catalogSync).toBeNull();
-  expect(result.current.activitySnapshot).toBe(result.current.activity!.getSnapshot());
-  const rows = result.current.activitySnapshot!.rows;
+  const snapshot = result.current.activity!.getSnapshot();
+  const rows = snapshot.rows;
   expect(rows).toHaveLength(2);
   expect(rows.find(row => row.ref.sessionId === child.id)).toMatchObject({
     ref: { host: "mac", sessionId: child.id },

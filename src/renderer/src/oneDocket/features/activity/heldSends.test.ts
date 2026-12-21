@@ -159,4 +159,30 @@ describe('withHeldSends for a writer with no row', () => {
     expect(quiet.activity).toBe(snap)
     expect(quiet.held.size).toBe(0)
   })
+
+  it('indexes ancestors even when other hosts hold duplicate sessionIds or a sector misses', () => {
+    const dupA = { ...row('dup'), ref: { host: 'mac-a', sessionId: 'dup' } }
+    const dupB = { ...row('dup'), ref: { host: 'mac-b', sessionId: 'dup' } }
+    const ancestor = row('chat')
+    const sent = item({ environmentId: 'box', sessionId: 'dup' })
+    const { activity, held } = withHeldSends(
+      snapshot(dupA, dupB, ancestor),
+      undefined,
+      [sent],
+      lineage({ dup: ['chat'] })
+    )
+    expect(activity.rows[2]!.heldNeed).toBe('1 mail to send')
+    expect(held.get(box('chat'))).toBe(1)
+
+    // Sector mismatch: active row has no sector match, waiting item names sector 'alpha' -> resolves ancestor.
+    const sectorSent = item({ environmentId: 'box', sessionId: 'dup', sector: 'alpha' })
+    const sectorRes = withHeldSends(
+      snapshot(dupA, ancestor),
+      undefined,
+      [sectorSent],
+      lineage({ dup: ['chat'] })
+    )
+    expect(sectorRes.activity.rows[1]!.heldNeed).toBe('1 mail to send')
+    expect(sectorRes.held.get(box('chat'))).toBe(1)
+  })
 })

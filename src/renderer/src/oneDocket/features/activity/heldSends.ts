@@ -35,6 +35,7 @@ let lastHeld: {
   activity: ActivitySnapshot
   identity: WorkspaceIdentity | undefined
   waiting: readonly HostItem[]
+  metas: readonly unknown[]
   result: HeldResult
 } | null = null
 
@@ -46,12 +47,14 @@ export function withHeldSends(
   lineage: Lineage = storeLineage
 ): HeldResult {
   if (!waiting.length) return { activity, held: EMPTY_HELD }
+  const storeMetas = lineage === storeLineage ? sessionStore.metas() : null
   if (
-    lineage === storeLineage &&
+    storeMetas &&
     lastHeld &&
     lastHeld.activity === activity &&
     lastHeld.identity === identity &&
-    lastHeld.waiting === waiting
+    lastHeld.waiting === waiting &&
+    lastHeld.metas === storeMetas
   ) {
     return lastHeld.result
   }
@@ -61,7 +64,7 @@ export function withHeldSends(
   }
   if (!activeWaiting.length) {
     const res: HeldResult = { activity, held: EMPTY_HELD }
-    if (lineage === storeLineage) lastHeld = { activity, identity, waiting, result: res }
+    if (storeMetas) lastHeld = { activity, identity, waiting, metas: storeMetas, result: res }
     return res
   }
   // Collect only the session IDs referenced by actionable waiting sends so we skip
@@ -87,18 +90,24 @@ export function withHeldSends(
     remember(`\0${row.ref.sessionId}`, writer)
     if (project) remember(`${project}\0${row.ref.sessionId}`, writer)
   }
-  const presentDirect = new Set<string>()
   for (const row of activity.rows) {
     if (!directIds.has(row.ref.sessionId)) continue
-    presentDirect.add(row.ref.sessionId)
     indexRow(row)
   }
-  // Only query lineage and scan for ancestors if some waiting item's writer is unlisted/archived.
+  // Resolve each waiting item's host, project, and exact writer key first. Only skip
+  // ancestor indexing when `refs.has(own)` is true (matching the exact listed check below).
+  const resolved = activeWaiting.map((item) => {
+    const host = identity?.wireHost(item.environmentId) ?? item.environmentId
+    const job = item.workspaceId && identity?.groupFor({ host, workspaceId: item.workspaceId })
+    const project = item.sector ? 'job:' + item.sector : job && job.kind === 'job' ? job.key : null
+    const own = writers.get(`${project ?? ''}\0${item.sessionId}`) ?? threadKey({ host, sessionId: item.sessionId! })
+    return { item, host, project, own }
+  })
   let ancestorIds: Set<string> | null = null
   const aboveCache = new Map<string, readonly string[]>()
-  for (const item of activeWaiting) {
+  for (const { item, own } of resolved) {
+    if (refs.has(own)) continue
     const sid = item.sessionId!
-    if (presentDirect.has(sid) && writers.has(`\0${sid}`)) continue
     const above = aboveCache.get(sid) ?? lineage.above(sid)
     aboveCache.set(sid, above)
     for (const id of above) {
@@ -116,11 +125,7 @@ export function withHeldSends(
   const held = new Map<string, number>()
   const items = new Map<string, HostItem[]>()
   const writerOf = new Map<HostItem, ThreadRef>()
-  for (const item of activeWaiting) {
-    const host = identity?.wireHost(item.environmentId) ?? item.environmentId
-    const job = item.workspaceId && identity?.groupFor({ host, workspaceId: item.workspaceId })
-    const project = item.sector ? 'job:' + item.sector : job && job.kind === 'job' ? job.key : null
-    const own = writers.get(`${project ?? ''}\0${item.sessionId}`) ?? threadKey({ host, sessionId: item.sessionId! })
+  for (const { item, host, project, own } of resolved) {
     const listed = refs.has(own)
     if ((listed ? cleared.get(own) : lineage.cleared(item.sessionId!))?.includes(sendId(item))) continue
     // An archived writer has no row: its send is said on the nearest thread above it that has one, so the row
@@ -137,7 +142,7 @@ export function withHeldSends(
   }
   if (!held.size) {
     const res: HeldResult = { activity, held }
-    if (lineage === storeLineage) lastHeld = { activity, identity, waiting, result: res }
+    if (storeMetas) lastHeld = { activity, identity, waiting, metas: storeMetas, result: res }
     return res
   }
   // A send an agent wrote is its thread's to answer, as the host's head lists it: each
@@ -191,6 +196,6 @@ export function withHeldSends(
     }
   }
   const res: HeldResult = { activity: rows === activity.rows ? activity : { ...activity, rows }, held }
-  if (lineage === storeLineage) lastHeld = { activity, identity, waiting, result: res }
+  if (storeMetas) lastHeld = { activity, identity, waiting, metas: storeMetas, result: res }
   return res
 }
