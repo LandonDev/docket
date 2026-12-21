@@ -128,7 +128,9 @@ it, with a thread's own parts and words.
   back; his Stop drops it with the answer, at his press (`Sisters.stop`: a stopped Claude turn settles as idle, so
   the settle alone could not tell his Stop from her answer's end), and a sister whose row reads stopped offers
   none until his next question, as a stopped thread's menu offers none (`canCompact`). The run the settle owes goes
-  a tick later and only while its claim stands, so Start over in between runs nothing. One at a time: a press while one runs or waits is that one,
+  a tick later and only while its claim stands, so Start over in between runs nothing. A Stop pressed while her
+  harness is still starting for a compact cannot take it back: the claim stands and the turn is interrupted as it
+  begins (`CompactClaim.stop`). One at a time: a press while one runs or waits is that one,
   and from the press to its turn's end she takes no question (`SISTER_BUSY`: it waits as Next). A `/compact` typed
   in her field is the command, in the window (SisterFace.tsx `Field`) and again on the host (`Sisters.open`). Her
   compact carries no instructions, so words after `/compact` are refused in one line ("Her Compact takes no
@@ -139,7 +141,8 @@ it, with a thread's own parts and words.
 - **Refused, it says why.** The call rejects with the reason for a press (no sister yet, a master not here, a
   stopped sister, her harness's refusal in plain words, `compactRefusalWords`); a compact that waited and then
   could not start has no call to answer, so the host writes a `compaction` row of phase `failed` with the reason
-  into her own log and her page shows it.
+  into her own log and her page shows it; so does one whose turn failed before any compaction row said how it
+  ended (`sayCompactFailed`).
 - **By itself.** She compacts at the point every Claude thread does (shared/compaction.ts): her options keep the
   driver's `autoCompactEnabled` and `autoCompactWindow` (harness.test.ts), 157K of a 200k window and 850K of 1M.
 - **The result** is her session's own `compaction` rows, folded onto the exchange they fall in or follow

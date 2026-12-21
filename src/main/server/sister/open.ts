@@ -132,6 +132,20 @@ export function sisterPickRefusal(pick: SisterPick): string | null {
   return null
 }
 
+/**
+ * The host's claim on a compact it asked of her session, from the press (or the settle that owed it) to its turn's
+ * end. `live`: that turn began. `running`: the registry has the call (her harness may still be booting). `stop`: he
+ * pressed Stop before the turn began, and it is stopped the moment it does. `outcome`: a compaction row said how it
+ * ended; `error`: what failed in its turn when none did.
+ */
+interface CompactClaim {
+  live: boolean
+  running?: boolean
+  stop?: boolean
+  outcome?: boolean
+  error?: string
+}
+
 interface CachedSister {
   folder: SisterFolder
   /** Whether older exchanges before what this folder holds exist in SQLite. */
@@ -156,8 +170,8 @@ export class Sisters {
   private readonly meterListeners = new Set<(masterId: string, meter: SisterMeter) => void>()
   /** Her sessions with a compact waiting for her answer's end: it runs once, then. */
   private readonly wantsCompact = new Set<string>()
-  /** Her sessions whose compact the host has asked for and whose turn has not settled; `live` once that turn began. */
-  private readonly asked = new Map<string, { live: boolean }>()
+  /** Her sessions whose compact the host has asked for and whose turn has not settled (`CompactClaim`). */
+  private readonly asked = new Map<string, CompactClaim>()
   /** Each master's meter as last told, so only a change is pushed. */
   private readonly metersTold = new Map<string, string>()
   /** Each master whose sister a window has read, with his model and options as last seen: a change of his is pushed once. */
@@ -387,6 +401,12 @@ export class Sisters {
     if (!masterId) return
     const inflight = this.loading.get(row.sessionId)
     const cached = this.cache.get(row.sessionId)
+    // What the turn of a compact the host asked for said of itself: its outcome, or what failed in it.
+    const claimed = this.asked.get(row.sessionId)
+    if (claimed) {
+      if (row.event.type === 'compaction' && row.event.phase !== 'start') claimed.outcome = true
+      else if (row.event.type === 'error' && !row.event.stopped) claimed.error = row.event.message
+    }
     if (inflight) {
       // Queue into any in-flight reload (including a larger-page reload while `cached` still serves) so no row is lost.
       inflight.queued.push(row)
@@ -460,28 +480,49 @@ export class Sisters {
   private settleCompact(masterId: string, meta: SessionMeta): void {
     const live = LIVE.has(meta.status)
     const claim = this.asked.get(meta.id)
-    if (claim && live) claim.live = true
-    else if (claim?.live) this.asked.delete(meta.id)
+    if (claim && live) {
+      claim.live = true
+      // He pressed Stop while her harness was still starting for it: stopped now that there is a turn to stop.
+      if (claim.stop) {
+        claim.stop = false
+        // A tick later: the registry is still in its own pass over the row that began the turn. Not as a second
+        // press of his (the registry reads one soon after the first as its echo): the turn is interrupted outright.
+        setTimeout(() => void this.deps.registry.interrupt(meta.id).catch(() => {}), 0)
+      }
+    } else if (claim?.live) {
+      this.asked.delete(meta.id)
+      // Its turn failed before any compaction row said so: her log says why, as for one that could not start.
+      if (!claim.outcome && claim.error) this.sayCompactFailed(meta.id, claim.error)
+    }
     if (live || !this.wantsCompact.delete(meta.id) || !COMPACT_AT_REST.has(meta.status)) return
     // Claimed in this pass, so a question that arrives first waits; run after the registry has settled her turn.
-    const owed = { live: false }
+    const owed: CompactClaim = { live: false }
     this.asked.set(meta.id, owed)
     setTimeout(() => {
       // His Stop, Start over or her master's going took the claim back in between: nothing runs, nothing is said.
       if (this.asked.get(meta.id) !== owed) return
-      void this.runCompact(masterId, meta.id).catch((err: unknown) => {
-        try {
-          this.deps.registry.append(meta.id, { type: 'compaction', phase: 'failed', trigger: 'manual', error: compactRefusalWords(err) })
-        } catch {
-          // Her session went with its master: nothing left to tell.
-        }
-      })
+      void this.runCompact(masterId, meta.id).catch((err: unknown) => this.sayCompactFailed(meta.id, compactRefusalWords(err), true))
     }, 0)
+  }
+
+  /** A compact no call waits on did not happen: her own log says why, a tick later (never inside the registry's own
+   *  pass over her row), and her page shows the row. */
+  private sayCompactFailed(id: string, error: string, now = false): void {
+    const say = (): void => {
+      try {
+        const her = this.deps.registry.get(id)
+        if (her && !her.archived) this.deps.registry.append(id, { type: 'compaction', phase: 'failed', trigger: 'manual', error })
+      } catch {
+        // Her session went with its master: nothing left to tell.
+      }
+    }
+    if (now) say()
+    else setTimeout(say, 0)
   }
 
   /** Compact her session now. The claim stands until its turn settles or its outcome lands; a refusal lets it go. */
   private async runCompact(masterId: string, id: string): Promise<void> {
-    const claim = { live: false }
+    const claim: CompactClaim = { live: false, running: true }
     this.asked.set(id, claim)
     this.tellMeter(masterId)
     try {
@@ -832,8 +873,11 @@ export class Sisters {
     // stopped Claude turn settles as idle, so the settle alone could not tell his Stop from her answer's end.
     const waited = this.wantsCompact.delete(id)
     const claim = this.asked.get(id)
-    if (claim && !claim.live) this.asked.delete(id)
-    if (waited || (claim && !claim.live)) this.tellMeter(masterId)
+    // One the registry already has (her harness is starting for it) cannot be taken back: it is stopped as its turn
+    // begins (`settleCompact`), and the claim stands until then so no other compact or question slips in.
+    if (claim && !claim.live && claim.running) claim.stop = true
+    const dropped = !!claim && !claim.live && !claim.running && this.asked.delete(id)
+    if (waited || dropped) this.tellMeter(masterId)
     await this.deps.registry.interrupt(id, { person: true })
   }
 

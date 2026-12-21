@@ -17,7 +17,7 @@ import { SISTER_BUSY, SISTER_COMPACT_PLAIN, SISTER_NOTHING_TO_COMPACT, SISTER_ST
  */
 const emits = new Map<string, (e: AgentEvent) => void>()
 /** What the fake harness was asked: each compact, and whether the next one refuses. */
-const harness = { compacts: [] as string[], refuse: null as string | null, breakdown: null as unknown }
+const harness = { compacts: [] as string[], interrupts: 0, refuse: null as string | null, breakdown: null as unknown }
 
 vi.mock('../drivers', () => {
   const fake = (driverId: string) => ({
@@ -35,7 +35,9 @@ vi.mock('../drivers', () => {
         },
         contextUsage: async () => harness.breakdown,
         whisper: async () => true,
-        interrupt: () => {},
+        interrupt: () => {
+          harness.interrupts++
+        },
         alive: () => true,
         dispose: async () => {}
       }
@@ -68,6 +70,7 @@ beforeEach(() => {
   sisters.onMeter((_masterId, meter) => heard.push(meter))
   emits.clear()
   harness.compacts = []
+  harness.interrupts = 0
   harness.refuse = null
   harness.breakdown = null
 })
@@ -224,6 +227,39 @@ describe('her compact', () => {
     await settle()
     expect(harness.compacts).toEqual([])
     expect(sisters.meter(master.id)).toMatchObject({ compact: 'now', compacting: false })
+  })
+
+  it('his Stop while her harness is still starting for a compact stops it as its turn begins', async () => {
+    const master = await masterThread()
+    const her = await asked(master)
+    await answered(her.emit)
+    // The press is with the registry (her harness on its way); he presses Stop before any turn exists.
+    const pressed = sisters.compact(master.id)
+    await sisters.stop(master.id)
+    const before = harness.interrupts
+    // The claim stands, so nothing else slips in while it starts.
+    expect(sisters.meter(master.id)).toMatchObject({ compact: null, compacting: true })
+    await pressed
+    await settle()
+    expect(harness.compacts).toEqual([her.id])
+    expect(harness.interrupts).toBeGreaterThan(before)
+    her.emit({ type: 'status', status: 'idle' })
+    await settle()
+    expect(sisters.meter(master.id)).toMatchObject({ compact: 'now', compacting: false })
+  })
+
+  it("a compact whose turn fails before any compaction row says why in her own log", async () => {
+    const master = await masterThread()
+    const her = await asked(master)
+    await answered(her.emit)
+    await sisters.compact(master.id)
+    her.emit({ type: 'error', message: 'The model is at its limit until 3:10 PM.' })
+    her.emit({ type: 'status', status: 'error' })
+    await settle()
+    const view = await sisters.viewAsync(master.id)
+    expect(view.exchanges.at(-1)).toMatchObject({ state: 'done', error: null, answer: 'Landed.' })
+    expect(view.exchanges.at(-1)!.compactions).toMatchObject([{ phase: 'failed', error: 'The model is at its limit until 3:10 PM.' }])
+    expect(view.meter).toMatchObject({ compacting: false })
   })
 
   it('Start over between her answer and the compact it owed runs nothing and writes nothing', async () => {
