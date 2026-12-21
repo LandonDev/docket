@@ -393,10 +393,13 @@ public struct FlowControl: Sendable {
                 if flowLimitedBeforePop { deliverySpanFlowLimited = true }
                 let ackSpan = now - min(now, deliverySpanStartUs)
                 let sendSpan = frame.sentUs > deliverySpanFirstSentUs ? frame.sentUs - deliverySpanFirstSentUs : 0
-                if ackSpan >= 200_000 && deliverySpanFrames >= 2 {
+                let singleHeavyBacklogged = deliverySpanFrames == 1 && deliverySpanBytes >= 65_536
+                    && ackSpan >= 200_000 && ackSpan >= sendSpan + 150_000
+                    && (deliverySpanFlowLimited || excessWireUs >= 150_000 || ackSpan >= sendSpan + 250_000)
+                if ackSpan >= 200_000 && (deliverySpanFrames >= 2 || singleHeavyBacklogged) {
                     let sendRate = sendSpan > 0 ? Double(deliverySpanBytes) * 8_000_000.0 / Double(sendSpan) : Double(targetBitrate)
                     let senderDemanding = deliverySpanFlowLimited || deliverySpanDrops > 0 || sendRate >= Double(targetBitrate) * 0.5
-                    let wireBottlenecked = deliverySpanFlowLimited
+                    let wireBottlenecked = deliverySpanFlowLimited || singleHeavyBacklogged
                         || (deliverySpanStretched >= 2 && ((excessWireUs >= 50_000 && ackSpan >= sendSpan + 30_000) || ackSpan >= sendSpan + 100_000))
                     if senderDemanding && wireBottlenecked {
                         let rate = Double(deliverySpanBytes) * 8_000_000.0 / Double(ackSpan)
@@ -516,9 +519,9 @@ public struct FlowControl: Sendable {
     mutating func windowWithoutTransport() {
         let cappedPeak = min(peakDepthUs(), admissionAgeUs())
         let raw = acknowledged != 0 ? Int(min(max((Double(cappedPeak) * Double(frameRate) / 1_000_000.0).rounded(.up) + 2.0, 2.0), Double(frameLimit()))) : 1
-        // Slow-start the frame window after a slow initial IDR (>= 250 ms) until 4 frames are acked so a single
-        // slow keyframe cannot immediately open a 50-90 frame burst into a thin link before inter-ACK rate is measured.
-        window = (acknowledged < 4 && peakDepthUs() >= Self.pauseAgeUs) ? min(raw, Int(acknowledged) + 2) : raw
+        // Slow-start the frame window after a slow initial IDR (>= 250 ms) until 4 frames are acked (2 frames
+        // while measuring the first backlogged inter-ACK rate) so a single slow keyframe cannot blast a burst.
+        window = (acknowledged < 4 && peakDepthUs() >= Self.pauseAgeUs) ? min(raw, acknowledged <= 2 ? 2 : 3) : raw
     }
 
     mutating func updateWindow() { transportAvailable ? windowWithTransport() : windowWithoutTransport() }

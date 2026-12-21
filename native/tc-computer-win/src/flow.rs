@@ -624,7 +624,12 @@ impl FlowControl {
                 }
                 let ack_span = now - now.min(self.delivery_span_start_us);
                 let send_span = frame.sent_us.saturating_sub(self.delivery_span_first_sent_us);
-                if ack_span >= 200_000 && self.delivery_span_frames >= 2 {
+                let single_heavy_backlogged = self.delivery_span_frames == 1
+                    && self.delivery_span_bytes >= 65_536
+                    && ack_span >= 200_000
+                    && ack_span >= send_span + 150_000
+                    && (self.delivery_span_flow_limited || excess_wire_us >= 150_000 || ack_span >= send_span + 250_000);
+                if ack_span >= 200_000 && (self.delivery_span_frames >= 2 || single_heavy_backlogged) {
                     let send_rate = if send_span > 0 {
                         self.delivery_span_bytes as f64 * 8_000_000.0 / send_span as f64
                     } else {
@@ -633,6 +638,7 @@ impl FlowControl {
                     let sender_demanding =
                         self.delivery_span_flow_limited || self.delivery_span_drops > 0 || send_rate >= self.target_bitrate as f64 * 0.5;
                     let wire_bottlenecked = self.delivery_span_flow_limited
+                        || single_heavy_backlogged
                         || (self.delivery_span_stretched >= 2
                             && ((excess_wire_us >= 50_000 && ack_span >= send_span + 30_000) || ack_span >= send_span + 100_000));
                     if sender_demanding && wire_bottlenecked {
@@ -810,10 +816,10 @@ impl FlowControl {
         } else {
             1
         };
-        // Slow-start the frame window after a slow initial IDR (>= 250 ms) until 4 frames are acked so a single
-        // slow keyframe cannot immediately open a 50-90 frame burst into a thin link before inter-ACK rate is measured.
+        // Slow-start the frame window after a slow initial IDR (>= 250 ms) until 4 frames are acked (2 frames
+        // while measuring the first backlogged inter-ACK rate) so a single slow keyframe cannot blast a burst.
         self.window = if self.acknowledged < 4 && self.peak_depth_us() >= Self::PAUSE_AGE_US {
-            raw.min(self.acknowledged as u32 + 2)
+            raw.min(if self.acknowledged <= 2 { 2 } else { 3 })
         } else {
             raw
         };
