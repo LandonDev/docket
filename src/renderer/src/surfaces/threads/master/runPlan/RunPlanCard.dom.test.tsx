@@ -52,7 +52,7 @@ import { answerOf, fixtureFacts, largePlan, oneRoundPlan, smallPlan } from "./pl
 import { readAlone } from "./planModel";
 import { RunPlanCard } from "./RunPlanCard";
 import { MasterPlanSlot, PlanSlotContext } from "./MasterPlan";
-import { MOVED_WORDS, RUN_PLAN_GET_TIMEOUT_MS, hasKnownPlan, resetPlanCache, shownPlan, usePlan } from "./usePlan";
+import { MOVED_WORDS, RUN_PLAN_GET_TIMEOUT_MS, hasKnownPlan, resetPlanCache, shownPlan, useKnownPlan, usePlan } from "./usePlan";
 import type { SessionMeta } from "../../../../lib/tcserver/types";
 import type { PlanAnswer } from "./planWire";
 
@@ -453,67 +453,126 @@ describe("the run plan card", () => {
     expect(document.querySelector("[data-run-plan]")).not.toBeNull();
   });
 
-  it("caches answers across child-thread remounts on the same link, and refreshes after a background push or reconnect", async () => {
-    const pushListeners = new Set<(push: unknown) => void>();
-    const openListeners = new Set<() => void>();
+  /** One link kept across mounts, as the app's is, with its listeners to push or reopen by hand. */
+  const oneLink = () => {
+    const pushes = new Set<(push: unknown) => void>();
     h.sharedLink = {
       request: (method: string, params: unknown) => h.request(method, params),
       onPush: (listener: (push: unknown) => void) => {
-        pushListeners.add(listener);
-        return () => pushListeners.delete(listener);
+        pushes.add(listener);
+        return () => pushes.delete(listener);
       },
-      onOpen: (listener: () => void) => {
-        openListeners.add(listener);
-        return () => openListeners.delete(listener);
-      },
+      onOpen: () => () => undefined,
     };
-    const emitPush = (p: unknown) => {
-      for (const l of pushListeners) l(p);
-    };
-    const emitOpen = () => {
-      for (const l of openListeners) l();
-    };
+    return { push: (push: unknown) => act(() => pushes.forEach((listener) => listener(push))) };
+  };
+  /** A read left out until the test answers it. */
+  const heldRead = () => {
+    let answer!: (value: unknown) => void;
+    let fail!: (error: Error) => void;
+    h.request.mockImplementationOnce(() => new Promise((resolve, reject) => ((answer = resolve), (fail = reject))));
+    return { answer: (value: unknown) => act(async () => answer(value)), fail: () => act(async () => fail(new Error("gone"))) };
+  };
+  const changedPlan = () => {
+    const plan = smallPlan();
+    return { ...plan, rev: plan.rev + 1, seq: plan.seq + 1, threads: plan.threads.map((t, at) => (at === 1 ? { ...t, title: "A thread the master added" } : t)) };
+  };
 
-    // 1. Master with no plan: caches { plan: null }, remount shows zero bones and makes zero extra RPC.
+  it("paints the kept plan at once on a return, asks once quietly, and lets a changed plan replace the card with no bones", async () => {
+    oneLink();
+    const was = smallPlan().threads[1].title;
+    answering({ "runPlan.get": answerOf(smallPlan()) });
+    const first = draw(true);
+    await settle();
+    expect(h.request).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    // He comes back from a child thread: the card is there in the mounting commit, and one read goes out behind it.
+    const read = heldRead();
+    draw(true);
+    expect(document.querySelector("[data-run-plan]")!.textContent).toContain(was);
+    expect(document.querySelector("[aria-busy]")).toBeNull();
+    expect(h.request).toHaveBeenCalledTimes(2);
+    expect(h.request).toHaveBeenLastCalledWith("runPlan.get", { masterId: "m1" });
+
+    // The master changed the plan while he was away: the read replaces the card where it stands.
+    await read.answer(answerOf(changedPlan()));
+    expect(document.querySelector("[data-run-plan]")!.textContent).toContain("A thread the master added");
+    expect(document.querySelector("[data-run-plan]")!.textContent).not.toContain(was);
+    expect(document.querySelector("[aria-busy]")).toBeNull();
+    expect(h.request).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the kept card when the quiet read fails, with no bones and no alert", async () => {
+    oneLink();
+    answering({ "runPlan.get": answerOf(smallPlan()) });
+    draw(true).unmount();
+    await settle();
+    answering({ "runPlan.get": answerOf(smallPlan()) });
+    const first = draw(true);
+    await settle();
+    first.unmount();
+
+    const read = heldRead();
+    draw(true);
+    await read.fail();
+    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
+    expect(document.querySelector("[aria-busy]")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("draws no bones on a return to a master read as having no plan, and still asks, so a plan proposed since arrives", async () => {
+    oneLink();
+    answering({ "runPlan.get": answerOf(null) });
+    const first = draw(true);
+    await settle();
+    first.unmount();
+
+    const read = heldRead();
+    draw(true);
+    expect(document.querySelector("[aria-busy]")).toBeNull();
+    expect(h.request).toHaveBeenCalledTimes(2);
+    await read.answer(answerOf(smallPlan()));
+    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
+    expect(document.querySelector("[aria-busy]")).toBeNull();
+  });
+
+  it("knows a master's plan from a push or a read, tells a page that waits on it, and forgets it when a read finds none", async () => {
+    const link = oneLink();
+    const drawn: boolean[] = [];
+    function Known() {
+      drawn.push(useKnownPlan("m1", "box"));
+      return null;
+    }
+    render(<Known />);
     answering({ "runPlan.get": answerOf(null) });
     const first = draw(false);
     await settle();
-    expect(h.request).toHaveBeenCalledTimes(1);
-    expect(hasKnownPlan("m1", "box")).toBe(false);
+    expect(drawn.at(-1)).toBe(false);
     first.unmount();
 
-    const second = draw(false);
-    expect(document.querySelector("[aria-busy]")).toBeNull();
-    await settle();
-    expect(h.request).toHaveBeenCalledTimes(1);
-    second.unmount();
-
-    // 2. A run-plan push arrives while unmounted (inside a child thread): hasKnownPlan flips true and remount fetches.
-    emitPush({ push: "run-plan", masterId: "m1", rev: 4, seq: 4, state: "proposed", toApprove: 3 });
+    // A plan proposed while the card is away (he reads a child thread): the page hears it with no other reason to draw.
+    const draws = drawn.length;
+    link.push({ push: "run-plan", masterId: "m1", rev: 4, seq: 4, state: "proposed", toApprove: 3 });
     expect(hasKnownPlan("m1", "box")).toBe(true);
+    expect(drawn.length).toBe(draws + 1);
+    expect(drawn.at(-1)).toBe(true);
+    // A push for another master is not this one's.
+    link.push({ push: "run-plan", masterId: "m2", rev: 1, seq: 1, state: "proposed", toApprove: 1 });
+    expect(hasKnownPlan("m2", "box")).toBe(true);
+    expect(drawn.length).toBe(draws + 1);
+
+    // The read finds a plan: still known, by the read now. Then the master clears it: known no more.
     answering({ "runPlan.get": answerOf(smallPlan()) });
-    const third = draw(true);
+    const second = draw(true);
     await settle();
-    expect(h.request).toHaveBeenCalledTimes(2);
-    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
-    third.unmount();
-
-    // 3. Remounting a master with a cached plan paints immediately on frame 1 without re-asking.
-    const fourth = draw(true);
-    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
-    expect(document.querySelector("[aria-busy]")).toBeNull();
+    expect(drawn.at(-1)).toBe(true);
+    second.unmount();
+    answering({ "runPlan.get": answerOf(null) });
+    draw(true);
     await settle();
-    expect(h.request).toHaveBeenCalledTimes(2);
-    fourth.unmount();
-
-    // 4. Reconnecting while unmounted marks generation stale; remount paints cached plan immediately and refreshes quietly.
-    emitOpen();
-    const fifth = draw(true);
-    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
-    expect(document.querySelector("[aria-busy]")).toBeNull();
-    await settle();
-    expect(h.request).toHaveBeenCalledTimes(3);
-    fifth.unmount();
+    expect(hasKnownPlan("m1", "box")).toBe(false);
+    expect(drawn.at(-1)).toBe(false);
   });
 
   it("makes no runPlan.get request when masterId is empty", async () => {

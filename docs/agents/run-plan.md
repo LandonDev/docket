@@ -266,11 +266,25 @@ fallback with no press, unless the fallback is out too; `<plan-started>` names t
 `Etas.setRunPlan` makes the plan's threads still to start the batch's planned list, in place of titles. Their waits
 are said by title, a round's name rides on `Coming.round` (in the phone's contract, optional), and a thread's own
 pick times its length (`plannedLength`). A started thread leaves the list and hands its minutes to its session.
-On the master's page (`MasterView.tsx`, `usePlan.ts`), loading bones for the run plan card show only when a real run
-plan is indicated (the host's `PLAN_NEED_ID` need or a cached/pushed plan), never for legacy titles-only `plan_threads`;
-`usePlan` caches answers per link across child-thread round-trips, routes `runPlan.*` for the focused master on the
-interactive lane, and bounds unanswered `runPlan.get` reads (`RUN_PLAN_GET_TIMEOUT_MS`, 10 s, `retry: false`) so bones
-always settle.
+
+### The card's read on the master's page
+
+His words, 2026-12-21: "Coming back from a thread showed the skeleton of a new thread plan card but never loaded and
+it was never needed". The page drew the card's bones wherever the batch had planned rows, and titles alone make
+planned rows too. Now (`MasterView.tsx`, `usePlan.ts`):
+
+- **Bones only on the host's word.** The card's bones, and the line a failed read leaves, stand only where the host
+  has said a plan is there: its own need (`PLAN_NEED_ID`), a `run-plan` push for the master, or a plan this window
+  read before (`useKnownPlan`, which redraws the page when a push or a read moves it). Planned rows never say it.
+- **A started plan that waits on nothing** raises no need. On the first look a window takes at it there are no bones
+  and no failed-read line: its folded line arrives when the read answers. Chosen, not missed: the rows cannot tell a
+  real plan from titles without a change to the phone's contract, and each mount, reconnect and push asks again.
+- **A return paints what was read.** `usePlan` keeps each master's last answer by link (64 masters), a master with
+  no plan too. A mount paints it in its first commit with no bones, then always sends one quiet `runPlan.get`: the
+  answer replaces the card where it stands, and a read that fails leaves the card as it was.
+- **Every read ends.** `runPlan.get` goes with `retry: false` and `RUN_PLAN_GET_TIMEOUT_MS` (10 s); bones it held
+  give way to "Couldn't load the run plan" and Try again. No read is sent for a page with no master yet.
+- `runPlan.*` for the master in focus rides the interactive lane (`lane.ts`), beside `batch.*` and `sister.*`.
 
 ## Not yet
 

@@ -29,7 +29,7 @@ export function computerNamer(masterHost: string, environments: readonly { id: s
   };
 }
 
-/** `expected`: true only when this window has a real run-plan signal (the host's `plan` need or a known/pushed plan), never for titles-only `plan_threads`; draws bones while the first read is out and says so if it fails. */
+/** `expected`: the host has said a plan is there (its `plan` need, a `run-plan` push, or a plan this window read): the first read draws bones and a failed one says so. Planned rows alone never say it. */
 export function MasterPlan({ master, masterHost, steps, held, expected }: { master: SessionMeta | null; masterHost: string; steps: readonly BatchStepSpec[]; held: string | null; expected?: boolean }) {
   const masterId = master?.id ?? "";
   const store = usePlan(masterId, masterHost);

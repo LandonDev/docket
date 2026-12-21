@@ -6130,10 +6130,12 @@ describe("Working sorted by finish", () => {
     expect(document.querySelectorAll("[data-group-header='waiting'] [data-sort]")).toHaveLength(0);
   });
 
-  it("never shows run plan skeleton bones for legacy titles-only planned threads, even on return from a child thread, while a real plan need still does", async () => {
+  /** The run plan's own bones: the waiting region whose drawing is the plan card's sample, and no other region's. */
+  const planBones = () => [...document.querySelectorAll('[data-region][aria-busy="true"]')].filter((region) => region.querySelector("[data-run-plan]"));
+  /** A master whose planned rows are titles alone (`plan_threads` with no brief: no run plan), its plan's read left out. */
+  const titlesOnly = async () => {
     resetPlanCache();
     seed([meta({ id: "c-run", title: "Home", status: "running", createdAt: 1 })]);
-    // Legacy titles-only plan_threads rows in BatchEta.coming, with no real RunPlan (no `plan` need).
     link.eta = { coming: [{ kind: "planned", id: "p1", title: "Release notes" }] };
     link.held.set("runPlan.get", new Promise(() => undefined));
     render(
@@ -6142,22 +6144,36 @@ describe("Working sorted by finish", () => {
       </SessionActionsContext.Provider>,
     );
     await flush();
-    expect(document.querySelector('[aria-label="Loading the run plan"], [data-region][aria-busy="true"]')).toBeNull();
-    // Open a child thread and come back: still zero run plan skeleton bones.
+  };
+
+  it("draws no run plan bones for planned rows that are titles alone, on the open or on a return from a child thread, and draws them once the host raises its plan need", async () => {
+    await titlesOnly();
+    expect(planBones()).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: /Home/ }));
     await flush();
     fireEvent.click(screen.getByRole("button", { name: /Back/i }));
     await flush();
-    expect(document.querySelector('[aria-label="Loading the run plan"], [data-region][aria-busy="true"]')).toBeNull();
-    // Once the host raises the real run-plan need (`id: "plan"`), bones appear while `runPlan.get` is in flight.
+    expect(planBones()).toHaveLength(0);
     act(() => {
-      link.push({
-        push: "batch",
-        state: { ...batch, needs: [{ id: "plan", title: "Proposed a plan", at: 1 }] },
-      } as unknown as ServerPush);
+      link.push({ push: "batch", state: { ...batch, needs: [{ id: "plan", title: "Proposed a plan", at: 1 }] } } as unknown as ServerPush);
     });
     await flush();
-    expect(document.querySelector('[data-region][aria-busy="true"]')).not.toBeNull();
+    expect(planBones()).toHaveLength(1);
+    resetPlanCache();
+  });
+
+  it("draws the run plan's bones on a run-plan push for this master alone, with nothing else to redraw the page", async () => {
+    await titlesOnly();
+    act(() => {
+      link.push({ push: "run-plan", masterId: "other", rev: 1, seq: 1, state: "proposed", toApprove: 1 } as unknown as ServerPush);
+    });
+    await flush();
+    expect(planBones()).toHaveLength(0);
+    act(() => {
+      link.push({ push: "run-plan", masterId: "m", rev: 1, seq: 1, state: "proposed", toApprove: 1 } as unknown as ServerPush);
+    });
+    await flush();
+    expect(planBones()).toHaveLength(1);
     resetPlanCache();
   });
 });
