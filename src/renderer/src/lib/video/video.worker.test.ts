@@ -99,8 +99,11 @@ it("refreshes watch streams via a fallback timer when requestAnimationFrame stal
   players[0].nextDrawAt = performance.now() + 8;
   players[0].wake();
   expect(scope.requestAnimationFrame).toHaveBeenCalledTimes(1);
-  // rAF stalls (never fires): fallback timer refreshes the watch player within 32 ms and cancels the stale rAF
-  await vi.advanceTimersByTimeAsync(32);
+  // Healthy 60 Hz display rAF (16.7 ms) fires before the fallback timer can race it
+  await vi.advanceTimersByTimeAsync(17);
+  expect(players[0].refresh).toHaveBeenCalledTimes(0);
+  // rAF stalls (never fires): fallback timer refreshes the watch player by 25 ms and cancels the stale rAF
+  await vi.advanceTimersByTimeAsync(8);
   expect(players[0].refresh).toHaveBeenCalledTimes(1);
   expect(scope.cancelAnimationFrame).toHaveBeenCalledWith(1);
   expect(pendingRaf.size).toBe(0);

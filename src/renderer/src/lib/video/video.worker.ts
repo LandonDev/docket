@@ -52,9 +52,10 @@ const players = new Map<number, Playing>();
 const links = new Map<number, LinkHealth>();
 const surfaces = new Map<number, CanvasSurface>();
 
-/** Upper bound on how long watch playback waits for a stalled rAF before the worker timer ticks anyway. */
-const WATCH_FALLBACK_MIN_MS = 16;
-const WATCH_FALLBACK_MAX_MS = 32;
+/** Upper bound on how long watch playback waits for a stalled rAF before the worker timer ticks anyway.
+ *  Must exceed one 60 Hz frame (16.67 ms) so healthy display rAF always fires first without timer jitter. */
+const WATCH_FALLBACK_MIN_MS = 25;
+const WATCH_FALLBACK_MAX_MS = 40;
 let waking = false;
 let wakeRaf: number | undefined;
 let wakeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -78,21 +79,19 @@ const tick = (): void => {
 function wake(): void {
   if (waking) return;
   let soonest = Infinity;
-  let hasWatch = false;
   for (const { player, drive } of players.values()) {
     if (drive) continue;
-    hasWatch = true;
     const at = player.nextDrawAt;
     if (at !== undefined && at < soonest) soonest = at;
   }
-  if (!hasWatch) return;
+  if (!Number.isFinite(soonest)) return;
   waking = true;
-  const waitMs = Number.isFinite(soonest) ? Math.max(0, Math.ceil(soonest - performance.now())) : 8;
+  const waitMs = Math.max(0, Math.ceil(soonest - performance.now()));
   // Prefer the display's own clock where the worker has one, backed by a worker timer so a stalled
   // main thread or throttled window rAF never holds watch frames behind or starves source ACKs.
   if (typeof scope.requestAnimationFrame === "function") {
     wakeRaf = scope.requestAnimationFrame(tick);
-    wakeTimer = setTimeout(tick, Math.min(WATCH_FALLBACK_MAX_MS, Math.max(WATCH_FALLBACK_MIN_MS, waitMs + WATCH_FALLBACK_MIN_MS)));
+    wakeTimer = setTimeout(tick, Math.min(WATCH_FALLBACK_MAX_MS, Math.max(WATCH_FALLBACK_MIN_MS, waitMs + 10)));
   } else {
     wakeTimer = setTimeout(tick, Math.min(8, waitMs));
   }

@@ -22,20 +22,22 @@
  *   NODE_ENV=test bun scripts/e2e-screens-bench.ts --takeover --clean --presses 200
  *   NODE_ENV=test bun scripts/e2e-screens-bench.ts --takeover --presses 200
  */
-import { execSync } from 'node:child_process'
+import { execSync, spawn } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
-import { tmpdir } from 'node:os'
+import { connect, createServer as createTcp, type Socket } from 'node:net'
+import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { FFIType, dlopen, ptr } from 'bun:ffi'
 import { WebSocket, WebSocketServer } from 'ws'
 import type { Principal } from '../src/shared/capabilities'
 import type { ComputerSessionRow } from '../src/shared/contract-computer'
 import { VIDEO_CLOSE, VIDEO_FPS } from '../src/shared/contract-video'
 import { VIDEO_PUBLISH_PATH, type VideoDriveArgs, type VideoPublishArgs } from '../src/shared/contract-videopublish'
-import { encodeFrame, HEADER_SIZE, MESSAGE_TYPES, messageType, parseInput, SUBPROTOCOL, type InputEvent } from '../src/shared/video/nsl1'
+import { encodeFrame, HEADER_SIZE, MESSAGE_TYPES, messageType, parseFrame, parseHeader, parseInput, SUBPROTOCOL, type InputEvent } from '../src/shared/video/nsl1'
 import { screenKey } from '../src/shared/video/screen'
 import { openDb } from '../src/main/server/db'
-import { RemoteAuth } from '../src/main/server/remote/auth'
+import { RemoteAuth, type StreamClaim } from '../src/main/server/remote/auth'
 import { PeerAnswerLost, PeerOfflineError } from '../src/main/server/remote/peerCalls'
 import { VideoRelay } from '../src/main/server/video/relay'
 import { VideoRpc, type VideoOpening } from '../src/main/server/video/rpc'
@@ -48,9 +50,12 @@ import { configureComputerDrive, configureDriveSessions, driveComputer } from '.
 import { ComputerRpc } from '../src/main/server/computer/rpc'
 import { vmWheel } from '../src/main/server/work/winvm/drive'
 import { VM_COMPUTER, VmPicture } from '../src/main/server/work/winvm/picture'
+import { BoxChromium, findChromium } from '../src/main/server/browser/box/chromium'
+import { BoxStage } from '../src/main/server/browser/box/stage'
 import { BoxVideo } from '../src/main/server/browser/box/video'
 import { BoxXDisplay } from '../src/main/server/browser/box/display'
 import { BoxEngines, type EngineLease } from '../src/main/server/browser/box/engine'
+import { EngineFeed } from '../src/main/server/browser/box/engineFeed'
 import { XClient } from '../src/main/server/browser/box/xclient'
 import { videoToolsAt } from '../src/main/server/browser/box/videoSetting'
 import { SessionControl } from '../src/main/server/browser/control'
@@ -1407,11 +1412,430 @@ async function benchRealBoxEngine(presses: number, toolsDir: string): Promise<Pr
   }
 }
 
-async function main() {
-  if (!process.argv.includes('--takeover')) {
-    console.error('Usage: bun scripts/e2e-screens-bench.ts --takeover [--presses 200] [--only screen|vm|box|desktop|real-box] [--real-box <dataDir>] [--json path]')
-    process.exit(2)
+// ── 6. Real box smooth & shaped-relay latency benchmark (--smooth) ──────
+
+interface SmoothRow {
+  scenario: string
+  mode: 'drive' | 'watch'
+  fps: number
+  drawn: number
+  dropped: number
+  glassP50Ms: number
+  glassP95Ms: number
+  waitP50Ms: number
+  waitP95Ms: number
+  jitterDevMs: number
+  inputP50Ms: number | null
+  inputP95Ms: number | null
+}
+
+const SCROLL_PAGE = `<!doctype html><meta charset=utf-8><title>scroll</title><style>html,body{margin:0;height:100%;overflow:hidden}#doc{position:absolute;inset:0;overflow:auto;padding:24px 12%;background:#fff;color:#111;font:15px/1.5 system-ui,sans-serif}</style><div id=doc></div><script>
+const doc=document.getElementById('doc');let s='';for(let i=0;i<600;i++)s+='<h3>Section '+i+'</h3><p>'+('The quick brown fox jumps over the lazy dog, row '+i+'. ').repeat(8)+'</p>';doc.innerHTML=s
+let n=0;(function frame(){n++;doc.scrollTop=(n*6)%(doc.scrollHeight-doc.clientHeight);requestAnimationFrame(frame)})()
+</script>`
+
+function makeMonotonicNowUs(): () => number {
+  const libc = dlopen('libc.so.6', { clock_gettime: { args: [FFIType.i32, FFIType.ptr], returns: FFIType.i32 } })
+  const monotonicUs = (): number => {
+    const spec = new BigInt64Array(2)
+    libc.symbols.clock_gettime(1, ptr(spec))
+    return Number(spec[0]! * 1_000_000n + spec[1]! / 1000n)
   }
+  const ownUs = (): number => Number(process.hrtime.bigint() / 1000n)
+  const offsetUs = Math.min(...Array.from({ length: 16 }, () => monotonicUs() - ownUs()))
+  return () => ownUs() + offsetUs
+}
+
+/** Byte-stream TCP proxy that paces both legs at `kbit` kbit/s with `delayMs` one-way delay. */
+function startShapedTcpProxy(targetPort: number, kbit: number, delayMs: number): Promise<{ port: number; close(): void }> {
+  const bytesPerMs = (kbit * 1000) / 8 / 1000
+  const pipe = (from: Socket, to: Socket): void => {
+    const queue: { at: number; buf: Buffer }[] = []
+    let busy = false
+    let ended = false
+    const pump = async (): Promise<void> => {
+      if (busy) return
+      busy = true
+      while (queue.length) {
+        const { at, buf } = queue[0]!
+        const wait = at - Date.now()
+        if (wait > 0) await sleep(wait)
+        let off = 0
+        while (off < buf.length) {
+          const n = kbit ? Math.max(1, Math.min(buf.length - off, Math.ceil(bytesPerMs * 4))) : buf.length - off
+          if (!to.destroyed) to.write(buf.subarray(off, off + n))
+          off += n
+          if (kbit) await sleep(n / bytesPerMs)
+        }
+        queue.shift()
+        if (queue.length < 64) from.resume()
+      }
+      busy = false
+      if (ended && !to.destroyed) to.end()
+    }
+    from.on('data', (buf: Buffer) => {
+      queue.push({ at: Date.now() + delayMs, buf })
+      if (queue.length >= 64) from.pause()
+      void pump()
+    })
+    from.on('close', () => {
+      ended = true
+      void pump()
+    })
+    from.on('error', () => {})
+  }
+  const socks = new Set<Socket>()
+  const server = createTcp((client) => {
+    const upstream = connect(targetPort, '127.0.0.1')
+    client.setNoDelay(true)
+    upstream.setNoDelay(true)
+    socks.add(client).add(upstream)
+    pipe(client, upstream)
+    pipe(upstream, client)
+  })
+  return new Promise((resolve) =>
+    server.listen(0, '127.0.0.1', () =>
+      resolve({
+        port: (server.address() as { port: number }).port,
+        close: () => {
+          for (const s of socks) s.destroy()
+          server.close()
+        }
+      })
+    )
+  )
+}
+
+/** Frame-level WebSocket relay adding fixed one-way latency + deterministic downstream burst stalls while preserving TCP order. */
+function startJitterWsProxy(targetPort: number, oneWayMs: number, spikesMs: number[]): Promise<{ port: number; close(): Promise<void> }> {
+  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false })
+  const srv = createServer((_req, res) => res.writeHead(404).end())
+  const conns = new Set<WebSocket>()
+  srv.on('upgrade', (req, socket, head) => {
+    wss.handleUpgrade(req, socket, head, (viewer) => {
+      const upstream = new WebSocket(`ws://127.0.0.1:${targetPort}${req.url ?? ''}`, [SUBPROTOCOL], { perMessageDeflate: false })
+      viewer.binaryType = 'arraybuffer'
+      upstream.binaryType = 'arraybuffer'
+      conns.add(viewer).add(upstream)
+      const downQ: { data: Buffer; due: number }[] = []
+      const upQ: { data: Buffer; due: number }[] = []
+      let downTimer: ReturnType<typeof setTimeout> | undefined
+      let upTimer: ReturnType<typeof setTimeout> | undefined
+      let frameCount = 0
+      const pumpDown = (): void => {
+        while (downQ.length && downQ[0]!.due <= performance.now()) {
+          const item = downQ.shift()!
+          if (viewer.readyState === WebSocket.OPEN) viewer.send(item.data)
+        }
+        downTimer = downQ.length ? setTimeout(pumpDown, Math.max(0, downQ[0]!.due - performance.now())) : undefined
+      }
+      const pumpUp = (): void => {
+        while (upQ.length && upQ[0]!.due <= performance.now()) {
+          const item = upQ.shift()!
+          if (upstream.readyState === WebSocket.OPEN) upstream.send(item.data)
+        }
+        upTimer = upQ.length ? setTimeout(pumpUp, Math.max(0, upQ[0]!.due - performance.now())) : undefined
+      }
+      upstream.on('message', (raw) => {
+        const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw as ArrayBuffer)
+        let extra = 0
+        if (buf.length >= HEADER_SIZE && buf[5] === MESSAGE_TYPES.frame) {
+          frameCount++
+          if (spikesMs.length && frameCount % 8 === 0) extra = spikesMs[(frameCount / 8 - 1) % spikesMs.length]!
+        }
+        const due = Math.max(performance.now() + oneWayMs + extra, downQ.at(-1)?.due ?? 0)
+        downQ.push({ data: buf, due })
+        if (!downTimer) pumpDown()
+      })
+      viewer.on('message', (raw) => {
+        const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw as ArrayBuffer)
+        const due = Math.max(performance.now() + oneWayMs, upQ.at(-1)?.due ?? 0)
+        upQ.push({ data: buf, due })
+        if (!upTimer) pumpUp()
+      })
+      const clean = (): void => {
+        clearTimeout(downTimer)
+        clearTimeout(upTimer)
+        try { viewer.close() } catch {}
+        try { upstream.close() } catch {}
+      }
+      viewer.on('close', clean)
+      upstream.on('close', clean)
+      viewer.on('error', clean)
+      upstream.on('error', clean)
+    })
+  })
+  return new Promise((resolve) =>
+    srv.listen(0, '127.0.0.1', () =>
+      resolve({
+        port: (srv.address() as { port: number }).port,
+        close: async () => {
+          for (const c of conns) try { c.terminate() } catch {}
+          await new Promise<void>((r) => (srv.closeAllConnections(), srv.close(() => r())))
+        }
+      })
+    )
+  )
+}
+
+async function benchSmoothRealBox(secs: number, toolsDir: string): Promise<SmoothRow[]> {
+  const tools = videoToolsAt(toolsDir)
+  const bin = findChromium()
+  if (process.platform !== 'linux' || !tools || !bin) {
+    throw new Error('benchSmoothRealBox requires Linux, Chromium, and screen-relay video tools')
+  }
+  const nowUs = makeMonotonicNowUs()
+  const cpus = availableParallelism()
+  const cores = cpus >= 16 ? `${cpus - 8}-${cpus - 1}` : `0-${cpus - 1}`
+  const pinned = ((cmd: string, args: string[], options: object) => spawn('taskset', ['-c', cores, cmd, ...args], options)) as never as typeof spawn
+  const root = mkdtempSync(join(tmpdir(), 'r9-smooth-box-'))
+  const site = createServer((_req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(SCROLL_PAGE))
+  await new Promise<void>((r) => site.listen(0, '127.0.0.1', r))
+  const siteUrl = `http://127.0.0.1:${(site.address() as { port: number }).port}/`
+
+  const browser = new BoxChromium({
+    root,
+    bin: () => bin,
+    video: () => tools,
+    spawn: pinned,
+    makeDisplay: (t) => new BoxXDisplay({ root, tools: t, scale: 1, spawn: pinned })
+  })
+  const stage = new BoxStage({ endpoint: () => browser.endpoint(), wm: () => browser.wm })
+  const engines = new BoxEngines({ root, tools: () => browser.tools, display: () => browser.display, spawn: pinned, idleMs: 60_000 })
+  const relay = new VideoRelay()
+  const tickets = new Map<string, StreamClaim>()
+  const sockets = new VideoSockets(relay, {
+    consumeStreamTicket: (ticket, stream) => (tickets.get(ticket)?.stream === stream ? tickets.get(ticket)! : null)
+  })
+  const http = createServer((_req, res) => res.writeHead(404).end())
+  http.on('upgrade', (req, sock, head) => {
+    const refused = sockets.upgrade(req, sock, head, 'remote')
+    if (refused) refuseVideoUpgrade(sock, refused)
+  })
+  await new Promise<void>((r) => http.listen(0, '127.0.0.1', r))
+  const directPort = (http.address() as { port: number }).port
+
+  const rows: SmoothRow[] = []
+  let xclient: XClient | null = null
+  try {
+    await browser.endpoint()
+    if (!browser.display) throw new Error('BoxChromium did not start headed')
+    const target = await stage.open(siteUrl)
+    await stage.watch(target)
+    await sleep(1_000)
+    xclient = await XClient.open(browser.display)
+
+    const runScenario = async (
+      scenario: string,
+      mode: 'drive' | 'watch',
+      connectPort: number
+    ): Promise<SmoothRow> => {
+      const lease = (await engines.lease())!
+      const feed = new EngineFeed(lease, mode === 'drive')
+      const holder = { keyId: 'smooth-bench' }
+      const group = 'smooth'
+      relay.setDriver(group, mode === 'drive')
+      const stream = relay.open({ thread: 'smooth', group, scope: mode, holder, connection: {}, feed })
+      const ticket = `t-${stream}-${Date.now()}`
+      tickets.set(ticket, { stream, scope: mode, holder })
+      const url = `ws://127.0.0.1:${connectPort}/video/${stream}?ticket=${ticket}`
+
+      const frameMeta = new Map<number, { captureUs: number; arrivedMs: number }>()
+      const glassMs: number[] = []
+      const waitMs: number[] = []
+      const drawDts: number[] = []
+      let lastDrawAt = 0
+      let recording = false
+      let drawnInWindow = 0
+      let droppedBefore = 0
+
+      let wakeTimer: ReturnType<typeof setTimeout> | undefined
+      let player!: StreamPlayer<{ timestamp: number; close(): void }>
+      const scheduleWake = (): void => {
+        if (wakeTimer) return
+        if (mode === 'drive') {
+          const deadline = player.nextDrawAt
+          if (deadline === undefined) return
+          wakeTimer = setTimeout(() => {
+            wakeTimer = undefined
+            player.refresh(performance.now())
+            if (player.nextDrawAt !== undefined) scheduleWake()
+          }, Math.max(0, Math.ceil(deadline - performance.now())))
+        } else {
+          wakeTimer = setTimeout(() => {
+            wakeTimer = undefined
+            if (player.refresh(performance.now())) scheduleWake()
+          }, 16)
+        }
+      }
+
+      const wsAdapter = (wsUrl: string, protocols: string[]): PlayerSocket => {
+        const ws = new WebSocket(wsUrl, protocols, { perMessageDeflate: false })
+        ws.binaryType = 'arraybuffer'
+        const adapter: PlayerSocket = {
+          binaryType: 'arraybuffer',
+          get readyState() {
+            return ws.readyState
+          },
+          send: (data) => ws.send(data),
+          close: (code) => {
+            try { ws.close(code) } catch {}
+          },
+          onopen: null,
+          onmessage: null,
+          onclose: null,
+          onerror: null
+        }
+        ws.on('open', () => adapter.onopen?.())
+        ws.on('message', (data, isBinary) => {
+          if (!isBinary) return
+          const buf = Array.isArray(data)
+            ? Buffer.concat(data)
+            : data instanceof ArrayBuffer
+              ? data
+              : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
+          if (buf.byteLength >= HEADER_SIZE && new Uint8Array(buf)[5] === MESSAGE_TYPES.frame) {
+            const parsed = parseFrame(buf)
+            frameMeta.set(parsed.sequence, { captureUs: parsed.timestamp, arrivedMs: performance.now() })
+          }
+          adapter.onmessage?.({ data: buf })
+        })
+        ws.on('close', (code) => adapter.onclose?.({ code }))
+        ws.on('error', () => adapter.onerror?.())
+        return adapter
+      }
+
+      let live = false
+      player = new StreamPlayer<{ timestamp: number; close(): void }>(
+        url,
+        {
+          socket: wsAdapter,
+          decoder: (init) => ({
+            configure: () => undefined,
+            decode: (chunk) => {
+              setTimeout(() => init.output({ timestamp: chunk.timestamp, close: () => undefined }), 1)
+            },
+            close: () => undefined
+          }),
+          supported: async () => true,
+          now: () => performance.now(),
+          wake: scheduleWake
+        },
+        {
+          drawn: () => {
+            live = true
+          },
+          closed: () => undefined
+        },
+        mode === 'drive'
+      )
+
+      player.show({
+        draw: (frame) => {
+          const meta = frameMeta.get(frame.timestamp)
+          if (meta) {
+            frameMeta.delete(frame.timestamp)
+            if (recording) {
+              const nowPerf = performance.now()
+              glassMs.push(Math.max(0, (nowUs() - meta.captureUs) / 1000))
+              waitMs.push(Math.max(0, nowPerf - meta.arrivedMs))
+              if (lastDrawAt) drawDts.push(nowPerf - lastDrawAt)
+              lastDrawAt = nowPerf
+              drawnInWindow++
+            }
+          }
+        }
+      })
+
+      await waitFor(() => live, 8_000)
+      await sleep(1_500)
+      const getDropped = (): number => ((player as unknown as { dropped?: number }).dropped ?? 0)
+      droppedBefore = getDropped()
+      recording = true
+      const tStart = performance.now()
+
+      const inputLats: number[] = []
+      if (mode === 'drive') {
+        const w = browser.wm?.screen.width ?? 1280
+        const h = browser.wm?.screen.height ?? 800
+        const probes = 20
+        const stepMs = Math.max(80, Math.floor((secs * 1000) / probes))
+        for (let i = 0; i < probes; i++) {
+          const targetX = 160 + ((i * 47) % (w - 320))
+          const targetY = 120 + ((i * 31) % (h - 240))
+          const tIn = performance.now()
+          player.input({ type: 'pointerMove', x: targetX / w, y: targetY / h })
+          const hit = await waitFor(async () => {
+            const pt = await queryX11Pointer(xclient!)
+            return Math.abs(pt.x - targetX) <= 3 && Math.abs(pt.y - targetY) <= 3
+          }, 800, 2)
+          if (hit) inputLats.push(performance.now() - tIn)
+          const left = tStart + (i + 1) * stepMs - performance.now()
+          if (left > 0) await sleep(left)
+        }
+      } else {
+        await sleep(secs * 1000)
+      }
+
+      const elapsedS = (performance.now() - tStart) / 1000
+      recording = false
+      const dropped = getDropped() - droppedBefore
+      clearTimeout(wakeTimer)
+      player.close()
+      relay.close(stream)
+      await sleep(150)
+
+      return {
+        scenario,
+        mode,
+        fps: Number((drawnInWindow / elapsedS).toFixed(1)),
+        drawn: drawnInWindow,
+        dropped,
+        glassP50Ms: Number(percentile(glassMs, 0.5).toFixed(1)),
+        glassP95Ms: Number(percentile(glassMs, 0.95).toFixed(1)),
+        waitP50Ms: Number(percentile(waitMs, 0.5).toFixed(1)),
+        waitP95Ms: Number(percentile(waitMs, 0.95).toFixed(1)),
+        jitterDevMs: Number((percentile(drawDts, 0.95) - percentile(drawDts, 0.5)).toFixed(1)),
+        inputP50Ms: inputLats.length ? Number(percentile(inputLats, 0.5).toFixed(1)) : null,
+        inputP95Ms: inputLats.length ? Number(percentile(inputLats, 0.95).toFixed(1)) : null
+      }
+    }
+
+    rows.push(await runScenario('box-loopback', 'drive', directPort))
+    const p8 = await startShapedTcpProxy(directPort, 8000, 25)
+    try {
+      rows.push(await runScenario('box-relay-8M/50ms', 'drive', p8.port))
+    } finally {
+      p8.close()
+    }
+    const p5 = await startShapedTcpProxy(directPort, 5000, 30)
+    try {
+      rows.push(await runScenario('box-relay-5M/60ms', 'watch', p5.port))
+    } finally {
+      p5.close()
+    }
+    const pj = await startJitterWsProxy(directPort, 25, [60, 100, 80, 100])
+    try {
+      rows.push(await runScenario('box-relay-jitter', 'drive', pj.port))
+      rows.push(await runScenario('box-relay-jitter', 'watch', pj.port))
+    } finally {
+      await pj.close()
+    }
+  } finally {
+    xclient?.close()
+    sockets.close()
+    relay.shutdown()
+    await engines.stopAll().catch(() => {})
+    stage.close()
+    await browser.stop().catch(() => {})
+    await new Promise<void>((r) => (http.closeAllConnections(), http.close(() => r())))
+    await new Promise<void>((r) => (site.closeAllConnections(), site.close(() => r())))
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  }
+  return rows
+}
+
+async function main() {
   const sha = (() => {
     try {
       return execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim()
@@ -1419,6 +1843,33 @@ async function main() {
       return 'unknown'
     }
   })()
+  if (process.argv.includes('--smooth')) {
+    const secs = Number(arg('secs', '4'))
+    const realIdx = process.argv.indexOf('--real-box')
+    const toolsDir = realIdx > 0 ? process.argv[realIdx + 1]! : (process.env.TEMP_CODE_TEST_VIDEO_TOOLS ?? '/srv/agents/temp-code-data')
+    console.error(`[bench ${sha}] running --smooth (${secs}s/scenario on real Xorg + Chromium + relay-engine)...`)
+    const rows = await benchSmoothRealBox(secs, toolsDir)
+    console.log(`\n=== Real box smooth & shaped-relay benchmark (git ${sha}, ${secs}s/scenario) ===`)
+    console.log('Scenario           | Mode  |   FPS | Drawn | Drop | Glass p50/p95 ms | Wait p50/p95 ms | JitterDev | Input p50/p95 ms')
+    console.log('-------------------+-------+-------+-------+------+------------------+-----------------+-----------+-----------------')
+    for (const r of rows) {
+      const glass = `${r.glassP50Ms.toFixed(1)} / ${r.glassP95Ms.toFixed(1)}`
+      const wait = `${r.waitP50Ms.toFixed(1)} / ${r.waitP95Ms.toFixed(1)}`
+      const inp = r.inputP50Ms !== null && r.inputP95Ms !== null ? `${r.inputP50Ms.toFixed(1)} / ${r.inputP95Ms.toFixed(1)}` : '—'
+      console.log(
+        `${r.scenario.padEnd(18)} | ${r.mode.padEnd(5)} | ${r.fps.toFixed(1).padStart(5)} | ${String(r.drawn).padStart(5)} | ${String(r.dropped).padStart(4)} | ${glass.padStart(16)} | ${wait.padStart(15)} | ${`${r.jitterDevMs.toFixed(1)} ms`.padStart(9)} | ${inp.padStart(16)}`
+      )
+    }
+    if (JSON_OUT) {
+      writeFileSync(JSON_OUT, JSON.stringify({ sha, secs, rows }, null, 2))
+      console.log(`\nWrote ${JSON_OUT}`)
+    }
+    return
+  }
+  if (!process.argv.includes('--takeover')) {
+    console.error('Usage: bun scripts/e2e-screens-bench.ts --takeover [--presses 200] [--only screen|vm|box|desktop|real-box] | --smooth [--secs 4] [--real-box <dataDir>] [--json path]')
+    process.exit(2)
+  }
   const onlyIdx = process.argv.indexOf('--only')
   const only = onlyIdx > 0 ? process.argv[onlyIdx + 1] : null
   const results: PressStats[] = []
