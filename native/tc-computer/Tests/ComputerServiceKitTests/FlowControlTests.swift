@@ -329,6 +329,41 @@ import Testing
             lseq += 1
         }
         check(lowFps.targetBitrate >= 4_000_000)
+
+        // Sub-1-fps post-squeeze starvation (~1 frame/900 ms with encoder drops & 10 ms periodic update ticks,
+        // matching worst-case VideoToolbox at 1 Mbit/s) must still break out and climb back toward provenBitrate.
+        var subOneFps = Flow()
+        subOneFps.configure(1_000_000, 8_000_000, 20_000_000, fps: 120)
+        var sseq: UInt32 = 1
+        for i in 0..<90 {
+            let now = 1_000_000 + UInt64(i) * 16_667
+            check(subOneFps.enqueue(sseq, 35_000, now, now) && subOneFps.sent(sseq, now) && subOneFps.ack(sseq, now + 11_000))
+            sseq += 1
+        }
+        check(subOneFps.provenBitrate >= 15_000_000)
+        subOneFps.targetBitrate = 1_200_000
+        let sc1 = sseq; sseq += 1
+        let sc2 = sseq; sseq += 1
+        check(subOneFps.enqueue(sc1, 180_000, 3_000_000, 3_000_000) && subOneFps.sent(sc1, 3_000_000))
+        check(subOneFps.enqueue(sc2, 180_000, 3_016_667, 3_016_667) && subOneFps.sent(sc2, 3_016_667))
+        subOneFps.update(3_500_000)
+        check(subOneFps.targetBitrate == 1_000_000)
+        check(subOneFps.ack(sc1, 3_600_000) && subOneFps.ack(sc2, 3_700_000))
+        var tNow: UInt64 = 3_750_000
+        var nextFrameAt: UInt64 = 4_200_000
+        while tNow <= 8_700_000 {
+            if tNow >= nextFrameAt {
+                let spacing: UInt64 = subOneFps.targetBitrate < 2_000_000 ? 900_000 : (subOneFps.targetBitrate < 5_000_000 ? 350_000 : 100_000)
+                let dropStep = max(UInt64(8_000), spacing / 12)
+                for d in (1...10).reversed() { subOneFps.encoderDropped(at: tNow - UInt64(d) * dropStep) }
+                check(subOneFps.enqueue(sseq, 180_000, tNow, tNow) && subOneFps.sent(sseq, tNow) && subOneFps.ack(sseq, tNow + 25_000))
+                sseq += 1
+                nextFrameAt = tNow + spacing
+            }
+            subOneFps.update(tNow)
+            tNow += 10_000
+        }
+        check(subOneFps.targetBitrate >= 15_000_000)
     }
 
     /// ACKs arrive after 55ms while capture continues, matching an uncongested 50ms path.

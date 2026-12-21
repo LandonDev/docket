@@ -5,7 +5,7 @@
 //! on the transport-less path (`bitrate_without_transport` / `paused_without_transport` /
 //! `window_without_transport`), added wire-only RTT tracking, timestamped encoder-drop demand
 //! (`encoder_dropped(now)`), wire-clean fast ramp (+25%/250 ms; post-congestion recovery clamped strictly
-//! to `proven_bitrate` with +40%/250 ms below half), backlogged inter-ACK wire delivery rate estimation
+//! to `proven_bitrate` with +60%/250 ms below half), backlogged inter-ACK wire delivery rate estimation
 //! (`acked_delivery_bps`), and bounded pause/window + in-flight byte pacing so thin links and squeezes
 //! settle under capacity without multi-second backlog. The TCP-statistics path is as it was. The tests
 //! below hold every case.
@@ -257,8 +257,8 @@ impl FlowControl {
     pub const SAMPLE_INTERVAL_US: u64 = 10_000;
     pub const IDLE_SAMPLE_INTERVAL_US: u64 = 100_000;
     pub const FAST_PROBE_INTERVAL_US: u64 = 250_000;
-    pub const FAST_PROBE_MAX_WIRE_QUEUE_US: u64 = 10_000;
-    pub const FAST_PROBE_MAX_WIRE_SPREAD_US: u64 = 15_000;
+    pub const FAST_PROBE_MAX_WIRE_QUEUE_US: u64 = 15_000;
+    pub const FAST_PROBE_MAX_WIRE_SPREAD_US: u64 = 25_000;
     pub const FAST_PROBE_SPREAD_WINDOW_US: u64 = 1_000_000;
     pub const FAST_PROBE_DEEP_RECOVERY_COOLDOWN_US: u64 = 1_000_000;
 
@@ -533,7 +533,7 @@ impl FlowControl {
         self.ack_rtt_us = if self.acknowledged != 0 { self.ack_rtt_us * 0.875 + rtt * 0.125 } else { rtt };
         let wire_wait = if viewer_wait_us <= raw_rtt { viewer_wait_us } else { 0 };
         let wire_rtt = raw_rtt - wire_wait;
-        // Asymmetric smoothing: drains swiftly when a FIFO queue clears (snapping once back within 15 ms of
+        // Asymmetric smoothing: drains swiftly when a FIFO queue clears (snapping once back within 25 ms of
         // min_wire_rtt since FIFO delivery proves the queue ahead has emptied), rises at 0.25 so bursts register.
         let base_wire = self.min_wire_rtt.overall(wire_rtt);
         self.wire_rtt_us = if self.acknowledged == 0 {
@@ -604,11 +604,16 @@ impl FlowControl {
                     self.encoder_drop_times.pop_front();
                 }
             }
-            let drops_in_interval = self
-                .encoder_drop_times
-                .iter()
-                .filter(|&&t| (self.previous_sent_us == 0 || t > self.previous_sent_us) && t <= frame.sent_us)
-                .count() as u64;
+            let mut drops_in_interval = 0u64;
+            let mut first_drop_in_interval = 0u64;
+            for &t in &self.encoder_drop_times {
+                if (self.previous_sent_us == 0 || t > self.previous_sent_us) && t <= frame.sent_us {
+                    if drops_in_interval == 0 {
+                        first_drop_in_interval = t;
+                    }
+                    drops_in_interval += 1;
+                }
+            }
             let drop_in_gap = self.previous_sent_us != 0 && drops_in_interval > 0;
             if gap {
                 self.sample_start_us = 0;
@@ -625,7 +630,14 @@ impl FlowControl {
                 self.sample_start_us = frame.sent_us;
             }
             if self.probe_start_us == 0 {
-                self.probe_start_us = frame.sent_us;
+                let floor_us = self.last_increase_us.max(self.last_decrease_us);
+                self.probe_start_us = if drops_in_interval > 0 {
+                    frame.sent_us.min(first_drop_in_interval.max(floor_us))
+                } else if self.previous_sent_us != 0 && !gap {
+                    frame.sent_us.min(self.previous_sent_us.max(floor_us))
+                } else {
+                    frame.sent_us
+                };
             }
             self.previous_sent_us = frame.sent_us;
             self.sample_bytes += frame.bytes as u64;
@@ -813,7 +825,7 @@ impl FlowControl {
             self.acked_delivery_bps = 0.0;
             self.last_frame_overload = false;
         }
-        // Wire-clean gating (queue <= 5 ms, 1 s spread <= 10 ms) guards fast probing before congestion.
+        // Wire-clean gating (queue <= 15 ms, 1 s spread <= 25 ms) guards fast probing before congestion.
         // Once congestion has occurred (`saw_congestion`), fast probing ONLY recovers back to `proven_bitrate`
         // (highest clean carried rate before congestion, after 1 wire-clean slow probe, with a 1 s cooldown below
         // half) and clamps strictly there; permanent thin links (`proven_bitrate == 0`) and probing above
@@ -824,10 +836,13 @@ impl FlowControl {
         let dec_cooldown_ok = !self.saw_congestion || now.wrapping_sub(self.last_decrease_us) >= cooldown_us;
         let fast_allowed = wire_clean && (!self.saw_congestion || (recovering_to_proven && self.clean_probes >= 1));
         let probe_rate_bps = if probe_interval > 0 { self.probe_bytes as f64 * 8_000_000.0 / probe_interval as f64 } else { 0.0 };
+        let starved = self.probe_drops >= 4 && self.probe_acks >= 1 && self.probe_bytes >= 16_384;
         let demand_fast = self.probe_start_us != 0
             && ((self.probe_acks >= 4 && self.probe_bytes >= 16_384 && probe_rate_bps >= self.target_bitrate as f64 * 0.5)
-                || (self.probe_drops > 0 && self.probe_acks >= 2));
-        let demand_slow = self.probe_start_us != 0 && ((self.probe_acks >= 8 && self.probe_bytes >= 65_536) || (self.probe_drops > 0 && self.probe_acks >= 2));
+                || (self.probe_drops > 0 && self.probe_acks >= 2)
+                || starved);
+        let demand_slow = self.probe_start_us != 0
+            && ((self.probe_acks >= 8 && self.probe_bytes >= 65_536) || (self.probe_drops > 0 && self.probe_acks >= 2) || starved);
 
         let queue_congested = self.frames.len() >= 2 && self.bytes as u64 >= (self.target_bitrate / 80).min(65_536) && state >= Pressure::Congested;
         let delivery_congested = self.acked_delivery_bps > 0.0
@@ -853,6 +868,10 @@ impl FlowControl {
             self.saw_congestion = true;
             self.clean_probes = 0;
             self.last_frame_overload = false;
+            self.probe_start_us = 0;
+            self.probe_bytes = 0;
+            self.probe_acks = 0;
+            self.probe_drops = 0;
         } else if fast_allowed
             && demand_fast
             && probe_interval >= Self::FAST_PROBE_INTERVAL_US
@@ -865,10 +884,10 @@ impl FlowControl {
                 self.proven_bitrate = self.proven_bitrate.max(carried);
             }
             let cap = if self.saw_congestion { self.max_bitrate.min(self.proven_bitrate) } else { self.max_bitrate };
-            let step = if deep_recovery { (self.target_bitrate * 2) / 5 } else { self.target_bitrate / 4 };
+            let step = if deep_recovery { (self.target_bitrate * 3) / 5 } else { self.target_bitrate / 4 };
             self.target_bitrate = cap.min(self.target_bitrate + step);
             self.last_increase_us = now;
-            self.probe_start_us = now;
+            self.probe_start_us = 0;
             self.probe_bytes = 0;
             self.probe_acks = 0;
             self.probe_drops = 0;
@@ -887,12 +906,12 @@ impl FlowControl {
             if wire_clean {
                 self.clean_probes += 1;
             }
-            self.probe_start_us = now;
+            self.probe_start_us = 0;
             self.probe_bytes = 0;
             self.probe_acks = 0;
             self.probe_drops = 0;
-        } else if probe_interval >= 1_000_000 {
-            self.probe_start_us = now;
+        } else if probe_interval >= if self.probe_drops > 0 { 2_000_000 } else { 1_000_000 } {
+            self.probe_start_us = 0;
             self.probe_bytes = 0;
             self.probe_acks = 0;
             self.probe_drops = 0;
@@ -1389,6 +1408,50 @@ mod tests {
             lseq += 1;
         }
         assert!(low_fps.target_bitrate >= 4_000_000, "low-fps recovery deadlocked at {}", low_fps.target_bitrate);
+
+        // Sub-1-fps post-squeeze starvation (~1 frame/900 ms with encoder drops & 10 ms periodic update ticks,
+        // matching worst-case VideoToolbox at 1 Mbit/s) must still break out and climb back toward proven_bitrate.
+        let mut sub_one_fps = configured(1_000_000, 8_000_000, 20_000_000, 120);
+        let mut sseq = 1u32;
+        for i in 0..90u64 {
+            let now = 1_000_000 + i * 16_667;
+            assert!(sub_one_fps.enqueue(sseq, 35_000, now, now) && sub_one_fps.sent(sseq, now) && sub_one_fps.ack(sseq, now + 11_000, 0));
+            sseq += 1;
+        }
+        assert!(sub_one_fps.proven_bitrate >= 15_000_000);
+        sub_one_fps.target_bitrate = 1_200_000;
+        let sc1 = sseq;
+        sseq += 1;
+        let sc2 = sseq;
+        sseq += 1;
+        assert!(sub_one_fps.enqueue(sc1, 180_000, 3_000_000, 3_000_000) && sub_one_fps.sent(sc1, 3_000_000));
+        assert!(sub_one_fps.enqueue(sc2, 180_000, 3_016_667, 3_016_667) && sub_one_fps.sent(sc2, 3_016_667));
+        sub_one_fps.update(3_500_000);
+        assert_eq!(sub_one_fps.target_bitrate, 1_000_000);
+        assert!(sub_one_fps.ack(sc1, 3_600_000, 0) && sub_one_fps.ack(sc2, 3_700_000, 0));
+        let mut t_now = 3_750_000u64;
+        let mut next_frame_at = 4_200_000u64;
+        while t_now <= 8_700_000 {
+            if t_now >= next_frame_at {
+                let spacing = if sub_one_fps.target_bitrate < 2_000_000 {
+                    900_000
+                } else if sub_one_fps.target_bitrate < 5_000_000 {
+                    350_000
+                } else {
+                    100_000
+                };
+                let drop_step = 8_000u64.max(spacing / 12);
+                for d in (1..=10u64).rev() {
+                    sub_one_fps.encoder_dropped(t_now - d * drop_step);
+                }
+                assert!(sub_one_fps.enqueue(sseq, 180_000, t_now, t_now) && sub_one_fps.sent(sseq, t_now) && sub_one_fps.ack(sseq, t_now + 25_000, 0));
+                sseq += 1;
+                next_frame_at = t_now + spacing;
+            }
+            sub_one_fps.update(t_now);
+            t_now += 10_000;
+        }
+        assert!(sub_one_fps.target_bitrate >= 15_000_000, "sub-1-fps recovery deadlocked at {}", sub_one_fps.target_bitrate);
     }
 
     #[test]

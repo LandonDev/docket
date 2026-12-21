@@ -3173,15 +3173,16 @@ the video calls.
   a rate-control drop counts as bitrate demand rather than idleness (encode
   errors and stale resize drops pass `rateControl: false`; the goodput sample
   used to cap congestion cuts still resets on every gap). On an uncongested
-  low-queue wire (standing network queue 0, smoothed wire-only RTT within 10 ms
-  of its 10 s minimum, 1 s wire RTT spread within 15 ms) with sustained demand
-  (≥50% of `targetBitrate` or encoder-dropped), the flow probes upward every
+  low-queue wire (standing network queue 0, smoothed wire-only RTT within 15 ms
+  of its 10 s minimum, 1 s wire RTT spread within 25 ms) with sustained demand
+  (≥50% of `targetBitrate` or encoder-dropped, including ≥4 rate-control drops
+  per ≥16 KB frame when starved below 1 fps), the flow probes upward every
   250 ms (+25%) so fast links climb promptly to capacity instead of crawling at
   +10%/s; app-limited streams and constrained links with serialization spread
   stay on conservative +10%/s probing. Once a congestion cut has occurred, fast
   probing only recovers back to `provenBitrate` (highest clean carried rate
   before congestion, after 1 wire-clean slow probe, with a 1 s cooldown and
-  +40%/250 ms steps below half) and clamps strictly there; permanent thin links
+  +60%/250 ms steps below half) and clamps strictly there; permanent thin links
   (`provenBitrate == 0`) and probing above `provenBitrate` stay strictly on
   conservative +10%/s. On the transport-less path, `pauseQueueUs` and
   `windowWithoutTransport` are bounded against poisoned base depth, backlogged

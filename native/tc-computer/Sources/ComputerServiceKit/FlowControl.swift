@@ -4,7 +4,7 @@
 // the wrapping operators so they wrap the same way, `Pressure` made comparable for its `>=`, and on the
 // transport-less path (`bitrateWithoutTransport` / `pausedWithoutTransport` / `windowWithoutTransport`),
 // added wire-only RTT tracking, timestamped encoder-drop demand (`encoderDropped(at:)`), wire-clean fast
-// ramp (+25%/250 ms; post-congestion recovery clamped strictly to `provenBitrate` with +40%/250 ms below
+// ramp (+25%/250 ms; post-congestion recovery clamped strictly to `provenBitrate` with +60%/250 ms below
 // half), backlogged inter-ACK wire delivery rate estimation (`ackedDeliveryBps`), and bounded pause/window
 // + in-flight byte pacing so thin links and squeezes settle under capacity without multi-second backlog.
 // The TCP-statistics path is as it was. FlowControlTests.swift holds every case of its test.
@@ -29,8 +29,8 @@ public struct FlowControl: Sendable {
     public static let sampleIntervalUs: UInt64 = 10_000
     public static let idleSampleIntervalUs: UInt64 = 100_000
     public static let fastProbeIntervalUs: UInt64 = 250_000
-    public static let fastProbeMaxWireQueueUs: UInt64 = 10_000
-    public static let fastProbeMaxWireSpreadUs: UInt64 = 15_000
+    public static let fastProbeMaxWireQueueUs: UInt64 = 15_000
+    public static let fastProbeMaxWireSpreadUs: UInt64 = 25_000
     public static let fastProbeSpreadWindowUs: UInt64 = 1_000_000
     public static let fastProbeDeepRecoveryCooldownUs: UInt64 = 1_000_000
 
@@ -327,7 +327,7 @@ public struct FlowControl: Sendable {
         ackRttUs = acknowledged != 0 ? ackRttUs * 0.875 + rtt * 0.125 : rtt
         let wireWait = viewerWaitUs <= rawRtt ? viewerWaitUs : 0
         let wireRtt = rawRtt - wireWait
-        // Asymmetric smoothing: drains swiftly when a FIFO queue clears (snapping once back within 15 ms of
+        // Asymmetric smoothing: drains swiftly when a FIFO queue clears (snapping once back within 25 ms of
         // minWireRtt since FIFO delivery proves the queue ahead has emptied), rises at 0.25 so bursts register.
         let baseWire = minWireRtt.overall(wireRtt)
         if acknowledged == 0 {
@@ -389,7 +389,9 @@ public struct FlowControl: Sendable {
                 }
             }
             var dropsInInterval: UInt64 = 0
+            var firstDropInInterval: UInt64 = 0
             for t in encoderDropTimes where (previousSentUs == 0 || t > previousSentUs) && t <= frame.sentUs {
+                if dropsInInterval == 0 { firstDropInInterval = t }
                 dropsInInterval += 1
             }
             let dropInGap = previousSentUs != 0 && dropsInInterval > 0
@@ -400,7 +402,16 @@ public struct FlowControl: Sendable {
                 }
             }
             if sampleStartUs == 0 { sampleStartUs = frame.sentUs }
-            if probeStartUs == 0 { probeStartUs = frame.sentUs }
+            if probeStartUs == 0 {
+                let floorUs = max(lastIncreaseUs, lastDecreaseUs)
+                if dropsInInterval > 0 {
+                    probeStartUs = min(frame.sentUs, max(firstDropInInterval, floorUs))
+                } else if previousSentUs != 0 && !gap {
+                    probeStartUs = min(frame.sentUs, max(previousSentUs, floorUs))
+                } else {
+                    probeStartUs = frame.sentUs
+                }
+            }
             previousSentUs = frame.sentUs
             sampleBytes += UInt64(frame.bytes); sampleAcks += 1
             probeBytes += UInt64(frame.bytes); probeAcks += 1; probeDrops += dropsInInterval
@@ -507,7 +518,7 @@ public struct FlowControl: Sendable {
             ackedDeliveryBps = 0
             lastFrameOverload = false
         }
-        // Wire-clean gating (queue <= 5 ms, 1 s spread <= 10 ms) guards fast probing before congestion.
+        // Wire-clean gating (queue <= 15 ms, 1 s spread <= 25 ms) guards fast probing before congestion.
         // Once congestion has occurred (`sawCongestion`), fast probing ONLY recovers back to `provenBitrate`
         // (highest clean carried rate before congestion, after 1 wire-clean slow probe, with a 1 s cooldown below
         // half) and clamps strictly there; permanent thin links (`provenBitrate == 0`) and probing above
@@ -518,13 +529,15 @@ public struct FlowControl: Sendable {
         let decCooldownOk = !sawCongestion || now &- lastDecreaseUs >= cooldownUs
         let fastAllowed = wireClean && (!sawCongestion || (recoveringToProven && cleanProbes >= 1))
         let probeRateBps = probeInterval > 0 ? Double(probeBytes) * 8_000_000.0 / Double(probeInterval) : 0
-        // When low-latency rate control is actively dropping frames (`probeDrops > 0`), 2 acked frames prove
-        // starvation even when throttled to 2-7 fps after a squeeze (preventing a <8 fps deadlock at minBitrate).
+        // When low-latency rate control is actively dropping frames (`probeDrops`), either 2 acked frames or
+        // 1 substantial (>=16 KB) acked frame after >=4 drops proves starvation even below 1 fps after a squeeze
+        // (never true on app-limited streams where `probeDrops == 0`).
+        let starved = probeDrops >= 4 && probeAcks >= 1 && probeBytes >= 16_384
         let demandFast = probeStartUs != 0
             && ((probeAcks >= 4 && probeBytes >= 16_384 && probeRateBps >= Double(targetBitrate) * 0.5)
-                || (probeDrops > 0 && probeAcks >= 2))
+                || (probeDrops > 0 && probeAcks >= 2) || starved)
         let demandSlow = probeStartUs != 0
-            && ((probeAcks >= 8 && probeBytes >= 65_536) || (probeDrops > 0 && probeAcks >= 2))
+            && ((probeAcks >= 8 && probeBytes >= 65_536) || (probeDrops > 0 && probeAcks >= 2) || starved)
 
         let queueCongested = frames.count >= 2 && UInt64(bytes) >= min(targetBitrate / 80, 65_536) && state >= .congested
         let deliveryCongested = ackedDeliveryBps > 0 && ackedDeliveryBps < Double(targetBitrate) * 0.80
@@ -543,6 +556,7 @@ public struct FlowControl: Sendable {
             sawCongestion = true
             cleanProbes = 0
             lastFrameOverload = false
+            probeStartUs = 0; probeBytes = 0; probeAcks = 0; probeDrops = 0
         } else if fastAllowed && demandFast && probeInterval >= Self.fastProbeIntervalUs
             && (lastIncreaseUs == 0 || now &- lastIncreaseUs >= Self.fastProbeIntervalUs) && decCooldownOk {
             // Before congestion, record actual clean carried rate as proven; during post-squeeze recovery, clamp strictly at provenBitrate.
@@ -551,10 +565,10 @@ public struct FlowControl: Sendable {
                 provenBitrate = max(provenBitrate, carried)
             }
             let cap = sawCongestion ? min(maxBitrate, provenBitrate) : maxBitrate
-            let step = deepRecovery ? (targetBitrate * 2) / 5 : targetBitrate / 4
+            let step = deepRecovery ? (targetBitrate * 3) / 5 : targetBitrate / 4
             targetBitrate = min(cap, targetBitrate + step)
             lastIncreaseUs = now
-            probeStartUs = now; probeBytes = 0; probeAcks = 0; probeDrops = 0
+            probeStartUs = 0; probeBytes = 0; probeAcks = 0; probeDrops = 0
         } else if demandSlow && probeInterval >= 1_000_000 && state == .clear
             && (lastIncreaseUs == 0 || now &- lastIncreaseUs >= 1_000_000) && decCooldownOk {
             // Conservative +10%/s probe after congestion (above provenBitrate or on thin links) or when wire spread is high.
@@ -564,9 +578,9 @@ public struct FlowControl: Sendable {
             targetBitrate = min(maxBitrate, targetBitrate + targetBitrate / 10)
             lastIncreaseUs = now
             if wireClean { cleanProbes += 1 }
-            probeStartUs = now; probeBytes = 0; probeAcks = 0; probeDrops = 0
-        } else if probeInterval >= 1_000_000 {
-            probeStartUs = now; probeBytes = 0; probeAcks = 0; probeDrops = 0
+            probeStartUs = 0; probeBytes = 0; probeAcks = 0; probeDrops = 0
+        } else if probeInterval >= (probeDrops > 0 ? 2_000_000 : 1_000_000) {
+            probeStartUs = 0; probeBytes = 0; probeAcks = 0; probeDrops = 0
         }
         if interval >= 1_000_000 { sampleStartUs = now; sampleBytes = 0; sampleAcks = 0 }
     }
