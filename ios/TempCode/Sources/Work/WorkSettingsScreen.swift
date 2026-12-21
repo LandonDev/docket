@@ -359,12 +359,14 @@ private struct WorkHostSection: View {
     }
 
     /// Only the computer that serves LifeOS's documents keeps links; the others answer "served elsewhere" and show none.
-    private func loadGuests() async {
+    @discardableResult
+    private func loadGuests() async -> Bool {
         let read = await WorkRead.of { try await client.work.guestLinks() }
         let elsewhere = read.failure.map(GuestLinksRead.servedElsewhere) == true
         if elsewhere { GuestLinksElsewhere.ids.insert(client.environment.id) } else { GuestLinksElsewhere.ids.remove(client.environment.id) }
         guests = elsewhere ? nil : read
         guestsAnswered = true
+        return read.value != nil
     }
 
     private func flip(_ on: Bool) async {
