@@ -246,8 +246,11 @@ What keeps SQLite off the loop and a long thread off an agent's tool call. The n
   gap. Deferred fold watermarks commit in one transaction every 10 s (`Store.putFolds`, sessions.ts `FOLD_LAND_MS`).
   The checkpoint worker waits for 8,000 frames (dbWorkers.ts `CHECKPOINT_FRAMES`; 20,000 is still "behind") and backs off
   from 100 ms to 1 s when the WAL is quiet (`CHECKPOINT_IDLE_POLL_MS`).
-  20 threads streaming for 20 s: 4,626 to 5,605 transactions at 2.5 to 3.1 rows → 551 to 578 at 25 rows; 24 to 26
-  WAL restarts → 1; time inside flushes 255 to 278 ms → 134 to 141 ms. `openDb` also sets `temp_store = MEMORY`
+  The initial 40 ms / 64-row setting (2026-12-10, 20 threads streaming for 20 s) cut 4,626–5,605 transactions at
+  2.5–3.1 rows down to 551–578 at 25 rows, 24–26 WAL restarts → 1, and flush time 255–278 ms → 134–141 ms; raising
+  the window to 500 ms / 512 rows with batched 10 s folds (2026-12-21, `scripts/bench-mac-running-load.ts`) cut WAL
+  disk writes a further 65–99% across 1–80 streaming threads on both Linux and the Mac mini and dropped 20-thread main
+  GC time from 82 ms to 3 ms with 0 stalls > 50 ms. `openDb` also sets `temp_store = MEMORY`
   and a 16 MiB page cache. Not done: `synchronous = OFF` (a power cut could corrupt the file) and a checkpoint
   that restarts the WAL from the worker (a second writer, and `SQLITE_BUSY` in code outside this pass), so a
   commit after a restart still pays one fsync; it comes an eighth as often.

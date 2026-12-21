@@ -3113,11 +3113,12 @@ every host:
   64 KB buffer per file: at 30 threads that was a scan every 2 s, thousands
   of jobs ahead of every other file read in libuv's four threads and a
   second of loop stall in two ("Answers under load"); a call ending within 2 s of a sweep
-  reads the sweep's rows (`SCAN_SHARE_MS`), open-call and `killCall` scans filter
-  to subtrees under live harnesses, this server or marked tree roots so unrelated
-  desktop apps are skipped, and a process's environment is
-  read once (`/proc/<pid>/environ` on Linux, batched `ps -ww -E` in chunks of 25
-  on macOS, which has no /proc);
+  reads the sweep's rows (`SCAN_SHARE_MS`), on macOS open-call and `killCall` scans filter
+  to subtrees under live harnesses, this server or marked tree roots (including warm-harness
+  `TEMP_CODE_INSTANCE` roots and `wrapBashCommand` shells) so unrelated
+  desktop apps are skipped while Linux keeps scanning every row, and a process's environment is
+  read once (`/proc/<pid>/environ` on Linux, batched `ps -ww -E -o pid=,ppid=,pgid=,command=`
+  in chunks of 25 on macOS, which has no /proc);
   a process whose parent is gone (ppid 1) that carries a thread's mark
   (`TEMP_CODE_THREAD`, the gateway's `~t=` scope in ANTHROPIC_BASE_URL, or
   CLAUDE_PID, which names the thread while its harness lives) and is not a

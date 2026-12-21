@@ -4,10 +4,12 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, EventRow } from '@shared/events'
 import {
+  CALL_MARK,
   CAP_LINE_PREFIX,
   DEFAULT_CALL_CAP_BYTES,
   GUARD_IDLE_TICK_MS,
   GUARD_TICK_MS,
+  INSTANCE_MARK,
   KILL_GRACE_MS,
   ORPHAN_GRACE_MS,
   ProcessGuard,
@@ -514,38 +516,49 @@ describe('the marks', () => {
     const p1 = proc(500, 100, 500, '/bin/bash -c sleep 10')
     const p2 = proc(501, 500, 500, 'sleep 10')
     const byPid = new Map([[500, p1], [501, p2]])
-    const out = `  500 /bin/bash -c sleep 10 PATH=/usr/bin TEMP_CODE_THREAD=t1 TEMP_CODE_CALL=c1\n  501 sleep 10 PATH=/usr/bin HOME=/Users/dev\n`
+    const out = `  500 100 500 /bin/bash -c sleep 10 PATH=/usr/bin TEMP_CODE_THREAD=t1 TEMP_CODE_CALL=c1\n  501 500 500 sleep 10 PATH=/usr/bin HOME=/Users/dev\n`
     const parsed = parsePsEBatch(out, byPid)
     expect(markersOf(parsed.get(500) ?? null)).toMatchObject({ threadId: 't1', callId: 'c1' })
     expect(markersOf(parsed.get(501) ?? null)).toMatchObject({ threadId: null, callId: null })
   })
 
-  it('parsePsEBatch keeps marks after multiline env values and ignores digit-prefixed continuation lines', () => {
+  it('parsePsEBatch keeps marks after multiline env values, rejects forged sibling headers, and aborts ambiguous duplicate chunks', () => {
     const rows = [
       proc(500, 100, 500, 'bash -c sleep 10'),
       proc(501, 100, 501, 'node worker.js')
     ]
     const byPid = new Map(rows.map((r) => [r.pid, r]))
     const out = [
-      '  500 bash -c sleep 10 BASH_FUNC_foo%%=() {',
+      '  500 100 500 bash -c sleep 10 BASH_FUNC_foo%%=() {',
       '  999 bogus continuation line',
-      '  500 another continuation line',
+      '  501 100 501 wrong args FOO=hijack',
+      '  500 999 500 wrong ppid continuation',
       '} TEMP_CODE_THREAD=t1 TEMP_CODE_CALL=c1',
-      '  501 node worker.js TEMP_CODE_THREAD=t2'
+      '  501 100 501 node worker.js TEMP_CODE_THREAD=t2'
     ].join('\n')
     const parsed = parsePsEBatch(out, byPid)
     expect(parsed.has(999)).toBe(false)
     expect(markersOf(parsed.get(500) ?? null)).toMatchObject({ threadId: 't1', callId: 'c1' })
     expect(markersOf(parsed.get(501) ?? null)).toMatchObject({ threadId: 't2', callId: null })
+
+    // Even if process A forges process B's exact (pid, ppid, pgid, args), B's real header triggers
+    // duplicate detection and aborts the whole chunk so callers fall back to isolated single-pid reads.
+    const spoofed = [
+      '  500 100 500 bash -c sleep 10 EVIL=start',
+      '  501 100 501 node worker.js TEMP_CODE_CALL=c1',
+      '  501 100 501 node worker.js HOME=/Users/me'
+    ].join('\n')
+    expect(parsePsEBatch(spoofed, byPid).size).toBe(0)
   })
 
-  it('leaves pids omitted from a failed environBatch uncached so they are retried', async () => {
+  it('leaves pids omitted from a failed batch or null single read uncached so the next tick retries and kills them', async () => {
     const rows: GuardProc[] = [
       proc(10, 1, 10, 'Electron'),
       proc(100, 10, 100, 'claude'),
       proc(500, 100, 500, 'bash', 9 * 1024 * 1024)
     ]
-    let batchFails = true
+    let failed = true
+    let now = 1_000_000
     let batchCalls = 0
     const singleCalls: number[] = []
     const kills: string[] = []
@@ -553,12 +566,11 @@ describe('the marks', () => {
       scan: async () => rows,
       environ: async (pid) => {
         singleCalls.push(pid)
-        return batchFails ? '' : MARKED
+        return failed ? null : MARKED
       },
       environBatch: async () => {
         batchCalls++
-        // Empty map simulates a failed/truncated ps chunk leaving pids omitted.
-        return batchFails ? new Map() : new Map([[500, MARKED]])
+        return failed ? new Map() : new Map([[500, MARKED]])
       },
       kill: (pid, sig) => {
         kills.push(`${sig} ${pid}`)
@@ -569,42 +581,77 @@ describe('the marks', () => {
       harnessPids: () => new Set([100]),
       capBytes: () => 8 * 1024 * 1024 * 1024,
       ownPid: 10,
+      now: () => now,
       log: () => {}
     })
-    // First sweep: batch returns empty map, so warmMarkers caches nothing; markersFor falls back to single environ.
-    // To verify warmMarkers itself didn't cache an empty mark for an omitted pid, run with a throwing/omitted batch
-    // on a call that isn't inspected yet, then succeed on the next sweep.
-    expect(batchCalls).toBe(0)
+    guard.observeEvent(bashCall('t1', 'c1', { command: 'vitest' }))
+    // Tick 1: both batch (empty) and single fallback (null) fail — must NOT permanently cache pid 500 as unmarked.
     await guard.tick()
-    expect(batchCalls).toBe(0) // idle/no orphans/no open calls
-    // Open a call: batch returns omitted (empty map), single fallback sees MARKED immediately and kills it.
-    batchFails = false
-    const guard2 = new ProcessGuard({
-      scan: async () => rows,
-      environ: async (pid) => {
-        singleCalls.push(pid)
-        return MARKED
-      },
-      environBatch: async () => {
-        batchCalls++
-        return new Map() // failed batch omits pid 500
-      },
-      kill: (pid, sig) => {
-        kills.push(`${sig} ${pid}`)
-        return true
-      },
-      ledgerPids: () => new Set(),
-      backgroundCalls: () => new Set(),
-      harnessPids: () => new Set([100]),
-      capBytes: () => 8 * 1024 * 1024 * 1024,
-      ownPid: 10,
-      log: () => {}
-    })
-    guard2.observeEvent(bashCall('t1', 'c1', { command: 'vitest' }))
-    await guard2.tick()
     expect(batchCalls).toBe(1)
     expect(singleCalls).toContain(500)
+    expect(kills).toEqual([])
+    // Tick 2: ps succeeds — pid 500 is retried, recognized, and killed.
+    failed = false
+    now += 10_000
+    await guard.tick()
+    expect(batchCalls).toBe(2)
     expect(kills).toEqual(['SIGTERM -500'])
+  })
+
+  it('without environBatch (Linux desktop), still catches call children reparented to a user subreaper', async () => {
+    const rows: GuardProc[] = [
+      proc(10, 1, 10, 'Electron'),
+      proc(200, 1, 200, 'systemd --user'),
+      proc(500, 200, 500, 'vitest', 9 * 1024 * 1024)
+    ]
+    const w = world(rows, { 500: MARKED }, { harness: [] })
+    w.guard.observeEvent(bashCall('t1', 'c1', { command: 'vitest' }))
+    await w.guard.tick()
+    expect(w.kills).toEqual(['SIGTERM -500'])
+    const v = world(rows, { 500: MARKED }, { harness: [] })
+    v.guard.observeEvent(bashCall('t1', 'c1', { command: 'vitest' }))
+    await v.guard.callEnded('t1', 'c1')
+    expect(v.kills).toEqual(['SIGTERM -500'])
+  })
+
+  it('with environBatch (macOS), catches marked children under orphaned wrapBashCommand shells, warm instance roots, and ppid=1 ledger roots', async () => {
+    const bashArgs = wrapBashCommand('vitest', 'c1', 't1')
+    const rows: GuardProc[] = [
+      proc(10, 1, 10, 'Electron'),
+      // Orphaned wrapBashCommand shell whose own initial ps -E env is unmarked, with a marked runaway child
+      proc(500, 1, 500, bashArgs, 100),
+      proc(501, 500, 500, 'vitest', 9 * 1024 * 1024),
+      // Orphaned ppid=1 root carrying only callId (no threadId) under a ledger pid
+      proc(600, 1, 600, 'helper-daemon', 100),
+      proc(601, 600, 600, 'worker', 9 * 1024 * 1024)
+    ]
+    const environs: Record<number, string> = {
+      500: '', // wrapBashCommand exports inside bash after execve
+      501: MARKED,
+      600: `${INSTANCE_MARK}=inst-1\0`,
+      601: `${CALL_MARK}=c2\0`
+    }
+    const kills: string[] = []
+    const guard = new ProcessGuard({
+      scan: async () => rows,
+      environ: async (pid) => environs[pid] ?? '',
+      environBatch: async (procs) => new Map(procs.map((p) => [p.pid, environs[p.pid] ?? ''])),
+      kill: (pid, sig) => {
+        kills.push(`${sig} ${pid}`)
+        return true
+      },
+      ledgerPids: () => new Set([600]),
+      backgroundCalls: () => new Set(),
+      harnessPids: () => new Set(),
+      capBytes: () => 8 * 1024 * 1024 * 1024,
+      ownPid: 10,
+      log: () => {}
+    })
+    guard.observeEvent(bashCall('t1', 'c1', { command: 'vitest' }))
+    guard.observeEvent(bashCall('t2', 'c2', { command: 'worker' }))
+    await guard.tick()
+    expect(kills).toContain('SIGTERM 501')
+    expect(kills).toContain('SIGTERM 601')
   })
 
   it('skips unrelated desktop subtrees and batches environ reads during open calls and killCall', async () => {
@@ -723,6 +770,42 @@ describe('the marks', () => {
       guard.observeEvent(bashCall('t1', 'c1', { command: 'sleep 30' }))
       await vi.advanceTimersByTimeAsync(GUARD_TICK_MS + 100)
       expect(scans).toBe(1)
+      guard.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not delay an almost-due idle tick and also wakes on running status', async () => {
+    vi.useFakeTimers()
+    try {
+      let scans = 0
+      const guard = new ProcessGuard({
+        scan: async () => {
+          scans++
+          return []
+        },
+        environ: async () => '',
+        kill: () => true,
+        ledgerPids: () => new Set(),
+        backgroundCalls: () => new Set(),
+        harnessPids: () => new Set(),
+        capBytes: () => 8 * 1024 ** 3,
+        ownPid: 10,
+        log: () => {}
+      })
+      guard.start()
+      // 25s into the 30s idle timer (only 5s left): waking must NOT push the tick out to +10s.
+      await vi.advanceTimersByTimeAsync(25_000)
+      expect(scans).toBe(0)
+      guard.observeEvent(row('t1', { type: 'status', status: 'running' }))
+      await vi.advanceTimersByTimeAsync(5_100)
+      expect(scans).toBe(1)
+      // On the next idle timer (30s armed), a running status after 2s DOES shorten it to 10s.
+      await vi.advanceTimersByTimeAsync(2_000)
+      guard.observeEvent(row('t1', { type: 'status', status: 'running' }))
+      await vi.advanceTimersByTimeAsync(GUARD_TICK_MS + 100)
+      expect(scans).toBe(2)
       guard.stop()
     } finally {
       vi.useRealTimers()

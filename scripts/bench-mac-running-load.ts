@@ -630,7 +630,8 @@ async function markedPidsFor(marker: string): Promise<number[]> {
     const out: number[] = []
     for (const line of stdout.split('\n')) {
       const m = /^\s*(\d+)\s+(.*)$/.exec(line)
-      if (m && Number(m[1]) !== process.pid && ` ${m[2]!} `.includes(` ${marker} `)) out.push(Number(m[1]))
+      const pid = m ? Number(m[1]) : 0
+      if (pid > 1 && pid !== process.pid && ` ${m![2]!} `.includes(` ${marker} `)) out.push(pid)
     }
     return out
   } catch {
@@ -1669,14 +1670,21 @@ class MacLoadRig {
     return ids
   }
 
-  async sendAll(ids: readonly string[], prompt: string): Promise<void> {
-    // Ramp in batches of 4 so start spikes stay smooth and realistic.
+  private stopPromise: Promise<void> | null = null
+
+  async sendAll(ids: readonly string[], prompt: string, checkSafe?: () => Promise<string | null>): Promise<string | null> {
+    // Ramp in batches of 4 so start spikes stay smooth and realistic, checking memory safety between batches.
     const batch = 4
     for (let i = 0; i < ids.length; i += batch) {
+      if (checkSafe) {
+        const stopReason = await checkSafe()
+        if (stopReason) return stopReason
+      }
       const slice = ids.slice(i, i + batch)
       await Promise.all(slice.map((sessionId) => this.rpc('session.send', { sessionId, text: prompt }, 60_000)))
       if (i + batch < ids.length) await sleep(ids.length >= 40 ? 400 : 250)
     }
+    return null
   }
 
   async stopAll(ids: readonly string[]): Promise<void> {
@@ -1694,28 +1702,32 @@ class MacLoadRig {
     throw new Error(`Timed out waiting for ${label}`)
   }
 
-  async stop(): Promise<void> {
-    this.abort.abort()
-    this.provider.stop()
-    try { this.pageCdp?.close() } catch {}
-    try { this.inspectCdp?.close() } catch {}
-    if (this.child?.pid) {
-      try { process.kill(-this.child.pid, 'SIGTERM') } catch {}
-      try { process.kill(this.child.pid, 'SIGTERM') } catch {}
-    }
-    if (this.appPid > 0) {
-      try { process.kill(this.appPid, 'SIGTERM') } catch {}
-    }
-    await sleep(1000)
-    // Clean up any detached children carrying our unique TEMP_CODE_USER_DATA marker — strictly by pid.
-    for (const pid of await markedPidsFor(this.marker)) {
-      try { process.kill(pid, 'SIGKILL') } catch {}
-    }
-    if (this.child?.pid) {
-      try { process.kill(-this.child.pid, 'SIGKILL') } catch {}
-    }
-    await sleep(250)
-    rmSync(this.root, { recursive: true, force: true })
+  stop(): Promise<void> {
+    if (this.stopPromise) return this.stopPromise
+    this.stopPromise = (async () => {
+      this.abort.abort()
+      this.provider.stop()
+      try { this.pageCdp?.close() } catch {}
+      try { this.inspectCdp?.close() } catch {}
+      if (this.child?.pid) {
+        try { process.kill(-this.child.pid, 'SIGTERM') } catch {}
+        try { process.kill(this.child.pid, 'SIGTERM') } catch {}
+      }
+      if (this.appPid > 0) {
+        try { process.kill(this.appPid, 'SIGTERM') } catch {}
+      }
+      await sleep(1000)
+      // Clean up any detached children carrying our unique TEMP_CODE_USER_DATA marker — strictly by pid.
+      for (const pid of await markedPidsFor(this.marker)) {
+        try { process.kill(pid, 'SIGKILL') } catch {}
+      }
+      if (this.child?.pid) {
+        try { process.kill(-this.child.pid, 'SIGKILL') } catch {}
+      }
+      await sleep(250)
+      rmSync(this.root, { recursive: true, force: true })
+    })()
+    return this.stopPromise
   }
 }
 
@@ -1801,76 +1813,129 @@ async function run(): Promise<void> {
     report.baseline = await rig.measureWindow('baseline-0', 0, 'baseline', Math.min(opts.windowSec, 10), null, false)
     const baseApp = report.baseline.app
 
+    const checkSafeNow = async (): Promise<string | null> => {
+      const h = await readSystemHealth()
+      return checkSafetyGuard(
+        { freePct: h.freePct, swapUsedMB: h.swapUsedMB, baselineSwapMB: rig.baselineSwapMB },
+        { minFreePct: opts.minFreePct, maxSwapDeltaMb: opts.maxSwapDeltaMb }
+      )
+    }
+
     if (opts.mode === 'states' || opts.mode === 'all') {
       const n = opts.stateThreads
       console.log(`[macload] Creating ${n} threads for 4-state measurement...`)
       const stateIds = await rig.createThreads(n, 'State')
       await rig.openInWindow(stateIds[0]!)
 
+      const runState = async (label: string, fn: () => Promise<void>): Promise<boolean> => {
+        const stopReason = await checkSafeNow()
+        if (stopReason) {
+          report.abortedReason = `Stopped before ${label}: ${stopReason}`
+          console.warn(`[macload] SAFETY GUARD: ${report.abortedReason}`)
+          return false
+        }
+        await fn()
+        return !report.abortedReason
+      }
+
       // 1) At rest but alive: complete one short turn so all N harnesses stay alive, then measure immediately.
-      console.log(`[macload] State 1/4: rest (${n} live idle harnesses)...`)
-      rig.provider.resetRound()
-      await rig.sendAll(stateIds, 'MACLOAD-REST')
-      await rig.waitUntil('all rest threads settled', async () => {
-        const list = await rig.rpc<SessionMeta[]>('session.list', {})
-        const byId = new Map(list.map((s) => [s.id, s]))
-        return stateIds.every((id) => {
-          const st = byId.get(id)?.status
-          return st === 'idle' || st === 'done'
-        })
-      }, 60_000)
-      await sleep(1500)
-      report.states.push(await rig.measureWindow(`state-rest-${n}`, n, 'rest', opts.windowSec, baseApp, false))
+      await runState('state rest', async () => {
+        console.log(`[macload] State 1/4: rest (${n} live idle harnesses)...`)
+        rig.provider.resetRound()
+        const rampStop = await rig.sendAll(stateIds, 'MACLOAD-REST', checkSafeNow)
+        if (rampStop) {
+          report.abortedReason = `Stopped during state rest ramp: ${rampStop}`
+          console.warn(`[macload] SAFETY GUARD: ${report.abortedReason}`)
+          await rig.stopAll(stateIds)
+          return
+        }
+        await rig.waitUntil('all rest threads settled', async () => {
+          const list = await rig.rpc<SessionMeta[]>('session.list', {})
+          const byId = new Map(list.map((s) => [s.id, s]))
+          return stateIds.every((id) => {
+            const st = byId.get(id)?.status
+            return st === 'idle' || st === 'done'
+          })
+        }, 60_000)
+        await sleep(1500)
+        report.states.push(await rig.measureWindow(`state-rest-${n}`, n, 'rest', opts.windowSec, baseApp, false))
+      })
 
       // 2) Waiting on a model
-      console.log(`[macload] State 2/4: waiting on model (${n} threads)...`)
-      rig.provider.resetRound()
-      await rig.sendAll(stateIds, 'MACLOAD-WAIT')
-      await rig.waitUntil(`all ${n} threads waiting on model`, () => rig.provider.activeWaiting >= n, 60_000)
-      await sleep(1000)
-      report.states.push(await rig.measureWindow(`state-waiting-${n}`, n, 'waiting', opts.windowSec, baseApp, false))
-      rig.provider.releaseRound()
-      await rig.waitUntil('waiting threads settled', async () => {
-        const list = await rig.rpc<SessionMeta[]>('session.list', {})
-        const byId = new Map(list.map((s) => [s.id, s]))
-        return stateIds.every((id) => {
-          const st = byId.get(id)?.status
-          return st === 'idle' || st === 'done'
+      if (!report.abortedReason) {
+        await runState('state waiting', async () => {
+          console.log(`[macload] State 2/4: waiting on model (${n} threads)...`)
+          rig.provider.resetRound()
+          const rampStop = await rig.sendAll(stateIds, 'MACLOAD-WAIT', checkSafeNow)
+          if (rampStop) {
+            report.abortedReason = `Stopped during state waiting ramp: ${rampStop}`
+            console.warn(`[macload] SAFETY GUARD: ${report.abortedReason}`)
+            await rig.stopAll(stateIds)
+            return
+          }
+          await rig.waitUntil(`all ${n} threads waiting on model`, () => rig.provider.activeWaiting >= n, 60_000)
+          await sleep(1000)
+          report.states.push(await rig.measureWindow(`state-waiting-${n}`, n, 'waiting', opts.windowSec, baseApp, false))
+          rig.provider.releaseRound()
+          await rig.waitUntil('waiting threads settled', async () => {
+            const list = await rig.rpc<SessionMeta[]>('session.list', {})
+            const byId = new Map(list.map((s) => [s.id, s]))
+            return stateIds.every((id) => {
+              const st = byId.get(id)?.status
+              return st === 'idle' || st === 'done'
+            })
+          }, 30_000)
         })
-      }, 30_000)
+      }
 
       // 3) Streaming text
-      console.log(`[macload] State 3/4: streaming text (${n} threads)...`)
-      rig.provider.resetRound()
-      await rig.sendAll(stateIds, 'MACLOAD-STREAM')
-      await rig.waitUntil(`all ${n} threads streaming`, () => rig.provider.activeStreaming >= n, 60_000)
-      await sleep(1000)
-      report.states.push(await rig.measureWindow(`state-streaming-${n}`, n, 'streaming', opts.windowSec, baseApp, false))
-      await rig.stopAll(stateIds)
+      if (!report.abortedReason) {
+        await runState('state streaming', async () => {
+          console.log(`[macload] State 3/4: streaming text (${n} threads)...`)
+          rig.provider.resetRound()
+          const rampStop = await rig.sendAll(stateIds, 'MACLOAD-STREAM', checkSafeNow)
+          if (rampStop) {
+            report.abortedReason = `Stopped during state streaming ramp: ${rampStop}`
+            console.warn(`[macload] SAFETY GUARD: ${report.abortedReason}`)
+            await rig.stopAll(stateIds)
+            return
+          }
+          await rig.waitUntil(`all ${n} threads streaming`, () => rig.provider.activeStreaming >= n, 60_000)
+          await sleep(1000)
+          report.states.push(await rig.measureWindow(`state-streaming-${n}`, n, 'streaming', opts.windowSec, baseApp, false))
+          await rig.stopAll(stateIds)
+        })
+      }
 
       // 4) Running a tool
-      console.log(`[macload] State 4/4: running a tool (${n} threads)...`)
-      const toolHoldSec = opts.windowSec + 10
-      rig.provider.resetRound(toolHoldSec)
-      await rig.sendAll(stateIds, 'MACLOAD-TOOL')
-      await rig.waitUntil(`all ${n} threads running tool`, () => rig.provider.activeToolSent >= n, 60_000)
-      await sleep(2000) // allow Bash shells to spawn & run
-      report.states.push(await rig.measureWindow(`state-tool-${n}`, n, 'tool', opts.windowSec, baseApp, false))
-      await rig.stopAll(stateIds)
+      if (!report.abortedReason) {
+        await runState('state tool', async () => {
+          console.log(`[macload] State 4/4: running a tool (${n} threads)...`)
+          const toolHoldSec = opts.windowSec + 10
+          rig.provider.resetRound(toolHoldSec)
+          const rampStop = await rig.sendAll(stateIds, 'MACLOAD-TOOL', checkSafeNow)
+          if (rampStop) {
+            report.abortedReason = `Stopped during state tool ramp: ${rampStop}`
+            console.warn(`[macload] SAFETY GUARD: ${report.abortedReason}`)
+            await rig.stopAll(stateIds)
+            return
+          }
+          await rig.waitUntil(`all ${n} threads running tool`, () => rig.provider.activeToolSent >= n, 60_000)
+          await sleep(2000) // allow Bash shells to spawn & run
+          report.states.push(await rig.measureWindow(`state-tool-${n}`, n, 'tool', opts.windowSec, baseApp, false))
+          await rig.stopAll(stateIds)
+        })
+      }
 
       // Clean up state threads before curve so curve starts fresh
       await Promise.all(stateIds.map((sessionId) => rig.rpc('session.delete', { sessionId }).catch(() => {})))
       await sleep(1500)
     }
 
-    if (opts.mode === 'curve' || opts.mode === 'all') {
+    if (!report.abortedReason && (opts.mode === 'curve' || opts.mode === 'all')) {
       const curveIds: string[] = []
       for (const target of opts.curve) {
-        const health = await readSystemHealth()
-        const stopReason = checkSafetyGuard(
-          { freePct: health.freePct, swapUsedMB: health.swapUsedMB, baselineSwapMB: rig.baselineSwapMB },
-          { minFreePct: opts.minFreePct, maxSwapDeltaMb: opts.maxSwapDeltaMb }
-        )
+        const stopReason = await checkSafeNow()
         if (stopReason) {
           report.abortedReason = `Stopped curve before ${target} threads: ${stopReason}`
           console.warn(`[macload] SAFETY GUARD: ${report.abortedReason}`)
@@ -1887,7 +1952,13 @@ async function run(): Promise<void> {
         const winSec = target >= 60 ? Math.min(opts.windowSec, 8) : opts.windowSec
         console.log(`[macload] Curve point: ${target} streaming threads (${winSec}s)...`)
         rig.provider.resetRound()
-        await rig.sendAll(curveIds, 'MACLOAD-STREAM')
+        const rampStop = await rig.sendAll(curveIds, 'MACLOAD-STREAM', checkSafeNow)
+        if (rampStop) {
+          report.abortedReason = `Stopped curve while starting ${target} threads: ${rampStop}`
+          console.warn(`[macload] SAFETY GUARD: ${report.abortedReason}`)
+          await rig.stopAll(curveIds)
+          break
+        }
 
         // Wait for streams to be active while continuously watching memory pressure
         const waitStart = Date.now()

@@ -2467,8 +2467,8 @@ export class SessionRegistry {
       const fold = this.folds.get(id)
       if (fold) batch.push(fold)
     }
+    if (batch.length > 0) this.store.putFolds(batch)
     this.foldDirty.clear()
-    this.store.putFolds(batch)
   }
 
   /** Land swept rows and push each session's meta so its sidebar row
