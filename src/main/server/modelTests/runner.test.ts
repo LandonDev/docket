@@ -766,6 +766,13 @@ describe('a run on another computer, through restarts, stops and removals', () =
     }
     f.state.held.set(b!.id, { state: 'done', texts: {} })
     await until(() => store.attempts(run.id).every((x) => x.state !== 'running'))
+    // A state that is no state at all is not polled for ever either.
+    const odd = runner.start({ taskIds: ['why'], lineup: [neon] })
+    await until(() => store.attempts(odd.id)[0]!.state === 'running')
+    const o = store.attempts(odd.id)[0]!
+    f.runs.get = async () => ({ state: 'who-knows', error: null, result: null, texts: {} }) as never
+    await until(() => store.attempt(o.id)!.state === 'failed')
+    expect(store.attempt(o.id)!.error).toMatch(/does not read/)
     expect(store.attempt(a!.id)!).toMatchObject({ state: 'failed', result: null })
     expect(store.attempt(a!.id)!.error).toMatch(/sent a result that does not read/)
     expect(store.attempt(b!.id)!.state).toBe('done')
@@ -1003,7 +1010,8 @@ describe('a Stop or a Remove while an attempt starts', () => {
 describe('a guest is held to this computer\'s own limits', () => {
   it('counts against the cap its computer has here, keeps this computer\'s yield and helpers, and answers only the computer that asked', async () => {
     runner.stop()
-    runner = new Runner({ ...(runner as unknown as { deps: ConstructorParameters<typeof Runner>[0] }).deps, guestCap: () => 1 })
+    // Its cap here is 2 and one of its threads is live here: room for one attempt.
+    runner = new Runner({ ...(runner as unknown as { deps: ConstructorParameters<typeof Runner>[0] }).deps, guestCap: () => 2 - 1 })
     runner.boot()
     const settings = { ...runner.settings(), yields: false, helpers: 4 }
     runner.guestStart({ attemptId: 'cap1', task: store.task('why')!, seat: fable, fenced: false, settings }, 'env-home')

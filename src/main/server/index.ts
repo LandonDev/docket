@@ -4903,8 +4903,8 @@ export async function startServer(
         { here: testsHere(), runsHere: testRunsHere, wallHere: wallRefusal, wallPending, hosts: () => hostsTable.answer(), reaches: (host) => ['registered', 'link'].includes(hostLinks.via(host) ?? '') && hostLinks.offers(host, TRIAL_OFFER) }
       ),
     far: trialFar,
-    // A guest's attempts count against the cap its computer has here, as its threads do.
-    guestCap: (from) => crossHostThreads.capOf(from),
+    // A guest's attempts and that computer's threads here share the one cap it has here.
+    guestCap: (from) => crossHostThreads.capOf(from) - crossHostThreads.liveThreadsOf(from),
     repoHere: (task) => testProjectOf(task)?.cwd ?? null
   })
   testRunner.boot()

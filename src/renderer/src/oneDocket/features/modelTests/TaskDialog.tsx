@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { FENCE_NO_NETWORK_LINE, FENCE_OFF_RISK_LINE, FENCE_PROVIDERS_LINE, KIND_DEFAULTS, fenceProblem, kindDefaults, seatKey, taskProblem, type Seat, type TestTask, type TestTaskInput } from "@shared/modelTests";
 import { DialogFooter } from "../../../chrome/ConfirmDialog";
 import { useConfirm } from "../../../chrome/confirmQueue";
@@ -88,7 +88,8 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
     const d = kindDefaults(kind);
     const repo = from === "repo" && copy && commit;
     return {
-      ...(task ? { id: task.id } : {}),
+      // A new test this dialog already saved (its start was refused, or it cannot run as it stands) is saved again as itself.
+      ...(task ? { id: task.id } : savedId.current ? { id: savedId.current } : {}),
       title: title.trim(),
       workspace: workspace || null,
       kind,
@@ -111,11 +112,14 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
     if (gone) onClose();
   }
 
+  /** The id the host gave this dialog's new test at its first save, so a second press makes no second copy. */
+  const savedId = useRef<string | null>(null);
   async function act(what: "save" | "start") {
     setPending(what);
     setError("");
     try {
       const saved = await saveTask(input());
+      savedId.current = saved.id;
       const why = taskProblem(saved);
       if (why) {
         setError(why);

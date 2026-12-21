@@ -80,7 +80,8 @@ export interface RunnerDeps {
   farMs?: number
   /** How long a stopped attempt on another computer waits for that computer to answer (10 min); a test sets less. */
   farStopMs?: number
-  /** Most attempts this computer runs at once for one other computer: that computer's thread cap here. Unset: no cap of its own. */
+  /** How many more attempts this computer may run now for one other computer: that computer's thread cap here less
+   *  its threads live here, so its threads and its attempts share one cap. Unset: no cap of its own. */
   guestCap?: (from: string) => number
   /** How long after a boot an attempt no computer can take waits before it fails (3 min); a test sets less. */
   bootGraceMs?: number
@@ -115,6 +116,10 @@ export interface FarAttempt {
   folder?: string
   home?: string
 }
+
+/** Whether another computer's answer says the attempt is still at work there. Anything else (ended, gone, or a
+ *  shape that does not read) is taken, and `takeFar` fails what does not read: no answer is polled for ever. */
+const stillRuns = (now: FarAttempt | null): boolean => !!now && typeof now === 'object' && (now.state === 'waiting' || ATTEMPT_LIVE.has(now.state))
 
 /** The files a capture keeps, by part (capture.ts): the only names another computer's result may write here. */
 const KEPT_PARTS = { reply: 'reply.md', diff: 'change.patch', file: 'file.md', check: 'check.txt', did: 'did.md' } as const
@@ -642,7 +647,7 @@ export class Runner {
           // Its computer is away: asked again at the next look, however long that is.
           continue
         }
-        if (now && !ATTEMPT_ENDS.has(now.state)) {
+        if (stillRuns(now)) {
           // His Stop did not reach it, or it has not ended yet: told again, its result taken once it has.
           if (attempt.state === 'capturing') await far.stop(attempt.computer!.id, attempt.id).catch(() => {})
           continue
@@ -901,7 +906,7 @@ export class Runner {
     try {
       await far.stop(host, attempt.id)
       const now = await far.get(host, attempt.id)
-      if (now && !ATTEMPT_ENDS.has(now.state)) return this.watchFar()
+      if (stillRuns(now)) return this.watchFar()
       this.takeFar(attempt, now)
       void this.clearFar(attempt)
     } catch {
