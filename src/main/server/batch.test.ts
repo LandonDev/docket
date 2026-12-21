@@ -10050,7 +10050,10 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
     return { w, feed, b2 }
   }
 
-  it('reproduces it: a review in the new process before boot looked at the rows, the deploy followed twice, the publish failed, the rules set, the master landed, and batch_gate starts', async () => {
+  // The fault's own sequence, as the live batch ran it. Without boot's hold (take `gating.all = true` out of
+  // `holdForBoot`) the deploy is asked for twice and the last line answers "The batch's own steps are running,
+  // nothing new started: starting." with no step running: the answer release 547 gave.
+  it("the fault's sequence, with boot's hold: a review in the new process before boot looked at the rows starts nothing, the deploy is asked for once, the publish fails, the rules are set, the master lands, and batch_gate starts", async () => {
     const { w, b2 } = await restartedInDeploy('held')
     // A thread settles while the host still resumes its threads: the batch is reviewed before boot's own look.
     await b2.review('m')
@@ -10080,6 +10083,8 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
   const master = (w: ReturnType<typeof world>) => w.sessions.get('m')!
   const ownLanding = (w: ReturnType<typeof world>): Landed => ({ session: master(w), branch: 'by-the-master', target: 'master', sha: 'abc', subjects: ['m: landed it itself'] })
 
+  // The same sequence with no hold (the repro of release 547 on an engine nobody told it is booting): the deploy is
+  // followed twice, and the guard must still come free.
   it('a deploy followed twice keeps one follower and one hold: the one cut is closed, and the guard is let go when the end stops (rule a)', async () => {
     // No boot hold (an engine nobody told it is booting): the review before boot's look still takes the saved run.
     const { w, b2 } = await restartedInDeploy('plain')

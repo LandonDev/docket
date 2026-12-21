@@ -2378,6 +2378,8 @@ export class Batches {
     row.subjects[sessionId] = subjects
     if (arm) row.armed = true
     // Landed while the end holds the batch: what the end's next step runs on would lack it, or hold it unchecked.
+    // Under boot's hold too, on purpose: where boot then follows a deploy, the end after it gives way to this
+    // landing; on any other row the mark means nothing, and the next end drops it at its start.
     if (arm && this.gating.has(masterId)) row.landedLate = true
     if (this.step(row, land).status !== 'running') this.begin(row, land, '')
     this.logLine(row, land, `${branch} landed${isRemoteAgentId(sessionId) ? ` on ${this.hostName(sessionId)}` : ''}`)
