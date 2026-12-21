@@ -9,17 +9,24 @@ import { CompactionCard } from "../../../surfaces/CompactionCard";
  * own row (surfaces/CompactionCard.tsx), one line for its whole life, "Compacting context" with its clock while her
  * harness compacts, then "Context compacted" with the before and after, or why it failed. A row that came to the
  * page at work lands with the page's one entrance; one drawn with the page stands still.
+ *
+ * Each is drawn where it happened: `during`, those that began while she worked on the answer, under her reads; else
+ * those that began once the answer had ended, under the answer's own actions.
  */
-export function Compactions({ exchange }: { exchange: SisterExchange }) {
-  if (!exchange.compactions?.length) return null;
+export function Compactions({ exchange, during = false }: { exchange: SisterExchange; during?: boolean }) {
+  const rows = exchange.compactions?.filter((c) => duringAnswer(c, exchange) === during);
+  if (!rows?.length) return null;
   return (
-    <div className="flex min-w-0 flex-col" data-compactions>
-      {exchange.compactions.map((c) => (
+    <div className="flex min-w-0 flex-col" data-compactions={during ? "during" : "after"}>
+      {rows.map((c) => (
         <Row key={c.id} compaction={c} />
       ))}
     </div>
   );
 }
+
+/** It began before her answer ended (or she is still on it). */
+const duringAnswer = (c: SisterCompaction, exchange: SisterExchange): boolean => exchange.endedAt === null || c.startedAt < exchange.endedAt;
 
 function Row({ compaction: c }: { compaction: SisterCompaction }) {
   const [arrived] = useState(c.phase === "start");

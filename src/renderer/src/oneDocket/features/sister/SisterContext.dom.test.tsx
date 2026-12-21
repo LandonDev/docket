@@ -164,9 +164,39 @@ it("a question waiting as Next goes after a compact queued for this answer's end
   await waitFor(() => expect(h.open).toHaveBeenCalledWith("env", "m1", "And now?"));
 });
 
-it("while she compacts she is at work: a question waits as Next, and Stop ends it", () => {
+it("a compaction inside an answer stands under her reads, where it happened, and one after it under her actions", () => {
+  const inside: SisterCompaction = { id: 3, phase: "done", startedAt: NOW - 55_000, endedAt: NOW - 52_000, trigger: "auto", preTokens: 160_000, postTokens: 12_000 };
+  h.view = base([ex({ compactions: [inside, done] })]);
+  draw();
+  const section = document.querySelector("[data-exchange='1']")!;
+  const during = section.querySelector("[data-compactions='during']")!;
+  const after = section.querySelector("[data-compactions='after']")!;
+  expect(during.textContent).toContain("160K → 12K");
+  expect(after.textContent).toContain("151K → 9.2K");
+  const words = [...section.querySelectorAll("p, div")].find((n) => n.textContent === "It landed.")!;
+  expect(during.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(words.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("with /compact in her field the button says what Enter does, in the meter's words", () => {
+  h.view = base([ex()]);
+  const r = draw();
+  const field = screen.getByLabelText("Ask the sister");
+  expect(screen.getByRole("button", { name: "Ask" })).toBeTruthy();
+  fireEvent.change(field, { target: { value: "/compact" } });
+  expect(screen.getAllByRole("button", { name: "Compact" }).some((b) => !b.hasAttribute("data-compact-now"))).toBe(true);
+  expect(screen.queryByRole("button", { name: "Ask" })).toBeNull();
+  r.unmount();
+  h.view = base([ex(), ex({ id: 2, state: "reading", answer: "", endedAt: null, firstWordAt: null, askedAt: NOW - 5_000 })], { ...METER, compact: "queue" });
+  draw();
+  fireEvent.change(screen.getByLabelText("Ask the sister"), { target: { value: "/compact" } });
+  expect(screen.getAllByRole("button", { name: "Queue compact" }).some((b) => !b.hasAttribute("data-compact-now"))).toBe(true);
+});
+
+it("while she compacts she is at work: a question waits as Next, Stop ends it, and Start over waits", () => {
   h.view = base([ex({ compactions: [{ id: 9, phase: "start", startedAt: NOW - 3_000, endedAt: null }] })], { ...METER, compact: null, compacting: true });
   draw();
+  expect(screen.getByText("Start over").closest("button")!.hasAttribute("inert")).toBe(true);
   const field = screen.getByLabelText("Ask the sister");
   expect(field.getAttribute("placeholder")).toBe("Ask next");
   fireEvent.click(screen.getByRole("button", { name: "Stop" }));

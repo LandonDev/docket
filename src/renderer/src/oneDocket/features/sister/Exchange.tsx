@@ -206,6 +206,7 @@ export function Answer({
           <span className="text-xs text-muted-foreground tabular-nums">{clockTime(e.askedAt)}</span>
         </div>
         <WorkHistory exchange={e} wordsLanding={ended && wordsLanding} />
+        <Compactions exchange={e} during />
       </div>
       {blocks.length > 0 ? (
         <LinksOutContext.Provider value={false}>

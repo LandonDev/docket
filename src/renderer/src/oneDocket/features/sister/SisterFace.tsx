@@ -27,6 +27,7 @@ import { glideToFoot, glideToRow, gliding, PARK, stopGlide } from "./footGlide";
 import { adoptSent, clearSent, dropSent, hostRowOf, newSent, pageExchanges, putSent, rowKeys, SENT_ID, sentPageOf, settleSent, stopSent, stopWanted, unstopSent, watchSent } from "./sent";
 import { SisterHost } from "./MadeResource";
 import { COMPACT_COMMAND, isCompactCommand } from "@shared/compactCommand";
+import { COMPACT_WORDS } from "../../../lib/contextUsage";
 import { compactHer, SisterOptions } from "./SisterOptions";
 import { isLive } from "./WorkHistory";
 import { endTell, tellMaster, tellWaiting } from "./tell";
@@ -181,6 +182,8 @@ export function Loaded({
   const count = exchanges.length;
   const last = exchanges.at(-1);
   const busy = busyState(last);
+  // She compacts: at work as while she answers, so a question waits as Next, Stop ends it and Start over waits.
+  const atWork = busy || !!view.meter?.compacting;
   const [mountedAt] = useState(() => Date.now());
   const now = pageNow(exchanges, nowGiven ?? mountedAt);
   const days = daysOf(exchanges, now);
@@ -486,15 +489,15 @@ export function Loaded({
           <div ref={content} className={cn("mx-auto flex max-w-[768px] items-start gap-8", count > 1 && "@min-[1056px]/sister:max-w-[1032px]")}>
             <div className="flex min-w-0 max-w-[768px] flex-1 flex-col pt-3 pb-6">
               {/* The head holds On this page where the list is not beside the page, and Start over: kept in its
-                  place while she answers, unseen, so the page never drops when she ends. */}
+                  place while she answers or compacts, unseen, so the page never drops when she ends. */}
               <div className="-mx-2 flex h-6 items-center justify-between gap-2">
                 {count > 1 ? <OnThisPage groups={groups} count={count} active={active} onJump={(id) => jumpTo(id, true)} /> : <span />}
                 <Button
                   variant="ghost"
                   size="xs"
-                  className={busy ? "invisible" : undefined}
-                  aria-hidden={busy || undefined}
-                  inert={busy}
+                  className={atWork ? "invisible" : undefined}
+                  aria-hidden={atWork || undefined}
+                  inert={atWork}
                   disabled={startingOver}
                   onClick={() => {
                     setStartingOver(true);
@@ -546,8 +549,7 @@ export function Loaded({
         {view.refusal ? null : <TranscriptSelectionMenu selection={selection} onAddToChat={(text) => void addToField(masterId, text)} onDismiss={dismissSelection} />}
       </div>
       {/* A question that did not go, or one he stopped that the host has yet to answer for, holds the next behind it. */}
-      {/* She compacts: at work as while she answers, so a question waits as Next and Stop ends it. */}
-      <Field view={view} masterId={masterId} environmentId={environmentId} busy={busy || !!view.meter?.compacting} holding={!!sent && (sent.stopped ? sent.failed === null : sent.failed !== null)} wide={count > 1} onAsk={ask} onStop={stop} />
+      <Field view={view} masterId={masterId} environmentId={environmentId} busy={atWork} holding={!!sent && (sent.stopped ? sent.failed === null : sent.failed !== null)} wide={count > 1} onAsk={ask} onStop={stop} />
     </div>
   );
 }
@@ -666,6 +668,8 @@ function Field({
     if (busy || holding) setNext(question);
     else ask(question);
   };
+  // The button says what Enter does: with /compact in the field, the Compact her meter offers, in its words.
+  const sendName = isCompactCommand(text.trim()) ? COMPACT_WORDS[view.meter?.compact === "queue" || view.meter?.compact === "queued" ? "queue" : "now"].label : busy || holding ? "Ask next" : "Ask";
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
@@ -706,7 +710,7 @@ function Field({
                 <Square />
               </Button>
             ) : (
-              <Button size="icon-sm" rounded aria-label={busy || holding ? "Ask next" : "Ask"} disabled={!text.trim()} onClick={submit}>
+              <Button size="icon-sm" rounded aria-label={sendName} disabled={!text.trim()} onClick={submit}>
                 <ArrowUp />
               </Button>
             )}
