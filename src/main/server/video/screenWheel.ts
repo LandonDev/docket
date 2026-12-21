@@ -46,6 +46,8 @@ export class ScreenWheel {
   private readonly driven = new Set<string>()
   /** Per-key epoch bumped on Hand back, forget, or a new Take over so a cancelled owner retry loop can never land late. */
   private readonly epochs = new Map<string, number>()
+  /** Latest requested driver per key so a superseded owner retry only sends cleanup `agent` when the latest desire is not `owner`. */
+  private readonly desired = new Map<string, ComputerDriver>()
 
   constructor(private readonly deps: ScreenWheelDeps) {}
 
@@ -62,6 +64,7 @@ export class ScreenWheel {
 
   /** The computer no longer takes his input there (it handed back by itself): the relay stops passing it. */
   forget(key: string): void {
+    this.desired.set(key, 'agent')
     this.bumpEpoch(key)
     if (!this.driven.delete(key)) return
     this.deps.relay.setDriver(key, false)
@@ -98,6 +101,7 @@ export class ScreenWheel {
       }
       return { computer: key, driver }
     }
+    this.desired.set(key, 'owner')
     const myEpoch = this.bumpEpoch(key)
     const retryDelays = this.deps.retryDelaysMs ?? SCREEN_DRIVE_RETRY_MS
     const budgetEnd = Date.now() + SCREEN_DRIVE_BUDGET_MS
@@ -109,8 +113,8 @@ export class ScreenWheel {
       try {
         answer = VideoDriveAnswerSchema.parse(await this.deps.call(mac, args, deadline))
         if (this.epochs.get(key) !== myEpoch) {
-          // A Hand back or rollback ran while this attempt was in flight: release on the computer so it is never left driven.
-          if (answer.ok) void this.deps.call(mac, { ...args, driver: 'agent' }, SCREEN_DRIVE_ATTEMPT_MS).catch(() => undefined)
+          // A Hand back or rollback ran while this attempt was in flight: release on the computer unless a newer Take over wants `owner`.
+          if (answer.ok && this.desired.get(key) !== 'owner') void this.deps.call(mac, { ...args, driver: 'agent' }, SCREEN_DRIVE_ATTEMPT_MS).catch(() => undefined)
           throw new Error('refused: Take over was cancelled.')
         }
         break
@@ -133,7 +137,7 @@ export class ScreenWheel {
       }
     }
     if (this.epochs.get(key) !== myEpoch) {
-      if (answer.ok) void this.deps.call(mac, { ...args, driver: 'agent' }, SCREEN_DRIVE_ATTEMPT_MS).catch(() => undefined)
+      if (answer.ok && this.desired.get(key) !== 'owner') void this.deps.call(mac, { ...args, driver: 'agent' }, SCREEN_DRIVE_ATTEMPT_MS).catch(() => undefined)
       throw new Error('refused: Take over was cancelled.')
     }
     if (!answer.ok) throw new Error(answer.reason)

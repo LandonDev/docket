@@ -45,7 +45,7 @@ describe("takeOver state machine", () => {
       async driveRequest(_host, _computer, driver) {
         calls.push(`drive:${driver}`);
         attempts++;
-        if (driver === "owner" && attempts < 3) throw new TimeoutError("no answer in 30 s");
+        if (driver === "owner" && attempts < 3) throw new TimeoutError("computer.drive", 30_000);
         computerSessionsStore.setState({
           byHost: {
             box: [{ threadId: "vm:windows", since: 1, lastCallAt: 1, apps: [{ name: "Windows VM", bundleId: null, window: null }], running: null, tier: null, computer: "vm:windows", driver: "owner" }],
@@ -127,7 +127,7 @@ describe("takeOver state machine", () => {
   });
 
   it("classifies transient vs policy errors accurately and always produces a non-empty plain failure line", () => {
-    expect(isTransientTakeOverError(new TimeoutError("no answer in 30 s"))).toBe(true);
+    expect(isTransientTakeOverError(new TimeoutError("computer.drive", 30_000))).toBe(true);
     expect(isTransientTakeOverError(new Error("unavailable: mac-env did not answer"))).toBe(true);
     expect(isTransientTakeOverError(new Error("refused: unknown method video.drive"))).toBe(false);
     expect(isTransientTakeOverError(new Error("exhausted: The computer did not answer. Try again once it is back."))).toBe(false);
@@ -208,5 +208,29 @@ describe("takeOver state machine", () => {
     expect(takeOverStore.getState().byKey[key]).toMatchObject({ status: "failed", reason: "Not connected" });
     vi.advanceTimersByTime(120_000);
     expect(takeOverStore.getState().byKey[key]).toBeUndefined();
+  });
+
+  it("calls prepareDrive before driveRequest so flushed host pushes never race ahead of it", async () => {
+    const order: string[] = [];
+    const deps: TakeOverDeps = {
+      retryDelaysMs: [],
+      timeoutMs: 2_000,
+      prepareDrive() {
+        order.push("prepareDrive");
+      },
+      async driveRequest() {
+        order.push("driveRequest");
+        computerSessionsStore.setState({
+          byHost: {
+            box: [{ threadId: "vm:windows", since: 1, lastCallAt: 1, apps: [{ name: "Windows VM", bundleId: null, window: null }], running: null, tier: null, computer: "vm:windows", driver: "owner" }],
+          },
+        });
+      },
+      wakeVm: async () => undefined,
+      refreshSessions: async () => undefined,
+      waitForDrive: async () => ({ ok: true }),
+    };
+    await expect(runTakeOver(vmTile(), deps)).resolves.toEqual({ ok: true });
+    expect(order).toEqual(["prepareDrive", "driveRequest"]);
   });
 });
