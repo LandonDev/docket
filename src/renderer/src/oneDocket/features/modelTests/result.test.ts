@@ -3,7 +3,7 @@ import { diffLines } from "./ResultView";
 import { CATALOG } from "@shared/catalog";
 import { FENCE_PROVIDERS, fenceable } from "@shared/modelTests";
 import { FIXTURE_ALLOWED, FIXTURE_CATALOG } from "./fixtures";
-import { firstPicks, offeredSeats, savedLineup, seatsFor } from "./lineup";
+import { fenceChoice, firstPicks, offeredSeats, savedLineup, seatsFor } from "./lineup";
 
 describe("a result's change", () => {
   it("keeps each file's name before its hunks and drops the header lines", () => {
@@ -86,6 +86,18 @@ describe("the seats a run may use", () => {
     const seats = offeredSeats([FIXTURE_CATALOG], FIXTURE_ALLOWED);
     expect(savedLineup(seats, null).map((s) => s.model)).toEqual(["claude-fable-5-2", "claude-opus-5-5", "gpt-6.3-astra"]);
     expect(savedLineup(seats, ["antigravity/gemini-4-neon/high", "codex/gone/high"]).map((s) => s.model)).toEqual(["gemini-4-neon"]);
+  });
+
+  it("shows the fence at his press, the saved test's own, a paste, then his default; and sends none while his default is not read", () => {
+    const none = { chosen: null, saved: null, pasted: false, his: null };
+    // His default not read and nothing said: the dialog sends no `fenced`, and the host applies his default.
+    expect(fenceChoice(none)).toEqual({ fenced: false, known: false });
+    expect(fenceChoice({ ...none, his: true })).toEqual({ fenced: true, known: true });
+    expect(fenceChoice({ ...none, his: false })).toEqual({ fenced: false, known: true });
+    expect(fenceChoice({ ...none, pasted: true })).toEqual({ fenced: true, known: true });
+    // A saved test keeps its own whatever his default; his press wins over all.
+    expect(fenceChoice({ ...none, saved: false, his: true, pasted: true })).toEqual({ fenced: false, known: true });
+    expect(fenceChoice({ chosen: false, saved: true, pasted: true, his: true })).toEqual({ fenced: false, known: true });
   });
 
   it("picks each family's current model the first time, with no version named: a new Opus takes the old one's place", () => {

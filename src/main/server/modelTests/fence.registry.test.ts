@@ -317,6 +317,16 @@ describe('an attempt with the fence off is a thread like any he starts, and stil
     expect(registry.list({ archived: undefined })).toEqual([])
   })
 
+  it('a fenced attempt\'s thread cannot be moved to a harness its fence is not proven on; an open one\'s can', async () => {
+    const refusal = (meta: SessionMeta, opts: object): string | null => (registry as unknown as { runSettingsRefusal(m: SessionMeta, o: object): string | null }).runSettingsRefusal(meta, opts)
+    const t = await attempt()
+    expect(refusal(registry.get(t.id)!, { provider: 'muse', model: 'muse-wonder-full-1.0' })).toMatch(/fence is not proven on muse/)
+    expect(refusal(registry.get(t.id)!, { provider: 'antigravity' })).toMatch(/fence is not proven on antigravity/)
+    expect(refusal(registry.get(t.id)!, { provider: 'codex', model: 'gpt-6.3-astra' })).toBeNull()
+    const o = await openAttempt()
+    expect(refusal(registry.get(o.id)!, { provider: 'muse', model: 'muse-wonder-full-1.0' })).toBeNull()
+  })
+
   it('a fenced attempt\'s helper is fenced, whatever it is asked to be', async () => {
     configureTrials({ wall: { bwrap: null, dataDir: root, trialsRoot: join(root, 'trials'), ownModelHelpers: () => false, signInVisible: false, runOf: () => null } })
     const t = await attempt()

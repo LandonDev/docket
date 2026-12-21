@@ -97,7 +97,13 @@ export class Judge {
     // dump), in any case, would say which ran where.
     const computers = [...new Set(attempts.flatMap((a) => (a.computer?.name && a.computer.name.length > 2 ? [a.computer.name] : [])))]
     const computerIds = [...new Set(attempts.flatMap((a) => (a.computer?.id && a.computer.id.length > 5 ? [a.computer.id] : [])))]
-    const unnamed = (text: string): string => putOut(putOut(putOut(putOut(scrub(text, names), models, '[model]', true), ids, '[attempt]', false), computerIds, '[computer]', false), computers, '[computer]', true)
+    // A path says which computer ran an attempt (a Mac's home is not the box's): each attempt's folder and each
+    // computer's home are put out before anything else, so every result reads from the same place.
+    const folders = [...new Set(attempts.flatMap((a) => (a.folder && a.folder.length > 3 ? [a.folder] : [])))]
+    const homes = [...new Set(attempts.flatMap((a) => (a.home && a.home.length > 3 ? [a.home] : [])))]
+    const placed = (text: string): string => putOut(putOut(text, folders, '[folder]', false), homes, '~', false)
+    const unnamed = (text: string): string => named(placed(text))
+    const named = (text: string): string => putOut(putOut(putOut(putOut(scrub(text, names), models, '[model]', true), ids, '[attempt]', false), computerIds, '[computer]', false), computers, '[computer]', true)
     const clean = (text: string | null): string | null => (text === null ? null : unnamed(text))
     const results: BlindResult[] = Object.entries(letters).map(([letter, attemptId]) => {
       let cut = false

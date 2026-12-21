@@ -18,8 +18,9 @@ import { trialAttemptOf, trialWall } from './fence'
  *    network, its own process space, and only its folder and /tmp writable. Claude's own sandbox needs socat, which
  *    a host may not have; this needs only bubblewrap.
  *
- * With no bubblewrap on the host, an attempt is refused there (`wallRefusal`), never run unwalled. No attempt has the
- * network from its shell: egress without the host's loopback is not built, so `run.start` refuses a task that asks.
+ * These walls are a fenced attempt's alone (his "Fence attempts"; an attempt with the fence off runs as any thread
+ * does). With no bubblewrap on the host, a fenced attempt is refused there (`wallRefusal`), never run unwalled. No
+ * fenced attempt has the network from its shell: egress without the host's loopback is not built.
  */
 
 const real = (path: string): string => {

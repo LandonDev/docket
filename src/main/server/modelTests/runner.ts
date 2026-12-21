@@ -1,10 +1,12 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { nanoid } from 'nanoid'
 import type { EventRow, SessionMeta } from '@shared/events'
 import {
   ATTEMPT_ENDS,
   ATTEMPT_LIVE,
+  ATTEMPT_STATES,
   attemptFenced,
   attemptsOf,
   fenceProblem,
@@ -24,7 +26,8 @@ import {
   type TestTask
 } from '@shared/modelTests'
 import type { RunAnswer, RunHold } from '@shared/contract-modelTests'
-import { capture, readKept } from './capture'
+import { z } from 'zod'
+import { capture, MAX_KEPT, readKept } from './capture'
 import { setupEnv, trialAttemptOf, trialEnv, trialThreadsOf, trialWall, wallPending, wallRefusal, type WallHost } from './fence'
 import { checkWall, dropAttemptTraces, storeOf, storeRecordOf, storeRefusal } from './wall'
 import { sealLetters } from './judge'
@@ -75,6 +78,10 @@ export interface RunnerDeps {
   recheckMs?: number
   /** How often an attempt on another computer is asked about (5 s); a test sets less. */
   farMs?: number
+  /** How long a stopped attempt on another computer waits for that computer to answer (10 min); a test sets less. */
+  farStopMs?: number
+  /** Most attempts this computer runs at once for one other computer: that computer's thread cap here. Unset: no cap of its own. */
+  guestCap?: (from: string) => number
   /** How long after a boot an attempt no computer can take waits before it fails (3 min); a test sets less. */
   bootGraceMs?: number
   /** A test's stand-in for the check's wall (wall.ts `checkWall`), so the runner's logic is tested on a host with no bubblewrap. */
@@ -104,7 +111,35 @@ export interface FarAttempt {
   result: AttemptResult | null
   /** The kept words, by file name (capture.ts), once it ended. */
   texts: Record<string, string>
+  /** The folder its thread worked in and that computer's home, for the blind read to put out of its words. */
+  folder?: string
+  home?: string
 }
+
+/** The files a capture keeps, by part (capture.ts): the only names another computer's result may write here. */
+const KEPT_PARTS = { reply: 'reply.md', diff: 'change.patch', file: 'file.md', check: 'check.txt', did: 'did.md' } as const
+const count = z.number().finite().min(0)
+/** An attempt's state and result as another computer sends them: read as data, never trusted for a path. */
+const FarAttemptSchema = z.object({
+  state: z.enum(ATTEMPT_STATES),
+  error: z.string().max(4_000).nullable(),
+  result: z
+    .object({
+      files: z.object({ reply: z.string(), diff: z.string(), file: z.string(), check: z.string(), did: z.string() }).partial(),
+      diff: z.object({ files: count, additions: count, deletions: count, from: z.string().max(400).optional() }).nullable(),
+      check: z.object({ exit: z.number().nullable(), tail: z.string().max(100_000) }).nullable(),
+      workedMs: count,
+      wallMs: count,
+      tokens: z.object({ input: count, output: count }).nullable(),
+      helpers: count,
+      compactions: count,
+      stoppedItself: z.boolean()
+    })
+    .nullable(),
+  texts: z.record(z.string(), z.string()),
+  folder: z.string().max(4_000).optional(),
+  home: z.string().max(4_000).optional()
+})
 
 /** What one computer asks another to run for it: one attempt of one task. */
 export interface GuestAsk {
@@ -124,8 +159,7 @@ export interface FarRuns {
 
 export class RunRefused extends Error {}
 
-/** The files a capture keeps (capture.ts): the only names another computer's result may write here. */
-const KEPT_NAMES: ReadonlySet<string> = new Set(['reply.md', 'change.patch', 'file.md', 'check.txt', 'did.md'])
+
 
 /**
  * The words every attempt's brief opens with, the same for every model. A fenced attempt is told what its walls do;
@@ -310,6 +344,11 @@ export class Runner {
     const setup = this.deps.store.attemptsIn(['setup']).length
     const at = this.now()
     for (const [id, until] of this.parked) if (until <= at) this.parked.delete(id)
+    // A run made for another computer counts against that computer's cap here, as its threads do.
+    if (run.guestOf && this.deps.guestCap) {
+      const theirs = this.deps.store.attemptsIn(['setup', 'running', 'capturing']).filter((a) => this.deps.store.run(a.runId)?.guestOf === run.guestOf).length
+      if (attempts.some((a) => a.state === 'waiting') && theirs >= this.deps.guestCap(run.guestOf)) return { hold: 'at-once' as const }
+    }
     return nextMove({
       settings: run.settings,
       waiting: attempts.filter((a) => a.state === 'waiting' && !this.parked.has(a.id)),
@@ -412,6 +451,9 @@ export class Runner {
   private fail(attempt: TestAttempt, error: string): void {
     this.deps.log?.(`[tests] ${attempt.id} failed: ${error}`)
     if (attempt.scratch) dropScratch(attempt.scratch)
+    // His Stop, or a Remove, meanwhile: what it reads stands.
+    const now = this.deps.store.attempt(attempt.id)
+    if (!now || ATTEMPT_ENDS.has(now.state)) return
     this.deps.store.patchAttempt(attempt.id, { state: 'failed', error, endedAt: this.now(), scratch: null })
     this.seal(attempt.runId)
     this.deps.push(attempt.runId)
@@ -430,6 +472,8 @@ export class Runner {
 
   /** Back to waiting, left out of the queue's rule for a while, then looked at again. */
   private park(run: TestRun, attempt: TestAttempt): void {
+    // Stopped or removed while it was looked at: a stopped run's attempt is never put back in line.
+    if (!this.stillSetup(run, attempt)) return
     const again = this.deps.recheckMs ?? 15_000
     this.parked.set(attempt.id, this.now() + again)
     this.deps.store.patchAttempt(attempt.id, { state: 'waiting', startedAt: null })
@@ -440,6 +484,11 @@ export class Runner {
     }, again + 5)
     ;(timer as { unref?: () => void }).unref?.()
     this.retries.add(timer)
+  }
+
+  /** Whether a launch may go on: the attempt is still its own (`setup`) and its run still runs. His Stop or Remove ends both. */
+  private stillSetup(run: Pick<TestRun, 'id'>, attempt: Pick<TestAttempt, 'id'>): boolean {
+    return this.deps.store.attempt(attempt.id)?.state === 'setup' && this.deps.store.run(run.id)?.state === 'running'
   }
 
   private async launch(run: TestRun, attempt: TestAttempt): Promise<void> {
@@ -456,10 +505,16 @@ export class Runner {
       return
     }
     // An earlier ask of this attempt that got no answer: cleared first, wherever it went, so no two computers run it.
-    if (attempt.farOwes && attempt.computer && !(await this.clearFar(attempt))) return this.park(run, attempt)
+    if (attempt.farOwes && attempt.computer) {
+      const cleared = await this.clearFar(attempt)
+      // Stopped or removed while that computer was asked: nothing more starts.
+      if (!this.stillSetup(run, attempt)) return
+      if (!cleared) return this.park(run, attempt)
+    }
     if ('host' in placed) return this.launchFar(run, attempt, task, placed)
     const dir = this.scratchOf(attempt.id)
-    this.deps.store.patchAttempt(attempt.id, { scratch: dir, computer: this.here() })
+    // Its folder and this computer's home are kept on its record: the blind read puts both out of its words.
+    this.deps.store.patchAttempt(attempt.id, { scratch: dir, computer: this.here(), folder: dir, home: homedir() })
     let base: string | null = null
     try {
       if (task.start.kind === 'repo') {
@@ -507,6 +562,16 @@ export class Runner {
     } catch (err) {
       return this.fail({ ...attempt, scratch: dir }, err instanceof Error ? err.message : String(err))
     }
+    // His Stop or Remove while the thread was being made found no thread to stop: it is stopped and deleted now, with
+    // anything it already started, so no attempt runs on with nothing left that could stop it.
+    if (!this.stillSetup(run, attempt)) {
+      const made = [meta.id, ...trialThreadsOf(attempt.id).filter((id) => id !== meta.id)]
+      await this.deps.registry.stopSubtree(meta.id).catch(() => {})
+      for (const id of made) await this.deps.registry.delete(id).catch(() => {})
+      dropScratch(dir)
+      dropAttemptTraces(scratchRootOf(this.deps.dataDir), attempt.id, dir)
+      return
+    }
     this.deps.store.patchAttempt(attempt.id, { state: 'running', sessionId: meta.id, startedAt })
     // It may have begun while startWith ran: look at it once now.
     const live = this.deps.registry.get(meta.id)
@@ -544,6 +609,8 @@ export class Runner {
     this.watchFar()
   }
 
+  /** How long a stopped attempt waits for its computer to answer before it reads stopped with nothing kept. */
+  private static readonly FAR_STOP_MS = 10 * 60_000
   private farTimer: ReturnType<typeof setTimeout> | null = null
   private farBusy = false
 
@@ -575,9 +642,21 @@ export class Runner {
           // Its computer is away: asked again at the next look, however long that is.
           continue
         }
-        if (now && !ATTEMPT_ENDS.has(now.state)) continue
+        if (now && !ATTEMPT_ENDS.has(now.state)) {
+          // His Stop did not reach it, or it has not ended yet: told again, its result taken once it has.
+          if (attempt.state === 'capturing') await far.stop(attempt.computer!.id, attempt.id).catch(() => {})
+          continue
+        }
         this.takeFar(attempt, now)
         void this.clearFar(attempt)
+      }
+      // A stopped attempt whose computer has not answered for long enough reads stopped with nothing kept, so its
+      // test can be judged; that computer is still told to stop and clear it when it is back.
+      for (const attempt of this.farAttempts()) {
+        if (attempt.state !== 'capturing' || this.now() - (attempt.endedAt ?? this.now()) < (this.deps.farStopMs ?? Runner.FAR_STOP_MS)) continue
+        this.deps.store.patchAttempt(attempt.id, { state: 'stopped', error: `${attempt.computer!.name} could not be reached to stop it`, farOwes: true })
+        this.seal(attempt.runId)
+        this.deps.push(attempt.runId)
       }
       // What another computer may still hold of an attempt that ended here (a stop or a clear it did not answer). One
       // that waits to run again clears its own, in `launch`, before it is placed.
@@ -615,12 +694,33 @@ export class Runner {
       this.fail(attempt, `${attempt.computer?.name ?? 'its computer'} no longer has it`)
       return
     }
+    // Another computer's word is read as data: only the shape a capture makes, only a capture's file names, each cut
+    // at a capture's size.
+    const read = FarAttemptSchema.safeParse(now)
+    if (!read.success || !ATTEMPT_ENDS.has(read.data.state)) {
+      this.fail(attempt, `${attempt.computer?.name ?? 'its computer'} sent a result that does not read`)
+      return
+    }
+    const got = read.data
     const out = this.outOf(attempt.runId, attempt.id)
     mkdirSync(out, { recursive: true })
-    for (const [name, text] of Object.entries(now.texts)) if (KEPT_NAMES.has(name)) writeFileSync(join(out, name), text)
+    const files: AttemptResult['files'] = {}
+    for (const [part, name] of Object.entries(KEPT_PARTS)) {
+      const text = got.texts[name]
+      if (typeof text !== 'string' || got.result?.files[part as keyof typeof KEPT_PARTS] !== name) continue
+      writeFileSync(join(out, name), text.length > MAX_KEPT ? text.slice(0, MAX_KEPT) : text)
+      files[part as keyof typeof KEPT_PARTS] = name
+    }
     // His Stop reads `stopped`; an end the other computer gave reads as it gave it.
-    const state = was.state === 'capturing' && now.state === 'done' ? 'stopped' : now.state
-    this.deps.store.patchAttempt(attempt.id, { state, result: now.result, error: now.error, endedAt: this.now() })
+    const state = was.state === 'capturing' && got.state === 'done' ? 'stopped' : got.state
+    this.deps.store.patchAttempt(attempt.id, {
+      state,
+      result: got.result ? { ...got.result, files } : null,
+      error: got.error,
+      endedAt: this.now(),
+      ...(got.folder ? { folder: got.folder } : {}),
+      ...(got.home ? { home: got.home } : {})
+    })
     this.seal(attempt.runId)
     this.deps.push(attempt.runId)
     this.tick()
@@ -785,19 +885,27 @@ export class Runner {
     this.deps.push(runId)
   }
 
-  /** His Stop of an attempt another computer runs: it is told to stop, and what it kept is taken; away, the attempt reads stopped with nothing kept. */
+  /**
+   * His Stop of an attempt another computer runs: it is told to stop, and what it kept is taken once it says it has
+   * ended. Until then (the computer is away, or still ending it) the attempt stays `capturing` and `pollFar` tells it
+   * again and takes its result, so a slow answer loses nothing; after `FAR_STOP_MS` it reads stopped with nothing kept.
+   */
   private async stopFar(attempt: TestAttempt): Promise<void> {
     const far = this.deps.far
     const host = attempt.computer!.id
-    this.deps.store.patchAttempt(attempt.id, { state: 'capturing' })
+    this.deps.store.patchAttempt(attempt.id, { state: 'capturing', endedAt: this.now() })
+    if (!far) {
+      this.deps.store.patchAttempt(attempt.id, { state: 'stopped', error: `${attempt.computer!.name} could not be reached to stop it`, farOwes: true })
+      return
+    }
     try {
-      if (!far) throw new Error('no link')
       await far.stop(host, attempt.id)
-      this.takeFar(attempt, await far.get(host, attempt.id))
+      const now = await far.get(host, attempt.id)
+      if (now && !ATTEMPT_ENDS.has(now.state)) return this.watchFar()
+      this.takeFar(attempt, now)
       void this.clearFar(attempt)
     } catch {
-      // Away: it reads stopped here, and that computer is told to stop and clear it as soon as it answers.
-      this.deps.store.patchAttempt(attempt.id, { state: 'stopped', error: `${attempt.computer!.name} could not be reached to stop it`, endedAt: this.now(), farOwes: true })
+      this.watchFar()
     }
   }
 
@@ -814,7 +922,12 @@ export class Runner {
    */
   guestStart(ask: GuestAsk, from: string): void {
     const runId = Runner.guestRunId(ask.attemptId)
-    if (this.deps.store.run(runId)) return
+    const held = this.deps.store.run(runId)
+    // Asked twice by the same computer, it is made once; another computer's ask of the same id is refused.
+    if (held) {
+      if (held.guestOf !== from) throw new RunRefused('that attempt is already here')
+      return
+    }
     if (this.deps.store.attempt(ask.attemptId)) throw new RunRefused('that attempt is already here')
     const problem = taskProblem(ask.task) ?? fenceProblem({ fenced: ask.fenced, lineup: [ask.seat] }, [ask.seat])
     if (problem) throw new RunRefused(problem)
@@ -833,8 +946,9 @@ export class Runner {
       title: task.title,
       taskIds: [task.id],
       lineup: [ask.seat],
-      // The work's settings are the asker's (his time limit, its helpers); how many run at once here is this computer's.
-      settings: { ...ask.settings, atOnce: own.atOnce },
+      // The work's settings are the asker's (his time limit); what protects this computer is its own or the stricter:
+      // how many run at once, real work first, how many helpers each may have.
+      settings: { ...ask.settings, atOnce: own.atOnce, yields: own.yields || ask.settings.yields, helpers: Math.min(own.helpers, ask.settings.helpers) },
       state: 'running',
       skipped: [],
       roomAtStart: { [seatKey(ask.seat)]: this.deps.room(ask.seat).left },
@@ -860,7 +974,7 @@ export class Runner {
         if (kept) texts[name!] = kept.cut ? `${kept.text}\n… cut` : kept.text
       }
     }
-    return { state: attempt.state, error: attempt.error, result: attempt.result, texts }
+    return { state: attempt.state, error: attempt.error, result: attempt.result, texts, ...(attempt.folder ? { folder: attempt.folder } : {}), ...(attempt.home ? { home: attempt.home } : {}) }
   }
 
   private guestRunOf(attemptId: string, from: string): TestRun | null {

@@ -33,11 +33,16 @@ class FakeRegistry implements RunnerRegistry {
   n = 0
   /** The next thread is made but its harness never takes the brief. */
   startIdle = false
+  /** While set, `startWith` does not return until it resolves. */
+  gate: Promise<void> | null = null
   /** A tag on every id this registry makes, so two registries in one test never make the same thread. */
   tag = 's'
   async startWith(raw: Record<string, unknown>, text: string, opts: { trial: { attemptId: string; cwd: string; fenced: boolean } }): Promise<SessionMeta> {
     const id = `${this.tag}${++this.n}`
     markTrial(id, opts.trial.attemptId, opts.trial.fenced)
+    this.rows.set(id, { id, parentId: null, cwd: opts.trial.cwd, status: 'starting', archived: false, provider: raw.provider, model: raw.model, busySince: null } as unknown as SessionMeta)
+    // A test holds the start open here, as a slow harness start would.
+    if (this.gate) await this.gate
     const meta = { id, parentId: null, cwd: opts.trial.cwd, status: this.startIdle ? 'idle' : 'starting', archived: false, provider: raw.provider, model: raw.model, busySince: null } as unknown as SessionMeta
     this.rows.set(id, meta)
     this.briefs.set(id, text)
@@ -711,14 +716,64 @@ describe('a run on another computer, through restarts, stops and removals', () =
     const b = store.attempts(again.id)[0]!
     f.state.away = true
     await runner.stopRun(again.id)
-    expect(store.attempt(b.id)!).toMatchObject({ state: 'stopped', farOwes: true })
-    expect(store.attempt(b.id)!.error).toMatch(/Mini could not be reached/)
+    // Away: nothing is thrown away. It stays to be captured, and that computer still holds it.
+    expect(store.attempt(b.id)!.state).toBe('capturing')
     expect(f.state.held.has(b.id)).toBe(true)
     f.state.away = false
-    runner.tick()
+    // Back: told to stop, its result taken, then cleared there.
+    await until(() => store.attempt(b.id)!.state === 'stopped')
+    expect(store.attempt(b.id)!.state).toBe('stopped')
+    expect(readFileSync(join(runner.outOf(again.id, b.id), 'reply.md'), 'utf8')).toBe('cut short')
     await until(() => !f.state.held.has(b.id))
     expect(f.state.held.has(b.id)).toBe(false)
-    expect(store.attempt(b.id)!.farOwes).toBe(false)
+  })
+
+  it('a stopped attempt whose computer stays away reads stopped with nothing kept after a while, and is still owed a clear', async () => {
+    const f = fakeFar()
+    withFar(f)
+    runner.stop()
+    runner = new Runner({ ...(runner as unknown as { deps: ConstructorParameters<typeof Runner>[0] }).deps, farStopMs: 60 })
+    runner.boot()
+    const run = runner.start({ taskIds: ['why'], lineup: [neon] })
+    await until(() => store.attempts(run.id)[0]!.state === 'running')
+    const a = store.attempts(run.id)[0]!
+    f.state.away = true
+    await runner.stopRun(run.id)
+    expect(store.attempt(a.id)!.state).toBe('capturing')
+    await until(() => store.attempt(a.id)!.state === 'stopped')
+    expect(store.attempt(a.id)!).toMatchObject({ state: 'stopped', farOwes: true, result: null })
+    expect(store.attempt(a.id)!.error).toMatch(/Mini could not be reached/)
+    // Its test can be judged: the letters are sealed without it.
+    expect(store.run(run.id)!.letters!.why).toEqual({})
+    f.state.away = false
+    runner.tick()
+    await until(() => !f.state.held.has(a.id))
+    expect(f.state.held.has(a.id)).toBe(false)
+  })
+
+  it('reads another computer\'s answer as data: a shape that is not a capture\'s fails the attempt, and only a capture\'s own files are written', async () => {
+    const f = fakeFar()
+    withFar(f)
+    const run = runner.start({ taskIds: ['why'], lineup: [neon, { ...neon, reasoning: 'xhigh' }] })
+    await until(() => store.attempts(run.id).every((x) => x.state === 'running'))
+    const [a, b] = store.attempts(run.id)
+    const get = f.runs.get
+    f.runs.get = async (host, id) => {
+      if (id === a!.id) return { state: 'done', error: null, result: { files: { reply: '../../x' }, workedMs: 'lots' }, texts: { 'reply.md': 7 } } as never
+      const good = (await get(host, id))!
+      // A name the result does not list, and a text for a part it does not have: neither is written.
+      return { ...good, state: 'done', result: { ...good.result!, files: { reply: 'reply.md' }, stoppedItself: true }, texts: { 'reply.md': 'fine', 'change.patch': 'not listed', 'evil.sh': 'no' } } as never
+    }
+    f.state.held.set(b!.id, { state: 'done', texts: {} })
+    await until(() => store.attempts(run.id).every((x) => x.state !== 'running'))
+    expect(store.attempt(a!.id)!).toMatchObject({ state: 'failed', result: null })
+    expect(store.attempt(a!.id)!.error).toMatch(/sent a result that does not read/)
+    expect(store.attempt(b!.id)!.state).toBe('done')
+    expect(store.attempt(b!.id)!.result!.files).toEqual({ reply: 'reply.md' })
+    const out = runner.outOf(run.id, b!.id)
+    expect(readFileSync(join(out, 'reply.md'), 'utf8')).toBe('fine')
+    expect(existsSync(join(out, 'change.patch'))).toBe(false)
+    expect(existsSync(join(out, 'evil.sh'))).toBe(false)
   })
 
   it('an ask that got no answer fails the attempt and still clears whatever that computer made of it', async () => {
@@ -890,5 +945,80 @@ describe('a guest on a computer that is still starting, and a Stop while the ask
     release()
     await settle(50)
     expect(store.attemptsOwing().map((x) => x.id)).toEqual([a.id])
+  })
+})
+
+describe('a Stop or a Remove while an attempt starts', () => {
+  it('stops and deletes the thread that was being made, so nothing runs on with nothing left to stop it', async () => {
+    let release: () => void = () => {}
+    reg.gate = new Promise<void>((resolve) => (release = resolve))
+    const run = runner.start({ taskIds: ['why'], lineup: [fable] })
+    await until(() => reg.rows.size === 1)
+    const a = store.attempts(run.id)[0]!
+    expect(a).toMatchObject({ state: 'setup', sessionId: null })
+    await runner.stopRun(run.id)
+    expect(store.attempt(a.id)!.state).toBe('stopped')
+    // Its thread exists and the runner never had its id.
+    expect(reg.rows.size).toBe(1)
+    const made = [...reg.rows.keys()][0]!
+    reg.gate = null
+    release()
+    await until(() => reg.rows.size === 0)
+    expect(reg.rows.size).toBe(0)
+    expect(reg.stopped).toContain(made)
+    // What his Stop wrote stands.
+    expect(store.attempt(a.id)!).toMatchObject({ state: 'stopped', sessionId: null })
+    expect(existsSync(a.scratch ?? join(scratchRootOf(join(root, 'data')), a.id))).toBe(false)
+  })
+
+  it('a Remove meanwhile does the same, and a failure after his Stop does not rewrite what it reads', async () => {
+    let release: () => void = () => {}
+    reg.gate = new Promise<void>((resolve) => (release = resolve))
+    const run = runner.start({ taskIds: ['why'], lineup: [fable] })
+    await until(() => reg.rows.size === 1)
+    await runner.remove(run.id)
+    expect(store.run(run.id)).toBeNull()
+    reg.gate = null
+    release()
+    await until(() => reg.rows.size === 0)
+    expect(reg.rows.size).toBe(0)
+  })
+
+  it('a stopped run\'s attempt is never put back in line by a look that was under way', async () => {
+    let away = true
+    place = () => (away ? { nowhere: 'it waits for Mini, away now', wait: true } : { here: true })
+    runner.stop()
+    runner = make()
+    runner.boot()
+    const run = runner.start({ taskIds: ['why'], lineup: [fable] })
+    await settle(60)
+    await runner.stopRun(run.id)
+    away = false
+    await settle(120)
+    expect(store.attempts(run.id)[0]!.state).toBe('stopped')
+    expect(reg.rows.size).toBe(0)
+  })
+})
+
+describe('a guest is held to this computer\'s own limits', () => {
+  it('counts against the cap its computer has here, keeps this computer\'s yield and helpers, and answers only the computer that asked', async () => {
+    runner.stop()
+    runner = new Runner({ ...(runner as unknown as { deps: ConstructorParameters<typeof Runner>[0] }).deps, guestCap: () => 1 })
+    runner.boot()
+    const settings = { ...runner.settings(), yields: false, helpers: 4 }
+    runner.guestStart({ attemptId: 'cap1', task: store.task('why')!, seat: fable, fenced: false, settings }, 'env-home')
+    runner.guestStart({ attemptId: 'cap2', task: store.task('why')!, seat: fable, fenced: false, settings }, 'env-home')
+    await until(() => store.attempt('cap1')?.state === 'running')
+    await settle(100)
+    // One at a time for that computer, whatever its own run asked.
+    expect([store.attempt('cap1')!.state, store.attempt('cap2')!.state]).toEqual(['running', 'waiting'])
+    // This computer's own yield (on) and helpers (2) stand over the asker's looser ones.
+    expect(store.run(Runner.guestRunId('cap1'))!.settings).toMatchObject({ yields: true, helpers: 2 })
+    // The same id from another computer is refused, and that computer is told nothing of it.
+    expect(() => runner.guestStart({ attemptId: 'cap1', task: store.task('why')!, seat: fable, fenced: false, settings }, 'env-other')).toThrow(/already here/)
+    expect(runner.guestGet('cap1', 'env-other')).toBeNull()
+    reg.work(store.attempt('cap1')!.sessionId!, 'done')
+    await until(() => store.attempt('cap2')?.state === 'running')
+    expect(store.attempt('cap2')!.state).toBe('running')
   })
 })

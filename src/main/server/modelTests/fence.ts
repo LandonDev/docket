@@ -205,7 +205,7 @@ export interface WallHost {
   pending?: boolean
   dataDir: string
   trialsRoot: string
-  /** Helpers run on the attempt's own model (his setting, on by default), by attempt. */
+  /** Helpers run on the attempt's own model (his setting, off by default), by attempt. */
   ownModelHelpers(attemptId: string): boolean
   /** A host with no gateway shows the harness its own sign-in file (the in-process proof alone). */
   signInVisible: boolean

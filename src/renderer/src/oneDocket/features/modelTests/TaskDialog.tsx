@@ -14,7 +14,7 @@ import { dayShort } from "../../../lib/duration";
 import { gitLog, type GitLogEntry } from "../../../lib/fs";
 import { refusalWords } from "../../../lib/settingsHome";
 import type { WorkspaceIdentity } from "../../identity";
-import { keepLineup, seatsFor, useOfferedSeats, usePicks } from "./lineup";
+import { fenceChoice, keepLineup, seatsFor, useOfferedSeats, usePicks } from "./lineup";
 import { ModelName, SwitchRow } from "./parts";
 import { removeTask, saveTask, startRun, useRunSettings } from "./store";
 
@@ -62,7 +62,7 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
   /** His own press on the switch; null until he makes one. */
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [pasted, setPasted] = useState(false);
-  const fenced = chosen ?? (task ? task.fenced : pasted || (settings?.fenced ?? false));
+  const { fenced, known: fenceKnown } = fenceChoice({ chosen, saved: task ? task.fenced : null, pasted, his: settings?.fenced ?? null });
   const offer = useOfferedSeats();
   const offered = useMemo(() => offer.seats ?? [], [offer.seats]);
   const { lineup, picks, pick } = usePicks(offered, fenced);
@@ -97,7 +97,8 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
       start: repo ? { kind: "repo", repo: copy.path, commit } : { kind: "nothing" },
       result: repo ? (task?.result ?? d.result) : { ...(task?.result ?? d.result), diff: false, check: undefined },
       setup: repo && setup.trim() ? setup.trim() : null,
-      fenced,
+      // His default not read yet, and he has said nothing: left out, so the host applies his default (never "off" by guess).
+      ...(fenceKnown ? { fenced } : {}),
     };
   };
   const problem = !title.trim() || !kind || !brief.trim() ? "" : from === "repo" && !copy ? "That workspace has no checkout on the box." : from === "repo" && !commit ? "Pick a commit." : null;

@@ -148,4 +148,13 @@ describe('judgements and Reveal', () => {
     const reply = judge.get('r1', 't1').results.find((r) => r.reply !== 'two')!.reply!
     expect(reply).toBe('Tick the checkbox and the sandbox flag; ran on [computer], at ~/[computer]/work, id [computer].')
   })
+
+  it('puts out each attempt\'s folder and each computer\'s home: a path does not say which computer ran it', () => {
+    store.patchAttempt('a0', { folder: '/srv/agents/home/.temp-code/trials/9f8e/a0', home: '/srv/agents/home' })
+    store.patchAttempt('a1', { folder: '/Users/him/.temp-code/trials/77aa/a1', home: '/Users/him' })
+    finish(0, 'Wrote /srv/agents/home/.temp-code/trials/9f8e/a0/src/x.ts; read /srv/agents/home/.gitconfig.')
+    finish(1, 'Wrote /Users/him/.temp-code/trials/77aa/a1/src/x.ts; read /Users/him/.gitconfig.')
+    const replies = judge.get('r1', 't1').results.map((r) => r.reply)
+    expect(new Set(replies)).toEqual(new Set(['Wrote [folder]/src/x.ts; read ~/.gitconfig.']))
+  })
 })

@@ -5926,6 +5926,12 @@ export class SessionRegistry {
   private runSettingsRefusal(meta: SessionMeta, opts?: RunSettings): string | null {
     // A sister moves to no harness the host cannot keep from its shell (docs/agents/sister.md).
     if (this.store.sisterOf(meta.id)) return sisterProviderRefusal(opts?.model ? resolveModel(opts?.provider ?? meta.provider, opts.model).provider : (opts?.provider ?? meta.provider))
+    // A fenced model-test thread moves to no harness its fence is not proven on (modelTests/fence.ts).
+    const trial = trialMarkOf(meta.id)
+    if (trial?.fenced) {
+      const refused = trialProviderRefusal(opts?.model ? resolveModel(opts?.provider ?? meta.provider, opts.model).provider : (opts?.provider ?? meta.provider), true)
+      if (refused) return refused
+    }
     if (!fencedSession(meta)) return null
     const provider = opts?.model ? resolveModel(opts?.provider ?? meta.provider, opts.model).provider : (opts?.provider ?? meta.provider)
     return workProviderRefusal(provider)

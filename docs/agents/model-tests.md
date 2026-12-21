@@ -80,7 +80,7 @@ What protects the judging and his computers, and says nothing of how the work is
 | Stays on the computer that runs it, with every thread and helper it starts | `moveBlocker`; `orchSpawnAgent` drops a computer a helper names, and `CrossHostAgents.startThread` and `.spawn` refuse an attempt (`TRIAL_STAYS_HERE`). The mark lives on this host: a thread elsewhere would be on his lists, could land, and would not be captured | fence.registry.test.ts |
 | Starts no build from a plan | A planning attempt's plan is its result: `settlePlan` skips an attempt and `implementPlan` refuses one (`TRIAL_PLAN_BUILDS_NOTHING`); a thread made with an attempt as its planner takes its mark | fence.registry.test.ts |
 | Is one thing with every thread it makes | The mark follows a helper, a thread it starts (`startedBy`) and a plan's build (`create`). The runner follows the mark, not the parent tree (`trialThreadsOf`): it waits for each, counts and records each, and Stop and Remove take each | runner.test.ts, fence.registry.test.ts |
-| Can be stopped | Stop on the run, Skip on a seat, his time limit | runner.test.ts |
+| Can be stopped | Stop on the run, Skip on a seat, his time limit. A Stop or Remove while its thread is being made finds no thread yet: `launch` looks again once `startWith` returns (`stillSetup`) and stops and deletes what was made | runner.test.ts |
 | Leaves a record | The reply, the diff, the check, and `did.md`: a line per tool call with the command, path or address, and each ask for approval it was refused ("Not approved: …") (capture.ts `didOf`), read after Reveal | runner.test.ts |
 
 ## An attempt with the fence off
@@ -186,7 +186,7 @@ in the attempt's own `.claude/settings.json` never ran.
 | Load his MCP servers, plugins or connectors | Claude: `strictMcpConfig`, connectors off. Codex: its own home | wall (Codex), fence (Claude) | fence.test.ts, the live proof |
 | Send through an add-on | Its scope holds only the add-ons its task names; the gate runs only a named add-on's read-only tools | fence | fence.test.ts |
 | Drive a computer or a Mac | `offersComputerTools` false, no computer token, no Mac tools | fence | fence.registry.test.ts |
-| Run on a harness the fence is not proven on, or have a helper on one | `fenceProblem` at `run.start`; `trialProviderRefusal` at every create under it | fence | runner.test.ts, fence.registry.test.ts |
+| Run on a harness the fence is not proven on, have a helper on one, or be moved to one | `fenceProblem` at `run.start`; `trialProviderRefusal` at every create under it and in `runSettingsRefusal` | fence | runner.test.ts, fence.registry.test.ts |
 
 Helpers on the attempt's own model (`trialSpawn`) is his run setting `ownModelHelpers`, off by default, for fenced and
 open attempts alike.
@@ -262,12 +262,19 @@ An attempt on another computer is that computer's own runner's work. The home as
 |---|---|
 | `start` | Makes a run of its own for the one attempt (`Runner.guestStart`: `TestRun.guestOf`, `guestTask`), in a scratch copy of its own checkout of the task's workspace, under its own queue rules. It refuses what it cannot do: a fenced attempt with no sandbox (one that has not yet looked for its sandbox takes the ask and lets the attempt wait), a model it does not run, a workspace it has no checkout of. It runs the task as sent, whatever task of its own shares the id. |
 | `get` | How it stands, and once it ended its kept words (`guestGet`). The home polls every 5 s, writes the result as a local capture writes it, and seals the letters. |
-| `stop` | Stops it and keeps what it did. |
+| `stop` | Stops it and keeps what it did. The home takes the result only once the other computer says the attempt ended; until then it stays `capturing`, is told again at each look, and after ten minutes with no answer reads stopped with nothing kept (and is still owed a clear). |
 | `remove` | Clears the run, its thread and its folders. The home asks once it took the result, and again at Remove. |
 
 - **Who may ask.** `thread.trial` is admitted as a thread start from that computer is: one of his own computers
-  (`OWN_ALLOWED`), within its cap here, never on a managed computer (`managedCallRefusal`), never carried through the
-  box for a third. Each op answers only the computer that started the attempt. It gives a computer that may already
+  (`OWN_ALLOWED`), never where its cap here is 0, never on a managed computer (`managedCallRefusal`), never carried
+  through the box for a third. Each op answers only the computer that started the attempt, and an id another computer
+  already used is refused.
+- **This computer's limits stand.** A guest waits while its computer already has as many attempts live here as its
+  thread cap (`guestCap`, `capOf`). It runs under this computer's own "at once", its own yield to real work when
+  either side yields, and the fewer helpers of the two.
+- **What comes back is data.** The home reads the answer by a schema (`FarAttemptSchema`), writes only the files a
+  capture keeps and the result lists (`KEPT_PARTS`), and cuts each at a capture's size. An answer that does not read
+  fails the attempt. It gives a computer that may already
   start a full-access thread here nothing more: the setup and check commands are his test's, run as that thread
   could run them.
 - **A guest run is on no list.** `tests.run.list` leaves out a run with `guestOf`; it is judged where it was asked.
@@ -281,7 +288,8 @@ An attempt on another computer is that computer's own runner's work. The home as
 - **Blind.** The computer's name is on the attempt, never in a run's read or the judge's blind read. `judge.get`
   puts out every computer's name where a result's own words carry it by itself, in any case (`[computer]`; a computer
   named "box" leaves "checkbox" whole), its id wherever it is, and each seat's own model id (`[model]`), which this
-  host's catalog may not know. Reveal names them.
+  host's catalog may not know. Each attempt's folder and each computer's home are put out too (`[folder]`, `~`:
+  `TestAttempt.folder`, `home`), since a path says whether a Mac or the box ran it. Reveal names them.
 - **Not built:** a call carried by the box between two Macs that hold no link to each other, and sending the task's
   repo to a computer that has no checkout of it (it refuses).
 
@@ -430,7 +438,7 @@ page stands: `useRunSettings` in store.ts), off unless he changed it. A paste
 into Brief turns a new test's switch on, since pasted words may be someone
 else's; his own press on the switch wins from then on, so he can clear it and
 a later paste leaves it alone. The page has no way to make a test from a past
-thread. The dialog always sends `fenced` and never `network`.
+thread. The dialog sends `fenced` and never `network`; while his default has not been read and he has said nothing it sends no `fenced`, and the host applies his default (`fenceChoice`).
 
 ### Blind
 

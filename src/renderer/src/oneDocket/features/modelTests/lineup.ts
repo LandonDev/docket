@@ -31,6 +31,18 @@ export function offeredSeats(catalogs: readonly SeatCatalog[], allowed: Allowed)
   return seats;
 }
 
+/**
+ * What the dialog's fence switch shows, and whether that is known: his own press; else the saved test's own; else on
+ * for a brief he pasted in; else his default once it is read. `known` false: his default has not been read and he has
+ * said nothing, so the dialog sends no `fenced` and the host applies his default (never "off" by guess).
+ */
+export function fenceChoice(o: { chosen: boolean | null; saved: boolean | null; pasted: boolean; his: boolean | null }): { fenced: boolean; known: boolean } {
+  if (o.chosen !== null) return { fenced: o.chosen, known: true };
+  if (o.saved !== null) return { fenced: o.saved, known: true };
+  if (o.pasted) return { fenced: true, known: true };
+  return { fenced: o.his ?? false, known: o.his !== null };
+}
+
 /** The seats a test may take: all of them, or for a fenced test those the fence is proven on (`fenceable`). */
 export const seatsFor = (offered: readonly Seat[], fenced: boolean): Seat[] => offered.filter((s) => !fenced || fenceable(s.provider));
 
