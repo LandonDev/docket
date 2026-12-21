@@ -1,10 +1,12 @@
 //! Ported from screen-relay 0.1.2 (github.com/vercel-labs/screen-relay, `src/engine/core/flow.hpp`),
 //! licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
 //! Changed here: C++ to Rust, names in Rust's snake case, the unsigned sums that may wrap in C++ written
-//! with `wrapping_add` and `wrapping_sub` so they wrap the same way, and `Pressure` ordered for its `>=`.
-//! The rules, the numbers and the TCP-statistics path are as they were; the Windows service has no TCP
-//! statistics on its named pipe and runs the path without them. The tests below hold every case of its
-//! flow test.
+//! with `wrapping_add` and `wrapping_sub` so they wrap the same way, `Pressure` ordered for its `>=`, and
+//! on the transport-less path (`bitrate_without_transport`), added wire-only RTT tracking, timestamped
+//! encoder-drop demand (`encoder_dropped(now)`), and a wire-clean fast uncongested ramp (+25%/250 ms when
+//! standing queue is 0, wire queue ≤5 ms, 1 s wire spread ≤10 ms, and demand is ≥50% of target_bitrate or
+//! encoder-dropped, clamping post-squeeze fast recovery to the highest rate the link previously carried
+//! cleanly). Congestion cuts and the TCP-statistics path are as they were. The tests below hold every case.
 
 use std::collections::VecDeque;
 
@@ -165,9 +167,11 @@ pub struct FlowControl {
     probe_bytes: u64,
     probe_acks: u64,
     probe_drops: u64,
-    dropped_since_sent: bool,
+    encoder_drop_times: VecDeque<u64>,
     saw_congestion: bool,
     clean_probes: u32,
+    /// Highest bitrate this link actually carried on a clean wire; post-squeeze fast recovery clamps to this rate.
+    proven_bitrate: u64,
     last_decrease_us: u64,
     last_increase_us: u64,
     /// Rate measured over the last busy sample; reported by /metrics, and caps a cut.
@@ -212,9 +216,10 @@ impl Default for FlowControl {
             probe_bytes: 0,
             probe_acks: 0,
             probe_drops: 0,
-            dropped_since_sent: false,
+            encoder_drop_times: VecDeque::new(),
             saw_congestion: false,
             clean_probes: 0,
+            proven_bitrate: 0,
             last_decrease_us: 0,
             last_increase_us: 0,
             goodput_bps: 0.0,
@@ -493,18 +498,22 @@ impl FlowControl {
         // Sample continuous demand only: idle gaps and tiny updates are not capacity evidence.
         if !self.transport_available {
             let gap = self.previous_sent_us != 0 && frame.sent_us.wrapping_sub(self.previous_sent_us) > 3 * self.frame_interval_us();
+            while self.encoder_drop_times.front().is_some_and(|&t| t <= self.previous_sent_us) {
+                self.encoder_drop_times.pop_front();
+            }
+            let drop_in_gap = self.previous_sent_us != 0
+                && self.encoder_drop_times.iter().any(|&t| t > self.previous_sent_us && t <= frame.sent_us);
             if gap {
                 self.sample_start_us = 0;
                 self.sample_bytes = 0;
                 self.sample_acks = 0;
-                if !self.dropped_since_sent {
+                if !drop_in_gap {
                     self.probe_start_us = 0;
                     self.probe_bytes = 0;
                     self.probe_acks = 0;
                     self.probe_drops = 0;
                 }
             }
-            self.dropped_since_sent = false;
             if self.sample_start_us == 0 {
                 self.sample_start_us = frame.sent_us;
             }
@@ -582,7 +591,7 @@ impl FlowControl {
         self.probe_bytes = 0;
         self.probe_acks = 0;
         self.probe_drops = 0;
-        self.dropped_since_sent = false;
+        self.encoder_drop_times.clear();
         self.goodput_bps = 0.0;
         self.update_window();
     }
@@ -652,10 +661,13 @@ impl FlowControl {
         hi.saturating_sub(base)
     }
 
-    /// Records a frame dropped by a low-latency rate-controlled encoder: the gap is bitrate demand, not idleness.
-    pub fn encoder_dropped(&mut self) {
+    /// Records a frame dropped at `now` (µs) by a low-latency rate-controlled encoder: excuses only the gap containing `now`.
+    pub fn encoder_dropped(&mut self, now: u64) {
         self.probe_drops += 1;
-        self.dropped_since_sent = true;
+        if self.encoder_drop_times.len() >= 64 {
+            self.encoder_drop_times.pop_front();
+        }
+        self.encoder_drop_times.push_back(now);
     }
 
     fn bitrate_without_transport(&mut self, now: u64) {
@@ -681,12 +693,18 @@ impl FlowControl {
             && self.standing_network_queue_us(now) == 0
             && self.wire_queue_us() <= Self::FAST_PROBE_MAX_WIRE_QUEUE_US
             && self.wire_spread_us(now) <= Self::FAST_PROBE_MAX_WIRE_SPREAD_US;
-        let deep_squeeze = wire_clean && self.target_bitrate < self.initial_bitrate / 2;
-        let cooldown_us = if deep_squeeze { Self::FAST_PROBE_DEEP_RECOVERY_COOLDOWN_US } else { 2_000_000 };
+        // Post-squeeze recovery is anchored to what THIS link already carried cleanly (`proven_bitrate`), never to
+        // `initial_bitrate`, so permanent thin links stay strictly conservative.
+        let recovering_to_proven = wire_clean && self.saw_congestion && self.proven_bitrate > self.target_bitrate;
+        let deep_recovery = recovering_to_proven && self.target_bitrate < self.proven_bitrate / 2;
+        let cooldown_us = if deep_recovery { Self::FAST_PROBE_DEEP_RECOVERY_COOLDOWN_US } else { 2_000_000 };
         let dec_cooldown_ok = !self.saw_congestion || now.wrapping_sub(self.last_decrease_us) >= cooldown_us;
-        let needed_clears = if deep_squeeze { 1 } else { Self::FAST_PROBE_RECOVERY_CLEARS };
-        let fast_allowed = wire_clean && (!self.saw_congestion || self.clean_probes >= needed_clears);
-        let demand_fast = self.probe_start_us != 0 && ((self.probe_acks >= 4 && self.probe_bytes >= 16_384) || (self.probe_drops > 0 && self.probe_acks >= 4));
+        let fast_allowed = wire_clean
+            && (!self.saw_congestion || self.clean_probes >= Self::FAST_PROBE_RECOVERY_CLEARS || (recovering_to_proven && self.clean_probes >= 1));
+        let probe_rate_bps = if probe_interval > 0 { self.probe_bytes as f64 * 8_000_000.0 / probe_interval as f64 } else { 0.0 };
+        let demand_fast = self.probe_start_us != 0
+            && self.probe_acks >= 4
+            && (self.probe_drops > 0 || (self.probe_bytes >= 16_384 && probe_rate_bps >= self.target_bitrate as f64 * 0.5));
         let demand_slow = self.probe_start_us != 0 && ((self.probe_acks >= 8 && self.probe_bytes >= 65_536) || (self.probe_drops > 0 && self.probe_acks >= 8));
 
         if self.frames.len() >= 2
@@ -709,16 +727,17 @@ impl FlowControl {
             && (self.last_increase_us == 0 || now.wrapping_sub(self.last_increase_us) >= Self::FAST_PROBE_INTERVAL_US)
             && dec_cooldown_ok
         {
-            // Uncongested low-queue wire: +40%/250ms while recovering below initial_bitrate, +25%/250ms above.
-            let step = if self.target_bitrate < self.initial_bitrate {
-                (self.target_bitrate * 2) / 5
-            } else {
-                self.target_bitrate / 4
-            };
-            self.target_bitrate = self.max_bitrate.min(self.target_bitrate + step);
-            if self.clean_probes >= 1 && self.clean_probes < Self::FAST_PROBE_RECOVERY_CLEARS {
-                self.clean_probes = Self::FAST_PROBE_RECOVERY_CLEARS;
+            // Link just carried `carried` cleanly on a clear wire: record it as proven before stepping +25%.
+            let carried = self.target_bitrate.min(probe_rate_bps.max(0.0) as u64);
+            if !self.saw_congestion || self.clean_probes >= Self::FAST_PROBE_RECOVERY_CLEARS {
+                self.proven_bitrate = self.proven_bitrate.max(carried);
             }
+            let cap = if recovering_to_proven && self.clean_probes < Self::FAST_PROBE_RECOVERY_CLEARS {
+                self.max_bitrate.min(self.proven_bitrate)
+            } else {
+                self.max_bitrate
+            };
+            self.target_bitrate = cap.min(self.target_bitrate + self.target_bitrate / 4);
             self.last_increase_us = now;
             self.probe_start_us = now;
             self.probe_bytes = 0;
@@ -730,7 +749,10 @@ impl FlowControl {
             && (self.last_increase_us == 0 || now.wrapping_sub(self.last_increase_us) >= 1_000_000)
             && dec_cooldown_ok
         {
-            // Conservative +10%/s probe near capacity or on links with serialization spread.
+            // Conservative +10%/s probe near capacity, above proven_bitrate, or on links with serialization spread.
+            if wire_clean && probe_rate_bps >= self.target_bitrate as f64 * 0.5 {
+                self.proven_bitrate = self.proven_bitrate.max(self.target_bitrate.min(probe_rate_bps.max(0.0) as u64));
+            }
             self.target_bitrate = self.max_bitrate.min(self.target_bitrate + self.target_bitrate / 10);
             self.last_increase_us = now;
             if wire_clean {
@@ -989,8 +1011,8 @@ mod tests {
             assert!(recovery.sent(seq, now));
             assert!(recovery.ack(seq, now + 5000, 0));
         }
-        // Uncongested low-queue wire (5 ms constant RTT) ramps swiftly past 20M within 3 s.
-        assert!(recovery.target_bitrate >= 20_000_000 && recovery.target_bitrate <= recovery.max_bitrate);
+        // Uncongested low-queue wire (9.6 Mbit/s demand, 5 ms RTT) ramps swiftly to ~2x demand without racing blindly to 40M.
+        assert!(recovery.target_bitrate >= 18_000_000 && recovery.target_bitrate <= recovery.max_bitrate);
     }
 
     #[test]
@@ -1000,9 +1022,9 @@ mod tests {
         for seq in 1..=120u32 {
             let now = 10_000_000 + u64::from(seq) * 12_500;
             if seq % 3 == 0 {
-                clean.encoder_dropped();
+                clean.encoder_dropped(now - 4_000);
             }
-            assert!(clean.enqueue(seq, 18_000, now, now));
+            assert!(clean.enqueue(seq, 20_000, now, now));
             assert!(clean.sent(seq, now));
             assert!(clean.ack(seq, now + 3_000, 0));
         }
@@ -1019,42 +1041,78 @@ mod tests {
         }
         assert!(constrained.target_bitrate > 8_000_000 && constrained.target_bitrate <= 10_648_000);
 
-        // 3. After a congestion cut, fast ramp waits for 2 s cooldown + 2 clean conservative probes, then recovers swiftly.
-        let mut squeeze = configured(1_000_000, 8_000_000, 40_000_000, 60);
-        assert!(squeeze.enqueue(1, 100_000, 10_000_000, 10_000_000) && squeeze.sent(1, 10_000_000));
-        assert!(squeeze.enqueue(2, 100_000, 10_016_667, 10_016_667) && squeeze.sent(2, 10_016_667));
-        squeeze.update(10_500_000);
-        assert_eq!(squeeze.target_bitrate, 6_000_000);
-        assert!(squeeze.ack(1, 10_510_000, 0) && squeeze.ack(2, 10_520_000, 0));
-        let mut seq = 3u32;
+        // 3. App-limited traffic (~0.5 Mbit/s, < 50% of 8M target, no encoder drops) must NOT fast-ramp (S47).
+        let mut app_limited = configured(1_000_000, 8_000_000, 40_000_000, 60);
+        for seq in 1..=180u32 {
+            let now = 10_000_000 + u64::from(seq) * 16_667;
+            assert!(app_limited.enqueue(seq, 1_050, now, now) && app_limited.sent(seq, now) && app_limited.ack(seq, now + 5_000, 0));
+        }
+        assert_eq!(app_limited.target_bitrate, 8_000_000);
+
+        // 4. Permanent thin link cut under 4M with no prior proven rate stays strictly conservative (M16).
+        let mut permanent_thin = configured(1_000_000, 8_000_000, 40_000_000, 60);
+        permanent_thin.target_bitrate = 2_000_000;
+        assert!(permanent_thin.enqueue(1, 100_000, 10_000_000, 10_000_000) && permanent_thin.sent(1, 10_000_000));
+        assert!(permanent_thin.enqueue(2, 100_000, 10_016_667, 10_016_667) && permanent_thin.sent(2, 10_016_667));
+        permanent_thin.update(10_500_000);
+        assert_eq!(permanent_thin.target_bitrate, 1_500_000);
+        assert!(permanent_thin.ack(1, 10_510_000, 0) && permanent_thin.ack(2, 10_520_000, 0));
+        let mut tseq = 3u32;
         for i in 0..90u64 {
             let now = 10_600_000 + i * 16_667;
-            assert!(squeeze.enqueue(seq, 15_000, now, now) && squeeze.sent(seq, now) && squeeze.ack(seq, now + 5_000, 0));
-            seq += 1;
+            assert!(permanent_thin.enqueue(tseq, 25_000, now, now) && permanent_thin.sent(tseq, now) && permanent_thin.ack(tseq, now + 5_000, 0));
+            tseq += 1;
         }
-        assert_eq!(squeeze.target_bitrate, 6_000_000);
-        for i in 0..360u64 {
+        assert_eq!(permanent_thin.target_bitrate, 1_500_000);
+        for i in 0..72u64 {
             let now = 12_100_000 + i * 16_667;
-            assert!(squeeze.enqueue(seq, 15_000, now, now) && squeeze.sent(seq, now) && squeeze.ack(seq, now + 5_000, 0));
-            seq += 1;
+            assert!(permanent_thin.enqueue(tseq, 25_000, now, now) && permanent_thin.sent(tseq, now) && permanent_thin.ack(tseq, now + 5_000, 0));
+            tseq += 1;
         }
-        assert!(squeeze.target_bitrate >= 20_000_000);
+        assert!(permanent_thin.target_bitrate <= 1_650_000);
 
-        // 4. Deep squeeze (< initial/2 = 4M): once the wire clears, recovers past 16M within 4 s.
-        let mut deep = configured(1_000_000, 8_000_000, 40_000_000, 60);
-        deep.target_bitrate = 2_000_000;
-        assert!(deep.enqueue(1, 100_000, 10_000_000, 10_000_000) && deep.sent(1, 10_000_000));
-        assert!(deep.enqueue(2, 100_000, 10_016_667, 10_016_667) && deep.sent(2, 10_016_667));
-        deep.update(10_500_000);
-        assert_eq!(deep.target_bitrate, 1_500_000);
-        assert!(deep.ack(1, 10_510_000, 0) && deep.ack(2, 10_520_000, 0));
-        let mut dseq = 3u32;
-        for i in 0..240u64 {
-            let now = 10_600_000 + i * 16_667;
-            assert!(deep.enqueue(dseq, 15_000, now, now) && deep.sent(dseq, now) && deep.ack(dseq, now + 5_000, 0));
-            dseq += 1;
+        // 5. Link that previously proved >= 15M cleanly, then gets squeezed to 1.5M, fast-recovers back toward
+        // proven_bitrate within 4.5 s and clamps there instead of racing past it (M16).
+        let mut squeeze = configured(1_000_000, 8_000_000, 40_000_000, 60);
+        let mut sseq = 1u32;
+        for i in 0..90u64 {
+            let now = 10_000_000 + i * 16_667;
+            assert!(squeeze.enqueue(sseq, 35_000, now, now) && squeeze.sent(sseq, now) && squeeze.ack(sseq, now + 5_000, 0));
+            sseq += 1;
         }
-        assert!(deep.target_bitrate >= 16_000_000);
+        let proved_before = squeeze.proven_bitrate;
+        assert!(proved_before >= 15_000_000 && proved_before <= 17_500_000);
+        squeeze.target_bitrate = 2_000_000;
+        let sq1 = sseq;
+        assert!(squeeze.enqueue(sq1, 100_000, 12_000_000, 12_000_000) && squeeze.sent(sq1, 12_000_000));
+        sseq += 1;
+        let sq2 = sseq;
+        assert!(squeeze.enqueue(sq2, 100_000, 12_016_667, 12_016_667) && squeeze.sent(sq2, 12_016_667));
+        sseq += 1;
+        squeeze.update(12_500_000);
+        assert_eq!(squeeze.target_bitrate, 1_500_000);
+        assert!(squeeze.ack(sq1, 12_510_000, 0) && squeeze.ack(sq2, 12_520_000, 0));
+        for i in 0..270u64 {
+            let now = 12_600_000 + i * 16_667;
+            assert!(squeeze.enqueue(sseq, 35_000, now, now) && squeeze.sent(sseq, now) && squeeze.ack(sseq, now + 5_000, 0));
+            sseq += 1;
+        }
+        assert!(squeeze.target_bitrate >= 15_000_000 && squeeze.target_bitrate <= proved_before);
+
+        // 6. Timestamped encoder drop excuses ONLY the gap containing it, surviving pipelined acks and later drops,
+        // and never excusing an earlier or later idle gap (S51).
+        let mut drop_gap = configured(1_000_000, 8_000_000, 40_000_000, 60);
+        assert!(drop_gap.enqueue(1, 20_000, 10_000_000, 10_000_000) && drop_gap.sent(1, 10_000_000));
+        drop_gap.encoder_dropped(10_020_000);
+        assert!(drop_gap.enqueue(2, 20_000, 10_080_000, 10_080_000) && drop_gap.sent(2, 10_080_000));
+        // Frame 3 after an idle gap (10.08 -> 10.20s, NO drop inside), followed by a later drop at 10.22s before acks arrive:
+        assert!(drop_gap.enqueue(3, 20_000, 10_200_000, 10_200_000) && drop_gap.sent(3, 10_200_000));
+        drop_gap.encoder_dropped(10_220_000);
+        assert!(drop_gap.ack(1, 10_225_000, 0));
+        assert!(drop_gap.ack(2, 10_230_000, 0)); // excused by drop at 10.020s despite later drop at 10.220s
+        assert_eq!(drop_gap.probe_acks, 2);
+        assert!(drop_gap.ack(3, 10_235_000, 0)); // idle gap (10.08 -> 10.20s) NOT excused by drop at 10.220s
+        assert_eq!((drop_gap.probe_acks, drop_gap.probe_drops), (1, 0));
     }
 
     #[test]

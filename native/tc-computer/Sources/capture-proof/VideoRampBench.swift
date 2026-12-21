@@ -41,7 +41,8 @@ enum VideoRampBench {
         let flowDrops: Int
         let delayP50Ms: Double
         let delayP95Ms: Double
-        let jitterP95Ms: Double
+        /// Frame arrival interval jitter deviation: p95 − p50 of inter-arrival intervals (ms).
+        let jitterDevMs: Double
         let squeezeDelayP95Ms: Double?
         let recoverySec: Double?
     }
@@ -58,6 +59,7 @@ enum VideoRampBench {
         private var flow = FlowControl()
         private var pacer: FramePacer
         private let maxBitrate: UInt64
+        private let legacyRamp: Bool
         private let phases: [LinkPhase]
         private let startUs: UInt64
         private let squeezeStartUs: UInt64?
@@ -76,16 +78,25 @@ enum VideoRampBench {
         private var arrivalUs: [UInt64] = []
         private var recoveredUs: UInt64?
         private var failures: [String] = []
+        // Legacy baseline (+10%/s + probeAtTheEdge) state when `--legacy-ramp` is passed
+        private var legacyTarget: UInt64
+        private var legacyEdgeSince: UInt64 = 0
+        private var legacyEdgeAcked: UInt64 = 0
+        private var legacyEdgeDrops = 0
+        private var legacyLastCutUs: UInt64 = 0
+        private var legacyLastIncreaseUs: UInt64 = 0
         weak var encoder: VideoEncoderSession?
 
-        init(fps: Int, startBitrate: Int, maxBitrate: Int, phases: [LinkPhase], startUs: UInt64, squeezeStartUs: UInt64?, squeezeEndUs: UInt64?) {
+        init(fps: Int, startBitrate: Int, maxBitrate: Int, legacyRamp: Bool, phases: [LinkPhase], startUs: UInt64, squeezeStartUs: UInt64?, squeezeEndUs: UInt64?) {
             self.pacer = FramePacer(fps: fps)
             self.maxBitrate = UInt64(maxBitrate)
+            self.legacyRamp = legacyRamp
             self.phases = phases
             self.startUs = startUs
             self.squeezeStartUs = squeezeStartUs
             self.squeezeEndUs = squeezeEndUs
             self.bitrate = startBitrate
+            self.legacyTarget = UInt64(startBitrate)
             flow.configure(UInt64(ComputerDefaults.VideoStream.minBitrate), UInt64(startBitrate), UInt64(maxBitrate), fps: fps)
         }
 
@@ -97,11 +108,39 @@ enum VideoRampBench {
 
         func drainAcksAndTick(now: UInt64) {
             let nextRate: Int? = lock.withLock {
+                let beforeAck = flow.targetBitrate
                 while let first = pending.first, first.ackUs <= now {
                     pending.removeFirst()
                     _ = flow.ack(first.seq, first.ackUs, 0)
+                    if legacyRamp && flow.targetBitrate > legacyTarget { flow.targetBitrate = legacyTarget }
                 }
                 flow.update(now)
+                if legacyRamp {
+                    // Emulate pre-ramp screen-relay (+10%/1s + Video.swift probeAtTheEdge): keep flow's own congestion
+                    // cuts verbatim, clamp any fast upward step back to legacyTarget, and apply +10%/1s when clear.
+                    if flow.targetBitrate < beforeAck {
+                        legacyTarget = flow.targetBitrate
+                        legacyLastCutUs = now
+                        legacyLastIncreaseUs = now
+                    } else if flow.targetBitrate > legacyTarget {
+                        flow.targetBitrate = legacyTarget
+                    }
+                    if legacyEdgeSince == 0 {
+                        legacyEdgeSince = now
+                    } else if now >= legacyEdgeSince + 1_000_000 {
+                        let acked = flow.acknowledged >= legacyEdgeAcked ? flow.acknowledged - legacyEdgeAcked : flow.acknowledged
+                        let drops = legacyEdgeDrops
+                        legacyEdgeSince = now
+                        legacyEdgeAcked = flow.acknowledged
+                        legacyEdgeDrops = 0
+                        if (drops > 0 || acked >= 8), acked >= 8, flow.networkPressure(now) == .clear,
+                           now >= legacyLastIncreaseUs + 1_000_000, now >= legacyLastCutUs + 2_000_000 {
+                            legacyTarget = min(maxBitrate, legacyTarget + legacyTarget / 10)
+                            legacyLastIncreaseUs = now
+                        }
+                        flow.targetBitrate = legacyTarget
+                    }
+                }
                 if let sqEnd = squeezeEndUs, recoveredUs == nil, now >= startUs + sqEnd, flow.targetBitrate >= 16_000_000 {
                     recoveredUs = now - (startUs + sqEnd)
                 }
@@ -166,7 +205,11 @@ enum VideoRampBench {
             lock.withLock {
                 reserved = max(0, reserved - 1)
                 encDrops += 1
-                flow.encoderDropped()
+                if legacyRamp {
+                    legacyEdgeDrops += 1
+                } else {
+                    flow.encoderDropped(at: monotonicMicros())
+                }
             }
         }
 
@@ -185,7 +228,8 @@ enum VideoRampBench {
                         intervals.append(dt)
                     }
                 }
-                let jitterP95 = Self.pct(intervals.sorted(), 0.95) / 1_000.0
+                let sortedIntervals = intervals.sorted()
+                let jitterDev = max(0, Self.pct(sortedIntervals, 0.95) - Self.pct(sortedIntervals, 0.50)) / 1_000.0
                 let sqP95 = squeezeDelaysUs.isEmpty ? nil : Self.pct(squeezeDelaysUs.sorted(), 0.95) / 1_000.0
                 return Metrics(
                     name: name,
@@ -197,7 +241,7 @@ enum VideoRampBench {
                     flowDrops: flowDrops,
                     delayP50Ms: p50,
                     delayP95Ms: p95,
-                    jitterP95Ms: jitterP95,
+                    jitterDevMs: jitterDev,
                     squeezeDelayP95Ms: sqP95,
                     recoverySec: recoveredUs.map { Double($0) / 1_000_000.0 }
                 )
@@ -322,7 +366,7 @@ enum VideoRampBench {
         return out
     }
 
-    private static func runScenario(_ sc: Scenario, frames: [CVPixelBuffer], size: PixelSize, maxEdge: Int, maxBitrate: Int) throws -> Metrics {
+    private static func runScenario(_ sc: Scenario, frames: [CVPixelBuffer], size: PixelSize, maxEdge: Int, maxBitrate: Int, legacyRamp: Bool) throws -> Metrics {
         let fps = 120
         let queue = DispatchQueue(label: "tc.proof.ramp.enc")
         let startUs = monotonicMicros()
@@ -331,6 +375,7 @@ enum VideoRampBench {
             fps: fps,
             startBitrate: ComputerDefaults.VideoStream.startBitrate,
             maxBitrate: maxBitrate,
+            legacyRamp: legacyRamp,
             phases: sc.phases,
             startUs: startUs,
             squeezeStartUs: sc.squeezeStartUs,
@@ -370,7 +415,7 @@ enum VideoRampBench {
         return harness.summary(name: sc.name, size: size, durationSec: Double(totalUs) / 1_000_000.0)
     }
 
-    static func run(maxEdge: Int, maxBitrate: Int?) -> Int32 {
+    static func run(maxEdge: Int, maxBitrate: Int?, legacyRamp: Bool = false) -> Int32 {
         let cap = maxBitrate ?? ComputerDefaults.VideoStream.maxBitrate
         let size = VideoGeometry.picture(PixelSize(width: 3_456, height: 2_234), maxEdge: maxEdge)
         fputs("VideoRampBench: rendering 60 dense-text scrolling frames at \(size.width)x\(size.height)...\n", stderr)
@@ -399,19 +444,20 @@ enum VideoRampBench {
             )
         ]
 
-        print("\n=== Mac VideoToolbox Flow-Ramp Bench (size=\(size.width)x\(size.height), maxBitrate=\(cap / 1_000_000)M) ===")
-        print("| Scenario | Out FPS | Actual Mbps | End Target Mbps | Enc Drops | Flow Drops | Delay p50/p95 ms | Jitter p95 ms | Squeeze p95 / Rec |")
+        let modeTag = legacyRamp ? "legacy +10%/s" : "fast-ramp"
+        print("\n=== Mac VideoToolbox Flow-Ramp Bench (\(modeTag), size=\(size.width)x\(size.height), maxBitrate=\(cap / 1_000_000)M) ===")
+        print("| Scenario | Out FPS | Actual Mbps | End Target Mbps | Enc Drops | Flow Drops | Delay p50/p95 ms | Jitter p95-p50 ms | Squeeze p95 / Rec |")
         print("|---|---:|---:|---:|---:|---:|---|---:|---|")
         for sc in scenarios {
             do {
-                let m = try runScenario(sc, frames: frames, size: size, maxEdge: maxEdge, maxBitrate: cap)
+                let m = try runScenario(sc, frames: frames, size: size, maxEdge: maxEdge, maxBitrate: cap, legacyRamp: legacyRamp)
                 let sq = m.squeezeDelayP95Ms.map { p95 in
                     let rec = m.recoverySec.map { String(format: "%.2fs", $0) } ?? ">5s"
                     return String(format: "%.1fms / %@", p95, rec)
                 } ?? "—"
                 print(String(
                     format: "| %@ | %.1f | %.2f | %.2f | %d | %d | %.1f / %.1f | %.1f | %@ |",
-                    m.name, m.fps, m.actualMbps, m.endTargetMbps, m.encDrops, m.flowDrops, m.delayP50Ms, m.delayP95Ms, m.jitterP95Ms, sq
+                    m.name, m.fps, m.actualMbps, m.endTargetMbps, m.encDrops, m.flowDrops, m.delayP50Ms, m.delayP95Ms, m.jitterDevMs, sq
                 ))
             } catch {
                 fputs("Scenario \(sc.name) failed: \(error)\n", stderr)

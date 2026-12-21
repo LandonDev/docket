@@ -156,7 +156,7 @@ final class VideoStream: VideoOutput, @unchecked Sendable {
     func dropped() {
         lock.withLock {
             reserved = max(0, reserved - 1)
-            flow.encoderDropped()
+            flow.encoderDropped(at: monotonicMicros())
         }
     }
 

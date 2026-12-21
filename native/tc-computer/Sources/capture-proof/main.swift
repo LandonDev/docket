@@ -18,7 +18,8 @@ func argument(_ name: String) -> String? {
 if arguments.contains("--video-ramp") {
     let edge = argument("--edge").flatMap(Int.init) ?? 2_560
     let maxBitrate = argument("--max-bitrate").flatMap(Int.init)
-    let code = VideoRampBench.run(maxEdge: edge, maxBitrate: maxBitrate)
+    let legacy = arguments.contains("--legacy-ramp")
+    let code = VideoRampBench.run(maxEdge: edge, maxBitrate: maxBitrate, legacyRamp: legacy)
     exit(code)
 }
 

@@ -1317,16 +1317,20 @@ at once: low-latency rate control drops frames of a busy window, and
 screen-relay's flow takes a gap of more than three frame intervals between sent
 frames as idle and starts its sample again. Even after `probeAtTheEdge` was
 added, both the flow's own probe and `probeAtTheEdge` climbed only +10% once a
-second — taking ~10 s to climb from 8 → 20 Mbit/s (~17 s to 40 Mbit/s), leaving
-4 s bursts stuck near 9.5 Mbit/s. `FlowControl` (Swift `FlowControl.swift` and
-Rust `flow.rs`) now folds encoder drops directly into its upward demand sample
-(`encoderDropped()`, removing the duplicate `probeAtTheEdge` in `Video.swift`
-while keeping the separate drop-free goodput sample for congestion cuts) and
-uses a wire-queue/spread-gated fast ramp (+25%/250 ms on an uncongested
-low-queue wire with 0 standing network queue, ≤5 ms wire RTT queue, and ≤10 ms
-1 s wire RTT spread; +40%/250 ms when recovering below `initialBitrate` after a
-squeeze clears; constrained links with serialization spread stay on +10%/s).
-Reproducible offscreen VideoToolbox bench: `cd native/tc-computer && swift run -c release capture-proof --video-ramp`.
+second — taking ~10 s to climb from 8 → 20 Mbit/s, leaving 4 s scrolling bursts
+stuck near 9.5 Mbit/s. `FlowControl` (`FlowControl.swift` and `flow.rs`) now
+implements timestamped encoder-drop demand (`encoderDropped(at:)`, wired from
+`VideoStream.dropped()` on Mac while removing the duplicate `probeAtTheEdge` in
+`Video.swift`; Windows Media Foundation does not drop frames via low-latency
+rate control so it does not call `encoder_dropped`) while keeping the separate
+drop-free goodput sample for congestion cuts, and uses a wire-clean fast ramp
+(+25%/250 ms when standing network queue is 0, wire-only RTT queue ≤5 ms, 1 s
+wire RTT spread ≤10 ms, and probe demand is ≥50% of `targetBitrate` or
+encoder-dropped). Constrained links with serialization spread stay on +10%/s,
+and post-squeeze fast recovery clamps strictly to the highest rate the link
+previously carried cleanly (`provenBitrate`) rather than a fixed bitrate
+threshold. Reproducible offscreen VideoToolbox bench (supports `--legacy-ramp`
+for before/after): `cd native/tc-computer && swift run -c release capture-proof --video-ramp`.
 
 ## A Windows PC (`tc-computer.exe`)
 
