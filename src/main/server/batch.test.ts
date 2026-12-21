@@ -10382,6 +10382,74 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
     b.dispose()
   })
 
+  /** a batch whose publish of 1.0.9 was running when the host went down, as boot finds it */
+  const cutPublish = (w: ReturnType<typeof world>): void =>
+    w.store.setSetting(
+      'batch:m',
+      JSON.stringify({
+        masterId: 'm',
+        rules: { land: 'as-they-finish', steps: [S.land, S.gate, S.release, S.publish], then: 'notify' },
+        version: '1.0.9',
+        released: 'c0ffee0000000000000000000000000000000000',
+        armed: false,
+        ranChildren: ['b', 'a'],
+        phase: { at: 'steps', run: 'r1', next: 3, said: {}, gated: true },
+        steps: [
+          { id: 'gate', status: 'passed', detail: 'passed', at: 1, log: [] },
+          { id: 'release', status: 'passed', detail: 'release-9 tagged', at: 1, log: [] },
+          { id: 'publish', status: 'running', detail: 'v1.0.9 on the Mac', at: 1, log: [] }
+        ],
+        landed: ['a']
+      })
+    )
+
+  it("a rules call while the feed is read for a cut publish does not end the watch: the step still gets its outcome", async () => {
+    const w = world()
+    cutPublish(w)
+    const b = w.make({ publishPollMs: 5, feedRereadMs: 10, releaseState: fakeFeed({ feed: '1.0.8' }).releaseState })
+    b.holdForBoot()
+    await b.resumeAfterBoot()
+    await until(() => /reading the feed each minute/.test(steps(b.get('m')).publish[1] as string))
+    // His Save of a summary copies the step rows; a thread still out keeps the end from running again.
+    w.set('b', { status: 'running' })
+    b.setRules('m', { summary: 'Land, check, release, publish.' })
+    await new Promise((r) => setTimeout(r, 40))
+    expect(steps(b.get('m')).publish[0]).toBe('running')
+    w.tick(91 * 60_000)
+    await until(() => steps(b.get('m')).publish[0] !== 'running')
+    expect(steps(b.get('m')).publish).toEqual(['failed', 'the host restarted during the publish; its outcome is on the Mac'])
+    b.dispose()
+  })
+
+  it("the watch of a cut publish that waits for its Windows files writes nothing on a later cycle's publish", async () => {
+    const w = world()
+    cutPublish(w)
+    w.set('b', { status: 'idle' })
+    let built = (): void => {}
+    const building = new Promise<{ ok: boolean; text: string }>((r) => (built = () => r({ ok: true, text: 'done' })))
+    const builds: string[] = []
+    let windows: ReleaseState['windows'] = 'absent'
+    // The old release's Mac half is out and its Windows files are not; the new release is not out at all.
+    const releaseState = async (version: string): Promise<ReleaseState> =>
+      version === '1.0.9' ? { version, feed: '1.0.9', mac: 'live', windows } : { version, feed: '1.0.9', mac: 'absent', windows: 'absent' }
+    const windowsHalf = { build: (job: { version: string }) => (builds.push(job.version), { done: building, stop: () => {} }) }
+    const b = w.make({ publishPollMs: 5, feedRereadMs: 5, releaseState, windowsHalf, winGraceMs: 0 })
+    b.holdForBoot()
+    await b.resumeAfterBoot()
+    await until(() => builds.length === 1)
+    // A landing: the end runs again, and its own publish is asked of the Mac while the old build still runs.
+    b.landed(w.landed('b'))
+    await until(() => w.publish.calls.length === 1)
+    expect(steps(b.get('m')).publish).toEqual(['running', 'v1.0.277 on the Mac'])
+    windows = 'live'
+    built()
+    await new Promise((r) => setTimeout(r, 60))
+    expect(steps(b.get('m')).publish).toEqual(['running', 'v1.0.277 on the Mac'])
+    expect(JSON.parse(w.store.getSetting('batch:m')!).phase).toMatchObject({ at: 'steps' })
+    expect(w.reports.some((r) => /went out: this host restarted/.test(r.text))).toBe(false)
+    b.dispose()
+  })
+
   it("boot's hold has a limit: a boot resume that never ends is looked past once, and the host's late call looks at nothing twice", async () => {
     const w = world()
     const b = w.make()

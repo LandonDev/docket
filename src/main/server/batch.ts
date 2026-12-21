@@ -2190,6 +2190,7 @@ export class Batches {
    *  its log across cycles: its lines are the landings, which stay. */
   private begin(row: StoredBatch, id: string, detail: string): void {
     if (this.disposed) return
+    this.newRun(row, id)
     const step = this.step(row, id)
     step.status = 'running'
     step.detail = detail
@@ -2281,7 +2282,18 @@ export class Batches {
     step.at = this.now()
   }
 
+  /** How many times each step began or was reset, by `<master>\0<step>`: what something that watches one run of a
+   *  step without the guard holds to (`publishLostAtBoot`). A rules call copies the step objects, so they tell nothing. */
+  private readonly stepRuns = new Map<string, number>()
+  private runOf(row: StoredBatch, id: string): number {
+    return this.stepRuns.get(`${row.masterId}\0${id}`) ?? 0
+  }
+  private newRun(row: StoredBatch, id: string): void {
+    this.stepRuns.set(`${row.masterId}\0${id}`, this.runOf(row, id) + 1)
+  }
+
   private reset(row: StoredBatch, id: string): void {
+    this.newRun(row, id)
     const i = row.steps.findIndex((s) => s.id === id)
     if (i >= 0) row.steps[i] = emptyStep(row.steps[i])
     this.logSent.delete(`${row.masterId}\0${id}`)
@@ -2392,6 +2404,9 @@ export class Batches {
       row.deployId = null
       row.deployCommit = null
       delete row.released
+      // And what the cycle before left of its publish: a wait for a Mac, the time a Mac was asked.
+      delete row.publishWait
+      delete row.publishAsked
     }
   }
 
@@ -3400,7 +3415,7 @@ export class Batches {
 
   /** The step passes on what the feed serves: the Mac half is out, said and announced at once. Its Windows files,
    *  when they are not seen there, are owed, and the step ends when their fate is known (`windowsBeforeDone`). */
-  private async passLive(master: SessionMeta, row: StoredBatch, stepId: string, found: ReleaseState, sha: string, cwd: string, words: string): Promise<void> {
+  private async passLive(master: SessionMeta, row: StoredBatch, stepId: string, found: ReleaseState, sha: string, cwd: string, words: string, mine?: () => boolean): Promise<boolean> {
     const version = found.version
     this.logLine(row, stepId, `== ${words}`)
     this.progress(row, stepId, { done: PUBLISH_PHASES.length, total: PUBLISH_PHASES.length })
@@ -3411,9 +3426,12 @@ export class Batches {
     this.save(row)
     this.deps.announce?.(version)
     const windows = found.windows === 'live' ? ', Mac and Windows' : ` for the Mac${await this.windowsBeforeDone(master, row, stepId, cwd)}`
-    if (this.disposed) return
+    // A caller without the guard (`publishLostAtBoot`): the step began again while the Windows files were waited
+    // for is a later cycle's, and nothing is written on it. False when the step was not ended here.
+    if (this.disposed || (mine && !mine())) return false
     this.end(row, stepId, 'passed', `v${version} is live${windows}`)
     this.save(row)
+    return true
   }
 
   /**
@@ -3959,9 +3977,10 @@ export class Batches {
   private async publishLostAtBoot(master: SessionMeta, row: StoredBatch, stepId: string): Promise<void> {
     const version = row.version!
     const step = this.step(row, stepId)
-    const began = step.startedAt
-    /** Still the publish the restart cut: not a step a landing reopened, nor one a later cycle began again. */
-    const mine = (): boolean => this.step(row, stepId) === step && step.status === 'running' && step.startedAt === began && row.version === version
+    const run = this.runOf(row, stepId)
+    /** Still the publish the restart cut: running, and not begun again or reset since (a landing reopened it, a later
+     *  cycle runs it). This watch holds no guard, so each wait below ends on it. */
+    const mine = (): boolean => this.runOf(row, stepId) === run && this.step(row, stepId).status === 'running'
     // The Mac's run may go on without this host: the feed is read each minute until the publish's own deadline,
     // counted from when the Mac was asked.
     const deadline = (row.publishAsked ?? step.startedAt ?? step.at ?? this.now()) + PUBLISH_DEADLINE_MS
@@ -3988,8 +4007,7 @@ export class Batches {
       const project = master.projectId ? this.deps.registry.getProject(master.projectId) : null
       // The steps after it wait for a rules call: the end stops here.
       delete row.phase
-      await this.passLive(master, row, stepId, found, row.released ?? '', project?.cwd ?? '', `this host restarted during the publish, and v${version} is live: ${foundWords(found)}`)
-      if (this.disposed) return
+      if (!(await this.passLive(master, row, stepId, found, row.released ?? '', project?.cwd ?? '', `this host restarted during the publish, and v${version} is live: ${foundWords(found)}`, mine))) return
       this.tell(master, 'done', `The batch's publish of v${version} went out: this host restarted while it ran, and the feed serves it (${foundWords(found)}). The steps after it did not run. Call ${BATCH_RULES_TOOL_NAME} to run the end of the batch again if the rules name a deploy.`)
       return
     }
