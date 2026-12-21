@@ -22,10 +22,11 @@ const settle = (work: Promise<unknown>): Promise<void> =>
 
 /**
  * Who drives one page, and the order its work runs in: a thread's acts queue one after another; his Take over reserves
- * the page at once but waits for the act in flight to drain; Hand back bumps the generation, so every ref and every act
+ * the page at once, aborts the in-flight agent act's signal, and waits up to `TAKE_DRAIN_MS` for it to unwind cleanly
+ * (queued and new agent acts are refused immediately); Hand back bumps the generation, so every ref and every act
  * queued under the old one dies.
  */
-/** Maximum time Take over waits for an in-flight agent act to drain once ownership is reserved. */
+/** Maximum time Take over waits for an aborted in-flight agent act to unwind once ownership is reserved. */
 export const TAKE_DRAIN_MS = 2_000
 
 export class SessionControl {
@@ -34,6 +35,7 @@ export class SessionControl {
   private owner: string | null = null
   private epoch = 0
   private closed = false
+  private activeAgent: AbortController | null = null
 
   constructor(
     /** The thread the page belongs to (its root; a subagent shares it). */
@@ -89,10 +91,21 @@ export class SessionControl {
   }
 
   /** A thread's act: queued, refused while he holds the page or when the page is another thread's. */
-  async agent<A>(threadId: string, run: () => Promise<A>): Promise<A> {
+  async agent<A>(threadId: string, run: (signal: AbortSignal) => Promise<A>): Promise<A> {
     if (!this.agentMayAct(threadId)) throw new BrowserControlInterrupted('This page belongs to another thread.', 'agentMismatch')
     if (this.owner !== null) throw new BrowserControlInterrupted('He is driving this page.', 'ownerDrives')
-    return this.action(() => this.agentMayAct(threadId) && this.owner === null, run)
+    return this.action(
+      () => this.agentMayAct(threadId) && this.owner === null,
+      async () => {
+        const ac = new AbortController()
+        this.activeAgent = ac
+        try {
+          return await run(ac.signal)
+        } finally {
+          if (this.activeAgent === ac) this.activeAgent = null
+        }
+      }
+    )
   }
 
   /** Work of the page itself (a reload after sleep): queued, never refused for who drives. */
@@ -104,11 +117,12 @@ export class SessionControl {
     })
   }
 
-  /** His Take over: the page is his at once, and the act in flight drains (up to `drainMs`) before returning. */
+  /** His Take over: reserves ownership at once, aborts any in-flight agent act, and waits up to `drainMs` for unwind. */
   async take(viewer: string, opts: { drainMs?: number } = {}): Promise<void> {
     this.assertOpen()
     if (this.owner !== null && this.owner !== viewer) throw new BrowserControlInterrupted('Another window holds this page.')
     if (this.owner !== viewer) this.changeOwner(viewer)
+    this.activeAgent?.abort(new BrowserControlInterrupted('He is driving this page.', 'ownerDrives'))
     const drained = this.action(
       () => this.owner === viewer,
       async () => {}

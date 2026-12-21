@@ -128,6 +128,8 @@ interface Entry {
   opening: boolean;
   /** last failure reason when a drive open did not settle to live */
   driveError: string | null;
+  /** set by `prepareDrive` while Take over waits for React's `update({ drive: true })` to trigger a fresh open */
+  drivePending: boolean;
   listeners: Set<() => void>;
   counts: Set<(frames: number, fps: number) => void>;
   reading: StreamReading | null;
@@ -214,6 +216,14 @@ export class VideoStreams {
     return true;
   }
 
+  /** Clears stale drive failure state before Take over flips `drive: true` so `waitForDrive` never reads a prior refusal. */
+  prepareDrive(host: string, key: string): void {
+    const entry = this.entries.get(keyOf(host, key));
+    if (!entry) return;
+    entry.driveError = null;
+    entry.drivePending = true;
+  }
+
   /** Whether the stream for `(host, key)` is currently live with an active drive channel. */
   driveReady(host: string, key: string): boolean {
     const entry = this.entries.get(keyOf(host, key));
@@ -230,6 +240,7 @@ export class VideoStreams {
       const entry = this.entries.get(keyOf(host, key));
       if (!entry) return null;
       if (entry.opened?.drive && entry.opened.ready && entry.view.status === "live") return { ok: true };
+      if (entry.drivePending) return null;
       if (entry.driveError) return { ok: false, reason: entry.driveError };
       if (entry.view.status === "over" && !entry.opening && !entry.timer) {
         // Non-screen (headless box browser): giving way to the 4 fps picture is valid and still drivable via preview.
@@ -289,7 +300,7 @@ export class VideoStreams {
     const id = keyOf(host, key);
     let entry = this.entries.get(id);
     if (!entry) {
-      entry = { id: this.nextId++, host, key, wants: new Map(), view: { status: "opening" }, opened: null, size: { places: new Map(), room: null, since: 0, asked: null, inputs: 0 }, tries: 0, round: 0, openId: 0, opening: false, driveError: null, listeners: new Set(), counts: new Set(), reading: null, readings: new Set(), cursor: null, cursors: new Set(), clicks: new Set(), timer: null, linger: null, shrink: null, offs: [] };
+      entry = { id: this.nextId++, host, key, wants: new Map(), view: { status: "opening" }, opened: null, size: { places: new Map(), room: null, since: 0, asked: null, inputs: 0 }, tries: 0, round: 0, openId: 0, opening: false, driveError: null, drivePending: false, listeners: new Set(), counts: new Set(), reading: null, readings: new Set(), cursor: null, cursors: new Set(), clicks: new Set(), timer: null, linger: null, shrink: null, offs: [] };
       this.entries.set(id, entry);
       this.byId.set(entry.id, entry);
     }
@@ -371,7 +382,13 @@ export class VideoStreams {
         }
         if (currentWant.drive && !wasDrive) {
           mine.driveError = null;
+          mine.drivePending = false;
           mine.tries = 0;
+          // On a fresh Take over rising edge, reopen even a previously refused/over entry so one earlier refusal never sticks.
+          if (mine.view.status === "over" && !this.broken) {
+            this.open(mine);
+            return;
+          }
         }
         this.grown(mine);
       },
@@ -533,6 +550,7 @@ export class VideoStreams {
     const round = ++entry.round;
     entry.opening = true;
     entry.driveError = null;
+    entry.drivePending = false;
     if (entry.timer) clearTimeout(entry.timer);
     if (entry.shrink) clearTimeout(entry.shrink);
     clearTimeout(entry.size.timer);
@@ -579,14 +597,20 @@ export class VideoStreams {
     const closePrev = (superseded: { stream: string } | null, keepStream?: string): void => {
       if (superseded && superseded.stream !== keepStream) void link.request("video.close", { stream: superseded.stream }).catch(() => undefined);
     };
+    /** Detach the worker from any earlier socket before failing/retrying so its closing `4100` cannot corrupt new state. */
+    const severPrevWorker = (): void => {
+      entry.openId = this.nextOpenId++;
+      if (this.worker) this.post({ t: "close", stream: entry.id });
+    };
     const requestOpen = async (): Promise<VideoOpenAnswer> => {
       const first = await link.request<VideoOpenAnswer>("video.open", askParams);
-      // If all engine slots on the box were full solely because our own previous stream held one, release it and retry once.
+      // If all engine slots on the box were full solely because our own previous stream held one, close and await it, then retry once.
       if (!first.ok && first.reason === "busy" && prev && entry.round === round && this.byId.has(entry.id)) {
         const toClose = prev;
         prev = null;
         if (entry.opened === toClose) entry.opened = null;
-        closePrev(toClose);
+        severPrevWorker();
+        await link.request("video.close", { stream: toClose.stream }).catch(() => undefined);
         await new Promise((r) => setTimeout(r, 40));
         if (entry.round !== round || !this.byId.has(entry.id)) return first;
         return link.request<VideoOpenAnswer>("video.open", askParams);
@@ -603,6 +627,7 @@ export class VideoStreams {
         // a refusal gives way to the picture, which says what there is to say (Screen Recording off, no window); a whole
         // screen has none, so its reason is kept for the words (`screenRefusedWords`)
         if (!answer.ok) {
+          if (prev) severPrevWorker();
           if (entry.opened === prev) entry.opened = null;
           closePrev(prev);
           if (want.drive) entry.driveError = refusalText(answer.reason);
@@ -636,6 +661,13 @@ export class VideoStreams {
         const msg = err instanceof Error ? err.message : String(err);
         const transient = /unavailable:|did not answer|timed out|no answer|not connected|connection closed|socket closed/i.test(msg);
         if (transient && entry.tries < VIDEO_RETRIES && entry.wants.size) {
+          // Sever any old worker socket before scheduling a retry so its close cannot cancel `entry.timer` or drop drive.
+          if (prev) {
+            severPrevWorker();
+            if (entry.opened === prev) entry.opened = null;
+            closePrev(prev);
+            prev = null;
+          }
           const delay = want.drive ? Math.min(250 * (entry.tries + 1), 1000) : RETRY_DELAYS_MS[Math.min(entry.tries, RETRY_DELAYS_MS.length - 1)];
           entry.tries++;
           const retryRound = ++entry.round;
@@ -645,6 +677,7 @@ export class VideoStreams {
           }, delay);
           return;
         }
+        if (prev) severPrevWorker();
         if (entry.opened === prev) entry.opened = null;
         closePrev(prev);
         if (want.drive) entry.driveError = "The computer did not answer.";

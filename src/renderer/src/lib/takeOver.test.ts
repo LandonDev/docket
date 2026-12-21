@@ -4,7 +4,7 @@ import { computerSessionsStore } from "./computerSessions";
 import { TimeoutError } from "./connection/transport";
 import { holdDrive, HAND_BACK_AFTER_MS } from "./driveHold";
 import { resetScreens, screenTile, screensStore } from "./screens";
-import { isTransientTakeOverError, resetTakeOver, runTakeOver, takeOverFailureLine, takeOverKey, takeOverStore, type TakeOverDeps } from "./takeOver";
+import { isTransientTakeOverError, resetTakeOver, runTakeOver, setTakeOverFailed, takeOverFailureLine, takeOverKey, takeOverStore, type TakeOverDeps } from "./takeOver";
 
 afterEach(() => {
   resetTakeOver();
@@ -129,8 +129,82 @@ describe("takeOver state machine", () => {
   it("classifies transient vs policy errors accurately and always produces a non-empty plain failure line", () => {
     expect(isTransientTakeOverError(new TimeoutError("no answer in 30 s"))).toBe(true);
     expect(isTransientTakeOverError(new Error("unavailable: mac-env did not answer"))).toBe(true);
+    expect(isTransientTakeOverError(new Error("refused: unknown method video.drive"))).toBe(false);
     expect(isTransientTakeOverError(new Error("forbidden: a managed computer's window does not take over a computer"))).toBe(false);
     expect(isTransientTakeOverError(new Error("Mac mini is locked. Its screen can't be unlocked from the picture."))).toBe(false);
     expect(takeOverFailureLine(new Error("TypeError at /srv/agents/out/main.js:42"), vmTile())).toBe("Couldn't take over. Try again");
+  });
+
+  it("enforces the deadline on a hung driveRequest and rolls back on the host so a late grant cannot linger", async () => {
+    const calls: Array<{ driver: string; timeoutMs?: number }> = [];
+    const deps: TakeOverDeps = {
+      retryDelaysMs: [],
+      timeoutMs: 80,
+      async driveRequest(_host, _computer, driver, timeoutMs) {
+        calls.push({ driver, timeoutMs });
+        if (driver === "owner") return new Promise(() => undefined); // never resolves
+      },
+      wakeVm: async () => undefined,
+      refreshSessions: async () => undefined,
+      waitForDrive: async () => ({ ok: true }),
+    };
+    const t0 = performance.now();
+    const res = await runTakeOver(screenMini(), deps);
+    expect(res.ok).toBe(false);
+    expect(performance.now() - t0).toBeLessThan(400);
+    expect(calls.map((c) => c.driver)).toEqual(["owner", "agent"]);
+    expect(calls[0]?.timeoutMs).toBeLessThanOrEqual(80);
+  });
+
+  it("waits for drive on the confirmed pane key (not the stale subagent threadId) for box browsers", async () => {
+    const waitedKeys: string[] = [];
+    const boxTile: ComputerTile = {
+      id: "box\nsubagent-9",
+      entry: {
+        host: "box",
+        row: { threadId: "subagent-9", since: 1, lastCallAt: 1, apps: [{ name: "Browser", bundleId: null, window: null }], running: null, tier: null, computer: "browser:root-pane-1" },
+        previewable: true,
+        previewHost: "box",
+        previewKey: "subagent-9",
+      },
+      title: "Browser",
+      doing: null,
+      where: "The box",
+      driving: false,
+      browser: true,
+      pane: "root-pane-1",
+      shownOn: null,
+      computer: "browser:root-pane-1",
+      idle: false,
+    };
+    const deps: TakeOverDeps = {
+      retryDelaysMs: [],
+      timeoutMs: 2_000,
+      async driveRequest() {
+        computerSessionsStore.setState({
+          byHost: {
+            box: [{ threadId: "root-pane-1", since: 1, lastCallAt: 1, apps: [{ name: "Browser", bundleId: null, window: null }], running: null, tier: null, computer: "browser:root-pane-1", driver: "owner" }],
+          },
+        });
+      },
+      wakeVm: async () => undefined,
+      refreshSessions: async () => undefined,
+      async waitForDrive(_h, previewKey) {
+        waitedKeys.push(previewKey);
+        return { ok: true };
+      },
+    };
+    const res = await runTakeOver(boxTile, deps);
+    expect(res).toEqual({ ok: true });
+    expect(waitedKeys).toEqual(["root-pane-1"]);
+  });
+
+  it("auto-clears failures recorded through setTakeOverFailed after 2 minutes", () => {
+    vi.useFakeTimers();
+    const key = takeOverKey(vmTile());
+    setTakeOverFailed(key, "Not connected");
+    expect(takeOverStore.getState().byKey[key]).toMatchObject({ status: "failed", reason: "Not connected" });
+    vi.advanceTimersByTime(120_000);
+    expect(takeOverStore.getState().byKey[key]).toBeUndefined();
   });
 });

@@ -947,7 +947,7 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
   `useDriveHold`, surfaces/ComputersView.tsx), and a pick back within the
   moment keeps it. The box lets go first (every key and button he holds goes
   up), then tells the Mac. The Take over also ends with the switch turned
-  off, his Stop on the Mac, and fifteen seconds after the last screen stream
+  off, his Stop on the Mac, and five seconds after the last screen stream
   goes (`SCREEN_DRIVE_GRACE_MS`), so a window that closed never leaves the Mac
   driven. Taking over cancels any stale grace timer from an earlier stream,
   and a screen stream still opening holds it as a live one does

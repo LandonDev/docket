@@ -14,6 +14,7 @@ import { ScreenDrive, ScreenVideo, screenDrivenLine, screenFreeNotice } from '..
 import { configureScreenDriven, ownerDrivesLine } from '../computer/run'
 import { openDb } from '../db'
 import { RemoteAuth } from '../remote/auth'
+import { PeerRefusal } from '../remote/peerCalls'
 import { PublishedFeed, VideoPublishing } from './published'
 import { SCREEN_DRIVE_GRACE_MS, VideoPublisher, judgeWatch } from './publisher'
 import { VideoRelay } from './relay'
@@ -476,6 +477,19 @@ describe('a Take over while its drive stream is still opening', () => {
     })
     await expect(refusingWheel.drive('mac-env', KEY, 'owner', { kind: 'giver', sector: null, name: 'MacBook Pro' })).rejects.toThrow(/using Mac mini/)
     expect(refusalCalls).toBe(1)
+
+    // PeerRefusal is never retried and surfaces with a `refused:` prefix so the viewer never retries it either
+    let peerRefusalCalls = 0
+    const peerRefusingWheel = new ScreenWheel({
+      retryDelaysMs: [0, 0],
+      relay,
+      call: async () => {
+        peerRefusalCalls++
+        throw new PeerRefusal('denied by peer')
+      }
+    })
+    await expect(peerRefusingWheel.drive('mac-env', KEY, 'owner', { kind: 'giver', sector: null, name: 'MacBook Pro' })).rejects.toThrow(/^refused: denied by peer$/)
+    expect(peerRefusalCalls).toBe(1)
   })
 
   it('VideoPublisher.drive(owner) cancels a stale hand-back timer from an earlier closed stream', async () => {

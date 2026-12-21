@@ -932,13 +932,25 @@ export class DesktopBrowser extends EventEmitter {
     if (typeof woken === 'string') return done(`${BROWSER_WORDS.refused}: ${woken}`)
     const queued = performance.now()
     try {
-      const text = await woken.control.agent(threadId, async () => {
+      const text = await woken.control.agent(threadId, async (signal) => {
         t.queueMs = Math.round(performance.now() - queued)
         this.book.touch(entry.id)
-        // a field Docket filled kept its value: nothing of the page reaches the thread until it loads another
-        // (browser_open loads it again, which ends the hold; it reads only once the new document is in)
-        if (woken.held && tool !== 'browser_sign_in' && tool !== 'browser_open') return BROWSER_WORDS.heldAfterSignIn
-        return run(entry, woken, t)
+        const onAbort = (): void => {
+          try {
+            woken.view.webContents.stop()
+          } catch {
+            // view already closed
+          }
+        }
+        signal.addEventListener('abort', onAbort, { once: true })
+        try {
+          // a field Docket filled kept its value: nothing of the page reaches the thread until it loads another
+          // (browser_open loads it again, which ends the hold; it reads only once the new document is in)
+          if (woken.held && tool !== 'browser_sign_in' && tool !== 'browser_open') return BROWSER_WORDS.heldAfterSignIn
+          return await run(entry, woken, t)
+        } finally {
+          signal.removeEventListener('abort', onAbort)
+        }
       })
       const masked = maskValues(text, [...woken.typed, ...woken.secrets])
       return done(Buffer.byteLength(masked) > ANSWER_MAX_BYTES ? `${Buffer.from(masked).subarray(0, ANSWER_MAX_BYTES).toString().replace(/\uFFFD$/, '')}\n… cut at 32 KB` : masked)

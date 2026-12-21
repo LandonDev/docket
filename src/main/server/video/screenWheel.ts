@@ -19,7 +19,10 @@ import type { VideoPublishing } from './published'
 export const SCREEN_FACE_ID = 'forbidden: taking over a screen from the phone needs Face ID'
 
 /** Backoff before retrying an idempotent `video.drive` after a transient peer blip; policy refusals never retry. */
-export const SCREEN_DRIVE_RETRY_MS: readonly number[] = [250, 600]
+export const SCREEN_DRIVE_RETRY_MS: readonly number[] = [250, 500]
+/** Per-attempt ceiling and total host budget so retries finish inside the window's 12 s Take over deadline. */
+const SCREEN_DRIVE_ATTEMPT_MS = 4_000
+const SCREEN_DRIVE_BUDGET_MS = 9_500
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
@@ -87,19 +90,27 @@ export class ScreenWheel {
       return { computer: key, driver }
     }
     const retryDelays = this.deps.retryDelaysMs ?? SCREEN_DRIVE_RETRY_MS
+    const budgetEnd = Date.now() + SCREEN_DRIVE_BUDGET_MS
     let answer
     for (let attempt = 0; ; attempt++) {
+      const left = budgetEnd - Date.now()
+      const deadline = retryDelays.length > 0 ? Math.min(VIDEO_PUBLISH_MS, SCREEN_DRIVE_ATTEMPT_MS, Math.max(500, left)) : VIDEO_PUBLISH_MS
       try {
-        answer = VideoDriveAnswerSchema.parse(await this.deps.call(mac, args, VIDEO_PUBLISH_MS))
+        answer = VideoDriveAnswerSchema.parse(await this.deps.call(mac, args, deadline))
         break
       } catch (err) {
-        // Policy/method refusals from the computer itself never retry; transient link/timeout drops retry idempotently.
-        if (err instanceof PeerRefusal || attempt >= retryDelays.length) {
-          this.deps.log?.(`video: ${mac} did not answer the Take over (${err instanceof Error ? err.message : String(err)})`)
+        const msg = err instanceof Error ? err.message : String(err)
+        // Policy/method refusals from the computer itself never retry and carry a `refused:` prefix so the viewer does not retry either.
+        if (err instanceof PeerRefusal) {
+          this.deps.log?.(`video: ${mac} refused the Take over (${msg})`)
+          throw new Error(/^refused:/i.test(msg) ? msg : `refused: ${msg}`)
+        }
+        if (attempt >= retryDelays.length || Date.now() >= budgetEnd) {
+          this.deps.log?.(`video: ${mac} did not answer the Take over (${msg})`)
           throw new Error('The computer did not answer. Try again once it is back.')
         }
-        const wait = retryDelays[attempt]!
-        this.deps.log?.(`video: ${mac} Take over attempt ${attempt + 1} failed (${err instanceof Error ? err.message : String(err)}), retrying in ${wait} ms`)
+        const wait = Math.min(retryDelays[attempt]!, Math.max(0, budgetEnd - Date.now()))
+        this.deps.log?.(`video: ${mac} Take over attempt ${attempt + 1} failed (${msg}), retrying in ${wait} ms`)
         if (wait > 0) await sleep(wait)
       }
     }

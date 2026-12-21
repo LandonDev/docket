@@ -74,7 +74,7 @@ export function publishUrl(rpcUrl: string, publish: string, ticket: string): str
 }
 
 /** How long a Take over outlives its last screen stream. */
-export const SCREEN_DRIVE_GRACE_MS = 15_000
+export const SCREEN_DRIVE_GRACE_MS = 5_000
 
 export class VideoPublisher {
   /** every stream being published now: its feed, the socket it goes up, and who watches it (the sign) */

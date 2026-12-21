@@ -192,6 +192,8 @@ export function useComputerVideo(entry: ComputerEntry, opts: VideoOptions): { st
   useEffect(() => {
     if (!run || edge === null || handleOwner.current !== owner || !handle.current) return;
     handle.current.update({ edge, take, drive });
+    // `useLayoutEffect` ran before `update()`, so re-apply any pending guest-size ask now that `drive` is active on the handle.
+    if (drive && size.current.owner === owner && size.current.ask) handle.current.setGuestSize(size.current.ask);
     if (!drive) setCursor(null);
   }, [drive, edge, owner, run, take]);
 

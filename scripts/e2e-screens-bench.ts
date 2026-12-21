@@ -21,10 +21,10 @@ import { join } from 'node:path'
 import { WebSocket, WebSocketServer } from 'ws'
 import type { Principal } from '../src/shared/capabilities'
 import type { ComputerSessionRow } from '../src/shared/contract-computer'
-import { VIDEO_CLOSE, VIDEO_FPS, type VideoOpenAnswer } from '../src/shared/contract-video'
+import { VIDEO_CLOSE, VIDEO_FPS } from '../src/shared/contract-video'
 import { VIDEO_PUBLISH_PATH, type VideoDriveArgs, type VideoPublishArgs } from '../src/shared/contract-videopublish'
-import { encodeFrame, encodeInput, HEADER_SIZE, MESSAGE_TYPES, messageType, parseInput, SUBPROTOCOL, type InputEvent } from '../src/shared/video/nsl1'
-import { screenEnvOf, screenKey } from '../src/shared/video/screen'
+import { encodeFrame, HEADER_SIZE, MESSAGE_TYPES, messageType, parseInput, SUBPROTOCOL, type InputEvent } from '../src/shared/video/nsl1'
+import { screenKey } from '../src/shared/video/screen'
 import { openDb } from '../src/main/server/db'
 import { RemoteAuth } from '../src/main/server/remote/auth'
 import { PeerAnswerLost, PeerOfflineError } from '../src/main/server/remote/peerCalls'
@@ -40,8 +40,9 @@ import { ComputerRpc } from '../src/main/server/computer/rpc'
 import { vmWheel } from '../src/main/server/work/winvm/drive'
 import { VM_COMPUTER, VmPicture } from '../src/main/server/work/winvm/picture'
 import { BoxVideo } from '../src/main/server/browser/box/video'
-import { EngineFeed } from '../src/main/server/browser/box/engineFeed'
-import type { EngineLease } from '../src/main/server/browser/box/engine'
+import { BoxXDisplay } from '../src/main/server/browser/box/display'
+import { BoxEngines, type EngineLease } from '../src/main/server/browser/box/engine'
+import { videoToolsAt } from '../src/main/server/browser/box/videoSetting'
 import { SessionControl } from '../src/main/server/browser/control'
 import type { FeedSink, VideoFeed } from '../src/main/server/video/feed'
 import { VideoStreams, type StreamHandle, type StreamLink, type WorkerLike } from '../src/renderer/src/lib/video/streams'
@@ -829,11 +830,18 @@ async function benchBoxHosted(kind: 'vm' | 'box-browser', presses: number): Prom
       handle.update({ edge: 1280, take: true, drive: false })
       await waitFor(() => !clientRows.some((r) => r.driver === 'owner'), 400)
 
-      // 2. User presses Take over via the real runTakeOver state machine + in-place handle.update
+      // 2. User presses Take over via the real runTakeOver state machine + in-place handle.update (or key swap for subagent box browser)
       const t0 = performance.now()
+      const preKey = kind === 'box-browser' ? clientRows[0]!.threadId : streamKey
+      if (kind === 'box-browser' && preKey !== streamKey) {
+        // Watch the subagent's own threadId first, matching real ComputerBar + useComputerVideo behavior.
+        handle.release()
+        handle = streams.acquire('box', preKey, { edge: 1280, take: true, drive: false })
+        await waitFor(() => handle.view().status === 'live', 2000)
+      }
       const tile = {
-        id: `box\n${streamKey}`,
-        entry: { host: 'box', row: clientRows[0]!, previewable: true, previewHost: 'box', previewKey: streamKey },
+        id: `box\n${preKey}`,
+        entry: { host: 'box', row: clientRows[0]!, previewable: true, previewHost: 'box', previewKey: preKey },
         title: kind === 'vm' ? 'Windows VM' : 'Browser',
         doing: null,
         where: 'The box',
@@ -845,13 +853,22 @@ async function benchBoxHosted(kind: 'vm' | 'box-browser', presses: number): Prom
         idle: false
       }
       const unsubRows = computerSessionsStore.subscribe((s) => {
-        if ((s.byHost.box ?? []).some((r) => r.driver === 'owner')) handle.update({ edge: 1280, take: true, drive: true })
+        const ownerRow = (s.byHost.box ?? []).find((r) => r.driver === 'owner')
+        if (!ownerRow) return
+        if (kind === 'box-browser' && ownerRow.threadId !== preKey) {
+          // Real useComputerVideo swaps from the subagent's threadId to the owner row's pane key.
+          handle.release()
+          handle = streams.acquire('box', ownerRow.threadId, { edge: 1280, take: true, drive: true })
+        } else {
+          handle.update({ edge: 1280, take: true, drive: true })
+        }
       })
       const outcome = await runTakeOver(tile, {
         retryDelaysMs: [15, 30],
         timeoutMs: 4_000,
-        driveRequest: (_h, computer, driver) => link.request('computer.drive', { computer, driver }),
+        driveRequest: (_h, computer, driver, timeoutMs) => link.request('computer.drive', { computer, driver }, timeoutMs ? { timeoutMs } : undefined),
         wakeVm: async () => undefined,
+        prepareDrive: (h, k) => streams.prepareDrive(h, k),
         refreshSessions: async () => {
           const ans = await link.request<{ sessions: ComputerSessionRow[]; service: never }>('computer.sessions', {})
           clientRows = ans.sessions
@@ -935,24 +952,37 @@ async function benchDesktopBrowser(presses: number): Promise<PressStats> {
 
   for (let i = 0; i < presses; i++) {
     const control = new SessionControl('thread-1')
-    // Agent mid-turn act in flight (some slow, some throwing transient errors)
+    // Agent mid-turn act in flight (10% slow/hung acts that abort when Take over signals the AbortController)
     const slowAct = rng() < 0.1
     const actMs = slowAct ? 600 : 10 + Math.floor(rng() * 30)
+    let aborted = false
     const agentAct = control
-      .agent('thread-1', async () => {
-        await sleep(actMs)
+      .agent('thread-1', async (signal) => {
+        await new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, actMs)
+          signal.addEventListener(
+            'abort',
+            () => {
+              aborted = true
+              clearTimeout(t)
+              resolve()
+            },
+            { once: true }
+          )
+        })
         return 'ok'
       })
       .catch(() => undefined)
     // Ensure the agent act is genuinely mid-flight before Take over is pressed
     await sleep(1)
     const t0 = performance.now()
-    const takePromise = control.take('window-1', { drainMs: 120 })
+    // Uses the real shipped TAKE_DRAIN_MS (2,000 ms) — aborting the slow act lets Take over settle immediately.
+    const takePromise = control.take('window-1')
     const raced = await Promise.race([
       takePromise.then(() => 'done' as const, () => 'err' as const),
-      sleep(350).then(() => 'timeout' as const)
+      sleep(2500).then(() => 'timeout' as const)
     ])
-    if (raced === 'done' && control.controller === 'window-1') {
+    if (raced === 'done' && control.controller === 'window-1' && (!slowAct || aborted)) {
       succeeded++
       times.push(performance.now() - t0)
     } else if (raced === 'timeout') {
@@ -980,13 +1010,264 @@ async function benchDesktopBrowser(presses: number): Promise<PressStats> {
   }
 }
 
+// ── 5. Real box display + real relay-engine (H.264 + X11, no mocks) ──────
+
+async function benchRealBoxEngine(presses: number, toolsDir: string): Promise<PressStats | null> {
+  const tools = videoToolsAt(toolsDir)
+  if (process.platform !== 'linux' || !tools) return null
+
+  const root = mkdtempSync(join(tmpdir(), 'r9-real-box-'))
+  const db = openDb(join(root, 'docket.db'))
+  const auth = new RemoteAuth(db, { resolveHost: async () => [] })
+  const ownerKey = await auth.createKey({ name: 'MacBook Pro', caps: ['read', 'operate', 'approve'], audience: 'client', client: 'desktop', createdBy: 'local' })
+  const ownerPrincipal = (await auth.verifyToken(ownerKey.token))! as Principal & { kind: 'remote' }
+  const display = new BoxXDisplay({ root, tools, scale: 1 })
+  let engines: BoxEngines | null = null
+  const relay = new VideoRelay()
+  const sockets = new VideoSockets(relay, auth)
+  const rpc = new VideoRpc(relay, auth, () => false)
+  const connObj = {}
+  const computerRpc = new ComputerRpc(null)
+  const pane = 'root-pane-real'
+  const computerName = `browser:${pane}`
+  let ownerDriving = false
+  let agentRunning = true
+  let clientRows: ComputerSessionRow[] = []
+  const rowListeners = new Set<() => void>()
+  const currentRows = (): ComputerSessionRow[] => {
+    if (ownerDriving) {
+      return [{ threadId: pane, since: 1, lastCallAt: 1, apps: [{ name: 'Browser', bundleId: null, window: 'Real Xorg' }], running: null, tier: null, computer: computerName, driver: 'owner' }]
+    }
+    return [{ threadId: 'subagent-real-1', since: 1, lastCallAt: 1, apps: [{ name: 'Browser', bundleId: null, window: 'Real Xorg' }], running: agentRunning ? { tool: 'computer_act', words: 'Working', startedAt: 1 } : null, tier: null, computer: computerName }]
+  }
+  const emitRows = () => {
+    for (const fn of rowListeners) fn()
+  }
+
+  let boxVideo: BoxVideo | null = null
+  let server: Server | null = null
+  let offPush: (() => void) | null = null
+  const realWorker = createRealPlayerWorker()
+  const times: number[] = []
+  let succeeded = 0
+  let silentReverts = 0
+  let streamStoppedOrKilled = 0
+  let inputNeverArrived = 0
+  let rpcErrors = 0
+
+  try {
+    await display.start()
+    engines = new BoxEngines({ root, tools: () => tools, display: () => display.env, idleMs: 60_000 })
+    const stage = {
+      watching: null as string | null,
+      driving: null as string | null,
+      async watch(t: string | null) {
+        this.watching = t
+      },
+      async drive(t: string | null) {
+        this.driving = t
+      },
+      touched() {},
+      onEnd: () => () => undefined
+    }
+    boxVideo = new BoxVideo({
+      browser: { running: true, display: display.env, tools, wm: { screen: { width: display.size.width, height: display.size.height } } as never, scale: 1 },
+      stage: stage as never,
+      engines,
+      relay,
+      pageOf: () => 'target-real',
+      paneOf: () => pane,
+      drives: () => ownerDriving,
+      urlOf: async () => 'https://example.com',
+      closed: () => false,
+      setting: () => true,
+      installed: () => true
+    })
+    rpc.addSource(boxVideo)
+    computerRpc.setBox({
+      rows: currentRows,
+      onRows: (fn) => {
+        rowListeners.add(fn)
+        return () => void rowListeners.delete(fn)
+      },
+      stop: async () => {
+        agentRunning = false
+        emitRows()
+        return true
+      }
+    })
+    configureComputerDrive('browser', {
+      holds: () => (id) => id === 'subagent-real-1' || id === pane,
+      async drive(_id, driver) {
+        ownerDriving = driver === 'owner'
+        await boxVideo!.driver(pane, ownerDriving)
+        emitRows()
+        return { driver }
+      }
+    })
+    configureDriveSessions({
+      sessions: () => computerRpc.sessions(),
+      stop: (id) => computerRpc.stop(id)
+    })
+
+    server = createServer((_req, res) => res.writeHead(404).end())
+    server.on('upgrade', (req, socket, head) => {
+      const refused = sockets.upgrade(req, socket, head, 'remote')
+      if (refused) refuseVideoUpgrade(socket, refused)
+    })
+    await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r))
+    const addr = server.address() as { port: number }
+    const rpcUrl = `ws://127.0.0.1:${addr.port}/ws`
+
+    offPush = computerRpc.onPush((push) => {
+      clientRows = push.sessions
+      computerSessionsStore.setState({ byHost: { box: clientRows }, serviceByHost: { box: push.service } })
+    })
+    clientRows = currentRows()
+    computerSessionsStore.setState({ byHost: { box: clientRows }, serviceByHost: { box: computerRpc.sessions().service } })
+
+    const link = {
+      transport: { url: rpcUrl },
+      async request<T>(method: string, params: Record<string, unknown>): Promise<T> {
+        if (method === 'computer.drive') {
+          const res = await driveComputer(String(params.computer), params.driver as 'owner' | 'agent')
+          computerRpc.flush()
+          return res as T
+        }
+        if (method === 'computer.sessions') return computerRpc.sessions() as T
+        if (method === 'video.open') {
+          return (await rpc.open(params as Parameters<VideoRpc['open']>[0], { principal: ownerPrincipal, connection: connObj, connectionId: 'relay', alive: () => true })) as T
+        }
+        if (method === 'video.close') {
+          rpc.close(String(params.stream), { principal: ownerPrincipal, connection: connObj, connectionId: 'relay' })
+          return null as T
+        }
+        throw new Error(`unknown method ${method}`)
+      },
+      onPush: () => () => undefined,
+      onOpen: () => () => undefined
+    }
+
+    const streams = new VideoStreams({
+      worker: () => realWorker.worker,
+      link: (host) => (host === 'box' ? (link as never) : null),
+      offscreen: () => ({}) as never
+    })
+
+    let handle = streams.acquire('box', 'subagent-real-1', { edge: 1280, take: true, drive: false })
+    await waitFor(() => handle.view().status === 'live', 5_000)
+
+    for (let i = 0; i < presses; i++) {
+      agentRunning = true
+      ownerDriving = false
+      emitRows()
+      computerRpc.flush()
+      if (i > 0) {
+        handle.release()
+        handle = streams.acquire('box', 'subagent-real-1', { edge: 1280, take: true, drive: false })
+        await waitFor(() => handle.view().status === 'live', 5_000)
+      }
+      await waitFor(() => !clientRows.some((r) => r.driver === 'owner'), 1_000)
+
+      const t0 = performance.now()
+      const tile = {
+        id: `box\nsubagent-real-1`,
+        entry: { host: 'box', row: clientRows[0]!, previewable: true, previewHost: 'box', previewKey: 'subagent-real-1' },
+        title: 'Browser',
+        doing: null,
+        where: 'The box',
+        driving: false,
+        browser: true,
+        pane,
+        shownOn: null,
+        computer: computerName,
+        idle: false
+      }
+      const unsubRows = computerSessionsStore.subscribe((s) => {
+        const ownerRow = (s.byHost.box ?? []).find((r) => r.driver === 'owner')
+        if (!ownerRow) return
+        handle.release()
+        handle = streams.acquire('box', ownerRow.threadId, { edge: 1280, take: true, drive: true })
+      })
+      const outcome = await runTakeOver(tile, {
+        retryDelaysMs: [50, 150],
+        timeoutMs: 8_000,
+        driveRequest: (_h, computer, driver) => link.request('computer.drive', { computer, driver }),
+        wakeVm: async () => undefined,
+        prepareDrive: (h, k) => streams.prepareDrive(h, k),
+        refreshSessions: async () => {
+          const ans = await link.request<{ sessions: ComputerSessionRow[]; service: never }>('computer.sessions', {})
+          clientRows = ans.sessions
+          computerSessionsStore.setState({ byHost: { box: clientRows }, serviceByHost: { box: ans.service } })
+        },
+        waitForDrive: (h, k, ms) => streams.waitForDrive(h, k, ms)
+      })
+      unsubRows()
+
+      if (!outcome.ok) {
+        rpcErrors++
+      } else {
+        const view = handle.view()
+        const ready = streams.driveReady('box', pane)
+        handle.input({ type: 'keyDown', key: 4 })
+        handle.input({ type: 'keyUp', key: 4 })
+        if (ready && view.status === 'live' && clientRows.some((r) => r.driver === 'owner') && !agentRunning) {
+          succeeded++
+          times.push(performance.now() - t0)
+        } else {
+          if (!clientRows.some((r) => r.driver === 'owner')) silentReverts++
+          if (view.status === 'over') streamStoppedOrKilled++
+          else inputNeverArrived++
+        }
+      }
+
+      handle.update({ edge: 1280, take: true, drive: false })
+      await link.request('computer.drive', { computer: computerName, driver: 'agent' }).catch(() => undefined)
+      resetTakeOver()
+      await sleep(20)
+    }
+    handle.release()
+  } finally {
+    offPush?.()
+    realWorker.closeAll()
+    boxVideo?.close()
+    computerRpc.close()
+    sockets.close()
+    relay.shutdown()
+    if (engines) await engines.stopAll()
+    await display.stop()
+    if (server) await new Promise<void>((r) => (server!.closeAllConnections(), server!.close(() => r())))
+    db.close()
+    rmSync(root, { recursive: true, force: true })
+    configureComputerDrive('browser', null)
+    configureDriveSessions(null)
+  }
+
+  return {
+    kind: 'real-box-engine (Xorg + relay-engine)',
+    presses,
+    succeeded,
+    successRatePct: Number(((succeeded / presses) * 100).toFixed(1)),
+    silentReverts,
+    streamStoppedOrKilled,
+    inputNeverArrived,
+    rpcErrors,
+    p50Ms: Math.round(percentile(times, 0.5)),
+    p95Ms: Math.round(percentile(times, 0.95)),
+    maxMs: Math.round(times.length ? Math.max(...times) : 0)
+  }
+}
+
 async function main() {
   if (!process.argv.includes('--takeover')) {
-    console.error('Usage: bun scripts/e2e-screens-bench.ts --takeover [--presses 200] [--json path]')
+    console.error('Usage: bun scripts/e2e-screens-bench.ts --takeover [--presses 200] [--real-box <dataDir>] [--json path]')
     process.exit(2)
   }
+  const onlyIdx = process.argv.indexOf('--only')
+  const only = onlyIdx > 0 ? process.argv[onlyIdx + 1] : null
   const results: PressStats[] = []
-  for (const kind of ['screen', 'vm', 'box', 'desktop'] as const) {
+  const kinds = only === 'real-box' ? [] : only ? ([only] as ('screen' | 'vm' | 'box' | 'desktop')[]) : (['screen', 'vm', 'box', 'desktop'] as const)
+  for (const kind of kinds) {
     console.error(`[bench] running ${kind}...`)
     const res =
       kind === 'screen'
@@ -998,6 +1279,17 @@ async function main() {
             : await benchDesktopBrowser(PRESSES)
     results.push(res)
     console.error(`[bench] ${res.kind}: ${res.succeeded}/${res.presses} (${res.successRatePct}%)`)
+  }
+  const realIdx = process.argv.indexOf('--real-box')
+  const toolsDir = realIdx > 0 ? process.argv[realIdx + 1]! : process.env.TEMP_CODE_TEST_VIDEO_TOOLS ?? '/srv/agents/temp-code-data'
+  if ((!only || only === 'real-box') && (realIdx > 0 || videoToolsAt(toolsDir))) {
+    const realPresses = PRESSES
+    console.error(`[bench] running real-box-engine (${realPresses} presses against real Xorg + relay-engine)...`)
+    const realRes = await benchRealBoxEngine(realPresses, toolsDir)
+    if (realRes) {
+      results.push(realRes)
+      console.error(`[bench] ${realRes.kind}: ${realRes.succeeded}/${realRes.presses} (${realRes.successRatePct}%)`)
+    }
   }
   console.log('\n=== Take over reliability benchmark ===')
   console.log('Kind                              | Success     | Rate   | Revert | Killed | NoInput | RpcErr | p50ms | p95ms')

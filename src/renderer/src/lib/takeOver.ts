@@ -5,7 +5,7 @@ import { screenDriveLine } from "@server/shared/video/screen";
 import { computerSessionsStore } from "./computerSessions";
 import { isConnectionFailure } from "./connection/link";
 import { registry } from "./connection/registry";
-import { awaitHandBack, cancelHandBack } from "./driveHold";
+import { awaitHandBack, cancelHandBack, trackHandBack } from "./driveHold";
 import { SCREEN_REFUSED_MS, setScreenDriving, setScreenRefused } from "./screens";
 import type { ComputerTile } from "./computers";
 
@@ -19,12 +19,16 @@ import type { ComputerTile } from "./computers";
  * stop immediately and show the computer's own reason.
  */
 
-/** Stated deadline for a Take over press (excluding waking a sleeping VM). */
+/** Stated deadline for a Take over press (excluding waking a resting VM). */
 export const TAKE_OVER_TIMEOUT_MS = 12_000;
+/** Maximum time allowed to wake a resting Windows VM before the Take over handshake starts. */
+export const VM_WAKE_TIMEOUT_MS = 30_000;
 /** Backoff delays between internal retries of transient `computer.drive` failures. */
 export const TAKE_OVER_RETRY_MS: readonly number[] = [300, 800];
 /** If the host's `computer` push hasn't confirmed `driver: 'owner'` in this time, read `computer.sessions` once. */
 const PUSH_FALLBACK_MS = 400;
+/** Timeout for an automatic rollback hand-back after a timed-out or failed Take over. */
+const ROLLBACK_TIMEOUT_MS = 4_000;
 
 export type TakeOverStatus =
   | { status: "idle" }
@@ -41,6 +45,7 @@ export const takeOverStore = createStore<TakeOverStoreState>(() => ({ byKey: {} 
 
 const failTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const inFlight = new Map<string, Promise<{ ok: true } | { ok: false; reason: string }>>();
+let resetEpoch = 0;
 
 export const takeOverKey = (tile: Pick<ComputerTile, "entry" | "computer" | "pane">): string => {
   const computer = tile.computer.startsWith("window:") ? `browser:${tile.pane}` : tile.computer;
@@ -77,6 +82,11 @@ export function clearTakeOverState(key: string): void {
   setKeyState(key, IDLE);
 }
 
+/** Records a failed Take over reason on `key` through `setKeyState`, arming the 2-minute auto-clear timer. */
+export function setTakeOverFailed(key: string, reason: string): void {
+  setKeyState(key, { status: "failed", reason, at: Date.now() });
+}
+
 export function useTakeOverState(key: string | null): TakeOverStatus {
   return useStore(takeOverStore, (s) => (key ? (s.byKey[key] ?? IDLE) : IDLE));
 }
@@ -105,9 +115,14 @@ export function takeOverFailureLine(err: unknown, tile: Pick<ComputerTile, "scre
   return "Couldn't take over. Try again";
 }
 
-function hostRowDriving(host: string, computer: string, pane: string): boolean {
+function ownerRowThreadId(host: string, computer: string, pane: string): string | null {
   const rows = computerSessionsStore.getState().byHost[host] ?? [];
-  return rows.some((r) => r.driver === "owner" && (r.computer === computer || (computer.startsWith("browser:") && r.threadId === pane)));
+  const row = rows.find((r) => r.driver === "owner" && (r.computer === computer || (computer.startsWith("browser:") && r.threadId === pane)));
+  return row?.threadId ?? null;
+}
+
+function hostRowDriving(host: string, computer: string, pane: string): boolean {
+  return ownerRowThreadId(host, computer, pane) !== null;
 }
 
 async function waitForHostDriving(host: string, computer: string, pane: string, deadlineAt: number, refresh: () => Promise<void>): Promise<boolean> {
@@ -137,24 +152,26 @@ async function waitForHostDriving(host: string, computer: string, pane: string, 
 }
 
 export interface TakeOverDeps {
-  driveRequest(host: string, computer: string, driver: "owner" | "agent"): Promise<unknown>;
-  wakeVm(host: string): Promise<unknown>;
+  driveRequest(host: string, computer: string, driver: "owner" | "agent", timeoutMs?: number): Promise<unknown>;
+  wakeVm(host: string, timeoutMs?: number): Promise<unknown>;
   refreshSessions(host: string): Promise<void>;
+  prepareDrive?(host: string, previewKey: string): void | Promise<void>;
   waitForDrive(host: string, previewKey: string, timeoutMs: number): Promise<{ ok: true } | { ok: false; reason: string }>;
   retryDelaysMs?: readonly number[];
   timeoutMs?: number;
+  wakeTimeoutMs?: number;
 }
 
 const defaultDeps: TakeOverDeps = {
-  async driveRequest(host, computer, driver) {
+  async driveRequest(host, computer, driver, timeoutMs) {
     const link = registry.link(host);
     if (!link) throw new Error("not connected");
-    return link.request("computer.drive", { computer, driver });
+    return link.request("computer.drive", { computer, driver }, timeoutMs !== undefined ? { timeoutMs } : undefined);
   },
-  async wakeVm(host) {
+  async wakeVm(host, timeoutMs) {
     const link = registry.link(host);
     if (!link) throw new Error("not connected");
-    return link.request("work.winvm.wake", {});
+    return link.request("work.winvm.wake", {}, timeoutMs !== undefined ? { timeoutMs } : undefined);
   },
   async refreshSessions(host) {
     const link = registry.link(host);
@@ -165,6 +182,10 @@ const defaultDeps: TakeOverDeps = {
       serviceByHost: { ...s.serviceByHost, [host]: answer.service },
     }));
   },
+  async prepareDrive(host, previewKey) {
+    const { videoStreams } = await import("./video/streams");
+    videoStreams.prepareDrive(host, previewKey);
+  },
   async waitForDrive(host, previewKey, timeoutMs) {
     const { videoStreams } = await import("./video/streams");
     return videoStreams.waitForDrive(host, previewKey, timeoutMs);
@@ -172,6 +193,22 @@ const defaultDeps: TakeOverDeps = {
 };
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+function raceDeadline<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), Math.max(1, ms));
+    work.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
 
 /**
  * Runs the Take over state machine for `tile`:
@@ -191,28 +228,52 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
   const host = tile.entry.host;
   const computer = tile.computer.startsWith("window:") ? `browser:${tile.pane}` : tile.computer;
   const previewHost = tile.entry.previewHost ?? host;
-  const previewKey = tile.entry.previewKey ?? (tile.computer.startsWith("vm:") || tile.screen ? tile.computer : tile.entry.row.threadId);
+  // For a box browser tile driven by a subagent, Take over replaces the row with the pane's owner key (`tile.pane`),
+  // so `waitForDrive` must watch that owner key rather than the lingering subagent threadId.
+  const basePreviewKey = computer.startsWith("browser:")
+    ? tile.pane
+    : (tile.entry.previewKey ?? (tile.computer.startsWith("vm:") || tile.screen ? tile.computer : tile.entry.row.threadId));
   const retryDelays = deps.retryDelaysMs ?? TAKE_OVER_RETRY_MS;
   const budgetMs = deps.timeoutMs ?? TAKE_OVER_TIMEOUT_MS;
+  const wakeBudgetMs = deps.wakeTimeoutMs ?? (deps.timeoutMs !== undefined ? budgetMs : VM_WAKE_TIMEOUT_MS);
+
+  const epoch = resetEpoch;
+  const rollback = (): void => {
+    if (epoch !== resetEpoch) return;
+    if (tile.screen) setScreenDriving(host, false);
+    void trackHandBack(key, () => deps.driveRequest(host, computer, "agent", ROLLBACK_TIMEOUT_MS)).catch(() => undefined);
+  };
 
   const work = (async (): Promise<{ ok: true } | { ok: false; reason: string }> => {
     const startedAt = Date.now();
+    let driveAttempted = false;
+    let confirmedDrive = false;
     if (tile.screen) setScreenRefused(host, null);
     setKeyState(key, { status: "taking", since: startedAt, attempt: 1 });
     cancelHandBack(key);
-    await awaitHandBack(key);
 
     try {
-      // Waking a resting Windows VM has its own long budget before the Take over handshake starts.
-      if (tile.vm) await deps.wakeVm(host);
+      const handBackDeadline = startedAt + budgetMs;
+      await raceDeadline(awaitHandBack(key), Math.max(250, handBackDeadline - Date.now()), "Timed out waiting for the previous Hand back");
+
+      // Waking a resting Windows VM has a bounded wake budget before the Take over handshake starts.
+      if (tile.vm) {
+        await raceDeadline(deps.wakeVm(host, wakeBudgetMs), wakeBudgetMs, "Timed out waking the Windows VM");
+      }
 
       const deadlineAt = Date.now() + budgetMs;
       let lastErr: unknown = null;
       let granted = false;
       for (let attempt = 0; ; attempt++) {
+        const left = deadlineAt - Date.now();
+        if (left <= 0) {
+          lastErr ??= new Error("Did not answer in time");
+          break;
+        }
         setKeyState(key, { status: "taking", since: startedAt, attempt: attempt + 1 });
+        driveAttempted = true;
         try {
-          await deps.driveRequest(host, computer, "owner");
+          await raceDeadline(deps.driveRequest(host, computer, "owner", left), left, "Did not answer in time");
           granted = true;
           break;
         } catch (err) {
@@ -224,45 +285,53 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
       }
 
       if (!granted) {
+        // If any owner request went out and we gave up on a timeout/transient error, release on the host so a late grant cannot linger.
+        if (driveAttempted && isTransientTakeOverError(lastErr)) rollback();
         const reason = takeOverFailureLine(lastErr, tile);
         if (tile.screen) setScreenRefused(host, reason);
         setKeyState(key, { status: "failed", reason, at: Date.now() });
         return { ok: false, reason };
       }
 
+      // Clear any stale drive failure state before flipping driving so `waitForDrive` never sees an earlier refusal.
+      await deps.prepareDrive?.(previewHost, basePreviewKey);
+
       // Host granted the wheel: flip local screen driving flag (whole screens have no session row) or confirm the host row.
+      let drivePreviewKey = basePreviewKey;
       if (tile.screen) {
         setScreenDriving(host, true);
       } else {
         const confirmed = await waitForHostDriving(host, computer, tile.pane, deadlineAt, () => deps.refreshSessions(host));
         if (!confirmed) {
-          void deps.driveRequest(host, computer, "agent").catch(() => undefined);
+          rollback();
           const reason = "The computer did not confirm control in time";
           setKeyState(key, { status: "failed", reason, at: Date.now() });
           return { ok: false, reason };
         }
+        if (computer.startsWith("browser:")) {
+          drivePreviewKey = ownerRowThreadId(host, computer, tile.pane) ?? tile.pane;
+          if (drivePreviewKey !== basePreviewKey) await deps.prepareDrive?.(previewHost, drivePreviewKey);
+        }
       }
 
       // Verify the drive video/input channel actually comes up live before ending the busy state.
-      const remaining = Math.max(500, deadlineAt - Date.now());
-      const streamRes = await deps.waitForDrive(previewHost, previewKey, remaining);
+      const remaining = deadlineAt - Date.now();
+      const streamRes = remaining <= 0 ? { ok: false as const, reason: "Timed out waiting for the video input channel." } : await deps.waitForDrive(previewHost, drivePreviewKey, remaining);
       if (!streamRes.ok) {
-        if (tile.screen) setScreenDriving(host, false);
-        void deps.driveRequest(host, computer, "agent").catch(() => undefined);
+        rollback();
         const reason = takeOverFailureLine(streamRes.reason, tile);
         if (tile.screen) setScreenRefused(host, reason);
         setKeyState(key, { status: "failed", reason, at: Date.now() });
         return { ok: false, reason };
       }
 
+      confirmedDrive = true;
       setKeyState(key, IDLE);
       return { ok: true };
     } catch (err) {
+      if (driveAttempted && !confirmedDrive) rollback();
       const reason = takeOverFailureLine(err, tile);
-      if (tile.screen) {
-        setScreenDriving(host, false);
-        setScreenRefused(host, reason);
-      }
+      if (tile.screen) setScreenRefused(host, reason);
       setKeyState(key, { status: "failed", reason, at: Date.now() });
       return { ok: false, reason };
     }
@@ -276,6 +345,7 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
 
 /** For tests. */
 export function resetTakeOver(): void {
+  resetEpoch++;
   for (const timer of failTimers.values()) clearTimeout(timer);
   failTimers.clear();
   inFlight.clear();

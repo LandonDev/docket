@@ -13,6 +13,7 @@ import { tile } from "./threads/computer/FullWindow.fixtures";
 import { restingVmTiles } from "../lib/winvmWake";
 import { HAND_BACK_AFTER_MS } from "../lib/driveHold";
 import { pickScreen, resetScreens, screenRowKey, screenTile, screensStore, setScreenDriving } from "../lib/screens";
+import { resetTakeOver } from "../lib/takeOver";
 import { tileKey } from "../lib/computers";
 import { hostState, type HostLink, type HostState } from "@shared/hostState";
 import { shellStore } from "../stores/shell";
@@ -87,6 +88,7 @@ beforeEach(() => {
   h.open.clear();
   h.acquires.length = 0;
   resetScreens();
+  resetTakeOver();
   h.desktop = true;
   h.streams.length = 0;
   h.ended = null;
@@ -95,6 +97,7 @@ beforeEach(() => {
   h.readings = {};
 });
 afterEach(() => {
+  resetTakeOver();
   cleanup();
   vi.restoreAllMocks();
 });

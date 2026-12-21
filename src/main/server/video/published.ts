@@ -189,6 +189,7 @@ export class VideoPublishing implements VideoSource {
     let feed!: PublishedFeed
     let answer!: VideoPublishAnswer
     const retryMs = this.deps.retryDelayMs ?? PUBLISH_RETRY_MS
+    const budgetEnd = Date.now() + (screen !== null ? Math.min(VIDEO_PUBLISH_MS, 10_000) : VIDEO_PUBLISH_MS)
     for (let attempt = 0; ; attempt++) {
       const id = randomBytes(12).toString('base64url')
       feed = new PublishedFeed(id, () => void this.feeds.delete(id), this.deps.joinMs)
@@ -205,18 +206,22 @@ export class VideoPublishing implements VideoSource {
         ...(viewer.env ? { viewerEnv: viewer.env } : {}),
         ...(screen !== null && drive ? { drive: true } : {})
       }
+      const left = budgetEnd - Date.now()
+      const callDeadline = attempt === 0 ? Math.min(VIDEO_PUBLISH_MS, screen !== null ? 5_000 : VIDEO_PUBLISH_MS, Math.max(1_000, left)) : Math.min(VIDEO_PUBLISH_MS, Math.max(1_000, left))
       try {
-        answer = VideoPublishAnswerSchema.parse(await this.deps.call(mac, callArgs, VIDEO_PUBLISH_MS))
+        answer = VideoPublishAnswerSchema.parse(await this.deps.call(mac, callArgs, callDeadline))
         break
       } catch (err) {
         feed.close()
         const msg = err instanceof Error ? err.message : String(err)
-        const unsupported = err instanceof PeerRefusal && UNSUPPORTED_PEER.test(msg)
-        if (unsupported) {
-          this.deps.log?.(`video: ${mac} did not publish (${msg})`)
-          return { ok: false, reason: 'unsupported' }
+        // Explicit peer refusals never retry: unknown-method maps to `unsupported`, others surface directly.
+        if (err instanceof PeerRefusal) {
+          this.deps.log?.(`video: ${mac} refused video.publish (${msg})`)
+          if (UNSUPPORTED_PEER.test(msg)) return { ok: false, reason: 'unsupported' }
+          if (screen !== null) throw new Error(/^refused:/i.test(msg) ? msg : `refused: ${msg}`)
+          return { ok: false, reason: 'refused' }
         }
-        if (attempt === 0) {
+        if (attempt === 0 && Date.now() + retryMs < budgetEnd) {
           this.deps.log?.(`video: ${mac} video.publish attempt 1 failed (${msg}), retrying`)
           if (retryMs > 0) await sleep(retryMs)
           continue

@@ -412,5 +412,15 @@ describe("the port", () => {
     await vi.waitFor(() => expect(document.querySelector("[data-slot=browser-driver-error]")?.textContent).toBe("Another window holds this page"));
     expect(calls).toBe(1);
     expect(btn.disabled).toBe(false);
+
+    // An arriving SignInAsk is never hidden by a lingering Take over failure strip.
+    act(() => {
+      browserStore.setAsks([{ id: "ask-1", pageId: "p1", site: "https://example.com", item: "Work", username: "user@example.com" } as never]);
+    });
+    expect(document.querySelector("[data-slot=browser-driver-error]")).not.toBeNull();
+    expect(document.querySelector("[data-slot=browser-sign-in]")).not.toBeNull();
+    act(() => {
+      browserStore.setAsks([]);
+    });
   });
 });

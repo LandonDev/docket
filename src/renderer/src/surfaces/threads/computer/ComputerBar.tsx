@@ -15,7 +15,7 @@ import { pressKeys } from "../../../lib/computerVideo";
 import { canTakeOver, handBack, takeOver, type ComputerTile } from "../../../lib/computers";
 import { useHostState } from "../../../lib/hostState";
 import { clearPick, screenCannotShow, setScreenRefused, setScreenSharp, useScreenLocked } from "../../../lib/screens";
-import { clearTakeOverState, takeOverFailureLine, takeOverKey, takeOverStore, useTakeOverState } from "../../../lib/takeOver";
+import { clearTakeOverState, setTakeOverFailed, takeOverFailureLine, takeOverKey, takeOverStore, useTakeOverState } from "../../../lib/takeOver";
 import { screenDriveLine } from "@server/shared/video/screen";
 import { videoStreams } from "../../../lib/video/streams";
 import { Toggle } from "@renderer/components/ui/toggle";
@@ -173,11 +173,12 @@ export function StageControls({ tile, onTookOver, onStopWatching, small = false,
   const locked = useScreenLocked(tile.screen ? host : "");
   // nor one whose computer is offline, asleep or no longer lets this one in: its plate says which
   const away = screenCannotShow(useHostState(tile.screen ? host : null)?.link);
+  // While Take over is still waiting for the drive stream to come up live, keep Hand back disabled with a busy label in every bar.
   if (tile.driving)
     return !mayDrive ? null : (
       <HeldTip held={held}>
-        <Button size={small ? "xs" : "sm"} data-hand-back disabled={!!busy || !!held} onClick={() => press("back", () => handBack(tile), "Couldn't hand it back")}>
-          <BusyLabel busy={busy === "back"} label="Hand back" />
+        <Button size={small ? "xs" : "sm"} data-hand-back disabled={!!busy || taking || !!held} onClick={() => press("back", () => handBack(tile), "Couldn't hand it back")}>
+          <BusyLabel busy={busy === "back" || taking} label="Hand back" />
           {small ? null : (
             // Under 400px of bar the key cap goes first, so the computer's name reads beside Hand back.
             <Kbd size="sm" aria-hidden="true" className={cn("border-transparent bg-transparent text-primary-foreground", FOLD_LAST)}>
@@ -210,8 +211,10 @@ export function StageControls({ tile, onTookOver, onStopWatching, small = false,
                 small
                   ? undefined
                   : (_why, err) => {
-                      const reason = takeOverFailureLine(err, tile);
-                      takeOverStore.setState((s) => ({ byKey: { ...s.byKey, [key]: { status: "failed", reason, at: Date.now() } } }));
+                      // `runTakeOver` already arms the 2-minute timed failure state via `setKeyState`; only record here if it threw earlier.
+                      if (takeOverStore.getState().byKey[key]?.status !== "failed") {
+                        setTakeOverFailed(key, takeOverFailureLine(err, tile));
+                      }
                       return true;
                     },
               )

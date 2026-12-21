@@ -140,47 +140,75 @@ function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<
 function usePageDriver(page: BrowserPage, opts: { onTook?: () => void; toastOnError?: boolean } = {}) {
   const [busy, setBusy] = useState<"take" | "back" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const pressing = useRef(false);
+  const pressingFor = useRef<string | null>(null);
+  const mounted = useRef(true);
+  const activePageId = useRef(page.id);
+  activePageId.current = page.id;
   const errTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onTookRef = useRef(opts.onTook);
   onTookRef.current = opts.onTook;
 
   useEffect(() => {
-    setError(null);
+    mounted.current = true;
     return () => {
-      if (errTimer.current) clearTimeout(errTimer.current);
+      mounted.current = false;
+      if (errTimer.current) {
+        clearTimeout(errTimer.current);
+        errTimer.current = null;
+      }
     };
+  }, []);
+
+  useEffect(() => {
+    setError(null);
+    if (errTimer.current) {
+      clearTimeout(errTimer.current);
+      errTimer.current = null;
+    }
+    if (pressingFor.current !== page.id) setBusy(null);
   }, [page.id, page.driver]);
 
   const setTimedError = (reason: string): void => {
+    if (!mounted.current) return;
     if (errTimer.current) clearTimeout(errTimer.current);
     setError(reason);
-    errTimer.current = setTimeout(() => setError(null), SEAT_ERROR_MS);
+    errTimer.current = setTimeout(() => {
+      errTimer.current = null;
+      if (mounted.current) setError(null);
+    }, SEAT_ERROR_MS);
   };
 
   const run = (to: "owner" | "agent"): void => {
     const b = bridge();
-    if (!b || pressing.current) return;
-    pressing.current = true;
+    const targetId = page.id;
+    if (!b || pressingFor.current === targetId) return;
+    pressingFor.current = targetId;
     setBusy(to === "owner" ? "take" : "back");
     setError(null);
+    const deadlineAt = Date.now() + SEAT_TAKE_TIMEOUT_MS;
+    const timeoutMsg = to === "owner" ? "Timed out taking over the page" : "Timed out handing back the page";
     const attempt = async (): Promise<void> => {
-      const fn = () => (to === "owner" ? b.take(page.id) : b.handBack(page.id));
+      const fn = () => (to === "owner" ? b.take(targetId) : b.handBack(targetId));
       try {
-        await withTimeout(fn(), SEAT_TAKE_TIMEOUT_MS, to === "owner" ? "Timed out taking over the page" : "Timed out handing back the page");
+        await withTimeout(fn(), Math.max(250, deadlineAt - Date.now()), timeoutMsg);
       } catch (firstErr) {
         const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
-        // Retry once internally on transient IPC/timing errors; never retry explicit ownership/closed refusals.
-        if (/another window|closed|not control/i.test(msg)) throw firstErr;
+        // Retry once internally only on fast transient IPC errors inside the shared 10 s deadline; never retry refusals or timeouts.
+        if (/another window|only the window that took|closed|not control|timed out|did not answer/i.test(msg)) throw firstErr;
+        if (Date.now() + 250 >= deadlineAt) throw firstErr;
         await new Promise((r) => setTimeout(r, 200));
-        await withTimeout(fn(), SEAT_TAKE_TIMEOUT_MS, to === "owner" ? "Timed out taking over the page" : "Timed out handing back the page");
+        const left = deadlineAt - Date.now();
+        if (left <= 0) throw firstErr;
+        await withTimeout(fn(), left, timeoutMsg);
       }
     };
     void attempt()
       .then(() => {
+        if (!mounted.current || activePageId.current !== targetId) return;
         if (to === "owner") onTookRef.current?.();
       })
       .catch((err: unknown) => {
+        if (!mounted.current || activePageId.current !== targetId) return;
         const reason = seatDriverError(err, to);
         if (opts.toastOnError) {
           void loadToast().then((toast) => toast.error(to === "owner" ? "Couldn't take over" : "Couldn't hand it back", { description: reason }));
@@ -189,8 +217,8 @@ function usePageDriver(page: BrowserPage, opts: { onTook?: () => void; toastOnEr
         }
       })
       .finally(() => {
-        pressing.current = false;
-        setBusy(null);
+        if (pressingFor.current === targetId) pressingFor.current = null;
+        if (mounted.current && activePageId.current === targetId) setBusy(null);
       });
   };
 
@@ -253,10 +281,11 @@ function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: B
         driverBusy={driverBusy}
       />
       {driverError ? (
-        <div data-slot="browser-driver-error" role="status" className="flex h-8 shrink-0 items-center border-b border-border px-3 text-xs text-foreground">
-          <span className="min-w-0 truncate">{driverError}</span>
+        <div data-slot="browser-driver-error" role="status" className="flex min-h-8 shrink-0 items-center border-b border-border px-3 py-1 text-xs text-foreground">
+          <span className="min-w-0 truncate" title={driverError}>{driverError}</span>
         </div>
-      ) : ask ? (
+      ) : null}
+      {ask ? (
         <SignInAsk key={ask.id} ask={ask} onAnswer={(answer) => b?.answerSignIn(ask.id, answer) ?? Promise.resolve("refused")} />
       ) : page.needs && page.driver === "agent" ? (
         <NeedsLine needs={page.needs} />

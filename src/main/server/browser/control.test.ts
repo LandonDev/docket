@@ -35,13 +35,20 @@ describe('who drives a page (T3 Code\'s SessionControl)', () => {
     await expect(c.agent('t1', async () => 1)).rejects.toMatchObject({ reason: 'closed' })
   })
 
-  it('bounds how long Take over waits for a slow mid-turn agent act after claiming ownership', async () => {
+  it('aborts an in-flight agent act signal and bounds waiting when Take over runs', async () => {
     const c = new SessionControl('t1')
+    let aborted = false
     let release!: () => void
-    const slow = c.agent('t1', () => new Promise<string>((r) => (release = () => r('done'))))
+    const slow = c.agent('t1', (signal) => {
+      signal.addEventListener('abort', () => {
+        aborted = true
+      })
+      return new Promise<string>((r) => (release = () => r('done')))
+    })
     await new Promise((r) => setTimeout(r, 5))
     const t0 = performance.now()
     await c.take('w1', { drainMs: 40 })
+    expect(aborted).toBe(true)
     expect(performance.now() - t0).toBeLessThan(300)
     expect(c.controller).toBe('w1')
     await expect(c.agent('t1', async () => 'nope')).rejects.toMatchObject({ reason: 'ownerDrives' })

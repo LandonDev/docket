@@ -99,13 +99,14 @@ export class ComputerRpc {
   async stop(sessionId: string): Promise<{ stopped: boolean }> {
     const matched = this.boxes.find((b) => b.rows().some((r) => r.threadId === sessionId))
     if (matched) return { stopped: await matched.stop(sessionId) }
+    if (this.bridged?.bridge.rows().some((r) => r.threadId === sessionId)) return { stopped: await this.bridged.bridge.stop(sessionId) }
+    if (this.host && (await this.host.sessions.stop(sessionId))) return { stopped: true }
     // Take over hands the wheel to the owner first (replacing the thread's row with the owner's) before calling stop(),
-    // so check every box computer even when `rows()` already switched to the owner row.
+    // so check box computers as a fallback only after bridged and host sessions find no match.
     for (const box of this.boxes) {
       if (await box.stop(sessionId)) return { stopped: true }
     }
-    if (this.bridged?.bridge.rows().some((r) => r.threadId === sessionId)) return { stopped: await this.bridged.bridge.stop(sessionId) }
-    return { stopped: this.host ? await this.host.sessions.stop(sessionId) : false }
+    return { stopped: false }
   }
 
   onPush(fn: (push: ComputerPush) => void): () => void {

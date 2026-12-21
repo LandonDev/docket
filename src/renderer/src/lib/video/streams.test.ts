@@ -886,6 +886,35 @@ describe("the window's streams", () => {
     await vi.advanceTimersByTimeAsync(50);
     await settle();
     expect(r.closes()).toEqual(["s1"]);
-    expect(r.posted.at(-1)).toEqual({ t: "open", stream: 1, openId: 2, url: "wss://box.example/video/s2?ticket=t2", drive: true });
+    expect(r.posted.at(-1)).toEqual({ t: "open", stream: 1, openId: 3, url: "wss://box.example/video/s2?ticket=t2", drive: true });
+  });
+
+  it("severs the old worker openId when a make-before-break open is refused so stale closes cannot overwrite refusal, and reopens on a fresh drive edge", async () => {
+    const r = rig([
+      { ok: true, stream: "s1", ticket: "t1", width: 1920, height: 1080, fps: 120 },
+      { ok: false, reason: "permission" },
+      { ok: true, stream: "s2", ticket: "t2", width: 1920, height: 1080, fps: 120, drive: true },
+    ]);
+    const h = r.streams.acquire("env_mini", "screen:env_mini", { edge: 1920, take: true });
+    await settle();
+    r.say({ t: "drawn", stream: 1, openId: 1, width: 1920, height: 1080 });
+    h.update({ edge: 1920, take: true, drive: true });
+    await settle();
+    expect(h.view()).toEqual({ status: "over", face: "refused", reason: "permission" });
+    // Late drawn / closed events from the superseded worker socket (openId 1) must be ignored.
+    r.say({ t: "drawn", stream: 1, openId: 1, width: 1920, height: 1080 });
+    r.say({ t: "closed", stream: 1, openId: 1, code: VIDEO_CLOSE.ended });
+    expect(h.view()).toEqual({ status: "over", face: "refused", reason: "permission" });
+
+    // Dropping drive then pressing Take over again (rising edge) reopens even after an earlier refusal.
+    h.update({ edge: 1920, take: true, drive: false });
+    r.streams.prepareDrive("env_mini", "screen:env_mini");
+    const waiting = r.streams.waitForDrive("env_mini", "screen:env_mini", 1000);
+    h.update({ edge: 1920, take: true, drive: true });
+    await settle();
+    const lastOpen = r.posted.at(-1) as { t: "open"; openId: number };
+    expect(lastOpen.t).toBe("open");
+    r.say({ t: "drawn", stream: 1, openId: lastOpen.openId, width: 1920, height: 1080 });
+    await expect(waiting).resolves.toEqual({ ok: true });
   });
 });
