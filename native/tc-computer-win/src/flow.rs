@@ -2,11 +2,13 @@
 //! licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
 //! Changed here: C++ to Rust, names in Rust's snake case, the unsigned sums that may wrap in C++ written
 //! with `wrapping_add` and `wrapping_sub` so they wrap the same way, `Pressure` ordered for its `>=`, and
-//! on the transport-less path (`bitrate_without_transport`), added wire-only RTT tracking, timestamped
-//! encoder-drop demand (`encoder_dropped(now)`), and a wire-clean fast uncongested ramp (+25%/250 ms when
-//! standing queue is 0, wire queue ≤5 ms, 1 s wire spread ≤10 ms, and demand is ≥50% of target_bitrate or
-//! encoder-dropped, clamping post-squeeze fast recovery to the highest rate the link previously carried
-//! cleanly). Congestion cuts and the TCP-statistics path are as they were. The tests below hold every case.
+//! on the transport-less path (`bitrate_without_transport` / `paused_without_transport` /
+//! `window_without_transport`), added wire-only RTT tracking, timestamped encoder-drop demand
+//! (`encoder_dropped(now)`), wire-clean fast ramp (+25%/250 ms; post-congestion recovery clamped strictly
+//! to `proven_bitrate` with +40%/250 ms below half), backlogged inter-ACK wire delivery rate estimation
+//! (`acked_delivery_bps`), and bounded pause/window + in-flight byte pacing so thin links and squeezes
+//! settle under capacity without multi-second backlog. The TCP-statistics path is as it was. The tests
+//! below hold every case.
 
 use std::collections::VecDeque;
 
@@ -172,6 +174,14 @@ pub struct FlowControl {
     clean_probes: u32,
     /// Highest bitrate this link actually carried on a clean wire; post-squeeze fast recovery clamps to this rate.
     proven_bitrate: u64,
+    /// Backlogged inter-ACK wire delivery rate estimator (drop-immune, RTT-independent) for thin links and squeezes.
+    last_ack_us: u64,
+    delivery_span_start_us: u64,
+    delivery_span_bytes: u64,
+    delivery_span_frames: u32,
+    acked_delivery_bps: f64,
+    last_delivery_update_us: u64,
+    last_frame_overload: bool,
     last_decrease_us: u64,
     last_increase_us: u64,
     /// Rate measured over the last busy sample; reported by /metrics, and caps a cut.
@@ -220,6 +230,13 @@ impl Default for FlowControl {
             saw_congestion: false,
             clean_probes: 0,
             proven_bitrate: 0,
+            last_ack_us: 0,
+            delivery_span_start_us: 0,
+            delivery_span_bytes: 0,
+            delivery_span_frames: 0,
+            acked_delivery_bps: 0.0,
+            last_delivery_update_us: 0,
+            last_frame_overload: false,
             last_decrease_us: 0,
             last_increase_us: 0,
             goodput_bps: 0.0,
@@ -259,6 +276,15 @@ impl FlowControl {
         let (minimum, initial, maximum, fps) = (self.min_bitrate, self.initial_bitrate, self.max_bitrate, self.frame_rate);
         *self = FlowControl::default();
         self.configure(minimum, initial, maximum, fps);
+    }
+
+    /// Resets per-generation sequence/queue state while preserving congestion memory across encoder resizes.
+    pub fn reset_generation(&mut self) {
+        let (rate, prev_congestion, prev_proven) = (self.target_bitrate, self.saw_congestion, self.proven_bitrate);
+        self.reset();
+        self.target_bitrate = rate;
+        self.saw_congestion = prev_congestion;
+        self.proven_bitrate = prev_proven;
     }
 
     /// Reads the viewer wait from an acknowledgement payload: 4 bytes of big-endian microseconds, or zero when absent or malformed.
@@ -306,21 +332,23 @@ impl FlowControl {
         self.base_depth_us().max(2 * self.frame_interval_us())
     }
 
-    /// Standing queue at which capture stops: the base plus two frame intervals, or 250 ms before any acknowledgement. This mirrors the TCP-statistics rule of twice the round trip plus two frame intervals.
+    /// Standing queue at which capture stops: the base plus two frame intervals (capped so a slow initial keyframe or
+    /// standing backlog cannot inflate the allowed queue past 250 ms at high fps), or 250 ms before any acknowledgement.
     pub fn pause_queue_us(&self) -> u64 {
         if self.depth.is_empty() {
             Self::PAUSE_AGE_US
         } else {
-            self.base_depth_us() + 2 * self.frame_interval_us()
+            (self.base_depth_us() + 2 * self.frame_interval_us()).min(Self::PAUSE_AGE_US.max(2 * self.frame_interval_us() + 100_000))
         }
     }
 
-    /// Oldest-frame age at which capture pauses, as /metrics reports it. With TCP statistics it also gates admission; without, it is the base depth plus the pause queue.
+    /// Oldest-frame age at which capture pauses, as /metrics reports it. Caps the base contribution so a poisoned
+    /// base depth on a slow link cannot let seconds of backlog accumulate before pausing.
     pub fn admission_age_us(&self) -> u64 {
         if self.transport_available {
             self.transport_age_limit_us()
         } else {
-            self.base_depth_us() + self.pause_queue_us()
+            self.base_depth_us().min(500_000) + self.pause_queue_us()
         }
     }
 
@@ -425,7 +453,29 @@ impl FlowControl {
     }
 
     fn paused_without_transport(&self, now: u64) -> bool {
-        self.level_of(self.standing_queue_us(now)) == Pressure::Paused
+        if self.level_of(self.standing_queue_us(now)) == Pressure::Paused {
+            return true;
+        }
+        if !self.frames.is_empty() && self.oldest_age(now) >= self.admission_age_us() {
+            return true;
+        }
+        if !self.frames.is_empty() && self.acked_delivery_bps > 0.0 {
+            let state = self.network_pressure(now);
+            let over_link = self.acked_delivery_bps < self.target_bitrate as f64 * 0.80;
+            if state >= Pressure::Building || (over_link && self.wire_queue_us() >= 50_000) {
+                let wire_rate = (self.min_bitrate as f64 * 0.5).max(self.acked_delivery_bps);
+                let queued_wire_us = (self.bytes as f64 * 8_000_000.0 / wire_rate) as u64;
+                let budget_us = if state >= Pressure::Congested || (over_link && self.wire_queue_us() >= 50_000) || self.wire_queue_us() >= 100_000 {
+                    self.pause_queue_us().min(150_000)
+                } else {
+                    self.admission_age_us()
+                };
+                if queued_wire_us >= budget_us {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     pub fn paused(&self, now: u64) -> bool {
@@ -496,6 +546,44 @@ impl FlowControl {
         self.record_depth(frame.captured_us, now, viewer_wait_us);
         // Sample continuous demand only: idle gaps and tiny updates are not capacity evidence.
         if !self.transport_available {
+            // Backlogged inter-ACK wire delivery rate: when this frame was already sent before the previous ack
+            // arrived, `now - last_ack_us` is pure wire drain time (RTT cancels out; immune to encoder frame drops).
+            if self.last_ack_us != 0 && frame.sent_us <= self.last_ack_us && now >= self.last_ack_us {
+                if self.delivery_span_start_us == 0 {
+                    self.delivery_span_start_us = self.last_ack_us;
+                }
+                self.delivery_span_bytes += frame.bytes as u64;
+                self.delivery_span_frames += 1;
+                let span = now - now.min(self.delivery_span_start_us);
+                if span >= 200_000 && self.delivery_span_frames >= 2 {
+                    let rate = self.delivery_span_bytes as f64 * 8_000_000.0 / span as f64;
+                    if self.acked_delivery_bps == 0.0 || rate < self.acked_delivery_bps {
+                        self.acked_delivery_bps = if self.acked_delivery_bps == 0.0 { rate } else { self.acked_delivery_bps * 0.5 + rate * 0.5 };
+                    } else {
+                        self.acked_delivery_bps = self.acked_delivery_bps * 0.75 + rate * 0.25;
+                    }
+                    self.last_delivery_update_us = now;
+                    if span >= 500_000 {
+                        self.delivery_span_start_us = now;
+                        self.delivery_span_bytes = 0;
+                        self.delivery_span_frames = 0;
+                    }
+                }
+            } else {
+                self.delivery_span_start_us = 0;
+                self.delivery_span_bytes = 0;
+                self.delivery_span_frames = 0;
+                if wire_rtt >= 400_000 && frame.bytes >= 65_536 {
+                    let bound = frame.bytes as f64 * 8_000_000.0 / wire_rtt as f64;
+                    if bound < self.target_bitrate as f64 * 0.75 {
+                        self.acked_delivery_bps = if self.acked_delivery_bps == 0.0 { bound } else { self.acked_delivery_bps.min(bound) };
+                        self.last_delivery_update_us = now;
+                        self.last_frame_overload = true;
+                    }
+                }
+            }
+            self.last_ack_us = now;
+
             let gap = self.previous_sent_us != 0 && frame.sent_us.wrapping_sub(self.previous_sent_us) > 3 * self.frame_interval_us();
             if self.previous_sent_us != 0 {
                 while self.encoder_drop_times.front().is_some_and(|&t| t <= self.previous_sent_us) {
@@ -598,6 +686,13 @@ impl FlowControl {
         self.probe_acks = 0;
         self.probe_drops = 0;
         self.encoder_drop_times.clear();
+        self.last_ack_us = 0;
+        self.delivery_span_start_us = 0;
+        self.delivery_span_bytes = 0;
+        self.delivery_span_frames = 0;
+        self.acked_delivery_bps = 0.0;
+        self.last_delivery_update_us = 0;
+        self.last_frame_overload = false;
         self.goodput_bps = 0.0;
         self.update_window();
     }
@@ -614,7 +709,8 @@ impl FlowControl {
 
     fn window_without_transport(&mut self) {
         self.window = if self.acknowledged != 0 {
-            clamp_f64((self.peak_depth_us() as f64 * f64::from(self.frame_rate) / 1_000_000.0).ceil() + 2.0, 2.0, f64::from(self.frame_limit())) as u32
+            let capped_peak = self.peak_depth_us().min(self.admission_age_us());
+            clamp_f64((capped_peak as f64 * f64::from(self.frame_rate) / 1_000_000.0).ceil() + 2.0, 2.0, f64::from(self.frame_limit())) as u32
         } else {
             1
         };
@@ -698,6 +794,11 @@ impl FlowControl {
         if !wire_clean {
             self.clean_probes = 0;
         }
+        // Clear stale squeeze delivery estimate once the wire is genuinely clear or unbacklogged for >= 500 ms.
+        if self.acked_delivery_bps > 0.0 && (wire_clean || (self.delivery_span_frames == 0 && now.wrapping_sub(self.last_delivery_update_us) >= 500_000)) {
+            self.acked_delivery_bps = 0.0;
+            self.last_frame_overload = false;
+        }
         // Wire-clean gating (queue <= 5 ms, 1 s spread <= 10 ms) guards fast probing before congestion.
         // Once congestion has occurred (`saw_congestion`), fast probing ONLY recovers back to `proven_bitrate`
         // (highest clean carried rate before congestion, after 1 wire-clean slow probe, with a 1 s cooldown below
@@ -714,20 +815,30 @@ impl FlowControl {
             && (self.probe_drops > 0 || (self.probe_bytes >= 16_384 && probe_rate_bps >= self.target_bitrate as f64 * 0.5));
         let demand_slow = self.probe_start_us != 0 && ((self.probe_acks >= 8 && self.probe_bytes >= 65_536) || (self.probe_drops > 0 && self.probe_acks >= 8));
 
-        if self.frames.len() >= 2
-            && self.bytes as u64 >= (self.target_bitrate / 80).min(65_536)
-            && state >= Pressure::Congested
-            && now.wrapping_sub(self.last_decrease_us) >= 500_000
-        {
+        let queue_congested = self.frames.len() >= 2 && self.bytes as u64 >= (self.target_bitrate / 80).min(65_536) && state >= Pressure::Congested;
+        let delivery_congested = self.acked_delivery_bps > 0.0
+            && self.acked_delivery_bps < self.target_bitrate as f64 * 0.80
+            && (state >= Pressure::Building
+                || self.wire_queue_us() >= 50_000
+                || self.last_frame_overload
+                || (!self.frames.is_empty() && self.oldest_age(now) >= self.base_depth_us().min(500_000) + self.pause_queue_us() / 2));
+        let single_frame_overload =
+            !self.frames.is_empty() && self.bytes >= 65_536 && self.oldest_age(now) >= (self.base_depth_us().min(500_000) + self.pause_queue_us() / 2).max(350_000);
+
+        if (queue_congested || delivery_congested || single_frame_overload) && (self.last_decrease_us == 0 || now.wrapping_sub(self.last_decrease_us) >= 500_000) {
             let mut next = self.target_bitrate * 3 / 4;
             if busy && interval >= 500_000 {
                 next = next.min((self.goodput_bps * 0.9) as u64);
+            }
+            if self.acked_delivery_bps > 0.0 && (delivery_congested || state >= Pressure::Congested) {
+                next = next.min((self.acked_delivery_bps * 0.85) as u64);
             }
             self.target_bitrate = self.min_bitrate.max(next);
             self.last_decrease_us = now;
             self.last_increase_us = now;
             self.saw_congestion = true;
             self.clean_probes = 0;
+            self.last_frame_overload = false;
         } else if fast_allowed
             && demand_fast
             && probe_interval >= Self::FAST_PROBE_INTERVAL_US
@@ -740,7 +851,8 @@ impl FlowControl {
                 self.proven_bitrate = self.proven_bitrate.max(carried);
             }
             let cap = if self.saw_congestion { self.max_bitrate.min(self.proven_bitrate) } else { self.max_bitrate };
-            self.target_bitrate = cap.min(self.target_bitrate + self.target_bitrate / 4);
+            let step = if deep_recovery { (self.target_bitrate * 2) / 5 } else { self.target_bitrate / 4 };
+            self.target_bitrate = cap.min(self.target_bitrate + step);
             self.last_increase_us = now;
             self.probe_start_us = now;
             self.probe_bytes = 0;
@@ -1097,18 +1209,24 @@ mod tests {
         squeeze.update(12_500_000);
         assert_eq!(squeeze.target_bitrate, 1_500_000);
         assert!(squeeze.ack(sq1, 12_510_000, 0) && squeeze.ack(sq2, 12_520_000, 0));
-        for i in 0..270u64 { // 4.5 s: fast recovery climbs to proven_bitrate and clamps
+        for i in 0..195u64 { // 3.25 s: fast deep recovery climbs back to proven_bitrate and clamps
             let now = 12_600_000 + i * 16_667;
             assert!(squeeze.enqueue(sseq, 35_000, now, now) && squeeze.sent(sseq, now) && squeeze.ack(sseq, now + 5_000, 0));
             sseq += 1;
         }
         assert!(squeeze.target_bitrate >= 15_000_000 && squeeze.target_bitrate <= proved_before);
         for i in 0..180u64 { // 3.0 more seconds above proven_bitrate (past 2+ slow probes): strictly +10%/s, never racing to 40M
-            let now = 17_100_000 + i * 16_667;
+            let now = 15_850_000 + i * 16_667;
             assert!(squeeze.enqueue(sseq, 35_000, now, now) && squeeze.sent(sseq, now) && squeeze.ack(sseq, now + 5_000, 0));
             sseq += 1;
         }
         assert!(squeeze.target_bitrate > proved_before && squeeze.target_bitrate <= proved_before * 14 / 10);
+
+        // 7. Generation reset preserves congestion memory (`saw_congestion` and `proven_bitrate`, S7).
+        let prev_proven = squeeze.proven_bitrate;
+        let prev_rate = squeeze.target_bitrate;
+        squeeze.reset_generation();
+        assert!(squeeze.saw_congestion && squeeze.proven_bitrate == prev_proven && squeeze.target_bitrate == prev_rate);
 
         // 6. Timestamped encoder drop excuses AND counts ONLY for the interval containing it, surviving pipelined acks,
         // later drops, and idle-gap resets (S5/S51).
@@ -1127,6 +1245,107 @@ mod tests {
         assert_eq!((drop_gap.probe_acks, drop_gap.probe_drops), (1, 0));
         assert!(drop_gap.ack(4, 10_300_000, 0)); // gap (10.20 -> 10.28s) excused AND drop at 10.220s counted despite frame 3's reset!
         assert_eq!((drop_gap.probe_acks, drop_gap.probe_drops), (2, 1));
+    }
+
+    #[test]
+    fn thin_links_and_squeeze_bound_delay_and_settle_under_capacity() {
+        struct SimOut {
+            end_target: u64,
+            p50_ms: f64,
+            p95_ms: f64,
+            squeeze_p95_ms: f64,
+            recovery_sec: Option<f64>,
+        }
+        fn run_link(phases: &[(u64, f64, u64)], sq_start: Option<u64>, sq_end: Option<u64>) -> SimOut {
+            let mut flow = configured(1_000_000, 8_000_000, 20_000_000, 120);
+            let mut pending: VecDeque<(u32, u64, u64)> = VecDeque::new();
+            let mut wire_free = 0u64;
+            let mut last_arrive = 0u64;
+            let mut last_ack = 0u64;
+            let mut seq = 0u32;
+            let mut delays: Vec<u64> = Vec::new();
+            let mut sq_delays: Vec<u64> = Vec::new();
+            let mut recovered_us: Option<u64> = None;
+            let total_us = phases.last().unwrap().0;
+            let mut now = 0u64;
+            let mut step = 0u64;
+            while now < total_us {
+                while pending.front().is_some_and(|p| p.2 <= now) {
+                    let (aseq, _, aat) = pending.pop_front().unwrap();
+                    assert!(flow.ack(aseq, aat, 0));
+                }
+                flow.update(now);
+                if let Some(se) = sq_end {
+                    if recovered_us.is_none() && now >= se && flow.target_bitrate >= 16_000_000 {
+                        recovered_us = Some(now - se);
+                    }
+                }
+                let &(_, bps, rtt_us) = phases.iter().find(|p| now < p.0).unwrap_or(phases.last().unwrap());
+                if !flow.paused(now) && (flow.frames.len() as u32) < flow.window {
+                    let emit = seq == 0 || flow.target_bitrate >= 12_000_000 || step % 3 == 0;
+                    if !emit {
+                        flow.encoder_dropped(now);
+                    } else {
+                        seq += 1;
+                        let frame_bytes = if seq == 1 {
+                            200_000usize
+                        } else if flow.target_bitrate < 12_000_000 {
+                            ((flow.target_bitrate as f64 * 1.3 / 8.0 / 40.0) as usize).max(16_000)
+                        } else {
+                            ((flow.target_bitrate as f64 / 8.0 / 120.0) as usize).max(16_000)
+                        };
+                        if flow.enqueue(seq, frame_bytes, now, now) {
+                            assert!(flow.sent(seq, now));
+                            let ser_us = if bps > 0.0 { (frame_bytes as f64 * 8_000_000.0 / bps).ceil() as u64 } else { 0 };
+                            wire_free = wire_free.max(now) + ser_us;
+                            let arrive = last_arrive.max(wire_free + rtt_us / 2);
+                            last_arrive = arrive;
+                            let ack = last_ack.max(arrive + rtt_us / 2);
+                            last_ack = ack;
+                            let d = arrive.saturating_sub(now);
+                            delays.push(d);
+                            if let (Some(ss), Some(se)) = (sq_start, sq_end) {
+                                if now >= ss && now < se {
+                                    sq_delays.push(d);
+                                }
+                            }
+                            pending.push_back((seq, arrive, ack));
+                        }
+                    }
+                }
+                step += 1;
+                now += 8_333;
+            }
+            delays.sort_unstable();
+            sq_delays.sort_unstable();
+            let pct = |v: &[u64], p: f64| if v.is_empty() { 0.0 } else { v[((v.len() - 1) as f64 * p) as usize] as f64 / 1000.0 };
+            SimOut {
+                end_target: flow.target_bitrate,
+                p50_ms: pct(&delays, 0.50),
+                p95_ms: pct(&delays, 0.95),
+                squeeze_p95_ms: pct(&sq_delays, 0.95),
+                recovery_sec: recovered_us.map(|u| u as f64 / 1_000_000.0),
+            }
+        }
+
+        let two = run_link(&[(5_000_000, 2_000_000.0, 80_000)], None, None);
+        eprintln!("2M/80ms: end_target={} p50={:.1}ms p95={:.1}ms", two.end_target, two.p50_ms, two.p95_ms);
+        assert!(two.end_target <= 2_200_000, "2M end_target too high: {}", two.end_target);
+        assert!(two.p50_ms < 500.0 && two.p95_ms < 950.0, "2M delay too high: p50={} p95={}", two.p50_ms, two.p95_ms);
+
+        let five = run_link(&[(5_000_000, 5_000_000.0, 60_000)], None, None);
+        eprintln!("5M/60ms: end_target={} p50={:.1}ms p95={:.1}ms", five.end_target, five.p50_ms, five.p95_ms);
+        assert!(five.end_target <= 5_200_000, "5M end_target too high: {}", five.end_target);
+        assert!(five.p50_ms < 250.0 && five.p95_ms < 500.0, "5M delay too high: p50={} p95={}", five.p50_ms, five.p95_ms);
+
+        let sq = run_link(
+            &[(2_000_000, 100_000_000.0, 10_000), (5_000_000, 2_000_000.0, 80_000), (10_000_000, 100_000_000.0, 10_000)],
+            Some(2_000_000),
+            Some(5_000_000),
+        );
+        eprintln!("Squeeze: end_target={} sq_p95={:.1}ms rec={:?}s", sq.end_target, sq.squeeze_p95_ms, sq.recovery_sec);
+        assert!(sq.squeeze_p95_ms < 600.0, "squeeze p95 too high: {}", sq.squeeze_p95_ms);
+        assert!(sq.recovery_sec.is_some_and(|r| r < 4.0), "squeeze recovery too slow: {:?}", sq.recovery_sec);
     }
 
     #[test]

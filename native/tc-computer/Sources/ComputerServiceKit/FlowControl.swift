@@ -2,11 +2,12 @@
 // licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
 // Changed here: C++ to Swift, names in Swift's case, the unsigned sums that may wrap in C++ written with
 // the wrapping operators so they wrap the same way, `Pressure` made comparable for its `>=`, and on the
-// transport-less path (`bitrateWithoutTransport`), added wire-only RTT tracking, timestamped encoder-drop
-// demand (`encoderDropped(at:)`), and a wire-clean fast uncongested ramp (+25%/250 ms when standing queue
-// is 0, wire queue ≤5 ms, 1 s wire spread ≤10 ms, and demand is ≥50% of targetBitrate or encoder-dropped,
-// clamping post-squeeze fast recovery to the highest rate the link previously carried cleanly). Congestion
-// cuts and the TCP-statistics path are as they were. FlowControlTests.swift holds every case of its test.
+// transport-less path (`bitrateWithoutTransport` / `pausedWithoutTransport` / `windowWithoutTransport`),
+// added wire-only RTT tracking, timestamped encoder-drop demand (`encoderDropped(at:)`), wire-clean fast
+// ramp (+25%/250 ms; post-congestion recovery clamped strictly to `provenBitrate` with +40%/250 ms below
+// half), backlogged inter-ACK wire delivery rate estimation (`ackedDeliveryBps`), and bounded pause/window
+// + in-flight byte pacing so thin links and squeezes settle under capacity without multi-second backlog.
+// The TCP-statistics path is as it was. FlowControlTests.swift holds every case of its test.
 import Foundation
 
 /// One video stream's flow control (docs/computer-protocol.md §30): the window of frames sent and not
@@ -114,6 +115,12 @@ public struct FlowControl: Sendable {
     var cleanProbes = 0
     /// Highest bitrate this link actually carried on a clean wire; post-squeeze fast recovery clamps to this rate.
     var provenBitrate: UInt64 = 0
+    /// Backlogged inter-ACK wire delivery rate estimator (drop-immune, RTT-independent) for thin links and squeezes.
+    var lastAckUs: UInt64 = 0
+    var deliverySpanStartUs: UInt64 = 0, deliverySpanBytes: UInt64 = 0, deliverySpanFrames: UInt32 = 0
+    var ackedDeliveryBps: Double = 0
+    var lastDeliveryUpdateUs: UInt64 = 0
+    var lastFrameOverload = false
     var lastDecreaseUs: UInt64 = 0, lastIncreaseUs: UInt64 = 0
     /// Rate measured over the last busy sample; reported by /metrics, and caps a cut.
     public internal(set) var goodputBps: Double = 0
@@ -127,11 +134,18 @@ public struct FlowControl: Sendable {
     }
 
     /// Restores the idle transport state while keeping the configured bitrate limits.
-    public mutating func reset() {
+    /// Pass `keepingLinkMemory: true` across encoder generation resets (resizes) on the same stream so congestion
+    /// memory (`sawCongestion`, `provenBitrate`) survives instead of re-enabling unclamped fast probing on a thin link.
+    public mutating func reset(keepingLinkMemory: Bool = false) {
         let minimum = minBitrate, initial = initialBitrate, maximum = maxBitrate
         let fps = frameRate
+        let prevCongestion = sawCongestion, prevProven = provenBitrate
         self = FlowControl()
         configure(minimum, initial, maximum, fps: fps)
+        if keepingLinkMemory {
+            sawCongestion = prevCongestion
+            provenBitrate = prevProven
+        }
     }
 
     /// Reads the viewer wait from an acknowledgement payload: 4 bytes of big-endian microseconds, or zero when absent or malformed.
@@ -159,14 +173,16 @@ public struct FlowControl: Sendable {
     /// Span over which the smallest queueing delay is taken: one base round trip, at least two frame intervals.
     public func standingWindowUs() -> UInt64 { max(baseDepthUs(), 2 * frameIntervalUs()) }
 
-    /// Standing queue at which capture stops: the base plus two frame intervals, or 250 ms before any acknowledgement. This mirrors the TCP-statistics rule of twice the round trip plus two frame intervals.
+    /// Standing queue at which capture stops: the base plus two frame intervals (capped so a slow initial keyframe or
+    /// standing backlog cannot inflate the allowed queue past 250 ms at high fps), or 250 ms before any acknowledgement.
     public func pauseQueueUs() -> UInt64 {
-        depth.isEmpty ? Self.pauseAgeUs : baseDepthUs() + 2 * frameIntervalUs()
+        depth.isEmpty ? Self.pauseAgeUs : min(baseDepthUs() + 2 * frameIntervalUs(), max(Self.pauseAgeUs, 2 * frameIntervalUs() + 100_000))
     }
 
-    /// Oldest-frame age at which capture pauses, as /metrics reports it. With TCP statistics it also gates admission; without, it is the base depth plus the pause queue.
+    /// Oldest-frame age at which capture pauses, as /metrics reports it. Caps the base contribution so a poisoned
+    /// base depth on a slow link cannot let seconds of backlog accumulate before pausing.
     public func admissionAgeUs() -> UInt64 {
-        transportAvailable ? transportAgeLimitUs() : baseDepthUs() + pauseQueueUs()
+        transportAvailable ? transportAgeLimitUs() : min(baseDepthUs(), 500_000) + pauseQueueUs()
     }
 
     /// Longest wait a viewer reported for a frame in the last 10 s, up to the 100 ms a viewer may hold one. A longer wait is a viewer falling behind and must not widen the limits.
@@ -257,7 +273,23 @@ public struct FlowControl: Sendable {
     }
 
     func pausedWithoutTransport(_ now: UInt64) -> Bool {
-        levelOf(standingQueueUs(now)) == .paused
+        if levelOf(standingQueueUs(now)) == .paused { return true }
+        if !frames.isEmpty && oldestAge(now) >= admissionAgeUs() { return true }
+        // When backlogged wire delivery has been measured and queueing is building or link is slower than target,
+        // bound queued bytes to the wire's actual drain rate so oversized/overshooting frames cannot pile seconds of backlog.
+        if !frames.isEmpty && ackedDeliveryBps > 0 {
+            let state = networkPressure(now)
+            let overLink = ackedDeliveryBps < Double(targetBitrate) * 0.80
+            if state >= .building || (overLink && wireQueueUs() >= 50_000) {
+                let wireRate = max(Double(minBitrate) * 0.5, ackedDeliveryBps)
+                let queuedWireUs = UInt64(Double(bytes) * 8_000_000.0 / wireRate)
+                let budgetUs = (state >= .congested || (overLink && wireQueueUs() >= 50_000) || wireQueueUs() >= 100_000)
+                    ? min(pauseQueueUs(), 150_000)
+                    : admissionAgeUs()
+                if queuedWireUs >= budgetUs { return true }
+            }
+        }
+        return false
     }
 
     public func paused(_ now: UInt64) -> Bool {
@@ -308,6 +340,40 @@ public struct FlowControl: Sendable {
         recordDepth(frame.capturedUs, now, viewerWaitUs)
         // Sample continuous demand only: idle gaps and tiny updates are not capacity evidence.
         if !transportAvailable {
+            // Backlogged inter-ACK wire delivery rate: when this frame was already sent before the previous ack
+            // arrived, `now - lastAckUs` is pure wire drain time (RTT cancels out; immune to encoder frame drops).
+            if lastAckUs != 0 && frame.sentUs <= lastAckUs && now >= lastAckUs {
+                if deliverySpanStartUs == 0 { deliverySpanStartUs = lastAckUs }
+                deliverySpanBytes += UInt64(frame.bytes)
+                deliverySpanFrames += 1
+                let span = now - min(now, deliverySpanStartUs)
+                if span >= 200_000 && deliverySpanFrames >= 2 {
+                    let rate = Double(deliverySpanBytes) * 8_000_000.0 / Double(span)
+                    if ackedDeliveryBps == 0 || rate < ackedDeliveryBps {
+                        ackedDeliveryBps = ackedDeliveryBps == 0 ? rate : ackedDeliveryBps * 0.5 + rate * 0.5
+                    } else {
+                        ackedDeliveryBps = ackedDeliveryBps * 0.75 + rate * 0.25
+                    }
+                    lastDeliveryUpdateUs = now
+                    if span >= 500_000 {
+                        deliverySpanStartUs = now; deliverySpanBytes = 0; deliverySpanFrames = 0
+                    }
+                }
+            } else {
+                deliverySpanStartUs = 0; deliverySpanBytes = 0; deliverySpanFrames = 0
+                // A single large frame taking >= 400 ms on the wire (e.g. initial IDR on a 2 Mbit/s link)
+                // immediately bounds wire capacity before frame 2 can flood the pipe.
+                if wireRtt >= 400_000 && frame.bytes >= 65_536 {
+                    let bound = Double(frame.bytes) * 8_000_000.0 / Double(wireRtt)
+                    if bound < Double(targetBitrate) * 0.75 {
+                        ackedDeliveryBps = ackedDeliveryBps == 0 ? bound : min(ackedDeliveryBps, bound)
+                        lastDeliveryUpdateUs = now
+                        lastFrameOverload = true
+                    }
+                }
+            }
+            lastAckUs = now
+
             let gap = previousSentUs != 0 && frame.sentUs &- previousSentUs > 3 * frameIntervalUs()
             if previousSentUs != 0 {
                 while let first = encoderDropTimes.first, first <= previousSentUs {
@@ -376,6 +442,8 @@ public struct FlowControl: Sendable {
         deliverySamples.removeAll()
         sampleStartUs = 0; sampleBytes = 0; sampleAcks = 0; previousSentUs = 0
         probeStartUs = 0; probeBytes = 0; probeAcks = 0; probeDrops = 0; encoderDropTimes.removeAll()
+        lastAckUs = 0; deliverySpanStartUs = 0; deliverySpanBytes = 0; deliverySpanFrames = 0
+        ackedDeliveryBps = 0; lastDeliveryUpdateUs = 0; lastFrameOverload = false
         goodputBps = 0
         updateWindow()
     }
@@ -388,7 +456,8 @@ public struct FlowControl: Sendable {
     }
 
     mutating func windowWithoutTransport() {
-        window = acknowledged != 0 ? Int(min(max((Double(peakDepthUs()) * Double(frameRate) / 1_000_000.0).rounded(.up) + 2.0, 2.0), Double(frameLimit()))) : 1
+        let cappedPeak = min(peakDepthUs(), admissionAgeUs())
+        window = acknowledged != 0 ? Int(min(max((Double(cappedPeak) * Double(frameRate) / 1_000_000.0).rounded(.up) + 2.0, 2.0), Double(frameLimit()))) : 1
     }
 
     mutating func updateWindow() { transportAvailable ? windowWithTransport() : windowWithoutTransport() }
@@ -425,6 +494,11 @@ public struct FlowControl: Sendable {
             && wireQueueUs() <= Self.fastProbeMaxWireQueueUs
             && wireSpreadUs(now) <= Self.fastProbeMaxWireSpreadUs
         if !wireClean { cleanProbes = 0 }
+        // Clear stale squeeze delivery estimate once the wire is genuinely clear or unbacklogged for >= 500 ms.
+        if ackedDeliveryBps > 0 && (wireClean || (deliverySpanFrames == 0 && now &- lastDeliveryUpdateUs >= 500_000)) {
+            ackedDeliveryBps = 0
+            lastFrameOverload = false
+        }
         // Wire-clean gating (queue <= 5 ms, 1 s spread <= 10 ms) guards fast probing before congestion.
         // Once congestion has occurred (`sawCongestion`), fast probing ONLY recovers back to `provenBitrate`
         // (highest clean carried rate before congestion, after 1 wire-clean slow probe, with a 1 s cooldown below
@@ -440,13 +514,23 @@ public struct FlowControl: Sendable {
             && (probeDrops > 0 || (probeBytes >= 16_384 && probeRateBps >= Double(targetBitrate) * 0.5))
         let demandSlow = probeStartUs != 0 && ((probeAcks >= 8 && probeBytes >= 65_536) || (probeDrops > 0 && probeAcks >= 8))
 
-        if frames.count >= 2 && UInt64(bytes) >= min(targetBitrate / 80, 65_536) && state >= .congested && now &- lastDecreaseUs >= 500_000 {
+        let queueCongested = frames.count >= 2 && UInt64(bytes) >= min(targetBitrate / 80, 65_536) && state >= .congested
+        let deliveryCongested = ackedDeliveryBps > 0 && ackedDeliveryBps < Double(targetBitrate) * 0.80
+            && (state >= .building || wireQueueUs() >= 50_000 || lastFrameOverload
+                || (!frames.isEmpty && oldestAge(now) >= min(baseDepthUs(), 500_000) + pauseQueueUs() / 2))
+        let singleFrameOverload = !frames.isEmpty && bytes >= 65_536 && oldestAge(now) >= max(min(baseDepthUs(), 500_000) + pauseQueueUs() / 2, 350_000)
+
+        if (queueCongested || deliveryCongested || singleFrameOverload) && (lastDecreaseUs == 0 || now &- lastDecreaseUs >= 500_000) {
             var next = targetBitrate * 3 / 4
             if busy && interval >= 500_000 { next = min(next, UInt64(goodputBps * 0.9)) }
+            if ackedDeliveryBps > 0 && (deliveryCongested || state >= .congested) {
+                next = min(next, UInt64(ackedDeliveryBps * 0.85))
+            }
             targetBitrate = max(minBitrate, next); lastDecreaseUs = now
             lastIncreaseUs = now
             sawCongestion = true
             cleanProbes = 0
+            lastFrameOverload = false
         } else if fastAllowed && demandFast && probeInterval >= Self.fastProbeIntervalUs
             && (lastIncreaseUs == 0 || now &- lastIncreaseUs >= Self.fastProbeIntervalUs) && decCooldownOk {
             // Before congestion, record actual clean carried rate as proven; during post-squeeze recovery, clamp strictly at provenBitrate.
@@ -455,7 +539,8 @@ public struct FlowControl: Sendable {
                 provenBitrate = max(provenBitrate, carried)
             }
             let cap = sawCongestion ? min(maxBitrate, provenBitrate) : maxBitrate
-            targetBitrate = min(cap, targetBitrate + targetBitrate / 4)
+            let step = deepRecovery ? (targetBitrate * 2) / 5 : targetBitrate / 4
+            targetBitrate = min(cap, targetBitrate + step)
             lastIncreaseUs = now
             probeStartUs = now; probeBytes = 0; probeAcks = 0; probeDrops = 0
         } else if demandSlow && probeInterval >= 1_000_000 && state == .clear

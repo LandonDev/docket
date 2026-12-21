@@ -175,7 +175,7 @@ enum VideoRampBench {
                 if unit.generation != generation {
                     generation = unit.generation
                     let rate = flow.targetBitrate
-                    flow.reset()
+                    flow.reset(keepingLinkMemory: true)
                     flow.targetBitrate = rate
                 }
                 let now = monotonicMicros()

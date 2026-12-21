@@ -123,7 +123,7 @@ final class VideoStream: VideoOutput, @unchecked Sendable {
                 // a new encoder starts its sequence at 1: the flow starts again, keeping the bitrate it learned
                 generation = unit.generation
                 let rate = flow.targetBitrate
-                flow.reset()
+                flow.reset(keepingLinkMemory: true)
                 flow.targetBitrate = rate
                 needKey = true
             }

@@ -706,10 +706,8 @@ impl<D: Desktop> Service<D> {
                 in_encoder = 0;
                 stats.generations += 1;
                 let mut st = guard(&s.state);
-                // the flow starts again at sequence 1, keeping the bitrate it learned
-                let rate = st.flow.target_bitrate;
-                st.flow.reset();
-                st.flow.target_bitrate = rate;
+                // the flow starts again at sequence 1, keeping the bitrate and link memory it learned
+                st.flow.reset_generation();
                 st.generation += 1;
                 st.need_key = true;
             }

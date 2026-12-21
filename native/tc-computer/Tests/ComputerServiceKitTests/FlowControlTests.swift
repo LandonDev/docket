@@ -191,18 +191,25 @@ import Testing
         squeeze.update(12_500_000) // cut 2M -> 1.5M
         check(squeeze.targetBitrate == 1_500_000)
         check(squeeze.ack(sq1, 12_510_000) && squeeze.ack(sq2, 12_520_000))
-        for i in 0..<270 { // 4.5 s on clear wire: fast recovery climbs to provenBitrate and clamps
+        for i in 0..<195 { // 3.25 s on clear wire: fast deep recovery climbs to provenBitrate and clamps
             let now = 12_600_000 + UInt64(i) * 16_667
             check(squeeze.enqueue(sseq, 35_000, now, now) && squeeze.sent(sseq, now) && squeeze.ack(sseq, now + 5_000))
             sseq += 1
         }
         check(squeeze.targetBitrate >= 15_000_000 && squeeze.targetBitrate <= provedBefore)
         for i in 0..<180 { // 3.0 more seconds above provenBitrate (past 2+ slow probes): strictly +10%/s
-            let now = 17_100_000 + UInt64(i) * 16_667
+            let now = 15_850_000 + UInt64(i) * 16_667
             check(squeeze.enqueue(sseq, 35_000, now, now) && squeeze.sent(sseq, now) && squeeze.ack(sseq, now + 5_000))
             sseq += 1
         }
         check(squeeze.targetBitrate > provedBefore && squeeze.targetBitrate <= provedBefore * 14 / 10)
+
+        // 7. Generation reset preserves congestion memory (`sawCongestion` and `provenBitrate`, S7).
+        let prevProven = squeeze.provenBitrate
+        let prevRate = squeeze.targetBitrate
+        squeeze.reset(keepingLinkMemory: true)
+        squeeze.targetBitrate = prevRate
+        check(squeeze.sawCongestion && squeeze.provenBitrate == prevProven && squeeze.targetBitrate == prevRate)
 
         // 6. Timestamped encoder drop excuses AND counts ONLY for the interval containing it, surviving pipelined acks,
         // later drops, and idle-gap resets (S5/S51).
@@ -222,6 +229,79 @@ import Testing
         check(dropGap.probeAcks == 1 && dropGap.probeDrops == 0)
         check(dropGap.ack(4, 10_300_000)) // gap (10.20 -> 10.28s) excused AND drop at 10.220s counted despite frame 3's reset!
         check(dropGap.probeAcks == 2 && dropGap.probeDrops == 1)
+    }
+
+    @Test func thinLinksAndSqueezeBoundDelayAndSettleUnderCapacity() {
+        func runLink(_ phases: [(until: UInt64, bps: Double, rttUs: UInt64)], sqStart: UInt64? = nil, sqEnd: UInt64? = nil)
+            -> (endTarget: UInt64, p50Ms: Double, p95Ms: Double, sqP95Ms: Double, recSec: Double?) {
+            var flow = Flow()
+            flow.configure(1_000_000, 8_000_000, 20_000_000, fps: 120)
+            var pending: [(seq: UInt32, arrive: UInt64, ack: UInt64)] = []
+            var wireFree: UInt64 = 0, lastArrive: UInt64 = 0, lastAck: UInt64 = 0
+            var seq: UInt32 = 0
+            var delays: [UInt64] = [], sqDelays: [UInt64] = []
+            var recoveredUs: UInt64? = nil
+            let totalUs = phases.last!.until
+            var now: UInt64 = 0, step: UInt64 = 0
+            while now < totalUs {
+                while let first = pending.first, first.ack <= now {
+                    pending.removeFirst()
+                    check(flow.ack(first.seq, first.ack, 0))
+                }
+                flow.update(now)
+                if let se = sqEnd, recoveredUs == nil, now >= se, flow.targetBitrate >= 16_000_000 {
+                    recoveredUs = now - se
+                }
+                let ph = phases.first { now < $0.until } ?? phases.last!
+                if !flow.paused(now) && flow.frames.count < flow.window {
+                    let emit = seq == 0 || flow.targetBitrate >= 12_000_000 || step % 3 == 0
+                    if !emit {
+                        flow.encoderDropped(at: now)
+                    } else {
+                        seq += 1
+                        let frameBytes: Int
+                        if seq == 1 {
+                            frameBytes = 200_000
+                        } else if flow.targetBitrate < 12_000_000 {
+                            frameBytes = max(16_000, Int(Double(flow.targetBitrate) * 1.3 / 8.0 / 40.0))
+                        } else {
+                            frameBytes = max(16_000, Int(Double(flow.targetBitrate) / 8.0 / 120.0))
+                        }
+                        if flow.enqueue(seq, frameBytes, now, now) {
+                            check(flow.sent(seq, now))
+                            let serUs: UInt64 = ph.bps > 0 ? UInt64((Double(frameBytes) * 8_000_000.0 / ph.bps).rounded(.up)) : 0
+                            wireFree = max(wireFree, now) + serUs
+                            let arrive = max(lastArrive, wireFree + ph.rttUs / 2); lastArrive = arrive
+                            let ack = max(lastAck, arrive + ph.rttUs / 2); lastAck = ack
+                            let d = arrive >= now ? arrive - now : 0
+                            delays.append(d)
+                            if let ss = sqStart, let se = sqEnd, now >= ss && now < se { sqDelays.append(d) }
+                            pending.append((seq, arrive, ack))
+                        }
+                    }
+                }
+                step += 1
+                now += 8_333
+            }
+            delays.sort(); sqDelays.sort()
+            func pct(_ v: [UInt64], _ p: Double) -> Double {
+                guard !v.isEmpty else { return 0 }
+                return Double(v[Int(Double(v.count - 1) * p)]) / 1_000.0
+            }
+            return (flow.targetBitrate, pct(delays, 0.50), pct(delays, 0.95), pct(sqDelays, 0.95), recoveredUs.map { Double($0) / 1_000_000.0 })
+        }
+
+        let two = runLink([(5_000_000, 2_000_000, 80_000)])
+        check(two.endTarget <= 2_200_000 && two.p50Ms < 500 && two.p95Ms < 950)
+
+        let five = runLink([(5_000_000, 5_000_000, 60_000)])
+        check(five.endTarget <= 5_200_000 && five.p50Ms < 250 && five.p95Ms < 500)
+
+        let sq = runLink(
+            [(2_000_000, 100_000_000, 10_000), (5_000_000, 2_000_000, 80_000), (10_000_000, 100_000_000, 10_000)],
+            sqStart: 2_000_000, sqEnd: 5_000_000
+        )
+        check(sq.sqP95Ms < 600 && (sq.recSec ?? 99) < 4.0)
     }
 
     /// ACKs arrive after 55ms while capture continues, matching an uncongested 50ms path.

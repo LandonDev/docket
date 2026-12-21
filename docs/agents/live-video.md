@@ -1316,30 +1316,41 @@ In `budget` the flow at first never raised the bitrate, though every ack came
 at once: low-latency rate control drops frames of a busy window, and
 screen-relay's flow takes a gap of more than three frame intervals between sent
 frames as idle and starts its sample again. Even after `probeAtTheEdge` was
-added, both the flow's own probe and `probeAtTheEdge` climbed only +10% once a
-second — taking ~10 s to climb from 8 → 20 Mbit/s, leaving 4 s scrolling bursts
-stuck near 9.5 Mbit/s. `FlowControl` (`FlowControl.swift` and `flow.rs`) now
-implements timestamped encoder-drop demand (`encoderDropped(at:)`, wired on Mac
-only from VideoToolbox's rate-control `.dropped` path via
-`VideoOutput.dropped(rateControl: true)` while removing the duplicate
-`probeAtTheEdge` in `Video.swift`; encode/scale failures and stale resize drops
-pass `rateControl: false` and do not trigger demand, and Windows Media
-Foundation does not drop frames via low-latency rate control so it does not
-call `encoder_dropped`) while keeping the separate drop-free goodput sample for
-congestion cuts, and uses a wire-clean fast ramp (+25%/250 ms when standing
-network queue is 0, wire-only RTT queue ≤5 ms, 1 s wire RTT spread ≤10 ms, and
-probe demand is ≥50% of `targetBitrate` or encoder-dropped). The wire-clean gate (queue ≤5 ms, 1 s spread ≤10 ms) guards fast probing before
-congestion; once congestion has occurred, fast probing ONLY recovers back to
-`provenBitrate` (highest clean carried rate before congestion, after 1
-wire-clean slow probe, with a 1 s cooldown below half) and clamps strictly
-there, while permanent thin links (`provenBitrate == 0`) and probing above
-`provenBitrate` stay strictly on conservative +10%/s. Windows `flow.rs` shares the exact same fast ramp (its CBR
-MFT encoder satisfies the ≥50% demand gate whenever frames flow, so an
-uncongested local VM wire climbs to `MAX_BITRATE` in ~1 s; live Windows VM and
-real relayed-link measurements are not yet run on this slice and belong to the
-`r9-screens-smooth` work). Reproducible offscreen VideoToolbox bench (supports
-`--legacy-ramp` for before/after):
-`cd native/tc-computer && swift run -c release capture-proof --video-ramp`.
+added, both probes climbed only +10% once a second — taking ~10 s to climb from
+8 → 20 Mbit/s, leaving 4 s scrolling bursts stuck near 9.5 Mbit/s.
+
+- **Upward ramp and encoder drops (`FlowControl.swift` and `flow.rs`).**
+  `FlowControl` tracks timestamped encoder-drop demand (`encoderDropped(at:)`,
+  wired on Mac only from VideoToolbox's rate-control `.dropped` path via
+  `VideoOutput.dropped(rateControl: true)`; encode/scale errors and stale
+  resize drops pass `rateControl: false`) while keeping the separate drop-free
+  goodput sample for congestion cuts. On an uncongested wire (0 standing queue,
+  wire-only RTT queue ≤5 ms, 1 s wire RTT spread ≤10 ms) with sustained demand
+  (≥50% of `targetBitrate` or encoder-dropped), it probes +25%/250 ms.
+- **Post-congestion clamp and recovery.** Once congestion occurs, fast probing
+  only recovers back to `provenBitrate` (highest clean carried rate before
+  congestion, after 1 wire-clean slow probe, +40%/250 ms below half and
+  +25%/250 ms above, clamped strictly at `provenBitrate`); permanent thin links
+  (`provenBitrate == 0`) and probing above `provenBitrate` stay strictly on
+  conservative +10%/s. Generation resets (encoder resizes) keep `sawCongestion`
+  and `provenBitrate` so a resize on a thin link never re-enables unclamped
+  fast probing.
+- **Thin-link delay bounds and delivery-rate cuts.** Without TCP stats,
+  `FlowControl` estimates backlogged inter-ACK wire delivery rate
+  (`ackedDeliveryBps`, RTT-independent and drop-immune; seeded immediately if a
+  single ≥64 KB frame takes ≥400 ms on the wire), caps `pauseQueueUs()` (250 ms
+  at high fps) and `windowWithoutTransport()` so a slow initial keyframe or
+  queue spike cannot cause positive-feedback bufferbloat, enforces a direct
+  oldest-frame age bound and wire-rate in-flight byte pacing in
+  `pausedWithoutTransport`, and cuts `targetBitrate` directly under
+  `ackedDeliveryBps * 0.85` when the link carries less than target.
+- **Windows.** `native/tc-computer-win/src/flow.rs` shares the exact same rules.
+  Windows Media Foundation does not drop frames via low-latency rate control so
+  it does not call `encoder_dropped`; its CBR MFT satisfies the ≥50% demand
+  gate whenever frames flow, so an uncongested local wire climbs to
+  `MAX_BITRATE` in ~1 s. Reproducible offscreen VideoToolbox bench (supports
+  `--legacy-ramp` for before/after):
+  `cd native/tc-computer && swift run -c release capture-proof --video-ramp`.
 
 ## A Windows PC (`tc-computer.exe`)
 
