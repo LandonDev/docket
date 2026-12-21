@@ -91,19 +91,20 @@ function FolderBranch({ repo, enabled, known, children }: {
 }) {
   const key = `${repo.environmentId}:${repo.id}`;
   const [read, setRead] = useState<{ key: string; branch: string | null } | null>(null);
-  const live = useRef(true);
+  // The newest ask alone answers: a late reply (another repo's, or an older one of this repo's) changes nothing.
+  const asked = useRef(0);
   const ask = useCallback(() => {
+    const turn = ++asked.current;
     registry.linkOf(repo.environmentId).request<BranchList>("project.branches", { workspaceId: repo.id }).then(
       // git's own word for a detached checkout is HEAD: no branch to name.
-      (list) => live.current && setRead({ key, branch: list.current === "HEAD" ? "detached" : list.current }),
-      () => live.current && setRead({ key, branch: null }),
+      (list) => turn === asked.current && setRead({ key, branch: list.current === "HEAD" ? "detached" : list.current }),
+      () => turn === asked.current && setRead({ key, branch: null }),
     );
   }, [repo.environmentId, repo.id, key]);
   useEffect(() => {
-    live.current = true;
     if (enabled) ask();
     return () => {
-      live.current = false;
+      asked.current++;
     };
   }, [ask, enabled]);
   const settled = read?.key === key;

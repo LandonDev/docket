@@ -307,6 +307,20 @@ describe("the seat in the draft row", () => {
     expect(asked).toHaveBeenCalledTimes(2);
   });
 
+  it("lets only the newest ask answer: an older reply that lands late changes nothing", async () => {
+    const replies: ((list: unknown) => void)[] = [];
+    asked.mockImplementation(() => new Promise(resolve => replies.push(resolve)));
+    seat();
+    await waitFor(() => expect(replies).toHaveLength(1));
+    fireEvent.click(document.querySelector<HTMLElement>("[data-worktree-control]")!);
+    await waitFor(() => expect(replies).toHaveLength(2));
+    replies[1]!({ locals: [], remotes: [], current: "newer" });
+    await screen.findByRole("button", { name: "Branch newer" });
+    replies[0]!({ locals: [], remotes: [], current: "older" });
+    await new Promise(r => setTimeout(r, 20));
+    expect(screen.getByRole("button", { name: "Branch newer" })).toBeTruthy();
+  });
+
   it("leaves New master from this… where the old master lives, a worktree included", () => {
     rows = rows.map(r => ({ ...r, projectId: "w1", cwd: "/wt/w1", draftMaster: true, draftSuccessor: { fromId: "old" } as never }));
     seat({ master: true });
