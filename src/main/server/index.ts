@@ -4,7 +4,7 @@ import { ReceivedCopies, copyHeldHere, readPiece } from './copyThere'
 import { TestStore } from './modelTests/store'
 import { configureTrials, isTrial, loadTrialMarks, wallPending, wallRefusal } from './modelTests/fence'
 import { Runner, trialWallHost, type FarAttempt, type FarRuns, type RunnerRegistry } from './modelTests/runner'
-import { placeAttempt } from './modelTests/place'
+import { placeAttempt, projectFor } from './modelTests/place'
 import { findBwrap } from './modelTests/wall'
 import { handleTests, type TestsRpcDeps } from './modelTests/rpc'
 import { Judge } from './modelTests/judge'
@@ -4847,8 +4847,9 @@ export async function startServer(
   const testProjectOf = (task: TestTask) => {
     const key = task.workspace
     const workspace = key?.startsWith('code:') ? store.listWorkspaces().find((w) => key === `code:${w.linkId}`) : undefined
-    // The workspace's own project that is in use: never an archived one.
-    return (workspace ? store.listProjects().find((p) => p.workspaceId === workspace.id && !p.archived) : undefined) ?? null
+    // The workspace's own checkout in use (modelTests/place.ts `projectFor`): never an archived project, and its main
+    // checkout before a worktree project.
+    return workspace ? projectFor(workspace, store.listProjects(), task.start.kind === 'repo' ? task.start.repo : null) : null
   }
   /** The agent apps the Doctor looks for (drivers/binaries.ts `doctorVersions`): one it did not find is not set up here. */
   const DOCTOR_APPS: ReadonlySet<string> = new Set(['claude', 'codex', 'muse', 'antigravity', 'cursor'])

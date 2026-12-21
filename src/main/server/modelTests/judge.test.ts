@@ -143,10 +143,10 @@ describe('judgements and Reveal', () => {
 
   it('puts out a computer\'s name only where it stands by itself: a short name leaves the words around it whole', () => {
     store.patchAttempt('a0', { computer: { id: 'env_box_0001', name: 'Box' } })
-    finish(0, 'Tick the checkbox and the sandbox flag; ran on box, at ~/BOX/work, id env_box_0001.')
+    finish(0, 'Tick the checkbox, check_box and check-box, and the sandbox flag; ran on box, at ~/BOX/work, id env_box_0001.')
     finish(1, 'two')
     const reply = judge.get('r1', 't1').results.find((r) => r.reply !== 'two')!.reply!
-    expect(reply).toBe('Tick the checkbox and the sandbox flag; ran on [computer], at ~/[computer]/work, id [computer].')
+    expect(reply).toBe('Tick the checkbox, check_box and check-box, and the sandbox flag; ran on [computer], at ~/[computer]/work, id [computer].')
   })
 
   it('puts out each attempt\'s folder and each computer\'s home: a path does not say which computer ran it', () => {

@@ -12,8 +12,9 @@ import type { Placement } from './runner'
  * placed by (placement.ts `pickHost`). A fenced attempt runs only where the sandbox is: here with bubblewrap, else
  * a Linux computer of his (which refuses it itself if it has none). A test that starts from a repo goes only to a
  * computer that does not say it lacks the checkout, one that says it has it first. A computer that could take it but
- * is away makes the attempt wait, as does this one while it has not yet looked for its sandbox; none at all refuses
- * it, in words.
+ * is away makes the attempt wait, as does this one while it has not yet looked for its sandbox. One that is online
+ * and cannot be asked (an older Docket, no link of its own) is no candidate and is never waited for. None at all
+ * refuses it, in words.
  */
 export interface PlaceFacts {
   here: { id: string; name: string }
@@ -25,8 +26,9 @@ export interface PlaceFacts {
   wallPending?(): boolean
   /** His computers with their presence, facts and kind, and his order; null where this host keeps no table. */
   hosts(): HostsAnswer | null
-  /** Whether this computer can ask that one now, itself: a socket it registered or a link this one holds. Never a
-   *  computer reached only through the box, since `thread.trial` is not carried for a third. */
+  /** Whether this computer can ask that one now, itself: a socket it registered or a link this one holds, and that
+   *  computer's Docket says it serves `thread.trial`. Never a computer reached only through the box, since the call
+   *  is not carried for a third. Asked only of a computer that is online. */
   reaches(host: string): boolean
 }
 
@@ -52,10 +54,29 @@ export function placeAttempt(seat: Seat, need: PlaceNeed, facts: PlaceFacts): Pl
     (h) => h.environmentId !== facts.here.id && placeable(h.kind) && h.facts.apps?.versions[seat.provider] !== undefined && (!need.fenced || h.platform === 'linux') && hasRepo(h) !== false
   )
   if (!fit.length) return { nowhere: notHere }
-  const sure = fit.filter((h) => hasRepo(h) === true)
-  const able = sure.length ? sure : fit
-  const placed = pickHost({}, able.filter((h) => facts.reaches(h.environmentId)), table?.order ?? [], facts.here.id)
+  // A computer that is online and cannot be asked (an older Docket that does not serve the call, or one reached only
+  // through the box) will not take it however long the attempt waits: it is no candidate and nothing waits for it.
+  const askable = fit.filter((h) => h.link !== 'up' || facts.reaches(h.environmentId))
+  if (!askable.length) return { nowhere: `${notHere}, and ${list(fit.map((h) => h.name))} cannot be asked to run it (an older Docket, or no link of its own to this computer)` }
+  const sure = askable.filter((h) => hasRepo(h) === true)
+  const able = sure.length ? sure : askable
+  const placed = pickHost({}, able.filter((h) => h.link === 'up'), table?.order ?? [], facts.here.id)
   const chosen = placed.host ? able.find((h) => h.environmentId === placed.host) : undefined
   if (chosen) return { host: chosen.environmentId, name: chosen.name }
+  // Only a computer that is away is waited for.
   return { nowhere: `it waits for ${list(able.map((h) => h.name))}, away now`, wait: true }
+}
+
+/**
+ * This computer's project for the workspace a test names: one in use (never archived), the one whose folder the test
+ * starts from when there is one, else the workspace's own checkout (its `local` project, or the one at its path)
+ * before any worktree project.
+ */
+export function projectFor<P extends { workspaceId: string; archived: boolean; cwd: string; mode: string }>(
+  workspace: { id: string; path: string },
+  projects: readonly P[],
+  repo: string | null
+): P | null {
+  const live = projects.filter((p) => p.workspaceId === workspace.id && !p.archived)
+  return (repo ? live.find((p) => p.cwd === repo) : undefined) ?? live.find((p) => p.cwd === workspace.path) ?? live.find((p) => p.mode === 'local') ?? live[0] ?? null
 }

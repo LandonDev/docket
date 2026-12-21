@@ -9,7 +9,7 @@ import { openDb } from '../db'
 import { configureTrials, isFenced, isTrial, loadTrialMarks, markTrial, resetTrialMarks } from './fence'
 import { findBwrap } from './wall'
 import { briefOf, Runner, trialWallHost, type FarRuns, type Placement, type RunnerRegistry } from './runner'
-import { placeAttempt } from './place'
+import { placeAttempt, projectFor } from './place'
 import { scratchRootOf } from './scratch'
 import { claudeProjectSlug } from './wall'
 import { TestStore } from './store'
@@ -593,9 +593,9 @@ describe('placeAttempt', () => {
     expect(placeAttempt(fable, { fenced: true }, { ...facts({}), wallPending: () => true })).toEqual({ nowhere: 'this computer is still starting', wait: true })
     // An open attempt needs no sandbox, so it does not wait for one.
     expect(placeAttempt(fable, { fenced: false }, { ...facts({}), wallPending: () => true })).toEqual({ here: true })
-    // A computer reached only through the box is not asked (thread.trial is not carried): the attempt waits for a link of its own.
+    // A computer reached only through the box is not asked (thread.trial is not carried), and nothing waits for it.
     const hosts = [host('env-mini', 'Mini', { apps: { antigravity: '1' } })]
-    expect(placeAttempt(neon, { fenced: false }, facts({ here: 'no', hosts, reaches: () => false }))).toEqual({ nowhere: 'it waits for Mini, away now', wait: true })
+    expect(placeAttempt(neon, { fenced: false }, facts({ here: 'no', hosts, reaches: () => false }))).toEqual({ nowhere: 'no, and Mini cannot be asked to run it (an older Docket, or no link of its own to this computer)' })
   })
 
   it('sends a repo\'s test to a computer that has the checkout, and never to one that says it has not', () => {
@@ -611,6 +611,34 @@ describe('placeAttempt', () => {
     expect(placeAttempt(neon, { fenced: false, project: 'link-1' }, facts({ here: 'Antigravity is not set up on Box', hosts: [lacks] }))).toEqual({ nowhere: 'Antigravity is not set up on Box' })
     // A test that starts from nothing goes by his order alone.
     expect(placeAttempt(neon, { fenced: false }, facts({ here: 'no', hosts: [lacks, has], order: ['env-book'] }))).toEqual({ host: 'env-book', name: 'Book' })
+  })
+
+  it('never waits for a computer that is online and cannot be asked, and such a one does not shadow one that can', () => {
+    const rows = (project: string) => ({ at: 1, rows: [{ project, name: 'p', branch: 'master', ahead: 0, behind: 0, uncommitted: 0, fetchedAt: null }] })
+    const old = { ...(host('env-old', 'Old', { apps: { antigravity: '1' } }) as object), facts: { apps: { at: 1, versions: { antigravity: '1' } }, checkouts: rows('link-1') } }
+    const fresh = host('env-new', 'New', { apps: { antigravity: '1' } })
+    const reaches = (id: string): boolean => id !== 'env-old'
+    // The only fitting computer runs an older Docket: refused in words, not a run that waits for good.
+    const alone = placeAttempt(neon, { fenced: false }, facts({ here: 'Antigravity is not set up on Box', hosts: [old], reaches }))
+    expect(alone).toEqual({ nowhere: 'Antigravity is not set up on Box, and Old cannot be asked to run it (an older Docket, or no link of its own to this computer)' })
+    expect('wait' in alone).toBe(false)
+    // It says it has the checkout, and still does not take the place of the newer one that can be asked.
+    expect(placeAttempt(neon, { fenced: false, project: 'link-1' }, facts({ here: 'no', hosts: [old, fresh], reaches }))).toEqual({ host: 'env-new', name: 'New' })
+    // One that is away is still waited for; the reach is asked only of a computer that is online.
+    const away = host('env-mini', 'Mini', { link: 'down', apps: { antigravity: '1' } })
+    expect(placeAttempt(neon, { fenced: false }, facts({ here: 'no', hosts: [old, away], reaches: () => false }))).toEqual({ nowhere: 'it waits for Mini, away now', wait: true })
+  })
+
+  it('takes the workspace\'s own checkout for a test, never an archived project or a worktree before it', () => {
+    const ws = { id: 'w1', path: '/repos/app' }
+    const p = (cwd: string, mode: string, archived = false, workspaceId = 'w1') => ({ workspaceId, archived, cwd, mode })
+    const worktree = p('/repos/app/.wt/a', 'worktree')
+    const main = p('/repos/app', 'local')
+    expect(projectFor(ws, [p('/repos/app/.wt/old', 'worktree', true), worktree, main], null)).toBe(main)
+    // The folder the test starts from wins when a project stands there.
+    expect(projectFor(ws, [main, worktree], '/repos/app/.wt/a')).toBe(worktree)
+    expect(projectFor(ws, [p('/repos/app', 'local', true), worktree], null)).toBe(worktree)
+    expect(projectFor(ws, [p('/repos/app', 'local', true), p('/x', 'local', false, 'w2')], null)).toBeNull()
   })
 
   it('sends a fenced attempt only where the sandbox can be: a Linux computer of his', () => {
@@ -792,10 +820,18 @@ describe('a run on another computer, through restarts, stops and removals', () =
       await start(host, ask)
       throw new Error('timed out')
     }
+    let owedAtFail = false
+    const stop = f.runs.stop
+    f.runs.stop = async (host, id) => {
+      owedAtFail = store.attempt(id)?.farOwes === true
+      return stop(host, id)
+    }
     const run = runner.start({ taskIds: ['why'], lineup: [neon] })
     await until(() => store.attempts(run.id)[0]!.state === 'failed')
     const a = store.attempts(run.id)[0]!
     expect(a.error).toMatch(/Mini: timed out/)
+    // Owed on disk from the failure on, so a restart before the clear is answered still tells that computer.
+    expect(owedAtFail).toBe(true)
     await until(() => !f.state.held.has(a.id))
     expect(f.state.held.has(a.id)).toBe(false)
   })

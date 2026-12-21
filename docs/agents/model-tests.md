@@ -253,6 +253,8 @@ made) and again when the attempt starts.
 5. Only a computer this one can ask itself counts (a socket it registered or a link this one holds), since
    `thread.trial` is not carried through the box, and only one whose Docket says it serves the call (`TRIAL_OFFER`,
    `threads.trial`, in its registration's offers and its hello's features): an older Docket is never placed one.
+   A computer that is online and cannot be asked is no candidate and is never waited for: with no other, the run
+   is refused in words ("… cannot be asked to run it").
 6. A computer that could take it but is away: the attempt waits (the run's hold reads `computer`) and is asked about
    again every 15 s. No computer at all: the run is refused in words ("Antigravity is not set up on …"). For three
    minutes after a boot nothing is failed for want of a computer: links and facts are still arriving.

@@ -600,7 +600,9 @@ export class Runner {
     try {
       await far.start(placed.host, { attemptId: attempt.id, task, seat: attempt.seat, fenced: attemptFenced(attempt), settings: run.settings })
     } catch (err) {
-      // No answer is not "not made": the computer is told to clear it, now and until it answers.
+      // No answer is not "not made": the computer is told to clear it, now and until it answers. Owed from this
+      // moment on disk, so a restart before the clear is answered still tells it.
+      this.deps.store.patchAttempt(attempt.id, { farOwes: true })
       void this.clearFar({ ...attempt, far: true, computer })
       return this.fail({ ...attempt, computer }, `${placed.name}: ${err instanceof Error ? err.message : String(err)}`)
     }

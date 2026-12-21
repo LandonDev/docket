@@ -21,13 +21,13 @@ const escaped = (word: string): string => word.replace(/[.*+?^${}()|[\]\\]/g, '\
 /**
  * `text` with each of `words` put out as `mark`, longest first. `whole`: a name (a computer's, a model's), put out
  * in any case and only where it stands by itself, never inside a longer word or identifier (a computer named "box"
- * leaves "checkbox" alone). Without it: an id, put out wherever it is.
+ * leaves "checkbox", "check_box" and "check-box" alone). Without it: an id, put out wherever it is.
  */
 function putOut(text: string, words: readonly string[], mark: string, whole: boolean): string {
   const sorted = [...words].sort((a, b) => b.length - a.length)
   if (!sorted.length) return text
   const any = sorted.map(escaped).join('|')
-  return text.replace(whole ? new RegExp(`(?<![A-Za-z0-9])(?:${any})(?![A-Za-z0-9])`, 'gi') : new RegExp(any, 'g'), mark)
+  return text.replace(whole ? new RegExp(`(?<![A-Za-z0-9_-])(?:${any})(?![A-Za-z0-9_-])`, 'gi') : new RegExp(any, 'g'), mark)
 }
 
 /**
