@@ -2,7 +2,7 @@
  * The sister on a copy of his real data (docs/agents/sister.md, slice S2's proof). Run on the box:
  *
  *   env -u ELECTRON_RUN_AS_NODE NODE_ENV=production bun --preload scripts/lib/electron-stub.ts scripts/proof-sister.ts \
- *     [--master <id>] [--model claude-opus-5-5]
+ *     [--master <id>] [--model claude-opus-5-5] [--context]
  *
  * A copy of the box's hot database (`VACUUM INTO`, read-only on the live file) in a private folder under
  * /srv/agents/home/.one-docket-proof/, quieted as the proof kit quiets a copy (no queued start, no resume, no report,
@@ -13,6 +13,9 @@
  *   - her process's command line holds her options alone (no other server, no setting source, tool search alone);
  *   - the master's row, rows, status facts, batch row and timeline are byte-equal before and after;
  *   - no list, search or thread read holds her.
+ * `--context` adds her context ("Her context"): her meter after each answer as her harness reports it, what fills
+ * her window by kind of row, her harness's own breakdown, a real compaction now and one queued behind an answer
+ * (once), and a refusal's reason; the master is still byte-equal after them.
  * Evidence (his names in it) stays in the private folder; the summary printed names nothing of his.
  */
 import { execFileSync } from 'node:child_process'
@@ -75,6 +78,8 @@ log(`copied in ${((Date.now() - t0) / 1000).toFixed(1)} s`)
     update.run(JSON.stringify(b), key)
   }
   db.exec(`UPDATE sessions SET status='stopped', busy_since=NULL, owes_first=0 WHERE status IN ('running','starting','watching','waiting','queued') OR owes_first=1`)
+  // A sister the copy came with is put aside: asking her would resume her real harness session, whose file is his.
+  db.exec('UPDATE sessions SET archived=1, native_id=NULL WHERE sister_of IS NOT NULL')
   if (has('work_routines')) db.exec('UPDATE work_routines SET enabled=0')
   if (has('work_held_acts')) db.exec(`DELETE FROM work_held_acts WHERE state IN ('held','live','failed','sending','scheduled')`)
   db.exec('COMMIT')
@@ -202,6 +207,94 @@ for (const question of questions) {
     check('only her reads allowed', (flag('--allowedTools') ?? '').split(',').every((t) => t.startsWith('mcp__sister__')), String(flag('--allowedTools')))
     check('permission mode default', flag('--permission-mode') === 'default')
   }
+}
+
+// ── her context: the meter, what fills it, her compact ──
+if (process.argv.includes('--context')) {
+  const id = sisterId!
+  const pct = (m: { usage: { used: number; window: number | null } | null }): string => (m.usage?.window ? `${m.usage.used} of ${m.usage.window} (${Math.round((m.usage.used / m.usage.window) * 100)}%)` : 'no reading')
+  const settled = (from: number): Promise<EventRow> => waitFor(id, (e) => e.type === 'status' && (e.status === 'idle' || e.status === 'error' || e.status === 'stopped'), from, 900_000)
+  const pause = (ms = 800): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  const told: unknown[] = []
+  sisters.onMeter((_m, meter) => told.push({ at: Date.now(), ...meter }))
+  const atRest = sisters.meter(master.id)
+  console.log(`METER after ${questions.length} questions: ${pct(atRest)}, offers ${atRest.compact}`)
+  check('her meter is the level her harness reported', !!atRest.usage && atRest.usage.used === registry.get(id)?.context?.tokens && atRest.usage.window === registry.get(id)?.context?.window)
+  check('at rest she offers Compact now', atRest.compact === 'now' && !atRest.compacting)
+
+  // What fills her window: her own rows by kind, in characters (the harness counts tokens; the rows hold the words).
+  const fill: Record<string, { n: number; chars: number }> = {}
+  const add = (k: string, chars: number): void => {
+    const b = (fill[k] ??= { n: 0, chars: 0 })
+    b.n++
+    b.chars += chars
+  }
+  const callOf = new Map<string, string>()
+  for (const r of registry.eventsAfter(id, 0)) {
+    const e = r.event
+    if (e.type === 'user-text') add('his questions', e.text.length)
+    else if (e.type === 'tool-call' && !e.partial) callOf.set(e.callId, e.name.replace('mcp__sister__', ''))
+    else if (e.type === 'tool-result') add(`read: ${callOf.get(e.callId) ?? 'other'}`, e.output.length)
+    else if (e.type === 'assistant-text' && !e.delta) add('her words', e.text.length)
+  }
+  const all = Object.values(fill).reduce((n, b) => n + b.chars, 0)
+  for (const [k, b] of Object.entries(fill).sort((a, b) => b[1].chars - a[1].chars)) console.log(`FILL  ${k.padEnd(20)} ${String(b.n).padStart(3)} x ${String(b.chars).padStart(8)} chars ${String(Math.round((b.chars / all) * 100)).padStart(3)}%`)
+
+  // Her harness's own breakdown, as the meter's popover reads it.
+  const breakdown = (await sisters.context(master.id)) as { totalTokens?: number; maxTokens?: number; categories?: { name: string; tokens: number }[] } | null
+  check('her harness answers its breakdown at rest', !!breakdown && typeof breakdown.totalTokens === 'number')
+  for (const c of [...(breakdown?.categories ?? [])].sort((a, b) => b.tokens - a.tokens)) console.log(`BREAK ${c.name.padEnd(20)} ${c.tokens}`)
+
+  // A refusal says why, and touches nothing.
+  const refused = await sisters.compact('no-such-master').then(() => null, (err: Error) => err.message)
+  check('a refused compact says why', refused === 'This master is not on this computer.', String(refused))
+
+  // Compact now: a real compaction of her own session.
+  const fromNow = store.lastSeq(id)
+  const before1 = sisters.meter(master.id)
+  const t1 = Date.now()
+  await sisters.compact(master.id)
+  check('from the press she compacts and offers no other', sisters.meter(master.id).compacting && sisters.meter(master.id).compact === null)
+  const busy = await sisters.open(master.id, 'And now?', { kind: 'owner' }).then(() => null, (err: Error) => err.message)
+  check('a question asked while she compacts waits', busy !== null && busy.startsWith('She is answering'), String(busy))
+  const out1 = await waitFor(id, (e) => e.type === 'compaction' && e.phase !== 'start', fromNow, 900_000)
+  await settled(out1.seq)
+  await pause()
+  const after1 = sisters.meter(master.id)
+  const c1 = out1.event as Extract<AgentEvent, { type: 'compaction' }>
+  console.log(`COMPACT now: ${c1.phase} in ${((Date.now() - t1) / 1000).toFixed(1)} s, ${c1.preTokens ?? '?'} -> ${c1.postTokens ?? '?'} tokens${c1.error ? `, ${c1.error}` : ''}; meter ${pct(before1)} -> ${pct(after1)}`)
+  check('the compaction landed', c1.phase === 'done')
+  check('her level fell with it', !!before1.usage && !!after1.usage && after1.usage.used < before1.usage.used)
+  check('she is at rest again, compacted, offering Compact', after1.compact === 'now' && !after1.compacting && after1.compactedAt !== null)
+  const rows1 = registry.eventsAfter(id, fromNow)
+  check('a compact writes no question of his', !rows1.some((r) => r.event.type === 'user-text'))
+  const view1 = await sisters.viewAsync(master.id)
+  const last1 = view1.exchanges.at(-1)!
+  check('the result rides the answer it followed, which did not move', last1.state === 'done' && last1.compactions?.at(-1)?.phase === c1.phase && last1.answer === (evidence.at(-1)!.answer as string))
+
+  // Queued behind an answer she is writing: once, when it ends.
+  const fromQ = store.lastSeq(id)
+  await sisters.open(master.id, 'Which threads are still at work, in one line each?', { kind: 'owner' })
+  await waitFor(id, (e) => e.type === 'status' && e.status === 'running', fromQ)
+  check('while she answers she offers Queue compact', sisters.meter(master.id).compact === 'queue')
+  await sisters.compact(master.id)
+  await sisters.compact(master.id)
+  check('it waits, queued', sisters.meter(master.id).compact === 'queued')
+  check('nothing compacts while she answers', !registry.eventsAfter(id, fromQ).some((r) => r.event.type === 'compaction'))
+  const answered = await waitFor(id, (e) => e.type === 'turn-complete', fromQ, 600_000)
+  const out2 = await waitFor(id, (e) => e.type === 'compaction' && e.phase !== 'start', answered.seq, 900_000)
+  await settled(out2.seq)
+  await pause(1500)
+  const c2 = out2.event as Extract<AgentEvent, { type: 'compaction' }>
+  const outcomes = registry.eventsAfter(id, fromQ).filter((r) => r.event.type === 'compaction' && r.event.phase !== 'start')
+  console.log(`COMPACT queued: ${c2.phase}, ${c2.preTokens ?? '?'} -> ${c2.postTokens ?? '?'} tokens${c2.error ? `, ${c2.error}` : ''}; meter ${pct(sisters.meter(master.id))}`)
+  check('the queued compact ran once, after her answer', outcomes.length === 1 && outcomes[0]!.seq > answered.seq, String(outcomes.length))
+  const view2 = await sisters.viewAsync(master.id)
+  const last2 = view2.exchanges.at(-1)!
+  check('her answer stands, with its compaction under it', last2.state === 'done' && last2.answer.length > 0 && last2.compactions?.length === 1 && last2.endedAt === answered.ts)
+  check('the window was told as it moved', told.length >= 4)
+  writeFileSync(join(dir, 'context.json'), JSON.stringify({ masterId: master.id, model, atRest, breakdown, fill, before1, after1, compactions: [c1, c2], told, view: view2 }, null, 2), { mode: 0o600 })
+  log(`her context (private): ${join(dir, 'context.json')}`)
 }
 
 // ── nothing moved, nothing shows her ──
