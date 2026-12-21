@@ -6950,18 +6950,28 @@ mounted only while it is in front, then Sister and Resources once bound.
 They sit under one segmented `Tabs` at the header's 36px, its pill gliding,
 the pane a third of the page to start and dragged by the sash. Narrow, the
 pane lies over the board's body and one row of tabs (Board first) is the
-one control. A face's mark sits on its tab only
-while another face is in front; bones of a sample stand in while a face's
-code loads. The Transcript tab carries the state of the master's own turn
-whichever face is in front, as the transcript's foot says it: the status
-vocabulary's own glyph, the spinner while the master works and the ring
-while it watches, nothing at rest, 4px after the name in a 14px box that is
-always there (4px from the tab's edge), so the name and the tabs after it
-never move when it comes and goes. With no sign the tab's pill ends 10px
-after the name, as on every tab, and grows over the sign on its own glide
-when it comes. The tab's name says the state in the vocabulary's own
-word ("Transcript: watching"): a tab's name is a place where no line is at
-hand, and the watching line itself stands at the transcript's foot.
+one control. Bones of a sample stand in while a face's code loads. The
+three faces' tabs are one control: each ends in a 14px box that is always
+there, 4px after the name and 4px from the tab's edge, so no name and no
+tab ever moves when a mark comes and goes. A box holds the status
+vocabulary's own glyph or the kit's unread dot and nothing else. The
+Transcript tab carries the state of the master's own turn whichever face
+is in front, as the transcript's foot says it: the spinner while the
+master works and the ring while it watches, nothing at rest. The Sister
+tab carries the spinner while she works on an answer, in front or not, and
+the dot for an answer unseen while another face is in front. The Resources
+tab carries the dot for a resource he has not seen, never with its own
+face in front. With an empty box the pill behind the tab in front ends
+10px after the name, and grows over a mark on its own glide when one
+comes. A tab's name says its mark in words ("Transcript: watching",
+"Resources: a new resource"): for a state it is the vocabulary's own word,
+since a tab's name is a place where no line is at hand. Folded, the fold
+control wears one dot for whatever the faces hold unseen and no state.
+When he sends to the master with the transcript out of view, the
+Transcript tab (folded, the fold control) takes the working mark at the
+press and washes once in the press tone (foreground at 12%, opacity alone,
+240ms, held for its first third); nothing travels, and reduced motion
+draws the mark alone.
 
 Overview has two views, Running and Needs you, as one segmented `Tabs`
 in its header; each name carries its count in muted tabular figures and

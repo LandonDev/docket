@@ -31,8 +31,8 @@ export type MadeState = {
 };
 
 /** One computer's page, or why it gave none. */
-async function askOne(at: number, ask: Ask, kinds: readonly MadeKind[], text: string, cursor?: string): Promise<Answer> {
-  const params = { scope: ask.scope, ...(kinds.length ? { kind: [...kinds] } : {}), ...(text ? { text } : {}), ...(cursor ? { cursor } : {}), limit: PAGE };
+export async function askOne(at: number, ask: Ask, kinds: readonly MadeKind[], text: string, cursor?: string, more: { pinned?: boolean; limit?: number } = {}): Promise<Answer> {
+  const params = { scope: ask.scope, ...(kinds.length ? { kind: [...kinds] } : {}), ...(text ? { text } : {}), ...(cursor ? { cursor } : {}), ...(more.pinned === undefined ? {} : { pinned: more.pinned }), limit: more.limit ?? PAGE };
   const status = registry.holds(ask.environmentId) ? registry.statusOf(ask.environmentId) : null;
   if (status?.transport !== "open") return { at, environmentId: ask.environmentId, list: null, why: "offline" };
   if (!status.lastHello?.features?.includes(MADE_FEATURE)) return { at, environmentId: ask.environmentId, list: null, why: "behind" };
@@ -46,9 +46,10 @@ async function askOne(at: number, ask: Ask, kinds: readonly MadeKind[], text: st
 /**
  * What a scope's threads made, from every computer asked, merged newest first. Each computer pages on its own
  * cursor; More asks only those with a page left. A change of the kinds or the words asks again from the top, and
- * the last answer stays on screen until the new one lands: bones only on a scope's first read.
+ * the last answer stays on screen until the new one lands: bones only on a scope's first read. `again` asks from the
+ * top once more each time it changes (a master's face, told a newer resource was made: mark.tsx).
  */
-export function useMade(asks: readonly Ask[], kinds: readonly MadeKind[], text: string): MadeState {
+export function useMade(asks: readonly Ask[], kinds: readonly MadeKind[], text: string, again = 0): MadeState {
   const scope = JSON.stringify(asks);
   const words = text.trim();
   const key = JSON.stringify([scope, kinds, words]);
@@ -78,7 +79,7 @@ export function useMade(asks: readonly Ask[], kinds: readonly MadeKind[], text: 
       clearTimeout(timer);
     };
     // `key` names the asks, kinds and words whole.
-  }, [key, attempt]);
+  }, [key, attempt, again]);
 
   // Another scope's answer is never shown under this one.
   const shown = held?.asks === scope ? held : null;

@@ -62,6 +62,8 @@ export type ResourcesProps = {
   trail?: ReactNode;
   /** Where a row is housed, said once the scope is wider than one master; absent on a master's face. */
   houseOf?: HouseOf;
+  /** Read the list from the top once more each time this changes: a master's face, told a newer resource was made. */
+  again?: number;
 };
 
 const ROW_HOVER = "hover:bg-(--chrome-hover) focus-visible:bg-(--chrome-hover)";
@@ -329,7 +331,7 @@ function unansweredWords(unanswered: readonly Unanswered[]): string {
   return [off && `${off} did not answer`, behind && `${behind} needs an update to list these`].filter(Boolean).join(". ");
 }
 
-export function Resources({ ports, asks, viewKey, lead, trail, houseOf }: ResourcesProps) {
+export function Resources({ ports, asks, viewKey, lead, trail, houseOf, again }: ResourcesProps) {
   const [kind, setKind] = useState<MadeKind | null>(null);
   const [text, setText] = useState("");
   const [finding, setFinding] = useState(false);
@@ -339,7 +341,7 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf }: Resour
     setViewFor(viewKey);
     setView(viewOf(viewKey));
   }
-  const made = useMade(asks, kind ? [kind] : [], text);
+  const made = useMade(asks, kind ? [kind] : [], text, again);
   // One function for the screen's life: a session push hands every memoized row and tile the same `onOpen`, with or
   // without the compiler. The ports it opens through are the newest, read at the press.
   const latest = useRef(ports);

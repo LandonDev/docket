@@ -1,20 +1,21 @@
 /**
- * The faces OneApp binds beside a master's work log (OneApp.tsx): the sister's with her tab mark and her fold-control
- * dot, Resources' with neither, both lazy; and the sign the Transcript face wears, read from the master's own state.
+ * The faces OneApp binds beside a master's work log (OneApp.tsx): the sister's and Resources', each with its tab's
+ * mark and its fold-control dot, both lazy; and the sign the Transcript face wears, read from the master's own state
+ * and from his own press.
  */
 import { describe, expect, it } from "vitest";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { resourcesFace } from "../resources/face";
 import { sisterFace } from "../sister";
 import { threadStatus } from "../../../lib/threadStripModel";
-import { transcriptSign } from "./faces";
+import { lastSend, signFromPress, transcriptSign } from "./faces";
 
 describe("the faces One Docket binds", () => {
-  it("the sister marks her tab and the folded pane's control; Resources marks nothing", () => {
-    expect(sisterFace.Mark).toBeTypeOf("function");
-    expect(sisterFace.Unseen).toBeTypeOf("function");
-    expect(resourcesFace.Mark).toBeUndefined();
-    expect(resourcesFace.Unseen).toBeUndefined();
+  it("the sister and Resources each mark their tab and the folded pane's control", () => {
+    for (const face of [sisterFace, resourcesFace]) {
+      expect(face.Mark).toBeTypeOf("function");
+      expect(face.Unseen).toBeTypeOf("function");
+    }
     for (const face of [sisterFace, resourcesFace]) expect((face.Body as unknown as { $$typeof: symbol }).$$typeof).toBe(Symbol.for("react.lazy"));
   });
 });
@@ -60,5 +61,30 @@ describe("the Transcript tab's sign", () => {
   it("reads the master's own turn, not its tree: a paused thread or a failure he can continue elsewhere hides no running turn", () => {
     expect(transcriptSign(meta({ status: "running", treeHasPaused: true }))).toBe("working");
     expect(transcriptSign(meta({ status: "watching", treeCanContinue: true }))).toBe("watching");
+  });
+});
+
+describe("the sign from his press", () => {
+  it("is working while the window holds the master's session busy, whatever the host last said, and the host's own sign otherwise", () => {
+    expect(signFromPress(null, true, "idle")).toBe("working");
+    expect(signFromPress("watching", true, "watching")).toBe("working");
+    expect(signFromPress("working", true, "running")).toBe("working");
+    // A send that failed: the window let the session go.
+    expect(signFromPress(null, false, "idle")).toBeNull();
+    expect(signFromPress("watching", false, "watching")).toBe("watching");
+  });
+
+  it("is nothing for a master that waits on him, busy as it is", () => {
+    expect(signFromPress(null, true, "waiting")).toBeNull();
+  });
+
+  it("names his newest unechoed message, once per press, and nothing once the transcript moved on", () => {
+    const user = (id: string, pending: boolean) => ({ id, role: "user" as const, text: "Go", pending });
+    expect(lastSend(undefined)).toBe("");
+    expect(lastSend({ blocks: [] })).toBe("");
+    expect(lastSend({ blocks: [user("pending:4", true)] as never })).toBe("pending:4");
+    // Echoed by the host, or followed by the master's words: no send is waiting at the end.
+    expect(lastSend({ blocks: [user("u1", false)] as never })).toBe("");
+    expect(lastSend({ blocks: [user("pending:4", true), { id: "a1", role: "assistant", text: "On it" }] as never })).toBe("");
   });
 });

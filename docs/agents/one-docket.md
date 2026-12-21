@@ -1314,8 +1314,8 @@ this section is drawn or read.
   first"), built in: the master's own live transcript, to watch what it
   does and thinks without asking it (his words of 2026-12-20). After it
   come those bound (OneApp.tsx binds the sister, then Resources, with
-  `bindSideFace`: a `Body`, a `Mark` drawn on its tab while another face is
-  in front, and an `Unseen` for the fold). Transcript is mounted only
+  `bindSideFace`: a `Body`, a `Mark` for its tab's box, told whether the
+  face is in `front`, and an `Unseen` for the fold). Transcript is mounted only
   while it is the face in front of an open pane, never with the field (that
   stays under the board; a host that gives the chat whole, without slots,
   leaves the field in it), and a jump from a log line or a card brings it
@@ -1323,9 +1323,38 @@ this section is drawn or read.
   Transcript face: its chat is already the page. The faces sit under one
   segmented toggle; the pane folds from the header's toggle named for them
   ("Transcript, Sister and Resources"). Folded on a wide window no
-  tab shows, so the first bound face's `Unseen` (the sister's new answer)
-  is the kit's `UnreadMark` in that toggle's top corner, once, and the
-  toggle's name gains ": a new answer" (SplitShell's `ChatToggleWords.mark`).
+  tab shows, so each bound face's `Unseen` (the sister's new answer, a new
+  resource) is the kit's `UnreadMark` in that toggle's top corner, one dot
+  however many faces hold something, and the toggle's name gains each
+  face's words (": a new answer", ": a new resource"; SplitShell's
+  `ChatToggleWords.mark`). The control says what is unseen and nothing of
+  who works: the board's head says the master, and her answer raises the
+  dot when it is done.
+- **The three tabs are one control** (his words of 2026-12-21: "put a
+  loading spinner on sister when it is working too and an unread badge on
+  resources when there is a new one"). Each face's tab ends in the same
+  14px box, always there, 4px after the name, so no tab changes width and
+  no name moves. What stands in it is the status vocabulary's working mark
+  or the kit's `UnreadMark`, with hidden words in the tab's name. The
+  sister's tab spins while she works on an answer (`sisterSign`,
+  sister/mark.tsx, from `live` in living.ts), her face in front or not,
+  and wears the dot for an answer unseen while another face is in front.
+  The Resources tab wears the dot while the master holds a resource he
+  has not seen (resources/mark.tsx). Seen has one rule: he had the
+  Resources face before him, the pane open on it and the page shown, once
+  the hosts had said what the master holds. The mark is the time the
+  newest resource he saw was made, kept in the window's return record
+  (`resources:<id>`, faceMemory.ts): it holds across a restart and stays
+  on this computer. A master this window never looked at starts seen, so
+  nothing old raises a dot; a resource made while he looks is read into
+  the list at once and is seen. No host pushes a new resource, so the tab
+  asks the master's computers (`resources.made.list`, the newest five
+  unpinned) when it mounts, when a thread of the batch starts or ends a
+  turn, when he opens the face and when the page comes back in view,
+  never on a timer: a resource made mid-turn raises the dot at the next
+  of those. With an empty box the pill behind the tab in front ends 10px
+  after the name; the stylesheet's `:has` rule grows it over a mark
+  (`PILL_AT_REST`).
 - **The Transcript tab's sign** says, whichever face is in front, what
   the transcript's own foot says of the master's turn (TurnEnd.tsx): it
   works (the turn runs) or it watches (the turn ended behind a batch,
@@ -1340,12 +1369,23 @@ this section is drawn or read.
   words name both states). So a master at rest over a batch at work
   spins on its row and wears the ring here, as its transcript's foot
   does. Needs you, paused and failed draw no sign: the board's head and
-  Needs you say those. The sign's 14px box is always there, so the tab
-  keeps its width, its name its place and its neighbours theirs. In front
-  with no sign, the tab's pill ends 10px after the name as on any tab
-  (`PILL_AT_REST`), and grows over the sign when it comes. The fold
-  control carries no sign: folded, the board's head is in view and says
-  the master's state and live line already.
+  Needs you say those. The fold control carries no sign of the master's
+  state: folded, the board's head is in view and says its state and live
+  line already.
+- **His send, with the transcript out of view** (his words of
+  2026-12-21: "we need some sort of animation or visual effect to know it
+  was sent and the transcript is now working"). The sign is working from
+  his press: the window marks the master's open session busy the moment
+  he sends, before its host answers (`signFromPress`, faces.tsx), and a
+  send that fails takes it back, the failure in the transcript and in the
+  field as before. While the Transcript face is not in front, the place
+  the transcript lives (its tab; folded, the fold control) also washes
+  once in the kit's press tone (`SendWash`: opacity alone, `--dur-slow`,
+  none under reduced motion). Nothing travels across the page: a send is
+  frequent and comes from a key. Folded, the fold control shows the
+  spinner in its glyph's place only from the press until the host says
+  the turn runs; then the board's head says it. A message sent into a
+  running turn washes the same way; the sign is already there.
 - **The run plan card** binds into the slot under the board's head
   (`bindRunPlan`); nothing is drawn while none is bound or none waits.
   Nothing binds it on master yet.

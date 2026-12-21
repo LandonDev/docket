@@ -2,7 +2,7 @@ import type { SisterExchange } from "@shared/contract-sister";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { News, MoreHorizontal, Plus } from "../../../chrome/icons";
 import { Button } from "../../../components/ui/button";
-import { UnreadMark } from "../../../components/ui/status";
+import { StatusMark, UnreadMark } from "../../../components/ui/status";
 import { Toggle } from "../../../components/ui/toggle";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { BoardColumn } from "../../../surfaces/threads/master/board.preview";
@@ -12,14 +12,16 @@ import type { FramePorts } from "../../ports";
 import { holdPorts } from "../resources/place";
 import ResourcesFace from "../resources/ResourcesFace";
 import { Loaded } from "../sister/SisterFace";
+import { newSession } from "../../../lib/session";
 import { keepFace, type FaceId, type MasterFace } from "./faceMemory";
 import { bindSideFace } from "./faces";
 import { MasterPage } from "./MasterPage";
 
 /**
  * A master's page with both faces bound, as OneApp binds them: open on the master's transcript, on the sister and on
- * Resources, the Transcript tab's sign in its three states (working, watching, at rest), folded with her unseen answer
- * on the fold control, and the board with its work log hidden. Made-up words
+ * Resources, the Transcript tab's sign in its three states (working, watching, at rest), her tab while she works, the
+ * Resources tab with a resource unseen, his send a moment after the press, folded with what the faces hold unseen on
+ * the fold control, and the board with its work log hidden. Made-up words
  * (a trail guide's batch) beside the board's own fixture; Resources draws its first frame, its bones, since its rows
  * come from the hosts.
  */
@@ -44,12 +46,43 @@ const Dot = () => (
 );
 // The Resources slot holds the frame's ports in the app; here a stand-in holds them, so the face draws its screen.
 holdPorts({ identity: { environmentId: "preview" }, getRoute: () => ({ tab: "w" }) } as unknown as FramePorts);
+/** A corner dot with its words, as a face's `Unseen` draws it. */
+const Corner = ({ words }: { words: string }) => (
+  <>
+    <span className="sr-only">: {words}</span>
+    <UnreadMark className="absolute top-0 right-0" />
+  </>
+);
+// The faces' marks as their builds draw them (sister/mark.tsx, resources/mark.tsx), told by the story's id what to
+// say: she works on an answer (`she-works`), she holds an answer unseen (every other master), a resource is new
+// (`new-resource`).
 bindSideFace("sister", {
   Body: ({ masterId, environmentId }) => <Loaded view={view as never} masterId={masterId} environmentId={environmentId} now={clock} />,
-  Mark: () => <UnreadMark />,
+  Mark: ({ masterId, front }) =>
+    masterId.includes("she-works") ? (
+      <>
+        <span className="sr-only">: working</span>
+        <StatusMark state="working" word={false} aria-hidden />
+      </>
+    ) : front || masterId.includes("quiet") ? null : (
+      <>
+        <span className="sr-only">: a new answer</span>
+        <UnreadMark />
+      </>
+    ),
   Unseen: Dot,
 });
-bindSideFace("resources", { Body: ResourcesFace });
+bindSideFace("resources", {
+  Body: ResourcesFace,
+  Mark: ({ masterId, front }) =>
+    masterId.includes("new-resource") && !front ? (
+      <>
+        <span className="sr-only">: a new resource</span>
+        <UnreadMark />
+      </>
+    ) : null,
+  Unseen: ({ masterId }) => (masterId.includes("new-resource") ? <Corner words="a new resource" /> : null),
+});
 
 /** The title bar's controls on One Docket: the batch's menu, Add thread and the work log's switch. */
 function Actions({ log }: { log: boolean }) {
@@ -81,6 +114,12 @@ const Transcript = () => (
 const STATES: Record<string, SessionMeta["status"]> = { "m-working": "running", "m-working-sister": "running", "m-watching": "watching", "m-watching-sister": "watching", "m-narrow-working": "running" };
 for (const [id, status] of Object.entries(STATES))
   sessionStore.adopt({ id, environmentId: "preview", status, archived: false, workspaceId: "w", projectId: null, createdAt: clock, updatedAt: clock } as unknown as SessionMeta, { created: true });
+// His send, a moment after the press: the master's open session busy in the window, its host still saying idle.
+for (const id of ["m-quiet-pressed", "m-quiet-pressed-folded"]) {
+  sessionStore.mutate((prev) => [...prev.filter((s) => s.id !== id), { ...newSession("preview", "claude", "/w", undefined, undefined, { projectId: null, workspaceId: "w" }), id, status: "idle", blocks: [] }]);
+  sessionStore.adopt({ id, environmentId: "preview", status: "idle", archived: false, workspaceId: "w", projectId: null, createdAt: clock, updatedAt: clock } as unknown as SessionMeta, { created: true });
+  sessionStore.appendOptimisticUser(id, "Land the captions once the review passes.");
+}
 
 function Page({ id, face, width, log = true }: { id: string; face: MasterFace; width?: number; log?: boolean }) {
   keepFace("w", id, face);
@@ -133,6 +172,16 @@ export const NarrowOnTranscript = () => {
   narrow();
   return <Page id="m-narrow-transcript" face={open("transcript")} />;
 };
+/** Her tab while she works on an answer: with her face in front, and behind the transcript. */
+export const SisterWorksInFront = () => <Page id="m-she-works" face={open("sister")} />;
+export const SisterWorksBehind = () => <Page id="m-she-works-behind" face={open("transcript")} />;
+/** A resource he has not seen: the dot on the Resources tab, gone with the face in front, and on the fold control. */
+export const ResourceNew = () => <Page id="m-quiet-new-resource" face={open("transcript")} />;
+export const ResourceNewInFront = () => <Page id="m-quiet-new-resource-front" face={open("resources")} />;
+export const FoldedWithBoth = () => <Page id="m-new-resource-folded" face={{ open: false, face: "sister" }} />;
+/** His send with the transcript out of view: the working sign from the press, on the tab and on the fold control. */
+export const SentBehindSister = () => <Page id="m-quiet-pressed" face={open("sister")} />;
+export const SentFolded = () => <Page id="m-quiet-pressed-folded" face={{ open: false, face: "transcript" }} />;
 export const NarrowWorking = () => {
   narrow();
   return <Page id="m-narrow-working" face={open("transcript")} />;

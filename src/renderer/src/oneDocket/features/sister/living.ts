@@ -57,7 +57,8 @@ export function isOpen(e: SisterExchange, rule: OpenRule, folds: Folds): boolean
   return rule.open.has(e.id) || e.id > rule.since
 }
 
-const live = (e: SisterExchange) => e.state === 'queued' || e.state === 'reading' || e.state === 'answering'
+/** Whether she is still on this one: waiting her turn, reading or writing. */
+export const live = (e: Pick<SisterExchange, 'state'>): boolean => e.state === 'queued' || e.state === 'reading' || e.state === 'answering'
 
 /** Whether a day's answers are drawn: today always, an earlier day once he opened it, and any day she is answering in. */
 export const dayShown = (day: Day, folds: Folds): boolean => day.today || folds.days.has(day.key) || day.exchanges.some(live)

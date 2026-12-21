@@ -1,6 +1,7 @@
-import { useSyncExternalStore, type ComponentType } from "react";
+import { useCallback, useSyncExternalStore, type ComponentType } from "react";
+import type { Session } from "../../../lib/session";
 import type { SessionMeta } from "../../../lib/tcserver/types";
-import { useSessionMetaValue } from "../../../lib/tcserver/store";
+import { sessionStore, useSessionMetaValue } from "../../../lib/tcserver/store";
 import { threadStateOf } from "../../../components/ui/status";
 import { settledWithAgents } from "../../../lib/threadStripModel";
 import { masterFacesPort } from "../../../lib/threads/masterFacesPort";
@@ -27,8 +28,11 @@ export type SideFaceProps = {
 export type SideFace = {
   /** The face's body: fills `flex min-h-0 min-w-0 flex-1 flex-col`, draws no head, docks its own field. May be lazy. */
   Body: ComponentType<SideFaceProps>;
-  /** The mark on its tab, drawn only while another face is in front; nothing when there is nothing to say. */
-  Mark?: ComponentType<{ masterId: string; environmentId: string }>;
+  /** What stands in its tab's box (MasterPage.tsx): nothing, the status vocabulary's working mark, or the kit's
+   *  `UnreadMark`, each with hidden words that join the tab's name (": working", ": a new answer"). It is mounted
+   *  with the tabs, pane open or folded. `front`: the face is before him now (the pane open on it), so a face marks
+   *  nothing he is already looking at. The box keeps its room; the mark never moves a tab. */
+  Mark?: ComponentType<{ masterId: string; environmentId: string; front: boolean }>;
   /** What the face holds unseen, on the pane's fold control while the pane is folded on a wide window, where no tab
    *  shows: the kit's `UnreadMark` in the control's corner with hidden words for its name, or nothing. */
   Unseen?: ComponentType<{ masterId: string; environmentId: string }>;
@@ -52,9 +56,36 @@ export function transcriptSign(meta: Pick<SessionMeta, "status" | "background">)
   return own === "watching" || settledWithAgents(own, meta.background) ? "watching" : null;
 }
 
-/** The sign of this master, followed: a render only when it changes. */
-export function useTranscriptSign(masterId: string): TranscriptSign | null {
-  return useSessionMetaValue(masterId, transcriptSign) ?? null;
+/**
+ * The sign from his own press: the window marks the master's open session busy the moment he sends
+ * (`appendOptimisticUser`), seconds before its host says the turn runs, so the tab says working at once. A send that
+ * fails takes the mark back (the shell's `noteSystem`), and the sign with it. A master that waits on him (an
+ * approval) is busy too and draws no sign, as before.
+ */
+export function signFromPress(own: TranscriptSign | null, busy: boolean, status: SessionMeta["status"] | undefined): TranscriptSign | null {
+  return busy && status !== "waiting" ? "working" : own;
+}
+
+/** His newest message to the master that its host has not echoed yet, by the id the window gave it at the press;
+ *  empty with none. A send, and a message sent into a running turn, each put one at the transcript's end. */
+export function lastSend(session: Pick<Session, "blocks"> | undefined): string {
+  const last = session?.blocks.at(-1);
+  return last?.role === "user" && last.pending ? last.id : "";
+}
+
+/**
+ * The sign of this master, followed: a render only when it changes. `pressed`: the sign is working by his press
+ * alone, the host has not said so yet. `sent`: `lastSend`, which changes once at each press.
+ */
+export function useTranscriptSign(masterId: string): { sign: TranscriptSign | null; pressed: boolean; sent: string } {
+  const own = useSessionMetaValue(masterId, transcriptSign) ?? null;
+  const status = useSessionMetaValue(masterId, (meta) => meta.status);
+  // One session's changes; the snapshots are a flag and an id, so a streamed word renders nothing here.
+  const subscribe = useCallback((listener: () => void) => sessionStore.subscribeSession(masterId, listener), [masterId]);
+  const busy = useSyncExternalStore(subscribe, () => !!sessionStore.get(masterId)?.busy);
+  const sent = useSyncExternalStore(subscribe, () => lastSend(sessionStore.get(masterId)));
+  const sign = signFromPress(own, busy, status);
+  return { sign, pressed: sign === "working" && own !== "working", sent };
 }
 
 export type RunPlanCard = ComponentType<{ masterId: string; environmentId: string }>;

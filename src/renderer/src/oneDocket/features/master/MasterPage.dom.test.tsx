@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
 /**
  * One Docket's master page (MasterPage.tsx): the master's transcript beside the board, first of the faces and
- * mounted only while its face is in front; bound faces join it under one segmented toggle, each mark on its tab
- * while another face is in front; the Transcript tab's sign while the master works or watches, in a box that is
- * always there; the face he left kept per master and window (faceMemory.ts); bones while a face's code loads;
- * narrow, the board's tab named Board whether its log shows or not, for every master.
+ * mounted only while its face is in front; bound faces join it under one segmented toggle, each face's mark in its
+ * tab's box, which is always there; the Transcript tab's sign while the master works or watches, and from his own
+ * press; the wash where the transcript lives when he sends with it out of view; the face he left kept per master and
+ * window (faceMemory.ts); bones while a face's code loads; narrow, the board's tab named Board whether its log shows
+ * or not, for every master.
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { lazy } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { newSession } from "../../../lib/session";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { useSplit } from "../../../surfaces/threads/SplitShell";
@@ -41,8 +43,11 @@ function Page({ masterId = "m1", toTranscript = 0 }: { masterId?: string; toTran
 
 const releases: (() => void)[] = [];
 const bind = (id: "sister" | "resources", face: SideFace) => releases.push(bindSideFace(id, face));
-const sister: SideFace = { Body: ({ masterId }) => <div data-testid="sister">Asking about {masterId}</div>, Mark: () => <span data-testid="sister-mark" /> };
+// Her mark as her build draws it: a dot for an answer unseen, never while her face is before him.
+const sister: SideFace = { Body: ({ masterId }) => <div data-testid="sister">Asking about {masterId}</div>, Mark: ({ front }) => (front ? null : <span data-testid="sister-mark" />) };
 const resources: SideFace = { Body: () => <div data-testid="resources">Kept</div> };
+/** A face's box on its tab. */
+const boxOf = (tab: HTMLElement) => tab.querySelector<HTMLElement>("[data-tab-mark]")!;
 
 /** The master's own state as a host's push leaves it in the window's store. */
 const push = (status: SessionMeta["status"], over: Partial<SessionMeta> = {}) =>
@@ -135,7 +140,7 @@ describe("the master page", () => {
 
   describe("the Transcript tab's sign", () => {
     const tab = (view: ReturnType<typeof render>) => within(pane(view)).getByRole("tab", { name: /^Transcript/ });
-    const box = (view: ReturnType<typeof render>) => tab(view).querySelector<HTMLElement>("[data-transcript-sign]")!;
+    const box = (view: ReturnType<typeof render>) => boxOf(tab(view));
 
     it("says working while the master's turn runs, watching while it watches, nothing at rest, and follows the master as it changes", () => {
       bind("sister", sister);
@@ -186,27 +191,25 @@ describe("the master page", () => {
       for (const status of ["running", "watching", "idle"] as const) {
         push(status);
         expect([status, ...room()]).toEqual([status, ...rest]);
-        // The name is the tab's text, the box its one element: the sign never stands outside it.
-        expect([...tab(view).children]).toEqual([box(view)]);
+        // The name is the tab's text; the box and the send's wash are its only elements: the sign never stands outside the box.
+        expect([...tab(view).children].map((child) => child.getAttributeNames().find((name) => name.startsWith("data-")))).toEqual(["data-tab-mark", "data-send-wash"]);
       }
     });
 
-    it("ends the pill 10px after the name while the Transcript tab is in front with no sign, and over the sign once it comes", () => {
+    it("leaves the pill's width to the stylesheet: the tab in front with an empty box, and a box that is empty only with no sign", () => {
       bind("sister", sister);
       keepFace("w1", "m1", { open: true, face: "transcript" });
       const view = render(<Page />);
-      const pill = () => pane(view).querySelector<HTMLElement>("[data-slot=tabs-indicator]")!.className;
-      const hugs = "w-[calc(var(--active-tab-width)-0.75rem)]";
-      expect(pill()).toContain(hugs);
-      expect(pill()).not.toContain("w-(--active-tab-width)");
+      // The rule: the pill ends 12px short while the active tab's box is :empty.
+      expect(pane(view).querySelector<HTMLElement>("[data-slot=tabs-indicator]")!.className).toContain("group-has-[[data-active]_[data-tab-mark]:empty]/tabs-list:w-[calc(var(--active-tab-width)-0.75rem)]");
+      expect(pane(view).querySelector("[data-slot=tabs-list]")!.className).toContain("group/tabs-list");
+      expect(tab(view).hasAttribute("data-active")).toBe(true);
+      // :empty is no child node at all, text or element.
+      expect(box(view).childNodes).toHaveLength(0);
       push("running");
-      expect(pill()).not.toContain(hugs);
-      expect(pill()).toContain("w-(--active-tab-width)");
+      expect(box(view).childNodes.length).toBeGreaterThan(0);
       push("idle");
-      expect(pill()).toContain(hugs);
-      // Another face in front: its pill is the kit's own.
-      act(() => fireEvent.click(within(pane(view)).getByRole("tab", { name: /Sister/ })));
-      expect(pill()).not.toContain(hugs);
+      expect(box(view).childNodes).toHaveLength(0);
     });
 
     it("shows with the transcript in front too, and on the narrow page's row of tabs", () => {
@@ -236,8 +239,181 @@ describe("the master page", () => {
       const control = screen.getByRole("button", { name: "Transcript" });
       expect(control.querySelector("[data-slot=status-mark]")).toBeNull();
       act(() => fireEvent.click(control));
-      expect(pane(view).querySelector("[data-transcript-sign=watching] [data-state=watching]")).toBeTruthy();
+      expect(pane(view).querySelector("[data-tab-mark=transcript] [data-state=watching]")).toBeTruthy();
       expect(within(pane(view)).getByText(": watching")).toBeTruthy();
+    });
+  });
+
+  describe("the three tabs as one control", () => {
+    it("gives every face's tab the same box, whatever it holds, and the board's tab on the narrow row none", () => {
+      const Working = () => <span data-testid="she-works" />;
+      bind("sister", { ...sister, Mark: Working });
+      bind("resources", { ...resources, Mark: ({ front }) => (front ? null : <span data-testid="new-resource" />) });
+      keepFace("w1", "m1", { open: true, face: "sister" });
+      const view = render(<Page />);
+      const tabs = within(pane(view)).getAllByRole("tab");
+      expect(tabs.map((each) => boxOf(each).getAttribute("data-tab-mark"))).toEqual(["transcript", "sister", "resources"]);
+      // One box, one room: the three differ in nothing but what stands in the box.
+      expect(new Set(tabs.map((each) => boxOf(each).className)).size).toBe(1);
+      expect(tabs.every((each) => each.className.includes("gap-1 pe-1"))).toBe(true);
+      // Her working mark shows with her own face in front; a new resource shows on the tab behind.
+      expect(boxOf(tabs[1]!).querySelector("[data-testid=she-works]")).toBeTruthy();
+      expect(boxOf(tabs[2]!).querySelector("[data-testid=new-resource]")).toBeTruthy();
+      act(() => fireEvent.click(tabs[2]!));
+      expect(boxOf(tabs[2]!).childNodes).toHaveLength(0);
+      expect(boxOf(tabs[1]!).querySelector("[data-testid=she-works]")).toBeTruthy();
+    });
+
+    it("tells a face it is in front only while the pane is open on it", () => {
+      const fronts: boolean[] = [];
+      bind("sister", { ...sister, Mark: ({ front }) => (fronts.push(front), null) });
+      keepFace("w1", "m1", { open: false, face: "sister" });
+      render(<Page />);
+      // Folded on her face: she is not before him.
+      expect(fronts.at(-1)).toBe(false);
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Transcript and Sister" })));
+      expect(fronts.at(-1)).toBe(true);
+    });
+
+    it("narrow, the board's tab has no box and the faces' tabs keep theirs", () => {
+      bind("sister", sister);
+      const real = Element.prototype.getBoundingClientRect;
+      Element.prototype.getBoundingClientRect = () => ({ width: 390, height: 760, x: 0, y: 0, top: 0, left: 0, right: 390, bottom: 760, toJSON: () => ({}) });
+      try {
+        render(<Page />);
+        const row = screen.getAllByRole("tab").slice(0, 3);
+        expect(row.map((each) => each.querySelector("[data-tab-mark]")?.getAttribute("data-tab-mark") ?? null)).toEqual([null, "transcript", "sister"]);
+      } finally {
+        Element.prototype.getBoundingClientRect = real;
+      }
+    });
+  });
+
+  describe("his send with the transcript out of view", () => {
+    /** The master's open session in the window, at rest, as the store holds it while its page shows. */
+    const open = (status: SessionMeta["status"] = "idle") => {
+      act(() => sessionStore.mutate((prev) => [...prev, { ...newSession("local", "claude", "/w", undefined, undefined, { projectId: null, workspaceId: "w1" }), id: "m1", status, blocks: [] }]));
+      push(status);
+    };
+    /** His press: the window's own mark of it, before any answer from the host (commands.ts `send`, `steer`). */
+    const press = (text = "Land it") => act(() => sessionStore.appendOptimisticUser("m1", text));
+    /** A send the host refused: the shell's `noteSystem`. */
+    const fail = () => act(() => sessionStore.mutate((prev) => prev.map((s) => (s.id === "m1" ? { ...s, busy: false, blocks: [...s.blocks, { id: "not-sent", role: "system" as const, text: "Not sent" }] } : s))));
+    const tab = (view: ReturnType<typeof render>) => within(pane(view)).getByRole("tab", { name: /^Transcript/ });
+    /** Each wash asked for, with what it was asked: the spinner turns on the same call and is left out. */
+    const washes = () => {
+      const spy = vi.mocked(HTMLElement.prototype.animate);
+      return spy.mock.calls.map((call, i) => ({ on: spy.mock.instances[i] as unknown as HTMLElement, frames: call[0] as Keyframe[], timing: call[1] as KeyframeAnimationOptions })).filter((each) => each.on.hasAttribute("data-send-wash"));
+    };
+
+    beforeEach(() => {
+      window.localStorage.setItem("docket.motion", "full");
+      HTMLElement.prototype.animate = vi.fn(() => ({ cancel() {} }) as unknown as Animation);
+      HTMLElement.prototype.getAnimations = vi.fn(() => []);
+    });
+    afterEach(() => {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
+      delete (HTMLElement.prototype as Partial<HTMLElement>).getAnimations;
+    });
+
+    it("shows working on the Transcript tab from the press, washes it once, and takes the sign off when the send fails", () => {
+      bind("sister", sister);
+      keepFace("w1", "m1", { open: true, face: "sister" });
+      open();
+      const view = render(<Page />);
+      expect(within(pane(view)).getByRole("tab", { name: "Transcript" })).toBe(tab(view));
+      expect(washes()).toHaveLength(0);
+
+      press();
+      // No answer from the host yet: the meta still says idle.
+      expect(sessionStore.metaOf("m1")?.status).toBe("idle");
+      expect(within(pane(view)).getByRole("tab", { name: "Transcript: working" })).toBe(tab(view));
+      expect(boxOf(tab(view)).querySelector("[data-slot=status-mark]")!.getAttribute("data-state")).toBe("working");
+      expect(washes()).toHaveLength(1);
+      // The wash is the tab's own, opacity alone, under 300 ms.
+      const { on, frames, timing } = washes()[0]!;
+      expect(on).toBe(tab(view).querySelector("[data-send-wash]"));
+      expect(frames.every((frame) => Object.keys(frame).every((key) => ["opacity", "offset", "easing"].includes(key)))).toBe(true);
+      expect(timing.duration).toBeLessThan(300);
+
+      fail();
+      expect(within(pane(view)).getByRole("tab", { name: "Transcript" })).toBe(tab(view));
+      expect(boxOf(tab(view)).childNodes).toHaveLength(0);
+    });
+
+    it("keeps the sign when the host says the turn runs, and washes again for a message sent into the running turn", () => {
+      bind("sister", sister);
+      keepFace("w1", "m1", { open: true, face: "sister" });
+      open();
+      const view = render(<Page />);
+      press();
+      push("running");
+      expect(within(pane(view)).getByRole("tab", { name: "Transcript: working" })).toBe(tab(view));
+      expect(washes()).toHaveLength(1);
+      // A steer: the sign is already there; the wash says this one went too.
+      press("And then the safety page");
+      expect(washes()).toHaveLength(2);
+      expect(within(pane(view)).getByRole("tab", { name: "Transcript: working" })).toBe(tab(view));
+    });
+
+    it("says working over watching from the press, and nothing for a master that waits on him", () => {
+      bind("sister", sister);
+      keepFace("w1", "m1", { open: true, face: "sister" });
+      open("watching");
+      const view = render(<Page />);
+      expect(within(pane(view)).getByRole("tab", { name: "Transcript: watching" })).toBe(tab(view));
+      press();
+      expect(within(pane(view)).getByRole("tab", { name: "Transcript: working" })).toBe(tab(view));
+      push("waiting");
+      expect(within(pane(view)).getByRole("tab", { name: "Transcript" })).toBe(tab(view));
+    });
+
+    it("washes nothing with the transcript in front, where his message is before him", () => {
+      bind("sister", sister);
+      keepFace("w1", "m1", { open: true, face: "transcript" });
+      open();
+      const view = render(<Page />);
+      press();
+      expect(within(pane(view)).getByRole("tab", { name: "Transcript: working" })).toBe(tab(view));
+      expect(washes()).toHaveLength(0);
+    });
+
+    it("draws no wash under reduced motion: the sign is the whole change", () => {
+      // His own choice of less motion (lib/motion.ts).
+      window.localStorage.setItem("docket.motion", "reduced");
+      bind("sister", sister);
+      keepFace("w1", "m1", { open: true, face: "sister" });
+      open();
+      const view = render(<Page />);
+      press();
+      expect(within(pane(view)).getByRole("tab", { name: "Transcript: working" })).toBe(tab(view));
+      expect(washes()).toHaveLength(0);
+    });
+
+    it("folded, the fold control washes and spins from the press until the host says the turn runs, and stops on a failed send", () => {
+      bind("sister", sister);
+      open();
+      const view = render(<Page />);
+      const control = () => view.container.querySelector<HTMLElement>("[data-view-header] [data-send-wash]")!.closest("button")!;
+      expect(control()).toBe(screen.getByRole("button", { name: "Transcript and Sister" }));
+      expect(control().querySelector("[data-slot=spinner]")).toBeNull();
+
+      press();
+      expect(control()).toBe(screen.getByRole("button", { name: "Transcript and Sister: working" }));
+      expect(control().querySelector("[data-slot=spinner]")).toBeTruthy();
+      expect(washes().map((each) => each.on)).toContain(control().querySelector("[data-send-wash]"));
+
+      // The host answers: the board's head says it now, the control goes back to what it opens.
+      push("running");
+      expect(control()).toBe(screen.getByRole("button", { name: "Transcript and Sister" }));
+      expect(control().querySelector("[data-slot=spinner]")).toBeNull();
+
+      push("idle");
+      press("Again");
+      expect(control().querySelector("[data-slot=spinner]")).toBeTruthy();
+      fail();
+      expect(control().querySelector("[data-slot=spinner]")).toBeNull();
+      expect(control()).toBe(screen.getByRole("button", { name: "Transcript and Sister" }));
     });
   });
 
@@ -328,11 +504,16 @@ describe("the master page", () => {
     expect(screen.getByRole("button", { name: "Transcript and Sister" }).querySelector("[data-slot=unread-mark]")).toBeNull();
   });
 
-  it("with both faces bound, folded, the control names all three and carries her mark", () => {
+  it("with both faces bound, folded, the control names all three and carries what each holds unseen", () => {
+    let made = false;
     bind("sister", { ...sister, Unseen: () => <><span className="sr-only">: a new answer</span><span data-slot="unread-mark" /></> });
-    bind("resources", resources);
-    render(<Page />);
+    bind("resources", { ...resources, Unseen: () => (made ? <><span className="sr-only">: a new resource</span><span data-slot="unread-mark" /></> : null) });
+    const view = render(<Page />);
     expect(screen.getByRole("button", { name: "Transcript, Sister and Resources: a new answer" }).querySelectorAll("[data-slot=unread-mark]")).toHaveLength(1);
+    // A new resource too: each face says its own words; the dots stand in one corner.
+    made = true;
+    view.rerender(<Page />);
+    expect(screen.getByRole("button", { name: "Transcript, Sister and Resources: a new answer: a new resource" }).querySelectorAll("[data-slot=unread-mark]")).toHaveLength(2);
     // The folded pane stays mounted but inert: its tabs are out of reach, so the control carries the mark.
     for (const tab of screen.getAllByRole("tab")) expect(tab.closest("[inert]")).not.toBeNull();
   });

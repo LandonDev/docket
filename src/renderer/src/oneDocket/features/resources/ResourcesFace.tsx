@@ -1,6 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { useSessionMetas } from "../../../lib/tcserver/store";
 import { masterAsks } from "./houses";
+import { useNewerResources } from "./mark";
 import { heldPorts, subscribeHeld } from "./place";
 import { Resources, ResourcesBones } from "./Resources";
 
@@ -17,6 +18,8 @@ export default function ResourcesFace({ masterId, environmentId }: { masterId: s
   const asks = useMemo(() => masterAsks(masterId, environmentId, hostKey ? hostKey.split(",").map((env) => ({ masterId, environmentId: env })) : []), [masterId, environmentId, hostKey]);
   // The Resources slot holds the frame's ports; until it does (at launch, or while Overview takes the slot away) the face waits in bones.
   const ports = useSyncExternalStore(subscribeHeld, heldPorts);
+  // A resource made while he looks: the tab's mark learns of it and the list is read again, so it is before him.
+  const again = useNewerResources(masterId, environmentId);
   if (!ports) return <ResourcesBones />;
-  return <Resources ports={ports} asks={asks} viewKey={`master:${masterId}`} />;
+  return <Resources ports={ports} asks={asks} viewKey={`master:${masterId}`} again={again} />;
 }

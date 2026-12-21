@@ -28,3 +28,18 @@ export function faceOf(workspaceId: string, masterId: string): MasterFace {
 export function keepFace(workspaceId: string, masterId: string, face: MasterFace): void {
   keepPlace(workspaceId, key(masterId), face);
 }
+
+/**
+ * How far he has seen a master's Resources: the time the newest resource he had before him was made, kept beside the
+ * face he left (`resources:<id>`), so it holds across a restart of this window. It is this window's: the record does
+ * not go to his other computers. Null until this window first learned what the master holds.
+ */
+const seenKey = (masterId: string): string => `resources:${masterId}`;
+
+export function resourcesSeenTo(workspaceId: string, masterId: string): number | null {
+  return keptPlace<{ to: number }>(workspaceId, seenKey(masterId), { to: "number" }).to ?? null;
+}
+
+export function keepResourcesSeen(workspaceId: string, masterId: string, to: number): void {
+  keepPlace(workspaceId, seenKey(masterId), { to });
+}

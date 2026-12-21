@@ -111,7 +111,9 @@ kind filter can say what each holds.
   `bindSideFace("resources", …)` from `oneDocket/features/master/faces.ts`. The face has no ports of its own: the
   `resources` slot holds the frame's (`holdPorts`), and the face reads them through `subscribeHeld`, so it waits in
   Resources' bones (`ResourcesBones`) while the slot is away (Overview, a utility page, launch) and draws the
-  moment they come.
+  moment they come. Its tab, and the pane's fold control, wear the kit's dot while the master holds a resource he
+  has not seen (`mark.tsx`; the seen rule and when the tab asks are in docs/agents/one-docket.md "The master
+  page"), and the face reads its list again when the tab learns of a newer one (`again` into `useMade`).
 - **The word.** One Docket calls the thread menu's clean-up row "Clean up…" (`nameCleanUp` in
   `lib/threadMenu.ts`, set in `oneDocket/root/OneApp.tsx`), so "Resources" means one thing there. Classic keeps
   "Resources…".
