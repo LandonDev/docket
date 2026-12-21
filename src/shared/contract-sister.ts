@@ -57,6 +57,8 @@ export interface SisterCompaction {
   durationMs?: number
   /** Why it failed, in the host's words. */
   error?: string
+  /** The host compacted because the API refused a request as too long, and sends her turn again. */
+  overflow?: true
 }
 
 /** How full her context window is and the Compact she offers: her own session's numbers, as a thread's meter reads its. */

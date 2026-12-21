@@ -1255,7 +1255,9 @@ can (`canCompact` in lib/threadMenu.ts, the thread menu's rule). The
 breakdown is `session.context` through lib/contextCache.ts, polled only
 while the popover is open and the turn has settled; mid-turn the host
 answers null and the last reading stays under the live total. The popover
-gives the focus back to the field when it closes. No mascot runs along the
+gives the focus back to the field when it closes. The sister's row under her field draws this same meter and
+Compact over her own session's numbers, its breakdown read by her master's id through a cache of its own
+(`ContextMeter`'s `cache`; docs/agents/sister.md "Her context"). No mascot runs along the
 composer.
 
 Past 30% of the window (`COMPACT_OFFER_PERCENT`, beside `contextTone`'s

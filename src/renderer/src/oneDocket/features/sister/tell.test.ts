@@ -116,7 +116,8 @@ describe('the wall: her page never sends', () => {
     for (const method of ['session.send', 'session.steer', 'batch.order', 'thread.forward', 'session.create', 'sister.send'])
       await expect(call('env', method as never, { masterId: 'm1' })).rejects.toThrow(/makes no/)
     expect(link.calls).toBe(0)
-    expect([...SISTER_WINDOW_METHODS]).toEqual(['sister.get', 'sister.open', 'sister.model', 'sister.stop', 'sister.startOver', 'sister.restore', 'sister.seen'])
+    // Her compact and her meter's breakdown are her own session's: neither sends a word to anyone.
+    expect([...SISTER_WINDOW_METHODS]).toEqual(['sister.get', 'sister.open', 'sister.model', 'sister.stop', 'sister.startOver', 'sister.restore', 'sister.seen', 'sister.compact', 'sister.context'])
   })
   it('no file of her face reaches a link but through that one call', () => {
     const dir = __dirname

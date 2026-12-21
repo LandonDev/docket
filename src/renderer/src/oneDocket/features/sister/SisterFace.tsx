@@ -26,7 +26,8 @@ import { addToField, fieldPaste, fieldTaker, quoted } from "./field";
 import { glideToFoot, glideToRow, gliding, PARK, stopGlide } from "./footGlide";
 import { adoptSent, clearSent, dropSent, hostRowOf, newSent, pageExchanges, putSent, rowKeys, SENT_ID, sentPageOf, settleSent, stopSent, stopWanted, unstopSent, watchSent } from "./sent";
 import { SisterHost } from "./MadeResource";
-import { SisterOptions } from "./SisterOptions";
+import { isCompactCommand } from "@shared/compactCommand";
+import { compactHer, SisterOptions } from "./SisterOptions";
 import { isLive } from "./WorkHistory";
 import { endTell, tellMaster, tellWaiting } from "./tell";
 
@@ -545,7 +546,8 @@ export function Loaded({
         {view.refusal ? null : <TranscriptSelectionMenu selection={selection} onAddToChat={(text) => void addToField(masterId, text)} onDismiss={dismissSelection} />}
       </div>
       {/* A question that did not go, or one he stopped that the host has yet to answer for, holds the next behind it. */}
-      <Field view={view} masterId={masterId} environmentId={environmentId} busy={busy} holding={!!sent && (sent.stopped ? sent.failed === null : sent.failed !== null)} wide={count > 1} onAsk={ask} onStop={stop} />
+      {/* She compacts: at work as while she answers, so a question waits as Next and Stop ends it. */}
+      <Field view={view} masterId={masterId} environmentId={environmentId} busy={busy || !!view.meter?.compacting} holding={!!sent && (sent.stopped ? sent.failed === null : sent.failed !== null)} wide={count > 1} onAsk={ask} onStop={stop} />
     </div>
   );
 }
@@ -649,6 +651,8 @@ function Field({
     const question = text.trim();
     if (!question) return;
     setText("");
+    // /compact is the command, as in a thread's field: it compacts her now, or once her answer ends, and is no question.
+    if (isCompactCommand(question)) return void compactHer(sisterCalls.compact, environmentId, masterId).catch(() => {});
     if (busy || holding) setNext(question);
     else ask(question);
   };
@@ -697,7 +701,7 @@ function Field({
               </Button>
             )}
           </div>
-          <SisterOptions view={view} masterId={masterId} environmentId={environmentId} call={sisterCalls.model} onClose={() => fieldRef.current?.focus()} />
+          <SisterOptions view={view} masterId={masterId} environmentId={environmentId} call={sisterCalls.model} compact={sisterCalls.compact} busy={busy} finalFocus={fieldRef} onClose={() => fieldRef.current?.focus()} />
         </div>
       </div>
       {wide ? <div className="hidden w-58 shrink-0 @min-[1056px]/sister:block" aria-hidden /> : null}

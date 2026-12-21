@@ -22,6 +22,7 @@ import { answerParts, leadOf } from "./answer";
 import { answerCopy } from "./copy";
 import { dayShown, isOpen, OPEN_NEWEST, toggled, type Day, type Folds, type OpenRule } from "./living";
 import { sisterMarkdown } from "./markdown";
+import { Compactions } from "./Compactions";
 import { MadeResources } from "./MadeResource";
 import { SENT_ID } from "./sent";
 import { SisterPageBlock } from "./SisterPage";
@@ -255,6 +256,7 @@ export function Answer({
         <EndLine state="failed">{e.error ?? "She could not answer."}</EndLine>
       ) : null}
       <MadeResources exchange={e} />
+      <Compactions exchange={e} />
       {settled && (tellable || copy || onFold) ? (
         <div className={cn("-mx-2 flex min-w-0 items-center justify-between gap-2", born && LAND)} {...intent}>
           {tellable ? (

@@ -108,6 +108,54 @@ Her answer's tool result carries a `<sources>` line of kind `resource`; `foldExc
 `SisterFace`'s root (MadeResource.dom.test.tsx). Her `{bars}` and single-score fences become kit parts (`fromFence`). The page file keeps her parts beside its sealed copy (`packPage`), so the row and Resources open it as the kit draws it: the host draws the parts as a stored page (`filedKitPage`, runPage.ts) and the page reader's dialog (`page.tsx` `PageModal`, held by her row so one press opens one) opens it with `kit`, the same wall as a kit page in a thread: only the kit's own script asks to copy or to open a picture, on his press, and the page reaches nothing (resources.test.ts "opens as a kit page", MadeResource.dom.test.tsx). Only her act's page is drawn so (host.ts `hers`: source `tool`, maker a session with `sister_of`); any other page, parts or not, opens sealed (resources.test.ts "opens a page with parts that she did not file sealed"). Her prompt names the act
 once: use it when he asks for something to keep or the answer is a page he will come back to, never for a quick answer.
 
+## Her context
+
+Her session is a real harness session, so its window fills as a thread's does: her prompt and tools, his questions,
+the `<batch-now>` block ahead of each, and above all what her reads return (a `thread_read` is up to 12,000
+characters, the board and the log pages are as long as the batch is big). Docket shows how full it is and compacts
+it, with a thread's own parts and words.
+
+- **The numbers are her session's.** Her harness reports its level as every Claude thread's does (the `context`
+  event, folded onto `SessionMeta.context`); `Sisters.meter` (sister/open.ts) reads that row and nothing else, so
+  no number is estimated on the host or in the window. `SisterView.meter` carries it (`SisterMeter`: `usage`, the
+  Compact on offer, `compacting`, `compactedAt`), and the push `sister.meter` (a name of its own, as `sister.runs`)
+  tells the sockets watching her master when it moves, by the master's id. A host older than the meter sends none
+  and the window draws none.
+- **Her Compact** (`sister.compact { masterId, cancel? }`, `Sisters.compact`) compacts her own session in place
+  through the registry's own `compact`, as the thread menu's does. At rest it runs now. While she answers it
+  waits (`wantsCompact`, held here and not in the registry's queue: a queued `/compact` would write a question's
+  row into her log) and runs once when her answer ends at rest, the wait taken before it runs; `cancel` takes it
+  back; his Stop drops it with the answer, and a stopped sister offers none until his next question, as a
+  stopped thread's menu offers none (`canCompact`). One at a time: a press while one runs or waits is that one,
+  and from the press to its turn's end she takes no question (`SISTER_BUSY`: it waits as Next). A `/compact` typed
+  in her field is the command, in the window (SisterFace.tsx `Field`) and again on the host (`Sisters.open`).
+- **It is no send.** A compact reads nothing, files nothing and reaches no thread but her own session; the
+  master's log holds no row of it (sister/context.test.ts).
+- **Refused, it says why.** The call rejects with the reason for a press (no sister yet, a master not here, a
+  stopped sister, her harness's refusal in plain words, `compactRefusalWords`); a compact that waited and then
+  could not start has no call to answer, so the host writes a `compaction` row of phase `failed` with the reason
+  into her own log and her page shows it.
+- **By itself.** She compacts at the point every Claude thread does (shared/compaction.ts): her options keep the
+  driver's `autoCompactEnabled` and `autoCompactWindow` (harness.test.ts), 157K of a 200k window and 850K of 1M.
+- **The result** is her session's own `compaction` rows, folded onto the exchange they fall in or follow
+  (`SisterExchange.compactions`, sister/answers.ts): the turn a compaction at rest runs in is no answer, so its end
+  never moves the answer before it, and words after an overflow compaction are her answer going on.
+- **Her breakdown** (`sister.context { masterId }`) is her harness's own `/context` reading, as `session.context`
+  answers for a thread: null while she answers or with no live harness.
+- **Her queue is hers.** A question that arrives as her compaction begins waits in the registry's queue behind it;
+  `notifyQueue` tells no listener of a sister's queue, so her id stays off every wire.
+
+In the window (features/sister/SisterOptions.tsx): the master's own `ContextMeter` and `CompactNow`
+(chrome/ContextMeter.tsx) in `ComposerBar`'s `context` and `compact` seats, before "Answers only". The meter's
+popover reads her breakdown through a `ContextCache` of its own (`sisterContextCache`, keyed by her master's
+computer and id, since her id never reaches the window), polled only while it is open and she is at rest. The
+words are the thread's: Compact, Queue compact (read as queued from the press), Compact queued (a press takes it
+back), and "She did not compact" with the host's reason on a refusal. A compaction draws as the transcript's own
+row (`CompactionCard`) under the answer it followed (features/sister/Compactions.tsx, mounted in Exchange.tsx
+`Answer` after her filed pages). While she compacts her field reads "Ask next" and Send is Stop. In her narrow
+pane (400px beside the master's log) "Answers only" gives way to its lock under 25rem while Compact is in the row
+(`ComposerBarWords`), so Compact's words fit and her model's name is not cut.
+
 ## Her first request
 
 Measured by `src/main/server/promptBudget.test.ts` (src/shared/promptBudget.ts): her whole system prompt
@@ -132,7 +180,8 @@ master.
   scheduler's running-thread cap while still respecting low-memory, held, and queued-work guards) so her next question
   skips cold CLI startup. All `sister.*` calls classify into the `interactive` lane (lane.ts).
 - `sister.open`, `sister.model`, `sister.stop`, `sister.startOver`, `sister.restore` (Undo of Start over: her newest
-  archived session comes back while no newer one took her place), `sister.seen`.
+  archived session comes back while no newer one took her place), `sister.seen`, and `sister.compact` and
+  `sister.context` ("Her context": `operate` and `read`, as a thread's `session.compact` and `session.context`).
 - An exchange is folded incrementally in RAM (`SisterFolder`, sister/answers.ts) from her own rows: `Sisters.viewAsync`
   hydrates once off the interactive SQLite worker pool (`Store.sisterEventsAsync`, backwards `user-text` scan skipping
   `thinking` rows and unrelated pending flushes) and serves repeat opens and live updates from RAM with zero SQLite reads.
@@ -309,7 +358,7 @@ gets the words in quotes (`breakGo`), so no draft can start a run plan. A second
 waits, the answer's quiet line says "In the master's field"; her order shows on the control before the press. The
 wait ends at the send, an hour, or with the face when no page binds `onReturn`.
 It never sends: tell.ts writes a draft and nothing else, and her face's one call (`call`, client.ts) refuses every
-method but her seven (`SISTER_WINDOW_METHODS`) before any link (tell.test.ts holds both).
+method but her nine (`SISTER_WINDOW_METHODS`) before any link (tell.test.ts holds both).
 
 Not built of S4: "has moved since" and Update (`sister.moved`). Her one act stands for Keep and "In Resources".
 
@@ -319,8 +368,9 @@ src/shared/sister.test.ts (the allow-lists, sources), sister/harness.test.ts (he
 reads, quoting, the block's size, the fold, a filed page kept apart), sister/tools.test.ts and resources.test.ts "the
 sister's one act" (her act and its refusals), sister/hidden.test.ts (on a real registry: made once, hidden from every
 list, listener, search and read, quiet, refused doors and providers, following her master, her model), sister/options.test.ts (each option kept, refused and used by her next answer),
+sister/context.test.ts (her level as her harness reports it, her compact now, queued and once, each refusal, her queue on no wire), sister/folder.test.ts (her compaction rows on the answer they follow), sister/server.test.ts (the `sister.meter` push by the master's id, a read-only key refused her compact),
 promptBudget.test.ts (her three rows), surfaces/AgentMarkdownBody.linksOut.dom.test.tsx (no link out), and in
-oneDocket/features/sister/ the face (SisterFace.dom), her options row (SisterOptions.dom), the page's shape by day (living), her answer's blocks and a
+oneDocket/features/sister/ the face (SisterFace.dom), her options row with her meter and Compact (SisterOptions.dom), her compaction rows and `/compact` in her field (SisterContext.dom), the page's shape by day (living), her answer's blocks and a
 page's parts (answer), the markdown, Tell the master with its wall (tell), his question from the press (sent: the takeover with no double
 and no jump, a failure that keeps his words), her words' reveal and the settle (Exchange.reveal.dom), her reads'
 fold (WorkHistory.dom) and the page's glide (footGlide.dom); a selection that her words do not clear, Add to chat

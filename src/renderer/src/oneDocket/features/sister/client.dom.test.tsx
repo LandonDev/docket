@@ -12,7 +12,7 @@ import {
   type CachedSisterView,
   type SisterCachePersistence
 } from './cache'
-import { resetSisterClient, SISTER_CLIENT_MAX_ENTRIES, sisterCalls, sisterClientEntryCount, useSister, warmSister, withDelta } from './client'
+import { resetSisterClient, SISTER_CLIENT_MAX_ENTRIES, sisterCalls, sisterClientEntryCount, sisterContextCache, sisterContextKey, useSister, warmSister, withDelta } from './client'
 
 type PushFn = (push: SisterPush) => void
 type OpenFn = () => void
@@ -177,6 +177,33 @@ describe('useSister shared store, cache hydration and streaming deltas', () => {
       </div>
     )
   }
+
+  it("takes her meter from the host's push, by her master, and leaves her answers as they are", async () => {
+    const first = view([ex(1)], { meter: { usage: { used: 51_600, window: 200_000 }, compact: 'now', compacting: false, compactedAt: null } })
+    mock.request.mockResolvedValue(first)
+    let seen: SisterView | null = null
+    render(<Probe label="meter" onView={(v) => (seen = v)} />)
+    await waitFor(() => expect(seen?.meter?.usage?.used).toBe(51_600))
+    const held = seen!.exchanges
+    act(() => mock.emitPush({ push: 'sister.meter', masterId: 'm1', usage: { used: 88_400, window: 200_000 }, compact: 'queued', compacting: false, compactedAt: null }))
+    expect(seen!.meter).toEqual({ usage: { used: 88_400, window: 200_000 }, compact: 'queued', compacting: false, compactedAt: null })
+    expect(seen!.exchanges).toBe(held)
+    // Another master's meter is not hers.
+    act(() => mock.emitPush({ push: 'sister.meter', masterId: 'm2', usage: { used: 1, window: 2 }, compact: null, compacting: true, compactedAt: null }))
+    expect(seen!.meter!.usage!.used).toBe(88_400)
+  })
+
+  it("her compact and her breakdown are her own calls, naming the master", async () => {
+    mock.request.mockResolvedValue({ ok: true })
+    await sisterCalls.compact('env1', 'm1')
+    expect(mock.request).toHaveBeenLastCalledWith('sister.compact', { masterId: 'm1' }, { retry: false, lane: 'ui' })
+    await sisterCalls.compact('env1', 'm1', true)
+    expect(mock.request).toHaveBeenLastCalledWith('sister.compact', { masterId: 'm1', cancel: true }, { retry: false, lane: 'ui' })
+    mock.request.mockResolvedValue({ totalTokens: 88_400, maxTokens: 200_000, percentage: 44 })
+    await sisterContextCache.refresh(sisterContextKey('env1', 'm1'))
+    expect(mock.request).toHaveBeenLastCalledWith('sister.context', { masterId: 'm1' }, { retry: false, lane: 'ui' })
+    expect(sisterContextCache.get(sisterContextKey('env1', 'm1'))).toMatchObject({ totalTokens: 88_400, maxTokens: 200_000 })
+  })
 
   it('deduplicates concurrent sister.get across multiple consumers and sends lane: ui + deltas: true', async () => {
     let resolveGet!: (v: SisterView) => void

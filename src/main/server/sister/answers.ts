@@ -176,6 +176,7 @@ export class SisterFolder {
       if (e.postTokens !== undefined) rec.postTokens = e.postTokens
       if (e.durationMs !== undefined) rec.durationMs = e.durationMs
       if (e.phase === 'failed' && e.error) rec.error = e.error.slice(0, 400)
+      if (e.overflow) rec.overflow = true
       if (e.phase === 'done') this.compactedAtValue = row.ts
       return { kind: 'milestone', id: c.id }
     }

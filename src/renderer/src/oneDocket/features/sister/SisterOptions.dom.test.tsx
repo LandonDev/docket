@@ -14,7 +14,9 @@ import { resetHarnessModelOverlays, saveModelPickerTab, setHarnessModels } from 
 import { agentModelsFor } from "../../../lib/tcserver/catalog";
 import type { ModelInfo } from "../../../lib/tcserver/types";
 import { menuChunk, selectChunk } from "../../../surfaces/chunks";
-import { omitOf, pickOf, SisterOptions, valuesOf } from "./SisterOptions";
+import { omitOf, pickOf, SisterOptions, usageOf, valuesOf, type CompactCall } from "./SisterOptions";
+import type { SisterMeter } from "@shared/contract-sister";
+import { tooltipChunk, warmTooltips } from "../../../components/ui/tooltip";
 
 const h = vi.hoisted(() => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 vi.mock("../../../components/ui/toaster", async (original) => ({ ...(await original<typeof import("../../../components/ui/toaster")>()), loadToast: async () => h.toast }));
@@ -27,7 +29,9 @@ vi.mock("../../../lib/harness/availability", () => ({
   getHarnessAvailabilitySnapshot: () => 0,
 }));
 vi.mock("../../../lib/harness/registry", () => ({ refreshHarnessCatalogs: () => Promise.resolve(true) }));
-vi.mock("../../../lib/connection", () => ({ registry: { primaryEnvironmentId: "env" } }));
+// Her meter's breakdown is read by her master's id over her own call (`sister.context`).
+const link = vi.hoisted(() => ({ request: vi.fn(async (_method: string, _params: unknown): Promise<unknown> => null) }));
+vi.mock("../../../lib/connection", () => ({ registry: { primaryEnvironmentId: "env", link: () => link, onLink: () => () => {} } }));
 
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as ModelInfo["reasoning"];
 const MODELS: ModelInfo[] = [
@@ -174,4 +178,122 @@ it("a host that names no window or speed is offered neither: its pick asks for t
   expect(within(menu).queryByRole("combobox", { name: "Speed" })).toBeNull();
   await choose(menu, "Effort", "Max");
   expect(call).toHaveBeenLastCalledWith("env", "m1", { same: false, model: "claude-fable-5-2", reasoning: "max" });
+});
+
+/** Her row with a meter from the host, and her compact call. */
+const METER: SisterMeter = { usage: { used: 88_400, window: 200_000 }, compact: "now", compacting: false, compactedAt: null };
+function drawMeter(meter: SisterMeter | undefined, compact: CompactCall = vi.fn(async () => ({ ok: true })), busy = false) {
+  const call = vi.fn(async () => ({ ok: true }));
+  const row = (m: SisterMeter | undefined, b = busy) => (
+    <TooltipProvider>
+      <SisterOptions view={{ ...following, meter: m }} masterId="m1" environmentId="env" call={call} compact={compact} busy={b} />
+    </TooltipProvider>
+  );
+  const r = render(row(meter));
+  return { compact, rerender: (next: SisterMeter | undefined, b = busy) => r.rerender(row(next, b)) };
+}
+
+it("draws her meter from the host's numbers, and none where the host sent none", () => {
+  const { rerender } = drawMeter(METER);
+  const meter = screen.getByRole("button", { name: "Context 44% full" });
+  expect(meter.textContent).toBe("44%");
+  expect(meter.querySelector("[data-context-ring]")).not.toBeNull();
+  // Before her first reading, and with no window: no ring guessing at a number.
+  rerender({ ...METER, usage: null });
+  expect(screen.queryByRole("button", { name: /^Context/ })).toBeNull();
+  rerender({ ...METER, usage: { used: 88_400, window: null } });
+  expect(screen.queryByRole("button", { name: /^Context/ })).toBeNull();
+  expect(usageOf({ ...METER, usage: { used: 5, window: null } })).toEqual({ used: 5 });
+  // A host older than the meter: the row as it was.
+  rerender(undefined);
+  expect(screen.queryByRole("button", { name: /^Context/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Compact" })).toBeNull();
+  expect(screen.getByText("Answers only")).toBeTruthy();
+});
+
+it("turns amber near her compaction point, as a thread's meter does", () => {
+  drawMeter({ ...METER, usage: { used: 150_000, window: 200_000 } });
+  expect(screen.getByRole("button", { name: "Context 75% full" }).getAttribute("data-tone")).toBe("warning");
+});
+
+it("beside Compact, Answers only gives way to its lock where the percent does, before the model's name is cut", () => {
+  drawMeter(METER);
+  expect(screen.getByRole("button", { name: "Compact" }).hasAttribute("data-compact-now")).toBe(true);
+  expect(screen.getByText("Answers only").className).toContain("in-[[data-composer-bar]:has([data-compact-now])]:@max-[25rem]/composer-bar:sr-only");
+});
+
+it("its popover holds her harness's breakdown, read by her master's id while she rests", async () => {
+  await menuChunk.load();
+  warmMenus();
+  link.request.mockImplementation(async (method: string) =>
+    method === "sister.context" ? { totalTokens: 88_400, maxTokens: 200_000, percentage: 44, categories: [{ name: "Messages", tokens: 80_100 }, { name: "MCP tools", tokens: 2_900 }], mcpTools: [{ name: "mcp__sister__thread_read", serverName: "sister", tokens: 700 }] } : null,
+  );
+  drawMeter(METER);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Context 44% full" })));
+  const panel = await screen.findByRole("dialog", { name: "Context" });
+  expect(link.request).toHaveBeenCalledWith("sister.context", { masterId: "m1" }, expect.anything());
+  await within(panel).findByText("Messages");
+  expect(panel.textContent).toContain("88K of 200K");
+  expect(panel.textContent).toContain("sister/thread_read");
+  // The same Compact at its foot.
+  expect(within(panel).getByRole("button", { name: "Compact" })).toBeTruthy();
+});
+
+it("Compact compacts her now", async () => {
+  const { compact } = drawMeter(METER);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Compact" })));
+  expect(compact).toHaveBeenCalledTimes(1);
+  expect(compact).toHaveBeenCalledWith("env", "m1", false);
+});
+
+it("while she answers it queues once, reads queued from the press, and a press takes it back", async () => {
+  let settle!: (v: unknown) => void;
+  const compact = vi.fn<CompactCall>(() => new Promise((resolve) => (settle = resolve)));
+  const { rerender } = drawMeter({ ...METER, compact: "queue" }, compact, true);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Queue compact" })));
+  expect(compact).toHaveBeenCalledTimes(1);
+  expect(compact).toHaveBeenCalledWith("env", "m1", false);
+  // Queued here and not yet held by the host: it says so, and there is nothing to take back yet.
+  const waiting = screen.getByRole("button", { name: "Compact queued" }) as HTMLButtonElement;
+  expect(waiting.disabled).toBe(true);
+  await act(async () => fireEvent.click(waiting));
+  expect(compact).toHaveBeenCalledTimes(1);
+  // The host holds it: a press takes it back.
+  await act(async () => settle({ ok: true }));
+  rerender({ ...METER, compact: "queued" }, true);
+  const queued = screen.getByRole("button", { name: "Compact queued" }) as HTMLButtonElement;
+  expect(queued.disabled).toBe(false);
+  await act(async () => fireEvent.click(queued));
+  expect(compact).toHaveBeenLastCalledWith("env", "m1", true);
+  // At 30% and below a queued one still shows, as in a thread's row.
+  rerender({ usage: { used: 20_000, window: 200_000 }, compact: "queued", compacting: false, compactedAt: null }, true);
+  expect(screen.getByRole("button", { name: "Compact queued" })).toBeTruthy();
+  rerender({ usage: { used: 20_000, window: 200_000 }, compact: "queue", compacting: false, compactedAt: null }, true);
+  expect(screen.queryByRole("button", { name: /compact/i })).toBeNull();
+});
+
+it("a refused compact says why, and is offered again", async () => {
+  const compact = vi.fn<CompactCall>(async () => {
+    throw new Error("Her model cannot compact.");
+  });
+  const { rerender } = drawMeter(METER, compact);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Compact" })));
+  await act(async () => {});
+  expect(h.toast.error).toHaveBeenCalledWith("She did not compact", { description: "Her model cannot compact." });
+  expect(screen.getByRole("button", { name: "Compact" })).toBeTruthy();
+  // A queued one the host refuses goes back to the offer.
+  h.toast.error.mockClear();
+  rerender({ ...METER, compact: "queue" }, true);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Queue compact" })));
+  await act(async () => {});
+  expect(h.toast.error).toHaveBeenCalledWith("She did not compact", { description: "Her model cannot compact." });
+  expect(screen.getByRole("button", { name: "Queue compact" })).toBeTruthy();
+});
+
+it("while she compacts the ring is the spinner and no Compact is offered", async () => {
+  await tooltipChunk.load();
+  warmTooltips();
+  drawMeter({ ...METER, compact: null, compacting: true });
+  expect(screen.getByRole("status", { name: "Compacting context" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /compact/i })).toBeNull();
 });

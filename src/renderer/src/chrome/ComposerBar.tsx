@@ -87,7 +87,9 @@ export function ComposerBar({
 
 /**
  * Fixed words in the mode's seat, laid out as the permission mode's trigger: its icon, 4px, its words, which give
- * way to the icon under 20rem as the mode's label does, still read aloud; the tooltip says them.
+ * way to the icon under 20rem as the mode's label does, still read aloud; the tooltip says them. With Compact in the
+ * row they give way under 25rem, where the meter's percent does: words that never change go before Compact's, which
+ * say what a press does, and before the model's name is cut.
  */
 export function ComposerBarWords({ icon, words }: { icon: ReactNode; words: string }) {
   return (
@@ -96,7 +98,7 @@ export function ComposerBarWords({ icon, words }: { icon: ReactNode; words: stri
         render={<span data-bar-words className="flex h-6 shrink-0 items-center gap-1 ps-2 pe-1.5 text-xs text-muted-foreground [&>svg]:size-3.5" />}
       >
         {icon}
-        <span className="@max-[20rem]/composer-bar:sr-only">{words}</span>
+        <span className="@max-[20rem]/composer-bar:sr-only in-[[data-composer-bar]:has([data-compact-now])]:@max-[25rem]/composer-bar:sr-only">{words}</span>
       </TooltipTrigger>
       <TooltipContent>{words}</TooltipContent>
     </Tooltip>

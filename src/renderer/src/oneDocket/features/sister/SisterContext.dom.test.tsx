@@ -1,0 +1,120 @@
+// @vitest-environment jsdom
+/**
+ * Her context on her page (docs/agents/sister.md "Her context"): a compaction is the transcript's own row under the
+ * answer it followed; `/compact` in her field is the command, never a question; and while she compacts she is at
+ * work, so a question waits as Next and Stop ends it.
+ */
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { SisterCompaction, SisterExchange, SisterMeter, SisterView } from "@shared/contract-sister";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { TooltipProvider } from "../../../components/ui/tooltip";
+import { Compactions } from "./Compactions";
+import { keepFolds, NO_FOLDS } from "./living";
+import { clearSent } from "./sent";
+import { SisterFace } from "./SisterFace";
+
+const h = vi.hoisted(() => ({
+  view: null as SisterView | null,
+  open: vi.fn(async () => ({ ok: true })),
+  stop: vi.fn(async () => ({ ok: true })),
+  compact: vi.fn(async (_env: string, _master: string, _cancel?: boolean): Promise<unknown> => ({ ok: true })),
+  toast: Object.assign(vi.fn(), { error: vi.fn() }),
+}));
+vi.mock("./client", async (original) => ({
+  ...(await original<typeof import("./client")>()),
+  useSister: () => ({ state: h.view ? { phase: "ready", view: h.view } : { phase: "loading" }, reload: vi.fn(), earlier: vi.fn(async () => {}) }),
+  sisterCalls: { open: h.open, stop: h.stop, compact: h.compact, seen: vi.fn(async () => ({ ok: true })), startOver: vi.fn(), restore: vi.fn(), model: vi.fn(async () => ({ ok: true })) },
+}));
+vi.mock("../../../components/ui/toaster", async (original) => ({ ...(await original<typeof import("../../../components/ui/toaster")>()), loadToast: async () => h.toast }));
+
+const NOW = Date.UTC(2026, 11, 21, 21);
+const METER: SisterMeter = { usage: { used: 151_000, window: 200_000 }, compact: "now", compacting: false, compactedAt: null };
+const ex = (over: Partial<SisterExchange> = {}): SisterExchange => ({
+  id: 1, question: "Where is the log at?", askedAt: NOW - 60_000, answer: "It landed.", state: "done", firstWordAt: NOW - 50_000, endedAt: NOW - 40_000, model: null, sources: [], unknown: null, reading: null, error: null, ...over,
+});
+const base = (exchanges: SisterExchange[], meter: SisterMeter | undefined = METER): SisterView => ({
+  masterId: "m1", exists: exchanges.length > 0, refusal: null, pick: { same: true }, runsOn: { provider: "claude", model: "claude-opus-5-5", reasoning: "high", context1m: false, fast: false }, exchanges, more: false, seenTo: 0, meter,
+});
+const draw = () => render(<TooltipProvider><SisterFace masterId="m1" environmentId="env" /></TooltipProvider>);
+const done: SisterCompaction = { id: 9, phase: "done", startedAt: NOW - 30_000, endedAt: NOW - 26_000, trigger: "manual", preTokens: 151_000, postTokens: 9_200, durationMs: 4_000 };
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  for (const f of [h.open, h.stop, h.compact, h.toast.error]) f.mockClear();
+  h.compact.mockImplementation(async () => ({ ok: true }));
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  keepFolds("m1", NO_FOLDS);
+  clearSent("m1");
+});
+
+it("a compaction is the transcript's row under the answer it followed, with the before and after", () => {
+  h.view = base([ex({ compactions: [done] })]);
+  draw();
+  const row = document.querySelector("[data-exchange='1'] [data-compaction='done']")!;
+  expect(row.textContent).toContain("Context compacted");
+  expect(row.textContent).toContain("151K → 9.2K");
+  // Drawn with the page, it stands still: only an arrival lands.
+  expect(row.className).not.toContain("step-land");
+  // Her answer is as it was.
+  expect(document.querySelector("[data-exchange='1']")!.textContent).toContain("It landed.");
+});
+
+it("says compacting while it runs, why when it failed, and nothing for an answer with none", () => {
+  const r = render(<Compactions exchange={ex({ compactions: [{ id: 9, phase: "start", startedAt: NOW - 3_000, endedAt: null }] })} />);
+  expect(screen.getByRole("status", { name: "Compacting context" })).toBeTruthy();
+  expect(document.querySelector("[data-compaction='start']")!.className).toContain("step-land");
+  // Its outcome lands on the same row (the card morphs its words in place): the row is kept, its state the outcome's.
+  const row = document.querySelector("[data-compaction]")!;
+  r.rerender(<Compactions exchange={ex({ compactions: [{ id: 9, phase: "done", startedAt: NOW - 3_000, endedAt: NOW, postTokens: 9_200 }] })} />);
+  expect(document.querySelector("[data-compaction='done']")).toBe(row);
+  r.rerender(<Compactions exchange={ex()} />);
+  expect(document.querySelector("[data-compactions]")).toBeNull();
+  cleanup();
+  render(<Compactions exchange={ex({ compactions: [{ id: 9, phase: "failed", startedAt: NOW - 3_000, endedAt: NOW, error: "The model is at its limit." }] })} />);
+  const failed = document.querySelector("[data-compaction='failed']")!;
+  expect(failed.textContent).toContain("Compaction failed:");
+  expect(failed.textContent).toContain("The model is at its limit.");
+  expect(failed.className).not.toContain("step-land");
+});
+
+it("/compact in her field is the command: it compacts her and asks nothing", async () => {
+  h.view = base([ex()]);
+  draw();
+  const field = screen.getByLabelText("Ask the sister") as HTMLTextAreaElement;
+  fireEvent.change(field, { target: { value: "/compact" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  await waitFor(() => expect(h.compact).toHaveBeenCalledWith("env", "m1", false));
+  expect(h.open).not.toHaveBeenCalled();
+  expect(field.value).toBe("");
+  expect(document.querySelectorAll("[data-exchange]")).toHaveLength(1);
+});
+
+it("a /compact the host refuses says why", async () => {
+  h.compact.mockImplementation(async () => {
+    throw new Error("She has nothing to compact yet.");
+  });
+  h.view = base([], { usage: null, compact: null, compacting: false, compactedAt: null });
+  draw();
+  const field = screen.getByLabelText("Ask the sister");
+  fireEvent.change(field, { target: { value: "/compact" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith("She did not compact", { description: "She has nothing to compact yet." }));
+  expect(h.open).not.toHaveBeenCalled();
+});
+
+it("while she compacts she is at work: a question waits as Next, and Stop ends it", () => {
+  h.view = base([ex({ compactions: [{ id: 9, phase: "start", startedAt: NOW - 3_000, endedAt: null }] })], { ...METER, compact: null, compacting: true });
+  draw();
+  const field = screen.getByLabelText("Ask the sister");
+  expect(field.getAttribute("placeholder")).toBe("Ask next");
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  expect(h.stop).toHaveBeenCalledWith("env", "m1");
+  fireEvent.change(field, { target: { value: "And now?" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(document.querySelector("[data-next]")!.textContent).toContain("And now?");
+  expect(h.open).not.toHaveBeenCalled();
+});

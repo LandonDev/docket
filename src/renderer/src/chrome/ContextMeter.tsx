@@ -2,7 +2,7 @@ import { useState } from "react";
 import { COMPACTING_WORDS } from "@shared/statusWords";
 import { BusyLabel, Button } from "../components/ui/button";
 import { cn } from "../lib/cn";
-import { useContextRead, useContextReading } from "../lib/contextCache";
+import { useContextRead, useContextReading, type ContextCache } from "../lib/contextCache";
 import { COMPACT_OFFER_PERCENT, COMPACT_WORDS, contextPercent, contextRatio, contextTone, formatTokens, type CompactState, type ContextUsage } from "../lib/contextUsage";
 import { timeAgo } from "../lib/duration";
 import { SwapIcon } from "../motion/IconSwap";
@@ -39,7 +39,9 @@ export function ContextMeter({
   tokens = false,
   compactedAt = null,
   harness,
+  cache,
 }: {
+  /** The thread; with `cache`, the key that cache reads by. */
   sessionId: string;
   usage?: ContextUsage;
   busy?: boolean;
@@ -54,10 +56,12 @@ export function ContextMeter({
   compactedAt?: number | null;
   /** The thread's harness: one that never compacts by itself keeps the plain fill (`contextTone`). */
   harness?: string;
+  /** Where the breakdown is read from when it is no thread's `session.context` (the sister's, by her master). */
+  cache?: ContextCache;
 }) {
   const [open, setOpen] = useState(false);
-  const reading = useContextReading(sessionId, open && !busy);
-  const { read, retry } = useContextRead(sessionId);
+  const reading = useContextReading(sessionId, open && !busy, cache);
+  const { read, retry } = useContextRead(sessionId, cache);
   const ratio = contextRatio(usage);
   if (!usage?.window || ratio === null) return null;
   const percent = contextPercent(usage);

@@ -194,10 +194,12 @@ export class ContextCache {
 
 export const contextCache = new ContextCache();
 
-/** How the session's last read went, and the press that reads again. */
-export function useContextRead(sessionId: string): { read: ContextRead; retry: () => Promise<void> } {
-  const read = useSyncExternalStore(contextCache.subscribe, () => contextCache.read(sessionId));
-  return { read, retry: () => contextCache.refresh(sessionId) };
+/** How the session's last read went, and the press that reads again. `from`: a cache with a read of its own (the
+ *  sister's, keyed by her master); a thread's is the shared one. */
+export function useContextRead(sessionId: string, from?: ContextCache): { read: ContextRead; retry: () => Promise<void> } {
+  const cache = from ?? contextCache;
+  const read = useSyncExternalStore(cache.subscribe, () => cache.read(sessionId));
+  return { read, retry: () => cache.refresh(sessionId) };
 }
 
 /**
@@ -205,11 +207,12 @@ export function useContextRead(sessionId: string): { read: ContextRead; retry: (
  * fetch fires as soon as a live row mounts, so the ring shows before the
  * first 20 s tick.
  */
-export function useContextReading(sessionId: string, live: boolean): ContextReading | null {
-  const reading = useSyncExternalStore(contextCache.subscribe, () => contextCache.get(sessionId));
+export function useContextReading(sessionId: string, live: boolean, from?: ContextCache): ContextReading | null {
+  const cache = from ?? contextCache;
+  const reading = useSyncExternalStore(cache.subscribe, () => cache.get(sessionId));
   useEffect(() => {
     if (!live) return;
-    return contextCache.poll(sessionId);
-  }, [sessionId, live]);
+    return cache.poll(sessionId);
+  }, [cache, sessionId, live]);
   return reading;
 }

@@ -1,4 +1,5 @@
 import type { SisterExchange, SisterPush, SisterView } from '@shared/contract-sister'
+import { ContextCache } from '../../../lib/contextCache'
 import type { SisterPick } from '@shared/sister'
 import { useEffect, useSyncExternalStore } from 'react'
 import { registry } from '../../../lib/connection'
@@ -18,9 +19,9 @@ export type SisterState = { phase: 'loading' } | { phase: 'failed'; error: strin
  * The only calls her face makes: her own, each naming the master. Anything else is refused here before it reaches a
  * link, so no press on her page can send to the master or to any thread (Tell the master writes a draft, tell.ts).
  */
-export const SISTER_WINDOW_METHODS = ['sister.get', 'sister.open', 'sister.model', 'sister.stop', 'sister.startOver', 'sister.restore', 'sister.seen'] as const
+export const SISTER_WINDOW_METHODS = ['sister.get', 'sister.open', 'sister.model', 'sister.stop', 'sister.startOver', 'sister.restore', 'sister.seen', 'sister.compact', 'sister.context'] as const
 
-const UI_LANE_METHODS = new Set<string>(['sister.get', 'sister.open', 'sister.model', 'sister.stop', 'sister.startOver', 'sister.restore'])
+const UI_LANE_METHODS = new Set<string>(['sister.get', 'sister.open', 'sister.model', 'sister.stop', 'sister.startOver', 'sister.restore', 'sister.compact', 'sister.context'])
 
 export const call = <T,>(environmentId: string, method: (typeof SISTER_WINDOW_METHODS)[number], params: Record<string, unknown>): Promise<T> => {
   if (!(SISTER_WINDOW_METHODS as readonly string[]).includes(method)) return Promise.reject(new Error(`The sister's face makes no ${String(method)} call.`))
@@ -239,7 +240,7 @@ function attachLink(entry: Entry): void {
   if (!link) return
   entry.offPush = link.onPush((push) => {
     const p = push as SisterPush | { push: string }
-    if ((p.push !== 'sister' && p.push !== 'sister.delta' && p.push !== 'sister.runs') || !('masterId' in p) || p.masterId !== entry.masterId) return
+    if ((p.push !== 'sister' && p.push !== 'sister.delta' && p.push !== 'sister.runs' && p.push !== 'sister.meter') || !('masterId' in p) || p.masterId !== entry.masterId) return
     if ('view' in p) {
       setReady(entry, p.view, { persistImmediate: true, fetched: true })
       return
@@ -251,6 +252,12 @@ function attachLink(entry: Entry): void {
     }
     if (p.push === 'sister.runs') {
       setReady(entry, { ...entry.state.view, pick: p.pick, runsOn: p.runsOn }, { persistImmediate: true })
+      return
+    }
+    if (p.push === 'sister.meter') {
+      // Her level moves with every request she makes: the page is kept at the debounce, as a streamed word is.
+      const { usage, compact, compacting, compactedAt } = p
+      setReady(entry, { ...entry.state.view, meter: { usage, compact, compacting, compactedAt } }, { persistImmediate: false })
       return
     }
     if (p.push === 'sister.delta') {
@@ -480,6 +487,8 @@ export const sisterCalls = {
       return res
     }),
   model: (environmentId: string, masterId: string, pick: SisterPick) => change(environmentId, masterId, 'sister.model', { pick }),
+  /** Compact her own session: now at rest, once her answer ends while she answers; `cancel` takes a waiting one back. */
+  compact: (environmentId: string, masterId: string, cancel = false) => change(environmentId, masterId, 'sister.compact', cancel ? { cancel: true } : {}),
   seen: (environmentId: string, masterId: string, to: number) => {
     const entry = entries.get(keyOf(environmentId, masterId))
     if (entry?.state.phase === 'ready' && to > entry.state.view.seenTo) {
@@ -488,6 +497,16 @@ export const sisterCalls = {
     return change(environmentId, masterId, 'sister.seen', { to })
   }
 }
+
+/** The key her meter's breakdown is cached under: her master on its computer, since her id never reaches the window. */
+export const sisterContextKey = (environmentId: string, masterId: string): string => keyOf(environmentId, masterId)
+
+/** Her harness's breakdown for the meter's popover (`sister.context`), read as a thread's `session.context` is: polled
+ *  only while the popover is open and she is at rest. */
+export const sisterContextCache = new ContextCache((key) => {
+  const at = key.indexOf('\n')
+  return call(key.slice(0, at), 'sister.context', { masterId: key.slice(at + 1) })
+})
 
 /** Test seam: inspect in-memory client entry count. */
 export function sisterClientEntryCount(): number {

@@ -1,16 +1,34 @@
-import type { SisterView } from "@shared/contract-sister";
+import type { SisterMeter, SisterView } from "@shared/contract-sister";
 import { SISTER_PROVIDERS, type SisterPick } from "@shared/sister";
 import { useState } from "react";
 import { ComposerBar, ComposerBarWords } from "../../../chrome/ComposerBar";
+import { CompactNow, ContextMeter, type CompactOffer } from "../../../chrome/ContextMeter";
 import { Lock } from "../../../chrome/icons";
 import { ModelPicker } from "../../../chrome/ModelPicker";
 import { SettingRow } from "../../../chrome/ModelSettings";
 import { Switch } from "../../../components/ui/switch";
 import { loadToast } from "../../../components/ui/toaster";
+import type { ContextUsage } from "../../../lib/contextUsage";
 import { mergeModelSettings, nativeModelId, resolveModel } from "../../../lib/models";
 import type { HarnessId } from "../../../lib/session";
+import { sisterContextCache, sisterContextKey } from "./client";
 
 type Runs = Pick<SisterView, "pick" | "runsOn">;
+
+/** `sister.compact`: compact her now or once her answer ends; `cancel` takes a waiting one back. */
+export type CompactCall = (environmentId: string, masterId: string, cancel?: boolean) => Promise<unknown>;
+
+/** Her compact, said when it is refused: the host's reason under the one line, and the refusal handed on. */
+export function compactHer(call: CompactCall, environmentId: string, masterId: string, cancel = false): Promise<unknown> {
+  return call(environmentId, masterId, cancel).catch((err: unknown) => {
+    void loadToast().then((toast) => toast.error(cancel ? "Her compact is still queued" : "She did not compact", { description: err instanceof Error ? err.message : String(err) }));
+    throw err;
+  });
+}
+
+/** Her level as the meter reads a thread's: no window, no ring (a guess at one is worse than none). */
+export const usageOf = (meter: SisterMeter | undefined): ContextUsage | undefined =>
+  meter?.usage ? { used: meter.usage.used, ...(meter.usage.window ? { window: meter.usage.window } : {}) } : undefined;
 
 /** What her host honours: an older one names no window or speed in `runsOn`, strips them from a pick and ignores them. */
 const holds = (runsOn: SisterView["runsOn"]) => ({ context: "context1m" in runsOn, fast: "fast" in runsOn });
@@ -62,19 +80,34 @@ const runsOfPick = (pick: SisterPick, was: Runs): Runs =>
  * left with the same models, effort, context and speed, Claude's alone (the one harness her wall holds), and
  * "Answers only" in the mode's seat. Follow the master is a row of the picker's foot. A pick shows at once and goes
  * back, with the host's words, if the host refuses it.
+ *
+ * Before the mode's seat, the master's own context meter and Compact (chrome/ContextMeter.tsx), over her session's
+ * numbers as the host carries them (`view.meter`, "Her context"): how full her window is, its popover with her
+ * harness's breakdown (`sister.context`), and Compact by her state. Compact compacts now, Queue compact waits for her
+ * answer's end and reads queued from the press, Compact queued takes it back. A host older than the meter sends
+ * none, and the row draws neither.
  */
 export function SisterOptions({
   view,
   masterId,
   environmentId,
   call,
+  compact,
+  busy = false,
+  finalFocus,
   onClose,
 }: {
-  view: Runs;
+  view: Runs & Pick<SisterView, "meter">;
   masterId: string;
   environmentId: string;
   /** `sister.model`. */
   call: (environmentId: string, masterId: string, pick: SisterPick) => Promise<unknown>;
+  /** `sister.compact`; absent, the meter offers no Compact. */
+  compact?: CompactCall;
+  /** She is at work: her breakdown is read once she rests. */
+  busy?: boolean;
+  /** Where the focus goes when the meter's popover closes: her field. */
+  finalFocus?: { current: HTMLElement | null };
   /** The picker closed on a pick: the focus goes back to her field. */
   onClose?: () => void;
 }) {
@@ -91,6 +124,33 @@ export function SisterOptions({
       void loadToast().then((toast) => toast.error("Her model did not change", { description: err instanceof Error ? err.message : String(err) }));
     });
   };
+  const { meter } = view;
+  const usage = usageOf(meter);
+  // A Queue compact press reads as queued at once, in the row and the popover alike, until the host says so, her
+  // answer ends or the host refuses it (then it is offered again).
+  const [queuing, setQueuing] = useState(false);
+  if (queuing && meter?.compact !== "queue") setQueuing(false);
+  const state = queuing ? "queued" : (meter?.compact ?? null);
+  const offer: CompactOffer | null =
+    compact && state
+      ? {
+          state,
+          ...(queuing ? { pending: true } : {}),
+          press:
+            state === "now"
+              ? () => compactHer(compact, environmentId, masterId)
+              : state === "queue"
+                ? () => {
+                    setQueuing(true);
+                    void compactHer(compact, environmentId, masterId).catch(() => setQueuing(false));
+                    return true;
+                  }
+                : () => {
+                    void compactHer(compact, environmentId, masterId, true).catch(() => {});
+                    return true;
+                  },
+        }
+      : null;
   const pickModel = (harness: HarnessId, id: string) => {
     const item = resolveModel(harness, id, environmentId);
     choose(pickOf(nativeModelId(item), mergeModelSettings(item, values)));
@@ -99,6 +159,20 @@ export function SisterOptions({
     <ComposerBar
       harness="claude"
       mode={<ComposerBarWords icon={<Lock />} words="Answers only" />}
+      compact={<CompactNow usage={usage} compacting={meter?.compacting} offer={offer} />}
+      context={
+        <ContextMeter
+          sessionId={sisterContextKey(environmentId, masterId)}
+          cache={sisterContextCache}
+          usage={usage}
+          busy={busy}
+          compacting={meter?.compacting}
+          compactedAt={meter?.compactedAt}
+          harness="claude"
+          compact={offer}
+          finalFocus={finalFocus}
+        />
+      }
       model={
         <ModelPicker
           quiet
