@@ -7229,6 +7229,13 @@ reply still landing only copies). The same two rows open from one Send
 icon (the forward glyph): on his bubble 24px left of Copy on the bubble's
 own reveal, under a reply among the closing line's actions after Save as
 note. Both rows end in "…": each opens the picker ("Send to thread", below).
+A master's sister reads the same way (docs/agents/sister.md "Select, copy
+and the menu"): her page's words select and copy as a transcript's, a
+right-click on an answer or on his question offers Copy message alone (her
+session is no thread to send on from), and the row that ends an answer
+holds the closing line's Copy at its right end, after Fold, its glyph on
+the column's edge under the question's time, shown at rest as that row's
+Tell the master is.
 Between paragraphs, the actions since the last paragraph are one muted line
 ("Created diag.ts, ran a command +46 ▾") that opens into a table under it, as
 Claude's: one hairline frame with a 12px radius from the prose's edge across

@@ -258,6 +258,35 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
   a raw tag into code; and her face sets `LinksOutContext` off, so the markdown's link component draws every href but
   a thread's as its words alone, whatever the parser made of them (surfaces/AgentMarkdownBody.tsx `MarkdownLink`).
 
+- **Select, copy and the menu**: her page acts as a thread's transcript does, by the transcript's own parts, so the
+  two cannot drift. The window's body takes no selection (`user-select: none`, index.css); her scroller turns it on
+  (`select-text`, as `.agent-transcript` does), so a drag selects across lines, blocks and answers and ⌘C copies it.
+  Every control on the page is a kit `Button` or marked `select-none` (the list of questions, a filed page's row),
+  so a selection and its copy hold her words and his questions and no control's name. Her later words do not clear a
+  selection: an answer's row keeps its element while another streams, takes his question's place and settles
+  (SisterFace.interact.dom). **⌘A** selects her page and nothing beside it while his last press was in it or the
+  focus is on one of its controls (`useSelectAllWithin`, hooks/; a field keeps its own). The window's own Select All
+  selects nothing in a transcript, since the body is unselectable; the main transcript does not use the hook yet.
+  **A right-click** on an answer or on his question opens the transcript's message menu (`MessageMenu`) with **Copy
+  message** alone: her session is no thread a message is sent on from, so Send to thread… and Report to Docket… are
+  not offered, and Tell the master stays her one way to the master. The section's end row holds the transcript's
+  **Copy** (`CopyTurnButton`, after Fold, its glyph on the column's right edge under the time) for any ended answer
+  with words. Both copy the markdown she wrote (`answerCopy`, copy.ts), as a thread's message copies: marks, tables,
+  code and a link's address as written, a thread named by its title; a page of hers as the markdown that says the
+  same (`pageMarkdown`), never its JSON; her ```tell fence is left out, as the page leaves it out. Words selected
+  inside one settled answer offer the transcript's **Add to chat** (`useTranscriptSelection`,
+  `TranscriptSelectionMenu`), which puts them in her field as a quote after what he typed (`addToField`, field.ts;
+  Escape drops the selection). A thread's link in her words opens the thread (`SelectSessionContext` to
+  `workOpenPort`, as a thread her history names does). Code blocks keep their Copy and tables scroll in their own
+  box: both are `AgentMarkdown`'s.
+- **What her field takes** (field.ts `fieldPaste`): words, pasted as any field takes them. `sister.open` carries words
+  alone, `SISTER_QUESTION_MAX` of them, so a file or a picture cannot reach her: pasted with no words it is refused,
+  pasted with words the words go in, and either way a toast says "The sister takes words only". A paste the field's
+  limit cut says so ("Pasted text cut at 8,000 characters"). Nothing of his is dropped unseen.
+- **Left as they are, by her wall**: a web link, a picture and a file's path in her words are still no links and
+  fetch nothing ("No web picture and no link out", above). A link's address is on the page as code and copies.
+  The transcript has no find of its own, so her page has none.
+
 **Tell the master** (tell.ts): one press drafts an instruction in the master's own field, for him to read, edit and
 send. The draft: "From the sister, asked “<question>” at <time>:", the first paragraph of her answer as a quote (cut
 at a sentence, a table line by line), then the order she would give in his voice when she wrote one (a ```tell fence
@@ -285,4 +314,7 @@ promptBudget.test.ts (her three rows), surfaces/AgentMarkdownBody.linksOut.dom.t
 oneDocket/features/sister/ the face (SisterFace.dom), her options row (SisterOptions.dom), the page's shape by day (living), her answer's blocks and a
 page's parts (answer), the markdown, Tell the master with its wall (tell), his question from the press (sent: the takeover with no double
 and no jump, a failure that keeps his words), her words' reveal and the settle (Exchange.reveal.dom), her reads'
-fold (WorkHistory.dom) and the page's glide (footGlide.dom); sister/prompt.test.ts (the forms named).
+fold (WorkHistory.dom) and the page's glide (footGlide.dom); a selection that her words do not clear, Add to chat
+and what her field refuses (SisterFace.interact.dom, field), her answer's menu, Copy and thread link
+(Exchange.menu.dom), what a copy takes (copy), select all kept to her page (hooks/useSelectAllWithin.dom);
+sister/prompt.test.ts (the forms named).

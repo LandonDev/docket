@@ -95,7 +95,8 @@ export function SisterPageBlock({ page }: { page: SisterPage }) {
       </div>
       <Dialog open={whole} onOpenChange={setWhole}>
         <ModalPanel title={page.title} size="lg">
-          <ModalBody>
+          {/* Whole, it reads and copies as it does in the page's flow: a dialog is drawn outside her scroller. */}
+          <ModalBody className="select-text">
             <Body page={page} />
           </ModalBody>
         </ModalPanel>

@@ -383,3 +383,8 @@ drops a host's late answer when he has gone to another place meanwhile.
   (`lazyMount`: a transcript holds hundreds of messages). A streamed reply's block takes the `seq` of its final
   row (lib/tcserver/fold.ts), as one read from the log has it: a message is named by its row.
   [send-to-thread.md](send-to-thread.md)
+- Its interaction parts are used outside it: a master's sister page (oneDocket/features/sister) draws no transcript
+  of rows, and takes `MessageMenu` (with no source, so Copy message alone), `CopyTurnButton`, `useTranscriptSelection`
+  with `TranscriptSelectionMenu`, `SelectSessionContext` and `AgentMarkdown` as they are. A change to how a message
+  copies, what its menu offers or how a selection is quoted changes her page with it.
+  [sister.md](sister.md) "Select, copy and the menu"
