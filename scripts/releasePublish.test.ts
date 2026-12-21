@@ -1,9 +1,9 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { parseProofLine, redProofsNotice } from '../src/shared/releasePhases'
+import { afterAll, afterEach, describe, expect, it } from 'vitest'
+import { PhaseTracker, parseProofLine, redProofsNotice } from '../src/shared/releasePhases'
 import { askedSkips, ASK_COMPUTER, computerChange, DUE_UNKNOWN_LINE, type Step } from './gate'
 
 // release-publish.sh's order, read from the script: what stands between a
@@ -52,7 +52,7 @@ describe('release-publish.sh', () => {
     expect(upload).toBeLessThan(check)
     const live = at('--draft=false')
     expect(at('wait "$UPLOAD_PID"')).toBeLessThan(live)
-    expect(at('refuse "the extracted zip fails Squirrel')).toBeLessThan(live)
+    expect(at('refuse "the new zip does not satisfy the designated requirement of the installed app')).toBeLessThan(live)
     expect(code).toContain('for pid in $GATE_PID $PACK_PID $UPLOAD_PID; do')
   })
 
@@ -64,10 +64,21 @@ describe('release-publish.sh', () => {
     expect(readFileSync(resolve(__dirname, 'install/install.sh'), 'utf8')).toContain("STAMPED_TEAM='@DOCKET_TEAM@'")
   })
 
-  it('reads /Applications only in a real publish', () => {
+  it('holds the zip to every installed copy, in /Applications and ~/Applications, before the draft is promoted; with none it says the check is skipped', () => {
+    // One place reads the installed apps, in a dry run and a real publish alike: a dry run says whether an install would take the zip.
     const reads = code.split('\n').filter((line) => line.includes('/Applications'))
-    expect(reads).toEqual(['  for installed in /Applications/Docket.app /Applications/TempCode.app; do'])
-    expect(code).toContain('if [ "$DRY" = 0 ]; then\n  for installed in /Applications/Docket.app /Applications/TempCode.app; do')
+    expect(reads[0]).toBe('installed_apps "$PRODUCT" /Applications "$HOME/Applications" >"$STAGE/installed-apps"')
+    expect(code).not.toContain('REFERENCE=$APP')
+    const check = at('shipit_holds "$SQRL" "$installed" "$STAGE/unzipped/$PRODUCT.app" ||')
+    const refusal = at('refuse "the new zip does not satisfy the designated requirement of the installed app at $installed')
+    const promoted = at('gh release edit "v$VERSION" --repo "$REPO" --draft=false')
+    expect(check).toBeLessThan(refusal)
+    expect(refusal).toBeLessThan(promoted)
+    // A refusal exits 1 with the draft dropped: nothing reaches the feed.
+    expect(code).toContain('refuse() {\n  echo "REFUSING TO PUBLISH $VERSION: $1" >&2\n  exit 1\n}')
+    // No installed copy: said, never a silent compare of the new app with itself.
+    expect(code).toContain('the check against an installed app is SKIPPED; the zip is held to the app it was made from')
+    expect(at('SKIPPED')).toBeLessThan(promoted)
   })
 
   it("names the bundle and its files by electron-builder.yml's productName", () => {
@@ -75,7 +86,8 @@ describe('release-publish.sh', () => {
     expect(code).toContain('APP=$PWD/dist/mac-arm64/$PRODUCT.app')
     expect(code).toContain('ZIP="dist/$PRODUCT-$VERSION-arm64.zip"')
     const named = code.split('\n').filter((line) => /\bTempCode\b/.test(line))
-    expect(named).toEqual(['  for installed in /Applications/Docket.app /Applications/TempCode.app; do'])
+    // TempCode by name only in the line that says no installed copy was found; the lookup itself is release-shipit.sh's.
+    expect(named).toEqual([expect.stringContaining('check: no installed $PRODUCT.app or TempCode.app in /Applications or $HOME/Applications')])
   })
 
   it('reads the feed once a second, for five minutes at most, instead of a fixed wait', () => {
@@ -99,6 +111,14 @@ describe('release-publish.sh', () => {
     expect(code).not.toContain('feed_version latest.yml')
     const pass = code.slice(at('windows_pass() {'), code.indexOf('\n}\n', at('windows_pass() {')))
     expect(pass).toContain('echo "phase – windows skipped (--no-win)"')
+    // A Mac with no cargo-xwin: one plain line, nothing run, and the line says the files are still owed.
+    expect(pass).toContain('if ! PATH="$HOME/.cargo/bin:$PATH" cargo xwin --version >/dev/null 2>&1; then\n    echo "phase – windows left to the box: no cargo-xwin on this Mac"\n    return 0')
+    const t = new PhaseTracker()
+    t.feed('phase – windows left to the box: no cargo-xwin on this Mac')
+    expect([t.skipped.has('windows'), t.handed.has('windows')]).toEqual([true, true])
+    const asked = new PhaseTracker()
+    asked.feed('phase – windows skipped (--no-win)')
+    expect([asked.skipped.has('windows'), asked.handed.has('windows')]).toEqual([true, false])
     for (const call of pass.split('\n').filter((line) => line.includes('release-publish-win.sh'))) {
       for (const run of call.split(/; (?:else|then) /).filter((part) => part.includes('release-publish-win.sh'))) expect(run).toMatch(/--built.* \|\| true/)
     }
@@ -235,6 +255,150 @@ describe('release-publish-win.sh', () => {
   })
 })
 
+describe("the publish's ShipIt check: the installed copies it is held to (scripts/lib/release-shipit.sh)", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'tc-shipit-')))
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+  const lib = resolve(__dirname, 'lib/release-shipit.sh')
+  const app = (path: string): string => {
+    mkdirSync(join(dir, path, 'Contents'), { recursive: true })
+    return join(dir, path)
+  }
+  const found = (roots: string[], running?: string): string[] =>
+    execFileSync('sh', ['-c', `. "${lib}"; installed_apps Docket ${roots.map((r) => `"${join(dir, r)}"`).join(' ')}`], {
+      encoding: 'utf8',
+      env: { PATH: '/usr/bin:/bin', HOME: dir, ...(running ? { TEMP_CODE_INSTALLED_APP: running } : {}) }
+    })
+      .split('\n')
+      .filter(Boolean)
+
+  it('finds the app in ~/Applications as well as /Applications, the running app first, TempCode.app too, and no copy twice', () => {
+    // The Mac mini: nothing in /Applications, the installed app in ~/Applications.
+    const home = app('mini/home/Applications/Docket.app')
+    expect(found(['mini/Applications', 'mini/home/Applications'])).toEqual([home])
+    // The app that started the publish names its own bundle: first, and not again when a folder holds it too.
+    expect(found(['mini/Applications', 'mini/home/Applications'], home)).toEqual([home])
+    const elsewhere = app('mini/elsewhere/Docket.app')
+    expect(found(['mini/Applications', 'mini/home/Applications'], elsewhere)).toEqual([elsewhere, home])
+    // The MacBook: /Applications, and an old TempCode.app from before the rename.
+    const system = app('book/Applications/Docket.app')
+    const old = app('book/Applications/TempCode.app')
+    expect(found(['book/Applications', 'book/home/Applications'])).toEqual([system, old])
+    // A link to a copy already found is that copy.
+    mkdirSync(join(dir, 'book/home/Applications'), { recursive: true })
+    symlinkSync(system, join(dir, 'book/home/Applications/Docket.app'))
+    expect(found(['book/Applications', 'book/home/Applications'])).toEqual([system, old])
+  })
+
+  it('no installed copy prints nothing, and a named path that is no bundle is not taken', () => {
+    expect(found(['none/Applications', 'none/home/Applications'])).toEqual([])
+    writeFileSync(join(dir, 'not-an-app'), '')
+    expect(found(['none/Applications'], join(dir, 'not-an-app'))).toEqual([])
+    expect(found(['none/Applications'], join(dir, 'missing.app'))).toEqual([])
+  })
+
+  it("asks ShipIt's question of the checker, or of codesign with the installed app's own requirement when there is no Swift", () => {
+    const bin = join(dir, 'bin')
+    mkdirSync(bin)
+    const asked = join(dir, 'asked.log')
+    const put = (name: string, body: string): void => {
+      writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`)
+      chmodSync(join(bin, name), 0o755)
+    }
+    // The compiled checker: its exit is the answer.
+    put('sqrl-yes', `echo "$1|$2" >>"${asked}"; exit 0`)
+    put('sqrl-no', 'echo "the update does not satisfy the installed requirement" >&2; exit 1')
+    const holds = (checker: string): { status: number | null; out: string } => {
+      const r = spawnSync('sh', ['-c', `. "${lib}"; shipit_holds "${checker}" /Apps/Docket.app /stage/Docket.app`], { encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir } })
+      return { status: r.status, out: `${r.stdout}${r.stderr}` }
+    }
+    expect(holds(join(bin, 'sqrl-yes')).status).toBe(0)
+    expect(readFileSync(asked, 'utf8').trim()).toBe('/Apps/Docket.app|/stage/Docket.app')
+    expect(holds(join(bin, 'sqrl-no'))).toMatchObject({ status: 1, out: expect.stringContaining('does not satisfy') })
+    // No checker: the installed app's designated requirement is read, and the new app verified against it.
+    put('codesign', `case "$1" in
+  -d) echo "Executable=$3/Contents/MacOS/Docket" >&2; echo 'designated => identifier "com.aliax.tempcode" and certificate leaf[subject.OU] = TEAM1' >&2 ;;
+  --verify) echo "$*" >>"${asked}"; case "$*" in *TEAM1*) exit 0 ;; *) exit 3 ;; esac ;;
+esac`)
+    const viaCodesign = holds('')
+    expect(viaCodesign.status).toBe(0)
+    expect(viaCodesign.out).toContain('designated requirement of /Apps/Docket.app:')
+    expect(readFileSync(asked, 'utf8').trim().split('\n').at(-1)).toBe('--verify --deep --strict -R=identifier "com.aliax.tempcode" and certificate leaf[subject.OU] = TEAM1 /stage/Docket.app')
+    // An installed copy whose requirement cannot be read fails the check: no guess.
+    put('codesign', 'echo "code object is not signed at all" >&2; exit 1')
+    expect(holds('')).toMatchObject({ status: 2, out: expect.stringContaining('no designated requirement could be read from /Apps/Docket.app') })
+  })
+})
+
+describe("a fresh tree's install: Electron's own files and the hub's packages (scripts/lib/release-install.sh)", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'tc-publish-extras-')))
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+  const lib = resolve(__dirname, 'lib/release-install.sh')
+  const put = (path: string, text: string): void => {
+    mkdirSync(join(path, '..'), { recursive: true })
+    writeFileSync(path, text)
+  }
+
+  /** A checkout with its packages in place, and a clean tree made off it whose install left Electron bare. */
+  function rig(name: string, opts: { treeElectron?: string; treeHubLock?: string } = {}): { main: string; tree: string; run: () => string } {
+    const main = join(dir, name, 'main')
+    const tree = join(dir, name, 'tree')
+    mkdirSync(main, { recursive: true })
+    const git = (...args: string[]): void => void execFileSync('git', ['-C', main, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { stdio: 'ignore' })
+    git('init', '-q', '-b', 'master')
+    put(join(main, 'infra/hub/package.json'), '{ "name": "hub" }\n')
+    put(join(main, 'infra/hub/package-lock.json'), '{ "lockfileVersion": 3 }\n')
+    put(join(main, '.gitignore'), 'node_modules\n')
+    git('add', '.')
+    git('commit', '-q', '--no-verify', '-m', 'one')
+    // The checkout's packages: Electron 39.8.10 with its own files, and the hub's.
+    put(join(main, 'node_modules/electron/package.json'), '{\n  "name": "electron",\n  "version": "39.8.10",\n  "main": "index.js"\n}\n')
+    put(join(main, 'node_modules/electron/path.txt'), 'electron')
+    put(join(main, 'node_modules/electron/dist/version'), '39.8.10')
+    put(join(main, 'node_modules/electron/dist/electron'), 'the binary')
+    put(join(main, 'infra/hub/node_modules/wrangler/package.json'), '{}')
+    git('worktree', 'add', '-q', '--detach', tree, 'HEAD')
+    // What `bun install` leaves in a fresh tree: the package, no dist/, no path.txt.
+    put(join(tree, 'node_modules/electron/package.json'), `{\n  "name": "electron",\n  "version": "${opts.treeElectron ?? '39.8.10'}",\n  "main": "index.js"\n}\n`)
+    if (opts.treeHubLock) writeFileSync(join(tree, 'infra/hub/package-lock.json'), opts.treeHubLock)
+    const bin = join(dir, name, 'bin')
+    mkdirSync(bin)
+    // bun stands in for both installs and fails them: only a copy from the checkout can succeed.
+    writeFileSync(join(bin, 'bun'), '#!/bin/sh\necho "fake bun: $*"\nexit 1\n')
+    chmodSync(join(bin, 'bun'), 0o755)
+    return {
+      main,
+      tree,
+      run: () => execFileSync('sh', ['-c', `. "${lib}"; install_publish_extras "${join(dir, name, 'install.log')}"`], { cwd: tree, encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir } })
+    }
+  }
+
+  it('takes both from the checkout the tree was made off when they are the same version and lockfile', () => {
+    const r = rig('same')
+    const out = r.run()
+    expect(out).toContain(`install: Electron's own files taken from ${r.main} (the same version)`)
+    expect(out).toContain(`install: the hub's packages taken from ${r.main} (the same lockfile)`)
+    expect(readFileSync(join(r.tree, 'node_modules/electron/path.txt'), 'utf8')).toBe('electron')
+    expect(readFileSync(join(r.tree, 'node_modules/electron/dist/electron'), 'utf8')).toBe('the binary')
+    expect(existsSync(join(r.tree, 'infra/hub/node_modules/wrangler/package.json'))).toBe(true)
+    // Ready already: a second run says and does nothing.
+    expect(r.run()).toBe('')
+    // The checkout's own copies are untouched.
+    expect(readFileSync(join(r.main, 'node_modules/electron/dist/electron'), 'utf8')).toBe('the binary')
+  })
+
+  it('never takes another version or another lockfile: it installs, and a failed install is one line, never a failed publish', () => {
+    const r = rig('other', { treeElectron: '40.0.0', treeHubLock: '{ "lockfileVersion": 3, "changed": true }\n' })
+    const out = r.run()
+    expect(out).not.toContain('taken from')
+    expect(out).toContain("install: Electron's own files are missing from node_modules/electron and could not be added")
+    expect(out).toContain('the proofs that start Electron will be red')
+    expect(out).toContain("install: the hub's packages could not be installed")
+    expect(existsSync(join(r.tree, 'node_modules/electron/dist'))).toBe(false)
+    expect(existsSync(join(r.tree, 'infra/hub/node_modules'))).toBe(false)
+    expect(readFileSync(join(dir, 'other', 'install.log'), 'utf8')).toContain('fake bun: node_modules/electron/install.js')
+  })
+})
+
 describe('release-publish.sh asked for a release that is already out', () => {
   it('passes at once when the release is public and the feed serves it, and builds nothing', () => {
     const found = at('if gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; then')
@@ -306,6 +470,81 @@ esac`)
     expect(status).toBe(0)
     expect(readFileSync(r.ghLog, 'utf8').trim().split('\n')).toEqual(['auth token', 'release view v1.0.9 --repo LandonDev/docket', 'release view v1.0.9 --repo LandonDev/docket --json isDraft --jq .isDraft'])
     expect(execFileSync('git', ['-C', r.repo, 'tag', '--list'], { encoding: 'utf8' })).toBe('')
+  })
+
+  it('refuses a tree with an untracked file, names the files, and says what to do', () => {
+    const r = rig({ draft: false, feed: '1.0.9' })
+    writeFileSync(join(r.repo, 'PROJECT.md'), 'the project log, untracked by design\n')
+    writeFileSync(join(r.repo, '.c2crop.ts'), '// scratch\n')
+    const { status, out } = r.run()
+    expect(status).toBe(1)
+    expect(out).toContain('working tree is dirty — a release is built from committed files alone, and these are not:')
+    expect(out).toContain('?? PROJECT.md')
+    expect(out).toContain('?? .c2crop.ts')
+    expect(out).toMatch(/What to do: commit or remove them, or leave this checkout as it is and publish from a clean tree at this commit:\n  git worktree add --detach \.\.\/publish-1\.0\.9 [a-f0-9]{7,} && cd \.\.\/publish-1\.0\.9 && bun run release:publish/)
+    expect(out).toContain("The app's own Publish does this by itself.")
+    // Refused before anything is asked of GitHub beyond the sign-in, and before any tag.
+    expect(readFileSync(r.ghLog, 'utf8').trim().split('\n')).toEqual(['auth token'])
+    expect(execFileSync('git', ['-C', r.repo, 'tag', '--list'], { encoding: 'utf8' })).toBe('')
+  })
+
+  it("pushes this checkout's master only when origin does not hold the commit: a clean tree off a checkout with its own unpushed work pushes the tag alone", () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-publish-push-'))
+    made.push(dir)
+    const origin = join(dir, 'origin.git')
+    const repo = join(dir, 'repo')
+    const bin = join(dir, '.bun', 'bin')
+    mkdirSync(bin, { recursive: true })
+    const gitIn = (cwd: string, ...args: string[]): string => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'master', origin])
+    // By its git dir: a bare repository is not entered by path where safe.bareRepository is explicit.
+    const atOrigin = (ref: string): string => execFileSync('git', ['--git-dir', origin, 'rev-parse', ref], { encoding: 'utf8' }).trim()
+    execFileSync('git', ['init', '-q', '-b', 'master', repo])
+    gitIn(repo, 'remote', 'add', 'origin', origin)
+    writeFileSync(join(repo, 'package.json'), '{\n  "name": "docket",\n  "version": "1.0.9",\n  "private": true\n}\n')
+    writeFileSync(join(repo, 'release.json'), '{\n  "n": 9,\n  "notes": []\n}\n')
+    writeFileSync(join(repo, '.git', 'info', 'exclude'), 'scripts\n')
+    gitIn(repo, 'add', 'package.json', 'release.json')
+    gitIn(repo, 'commit', '-q', '--no-verify', '-m', 'release: v9')
+    const released = gitIn(repo, 'rev-parse', 'HEAD')
+    // The box cut and pushed the release; this checkout fetched it.
+    gitIn(repo, 'push', '-q', 'origin', 'master')
+    gitIn(repo, 'fetch', '-q', 'origin')
+    // His own later commit in this checkout, never pushed.
+    writeFileSync(join(repo, 'his-own.txt'), 'not for origin\n')
+    gitIn(repo, 'add', 'his-own.txt')
+    gitIn(repo, 'commit', '-q', '--no-verify', '-m', 'his own work')
+    const script = (name: string, body: string): void => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+    script('security', `echo '  1) ABC "Developer ID Application: Test (TEAM1)"'`)
+    // Not published yet; the draft's creation stops the run: the pushes before it are what is read.
+    script('gh', `case "$*" in "auth token") echo token ;; "release view"*) exit 1 ;; *) exit 9 ;; esac`)
+    script('curl', 'echo "version: 1.0.8"')
+    const run = (cwd: string): string => {
+      symlinkSync(resolve(__dirname), join(cwd, 'scripts'))
+      const r = spawnSync('sh', [join(cwd, 'scripts', 'release-publish.sh')], { cwd, encoding: 'utf8', timeout: 60_000, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir, TMPDIR: dir } })
+      return `${r.stdout}${r.stderr}`
+    }
+    // The app's way: a clean tree at the release's commit, off that checkout.
+    const tree = join(dir, 'publish-1.0.9')
+    gitIn(repo, 'worktree', 'add', '-q', '--detach', tree, released)
+    expect(run(tree)).toContain('publishing 1.0.9')
+    expect(atOrigin('refs/tags/v1.0.9')).toBe(released)
+    // origin's master is where the box left it: his own commit stayed here.
+    expect(atOrigin('refs/heads/master')).toBe(released)
+    // By hand at a commit origin does not hold yet (the train's own publish): master is pushed, then the tag.
+    writeFileSync(join(repo, 'package.json'), '{\n  "name": "docket",\n  "version": "1.0.10",\n  "private": true\n}\n')
+    writeFileSync(join(repo, 'release.json'), '{\n  "n": 10,\n  "notes": []\n}\n')
+    gitIn(repo, 'commit', '-q', '--no-verify', '-am', 'release: v10')
+    const next = gitIn(repo, 'rev-parse', 'HEAD')
+    run(repo)
+    expect(atOrigin('refs/heads/master')).toBe(next)
+    expect(atOrigin('refs/tags/v1.0.10')).toBe(next)
+    // A commit on neither master is refused.
+    gitIn(repo, 'checkout', '-q', '--detach')
+    gitIn(repo, 'commit', '-q', '--no-verify', '--allow-empty', '-m', 'off master')
+    const off = spawnSync('sh', [join(repo, 'scripts', 'release-publish.sh')], { cwd: repo, encoding: 'utf8', timeout: 60_000, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir, TMPDIR: dir } })
+    expect(off.status).toBe(1)
+    expect(off.stderr).toContain("HEAD is not on master (origin's as last fetched, or this checkout's)")
   })
 
   it('still refuses a draft, and a release the feed does not serve', () => {

@@ -2,10 +2,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import type { PublishStartArgs } from '@shared/contract-publish'
+import { noSigningIdentity, readNoSigningIdentity, type PublishStartArgs } from '@shared/contract-publish'
 import type { Publisher } from '../hostJobs'
 import { HostLog } from '../hostJobs'
-import { LocalPublish, MacPublish, macPublishOffers } from './macPublish'
+import { LocalPublish, MacPublish, SigningWatch, canSign, canSignNow, forgetSigningAnswer, hasSigningIdentity, isBranchName, macPublishOffers, SIGNING_ANSWER_MS } from './macPublish'
 
 const checkout = mkdtempSync(join(tmpdir(), 'mac-publish-'))
 writeFileSync(join(checkout, '.git'), 'gitdir: /worktree')
@@ -27,8 +27,10 @@ const context = () => ({
   progress: vi.fn()
 })
 
+const AT = { train: false, at: { sha: SHA, version: args.version } }
+
 function setup(
-  state: { sha?: string; version?: string; gitError?: string; refusal?: string } = {}
+  state: { offBranch?: boolean; version?: string; gitError?: string; refusal?: string; canSign?: boolean } = {}
 ) {
   const log = new HostLog('publish', true)
   const publisher = {
@@ -37,7 +39,7 @@ function setup(
     git: vi.fn(async (argv: string[], cwd: string) => {
       expect(cwd).toBe(checkout)
       if (state.gitError) throw new Error(state.gitError)
-      if (argv[0] === 'rev-parse') return `${state.sha ?? SHA}\n`
+      if (argv[0] === 'merge-base' && state.offBranch) throw new Error('Command failed: git merge-base --is-ancestor')
       if (argv[0] === 'show') return JSON.stringify({ version: state.version ?? args.version })
       return ''
     }),
@@ -56,6 +58,7 @@ function setup(
     hostName: () => 'Mac Mini',
     environments: () => [{ id: BOX, name: 'Box' }],
     link: () => request,
+    canSign: () => state.canSign ?? true,
     publisher: publisher as unknown as Publisher
   })
   const finish = (exit: number) => log.setStatus({ ...log.status, phase: 'done', exit })
@@ -73,17 +76,16 @@ describe('MacPublish', () => {
     expect(publisher.git).not.toHaveBeenCalled()
   })
 
-  it('pulls the named branch with the Publisher git, checks HEAD and version, then publishes without cutting a release', async () => {
+  it("fetches the branch by its exact ref, holds the release's commit to it and to the version, then publishes that commit without cutting a release", async () => {
     const { mac, publisher, finish } = setup()
     const run = mac.handle('publish.start', params, context())
-    await vi.waitFor(() =>
-      expect(publisher.publish).toHaveBeenCalledWith(args.notes, { train: false })
-    )
+    await vi.waitFor(() => expect(publisher.publish).toHaveBeenCalledWith(args.notes, AT))
+    // The checkout is never pulled, moved or read: only its repository takes the fetch. No tags: one old tag that
+    // moved makes a whole tag fetch fail.
     expect(publisher.git.mock.calls).toEqual([
-      [['fetch', 'origin'], checkout],
-      [['pull', '--ff-only', 'origin', 'master'], checkout],
-      [['rev-parse', 'HEAD'], checkout],
-      [['show', 'HEAD:package.json'], checkout]
+      [['fetch', '-q', '--no-tags', 'origin', '+refs/heads/master:refs/remotes/origin/master'], checkout],
+      [['merge-base', '--is-ancestor', SHA, 'refs/remotes/origin/master'], checkout],
+      [['show', `${SHA}:package.json`], checkout]
     ])
     finish(0)
     await expect(run).resolves.toEqual({
@@ -92,6 +94,34 @@ describe('MacPublish', () => {
       version: args.version,
       text: 'Published 1.0.277'
     })
+  })
+
+  it('a Mac whose Keychain holds no signing identity refuses at once, before any git, in words the box reads', async () => {
+    const { mac, publisher } = setup({ canSign: false })
+    const refusal = await mac.handle('publish.start', params, context()).then(
+      () => '',
+      (err: Error) => err.message
+    )
+    expect(refusal).toBe(noSigningIdentity('Mac Mini'))
+    expect(refusal).toContain('security find-identity -v -p codesigning')
+    expect(readNoSigningIdentity(refusal)).toBe(true)
+    expect(readNoSigningIdentity('a publish is already running')).toBe(false)
+    expect(publisher.git).not.toHaveBeenCalled()
+    expect(publisher.publish).not.toHaveBeenCalled()
+    // The slot is free again for a Mac that can.
+    const again = setup()
+    const run = again.mac.handle('publish.start', params, context())
+    await vi.waitFor(() => expect(again.publisher.publish).toHaveBeenCalled())
+    again.finish(0)
+    await run
+  })
+
+  it('takes only a plain branch name into the refspec', async () => {
+    for (const branch of ['--upload-pack=x', 'a:refs/heads/master', 'a..b', 'x y', 'a//b', 'a/', 'x.lock', '+x', '']) expect(isBranchName(branch)).toBe(false)
+    for (const branch of ['master', 'r9-publish-clean', 'release/1.0', 'a_b.c']) expect(isBranchName(branch)).toBe(true)
+    const { mac, publisher } = setup()
+    await expect(mac.run({ ...args, branch: 'a:refs/heads/master' }, context())).rejects.toThrow('"a:refs/heads/master" is not a branch name')
+    expect(publisher.git).not.toHaveBeenCalled()
   })
 
   it('streams every append, returns the last meaningful failure line, and unsubscribes when done', async () => {
@@ -115,29 +145,35 @@ describe('MacPublish', () => {
     expect(log.subscriberCount).toBe(0)
   })
 
-  it('refuses a different SHA after pulling and never publishes', async () => {
-    const { mac, publisher } = setup({ sha: 'b'.repeat(40) })
-    await expect(mac.handle('publish.start', params, context())).rejects.toThrow(
-      "the Mac's checkout is at bbbbbbb after the pull, not aaaaaaa"
-    )
-    expect(publisher.publish).not.toHaveBeenCalled()
-    expect(publisher.git.mock.calls.map(([argv]) => argv[0])).toEqual([
-      'fetch',
-      'pull',
-      'rev-parse'
-    ])
+  it("says why no clean tree was made as the failure's line, not the tree line before it", async () => {
+    const { mac, publisher, log, finish } = setup()
+    const run = mac.handle('publish.start', params, context())
+    await vi.waitFor(() => expect(publisher.publish).toHaveBeenCalled())
+    log.append('== release v1.0.277 from /Users/me/IdeaProjects/temp-code\n')
+    log.append('ERROR: no clean tree at aaaaaaaaaa: only 3.1 GB free on the disk that holds /x/publish, and a release tree needs 15.0 GB: free some space, then run it again\n== exited 1\n')
+    finish(1)
+    expect((await run).text).toBe('no clean tree at aaaaaaaaaa: only 3.1 GB free on the disk that holds /x/publish, and a release tree needs 15.0 GB: free some space, then run it again')
   })
 
-  it('refuses a different HEAD package version before spawning', async () => {
+  it("refuses a commit that is not on origin's branch, and never publishes", async () => {
+    const { mac, publisher } = setup({ offBranch: true })
+    await expect(mac.handle('publish.start', params, context())).rejects.toThrow(
+      "the release's commit aaaaaaa is not on origin's master, as this Mac fetched it"
+    )
+    expect(publisher.publish).not.toHaveBeenCalled()
+    expect(publisher.git.mock.calls.map(([argv]) => argv[0])).toEqual(['fetch', 'merge-base'])
+  })
+
+  it("refuses a commit whose package version is not the release's before spawning", async () => {
     const { mac, publisher } = setup({ version: '1.0.278' })
     await expect(mac.handle('publish.start', params, context())).rejects.toThrow(
-      "the Mac's checkout is at 1.0.278, not 1.0.277"
+      "the release's commit aaaaaaa is at 1.0.278, not 1.0.277"
     )
     expect(publisher.publish).not.toHaveBeenCalled()
   })
 
   it('passes git errors back unchanged and releases its start slot', async () => {
-    const state = { gitError: 'fatal: Not possible to fast-forward, aborting.' }
+    const state = { gitError: "fatal: couldn't find remote ref refs/heads/master" }
     const { mac, publisher, finish } = setup(state)
     await expect(mac.handle('publish.start', params, context())).rejects.toThrow(state.gitError)
     state.gitError = ''
@@ -238,7 +274,7 @@ describe('MacPublish', () => {
     expect(publisher.stop).toHaveBeenCalledOnce()
   })
 
-  it('does not start a publish whose deadline passed during the pull', async () => {
+  it('does not start a publish whose deadline passed during the fetch', async () => {
     const { mac, publisher } = setup()
     await expect(
       mac.handle('publish.start', params, { ...context(), deadlineAt: Date.now() - 1 })
@@ -262,7 +298,7 @@ describe('LocalPublish', () => {
     expect(local.resolveMac()).toBe('this Mac')
     const lines: string[] = []
     const run = local.start('m', args, (line) => lines.push(line))
-    await vi.waitFor(() => expect(publisher.publish).toHaveBeenCalledWith(args.notes, { train: false }))
+    await vi.waitFor(() => expect(publisher.publish).toHaveBeenCalledWith(args.notes, AT))
     log.append('phase › gate\nphase ✓ ga')
     log.append('te 71s\nphase ✓ total 4m12s 1.0.277\n')
     expect(lines).toEqual(['phase › gate', 'phase ✓ gate 71s', 'phase ✓ total 4m12s 1.0.277'])
@@ -274,16 +310,68 @@ describe('LocalPublish', () => {
 })
 
 describe('canSign', () => {
-  it('reads the identities by name off a Mac, and says nothing elsewhere', async () => {
-    const { canSign, hasSigningIdentity } = await import('./macPublish')
-    expect(hasSigningIdentity('  1) ABC "Developer ID Application: L (TEAM1)"\n     1 valid identities found\n')).toBe(true)
-    expect(hasSigningIdentity('     0 valid identities found\n')).toBe(false)
-    expect(canSign('linux', () => '')).toBeUndefined()
-    expect(canSign('win32', () => '')).toBeUndefined()
-    // A failed question is not known, and not kept.
-    expect(canSign('darwin', () => { throw new Error('security: not found') })).toBeUndefined()
-    expect(canSign('darwin', () => '  1) ABC "Apple Development: x (T1)"\n     1 valid identities found\n')).toBe(false)
-    // Kept once known: asked once per process.
-    expect(canSign('darwin', () => '  1) ABC "Developer ID Application: L (TEAM1)"\n')).toBe(false)
+  const ID = '  1) ABC "Developer ID Application: L (TEAM1)"\n     1 valid identities found\n'
+  const NONE = '     0 valid identities found\n'
+
+  it('is what the Keychain lists when it is asked, not what it listed before', () => {
+    expect(hasSigningIdentity(ID)).toBe(true)
+    expect(hasSigningIdentity(NONE)).toBe(false)
+    expect(hasSigningIdentity('  1) ABC "Apple Development: x (T1)"\n     1 valid identities found\n')).toBe(false)
+    forgetSigningAnswer()
+    const asked: string[][] = []
+    const run = (listed: string) => (cmd: string, argv: string[]) => {
+      asked.push([cmd, ...argv])
+      return listed
+    }
+    expect(canSign('darwin', run(NONE), 1_000)).toBe(false)
+    expect(asked).toEqual([['security', 'find-identity', '-v', '-p', 'codesigning']])
+    // One answer is repeated for a few seconds only (three links opening at once ask once)…
+    expect(canSign('darwin', run(ID), 1_000 + SIGNING_ANSWER_MS - 1)).toBe(false)
+    expect(asked).toHaveLength(1)
+    // …then the Keychain is asked again: a certificate added while the app runs is seen, and one removed too.
+    expect(canSign('darwin', run(ID), 1_000 + SIGNING_ANSWER_MS)).toBe(true)
+    expect(canSign('darwin', run(NONE), 1_000 + 3 * SIGNING_ANSWER_MS)).toBe(false)
+    expect(asked).toHaveLength(3)
+  })
+
+  it('a question that fails is no, never a guess; off a Mac nothing is said', () => {
+    forgetSigningAnswer()
+    expect(canSign('darwin', () => { throw new Error('security: timed out') }, 5_000)).toBe(false)
+    forgetSigningAnswer()
+    expect(canSign('linux', () => ID)).toBeUndefined()
+    expect(canSign('win32', () => ID)).toBeUndefined()
+    // A publish about to start asks this moment: no kept answer (off a Mac, still nothing).
+    expect(canSignNow()).toBe(process.platform === 'darwin' ? canSign() : undefined)
+  })
+
+  it('watched: a changed answer is said once, the same answer never, and nothing off a Mac', () => {
+    vi.useFakeTimers()
+    try {
+      let can: boolean | undefined = false
+      const changes: boolean[] = []
+      const watch = new SigningWatch({ ask: () => can, changed: (now) => changes.push(now), everyMs: 1_000 })
+      watch.start()
+      vi.advanceTimersByTime(3_000)
+      expect(changes).toEqual([])
+      // The certificate arrives while the app runs (the Mac mini's, 2026-12-21).
+      can = true
+      vi.advanceTimersByTime(1_000)
+      expect(changes).toEqual([true])
+      vi.advanceTimersByTime(5_000)
+      expect(changes).toEqual([true])
+      can = false
+      vi.advanceTimersByTime(1_000)
+      expect(changes).toEqual([true, false])
+      watch.stop()
+      can = true
+      vi.advanceTimersByTime(5_000)
+      expect(changes).toEqual([true, false])
+      const off = new SigningWatch({ ask: () => undefined, changed: () => changes.push(true), everyMs: 1_000 })
+      off.start()
+      vi.advanceTimersByTime(5_000)
+      expect(changes).toEqual([true, false])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

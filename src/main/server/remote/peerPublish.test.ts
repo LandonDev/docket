@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { PublishWaits, type PublishRun } from '@shared/contract-publish'
+import { MacCannotSign, PublishWaits, noSigningIdentity, type PublishRun } from '@shared/contract-publish'
 import { PeerCalls, PeerOfflineError } from './peerCalls'
 import { PeerPublish } from './peerPublish'
 import { defaultMac } from '@shared/hostOrder'
@@ -83,6 +83,31 @@ describe('PeerPublish', () => {
     calls.register({ connection: 2, keyId: 'mini', send: vi.fn() }, { from: 'env_mini', offers: ['publish'], name: 'Mac Mini', hasReleaseCheckout: true, canSign: false })
     const peer = new PeerPublish({ environmentId: 'box', calls, macPeerOf: () => 'env_mini', macs: macChoice({ calls, giverKey: () => null }) })
     expect(peer.resolveMac('thread')).toBe('env_pro')
+  })
+
+  it("a Mac that answers the publish 'no signing identity' is out of the choice until it registers again: the next Mac is asked, or the step waits", async () => {
+    const calls = new PeerCalls('box', () => {})
+    // The Mac mini said it could sign when it linked; its Keychain says otherwise when the publish is asked.
+    calls.register({ connection: 1, keyId: 'mini', send: vi.fn() }, { from: 'env_mini', offers: ['publish'], name: 'Mac Mini', hasReleaseCheckout: true, canSign: true })
+    const refusal = noSigningIdentity('Mac Mini')
+    vi.spyOn(calls, 'call').mockRejectedValue(new Error(refusal))
+    const peer = new PeerPublish({ environmentId: 'box', calls, macPeerOf: () => null, macs: macChoice({ calls, giverKey: () => null }) })
+    expect(peer.resolveMac('thread')).toBe('env_mini')
+    const err = await peer.start('thread', args, () => {}).done.then(
+      () => null,
+      (e: unknown) => e
+    )
+    expect(err).toBeInstanceOf(MacCannotSign)
+    expect(err).toMatchObject({ mac: 'env_mini', message: refusal })
+    expect(calls.info('env_mini')?.canSign).toBe(false)
+    // Nobody else can: the step waits, and its line says why.
+    expect(() => peer.resolveMac('thread')).toThrow(new PublishWaits('a Mac that can publish', 'Mac Mini has no signing identity'))
+    // Another Mac that can is asked instead.
+    calls.register({ connection: 2, keyId: 'pro', send: vi.fn() }, { from: 'env_pro', offers: ['publish'], name: 'MacBook Pro', hasReleaseCheckout: true, canSign: true })
+    expect(peer.resolveMac('thread')).toBe('env_pro')
+    // Its certificate arrives and it registers again (SigningWatch): it is in the choice again.
+    calls.register({ connection: 1, keyId: 'mini', send: vi.fn() }, { from: 'env_mini', offers: ['publish'], name: 'Mac Mini', hasReleaseCheckout: true, canSign: true })
+    expect(calls.info('env_mini')?.canSign).toBe(true)
   })
 
   it('picks the thread bridge peer when it offers publish, else the only registered publisher', () => {
