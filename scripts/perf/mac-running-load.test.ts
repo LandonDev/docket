@@ -74,15 +74,15 @@ describe('mac-running-load parsers and helpers', () => {
     const topOut = `
 Processes: 500 total, 3 running, 497 sleeping, 2400 threads
 CPU usage: 8.2% user, 4.1% sys, 87.7% idle
-PID    %CPU  MEM   RPRVT RSHRD IDLEW #TH  #PORTS CSW   COMMAND
-101    2.5   220M  180M  40M   1000  18/1 210    5000  Electron
-202    4.0   110M  95M   15M   500   11   85     1200  claude
+PID    %CPU  MEM   RPRVT IDLEW #TH  #PORTS CSW   COMMAND
+101    2.5   220M  180M  1000  18/1 210    5000  Electron
+202    4.0   110M  95M   500   11   85     1200  claude
 
 Processes: 500 total, 3 running, 497 sleeping, 2400 threads
 CPU usage: 10.0% user, 5.0% sys, 85.0% idle
-PID    %CPU  MEM    RPRVT RSHRD IDLEW #TH  #PORTS CSW   COMMAND
-101    3.0   225M+  185M  40M   1250+ 19/1 212+   5600+ Electron
-202    6.5   112M   97M   15M   600+  11   86     1500+ claude
+PID    %CPU  MEM    RPRVT IDLEW #TH  #PORTS CSW   COMMAND
+101    3.0   225M+  185M  1250+ 19/1 212+   5600+ Electron
+202    6.5   112M   97M   600+  11   86     1500+ claude
 `
     const samples = parseMacTopSamples(topOut)
     expect(samples).toHaveLength(2)

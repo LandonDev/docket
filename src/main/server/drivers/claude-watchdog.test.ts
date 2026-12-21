@@ -3,7 +3,7 @@ import type { AgentEvent, SessionMeta } from '@shared/events'
 import type { DriverCtx } from './types'
 
 vi.mock('electron', () => ({ nativeImage: { createFromPath: () => ({ isEmpty: () => true }) } }))
-const { aliveOf, firstOutputOverdue, FIRST_OUTPUT_MS, newStreamState, startForgottenTimer } = await import('./claude')
+const { aliveOf, firstOutputOverdue, FIRST_OUTPUT_MS, newStreamState, sharedInterval, startForgottenTimer } = await import('./claude')
 
 /** The first-output watchdog's rule, the liveness read and the forgotten-task timer, as pure pieces. */
 let events: AgentEvent[]
@@ -55,4 +55,26 @@ it('the forgotten-task timer asks about a stale task while the thread watches, n
   state.watching = true
   await vi.advanceTimersByTimeAsync(5_000)
   expect(sent).toHaveLength(1)
+})
+
+it('sharedInterval coalesces multiple handles onto one timer and stops it when the last leaves', async () => {
+  vi.useFakeTimers()
+  const ticker = sharedInterval(5_000)
+  let a = 0
+  let b = 0
+  expect(ticker.hasTimer()).toBe(false)
+  const stopA = ticker.add(() => a++)
+  const stopB = ticker.add(() => b++)
+  expect(ticker.size()).toBe(2)
+  expect(ticker.hasTimer()).toBe(true)
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect([a, b]).toEqual([1, 1])
+  stopA()
+  expect(ticker.size()).toBe(1)
+  expect(ticker.hasTimer()).toBe(true)
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect([a, b]).toEqual([1, 2])
+  stopB()
+  expect(ticker.size()).toBe(0)
+  expect(ticker.hasTimer()).toBe(false)
 })

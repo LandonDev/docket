@@ -233,7 +233,6 @@ export interface TopProcRow {
   cpuPct: number
   memBytes: number | null
   rprvtBytes: number | null
-  rshrdBytes: number | null
   idlew: number | null
   threads: number | null
   ports: number | null
@@ -249,7 +248,7 @@ export interface TopSample {
 }
 
 /**
- * Parse `top -l 2 -s <sec> -stats pid,cpu,mem,rprvt,rshrd,idlew,th,ports,csw,command`
+ * Parse `top -l 2 -s <sec> -stats pid,cpu,mem,rprvt,idlew,th,ports,csw,command`
  * into its two samples so deltas (idlew, csw) are unambiguous (`s2 - s1`).
  */
 export function parseMacTopSamples(text: string): TopSample[] {
@@ -279,7 +278,7 @@ export function parseMacTopSamples(text: string): TopSample[] {
       continue
     }
     if (!inTable || !line) continue
-    const m = /^(\d+)\s+([\d.]+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(line)
+    const m = /^(\d+)\s+([\d.]+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(line)
     if (!m) continue
     const pid = Number(m[1])
     current.procs.set(pid, {
@@ -287,12 +286,11 @@ export function parseMacTopSamples(text: string): TopSample[] {
       cpuPct: Number(m[2]) || 0,
       memBytes: parseTopBytes(m[3]!),
       rprvtBytes: parseTopBytes(m[4]!),
-      rshrdBytes: parseTopBytes(m[5]!),
-      idlew: parseTopInt(m[6]!),
-      threads: parseTopInt(m[7]!),
-      ports: parseTopInt(m[8]!),
-      csw: parseTopInt(m[9]!),
-      command: m[10]!.trim()
+      idlew: parseTopInt(m[5]!),
+      threads: parseTopInt(m[6]!),
+      ports: parseTopInt(m[7]!),
+      csw: parseTopInt(m[8]!),
+      command: m[9]!.trim()
     })
   }
   return samples
@@ -1527,7 +1525,7 @@ class MacLoadRig {
       process.platform === 'darwin'
         ? execFileP(
             'top',
-            ['-l', '2', '-s', String(topIntervalSec), '-stats', 'pid,cpu,mem,rprvt,rshrd,idlew,th,ports,csw,command'],
+            ['-l', '2', '-s', String(topIntervalSec), '-stats', 'pid,cpu,mem,rprvt,idlew,th,ports,csw,command'],
             { maxBuffer: 32 * 1024 * 1024, timeout: (topIntervalSec + 15) * 1000 }
           ).then(
             ({ stdout }) => parseMacTopSamples(stdout),

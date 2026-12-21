@@ -45,6 +45,8 @@ export const WRITER_DEFAULT_FRAMES = 1_000
  *  an eighth as often, the worker's copy is still seconds at most, and WAL_BEHIND_FRAMES stays well above. */
 export const CHECKPOINT_FRAMES = 8_000
 export const CHECKPOINT_POLL_MS = 100
+/** Backoff when the WAL did not grow since the previous check: 1 Hz instead of 10 Hz at rest. */
+export const CHECKPOINT_IDLE_POLL_MS = 1_000
 
 export type CheckpointMessage =
   | { type: 'ready' }
@@ -63,7 +65,7 @@ export type CheckpointMessage =
 const CHECKPOINT_WORKER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads')
 const { DatabaseSync } = require('node:sqlite')
-const { file, cold, frames, pollMs } = workerData
+const { file, cold, frames, pollMs, idlePollMs } = workerData
 const post = (m) => parentPort.postMessage(m)
 try {
   const db = new DatabaseSync(file)
@@ -82,16 +84,19 @@ try {
     const noop = { main: db.prepare('PRAGMA main.wal_checkpoint(NOOP)'), cold: db.prepare('PRAGMA cold.wal_checkpoint(NOOP)') }
     const passive = { main: db.prepare('PRAGMA main.wal_checkpoint(PASSIVE)'), cold: db.prepare('PRAGMA cold.wal_checkpoint(PASSIVE)') }
     const lastLog = { main: -1, cold: -1 }
-    // True when a checkpoint moved frames: a burst is on, so look again at
-    // once instead of letting the WAL grow for another poll interval.
+    // Returns { moved, active }: moved means a checkpoint made progress (drain immediately);
+    // active means the WAL grew since the last poll (stay at pollMs; otherwise back off to idlePollMs).
     const poll = () => {
       let moved = false
+      let active = false
       for (const schema of ['main', 'cold']) {
         const { log, checkpointed } = noop[schema].get()
+        if (log !== lastLog[schema] && lastLog[schema] !== -1) active = true
         const waiting = log - checkpointed
         const stalled = log === lastLog[schema] && log >= frames && checkpointed < log
         lastLog[schema] = log
         if (waiting < frames && !stalled) continue
+        active = true
         const at = performance.now()
         const done = passive[schema].get()
         // A WAL pinned by a reader's snapshot makes no progress; say nothing
@@ -101,20 +106,26 @@ try {
           post({ type: 'checkpoint', schema, frames: done.checkpointed - checkpointed, ms: performance.now() - at })
         }
       }
-      return moved
+      return { moved, active }
     }
-    let timer
+    let timer = null
+    const schedule = (ms) => {
+      timer = setTimeout(safely, ms)
+      timer.unref()
+    }
     const safely = () => {
+      timer = null
       try {
-        if (poll()) setImmediate(safely)
+        const { moved, active } = poll()
+        if (moved) setImmediate(safely)
+        else schedule(active ? pollMs : idlePollMs)
       } catch (e) {
-        clearInterval(timer)
+        if (timer) clearTimeout(timer)
         post({ type: 'error', message: String(e && e.message || e) })
         db.close()
       }
     }
-    timer = setInterval(safely, pollMs)
-    timer.unref()
+    schedule(pollMs)
     parentPort.on('message', () => {})
     post({ type: 'ready' })
   }
@@ -134,6 +145,8 @@ export const WAL_WATCH_MS = 30_000
 export interface CheckpointWorkerOptions {
   frames?: number
   pollMs?: number
+  /** Poll cadence when the WAL did not grow since the previous check (CHECKPOINT_IDLE_POLL_MS). */
+  idlePollMs?: number
   /** How often the writer looks at the WAL's length (WAL_WATCH_MS). */
   watchMs?: number
   /** Every checkpoint the worker ran; defaults to the stall log. */
@@ -166,7 +179,8 @@ export function startCheckpointWorker(
         file: path,
         cold: coldPathFor(path),
         frames: options.frames ?? CHECKPOINT_FRAMES,
-        pollMs: options.pollMs ?? CHECKPOINT_POLL_MS
+        pollMs: options.pollMs ?? CHECKPOINT_POLL_MS,
+        idlePollMs: Math.max(options.pollMs ?? CHECKPOINT_POLL_MS, options.idlePollMs ?? CHECKPOINT_IDLE_POLL_MS)
       }
     })
   } catch (error) {

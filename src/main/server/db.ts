@@ -942,9 +942,11 @@ export const LARGE_BINDING = 64 * 1024
 
 /** How long a streamed piece waits for others before the batch lands, and the batch that lands at once. A piece is
  *  pushed to every client the moment it is appended; only its write waits. Every read flushes first, so none sees
- *  the gap; a crash inside the wait loses pieces the whole block's row would have replaced. */
-export const PIECE_FLUSH_MS = 40
-export const PIECE_FLUSH_ROWS = 64
+ *  the gap; a crash inside the wait loses pieces the whole block's row would have replaced. At 40–80 concurrent
+ *  streaming threads, 40 ms committed every ~16 rows across distinct session leaf pages (~140 MB/min WAL on macOS);
+ *  500 ms / 512 rows coalesces multiple deltas per thread per commit. */
+export const PIECE_FLUSH_MS = 500
+export const PIECE_FLUSH_ROWS = 512
 
 /** A streamed piece of an assistant or thinking block: the block's whole row (`delta: false`) replaces it. */
 export const isPiece = (event: AgentEvent): boolean =>
@@ -3648,6 +3650,23 @@ export class Store {
         fold.failure ? JSON.stringify(fold.failure) : null,
         fold.todo ?? null
       )
+  }
+
+  /** Write a batch of fold rows in one SQLite transaction (flushFolds). */
+  putFolds(folds: readonly FoldRow[]): void {
+    if (folds.length === 0) return
+    if (folds.length === 1) {
+      this.putFold(folds[0]!)
+      return
+    }
+    this.db.exec('BEGIN')
+    try {
+      for (const fold of folds) this.putFold(fold)
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
   }
 
   deleteFold(sessionId: string): void {

@@ -46,8 +46,8 @@ vi.mock('./drivers', () => ({
   BUILT_IN_DRIVERS: { claude: fakeDriver('claude'), pi: fakeDriver('pi', 30 * 60_000) }
 }))
 
-/** The box (headless Linux) puts idle harnesses down after one minute and parks after one; a desktop after two and 1.5. */
-const BOX = process.platform === 'linux' && isHeadless()
+/** The box (headless Linux) and macOS put idle harnesses down after one minute and park after one; Windows/desktop Linux after two and 1.5. */
+const COMPACT = (process.platform === 'linux' && isHeadless()) || process.platform === 'darwin'
 
 let root: string
 let db: ReturnType<typeof openDb>
@@ -82,8 +82,8 @@ async function idle(provider: 'claude' | 'pi'): Promise<string> {
   return s.id
 }
 
-it('puts an idle harness down after two minutes (one on the box), a Pi one after thirty', async () => {
-  expect(IDLE_DISPOSE_MS).toBe(BOX ? 60_000 : 2 * 60_000)
+it('puts an idle harness down after one minute on the box and Macs (two elsewhere), a Pi one after thirty', async () => {
+  expect(IDLE_DISPOSE_MS).toBe(COMPACT ? 60_000 : 2 * 60_000)
   const claude = await idle('claude')
   const pi = await idle('pi')
   const t0 = Date.now()
@@ -199,7 +199,7 @@ async function watching(): Promise<string> {
 }
 
 it('parks a quiet watching harness after its time, the row still watching, and the slot freed', async () => {
-  expect(WATCH_PARK_MS).toBe(BOX ? 60_000 : 90_000)
+  expect(WATCH_PARK_MS).toBe(COMPACT ? 60_000 : 90_000)
   const id = await watching()
   const t0 = Date.now()
   expect(await registry.sweepIdle(t0 + 30_000)).toEqual([])

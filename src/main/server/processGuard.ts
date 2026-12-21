@@ -98,6 +98,8 @@ export interface ProcessGuardDeps {
   scan(): Promise<GuardProc[]>
   /** A process's NUL-separated environment, null when it cannot be read; `args` is its command line as the scan saw it (macOS strips it off `ps -E`'s line). */
   environ(pid: number, args?: string): Promise<string | null>
+  /** Optional batched environment read for multiple uncached pids (macOS: one `ps -E` per chunk instead of one per pid). */
+  environBatch?(procs: readonly GuardProc[]): Promise<Map<number, string | null>>
   /** Send a signal; a negative pid is a process group. False when nothing was there. */
   kill(pid: number, signal: 'SIGTERM' | 'SIGKILL'): boolean
   /** Pids the ledger knows as deliberately backgrounded (the `port` rows). */
@@ -121,6 +123,8 @@ export interface ProcessGuardDeps {
 
 export { CALL_MARK, INSTANCE_MARK, THREAD_MARK, unwrapBashCommand } from '@shared/bashMarks'
 export const GUARD_TICK_MS = 10_000
+/** Slower sweep interval when no harnesses, open calls, pending kills, or tracked orphans exist. */
+export const GUARD_IDLE_TICK_MS = 30_000
 export const ORPHAN_GRACE_MS = 60_000
 export const KILL_GRACE_MS = 5_000
 export const DEFAULT_CALL_CAP_BYTES = 8 * 1024 * 1024 * 1024
@@ -246,6 +250,40 @@ export function environFromPsE(text: string, args?: string): string | null {
   return out.length ? `${out.join('\0')}\0` : ''
 }
 
+/** Parse `ps -ww -E -o pid=,command= -p <csv>` output into per-pid NUL-separated mark strings. */
+export function parsePsEBatch(text: string, byPid: ReadonlyMap<number, GuardProc>): Map<number, string | null> {
+  const out = new Map<number, string | null>()
+  for (const line of text.split('\n')) {
+    const m = /^\s*(\d+)\s+(.*)$/.exec(line)
+    if (!m) continue
+    const pid = Number(m[1])
+    const proc = byPid.get(pid)
+    out.set(pid, environFromPsE(m[2]!, proc?.args))
+  }
+  return out
+}
+
+/** Collect every row in `rows` that is `roots` or a descendant of `roots` via `ppid`. */
+function descendantsOfRoots(rows: readonly GuardProc[], roots: ReadonlySet<number>): Set<number> {
+  const children = new Map<number, number[]>()
+  for (const r of rows) {
+    let list = children.get(r.ppid)
+    if (!list) children.set(r.ppid, (list = []))
+    list.push(r.pid)
+  }
+  const seen = new Set<number>(roots)
+  const queue = [...roots]
+  while (queue.length) {
+    const p = queue.shift()!
+    for (const c of children.get(p) ?? []) {
+      if (seen.has(c)) continue
+      seen.add(c)
+      queue.push(c)
+    }
+  }
+  return seen
+}
+
 /** `ps -u <uid> -o pid=,ppid=,pgid=,rss=,args=` → rows. */
 export function parseGuardPs(text: string): GuardProc[] {
   const out: GuardProc[] = []
@@ -282,6 +320,8 @@ export class ProcessGuard {
   private readonly markers = new Map<string, GuardMarkers>()
   private scanned: { at: number; rows: Promise<GuardProc[]> } | null = null
   private timer: NodeJS.Timeout | null = null
+  private started = false
+  private fixedEveryMs: number | null = null
   private ticking: Promise<void> | null = null
   private readonly now: () => number
   private readonly log: (line: string) => void
@@ -291,14 +331,41 @@ export class ProcessGuard {
     this.log = deps.log ?? ((line) => console.log(line))
   }
 
-  start(everyMs = GUARD_TICK_MS): void {
-    if (this.timer) return
-    this.timer = setInterval(() => void this.tick(), everyMs)
+  start(everyMs?: number): void {
+    if (this.started) return
+    this.started = true
+    this.fixedEveryMs = everyMs ?? null
+    if (everyMs !== undefined) {
+      this.timer = setInterval(() => void this.tick(), everyMs)
+      this.timer.unref?.()
+      return
+    }
+    this.scheduleNext()
+  }
+
+  private nextDelayMs(): number {
+    if (this.fixedEveryMs !== null) return this.fixedEveryMs
+    const active =
+      this.calls.size > 0 ||
+      this.terminated.size > 0 ||
+      this.orphanSeen.size > 0 ||
+      this.deps.harnessPids().size > 0
+    return active ? GUARD_TICK_MS : GUARD_IDLE_TICK_MS
+  }
+
+  private scheduleNext(): void {
+    if (!this.started || this.fixedEveryMs !== null) return
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = setTimeout(() => {
+      this.timer = null
+      void this.tick().finally(() => this.scheduleNext())
+    }, this.nextDelayMs())
     this.timer.unref?.()
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer)
+    this.started = false
+    if (this.timer) clearTimeout(this.timer)
     this.timer = null
   }
 
@@ -404,10 +471,13 @@ export class ProcessGuard {
       }
     }
     // Orphans: a thread's process with no parent left, past the grace.
-    for (const r of rows) {
-      if (r.ppid !== 1 || r.pid === own || harness.has(r.pid) || ledger.has(r.pid)) continue
+    const orphans = rows.filter((r) => r.ppid === 1 && r.pid !== own && !harness.has(r.pid) && !ledger.has(r.pid))
+    await this.warmMarkers(orphans)
+    const markedOrphanRoots = new Set<number>()
+    for (const r of orphans) {
       const m = await this.markersFor(r)
       if (!m.threadId || !this.owns(m)) continue
+      markedOrphanRoots.add(r.pid)
       if (m.callId && (this.calls.get(m.callId)?.background || this.spared.has(m.callId) || this.deps.backgroundCalls(m.threadId).has(m.callId))) continue
       const since = this.orphanSeen.get(r.pid)
       if (since === undefined) {
@@ -426,7 +496,16 @@ export class ProcessGuard {
     if (this.calls.size === 0) return
     const cap = this.deps.capBytes()
     const byCall = new Map<string, { tree: GuardProc[]; bytes: number }>()
-    for (const r of rows) {
+    // Include any non-ppid=1 root whose parent is absent from the scan (e.g. parent just exited).
+    const detachedRoots = rows.filter((r) => r.ppid !== 1 && !present.has(r.ppid) && r.pid !== own && !harness.has(r.pid))
+    await this.warmMarkers(detachedRoots)
+    for (const r of detachedRoots) {
+      const m = await this.markersFor(r)
+      if (m.threadId || m.callId) markedOrphanRoots.add(r.pid)
+    }
+    const candidates = this.callCandidateRows(rows, harness, own, markedOrphanRoots)
+    await this.warmMarkers(candidates)
+    for (const r of candidates) {
       if (r.pid === own || harness.has(r.pid)) continue
       const m = await this.markersFor(r)
       if (!m.callId || !this.calls.has(m.callId)) continue
@@ -457,14 +536,74 @@ export class ProcessGuard {
   /** Every process carrying the call's mark. */
   private async killCall(callId: string, why: string): Promise<void> {
     const rows = await this.scan()
+    const harness = this.deps.harnessPids()
+    const own = this.deps.ownPid ?? process.pid
+    const present = new Set(rows.map((r) => r.pid))
+    // Check tree roots (ppid 1 or parent absent from this user's scan, e.g. parent just exited)
+    // so detached/orphaned subtrees are included while unrelated desktop child trees are skipped.
+    const roots = rows.filter((r) => (r.ppid === 1 || !present.has(r.ppid)) && r.pid !== own && !harness.has(r.pid))
+    await this.warmMarkers(roots)
+    const markedRoots = new Set<number>()
+    for (const r of roots) {
+      const m = await this.markersFor(r)
+      if (m.threadId || m.callId) markedRoots.add(r.pid)
+    }
+    const candidates = this.callCandidateRows(rows, harness, own, markedRoots)
+    await this.warmMarkers(candidates)
     const tree: GuardProc[] = []
-    for (const r of rows) {
+    for (const r of candidates) {
       const m = await this.markersFor(r)
       if (m.callId === callId) tree.push(r)
     }
     if (tree.length === 0) return
     this.log(`[guard] ${why}: call=${callId} ${plural(tree.length, 'process', 'processes')} killed`)
-    this.killRows(tree, rows, this.deps.ledgerPids(), this.deps.harnessPids(), this.now())
+    this.killRows(tree, rows, this.deps.ledgerPids(), harness, this.now())
+  }
+
+  /**
+   * Rows that could possibly carry an agent call's mark: descendants of live harnesses
+   * (even if the harness itself exited mid-scan), descendants of this server process,
+   * and descendants of marked tree roots (orphans or processes whose parent is outside the scan).
+   * Unrelated desktop apps (Chrome, Safari, Xcode, Finder) sit outside these subtrees
+   * and are never queried with `ps -E` on macOS.
+   */
+  private callCandidateRows(
+    rows: readonly GuardProc[],
+    harness: ReadonlySet<number>,
+    own: number,
+    markedRoots: ReadonlySet<number>
+  ): GuardProc[] {
+    const roots = new Set<number>(markedRoots)
+    for (const h of harness) roots.add(h)
+    roots.add(own)
+    const sub = descendantsOfRoots(rows, roots)
+    return rows.filter((r) => sub.has(r.pid))
+  }
+
+  private decodeMarkers(environ: string | null): GuardMarkers {
+    const read = markersOf(environ)
+    // An add-on's stdio server (addons/downstream.ts) is swept like a thread's process once the add-on host that ran it is gone.
+    const threadId =
+      read.threadId ?? (read.claudePid ? (this.deps.threadOfHarness?.(read.claudePid) ?? `claude:${read.claudePid}`) : read.addonId ? `addon:${read.addonId}` : null)
+    return { threadId, callId: read.callId, instanceId: read.instanceId }
+  }
+
+  private rememberMarker(key: string, m: GuardMarkers): void {
+    this.markers.set(key, m)
+    if (this.markers.size > 5_000) this.markers.delete(this.markers.keys().next().value as string)
+  }
+
+  /** Pre-warm the marker cache for uncached candidates in one batched read (macOS: 1 ps -E instead of N). */
+  private async warmMarkers(candidates: readonly GuardProc[]): Promise<void> {
+    if (!this.deps.environBatch || candidates.length === 0) return
+    const missing = candidates.filter((r) => !this.markers.has(`${r.pid}:${r.args}`))
+    if (missing.length === 0) return
+    const batch = await this.deps.environBatch(missing)
+    for (const r of missing) {
+      const env = batch.get(r.pid)
+      if (env === undefined) continue
+      this.rememberMarker(`${r.pid}:${r.args}`, this.decodeMarkers(env))
+    }
   }
 
   /**
@@ -495,13 +634,8 @@ export class ProcessGuard {
     const key = `${r.pid}:${r.args}`
     let m = this.markers.get(key)
     if (!m) {
-      const read = markersOf(await this.deps.environ(r.pid, r.args))
-      // An add-on's stdio server (addons/downstream.ts) is swept like a thread's process once the add-on host that ran it is gone.
-      const threadId =
-        read.threadId ?? (read.claudePid ? (this.deps.threadOfHarness?.(read.claudePid) ?? `claude:${read.claudePid}`) : read.addonId ? `addon:${read.addonId}` : null)
-      m = { threadId, callId: read.callId, instanceId: read.instanceId }
-      this.markers.set(key, m)
-      if (this.markers.size > 5_000) this.markers.delete(this.markers.keys().next().value as string)
+      m = this.decodeMarkers(await this.deps.environ(r.pid, r.args))
+      this.rememberMarker(key, m)
     }
     return m
   }
@@ -519,19 +653,40 @@ const psRows = (): Promise<string> => {
   )
 }
 
-/** macOS has no /proc: `ps -E` shows a process's environment after its command line (one child per process the guard has to decide about; the markers cache keeps it to once per process). */
+/** macOS has no /proc: `ps -E` shows a process's environment after its command line (one child per process fallback). */
 const darwinEnviron = (pid: number, args?: string): Promise<string | null> =>
   execFileOffBudget('ps', ['-ww', '-E', '-o', 'command=', '-p', String(pid)], { timeout: 5_000, maxBuffer: 1024 * 1024 }).then(
     ({ stdout }) => environFromPsE(stdout, args),
     () => null
   )
 
+const DARWIN_PS_BATCH = 50
+
+/** macOS batched environment read: one `ps -E` per chunk of 50 pids instead of one child per pid. */
+const darwinEnvironBatch = async (procs: readonly GuardProc[]): Promise<Map<number, string | null>> => {
+  const out = new Map<number, string | null>()
+  const byPid = new Map(procs.map((p) => [p.pid, p]))
+  for (let i = 0; i < procs.length; i += DARWIN_PS_BATCH) {
+    const chunk = procs.slice(i, i + DARWIN_PS_BATCH)
+    const stdout = await execFileOffBudget('ps', ['-ww', '-E', '-o', 'pid=,command=', '-p', chunk.map((p) => p.pid).join(',')], {
+      timeout: 5_000,
+      maxBuffer: 8 * 1024 * 1024
+    }).then(
+      (res) => res.stdout,
+      (err: { stdout?: string }) => err.stdout ?? ''
+    )
+    for (const [pid, env] of parsePsEBatch(stdout, byPid)) out.set(pid, env)
+    for (const p of chunk) if (!out.has(p.pid)) out.set(p.pid, null)
+  }
+  return out
+}
+
 /**
  * Windows has no cheap read of another process's environment, so no marks to
  * judge by: there the guard scans nothing, and a harness's Job Object
  * (procTree.ts) ends what its calls left when the harness goes.
  */
-export function hostGuardDeps(): Pick<ProcessGuardDeps, 'scan' | 'environ' | 'kill'> {
+export function hostGuardDeps(): Pick<ProcessGuardDeps, 'scan' | 'environ' | 'environBatch' | 'kill'> {
   const uid = process.getuid?.()
   return {
     scan: process.platform === 'win32' ? async () => [] : process.platform === 'linux' ? () => readProcTable({ uid, pids: () => cgroupTreePids() }) : async () => parseGuardPs(await psRows()),
@@ -541,6 +696,7 @@ export function hostGuardDeps(): Pick<ProcessGuardDeps, 'scan' | 'environ' | 'ki
         : process.platform === 'darwin'
           ? darwinEnviron(pid, args)
           : Promise.resolve(null),
+    ...(process.platform === 'darwin' ? { environBatch: darwinEnvironBatch } : {}),
     kill: (pid, signal) => {
       try {
         process.kill(pid, signal)

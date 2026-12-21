@@ -75,10 +75,12 @@ describe('the environment a harness child gets', () => {
     }
   })
 
-  it('caps runtime threads per harness on Linux alone', () => {
+  it('caps runtime threads per harness on Linux and macOS', () => {
     expect(threadCaps('claude', 'linux')).toEqual({ BUN_JSC_numberOfGCMarkers: '2', BUN_JSC_numberOfDFGCompilerThreads: '1', BUN_JSC_numberOfFTLCompilerThreads: '1' })
     expect(threadCaps('antigravity', 'linux')).toEqual({ GOMAXPROCS: '4' })
-    expect(threadCaps('claude', 'darwin')).toEqual({})
+    expect(threadCaps('claude', 'darwin')).toEqual({ BUN_JSC_numberOfGCMarkers: '2', BUN_JSC_numberOfDFGCompilerThreads: '1', BUN_JSC_numberOfFTLCompilerThreads: '1' })
+    expect(threadCaps('antigravity', 'darwin')).toEqual({ GOMAXPROCS: '4' })
+    expect(threadCaps('claude', 'win32')).toEqual({})
   })
 })
 

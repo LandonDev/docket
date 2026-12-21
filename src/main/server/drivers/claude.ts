@@ -928,13 +928,50 @@ export function aliveOf(dead: boolean, cli: { exitCode: number | null; signalCod
 /** How often a watching thread's forgotten tasks are checked without a turn. */
 export const FORGOTTEN_CHECK_MS = 10 * 60 * 1000
 
+/** Coalesce per-handle periodic checks onto one unref'd interval per cadence:
+ *  80 running Claude handles share 1 timer wakeup instead of 80 staggered ones. */
+export function sharedInterval(everyMs: number): {
+  add(fn: () => void): () => void
+  size(): number
+  hasTimer(): boolean
+} {
+  const callbacks = new Set<() => void>()
+  let timer: ReturnType<typeof setInterval> | null = null
+  const stop = (): void => {
+    if (timer) clearInterval(timer)
+    timer = null
+  }
+  return {
+    add(fn: () => void): () => void {
+      callbacks.add(fn)
+      if (!timer) {
+        timer = setInterval(() => {
+          for (const cb of [...callbacks]) cb()
+        }, everyMs)
+        timer.unref?.()
+      }
+      return () => {
+        callbacks.delete(fn)
+        if (callbacks.size === 0) stop()
+      }
+    },
+    size: () => callbacks.size,
+    hasTimer: () => timer !== null
+  }
+}
+
+const claudeWatchdogTicker = sharedInterval(5_000)
+const claudeForgottenTicker = sharedInterval(FORGOTTEN_CHECK_MS)
+
 /** The forgotten-task check on a timer while the thread watches: a CLI
  *  that lists dead processes for hours is asked about them without a turn
  *  of its own. Returns the stop. */
 export function startForgottenTimer(ctx: DriverCtx, state: StreamState, everyMs = FORGOTTEN_CHECK_MS): () => void {
-  const timer = setInterval(() => {
+  const tick = (): void => {
     if (state.watching && !state.working) checkForgottenTasks(ctx, state)
-  }, everyMs)
+  }
+  if (everyMs === FORGOTTEN_CHECK_MS) return claudeForgottenTicker.add(tick)
+  const timer = setInterval(tick, everyMs)
   timer.unref?.()
   return () => clearInterval(timer)
 }
@@ -2420,7 +2457,7 @@ export const claudeDriver: HarnessDriver = {
     // send resumes the conversation in a fresh one.
     const NUDGE_AFTER_MS = 45_000
     const RECOVER_AFTER_MS = 90_000
-    const watchdog = setInterval(() => {
+    const stopWatchdog = claudeWatchdogTicker.add(() => {
       if (disposed) return
       // A message pushed with nothing back at all for FIRST_OUTPUT_MS: the
       // CLI took the text and went silent. Settle, put the process down;
@@ -2450,7 +2487,7 @@ export const claudeDriver: HarnessDriver = {
         state.nudged = true
         void q.getContextUsage().catch(() => {})
       }
-    }, 5_000)
+    })
 
     // While the thread watches, its forgotten tasks are checked on a timer,
     // not only at a turn's end.
@@ -2540,7 +2577,7 @@ export const claudeDriver: HarnessDriver = {
         }
       } finally {
         dead = true
-        clearInterval(watchdog)
+        stopWatchdog()
         stopForgotten()
         goalWatch.close()
         releaseApp()

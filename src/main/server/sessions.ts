@@ -141,7 +141,7 @@ export const PAUSED_TREE_REFUSAL = 'its tree is paused'
 export const CONTINUE_AFTER_COMPACT = 'the conversation outgrowing its context window; it has just been compacted to make room'
 
 /** How long a delta-only stream may run before its fold watermark lands. */
-const FOLD_LAND_MS = 2_000
+const FOLD_LAND_MS = 10_000
 /** The account provider whose picture says when a thread's limit lifts. */
 const limitProviderOf = (meta: Pick<SessionMeta, 'provider' | 'model'>): AccountProvider | null => pickedProviderOf(meta.provider, meta.model)
 const isDelta = (event: AgentEvent): boolean =>
@@ -518,14 +518,14 @@ interface AgentReport {
   settleSeq?: number
 }
 
-/** The box (headless Linux): every thread of the fleet shares its memory, so idle and quiet harnesses go sooner. */
-const BOX_HOST = process.platform === 'linux' && isHeadless()
-/** Dispose idle harness handles after this long; resume restores them. Two minutes, one on the box: every built-in
- *  harness resumes its session, the prompt cache lives on the provider's side, and the warm pool usually has a
- *  process of the shape ready (T3 Code #49083). A driver may keep its own (`idleDisposeMs`: Pi's 30). */
-export const IDLE_DISPOSE_MS = (BOX_HOST ? 60 : 120) * 1000
+/** The box (headless Linux) and macOS: release idle harnesses and park quiet watches sooner to free memory and slots. */
+const COMPACT_HOST = (process.platform === 'linux' && isHeadless()) || process.platform === 'darwin'
+/** Dispose idle harness handles after this long; resume restores them. One minute on the box and Macs, two elsewhere:
+ *  every built-in harness resumes its session, the prompt cache lives on the provider's side, and the warm pool usually
+ *  has a process of the shape ready (T3 Code #49083). A driver may keep its own (`idleDisposeMs`: Pi's 30). */
+export const IDLE_DISPOSE_MS = (COMPACT_HOST ? 60 : 120) * 1000
 /** A watching thread whose harness is quiet (`DriverHandle.quiet`) is parked after this long (sweepIdle). */
-export const WATCH_PARK_MS = (BOX_HOST ? 60 : 90) * 1000
+export const WATCH_PARK_MS = (COMPACT_HOST ? 60 : 90) * 1000
 /** How often the idle sweep looks. */
 export const IDLE_SWEEP_EVERY_MS = 20_000
 /** One wait_for_agent in flight (holdWait): `stale` once the turn that made it ended under it (a wait over the
@@ -2457,15 +2457,18 @@ export class SessionRegistry {
     if (!this.foldTimer) this.foldTimer = setTimeout(() => this.flushFolds(), FOLD_LAND_MS)
   }
 
-  /** Write every deferred fold row now. */
+  /** Write every deferred fold row now in a single SQLite transaction. */
   flushFolds(): void {
     if (this.foldTimer) clearTimeout(this.foldTimer)
     this.foldTimer = null
+    if (this.foldDirty.size === 0) return
+    const batch: FoldRow[] = []
     for (const id of this.foldDirty) {
       const fold = this.folds.get(id)
-      if (fold) this.store.putFold(fold)
+      if (fold) batch.push(fold)
     }
     this.foldDirty.clear()
+    this.store.putFolds(batch)
   }
 
   /** Land swept rows and push each session's meta so its sidebar row
@@ -11448,6 +11451,12 @@ export class SessionRegistry {
   }
 
 
+  /** True when the row's current activity would actually render the provider-wait line (decorate). */
+  private showsProviderWait(sessionId: string): boolean {
+    const act = this.activities.get(sessionId)?.text
+    return !act || act === 'Thinking' || act === WAITING_PROVIDER_LINE
+  }
+
   /** The gateway's word on a request of this thread: `since` when one went
    *  out, null when it ended (answered, failed, cut). An open request past
    *  PROVIDER_WAIT_MS reads "Waiting for the provider · 25 s" on the row
@@ -11455,6 +11464,8 @@ export class SessionRegistry {
    *  every 5 s so the seconds move. */
   providerRequest(sessionId: string, id: number, since: number | null): void {
     if (this.closed) return
+    const now = Date.now()
+    const hadLine = this.providerWaitLine(sessionId, now) !== null
     let open = this.providerOpen.get(sessionId)
     if (since !== null) {
       if (!open) this.providerOpen.set(sessionId, (open = new Map()))
@@ -11463,14 +11474,25 @@ export class SessionRegistry {
       open.delete(id)
       if (open.size === 0) this.providerOpen.delete(sessionId)
     }
-    const meta = this.row(sessionId)
-    if (meta && isWorking(meta.status)) this.notifyMeta(meta)
+    const hasLine = this.providerWaitLine(sessionId, now) !== null
+    if (hadLine || hasLine) {
+      const meta = this.row(sessionId)
+      if (meta && isWorking(meta.status) && this.showsProviderWait(sessionId)) this.notifyMeta(meta)
+    }
     if (this.providerOpen.size > 0 && !this.providerTicker) {
       this.providerTicker = setInterval(() => {
-        const now = Date.now()
-        for (const [id, requests] of this.providerOpen) {
-          if (![...requests.values()].some((t) => now - t >= PROVIDER_WAIT_MS)) continue
-          const row = this.row(id)
+        const tickNow = Date.now()
+        for (const [sid, requests] of this.providerOpen) {
+          if (!this.showsProviderWait(sid)) continue
+          let overdue = false
+          for (const t of requests.values()) {
+            if (tickNow - t >= PROVIDER_WAIT_MS) {
+              overdue = true
+              break
+            }
+          }
+          if (!overdue) continue
+          const row = this.row(sid)
           if (row && isWorking(row.status)) this.notifyMeta(row)
         }
         if (this.providerOpen.size === 0 && this.providerTicker) {

@@ -1,11 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, EventRow } from '@shared/events'
 import {
   CAP_LINE_PREFIX,
   DEFAULT_CALL_CAP_BYTES,
+  GUARD_IDLE_TICK_MS,
+  GUARD_TICK_MS,
   KILL_GRACE_MS,
   ORPHAN_GRACE_MS,
   ProcessGuard,
@@ -17,6 +19,7 @@ import {
   markersOf,
   type GuardInstance,
   parseGuardPs,
+  parsePsEBatch,
   unwrapBashCommand,
   wrapBashCommand,
   type GuardProc
@@ -505,5 +508,106 @@ describe('the marks', () => {
       { pid: 1000, ppid: 1, pgid: 900, rssKb: 2_800_000, args: TINYPOOL },
       { pid: 12, ppid: 1, pgid: 12, rssKb: 100, args: 'bash' }
     ])
+  })
+
+  it('parsePsEBatch parses batched macOS ps -E output per pid', () => {
+    const p1 = proc(500, 100, 500, '/bin/bash -c sleep 10')
+    const p2 = proc(501, 500, 500, 'sleep 10')
+    const byPid = new Map([[500, p1], [501, p2]])
+    const out = `  500 /bin/bash -c sleep 10 PATH=/usr/bin TEMP_CODE_THREAD=t1 TEMP_CODE_CALL=c1\n  501 sleep 10 PATH=/usr/bin HOME=/Users/dev\n`
+    const parsed = parsePsEBatch(out, byPid)
+    expect(markersOf(parsed.get(500) ?? null)).toMatchObject({ threadId: 't1', callId: 'c1' })
+    expect(markersOf(parsed.get(501) ?? null)).toMatchObject({ threadId: null, callId: null })
+  })
+
+  it('skips unrelated desktop subtrees and batches environ reads during open calls and killCall', async () => {
+    const rows: GuardProc[] = [
+      proc(10, 1, 10, 'Electron'),
+      proc(100, 10, 100, 'claude'),
+      proc(500, 100, 500, 'bash', 100),
+      proc(501, 500, 500, 'vitest', 9 * 1024 * 1024),
+      proc(2000, 1, 2000, 'Google Chrome'),
+      proc(2001, 2000, 2000, 'Google Chrome Helper (Renderer)'),
+      proc(2002, 2000, 2000, 'Google Chrome Helper (GPU)')
+    ]
+    const environs: Record<number, string> = { 500: MARKED, 501: MARKED }
+    const batchCalls: number[][] = []
+    const singleCalls: number[] = []
+    const kills: string[] = []
+    const guard = new ProcessGuard({
+      scan: async () => rows,
+      environ: async (pid) => {
+        singleCalls.push(pid)
+        return environs[pid] ?? ''
+      },
+      environBatch: async (procs) => {
+        batchCalls.push(procs.map((p) => p.pid))
+        return new Map(procs.map((p) => [p.pid, environs[p.pid] ?? '']))
+      },
+      kill: (pid, sig) => {
+        kills.push(`${sig} ${pid}`)
+        return true
+      },
+      ledgerPids: () => new Set(),
+      backgroundCalls: () => new Set(),
+      harnessPids: () => new Set([100]),
+      capBytes: () => 8 * 1024 * 1024 * 1024,
+      ownPid: 10,
+      log: () => {}
+    })
+    guard.observeEvent(bashCall('t1', 'c1', { command: 'vitest' }))
+    await guard.tick()
+    expect(singleCalls).toEqual([])
+    expect(batchCalls.flat()).not.toContain(2001)
+    expect(batchCalls.flat()).not.toContain(2002)
+    expect(batchCalls.flat()).toContain(501)
+    expect(kills).toEqual(['SIGTERM -500'])
+  })
+
+  it('catches grandchildren of a marked orphan even after its harness exited', async () => {
+    const rows: GuardProc[] = [
+      proc(10, 1, 10, 'Electron'),
+      proc(500, 1, 500, 'bash', 100),
+      proc(501, 500, 500, 'vitest', 100)
+    ]
+    const w = world(rows, { 500: MARKED, 501: MARKED }, { harness: [] })
+    w.guard.observeEvent(bashCall('t1', 'c1', { command: 'vitest' }))
+    await w.guard.callEnded('t1', 'c1')
+    expect(w.kills).toEqual(['SIGTERM -500'])
+  })
+
+  it('paces default start() ticks to GUARD_IDLE_TICK_MS when quiet and GUARD_TICK_MS when active', async () => {
+    vi.useFakeTimers()
+    try {
+      let scans = 0
+      const harnesses = new Set<number>()
+      const guard = new ProcessGuard({
+        scan: async () => {
+          scans++
+          return []
+        },
+        environ: async () => '',
+        kill: () => true,
+        ledgerPids: () => new Set(),
+        backgroundCalls: () => new Set(),
+        harnessPids: () => harnesses,
+        capBytes: () => 8 * 1024 ** 3,
+        ownPid: 10,
+        log: () => {}
+      })
+      guard.start()
+      await vi.advanceTimersByTimeAsync(GUARD_TICK_MS + 1000)
+      expect(scans).toBe(0)
+      await vi.advanceTimersByTimeAsync(GUARD_IDLE_TICK_MS)
+      expect(scans).toBe(1)
+      harnesses.add(100)
+      await vi.advanceTimersByTimeAsync(GUARD_IDLE_TICK_MS)
+      const afterActive = scans
+      await vi.advanceTimersByTimeAsync(GUARD_TICK_MS + 100)
+      expect(scans).toBe(afterActive + 1)
+      guard.stop()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

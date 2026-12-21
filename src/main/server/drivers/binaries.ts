@@ -79,19 +79,20 @@ function exists(path: string): Promise<boolean> {
 }
 
 /**
- * Fewer runtime threads per harness on Linux, where the box's pids cap counts
- * threads, set only on the harness of their runtime (never on terminals, builds
+ * Fewer runtime threads per harness on Linux and macOS, where many concurrent
+ * harnesses otherwise multiply JSC GC/JIT and Go runtime threads across every
+ * core, set only on the harness of their runtime (never on terminals, builds
  * or language servers). Measured on the box (R2-5): the Bun-built claude CLI
  * goes from 17 threads to 11 and about 4 MB less PSS, agy (Go) from 16–22 to 8,
  * with no change in turn latency. A command the agent runs inherits them too.
  */
-const LINUX_THREAD_CAPS: Readonly<Record<'claude' | 'antigravity', Readonly<Record<string, string>>>> = {
+const POSIX_THREAD_CAPS: Readonly<Record<'claude' | 'antigravity', Readonly<Record<string, string>>>> = {
   claude: { BUN_JSC_numberOfGCMarkers: '2', BUN_JSC_numberOfDFGCompilerThreads: '1', BUN_JSC_numberOfFTLCompilerThreads: '1' },
   antigravity: { GOMAXPROCS: '4' }
 }
 
 export function threadCaps(harness: 'claude' | 'antigravity', platform: NodeJS.Platform = process.platform): Readonly<Record<string, string>> {
-  return platform === 'linux' ? LINUX_THREAD_CAPS[harness] : {}
+  return platform === 'linux' || platform === 'darwin' ? POSIX_THREAD_CAPS[harness] : {}
 }
 
 /**

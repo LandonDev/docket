@@ -101,17 +101,17 @@ describe('batched event log', () => {
     }
   })
 
-  it('one hundred deltas in a tick are one transaction and one seq read', async () => {
+  it('a full batch of deltas in a tick are one transaction and one seq read', async () => {
     store.insertSession(meta('a'))
     const base = { ...counts.run }
-    for (let i = 0; i < 100; i++) store.appendEvent('a', delta(`${i}`))
+    for (let i = 0; i < PIECE_FLUSH_ROWS; i++) store.appendEvent('a', delta(`${i}`))
     await tick()
     expect(counts.exec.filter((s) => s === 'BEGIN')).toHaveLength(1)
-    expect(counts.run['INSERT INTO events']).toBe(100)
+    expect(counts.run['INSERT INTO events']).toBe(PIECE_FLUSH_ROWS)
     expect((counts.run[MAX_KEY] ?? 0) - (base[MAX_KEY] ?? 0)).toBe(1)
-    expect(store.eventsAfter('a', 99)).toHaveLength(1)
+    expect(store.eventsAfter('a', PIECE_FLUSH_ROWS - 1)).toHaveLength(1)
     // eslint-disable-next-line no-console
-    console.log(`[measure] 100 deltas: statements=${counts.run['INSERT INTO events']} inserts + 1 MAX read, transactions=${counts.exec.filter((s) => s === 'BEGIN').length}, fold writes=${counts.run['INSERT INTO session_folds'] ?? 0}`)
+    console.log(`[measure] ${PIECE_FLUSH_ROWS} deltas: statements=${counts.run['INSERT INTO events']} inserts + 1 MAX read, transactions=${counts.exec.filter((s) => s === 'BEGIN').length}, fold writes=${counts.run['INSERT INTO session_folds'] ?? 0}`)
   })
 
   it('seqs continue across a fresh Store and after a delete, and the flush survives a relaunch', async () => {
@@ -306,5 +306,28 @@ describe('batched event log', () => {
     expect(wire).toBe(JSON.stringify({ push: 'events', sessionId: 's', rows: [row] }))
     store.flushEvents()
     expect(store.eventsAfter('s', 0)[0].event).toEqual(big)
+  })
+
+  it('putFolds writes multiple fold rows in one SQLite transaction', () => {
+    for (const id of ['f1', 'f2', 'f3']) store.insertSession(meta(id))
+    const beginsBefore = counts.exec.filter((sql) => sql === 'BEGIN').length
+    const folds = ['f1', 'f2', 'f3'].map((sessionId, idx) => ({
+      sessionId,
+      foldedSeq: idx + 1,
+      foldVersion: 1,
+      tasks: null,
+      goal: null,
+      canContinue: false,
+      failure: null,
+      todo: null
+    }))
+    store.putFolds(folds)
+    expect(counts.exec.filter((sql) => sql === 'BEGIN').length - beginsBefore).toBe(1)
+    expect(counts.exec.filter((sql) => sql === 'COMMIT').length).toBeGreaterThanOrEqual(1)
+    expect(store.listFolds().find((f) => f.sessionId === 'f2')?.foldedSeq).toBe(2)
+    // Empty batch is a no-op
+    const beginsAfter = counts.exec.filter((sql) => sql === 'BEGIN').length
+    store.putFolds([])
+    expect(counts.exec.filter((sql) => sql === 'BEGIN').length).toBe(beginsAfter)
   })
 })

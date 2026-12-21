@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Worker } from 'node:worker_threads'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { openDb } from './db'
-import { EventReader, READER_POOL_MAX, READER_RESTART_MS, type ReaderOptions, type ReaderPriority } from './dbWorkers'
+import { CHECKPOINT_IDLE_POLL_MS, EventReader, READER_POOL_MAX, READER_RESTART_MS, startCheckpointWorker, type ReaderOptions, type ReaderPriority } from './dbWorkers'
 import { flushStallLog, setStallLog } from './stalls'
 
 /**
@@ -202,4 +202,26 @@ it('times the wait apart from the run, and the stall log keeps an interactive re
   await Promise.all([reader.query(slow(3_000_000), [], as('interactive')), reader.query('SELECT 1', [], as('interactive'))])
   await flushStallLog()
   expect(readFileSync(join(root, 'stalls.log'), 'utf8')).toMatch(/ reader-wait priority=interactive lock_wait_ms=\d+ run_ms=\d+ queued=0 busy=0 workers=1 inflight=/)
+})
+
+it('checkpoint worker starts with adaptive idle polling and checkpoints frames when the WAL grows', async () => {
+  expect(CHECKPOINT_IDLE_POLL_MS).toBeGreaterThanOrEqual(1_000)
+  const checkpoints: { schema: string; frames: number }[] = []
+  const worker = startCheckpointWorker(db, path, {
+    frames: 2,
+    pollMs: 25,
+    idlePollMs: 100,
+    onCheckpoint: (schema, frames) => checkpoints.push({ schema, frames })
+  })
+  try {
+    expect(await worker.ready).toBe(true)
+    db.exec('CREATE TABLE IF NOT EXISTS cp_test (id INTEGER PRIMARY KEY, body TEXT)')
+    const ins = db.prepare('INSERT INTO cp_test (body) VALUES (?)')
+    db.exec('BEGIN')
+    for (let i = 0; i < 40; i++) ins.run('x'.repeat(2048))
+    db.exec('COMMIT')
+    await vi.waitFor(() => expect(checkpoints.some((c) => c.schema === 'main' && c.frames > 0)).toBe(true), { timeout: 5_000 })
+  } finally {
+    await worker.stop()
+  }
 })

@@ -264,6 +264,28 @@ it('the provider ticker pushes only a working row past the threshold, never an i
   expect(pushed).toEqual([])
 })
 
+it('providerRequest and its ticker skip redundant meta pushes for short requests and actively streaming or tool-running threads', async () => {
+  const id = await live()
+  vi.useFakeTimers()
+  const t0 = Date.now()
+  const pushed: (string | null | undefined)[] = []
+  registry.onMeta((m) => {
+    if (m.id === id) pushed.push(m.activity)
+  })
+  // Normal short request (< PROVIDER_WAIT_MS): start and end push nothing extra.
+  registry.providerRequest(id, 1, t0)
+  vi.setSystemTime(t0 + 2_000)
+  registry.providerRequest(id, 1, null)
+  expect(pushed).toEqual([])
+  // Long request while running a tool: ticker does not push redundant metas.
+  registry.providerRequest(id, 2, t0 + 2_000)
+  emit(id, { type: 'tool-call', callId: 'c-tool', name: 'Bash', input: { command: 'sleep 20' } })
+  pushed.length = 0
+  vi.setSystemTime(t0 + 2_000 + PROVIDER_WAIT_MS + 15_000)
+  await vi.advanceTimersByTimeAsync(15_000)
+  expect(pushed).toEqual([])
+})
+
 it('a compaction reads Compacting context from its start to its outcome, through a running status and a long provider request', async () => {
   const id = await live()
   vi.useFakeTimers()
