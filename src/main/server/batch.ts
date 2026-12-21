@@ -3983,8 +3983,9 @@ export class Batches {
     const step = this.step(row, stepId)
     const run = this.runOf(row, stepId)
     /** Still the publish the restart cut: running, and not begun again or reset since (a landing reopened it, a later
-     *  cycle runs it). This watch holds no guard, so each wait below ends on it. */
-    const mine = (): boolean => this.runOf(row, stepId) === run && this.step(row, stepId).status === 'running'
+     *  cycle runs it). This watch holds no guard, so each wait below ends on it. Read from the rows as they are: a
+     *  step the rules no longer name is not made again by the asking. */
+    const mine = (): boolean => this.runOf(row, stepId) === run && row.steps.find((s) => s.id === stepId)?.status === 'running'
     // The Mac's run may go on without this host: the feed is read each minute until the publish's own deadline,
     // counted from when the Mac was asked.
     const deadline = (row.publishAsked ?? step.startedAt ?? step.at ?? this.now()) + PUBLISH_DEADLINE_MS
