@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ServerPush } from '@shared/contract'
@@ -189,7 +189,8 @@ let answered: { at: number; can: boolean } | null = null
  * release-publish.sh looks for it (identities by name; no key is read). Asked each time it is wanted, of the
  * Keychain, with one answer repeated for `SIGNING_ANSWER_MS`: said in peer.register so the box never asks a Mac that
  * cannot sign (remote/macChoice.ts `canPublish`), asked again before a publish starts here (`MacPublish.run`), and
- * watched while the app runs (`SigningWatch`), since a certificate is added or expires without the app restarting.
+ * watched while the app runs (`SigningWatch`, through `canSignLater`, which holds nothing up), since a certificate is
+ * added or expires without the app restarting.
  * A question that fails is `false`, not a guess: a Mac whose identities cannot be listed is not known to sign.
  * Undefined off a Mac only.
  */
@@ -215,6 +216,22 @@ export const canSignNow = (): boolean | undefined => {
   return canSign()
 }
 
+/**
+ * The same question without holding the process: what the watch asks, every few minutes, of a tool that may be slow
+ * (a Keychain being unlocked). Its answer is kept as `canSign`'s is, so the registration that follows a change asks
+ * nothing twice.
+ */
+export function canSignLater(platform: NodeJS.Platform = process.platform): Promise<boolean | undefined> {
+  if (platform !== 'darwin') return Promise.resolve(undefined)
+  return new Promise((resolve) => {
+    execFile('security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8', timeout: 5_000 }, (err, stdout) => {
+      const can = !err && hasSigningIdentity(String(stdout))
+      answered = { at: Date.now(), can }
+      resolve(can)
+    })
+  })
+}
+
 /** How often a running Mac asks its Keychain again. */
 export const SIGNING_WATCH_MS = 5 * 60_000
 
@@ -226,20 +243,31 @@ export const SIGNING_WATCH_MS = 5 * 60_000
 export class SigningWatch {
   private timer: NodeJS.Timeout | null = null
   private last: boolean | undefined
+  private asking = false
 
-  constructor(private readonly deps: { ask?: () => boolean | undefined; changed: (can: boolean) => void; everyMs?: number }) {}
+  constructor(private readonly deps: { ask?: () => Promise<boolean | undefined> | boolean | undefined; changed: (can: boolean) => void; everyMs?: number }) {}
+
+  /** One look: the first answer is only kept; a later one that differs is said. */
+  private async look(first: boolean): Promise<void> {
+    if (this.asking) return
+    this.asking = true
+    try {
+      const now = await (this.deps.ask ?? canSignLater)()
+      if (now === undefined) return this.stop()
+      if (!first && now !== this.last && this.timer) this.deps.changed(now)
+      this.last = now
+    } catch {
+      // not known this time: asked again at the next turn
+    } finally {
+      this.asking = false
+    }
+  }
 
   start(): void {
-    const ask = this.deps.ask ?? canSign
-    this.last = ask()
-    if (this.last === undefined || this.timer) return
-    this.timer = setInterval(() => {
-      const now = ask()
-      if (now === undefined || now === this.last) return
-      this.last = now
-      this.deps.changed(now)
-    }, this.deps.everyMs ?? SIGNING_WATCH_MS)
+    if (this.timer) return
+    this.timer = setInterval(() => void this.look(false), this.deps.everyMs ?? SIGNING_WATCH_MS)
     this.timer.unref?.()
+    void this.look(true)
   }
 
   stop(): void {

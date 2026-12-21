@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 import { noSigningIdentity, readNoSigningIdentity, type PublishStartArgs } from '@shared/contract-publish'
 import type { Publisher } from '../hostJobs'
 import { HostLog } from '../hostJobs'
-import { LocalPublish, MacPublish, SigningWatch, canSign, canSignNow, forgetSigningAnswer, hasSigningIdentity, isBranchName, macPublishOffers, SIGNING_ANSWER_MS } from './macPublish'
+import { LocalPublish, MacPublish, SigningWatch, canSign, canSignLater, canSignNow, forgetSigningAnswer, hasSigningIdentity, isBranchName, macPublishOffers, SIGNING_ANSWER_MS } from './macPublish'
 
 const checkout = mkdtempSync(join(tmpdir(), 'mac-publish-'))
 writeFileSync(join(checkout, '.git'), 'gitdir: /worktree')
@@ -152,7 +152,7 @@ describe('MacPublish', () => {
     log.append('== release v1.0.277 from /Users/me/IdeaProjects/temp-code\n')
     log.append('ERROR: no clean tree at aaaaaaaaaa: only 3.1 GB free on the disk that holds /x/publish, and a release tree needs 15.0 GB: free some space, then run it again\n== exited 1\n')
     finish(1)
-    expect((await run).text).toBe('no clean tree at aaaaaaaaaa: only 3.1 GB free on the disk that holds /x/publish, and a release tree needs 15.0 GB: free some space, then run it again')
+    expect(await run).toMatchObject({ ok: false, text: 'no clean tree at aaaaaaaaaa: only 3.1 GB free on the disk that holds /x/publish, and a release tree needs 15.0 GB: free some space, then run it again' })
   })
 
   it("refuses a commit that is not on origin's branch, and never publishes", async () => {
@@ -344,32 +344,39 @@ describe('canSign', () => {
     expect(canSignNow()).toBe(process.platform === 'darwin' ? canSign() : undefined)
   })
 
-  it('watched: a changed answer is said once, the same answer never, and nothing off a Mac', () => {
+  it('watched: a changed answer is said once, the same answer never, and nothing off a Mac', async () => {
     vi.useFakeTimers()
     try {
       let can: boolean | undefined = false
+      let asks = 0
       const changes: boolean[] = []
-      const watch = new SigningWatch({ ask: () => can, changed: (now) => changes.push(now), everyMs: 1_000 })
+      const watch = new SigningWatch({ ask: async () => (asks++, can), changed: (now) => changes.push(now), everyMs: 1_000 })
       watch.start()
-      vi.advanceTimersByTime(3_000)
+      await vi.advanceTimersByTimeAsync(3_000)
       expect(changes).toEqual([])
       // The certificate arrives while the app runs (the Mac mini's, 2026-12-21).
       can = true
-      vi.advanceTimersByTime(1_000)
+      await vi.advanceTimersByTimeAsync(1_000)
       expect(changes).toEqual([true])
-      vi.advanceTimersByTime(5_000)
+      await vi.advanceTimersByTimeAsync(5_000)
       expect(changes).toEqual([true])
       can = false
-      vi.advanceTimersByTime(1_000)
+      await vi.advanceTimersByTimeAsync(1_000)
       expect(changes).toEqual([true, false])
       watch.stop()
       can = true
-      vi.advanceTimersByTime(5_000)
+      const before = asks
+      await vi.advanceTimersByTimeAsync(5_000)
       expect(changes).toEqual([true, false])
-      const off = new SigningWatch({ ask: () => undefined, changed: () => changes.push(true), everyMs: 1_000 })
+      expect(asks).toBe(before)
+      // Off a Mac the first answer is "nothing to say": the watch stops itself.
+      let offAsks = 0
+      const off = new SigningWatch({ ask: () => (offAsks++, undefined), changed: () => changes.push(true), everyMs: 1_000 })
       off.start()
-      vi.advanceTimersByTime(5_000)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(offAsks).toBe(1)
       expect(changes).toEqual([true, false])
+      expect(await canSignLater('linux')).toBeUndefined()
     } finally {
       vi.useRealTimers()
     }
