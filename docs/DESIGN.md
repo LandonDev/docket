@@ -6961,9 +6961,11 @@ is in front, as the transcript's foot says it: the spinner while the
 master works and the ring while it watches, nothing at rest. The Sister
 tab carries the spinner while she works on an answer, in front or not, and
 the dot for an answer unseen while another face is in front. The master's
-turn and her answer are two workers: both tabs may spin at once, each mark
-its own tab's, and neither is drawn still for the other (a row's one
-moving mark is a rule for one thread's row, not for two tabs). The Resources
+turn and her answer are two separate workers, each on its own tab, so both
+tabs may spin at once. That is the one case two marks in a row of tabs
+both move: a mark that depends on another mark (a subagent's line under
+its thread's row, a file tab under a busy title) still draws working as
+the still dot, one moving mark a row. The Resources
 tab carries the dot for a resource he has not seen, never with its own
 face in front. With an empty box the pill behind the tab in front ends
 10px after the name, and grows over a mark on its own glide when one
