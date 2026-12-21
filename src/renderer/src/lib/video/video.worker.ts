@@ -52,20 +52,50 @@ const players = new Map<number, Playing>();
 const links = new Map<number, LinkHealth>();
 const surfaces = new Map<number, CanvasSurface>();
 
+/** Upper bound on how long watch playback waits for a stalled rAF before the worker timer ticks anyway. */
+const WATCH_FALLBACK_MIN_MS = 16;
+const WATCH_FALLBACK_MAX_MS = 32;
 let waking = false;
-const tick = (): void => {
+let wakeRaf: number | undefined;
+let wakeTimer: ReturnType<typeof setTimeout> | undefined;
+
+function cancelWake(): void {
   waking = false;
+  if (wakeRaf !== undefined && typeof scope.cancelAnimationFrame === "function") scope.cancelAnimationFrame(wakeRaf);
+  wakeRaf = undefined;
+  if (wakeTimer !== undefined) clearTimeout(wakeTimer);
+  wakeTimer = undefined;
+}
+
+const tick = (): void => {
+  cancelWake();
   const now = performance.now();
   let again = false;
   for (const { player, drive } of players.values()) if (!drive) again = player.refresh(now) || again;
   if (again) wake();
 };
+
 function wake(): void {
   if (waking) return;
+  let soonest = Infinity;
+  let hasWatch = false;
+  for (const { player, drive } of players.values()) {
+    if (drive) continue;
+    hasWatch = true;
+    const at = player.nextDrawAt;
+    if (at !== undefined && at < soonest) soonest = at;
+  }
+  if (!hasWatch) return;
   waking = true;
-  // the display's own clock where the worker has one; a hidden window's stops, and the presenter then passes frames over as they come
-  if (typeof scope.requestAnimationFrame === "function") scope.requestAnimationFrame(tick);
-  else setTimeout(tick, 8);
+  const waitMs = Number.isFinite(soonest) ? Math.max(0, Math.ceil(soonest - performance.now())) : 8;
+  // Prefer the display's own clock where the worker has one, backed by a worker timer so a stalled
+  // main thread or throttled window rAF never holds watch frames behind or starves source ACKs.
+  if (typeof scope.requestAnimationFrame === "function") {
+    wakeRaf = scope.requestAnimationFrame(tick);
+    wakeTimer = setTimeout(tick, Math.min(WATCH_FALLBACK_MAX_MS, Math.max(WATCH_FALLBACK_MIN_MS, waitMs + WATCH_FALLBACK_MIN_MS)));
+  } else {
+    wakeTimer = setTimeout(tick, Math.min(8, waitMs));
+  }
 }
 
 const deps: Omit<PlayerDeps<VideoFrame>, "wake"> = {
@@ -101,12 +131,18 @@ function schedule(entry: Playing): void {
   }, Math.max(0, Math.ceil(deadline - performance.now())));
 }
 
+function stopWatchIfEmpty(): void {
+  for (const entry of players.values()) if (!entry.drive) return;
+  cancelWake();
+}
+
 function close(stream: number): void {
   const entry = players.get(stream);
   if (!entry) return;
   players.delete(stream);
   pace();
   stopTimer(entry);
+  stopWatchIfEmpty();
   entry.player.close();
 }
 
@@ -125,6 +161,7 @@ function open(stream: number, url: string, drive: boolean, openId?: number): voi
       players.delete(stream);
       pace();
       stopTimer(entry);
+      stopWatchIfEmpty();
       const now = performance.now();
       if (code === VIDEO_CLOSE.slow) health.slowClose(now);
       post({ t: "closed", stream, ...tag, code, link: health.state(now), ...(fault ? { fault } : {}) });

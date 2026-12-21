@@ -186,15 +186,20 @@ export class StreamPlayer<F extends { timestamp: number; close(): void }> {
     return this.presenter.nextDrawAt;
   }
 
+  /** Superseded due frames retired undrawn during playback. */
+  get dropped(): number {
+    return this.presenter.dropped;
+  }
+
   watch(): void {
     this.drive = false;
     this.behind = null;
     this.clock.watch();
   }
 
-  /** Draw a frame that has waited until its deadline. True when another still waits. */
+  /** Draw the newest due frame and retire any superseded due frames. True when a future frame still waits. */
   refresh(now: number): boolean {
-    return !this.over && this.presenter.refresh(now, this.drive);
+    return !this.over && this.presenter.refresh(now);
   }
 
   /** Called now and then: a stream whose first frame never came, or whose decoder went quiet, is given up on. */
@@ -279,6 +284,15 @@ export class StreamPlayer<F extends { timestamp: number; close(): void }> {
     return arrived - this.behind.since >= BEHIND_FOR_MS;
   }
 
+  /** True when a newer frame of this generation is already in the decoder and already due at `now`. */
+  private hasNewerDuePending(sequence: number, now: number): boolean {
+    const hold = this.clock.holdMs;
+    for (const [seq, w] of this.pending) {
+      if (seq > sequence && w.timestamp / 1000 + w.base + hold <= now + 1e-6) return true;
+    }
+    return false;
+  }
+
   private makeDecoder(): PlayerDecoder {
     const generation = this.generation;
     return this.deps.decoder({
@@ -286,9 +300,20 @@ export class StreamPlayer<F extends { timestamp: number; close(): void }> {
         const waiting = generation === this.generation && !this.over ? this.pending.get(frame.timestamp) : undefined;
         if (!waiting) return frame.close();
         this.pending.delete(frame.timestamp);
+        const now = this.deps.now();
+        // If a newer frame of the same size is already in the decoder and already due (e.g. jitter burst or
+        // post-stall catch-up), retire this superseded frame undrawn in strict sequence order instead of
+        // burning GPU/2D drawImage time on obsolete frames.
+        const sameSize = this.size?.width === waiting.width && this.size?.height === waiting.height;
+        if (sameSize && this.hasNewerDuePending(waiting.sequence, now) && this.presenter.dropDue(now)) {
+          this.presenter.noteDropped();
+          frame.close();
+          this.ack(waiting.generation, waiting.sequence, now - waiting.arrived);
+          return;
+        }
         this.sizes.set(waiting.sequence, { width: waiting.width, height: waiting.height });
         const item: Decoded<F> = { generation: waiting.generation, sequence: waiting.sequence, timestamp: waiting.timestamp, arrived: waiting.arrived, base: waiting.base, frame };
-        if (this.presenter.push(item, this.deps.now())) this.deps.wake();
+        if (this.presenter.push(item, now)) this.deps.wake();
       },
       error: () => {
         if (generation === this.generation) this.fail("decode");

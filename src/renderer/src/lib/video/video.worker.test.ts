@@ -3,18 +3,23 @@ import { VIDEO_CLOSE } from "@server/shared/contract-video";
 import type { FromWorker, ToWorker } from "./messages";
 import type { PlayerEvents } from "./player";
 
-const players = vi.hoisted(() => [] as { frames: number; events: PlayerEvents; ping: ReturnType<typeof vi.fn> }[]);
+const players = vi.hoisted(() => [] as { frames: number; nextDrawAt?: number; refresh: ReturnType<typeof vi.fn>; wake: () => void; events: PlayerEvents; ping: ReturnType<typeof vi.fn> }[]);
 vi.mock("./player", () => ({
   StreamPlayer: class {
     frames = 0;
+    nextDrawAt: number | undefined = undefined;
     ping = vi.fn();
+    refresh = vi.fn(() => false);
+    wake: () => void;
 
-    constructor(_url: string, _deps: unknown, readonly events: PlayerEvents) {
+    constructor(_url: string, deps: { wake: () => void }, readonly events: PlayerEvents) {
+      this.wake = deps.wake;
       players.push(this);
     }
 
     check() {}
     close() {}
+    watch() {}
     timing() {
       return { drawMs: 7, roundTripMs: 24, captureMs: 6 };
     }
@@ -69,5 +74,40 @@ it("runs no interval without a player: the counts and readings start with the fi
   open(3);
   expect(vi.getTimerCount()).toBe(2);
   scope.onmessage?.({ data: { t: "close", stream: 3 } });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("refreshes watch streams via a fallback timer when requestAnimationFrame stalls, and cancels cleanly on close", async () => {
+  vi.useFakeTimers();
+  let rafId = 0;
+  const pendingRaf = new Map<number, () => void>();
+  const scope = {
+    postMessage: () => {},
+    onmessage: null as ((event: { data: ToWorker }) => void) | null,
+    requestAnimationFrame: vi.fn((cb: () => void) => {
+      const id = ++rafId;
+      pendingRaf.set(id, cb);
+      return id;
+    }),
+    cancelAnimationFrame: vi.fn((id: number) => {
+      pendingRaf.delete(id);
+    }),
+  };
+  vi.stubGlobal("self", scope);
+  await import("./video.worker");
+  scope.onmessage?.({ data: { t: "open", stream: 1, url: "ws://example.test/video/1", drive: false } });
+  players[0].nextDrawAt = performance.now() + 8;
+  players[0].wake();
+  expect(scope.requestAnimationFrame).toHaveBeenCalledTimes(1);
+  // rAF stalls (never fires): fallback timer refreshes the watch player within 32 ms and cancels the stale rAF
+  await vi.advanceTimersByTimeAsync(32);
+  expect(players[0].refresh).toHaveBeenCalledTimes(1);
+  expect(scope.cancelAnimationFrame).toHaveBeenCalledWith(1);
+  expect(pendingRaf.size).toBe(0);
+  // If another wake is scheduled and the stream closes before it fires, both rAF and timer are cancelled cleanly
+  players[0].nextDrawAt = performance.now() + 8;
+  players[0].wake();
+  scope.onmessage?.({ data: { t: "close", stream: 1 } });
+  expect(pendingRaf.size).toBe(0);
   expect(vi.getTimerCount()).toBe(0);
 });

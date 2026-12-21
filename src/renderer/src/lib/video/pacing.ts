@@ -17,11 +17,12 @@ export const CLOCK_WINDOW_MS = 5000;
 export const JITTER_WINDOW_MS = 2000;
 /** Share of recent arrivals the hold must cover. */
 export const JITTER_QUANTILE = 0.95;
-/** Longest hold in ms; a longer hold smooths more but delays what he sees after he types. */
-export const MAX_HOLD_MS = 100;
-export const DRIVE_HOLD_MS = 24;
-/** Milliseconds the hold shrinks per millisecond that passes. */
-export const HOLD_DECAY = 0.05;
+/** Longest watch hold in ms; caps arrival jitter buffering so watch stays responsive. */
+export const MAX_HOLD_MS = 32;
+/** Longest drive hold in ms; at most one 120 Hz frame so typing and pointer feel immediate. */
+export const DRIVE_HOLD_MS = 8;
+/** Milliseconds the hold shrinks per millisecond that passes once arrival is even again. */
+export const HOLD_DECAY = 0.25;
 /** Change in the offset, in ms, that restarts the clock. */
 export const CLOCK_JUMP_MS = 500;
 
@@ -85,20 +86,6 @@ export class ArrivalClock {
   }
 }
 
-export type Phase = "idle" | "backlog" | "catchUp" | "overrun";
-
-/**
- * What the presenter does this refresh: nothing, wait out a backlog, drop one
- * frame, or drop down to two. `draws` is 1 when this refresh will draw a
- * frame, so a line of three that the draw brings to two is idle.
- */
-export function presenterPhase(due: number, draws: number, backlogMs: number, sinceCatchUpMs: number, headOverstayMs: number): Phase {
-  if (due <= 2) return "idle";
-  if (due > 12 || headOverstayMs > 200) return "overrun";
-  if (due - draws <= 2) return "idle";
-  return backlogMs < 500 || sinceCatchUpMs < 250 ? "backlog" : "catchUp";
-}
-
 /** One decoded frame waiting for its refresh. */
 export interface Decoded<F> {
   generation: number;
@@ -120,14 +107,16 @@ export interface PresenterHooks<F> {
 }
 
 /**
- * The line of decoded frames. Every frame is retired in the order it
- * came, drawn or passed over, since
- * the source credits only its oldest outstanding frame.
+ * The line of decoded frames. Every frame is retired in the order it came,
+ * drawn or passed over, since the source credits only its oldest outstanding
+ * frame. When multiple frames are due at once, superseded due frames are
+ * retired undrawn and only the newest due frame is painted so bursts or
+ * refresh stalls never leave stale frames queued.
  */
 export class Presenter<F> {
   private readonly decoded: Decoded<F>[] = [];
-  private backlogSince: number | null = null;
-  private lastCatchUp = -Infinity;
+  /** Superseded due frames retired undrawn during playback (excludes flush on close/resize). */
+  dropped = 0;
 
   constructor(
     private readonly clock: ArrivalClock,
@@ -157,48 +146,48 @@ export class Presenter<F> {
     return count;
   }
 
-  private trim(now: number, draws = 0): void {
-    let due = this.dueCount(now);
-    const head = this.decoded[0];
-    const phase = presenterPhase(due, draws, now - (this.backlogSince ?? now), now - this.lastCatchUp, head ? now - head.arrived - this.clock.holdMs : 0);
-    if (phase === "idle") {
-      this.backlogSince = null;
-      return;
-    }
-    this.backlogSince ??= now;
-    if (phase === "backlog") return;
-    do {
-      const dropped = this.decoded.shift()!;
-      due--;
-      this.hooks.retire(dropped, now - dropped.arrived, false);
-    } while (phase === "overrun" && due > 2);
-    if (due <= 2) this.backlogSince = null;
-    if (phase === "catchUp") this.lastCatchUp = now;
-  }
-
-  /** Draw the head as soon as it is due, including inside the decoder's callback. */
+  /** Draw the newest due frame as soon as it is due, including inside the decoder's callback. */
   push(item: Decoded<F>, now: number): boolean {
     this.decoded.push(item);
-    return this.refresh(now, true);
+    return this.refresh(now);
   }
 
-  /** Draw due frames and say whether another still waits. A watch refresh draws one. */
-  refresh(now: number, all = false): boolean {
-    this.trim(now, 1);
-    do {
-      const item = this.decoded[0];
-      if (!item || !this.due(item, now)) break;
-      this.decoded.shift();
-      this.hooks.draw(item);
-      this.hooks.retire(item, now - item.arrived, true);
-    } while (all);
+  /** Retire any superseded due frames undrawn in order, draw the newest due frame, and report if a future frame still waits. */
+  refresh(now: number): boolean {
+    const due = this.dueCount(now);
+    if (due === 0) return this.decoded.length > 0;
+    for (let i = 0; i < due - 1; i++) {
+      const dropped = this.decoded.shift()!;
+      this.dropped++;
+      this.hooks.retire(dropped, now - dropped.arrived, false);
+    }
+    const newest = this.decoded.shift()!;
+    this.hooks.draw(newest);
+    this.hooks.retire(newest, now - newest.arrived, true);
     return this.decoded.length > 0;
+  }
+
+  /**
+   * Retire every currently-due waiting frame undrawn in order, used when a newer already-due
+   * frame is already decoding behind them. Returns true if no earlier future frame still waits.
+   */
+  dropDue(now: number): boolean {
+    const due = this.dueCount(now);
+    for (let i = 0; i < due; i++) {
+      const dropped = this.decoded.shift()!;
+      this.dropped++;
+      this.hooks.retire(dropped, now - dropped.arrived, false);
+    }
+    return this.decoded.length === 0;
+  }
+
+  /** Record a decoded frame retired undrawn directly by the player because a newer pending frame is already due. */
+  noteDropped(): void {
+    this.dropped++;
   }
 
   /** Every waiting frame is retired undrawn, in order: the stream is going, and the source is owed its acks. */
   flush(now: number): void {
     for (const item of this.decoded.splice(0)) this.hooks.retire(item, now - item.arrived, false);
-    this.backlogSince = null;
-    this.lastCatchUp = -Infinity;
   }
 }

@@ -611,10 +611,15 @@ first wanted; nothing of it is in the first paint.
   window's thread. The decoder is configured from the first keyframe's SPS
   (`h264Codec`), for low latency.
 - **Pacing** (pacing.ts, ported from screen-relay's viewer with its notice):
-  the hold covers the 95th percentile of recent arrival jitter. It caps at
-  24 ms while driving and 100 ms while watching. Held drive frames get a
-  timer for their deadline. Held watch frames check the worker's refresh
-  clock. The presenter can pass over frames when the queue grows.
+  the hold covers the 95th percentile of recent arrival jitter, caps at 8 ms
+  while driving and 32 ms while watching, and decays at 0.25 ms/ms once arrival
+  evens out. Held drive frames get a timer for their deadline. Held watch frames
+  use the worker's `requestAnimationFrame` clock backed by a 16–32 ms fallback
+  timer so a stalled main thread or throttled window never queues frames or
+  starves source ACKs. Whenever multiple frames are due at once (including
+  decoded frames whose successor is already in the decoder and due during a
+  burst or post-stall catch-up), the viewer retires superseded frames undrawn in
+  sequence order and paints only the single newest due frame.
 - **Acks.** Every frame is acked in the order it came, drawn or passed
   over, with how long it waited in the viewer. Closing a stream acks what
   still waits.

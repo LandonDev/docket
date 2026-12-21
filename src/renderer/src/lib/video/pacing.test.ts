@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ArrivalClock, DRIVE_HOLD_MS, MAX_HOLD_MS, Presenter, presenterPhase, type Decoded } from "./pacing";
+import { ArrivalClock, DRIVE_HOLD_MS, HOLD_DECAY, MAX_HOLD_MS, Presenter, type Decoded } from "./pacing";
 
 /** Frames 1/120 s apart at the source, each arriving `late(i)` ms after it would on an even link. */
 function feed(clock: ArrivalClock, count: number, late: (i: number) => number, start = 0): { base: number; at: number }[] {
@@ -56,10 +56,12 @@ describe("the hold", () => {
     expect(rare.holdMs).toBeLessThan(1);
   });
 
-  it("is never more than 100 ms, however uneven the link", () => {
+  it("is never more than MAX_HOLD_MS (32 ms), however uneven the link", () => {
     const clock = new ArrivalClock();
     feed(clock, 240, (i) => (i % 3 === 0 ? 400 : 0));
     expect(clock.holdMs).toBe(MAX_HOLD_MS);
+    expect(MAX_HOLD_MS).toBe(32);
+    expect(DRIVE_HOLD_MS).toBe(8);
   });
 
   it("uses the watch hold limit after the driver hands back", () => {
@@ -72,17 +74,17 @@ describe("the hold", () => {
     expect(clock.holdMs).toBe(MAX_HOLD_MS);
   });
 
-  it("rises at once and falls slowly: 0.05 ms for each millisecond that passes", () => {
+  it("rises at once and sheds spikes briskly once arrival is even again", () => {
     const clock = new ArrivalClock();
-    feed(clock, 120, (i) => (i % 5 === 4 ? 40 : 0));
-    expect(clock.holdMs).toBeCloseTo(40, 3);
-    // the link is even again: the late frames age out of the two seconds the hold reads, and it shrinks at its slow rate
+    feed(clock, 120, (i) => (i % 5 === 4 ? 30 : 0));
+    expect(clock.holdMs).toBeCloseTo(30, 3);
+    // once the late frames age out of the two-second jitter window, hold shrinks at HOLD_DECAY (0.25 ms/ms)
     feed(clock, 240, () => 0, 1000);
     const afterTwoSeconds = clock.holdMs;
-    expect(afterTwoSeconds).toBeLessThan(40);
-    expect(afterTwoSeconds).toBeGreaterThan(0);
-    feed(clock, 360, () => 0, 3000);
-    expect(clock.holdMs).toBeLessThan(afterTwoSeconds);
+    expect(afterTwoSeconds).toBeLessThan(30);
+    expect(HOLD_DECAY).toBe(0.25);
+    feed(clock, 24, () => 0, 3000);
+    expect(clock.holdMs).toBeCloseTo(0, 6);
   });
 
   it("times a frame against the smallest recent offset between the two clocks", () => {
@@ -94,30 +96,12 @@ describe("the hold", () => {
 
   it("starts over when the offset jumps: a page that was still, or a long outage", () => {
     const clock = new ArrivalClock();
-    feed(clock, 60, (i) => (i % 5 === 4 ? 40 : 0));
-    expect(clock.holdMs).toBeGreaterThan(30);
+    feed(clock, 60, (i) => (i % 5 === 4 ? 30 : 0));
+    expect(clock.holdMs).toBeGreaterThan(25);
     // the next frame is stamped as if a second passed that did not: the old samples say nothing about it
     const base = clock.observe(10_000_000, 600 + 30);
     expect(clock.holdMs).toBe(0);
     expect(base).toBeCloseTo(630 - 10_000, 6);
-  });
-});
-
-describe("what the presenter does at a refresh", () => {
-  it("draws on when two or fewer are due", () => {
-    expect(presenterPhase(0, 0, 0, 0, 0)).toBe("idle");
-    expect(presenterPhase(2, 1, 900, 900, 0)).toBe("idle");
-    // three due, one of them drawn now: two are left, which is no backlog
-    expect(presenterPhase(3, 1, 900, 900, 0)).toBe("idle");
-  });
-  it("waits half a second before it drops one, and a quarter between drops", () => {
-    expect(presenterPhase(4, 1, 100, 10_000, 0)).toBe("backlog");
-    expect(presenterPhase(4, 1, 600, 100, 0)).toBe("backlog");
-    expect(presenterPhase(4, 1, 600, 300, 0)).toBe("catchUp");
-  });
-  it("drops down to two at once past twelve due, or a head that overstayed 200 ms", () => {
-    expect(presenterPhase(13, 1, 0, 0, 0)).toBe("overrun");
-    expect(presenterPhase(3, 0, 0, 0, 201)).toBe("overrun");
   });
 });
 
@@ -156,12 +140,17 @@ describe("the line of decoded frames", () => {
     expect(presenter.refresh(16)).toBe(false);
   });
 
-  it("draws already due held frames in order before the new due frame", () => {
+  it("retires superseded held frames undrawn in sequence order and draws only the newest due frame", () => {
     const { presenter, log, frame } = line(24);
     presenter.push(frame(1, 0, 0), 0);
     expect(presenter.nextDrawAt).toBe(24);
     presenter.push(frame(2, 8, 32), 32);
-    expect(log.drawn).toEqual([1, 2]);
+    expect(log.drawn).toEqual([2]);
+    expect(log.retired).toEqual([
+      { sequence: 1, wait: 32, drawn: false },
+      { sequence: 2, wait: 0, drawn: true },
+    ]);
+    expect(presenter.dropped).toBe(1);
     expect(presenter.nextDrawAt).toBeUndefined();
   });
 
@@ -176,18 +165,18 @@ describe("the line of decoded frames", () => {
     expect(log.retired[0]).toEqual({ sequence: 1, wait: 18, drawn: true });
   });
 
-  it("retires every frame in the order it came, drawn or passed over", () => {
-    const { presenter, log, frame } = line(100);
+  it("retires every frame in the order it came, drawn or passed over, in a single refresh", () => {
+    const { presenter, log, frame } = line(32);
     // A late refresh finds fourteen held frames due at once.
     for (let i = 1; i <= 14; i++) presenter.push(frame(i, i, 30), 30);
-    presenter.refresh(120);
-    presenter.refresh(128);
+    expect(presenter.refresh(120)).toBe(false);
     const order = log.retired.map((r) => r.sequence);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(new Set(order).size).toBe(order.length);
-    // most were passed over to get back to the newest picture, and each of those was still acked
-    expect(log.retired.filter((r) => !r.drawn).length).toBeGreaterThanOrEqual(10);
-    expect(log.drawn.at(-1)).toBe(14);
+    // thirteen superseded frames were passed over undrawn and acked in order; only the newest was drawn
+    expect(log.retired.filter((r) => !r.drawn)).toHaveLength(13);
+    expect(log.drawn).toEqual([14]);
+    expect(presenter.dropped).toBe(13);
     expect(presenter.waiting).toBe(0);
   });
 

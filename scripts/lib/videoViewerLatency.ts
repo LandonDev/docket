@@ -21,6 +21,7 @@ const WARMUP_MS = 2400
 const SAMPLE_MS = 4000
 const FRAME_MS = 1000 / 60
 type Link = 'even' | 'jitter'
+type Mode = 'drive' | 'watch' | 'watch-stall'
 type Viewer = 'before' | 'after'
 
 // Delay whole WebSocket messages on the downstream leg. As on TCP, later bytes
@@ -53,7 +54,7 @@ function jitterProxy(viewer: WebSocket, upstream: WebSocket, link: Link): void {
   viewer.on('error', () => upstream.close())
 }
 
-const page = (viewer: Viewer, link: Link): string => `<!doctype html>
+const page = (viewer: Viewer, link: Link, mode: Mode): string => `<!doctype html>
 <meta charset="utf-8">
 <canvas id="picture" style="width: 640px; height: 400px"></canvas>
 <script type="module">
@@ -65,10 +66,10 @@ worker.onmessage = ({ data }) => log(data)
 const surface = canvas.transferControlToOffscreen()
 worker.postMessage({ t: 'surface', surface: 1, canvas: surface }, [surface])
 worker.postMessage({ t: 'bind', stream: 1, surface: 1 })
-worker.postMessage({ t: 'open', stream: 1, url: 'ws://' + location.host + '/proxy/${link}', drive: true })
+worker.postMessage({ t: 'open', stream: 1, url: 'ws://' + location.host + '/proxy/${link}', drive: ${mode === 'drive'} })
 const raw = 'onpointerrawupdate' in canvas
 const timestamps = new Map()
-canvas.addEventListener('${viewer}' === 'after' && raw ? 'pointerrawupdate' : 'pointermove', (event) => {
+canvas.addEventListener(raw ? 'pointerrawupdate' : 'pointermove', (event) => {
   const latest = event.getCoalescedEvents?.().at(-1) ?? event
   timestamps.set(latest.clientX, latest.timeStamp)
 }, true)
@@ -79,6 +80,12 @@ attachInput(canvas, new VideoInput(event => {
     if (start !== undefined) log({ t: 'input-wait', wait: performance.now() - start })
   }
 }, { mac: false, paste: () => {} }))
+window.stallMain = (ms) => {
+  const startWall = Date.now()
+  const start = performance.now()
+  while (performance.now() - start < ms) {}
+  log({ t: 'stall-done', startWall, endWall: Date.now(), ms: performance.now() - start })
+}
 log({ t: 'ready', raw })
 </script>`
 
@@ -97,12 +104,16 @@ self.WebSocket = class extends Socket {
   }
 }
 const draw = OffscreenCanvasRenderingContext2D.prototype.drawImage
+let lastDrawAt = 0
 OffscreenCanvasRenderingContext2D.prototype.drawImage = function(frame, ...args) {
   const start = arrival.get(frame.timestamp)
   const before = performance.now()
   draw.call(this, frame, ...args)
+  const after = performance.now()
   if (start !== undefined) {
-    self.postMessage({ t: 'draw-wait', wait: before - start, completed: performance.now() - start })
+    const dt = lastDrawAt ? after - lastDrawAt : null
+    lastDrawAt = after
+    self.postMessage({ t: 'draw-wait', wait: before - start, completed: after - start, at: after, wall: Date.now(), dt })
     for (const sequence of arrival.keys()) {
       if (sequence > frame.timestamp) break
       arrival.delete(sequence)
@@ -149,9 +160,9 @@ export async function viewerLatency(root: string, before?: string): Promise<void
   const work = mkdtempSync(join(tmpdir(), 'tc-viewer-latency-'))
   const phases: object[] = []
   const server = createServer((req, res) => {
-    const match = /^\/(before|after)\/(even|jitter)$/.exec(req.url ?? '')
+    const match = /^\/(before|after)\/(even|jitter)\/(drive|watch|watch-stall)$/.exec(req.url ?? '')
     const script = assets.get(req.url ?? '')
-    if (match) res.writeHead(200, { 'Content-Type': 'text/html' }).end(page(match[1] as Viewer, match[2] as Link))
+    if (match) res.writeHead(200, { 'Content-Type': 'text/html' }).end(page(match[1] as Viewer, match[2] as Link, match[3] as Mode))
     else if (script) res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(script)
     else res.writeHead(404).end()
   })
@@ -183,13 +194,13 @@ export async function viewerLatency(root: string, before?: string): Promise<void
     })
   })
 
-  const run = async (viewer: Viewer, link: Link, trial: number): Promise<void> => {
+  const run = async (viewer: Viewer, link: Link, mode: Mode, trial: number): Promise<void> => {
     const child = spawn(join(root, 'node_modules/.bin/electron'), [join(root, 'scripts/lib/videoViewerElectron.cjs')], {
       cwd: root,
       env: {
         ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'ELECTRON_RUN_AS_NODE')),
-        TC_VIEWER_DATA: join(work, 'electron'), TC_VIEWER_PAGE: `http://${host}/${viewer}/${link}`,
-        TC_VIEWER_MOTION: '1',
+        TC_VIEWER_DATA: join(work, 'electron'), TC_VIEWER_PAGE: `http://${host}/${viewer}/${link}/${mode}`,
+        TC_VIEWER_MOTION: mode === 'drive' ? '1' : '0',
       },
       stdio: ['pipe', 'pipe', 'pipe'],
     })
@@ -199,11 +210,15 @@ export async function viewerLatency(root: string, before?: string): Promise<void
     child.stderr.setEncoding('utf8').on('data', (data) => { stderr += data })
     const draws: number[] = []
     const completed: number[] = []
+    const dts: number[] = []
+    const drawAts: number[] = []
+    const drawWalls: number[] = []
     const inputs: number[] = []
     let raw = false
     let recording = false
     let screenHz = 0
     let closed: unknown
+    let stallWindow: { startWall: number; endWall: number; ms: number } | null = null
     const drawn = new Promise<void>((resolve) => {
       createInterface({ input: child.stdout }).on('line', (line) => {
         if (line.startsWith('SCREEN ')) screenHz = Number(line.slice(7))
@@ -213,9 +228,13 @@ export async function viewerLatency(root: string, before?: string): Promise<void
           if (data.t === 'ready') raw = data.raw
           if (data.t === 'drawn') resolve()
           if (data.t === 'closed') closed = data
+          if (data.t === 'stall-done') stallWindow = { startWall: data.startWall, endWall: data.endWall, ms: data.ms }
           if (recording && data.t === 'draw-wait') {
             draws.push(data.wait)
             completed.push(data.completed)
+            if (typeof data.dt === 'number') dts.push(data.dt)
+            if (typeof data.at === 'number') drawAts.push(data.at)
+            if (typeof data.wall === 'number') drawWalls.push(data.wall)
           }
           if (recording && data.t === 'input-wait') inputs.push(data.wait)
         } catch {
@@ -229,12 +248,29 @@ export async function viewerLatency(root: string, before?: string): Promise<void
         exited.then(() => { throw new Error(`Electron exited: ${stderr}`) }),
         sleep(10_000, undefined, { ref: false }).then(() => { throw new Error(`No first frame: ${JSON.stringify(closed)} ${stderr}`) }),
       ])
-      child.stdin.write('motion\n')
+      if (mode === 'drive') child.stdin.write('motion\n')
       await sleep(WARMUP_MS)
       recording = true
-      await sleep(SAMPLE_MS)
-      if (closed || !draws.length || !inputs.length) throw new Error(`Missing samples: ${JSON.stringify({ closed, draws: draws.length, inputs: inputs.length, stderr })}`)
-      const row = { trial, viewer, link, screenHz, raw, drawMs: stats(draws), drawCompletedMs: stats(completed), inputMs: stats(inputs) }
+      if (mode === 'watch-stall') {
+        child.stdin.write('eval window.stallMain(4500)\n')
+        await sleep(5200)
+      } else {
+        await sleep(SAMPLE_MS)
+      }
+      if (closed || !draws.length || (mode === 'drive' && !inputs.length)) throw new Error(`Missing samples: ${JSON.stringify({ closed, draws: draws.length, inputs: inputs.length, stderr })}`)
+      const spanSec = drawAts.length > 1 ? Math.max(0.1, (drawAts.at(-1)! - drawAts[0]!) / 1000) : SAMPLE_MS / 1000
+      const jitterDevMs = dts.length ? Math.max(0, percentile(dts, 0.95) - percentile(dts, 0.5)) : null
+      const maxGapMs = dts.length ? Math.max(...dts) : null
+      const drawsDuringStall = stallWindow ? drawWalls.filter((w) => w >= stallWindow!.startWall && w <= stallWindow!.endWall).length : undefined
+      const row = {
+        trial, viewer, link, mode, screenHz, raw,
+        fps: Number((draws.length / spanSec).toFixed(1)),
+        drawMs: stats(draws), drawCompletedMs: stats(completed),
+        jitterDevMs: jitterDevMs !== null ? Number(jitterDevMs.toFixed(2)) : null,
+        maxGapMs: maxGapMs !== null ? Number(maxGapMs.toFixed(1)) : null,
+        ...(mode === 'drive' ? { inputMs: stats(inputs) } : {}),
+        ...(mode === 'watch-stall' ? { stallMs: stallWindow ? Math.round(stallWindow.ms) : 0, drawsDuringStall } : {}),
+      }
       phases.push(row)
       console.log(JSON.stringify(row))
     } finally {
@@ -248,10 +284,16 @@ export async function viewerLatency(root: string, before?: string): Promise<void
   }
 
   try {
+    const cases: { link: Link; mode: Mode }[] = [
+      { link: 'even', mode: 'drive' },
+      { link: 'jitter', mode: 'drive' },
+      { link: 'jitter', mode: 'watch' },
+      { link: 'jitter', mode: 'watch-stall' },
+    ]
     for (const trial of [1, 2]) {
-      for (const link of ['even', 'jitter'] as const) {
+      for (const { link, mode } of cases) {
         const viewers = trial === 1 ? ['before', 'after'] as const : ['after', 'before'] as const
-        for (const viewer of viewers) await run(viewer, link, trial)
+        for (const viewer of viewers) await run(viewer, link, mode, trial)
       }
     }
   } finally {

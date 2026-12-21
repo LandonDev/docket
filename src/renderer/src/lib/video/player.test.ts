@@ -385,4 +385,23 @@ describe("a live stream in the worker", () => {
     r.player.input({ type: "keyUp", key: 4 });
     expect(r.socket().sent).toHaveLength(before + 2);
   });
+
+  it("retires superseded burst frames undrawn when a newer pending frame is already due, keeping ACKs in order", () => {
+    const r = rig({ auto: false, drive: true });
+    const picture = r.surface();
+    r.player.show(picture);
+    // First frame establishes stream size and draws normally.
+    r.send(1, { at: 1000 });
+    r.decoders[0].out(1);
+    expect(picture.drew).toEqual([[1, 1280, 800]]);
+    // Burst of 5 already-due frames arrives after a network hiccup and enters the decoder together.
+    r.state.now = 1120;
+    for (let s = 2; s <= 6; s++) r.send(s, { at: 1000 + (s - 1) * 16 });
+    for (let s = 2; s <= 6; s++) r.decoders[0].out(s);
+    // Only the newest due frame (6) is drawn; frames 2..5 are retired undrawn, closed, and acked in strict order.
+    expect(picture.drew).toEqual([[1, 1280, 800], [6, 1280, 800]]);
+    expect(r.player.dropped).toBe(4);
+    expect(r.socket().acks()).toEqual([[1, 1], [1, 2], [1, 3], [1, 4], [1, 5], [1, 6]]);
+    expect(r.frames.every((f) => f.closed)).toBe(true);
+  });
 });
