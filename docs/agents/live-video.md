@@ -1344,30 +1344,49 @@ of queue delay, whereas low-latency holds actual bitrate inside the link with
 keeps low-latency rate control (`VideoTuning.qualityDataRateLimits` and
 `budgetDataRateLimits` are false).
 
-Like-for-like before vs after on an M5 Pro Mac mini (2026-12-21, real
-VideoToolbox + `FlowControl`, identical 3456×2234 Retina dense-text source,
-4 s scrolling + 1 s rest, decoded frames bilinearly upscaled to 3456×2234 for
-SSIM):
+Like-for-like before vs after on an M5 Pro Mac mini (2026-12-21, committed
+`capture-proof --sharp-bench --content both`, real VideoToolbox + `FlowControl`
+with fast ramp + `StillWindow`, identical 3456×2234 Retina source, 4 s motion
++ 1 s rest, decoded output bilinearly upscaled to 3456×2234 for SSIM/Edge%):
 
-| Link | Mode | Encoded | Actual Mbps | Out FPS | Delay p50 / p95 ms | Jitter p95 ms | +1s SSIM (vs 3456×2234) |
-|---|---|---|---|---|---|---|---|
-| Unlimited | Old window (`1280@120`, 1/8/20) | 1280×826 | 9.25 | 119.5 | 4.2 / 9.9 | 8.7 | 0.386 |
-| Unlimited | Old screen (`1920@120`, 1/8/20) | 1920×1240 | 9.97 | 113.5 | 6.7 / 7.0 | 9.9 | 0.620 |
-| Unlimited | New (`2560@120`, 1/8/40 + 1.5× still) | 2560×1654 | 9.55 | 84.3 | 14.0 / 18.4 | 33.1 | 0.741 |
-| 8M / 50 ms RTT | Old window (`1280@120`, 1/8/20) | 1280×826 | 7.24 | 113.0 | 45.8 / 103.5 | 14.1 | 0.378 |
-| 8M / 50 ms RTT | Old screen (`1920@120`, 1/8/20) | 1920×1240 | 7.56 | 107.5 | 63.6 / 131.1 | 14.7 | 0.596 |
-| 8M / 50 ms RTT | New (`2560@120`, 1/8/40 + 1.5× still) | 2560×1654 | 6.68 | 70.8 | 49.4 / 95.9 | 25.4 | 0.721 |
-| 5M / 60 ms RTT | Old screen (`1920@120`, 1/8/20) | 1920×1240 | 4.02 | 49.8 | 53.7 / 481.3 | 33.7 | 0.602 |
-| 5M / 60 ms RTT | New (`2560@120`, 1/8/40 + 1.5× still) | 2560×1654 | 4.03 | 35.3 | 236.9 / 397.1 | 95.7 | 0.151* (repeats 0.669 / 0.677) |
+Realistic desktop/IDE scroll (static chrome + scrolling center editor ~35% area):
 
-On unlimited and 8 Mbit/s links, 2,560 delivers all four still P-frame
-refreshes and raises Retina-scale +1 s SSIM from 0.386 → 0.741 (remote window)
-and 0.620 → 0.741 (whole screen) unlimited, and 0.378 / 0.596 → 0.721 at 8M
-while lowering 8M delay vs Old screen (63.6/131.1 → 49.4/95.9 ms), at 84.3 and
-70.8 fps respectively. \*On a 5 Mbit/s continuous-scroll link, 2,560 drops to
-35.3 fps with 237/397 ms delay and 95.7 ms p95 jitter; in the first run flow
-congestion withheld the final frame 100 ms behind rest (0.151 SSIM), while two
-repeat runs caught up to 0.669 and 0.677 SSIM.
+| Link | Mode | Encoded | Out FPS | Actual / End Mbps | Delay p50/p95 ms | Jitter p95−p50 | Still | +0s SSIM / Edge% | +1s SSIM / Edge% |
+|---|---|---|---:|---|---|---:|---:|---|---|
+| Unlimited | Old screen (`1920/20M`) | 1920×1240 | 117.5 | 17.88 / 20.0 | 5.8 / 6.3 | 0.6 ms | 4 | 0.940 / 87.3% | 0.950 / 86.8% |
+| Unlimited | New (`2560/40M+still`) | 2560×1654 | 108.5 | 29.61 / 40.0 | 8.7 / 9.5 | 0.9 ms | 4 | 0.972 / 91.1% | 0.976 / 91.1% |
+| 100M / 50 ms | Old window (`1280/20M`) | 1280×826 | 117.2 | 17.71 / 20.0 | 30.8 / 34.7 | 3.1 ms | 4 | 0.849 / 42.8% | 0.850 / 42.7% |
+| 100M / 50 ms | Old screen (`1920/20M`) | 1920×1240 | 116.2 | 17.84 / 20.0 | 33.1 / 33.9 | 1.4 ms | 4 | 0.939 / 87.2% | 0.950 / 86.8% |
+| 100M / 50 ms | New (`2560/40M+still`) | 2560×1654 | 97.8 | 22.47 / 40.0 | 36.7 / 39.2 | 2.3 ms | 4 | 0.973 / 91.2% | 0.976 / 91.0% |
+| 8M / 50 ms | Old window (`1280/20M`) | 1280×826 | 115.0 | 7.05 / 5.45 | 39.4 / 81.4 | 4.9 ms | 4 | 0.841 / 43.3% | 0.850 / 42.8% |
+| 8M / 50 ms | Old screen (`1920/20M`) | 1920×1240 | 113.2 | 6.97 / 5.45 | 40.4 / 87.9 | 5.2 ms | 4 | 0.919 / 85.7% | 0.943 / 87.8% |
+| 8M / 50 ms | New (`2560/40M+still`) | 2560×1654 | 91.8 | 6.80 / 7.22 | 44.2 / 83.3 | 5.6 ms | 4 | 0.956 / 89.5% | 0.968 / 92.2% |
+| 5M / 60 ms | Old screen (`1920/20M`) | 1920×1240 | 61.5 | 3.50 / 2.53 | 110.1 / 346.7 | 27.7 ms | 2 | 0.915 / 83.1% | 0.931 / 87.7% |
+| 5M / 60 ms | New (`2560/40M+still`) | 2560×1654 | 71.2 | 3.72 / 3.71 | 47.6 / 297.5 | 15.6 ms | 4 | 0.943 / 84.9% | 0.959 / 91.7% |
+
+Worst-case whole-frame scroll (100% of screen scrolling dense 4-column code):
+
+| Link | Mode | Encoded | Out FPS | Actual / End Mbps | Delay p50/p95 ms | Jitter p95−p50 | Still | +0s SSIM / Edge% | +1s SSIM / Edge% |
+|---|---|---|---:|---|---|---:|---:|---|---|
+| Unlimited | Old window (`1280/20M`) | 1280×826 | 119.0 | 17.90 / 20.0 | 4.2 / 8.1 | 2.7 ms | 4 | 0.645 / 44.7% | 0.659 / 44.2% |
+| Unlimited | Old screen (`1920/20M`) | 1920×1240 | 113.2 | 17.87 / 20.0 | 6.3 / 7.0 | 5.9 ms | 4 | 0.815 / 86.8% | 0.866 / 89.0% |
+| Unlimited | New (`2560/40M+still`) | 2560×1654 | 92.2 | 30.01 / 40.0 | 10.0 / 10.3 | 5.3 ms | 4 | 0.919 / 91.6% | 0.936 / 92.7% |
+| 100M / 50 ms | Old screen (`1920/20M`) | 1920×1240 | 111.2 | 15.22 / 20.0 | 32.7 / 34.5 | 4.0 ms | 4 | 0.817 / 87.2% | 0.866 / 89.1% |
+| 100M / 50 ms | New (`2560/40M+still`) | 2560×1654 | 90.2 | 21.02 / 36.9 | 37.1 / 39.3 | 7.8 ms | 4 | 0.918 / 91.6% | 0.936 / 92.7% |
+| 8M / 50 ms | Old screen (`1920/20M`) | 1920×1240 | 109.2 | 7.10 / 5.45 | 44.3 / 102.7 | 9.6 ms | 4 | 0.739 / 81.1% | 0.815 / 90.3% |
+| 8M / 50 ms | New (`2560/40M+still`) | 2560×1654 | 52.8 | 6.37 / 7.26 | 49.5 / 98.8 | 20.7 ms | 2 | 0.854 / 84.3% | 0.894 / 92.3% |
+| 5M / 60 ms | Old screen (`1920/20M`) | 1920×1240 | 53.8 | 4.12 / 3.38 | 58.6 / 351.9 | 41.8 ms | 2 | 0.768 / 81.0% | 0.807 / 88.2% |
+| 5M / 60 ms | New (`2560/40M+still`) | 2560×1654 | 24.0 | 4.03 / 2.32 | 212.8 / 520.0 | 152.4 ms | 1 | 0.323 / 88.5% | 0.856 / 88.6% |
+
+On realistic desktop/IDE scroll, `2560/40M+still` holds 108.5 fps unlimited
+(0.9 ms jitter), 97.8 fps at 100M, 91.8 fps at 8M (with lower p95 delay than
+1920: 83.3 vs 87.9 ms), and 71.2 fps at 5M (beating 1920's 61.5 fps and
+halving median delay), while lifting +1 s Retina SSIM/Edge% across every row
+(0.850/42.7% → 0.976/91.1% vs old remote windows, 0.950/86.8% → 0.976/91.1%
+vs old screens). On worst-case 100% whole-frame scrolling code, 2,560 holds
+92.2 / 90.2 fps on unlimited / 100M (5.3 / 7.8 ms jitter), dropping to 52.8
+fps at 8M (lower p95 delay than 1920) and 24.0 fps at 5M where VideoToolbox
+low-latency drops frames to stay inside the link budget.
 
 In `budget` the flow at first never raised the bitrate, though every ack came
 at once: low-latency rate control drops frames of a busy window, and
@@ -1922,15 +1941,15 @@ is first seen in the owner's own use:
   | Box browser (2M/80 ms) | 2560×1600 | 0.859/76.3% → 0.890/82.1% | 0.731/54.5% → 0.741/57.9% | 94.7 → 96.6 | 53.4/657.6 → 50.3/632.4 | 29.2 → 27.2 |
 
   `BROWSER_TUNE` (`1/8/20`), `vmEngineTune` (`1/8/20`, `1/12/40`), and VM
-  `GUEST_CAPS` (`7,720,704`) are unchanged from baseline; the box-browser rows
-  above match baseline within single-run variance. Mac VideoToolbox (`2560`
-  low-latency + 1.5× P-frame still refresh) is measured directly on an M5 Pro
-  Mac mini in the table above (note the 26–34% scroll-fps drop under the 8M
-  start flow before the flow-ramp fix lands). Still unproven on live hardware:
-  live Mac Screen Recording capture of his active desktop (isolated builds lack
-  the privacy grant), Windows native `tc-computer-win` hardware MFT encoding
-  (no Windows GPU host; Rust logic is unit-tested), and a visual check on his
-  physical ASUS 6K display.
+  `GUEST_CAPS` (`7,720,704`) are unchanged from baseline; the box-browser and
+  VM rows match baseline within single-run variance (`119.7–120.4 fps` browser
+  loopback/8M, `59.1–60.0 fps` VM loopback/8M, zero drops). Mac VideoToolbox
+  (`2560/40M + 1.5× still`) is measured directly on an M5 Pro Mac mini in both
+  realistic and worst-case tables above (committed `capture-proof --sharp-bench`).
+  Still unproven on live hardware: live Mac Screen Recording capture of his
+  active desktop (isolated builds lack the privacy grant), Windows native
+  `tc-computer-win` hardware MFT encoding (no Windows GPU host; Rust logic is
+  unit-tested), and a visual check on his physical ASUS 6K display.
 
 ## What this cannot stop
 
