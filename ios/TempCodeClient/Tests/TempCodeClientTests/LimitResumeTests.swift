@@ -99,7 +99,7 @@ private func treeMeta(_ id: String, parentId: String? = nil, treeHasPaused: Bool
         #expect(LimitResume.decide(view(made: LimitResume.cap, enabled: false), now: after) == .off)
     }
 
-    @Test("a Fable thread with no room goes on as Opus 5.5 where that switch is on, under the same cap") func fallback() {
+    @Test("a Fable thread with no room goes on as Opus 5.6 where that switch is on, under the same cap") func fallback() {
         #expect(LimitResume.decide(view(room: false, fallback: true), now: t0) == .resume(fallback: true))
         #expect(LimitResume.decide(view(room: nil, fallback: true), now: t0) == .resume(fallback: true))
         // Fable has room again: it resumes as itself.
@@ -121,7 +121,7 @@ private func treeMeta(_ id: String, parentId: String? = nil, treeHasPaused: Bool
     @Test("each host resume is one line that says what it followed and how many the stretch has had") func resumed() {
         #expect(LimitResume.resumedWords(.limit, made: 2) == "Resumed after a usage limit, 2 of 3 in 12 hours")
         #expect(LimitResume.resumedWords(.cut, made: 1) == "Resumed after a dropped turn, 1 of 3 in 12 hours")
-        #expect(LimitResume.resumedWords(.limit, fallback: true, made: 1) == "Resumed on Opus 5.5 after Fable ran out, 1 of 3 in 12 hours")
+        #expect(LimitResume.resumedWords(.limit, fallback: true, made: 1) == "Resumed on Opus 5.6 after Fable ran out, 1 of 3 in 12 hours")
         #expect(LimitResume.capWords == "Up to 3 times in 12 hours")
     }
 

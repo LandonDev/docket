@@ -27,12 +27,12 @@ describe('the seeded book', () => {
   it('is today: Council first with its four delegates, a screen read by Opus alone at 9', () => {
     expect(SEED_BOOK.recipes.map((r) => r.name)).toEqual(['Council', 'Screens'])
     expect(council.seats.map((s) => [s.model, s.effort, s.passAt])).toEqual([
-      ['claude-opus-5-5', 'high', 9],
+      ['claude-opus-5-6', 'high', 9],
       ['gpt-6.3-astra', 'high', 8],
       ['muse-wonder-full-1.0', 'high', 8],
       ['gemini-4-neon', 'high', 8]
     ])
-    expect(SEED_BOOK.recipes[1]!.seats.map((s) => [s.model, s.passAt])).toEqual([['claude-opus-5-5', 9]])
+    expect(SEED_BOOK.recipes[1]!.seats.map((s) => [s.model, s.passAt])).toEqual([['claude-opus-5-6', 9]])
     expect(SEED_BOOK.defaults.screens).toBe('screens')
     expect(forEngine(council).pass.ranAtLeast).toBe(1)
     expect(bookProblem(SEED_BOOK)).toBeNull()
@@ -55,7 +55,7 @@ describe('what may be saved', () => {
   })
 
   it('refuses one model seated twice, two kinds of one name, and a table naming a kind that is gone', () => {
-    expect(save({ ...council, seats: [...council.seats, council.seats[0]!] })).toBe('Council has claude-opus-5-5 twice')
+    expect(save({ ...council, seats: [...council.seats, council.seats[0]!] })).toBe('Council has claude-opus-5-6 twice')
     expect(bookProblem({ ...SEED_BOOK, recipes: [council, { ...council, id: 'other', name: ' council ' }] })).toBe('Two kinds of review are named  council ')
     expect(bookProblem({ ...SEED_BOOK, defaults: { docs: 'gone' } })).toBe('A kind of work names a kind of review that is gone')
   })
@@ -76,8 +76,8 @@ describe('his edits', () => {
   })
 
   it('removes and reorders a model', () => {
-    expect(withoutSeat(council, 1).seats.map((s) => s.model)).toEqual(['claude-opus-5-5', 'muse-wonder-full-1.0', 'gemini-4-neon'])
-    expect(moveSeat(council, 3, 0).seats.map((s) => s.model)).toEqual(['gemini-4-neon', 'claude-opus-5-5', 'gpt-6.3-astra', 'muse-wonder-full-1.0'])
+    expect(withoutSeat(council, 1).seats.map((s) => s.model)).toEqual(['claude-opus-5-6', 'muse-wonder-full-1.0', 'gemini-4-neon'])
+    expect(moveSeat(council, 3, 0).seats.map((s) => s.model)).toEqual(['gemini-4-neon', 'claude-opus-5-6', 'gpt-6.3-astra', 'muse-wonder-full-1.0'])
     expect(moveSeat(council, 0, 9)).toBe(council)
   })
 
@@ -137,7 +137,7 @@ describe('what an engine runs', () => {
   it('leaves out a seat that is off and counts All pass over the rest', () => {
     const saved = { ...withSeat(council, 3, { off: true }), all: true }
     const run = forEngine(saved)
-    expect(run.seats.map((s) => s.model)).toEqual(['claude-opus-5-5', 'gpt-6.3-astra', 'muse-wonder-full-1.0'])
+    expect(run.seats.map((s) => s.model)).toEqual(['claude-opus-5-6', 'gpt-6.3-astra', 'muse-wonder-full-1.0'])
     expect(run.seats.every((s) => !('off' in s))).toBe(true)
     expect(run.pass.ranAtLeast).toBe(3)
     expect('all' in run).toBe(false)

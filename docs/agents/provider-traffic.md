@@ -1251,7 +1251,7 @@ routed to (aliax-core's `forward`). Two listeners:
   and no reset known ("Usage is out").
   Settings → Threads has the three switches for each computer, all on by default:
   "Resume after a usage limit or a dropped turn" (under it "Up to 3 times
-  in 12 hours"), "Switch to Opus 5.5 when Fable runs out" and under it "Switch back to Fable when it has room"
+  in 12 hours"), "Switch to Opus 5.6 when Fable runs out" and under it "Switch back to Fable when it has room"
   (`limits.settings`, `limits.settings.set`, admin; src/shared/contract-limits.ts; the settings rows
   `limits.resume`, `limits.fableFallback` and `limits.fableReturn`; a host from before the last sends none and
   draws no row). Where agy is offered a fourth row, on until he turns
@@ -1300,7 +1300,7 @@ routed to (aliax-core's `forward`). Two listeners:
   the host is not already resuming by itself (a thread with room that is
   still owed a resume is on its way: "1 thread resuming" and no press);
   Resume as Opus (`continueAsFallback`) on the Fable
-  threads with no room while Opus 5.5 has some, never on one Fable can
+  threads with no room while Opus 5.6 has some, never on one Fable can
   take, as the host's own fallback has it. A press that reaches fewer
   threads than the block counts says how many ("Resume 2", "Resume 2 as
   Opus"; `limitPressLabel`). Each press is judged by the hosts of its own
@@ -1512,9 +1512,9 @@ routed to (aliax-core's `forward`). Two listeners:
   stopped thread still counts on its line. So is
   one whose model has no room the host can vouch for (Resume all: `roomNow`
   must be true, not unknown), and one that is not on Fable, that Fable has
-  room for again, or while Opus 5.5 has none (Resume as Opus); all of it is
+  room for again, or while Opus 5.6 has none (Resume as Opus); all of it is
   asked again before the harness boots and before the nudge. Resume as Opus boots the nudge's Opus harness as the
-  host's own fallback does, and the row says Opus 5.5 only once the nudge
+  host's own fallback does, and the row says Opus 5.6 only once the nudge
   is in: a restart before then finds the thread on Fable, with the stop he
   pressed, his. A word written into the thread by anyone but the app ends
   the press's claim the moment it is admitted.
@@ -1544,9 +1544,9 @@ routed to (aliax-core's `forward`). Two listeners:
   it pressed and what is under them (`heard`). A
   thread is answered as resumed only when its harness accepted the nudge
   (the ids `continueRun` answers, or `nudged` on its throw; `failed` names
-  each whose continue threw). A Fable thread's nudge goes on an Opus 5.5
+  each whose continue threw). A Fable thread's nudge goes on an Opus 5.6
   harness at the effort and context it had; the nudge, not its boot, writes
-  Opus 5.5 to the row, and its row "Resumed on Opus 5.5 after Fable ran
+  Opus 5.6 to the row, and its row "Resumed on Opus 5.6 after Fable ran
   out" is written only then. A failed press changes nothing: the row stays
   on Fable with the limit it stopped on, in the strip; that stop is his, as
   any stop his Continue took, and the host never resumes it behind a Stop
@@ -1554,12 +1554,12 @@ routed to (aliax-core's `forward`). Two listeners:
   the resumer no longer stands behind (its switch off, and the fallback
   that owed the resume moot once Fable has room), so the strip never hides
   its press behind a resume that is not coming, and adds one the resumer
-  has come to owe (a Fable stop with the resume switch off, once Opus 5.5
+  has come to owe (a Fable stop with the resume switch off, once Opus 5.6
   has room).
   **What the presses read.** `failure.limit` carries, beside `window`
   and `resetsAt`: `room` (the model has room the host can vouch for now,
   `roomRead` above; null when it cannot say, which offers no press),
-  `fallback` (a Fable thread while Opus 5.5 has such room) and `asOf`. The host writes them when the
+  `fallback` (a Fable thread while Opus 5.6 has such room) and `asOf`. The host writes them when the
   failure lands and again on every accounts push (`refreshAccount`) and
   every 30 s (`restampLimits`, on the resumer's clock: a cooldown lifts
   with no push), one meta push per thread whose limit moved.

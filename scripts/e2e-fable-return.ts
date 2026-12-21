@@ -5,11 +5,11 @@
  *
  *   1. A Fable 5.2 thread at high effort answers a first turn.
  *   2. Fable runs out: the fake refuses every Fable request with the 429 of Fable's weekly cap and its usage reads
- *      Fable full. The fallback takes the thread on as Opus 5.5; its row says so.
+ *      Fable full. The fallback takes the thread on as Opus 5.6; its row says so.
  *   3. Fable has room again. His next message starts a turn on Fable 5.2 at the same effort, and the row says
  *      "Back on Fable 5.2".
  *   4. Fable refuses again: the thread falls back once more, at no cost to the night's resumes, and its row says it
- *      stays on Opus for at least 12 hours. With room again inside that night, the next turn stays on Opus 5.5.
+ *      stays on Opus for at least 12 hours. With room again inside that night, the next turn stays on Opus 5.6.
  *
  * Nothing here touches the installed app, the box's service, its data, the real vault or a real provider.
  *
@@ -23,6 +23,7 @@ import { join } from 'node:path'
 import { chromiumEncrypt, deriveChromiumKey } from 'aliax-core/vault'
 import { backOnWords, FELL_AGAIN_WORDS } from '../src/shared/fableReturn'
 import { RESUMED_ON_OPUS_WORDS } from '../src/shared/limitStrip'
+import { FABLE_FALLBACK_MODEL } from '../src/shared/limitResume'
 import { REPO, prepareEnv, sh, sleep } from './lib/packagedApp'
 import { stopTree } from './lib/processTree'
 
@@ -30,7 +31,7 @@ prepareEnv()
 const OUT = '/tmp/tc-fable-return'
 const ACCOUNT = 'fake@example.com'
 const FABLE = 'claude-fable-5-2'
-const OPUS = 'claude-opus-5-5'
+const OPUS = FABLE_FALLBACK_MODEL
 /** How far ahead Fable's refusal names its reset: the host learns Fable is back only once that reset has passed and a
  *  read after it says so, as it would of a real weekly cap. */
 const RESET_IN = 40_000
@@ -310,15 +311,15 @@ try {
   const first = await turn(id, 'Reply with the single word ready.')
   check('the first turn ran on Fable 5.2', first.length > 0 && first.every((r) => r.model.startsWith(FABLE) && !r.refused), first.map((r) => r.model).join(', '))
 
-  // ── 2. Fable runs out: the fallback takes it on as Opus 5.5 ──
+  // ── 2. Fable runs out: the fallback takes it on as Opus 5.6 ──
   fake.fableOutUntil = Date.now() + RESET_IN
   await local.request('session.send', { sessionId: id, text: 'And now the word steady.' })
   await until('the fallback', 120_000, async () => (await meta(id))?.model === OPUS && noticesOf(id).some((m) => m.startsWith(RESUMED_ON_OPUS_WORDS)))
   await until('the fallback turn settled', 120_000, async () => (await meta(id))?.status === 'idle')
   const fell = await meta(id)
-  check('Fable refused, and the thread went on as Opus 5.5 at the same effort', fell?.model === OPUS && fell.reasoning === 'high' && fake.requests.some((r) => r.refused) && fake.requests.some((r) => r.model.startsWith(OPUS) && r.continued), `${fell?.model} ${fell?.reasoning}; rows: ${noticesOf(id).join(' | ')}`)
+  check('Fable refused, and the thread went on as Opus 5.6 at the same effort', fell?.model === OPUS && fell.reasoning === 'high' && fake.requests.some((r) => r.refused) && fake.requests.some((r) => r.model.startsWith(OPUS) && r.continued), `${fell?.model} ${fell?.reasoning}; rows: ${noticesOf(id).join(' | ')}`)
   const still = await turn(id, 'Fable is still out: one more word.')
-  check('while Fable is out, the next turn stays on Opus 5.5', still.length > 0 && still.every((r) => r.model.startsWith(OPUS)), still.map((r) => r.model).join(', '))
+  check('while Fable is out, the next turn stays on Opus 5.6', still.length > 0 && still.every((r) => r.model.startsWith(OPUS)), still.map((r) => r.model).join(', '))
 
   // ── 3. Fable's reset passes: once a read after it says so, the next turn runs on Fable ──
   await sleep(Math.max(0, fake.fableOutUntil - Date.now()) + 1_000)
@@ -350,7 +351,7 @@ try {
   await sleep(2_000)
   const held = await turn(id, 'Room inside the night: one word.')
   report.usageReads = fake.usageReads
-  check('with Fable back inside the night, the next turn stays on Opus 5.5', held.length > 0 && held.every((r) => r.model.startsWith(OPUS)) && (await meta(id))?.model === OPUS, held.map((r) => r.model).join(', '))
+  check('with Fable back inside the night, the next turn stays on Opus 5.6', held.length > 0 && held.every((r) => r.model.startsWith(OPUS)) && (await meta(id))?.model === OPUS, held.map((r) => r.model).join(', '))
 
   report.requests = fake.requests
   report.notices = noticesOf(id)

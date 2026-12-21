@@ -203,6 +203,7 @@ import { startLoopbackHosts } from '../src/main/server/remote/relayLoopback'
 import { LoopFeed, recordedMessages } from './lib/videoLoopFeed'
 import type { ComputerSessionRow } from '../src/shared/contract-computer'
 import { configureComputerDrive, type ComputerDriver } from '../src/main/server/computer/drive'
+import { FABLE_FALLBACK_MODEL } from '../src/shared/limitResume'
 
 // `POST /hold`: while it lasts, every WebSocket upgrade on any listener of
 // this process is refused at the socket (the listener's own handler never
@@ -1476,7 +1477,7 @@ if (routerNow) {
     hasRoom: (provider: Parameters<NonNullable<typeof routerNow.hasRoom>>[0], model: string | null, account: string | null): boolean =>
       model === STRIP_SOL ? true : model === STRIP_FABLE ? false : (routerNow.hasRoom?.(provider, model, account) ?? false),
     roomElsewhere: (provider: Parameters<NonNullable<typeof routerNow.roomElsewhere>>[0], model: string | null, account: string | null): boolean | null =>
-      model === STRIP_FABLE ? false : model === 'claude-opus-5-5' && account === null ? true : (routerNow.roomElsewhere?.(provider, model, account) ?? null),
+      model === STRIP_FABLE ? false : model === FABLE_FALLBACK_MODEL && account === null ? true : (routerNow.roomElsewhere?.(provider, model, account) ?? null),
     opensRead: (provider: Parameters<NonNullable<typeof routerNow.opensRead>>[0], model: string | null): { at: number; asOf: number | null } | null =>
       model === STRIP_FABLE ? { at: fableBack, asOf: stripNow } : (routerNow.opensRead?.(provider, model) ?? null)
   })

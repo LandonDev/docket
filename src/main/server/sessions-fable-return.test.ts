@@ -320,6 +320,13 @@ describe('the falls of the day before the switch (seedFableFalls)', () => {
     expect(store.fableFall(moved)).toBeNull()
   })
 
+  it('finds a fall to Opus 5.5 written before the fallback moved to Opus 5.6', async () => {
+    const moved = await thread('claude-opus-5-5')
+    store.appendEvent(moved, { type: 'notice', kind: 'limit', message: 'Resumed on Opus 5.5 after Fable ran out, 1 of 3 in 12 hours' })
+    store.flushEvents()
+    expect(seedFableFalls(store, Date.now())).toEqual([moved])
+  })
+
   it('a fall older than the lookback stays where it is', async () => {
     const moved = await thread(OPUS)
     store.appendEvent(moved, { type: 'notice', kind: 'limit', message: RESUMED_ON_OPUS_WORDS })

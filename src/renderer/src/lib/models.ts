@@ -131,6 +131,8 @@ export const MODELS: AgentModel[] = [
     harness: "claude",
     name: "Sonnet 5.6",
     nativeId: "claude-sonnet-5-6",
+    contextWindow: 1_000_000,
+    settings: CLAUDE_FRONTIER_SETTINGS,
   },
   {
     id: "claude:sonnet-5.5",
