@@ -140,8 +140,18 @@ import { batchGone, isMasterSession, isSubMaster, REVIEW_SEAT_REFUSAL } from './
 /** A set whose members are held by count: each add needs its own delete. */
 class Holds {
   private readonly n = new Map<string, number>()
+  /** every key held, whatever its count: the host's start, until boot has looked at the saved rows (`holdForBoot`) */
+  all = false
   has(key: string): boolean {
+    return this.all || this.n.has(key)
+  }
+  /** held by a count of its own: the hold on every key says nothing of this one */
+  own(key: string): boolean {
     return this.n.has(key)
+  }
+  /** every count of a key, dropped at once */
+  clear(key: string): void {
+    this.n.delete(key)
   }
   add(key: string): void {
     this.n.set(key, (this.n.get(key) ?? 0) + 1)
@@ -607,6 +617,8 @@ type OtherProject = { ship: ProjectShip; cwd: string; branch: string | null; pro
 const shipStepId = (ship: ProjectShip, stepId: string): string => `${SHIP_STEP}${ship.id}:${stepId}`
 /** What a call that needs the engine hears once it is closed (dispose). */
 const CLOSED = 'this host is shutting down; ask again once it is back'
+/** batch_gate while boot holds every batch (`holdForBoot`) */
+const BOOTING = 'this host has just started and is still reading its batches; call again in a moment'
 /** How many far landings' commits a row keeps (`farCommits`): the newest, enough for any one batch. */
 const FAR_COMMITS_MAX = 64
 const DONE = new Set<SessionMeta['status']>(['done'])
@@ -744,6 +756,11 @@ export class Batches {
   private readonly pushEveryMs: number
   /** one batch_gate, engine run or landing run at a time per master; counted, so a landing run inside another never releases it */
   private readonly gating = new Holds()
+  /** The runs of a master's steps in flight, each counted from inside itself for as long as it runs: the end
+   *  (`finish`, `continueEnd`), the completion check, batch_gate's run, a landing's commands. Unlike a hold of the
+   *  guard it is never handed on, so a guard held with none of these, no deploy followed and no step running is
+   *  held by nothing (`freeStuck`). */
+  private readonly working = new Holds()
   /** masters whose automatic end is running its steps (`runSteps`): only a step of that end moves the end's phase,
    *  never a batch_gate run by the master while the last word waits */
   private readonly ending = new Set<string>()
@@ -851,8 +868,23 @@ export class Batches {
    *  landing until the end closes it, so one found open lost nothing, and
    *  the end stays (or is again) armed for it. A batch the restart left
    *  with nothing to move it is looked at once. */
+  /**
+   * The host has just started and boot has not looked at the saved rows yet (`resumeAfterBoot`, which runs once the
+   * threads cut by the shutdown are resumed): until it has, every batch's guard is held. A row may hold an end cut
+   * between two steps, a deploy to follow or a step lost with the old process, and only boot's look knows which. A
+   * thread that settled in that gap once had its batch reviewed first: the review took the saved run for one his
+   * returned master left, asked for the deploy a second time and followed it, boot followed it too, and one of the
+   * two holds was never let go (release 547). Reviews that come meanwhile are kept (`dueUnderGuard`) and run after.
+   */
+  holdForBoot(): void {
+    this.gating.all = true
+  }
+
   async resumeAfterBoot(): Promise<void> {
     if (this.disposed) return
+    // Boot's look is this pass over the rows, in one stretch: each run it starts takes its own hold before the next
+    // review can run.
+    this.gating.all = false
     if ([...this.rows.values()].some((r) => r.deployWatch)) this.followWatch()
     /** rows whose publish boot told the master about: the end waits for his rules call, and is not started again here */
     const publishTold = new Set<string>()
@@ -894,6 +926,9 @@ export class Batches {
         // The process that asked the Mac is gone: the feed says how the publish ended (publishLostAtBoot).
         publishTold.add(row.masterId)
         delete row.publishWait
+        // The run ended with its process, and nothing runs the steps after this one: its record goes now, not when
+        // the feed has answered. Kept, a review in that wait took it for a run to go on with and asked the Mac again.
+        if (row.phase?.at === 'steps') this.setPhase(row, null)
         if (master && row.version && this.deps.releaseState) {
           void this.publishLostAtBoot(master, row, publish.id)
           continue
@@ -981,7 +1016,11 @@ export class Batches {
           }
           if (phase.at === 'owed') {
             this.gating.add(row.masterId)
-            void this.thenPhase(master, row).finally(() => this.letGo(row))
+            this.working.add(row.masterId)
+            void this.thenPhase(master, row).finally(() => {
+              this.working.delete(row.masterId)
+              this.letGo(row)
+            })
             continue
           }
           if (deploy && deploy.id === phase.deploy && this.step(row, deploy.id).status === 'passed') {
@@ -1011,6 +1050,13 @@ export class Batches {
         if (members.some((m) => m.remote)) this.hostChecks.add(id)
         this.schedule(id)
       }
+    }
+    // The reviews that came while boot held every batch run now; one whose guard a run above holds waits for it to
+    // let go (`letGo`), and a lost publish's batch waits for his rules call, as above.
+    for (const id of [...this.dueUnderGuard]) {
+      if (this.gating.has(id)) continue
+      this.dueUnderGuard.delete(id)
+      if (!publishTold.has(id)) this.schedule(id)
     }
   }
 
@@ -1291,7 +1337,8 @@ export class Batches {
     if (saved?.phase && !saved.finishedAt) return true
     const members = this.members(masterId)
     if (members.length === 0) return false
-    if (this.gating.has(masterId)) return true
+    // Its own hold: boot's hold on every batch says nothing of this one.
+    if (this.gating.own(masterId)) return true
     const row = this.row(masterId)
     return !this.allDone(members) || row.armed || row.steps.some((s) => s.status === 'running')
   }
@@ -2240,7 +2287,8 @@ export class Batches {
   }
 
   private landDetail(row: StoredBatch, leftOut = 0): string {
-    const total = this.landers(row).length
+    // The master's own landing is one more than its threads'.
+    const total = this.landers(row).length + (row.landed.includes(row.masterId) ? 1 : 0)
     const n = row.landed.length
     if (n === 0 && total === 0) return 'nothing landed'
     return `${n} of ${Math.max(total, n)} landed${leftOut ? `, ${leftOut} left out` : ''}`
@@ -2249,9 +2297,11 @@ export class Batches {
   // ── land ─────────────────────────────────────────────────────────────
 
   /** merge_branch landed a child's branch (mergeReview.ts onLanded): the
-   *  landing is recorded, then the each-landing steps run. */
+   *  landing is recorded, then the each-landing steps run. A master that landed a branch itself (for a thread that
+   *  could not) landed it in its own batch: the end and batch_gate count it as any landing. A sub-master's is its
+   *  batch above's, as any thread's. */
   landed(l: Landed): void {
-    const masterId = l.session.masterId
+    const masterId = l.session.masterId ?? (l.session.isMaster && !l.session.parentId ? l.session.id : null)
     if (!masterId || this.disposed) return
     const row = this.liveRow(masterId)
     if (!row) return
@@ -2276,7 +2326,7 @@ export class Batches {
     if (!row.landed.includes(sessionId)) row.landed.push(sessionId)
     row.landedAt = { ...row.landedAt, [sessionId]: this.now() }
     const members = this.members(masterId)
-    this.deps.timeline?.landed(masterId, sessionId, members.find((m) => m.id === sessionId)?.title ?? '')
+    this.deps.timeline?.landed(masterId, sessionId, members.find((m) => m.id === sessionId)?.title ?? (sessionId === masterId ? this.deps.registry.get(masterId)?.title : null) ?? '')
     row.held = row.held.filter((id) => id !== sessionId)
     delete row.holds[sessionId]
     row.branches[sessionId] = branch
@@ -2487,6 +2537,7 @@ export class Batches {
     const masterId = row.masterId
     this.debtsTaken.add(this.taken(row, debt))
     this.gating.add(masterId)
+    this.working.add(masterId)
     // This run's checks, each still to start: counted from the moment the run joins the line.
     const waits = specs.map((s) => s.id)
     this.landingWaits.set(masterId, [...(this.landingWaits.get(masterId) ?? []), waits])
@@ -2523,6 +2574,7 @@ export class Batches {
         else this.landingWaits.delete(masterId)
         this.timesMoved(masterId)
         // Each run holds the end once (`gating` counts): the line holds it while any run waits or runs.
+        this.working.delete(masterId)
         this.gating.delete(masterId)
         this.schedule(masterId)
       }
@@ -2826,6 +2878,7 @@ export class Batches {
     const master = this.deps.registry.get(masterId)
     if (!master || master.archived || !master.isMaster) return
     const row = this.row(masterId)
+    this.freeStuck(row)
     let members = this.members(masterId)
     // The end runs once per cycle. What opens a new one: a landing (record,
     // hold, a far landing), a rules call (setRules), an adopted child, or a
@@ -2867,9 +2920,12 @@ export class Batches {
       if (this.gating.has(masterId)) return
       this.hostChecks.delete(masterId)
       this.gating.add(masterId)
+      this.working.add(masterId)
       try {
         await this.thenPhase(master, row)
       } finally {
+        // In one stretch with the guard: between the two, a review would find it held by nothing (`freeStuck`).
+        this.working.delete(masterId)
         this.letGo(row)
       }
       return
@@ -3035,6 +3091,7 @@ export class Batches {
     // a restart between two of its steps finds it, and resumes them.
     row.phase = { at: 'steps', run: randomUUID(), next: 0, said: {} }
     this.gating.add(master.id)
+    this.working.add(master.id)
     let handedOff = false
     try {
       const target = work ? null : (project.branch ?? (await this.branchOf(project.cwd)))
@@ -3254,6 +3311,7 @@ export class Batches {
       if (outcome === 'failed' || outcome === 'deferred') return
       await this.thenPhase(master, row)
     } finally {
+      this.working.delete(master.id)
       if (!handedOff) this.letGo(row)
     }
   }
@@ -4283,7 +4341,14 @@ export class Batches {
       this.gating.delete(row.masterId)
       return
     }
-    this.following.get(row.masterId)?.()
+    // One follower a master, with one hold of the guard. One already there (the same deploy asked for or followed a
+    // second time) ends here: closed, so a status it still reads settles nothing, and its hold let go. This one keeps
+    // the hold it was called with.
+    const before = this.following.get(row.masterId)
+    if (before) {
+      before()
+      this.gating.delete(row.masterId)
+    }
     let partial = ''
     const feed = (text: string): void => {
       partial += text
@@ -4416,7 +4481,11 @@ export class Batches {
       if (push.append) feed(push.append)
       heard(push.status as DeployStatus)
     })
-    this.following.set(row.masterId, off)
+    // What ends this follower from outside (another takes its place, the engine closes): no later status closes it.
+    this.following.set(row.masterId, () => {
+      closed = true
+      off()
+    })
     let now: DeployStatus
     try {
       now = await deploy.status()
@@ -4472,6 +4541,7 @@ export class Batches {
   private async continueEnd(row: StoredBatch, fromOf: (specs: BatchStepSpec[]) => number | { from: number; nothing?: boolean; resumeTo?: number }): Promise<void> {
     // A deploy among the steps hands the guard to its follower, which lets it go itself.
     let handedOff = false
+    this.working.add(row.masterId)
     try {
       const master = this.disposed ? null : this.deps.registry.get(row.masterId)
       const project = master?.projectId ? this.deps.registry.getProject(master.projectId) : null
@@ -4489,8 +4559,25 @@ export class Batches {
       if (outcome === 'handed-off') handedOff = true
       else if (outcome === 'done') await this.thenPhase(master, row)
     } finally {
+      this.working.delete(row.masterId)
       if (!handedOff) this.letGo(row)
     }
+  }
+
+  /**
+   * A guard held by nothing is let go: no run of the steps in flight (`working`), no deploy followed, no step running,
+   * nothing of a landing's queued. No path should leave one (a hold handed to a follower that died once did: release
+   * 547); one that does is freed at the next review or batch_gate instead of holding the batch until the host
+   * restarts, and the land step's log says so. True when it let go.
+   */
+  private freeStuck(row: StoredBatch): boolean {
+    const id = row.masterId
+    if (this.gating.all || !this.gating.own(id) || this.working.has(id) || this.following.has(id) || this.stepRunning(row)) return false
+    this.gating.clear(id)
+    this.logLine(row, this.landId(row), "== the end's guard was held with no step running and nothing queued: let go, so the batch goes on")
+    this.save(row)
+    console.log(`[batch] ${id}: the guard was held by nothing, and was let go`)
+    return true
   }
 
   /** Every exit of the end that lets go of its guard (`gating`): a landing recorded while it was held asked for a
@@ -5125,6 +5212,8 @@ export class Batches {
     const project = master.projectId ? this.deps.registry.getProject(master.projectId) : null
     if (!project) return 'refused: this thread has no project'
     const row = this.row(master.id)
+    if (this.gating.all) return `refused: ${BOOTING}`
+    this.freeStuck(row)
     this.bindShip(row)
     if (this.gating.has(master.id)) {
       return this.gateCalls.has(master.id)
@@ -5137,22 +5226,28 @@ export class Batches {
     if (!gateSpec) return `refused: the batch's steps name no gate; add one with ${BATCH_RULES_TOOL_NAME}`
     const releaseSpec = this.byKind(row, 'release')
     this.gating.add(master.id)
+    this.working.add(master.id)
+    // The guard and this call's count of itself go in one stretch (`freeStuck` reads them together).
+    const out = (): void => {
+      this.working.delete(master.id)
+      this.gating.delete(master.id)
+    }
     let target: string | null
     try {
       target = project.branch ?? (await this.branchOf(project.cwd))
       const onBranch = await this.branchOf(project.cwd)
       // Closed while the checkout was read: no run starts, and no report is promised.
       if (this.disposed) {
-        this.gating.delete(master.id)
+        out()
         return `refused: ${CLOSED}`
       }
       if (!target || onBranch !== target) {
-        this.gating.delete(master.id)
+        out()
         this.schedule(master.id)
         return `refused: the project checkout at ${project.cwd} is on ${onBranch ?? 'a detached HEAD'}, not ${target ?? 'the project branch'}`
       }
     } catch (err) {
-      this.gating.delete(master.id)
+      out()
       this.schedule(master.id)
       return `refused: ${err instanceof Error ? err.message : String(err)}`
     }
@@ -5162,6 +5257,8 @@ export class Batches {
     // Runs on to its first wait (the queue's place is set by then); its end is a report.
     const { project: _named, ...gateArgs } = args
     void this.gateRun(master, row, gateSpec, releaseSpec, { cwd: project.cwd, branch: target }, gateArgs)
+    // The run counts itself from its first line: this call's own count ends here, the guard stays the run's.
+    this.working.delete(master.id)
     const release = releaseSpec && args.release !== false ? ', then the release' : ''
     return `Started: ${this.runWords(row, ['gate'])}${release}. You are told how it ends by a <batch-report>; end your turn now, do not wait or poll.`
   }
@@ -5184,6 +5281,8 @@ export class Batches {
     const gate = ship.steps.find((s) => s.kind === 'gate')
     if (!gate) return `refused: ${ship.name}'s ship steps name no gate`
     const rel = ship.steps.find((s) => s.kind === 'release')
+    if (this.gating.all) return `refused: ${BOOTING}`
+    this.freeStuck(row)
     if (this.gating.has(master.id)) return `The batch's own steps are running, nothing new started: ${this.runWords(row)}.`
     const branch = found.branch ?? (await this.branchOf(cwd).catch(() => null))
     const on = await this.branchOf(cwd).catch(() => null)
@@ -5271,11 +5370,13 @@ export class Batches {
     args: { notes?: string; release?: boolean; project?: true }
   ): Promise<void> {
     let out: { ok: boolean; text: string }
+    this.working.add(master.id)
     try {
       out = await this.gateSteps(master, row, gateSpec, releaseSpec, at, args)
     } catch (err) {
       out = { ok: false, text: `the run broke: ${err instanceof Error ? err.message : String(err)}` }
     } finally {
+      this.working.delete(master.id)
       this.gating.delete(master.id)
       this.gateCalls.delete(master.id)
       this.waits.delete(master.id)

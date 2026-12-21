@@ -10026,3 +10026,243 @@ describe('Batches: a publish that checks before it says failed', () => {
     expect(w.reports.some((r) => r.text.includes("The batch's publish of v1.0.9 went out: this host restarted while it ran"))).toBe(true)
   })
 })
+
+describe("Batches: the end's guard after a restart (the fault of release 547)", () => {
+  const quick = { publishPollMs: 5, feedRereadMs: 1 }
+  const DEPLOY_FIRST = [S.land, S.gate, S.release, S.deploy, S.publish]
+
+  /** An end that ran its gate and release and asked for the deploy, then the host restarted under it: the new
+   *  process over the same store, with the box's update still in its last seconds. */
+  const restartedInDeploy = async (boot: 'held' | 'plain') => {
+    const w = world()
+    const feed = fakeFeed()
+    const b = w.make({ ...quick, releaseState: feed.releaseState })
+    b.setRules('m', { steps: DEPLOY_FIRST })
+    w.set('b', { status: 'idle' })
+    b.landed(w.landed('a'))
+    const first = b.review('m')
+    await until(() => steps(b.get('m')).deploy[0] === 'running')
+    b.dispose()
+    await first
+    w.deploy.set({ phase: 'running' })
+    const b2 = w.make({ ...quick, releaseState: feed.releaseState })
+    if (boot === 'held') b2.holdForBoot()
+    return { w, feed, b2 }
+  }
+
+  it('reproduces it: a review in the new process before boot looked at the rows, the deploy followed twice, the publish failed, the rules set, the master landed, and batch_gate starts', async () => {
+    const { w, b2 } = await restartedInDeploy('held')
+    // A thread settles while the host still resumes its threads: the batch is reviewed before boot's own look.
+    await b2.review('m')
+    await flush()
+    await b2.resumeAfterBoot()
+    await flush()
+    // The deploy was asked for once, by the old process: the new one follows it.
+    expect(w.deploy.requested).toEqual(['master'])
+    expect(b2.get('m').steps[0].log).not.toContain("== the master is back: the end's steps run on from where they stood")
+    w.deploy.exit(0)
+    await until(() => w.publish.calls.length === 1)
+    w.publish.finish({ ok: false, exit: 1, text: 'working tree is dirty' })
+    await until(() => steps(b2.get('m')).publish[0] === 'failed')
+    await flush()
+    // A thread is at work again (so no end starts by itself), the master sets the rules and lands a branch itself.
+    w.set('b', { status: 'running' })
+    b2.setRules('m', { steps: DEPLOY_FIRST }, 'thread')
+    b2.landed({ session: w.sessions.get('m')!, branch: 'r9-speed-boot', target: 'master', sha: 'abc', subjects: ['boot slice'] })
+    await flush()
+    expect(await b2.gate(w.sessions.get('m')!, { release: true })).toMatch(/^Started: Gate/)
+  })
+
+  const STUCK = "== the end's guard was held with no step running and nothing queued: let go, so the batch goes on"
+  const BACK = "== the master is back: the end's steps run on from where they stood"
+  /** the engine's guard, for a hold nothing owns: what the fault left behind */
+  const guard = (b: Batches) => (b as unknown as { gating: { add(id: string): void; own(id: string): boolean } }).gating
+  const master = (w: ReturnType<typeof world>) => w.sessions.get('m')!
+  const ownLanding = (w: ReturnType<typeof world>): Landed => ({ session: master(w), branch: 'by-the-master', target: 'master', sha: 'abc', subjects: ['m: landed it itself'] })
+
+  it('a deploy followed twice keeps one follower and one hold: the one cut is closed, and the guard is let go when the end stops (rule a)', async () => {
+    // No boot hold (an engine nobody told it is booting): the review before boot's look still takes the saved run.
+    const { w, b2 } = await restartedInDeploy('plain')
+    await b2.review('m')
+    await flush()
+    expect(b2.get('m').steps[0].log).toContain(BACK)
+    await b2.resumeAfterBoot()
+    await flush()
+    w.deploy.exit(0)
+    await until(() => w.publish.calls.length === 1)
+    // One follower closed the step, once: the publish was asked for once.
+    await flush()
+    expect(w.publish.calls.length).toBe(1)
+    w.publish.finish({ ok: false, exit: 1, text: 'working tree is dirty' })
+    await until(() => steps(b2.get('m')).publish[0] === 'failed')
+    await flush()
+    expect(guard(b2).own('m')).toBe(false)
+    // Let go by the follower itself, not found stuck afterwards.
+    expect(b2.get('m').steps[0].log).not.toContain(STUCK)
+  })
+
+  it('a guard held by nothing is let go at the next review, and the land step says why; one a run holds is left alone (rule a)', async () => {
+    const w = world()
+    const b = w.make()
+    b.setRules('m', { steps: [S.land, S.gate, S.release] })
+    b.landed(w.landed('a'))
+    await flush()
+    // A hold nothing owns: no run in flight, no deploy followed, no step running.
+    guard(b).add('m')
+    expect(guard(b).own('m')).toBe(true)
+    await b.review('m')
+    expect(guard(b).own('m')).toBe(false)
+    expect(b.get('m').steps[0].log).toContain(STUCK)
+    // And the batch goes on: every thread done, its end runs.
+    w.set('b', { status: 'idle' })
+    await b.review('m')
+    expect(steps(b.get('m')).release[0]).toBe('passed')
+
+    // A gate that runs holds the guard for a reason: reviews while it runs let nothing go.
+    const w2 = world()
+    let pass = (): void => {}
+    const held = new Promise<void>((r) => (pass = r))
+    const b2 = w2.make({ runGate: async (o) => (await held, w2.runGate(o)) })
+    b2.setRules('m', { steps: [S.land, S.gate, S.release] })
+    w2.set('b', { status: 'idle' })
+    b2.landed(w2.landed('a'))
+    await until(() => steps(b2.get('m')).gate[0] === 'running')
+    await b2.review('m')
+    expect(guard(b2).own('m')).toBe(true)
+    expect(await b2.gate(master(w2))).toMatch(/^The batch's own steps are running, nothing new started: Gate/)
+    pass()
+    await until(() => steps(b2.get('m')).release[0] === 'passed')
+    await flush()
+    expect(b2.get('m').steps[0].log).not.toContain(STUCK)
+  })
+
+  it('batch_gate on a guard held by nothing lets it go and starts, instead of answering "starting" (rule d)', async () => {
+    const w = world()
+    const b = w.make()
+    b.setRules('m', { steps: [S.land, S.gate, S.release] })
+    b.landed(w.landed('a'))
+    await flush()
+    guard(b).add('m')
+    expect(await b.gate(master(w))).toMatch(/^Started: Gate/)
+    expect(b.get('m').steps[0].log).toContain(STUCK)
+    await until(() => steps(b.get('m')).release[0] === 'passed')
+  })
+
+  it('while boot holds every batch, batch_gate says the host has just started and a review starts nothing; after boot the review that came runs (rule d)', async () => {
+    const w = world()
+    const b = w.make()
+    b.holdForBoot()
+    b.landed(w.landed('a'))
+    w.set('b', { status: 'idle' })
+    await b.review('m')
+    await flush()
+    expect(await b.gate(master(w))).toBe('refused: this host has just started and is still reading its batches; call again in a moment')
+    expect(w.runs).toEqual([])
+    // Held, the batch is not open by that hold alone.
+    expect(guard(b).own('m')).toBe(false)
+    await b.resumeAfterBoot()
+    await until(() => steps(b.get('m')).release[0] === 'passed')
+    expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
+  })
+
+  it('a landing in the boot window leaves the deploy the old process asked for to be followed, and the cycle it armed runs after (rule a)', async () => {
+    const { w, b2 } = await restartedInDeploy('held')
+    w.sessions.set('c', meta('c', { masterId: 'm', createdAt: 5 }))
+    b2.landed(w.landed('c'))
+    await flush()
+    // Not reset under boot's hold: the step is still the running deploy, and boot follows it.
+    expect(steps(b2.get('m')).deploy).toEqual(['running', 'master requested'])
+    await b2.resumeAfterBoot()
+    await flush()
+    w.deploy.exit(0)
+    await until(() => steps(b2.get('m')).deploy[0] === 'passed')
+    expect(w.deploy.requested).toEqual(['master'])
+  })
+
+  it('a publish that fails after the restart ends the run: nothing resumes it, and the next rules call runs a whole new end (rule b)', async () => {
+    const { w, b2 } = await restartedInDeploy('held')
+    await b2.resumeAfterBoot()
+    await flush()
+    w.deploy.exit(0)
+    await until(() => w.publish.calls.length === 1)
+    w.publish.finish({ ok: false, exit: 1, text: 'working tree is dirty' })
+    await until(() => steps(b2.get('m')).publish[0] === 'failed')
+    await flush()
+    expect(JSON.parse(w.store.getSetting('batch:m')!).phase).toBeUndefined()
+    // A thread settles: no run stands to go on with.
+    await b2.review('m')
+    await flush()
+    expect(b2.get('m').steps[0].log).not.toContain(BACK)
+    expect(w.publish.calls.length).toBe(1)
+    // The rules set again: the end runs from its gate, on a new record.
+    const gates = w.runs.filter((r) => r.step === 'gate').length
+    b2.setRules('m', { steps: DEPLOY_FIRST }, 'thread')
+    await until(() => w.runs.filter((r) => r.step === 'gate').length === gates + 1)
+    await until(() => steps(b2.get('m')).deploy[0] === 'running')
+    expect(w.deploy.requested).toEqual(['master', 'master'])
+    b2.dispose()
+  })
+
+  it('a publish lost to the restart ends its run at boot: a review while the feed is read asks no Mac again (rule b)', async () => {
+    const w = world()
+    w.store.setSetting(
+      'batch:m',
+      JSON.stringify({
+        masterId: 'm',
+        rules: { land: 'as-they-finish', steps: FIVE, then: 'notify' },
+        version: '1.0.9',
+        released: 'c0ffee0000000000000000000000000000000000',
+        armed: false,
+        ranChildren: ['b', 'a'],
+        phase: { at: 'steps', run: 'r1', next: 3, said: {}, gated: true },
+        steps: [
+          { id: 'gate', status: 'passed', detail: 'passed', at: 1, log: [] },
+          { id: 'release', status: 'passed', detail: 'release-9 tagged', at: 1, log: [] },
+          { id: 'publish', status: 'running', detail: 'v1.0.9 on the Mac', at: 1, log: [] }
+        ],
+        landed: ['a']
+      })
+    )
+    const feed = fakeFeed({ feed: '1.0.8' })
+    const b = w.make({ publishPollMs: 5, feedRereadMs: 60_000, releaseState: feed.releaseState })
+    b.holdForBoot()
+    await b.resumeAfterBoot()
+    await until(() => /reading the feed each minute/.test(steps(b.get('m')).publish[1] as string))
+    expect(JSON.parse(w.store.getSetting('batch:m')!).phase).toBeUndefined()
+    w.set('b', { status: 'idle' })
+    await b.review('m')
+    await flush()
+    expect(w.publish.calls).toEqual([])
+    expect(b.get('m').steps[0].log).not.toContain(BACK)
+    expect(steps(b.get('m')).publish[0]).toBe('running')
+    b.dispose()
+  })
+
+  it("the master's own landing is a landing of its batch: batch_gate takes it, the land step counts it, and the end runs on it (rule c)", async () => {
+    const w = world()
+    const b = w.make()
+    b.setRules('m', { steps: [S.land, S.gate, S.release] })
+    await flush()
+    expect(await b.gate(master(w))).toBe('refused: nothing has landed yet; children land through merge_branch first')
+    b.landed(ownLanding(w))
+    expect(b.get('m').landed).toEqual(['m'])
+    expect(b.get('m').steps[0].log).toContain('by-the-master landed')
+    expect(steps(b.get('m')).land).toEqual(['running', '1 of 3 landed'])
+    await flush()
+    expect(await b.gate(master(w), { release: false })).toMatch(/^Started: Gate/)
+    await until(() => steps(b.get('m')).gate[0] === 'passed')
+    await flush()
+    // And for the end: armed by it, the end runs once every thread is done, with its subject in the release's notes.
+    b.landed(ownLanding(w))
+    w.set('b', { status: 'idle' })
+    await until(() => steps(b.get('m')).release[0] === 'passed')
+    expect(w.runs.at(-1)?.notes).toContain('m: landed it itself')
+
+    // A sub-master's own landing stays its batch above's.
+    const w2 = world({ children: [meta('m'), meta('s', { masterId: 'm', isMaster: true }), meta('k', { masterId: 's' })] })
+    const b2 = w2.make()
+    b2.landed({ session: w2.sessions.get('s')!, branch: 'br-s', target: 'master', sha: 'abc', subjects: ['s: did it'] })
+    expect(b2.get('m').landed).toEqual(['s'])
+    expect(b2.get('s').landed).toEqual([])
+  })
+})

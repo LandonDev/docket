@@ -3951,6 +3951,9 @@ export async function startServer(
 
   registry.setBatchNews((id) => batchRuns.needNews(id, batchTimeline.news(id)))
   registry.passFloor = (id) => batchRuns.passFloor(id)
+  // Every batch is held until boot has looked at its saved row (`resumeAfterBoot`, below, after the boot resume): a
+  // thread that settles before then starts no end, resumes no saved run and asks for no deploy.
+  batchRuns.holdForBoot()
   batchRuns.attach()
   batchRuns.startStallWatch()
   setBatches(batchRuns)
