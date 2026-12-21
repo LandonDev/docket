@@ -6969,8 +6969,9 @@ comes. A tab's name says its mark in words ("Transcript: watching",
 since a tab's name is a place where no line is at hand. Folded, the fold
 control stands for the tabs: one dot in its corner for whatever the faces
 hold unseen, and the vocabulary's working mark in its glyph's place while
-the master's turn runs; its name says both, joined once ("…: working, a
-new answer"). When he sends to the master with the transcript out of view,
+the master's turn runs, the two swapping as a control's glyph does
+(`SwapIcon`); its name says both, joined once ("…: working, a new
+answer"). When he sends to the master with the transcript out of view,
 the Transcript tab (folded, the fold control) takes the working mark at
 the press and washes once in the press tone ("Motion values"); a mark
 that comes by his press from nothing grows in as a status glyph does.

@@ -9,6 +9,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { lazy } from "react";
+import { MotionGlobalConfig } from "motion/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newSession } from "../../../lib/session";
 import type { SessionMeta } from "../../../lib/tcserver/types";
@@ -55,8 +56,8 @@ const says = (words: string) => (
     <span data-slot="unread-mark" />
   </>
 );
-/** The fold control's name is joined from what stands in it, a moment after it changes. */
-const joined = () => act(async () => {});
+/** The fold control's name is joined from what stands in it, a moment after it changes; a glyph that left is gone by then. */
+const joined = () => act(async () => void (await new Promise((done) => setTimeout(done, 20))));
 /** A face's box on its tab. */
 const boxOf = (tab: HTMLElement) => tab.querySelector<HTMLElement>("[data-tab-mark]")!;
 
@@ -320,10 +321,13 @@ describe("the master page", () => {
 
     beforeEach(() => {
       window.localStorage.setItem("docket.motion", "full");
+      // The fold control's glyph swaps through the kit's SwapIcon: its leaving glyph goes at once here.
+      MotionGlobalConfig.skipAnimations = true;
       HTMLElement.prototype.animate = vi.fn(() => ({ cancel() {} }) as unknown as Animation);
       HTMLElement.prototype.getAnimations = vi.fn(() => []);
     });
     afterEach(() => {
+      MotionGlobalConfig.skipAnimations = false;
       delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
       delete (HTMLElement.prototype as Partial<HTMLElement>).getAnimations;
     });
@@ -416,6 +420,8 @@ describe("the master page", () => {
       expect(control()).toBe(screen.getByRole("button", { name: "Transcript and Sister: working" }));
       // The status vocabulary's own working mark, hidden from a screen reader: the name says it.
       expect([mark()!.getAttribute("data-state"), mark()!.getAttribute("aria-hidden")]).toEqual(["working", "true"]);
+      // It took the panel glyph's place: one glyph in the control, not two.
+      expect(control().querySelectorAll("svg.lucide")).toHaveLength(0);
       expect(washes().map((each) => each.on)).toContain(control().querySelector("[data-send-wash]"));
 
       // The host answers: the turn runs, and the mark stays for as long as it does.

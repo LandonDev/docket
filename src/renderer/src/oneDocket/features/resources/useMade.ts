@@ -31,14 +31,15 @@ export type MadeState = {
 };
 
 /**
- * A list's first page read again, laid over the pages already held. With one page held the new head is the list.
- * With more, the head's rows come first and replace their older copies, the rest of what was held stays in place,
- * and the held cursor stands: it names the last row held (`<changedAt>|<id>`), so the next page still follows it.
+ * A list's first page read again, laid over what is held. A held list that is whole (no page left) is replaced by
+ * the head: a new row comes in and a trashed one goes. A held list with a page left keeps its rows and its cursor:
+ * the head's rows come first and replace their older copies, the rest stays in place, and the next page still
+ * follows the last row held (`<changedAt>|<id>`), so a More that is out, or pressed later, drops and repeats nothing.
  */
-export function withHead(held: MadeList, head: MadeList, page = PAGE): MadeList {
-  if (held.rows.length <= page) return head;
+export function withHead(held: MadeList, head: MadeList): MadeList {
+  if (!held.next) return head;
   const fresh = new Set(head.rows.map((row) => row.id));
-  return { rows: [...head.rows, ...held.rows.filter((row) => !fresh.has(row.id))], counts: head.counts, ...(held.next ? { next: held.next } : {}) };
+  return { rows: [...head.rows, ...held.rows.filter((row) => !fresh.has(row.id))], counts: head.counts, next: held.next };
 }
 
 /** One computer's page, or why it gave none. */

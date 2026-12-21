@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { PanelRight } from "../../../chrome/icons";
 import { Bones } from "../../../components/bones";
 import { STATUS_WORD, StatusMark } from "../../../components/ui/status";
@@ -6,6 +6,7 @@ import { Tabs, TabsIndicator, TabsList, TabsTrigger, TABS_PILL_TRIGGER } from ".
 import { cn } from "../../../lib/cn";
 import { DUR, EASE_OUT_CSS } from "../../../lib/ease";
 import { reducedMotion } from "../../../lib/motion";
+import { SwapIcon } from "../../../motion/IconSwap";
 import type { MasterPageProps } from "../../../lib/threads/masterFacesPort";
 import { NARROW_FOLD, SplitShell, useShellWidth } from "../../../surfaces/threads/SplitShell";
 import { faceOf, keepFace, type FaceId, type MasterFace } from "./faceMemory";
@@ -24,7 +25,7 @@ import { useBoundFaces, useTranscriptSign, type SideFace, type TranscriptSign } 
  * and one row of tabs heads the page instead: Board, then each face. That row is
  * the one control there; the header has no toggle. Folded wide, no tab shows, so a face's unseen dot (the sister's new
  * answer, a new resource) sits in the fold control's corner instead (`SideFace.Unseen`), and the control wears the
- * Transcript's working mark while the master's turn runs (`FoldWorking`): it stands for the tabs it folds. It says
+ * Transcript's working mark while the master's turn runs (`FoldGlyph`): it stands for the tabs it folds. It says
  * nothing while the master watches or rests; the board's head says those. The page keeps the face he left for this
  * window (faceMemory.ts).
  */
@@ -104,10 +105,16 @@ function SendWash({ cue }: { cue: number }) {
   return <span ref={ref} aria-hidden data-send-wash className="pointer-events-none absolute inset-0 rounded-md bg-foreground/12 opacity-0" />;
 }
 
-/** The fold control's glyph while the master's turn runs and the pane is folded: the status vocabulary's own working
- *  mark in the panel glyph's place, the one the Transcript tab would wear. SplitShell asks for an icon and passes it
- *  nothing, so the mark stands in as one. */
-const FoldWorking = (() => <StatusMark state="working" word={false} aria-hidden />) as unknown as typeof PanelRight;
+/** Whether the folded control wears the working mark: the page says, the control's glyph reads. */
+const FoldWorks = createContext(false);
+
+/**
+ * The fold control's glyph: the panel glyph, and in its place while the master's turn runs with the pane folded the
+ * status vocabulary's own working mark, the one the Transcript tab would wear. The two swap as any glyph does in a
+ * control (`SwapIcon`: the new one grows on the layout spring, reduced motion cross-fades; nothing moves at mount).
+ * SplitShell asks for an icon and passes it nothing, so this one component stands in as one and reads the page.
+ */
+const FoldGlyph = (() => <SwapIcon swapped={useContext(FoldWorks)} from={<PanelRight />} to={<StatusMark state="working" word={false} aria-hidden />} />) as unknown as typeof PanelRight;
 
 /**
  * What the folded control says beyond its label, joined once into its name: ": working, a new answer, a new
@@ -291,6 +298,7 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
     </div>
   );
   return (
+    <FoldWorks value={working}>
     <SplitShell
       board={
         <>
@@ -308,7 +316,8 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
       held={held}
       narrowFold
       // Narrow: the row of tabs is the one control.
-      chatToggle={narrow ? false : { label: named(faces.map((f) => f.label)), icon: working ? FoldWorking : PanelRight, mark: foldMark }}
+      chatToggle={narrow ? false : { label: named(faces.map((f) => f.label)), icon: FoldGlyph, mark: foldMark }}
     />
+    </FoldWorks>
   );
 }

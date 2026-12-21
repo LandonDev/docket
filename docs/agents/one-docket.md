@@ -1327,7 +1327,8 @@ this section is drawn or read.
   resource) is the kit's `UnreadMark` in that toggle's top corner, one dot
   however many faces hold something. The control stands for the tabs it
   folds: it also wears the Transcript's working mark, in its glyph's place,
-  while the master's turn runs (`FoldWorking`), and nothing while the
+  while the master's turn runs (`FoldGlyph`: the two glyphs swap through
+  the kit's `SwapIcon`), and nothing while the
   master watches or rests, which the board's head says. Its name gains what
   is said there, joined once (`FoldSays`): ": working, a new answer, a new
   resource". Her working shows only on her tab; her answer raises the dot
