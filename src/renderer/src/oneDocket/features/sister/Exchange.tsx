@@ -7,12 +7,19 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/
 import { StatusMark } from "../../../components/ui/status";
 import { WorkingMark } from "../../../components/ui/working-mark";
 import { cn } from "../../../lib/cn";
+import { copyText } from "../../../lib/clipboard";
 import { clockTime } from "../../../lib/duration";
+import { storeTitleOf, threadMentionsToTitles } from "../../../lib/threadMentions";
+import { workOpenPort } from "../../../lib/workSwitch";
 import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
-import { LinksOutContext } from "../../../surfaces/markdownContext";
+import { LinksOutContext, SelectSessionContext } from "../../../surfaces/markdownContext";
 import { RevealTurnContext, useTurnRevealing } from "../../../surfaces/revealDrain";
+import { useArmOnIntent } from "../../../surfaces/transcript/IconAction";
+import { MessageMenu } from "../../../surfaces/transcript/MessageMenu";
 import { GLYPH_SLOT } from "../../../surfaces/transcript/stepLine";
+import { CopyTurnButton } from "../../../surfaces/transcript/TurnEnd";
 import { answerParts, leadOf } from "./answer";
+import { answerCopy } from "./copy";
 import { dayShown, isOpen, OPEN_NEWEST, toggled, type Day, type Folds, type OpenRule } from "./living";
 import { sisterMarkdown } from "./markdown";
 import { MadeResources } from "./MadeResource";
@@ -28,6 +35,11 @@ import { isLive, WorkHistory } from "./WorkHistory";
  * (docs/DESIGN.md "Motion values").
  */
 export const LAND = "step-land";
+
+/** A message of her page has no thread to be sent on from: its menu is Copy message alone (MessageMenu.tsx). */
+const NO_SOURCE = () => null;
+/** A thread's link in her words opens the thread, as a thread her history names does (WorkHistory.tsx). */
+const openThread = (id: string) => void workOpenPort.get()?.(id);
 
 /** What a day's rows need from the page: its open rule, each row's key, and whether the page was drawn before them. */
 export type PageRows = {
@@ -179,33 +191,47 @@ export function Answer({
   const { blocks, tell } = answerParts(e.answer, ended);
   const lastWords = blocks.findLastIndex((b) => b.kind === "words");
   const notSent = e.state === "failed" && !!onRetry;
+  // What Copy takes: her words as she wrote them, a thread named by its title, as a thread's message copies.
+  const copy = threadMentionsToTitles(answerCopy(blocks), storeTitleOf);
+  const tellable = e.state === "done" && blocks.length > 0;
+  const [armed, intent] = useArmOnIntent();
   return (
     <li className={cn("flex scroll-mt-3 flex-col gap-3 py-4 first:pt-0", landing && LAND, runway?.retiring && "transition-[min-height] duration-(--dur-base) ease-(--ease-out)")} data-exchange={e.id} data-settled={settled ? "" : undefined} style={runway ? { minHeight: runway.retiring ? 0 : runway.px } : undefined}>
       <div className="flex min-w-0 flex-col gap-1">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4">
-          <h3 className="min-w-0 text-base font-semibold leading-6 tracking-[-0.01em] text-pretty text-foreground">{e.question}</h3>
+          <MessageMenu source={NO_SOURCE} onCopy={() => void copyText(e.question).catch(() => {})}>
+            <h3 className="min-w-0 text-base font-semibold leading-6 tracking-[-0.01em] text-pretty text-foreground">{e.question}</h3>
+          </MessageMenu>
           <span className="text-xs text-muted-foreground tabular-nums">{clockTime(e.askedAt)}</span>
         </div>
         <WorkHistory exchange={e} wordsLanding={ended && wordsLanding} />
       </div>
       {blocks.length > 0 ? (
         <LinksOutContext.Provider value={false}>
-          <RevealTurnContext.Provider value={turn}>
-            {blocks.map((b, i) =>
-              b.kind === "words" ? (
-                <AgentMarkdown key={i} text={sisterMarkdown(b.text)} streaming={e.state === "answering" && i === lastWords} revealFromStart={born} leadMs={leadMs} />
-              ) : b.kind === "page" ? (
-                <div key={i} className={born ? LAND : undefined}>
-                  <SisterPageBlock page={b.page} />
+          <SelectSessionContext.Provider value={openThread}>
+            <RevealTurnContext.Provider value={turn}>
+              {/* Her answer is one message, as a thread's reply is: a right-click copies it whole, and words selected
+                  inside it may be added to her field once it has settled (surfaces/transcript/TranscriptBlock.tsx). */}
+              <MessageMenu source={NO_SOURCE} onCopy={() => void copyText(copy).catch(() => {})}>
+                <div data-answer className="flex min-w-0 flex-col gap-3" data-selectable-agent-response={settled ? `sister:${e.id}` : undefined}>
+                  {blocks.map((b, i) =>
+                    b.kind === "words" ? (
+                      <AgentMarkdown key={i} text={sisterMarkdown(b.text)} streaming={e.state === "answering" && i === lastWords} revealFromStart={born} leadMs={leadMs} />
+                    ) : b.kind === "page" ? (
+                      <div key={i} className={born ? LAND : undefined}>
+                        <SisterPageBlock page={b.page} />
+                      </div>
+                    ) : (
+                      <p key={i} className="flex items-center gap-2 text-[13px]/[20px] text-muted-foreground">
+                        <WorkingMark />
+                        <span>Drawing the page</span>
+                      </p>
+                    ),
+                  )}
                 </div>
-              ) : (
-                <p key={i} className="flex items-center gap-2 text-[13px]/[20px] text-muted-foreground">
-                  <WorkingMark />
-                  <span>Drawing the page</span>
-                </p>
-              ),
-            )}
-          </RevealTurnContext.Provider>
+              </MessageMenu>
+            </RevealTurnContext.Provider>
+          </SelectSessionContext.Provider>
         </LinksOutContext.Provider>
       ) : null}
       {settled && e.unknown?.settle ? <SettleLine settle={e.unknown.settle} className={born ? LAND : undefined} /> : null}
@@ -229,9 +255,9 @@ export function Answer({
         <EndLine state="failed">{e.error ?? "She could not answer."}</EndLine>
       ) : null}
       <MadeResources exchange={e} />
-      {settled && ((e.state === "done" && blocks.length > 0) || onFold) ? (
-        <div className={cn("-mx-2 flex min-w-0 items-center justify-between gap-2", born && LAND)}>
-          {e.state === "done" && blocks.length > 0 ? (
+      {settled && (tellable || copy || onFold) ? (
+        <div className={cn("-mx-2 flex min-w-0 items-center justify-between gap-2", born && LAND)} {...intent}>
+          {tellable ? (
             // What it will draft is on the control before the press: her order for the master, when she wrote one.
             <Button variant="ghost" size="xs" className="min-w-0 shrink" aria-label={tell ? `Tell the master: ${tell}` : undefined} onClick={() => onTell(e)}>
               <Forward />
@@ -250,11 +276,17 @@ export function Answer({
               In the master's field
             </span>
           ) : null}
-          {onFold ? (
-            <Button variant="ghost" size="xs" className="shrink-0 text-muted-foreground aria-expanded:bg-transparent hover:aria-expanded:bg-foreground/7" aria-expanded aria-label={`Fold ${e.question}`} onClick={onFold}>
-              Fold
-            </Button>
-          ) : null}
+          {/* The row's end, on the page's right edge under the time: Fold, then the transcript's own Copy. The row
+              bleeds 8px so a button's words sit on the column's edge; Copy's 14px glyph sits 5px inside its 24px
+              button, so 3px brings the glyph onto that edge too. */}
+          <span className={cn("flex shrink-0 items-center gap-1", copy && "me-[3px]")}>
+            {onFold ? (
+              <Button variant="ghost" size="xs" className="shrink-0 text-muted-foreground aria-expanded:bg-transparent hover:aria-expanded:bg-foreground/7" aria-expanded aria-label={`Fold ${e.question}`} onClick={onFold}>
+                Fold
+              </Button>
+            ) : null}
+            {copy ? <CopyTurnButton text={copy} armed={armed} /> : null}
+          </span>
         </div>
       ) : null}
     </li>

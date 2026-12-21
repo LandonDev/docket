@@ -6,7 +6,7 @@ import { Dialog } from "../../../components/ui/dialog";
 import { OVERFLOW_FADE_Y_EDGE, useOverflowEdges } from "../../../hooks/useOverflowEdges";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table";
 import { cn } from "../../../lib/cn";
-import type { PageCell, SisterPage, SisterPagePart } from "./page";
+import { cellWords as show, type PageCell, type SisterPage, type SisterPagePart } from "./page";
 
 /**
  * A page in her answer, drawn by the app from her data (page.ts): words and numbers as text, never markup, never an
@@ -118,7 +118,6 @@ export function PlainPage({ page }: { page: SisterPage }) {
 }
 
 const numeric = (rows: PageCell[][], col: number) => rows.length > 0 && rows.every((r) => r[col] === undefined || typeof r[col] === "number" || /^[-+]?[\d.,]+\s?%?$/.test(String(r[col]).trim()));
-const show = (c: PageCell | undefined) => (c === undefined ? "" : typeof c === "number" ? c.toLocaleString() : c);
 
 function Part({ part }: { part: SisterPagePart }) {
   if (typeof part === "string") return <p className="text-[14px]/[22px] text-pretty text-foreground">{part}</p>;

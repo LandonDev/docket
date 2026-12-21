@@ -40,7 +40,7 @@ export function MadeResources({ exchange }: { exchange: SisterExchange }) {
               <button
                 type="button"
                 onClick={() => open(m)}
-                className="grid w-full grid-cols-[16px_minmax(0,1fr)] gap-x-3 px-3 py-2 text-start outline-none transition-colors duration-(--dur-hover) hover:bg-(--chrome-hover) focus-visible:bg-(--chrome-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                className="grid w-full grid-cols-[16px_minmax(0,1fr)] gap-x-3 px-3 py-2 text-start outline-none select-none transition-colors duration-(--dur-hover) hover:bg-(--chrome-hover) focus-visible:bg-(--chrome-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
               >
                 <FileText className="mt-0.5 size-4 text-muted-foreground" />
                 <span className="flex min-w-0 flex-col">

@@ -12,13 +12,17 @@ import { cn } from "../../../lib/cn";
 import { clockTime } from "../../../lib/duration";
 import { BOARD_LIVE, DUR } from "../../../lib/ease";
 import { useHostLabel } from "../../../lib/hostState";
+import { useSelectAllWithin } from "../../../hooks/useSelectAllWithin";
+import { useTranscriptSelection } from "../../../hooks/useTranscriptSelection";
 import { reducedMotion } from "../../../lib/motion";
 import { Bones } from "../../../components/bones";
 import { revealLeadFor } from "../../../surfaces/transcriptSession";
 import { EmptyState } from "../../../surfaces/SurfaceSkeleton";
+import { TranscriptSelectionMenu } from "../../../surfaces/TranscriptSelectionMenu";
 import { sisterBusy, sisterCalls, sisterFailureWords, useSister } from "./client";
 import { daysOf, foldsOf, keepFolds, openRule, opening, pageNow, type Day, type Folds } from "./living";
 import { DaySection, type PageRows } from "./Exchange";
+import { addToField, fieldPaste, fieldTaker, quoted } from "./field";
 import { glideToFoot, glideToRow, gliding, PARK, stopGlide } from "./footGlide";
 import { adoptSent, clearSent, dropSent, hostRowOf, newSent, pageExchanges, putSent, rowKeys, SENT_ID, sentPageOf, settleSent, stopSent, stopWanted, unstopSent, watchSent } from "./sent";
 import { SisterHost } from "./MadeResource";
@@ -155,6 +159,12 @@ export function Loaded({
   now?: number;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  // Her page reads as a thread's transcript does (docs/agents/sister.md "Select, copy and the menu"): its words can
+  // be selected and copied, ⌘A selects the page and nothing beside it, and words selected in one settled answer can
+  // be added to her field as a quote, by the transcript's own control.
+  const [pane, setPane] = useState<HTMLDivElement | null>(null);
+  useSelectAllWithin(pane);
+  const { selection, dismissSelection } = useTranscriptSelection(pane, !view.refusal);
   const host = useHostLabel(environmentId);
 
   // His question from the press (sent.ts): on the page in the same frame, and the host's row takes its place over,
@@ -448,10 +458,14 @@ export function Loaded({
   return (
     <div className="@container/sister flex min-h-0 min-w-0 flex-1 flex-col" data-sister-face>
       <div
-        ref={scroller}
+        ref={(el) => {
+          scroller.current = el;
+          setPane(el);
+        }}
         // While the page is parked on his question the browser's own scroll anchoring is off: her words are redrawn
         // as they land, and an anchor that moves with them would carry his question off the pane's top.
-        className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4", parkedLast && "[overflow-anchor:none]")}
+        // `select-text`: the window's body takes no selection, and a transcript's words do (index.css `.agent-transcript`).
+        className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 select-text", parkedLast && "[overflow-anchor:none]")}
         onPointerDownCapture={pressed}
         onKeyDownCapture={pressed}
         onWheel={(e) => stopGlide(e.currentTarget)}
@@ -522,12 +536,13 @@ export function Loaded({
               </div>
             </div>
             {count > 1 ? (
-              <aside className="sticky top-0 hidden w-58 shrink-0 flex-col pt-12 pb-6 @min-[1056px]/sister:flex" style={paneHeight ? { maxHeight: paneHeight } : undefined}>
+              <aside className="sticky top-0 hidden w-58 shrink-0 flex-col pt-12 pb-6 select-none @min-[1056px]/sister:flex" style={paneHeight ? { maxHeight: paneHeight } : undefined}>
                 <JumpList label="Her answers on this page" groups={groups} active={active === null ? null : String(active)} onJump={(key, how) => jumpTo(Number(key), how === "pointer")} className="min-h-0" />
               </aside>
             ) : null}
           </div>
         )}
+        {view.refusal ? null : <TranscriptSelectionMenu selection={selection} onAddToChat={(text) => void addToField(masterId, text)} onDismiss={dismissSelection} />}
       </div>
       {/* A question that did not go, or one he stopped that the host has yet to answer for, holds the next behind it. */}
       <Field view={view} masterId={masterId} environmentId={environmentId} busy={busy} holding={!!sent && (sent.stopped ? sent.failed === null : sent.failed !== null)} wide={count > 1} onAsk={ask} onStop={stop} />
@@ -604,6 +619,15 @@ function Field({
   // view this one was sent under being the mark (a push makes a new view), so nothing is sent twice at one state.
   const [heldAt, setHeldAt] = useState<SisterView | null>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
+  // Words he selected in an answer ("Add to chat") land here as a quote, after what he had typed (field.ts).
+  useEffect(
+    () =>
+      fieldTaker(masterId, (words) => {
+        setText((had) => quoted(had, words));
+        fieldRef.current?.focus();
+      }),
+    [masterId],
+  );
   const ask = (question: string) =>
     onAsk(question, () => {
       setHeldAt(view);
@@ -659,6 +683,7 @@ function Field({
               rows={1}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={onKeyDown}
+              onPaste={fieldPaste}
               maxLength={SISTER_QUESTION_MAX}
               className="field-sizing-content max-h-40 min-h-7 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[3px] text-[14px]/[22px] outline-none placeholder:text-muted-foreground"
             />

@@ -16,6 +16,9 @@ export type SisterPagePart =
   | { timeline: ([string, string] | [string, string, string])[] }
 export type SisterPage = { title: string; parts: SisterPagePart[] }
 
+/** A cell as the page shows it: a number in his locale's grouping, words as they are, nothing for a missing cell. */
+export const cellWords = (c: PageCell | undefined): string => (c === undefined ? '' : typeof c === 'number' ? c.toLocaleString() : c)
+
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const str = (v: unknown, max: number, min = 0): v is string => typeof v === 'string' && v.length >= min && v.length <= max

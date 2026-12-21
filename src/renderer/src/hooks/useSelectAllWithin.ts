@@ -1,0 +1,37 @@
+import { useEffect } from "react";
+
+/**
+ * Select all, kept to one pane of read-only words. The window's own Select All selects nothing there: the page's body
+ * is `user-select: none`, so the browser's command finds no root it may select. While `root` holds his place (his last
+ * press was in it, or the focus is on a control inside it), ⌘A or Ctrl+A selects its contents and nothing else. A
+ * field keeps its own select all, and a press anywhere else gives the key back to the window.
+ */
+export function useSelectAllWithin(root: HTMLElement | null): void {
+  useEffect(() => {
+    if (!root) return;
+    let pressedInside = false;
+    const onPointerDown = (event: PointerEvent) => {
+      pressedInside = event.target instanceof Node && root.contains(event.target);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key.toLowerCase() !== "a" || event.metaKey === event.ctrlKey || event.altKey || event.shiftKey) return;
+      const at = document.activeElement;
+      if (at instanceof HTMLElement && (at.isContentEditable || at.matches("input, textarea, select"))) return;
+      // The focus on a control says where he is; with the focus on nothing, his last press does.
+      const here = at && at !== document.body ? root.contains(at) : pressedInside;
+      if (!here) return;
+      event.preventDefault();
+      const range = document.createRange();
+      range.selectNodeContents(root);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [root]);
+}
