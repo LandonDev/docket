@@ -152,4 +152,22 @@ describe("useSessionById on a remote host: what it draws is on screen", () => {
     await settle();
     expect(box.asked).toEqual(["m"]);
   });
+
+  it("loads automatically when a subthread's meta arrives after the hook mounted", async () => {
+    sessionStore.attach(host);
+    await sessionStore.ready();
+    host.events = [row("late-child", 1, { type: "user-text", text: "Hello from child" })];
+    const { result } = renderHook(() => useSessionById("late-child"));
+    await settle();
+    expect(result.current).toBeUndefined();
+    expect(host.fetches).toBe(0);
+    // Meta lands later (e.g. cross-host list or archived lookup): hook triggers load without remounting.
+    act(() => {
+      const { environmentId: _e, ...wire } = meta("late-child");
+      host.push({ push: "session", session: wire });
+    });
+    await waitFor(() => expect(result.current?.load.phase).toBe("loaded"));
+    expect(host.fetches).toBe(1);
+    expect(result.current?.blocks.map((b) => b.text)).toEqual(["Hello from child"]);
+  });
 });

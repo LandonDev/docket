@@ -126,6 +126,26 @@ describe("EnvLink", () => {
     expect(await down).toBeInstanceOf(ConnectionLostError);
   });
 
+  it("retries safe reads that fail with a relay linkDown error, waking when the replacement socket opens", async () => {
+    const link = new EnvLink("env_mini", "remote");
+    const first = new Scripted();
+    link.setSession(first.asTransport());
+    const read = link.request<string>("session.events", { sessionId: "s1" });
+    first.calls[0].reject(new Error("linkDown: Mini went offline 1 s ago"));
+    await settle();
+    const second = new Scripted();
+    link.setSession(second.asTransport());
+    await settle();
+    expect(second.calls.map((c) => c.method)).toEqual(["session.events"]);
+    second.calls[0].resolve("rows");
+    await expect(read).resolves.toBe("rows");
+    // A plain host refusal (e.g. asleep Mac) is still not retried.
+    const asleep = link.request("session.events", { sessionId: "s2" }).catch((e: unknown) => e);
+    second.calls[1].reject(new Error("unavailable: the Mac is asleep"));
+    expect(((await asleep) as Error).message).toBe("unavailable: the Mac is asleep");
+    expect(second.calls).toHaveLength(2);
+  });
+
   it("refuses itself a method the box said a relayed lane does not carry, until a new build is behind it", async () => {
     const link = new EnvLink("env_mini", "remote");
     const t = new Scripted();

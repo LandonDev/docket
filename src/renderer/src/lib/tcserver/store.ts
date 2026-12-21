@@ -11,11 +11,12 @@ import {
   Subscriptions,
   TimeoutError,
   asPage,
-  isConnectionFailure,
+  isRetryableReadError,
   retryDelay,
   type Link,
   type LinkRequestOptions,
 } from "../connection";
+import { COLD_OPEN_DEADLINE_MS, firstOfTwo } from "../connection/subscriptions";
 import { modeForPolicy } from "./access";
 import { applyRowBody, emptyFold, FoldBuilder, foldEvent, foldOptimisticUser, reconcilePending, sealSegment, type FoldState } from "./fold";
 import type { EventsPage, SessionChanges, SessionPage } from "@server/shared/wire";
@@ -548,6 +549,7 @@ class SessionStore {
   private liveEdits = new Map<string, Record<string, LiveEditState>>();
   private liveEditListeners = new Set<LiveEditListener>();
   private queueListeners = new Set<() => void>();
+  private reconnectedListeners = new Set<(environmentId: string) => void>();
   private readyDone = false;
   private idleWaiters = new Map<string, Set<() => void>>();
   private snapshot: Session[] = [];
@@ -834,6 +836,7 @@ class SessionStore {
     this.openOrder = [];
     this.queues.clear();
     this.liveEdits.clear();
+    this.reconnectedListeners.clear();
     this.listed = null;
     this.listedBy = null;
     this.listedDone.clear();
@@ -902,6 +905,14 @@ class SessionStore {
     this.approvalListeners.add(listener);
     return () => this.approvalListeners.delete(listener);
   };
+
+  /** Fires when an environment's socket opens/reconnects (used by transcript pagers to retry dropped older/later pages). */
+  onEnvironmentReconnected(listener: (environmentId: string) => void): () => void {
+    this.reconnectedListeners.add(listener);
+    return () => {
+      this.reconnectedListeners.delete(listener);
+    };
+  }
 
   /** Fires once per meta flush, with the changed ids and both ancestor chains (not per event). */
   onMetaChange(listener: (changes: MetaChanges) => void): () => void {
@@ -1842,7 +1853,7 @@ class SessionStore {
    *  without subscribing or marking the session loaded (so live memory and D18 stay untouched). */
   async warmTailCache(id: string): Promise<boolean> {
     const entry = this.entries.get(id);
-    if (!entry?.meta || entry.provisional || entry.loaded || entry.loading || this.warmingTail.has(id)) return false;
+    if (!entry?.meta || entry.provisional || entry.loaded || entry.loading || entry.wanted || this.warmingTail.has(id)) return false;
     if (!this.isRemote(entry)) return false;
     const envId = entry.meta.environmentId;
     const cached = transcriptTailCache.getSync(envId, id);
@@ -1857,7 +1868,7 @@ class SessionStore {
     if (!link?.connected) return false;
     this.warmingTail.add(id);
     const run = async (): Promise<boolean> => {
-      if (this.entries.get(id) !== entry || entry.loaded || entry.loading || transcriptTailCache.has(envId, id)) return false;
+      if (this.entries.get(id) !== entry || entry.loaded || entry.loading || entry.wanted || transcriptTailCache.has(envId, id)) return false;
       const result = await link.request<EventsResult>("session.events", {
         sessionId: id,
         afterSeq: 0,
@@ -2033,7 +2044,7 @@ class SessionStore {
     }
     const attempt = entry.load.attempt + 1;
     const failed: LoadState = { phase: "failed", since: entry.load.since, attempt, error: shortError(e) };
-    if (!isConnectionFailure(e) && e !== UNANSWERED) {
+    if (!isRetryableReadError(e) && e !== UNANSWERED) {
       this.setLoad(entry, failed);
       return;
     }
@@ -2074,12 +2085,30 @@ class SessionStore {
     entry.slowTimer = null;
   }
 
-  /** A host's socket opened: every transcript asked for there and not in yet tries now. */
+  /** A host's socket opened: every transcript asked for there and not in yet tries now, and failed older/later
+   *  pagers are told so any page lost to a drop retries at once. */
   private kickWanted(environmentId: string): void {
+    const currentSocket = this.attached.get(environmentId)?.opens ?? 0;
     for (const entry of this.entries.values()) {
-      if (!entry.wanted || entry.loaded || entry.loading || entry.meta?.environmentId !== environmentId) continue;
-      void this.startLoad(entry, "open").catch(() => undefined);
+      if (entry.meta?.environmentId !== environmentId) continue;
+      if (entry.head?.failed) entry.head.failed = false;
+      if (entry.hole?.failed) entry.hole.failed = false;
+      if (!entry.wanted || entry.loaded) continue;
+      if (!entry.loading) {
+        void this.startLoad(entry, "open").catch(() => undefined);
+      } else if (entry.replaying && entry.replaying.socket !== currentSocket) {
+        // A route swap opened the new socket before the old one closed: retry on the new socket once the stale load settles.
+        const stale = entry.loading;
+        void stale
+          .catch(() => undefined)
+          .then(() => {
+            if (this.entries.get(entry.session.id) === entry && entry.wanted && !entry.loaded && !entry.loading && this.linkOf(entry)?.connected) {
+              void this.startLoad(entry, "open").catch(() => undefined);
+            }
+          });
+      }
     }
+    for (const l of this.reconnectedListeners) l(environmentId);
   }
 
   /** The host listed: drafts it did not claim are new threads, nothing is on
@@ -2212,7 +2241,7 @@ class SessionStore {
           entry.resyncAt = undefined;
           // The link's failure tries again; the host's own answer (the thread gone, the read refused) does not, as
           // a load's does not: the hold and his unechoed sends stay as they are.
-          entry.heldRefused = error !== undefined && !isConnectionFailure(error);
+          entry.heldRefused = error !== undefined && !isRetryableReadError(error);
           this.retryHeld(entry);
           return;
         }
@@ -2343,7 +2372,7 @@ class SessionStore {
       const prior = entry.replaying;
       if (!prior || prior.socket === socket) return false;
       await prior.run.catch(() => undefined);
-      if (this.entries.get(id) !== entry || this.socketOf(entry) !== socket || !entry.loaded) return false;
+      if (this.entries.get(id) !== entry || this.socketOf(entry) !== socket || (!entry.loaded && !entry.wanted)) return false;
       if (entry.held && !entry.resyncHold) return false;
     }
     this.noteLoad(why);
@@ -2359,17 +2388,18 @@ class SessionStore {
         .request<QueuedMessage[]>("queue.list", { sessionId: id })
         .then((items) => this.setQueue(id, items ?? []))
         .catch(() => undefined);
+    const firstLoad = !entry.loaded;
     const fetch = (): Promise<unknown> =>
       tailFirst && link.profile === "remote"
         ? // On a remote cold open, let `session.events` ride the socket alone so
           // nothing shares the first RTT; refresh the queue right after the rows land.
-          this.resumeThrough(entry, subs, true).then(() => {
+          this.resumeThrough(entry, subs, true, true).then(() => {
             this.bump();
             void askQueue();
           })
         : Promise.all([
             // The rows paint as they land: the queue's answer never holds them back.
-            this.resumeThrough(entry, subs, tailFirst).then(() => this.bump()),
+            this.resumeThrough(entry, subs, tailFirst, firstLoad).then(() => this.bump()),
             // The queue lives in server memory: a restart empties it, so the
             // strip refills from the list rather than keeping stale rows.
             askQueue(),
@@ -2422,13 +2452,31 @@ class SessionStore {
    *  pager caps a page): the next request carries the cursor the page left,
    *  which the server answers whole or as a fresh tail (`reset`). Bounded,
    *  so a page that never stops saying so cannot hold the load open. */
-  private async resumeThrough(entry: Entry, subs: Subscriptions, tailFirst: boolean): Promise<void> {
+  private async resumeThrough(entry: Entry, subs: Subscriptions, tailFirst: boolean, hedge = false): Promise<void> {
     const id = entry.session.id;
-    let page = await subs.resume(id, tailFirst ? { tail: COLD_OPEN_TAIL_ROWS } : {});
+    let page = await subs.resume(id, { ...(tailFirst ? { tail: COLD_OPEN_TAIL_ROWS } : {}), ...(hedge ? { hedge: true } : {}) });
     for (let n = 0; page.moreAfter && page.rows.length > 0 && n < MORE_AFTER_PAGES; n++) {
       if (this.entries.get(id) !== entry) return;
       page = await subs.resume(id);
     }
+  }
+
+  /** Ask for one history page, hedging on remote links past COLD_OPEN_DEADLINE_MS so a hung/dropped page never stalls 30 s. */
+  private askHistoryPage(link: Link, params: Record<string, unknown>): Promise<EventsResult> {
+    const ask = (opts?: LinkRequestOptions): Promise<EventsResult> =>
+      link.request<EventsResult>("session.events", params, opts);
+    if (link.profile !== "remote") return ask();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const deadline = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, COLD_OPEN_DEADLINE_MS);
+    });
+    const hedge = (): Promise<EventsResult> =>
+      link.connected ? ask({ retry: false }) : Promise.reject(new Error("offline"));
+    return firstOfTwo(ask(), hedge, deadline)
+      .then(({ answer }) => answer)
+      .finally(() => {
+        if (timer !== null) clearTimeout(timer);
+      });
   }
 
   /** Drop a transcript's fold so a fresh tail can take its place; the
@@ -2501,11 +2549,12 @@ class SessionStore {
       let top = false;
       try {
         for (let asks = 1; ; asks++) {
-          const result = await link.request<EventsResult>("session.events", {
+          const result = await this.askHistoryPage(link, {
             sessionId: id,
             afterSeq: 0,
             beforeSeq: before,
             tail: HISTORY_PAGE_ROWS,
+            ...(this.onScreen(id) ? { shown: true } : {}),
           });
           if (!live() || !entry.rows) return false;
           const page = asPage(result, true);
@@ -2605,7 +2654,16 @@ class SessionStore {
       let page: EventsPage | null = null;
       try {
         const beforeSeq = join ? tailTop : seq + WINDOW_BELOW;
-        page = asPage(await link.request<EventsResult>("session.events", { sessionId: id, afterSeq: 0, beforeSeq, tail: HISTORY_PAGE_ROWS }), true);
+        page = asPage(
+          await this.askHistoryPage(link, {
+            sessionId: id,
+            afterSeq: 0,
+            beforeSeq,
+            tail: HISTORY_PAGE_ROWS,
+            ...(this.onScreen(id) ? { shown: true } : {}),
+          }),
+          true,
+        );
       } catch {
         if (live() && head) head.failed = true;
       }
@@ -2664,11 +2722,12 @@ class SessionStore {
       let closed = false;
       try {
         for (let asks = 1; ; asks++) {
-          const result = await link.request<EventsResult>("session.events", {
+          const result = await this.askHistoryPage(link, {
             sessionId: id,
             afterSeq: after,
             beforeSeq: hole.before,
             limit: HISTORY_PAGE_ROWS,
+            ...(this.onScreen(id) ? { shown: true } : {}),
           });
           if (!live() || !entry.rows) return false;
           const page = asPage(result, false);
@@ -2867,6 +2926,7 @@ class SessionStore {
           afterSeq: cursor,
           beforeSeq: head.beforeSeq,
           limit: HEAD_FETCH,
+          ...(this.onScreen(id) ? { shown: true } : {}),
         });
       } catch {
         // The next reconnect replay tries again.

@@ -418,13 +418,50 @@ describe("AgentTranscript older rows", () => {
     }
   });
 
-  it("a short tail that fits the screen asks nothing while it follows the end", () => {
+  it("a short tail that fits inside two screens backfills older rows automatically while staying pinned to the end", () => {
     const older = withOlder();
     try {
       render(<AgentTranscript sessionId="o2" blocks={chat(2, 100)} busy={false} visible />);
-      expect(older.load).not.toHaveBeenCalled();
+      expect(older.load).toHaveBeenCalledTimes(1);
+      expect(older.load).toHaveBeenCalledWith("o2");
     } finally {
       older.restore();
+    }
+  });
+
+  it("retries a failed older page automatically when the thread's host reconnects", async () => {
+    const listeners = new Set<(envId: string) => void>();
+    const envSpy = vi.spyOn(sessionStore, "environmentOf").mockReturnValue("env_box");
+    const reconSpy = vi.spyOn(sessionStore, "onEnvironmentReconnected").mockImplementation((fn) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    });
+    const older = withOlder();
+    let resolveFirst!: (v: boolean) => void;
+    older.load
+      .mockImplementationOnce(() => new Promise<boolean>((r) => (resolveFirst = r)))
+      .mockImplementationOnce(() => new Promise<boolean>(() => {}));
+    try {
+      const { container } = render(<AgentTranscript sessionId="o4" blocks={chat(100, 100)} busy={false} visible />);
+      const el = scrollerOf(container);
+      scrollTo(el, 0);
+      expect(older.load).toHaveBeenCalledTimes(1);
+      // First load fails (beforeSeq stayed 401): pager latches stuck and does not loop on scroll.
+      await act(async () => {
+        resolveFirst(true);
+        await Promise.resolve();
+      });
+      scrollTo(el, 10);
+      expect(older.load).toHaveBeenCalledTimes(1);
+      // Host reconnects: latch clears and the dropped page is retried automatically without a press.
+      act(() => {
+        for (const fn of listeners) fn("env_box");
+      });
+      expect(older.load).toHaveBeenCalledTimes(2);
+    } finally {
+      older.restore();
+      envSpy.mockRestore();
+      reconSpy.mockRestore();
     }
   });
 });

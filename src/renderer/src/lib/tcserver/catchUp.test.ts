@@ -109,6 +109,28 @@ describe("CatchUpLane", () => {
     expect(h.started).toEqual(["a", "c", "b"]);
   });
 
+  it("evicts a stale queued background entry when that same thread starts as shown, avoiding a duplicate fetch", async () => {
+    const h = harness();
+    let warmRan = 0;
+    void h.lane.run("a", h.fetch("a"));
+    const warm = h.lane.run("b", async () => {
+      warmRan++;
+      return "warm";
+    });
+    await flush();
+    expect(h.started).toEqual(["a"]);
+    expect(h.lane.queued()).toEqual(["b"]);
+    // User clicks "b": now shown, its real open runs immediately and the stale queued warm is evicted without running.
+    h.state.shown = "b";
+    void h.lane.run("b", h.fetch("b"));
+    await flush();
+    expect(h.started).toEqual(["a", "b"]);
+    expect(h.lane.queued()).toEqual([]);
+    await expect(warm).resolves.toBeUndefined();
+    await h.answer("a");
+    expect(warmRan).toBe(0);
+  });
+
   it("pauses after a transcript so it took half the link's measured rate: as long again as the fetch took", async () => {
     const h = harness();
     for (const id of ["a", "b", "c"]) void h.lane.run(id, h.fetch(id));

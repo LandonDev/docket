@@ -342,6 +342,8 @@ describe('HostRelay lanes', () => {
     const first = new FakeWs()
     ctx.relay.attachRelayed(first, principal(), 'env_mac')
     expect((first.sent[0] as { features?: string[] }).features).toContain('queue.order')
+    // Non-JSON `#parts`/`#ack` control lines are not forwarded on relayed lanes, so `answer.parts` is omitted.
+    expect((first.sent[0] as { features?: string[] }).features).not.toContain('answer.parts')
     // A host registered before it said them says them with its next presence; the next lane's hello carries them.
     const later = make()
     later.calls.register('env_mac', { name: 'Studio', build, presence: { screen: 'unlocked', power: 'awake', at: T0 } })

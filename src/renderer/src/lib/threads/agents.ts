@@ -434,6 +434,7 @@ export function useSessionById(id: string | null, { drawn = true }: { drawn?: bo
   const session = useSyncExternalStore(sessionStore.subscribe, () =>
     id ? sessionStore.get(id) : undefined,
   );
+  const hasMeta = useSyncExternalStore(subscribeMeta, () => (id ? sessionStore.metaOf(id) !== null : false));
   // The load's answer counts as loaded too: a draft that became a thread never set `loaded`, so the change to
   // "not loaded" that an unload makes would otherwise ask for nothing.
   const loaded = session?.loaded === true || session?.load?.phase === "loaded";
@@ -441,7 +442,7 @@ export function useSessionById(id: string | null, { drawn = true }: { drawn?: bo
   useEffect(() => (id && drawn ? sessionStore.drawOnScreen(id) : undefined), [id, drawn]);
   useEffect(() => {
     if (id && !loaded) void sessionStore.ensureLoaded(id, "byId").catch(() => undefined);
-  }, [id, loaded]);
+  }, [id, loaded, hasMeta]);
   return session;
 }
 

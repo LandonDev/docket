@@ -324,6 +324,17 @@ describe("OlderPager", () => {
     s.before = 400;
     pager.near("t", 0, VIEW);
     expect(s.asks).toHaveLength(2);
+    // clearStuck unlatches the same place (e.g. after the host's link reconnects).
+    s.asks[1](false);
+    await settle();
+    pager.near("t", 0, VIEW);
+    expect(s.asks).toHaveLength(2);
+    pager.clearStuck("other");
+    pager.near("t", 0, VIEW);
+    expect(s.asks).toHaveLength(2);
+    pager.clearStuck("t");
+    pager.near("t", 0, VIEW);
+    expect(s.asks).toHaveLength(3);
   });
 
   it("asks nothing with no older rows, or with no viewport", () => {

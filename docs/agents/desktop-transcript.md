@@ -113,12 +113,19 @@
   and AgentTranscript.reports.dom.test.tsx hold it.
 - Older rows of a remote thread page in on their own: once the reader is
   up the thread (not following its end) and the viewport's top comes within
-  two screens of the first loaded row (`OLDER_WITHIN_SCREENS`), the
+  two screens of the first loaded row (`OLDER_WITHIN_SCREENS`) — or right
+  away while following if the initial tail fits inside two viewports so
+  "Load earlier" would otherwise sit on screen with no scrollbar — the
   transcript asks `sessionStore.loadOlder` through `OlderPager`
   (lib/transcriptWindow.ts), from its scroll handler and after rows land.
-  One ask at a time; a run that moved nothing (a failed ask) asks no more
-  from that place until a press moves it. "Load earlier messages" stays the
-  press and the keyboard's way, through the same call. `loadOlder` is a run
+  One ask at a time; a run that moved nothing (a failed ask) latches until
+  a press moves it or the host's socket reconnects
+  (`sessionStore.onEnvironmentReconnected` clears `OlderPager`/`LaterPager`
+  and `head.failed`/`hole.failed` and asks again automatically). "Load earlier
+  messages" stays the press and the keyboard's way, through the same call.
+  Remote `loadOlder`, `loadLater`, and `openWindow` asks carry `shown: true`
+  when on screen (interactive lane) and hedge past `COLD_OPEN_DEADLINE_MS`
+  (8 s) while the link is connected. `loadOlder` is a run
   of host pages, one in flight, each cut by the host at HISTORY_PAGE_ROWS
   and HISTORY_PAGE_BYTES (no client limit above them), folded once at the
   run's end: a run gathers at least the rows already loaded, and goes on to
@@ -259,13 +266,19 @@
   once the active pane draws and is idle, `warmNeighborTails` warms up to 2
   adjacent strip chips into `TranscriptTailCache` without subscribing or
   changing `KEEP_RECENT` (so `soakDay` D18 stays untouched).
-  That cold-open ask has a deadline matched to its size, COLD_OPEN_DEADLINE_MS (8 s,
+  That cold-open ask — and any first load reconciling a cached tail — has a
+  deadline matched to its size, COLD_OPEN_DEADLINE_MS (8 s,
   lib/connection/subscriptions.ts): past it a second ask goes at once
   without `subscribe`, the first kept, and whichever answers first is
   folded, the other dropped (`firstOfTwo`); a winning page that does not
   say `subscribed` subscribes after it and folds the gap, and
   `session.subscribe` is one subscription a socket and thread, so each
-  push comes once. Before (M0, 2026-11-26): an answer lost on a live link
+  push comes once. Relayed `linkDown:` read failures retry on `SAFE_READS`,
+  first loads, and resync holds (`isRetryableReadError`), and relayed `hello`
+  omits `answer.parts` so hosts never emit parted frames a relay drops. A
+  subthread opened in a master's `ChildPane` before its meta is listed
+  creates a provisional entry (`provisional` + `resolveProvisional`) and
+  `useSessionById` triggers `ensureLoaded` as soon as meta arrives. Before (M0, 2026-11-26): an answer lost on a live link
   painted at 31.3 s (the link's 30 s deadline, then the store's retry).
   Every ask of the subscription set for a thread on screen (the store's
   `onScreen`: the focused pane's, a view's, a press's) says `shown: true`,

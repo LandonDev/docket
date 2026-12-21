@@ -434,6 +434,25 @@ describe("Subscriptions", () => {
     expect(link.calls.filter((c) => c.method === "session.events")).toHaveLength(2);
   });
 
+  it("a cached-tail first load (afterSeq > 0 with hedge: true) hedges at COLD_OPEN_DEADLINE_MS too", async () => {
+    const link = new FakeLink("remote");
+    const clock = handTimer();
+    const subs = new Subscriptions(link, undefined, clock.timer);
+    const a = owner(50);
+    subs.add("s1", a.handlers);
+    const p = subs.resume("s1", { hedge: true });
+    await flush();
+    expect(clock.asked).toEqual([COLD_OPEN_DEADLINE_MS]);
+    expect(link.pendingOf("session.events")).toEqual([{ sessionId: "s1", afterSeq: 50, subscribe: true }]);
+    clock.pass();
+    await flush();
+    expect(link.pendingOf("session.events")).toHaveLength(2);
+    link.answerLast("session.events", { rows: [row(51)], moreBefore: false, moreAfter: false, reset: false, subscribed: true });
+    await p;
+    expect(a.log).toEqual(["begin", "page reset=false rows=51", "end"]);
+    expect(subs.isLive("s1")).toBe(true);
+  });
+
   it("firstOfTwo: a failure before the deadline is the open's; after it, the other ask may still win; both failing fails", async () => {
     let pass = (): void => undefined;
     const deadline = (): Promise<void> => new Promise<void>((r) => (pass = r));

@@ -242,15 +242,32 @@ export const AgentTranscript = memo(function AgentTranscript({
   if (!laterRef.current) laterRef.current = new LaterPager(sessionStore);
   const sessionRef = useRef(sessionId);
   sessionRef.current = sessionId;
-  /** The reader is up the thread, not following its end: ask for older rows when the top is near, and for the
-   *  rows after a jump's window when its gap is. */
+  /** The reader is up the thread, not following its end — OR following a short tail that does not yet fill two
+   *  viewports (so "Load earlier" is on screen or less than one screen away): backfill older rows without moving off
+   *  the bottom, and for a jump window ask for later rows when the gap is near. */
   const askOlder = useCallback((el: HTMLElement, top = el.scrollTop, height = el.clientHeight) => {
     const id = sessionRef.current;
-    if (!id || mode.current === "follow") return;
+    if (!id) return;
+    if (mode.current === "follow") {
+      if (height > 0 && el.scrollHeight <= height * 2) pagerRef.current!.near(id, top, height);
+      return;
+    }
     pagerRef.current!.near(id, top, height);
     const gap = rowLayout.indexOf("later");
     if (gap >= 0) laterRef.current!.near(id, rowLayout.offsetOf(gap) - (top + height), height);
   }, [rowLayout]);
+
+  // A dropped older/later page retries automatically the moment the thread's host link comes back.
+  useEffect(() => {
+    if (!sessionId) return;
+    return sessionStore.onEnvironmentReconnected((envId) => {
+      if (sessionStore.environmentOf(sessionId) !== envId) return;
+      pagerRef.current?.clearStuck(sessionId);
+      laterRef.current?.clearStuck(sessionId);
+      const el = scroller.current;
+      if (el && visibleRef.current) askOlder(el);
+    });
+  }, [sessionId, askOlder]);
   const [mounted, setMounted] = useState<RowRange>({ start: 0, end: 0 });
   const mountedRef = useRef(mounted);
   /** The frame that finishes a stepped window move, and the move it calls. */

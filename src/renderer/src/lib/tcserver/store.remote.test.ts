@@ -2016,3 +2016,149 @@ it("resync reconciles the list cursor and replays mounted logs without reconnect
   expect(link.calls.filter((c) => c.method === "session.changes").at(-1)?.params).toEqual({ afterSeq: 1, generation: "g" });
   expect(link.connected).toBe(true);
 });
+
+describe("remote paging resilience: interactive lane, hedge, linkDown retry, reconnect kick", () => {
+  it("loadOlder passes shown: true for a drawn subthread so the host serves it on the interactive lane", async () => {
+    link.pages = [[wireMeta({ id: "sub" })]];
+    link.events.set("sub", turns("sub", 12));
+    link.pageRows = 4;
+    await boot(link);
+    const stop = sessionStore.drawOnScreen("sub");
+    try {
+      await sessionStore.ensureLoaded("sub");
+      const before = link.calls.length;
+      expect(await sessionStore.loadOlder("sub")).toBe(true);
+      const olderAsk = link.calls.slice(before).find((c) => c.method === "session.events");
+      expect(olderAsk?.params).toMatchObject({ sessionId: "sub", shown: true });
+    } finally {
+      stop();
+    }
+  });
+
+  it("loadOlder hedges a hung remote page past COLD_OPEN_DEADLINE_MS instead of waiting 30 s", async () => {
+    link.pages = [[wireMeta({ id: "s1" })]];
+    link.events.set("s1", turns("s1", 12));
+    link.pageRows = 4;
+    await boot(link);
+    await sessionStore.ensureLoaded("s1");
+    vi.useFakeTimers();
+    try {
+      const held: (() => void)[] = [];
+      link.holdNext = held;
+      const before = link.calls.length;
+      const loading = sessionStore.loadOlder("s1");
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(await loading).toBe(true);
+      const asks = link.calls.slice(before).filter((c) => c.method === "session.events");
+      expect(asks.length).toBeGreaterThanOrEqual(2);
+      // Releasing the stale first answer after the hedge won is harmless.
+      for (const release of held) release();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("retries a first load automatically after a relayed linkDown error instead of giving up", async () => {
+    link.pages = [[wireMeta({ id: "relayed" })]];
+    link.events.set("relayed", turns("relayed", 2));
+    await boot(link);
+    const orig = link.request.bind(link);
+    let failedOnce = false;
+    vi.spyOn(link, "request").mockImplementation((method, params) => {
+      if (method === "session.events" && !failedOnce) {
+        failedOnce = true;
+        return Promise.reject(new Error("linkDown: the relay peer dropped"));
+      }
+      return orig(method, params);
+    });
+    await expect(sessionStore.ensureLoaded("relayed")).rejects.toThrow(/linkDown/);
+    const load = sessionStore.get("relayed")?.load;
+    expect(load?.phase).toBe("failed");
+    expect(load?.retryAt).toBeGreaterThan(0);
+    // Reconnect kicks the wanted load immediately.
+    link.open();
+    await vi.waitFor(() => {
+      expect(sessionStore.get("relayed")?.loaded).toBe(true);
+      expect(sessionStore.get("relayed")?.blocks.length).toBe(4);
+    });
+  });
+
+  it("retries a resync hold after a relayed linkDown error instead of latching heldRefused", async () => {
+    vi.useFakeTimers();
+    try {
+      link.pages = [[wireMeta({ id: "s1" })]];
+      link.events.set("s1", turns("s1", 1));
+      await boot(link);
+      sessionStore.setMounted(["s1"]);
+      await sessionStore.ensureLoaded("s1");
+      const orig = link.request.bind(link);
+      let failedOnce = false;
+      vi.spyOn(link, "request").mockImplementation((method, params) => {
+        if (method === "session.events" && !failedOnce) {
+          failedOnce = true;
+          return Promise.reject(new Error("linkDown: peer went away"));
+        }
+        return orig(method, params);
+      });
+      link.events.set("s1", turns("s1", 2));
+      link.push({ push: "resync" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(failedOnce).toBe(true);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sessionStore.get("s1")?.blocks).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("kickWanted notifies reconnect listeners, clears head.failed, and retries an in-flight load from an older socket", async () => {
+    link.pages = [[wireMeta({ id: "s1" }), wireMeta({ id: "s2" })]];
+    link.events.set("s1", turns("s1", 12));
+    link.events.set("s2", turns("s2", 2));
+    link.pageRows = 4;
+    await boot(link);
+    // Fail loadOlder on s1 to set head.failed.
+    await sessionStore.ensureLoaded("s1");
+    const orig = link.request.bind(link);
+    let failOlder = true;
+    let rejectOldS2: ((e: Error) => void) | null = null;
+    vi.spyOn(link, "request").mockImplementation((method, params) => {
+      const p = params as { sessionId?: string; beforeSeq?: number } | undefined;
+      if (method === "session.events" && p?.sessionId === "s1" && p.beforeSeq && failOlder) {
+        failOlder = false;
+        return Promise.reject(new ConnectionLostError("drop"));
+      }
+      if (method === "session.events" && p?.sessionId === "s2" && rejectOldS2 === null) {
+        return new Promise((_resolve, reject) => {
+          rejectOldS2 = reject;
+        });
+      }
+      return orig(method, params);
+    });
+    expect(await sessionStore.loadOlder("s1")).toBe(true);
+    expect(sessionStore.olderFailed("s1")).toBe(true);
+    // Start a first load on s2 on socket 1 that stays in flight while socket 2 opens (route swap).
+    const firstLoad = sessionStore.ensureLoaded("s2").catch(() => undefined);
+    await vi.waitFor(() => expect(rejectOldS2).not.toBeNull());
+    const reconnected: string[] = [];
+    const off = sessionStore.onEnvironmentReconnected((env) => reconnected.push(env));
+    try {
+      link.open();
+      expect(reconnected).toEqual([link.environmentId]);
+      expect(sessionStore.olderFailed("s1")).toBe(false);
+      // Now the stale socket-1 request settles with a failure; kickWanted retries on socket 2 immediately.
+      rejectOldS2!(new ConnectionLostError("old socket closed"));
+      await firstLoad;
+      await vi.waitFor(() => {
+        expect(sessionStore.get("s2")?.loaded).toBe(true);
+        expect(sessionStore.get("s2")?.blocks).toHaveLength(4);
+      });
+      // And s1's older history loads cleanly now that head.failed was cleared.
+      expect(await sessionStore.loadOlder("s1")).toBe(true);
+      expect(sessionStore.get("s1")?.blocks.length).toBeGreaterThan(4);
+    } finally {
+      off();
+    }
+  });
+});

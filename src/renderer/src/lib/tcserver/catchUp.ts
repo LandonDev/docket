@@ -42,7 +42,7 @@ export type CatchUpOptions = {
 };
 
 /** One transcript's turn; a second ask while it waits takes the newer fetch and the same answer. */
-type Waiting = { id: string; fetch: () => Promise<unknown>; start: () => Promise<void>; answer: Promise<unknown> };
+type Waiting = { id: string; fetch: () => Promise<unknown>; start: () => Promise<void>; cancel: () => void; answer: Promise<unknown> };
 
 const realSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -89,7 +89,12 @@ export class CatchUpLane {
 
   /** Run one transcript's fetch: at once for the shown thread, else in turn. */
   run<T>(id: string, fetch: () => Promise<T>): Promise<T> {
-    if (this.options.shown(id)) return this.inFront(fetch());
+    if (this.options.shown(id)) {
+      // Evict any stale background warm/catch-up queued for this thread so it never fires a duplicate request.
+      const stale = this.waiting.findIndex((w) => w.id === id);
+      if (stale >= 0) this.waiting.splice(stale, 1)[0].cancel();
+      return this.inFront(fetch());
+    }
     const queued = this.waiting.find((w) => w.id === id);
     if (queued) {
       queued.fetch = fetch;
@@ -100,6 +105,12 @@ export class CatchUpLane {
     w.answer = new Promise<unknown>((resolve, reject) => {
       // Settles when the fetch does, whichever way; started once, by the pump or `promote`.
       w.start = () => (running ??= w.fetch().then(resolve, reject));
+      w.cancel = () => {
+        if (!running) {
+          running = Promise.resolve();
+          resolve(undefined);
+        }
+      };
     });
     this.waiting.push(w);
     this.kick();

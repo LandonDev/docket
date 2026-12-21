@@ -15,6 +15,7 @@ export {
   RETRY_BACKOFF_MS,
   SAFE_READS,
   isConnectionFailure,
+  isRetryableReadError,
   retryDelay,
   type Link,
   type LinkHealth,

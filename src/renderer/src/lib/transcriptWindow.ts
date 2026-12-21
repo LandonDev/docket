@@ -264,6 +264,12 @@ export class OlderPager {
 
   constructor(private readonly source: OlderSource) {}
 
+  /** Clear a failed-page latch (e.g. when the host's link reconnects) so the pager retries automatically. */
+  clearStuck(id?: string): void {
+    if (!this.stuck) return;
+    if (!id || this.stuck.startsWith(`${id}:`)) this.stuck = null;
+  }
+
   /** The reader's viewport moved, or the rows changed under it. */
   near(id: string, scrollTop: number, clientHeight: number): void {
     if (this.out || clientHeight === 0 || scrollTop > clientHeight * OLDER_WITHIN_SCREENS) return;
@@ -295,6 +301,12 @@ export class LaterPager {
   private stuck: string | null = null;
 
   constructor(private readonly source: LaterSource) {}
+
+  /** Clear a failed-page latch (e.g. when the host's link reconnects) so the pager retries automatically. */
+  clearStuck(id?: string): void {
+    if (!this.stuck) return;
+    if (!id || this.stuck.startsWith(`${id}:`)) this.stuck = null;
+  }
 
   near(id: string, below: number, clientHeight: number): void {
     if (this.out || clientHeight === 0 || below > clientHeight * OLDER_WITHIN_SCREENS || below < -clientHeight) return;

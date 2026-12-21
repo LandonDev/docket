@@ -19,6 +19,7 @@ import { usePaneVisible } from "../../hooks/paneVisibility";
 import { useSlowClock } from "../../lib/turnClock";
 import { registry } from "../../lib/connection";
 import { boardPaintLine } from "../../lib/firstPaint";
+import { openStamps } from "../../lib/openStamps";
 import { useEnvironments } from "../../lib/connection/status";
 import * as commands from "../../lib/tcserver/commands";
 import type { SessionMeta } from "../../lib/tcserver/types";
@@ -1282,6 +1283,8 @@ function MasterBoardView(props: ThreadViewProps) {
   openRef.current = (id: string, focus = false) => {
     if (scroller.current) savedScroll.current = scroller.current.scrollTop;
     returnTo.current = id;
+    openStamps.press(id);
+    sessionStore.pressOnScreen(id);
     setFocusComposer(focus);
     setOpenId(id);
   };

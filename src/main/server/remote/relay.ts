@@ -411,6 +411,7 @@ export class HostRelay {
     const lane: Lane = { socketId, envId, ws, principal, opened: false, queued: [], pending: new Set(), lastBatchSeq: 0, closed: false }
     this.lanes.set(socketId, lane)
     const row = this.presenceOf(envId)
+    const features = row?.features?.filter((f) => f !== 'answer.parts')
     this.send(lane, {
       push: 'hello',
       environmentId: envId,
@@ -420,8 +421,9 @@ export class HostRelay {
       key: { id: principal.keyId, name: principal.name },
       ...(row?.build ? { build: row.build } : {}),
       // The far host swallows its own hello (relayServe.ts SWALLOW_HELLO): what it takes is what its presence said,
-      // left out when it said nothing, so a client reads an older host as old.
-      ...(row?.features ? { features: row.features } : {}),
+      // left out when it said nothing, so a client reads an older host as old. Omit `answer.parts` because relayed
+      // lanes carry JSON request frames only (non-JSON `#parts`/`#ack` control lines are not forwarded).
+      ...(features ? { features } : {}),
       via: this.deps.environmentId,
       ...(row ? { presence: row } : {})
     })

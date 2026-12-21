@@ -34,6 +34,11 @@ export function isConnectionFailure(e: unknown): boolean {
   return e instanceof TimeoutError || e instanceof ConnectionLostError;
 }
 
+/** A read/load failure caused by a lost socket, timeout, or relay link drop (`linkDown:` from the box). */
+export function isRetryableReadError(e: unknown): boolean {
+  return isConnectionFailure(e) || (e instanceof Error && /^linkDown:/.test(e.message));
+}
+
 export type LinkRequestOptions = RequestOptions & {
   /** Ask again on a dropped socket or a timeout; defaults to true for SAFE_READS. */
   retry?: boolean;
@@ -132,7 +137,7 @@ export class EnvLink implements Link {
       try {
         return await this.once<T>(method, params, options);
       } catch (e) {
-        if (!retry || options.signal?.aborted || !isConnectionFailure(e) || attempt >= RETRY_BACKOFF_MS.length) throw e;
+        if (!retry || options.signal?.aborted || !isRetryableReadError(e) || attempt >= RETRY_BACKOFF_MS.length) throw e;
         await this.nextChance(retryDelay(attempt));
       }
     }

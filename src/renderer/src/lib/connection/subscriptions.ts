@@ -177,7 +177,7 @@ export class Subscriptions {
    * owner's cursor (`tail` for a cold open). The page is handed to the owner
    * and returned; a second call while one is in flight joins it.
    */
-  resume(sessionId: string, options: { tail?: number } = {}): Promise<EventsPage> {
+  resume(sessionId: string, options: { tail?: number; hedge?: boolean } = {}): Promise<EventsPage> {
     const handlers = this.handlers.get(sessionId);
     if (!handlers) return Promise.reject(new Error(`not subscribed: ${sessionId}`));
     const pending = this.inFlight.get(sessionId);
@@ -235,7 +235,8 @@ export class Subscriptions {
           // holds one subscription; a page that does not say `subscribed`
           // subscribes after it and folds the gap, as for an older host
           // (`session.subscribe` is one subscription a socket and thread).
-          result = tailFirst
+          const shouldHedge = tailFirst || options.hedge === true;
+          result = shouldHedge
             ? (await firstOfTwo(first, () => ask({}), this.timer(COLD_OPEN_DEADLINE_MS))).answer
             : await first;
         } catch (err) {

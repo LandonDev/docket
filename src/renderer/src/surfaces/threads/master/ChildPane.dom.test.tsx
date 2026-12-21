@@ -23,8 +23,8 @@ vi.mock("../ThreadView", async () => {
       ),
   };
 });
-const retryLoad = vi.hoisted(() => vi.fn());
-vi.mock("../../../lib/tcserver/store", () => ({ sessionStore: { retryLoad } }));
+const storeMocks = vi.hoisted(() => ({ retryLoad: vi.fn(), provisional: vi.fn(), resolveProvisional: vi.fn(() => Promise.resolve()) }));
+vi.mock("../../../lib/tcserver/store", () => ({ sessionStore: storeMocks }));
 vi.mock("../../../chrome/ConnectionLine", () => ({ useEnvironmentBlock: () => ({ name: "box", degraded: null }) }));
 vi.mock("../../SessionPane", () => ({
   LoadLine: ({ load, onRetry }: { load: { phase: string }; onRetry: () => void }) =>
@@ -37,6 +37,9 @@ afterEach(() => {
   cleanup();
   h.meta = null;
   h.session = undefined;
+  storeMocks.retryLoad.mockReset();
+  storeMocks.provisional.mockReset();
+  storeMocks.resolveProvisional.mockReset().mockResolvedValue(undefined);
 });
 
 const noop = () => {};
@@ -55,6 +58,13 @@ describe("ChildPane", () => {
     expect(document.querySelector("[data-child-title]")!.className).toContain("text-sm font-semibold");
     expect(skeleton()).toBeTruthy();
     expect(screen.queryByTestId("thread-view")).toBeNull();
+    expect(storeMocks.provisional).toHaveBeenCalledWith("c1", "local", {
+      cwd: "~",
+      projectId: null,
+      workspaceId: null,
+      title: "Home screen",
+    });
+    expect(storeMocks.resolveProvisional).toHaveBeenCalledWith("c1");
   });
 
   it("a failed load says so with Retry beside the skeleton", () => {
@@ -63,7 +73,7 @@ describe("ChildPane", () => {
     pane();
     expect(skeleton()).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
-    expect(retryLoad).toHaveBeenCalledWith("c1");
+    expect(storeMocks.retryLoad).toHaveBeenCalledWith("c1");
   });
 
   it("holds focus on the pane while a Message open waits for the rows, so Escape still goes back", () => {

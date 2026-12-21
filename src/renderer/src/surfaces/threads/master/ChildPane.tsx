@@ -58,6 +58,14 @@ export function ChildPane({
   const actions = useSessionActions();
   const paneRef = useRef<HTMLDivElement>(null);
 
+  // A subthread missing from the live list (archived, or on a far host still listing) must resolve via
+  // provisional + resolveProvisional instead of waiting forever on a blank skeleton.
+  useEffect(() => {
+    if (meta) return;
+    sessionStore.provisional(sessionId, environmentId, { cwd: "~", projectId: null, workspaceId: null, title });
+    void sessionStore.resolveProvisional(sessionId);
+  }, [sessionId, environmentId, meta, title]);
+
   // No rows yet and the host has not answered. A child the board knows only
   // from its meta has no `load` at all until useSessionById's fetch starts:
   // that is loading too, never an empty thread.
