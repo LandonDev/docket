@@ -10062,7 +10062,7 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
     expect(b2.get('m').steps[0].log).not.toContain("== the master is back: the end's steps run on from where they stood")
     w.deploy.exit(0)
     await until(() => w.publish.calls.length === 1)
-    w.publish.finish({ ok: false, exit: 1, text: 'working tree is dirty' })
+    w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'working tree is dirty' })
     await until(() => steps(b2.get('m')).publish[0] === 'failed')
     await flush()
     // A thread is at work again (so no end starts by itself), the master sets the rules and lands a branch itself.
@@ -10093,7 +10093,7 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
     // One follower closed the step, once: the publish was asked for once.
     await flush()
     expect(w.publish.calls.length).toBe(1)
-    w.publish.finish({ ok: false, exit: 1, text: 'working tree is dirty' })
+    w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'working tree is dirty' })
     await until(() => steps(b2.get('m')).publish[0] === 'failed')
     await flush()
     expect(guard(b2).own('m')).toBe(false)
@@ -10185,7 +10185,7 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
     await flush()
     w.deploy.exit(0)
     await until(() => w.publish.calls.length === 1)
-    w.publish.finish({ ok: false, exit: 1, text: 'working tree is dirty' })
+    w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'working tree is dirty' })
     await until(() => steps(b2.get('m')).publish[0] === 'failed')
     await flush()
     expect(JSON.parse(w.store.getSetting('batch:m')!).phase).toBeUndefined()
