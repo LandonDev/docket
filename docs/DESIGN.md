@@ -6959,7 +6959,9 @@ while it watches, nothing at rest, 4px after the name in a 14px box that is
 always there (4px from the tab's edge), so the name and the tabs after it
 never move when it comes and goes. With no sign the tab's pill ends 10px
 after the name, as on every tab, and grows over the sign on its own glide
-when it comes. The tab's name says the state in words.
+when it comes. The tab's name says the state in the vocabulary's own
+word ("Transcript: watching"): a tab's name is a place where no line is at
+hand, and the watching line itself stands at the transcript's foot.
 
 Overview has two views, Running and Needs you, as one segmented `Tabs`
 in its header; each name carries its count in muted tabular figures and

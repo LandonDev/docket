@@ -41,7 +41,8 @@ const named = (labels: readonly string[]): string => (labels.length < 3 ? labels
  * row and at the transcript's foot, and a change between the two cross-fades as the mark's does. Nothing at rest. Its
  * 14px box is always there, so the tab keeps its width, its name its place and its neighbours theirs when the sign
  * comes and goes. The tab's name says the state in words ("Transcript: working"); the glyph is hidden from a screen
- * reader.
+ * reader. The words are the state's own (`STATUS_WORD`): a tab's name has no room for a watching thread's line, so
+ * this is a place "where no line is at hand", and the line itself stands at the transcript's foot.
  */
 function Sign({ state }: { state: TranscriptSign | null }) {
   return (
