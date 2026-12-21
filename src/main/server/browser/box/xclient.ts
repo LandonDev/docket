@@ -266,6 +266,14 @@ export class XClient {
     return reply[1] === 32 && reply.readUInt32LE(16) > 0 ? reply.readUInt32LE(32) : null
   }
 
+  /** The pointer's root-window coordinates on the display (X11 QueryPointer, opcode 38). */
+  async queryPointer(): Promise<{ x: number; y: number }> {
+    const body = Buffer.alloc(4)
+    body.writeUInt32LE(this.root, 0)
+    const reply = await this.request(38, 0, body)
+    return { x: reply.readInt16LE(16), y: reply.readInt16LE(18) }
+  }
+
   /** A plain black window of this client's own over the whole screen, asked about by nobody. Returns its id. */
   curtain(): number {
     const id = this.ids.base | (++this.made & this.ids.mask)

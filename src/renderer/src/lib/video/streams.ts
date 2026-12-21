@@ -220,8 +220,11 @@ export class VideoStreams {
   prepareDrive(host: string, key: string): void {
     const entry = this.entries.get(keyOf(host, key));
     if (!entry) return;
-    entry.driveError = null;
-    entry.drivePending = true;
+    // Only mark `drivePending` if no mounted place already wants `drive` (avoids masking an already-settled drive open).
+    if (!this.want(entry).drive) {
+      entry.driveError = null;
+      entry.drivePending = true;
+    }
   }
 
   /** Whether the stream for `(host, key)` is currently live with an active drive channel. */
@@ -624,6 +627,7 @@ export class VideoStreams {
           return;
         }
         entry.opening = false;
+        entry.drivePending = false;
         // a refusal gives way to the picture, which says what there is to say (Screen Recording off, no window); a whole
         // screen has none, so its reason is kept for the words (`screenRefusedWords`)
         if (!answer.ok) {
@@ -658,8 +662,10 @@ export class VideoStreams {
       .catch((err: unknown) => {
         if (entry.round !== round || !this.byId.has(entry.id)) return;
         entry.opening = false;
+        entry.drivePending = false;
         const msg = err instanceof Error ? err.message : String(err);
-        const transient = /unavailable:|did not answer|timed out|no answer|not connected|connection closed|socket closed/i.test(msg);
+        const explicitRefusal = /^(forbidden|refused):/i.test(msg);
+        const transient = !explicitRefusal && /unavailable:|did not answer|timed out|no answer|not connected|connection closed|socket closed/i.test(msg);
         if (transient && entry.tries < VIDEO_RETRIES && entry.wants.size) {
           // Sever any old worker socket before scheduling a retry so its close cannot cancel `entry.timer` or drop drive.
           if (prev) {
@@ -680,7 +686,9 @@ export class VideoStreams {
         if (prev) severPrevWorker();
         if (entry.opened === prev) entry.opened = null;
         closePrev(prev);
-        if (want.drive) entry.driveError = "The computer did not answer.";
+        if (want.drive) {
+          entry.driveError = explicitRefusal ? msg.replace(/^(forbidden|refused):\s*/i, "").trim() || "The computer refused the stream." : "The computer did not answer.";
+        }
         // a host that does not know the call, or a socket that dropped: the picture says which
         this.set(entry, { status: "over", face: "picture" });
       });

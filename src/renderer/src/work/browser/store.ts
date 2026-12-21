@@ -4,7 +4,7 @@ import type { OutboxItem } from "@shared/contract-work-outbox";
 import type { HeldRef } from "@shared/work";
 import { registry } from "../../lib/connection";
 import { awaitHandBack, trackHandBack } from "../../lib/driveHold";
-import { isTransientTakeOverError, TAKE_OVER_RETRY_MS } from "../../lib/takeOver";
+import { isTransientTakeOverError, TAKE_OVER_RETRY_MS, TAKE_OVER_TIMEOUT_MS } from "../../lib/takeOver";
 
 /**
  * The browser kind's reads and presses (docs/agents/work-browser.md): who
@@ -100,21 +100,52 @@ export function useHeldActs(env: string, pane: string): OutboxItem[] {
   return items;
 }
 
-/** Take over or Hand back the pane's page: serializes against pending hand-back and retries transient drops on Take over. */
+function raceTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), Math.max(1, ms));
+    work.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+/** Take over or Hand back the pane's page: serializes against pending hand-back and retries transient drops within a bounded deadline. */
 export async function setDriver(env: string, sessionId: string, driver: BrowserDriver): Promise<void> {
-  const key = `${env}\nbrowser:${sessionId}`;
+  const computer = `browser:${sessionId}`;
+  const key = `${env}\n${computer}`;
   if (driver === "agent") {
-    await trackHandBack(key, () => registry.linkOf(env).request("computer.drive", { computer: `browser:${sessionId}`, driver }));
+    await trackHandBack(key, () => registry.linkOf(env).request("computer.drive", { computer, driver }));
     return;
   }
-  await awaitHandBack(key);
+  const deadlineAt = Date.now() + TAKE_OVER_TIMEOUT_MS;
+  await raceTimeout(awaitHandBack(key), Math.max(250, deadlineAt - Date.now()), "Timed out waiting for the previous Hand back");
+  let attempted = false;
   for (let attempt = 0; ; attempt++) {
+    const left = deadlineAt - Date.now();
+    if (left <= 0) {
+      if (attempted) void trackHandBack(key, () => registry.linkOf(env).request("computer.drive", { computer, driver: "agent" }, { timeoutMs: 4_000 })).catch(() => undefined);
+      throw new Error("Did not answer in time");
+    }
+    attempted = true;
     try {
-      await registry.linkOf(env).request("computer.drive", { computer: `browser:${sessionId}`, driver });
+      await raceTimeout(registry.linkOf(env).request("computer.drive", { computer, driver }, { timeoutMs: left }), left, "Did not answer in time");
       return;
     } catch (err) {
-      if (!isTransientTakeOverError(err) || attempt >= TAKE_OVER_RETRY_MS.length) throw err;
-      await new Promise((r) => setTimeout(r, TAKE_OVER_RETRY_MS[attempt]!));
+      if (!isTransientTakeOverError(err) || attempt >= TAKE_OVER_RETRY_MS.length || Date.now() >= deadlineAt) {
+        if (attempted && isTransientTakeOverError(err)) {
+          void trackHandBack(key, () => registry.linkOf(env).request("computer.drive", { computer, driver: "agent" }, { timeoutMs: 4_000 })).catch(() => undefined);
+        }
+        throw err;
+      }
+      const wait = Math.min(TAKE_OVER_RETRY_MS[attempt]!, Math.max(0, deadlineAt - Date.now()));
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     }
   }
 }

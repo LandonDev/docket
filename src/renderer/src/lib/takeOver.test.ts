@@ -130,6 +130,8 @@ describe("takeOver state machine", () => {
     expect(isTransientTakeOverError(new TimeoutError("no answer in 30 s"))).toBe(true);
     expect(isTransientTakeOverError(new Error("unavailable: mac-env did not answer"))).toBe(true);
     expect(isTransientTakeOverError(new Error("refused: unknown method video.drive"))).toBe(false);
+    expect(isTransientTakeOverError(new Error("exhausted: The computer did not answer. Try again once it is back."))).toBe(false);
+    expect(takeOverFailureLine(new Error("exhausted: The computer did not answer. Try again once it is back."), screenMini())).toBe("Did not answer in time. Try again");
     expect(isTransientTakeOverError(new Error("forbidden: a managed computer's window does not take over a computer"))).toBe(false);
     expect(isTransientTakeOverError(new Error("Mac mini is locked. Its screen can't be unlocked from the picture."))).toBe(false);
     expect(takeOverFailureLine(new Error("TypeError at /srv/agents/out/main.js:42"), vmTile())).toBe("Couldn't take over. Try again");

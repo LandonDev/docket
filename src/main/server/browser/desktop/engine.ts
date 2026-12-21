@@ -917,7 +917,7 @@ export class DesktopBrowser extends EventEmitter {
 
   // ── the thread's side ────────────────────────────────────────────────
 
-  private async withPage(threadId: string, pageId: string | undefined, tool: string, run: (entry: PageEntry, live: Live, t: Timing) => Promise<string>): Promise<BrowserAnswer> {
+  private async withPage(threadId: string, pageId: string | undefined, tool: string, run: (entry: PageEntry, live: Live, t: Timing, signal: AbortSignal) => Promise<string>): Promise<BrowserAnswer> {
     const t: Timing = { tool, queueMs: 0, engineMs: 0, settleMs: 0, readMs: 0, bytes: 0 }
     const started = performance.now()
     const done = (text: string): BrowserAnswer => {
@@ -947,7 +947,7 @@ export class DesktopBrowser extends EventEmitter {
           // a field Docket filled kept its value: nothing of the page reaches the thread until it loads another
           // (browser_open loads it again, which ends the hold; it reads only once the new document is in)
           if (woken.held && tool !== 'browser_sign_in' && tool !== 'browser_open') return BROWSER_WORDS.heldAfterSignIn
-          return await run(entry, woken, t)
+          return await run(entry, woken, t, signal)
         } finally {
           signal.removeEventListener('abort', onAbort)
         }
@@ -1222,7 +1222,7 @@ export class DesktopBrowser extends EventEmitter {
 
   /** `browser_act`: the steps in order, stopping at the first that fails, then the diff since the last read. */
   actTool(threadId: string, args: { page?: string; steps: Step[]; wait?: { text?: string; gone?: string; url?: string; ms?: number } }): Promise<BrowserAnswer> {
-    return this.withPage(threadId, args.page, 'browser_act', async (entry, live, t) => {
+    return this.withPage(threadId, args.page, 'browser_act', async (entry, live, t, signal) => {
       if (entry.state === 'failed') return `${BROWSER_WORDS.refused}: ${entry.failure}`
       const lines: string[] = []
       const history = live.view.webContents.navigationHistory
@@ -1261,6 +1261,7 @@ export class DesktopBrowser extends EventEmitter {
           armDialog: (accept: boolean, text?: string) => this.arm(live, accept, text)
         }
         for (const [i, step] of [...args.steps, ...(args.wait ? [{ do: 'wait' as const, ...args.wait }] : [])].entries()) {
+          if (signal.aborted) throw new BrowserControlInterrupted('He is driving this page.', 'ownerDrives')
           // A field a sign-in typed into is Docket's: no step of a thread acts on it.
           const ref = 'ref' in step ? step.ref : undefined
           const target = ref !== undefined ? live.book.nodes.get(ref) : undefined
@@ -1293,9 +1294,11 @@ export class DesktopBrowser extends EventEmitter {
         // page meanwhile, nothing he types lands in a page the thread reads.
         if (his && !his.isDestroyed() && !live.control.controller && !live.view.webContents.isDestroyed() && live.view.webContents.isFocused()) his.webContents.focus()
       }
+      if (signal.aborted) throw new BrowserControlInterrupted('He is driving this page.', 'ownerDrives')
       // If an explicit wait step just succeeded and the page is not navigating or fetching, skip the redundant post-act quiet wait.
       const settleOpts = args.wait && !failedStep && entry.state !== 'loading' && !isSessionBusy(live.link, '') ? { ...ACT_SETTLE, quietMs: 0 } : ACT_SETTLE
       await this.settled(entry, live, t, settleOpts)
+      if (signal.aborted) throw new BrowserControlInterrupted('He is driving this page.', 'ownerDrives')
       for (const line of await this.disarm(live)) this.note(live, line)
       // What the act set going is waited for, a little: a page it opened, a file it saved.
       let timer: NodeJS.Timeout | undefined

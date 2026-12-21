@@ -42,6 +42,7 @@ import { VM_COMPUTER, VmPicture } from '../src/main/server/work/winvm/picture'
 import { BoxVideo } from '../src/main/server/browser/box/video'
 import { BoxXDisplay } from '../src/main/server/browser/box/display'
 import { BoxEngines, type EngineLease } from '../src/main/server/browser/box/engine'
+import { XClient } from '../src/main/server/browser/box/xclient'
 import { videoToolsAt } from '../src/main/server/browser/box/videoSetting'
 import { SessionControl } from '../src/main/server/browser/control'
 import type { FeedSink, VideoFeed } from '../src/main/server/video/feed'
@@ -319,13 +320,13 @@ interface PressStats {
   maxMs: number
 }
 
-async function waitFor(fn: () => boolean, timeoutMs: number, stepMs = 5): Promise<boolean> {
+async function waitFor(fn: () => boolean | Promise<boolean>, timeoutMs: number, stepMs = 5): Promise<boolean> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    if (fn()) return true
+    if (await fn()) return true
     await sleep(stepMs)
   }
-  return fn()
+  return await fn()
 }
 
 // ── 1. Whole screen (Mac/PC over relay, mid-turn agent) ──────────────────
@@ -1047,6 +1048,7 @@ async function benchRealBoxEngine(presses: number, toolsDir: string): Promise<Pr
   let boxVideo: BoxVideo | null = null
   let server: Server | null = null
   let offPush: (() => void) | null = null
+  let xclient: XClient | null = null
   const realWorker = createRealPlayerWorker()
   const times: number[] = []
   let succeeded = 0
@@ -1057,6 +1059,7 @@ async function benchRealBoxEngine(presses: number, toolsDir: string): Promise<Pr
 
   try {
     await display.start()
+    xclient = await XClient.open(display.env!)
     engines = new BoxEngines({ root, tools: () => tools, display: () => display.env, idleMs: 60_000 })
     const stage = {
       watching: null as string | null,
@@ -1209,15 +1212,29 @@ async function benchRealBoxEngine(presses: number, toolsDir: string): Promise<Pr
       } else {
         const view = handle.view()
         const ready = streams.driveReady('box', pane)
-        handle.input({ type: 'keyDown', key: 4 })
-        handle.input({ type: 'keyUp', key: 4 })
-        if (ready && view.status === 'live' && clientRows.some((r) => r.driver === 'owner') && !agentRunning) {
+        // Verify REAL input delivery end-to-end: send pointerMove through viewer -> WS -> VideoRelay -> EngineFeed -> real relay-engine -> real Xorg, and read pointer position from X11.
+        const targetX = 120 + ((i * 37) % (display.size.width - 240))
+        const targetY = 100 + ((i * 29) % (display.size.height - 200))
+        const nx = targetX / display.size.width
+        const ny = targetY / display.size.height
+        handle.input({ type: 'pointerMove', x: nx, y: ny })
+        let moved = false
+        await waitFor(async () => {
+          const pt = await xclient!.queryPointer()
+          if (Math.abs(pt.x - targetX) <= 3 && Math.abs(pt.y - targetY) <= 3) {
+            moved = true
+            return true
+          }
+          handle.input({ type: 'pointerMove', x: nx, y: ny })
+          return false
+        }, 1_500, 15)
+        if (ready && view.status === 'live' && moved && clientRows.some((r) => r.driver === 'owner') && !agentRunning) {
           succeeded++
           times.push(performance.now() - t0)
         } else {
           if (!clientRows.some((r) => r.driver === 'owner')) silentReverts++
           if (view.status === 'over') streamStoppedOrKilled++
-          else inputNeverArrived++
+          else if (!moved) inputNeverArrived++
         }
       }
 
@@ -1235,6 +1252,7 @@ async function benchRealBoxEngine(presses: number, toolsDir: string): Promise<Pr
     sockets.close()
     relay.shutdown()
     if (engines) await engines.stopAll()
+    xclient?.close()
     await display.stop()
     if (server) await new Promise<void>((r) => (server!.closeAllConnections(), server!.close(() => r())))
     db.close()

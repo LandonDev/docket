@@ -490,6 +490,26 @@ describe('a Take over while its drive stream is still opening', () => {
     })
     await expect(peerRefusingWheel.drive('mac-env', KEY, 'owner', { kind: 'giver', sector: null, name: 'MacBook Pro' })).rejects.toThrow(/^refused: denied by peer$/)
     expect(peerRefusalCalls).toBe(1)
+
+    // A Hand back arriving while an owner retry is in flight cancels the owner attempt and releases on the computer so it cannot land late.
+    let resolveLate!: (v: unknown) => void
+    const lateCalls: string[] = []
+    const cancelWheel = new ScreenWheel({
+      retryDelaysMs: [0],
+      relay,
+      call: async (_mac, args) => {
+        lateCalls.push(args.driver)
+        if (args.driver === 'owner') return new Promise((r) => (resolveLate = r))
+        return { ok: true }
+      }
+    })
+    const pendingOwner = cancelWheel.drive('mac-env', KEY, 'owner', { kind: 'giver', sector: null, name: 'MacBook Pro' })
+    await sleep(5)
+    await cancelWheel.drive('mac-env', KEY, 'agent', { kind: 'giver', sector: null, name: 'MacBook Pro' })
+    resolveLate({ ok: true })
+    await expect(pendingOwner).rejects.toThrow(/cancelled/)
+    expect(cancelWheel.driving(KEY)).toBe(false)
+    expect(lateCalls).toEqual(['owner', 'agent', 'agent'])
   })
 
   it('VideoPublisher.drive(owner) cancels a stale hand-back timer from an earlier closed stream', async () => {

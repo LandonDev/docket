@@ -44,8 +44,16 @@ export interface ScreenDriveAnswer {
 
 export class ScreenWheel {
   private readonly driven = new Set<string>()
+  /** Per-key epoch bumped on Hand back, forget, or a new Take over so a cancelled owner retry loop can never land late. */
+  private readonly epochs = new Map<string, number>()
 
   constructor(private readonly deps: ScreenWheelDeps) {}
+
+  private bumpEpoch(key: string): number {
+    const next = (this.epochs.get(key) ?? 0) + 1
+    this.epochs.set(key, next)
+    return next
+  }
 
   /** He drives `key` now, as far as this host knows. */
   driving(key: string): boolean {
@@ -54,6 +62,7 @@ export class ScreenWheel {
 
   /** The computer no longer takes his input there (it handed back by itself): the relay stops passing it. */
   forget(key: string): void {
+    this.bumpEpoch(key)
     if (!this.driven.delete(key)) return
     this.deps.relay.setDriver(key, false)
   }
@@ -89,16 +98,24 @@ export class ScreenWheel {
       }
       return { computer: key, driver }
     }
+    const myEpoch = this.bumpEpoch(key)
     const retryDelays = this.deps.retryDelaysMs ?? SCREEN_DRIVE_RETRY_MS
     const budgetEnd = Date.now() + SCREEN_DRIVE_BUDGET_MS
     let answer
     for (let attempt = 0; ; attempt++) {
+      if (this.epochs.get(key) !== myEpoch) throw new Error('refused: Take over was cancelled.')
       const left = budgetEnd - Date.now()
       const deadline = retryDelays.length > 0 ? Math.min(VIDEO_PUBLISH_MS, SCREEN_DRIVE_ATTEMPT_MS, Math.max(500, left)) : VIDEO_PUBLISH_MS
       try {
         answer = VideoDriveAnswerSchema.parse(await this.deps.call(mac, args, deadline))
+        if (this.epochs.get(key) !== myEpoch) {
+          // A Hand back or rollback ran while this attempt was in flight: release on the computer so it is never left driven.
+          if (answer.ok) void this.deps.call(mac, { ...args, driver: 'agent' }, SCREEN_DRIVE_ATTEMPT_MS).catch(() => undefined)
+          throw new Error('refused: Take over was cancelled.')
+        }
         break
       } catch (err) {
+        if (this.epochs.get(key) !== myEpoch) throw new Error('refused: Take over was cancelled.')
         const msg = err instanceof Error ? err.message : String(err)
         // Policy/method refusals from the computer itself never retry and carry a `refused:` prefix so the viewer does not retry either.
         if (err instanceof PeerRefusal) {
@@ -107,12 +124,17 @@ export class ScreenWheel {
         }
         if (attempt >= retryDelays.length || Date.now() >= budgetEnd) {
           this.deps.log?.(`video: ${mac} did not answer the Take over (${msg})`)
-          throw new Error('The computer did not answer. Try again once it is back.')
+          // Prefix `exhausted:` tells the window that the host already spent its full retry budget and must not start another wave.
+          throw new Error('exhausted: The computer did not answer. Try again once it is back.')
         }
         const wait = Math.min(retryDelays[attempt]!, Math.max(0, budgetEnd - Date.now()))
         this.deps.log?.(`video: ${mac} Take over attempt ${attempt + 1} failed (${msg}), retrying in ${wait} ms`)
         if (wait > 0) await sleep(wait)
       }
+    }
+    if (this.epochs.get(key) !== myEpoch) {
+      if (answer.ok) void this.deps.call(mac, { ...args, driver: 'agent' }, SCREEN_DRIVE_ATTEMPT_MS).catch(() => undefined)
+      throw new Error('refused: Take over was cancelled.')
     }
     if (!answer.ok) throw new Error(answer.reason)
     this.driven.add(key)

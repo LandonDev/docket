@@ -917,4 +917,15 @@ describe("the window's streams", () => {
     r.say({ t: "drawn", stream: 1, openId: lastOpen.openId, width: 1920, height: 1080 });
     await expect(waiting).resolves.toEqual({ ok: true });
   });
+
+  it("does not retry explicit refused: errors in open catch and preserves the refusal words, and ignores late prepareDrive on an already-driving entry", async () => {
+    const r = rig([new Error("refused: peer denied publish")]);
+    const h = r.streams.acquire("env_mini", "screen:env_mini", { edge: 1920, take: true, drive: true });
+    await settle();
+    // Late prepareDrive after the entry already wants drive must NOT mask the failure into a timeout.
+    r.streams.prepareDrive("env_mini", "screen:env_mini");
+    expect(r.opens()).toHaveLength(1);
+    await expect(r.streams.waitForDrive("env_mini", "screen:env_mini", 500)).resolves.toEqual({ ok: false, reason: "peer denied publish" });
+    h.release();
+  });
 });

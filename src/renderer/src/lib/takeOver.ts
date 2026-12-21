@@ -95,8 +95,8 @@ export function useTakeOverState(key: string | null): TakeOverStatus {
 export function isTransientTakeOverError(err: unknown): boolean {
   if (isConnectionFailure(err)) return true;
   const msg = err instanceof Error ? err.message : String(err ?? "");
-  // Policy and capability refusals are never transient.
-  if (/^(forbidden|refused):/i.test(msg)) return false;
+  // Policy, capability, and host-exhausted-budget errors are never retried by the client.
+  if (/^(forbidden|refused|exhausted):/i.test(msg)) return false;
   if (/locked|in use|using .+ right now|doesn't let|watch its screen|work is off|no window|not set up|managed|face id|takes no input/i.test(msg)) return false;
   return /did not answer|timed out|no answer|not connected|connection closed|socket closed|unavailable:|linkdown:|mac offline|peer/i.test(msg);
 }
@@ -104,7 +104,7 @@ export function isTransientTakeOverError(err: unknown): boolean {
 /** Plain reason shown on the bar's status line (or toast in compact pop-out) when Take over fails. Always non-empty. */
 export function takeOverFailureLine(err: unknown, tile: Pick<ComputerTile, "screen" | "title">): string {
   const raw = (err instanceof Error ? err.message : typeof err === "string" ? err : "").trim();
-  const stripped = raw.replace(/^(unavailable|refused|forbidden):\s*/i, "").trim();
+  const stripped = raw.replace(/^(unavailable|refused|forbidden|exhausted):\s*/i, "").trim();
   if (/^not connected\.?$/i.test(stripped) || /the host is not connected/i.test(stripped)) return "Not connected. Try again once it is back";
   if (/connection closed|socket closed|^closed\.?$/i.test(stripped)) return "The connection dropped. Try again once it is back";
   if (/^no answer in \d+ ?s\b|did not answer|\btimed out\b|^timeout\b/i.test(stripped)) return "Did not answer in time. Try again";
@@ -253,15 +253,18 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
     cancelHandBack(key);
 
     try {
-      const handBackDeadline = startedAt + budgetMs;
-      await raceDeadline(awaitHandBack(key), Math.max(250, handBackDeadline - Date.now()), "Timed out waiting for the previous Hand back");
-
-      // Waking a resting Windows VM has a bounded wake budget before the Take over handshake starts.
+      // Waking a resting Windows VM has a bounded wake budget before the 12 s Take over handshake clock starts.
       if (tile.vm) {
         await raceDeadline(deps.wakeVm(host, wakeBudgetMs), wakeBudgetMs, "Timed out waking the Windows VM");
       }
 
-      const deadlineAt = Date.now() + budgetMs;
+      // The stated 12 s deadline covers waiting for any prior Hand back, `computer.drive`, host confirmation, and stream readiness.
+      const deadlineAt = (tile.vm ? Date.now() : startedAt) + budgetMs;
+      await raceDeadline(awaitHandBack(key), Math.max(250, deadlineAt - Date.now()), "Timed out waiting for the previous Hand back");
+
+      // Clear any stale drive failure state BEFORE sending `computer.drive(owner)` so a flushed push cannot race ahead of `prepareDrive`.
+      await deps.prepareDrive?.(previewHost, basePreviewKey);
+
       let lastErr: unknown = null;
       let granted = false;
       for (let attempt = 0; ; attempt++) {
@@ -285,16 +288,14 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
       }
 
       if (!granted) {
-        // If any owner request went out and we gave up on a timeout/transient error, release on the host so a late grant cannot linger.
-        if (driveAttempted && isTransientTakeOverError(lastErr)) rollback();
+        // If any owner request went out and we gave up on a timeout/transient error (or exhausted host budget), release on the host so no late grant lingers.
+        const rawErr = lastErr instanceof Error ? lastErr.message : String(lastErr ?? "");
+        if (driveAttempted && (isTransientTakeOverError(lastErr) || /^exhausted:/i.test(rawErr))) rollback();
         const reason = takeOverFailureLine(lastErr, tile);
         if (tile.screen) setScreenRefused(host, reason);
         setKeyState(key, { status: "failed", reason, at: Date.now() });
         return { ok: false, reason };
       }
-
-      // Clear any stale drive failure state before flipping driving so `waitForDrive` never sees an earlier refusal.
-      await deps.prepareDrive?.(previewHost, basePreviewKey);
 
       // Host granted the wheel: flip local screen driving flag (whole screens have no session row) or confirm the host row.
       let drivePreviewKey = basePreviewKey;
@@ -310,7 +311,6 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
         }
         if (computer.startsWith("browser:")) {
           drivePreviewKey = ownerRowThreadId(host, computer, tile.pane) ?? tile.pane;
-          if (drivePreviewKey !== basePreviewKey) await deps.prepareDrive?.(previewHost, drivePreviewKey);
         }
       }
 
