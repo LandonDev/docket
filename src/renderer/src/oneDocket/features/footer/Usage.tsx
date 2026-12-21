@@ -70,7 +70,8 @@ export function LineUsage({ sessionId }: { sessionId?: string }) {
 export function UsageView({ lines, meters, now, onAccounts }: { lines: readonly RunningLine[]; meters: ReturnType<typeof metersOf>; now: number; onAccounts?: () => void }) {
   const { folded } = foldLines(lines);
   // The view scrolls above its foot and fades the edge it cuts. Opened, the scroller holds the focus, so the keys
-  // scroll it and the foot's button never takes the focus and scrolls a long view to its end. Left for Settings, the
+  // scroll it and the foot's button never takes the focus and scrolls a long view to its end. It is no tab stop and
+  // draws no ring, as the view drew none before it had a control (and its fade would cut one). Left for Settings, the
   // focus stays off the line, whose tip would cover the page.
   const edges = useOverflowEdges<HTMLDivElement>("y", { content: true });
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -89,7 +90,7 @@ export function UsageView({ lines, meters, now, onAccounts }: { lines: readonly 
   };
   return (
     <PopoverContent initialFocus={focusOnOpen} finalFocus={() => !leaving.current} side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-72 gap-0 overflow-hidden p-0">
-      <div ref={holdScroller} tabIndex={-1} data-usage-scroll className={`focus-ring min-h-0 overflow-x-hidden overflow-y-auto px-3 ${OVERFLOW_FADE_Y_EDGE}`}>
+      <div ref={holdScroller} tabIndex={-1} data-usage-scroll className={`min-h-0 overflow-x-hidden overflow-y-auto px-3 ${OVERFLOW_FADE_Y_EDGE}`}>
         {folded.length > 0 && (
           <div data-folded className={`${LINE_COLUMNS} border-b border-border py-3 last:border-0`}>
             {folded.map(line => <ModelLine key={`${line.provider}:${line.model}`} line={line} now={now} />)}
