@@ -136,11 +136,14 @@ proof and the sizing rules; the pieces, by name:
   (`threadCaps` stays Linux-only so inherited `GOMAXPROCS` / Bun caps do not slow
   agent builds on Macs.) On macOS, `admission.ts` samples whole-tree physical
   footprint via `top -l 1 -stats pid,ppid,mem` (with tree-summed `ps` fallback)
-  instead of single-process RSS, reserves `max(30%, 8 GiB)` with 200 MB (280 MB
-  for Antigravity/Muse) unsampled footprint guesses, and bounds the default cap by
-  `min(memoryCap, cores * 5)` (75 on a 15-core 24 GiB Mac mini, 70 on a 14-core
-  36 GiB MBP, 80 on a 16-core 48 GiB MBP), while `kern.memorystatus_level < 10%`
-  still pauses admission under memory pressure.
+  instead of single-process RSS, keeps the `max(50%, 16 GiB)` desktop reserve
+  unchanged with 200 MB (280 MB for Antigravity/Muse) unsampled footprint guesses,
+  and bounds the default cap by `min(memoryCap, cores * 5)` (on a 15-core 24 GiB
+  Mac mini: 40 unsampled / 75 once sampled on light trees, proven under 80
+  streaming threads and 75 threads with 11 concurrent `vitest` runs at 11.8 ms
+  max lag and 18.4 ms p95 frames; 70 on a 14-core 36 GiB MBP; 80 on a 16-core
+  48 GiB MBP), while `kern.memorystatus_level < 10%` still pauses admission under
+  memory pressure.
 - A project switch: `bun run script:measure-project-switch`
   (scripts/measure-project-switch.ts, on the Mac: a TEMP_CODE_PROFILE=1
   build under a fresh userData, paired read-only to the box and revoked at

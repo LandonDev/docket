@@ -17,7 +17,7 @@ import { scanWinProcesses } from './procTree'
  *              (any level up the cgroup v2 tree; `max` and absent ignored)
  *              and the machine's total memory;
  *   reserve    the larger of 15% of the budget and 8 GiB on Linux (the box
- *              runs nothing but the fleet), of 30% and 8 GiB on macOS (the
+ *              runs nothing but the fleet), of 50% and 16 GiB on macOS (the
  *              desktop, the browser, the IDE);
  *   perProcess what the live harnesses weigh, read every 60 s and kept per
  *              provider: the median of each provider's readings, weighted by
@@ -29,9 +29,10 @@ import { scanWinProcesses } from './procTree'
  *              counts it once per process. On macOS a reading is likewise the
  *              harness's whole process tree by physical footprint (`MEM` from
  *              one `top -l 1 -stats pid,ppid,mem`, falling back to tree-summed
- *              `ps -axo pid=,ppid=,rss=`), avoiding the ~3.5x RSS overcount on
- *              shared binary/dyld pages while still weighing MCP servers and
- *              tool children. Windows reads the harness's CIM working set. A
+ *              `ps -axo pid=,ppid=,rss=`), which excludes clean file-backed
+ *              (shared binary/dyld) pages rather than counting them once per
+ *              harness like RSS while still weighing MCP servers and tool
+ *              children. Windows reads the harness's CIM working set. A
  *              provider with under five readings counts at its guess: 240 MB
  *              on Linux (PSS; agy and muse 320), 200 MB on macOS (physical
  *              footprint; agy and muse 280), 450 MB on Windows (working set).
@@ -57,7 +58,9 @@ const LINUX_PROVIDER_MB: Readonly<Record<string, number>> = { antigravity: 320, 
 /** macOS reads whole-tree physical footprint: Mac mini measured `claude` at 41–53 MB footprint (142–185 MB RSS) on 2026-12-21; 200 MB leaves room for multi-turn context and MCP servers before five live samples arrive. */
 export const DEFAULT_PER_PROCESS_MB_DARWIN = 200
 const DARWIN_PROVIDER_MB: Readonly<Record<string, number>> = { antigravity: 280, muse: 280 }
-/** Core-derived ceiling on macOS: Mac mini (15 cores) sustained 80 streaming threads at 0.50 cores busy, 0 stalls > 50 ms, and 0 MB swap growth; 5 threads/core leaves headroom for real tool bursts and desktop apps. */
+/** Core-derived ceiling on macOS: Mac mini (15 cores, 24 GiB) sustained 80 streaming threads at 0.57 cores busy
+ *  (5.6 ms max lag, 18.3 ms p95 frames, 0 MB swap growth) and 75 threads with 11 concurrent real `vitest` runs
+ *  saturating all 15 cores at 11.8 ms max lag, 18.4 ms p95 frames, 0 stalls > 50 ms, 67% free, and 0 MB swap growth. */
 export const DARWIN_THREADS_PER_CORE = 5
 
 export function defaultPerProcessMB(platform: NodeJS.Platform, provider?: string): number {
@@ -165,7 +168,7 @@ export function budgetBytes(io: Pick<AdmissionIo, 'readFile' | 'totalmem' | 'pla
 
 export function reserveMB(budgetMB: number, platform: NodeJS.Platform): number {
   return platform === 'darwin'
-    ? Math.max(budgetMB * 0.3, 8 * GIB_MB)
+    ? Math.max(budgetMB * 0.5, 16 * GIB_MB)
     : Math.max(budgetMB * 0.15, 8 * GIB_MB)
 }
 
@@ -253,6 +256,8 @@ function parseTopMemKb(tok: string): number | null {
       return Math.round(val * 1024 * 1024)
     case 'T':
       return Math.round(val * 1024 * 1024 * 1024)
+    case 'P':
+      return Math.round(val * 1024 * 1024 * 1024 * 1024)
     default:
       return null
   }
@@ -261,8 +266,9 @@ function parseTopMemKb(tok: string): number | null {
 /**
  * Parse `top -l 1 -stats pid,ppid,mem` on macOS into `{ pid, ppid, kb }` rows.
  * Only lines after the `PID PPID MEM` column header are read; if multiple samples appear,
- * the last sample wins. `MEM` is Apple's physical footprint (`phys_footprint`), which splits
- * shared binary/dyld pages rather than counting them once per harness like `ps -o rss=`.
+ * the last sample wins. `MEM` is Apple's physical footprint (`phys_footprint`), which excludes
+ * clean file-backed (shared binary/dyld) pages rather than counting them once per harness like
+ * `ps -o rss=`. Tolerates the trailing `-` macOS `top` appends to Rosetta 2 PIDs.
  */
 export function parseDarwinTopFootprint(text: string): DarwinProcMem[] {
   let rows: DarwinProcMem[] = []
@@ -274,7 +280,7 @@ export function parseDarwinTopFootprint(text: string): DarwinProcMem[] {
       continue
     }
     if (!inTable) continue
-    const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s*$/.exec(line)
+    const m = /^\s*(\d+)-?\s+(\d+)\s+(\S+)\s*$/.exec(line)
     if (!m) continue
     const pid = Number(m[1])
     const ppid = Number(m[2])
@@ -333,6 +339,22 @@ export function treeMemoryKb(rows: readonly DarwinProcMem[], pids: readonly numb
     }
     return kb
   })
+}
+
+/**
+ * Read whole-tree memory in KB on macOS: prefers one `top -l 1 -stats pid,ppid,mem` physical-footprint
+ * snapshot, falling back to tree-summed `ps -axo pid=,ppid=,rss=` when `top` fails or returns no rows.
+ */
+export async function darwinTreeKb(
+  run: (cmd: string, args: string[]) => Promise<string>,
+  pids: readonly number[]
+): Promise<(number | null)[]> {
+  if (pids.length === 0) return []
+  const topOut = await run('top', ['-l', '1', '-stats', 'pid,ppid,mem']).catch(() => '')
+  const topRows = parseDarwinTopFootprint(topOut)
+  if (topRows.length > 0) return treeMemoryKb(topRows, pids)
+  const psOut = await run('ps', ['-axo', 'pid=,ppid=,rss=']).catch(() => '')
+  return treeMemoryKb(parseDarwinPsTree(psOut), pids)
 }
 
 export function parsePinned(raw: string | null): number | null {
@@ -528,12 +550,13 @@ function nodeIo(): AdmissionIo {
       return null
     }
   }
+  const coreCount = os.availableParallelism?.() || os.cpus().length
   return {
     platform: process.platform,
     readFile,
     totalmem: () => os.totalmem(),
     freemem: () => os.freemem(),
-    cores: () => os.cpus().length,
+    cores: () => coreCount,
     rssKb: async (pids) => {
       if (pids.length === 0) return []
       if (process.platform === 'win32') {
@@ -548,13 +571,7 @@ function nodeIo(): AdmissionIo {
         for (const pid of pids) out.push(await linuxTreeKb(read, listDir, pid))
         return out
       }
-      if (process.platform === 'darwin') {
-        const topOut = await run('top', ['-l', '1', '-stats', 'pid,ppid,mem']).catch(() => '')
-        const topRows = parseDarwinTopFootprint(topOut)
-        if (topRows.length > 0) return treeMemoryKb(topRows, pids)
-        const psOut = await run('ps', ['-axo', 'pid=,ppid=,rss=']).catch(() => '')
-        return treeMemoryKb(parseDarwinPsTree(psOut), pids)
-      }
+      if (process.platform === 'darwin') return darwinTreeKb(run, pids)
       const out = await run('ps', ['-o', 'pid=,rss=', '-p', pids.join(',')]).catch(() => '')
       const byPid = new Map<number, number>()
       for (const line of out.split('\n')) {

@@ -597,12 +597,15 @@ this is the short one.
   since `thread.start` carries no such field.
   Or the host is at its running cap (src/main/server/admission.ts): the
   `admission.maxRunning` setting when pinned, else floor((budget − reserve)
-  / perProcess), budget the smaller of the cgroup's memory.high/max and the
-  machine's memory, reserve the larger of 15% and 8 GiB on Linux (50% and
+  / perProcess) (and on macOS also capped at `cores * 5`, `DARWIN_THREADS_PER_CORE`),
+  budget the smaller of the cgroup's memory.high/max and the
+  machine's memory, reserve the larger of 15% and 8 GiB on Linux and Windows (50% and
   16 GiB on macOS), perProcess each provider's median harness tree read
   every 60 s, weighted by the live mix (PSS from smaps_rollup on Linux,
-  240 MB until five readings, Antigravity and Muse 320; RSS and 450 MB
-  elsewhere); admission also pauses while available memory is
+  240 MB until five readings, Antigravity and Muse 320; whole-tree physical
+  footprint via `top -l 1 -stats pid,ppid,mem` with tree-summed `ps` fallback
+  on macOS, 200 MB until five readings, Antigravity and Muse 280; CIM working
+  set and 450 MB on Windows); admission also pauses while available memory is
   under 10% of the budget (on Linux the smaller of MemAvailable and the
   cgroup's room, `cgroupRoomBytes`; `kern.memorystatus_level` on macOS:
   os.freemem() there counts only never-used pages). A parked `watching`

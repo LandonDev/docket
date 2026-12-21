@@ -232,11 +232,13 @@ What one running thread holds on the box, and how many run at once (docs/box.md 
   box's 92,160 MB budget the unsampled cap is 288 → 326 and the 188 MB median's 367 → 416, while a slice near
   its `memory.high` now pauses admission (2026-12-10: 5.3 GB of room under 29 GB MemAvailable).
   On macOS, `admission.ts` samples whole-tree physical footprint via one `top -l 1 -stats pid,ppid,mem` (falling back
-  to tree-summed `ps -axo pid=,ppid=,rss=`) instead of single-process RSS (which double-counted shared binary pages
-  3.5× while missing MCP servers and tool children), reserves `max(30%, 8 GiB)` with 200 MB (280 MB for Antigravity
-  and Muse) unsampled footprint guesses, and bounds the cap by `min(memoryCap, cores * 5)` (raising a 15-core 24 GiB
-  Mac mini from 18 unsampled / 41 sampled to 75, and a 14-core 36 GiB MacBook Pro from 40 to 70, while automatically
-  tightening if live whole-tree footprints grow or `kern.memorystatus_level` drops below 10%).
+  to tree-summed `ps -axo pid=,ppid=,rss=`) instead of single-process RSS (which counted clean file-backed shared binary
+  pages once per process while missing MCP servers and tool children), keeps the desktop reserve at `max(50%, 16 GiB)`
+  with 200 MB (280 MB for Antigravity and Muse) unsampled footprint guesses, and bounds the cap by `min(memoryCap, cores * 5)`
+  (raising a 15-core 24 GiB Mac mini from 18 unsampled / 41 sampled to 40 unsampled / 75 sampled — proven at 75 threads
+  with 11 concurrent `vitest` runs at 11.8 ms max lag, 18.4 ms p95 frames, 67% free, 0 MB swap growth — and a 14-core
+  36 GiB MacBook Pro from 40 to 70, while tightening automatically if live whole-tree footprints grow or
+  `kern.memorystatus_level` drops below 10%).
 
 ## The host's database
 
