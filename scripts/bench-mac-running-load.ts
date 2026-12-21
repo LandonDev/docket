@@ -1344,19 +1344,27 @@ class MacLoadRig {
       if (!this.abort.signal.aborted) this.abort.abort(new Error(`Isolated Docket exited early (${sig ?? code})\n${this.logTail()}`))
     })
 
-    // Wait for main-process Node inspector
+    // Wait for main-process Node inspector and verify synchronous eval works (avoid awaitPromise on Node inspector).
     const deadline = Date.now() + 90_000
     while (Date.now() < deadline) {
       this.abort.signal.throwIfAborted()
       try {
-        this.inspectCdp = await attach(this.inspectPort, 1500, this.abort.signal, () => true, 'node')
-        break
+        const cdp = await attach(this.inspectPort, 1500, this.abort.signal, () => true, 'node')
+        this.inspectCdp = cdp
+        const pid = await this.evalNode<number>('process.pid', 5000)
+        if (typeof pid === 'number' && pid > 0) {
+          this.appPid = pid
+          break
+        }
+        cdp.close()
+        this.inspectCdp = null
       } catch {
+        try { this.inspectCdp?.close() } catch {}
+        this.inspectCdp = null
         await sleep(250)
       }
     }
-    if (!this.inspectCdp) throw new Error(`No Node inspector on ${this.inspectPort}\n${this.logTail()}`)
-    this.appPid = await this.inspectCdp.eval<number>('process.pid', 5000)
+    if (!this.inspectCdp || !this.appPid) throw new Error(`No Node inspector on ${this.inspectPort}\n${this.logTail()}`)
 
     if (this.opts.headless) {
       while (Date.now() < deadline) {
@@ -1436,9 +1444,21 @@ class MacLoadRig {
     }
   }
 
+  /** Synchronous Node inspector evaluation (awaitPromise: false avoids V8 "Promise was collected" during Electron boot). */
+  private async evalNode<T>(expression: string, timeoutMs = 5000): Promise<T> {
+    const r = (await this.inspectCdp!.send(
+      'Runtime.evaluate',
+      { expression, awaitPromise: false, returnByValue: true },
+      timeoutMs,
+      this.abort.signal
+    )) as { result?: { value?: T }; exceptionDetails?: { text: string; exception?: { description: string } } }
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+    return r.result?.value as T
+  }
+
   async startLoopSampler(): Promise<void> {
     if (!this.inspectCdp) return
-    await this.inspectCdp.eval(
+    await this.evalNode(
       `(() => {
         if (globalThis.__mlLoop?.timer) clearInterval(globalThis.__mlLoop.timer);
         const lags = [];
@@ -1459,7 +1479,7 @@ class MacLoadRig {
     if (!this.inspectCdp) {
       return { p50Ms: null, p95Ms: null, maxMs: null, meanMs: null, stallsOver50Ms: 0, stallsOver100Ms: 0 }
     }
-    const lags = await this.inspectCdp.eval<number[]>(
+    const lags = await this.evalNode<number[]>(
       `(() => {
         const s = globalThis.__mlLoop;
         if (s?.timer) clearInterval(s.timer);
