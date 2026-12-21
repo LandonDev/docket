@@ -102,6 +102,13 @@ describe('SisterFolder', () => {
     bare.feed(row(6, { type: 'status', status: 'idle' }, 9201))
     expect(bare.newest()).toMatchObject({ state: 'stopped', endedAt: 1500, error: null })
 
+    // A failure with no turn of its own, after her answer ended (a compact whose harness never started): not hers.
+    const late = new SisterFolder(titles)
+    for (const r of asked()) late.feed(r)
+    expect(late.feed(row(5, { type: 'error', message: 'stopped while booting' }, 9000)).kind).toBe('none')
+    expect(late.feed(row(6, { type: 'status', status: 'error' }, 9001)).kind).toBe('none')
+    expect(late.newest()).toMatchObject({ state: 'done', endedAt: 2000, error: null })
+
     // A failed answer tried again is her answer going on: its words and its end are hers.
     const again = new SisterFolder(titles)
     again.feed(row(1, { type: 'user-text', text: 'Where is it at?' }, 1000))

@@ -188,6 +188,9 @@ export class SisterFolder {
     // before it. Words or a read in it are her answer going on (the host sent a refused turn again after making
     // room, or tried a failed one again), and the answer's own rules take over.
     if (!c.after && c.endedAt !== null && e.type === 'status' && (e.status === 'running' || e.status === 'starting')) c.after = true
+    // A failure that comes once her answer has ended, in no turn of its own (a compact whose harness never
+    // started), is not that answer's: it stays as it ended.
+    if (!c.after && c.endedAt !== null && (e.type === 'error' || (e.type === 'status' && e.status === 'error'))) return { kind: 'none' }
     if (c.after) {
       if (e.type === 'error') {
         // Its failure is the compaction's: said on its row when it had no outcome yet, and never on her answer. A

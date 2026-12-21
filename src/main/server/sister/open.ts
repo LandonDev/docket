@@ -242,6 +242,9 @@ export class Sisters {
     this.cache.delete(sessionId)
     this.loading.delete(sessionId)
     this.wantsCompact.delete(sessionId)
+    // A compact in flight for her goes with her, quietly: its refusal is no failure to say.
+    const claim = this.asked.get(sessionId)
+    if (claim) claim.stop = true
     this.asked.delete(sessionId)
     if (masterId) {
       this.clearDelta(masterId)
@@ -542,6 +545,8 @@ export class Sisters {
     } catch (err) {
       if (this.asked.get(id) === claim) this.asked.delete(id)
       this.tellMeter(masterId)
+      // He stopped it, or started her over, while her harness started for it: that is what he asked, no failure.
+      if (claim.stop) return
       throw err
     }
     // The registry took it as one already running or answered with no turn: nothing of this claim is left to settle.

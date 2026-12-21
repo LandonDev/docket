@@ -277,6 +277,43 @@ describe('her compact', () => {
     expect(registry.events(her.id, {}).filter((r) => r.event.type === 'compaction')).toHaveLength(1)
   })
 
+  it('a compact he stopped while her harness started for it says no failure, pressed or owed', async () => {
+    const master = await masterThread()
+    const her = await asked(master)
+    // Owed by a settle, then stopped as it starts: its refusal (the boot he stopped) writes no row.
+    await sisters.compact(master.id)
+    harness.refuse = 'stopped while booting'
+    her.emit({ type: 'assistant-text', text: 'Landed.', delta: false, msgId: 'm', blockIndex: 0 })
+    her.emit({ type: 'turn-complete' })
+    her.emit({ type: 'status', status: 'idle' })
+    // The tick that runs it, then his Stop before her harness answers.
+    await new Promise((r) => setTimeout(r, 0))
+    await sisters.stop(master.id)
+    await settle()
+    expect(registry.events(her.id, {}).some((r) => r.event.type === 'compaction')).toBe(false)
+    expect(sisters.meter(master.id)).toMatchObject({ compacting: false })
+    // Pressed, then stopped: the call ends quietly, with no reason to show.
+    const pressed = sisters.compact(master.id)
+    await sisters.stop(master.id)
+    await expect(pressed).resolves.toBeUndefined()
+    expect(registry.events(her.id, {}).some((r) => r.event.type === 'compaction')).toBe(false)
+  })
+
+  it('a late Stop interrupts only the turn its claim stands for', async () => {
+    const master = await masterThread()
+    const her = await asked(master)
+    await answered(her.emit)
+    const pressed = sisters.compact(master.id)
+    await sisters.stop(master.id)
+    await pressed
+    // Its turn began and settled in the same pass, before the tick: nothing is left for that Stop to interrupt.
+    const before = harness.interrupts
+    her.emit({ type: 'status', status: 'idle' })
+    await settle()
+    expect(harness.interrupts).toBe(before)
+    expect(sisters.meter(master.id)).toMatchObject({ compact: 'now', compacting: false })
+  })
+
   it('Start over between her answer and the compact it owed runs nothing and writes nothing', async () => {
     const master = await masterThread()
     const her = await asked(master)
