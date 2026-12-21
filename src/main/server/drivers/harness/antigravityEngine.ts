@@ -158,6 +158,38 @@ interface Turn {
 
 const signedOut = (cause: unknown): Error => new Error(`${AGY_SIGNED_OUT}: ${redact(cause instanceof Error ? cause.message : String(cause)).split('\n', 1)[0].slice(0, 300)}`)
 
+const quietCallbacks = new Set<() => void>()
+let quietTimer: NodeJS.Timeout | null = null
+
+/** Coalesce every live `agy` handle's 60 s quiet-watch check onto one unref'd interval. */
+export function registerAgyQuietWatch(fn: () => void, everyMs = 60_000): () => void {
+  quietCallbacks.add(fn)
+  if (!quietTimer) {
+    quietTimer = setInterval(() => {
+      for (const cb of [...quietCallbacks]) {
+        if (!quietCallbacks.has(cb)) continue
+        try {
+          cb()
+        } catch (err) {
+          console.error('[agy] quiet watch callback error:', err)
+        }
+      }
+    }, everyMs)
+    quietTimer.unref?.()
+  }
+  return () => {
+    quietCallbacks.delete(fn)
+    if (quietCallbacks.size === 0 && quietTimer) {
+      clearInterval(quietTimer)
+      quietTimer = null
+    }
+  }
+}
+
+export function agyQuietWatchCount(): number {
+  return quietCallbacks.size
+}
+
 export async function startAgyEngine(input: AgyEngineInput): Promise<AgyEngine> {
   const { threadId } = input
   const state = newUpdateState()
@@ -170,7 +202,7 @@ export async function startAgyEngine(input: AgyEngineInput): Promise<AgyEngine> 
   let turn: Turn | null = null
   let lastHeard = Date.now()
   let cancelTimer: NodeJS.Timeout | null = null
-  let quietWatch: NodeJS.Timeout | null = null
+  let stopQuietWatch: (() => void) | null = null
   let ended: Error | null = null
 
   const trace = (dir: '→' | '←', what: string): void => {
@@ -230,7 +262,8 @@ export async function startAgyEngine(input: AgyEngineInput): Promise<AgyEngine> 
     (line) => rpc.pushLine(line),
     (code) => {
       alive = false
-      if (quietWatch) clearInterval(quietWatch)
+      stopQuietWatch?.()
+      stopQuietWatch = null
       const tail = stderrTail.slice(-3).join(' · ')
       const words = `agy exited unexpectedly (${code ?? 'signal'})${tail ? `: ${tail}` : ''}`
       const inTurn = turn !== null
@@ -251,24 +284,25 @@ export async function startAgyEngine(input: AgyEngineInput): Promise<AgyEngine> 
     if (closing) return
     closing = true
     alive = false
-    if (quietWatch) clearInterval(quietWatch)
+    stopQuietWatch?.()
+    stopQuietWatch = null
     if (cancelTimer) clearTimeout(cancelTimer)
     rpc.close(ended ?? new Error('agy was put down'))
     await killChild(threadId).catch(() => undefined)
   }
 
+  await spawnChild(threadId, input.binary, input.args, input.cwd, noBrowser(input.env))
+  alive = true
+  input.onPhase?.('spawned')
+
   // A prompt left open with nothing coming: nobody to wait for, nothing running.
-  quietWatch = setInterval(() => {
+  // Registered after spawnChild so a spawn failure never leaves a callback in quietCallbacks.
+  stopQuietWatch = registerAgyQuietWatch(() => {
     if (!turn || asks.size > 0 || state.openTools.size > 0 || Date.now() - lastHeard < QUIET_MS) return
     ended = new Error(AGY_QUIET)
     rpc.rejectPending(ended)
     void close()
-  }, 60_000)
-  quietWatch.unref?.()
-
-  await spawnChild(threadId, input.binary, input.args, input.cwd, noBrowser(input.env))
-  alive = true
-  input.onPhase?.('spawned')
+  })
 
   let handshake: AgyHandshake
   let opened: AgyEngine['opened'] = 'new'

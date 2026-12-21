@@ -127,13 +127,20 @@ proof and the sizing rules; the pieces, by name:
   in one transaction every 10 s (`Store.putFolds`, `FOLD_LAND_MS`), the WAL
   checkpoint worker backs off to 1 s when quiet (`CHECKPOINT_IDLE_POLL_MS`),
   `ProcessGuard` filters unrelated desktop subtrees and batches macOS `ps -E`
-  reads (`environBatch`, `GUARD_IDLE_TICK_MS`), Claude handles share one watchdog
-  and one forgotten-task timer (`sharedInterval`), `providerRequest` and its
+  reads (`environBatch`, `GUARD_IDLE_TICK_MS`, skipping `own` and live harness
+  pids in `warmMarkers`), Claude and Antigravity handles share one interval each
+  (`sharedInterval`, `registerAgyQuietWatch`), `providerRequest` and its
   ticker skip redundant meta pushes for short requests (< 15 s) and turns whose
   activity is not Thinking / Waiting for the provider (such as tool-running or
   compaction), and macOS matches the box's 60 s idle release and watch park.
   (`threadCaps` stays Linux-only so inherited `GOMAXPROCS` / Bun caps do not slow
-  agent builds on Macs.)
+  agent builds on Macs.) On macOS, `admission.ts` samples whole-tree physical
+  footprint via `top -l 1 -stats pid,ppid,mem` (with tree-summed `ps` fallback)
+  instead of single-process RSS, reserves `max(30%, 8 GiB)` with 200 MB (280 MB
+  for Antigravity/Muse) unsampled footprint guesses, and bounds the default cap by
+  `min(memoryCap, cores * 5)` (75 on a 15-core 24 GiB Mac mini, 70 on a 14-core
+  36 GiB MBP, 80 on a 16-core 48 GiB MBP), while `kern.memorystatus_level < 10%`
+  still pauses admission under memory pressure.
 - A project switch: `bun run script:measure-project-switch`
   (scripts/measure-project-switch.ts, on the Mac: a TEMP_CODE_PROFILE=1
   build under a fresh userData, paired read-only to the box and revoked at

@@ -713,6 +713,8 @@ describe('the marks', () => {
     guard.observeEvent(bashCall('t1', 'c1', { command: 'vitest' }))
     await guard.tick()
     expect(singleCalls).toEqual([])
+    expect(batchCalls.flat()).not.toContain(10)
+    expect(batchCalls.flat()).not.toContain(100)
     expect(batchCalls.flat()).not.toContain(2001)
     expect(batchCalls.flat()).not.toContain(2002)
     expect(batchCalls.flat()).toContain(501)

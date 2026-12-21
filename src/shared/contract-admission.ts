@@ -9,7 +9,7 @@ export interface AdmissionMemory {
   budgetMB: number
   /** What the cap leaves to everything else. */
   reserveMB: number
-  /** The median RSS of the live harness processes (450 until five readings). */
+  /** The median per-harness memory (whole-tree PSS on Linux, whole-tree physical footprint on macOS, working set on Windows). */
   perProcessMB: number
   /** Available memory now. */
   freeMB: number

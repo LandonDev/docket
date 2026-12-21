@@ -648,7 +648,9 @@ export class ProcessGuard {
       if (m.threadId || m.callId || m.instanceId) roots.add(r.pid)
     }
     const sub = descendantsOfRoots(rows, roots)
-    return rows.filter((r) => sub.has(r.pid))
+    // Skip `own` and live `harness` pids themselves: neither sweep nor killCall kills them,
+    // and live harnesses carry gateway marks (`ANTHROPIC_BASE_URL=`) that would abort unmarked batch chunks.
+    return rows.filter((r) => sub.has(r.pid) && r.pid !== own && !harness.has(r.pid))
   }
 
   private decodeMarkers(environ: string | null): GuardMarkers {

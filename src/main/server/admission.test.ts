@@ -5,10 +5,15 @@ import {
   budgetBytes,
   cgroupLimitBytes,
   cgroupRoomBytes,
+  DARWIN_THREADS_PER_CORE,
   DEFAULT_PER_PROCESS_MB,
+  DEFAULT_PER_PROCESS_MB_DARWIN,
   DEFAULT_PER_PROCESS_MB_LINUX,
   linuxProcessKb,
   linuxTreeKb,
+  parseDarwinPsTree,
+  parseDarwinTopFootprint,
+  treeMemoryKb,
   type AdmissionIo
 } from './admission'
 
@@ -83,15 +88,75 @@ describe('the default cap', () => {
     expect(a.defaultCap()).toBe(Math.floor(69632 / 331))
   })
 
-  it('on a 48 GiB Mac: the larger of 50% and 16 GiB stays free', () => {
-    const a = admission(fakeIo({ platform: 'darwin', totalmem: () => 48 * GiB, freemem: () => 20 * GiB }))
-    expect(a.memory()).toMatchObject({ budgetMB: 49152, reserveMB: 24576, perProcessMB: DEFAULT_PER_PROCESS_MB })
-    expect(a.defaultCap()).toBe(Math.floor(24576 / 450))
+  it('on a 48 GiB / 16-core Mac: 30% reserve, 200 MB footprint guess, bounded by cores * 5', () => {
+    const a = admission(fakeIo({ platform: 'darwin', totalmem: () => 48 * GiB, freemem: () => 20 * GiB, cores: () => 16 }))
+    expect(a.memory()).toMatchObject({ budgetMB: 49152, reserveMB: 14746, perProcessMB: DEFAULT_PER_PROCESS_MB_DARWIN })
+    expect(a.defaultCap()).toBe(16 * DARWIN_THREADS_PER_CORE)
   })
 
-  it('a small machine: the reserve floor (8 GiB on Linux, 16 GiB on a Mac) wins, and the cap never drops under one', () => {
+  it('on a 24 GiB / 15-core Mac mini: 8 GiB reserve and cores * 5 cap (75), tightening automatically when live footprint grows', async () => {
+    let footKb = 52 * 1024
+    const live = [
+      { pid: 1, provider: 'claude' },
+      { pid: 2, provider: 'claude' }
+    ]
+    const a = new Admission({
+      io: fakeIo({
+        platform: 'darwin',
+        totalmem: () => 24 * GiB,
+        freemem: () => 16 * GiB,
+        cores: () => 15,
+        rssKb: async (pids) => pids.map(() => footKb)
+      }),
+      getSetting: () => null,
+      setSetting: () => {},
+      pids: () => live.map((h) => h.pid),
+      harnesses: () => live,
+      counts: () => ({ running: 2, queued: 0 })
+    })
+    // Unsampled: usable = 24576 - 8192 = 16384 MB -> mem cap 81, core cap 75 -> 75.
+    expect(a.memory()).toMatchObject({ budgetMB: 24576, reserveMB: 8192, perProcessMB: DEFAULT_PER_PROCESS_MB_DARWIN })
+    expect(a.defaultCap()).toBe(75)
+    // Light live footprint (~52 MB): core ceiling holds cap at 75 instead of letting memory explode to 315.
+    for (let i = 0; i < 3; i++) await a.sample()
+    expect(a.memory().perProcessMB).toBe(52)
+    expect(a.defaultCap()).toBe(75)
+    // Heavy live footprint (300 MB trees): memory cap (floor(16384 / 300) = 54) tightens below core cap.
+    footKb = 300 * 1024
+    for (let i = 0; i < 6; i++) await a.sample()
+    expect(a.memory().perProcessMB).toBe(300)
+    expect(a.defaultCap()).toBe(Math.floor(16384 / 300))
+  })
+
+  it('scales cleanly across Mac sizes (8 GiB, 16 GiB / 8c, 36 GiB / 14c) and keeps Windows at 450 MB', () => {
     expect(admission(fakeIo({ totalmem: () => 16 * GiB })).memory().reserveMB).toBe(8192)
-    expect(admission(fakeIo({ platform: 'darwin', totalmem: () => 16 * GiB })).defaultCap()).toBe(1)
+    // 8 GiB Mac: 8 GiB reserve floor wins, cap never drops under 1.
+    expect(admission(fakeIo({ platform: 'darwin', totalmem: () => 8 * GiB, cores: () => 8 })).defaultCap()).toBe(1)
+    // 16 GiB / 8-core Mac: 8 GiB reserve leaves 8 GiB -> memCap=40, coreCap=40 -> 40.
+    expect(admission(fakeIo({ platform: 'darwin', totalmem: () => 16 * GiB, cores: () => 8 })).defaultCap()).toBe(40)
+    // 36 GiB / 14-core MacBook Pro: 30% reserve leaves 25.2 GiB -> memCap=129, coreCap=70 -> 70.
+    expect(admission(fakeIo({ platform: 'darwin', totalmem: () => 36 * GiB, cores: () => 14 })).defaultCap()).toBe(70)
+    // Windows keeps 450 MB guess and 15% / 8 GiB reserve.
+    expect(admission(fakeIo({ platform: 'win32', totalmem: () => 32 * GiB })).memory()).toMatchObject({
+      budgetMB: 32768,
+      reserveMB: 8192,
+      perProcessMB: DEFAULT_PER_PROCESS_MB
+    })
+  })
+
+  it('sizes heavier macOS providers (antigravity, muse) at 280 MB footprint before five samples', () => {
+    const a = new Admission({
+      io: fakeIo({ platform: 'darwin', totalmem: () => 24 * GiB, cores: () => 15 }),
+      getSetting: () => null,
+      setSetting: () => {},
+      pids: () => [1, 2],
+      harnesses: () => [
+        { pid: 1, provider: 'claude' },
+        { pid: 2, provider: 'antigravity' }
+      ],
+      counts: () => ({ running: 2, queued: 0 })
+    })
+    expect(a.memory().perProcessMB).toBe(240) // average of 200 and 280
   })
 
   it('a pid gone between the list and the read is skipped', async () => {
@@ -162,6 +227,46 @@ describe('a Linux process tree', () => {
     const tasks: Record<string, string[]> = { '/proc/10/task': ['10', '12'], '/proc/11/task': ['11'] }
     expect(await linuxTreeKb((p) => files[p] ?? null, (d) => tasks[d] ?? [], 10)).toBe(155_000)
     expect(await linuxTreeKb(() => null, () => [], 10)).toBeNull()
+  })
+})
+
+describe('a macOS process tree (physical footprint via top, fallback via ps)', () => {
+  it('parseDarwinTopFootprint reads PID, PPID, MEM after the header, keeps the last sample, and handles units and N/A', () => {
+    const out = [
+      'Processes: 500 total, 2 running, 498 sleeping',
+      'PhysMem: 16G used (2500M wired), 8000M unused.',
+      '',
+      'PID   PPID  MEM',
+      '100   1     50M',
+      'PID   PPID  MEM',
+      '100   1     42M+',
+      '101   100   6752K-',
+      '102   101   1.5G',
+      '103   100   512B',
+      '104   100   N/A',
+      '105   104   10M'
+    ].join('\n')
+    const rows = parseDarwinTopFootprint(out)
+    expect(rows).toEqual([
+      { pid: 100, ppid: 1, kb: 42 * 1024 },
+      { pid: 101, ppid: 100, kb: 6752 },
+      { pid: 102, ppid: 101, kb: Math.round(1.5 * 1024 * 1024) },
+      { pid: 103, ppid: 100, kb: 1 },
+      { pid: 104, ppid: 100, kb: null },
+      { pid: 105, ppid: 104, kb: 10 * 1024 }
+    ])
+    // Tree under 100 includes 101, 102, 103, and 105 (even through N/A parent 104); missing 999 and N/A root 104 return null.
+    expect(treeMemoryKb(rows, [100, 104, 999])).toEqual([
+      42 * 1024 + 6752 + Math.round(1.5 * 1024 * 1024) + 1 + 10 * 1024,
+      null,
+      null
+    ])
+  })
+
+  it('parseDarwinPsTree parses fallback ps -axo pid=,ppid=,rss= and sums whole trees', () => {
+    const psOut = '  100 1 45000\n  101 100 15000\n  102 101 5000\n  200 1 80000\n'
+    const rows = parseDarwinPsTree(psOut)
+    expect(treeMemoryKb(rows, [100, 200, 300])).toEqual([65_000, 80_000, null])
   })
 })
 

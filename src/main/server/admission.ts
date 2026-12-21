@@ -11,12 +11,13 @@ import { scanWinProcesses } from './procTree'
  * free.
  *
  * The cap is the `admission.maxRunning` setting when pinned, else sized
- * from memory: floor((budget − reserve) / perProcess).
+ * from memory — floor((budget − reserve) / perProcess) — and on macOS also
+ * bounded by CPU cores (`cores * DARWIN_THREADS_PER_CORE`, 5 threads/core).
  *   budget     the smaller of the process's cgroup memory.high / memory.max
  *              (any level up the cgroup v2 tree; `max` and absent ignored)
  *              and the machine's total memory;
  *   reserve    the larger of 15% of the budget and 8 GiB on Linux (the box
- *              runs nothing but the fleet), of 50% and 16 GiB on macOS (the
+ *              runs nothing but the fleet), of 30% and 8 GiB on macOS (the
  *              desktop, the browser, the IDE);
  *   perProcess what the live harnesses weigh, read every 60 s and kept per
  *              provider: the median of each provider's readings, weighted by
@@ -25,10 +26,15 @@ import { scanWinProcesses } from './procTree'
  *              the agent runs) by proportional share (Pss in
  *              /proc/<pid>/smaps_rollup, else VmRSS in /proc/<pid>/status),
  *              because every `claude` maps the same ~115 MB binary and RSS
- *              counts it once per process; the harness's own `ps -o rss=`
- *              elsewhere. A provider with under five readings counts at its
- *              guess: 240 MB on Linux (PSS; agy and muse 320), 450 MB
- *              elsewhere (RSS).
+ *              counts it once per process. On macOS a reading is likewise the
+ *              harness's whole process tree by physical footprint (`MEM` from
+ *              one `top -l 1 -stats pid,ppid,mem`, falling back to tree-summed
+ *              `ps -axo pid=,ppid=,rss=`), avoiding the ~3.5x RSS overcount on
+ *              shared binary/dyld pages while still weighing MCP servers and
+ *              tool children. Windows reads the harness's CIM working set. A
+ *              provider with under five readings counts at its guess: 240 MB
+ *              on Linux (PSS; agy and muse 320), 200 MB on macOS (physical
+ *              footprint; agy and muse 280), 450 MB on Windows (working set).
  * Admission also pauses while available memory is under 10% of the
  * budget: on Linux the smaller of MemAvailable and the cgroup's room under
  * its limit (memory.high, else memory.max, less the working set: memory.current
@@ -48,10 +54,16 @@ export const DEFAULT_PER_PROCESS_MB = 450
 export const DEFAULT_PER_PROCESS_MB_LINUX = 240
 /** The heavier harnesses' Linux guess: agy 217–311 MB PSS, muse 279–318 MB, measured on the box 2026-12-10. */
 const LINUX_PROVIDER_MB: Readonly<Record<string, number>> = { antigravity: 320, muse: 320 }
+/** macOS reads whole-tree physical footprint: Mac mini measured `claude` at 41–53 MB footprint (142–185 MB RSS) on 2026-12-21; 200 MB leaves room for multi-turn context and MCP servers before five live samples arrive. */
+export const DEFAULT_PER_PROCESS_MB_DARWIN = 200
+const DARWIN_PROVIDER_MB: Readonly<Record<string, number>> = { antigravity: 280, muse: 280 }
+/** Core-derived ceiling on macOS: Mac mini (15 cores) sustained 80 streaming threads at 0.50 cores busy, 0 stalls > 50 ms, and 0 MB swap growth; 5 threads/core leaves headroom for real tool bursts and desktop apps. */
+export const DARWIN_THREADS_PER_CORE = 5
 
 export function defaultPerProcessMB(platform: NodeJS.Platform, provider?: string): number {
-  if (platform !== 'linux') return DEFAULT_PER_PROCESS_MB
-  return (provider && LINUX_PROVIDER_MB[provider]) || DEFAULT_PER_PROCESS_MB_LINUX
+  if (platform === 'linux') return (provider && LINUX_PROVIDER_MB[provider]) || DEFAULT_PER_PROCESS_MB_LINUX
+  if (platform === 'darwin') return (provider && DARWIN_PROVIDER_MB[provider]) || DEFAULT_PER_PROCESS_MB_DARWIN
+  return DEFAULT_PER_PROCESS_MB
 }
 export const MIN_SAMPLES = 5
 /** Readings kept for the median: enough for a full box, small enough to follow a change. */
@@ -71,9 +83,11 @@ export interface AdmissionIo {
   readFile(path: string): string | null
   totalmem(): number
   freemem(): number
-  /** Memory in KB per harness pid (on Linux its whole tree's PSS, else its resident size), in the order given;
+  /** Memory in KB per harness pid (on Linux its whole tree's PSS, on macOS its whole tree's physical footprint, else working set), in the order given;
    *  null for a pid that is gone. */
   rssKb(pids: number[]): Promise<(number | null)[]>
+  /** Logical CPU cores on this machine (used on macOS to bound defaultCap alongside memory). */
+  cores?(): number
   /** macOS: the kernel's free-memory percentage (kern.memorystatus_level); null when unknown. */
   freePercent?(): Promise<number | null>
 }
@@ -151,13 +165,15 @@ export function budgetBytes(io: Pick<AdmissionIo, 'readFile' | 'totalmem' | 'pla
 
 export function reserveMB(budgetMB: number, platform: NodeJS.Platform): number {
   return platform === 'darwin'
-    ? Math.max(budgetMB * 0.5, 16 * GIB_MB)
+    ? Math.max(budgetMB * 0.3, 8 * GIB_MB)
     : Math.max(budgetMB * 0.15, 8 * GIB_MB)
 }
 
-/** floor((budget − reserve) / perProcess), never under one. */
-export function defaultCap(budgetMB: number, reserve: number, perProcessMB: number): number {
-  return Math.max(1, Math.floor((budgetMB - reserve) / Math.max(1, perProcessMB)))
+/** floor((budget − reserve) / perProcess), optionally capped by cores (`maxByCores`), never under one. */
+export function defaultCap(budgetMB: number, reserve: number, perProcessMB: number, maxByCores?: number): number {
+  const byMem = Math.max(1, Math.floor((budgetMB - reserve) / Math.max(1, perProcessMB)))
+  if (maxByCores === undefined || !Number.isFinite(maxByCores) || maxByCores <= 0) return byMem
+  return Math.max(1, Math.min(byMem, Math.floor(maxByCores)))
 }
 
 export function median(values: readonly number[]): number {
@@ -211,6 +227,112 @@ export async function linuxTreeKb(readFile: TreeRead, listDir: TreeList, pid: nu
     }
   }
   return kb
+}
+
+export interface DarwinProcMem {
+  pid: number
+  ppid: number
+  /** Physical footprint (or RSS fallback) in KB; null when unreadable (e.g. `N/A`), keeping the ppid link for descendants. */
+  kb: number | null
+}
+
+function parseTopMemKb(tok: string): number | null {
+  if (tok === 'N/A') return null
+  const m = /^(\d+(?:\.\d+)?)([BKMGTP])([+-])?$/i.exec(tok)
+  if (!m) return null
+  const val = Number(m[1])
+  if (!Number.isFinite(val) || val < 0) return null
+  switch (m[2]!.toUpperCase()) {
+    case 'B':
+      return Math.round(val / 1024)
+    case 'K':
+      return Math.round(val)
+    case 'M':
+      return Math.round(val * 1024)
+    case 'G':
+      return Math.round(val * 1024 * 1024)
+    case 'T':
+      return Math.round(val * 1024 * 1024 * 1024)
+    default:
+      return null
+  }
+}
+
+/**
+ * Parse `top -l 1 -stats pid,ppid,mem` on macOS into `{ pid, ppid, kb }` rows.
+ * Only lines after the `PID PPID MEM` column header are read; if multiple samples appear,
+ * the last sample wins. `MEM` is Apple's physical footprint (`phys_footprint`), which splits
+ * shared binary/dyld pages rather than counting them once per harness like `ps -o rss=`.
+ */
+export function parseDarwinTopFootprint(text: string): DarwinProcMem[] {
+  let rows: DarwinProcMem[] = []
+  let inTable = false
+  for (const line of text.split('\n')) {
+    if (/^\s*PID\s+PPID\s+MEM\s*$/i.test(line)) {
+      rows = []
+      inTable = true
+      continue
+    }
+    if (!inTable) continue
+    const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s*$/.exec(line)
+    if (!m) continue
+    const pid = Number(m[1])
+    const ppid = Number(m[2])
+    if (!Number.isInteger(pid) || pid <= 0 || !Number.isInteger(ppid) || ppid < 0) continue
+    const tok = m[3]!
+    if (tok !== 'N/A' && !/^\d+(?:\.\d+)?[BKMGTP][+-]?$/i.test(tok)) continue
+    rows.push({ pid, ppid, kb: parseTopMemKb(tok) })
+  }
+  return rows
+}
+
+/** Fallback parser for macOS `ps -axo pid=,ppid=,rss=` when `top` fails or prints no rows. */
+export function parseDarwinPsTree(text: string): DarwinProcMem[] {
+  const rows: DarwinProcMem[] = []
+  for (const line of text.split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s*$/.exec(line)
+    if (!m) continue
+    const pid = Number(m[1])
+    const ppid = Number(m[2])
+    const kb = Number(m[3])
+    if (pid > 0 && ppid >= 0 && Number.isFinite(kb)) rows.push({ pid, ppid, kb })
+  }
+  return rows
+}
+
+/**
+ * Sum each requested harness pid and its whole descendant tree (capped at TREE_MAX processes
+ * per tree, matching linuxTreeKb) from a macOS process-table snapshot. Returns null for any
+ * pid absent from the table or whose own memory reading is null.
+ */
+export function treeMemoryKb(rows: readonly DarwinProcMem[], pids: readonly number[]): (number | null)[] {
+  const byPid = new Map<number, number | null>()
+  const children = new Map<number, number[]>()
+  for (const r of rows) {
+    byPid.set(r.pid, r.kb)
+    if (r.ppid > 0 && r.ppid !== r.pid) {
+      let list = children.get(r.ppid)
+      if (!list) children.set(r.ppid, (list = []))
+      list.push(r.pid)
+    }
+  }
+  return pids.map((root) => {
+    const own = byPid.get(root)
+    if (own === undefined || own === null) return null
+    let kb = own
+    const seen = new Set<number>([root])
+    const queue = [root]
+    while (queue.length && seen.size < TREE_MAX) {
+      const p = queue.shift()!
+      for (const child of children.get(p) ?? []) {
+        if (seen.has(child) || seen.size >= TREE_MAX) continue
+        seen.add(child)
+        queue.push(child)
+        kb += byPid.get(child) ?? 0
+      }
+    }
+    return kb
+  })
 }
 
 export function parsePinned(raw: string | null): number | null {
@@ -341,7 +463,9 @@ export class Admission {
 
   defaultCap(): number {
     const m = this.memory()
-    return defaultCap(m.budgetMB, m.reserveMB, m.perProcessMB)
+    const cores = this.io.platform === 'darwin' ? this.io.cores?.() : undefined
+    const maxByCores = cores !== undefined && Number.isFinite(cores) && cores > 0 ? cores * DARWIN_THREADS_PER_CORE : undefined
+    return defaultCap(m.budgetMB, m.reserveMB, m.perProcessMB, maxByCores)
   }
 
   cap(): number {
@@ -390,7 +514,7 @@ export class Admission {
 function nodeIo(): AdmissionIo {
   const run = (cmd: string, args: string[]): Promise<string> =>
     // `ps` exits 1 when any pid is gone; what it printed is still good. Through the broker: never a fork of this process.
-    execFileOffBudget(cmd, args, { timeout: 10_000 }).then(
+    execFileOffBudget(cmd, args, { timeout: 10_000, maxBuffer: 8 * 1024 * 1024 }).then(
       ({ stdout }) => stdout,
       (err: Error & { stdout?: string }) => {
         if (err.stdout) return err.stdout
@@ -409,7 +533,9 @@ function nodeIo(): AdmissionIo {
     readFile,
     totalmem: () => os.totalmem(),
     freemem: () => os.freemem(),
+    cores: () => os.cpus().length,
     rssKb: async (pids) => {
+      if (pids.length === 0) return []
       if (process.platform === 'win32') {
         // The working set out of CIM's table: one PowerShell per sample (every 60 s).
         const byPid = new Map((await scanWinProcesses()).map((p) => [p.pid, p.rssKb]))
@@ -421,6 +547,13 @@ function nodeIo(): AdmissionIo {
         const out: (number | null)[] = []
         for (const pid of pids) out.push(await linuxTreeKb(read, listDir, pid))
         return out
+      }
+      if (process.platform === 'darwin') {
+        const topOut = await run('top', ['-l', '1', '-stats', 'pid,ppid,mem']).catch(() => '')
+        const topRows = parseDarwinTopFootprint(topOut)
+        if (topRows.length > 0) return treeMemoryKb(topRows, pids)
+        const psOut = await run('ps', ['-axo', 'pid=,ppid=,rss=']).catch(() => '')
+        return treeMemoryKb(parseDarwinPsTree(psOut), pids)
       }
       const out = await run('ps', ['-o', 'pid=,rss=', '-p', pids.join(',')]).catch(() => '')
       const byPid = new Map<number, number>()

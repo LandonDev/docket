@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AGY_NO_CAPACITY, AGY_PROTOCOL_UNKNOWN, AGY_SIGNED_OUT, type AgyBlock, type AgyPermission } from './antigravityProtocol'
-import { AgySessionLost, NO_BROWSER_SSH, startAgyEngine, type AgyEngine, type AgyEngineInput } from './antigravityEngine'
+import { AgySessionLost, NO_BROWSER_SSH, agyQuietWatchCount, registerAgyQuietWatch, startAgyEngine, type AgyEngine, type AgyEngineInput } from './antigravityEngine'
 import type { HarnessEvent } from './types'
 
 // The wire against a stand-in `agy acp` (antigravityFakeAcp.mjs) that plays the
@@ -385,5 +385,36 @@ describe('after a restart', () => {
     const r = rig('1.5.26/resume-signed-out.jsonl', { nativeId: SID })
     await expect(r.start()).rejects.toThrow(AGY_SIGNED_OUT)
     expect(r.sent().map((f) => f.method)).toEqual(['initialize', 'authenticate', 'session/resume'])
+  })
+
+  it('registerAgyQuietWatch coalesces handles onto one timer, isolates throws, and skips mid-tick removals', async () => {
+    vi.useFakeTimers()
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      let ranB = 0
+      let ranC = 0
+      let stopB: () => void = () => {}
+      const stopA = registerAgyQuietWatch(() => {
+        stopB()
+        throw new Error('boom')
+      }, 1_000)
+      stopB = registerAgyQuietWatch(() => {
+        ranB++
+      }, 1_000)
+      const stopC = registerAgyQuietWatch(() => {
+        ranC++
+      }, 1_000)
+      expect(agyQuietWatchCount()).toBe(3)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(ranB).toBe(0)
+      expect(ranC).toBe(1)
+      expect(errSpy).toHaveBeenCalledTimes(1)
+      stopA()
+      stopC()
+      expect(agyQuietWatchCount()).toBe(0)
+    } finally {
+      errSpy.mockRestore()
+      vi.useRealTimers()
+    }
   })
 })
