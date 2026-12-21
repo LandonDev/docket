@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { ServerPush } from '@shared/contract'
 import {
   alreadyRunning,
+  noSigningIdentity,
   PUBLISH_DEADLINE_MS,
   PUBLISH_OFFER,
   PublishCallerSchema,
@@ -26,6 +27,8 @@ export interface MacPublishDeps {
   hostName: () => string
   publisher: Publisher
   git?: (args: string[], cwd: string) => Promise<string>
+  /** Whether this Mac can sign, asked now (`canSign`); a test's answer */
+  canSign?: () => boolean | undefined
   log?: (line: string) => void
 }
 
@@ -73,15 +76,18 @@ export class MacPublish {
     return this.run(args, ctx)
   }
 
-  /** The job itself, for a peer's call or this Mac's own batch (LocalPublish): pull the
-   *  branch in the release checkout, check the commit and the version, run release:publish
-   *  with every line to `progress`, and answer when the Publisher's log says done. */
+  /** The job itself, for a peer's call or this Mac's own batch (LocalPublish): ask the Keychain
+   *  for a signing identity, fetch the branch by its exact ref into the release checkout's
+   *  repository, hold the release's commit to that branch and to the version asked for, then
+   *  publish from a clean tree of that commit (Publisher.publish, `at`) with every line to
+   *  `progress`, and answer when the Publisher's log says done. The checkout's own branch and
+   *  files are never moved or read: it may be behind, and hold files that are his to keep. */
   async run(
     args: PublishStartArgs,
     ctx: { deadlineAt: number; progress?: (chunk: string) => void }
   ): Promise<PublishRun> {
     const publisher = this.deps.publisher
-    // Hold this slot through the pull, so a second peer cannot move the checkout beneath a job.
+    // Hold this slot through the fetch, so a second peer cannot start beneath a job.
     if (this.active || publisher.log.status.phase === 'running')
       throw new Error(alreadyRunning(this.active ? this.activeVersion : publisher.log.status.target))
     this.active = true
@@ -90,20 +96,24 @@ export class MacPublish {
       const cwd = publisher.checkout()
       if (!hasReleaseCheckout(cwd))
         throw new Error(`On ${this.deps.hostName()}, ${cwd} is not a checkout of temp-code.`)
+      // Asked now, of the Keychain: what this Mac said when it linked may be hours old.
+      if ((this.deps.canSign ?? canSignNow)() === false) throw new Error(noSigningIdentity(this.deps.hostName()))
+      if (!isBranchName(args.branch)) throw new Error(`"${args.branch}" is not a branch name`)
       const git = (argv: string[]): Promise<string> =>
         this.deps.git ? this.deps.git(argv, cwd) : publisher.git(argv, cwd)
-      await git(['fetch', 'origin'])
-      await git(['pull', '--ff-only', 'origin', args.branch])
-      const head = (await git(['rev-parse', 'HEAD'])).trim()
-      if (head.toLowerCase() !== args.sha.toLowerCase())
-        throw new Error(
-          `the Mac's checkout is at ${head.slice(0, 7)} after the pull, not ${args.sha.slice(0, 7)}`
-        )
+      const tip = `refs/remotes/origin/${args.branch}`
+      await git(['fetch', '-q', '--no-tags', 'origin', `+refs/heads/${args.branch}:${tip}`])
+      const onBranch = await git(['merge-base', '--is-ancestor', args.sha, tip]).then(
+        () => true,
+        () => false
+      )
+      if (!onBranch)
+        throw new Error(`the release's commit ${args.sha.slice(0, 7)} is not on origin's ${args.branch}, as this Mac fetched it`)
       const version: unknown = (
-        JSON.parse(await git(['show', 'HEAD:package.json'])) as { version?: unknown }
+        JSON.parse(await git(['show', `${args.sha}:package.json`])) as { version?: unknown }
       ).version
       if (version !== args.version)
-        throw new Error(`the Mac's checkout is at ${String(version)}, not ${args.version}`)
+        throw new Error(`the release's commit ${args.sha.slice(0, 7)} is at ${String(version)}, not ${args.version}`)
 
       if (Date.now() >= ctx.deadlineAt) throw new Error('the publish deadline passed')
 
@@ -120,6 +130,7 @@ export class MacPublish {
                 (line) => line && !/^== (?:release |exited |stopped \(|stop requested$)/.test(line)
               )
               .at(-1)
+              ?.replace(/^ERROR: /, '')
             const phases = new PhaseTracker()
             for (const line of lines) phases.feed(line)
             const took = phases.totalMs !== null ? ` in ${formatDuration(phases.totalMs)}` : ''
@@ -143,7 +154,7 @@ export class MacPublish {
           )
           timer.unref()
           void Promise.resolve()
-            .then(() => publisher.publish(args.notes, { train: false }))
+            .then(() => publisher.publish(args.notes, { train: false, at: { sha: args.sha, version: args.version } }))
             .then(finish, reject)
         })
       } finally {
@@ -159,25 +170,82 @@ export class MacPublish {
 
 export const hasReleaseCheckout = (cwd: string): boolean => existsSync(join(cwd, '.git'))
 
+/** A branch name as a refspec may carry it: no option, no second ref, no path out of refs/heads. */
+export const isBranchName = (name: string): boolean =>
+  /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(name) && !name.includes('..') && !name.includes('//') && !name.endsWith('/') && !name.endsWith('.lock')
+
 /** `security find-identity -v -p codesigning`'s list names a Developer ID Application identity. */
 export const hasSigningIdentity = (listed: string): boolean => /"Developer ID Application: [^"]+"/.test(listed)
 
-let signing: boolean | undefined
+/** How long one answer of the Keychain is repeated: a link that opens to three hosts at once asks once. */
+export const SIGNING_ANSWER_MS = 10_000
+
+type RunSecurity = (cmd: string, args: string[]) => string
+const runSecurity: RunSecurity = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] })
+
+let answered: { at: number; can: boolean } | null = null
 /**
- * Whether this Mac can sign a release: a "Developer ID Application" identity is in its Keychain, as
- * release-publish.sh looks for one (`security find-identity -v -p codesigning`, which lists identities by name and
- * reads no key). Asked once per process and kept; said in peer.register so the box never asks a Mac that cannot sign
- * (remote/macChoice.ts `canPublish`). Undefined off a Mac, and when the question itself failed: not known.
+ * Whether this Mac can sign a release: what `security find-identity -v -p codesigning` lists now, as
+ * release-publish.sh looks for it (identities by name; no key is read). Asked each time it is wanted, of the
+ * Keychain, with one answer repeated for `SIGNING_ANSWER_MS`: said in peer.register so the box never asks a Mac that
+ * cannot sign (remote/macChoice.ts `canPublish`), asked again before a publish starts here (`MacPublish.run`), and
+ * watched while the app runs (`SigningWatch`), since a certificate is added or expires without the app restarting.
+ * A question that fails is `false`, not a guess: a Mac whose identities cannot be listed is not known to sign.
+ * Undefined off a Mac only.
  */
-export function canSign(platform: NodeJS.Platform = process.platform, run: (cmd: string, args: string[]) => string = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] })): boolean | undefined {
+export function canSign(platform: NodeJS.Platform = process.platform, run: RunSecurity = runSecurity, now: number = Date.now()): boolean | undefined {
   if (platform !== 'darwin') return undefined
-  if (signing !== undefined) return signing
+  if (answered && now - answered.at < SIGNING_ANSWER_MS && now >= answered.at) return answered.can
+  let can = false
   try {
-    signing = hasSigningIdentity(run('security', ['find-identity', '-v', '-p', 'codesigning']))
+    can = hasSigningIdentity(run('security', ['find-identity', '-v', '-p', 'codesigning']))
   } catch {
-    return undefined
+    can = false
   }
-  return signing
+  answered = { at: now, can }
+  return can
+}
+
+/** The kept answer dropped: the next `canSign` asks the Keychain. */
+export const forgetSigningAnswer = (): void => void (answered = null)
+
+/** The Keychain asked this moment, no kept answer: what a publish about to start goes by. */
+export const canSignNow = (): boolean | undefined => {
+  forgetSigningAnswer()
+  return canSign()
+}
+
+/** How often a running Mac asks its Keychain again. */
+export const SIGNING_WATCH_MS = 5 * 60_000
+
+/**
+ * The Mac's signing answer, watched: asked every `SIGNING_WATCH_MS`, and when it differs from the last one `changed`
+ * runs (index.ts registers again on every link, so the box's choice follows the Keychain within minutes rather
+ * than at the next relink). Off a Mac it never starts.
+ */
+export class SigningWatch {
+  private timer: NodeJS.Timeout | null = null
+  private last: boolean | undefined
+
+  constructor(private readonly deps: { ask?: () => boolean | undefined; changed: (can: boolean) => void; everyMs?: number }) {}
+
+  start(): void {
+    const ask = this.deps.ask ?? canSign
+    this.last = ask()
+    if (this.last === undefined || this.timer) return
+    this.timer = setInterval(() => {
+      const now = ask()
+      if (now === undefined || now === this.last) return
+      this.last = now
+      this.deps.changed(now)
+    }, this.deps.everyMs ?? SIGNING_WATCH_MS)
+    this.timer.unref?.()
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+  }
 }
 
 /** A Windows host never offers to publish (docs/agents/windows-host.md); the Mac, and a Linux instance standing in for it in a proof, do. */

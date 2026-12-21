@@ -56,6 +56,18 @@ export class PublishWaits extends Error {
   }
 }
 
+/**
+ * The Mac that was asked answered that its Keychain holds no signing identity: what it said when it linked was stale.
+ * Nothing was built there. The box has noted it (peerCalls.ts `cannotSign`), so the step chooses again: another Mac
+ * that can publish, or a wait for one (batch.ts).
+ */
+export class MacCannotSign extends Error {
+  constructor(readonly mac: string, why: string) {
+    super(why)
+    this.name = 'MacCannotSign'
+  }
+}
+
 /** The Mac dropped off the link while its publish ran: the release may be out all the same, so the feed is read. */
 export class MacWentOffline extends Error {
   constructor() {
@@ -74,3 +86,10 @@ export function readAlreadyRunning(text: string): { version: string | null } | n
   const m = /a publish (?:of v(1\.0\.\d+) )?is already running/.exec(text)
   return m ? { version: m[1] ?? null } : null
 }
+
+/** A Mac's refusal when its Keychain holds no signing identity at the moment a publish is asked of it. */
+export const noSigningIdentity = (host: string): string =>
+  `On ${host}, the Keychain holds no Developer ID Application identity (security find-identity -v -p codesigning): this Mac cannot sign a release.`
+
+/** The refusal above, read on the box. */
+export const readNoSigningIdentity = (text: string): boolean => /the Keychain holds no Developer ID Application identity/.test(text)

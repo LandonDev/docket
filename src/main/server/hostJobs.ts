@@ -15,7 +15,7 @@ import {
   unlinkSync,
   writeFileSync
 } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ClientRequest } from '@shared/contract'
 import { alreadyRunning } from '@shared/contract-publish'
@@ -35,6 +35,7 @@ import { updatePhaseLine, type SelfUpdateOutcome } from '../updateTrigger'
 import { spawnLowered } from './childPriority'
 import { loginShell, withToolPath } from './loginShell'
 import { adoptTree, killTree, treeSpawnOptions } from './procTree'
+import { ReleaseTrees, type ReleaseTree, type ReleaseTreesLike } from './releaseTree'
 import { writeNotesFile } from './gateRun'
 import { trackChild } from './spawnBudget'
 
@@ -60,12 +61,17 @@ import { trackChild } from './spawnBudget'
  *    the status names it while the run it asked for is the one the files
  *    show, so a follower never takes another run's exit for its own.
  *  - Publisher, the Mac's side of the Mac release row's Publish…: `bun
- *    scripts/release.ts --notes-file <tmp>` then `bun run release:publish` through
- *    the login shell in the checkout `release.checkout` names, in a process
- *    group Stop can kill. It refuses what the scripts refuse (a dirty tree,
- *    a branch other than master, a version the feed already serves) before
- *    starting, and their own refusals come through as the log's last lines.
- *    The publish peer uses train: false to publish HEAD without cutting another release.
+ *    scripts/release.ts --notes-file <tmp>` through the login shell in the
+ *    checkout `release.checkout` names (the cut commits to its master), then
+ *    `bun run release:publish` in a clean tree of the release's commit, made
+ *    for the run and removed after it (releaseTree.ts): never in that
+ *    checkout, whose untracked files would stop the script and could reach
+ *    the package. Each in a process group Stop can kill. It refuses what the
+ *    cut refuses (changed tracked files, a branch other than master, a version
+ *    the feed already serves) before starting, and the scripts' own refusals
+ *    come through as the log's last lines. The publish peer uses train: false
+ *    and names the commit: nothing is cut, and the checkout's own branch and
+ *    files do not matter, only its repository.
  *    The script prints one `phase ✓ name 12s` line per phase (releasePhases.ts);
  *    when it exits green the Publisher adds the `update` phase itself: the
  *    installed app this runs in fetches what it just published (update.ts
@@ -511,8 +517,13 @@ export interface PublisherDeps {
   git?: (args: string[], cwd: string) => Promise<string>
   /** The version the GitHub feed serves now, or null when unreachable; the scripts check too. */
   feedVersion?: () => Promise<string | null>
-  /** The scripts as a child in a process group of its own; stdout and stderr piped. */
-  spawnScripts?: (opts: { cwd: string; notes: string; shell: string; env: NodeJS.ProcessEnv; train: boolean }) => ChildProcess
+  /** One of the release's scripts as a child in a process group of its own; stdout and stderr piped. */
+  spawnScripts?: (opts: { cwd: string; notes: string; shell: string; env: NodeJS.ProcessEnv; step: ReleaseStep }) => ChildProcess
+  /** The publish's clean tree (releaseTree.ts); unset, trees under the tmp dir. */
+  trees?: ReleaseTreesLike
+  /** The app bundle this process runs from, when it is an installed app: the ShipIt check's first reference
+   *  (`installedAppOf`). Null on a dev run and a headless host. */
+  installedApp?: () => string | null
   /** This app's own updater (update.ts selfUpdate): fetch the version just published; absent on a headless host. */
   selfUpdate?: (version: string) => Promise<SelfUpdateOutcome>
   now?: () => number
@@ -563,6 +574,26 @@ export function notesFrom(subjects: string[]): string {
   return out.join('; ')
 }
 
+/** The release a peer asks for: cut and pushed already, named by its commit. */
+export interface ReleaseAt {
+  sha: string
+  version: string
+}
+
+/** The release's two scripts: the cut (release.ts, in the checkout) and the publish (in the clean tree). */
+export type ReleaseStep = 'cut' | 'publish'
+
+/**
+ * The installed app a process runs from, by its executable's path: the outermost `.app` bundle, so a helper inside
+ * the bundle names the app itself. Null off a Mac, and for the Electron of a dev run (inside node_modules), which
+ * is no installed app.
+ */
+export function installedAppOf(execPath: string = process.execPath, platform: NodeJS.Platform = process.platform): string | null {
+  if (platform !== 'darwin') return null
+  const bundle = /^(\/.*?\.app)\/Contents\//.exec(execPath)?.[1] ?? null
+  return bundle && !bundle.includes('/node_modules/') ? bundle : null
+}
+
 const versionOf = (packageJson: string): string | null => {
   try {
     const v = (JSON.parse(packageJson) as { version?: unknown }).version
@@ -579,6 +610,9 @@ const releaseNumber = (version: string | null): number | null => {
 export class Publisher {
   readonly log = new HostLog('publish', true)
   private child: ChildProcess | null = null
+  /** Stop was asked of the run in progress: no further script of it starts */
+  private stopping = false
+  private readonly trees: ReleaseTreesLike
   private readonly deps: Required<Pick<PublisherDeps, 'shell' | 'home' | 'env' | 'git' | 'feedVersion' | 'spawnScripts' | 'now'>> & PublisherDeps
 
   constructor(deps: PublisherDeps) {
@@ -593,6 +627,12 @@ export class Publisher {
       spawnScripts: deps.spawnScripts ?? spawnReleaseScripts,
       now: deps.now ?? Date.now
     }
+    this.trees = deps.trees ?? new ReleaseTrees({ root: join(tmpdir(), 'docket-publish'), git: this.deps.git })
+  }
+
+  /** What a publish before this process left on the disk (the app quit under it) is removed. Never throws. */
+  sweepTrees(): Promise<void> {
+    return this.trees.sweep(this.checkout()).catch(() => undefined)
   }
 
   checkout(): string {
@@ -672,14 +712,27 @@ export class Publisher {
     return null
   }
 
-  async publish(notes: string, { train = true }: { train?: boolean } = {}): Promise<PublishStatus> {
+  /** What stops a peer's publish before it starts: one already running, or no repository to read. The checkout's
+   *  own branch and changed files do not: the release is built from a clean tree of its commit. */
+  private peerRefusal(status: PublishStatus): string | null {
+    if (this.log.status.phase === 'running') return alreadyRunning(this.log.status.target)
+    return status.readable ? null : status.refusal
+  }
+
+  /**
+   * The button (`train`): cut the next release in the checkout, then publish it. A peer (`train: false`, `at`): the
+   * release is cut and pushed already, and `at` names its commit and version. Either way `release:publish` runs in a
+   * clean tree of that commit, made for this run and removed when it ends.
+   */
+  async publish(notes: string, { train = true, at }: { train?: boolean; at?: ReleaseAt } = {}): Promise<PublishStatus> {
     const status = await this.status()
-    if (status.refusal) throw new Error(status.refusal)
+    const refusal = train ? status.refusal : this.peerRefusal(status)
+    if (refusal) throw new Error(refusal)
     const trimmed = notes.trim()
     if (!trimmed) throw new Error('release notes are empty')
     const feed = await this.deps.feedVersion().catch(() => null)
-    // The button cuts the next release; a peer publishes the release already at HEAD.
-    let next: number | null = releaseNumber(status.version)
+    // The button cuts the next release; a peer publishes the release already cut.
+    let next: number | null = releaseNumber(at?.version ?? status.version)
     if (train) {
       try {
         next = (JSON.parse(readFileSync(join(status.checkout, 'release.json'), 'utf8')) as { n: number }).n + 1
@@ -689,12 +742,16 @@ export class Publisher {
     }
     const feedN = releaseNumber(feed)
     if (feedN !== null && next !== null && feedN >= next) throw new Error(`v1.0.${feedN} is already published; the feed serves it`)
-    const at = this.deps.now()
     const target = next !== null ? `v1.0.${next}` : null
-    const child = this.deps.spawnScripts({ cwd: status.checkout, notes: trimmed, shell: this.deps.shell, env: this.deps.env, train })
-    this.child = child
-    this.log.reset({ job: 'publish', phase: 'running', target, startedAt: at, finishedAt: null, exit: null, stoppable: true })
+    this.stopping = false
+    this.log.reset({ job: 'publish', phase: 'running', target, startedAt: this.deps.now(), finishedAt: null, exit: null, stoppable: true })
     this.log.append(`== release ${target ?? ''} from ${status.checkout}\n`)
+    void this.run({ checkout: status.checkout, notes: trimmed, train, at: at ?? null, feed })
+    return this.status()
+  }
+
+  /** The run itself: the cut when asked, the clean tree, the publish in it, the tree removed, then the status done. */
+  private async run(job: { checkout: string; notes: string; train: boolean; at: ReleaseAt | null; feed: string | null }): Promise<void> {
     // The release is live at the total line, before the proofs that follow it:
     // the update starts there. Whole lines only, so the update's own lines
     // never land inside one of the script's.
@@ -714,28 +771,78 @@ export class Publisher {
         if (phases.live && !updating && phases.version && this.deps.selfUpdate) updating = this.update(phases.version)
       }
     }
-    const out = lines()
-    const err = lines()
-    child.stdout?.on('data', out)
-    child.stderr?.on('data', err)
-    child.once('error', (e) => this.log.append(`ERROR: ${e.message}\n`))
-    child.once('exit', (code, signal) => {
-      if (this.child !== child) return
-      this.child = null
-      out('')
-      err('')
-      const exit = code ?? (signal ? 128 + 15 : 1)
-      this.log.append(signal ? `== stopped (${signal})\n` : `== exited ${exit}\n`)
-      const notice = redProofsNotice(phases.version, phases.proofs)
-      if (notice) this.log.append(`== ${notice}\n`)
-      const finish = (): void => this.log.setStatus({ ...this.log.status, phase: 'done', finishedAt: this.deps.now(), exit })
-      // A script with no total line before its exit (an older one) still gets its update.
-      const version = exit === 0 && !updating ? (phases.version ?? this.log.status.target?.replace(/^v/, '') ?? null) : null
-      if (version && this.deps.selfUpdate) updating = this.update(version)
-      if (updating) void updating.finally(finish)
-      else finish()
-    })
-    return this.status()
+    type Ended = { exit: number; signal: NodeJS.Signals | null }
+    /** One script, to its exit: its lines into the log. A script that cannot start ends as exit 1, with why. */
+    const script = (step: ReleaseStep, cwd: string, env: NodeJS.ProcessEnv): Promise<Ended> =>
+      new Promise((resolve) => {
+        let child: ChildProcess
+        try {
+          child = this.deps.spawnScripts({ cwd, notes: job.notes, shell: this.deps.shell, env, step })
+        } catch (err) {
+          this.log.append(`ERROR: ${err instanceof Error ? err.message : String(err)}\n`)
+          return resolve({ exit: 1, signal: null })
+        }
+        this.child = child
+        const out = lines()
+        const err = lines()
+        let ended = false
+        const end = (result: Ended): void => {
+          if (ended) return
+          ended = true
+          if (this.child === child) this.child = null
+          out('')
+          err('')
+          resolve(result)
+        }
+        child.stdout?.on('data', out)
+        child.stderr?.on('data', err)
+        child.once('error', (e) => {
+          this.log.append(`ERROR: ${e.message}\n`)
+          // A child that never started has no exit to wait for.
+          if (!child.pid) end({ exit: 1, signal: null })
+        })
+        child.once('exit', (code, signal) => end({ exit: code ?? (signal ? 128 + 15 : 1), signal }))
+      })
+    const stopped: Ended = { exit: 128 + 15, signal: 'SIGTERM' }
+
+    let ended: Ended = { exit: 1, signal: null }
+    let tree: ReleaseTree | null = null
+    try {
+      const git = (args: string[]): Promise<string> => this.deps.git(args, job.checkout)
+      if (job.train) ended = await script('cut', job.checkout, this.deps.env)
+      if (this.stopping) ended = stopped
+      else if (!job.train || ended.exit === 0) {
+        const sha = job.at?.sha ?? (await git(['rev-parse', 'HEAD'])).trim()
+        const version = job.at?.version ?? versionOf(await git(['show', `${sha}:package.json`]))
+        if (!version || releaseNumber(version) === null) throw new Error(`the commit ${sha.slice(0, 10)} names no 1.0.N version`)
+        // The tag of the release the feed serves: the notes and the proofs count from it, and a checkout that is
+        // behind may not hold it. By its exact ref: a whole tag fetch fails on one old tag that moved.
+        if (job.feed && releaseNumber(job.feed) !== null && job.feed !== version)
+          await git(['fetch', '-q', '--no-tags', 'origin', `+refs/tags/v${job.feed}:refs/tags/v${job.feed}`]).catch(() => undefined)
+        tree = await this.trees.make({ repo: job.checkout, sha, name: `publish-${version}` })
+        this.log.append(`== release tree at ${sha.slice(0, 10)}, made for this run and removed after it: ${tree.dir}\n`)
+        if (this.stopping) ended = stopped
+        else {
+          const installed = this.deps.installedApp?.() ?? null
+          ended = await script('publish', tree.dir, installed ? { ...this.deps.env, TEMP_CODE_INSTALLED_APP: installed } : this.deps.env)
+        }
+      }
+    } catch (err) {
+      this.log.append(`ERROR: ${err instanceof Error ? err.message : String(err)}\n`)
+      ended = this.stopping ? stopped : { exit: 1, signal: null }
+    }
+    // Removed however it ended: an install, an out/ and a dist are gigabytes.
+    if (tree) await tree.drop()
+    const { exit, signal } = ended
+    this.log.append(signal ? `== stopped (${signal})\n` : `== exited ${exit}\n`)
+    const notice = redProofsNotice(phases.version, phases.proofs)
+    if (notice) this.log.append(`== ${notice}\n`)
+    const finish = (): void => this.log.setStatus({ ...this.log.status, phase: 'done', finishedAt: this.deps.now(), exit })
+    // A script with no total line before its exit (an older one) still gets its update.
+    const version = exit === 0 && !updating ? (phases.version ?? this.log.status.target?.replace(/^v/, '') ?? null) : null
+    if (version && this.deps.selfUpdate) updating = this.update(version)
+    if (updating) void updating.finally(finish)
+    else finish()
   }
 
   /** The `update` phase: this app fetches what it just published, and the log says how it went. */
@@ -758,9 +865,12 @@ export class Publisher {
 
   /** Kill the scripts' process group: SIGTERM, then SIGKILL after a grace. */
   stop(): void {
+    if (this.log.status.phase !== 'running' || this.log.status.job !== 'publish') return
     const child = this.child
+    // Between two scripts (the tree is being made): the run ends at its next step.
+    if (!this.stopping) this.log.append('== stop requested\n')
+    this.stopping = true
     if (!child?.pid) return
-    this.log.append('== stop requested\n')
     const pid = child.pid
     const signal = (sig: NodeJS.Signals): void => {
       if (!killTree(pid, sig)) {
@@ -803,21 +913,20 @@ async function fetchFeedVersion(): Promise<string | null> {
   }
 }
 
-/** Cut then publish by default; peers publish the release already cut on the box. */
-export function releaseCommand({ train = true }: { train?: boolean } = {}): string {
-  if (!train) return withToolPath('bun run release:publish')
-  return withToolPath('bun scripts/release.ts --notes-file "$TC_RELEASE_NOTES_FILE" && bun run release:publish')
+/** One of the release's two scripts, through the login shell's tool path. */
+export function releaseCommand(step: ReleaseStep): string {
+  return withToolPath(step === 'cut' ? 'bun scripts/release.ts --notes-file "$TC_RELEASE_NOTES_FILE"' : 'bun run release:publish')
 }
 
 /** The notes reach release.ts in a file (`TC_RELEASE_NOTES_FILE`), removed
- *  when the scripts close: Linux refuses one argv or environment string over
- *  128 KiB. A peer's publish (train off) cuts nothing and carries no notes. */
-function spawnReleaseScripts(opts: { cwd: string; notes: string; shell: string; env: NodeJS.ProcessEnv; train: boolean }): ChildProcess {
-  const file = opts.train ? writeNotesFile(opts.notes) : null
+ *  when the script closes: Linux refuses one argv or environment string over
+ *  128 KiB. The publish carries none: its notes are the commits' subjects. */
+function spawnReleaseScripts(opts: { cwd: string; notes: string; shell: string; env: NodeJS.ProcessEnv; step: ReleaseStep }): ChildProcess {
+  const file = opts.step === 'cut' ? writeNotesFile(opts.notes) : null
   try {
     // The release's build and publish run below the server (childPriority.ts).
     const child = trackChild(
-      adoptTree(spawnLowered('job')(opts.shell, ['-lc', releaseCommand({ train: opts.train })], {
+      adoptTree(spawnLowered('job')(opts.shell, ['-lc', releaseCommand(opts.step)], {
         cwd: opts.cwd,
         env: file ? { ...opts.env, TC_RELEASE_NOTES_FILE: file.path } : opts.env,
         ...treeSpawnOptions(),

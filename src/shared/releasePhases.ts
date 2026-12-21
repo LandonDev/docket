@@ -7,6 +7,8 @@
  *   phase ✓ gate 71s               it passed, in that long
  *   phase ✗ build 12s              it failed
  *   phase – gate skipped           it was skipped (GATE_SKIP=1)
+ *   phase – windows left to the box: no cargo-xwin on this Mac
+ *                                  skipped here, and still owed: the box builds the Windows files
  *   phase ✓ total 4m12s 1.0.283    the release is live: the feed serves it
  *
  * The script's phases are install, gate, build, sign (one electron-builder call:
@@ -36,7 +38,7 @@ export type DeployStage = (typeof DEPLOY_STAGES)[number]
 export type PhaseLine =
   | { kind: 'start'; phase: string }
   | { kind: 'end'; phase: string; ok: boolean; ms: number }
-  | { kind: 'skipped'; phase: string }
+  | { kind: 'skipped'; phase: string; handed?: true }
   | { kind: 'total'; ms: number; version: string | null }
 
 const PHASE_LINE = /^phase ([›✓✗–]) (\S+)(?: (.+))?$/
@@ -105,7 +107,8 @@ export function parsePhaseLine(line: string): PhaseLine | null {
   if (!m) return null
   const [, mark, name, rest = ''] = m
   if (mark === '›') return { kind: 'start', phase: name }
-  if (mark === '–') return { kind: 'skipped', phase: name }
+  // "phase – windows left to the box: …": not run here, and owed by another host (release-publish.sh `windows_pass`).
+  if (mark === '–') return { kind: 'skipped', phase: name, ...(rest.startsWith('left to ') ? { handed: true as const } : {}) }
   const [dur, ...tail] = rest.split(/\s+/).filter(Boolean)
   const ms = dur ? parseDuration(dur) : null
   if (name === 'total') {
@@ -131,6 +134,8 @@ export class PhaseTracker {
   readonly times = new Map<string, number>()
   readonly failed = new Set<string>()
   readonly skipped = new Set<string>()
+  /** Skipped here and left to another host to do ("phase – windows left to the box: …"): still owed. */
+  readonly handed = new Set<string>()
   running: string | null = null
   version: string | null = null
   totalMs: number | null = null
@@ -163,6 +168,7 @@ export class PhaseTracker {
         break
       case 'skipped':
         this.skipped.add(event.phase)
+        if (event.handed) this.handed.add(event.phase)
         if (this.running === event.phase) this.running = null
         break
       case 'total':

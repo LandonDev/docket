@@ -110,7 +110,7 @@ import type { Letter } from '@shared/devices/envelope'
 import { GivenComputer, givenComputerHooks, givenSetupHooks, storedKind, storedManaged } from './devices/given'
 import { HarnessSync, handleHarness, harnessSyncDefault } from './remote/harnessSync'
 import { PeerHomes } from './remote/peerHomes'
-import { DeployTrigger, Publisher, enforcesCommit, handleHost, scriptsEnv, updaterDrains, type HostJobs } from './hostJobs'
+import { DeployTrigger, Publisher, enforcesCommit, handleHost, installedAppOf, scriptsEnv, updaterDrains, type HostJobs } from './hostJobs'
 import { BOX_DATA_DIR, DrainDoor, LogDrain, UpdateDrain, sameDir } from './updateDrain'
 import { DRAIN_CEILING_SETTING, DRAIN_WINDOW_SETTING, drainTimes, type DrainFact } from '@shared/updateDrain'
 import type { DrainSettings } from '@shared/contract-drain'
@@ -474,6 +474,7 @@ import type { SkillInput, SkillMeta } from '@shared/contract-skills'
 import { ProjectPlans, handleProjectPlan } from './projectPlan'
 import { Batches, STALL_CHECK_MS, batchChildren, batchTally, canLand, handleBatch, setBatches, spawnShellStep, stepRunKey } from './batch'
 import { WindowsHalf } from './publishWin'
+import { ReleaseTrees } from './releaseTree'
 import { releaseState } from '@shared/releaseFeed'
 import { successorPlan } from './masterSuccessor'
 import { Looks, buildAnswer, electronScale, hisNotesOf, hisRowsOf, looks as currentLooks, pressRefusal, previewCallsOf, setLooks } from './looks'
@@ -497,7 +498,7 @@ import { gateQueue, lineName } from './gateQueue'
 import { STATUS_QUIET_LINE, STATUS_STALE_LINE } from './notesPrompts'
 import { StatusWake } from './statusWake'
 import { BoardWatch } from './boardWatch'
-import { canSign, hasReleaseCheckout, LocalPublish, MacPublish } from './remote/macPublish'
+import { canSign, hasReleaseCheckout, LocalPublish, MacPublish, SigningWatch } from './remote/macPublish'
 import { PeerDeploy } from './remote/peerDeploy'
 import { PeerPublish } from './remote/peerPublish'
 import { macChoice } from './remote/macChoice'
@@ -1548,7 +1549,10 @@ export async function startServer(
   harnessSync.start()
   // Deploy and publish from the app (hostJobs.ts): the box's trigger
   // directory and the Mac's release scripts, each a log sockets may tail.
-  const hostJobs: HostJobs = { deploy: new DeployTrigger({ version: build.version, heard: (lines) => logDrain?.heard(lines), ended: () => logDrain?.ended() }), publish: new Publisher({ store, selfUpdate: options.selfUpdate }) }
+  // A release is built in a clean tree of its commit, made for the run and removed after it, one at a time on this
+  // host (releaseTree.ts): the Mac's publish and, on the box, a release's Windows files.
+  const releaseTrees = new ReleaseTrees({ root: join(treesRootOf(options.dataDir ?? dirname(dbPath)), 'publish') })
+  const hostJobs: HostJobs = { deploy: new DeployTrigger({ version: build.version, heard: (lines) => logDrain?.heard(lines), ended: () => logDrain?.ended() }), publish: new Publisher({ store, selfUpdate: options.selfUpdate, trees: releaseTrees, installedApp: () => installedAppOf() }) }
   // The computer proofs a publish left due, run on the installed app's Mac while he is away (nightProofs.ts).
   const personIdle = options.personIdle
   const nightProofs =
@@ -2174,6 +2178,12 @@ export async function startServer(
     },
     publisher: hostJobs.publish
   })
+  // What a publish left on the disk when the app quit under it goes at the next start (gigabytes each).
+  queueMicrotask(() => void hostJobs.publish.sweepTrees())
+  // Whether this Mac can sign is asked of its Keychain now and then: a changed answer registers again on every link,
+  // so the box's choice of a Mac to publish on follows the Keychain (remote/macPublish.ts `SigningWatch`).
+  const signingWatch = new SigningWatch({ changed: () => macBridge.offersChanged() })
+  signingWatch.start()
   // A linked host's thread signs in to an add-on in this Mac's browser (addons/signInPeer.ts).
   const addonSignInMac = new AddonSignInMac({
     environments: () => listEnvironments(store).map((e) => ({ id: e.id })),
@@ -3887,6 +3897,7 @@ export async function startServer(
       : {
           windowsHalf: new WindowsHalf({
             root: join(treesRootOf(options.dataDir ?? dirname(dbPath)), 'publish'),
+            trees: releaseTrees,
             shell: (run, cwd, onLine) => spawnShellStep(run, cwd, onLine)
           })
         }),
@@ -9228,6 +9239,7 @@ export async function startServer(
       harnessSync.close()
       hostJobs.deploy.dispose()
       hostJobs.publish.dispose()
+      signingWatch.stop()
       drainDoor.dispose()
       updateDrain.dispose()
       nightProofs?.dispose()

@@ -11,6 +11,7 @@ import {
   HostLog,
   Publisher,
   handleHost,
+  installedAppOf,
   DEPLOY_NOT_ON_WINDOWS,
   notesFrom,
   releaseCommand,
@@ -285,7 +286,27 @@ const store = () => {
 }
 
 /** A checkout as git would answer for it. */
-function fakeGit(state: { dirty?: string; branch?: string; version?: string; master?: string; tag?: string; subjects?: string[] }) {
+const HEAD_SHA = 'ab'.repeat(20)
+
+/** The clean trees, as a list of what was made and dropped (releaseTree.ts). */
+function fakeTrees(opts: { fail?: string; hold?: Promise<void> } = {}) {
+  const made: { repo: string; sha: string; name: string }[] = []
+  const dropped: string[] = []
+  const swept: string[] = []
+  const trees = {
+    make: async (ask: { repo: string; sha: string; name: string }) => {
+      made.push(ask)
+      await opts.hold
+      if (opts.fail) throw new Error(opts.fail)
+      const dir = join(root, 'trees', ask.name)
+      return { dir, drop: async () => void dropped.push(dir) }
+    },
+    sweep: async (repo: string) => void swept.push(repo)
+  }
+  return { trees, made, dropped, swept }
+}
+
+function fakeGit(state: { dirty?: string; branch?: string; version?: string; cut?: string; master?: string; tag?: string; subjects?: string[] }) {
   const calls: string[][] = []
   const git = async (args: string[]): Promise<string> => {
     calls.push(args)
@@ -293,6 +314,9 @@ function fakeGit(state: { dirty?: string; branch?: string; version?: string; mas
     if (key === 'status --porcelain') return state.dirty ?? ''
     if (key === 'rev-parse --abbrev-ref HEAD') return `${state.branch ?? 'master'}\n`
     if (key === 'show HEAD:package.json') return JSON.stringify({ version: state.version ?? '1.0.273' })
+    if (key === 'rev-parse HEAD') return `${HEAD_SHA}\n`
+    if (args[0] === 'show' && /^[a-f0-9]{40}:package\.json$/.test(args[1] ?? '')) return JSON.stringify({ version: state.cut ?? state.version ?? '1.0.273' })
+    if (args[0] === 'fetch') return ''
     if (key === 'show origin/master:package.json') {
       if (state.master === undefined) throw new Error('no origin/master')
       return JSON.stringify({ version: state.master })
@@ -350,7 +374,7 @@ describe('Publisher', () => {
     const home = join(root, 'home')
     checkoutAt(join(home, 'IdeaProjects', 'temp-code'))
     const make = (state: Parameters<typeof fakeGit>[0], feed: string | null = null) =>
-      new Publisher({ store: store(), home, git: fakeGit(state).git, feedVersion: async () => feed, spawnScripts: () => fakeChild() as never })
+      new Publisher({ store: store(), home, git: fakeGit(state).git, feedVersion: async () => feed, spawnScripts: () => fakeChild() as never, trees: fakeTrees().trees })
     await expect(make({ dirty: ' M src/a.ts\n' }).publish('notes')).rejects.toThrow('uncommitted changes')
     expect((await make({ dirty: '?? scratch.txt\n' }).status()).refusal).toBeNull()
     await expect(make({ branch: 'feature' }).publish('notes')).rejects.toThrow('on feature, not master')
@@ -363,10 +387,10 @@ describe('Publisher', () => {
     expect((await running.status()).refusal).toBe('a publish of v1.0.273 is already running')
   })
 
-  it('runs the scripts in the checkout with the notes in the environment, streams their output, and Stop kills the group', async () => {
+  it('cuts in the checkout, publishes in a clean tree of the cut commit, streams both, removes the tree, and Stop kills the group', async () => {
     const home = join(root, 'home')
     const checkout = checkoutAt(join(home, 'IdeaProjects', 'temp-code'), 272)
-    const spawned: { cwd: string; notes: string; env: NodeJS.ProcessEnv; child: FakeChild }[] = []
+    const spawned: { cwd: string; notes: string; env: NodeJS.ProcessEnv; step: string; child: FakeChild }[] = []
     const kills: [number, string][] = []
     const realKill = process.kill
     process.kill = ((pid: number, sig: string) => {
@@ -374,49 +398,180 @@ describe('Publisher', () => {
       return true
     }) as never
     try {
+      const t = fakeTrees()
+      const { git, calls } = fakeGit({ tag: 'v1.0.270', subjects: ['one'] })
       const publisher = new Publisher({
         store: store(),
         home,
-        git: fakeGit({ tag: 'v1.0.270', subjects: ['one'] }).git,
+        git,
         feedVersion: async () => '1.0.270',
         spawnScripts: (opts) => {
           const child = fakeChild()
-          spawned.push({ cwd: opts.cwd, notes: opts.notes, env: opts.env, child })
+          spawned.push({ cwd: opts.cwd, notes: opts.notes, env: opts.env, step: opts.step, child })
           return child as never
         },
+        trees: t.trees,
+        installedApp: () => '/Users/me/Applications/Docket.app',
         env: { PATH: '/usr/bin', HOME: home },
         now: () => 99
       })
       const seen: HostLogPush[] = []
       publisher.subscribe(3, (p) => seen.push(p))
       const status = await publisher.publish('  Panes keep their host  ')
-      expect(spawned).toHaveLength(1)
-      expect(spawned[0].cwd).toBe(checkout)
-      expect(spawned[0].notes).toBe('Panes keep their host')
+      await vi.waitFor(() => expect(spawned).toHaveLength(1))
+      // The cut: release.ts in the checkout, whose master it commits to. No tree yet.
+      expect(spawned[0]).toMatchObject({ cwd: checkout, notes: 'Panes keep their host', step: 'cut' })
+      expect(spawned[0].env.TEMP_CODE_INSTALLED_APP).toBeUndefined()
+      expect(t.made).toEqual([])
       expect(status.phase).toBe('running')
       expect(status.target).toBe('v1.0.273')
       expect(status.startedAt).toBe(99)
       expect(status.stoppable).toBe(true)
       spawned[0].child.stdout.emit('data', Buffer.from('› typecheck\n'))
-      spawned[0].child.stderr.emit('data', 'tree has uncommitted changes — commit your work first\n')
       expect(publisher.log.snapshot().text).toContain('› typecheck\n')
-      expect(publisher.log.snapshot().text).toContain('uncommitted changes')
+      spawned[0].child.emit('exit', 0, null)
+      // The publish: release:publish in a clean tree at the commit the cut left, never in the checkout.
+      await vi.waitFor(() => expect(spawned).toHaveLength(2))
+      expect(t.made).toEqual([{ repo: checkout, sha: HEAD_SHA, name: 'publish-1.0.273' }])
+      expect(spawned[1]).toMatchObject({ cwd: join(root, 'trees', 'publish-1.0.273'), step: 'publish' })
+      // The app that started it names its own bundle: the ShipIt check's first reference.
+      expect(spawned[1].env.TEMP_CODE_INSTALLED_APP).toBe('/Users/me/Applications/Docket.app')
+      // The tag of the release the feed serves, by its exact ref: the notes and the proofs count from it.
+      expect(calls).toContainEqual(['fetch', '-q', '--no-tags', 'origin', '+refs/tags/v1.0.270:refs/tags/v1.0.270'])
+      expect(publisher.log.snapshot().text).toContain(`== release tree at ${HEAD_SHA.slice(0, 10)}`)
+      spawned[1].child.stderr.emit('data', 'REFUSING TO PUBLISH 1.0.273: the publish gate is red\n')
+      expect(publisher.log.snapshot().text).toContain('the publish gate is red')
       publisher.stop()
       expect(kills).toEqual([[-4242, 'SIGTERM']])
-      spawned[0].child.emit('exit', null, 'SIGTERM')
+      expect(t.dropped).toEqual([])
+      spawned[1].child.emit('exit', null, 'SIGTERM')
+      await vi.waitFor(() => expect(publisher.log.status.phase).toBe('done'))
       const done = await publisher.status()
-      expect(done.phase).toBe('done')
       expect(done.exit).toBe(143)
       expect(publisher.log.snapshot().text).toContain('== stopped (SIGTERM)')
       expect(seen.at(-1)?.status.phase).toBe('done')
-      // A failed script's exit lands as its status.
+      // The tree is gone before the job says done, however it ended.
+      expect(t.dropped).toEqual([join(root, 'trees', 'publish-1.0.273')])
+      // A failed cut's exit lands as the status, and no tree is made for it.
       await publisher.publish('again')
-      spawned[1].child.emit('exit', 1, null)
+      await vi.waitFor(() => expect(spawned).toHaveLength(3))
+      spawned[2].child.emit('exit', 1, null)
+      await vi.waitFor(() => expect(publisher.log.status.phase).toBe('done'))
       expect((await publisher.status()).exit).toBe(1)
       expect(publisher.log.snapshot().text).toContain('== exited 1')
+      expect(t.made).toHaveLength(1)
+      expect(spawned).toHaveLength(3)
     } finally {
       process.kill = realKill
     }
+  })
+
+  it("a peer's publish runs in a clean tree of the commit it names: the checkout's own branch, changed files and untracked files do not matter", async () => {
+    const home = join(root, 'home')
+    const checkout = checkoutAt(join(home, 'IdeaProjects', 'temp-code'), 400)
+    const sha = 'cd'.repeat(20)
+    const spawned: { cwd: string; step: string; child: FakeChild }[] = []
+    const t = fakeTrees()
+    // A checkout that is behind (1.0.530), on another branch, with changed and untracked files.
+    const publisher = new Publisher({
+      store: store(),
+      home,
+      git: fakeGit({ version: '1.0.530', branch: 'scratch', dirty: ' M src/a.ts\n?? PROJECT.md\n?? .c2crop.ts\n' }).git,
+      feedVersion: async () => '1.0.543',
+      spawnScripts: (opts) => {
+        const child = fakeChild()
+        spawned.push({ cwd: opts.cwd, step: opts.step, child })
+        return child as never
+      },
+      trees: t.trees
+    })
+    // The button still refuses that checkout: its cut commits there.
+    await expect(publisher.publish('notes')).rejects.toThrow('uncommitted changes')
+    const status = await publisher.publish('notes', { train: false, at: { sha, version: '1.0.544' } })
+    expect(status.target).toBe('v1.0.544')
+    await vi.waitFor(() => expect(spawned).toHaveLength(1))
+    expect(t.made).toEqual([{ repo: checkout, sha, name: 'publish-1.0.544' }])
+    expect(spawned[0]).toMatchObject({ cwd: join(root, 'trees', 'publish-1.0.544'), step: 'publish' })
+    spawned[0].child.stdout.emit('data', 'phase ✓ total 4m12s 1.0.544\n')
+    spawned[0].child.emit('exit', 0, null)
+    await vi.waitFor(() => expect(publisher.log.status.phase).toBe('done'))
+    expect(publisher.log.status.exit).toBe(0)
+    expect(t.dropped).toEqual([join(root, 'trees', 'publish-1.0.544')])
+    // A version the feed already serves is refused before any tree is made.
+    await expect(publisher.publish('notes', { train: false, at: { sha, version: '1.0.543' } })).rejects.toThrow('v1.0.543 is already published; the feed serves it')
+    expect(t.made).toHaveLength(1)
+  })
+
+  it('a tree that cannot be made (a full disk, a tree still in use) fails the job with why, and no script runs', async () => {
+    const home = join(root, 'home')
+    checkoutAt(join(home, 'IdeaProjects', 'temp-code'), 400)
+    const spawned: string[] = []
+    const t = fakeTrees({ fail: 'no clean tree at cdcdcdcdcd: only 3.1 GB free on the disk that holds /x/publish, and a release tree needs 15.0 GB: free some space, then run it again' })
+    const publisher = new Publisher({
+      store: store(),
+      home,
+      git: fakeGit({}).git,
+      feedVersion: async () => null,
+      spawnScripts: (opts) => {
+        spawned.push(opts.step)
+        return fakeChild() as never
+      },
+      trees: t.trees
+    })
+    await publisher.publish('notes', { train: false, at: { sha: 'cd'.repeat(20), version: '1.0.544' } })
+    await vi.waitFor(() => expect(publisher.log.status.phase).toBe('done'))
+    expect(publisher.log.status.exit).toBe(1)
+    expect(spawned).toEqual([])
+    expect(publisher.log.snapshot().text).toContain('ERROR: no clean tree at cdcdcdcdcd: only 3.1 GB free')
+    expect(publisher.log.snapshot().text).toContain('== exited 1')
+  })
+
+  it('Stop while the tree is being made starts no script, removes the tree and ends stopped', async () => {
+    const home = join(root, 'home')
+    checkoutAt(join(home, 'IdeaProjects', 'temp-code'), 400)
+    let release!: () => void
+    const t = fakeTrees({ hold: new Promise<void>((resolve) => (release = resolve)) })
+    const spawned: string[] = []
+    const publisher = new Publisher({
+      store: store(),
+      home,
+      git: fakeGit({}).git,
+      feedVersion: async () => null,
+      spawnScripts: (opts) => {
+        spawned.push(opts.step)
+        return fakeChild() as never
+      },
+      trees: t.trees
+    })
+    await publisher.publish('notes', { train: false, at: { sha: 'cd'.repeat(20), version: '1.0.544' } })
+    await vi.waitFor(() => expect(t.made).toHaveLength(1))
+    publisher.stop()
+    expect(publisher.log.snapshot().text).toContain('== stop requested')
+    release()
+    await vi.waitFor(() => expect(publisher.log.status.phase).toBe('done'))
+    expect(spawned).toEqual([])
+    expect(publisher.log.status.exit).toBe(143)
+    expect(t.dropped).toEqual([join(root, 'trees', 'publish-1.0.544')])
+    // Stop with nothing running says nothing.
+    const before = publisher.log.snapshot().text
+    publisher.stop()
+    expect(publisher.log.snapshot().text).toBe(before)
+  })
+
+  it('sweeps what an earlier publish left, and names the installed app a process runs from', async () => {
+    const home = join(root, 'home')
+    const checkout = checkoutAt(join(home, 'IdeaProjects', 'temp-code'))
+    const t = fakeTrees()
+    const publisher = new Publisher({ store: store(), home, git: fakeGit({}).git, feedVersion: async () => null, trees: t.trees })
+    await publisher.sweepTrees()
+    expect(t.swept).toEqual([checkout])
+    expect(installedAppOf('/Users/me/Applications/Docket.app/Contents/MacOS/Docket', 'darwin')).toBe('/Users/me/Applications/Docket.app')
+    // A helper inside the bundle names the app itself, not the helper.
+    expect(installedAppOf('/Applications/Docket.app/Contents/Frameworks/Docket Helper.app/Contents/MacOS/Docket Helper', 'darwin')).toBe('/Applications/Docket.app')
+    // A dev run's Electron is no installed app; nor is anything off a Mac.
+    expect(installedAppOf('/Users/me/tc/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron', 'darwin')).toBeNull()
+    expect(installedAppOf('/usr/bin/node', 'darwin')).toBeNull()
+    expect(installedAppOf('/Applications/Docket.app/Contents/MacOS/Docket', 'linux')).toBeNull()
   })
 
   it('long notes reach release.ts in a file, not argv or the environment; the file goes when the scripts close; a peer publish carries none', async () => {
@@ -438,11 +593,14 @@ describe('Publisher', () => {
       shell,
       git: fakeGit({ tag: 'v1.0.270', subjects: ['one'] }).git,
       feedVersion: async () => '1.0.270',
+      trees: { make: async () => ({ dir: home, drop: async () => {} }), sweep: async () => {} },
       env: { PATH: '/usr/bin:/bin', HOME: home }
     })
     const notes = Array.from({ length: 60 }, (_, i) => `Subject ${i} `.padEnd(3_000, 'x')).join('; ')
     await publisher.publish(notes)
     await vi.waitFor(() => expect(publisher.log.status.phase).toBe('done'))
+    // Two scripts ran: the cut, with the notes file, then the publish, with none.
+    expect(readdirSync(out).filter((f) => f.startsWith('argv-'))).toHaveLength(2)
     const argv = readFileSync(join(out, 'argv-0'), 'utf8').trim().split('\n')
     expect(argv[0]).toBe('-lc')
     expect(argv.every((a) => Buffer.byteLength(a) < 4096)).toBe(true)
@@ -452,20 +610,21 @@ describe('Publisher', () => {
     await vi.waitFor(() => expect(existsSync(file)).toBe(false))
     // A peer's publish of the release the box cut: no notes file at all.
     await publisher.publish(notes, { train: false })
-    await vi.waitFor(() => expect(readdirSync(out).filter((f) => f.startsWith('argv-'))).toHaveLength(2))
+    await vi.waitFor(() => expect(readdirSync(out).filter((f) => f.startsWith('argv-'))).toHaveLength(3))
     await vi.waitFor(() => expect(publisher.log.status.phase).toBe('done'))
     expect(readdirSync(out).filter((f) => f.startsWith('notes-'))).toHaveLength(1)
   })
 
-  it('publishes HEAD without the train when a peer already cut the release, using that version for the target and feed check', async () => {
+  it('publishes without the train when a peer already cut the release, using that version for the target and feed check', async () => {
     const home = join(root, 'home')
     // Deliberately different from HEAD: no-train mode must use package.json, not n + 1.
-    const checkout = checkoutAt(join(home, 'IdeaProjects', 'temp-code'), 999)
+    checkoutAt(join(home, 'IdeaProjects', 'temp-code'), 999)
     const children: FakeChild[] = []
-    const spawned: { train: boolean; cwd: string }[] = []
+    const spawned: { step: string; cwd: string }[] = []
     const make = (feed: string) => new Publisher({
       store: store(), home, git: fakeGit({ version: '1.0.273' }).git,
       feedVersion: async () => feed,
+      trees: fakeTrees().trees,
       spawnScripts: (opts) => {
         spawned.push(opts)
         const child = fakeChild()
@@ -478,11 +637,11 @@ describe('Publisher', () => {
     const publisher = make('1.0.272')
     const status = await publisher.publish('notes', { train: false })
     expect(status.target).toBe('v1.0.273')
-    expect(spawned).toEqual([expect.objectContaining({ cwd: checkout, train: false })])
-    expect(releaseCommand({ train: false })).toBe(withToolPath('bun run release:publish'))
-    expect(releaseCommand()).toBe(withToolPath('bun scripts/release.ts --notes-file "$TC_RELEASE_NOTES_FILE" && bun run release:publish'))
-    expect(releaseCommand({ train: false })).toMatch(/^for d in .*; export PATH; bun run release:publish$/)
-    expect(releaseCommand({ train: true })).toBe(releaseCommand())
+    // With no commit named, the checkout's HEAD is the release; still in a clean tree of it.
+    await vi.waitFor(() => expect(spawned).toEqual([expect.objectContaining({ cwd: join(root, 'trees', 'publish-1.0.273'), step: 'publish' })]))
+    expect(releaseCommand('publish')).toBe(withToolPath('bun run release:publish'))
+    expect(releaseCommand('cut')).toBe(withToolPath('bun scripts/release.ts --notes-file "$TC_RELEASE_NOTES_FILE"'))
+    expect(releaseCommand('publish')).toMatch(/^for d in .*; export PATH; bun run release:publish$/)
     children[0].emit('exit', 0, null)
   })
 
@@ -544,6 +703,7 @@ describe('Publisher: the update phase', () => {
       home,
       git: fakeGit({ tag: 'v1.0.270', subjects: ['one'] }).git,
       feedVersion: async () => '1.0.270',
+      trees: fakeTrees().trees,
       spawnScripts: () => {
         const child = fakeChild()
         children.push(child)
@@ -555,7 +715,8 @@ describe('Publisher: the update phase', () => {
       },
       now: () => now
     })
-    await publisher.publish('notes')
+    await publisher.publish('notes', { train: false, at: { sha: HEAD_SHA, version: '1.0.273' } })
+    await vi.waitFor(() => expect(children.length).toBeGreaterThan(0))
     children[0].stdout.emit('data', 'phase › gate\nphase ✓ gate 71s\nphase ✓ total 4m12s 1.0.273\n')
     // The release is live at the total line: the update starts there, before the exit.
     expect(asked).toEqual(['1.0.273'])
@@ -570,10 +731,11 @@ describe('Publisher: the update phase', () => {
     expect((await publisher.status()).exit).toBe(0)
     expect(publisher.log.snapshot().text).toContain('phase ✓ update 31s\n')
     // A red script asks nothing.
-    await publisher.publish('again')
+    await publisher.publish('again', { train: false, at: { sha: HEAD_SHA, version: '1.0.273' } })
+    await vi.waitFor(() => expect(children.length).toBeGreaterThan(1))
     children[1].emit('exit', 1, null)
+    await vi.waitFor(() => expect(publisher.log.status.phase).toBe('done'))
     expect(asked).toEqual(['1.0.273'])
-    expect((await publisher.status()).phase).toBe('done')
   })
 
   it('starts the update at the total line while the proofs run, keeps whole lines, and names a red row and its log', async () => {
@@ -586,6 +748,7 @@ describe('Publisher: the update phase', () => {
       home,
       git: fakeGit({ tag: 'v1.0.270', subjects: ['one'] }).git,
       feedVersion: async () => '1.0.270',
+      trees: fakeTrees().trees,
       spawnScripts: () => {
         const child = fakeChild()
         children.push(child)
@@ -596,7 +759,8 @@ describe('Publisher: the update phase', () => {
         return 'ready'
       }
     })
-    await publisher.publish('notes')
+    await publisher.publish('notes', { train: false, at: { sha: HEAD_SHA, version: '1.0.273' } })
+    await vi.waitFor(() => expect(children.length).toBeGreaterThan(0))
     // a line cut across two chunks is still one line
     children[0].stdout.emit('data', 'phase ✓ feed 2s\nphase ✓ total 3m1')
     expect(asked).toEqual([])
@@ -625,6 +789,7 @@ describe('Publisher: the update phase', () => {
       home,
       git: fakeGit({ tag: 'v1.0.270', subjects: ['one'] }).git,
       feedVersion: async () => '1.0.270',
+      trees: fakeTrees().trees,
       spawnScripts: () => {
         const child = fakeChild()
         children.push(child)
@@ -635,7 +800,8 @@ describe('Publisher: the update phase', () => {
         return 'current'
       }
     })
-    await publisher.publish('notes')
+    await publisher.publish('notes', { train: false, at: { sha: HEAD_SHA, version: '1.0.273' } })
+    await vi.waitFor(() => expect(children.length).toBeGreaterThan(0))
     children[0].emit('exit', 0, null)
     await new Promise((r) => setTimeout(r, 0))
     expect(asked).toEqual(['1.0.273'])

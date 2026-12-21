@@ -17,8 +17,10 @@ export interface MacChoice {
    * Null when no Mac online can publish: the publish waits (peerPublish.ts).
    */
   release(online: readonly string[], own?: string | null): string | null
-  /** Whether a registered Mac can publish: it has not said it lacks the release checkout or a signing identity. An
-   *  older Mac that says nothing of either is taken at its word as before. */
+  /** Whether a registered Mac can publish: it has not said it lacks the release checkout or a signing identity.
+   *  A Mac says what its Keychain lists when it registers, and again when that changes (macPublish.ts `canSign`,
+   *  `SigningWatch`); one that answered a publish "no signing identity" is held to that (peerCalls.ts `cannotSign`).
+   *  An older Mac that says nothing of either is taken at its word as before. */
   canPublish(envId: string): boolean
 }
 

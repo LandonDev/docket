@@ -1,4 +1,4 @@
-import { MacWentOffline, PUBLISH_DEADLINE_MS, PUBLISH_OFFER, PublishWaits, type PublishRun, type PublishStartArgs } from '@shared/contract-publish'
+import { MacCannotSign, MacWentOffline, PUBLISH_DEADLINE_MS, PUBLISH_OFFER, PublishWaits, readNoSigningIdentity, type PublishRun, type PublishStartArgs } from '@shared/contract-publish'
 import { ANY_MAC, type MacChoice } from './macChoice'
 import { PeerCalls, PeerOfflineError } from './peerCalls'
 
@@ -66,6 +66,13 @@ export class PeerPublish {
       })
       .catch((err: unknown) => {
         if (err instanceof PeerOfflineError) throw new MacWentOffline()
+        // Asked of its Keychain at the publish, the Mac has no signing identity: it said otherwise when it linked.
+        // It is not chosen again until it registers with another answer; the step picks again or waits.
+        const why = err instanceof Error ? err.message : String(err)
+        if (readNoSigningIdentity(why)) {
+          this.deps.calls.cannotSign(envId)
+          throw new MacCannotSign(envId, why)
+        }
         throw err
       })
       .finally(() => {

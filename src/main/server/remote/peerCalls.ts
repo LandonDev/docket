@@ -369,6 +369,13 @@ export class PeerCalls {
     return { hasReleaseCheckout: reg.hasReleaseCheckout, canSign: reg.canSign, name: reg.name ?? null, hardware: reg.hardware ?? null, build: reg.build ?? null, presence: reg.presence ?? null, at: reg.at, lastSeenAt: reg.lastSeenAt }
   }
 
+  /** A registered Mac answered a publish that its Keychain holds no signing identity (remote/peerPublish.ts): what
+   *  it said when it registered is stale, and it is not chosen again until it registers with another answer. */
+  cannotSign(envId: string): void {
+    const reg = this.registered.get(envId)
+    if (reg) reg.canSign = false
+  }
+
   /** A frame arrived on a registered socket (the attach loop calls it for peer.presence too): the peer is alive. */
   touch(connection: number, presence?: MacPresence): void {
     const now = Date.now()

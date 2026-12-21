@@ -54,7 +54,7 @@ import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME
 import { startAgainNow } from './startAgain'
 import { PUBLISH_PHASES, PhaseTracker, deployProgress, formatDuration, redProofsNotice } from '@shared/releasePhases'
 import type { DrainHold } from '@shared/updateDrain'
-import { MacWentOffline, PUBLISH_DEADLINE_MS, PublishWaits, readAlreadyRunning } from '@shared/contract-publish'
+import { MacCannotSign, MacWentOffline, PUBLISH_DEADLINE_MS, PublishWaits, readAlreadyRunning } from '@shared/contract-publish'
 import { foundWords, releaseNumber, shipped, superseded, type ReleaseState } from '@shared/releaseFeed'
 import { PublishLock, type Entered, type PublishResult } from './publishLock'
 import type { WindowsHalfLike } from './publishWin'
@@ -869,7 +869,8 @@ export class Batches {
         continue
       }
       // A Windows half owed when the host went down (its build cut, or not yet looked at) is looked at again.
-      if (row.winOwed && master) {
+      // A publish step still running holds its own wait for them (`publishLostAtBoot`, `passLive`).
+      if (row.winOwed && master && !(publish && this.step(row, publish.id).status === 'running')) {
         const owed = row.winOwed
         const stepId = publish?.id ?? 'publish'
         const project = master.projectId ? this.deps.registry.getProject(master.projectId) : null
@@ -880,6 +881,9 @@ export class Batches {
         if (row.version && this.deps.version === row.version) {
           // The Mac restarted into the release its own publish step made: the step is done, the rest waits for a message.
           this.end(row, publish.id, 'passed', `v${row.version} published; this host restarted into it`)
+          // Its Windows files, when the restart came during the wait for them, are looked at once more.
+          const cwd = master?.projectId ? this.deps.registry.getProject(master.projectId)?.cwd : null
+          if (row.winOwed && master && cwd) void this.windowsTail(master, row, publish.id, cwd)
           // The steps after it wait for a rules call: the end stops here.
           delete row.phase
           this.save(row)
@@ -3290,18 +3294,48 @@ export class Batches {
     return `not published: v${later}, a later release, is live and holds everything v${version} has; publishing the older one now would take Latest from it`
   }
 
-  /** The step passes on what the feed serves: the Mac half is out. Its Windows files, when they are not seen there,
-   *  are owed (`windowsTail`). */
-  private passLive(master: SessionMeta, row: StoredBatch, stepId: string, found: ReleaseState, sha: string, cwd: string, words: string): void {
+  /** The step passes on what the feed serves: the Mac half is out, said and announced at once. Its Windows files,
+   *  when they are not seen there, are owed, and the step ends when their fate is known (`windowsBeforeDone`). */
+  private async passLive(master: SessionMeta, row: StoredBatch, stepId: string, found: ReleaseState, sha: string, cwd: string, words: string): Promise<void> {
     const version = found.version
     this.logLine(row, stepId, `== ${words}`)
     this.progress(row, stepId, { done: PUBLISH_PHASES.length, total: PUBLISH_PHASES.length })
-    this.end(row, stepId, 'passed', `v${version} is live${found.windows === 'live' ? ', Mac and Windows' : ' for the Mac'}`)
     delete row.publishWait
-    if (found.windows !== 'live') row.winOwed = { version, sha, since: this.now(), tries: 0 }
+    // A debt kept across a restart keeps its count of builds cut short.
+    if (found.windows === 'live') delete row.winOwed
+    else if (row.winOwed?.version !== version) row.winOwed = { version, sha, since: this.now(), tries: 0 }
     this.save(row)
     this.deps.announce?.(version)
-    if (row.winOwed) void this.windowsTail(master, row, stepId, cwd)
+    const windows = found.windows === 'live' ? ', Mac and Windows' : ` for the Mac${await this.windowsBeforeDone(master, row, stepId, cwd)}`
+    if (this.disposed) return
+    this.end(row, stepId, 'passed', `v${version} is live${windows}`)
+    this.save(row)
+  }
+
+  /**
+   * The step's last wait, once the Mac half is live: the Windows files (`windowsTail`: there already, built here from
+   * the tag, or not on the release). What it resolves to is added to the step's line; empty where no Windows half
+   * is owed. Until then the step runs, so nothing after it (a deploy that restarts this host under the build)
+   * starts. Stop ends the wait, not the work: the step passes on the Mac half, and the files are still looked after.
+   */
+  private async windowsBeforeDone(master: SessionMeta, row: StoredBatch, stepId: string, cwd: string, phases?: PhaseTracker, macEnded = false): Promise<string> {
+    const owed = row.winOwed
+    if (!owed) return ''
+    const step = this.step(row, stepId)
+    step.detail = `v${owed.version} is live for the Mac; its Windows files next`
+    step.at = this.now()
+    this.save(row)
+    const wait = this.waiter(master.id)
+    try {
+      const out = await Promise.race([this.windowsTail(master, row, stepId, cwd, phases, macEnded), wait.woken().then(() => 'stopped' as const)])
+      if (out === 'stopped' && wait.stopped()) {
+        this.logLine(row, stepId, `== v${owed.version}: stopped waiting for its Windows files; the Mac's release is live, and the files are still looked after`)
+        return '; its Windows files were not waited for'
+      }
+      return out && out !== 'stopped' ? `; ${out}` : ''
+    } finally {
+      wait.off()
+    }
   }
 
   /** The feed, read before a publish is called failed: now, and again a minute later when it does not serve the
@@ -3425,11 +3459,11 @@ export class Batches {
       this.save(row)
     }
     /** What the feed serves ends the step: the release is out, or a later one is. Null when neither. */
-    const byFeed = (found: ReleaseState | null, words: string): PublishEnd | null => {
+    const byFeed = async (found: ReleaseState | null, words: string): Promise<PublishEnd | null> => {
       if (found && shipped(found)) {
         if (!begun) show(`v${version} is live`)
-        this.passLive(master, row, stepId, found, sha, cwd, `${words}: ${foundWords(found)}`)
-        return 'passed'
+        await this.passLive(master, row, stepId, found, sha, cwd, `${words}: ${foundWords(found)}`)
+        return this.disposed ? 'failed' : 'passed'
       }
       const later = found && superseded(found)
       if (!later) return null
@@ -3455,7 +3489,7 @@ export class Batches {
         return 'failed'
       }
       // The publish before this one may have been this release's own, or a later one's.
-      const ended = byFeed(await this.releaseFound(version), `v${version} after the publish of v${entered.behind.version}`)
+      const ended = await byFeed(await this.releaseFound(version), `v${version} after the publish of v${entered.behind.version}`)
       if (this.disposed) return 'failed'
       if (ended) return ended
       if (!this.actStarts(row, true)) return 'deferred'
@@ -3465,6 +3499,8 @@ export class Batches {
     let pinned: string | null = null
     /** when that Mac was first asked: the publish's deadline counts from it */
     let firstAsk: number | null = null
+    /** the Macs that answered this run "no signing identity" */
+    const unsigned = new Set<string>()
     for (;;) {
       let mac: string
       try {
@@ -3494,10 +3530,16 @@ export class Batches {
       // the proofs that follow it report on their own, and never fail it.
       let live!: () => void
       const isLive = new Promise<'live'>((resolve) => (live = () => resolve('live')))
+      // The Mac's own Windows pass ended, or was left out or left to this host: its phase line says which.
+      let winSaid!: () => void
+      const winSettled = new Promise<void>((resolve) => (winSaid = resolve))
       const run = publish.start(master.id, { sha, branch: target, version, notes: this.notes(master, row) }, (line) => {
         this.logLine(row, stepId, line)
-        if (!phases.feed(line) || this.step(row, stepId).status !== 'running') return
-        this.progress(row, stepId, phases.progress())
+        if (!phases.feed(line)) return
+        if (phases.times.has('windows') || phases.skipped.has('windows')) winSaid()
+        if (this.step(row, stepId).status !== 'running') return
+        // Once live, the step's line is the Windows wait's: the proofs' phases do not move it.
+        if (!phases.live) this.progress(row, stepId, phases.progress())
         if (phases.live) live()
       }, mac)
       this.publishing.set(master.id, run)
@@ -3510,6 +3552,17 @@ export class Batches {
         outcome = await Promise.race([run.done, isLive])
       } catch (err) {
         const why = err instanceof Error ? err.message : String(err)
+        // Asked of its Keychain at the publish, that Mac has no signing identity, and nothing was built there. It is
+        // out of the choice now (peerPublish.ts): another Mac that can publish is asked, or the step waits for one.
+        // The same Mac saying so twice is a failure, not a loop.
+        if (err instanceof MacCannotSign && !unsigned.has(err.mac)) {
+          unsigned.add(err.mac)
+          settled()
+          if (this.disposed) return 'failed'
+          this.logLine(row, stepId, `== ${why} It is not asked again until its Keychain says otherwise`)
+          if (!this.actStarts(row, true)) return 'deferred'
+          continue
+        }
         failure = `The Mac's publish (${mac}) failed: ${why}`
         // The Mac dropped off the link, or was busy with another publish: neither says the release did not go out.
         again = err instanceof MacWentOffline || /went offline during the publish/.test(why) || !!readAlreadyRunning(why)
@@ -3550,15 +3603,25 @@ export class Batches {
         // The feed before "failed": 4 of 13 failed publishes in two weeks of December 2026 had shipped.
         const found = await this.feedAfterFailure(row, stepId, version)
         if (this.disposed) return 'failed'
-        const ended = byFeed(found, `${failure.split('\n')[0]} But the release is out`)
+        const ended = await byFeed(found, `${failure.split('\n')[0]} But the release is out`)
         if (ended) return ended
         this.fail(master, row, stepId, found ? `${failure}\nThe feed was read before this was called failed: ${foundWords(found)}.` : failure)
         return 'failed'
       }
       const published = (outcome === 'live' ? phases.version : outcome!.version) ?? version
+      // The Mac half is live: said, counted and announced now. The step ends once the Windows files' fate is known.
+      const took = formatDuration(this.now() - (this.step(row, stepId).startedAt ?? this.now()))
+      this.logLine(row, stepId, `== v${published} published in ${took}${phases.summary() ? ` (${phases.summary()})` : ''}`)
+      this.progress(row, stepId, { done: PUBLISH_PHASES.length, total: PUBLISH_PHASES.length })
+      if (this.deps.releaseState) row.winOwed = { version: published, sha, since: this.now(), tries: 0 }
+      this.save(row)
+      this.deps.announce?.(published)
+      // Ended, the Mac's own Windows pass is over and what the release holds now says whether it worked; the link
+      // dropped before its phase line, its pass may still run there, and it is given its time first (`windowsTail`).
+      let macEnded = outcome !== 'live'
       if (outcome === 'live') {
         let ended = false
-        void run.done
+        const proofs = run.done
           .then(
             () => {
               ended = true
@@ -3569,19 +3632,16 @@ export class Batches {
           .finally(() => {
             settled()
             this.save(row)
-            // Ended, the Mac's own Windows pass is over and what the release holds now says whether it worked; the
-            // link dropped, its pass may still run there, and it is given its time first.
-            void this.windowsTail(master, row, stepId, cwd, phases, ended)
           })
+        // Its Windows phase line comes before the proofs: the step does not wait for those.
+        await Promise.race([winSettled, proofs])
+        if (this.disposed) return 'failed'
+        macEnded = ended || phases.times.has('windows') || phases.skipped.has('windows')
       } else settled()
-      const took = formatDuration(this.now() - (this.step(row, stepId).startedAt ?? this.now()))
-      this.logLine(row, stepId, `== v${published} published in ${took}${phases.summary() ? ` (${phases.summary()})` : ''}`)
-      this.progress(row, stepId, { done: PUBLISH_PHASES.length, total: PUBLISH_PHASES.length })
-      this.end(row, stepId, 'passed', `v${published} published in ${took}`)
-      if (this.deps.releaseState) row.winOwed = { version: published, sha, since: this.now(), tries: 0 }
+      const windows = await this.windowsBeforeDone(master, row, stepId, cwd, phases, macEnded)
+      if (this.disposed) return 'failed'
+      this.end(row, stepId, 'passed', `v${published} published in ${took}${windows}`)
       this.save(row)
-      this.deps.announce?.(published)
-      if (outcome !== 'live') void this.windowsTail(master, row, stepId, cwd, phases, true)
       return 'passed'
     }
   }
@@ -3598,7 +3658,7 @@ export class Batches {
     deadline: number,
     why: string,
     show: (detail: string) => void,
-    byFeed: (found: ReleaseState | null, words: string) => PublishEnd | null
+    byFeed: (found: ReleaseState | null, words: string) => Promise<PublishEnd | null>
   ): Promise<PublishEnd> {
     const where = mac === 'this Mac' ? 'this Mac' : 'the Mac'
     this.logLine(row, stepId, `== ${why}: ${where} is asked nothing more; its own run may still make v${version}, so the feed is read each minute until the publish's deadline`)
@@ -3607,7 +3667,7 @@ export class Batches {
       for (;;) {
         const found = await this.releaseFound(version)
         if (this.disposed) return 'failed'
-        const ended = byFeed(found, `${why}. ${where === 'this Mac' ? 'This Mac' : "The Mac"}'s own run went on, and the release is out`)
+        const ended = await byFeed(found, `${why}. ${where === 'this Mac' ? 'This Mac' : "The Mac"}'s own run went on, and the release is out`)
         if (ended) return ended
         const left = deadline - this.now()
         if (left <= 0) {
@@ -3638,7 +3698,7 @@ export class Batches {
     version: string,
     first: PublishWaits,
     show: (detail: string) => void,
-    byFeed: (found: ReleaseState | null, words: string) => PublishEnd | null
+    byFeed: (found: ReleaseState | null, words: string) => Promise<PublishEnd | null>
   ): Promise<PublishEnd | 'deferred' | 'back'> {
     const line = (w: PublishWaits): string => `waiting for ${w.mac}: ${w.why}`
     const since = row.publishWait?.version === version ? row.publishWait.since : this.now()
@@ -3682,7 +3742,7 @@ export class Batches {
           }
         }
         if (polls % FEED_EVERY_POLLS === 0) {
-          const ended = byFeed(await this.releaseFound(version), `v${version} went out while this step waited for a Mac`)
+          const ended = await byFeed(await this.releaseFound(version), `v${version} went out while this step waited for a Mac`)
           if (this.disposed) return 'failed'
           if (ended) return ended
         }
@@ -3697,11 +3757,13 @@ export class Batches {
    * The Windows half of a release whose Mac half is live (`winOwed`), looked at once the Mac's own pass is over:
    * there, it is said in the step's log; missing, this host builds the files from the release's tag and adds them
    * (publishWin.ts), and the master is told how that ended, each half apart. It never changes the step's outcome:
-   * the Mac's release is live either way. A restart during it leaves the debt, and boot looks again.
+   * the Mac's release is live either way. It resolves to how it ended, in the words the step's line takes
+   * (`windowsBeforeDone`); null where no Windows half was asked for, or another look is already at it. A restart
+   * during it leaves the debt, and boot looks again.
    */
-  private async windowsTail(master: SessionMeta, row: StoredBatch, stepId: string, cwd: string, phases?: PhaseTracker, macEnded = false): Promise<void> {
+  private async windowsTail(master: SessionMeta, row: StoredBatch, stepId: string, cwd: string, phases?: PhaseTracker, macEnded = false): Promise<string | null> {
     const owed = row.winOwed
-    if (!owed || this.disposed || this.winTails.has(row.masterId)) return
+    if (!owed || this.disposed || this.winTails.has(row.masterId)) return null
     this.winTails.add(row.masterId)
     const clear = (): void => {
       if (row.winOwed === owed) delete row.winOwed
@@ -3716,32 +3778,42 @@ export class Batches {
         if (left > 0) {
           this.logLine(row, stepId, `== v${version}: the Mac's own Windows pass is given until ${formatDuration(left)} from now before this host looks for its files`)
           await this.pause(left)
-          if (this.disposed || row.winOwed !== owed) return
+          if (this.disposed || row.winOwed !== owed) return null
         }
       }
-      // A publish asked for without the Windows files has no Windows half to look for.
-      if (phases?.skipped.has('windows')) return clear()
+      // A publish asked for without the Windows files has no Windows half to look for. One the Mac left to this
+      // host (it has no cargo-xwin) is owed all the same.
+      if (phases?.skipped.has('windows') && !phases.handed.has('windows')) {
+        clear()
+        return null
+      }
       let found = await this.releaseFound(version)
       for (let n = 0; found?.windows === 'unknown' && n < 2 && !this.disposed; n++) {
         await this.pause(this.deps.feedRereadMs ?? FEED_REREAD_MS)
         found = await this.releaseFound(version)
       }
-      if (this.disposed) return
+      if (this.disposed) return null
       // Unread, the debt stays for the next look (a restart's); nothing is built on a guess.
-      if (!found || found.windows === 'unknown') return void this.logLine(row, stepId, `== v${version}: the Windows files could not be looked for (the release site did not answer)`)
+      if (!found || found.windows === 'unknown') {
+        this.logLine(row, stepId, `== v${version}: the Windows files could not be looked for (the release site did not answer)`)
+        return 'its Windows files could not be looked for'
+      }
       if (found.windows === 'live') {
         this.logLine(row, stepId, `== v${version}: Mac half live, Windows half live`)
-        return clear()
+        clear()
+        return 'Windows files live'
       }
-      const macSaid = phases?.proofs.find((p) => p.row === 'windows' && p.outcome === 'failed')?.note
+      const macSaid = phases?.handed.has('windows') ? 'left to this host, it has no cargo-xwin' : phases?.proofs.find((p) => p.row === 'windows' && p.outcome === 'failed')?.note
       const why = macSaid ? ` (the Mac's pass: ${macSaid})` : ''
       const byHand = `To add them by hand: scripts/release-publish-win.sh in a clean tree at the tag v${version}.`
       const step = this.step(row, stepId)
-      const say = (detail: string, text: string): void => {
+      const say = (detail: string, text: string): string => {
         this.logLine(row, stepId, `== ${text}`)
+        // A step that passed before this look (a debt found at boot) takes the words itself.
         if (step.status === 'passed' && !/Windows/.test(step.detail)) step.detail = `${step.detail}; ${detail}`
         clear()
         this.tell(master, 'done', text)
+        return detail
       }
       if (!this.deps.windowsHalf || owed.tries >= WIN_TRIES)
         return say('Windows files NOT on it', `v${version} is live for the Mac. Its Windows files are NOT on the release${why}${this.deps.windowsHalf ? `, and this host's build of them was cut short ${owed.tries} times` : ', and this host cannot build them'}. The Mac's release stays live. ${byHand}`)
@@ -3755,10 +3827,10 @@ export class Batches {
       this.winBuilds.add(build)
       const out = await build.done.catch((err: unknown) => ({ ok: false, text: err instanceof Error ? err.message : String(err) })).finally(() => this.winBuilds.delete(build))
       // Closed under it (a deploy's restart): the debt stays, and boot builds once more.
-      if (this.disposed) return
+      if (this.disposed) return null
       const took = formatDuration(this.now() - started)
-      if (out.ok) say(`Windows files added from this host in ${took}`, `v${version}: the Windows files were missing after the Mac's publish${why}. This host built them from the tag and added them in ${took}; both halves are live now.`)
-      else say('Windows files NOT on it', `v${version} is live for the Mac. Its Windows files are NOT on the release: the Mac's pass left them out${why}, and this host's build from the tag failed after ${took} (${out.text}). The Mac's release stays live. ${byHand}`)
+      if (out.ok) return say(`Windows files added from this host in ${took}`, `v${version}: the Windows files were missing after the Mac's publish${why}. This host built them from the tag and added them in ${took}; both halves are live now.`)
+      return say('Windows files NOT on it', `v${version} is live for the Mac. Its Windows files are NOT on the release: the Mac's pass left them out${why}, and this host's build from the tag failed after ${took} (${out.text}). The Mac's release stays live. ${byHand}`)
     } finally {
       this.winTails.delete(row.masterId)
     }
@@ -3795,7 +3867,8 @@ export class Batches {
       const project = master.projectId ? this.deps.registry.getProject(master.projectId) : null
       // The steps after it wait for a rules call: the end stops here.
       delete row.phase
-      this.passLive(master, row, stepId, found, row.released ?? '', project?.cwd ?? '', `this host restarted during the publish, and v${version} is live: ${foundWords(found)}`)
+      await this.passLive(master, row, stepId, found, row.released ?? '', project?.cwd ?? '', `this host restarted during the publish, and v${version} is live: ${foundWords(found)}`)
+      if (this.disposed) return
       this.tell(master, 'done', `The batch's publish of v${version} went out: this host restarted while it ran, and the feed serves it (${foundWords(found)}). The steps after it did not run. Call ${BATCH_RULES_TOOL_NAME} to run the end of the batch again if the rules name a deploy.`)
       return
     }
@@ -4013,7 +4086,8 @@ export class Batches {
           if (this.disposed) return 'failed'
           if (found && shipped(found)) {
             this.begin(row, spec.id, `v${row.version} is already live`)
-            this.passLive(master, row, spec.id, found, row.released, project.cwd, `v${row.version} was already live when the publish was asked for: ${foundWords(found)}`)
+            await this.passLive(master, row, spec.id, found, row.released, project.cwd, `v${row.version} was already live when the publish was asked for: ${foundWords(found)}`)
+            if (this.disposed) return 'failed'
             break
           }
           const later = found && superseded(found)

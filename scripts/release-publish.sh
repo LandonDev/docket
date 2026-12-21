@@ -48,8 +48,9 @@
 #               build, whole, and a red row stops the release (the old way)
 #   --dry-run                            every local phase (install, build, sign,
 #               pack, the zip's check, then the proofs) with its timing, on
-#               any commit; nothing pushed, no release, no upload, no feed,
-#               and /Applications is never read
+#               any commit; nothing pushed, no release, no upload, no feed.
+#               The installed app is read, as in a real publish, and never
+#               changed: a dry run says whether an install would take the zip
 #   GATE_SKIP=1                          no gate and no proofs, to retry an upload
 #
 # One line per phase with its duration, a fixed prefix the app's publish
@@ -63,6 +64,14 @@
 #   proof ✗ soak exit 1, log <path>   a red proof row, after the total line
 #   proof ✓ soak passed on the second try
 #
+# Where it runs: a clean tree, on master (this checkout's, or origin's as last
+# fetched). The app's own Publish makes that tree for the run, at the release's
+# commit, and removes it after (src/main/server/releaseTree.ts): it never runs
+# this script in a person's checkout. By hand, a checkout with any changed or
+# untracked file is refused with what to do: electron-builder packs whatever
+# sits at the root (its `files` is a deny-list), so an untracked file would
+# ship.
+#
 # One-time setup this script checks for:
 #   1. A "Developer ID Application" certificate in the Keychain
 #      (developer.apple.com -> Certificates -> + -> Developer ID Application).
@@ -75,6 +84,7 @@ unset TEMP_CODE_BUILD_PARTS TEMP_CODE_BUILD_SOURCES
 . scripts/lib/release-notes.sh
 . scripts/lib/release-install.sh
 . scripts/lib/release-baseline.sh
+. scripts/lib/release-shipit.sh
 export PATH="$HOME/.bun/bin:/opt/homebrew/bin:$PATH"
 
 NOTARIZE=${TEMP_CODE_NOTARIZE:-0}
@@ -181,8 +191,29 @@ else
   # Release what is committed, so the tag and the artifact always match. A
   # detached worktree at master's tip counts (the train publishes from one
   # while the main checkout carries other threads' uncommitted work).
-  [ -z "$(git status --porcelain)" ] || { echo "working tree is dirty — commit first" >&2; exit 1; }
-  git merge-base --is-ancestor HEAD master || { echo "HEAD is not on master" >&2; exit 1; }
+  # Untracked files count: electron-builder would pack them.
+  DIRTY=$(git status --porcelain)
+  [ -z "$DIRTY" ] || {
+    echo "working tree is dirty — a release is built from committed files alone, and these are not:" >&2
+    printf '%s\n' "$DIRTY" | sed -n '1,10p' >&2
+    DIRTY_N=$(printf '%s\n' "$DIRTY" | wc -l | tr -d ' ')
+    [ "$DIRTY_N" -le 10 ] || echo "… and $((DIRTY_N - 10)) more" >&2
+    echo "What to do: commit or remove them, or leave this checkout as it is and publish from a clean tree at this commit:" >&2
+    echo "  git worktree add --detach ../publish-$VERSION $(git rev-parse --short HEAD) && cd ../publish-$VERSION && bun run release:publish" >&2
+    echo "then remove that tree (git worktree remove --force ../publish-$VERSION). The app's own Publish does this by itself." >&2
+    exit 1
+  }
+  # On master: origin's as last fetched (the commit is pushed already, so nothing of this checkout's master is
+  # pushed: the app's clean tree at a release the box cut, made off a checkout whose own master may be behind or
+  # hold commits that are not this release's), else this checkout's own, pushed below.
+  if git merge-base --is-ancestor HEAD refs/remotes/origin/master 2>/dev/null; then
+    PUSH_MASTER=0
+  elif git merge-base --is-ancestor HEAD master 2>/dev/null; then
+    PUSH_MASTER=1
+  else
+    echo "HEAD is not on master (origin's as last fetched, or this checkout's)" >&2
+    exit 1
+  fi
   if gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; then
     # Asked again for a release that already went out (the run that made it
     # died after the feed served it, or its report never arrived): out of
@@ -206,7 +237,7 @@ else
   git tag -f "v$VERSION"
   # Two lines: under set -e a failure left of && does not stop the script, and
   # a rejected master push (the box pushed meanwhile) once went on to publish.
-  git push -q origin master
+  [ "$PUSH_MASTER" = 0 ] || git push -q origin master
   git push -q -f origin "v$VERSION"
 
   # The draft release now, so the tarball can go up while the app is signed.
@@ -263,6 +294,13 @@ run_proofs() {
 # Before the proofs, so the soaks never share the machine with the pack.
 windows_pass() {
   if [ "$WIN" = 0 ]; then echo "phase – windows skipped (--no-win)"; return 0; fi
+  # A Mac that only signs has no cargo-xwin, and the pass could do nothing but fail at its first step. One plain
+  # line instead: the box's publish step reads it and builds the files from the release's tag
+  # (src/shared/releasePhases.ts `handed`, src/main/server/publishWin.ts).
+  if ! PATH="$HOME/.cargo/bin:$PATH" cargo xwin --version >/dev/null 2>&1; then
+    echo "phase – windows left to the box: no cargo-xwin on this Mac"
+    return 0
+  fi
   if [ "$DRY" = 1 ]; then scripts/release-publish-win.sh --built --dry-run || true; else scripts/release-publish-win.sh --built || true; fi
 }
 
@@ -366,13 +404,17 @@ fi
 # the installed app's designated requirement with
 # SecStaticCodeCheckValidityWithErrors (nested code, strict, all
 # architectures); the 1.0.205 install on 2026-10-10 failed exactly there.
-# The installed app is the reference for a real publish when it is there,
-# /Applications/Docket.app or, from before the rename, /Applications/TempCode.app
-# (same identity, same identifier, so the same requirement), else, and always
-# on a dry run, the signed app the zip was made from.
-# scripts/sqrlcheck.swift makes the same call, compiled once per version of
+# The reference is every installed copy on this Mac (scripts/lib/release-shipit.sh
+# `installed_apps`): the bundle the app that started this publish runs from,
+# and Docket.app or, from before the rename, TempCode.app in /Applications
+# and in ~/Applications. The new zip must satisfy each one's requirement, or
+# the publish is refused here, before the draft is promoted. With no installed
+# copy at all the check against one is skipped, and said so: the zip is then
+# held to the requirement of the app it was made from, which proves the zip
+# and its signature are whole and nothing about an install.
+# scripts/sqrlcheck.swift makes ShipIt's call, compiled once per version of
 # the file into ~/Library/Caches/temp-code-release; without a Swift
-# toolchain, codesign --verify --deep --strict is the fallback.
+# toolchain the same question is asked through codesign (`shipit_holds`).
 refuse() {
   echo "REFUSING TO PUBLISH $VERSION: $1" >&2
   exit 1
@@ -389,21 +431,25 @@ for want in "provider: github" "owner: LandonDev" "repo: docket"; do
   grep -qx "$want" "$FEED_FILE" || refuse "Contents/Resources/app-update.yml does not say '$want'"
 done
 echo "app-update.yml names github LandonDev/docket"
-REFERENCE=$APP
-if [ "$DRY" = 0 ]; then
-  for installed in /Applications/Docket.app /Applications/TempCode.app; do
-    if [ -d "$installed" ]; then REFERENCE=$installed; break; fi
-  done
-fi
 SQRL_DIR="$HOME/Library/Caches/temp-code-release"
 SQRL="$SQRL_DIR/sqrlcheck-$(shasum -a 256 scripts/sqrlcheck.swift | cut -c1-16)"
 if [ -x "$SQRL" ] || { mkdir -p "$SQRL_DIR" && swiftc -O -o "$SQRL.$$" scripts/sqrlcheck.swift 2>"$STAGE/swiftc.log" && mv "$SQRL.$$" "$SQRL"; }; then
-  "$SQRL" "$REFERENCE" "$STAGE/unzipped/$PRODUCT.app" ||
-    refuse "the extracted zip fails Squirrel's validation against $REFERENCE"
+  :
 else
-  echo "swiftc unavailable ($(head -1 "$STAGE/swiftc.log")); falling back to codesign --verify --deep --strict" >&2
-  codesign --verify --deep --strict "$STAGE/unzipped/$PRODUCT.app" ||
-    refuse "the extracted zip fails codesign --verify --deep --strict"
+  echo "swiftc unavailable ($(head -1 "$STAGE/swiftc.log")); asking the same of codesign (--verify --deep --strict -R <the installed app's requirement>)" >&2
+  SQRL=
+fi
+installed_apps "$PRODUCT" /Applications "$HOME/Applications" >"$STAGE/installed-apps"
+if [ -s "$STAGE/installed-apps" ]; then
+  while IFS= read -r installed; do
+    echo "check: against the installed app at $installed"
+    shipit_holds "$SQRL" "$installed" "$STAGE/unzipped/$PRODUCT.app" ||
+      refuse "the new zip does not satisfy the designated requirement of the installed app at $installed: ShipIt would refuse this update there. If that copy is not a release build, remove it and publish again"
+  done <"$STAGE/installed-apps"
+else
+  echo "check: no installed $PRODUCT.app or TempCode.app in /Applications or $HOME/Applications: the check against an installed app is SKIPPED; the zip is held to the app it was made from"
+  shipit_holds "$SQRL" "$APP" "$STAGE/unzipped/$PRODUCT.app" ||
+    refuse "the extracted zip fails the signature check against the app it was made from"
 fi
 echo "zip validates"
 end

@@ -3,7 +3,7 @@ import { WIN_COMMAND, WindowsHalf } from './publishWin'
 
 const SHA = 'c0ffee0000000000000000000000000000000000'
 
-function rig(opts: { tagAt?: string; exit?: number; lines?: string[]; hang?: boolean; ceilingMs?: number } = {}) {
+function rig(opts: { tagAt?: string; exit?: number; lines?: string[]; hang?: boolean; ceilingMs?: number; free?: number; fetchFails?: string } = {}) {
   const gits: string[] = []
   const shells: { run: string; cwd: string }[] = []
   const removed: string[] = []
@@ -11,7 +11,10 @@ function rig(opts: { tagAt?: string; exit?: number; lines?: string[]; hang?: boo
     root: '/data/gates/abc/publish',
     git: async (args) => {
       gits.push(args.join(' '))
-      return args[0] === 'rev-parse' ? `${opts.tagAt ?? SHA}\n` : ''
+      if (args[0] === 'fetch' && opts.fetchFails) throw new Error(`Command failed: git fetch\n${opts.fetchFails}`)
+      // The tag names the release's commit unless a test says otherwise; the tree's own HEAD is always the commit asked for.
+      if (args[0] === 'rev-parse') return `${args.includes('HEAD') ? SHA : (opts.tagAt ?? SHA)}\n`
+      return ''
     },
     shell: (run, cwd, onLine) => {
       shells.push({ run, cwd })
@@ -22,6 +25,7 @@ function rig(opts: { tagAt?: string; exit?: number; lines?: string[]; hang?: boo
       return { done, stop: () => end() }
     },
     remove: async (dir) => void removed.push(dir),
+    freeBytes: async () => opts.free ?? 100 * 1024 ** 3,
     ...(opts.ceilingMs !== undefined ? { ceilingMs: opts.ceilingMs } : {})
   })
   return { half, gits, shells, removed }
@@ -34,7 +38,9 @@ describe("the Windows half built from the release's tag", () => {
     const out = await r.half.build({ cwd: '/repo', version: '1.0.537', sha: SHA }, (l) => lines.push(l)).done
     expect(out).toEqual({ ok: true, text: 'temp-code-1.0.537-setup.exe: uploaded and checked' })
     expect(r.gits[0]).toBe('fetch -q --no-tags origin +refs/tags/v1.0.537:refs/tags/v1.0.537')
-    expect(r.gits).toContain('worktree add --detach --force /data/gates/abc/publish/windows-1.0.537 v1.0.537')
+    // By the commit the tag was held to, in a tree read back clean (releaseTree.ts).
+    expect(r.gits).toContain(`worktree add --detach --force /data/gates/abc/publish/windows-1.0.537 ${SHA}`)
+    expect(r.gits).toContain('status --porcelain --untracked-files=all')
     expect(r.shells).toEqual([{ run: WIN_COMMAND, cwd: '/data/gates/abc/publish/windows-1.0.537' }])
     expect(WIN_COMMAND).toMatch(/nice -n 10 sh scripts\/release-publish-win\.sh$/)
     // Removed after, however it ended.
@@ -48,6 +54,21 @@ describe("the Windows half built from the release's tag", () => {
     const out = await r.half.build({ cwd: '/repo', version: '1.0.537', sha: SHA }, () => {}).done
     expect(out).toEqual({ ok: false, text: "the tag v1.0.537 names beefbeefbe, not the release's commit c0ffee0000" })
     expect(r.shells).toEqual([])
+  })
+
+  it('fetches the one tag ref it needs, and says so when it cannot; a disk too full builds nothing', async () => {
+    // A whole tag fetch is refused on the box by one old tag that moved (v1.0.348): only the exact ref is asked for.
+    const refused = rig({ fetchFails: " ! [rejected]        v1.0.537 -> v1.0.537  (would clobber existing tag)" })
+    const out = await refused.half.build({ cwd: '/repo', version: '1.0.537', sha: SHA }, () => {}).done
+    expect(out).toEqual({ ok: false, text: 'the tag v1.0.537 could not be fetched: ! [rejected]        v1.0.537 -> v1.0.537  (would clobber existing tag)' })
+    expect(refused.gits).toEqual(['fetch -q --no-tags origin +refs/tags/v1.0.537:refs/tags/v1.0.537'])
+    expect(refused.shells).toEqual([])
+    const full = rig({ free: 2 * 1024 ** 3 })
+    const none = await full.half.build({ cwd: '/repo', version: '1.0.537', sha: SHA }, () => {}).done
+    expect(none.ok).toBe(false)
+    expect(none.text).toBe('no clean tree at c0ffee0000: only 2.0 GB free on the disk that holds /data/gates/abc/publish, and a release tree needs 10.0 GB: free some space, then run it again')
+    expect(full.shells).toEqual([])
+    expect(full.gits.some((g) => g.startsWith('worktree add'))).toBe(false)
   })
 
   it("says the script's own reason when it fails", async () => {
