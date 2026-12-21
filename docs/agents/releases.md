@@ -283,8 +283,8 @@ no tags; a name that is not a plain branch name is refused, `isBranchName`),
 holds the requested SHA to that branch and its package.json to the requested
 `1.0.N`, then calls `Publisher.publish(notes, { train: false, at })`. That
 mode runs only `bun run release:publish`, in a clean tree of that commit; the
-checkout's own branch and files are never pulled, moved or read, so it may be
-behind or hold files of his. The button still cuts then publishes. Progress
+checkout's own branch and files are never pulled or moved and decide nothing,
+so it may be behind or hold files of his. The button still cuts then publishes. Progress
 streams over `peer.progress`, the call returns the exit and a one-line
 outcome ("Published 1.0.N in 4m12s"), and Stop kills the Publisher's
 process group. Only a saved host whose caller id matches the link may ask.

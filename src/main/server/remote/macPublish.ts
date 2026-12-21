@@ -81,7 +81,7 @@ export class MacPublish {
    *  repository, hold the release's commit to that branch and to the version asked for, then
    *  publish from a clean tree of that commit (Publisher.publish, `at`) with every line to
    *  `progress`, and answer when the Publisher's log says done. The checkout's own branch and
-   *  files are never moved or read: it may be behind, and hold files that are his to keep. */
+   *  files are never moved and decide nothing: it may be behind, and hold files that are his. */
   async run(
     args: PublishStartArgs,
     ctx: { deadlineAt: number; progress?: (chunk: string) => void }

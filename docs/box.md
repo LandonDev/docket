@@ -5650,7 +5650,7 @@ signing identity refuses before any git. It then runs the Publisher with
 `train: false`: only `bun run release:publish`, in a clean tree of that
 commit made for the run and removed after it, since running release.ts
 again would cut another release. The checkout's own branch and files are
-never pulled or read, so its dirty-tree and master-branch checks apply to
+never pulled or moved, so its dirty-tree and master-branch checks apply to
 the local button alone, which still cuts then publishes; the feed-version
 and running-job checks apply to both (docs/agents/releases.md "A publish
 from a clean tree").

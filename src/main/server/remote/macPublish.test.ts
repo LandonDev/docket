@@ -80,7 +80,7 @@ describe('MacPublish', () => {
     const { mac, publisher, finish } = setup()
     const run = mac.handle('publish.start', params, context())
     await vi.waitFor(() => expect(publisher.publish).toHaveBeenCalledWith(args.notes, AT))
-    // The checkout is never pulled, moved or read: only its repository takes the fetch. No tags: one old tag that
+    // The checkout is never pulled or moved: only its repository takes the fetch. No tags: one old tag that
     // moved makes a whole tag fetch fail.
     expect(publisher.git.mock.calls).toEqual([
       [['fetch', '-q', '--no-tags', 'origin', '+refs/heads/master:refs/remotes/origin/master'], checkout],
