@@ -1014,12 +1014,12 @@ routed to (aliax-core's `forward`). Two listeners:
     the clock alone passed counted as room (sessions-limit-vouch.test.ts
     fails on the code before the fix).
   - **Back on Fable** (src/shared/fableReturn.ts the rule and the words, `fableReturnOf`, `recordFall` and
-    `fallsFree` in sessions.ts, the `fable_falls` table). The nudge that moves a Fable thread to Opus 5.5 (the host's
+    `fallsFree` in sessions.ts, the `fable_falls` table). The nudge that moves a Fable thread to Opus 5.6 (the host's
     fallback, his Resume as Opus press, or his word taking that nudge's Opus while it boots) records the Fable it
     had, when it fell, and the reset of the stop behind it. At the next turn a message starts (idle, stopped or in
     error: never inside a turn, never a watching thread, whose background command a new harness would end, never a
     host nudge), the thread goes back to that Fable at the effort and context it has, when his switch is on, the
-    row is still on Opus 5.5 and Fable has room the host can vouch for on an account the thread may use (`roomRead`
+    row is still on Opus 5.6 and Fable has room the host can vouch for on an account the thread may use (`roomRead`
     with its pin, by a read after the fall and after the reset Fable's refusal named; unknown is no, and the read
     it asks for serves the next turn: one read per account in `READ_ASK_MS`, 10 minutes, so a thread goes back
     within about that of the reset). The
@@ -1028,14 +1028,14 @@ routed to (aliax-core's `forward`). Two listeners:
     record goes, and nothing moves the thread back. A thread started on Opus has no record.
     **A return never costs the night.** A Fable stop inside a night (12 h) of a return is free (`fallsFree`, the
     resumer's `free`): the cap never refuses it, and its charge is taken back once its nudge goes in
-    (`forgiveLimitResume`). Its row says "Resumed on Opus 5.5 after Fable ran out again; it stays on Opus for at
+    (`forgiveLimitResume`). Its row says "Resumed on Opus 5.6 after Fable ran out again; it stays on Opus for at
     least 12 hours", and it does: the next return waits out the night, or the stop's reset when that is later
     (`returnDueAt`). So a night holds one return at most, and a thread that went back never gives up where staying
     on Opus would have gone on. With the fallback off nothing falls, so nothing returns; with the resume switch off
     a Fable stop waits for its reset as before. The record rides a move (move module `fable-return`; an older host
     refuses the move by name). Once per computer, after the launch settles (`seedFableFalls`,
     src/main/server/fableReturn.ts, the setting `limits.fableReturn.seeded`; it reads only threads changed in its
-    lookback), a thread still on Opus 5.5 whose row says "Resumed on Opus 5.5 after Fable ran out" within 48 hours
+    lookback), a thread still on Opus 5.6 whose row says "Resumed on Opus 5.6 after Fable ran out" within 48 hours
     gets a record for Fable 5.2: the falls of 2026-12-19 (29 threads on the box's records), before falls were
     recorded. The hello's `limits.fableReturn` feature (capabilities.ts) tells Settings to draw the row's loading
     bone. Tests: src/shared/fableReturn.test.ts, sessions-fable-return.test.ts. Proof:
@@ -1045,19 +1045,20 @@ routed to (aliax-core's `forward`). Two listeners:
     from agy's own usage and never vouched as above; its Google account
     moves only by his pick, or by "Switch Google accounts when Antigravity
     runs out" for an unpinned thread (antigravity.md "Holding and switching").
-  - **Fable falls back to Opus 5.5.** A `limit` stop of a `claude-fable-*`
+  - **Fable falls back to Opus 5.6.** A `limit` stop of a `claude-fable-*`
     thread with no room, on a computer whose fallback switch is on, while
-    Opus 5.5 has room on some account: the thread's model becomes
-    `claude-opus-5-5` at the effort and context it had once its nudge is in, and it continues;
-    its one notice row says "Resumed on Opus 5.5 after Fable ran out, 1 of
-    3 in 12 hours". It goes back by itself only through "Back on Fable" below. The fallback has its
+    Opus 5.6 has room on some account: the thread's model becomes
+    `claude-opus-5-6` at the effort and context it had once its nudge is in, and it continues;
+    its one notice row says "Resumed on Opus 5.6 after Fable ran out, 1 of
+    3 in 12 hours". Until 2026-12-21 it fell to Opus 5.5; a thread still there
+    counts as fallen (`isFallbackModel`) and goes back the same way. It goes back by itself only through "Back on Fable" below. The fallback has its
     own switch and goes with the resume switch off; it counts against the
     same cap. It is held to the press's standard (`resumeStops`): the
     same per-thread claim (`holdingNudge`); the model it had, the switch
     and room read again right before the row changes and before the nudge
-    (Opus 5.5 still with room, Fable still without). The move belongs to
+    (Opus 5.6 still with room, Fable still without). The move belongs to
     the nudge: the Opus harness boots for that one send (`continueRun`'s
-    `model`, a spawn override in `handleFor`), and the row says Opus 5.5
+    `model`, a spawn override in `handleFor`), and the row says Opus 5.6
     only in the step that marks the nudge in. A nudge that never goes in
     leaves the row as it was, Fable with its stop on its owner's books: a
     failed Opus boot writes nothing to the row, and there is nothing to undo,
@@ -2094,6 +2095,16 @@ for a day, sleep for hours and wake itself. Facts from OpenAI and from the
   wait line drawn during a sleep, the notifier quiet, the thread still
   running after the idle sweep, the finish column while the allowance renews,
   and the phone's row.
+
+## Claude Opus 5.6 and Sonnet 5.6
+
+Added 2026-12-21 (`claude-opus-5-6`, `claude-sonnet-5-6`; no other alias). Every Claude account of his served
+both on `/v1/models` that day: 1M input, 128k output, effort low to max, medium by default; $4/$20 and $2/$10 per
+million tokens. The bundled CLI (agent SDK 0.3.352, CLI 2.1.352) runs both through the gateway; it only logs
+`unrecognized_model` for its session-title side call. Neither has a scoped cap: a thread on either counts against
+the account's 5h and weekly windows alone (usageMeter.ts `SCOPED_CAPS` names only Fable). Opus 5.6 is the current
+Opus (`CURRENT_CLAUDE_MODELS`, Council's and Screens' Claude seat, the Fable fallback); Sonnet 5.6 starts off in his
+approved models (`defaultApproval`) until he turns it on. Opus 5.5 and Sonnet 5.5 stay in the catalog.
 
 ## Agent apps: versions and updates
 

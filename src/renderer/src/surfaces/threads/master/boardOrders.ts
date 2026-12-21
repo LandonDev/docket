@@ -188,7 +188,7 @@ export function orderMenuRows(orders: RowOrders, held: string | null = null): Me
 const LIMIT_PICK: Record<LimitPress, string> = { resume: "limit:resume", fallback: "limit:fallback" };
 
 /** A limit's press for one thread it holds, in that thread's menu: Resume once its model has room again, Resume as
- *  Opus for a Fable thread while Opus 5.5 has some (the limit row's presses, for this thread alone). These go to the
+ *  Opus for a Fable thread while Opus 5.6 has some (the limit row's presses, for this thread alone). These go to the
  *  thread's own host, not the master: the host moves the thread (lib/limitPress.ts). */
 export function limitMenuRow(press: LimitPress, held: string | null = null): MenuRow {
   return { kind: "item", id: LIMIT_PICK[press], label: limitPressLabel(press, 1), icon: Play, ...(held ? { disabled: true, reason: held } : {}) };

@@ -70,6 +70,9 @@ describe('model policy by role', () => {
 
   it('a new Antigravity model starts unapproved; a decided row keeps its answer', () => {
     expect(defaultApproval('antigravity', 'gemini-4-neon')).toBe(false)
+    // Sonnet 5.6 waits for his approval; Opus 5.6 is on, as every Opus is.
+    expect(defaultApproval('claude', 'claude-sonnet-5-6')).toBe(false)
+    expect(defaultApproval('claude', 'claude-opus-5-6')).toBe(true)
     expect(defaultApproval('antigravity', 'gemini-5-pro')).toBe(false)
     const elsewhere = [{ provider: 'antigravity' as const, id: 'gemini-4-neon' }, { provider: 'antigravity' as const, id: 'gemini-5-pro' }]
     const rules = withProbedDefaults({ ...DEFAULT_RULES, models: { 'antigravity:gemini-4-neon': { approved: true } } }, elsewhere)
@@ -225,6 +228,16 @@ describe('a catalog row the saved rules have never seen', () => {
     expect(read.models[NEW]).toEqual({ approved: defaultApproval('codex', 'gpt-6.3-astra') })
     expect(modelApproved(read, 'codex', 'gpt-6.3-astra')).toBe(true)
     expect(read.seen).toContain(NEW)
+  })
+
+  it('turns Opus 5.6 on and leaves Sonnet 5.6 off on a copy saved before either joined (his: Opus 5.5 on, Sonnet 5.5 off)', () => {
+    const models = { ...DEFAULT_RULES.models, 'claude:claude-sonnet-5-5': { approved: false } }
+    delete models['claude:claude-opus-5-6']
+    delete models['claude:claude-sonnet-5-6']
+    const read = withNewRowDefaults(parseRules(JSON.stringify({ ...DEFAULT_RULES, models, seen: undefined }))!)
+    expect(modelApproved(read, 'claude', 'claude-opus-5-6')).toBe(true)
+    expect(modelApproved(read, 'claude', 'claude-opus-5-5')).toBe(true)
+    expect(modelApproved(read, 'claude', 'claude-sonnet-5-6')).toBe(false)
   })
 
   it('keeps a later Off, written out or by no entry', () => {

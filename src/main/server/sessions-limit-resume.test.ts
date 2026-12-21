@@ -75,7 +75,7 @@ function gateway(failover: { from: string; to: string } | null = null): AccountR
     routeFor: (meta, pin) => ({ route: { account: pin?.name ?? meta.account ?? 'a@x.com', pin: pin !== null }, current: meta.account ?? pin?.name ?? 'a@x.com' }),
     failover: async () => failover,
     hasRoom: () => room.own,
-    roomElsewhere: (_provider, model) => (model === 'claude-opus-5-5' ? room.opus : room.elsewhere),
+    roomElsewhere: (_provider, model) => (model === 'claude-opus-5-6' ? room.opus : room.elsewhere),
     capLiftsAt: () => null,
     opensAt: () => (room.own || room.elsewhere ? null : now + 3_600_000)
   }
@@ -355,14 +355,14 @@ describe('a limit the harness says in words', () => {
 })
 
 describe('Fable runs out', () => {
-  it('the thread goes on as Opus 5.5 at the same effort and context, and a notice row says so', async () => {
+  it('the thread goes on as Opus 5.6 at the same effort and context, and a notice row says so', async () => {
     room.opus = true
     const id = await stopped(FABLE, { model: 'claude-fable-5-1', reasoning: 'high', context1m: true })
-    expect(registry.get(id)).toMatchObject({ model: 'claude-opus-5-5', reasoning: 'high', context1m: true })
+    expect(registry.get(id)).toMatchObject({ model: 'claude-opus-5-6', reasoning: 'high', context1m: true })
     expect(notices(id)).toEqual([resumedWords('fallback', 1)])
     expect(continues(id)).toHaveLength(1)
-    expect(continues(id)[0].text).toContain('the app moved this thread to Opus 5.5')
-    expect(spawned.at(-1)).toMatchObject({ id, model: 'claude-opus-5-5', reasoning: 'high', context1m: true })
+    expect(continues(id)[0].text).toContain('the app moved this thread to Opus 5.6')
+    expect(spawned.at(-1)).toMatchObject({ id, model: 'claude-opus-5-6', reasoning: 'high', context1m: true })
     expect(registry.get(id)?.canContinue).toBe(false)
   })
 
@@ -404,7 +404,7 @@ describe('Fable runs out', () => {
     registry.setLimitSettings({ resume: false })
     room.opus = true
     const id = await stopped(FABLE, { model: 'claude-fable-5-1' })
-    expect(registry.get(id)?.model).toBe('claude-opus-5-5')
+    expect(registry.get(id)?.model).toBe('claude-opus-5-6')
     expect(continues(id)).toHaveLength(1)
   })
 })
@@ -755,7 +755,7 @@ it('a switch of account that lands after his own message moves nothing', async (
 
 it('a model change the host was making is dropped when its stop is gone by the time the old harness is down', async () => {
   const id = await stopped(FABLE, { model: 'claude-fable-5-1' })
-  await registry.tune(id, { model: 'claude-opus-5-5' }, { hold: true, still: () => false })
+  await registry.tune(id, { model: 'claude-opus-5-6' }, { hold: true, still: () => false })
   expect(registry.get(id)?.model).toBe('claude-fable-5-1')
 })
 
@@ -903,7 +903,7 @@ describe('reports a restart carried over', () => {
   })
 })
 
-describe('the host\'s own fallback to Opus 5.5 is held to the press\'s standard (R1-S2, R1-O1)', () => {
+describe('the host\'s own fallback to Opus 5.6 is held to the press\'s standard (R1-S2, R1-O1)', () => {
   const FABLE_MODEL = 'claude-fable-5-1'
   /** A Fable stop waiting for Opus room; then Opus has room and the resume is held at the Opus harness's boot. */
   async function moving(): Promise<{ id: string; resumed: Promise<void>; open: () => void }> {
@@ -971,12 +971,12 @@ describe('the host\'s own fallback to Opus 5.5 is held to the press\'s standard 
     await sleep(50)
     expect(continues(id)).toHaveLength(1)
     expect(resumedRows(id)).toEqual([resumedWords('fallback', 1)])
-    expect(registry.get(id)?.model).toBe('claude-opus-5-5')
+    expect(registry.get(id)?.model).toBe('claude-opus-5-6')
   })
 
   it('his own message with a model change, started while the resume boots, voids the claim', async () => {
     const { id, resumed, open } = await booting()
-    const mine = registry.send(id, 'my own word', { by: { kind: 'owner' }, model: 'claude-opus-5-5' })
+    const mine = registry.send(id, 'my own word', { by: { kind: 'owner' }, model: 'claude-opus-5-6' })
     await sleep(10)
     open()
     await Promise.all([resumed, mine])
@@ -1000,7 +1000,7 @@ describe('the host\'s own fallback to Opus 5.5 is held to the press\'s standard 
     now += CUT_BACKOFF_MS[0]
     await registry.resumer.tick()
     await sleep(50)
-    expect(continues(kids[0])[0].text).toContain('moved this thread to Opus 5.5')
+    expect(continues(kids[0])[0].text).toContain('moved this thread to Opus 5.6')
     expect(continues(kids[1])[0].text).not.toContain('Opus')
     expect(continues(kids[1])[0].text).toContain('the provider cutting the turn')
   })
@@ -1242,7 +1242,7 @@ describe('a stop the pause found, and a harness death under one (R1-O3, R1-O4, R
 })
 
 describe('the owed stamp moves both ways (R1-S10)', () => {
-  it('a Fable stop with the resume switch off is owed once Opus 5.5 has room, and not once that room is gone', async () => {
+  it('a Fable stop with the resume switch off is owed once Opus 5.6 has room, and not once that room is gone', async () => {
     registry.setLimitSettings({ resume: false })
     // Held from going on by itself: the stamp alone is under test.
     const id = await stopped(FABLE, { model: 'claude-fable-5-1' }, 'idle')

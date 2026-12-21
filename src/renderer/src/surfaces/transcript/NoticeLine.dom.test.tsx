@@ -229,7 +229,7 @@ describe("NoticeRow", () => {
     expect(container.querySelectorAll('[data-slot="notice-line"]').length).toBe(1);
   });
   it("a host resume, a move off Fable and a resume refused are each one line with the host's words and a glyph", () => {
-    for (const text of ["Resumed after a usage limit, 1 of 3 in 12 hours", "Resumed on Opus 5.5 after Fable ran out, 1 of 3 in 12 hours", "Stopped again after 3 resumes in 12 hours, waiting for you"]) {
+    for (const text of ["Resumed after a usage limit, 1 of 3 in 12 hours", "Resumed on Opus 5.6 after Fable ran out, 1 of 3 in 12 hours", "Stopped again after 3 resumes in 12 hours, waiting for you"]) {
       const { container, unmount } = render(<NoticeRow block={system({ text, notice: { kind: "limit" } })} />);
       expect(container.textContent).toBe(text);
       expect(container.querySelectorAll('[data-slot="notice-line"]').length).toBe(1);

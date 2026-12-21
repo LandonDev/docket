@@ -127,6 +127,12 @@ export const MODELS: AgentModel[] = [
     settings: CLAUDE_FRONTIER_SETTINGS,
   },
   {
+    id: "claude:sonnet-5.6",
+    harness: "claude",
+    name: "Sonnet 5.6",
+    nativeId: "claude-sonnet-5-6",
+  },
+  {
     id: "claude:sonnet-5.5",
     harness: "claude",
     name: "Sonnet 5.5",
@@ -137,6 +143,14 @@ export const MODELS: AgentModel[] = [
     harness: "claude",
     name: "Haiku 5.5",
     nativeId: "claude-haiku-5-5",
+  },
+  {
+    id: "claude:opus-5.6",
+    harness: "claude",
+    name: "Opus 5.6",
+    nativeId: "claude-opus-5-6",
+    contextWindow: 1_000_000,
+    settings: CLAUDE_FRONTIER_SETTINGS,
   },
   {
     id: "claude:opus-5.5",

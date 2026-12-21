@@ -5,7 +5,9 @@ import {
   decideResume,
   gaveUpReport,
   gaveUpWords,
+  FABLE_FALLBACK_MODEL,
   isFableModel,
+  isFallbackModel,
   limitStopsOf,
   RESUME_BACKOFF_MS,
   RESUME_CAP,
@@ -155,7 +157,7 @@ it('the words when the host stops resuming say why', () => {
 it('each host resume is one line that says what it followed and how many the stretch has had', () => {
   expect(resumedWords('limit', 2)).toBe('Resumed after a usage limit, 2 of 3 in 12 hours')
   expect(resumedWords('cut', 1)).toBe('Resumed after a dropped turn, 1 of 3 in 12 hours')
-  expect(resumedWords('fallback', 1)).toBe('Resumed on Opus 5.5 after Fable ran out, 1 of 3 in 12 hours')
+  expect(resumedWords('fallback', 1)).toBe('Resumed on Opus 5.6 after Fable ran out, 1 of 3 in 12 hours')
   expect(RESUME_CAP_WORDS).toBe('Up to 3 times in 12 hours')
 })
 
@@ -164,6 +166,14 @@ it('the fallback is for Fable on the Claude harness alone', () => {
   expect(isFableModel('claude', 'claude-opus-5-5')).toBe(false)
   expect(isFableModel('cursor', 'claude-fable-5-thinking')).toBe(false)
   expect(isFableModel('claude', null)).toBe(false)
+})
+
+it('falls to Opus 5.6, and a thread that fell to Opus 5.5 before the move still counts as fallen', () => {
+  expect(FABLE_FALLBACK_MODEL).toBe('claude-opus-5-6')
+  expect(isFallbackModel('claude-opus-5-6')).toBe(true)
+  expect(isFallbackModel('claude-opus-5-5')).toBe(true)
+  expect(isFallbackModel('claude-sonnet-5-6')).toBe(false)
+  expect(isFallbackModel(null)).toBe(false)
 })
 
 describe('threads stopped on a limit, as a board reads them', () => {

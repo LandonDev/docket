@@ -9,10 +9,10 @@ import { z } from 'zod'
 export const LimitSettingsSchema = z.object({
   /** After a usage limit resets, or the provider cuts a turn, the host continues the thread itself: three times a night at most. */
   resume: z.boolean(),
-  /** When Fable runs out, a thread goes on as Opus 5.5 instead of stopping. */
+  /** When Fable runs out, a thread goes on as Opus 5.6 instead of stopping. */
   fableFallback: z.boolean(),
   /**
-   * A thread the fallback moved to Opus 5.5 goes back to Fable at its next turn start once Fable has room
+   * A thread the fallback moved to Opus 5.6 goes back to Fable at its next turn start once Fable has room
    * (src/shared/fableReturn.ts). On by default. Optional: a host from before it sends none, and has no such switch.
    */
   fableReturn: z.boolean().optional(),

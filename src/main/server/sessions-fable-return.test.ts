@@ -12,7 +12,7 @@ import { openDb, Store } from './db'
 import { FABLE_FALLS_SEEDED, seedFableFalls } from './fableReturn'
 import { LIMIT_CONTINUE_DELAY_MS, SessionRegistry, type AccountRouter } from './sessions'
 
-/** Back to Fable (shared/fableReturn.ts): a thread the fallback moved to Opus 5.5 goes back at its next turn start once
+/** Back to Fable (shared/fableReturn.ts): a thread the fallback moved to Opus 5.6 goes back at its next turn start once
  *  Fable has room, once per reset; never one he moved, never one started on Opus, never inside a turn. */
 const emits = new Map<string, (event: AgentEvent) => void>()
 const sends: { id: string; text: string }[] = []
@@ -22,7 +22,7 @@ vi.mock('./drivers', () => ({
     claude: {
       id: 'claude',
       start: async (ctx: { session: { id: string; model: string | null; reasoning?: unknown; context1m?: unknown }; emit: (event: AgentEvent) => void }) => {
-        if (ctx.session.model === 'claude-opus-5-5' && opusGate.held) {
+        if (ctx.session.model === 'claude-opus-5-6' && opusGate.held) {
           opusGate.entered.add(ctx.session.id)
           await opusGate.held
         }
@@ -44,7 +44,7 @@ vi.mock('./drivers', () => ({
 
 /** An Opus harness boot waits here while a test holds it: his word can arrive while the fallback's nudge boots. */
 const opusGate: { held: Promise<void> | null; entered: Set<string> } = { held: null, entered: new Set() }
-const OPUS = 'claude-opus-5-5'
+const OPUS = 'claude-opus-5-6'
 const FABLE = 'claude-fable-5-2'
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const settle = () => sleep(LIMIT_CONTINUE_DELAY_MS + 200)
@@ -107,7 +107,7 @@ async function thread(model = FABLE): Promise<string> {
   return session.id
 }
 
-/** Fable runs out under it: the fallback moves it to Opus 5.5 and its nudge's turn ends. A later resume of the night
+/** Fable runs out under it: the fallback moves it to Opus 5.6 and its nudge's turn ends. A later resume of the night
  *  waits out its clock first (`later`). */
 async function fall(id: string, later = false): Promise<void> {
   const emit = emits.get(id)!

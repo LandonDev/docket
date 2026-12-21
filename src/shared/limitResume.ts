@@ -29,7 +29,10 @@ export const RESUME_BACKOFF_MS = [30_000, 120_000, 600_000, 3_600_000] as const
  *  night) must not spend the night's three tries in it. */
 export const CUT_BACKOFF_MS = [60_000, 600_000, 3_600_000] as const
 /** The model a Fable thread goes on as when Fable runs out. */
-export const FABLE_FALLBACK_MODEL = 'claude-opus-5-5'
+export const FABLE_FALLBACK_MODEL = 'claude-opus-5-6'
+/** Whether a thread is on a model the fallback puts it on: today's, or the one before it (Opus 5.5), so a thread
+ *  that fell before the move still goes back to Fable. */
+export const isFallbackModel = (model: string | null | undefined): boolean => model === FABLE_FALLBACK_MODEL || model === 'claude-opus-5-5'
 
 /** A model the fallback applies to. */
 export const isFableModel = (provider: string, model: string | null | undefined): boolean => provider === 'claude' && /^claude-fable-/.test(model ?? '')
@@ -68,7 +71,7 @@ export interface StopView {
   paused: boolean
   /** Whether the thread's model has room now, on its own account or another; null when the host cannot say. */
   room: boolean | null
-  /** A Fable thread on a computer whose fallback switch is on, while Opus 5.5 has room. */
+  /** A Fable thread on a computer whose fallback switch is on, while Opus 5.6 has room. */
   fallback: boolean
   /** When the account's cooldown lifts, when the gateway knows one. */
   liftsAt: number | null
@@ -88,7 +91,7 @@ export type ResumeDecision =
   | { do: 'off' }
   /** Not yet: `until` when a clock decides it, null when something else must change first (room, a pause). */
   | { do: 'wait'; until: number | null }
-  /** `fallback`: as Opus 5.5, since Fable has no room. */
+  /** `fallback`: as Opus 5.6, since Fable has no room. */
   | { do: 'resume'; fallback: boolean }
   /** The host resumes it no more; it waits for the person. */
   | { do: 'give-up'; why: GiveUpWhy }
@@ -110,7 +113,7 @@ export function staleAt(v: Pick<StopView, 'why' | 'stoppedAt' | 'resetsAt'>): nu
 /** What the host does about one stop now. A limit's first resume waits for
  *  room alone (room appearing is the change); a cut turn, and every later
  *  resume of the night, also waits out a clock that grows with each try. A
- *  Fable thread with no room goes on as Opus 5.5 where that switch is on,
+ *  Fable thread with no room goes on as Opus 5.6 where that switch is on,
  *  whatever the resume switch says. */
 export function decideResume(v: StopView, now: number, given?: readonly number[]): ResumeDecision {
   const waits = given ?? (v.why === 'cut' ? CUT_BACKOFF_MS : RESUME_BACKOFF_MS)
@@ -152,7 +155,7 @@ export function limitName(window: LimitWindow | undefined): string {
 
 /** The nudge's reason, as the `<continue-run>` line reads it. */
 export function resumeReason(why: StopWhy | 'fallback', summary: string | null | undefined): string {
-  if (why === 'fallback') return 'the Fable usage limit; the app moved this thread to Opus 5.5, so carry on as you were'
+  if (why === 'fallback') return 'the Fable usage limit; the app moved this thread to Opus 5.6, so carry on as you were'
   if (why === 'setup') return 'an account Codex could not set up, not by anything you did; the app moved this thread to another account and resumed it by itself'
   return why === 'limit'
     ? 'a usage limit that has room again; the app resumed this thread by itself'
@@ -163,9 +166,9 @@ export function resumeReason(why: StopWhy | 'fallback', summary: string | null |
 export const RESUME_CAP_WORDS = `Up to ${RESUME_CAP} times in ${RESUME_NIGHT_HOURS} hours`
 
 /** The notice row for one host resume: "Resumed after a usage limit, 2 of 3 in 12 hours". A Fable thread that went
- *  on as Opus 5.5 says so in the same line. One line, no period, as every notice reads. */
+ *  on as Opus 5.6 says so in the same line. One line, no period, as every notice reads. */
 export function resumedWords(why: StopWhy | 'fallback', made: number): string {
-  const after = why === 'fallback' ? 'on Opus 5.5 after Fable ran out' : why === 'cut' ? 'after a dropped turn' : why === 'setup' ? 'on another account' : 'after a usage limit'
+  const after = why === 'fallback' ? 'on Opus 5.6 after Fable ran out' : why === 'cut' ? 'after a dropped turn' : why === 'setup' ? 'on another account' : 'after a usage limit'
   return `Resumed ${after}, ${made} of ${RESUME_CAP} in ${RESUME_NIGHT_HOURS} hours`
 }
 

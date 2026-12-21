@@ -274,7 +274,7 @@ export function openDb(path: string): DatabaseSync {
       at      INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS limit_resumes_root ON limit_resumes (root_id, at);
-    -- A thread the Fable fallback moved to Opus 5.5 (shared/fableReturn.ts): the Fable it goes back to, when it fell,
+    -- A thread the Fable fallback moved to Opus 5.6 (shared/fableReturn.ts): the Fable it goes back to, when it fell,
     -- the reset of the stop behind the fall, whether it fell again after a return, and when it went back. Gone when he
     -- picks a model himself or the thread goes.
     CREATE TABLE IF NOT EXISTS fable_falls (
@@ -2650,7 +2650,7 @@ export class Store {
           this.nextSeq.set(row.sessionId, seq + 1)
           row.seq = seq
         }
-        // A newer turn's own row: the pending move to Opus 5.5 it takes over goes in the same write.
+        // A newer turn's own row: the pending move to Opus 5.6 it takes over goes in the same write.
       }
       const flags = new Map<string, { user: number; completed: number; stopped: number; last: number; prev: number; whole: boolean }>()
       for (const row of rows) {

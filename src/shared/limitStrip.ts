@@ -18,7 +18,7 @@ export const RESET_FRESH_MS = 25 * 60_000
 export type LimitPress = 'resume' | 'fallback'
 
 /** The thread's notice row when his press moved it and its continue went out: one line, no period, as every notice reads. */
-export const RESUMED_ON_OPUS_WORDS = 'Resumed on Opus 5.5 after Fable ran out'
+export const RESUMED_ON_OPUS_WORDS = 'Resumed on Opus 5.6 after Fable ran out'
 
 /** The button's words. A press that reaches fewer threads than the line counts says how many ("Resume 2",
  *  "Resume 2 as Opus"): it never says "all" for a part. One thread needs no "all". */
@@ -70,7 +70,7 @@ const backWords = (name: string): string => `${limitSubject(name)} ${name === 'c
  * when nothing is stopped, and then nothing shows. `clock` prints a time in
  * the reader's zone. Resume all acts on the threads whose model has room
  * now and that the host is not already resuming by itself; Resume as Opus
- * on the Fable threads with no room while Opus 5.5 has
+ * on the Fable threads with no room while Opus 5.6 has
  * some, as the host's own fallback does: never on a thread Fable can take.
  */
 export function limitLinesOf(sessions: readonly StoppedMeta[], clock: (at: number) => string, now = Date.now()): LimitLine[] {

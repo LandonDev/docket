@@ -63,7 +63,7 @@ export function NoticeRow({
   if (block.notice?.kind === "account-gone") {
     return <NoticeLine glyph={<Users />} lead={block.text} wrap />;
   }
-  // The host resumed the thread after a usage limit or a dropped turn (on Opus 5.5 when Fable ran out), or stopped resuming it.
+  // The host resumed the thread after a usage limit or a dropped turn (on Opus 5.6 when Fable ran out), or stopped resuming it.
   if (block.notice?.kind === "limit") return <NoticeLine glyph={<Hourglass />} lead={block.text} wrap />;
   // What the harness did on its own: moved the turn to another model, ended a background command with its process.
   if (block.notice?.kind === "harness") return <NoticeLine glyph={<Info />} lead={block.text} wrap />;

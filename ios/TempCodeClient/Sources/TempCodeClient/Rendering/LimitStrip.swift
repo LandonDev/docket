@@ -15,7 +15,7 @@ public enum LimitStrip {
     }
 
     /// The thread's notice row when his press moved it and its continue went out: one line, no period, as every notice reads.
-    public static let resumedOnOpusWords = "Resumed on Opus 5.5 after Fable ran out"
+    public static let resumedOnOpusWords = "Resumed on Opus 5.6 after Fable ran out"
 
     /// The button's words. A press that reaches fewer threads than the line counts says how many ("Resume 2",
     /// "Resume 2 as Opus"): it never says "all" for a part. One thread needs no "all".

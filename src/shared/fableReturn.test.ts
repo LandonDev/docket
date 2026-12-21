@@ -7,7 +7,7 @@ const at = (over: Partial<Parameters<typeof decideReturn>[0]> = {}): Parameters<
   fall: fall(),
   on: true,
   provider: 'claude',
-  model: 'claude-opus-5-5',
+  model: 'claude-opus-5-6',
   room: true,
   ...over
 })
@@ -15,6 +15,11 @@ const at = (over: Partial<Parameters<typeof decideReturn>[0]> = {}): Parameters<
 describe('decideReturn', () => {
   it('sends a fallen thread back once Fable has room', () => {
     expect(decideReturn(at(), 2_000)).toBe(true)
+  })
+
+  it('sends back a thread that fell to Opus 5.5 before the fallback moved to Opus 5.6', () => {
+    expect(decideReturn(at({ model: 'claude-opus-5-5' }), 2_000)).toBe(true)
+    expect(decideReturn(at({ model: 'claude-sonnet-5-6' }), 2_000)).toBe(false)
   })
 
   it('waits while the room is unknown or absent', () => {
@@ -63,8 +68,8 @@ describe('words', () => {
   })
 
   it('says a fall after a return stays on Opus for the night, with no count of the night\'s resumes', () => {
-    expect(fallWords('Resumed on Opus 5.5 after Fable ran out, 1 of 3 in 12 hours', { again: false })).toBe('Resumed on Opus 5.5 after Fable ran out, 1 of 3 in 12 hours')
-    expect(fallWords('Resumed on Opus 5.5 after Fable ran out, 2 of 3 in 12 hours', { again: true })).toBe(FELL_AGAIN_WORDS)
-    expect(FELL_AGAIN_WORDS).toBe('Resumed on Opus 5.5 after Fable ran out again; it stays on Opus for at least 12 hours')
+    expect(fallWords('Resumed on Opus 5.6 after Fable ran out, 1 of 3 in 12 hours', { again: false })).toBe('Resumed on Opus 5.6 after Fable ran out, 1 of 3 in 12 hours')
+    expect(fallWords('Resumed on Opus 5.6 after Fable ran out, 2 of 3 in 12 hours', { again: true })).toBe(FELL_AGAIN_WORDS)
+    expect(FELL_AGAIN_WORDS).toBe('Resumed on Opus 5.6 after Fable ran out again; it stays on Opus for at least 12 hours')
   })
 })

@@ -298,7 +298,7 @@ export const FailureSchema = z.object({
    *  host last read the usage behind `resetsAt` from the provider (null with
    *  no dated read: a reader then says "about"); `room`, whether the model
    *  has room now on the thread's account or another (null when the host
-   *  cannot say); `fallback`, a Fable thread while Opus 5.5 has room. */
+   *  cannot say); `fallback`, a Fable thread while Opus 5.6 has room. */
   limit: z
     .object({
       window: LimitWindowSchema.optional(),

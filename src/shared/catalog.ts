@@ -135,11 +135,11 @@ function metaRows(efforts: Reasoning[]): ModelInfo[] {
 }
 
 /**
- * The Claude models his threads may start on now: his rule, Fable 5.2 and Opus 5.5 only, never an older one. The one
+ * The Claude models his threads may start on now: his rule, Fable 5.2 and Opus 5.6 only, never an older one. The one
  * place their names are written for words a thread reads (the playbook's models chapter); catalog.test.ts holds each to
  * a row of the catalog. Change it here when he moves to a newer model.
  */
-export const CURRENT_CLAUDE_MODELS = ['claude-fable-5-2', 'claude-opus-5-5'] as const
+export const CURRENT_CLAUDE_MODELS = ['claude-fable-5-2', 'claude-opus-5-6'] as const
 
 export const CATALOG: Record<ProviderId, ProviderInfo> = {
   claude: {
@@ -168,6 +168,13 @@ export const CATALOG: Record<ProviderId, ProviderInfo> = {
         context: 1_000_000
       },
       {
+        id: 'claude-opus-5-6',
+        label: 'Opus 5.6',
+        reasoning: CLAUDE_EFFORTS,
+        defaultReasoning: 'medium',
+        context: 1_000_000
+      },
+      {
         id: 'claude-opus-5-5',
         label: 'Opus 5.5',
         reasoning: CLAUDE_EFFORTS,
@@ -184,6 +191,13 @@ export const CATALOG: Record<ProviderId, ProviderInfo> = {
       {
         id: 'claude-opus-4-8',
         label: 'Opus 4.8',
+        reasoning: CLAUDE_EFFORTS,
+        defaultReasoning: 'medium',
+        context: 1_000_000
+      },
+      {
+        id: 'claude-sonnet-5-6',
+        label: 'Sonnet 5.6',
         reasoning: CLAUDE_EFFORTS,
         defaultReasoning: 'medium',
         context: 1_000_000

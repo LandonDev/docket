@@ -279,14 +279,14 @@ describe('a usage limit', () => {
     expect(resumer.list().map((s) => s.sessionId)).toEqual(['kid'])
   })
 
-  it('a Fable thread with no room goes on as Opus 5.5, with the resume switch off too', async () => {
+  it('a Fable thread with no room goes on as Opus 5.6, with the resume switch off too', async () => {
     enabled = false
     thread('a', { room: false, fallback: true })
     expect(resumer.stopped('a', limit)).toMatchObject({ made: 0, state: 'owed' })
     expect(resumer.owes('a')).toBe(true)
     await resumer.tick()
     expect(resumed).toEqual([expect.objectContaining({ rootId: 'a', ids: ['a'], fallback: ['a'] })])
-    expect(resumed[0].reason).toContain('moved this thread to Opus 5.5')
+    expect(resumed[0].reason).toContain('moved this thread to Opus 5.6')
   })
 })
 

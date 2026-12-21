@@ -206,13 +206,13 @@ describe("Threads on a computer", () => {
     await flush();
     expect(container.querySelector("[data-setting='pc.resume']")?.textContent).toContain("Up to 3 times in 12 hours");
     const resume = screen.getByLabelText("Resume after a usage limit or a dropped turn");
-    const fallback = screen.getByLabelText("Switch to Opus 5.5 when Fable runs out");
+    const fallback = screen.getByLabelText("Switch to Opus 5.6 when Fable runs out");
     expect(resume.getAttribute("aria-checked")).toBe("true");
     expect(fallback.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(fallback);
     await flush();
     expect(requests.filter((r) => r.method === "limits.settings.set")).toEqual([{ env: "env_box", method: "limits.settings.set", params: { fableFallback: false } }]);
-    expect(screen.getByLabelText("Switch to Opus 5.5 when Fable runs out").getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByLabelText("Switch to Opus 5.6 when Fable runs out").getAttribute("aria-checked")).toBe("false");
     expect(screen.getByText("Saved")).toBeTruthy();
   });
 

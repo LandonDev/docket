@@ -53,7 +53,7 @@ export const COUNCIL_ASK =
 export const COUNCIL: Recipe = {
   id: 'council',
   name: 'Council',
-  seats: [seat('claude', 'claude-opus-5-5', 9), seat('codex', 'gpt-6.3-astra', 8), seat('muse', 'muse-wonder-full-1.0', 8), seat('antigravity', 'gemini-4-neon', 8)],
+  seats: [seat('claude', 'claude-opus-5-6', 9), seat('codex', 'gpt-6.3-astra', 8), seat('muse', 'muse-wonder-full-1.0', 8), seat('antigravity', 'gemini-4-neon', 8)],
   pass: { ranAtLeast: 1, mustBlocks: true },
   given: { diff: true, brief: true, note: true, pictures: false, files: [] },
   ask: COUNCIL_ASK,
@@ -67,7 +67,7 @@ export const COUNCIL: Recipe = {
 export const SCREENS: Recipe = {
   id: 'screens',
   name: 'Screens',
-  seats: [seat('claude', 'claude-opus-5-5', 9)],
+  seats: [seat('claude', 'claude-opus-5-6', 9)],
   pass: { ranAtLeast: 1, mustBlocks: true },
   given: { diff: true, brief: true, note: true, pictures: true, files: ['docs/DESIGN.md'] },
   ask: 'Review this change to a screen he will look at. Judge the look, the words and the behaviour against docs/DESIGN.md and the pictures you are given, as well as the code. Say what must change before it lands and what should.',

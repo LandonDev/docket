@@ -142,7 +142,7 @@ A recipe is a kind of review as data. One engine reads every recipe, so a new ki
 - `workspaces` and `projects`: a place's own table, keyed by its `linkId`, so a place is one thing on every computer.
 
 Until he saves a book the host answers `SEED_BOOK`: today's ways. Council is the council skill's four delegates
-(Opus 5.5, GPT-6.3 Astra, Muse Wonder Full, Gemini 4 Neon, each High; Opus at 9, the rest at 8), passing on any that
+(Opus 5.6, GPT-6.3 Astra, Muse Wonder Full, Gemini 4 Neon, each High; Opus at 9, the rest at 8), passing on any that
 ran. Screens is his UI rule: Opus alone at 9, with the pictures.
 
 **What may be saved** (`bookProblem`): every reviewer at High or above; a kind with at least one seat on; no model

@@ -36,7 +36,7 @@ export interface ResumerHost {
   summaryOf(sessionId: string): string | null
   /** What the host did about the stop before the resume (a switch of account), for the nudge; null with nothing to say. */
   reasonOf?(sessionId: string): string | null
-  /** Continue these stopped threads of one root, and no other; `fallback` are those that go on as Opus 5.5.
+  /** Continue these stopped threads of one root, and no other; `fallback` are those that go on as Opus 5.6.
    *  Each thread has its own nudge's reason and its own count of the night (`made`, this resume included).
    *  `still` says whether a thread's stop is the very one this resume was claimed for: asked before each step that changes the thread.
    *  Answers the threads whose nudge went out; one that was stopped or switched off meanwhile keeps its stop. */
@@ -61,7 +61,7 @@ export interface ResumerHost {
   released(sessionId: string): void
   /** The computer's switch. */
   enabled(): boolean
-  /** A Fable stop of a thread that went back to Fable inside the night: its fall back to Opus 5.5 is no resume of the
+  /** A Fable stop of a thread that went back to Fable inside the night: its fall back to Opus 5.6 is no resume of the
    *  night (shared/fableReturn.ts), so the cap never refuses it. */
   free?(sessionId: string, failure?: Failure): boolean
 }

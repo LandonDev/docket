@@ -1,4 +1,4 @@
-import { FABLE_FALLBACK_MODEL } from '@shared/limitResume'
+import { isFallbackModel } from '@shared/limitResume'
 import { RESUMED_ON_OPUS_WORDS } from '@shared/limitStrip'
 import type { FableFall } from '@shared/fableReturn'
 import type { SessionMeta } from '@shared/events'
@@ -22,7 +22,7 @@ export interface FallSeedStore {
 
 /**
  * Once per computer: the threads the fallback moved before falls were recorded become ones that may go back. A thread
- * qualifies while it is still on Opus 5.5 and its row says the fallback moved it ("Resumed on Opus 5.5 after Fable ran
+ * qualifies while it is still on Opus 5.6 and its row says the fallback moved it ("Resumed on Opus 5.6 after Fable ran
  * out", the host's resume and the strip's press alike) within the lookback. A thread he started on Opus, or moved there
  * himself, has no such row. Answers the threads it recorded.
  */
@@ -32,7 +32,7 @@ export function seedFableFalls(store: FallSeedStore, now: number): string[] {
   const since = now - SEED_LOOKBACK_MS
   for (const meta of store.listSessions({ archived: false })) {
     // A thread the fallback moved in the lookback changed then: one untouched since is read no further.
-    if (meta.provider !== 'claude' || meta.model !== FABLE_FALLBACK_MODEL || meta.updatedAt < since || store.fableFall(meta.id)) continue
+    if (meta.provider !== 'claude' || !isFallbackModel(meta.model) || meta.updatedAt < since || store.fableFall(meta.id)) continue
     const fellAt = store.noticeAt(meta.id, RESUMED_ON_OPUS_WORDS, since)
     if (fellAt === null) continue
     store.putFableFall(meta.id, { model: SEEDED_FABLE_MODEL, fellAt, resetsAt: null, again: false, returnedAt: null })

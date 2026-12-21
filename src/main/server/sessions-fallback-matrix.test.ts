@@ -13,7 +13,7 @@ import { LIMIT_CONTINUE_DELAY_MS, SessionRegistry, type AccountRouter } from './
 /**
  * The Opus fallback's nudge, cell by cell (.temp-code/plans/docket-philosophy/r1/D-fallback-matrix.md):
  * each row of CELLS is a state the nudge can be in and an event that meets it, run on both paths that take a Fable
- * thread on as Opus 5.5 (the host's own fallback, `auto`, and his Resume as Opus press, `press`). The Opus harness boots
+ * thread on as Opus 5.6 (the host's own fallback, `auto`, and his Resume as Opus press, `press`). The Opus harness boots
  * for the nudge alone; the row says Opus only once the nudge is in. What must hold is the model on the row, the stop and
  * who owns it, the nudges sent, what his Pause, Resume and Stop leave, and what the parent heard.
  */
@@ -122,7 +122,7 @@ vi.mock('./drivers', () => ({
   }
 }))
 
-const OPUS = 'claude-opus-5-5'
+const OPUS = 'claude-opus-5-6'
 const FABLE = 'claude-fable-5-2'
 /** An Opus harness boot of a thread waits on its gate here, when it has one. */
 const bootGates = new Map<string, Promise<void>>()
@@ -309,7 +309,7 @@ async function tree(children: number): Promise<{ parent: string; kids: string[] 
   return { parent: session.id, kids }
 }
 
-/** Opus 5.5 has room, and the move starts on this cell's path: the host's look, or his press. */
+/** Opus 5.6 has room, and the move starts on this cell's path: the host's look, or his press. */
 function go(ids: readonly string[]): Promise<unknown> {
   room.opus = true
   return path === 'auto' ? registry.resumer.tick() : registry.batch('continueAsFallback', [...ids])
@@ -611,7 +611,7 @@ const CELLS: Cell[] = [
     }
     expect(registry.resumer.made(id)).toBeGreaterThan(RESUME_CAP)
     // One notice, two sentences: the give-up's words, then why the last boot failed.
-    expect(noticesOf(id).filter((m) => m.includes('harness did not start'))).toEqual([expect.stringMatching(/^Stopped more than a day ago, waiting for you.*\. The last try could not start Opus 5\.5: harness did not start\.$/)])
+    expect(noticesOf(id).filter((m) => m.includes('harness did not start'))).toEqual([expect.stringMatching(/^Stopped more than a day ago, waiting for you.*\. The last try could not start Opus 5\.6: harness did not start\.$/)])
   } },
   { cell: "O2c an Opus boot fails on one try, a later try stands down before its boot: the give-up does not name the older try's failure as the last one's", run: async () => {
     const id = await fableStop()

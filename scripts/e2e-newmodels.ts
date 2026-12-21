@@ -1,5 +1,5 @@
-/** One real short turn each on GPT-6 Sol (codex), Sonnet 5.5 and Haiku 5.5
- *  (claude) through the session registry. Pass one model id to run only it.
+/** One real short turn each on GPT-6 Sol (codex), Sonnet 5.5, Haiku 5.5, Opus 5.6
+ *  and Sonnet 5.6 (claude) through the session registry. Pass one model id to run only it.
  *  The codex driver uses the login-shell codex; a CLI older than 0.162 answers
  *  the Sol ids with a 400 ("not supported when using Codex with a ChatGPT
  *  account"), which this script reports as a FAIL with that message.
@@ -31,6 +31,9 @@ const cases: Array<{ provider: 'claude' | 'codex'; model: string; reasoning: str
   { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'medium', large: true },
   { provider: 'claude', model: 'claude-sonnet-5-5', reasoning: 'low' },
   { provider: 'claude', model: 'claude-haiku-5-5', reasoning: 'low' },
+  // Opus 5.6 and Sonnet 5.6 (2026-12-21) at their default effort, on the 1M window.
+  { provider: 'claude', model: 'claude-opus-5-6', reasoning: 'medium', large: true },
+  { provider: 'claude', model: 'claude-sonnet-5-6', reasoning: 'medium', large: true },
 ]
 const only = process.argv[2]
 let allOk = true

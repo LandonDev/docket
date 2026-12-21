@@ -309,6 +309,16 @@ describe('modelMeter: what one model has left on one account', () => {
     expect(opus.resetsAt).toBe(NOW + 90 * HOUR)
   })
 
+  it('counts Opus 5.6 and Sonnet 5.6 against the general windows alone, never the Fable cap', () => {
+    const s = snapshot([report('a', [['5h', 10], ['Weekly', 68, NOW + 90 * HOUR], ['Fable', 100, NOW + 3 * HOUR]])])
+    for (const model of ['claude-opus-5-6', 'claude-sonnet-5-6']) {
+      expect(modelLabels('claude', model)).toEqual(GENERAL_LABELS.claude)
+      const line = modelMeter('claude', s.providers.claude, 'a', model, NOW)!
+      expect(line.limited).toBe(false)
+      expect(line.share).toBeCloseTo(0.32)
+    }
+  })
+
   it("counts a Codex model's own bucket, its gate as empty, and no other model's", () => {
     const [h5, week, gate] = codexScopedLabels('gpt-6.3-astra')
     const s = snapshot([report('a', [['5h', 20], ['week', 30], [week!, 85, NOW + 9 * HOUR], [codexScopedLabels('gpt-6.2-sol')[0]!, 99]])], {}, 'codex')

@@ -259,3 +259,21 @@ describe('the current Claude models', () => {
     for (const id of CURRENT_CLAUDE_MODELS) expect(ids).toContain(id)
   })
 })
+
+describe('Opus 5.6 and Sonnet 5.6', () => {
+  it('are rows with the window, efforts and default the accounts serve (1M, low to max, medium), each just above its 5.5', () => {
+    const ids = CATALOG.claude.models.map((m) => m.id)
+    for (const [id, label, older] of [['claude-opus-5-6', 'Opus 5.6', 'claude-opus-5-5'], ['claude-sonnet-5-6', 'Sonnet 5.6', 'claude-sonnet-5-5']] as const) {
+      const row = modelInfo('claude', id)!
+      expect(row).toMatchObject({ label, context: 1_000_000, defaultReasoning: 'medium' })
+      expect(row.reasoning).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+      expect(supportsContext1m('claude', id)).toBe(true)
+      expect(ids.indexOf(id)).toBe(ids.indexOf(older) - 1)
+    }
+  })
+
+  it('makes Opus 5.6 the current Opus beside Fable 5.2', () => {
+    expect(CURRENT_CLAUDE_MODELS).toEqual(['claude-fable-5-2', 'claude-opus-5-6'])
+  })
+})
+

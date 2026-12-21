@@ -4,7 +4,7 @@ import type { SessionMeta } from '@shared/events'
 /** What `session.batch` does to each thread, in the registry's own words.
  *  `continueLimit` and `continueAsFallback` are the limits strip's presses
  *  (src/shared/limitStrip.ts): the given threads stopped on a usage limit
- *  go on, as they are or as Opus 5.5. */
+ *  go on, as they are or as Opus 5.6. */
 export type SessionBatchAction = 'pause' | 'resume' | 'stop' | 'unqueue' | 'archive' | 'continueLimit' | 'continueAsFallback'
 
 export const SESSION_BATCH_ACTIONS: readonly SessionBatchAction[] = ['pause', 'resume', 'stop', 'unqueue', 'archive', 'continueLimit', 'continueAsFallback']

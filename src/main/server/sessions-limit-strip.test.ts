@@ -68,8 +68,8 @@ function gateway(): AccountRouter {
   return {
     routeFor: (meta, pin) => ({ route: { account: pin?.name ?? meta.account ?? 'a@x.com', pin: pin !== null }, current: meta.account ?? pin?.name ?? 'a@x.com' }),
     failover: async () => null,
-    hasRoom: (_provider, model) => (model === 'claude-opus-5-5' ? room.opus : room.own),
-    roomElsewhere: (_provider, model) => (model === 'claude-opus-5-5' ? room.opus : room.elsewhere),
+    hasRoom: (_provider, model) => (model === 'claude-opus-5-6' ? room.opus : room.own),
+    roomElsewhere: (_provider, model) => (model === 'claude-opus-5-6' ? room.opus : room.elsewhere),
     capLiftsAt: () => null,
     opensAt: () => (room.own || room.elsewhere || !timed ? null : now + 3_600_000),
     opensRead: () => (room.own || room.elsewhere || !timed ? null : { at: now + 3_600_000, asOf: read })
@@ -133,7 +133,7 @@ async function child(parent: string, error: AgentEvent): Promise<string> {
 }
 
 describe('what the limits strip reads of a stop', () => {
-  it('the stop says whether the model has room, how old the reset read is, and whether Opus 5.5 would go on', async () => {
+  it('the stop says whether the model has room, how old the reset read is, and whether Opus 5.6 would go on', async () => {
     room.opus = true
     const fable = await stopped(FABLE, { model: 'claude-fable-5-2' })
     const sonnet = await stopped(LIMIT)
@@ -284,15 +284,15 @@ describe('Resume all', () => {
 })
 
 describe('Resume as Opus', () => {
-  it('moves the Fable threads to Opus 5.5 and continues them, with a row that says so', async () => {
+  it('moves the Fable threads to Opus 5.6 and continues them, with a row that says so', async () => {
     room.opus = true
     const fable = await stopped(FABLE, { model: 'claude-fable-5-2', reasoning: 'high', context1m: true })
     const result = await registry.batch('continueAsFallback', [fable])
     expect(result.succeeded).toEqual([fable])
-    expect(registry.get(fable)).toMatchObject({ model: 'claude-opus-5-5', reasoning: 'high', context1m: true, canContinue: false })
+    expect(registry.get(fable)).toMatchObject({ model: 'claude-opus-5-6', reasoning: 'high', context1m: true, canContinue: false })
     expect(notices(fable)).toEqual([RESUMED_ON_OPUS_WORDS])
     expect(continues(fable)).toHaveLength(1)
-    expect(continues(fable)[0].text).toContain('the app moved this thread to Opus 5.5')
+    expect(continues(fable)[0].text).toContain('the app moved this thread to Opus 5.6')
   })
 
   it('never moves a thread that is not on Fable', async () => {
@@ -307,7 +307,7 @@ describe('Resume as Opus', () => {
   it('judges Opus again on the host: with no room there now the thread stays on Fable', async () => {
     const fable = await stopped(FABLE, { model: 'claude-fable-5-2' })
     const result = await registry.batch('continueAsFallback', [fable])
-    expect(result.failed).toEqual([{ sessionId: fable, error: 'Opus 5.5 has no room now' }])
+    expect(result.failed).toEqual([{ sessionId: fable, error: 'Opus 5.6 has no room now' }])
     expect(registry.get(fable)?.model).toBe('claude-fable-5-2')
     expect(notices(fable)).toEqual([])
     expect(continues(fable)).toHaveLength(0)
@@ -326,7 +326,7 @@ describe('Resume as Opus', () => {
   it('a failed press changes nothing: the Opus harness does not start, the thread is back on Fable and no row says Resumed', async () => {
     room.opus = true
     const fable = await stopped(FABLE, { model: 'claude-fable-5-2' })
-    boot.fails = 'claude-opus-5-5'
+    boot.fails = 'claude-opus-5-6'
     const result = await registry.batch('continueAsFallback', [fable])
     expect(result).toEqual({ attempted: [fable], succeeded: [], failed: [{ sessionId: fable, error: 'harness did not start' }] })
     expect(continues(fable)).toHaveLength(0)
@@ -372,7 +372,7 @@ describe('Resume as Opus', () => {
     const parent = await stopped(FABLE, { model: 'claude-fable-5-2' })
     const kid = await stopped(FABLE, { model: 'claude-fable-5-2', parentId: parent })
     // The first thread the press boots (the subagent) fails to start on Opus, quietly; the second's boot hangs.
-    boot.fails = 'claude-opus-5-5'
+    boot.fails = 'claude-opus-5-6'
     boot.failIds = new Set([kid])
     const open = held('gate')
     const press = registry.batch('continueAsFallback', [parent, kid])
@@ -417,7 +417,7 @@ describe('Resume as Opus', () => {
     room.opus = true
     const parent = await stopped(FABLE, { model: 'claude-fable-5-2' })
     const kid = await stopped(FABLE, { model: 'claude-fable-5-2', parentId: parent })
-    boot.fails = 'claude-opus-5-5'
+    boot.fails = 'claude-opus-5-6'
     boot.failIds = new Set([kid])
     const open = held('gate')
     const press = registry.batch('continueAsFallback', [parent, kid])
@@ -606,7 +606,7 @@ describe('his Stop and Pause against a press', () => {
     // His turn took the boot's model, Opus, and ends: the old press changes nothing over it.
     emits.get(id)!({ type: 'status', status: 'idle' })
     await sleep(50)
-    expect(registry.get(id)?.model).toBe('claude-opus-5-5')
+    expect(registry.get(id)?.model).toBe('claude-opus-5-6')
     expect(registry.get(id)?.failure?.kind).not.toBe('rate_limited')
   })
 
@@ -667,13 +667,13 @@ describe('his Stop and Pause against a press', () => {
     const open = held('down')
     const press = registry.batch('continueAsFallback', [fable])
     await sleep(20)
-    const chosen = registry.tune(fable, { model: 'claude-opus-5-5' })
+    const chosen = registry.tune(fable, { model: 'claude-opus-5-6' })
     await sleep(20)
     open()
     const [result] = await Promise.all([press, chosen])
     expect(result.succeeded).toEqual([])
     expect(continues(fable)).toHaveLength(0)
-    expect(store.getSession(fable)?.model).toBe('claude-opus-5-5')
+    expect(store.getSession(fable)?.model).toBe('claude-opus-5-6')
     expect(notices(fable)).toEqual([])
   })
 
@@ -730,7 +730,7 @@ describe('his Stop and Pause against a press', () => {
     room.opus = true
     const fable = await stopped(FABLE, { model: 'claude-fable-5-2' })
     expect(hosts()).toEqual([fable])
-    boot.fails = 'claude-opus-5-5'
+    boot.fails = 'claude-opus-5-6'
     const open = held('gate')
     const press = registry.batch('continueAsFallback', [fable])
     await sleep(20)
@@ -758,7 +758,7 @@ describe('his Stop and Pause against a press', () => {
     const press = registry.batch('continueLimit', [id])
     await sleep(20)
     // Opus has no room here; the press had judged Sonnet.
-    const tuned = registry.tune(id, { model: 'claude-opus-5-5' })
+    const tuned = registry.tune(id, { model: 'claude-opus-5-6' })
     await sleep(20)
     open()
     const [result] = await Promise.all([press, tuned])

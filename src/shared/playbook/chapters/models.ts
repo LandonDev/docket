@@ -1,6 +1,6 @@
 import { CATALOG, CURRENT_CLAUDE_MODELS } from '../../catalog'
 
-/** The current Claude models by their labels, from the one constant beside the catalog: "Fable 5.2 and Opus 5.5". */
+/** The current Claude models by their labels, from the one constant beside the catalog: "Fable 5.2 and Opus 5.6". */
 const current = CURRENT_CLAUDE_MODELS.map((id) => CATALOG.claude.models.find((m) => m.id === id)?.label ?? id).join(' and ')
 
 /** The playbook's chapter on picking models, and what to do when one is limited (docs/agents/master-playbook.md). */

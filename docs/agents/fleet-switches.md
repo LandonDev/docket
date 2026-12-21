@@ -78,7 +78,7 @@ splits it). A host from before `unqueue` refuses that half whole and its
 threads are named in the toast (sessions-queue-only-stop.test.ts,
 threadBatch.test.ts). Two more actions are the limits strip's presses and no menu
 row (`continueLimit`, `continueAsFallback`: of the ids given, the threads
-stopped on a usage limit go on, as they are or as Opus 5.5, each thread
+stopped on a usage limit go on, as they are or as Opus 5.6, each thread
 given answered itself, not its root; `runSessionBatch` hands each root the
 ids given under it;
 docs/agents/provider-traffic.md "The limits strip"); the renderer sends

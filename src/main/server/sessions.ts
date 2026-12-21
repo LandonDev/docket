@@ -86,7 +86,7 @@ import { accountSetupFix, classifyFailure, type GatewayRefusal, NO_META_KEY_MESS
 import { hisZone } from './zone'
 import { LimitResumer, RESUME_TICK_MS, type ResumerHost } from './limitResume'
 import { clockWords } from '@shared/etaWords'
-import { FABLE_FALLBACK_MODEL, gaveUpWords, isFableModel, noRoomLine, RESUME_NIGHT_MS, resumedWords, resumeReason, roomReturnsWords, stopWhyOf } from '@shared/limitResume'
+import { FABLE_FALLBACK_MODEL, gaveUpWords, isFableModel, isFallbackModel, noRoomLine, RESUME_NIGHT_MS, resumedWords, resumeReason, roomReturnsWords, stopWhyOf } from '@shared/limitResume'
 import { backOnWords, decideReturn, fallWords, nextFall, type FableFall } from '@shared/fableReturn'
 import { seedFableFalls } from './fableReturn'
 import { afterLaunch } from './launchFacts'
@@ -3785,7 +3785,7 @@ export class SessionRegistry {
   /** The limited session has settled: once the switch has landed (or found
    *  no account), the resumer looks, after a short delay so siblings on the
    *  same limit settle and the tree continues once. With no account left the
-   *  stop waits there for room, or for Opus 5.5 where a Fable thread may fall back. */
+   *  stop waits there for room, or for Opus 5.6 where a Fable thread may fall back. */
   private continueAfterLimit(sessionId: string): void {
     const entry = this.limited.get(sessionId)
     if (!entry) return
@@ -4015,7 +4015,7 @@ export class SessionRegistry {
   private takeVouchedAccount(sessionId: string, model?: string): void {
     const row = this.row(sessionId)
     if (!row) return
-    // On the model the nudge goes on: the Opus 5.5 its own harness boots on, before the row says so.
+    // On the model the nudge goes on: the Opus 5.6 its own harness boots on, before the row says so.
     const meta = model ? { ...row, model } : row
     const was = meta.account ?? null
     const failed = this.failedLimitOf(sessionId)
@@ -4062,11 +4062,11 @@ export class SessionRegistry {
     return this.resumer.rowOf(sessionId)?.stoppedAt ?? this.store.getSession(sessionId)?.updatedAt ?? Infinity
   }
 
-  /** The fall a thread goes back from at this turn start, or null: the switch on, the thread still on the Opus 5.5 the
+  /** The fall a thread goes back from at this turn start, or null: the switch on, the thread still on the Opus the
    *  fallback put it on and between turns, and Fable with room on an account it may use (its pin), by a read after the
    *  fall (shared/fableReturn.ts `decideReturn`). */
   private fableReturnOf(meta: SessionMeta): FableFall | null {
-    const fall = meta.provider === 'claude' && meta.model === FABLE_FALLBACK_MODEL ? this.store.fableFall(meta.id) : null
+    const fall = meta.provider === 'claude' && isFallbackModel(meta.model) ? this.store.fableFall(meta.id) : null
     if (!fall || LIVE_STATUSES.has(meta.status) || !this.limitSettings().fableReturn) return null
     const fable = { ...meta, model: fall.model }
     const room = this.limits?.roomRead
@@ -4084,7 +4084,7 @@ export class SessionRegistry {
     this.store.putFableFall(sessionId, nextFall(this.store.fableFall(sessionId), was.model!, this.limitClock(), resetsAt))
   }
 
-  /** A Fable stop of a thread that went back to Fable inside the night: its fall back to Opus 5.5 will be one after a
+  /** A Fable stop of a thread that went back to Fable inside the night: its fall back to Opus 5.6 will be one after a
    *  return (`nextFall`'s `again`), no resume of the night (fableReturn.ts). */
   private fallsFree(sessionId: string, failure?: Failure): boolean {
     const meta = this.store.getSession(sessionId)
@@ -4095,7 +4095,7 @@ export class SessionRegistry {
     return typeof window === 'object' && window !== null && 'model' in window && /fable/i.test(window.model)
   }
 
-  /** A Fable thread while Opus 5.5 has room the host can vouch for: it could go on as Opus now. */
+  /** A Fable thread while Opus 5.6 has room the host can vouch for: it could go on as Opus now. */
   private canFallBack(meta: SessionMeta): boolean {
     if (!isFableModel(meta.provider, meta.model)) return false
     if (this.limits?.roomRead) return this.roomNow({ ...meta, model: FABLE_FALLBACK_MODEL }) === true
@@ -4103,7 +4103,7 @@ export class SessionRegistry {
   }
 
   /** A stop's limit as the limits strip reads it (src/shared/limitStrip.ts), by the host's picture now: when the
-   *  model is back and how old that read is, whether it has room, and whether the thread could go on as Opus 5.5.
+   *  model is back and how old that read is, whether it has room, and whether the thread could go on as Opus 5.6.
    *  The last known time stays once room is back; while the model is still out and the picture names no time, none is kept. */
   private limitNow(meta: SessionMeta, limit: NonNullable<Failure['limit']>): NonNullable<Failure['limit']> {
     const routed = limitProviderOf(meta)
@@ -4135,7 +4135,7 @@ export class SessionRegistry {
       if (!meta || meta.archived) continue
       // "Owed" is the resumer's word of now, both ways: a stop it no longer owes (its switch is off and Fable has room
       // again, so the fallback that owed it is moot) must not read as on its way, which would hide the strip's press;
-      // one it has come to owe (Opus 5.5 has room now for a Fable stop with the resume switch off) reads as on its way.
+      // one it has come to owe (Opus 5.6 has room now for a Fable stop with the resume switch off) reads as on its way.
       const owes = this.resumer.owes(id)
       if (stale.failure.resume?.state === 'owed' && !owes) this.markResume(id, null)
       else if (owes && stale.failure.resume?.state !== 'owed') this.markResume(id, this.resumer.owed(id))
@@ -4214,12 +4214,12 @@ export class SessionRegistry {
       resume: (rootId, ids, reason, made, fallback, claimed) => this.resumeStops(rootId, ids, reason, made, fallback, claimed),
       gaveUp: (id, why, made, sent) => {
         if (this.closed) return
-        // A night spent on an Opus 5.5 harness that would not start says why, once.
+        // A night spent on an Opus 5.6 harness that would not start says why, once.
         const refused = this.bootRefusals.get(id)
         this.bootRefusals.delete(id)
         // When room returns, where the host knows: "waiting for you" is said only when nothing has room, and then says when it will.
         const back = why === 'blind' ? '' : roomReturnsWords(this.folds.get(id)?.failure?.limit?.resetsAt ?? null, Date.now(), hisZone(this.store))
-        this.append(id, { type: 'notice', kind: 'limit', message: gaveUpWords(why, made, sent) + back + (refused ? `. The last try could not start Opus 5.5: ${refused}.` : '') })
+        this.append(id, { type: 'notice', kind: 'limit', message: gaveUpWords(why, made, sent) + back + (refused ? `. The last try could not start Opus 5.6: ${refused}.` : '') })
       },
       report: (id) => {
         const meta = this.row(id)
@@ -4243,9 +4243,9 @@ export class SessionRegistry {
    *  (`continueStops`). The threads are judged and claimed in one step, the claim being the continue queue itself
    *  (`holdingNudge`): no other continue of a thread runs between the judgement and the nudge, and a thread another
    *  continue already holds is left to it. A thread goes on only while its claim stands (`claimed`: the very stop, not
-   *  his since), its failure still shows and its switch is on; a fallback thread goes on as Opus 5.5 only while it is
-   *  still on the model it had, Fable still has no room the host can vouch for and Opus 5.5 has. Its nudge's own
-   *  harness boots on Opus 5.5, and the row says Opus 5.5 only once the nudge is in: a nudge that never goes in leaves
+   *  his since), its failure still shows and its switch is on; a fallback thread goes on as Opus 5.6 only while it is
+   *  still on the model it had, Fable still has no room the host can vouch for and Opus 5.6 has. Its nudge's own
+   *  harness boots on Opus 5.6, and the row says Opus 5.6 only once the nudge is in: a nudge that never goes in leaves
    *  the row as it was, so there is nothing to undo. Each thread's row ("Resumed …, 1 of 3 in 12 hours") is written once
    *  its harness accepted the nudge. Answers the threads nudged. */
   private async resumeStops(
@@ -4267,11 +4267,11 @@ export class SessionRegistry {
       const before = new Map(
         picked.map((id) => [id, { model: this.row(id)?.model ?? null, why: stopWhyOf(this.folds.get(id)?.failure) ?? 'limit', failure: this.folds.get(id)?.failure ?? null }])
       )
-      /** The threads going on as Opus 5.5: their nudge's own harness boots on it, and the row says so once it is in. */
+      /** The threads going on as Opus 5.6: their nudge's own harness boots on it, and the row says so once it is in. */
       const moving = new Set<string>()
       /** Still the claimed stop, on the model it had, with room the host can vouch for on the route the nudge will take:
        *  asked before the boot and again by the driver right before delivery, as the press asks. A thread going on as
-       *  Opus 5.5 needs Opus 5.5's room on its held route and Fable still out; a cut turn goes on its clock alone. */
+       *  Opus 5.6 needs Opus 5.6's room on its held route and Fable still out; a cut turn goes on its clock alone. */
       const open = (id: string): boolean => {
         const meta = this.row(id)
         const was = before.get(id)
@@ -4283,7 +4283,7 @@ export class SessionRegistry {
       }
       const going: string[] = []
       for (const id of picked) {
-        // Fable is out everywhere: the thread goes on as Opus 5.5 at the effort and context it had, and stays there.
+        // Fable is out everywhere: the thread goes on as Opus 5.6 at the effort and context it had, and stays there.
         if (fallback.includes(id)) {
           const meta = this.row(id)
           if (!meta || meta.model !== before.get(id)?.model || this.roomNow(meta) === true || !this.canFallBack(meta)) continue
@@ -6264,7 +6264,7 @@ export class SessionRegistry {
     // The model his turn took and his row reach disk together: nothing is awaited between the two writes.
     if (!opts?.echoed) gate?.()
     if (taken) {
-      // His word took the fallback's Opus 5.5 while its nudge booted: the move is still the fallback's.
+      // His word took the fallback's Opus 5.6 while its nudge booted: the move is still the fallback's.
       this.recordFall(sessionId, taken.model)
       const next = this.store.updateSession(sessionId, { model: taken.model })
       if (next) {
@@ -9157,11 +9157,11 @@ export class SessionRegistry {
   }
 
   /** The limits strip's two presses on one tree (src/shared/limitStrip.ts): of the threads given, those stopped on
-   *  a usage limit go on, as they are or, the Fable ones, as Opus 5.5 at the effort and context they had. Answers
+   *  a usage limit go on, as they are or, the Fable ones, as Opus 5.6 at the effort and context they had. Answers
    *  each thread given: null when its harness accepted the nudge, else why not.
    *  The host judges again what the strip showed, since a press can be stale. Resume all takes a thread only while
    *  its model has room the host can vouch for; Resume as Opus only a Fable thread, while Fable has none and
-   *  Opus 5.5 has some. Both are asked again before the harness boots and before the nudge. The threads are judged
+   *  Opus 5.6 has some. Both are asked again before the harness boots and before the nudge. The threads are judged
    *  and claimed in one step, before anything is awaited, and the claim is the continue queue itself
    *  (`holdingNudge`), held through the boot and the nudge: no other continue
    *  of a thread, his own Continue or another press, runs between them, and a tree the host is resuming itself is
@@ -9169,9 +9169,9 @@ export class SessionRegistry {
    *  the resumer's hands (a sibling or a child he did not pick keeps the resume the host owes it), and his own
    *  press starts the night's count over.
    *  His Stop or Pause during the press ends it: nothing more is changed or sent (`haltsOf`), and so does a change
-   *  of the thread's model from elsewhere. As Opus 5.5, the nudge's own harness boots on it and the row says so only
+   *  of the thread's model from elsewhere. As Opus 5.6, the nudge's own harness boots on it and the row says so only
    *  once the nudge is in; one that did not go in leaves the row as it was, with the limit it stopped on and the stop
-   *  his, as any stop his Continue took. "Resumed on Opus 5.5" is written only for a nudge that went. */
+   *  his, as any stop his Continue took. "Resumed on Opus 5.6" is written only for a nudge that went. */
   private async continueStops(
     rootId: string,
     given: readonly string[],
@@ -9190,7 +9190,7 @@ export class SessionRegistry {
       if (!fallback) return room === true ? null : 'its model has no room yet'
       if (!isFableModel(asWas.provider, asWas.model)) return 'not a Fable thread'
       if (room === true) return 'Fable has room again'
-      return this.canFallBack(asWas) ? null : 'Opus 5.5 has no room now'
+      return this.canFallBack(asWas) ? null : 'Opus 5.6 has no room now'
     }
     const refusalOf = (id: string): string | null => {
       const meta = this.row(id)
@@ -9235,9 +9235,9 @@ export class SessionRegistry {
       const words = (error: unknown): string => (error instanceof Error ? error.message : String(error))
       const threw = new Map<string, string>()
       // Each goes on the account the host can vouch for, held as its route for the gateway's pick while it goes, as the
-      // host's own resume does (`takeVouchedAccount`, `holdRoute`); as Opus 5.5, on that model's account.
+      // host's own resume does (`takeVouchedAccount`, `holdRoute`); as Opus 5.6, on that model's account.
       for (const id of picked) this.takeVouchedAccount(id, fallback ? FABLE_FALLBACK_MODEL : undefined)
-      // The threads whose harness accepted the nudge: `continueRun`'s answer, or what rides on its throw. As Opus 5.5,
+      // The threads whose harness accepted the nudge: `continueRun`'s answer, or what rides on its throw. As Opus 5.6,
       // the nudge's own harness boots on it, and the row says so only once the nudge is in.
       const sent = new Set(
         await this.continueRun(rootId, fallback ? resumeReason('fallback', null) : undefined, undefined, {
@@ -9414,7 +9414,7 @@ export class SessionRegistry {
     return routed.provider === meta.provider ? routed.model : model
   }
 
-  /** A nudge going on another model than the row's (Opus 5.5 for a Fable stop), from its boot until its send returns:
+  /** A nudge going on another model than the row's (Opus 5.6 for a Fable stop), from its boot until its send returns:
    *  his word meanwhile, naming no model, takes that model while the nudge's claim stands (`sendTurn`, M1). */
   private readonly lent = new Map<string, { model: string; still: () => boolean }>()
 
@@ -9712,7 +9712,7 @@ export class SessionRegistry {
    *  master's host (crossHostThreads `joinFarMaster`), with the threads that may have started it. */
   joinFarMaster: ((thread: SessionMeta, starters: string[]) => void) | null = null
 
-  /** `override`: a model for this boot alone (a nudge going on as Opus 5.5): the harness spawns on it while the row keeps
+  /** `override`: a model for this boot alone (a nudge going on as Opus 5.6): the harness spawns on it while the row keeps
    *  its own, and a boot that fails writes nothing to the row. */
   private async handleFor(sessionId: string, override?: { model: string }): Promise<DriverHandle> {
     if (this.closed) throw new BootStopped()
@@ -9741,7 +9741,7 @@ export class SessionRegistry {
     if (this.updateParked.has(sessionId) && !this.starting.has(sessionId)) this.resumePending.delete(sessionId)
     const inflight = this.starting.get(sessionId)
     if (inflight) {
-      // A boot started for another model than this turn's (a nudge's Opus 5.5 whose loan has ended): put down, and this
+      // A boot started for another model than this turn's (a nudge's Opus 5.6 whose loan has ended): put down, and this
       // turn boots its own.
       const row = this.store.getSession(sessionId)
       const want = override?.model ?? row?.model ?? null

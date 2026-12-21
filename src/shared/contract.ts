@@ -1352,7 +1352,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
    *  its Resources, by name (`resources.remove` with ids).
    *  `continueLimit` and `continueAsFallback` are the limits strip's two
    *  presses (src/shared/limitStrip.ts): of the ids given, the threads
-   *  stopped on a usage limit go on, as they are or as Opus 5.5. */
+   *  stopped on a usage limit go on, as they are or as Opus 5.6. */
   z.object({
     id: z.string(),
     method: z.literal('session.batch'),

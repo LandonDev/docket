@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CATALOG, setInstalledCodexVersion, supportsContext1m, type ProviderId } from '@shared/catalog'
-import { DEFAULT_RULES, withNewRowDefaults, type OrchestrationRules } from '@shared/rules'
+import { DEFAULT_RULES, defaultApproval, withNewRowDefaults, type OrchestrationRules } from '@shared/rules'
 import { setAntigravityHost } from '@shared/antigravity'
 import type { SessionMeta } from '@shared/events'
 import type { SessionRegistry } from './sessions'
@@ -153,9 +153,11 @@ it('supportsContext1m accepts every claude model but a vendor row, and nothing e
 
 it('the spawnable table marks the claude rows +1m and explains the marker once', () => {
   const table = spawnableModels(DEFAULT_RULES)
-  for (const model of CATALOG.claude.models.filter((m) => !m.vendor)) {
+  for (const model of CATALOG.claude.models.filter((m) => !m.vendor && defaultApproval('claude', m.id))) {
     expect(table).toContain(`${model.id} (low|medium|high|xhigh|max) +1m`)
   }
+  // Sonnet 5.6 waits for his approval: not offered until he turns it on.
+  expect(table).not.toContain('claude-sonnet-5-6')
   for (const model of CATALOG.codex.models) {
     expect(table).not.toContain(`${model.id} (low|medium|high|xhigh|max|ultra) +1m`)
   }

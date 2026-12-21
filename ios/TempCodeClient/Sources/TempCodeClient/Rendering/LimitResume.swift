@@ -22,7 +22,7 @@ public enum LimitResume {
     /// How long after a stop the host first looks at it, by the resumes its tree has had tonight.
     public static let backoffMs = [30_000, 120_000, 600_000]
     /// The model a Fable thread goes on as when Fable runs out.
-    public static let fableFallbackModel = "claude-opus-5-5"
+    public static let fableFallbackModel = "claude-opus-5-6"
 
     /// A model the fallback applies to.
     public static func isFableModel(provider: ProviderId, model: String?) -> Bool {
@@ -65,7 +65,7 @@ public enum LimitResume {
         public var paused: Bool
         /// Whether the thread's model has room now, on its own account or another; nil when the host cannot say.
         public var room: Bool?
-        /// A Fable thread on a computer whose fallback switch is on, while Opus 5.5 has room.
+        /// A Fable thread on a computer whose fallback switch is on, while Opus 5.6 has room.
         public var fallback: Bool
         /// When the account's cooldown lifts, when the gateway knows one.
         public var liftsAt: Int?
@@ -101,7 +101,7 @@ public enum LimitResume {
         case off
         /// Not yet: `until` when a clock decides it, nil when something else must change first (room, a pause).
         case wait(until: Int?)
-        /// `fallback`: as Opus 5.5, since Fable has no room.
+        /// `fallback`: as Opus 5.6, since Fable has no room.
         case resume(fallback: Bool)
         /// The host resumes it no more; it waits for the person.
         case giveUp(GaveUp)
@@ -120,7 +120,7 @@ public enum LimitResume {
     /// What the host does about one stop now. A limit's first resume waits
     /// for room alone (room appearing is the change); a cut turn, and every
     /// later resume of the night, also waits out a clock that grows with each
-    /// try. A Fable thread with no room goes on as Opus 5.5 where that switch
+    /// try. A Fable thread with no room goes on as Opus 5.6 where that switch
     /// is on, whatever the resume switch says.
     public static func decide(_ v: StopView, now: Int, waits: [Int] = backoffMs) -> Decision {
         if v.archived || !v.failed { return .drop }
@@ -156,9 +156,9 @@ public enum LimitResume {
     public static let capWords = "Up to \(cap) times in \(nightHours) hours"
 
     /// The notice row for one host resume: "Resumed after a usage limit, 2 of 3 in 12 hours". A Fable thread that
-    /// went on as Opus 5.5 says so in the same line. One line, no period, as every notice reads.
+    /// went on as Opus 5.6 says so in the same line. One line, no period, as every notice reads.
     public static func resumedWords(_ why: StopWhy?, fallback: Bool = false, made: Int) -> String {
-        let after = fallback ? "on Opus 5.5 after Fable ran out" : why == .cut ? "after a dropped turn" : "after a usage limit"
+        let after = fallback ? "on Opus 5.6 after Fable ran out" : why == .cut ? "after a dropped turn" : "after a usage limit"
         return "Resumed \(after), \(made) of \(cap) in \(nightHours) hours"
     }
 
