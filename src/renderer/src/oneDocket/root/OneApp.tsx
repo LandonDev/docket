@@ -1,5 +1,7 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { defineChunk } from "../../lib/lazyChunk";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { defineChunk, preloadWhenIdle } from "../../lib/lazyChunk";
+import { masterFacesPort } from "../../lib/threads/masterFacesPort";
+import { SurfaceSkeleton } from "../../surfaces/SurfaceSkeleton";
 import { leaveParked } from "../../lib/parked";
 import { openWorkView } from "../../lib/workSwitch";
 import { AppShell, ShellBody, type ShellParts } from "../../shell/AppShell";
@@ -9,20 +11,22 @@ import { bindPageAction } from "../../surfaces/pageAction";
 import { Keep } from "../features/resources/Keep";
 import { boardLayoutNow, subscribeBoard } from "../features/resources/board/store";
 import { bindNeedLine } from "../features/clearNeed";
-import { bindReviews } from "../features/reviews/bind";
+import { bindReviews, warmReviewSectionChunk } from "../features/reviews/bind";
 import { bindMasterPage, bindRunPlan, bindSideFace } from "../features/master/faces";
 import { resourcesFace } from "../features/resources/face";
 import { sisterFace } from "../features/sister";
 import { nameCleanUp } from "../../lib/threadMenu";
 import { bindBrowserPane } from "../features/browser";
-import { bindWorktreeSeat } from "../features/project/bindWorktreeSeat";
+import { bindWorktreeSeat, warmWorktreeChunk } from "../features/project/bindWorktreeSeat";
 import { GoActions } from "../features/justGo";
 import { bindActivityCommand } from "../features/doors/activityCommand";
-import { bindRunning } from "../features/running/bind";
+import { bindRunning, warmRunningChunks } from "../features/running/bind";
 import Frame from "../frame/Frame";
 
-const MasterPage = defineChunk("masterPage", () => import("../features/master/MasterPage")).surface("MasterPage");
-const MasterPlanSlot = defineChunk("masterPlan", () => import("../../surfaces/threads/master/runPlan/MasterPlan")).surface("MasterPlanSlot");
+const masterPageChunk = defineChunk("masterPage", () => import("../features/master/MasterPage"));
+const masterPlanChunk = defineChunk("masterPlan", () => import("../../surfaces/threads/master/runPlan/MasterPlan"));
+const MasterPage = masterPageChunk.surface("MasterPage", <SurfaceSkeleton kind="pane" label="Loading thread" />);
+const MasterPlanSlot = masterPlanChunk.surface("MasterPlanSlot");
 const SettingsNav = settingsChunk.surface("SettingsNav");
 
 function SettingsColumn() {
@@ -41,6 +45,14 @@ export function OneLayout({ rail, titleBar, panes, overlays }: ShellParts) {
   const settingsOpen = useShell((s) => s.settingsOpen);
   const covered = overview || activityOpen;
   useLayoutEffect(leaveParked, [covered]);
+  // Warm deferred One Docket panel/draft/master surfaces quietly in idle slices after first paint.
+  useEffect(() => {
+    preloadWhenIdle(masterPageChunk);
+    preloadWhenIdle(masterPlanChunk);
+    warmWorktreeChunk();
+    warmRunningChunks();
+    warmReviewSectionChunk();
+  }, []);
   // A board beside its thread (features/resources/board/Cover.tsx) lies over the pane's left and its header: the thread
   // gives it that room and stays live on the right; in a narrow pane the thread shows under the board's header.
   const board = useSyncExternalStore(subscribeBoard, boardLayoutNow);
@@ -102,7 +114,16 @@ import.meta.hot?.dispose(releaseNeedLine);
 const releaseReviews = bindReviews();
 import.meta.hot?.dispose(releaseReviews);
 const releaseMasterPage = bindMasterPage(MasterPage);
-import.meta.hot?.dispose(releaseMasterPage);
+masterFacesPort.preload = () => Promise.all([masterPageChunk.load(), masterPlanChunk.load()]);
+masterFacesPort.preloadIdle = () => {
+  preloadWhenIdle(masterPageChunk);
+  preloadWhenIdle(masterPlanChunk);
+};
+import.meta.hot?.dispose(() => {
+  masterFacesPort.preload = null;
+  masterFacesPort.preloadIdle = null;
+  releaseMasterPage();
+});
 // The run plan card under the master's board head: the shared card (surfaces/threads/master/runPlan/).
 const releaseRunPlan = bindRunPlan(MasterPlanSlot);
 import.meta.hot?.dispose(releaseRunPlan);

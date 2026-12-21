@@ -369,8 +369,22 @@ describe("the port", () => {
       await vi.waitFor(() => expect(b.open).toHaveBeenCalledWith("t1", 5173, "/"));
       await vi.waitFor(() => expect(toasts.said.some(t => t.text.includes("Close?"))).toBe(true));
       const Seat = browserPanePort.Seat!;
-      render(<Seat session={{ id: "cold" } as Session}>thread</Seat>);
-      expect((await screen.findByText("thread")).closest("[data-browser-thread]")).toBeTruthy();
+      // SeatShell renders the thread synchronously without waiting on the lazy browserPane chunk,
+      // and keeps the thread subtree mounted (zero remount) when a browser page later opens beside it.
+      let mounts = 0;
+      function ThreadProbe() {
+        useState(() => ++mounts);
+        return <div>thread</div>;
+      }
+      render(<Seat session={{ id: "cold" } as Session}><ThreadProbe /></Seat>);
+      expect(screen.getByText("thread").closest("[data-browser-thread]")).toBeTruthy();
+      expect(mounts).toBe(1);
+      act(() => {
+        browserStore.setPages("cold", [page({ id: "p-cold", threadId: "cold" })]);
+        browserStore.seat("cold", { open: true, float: false, page: "p-cold" });
+      });
+      await vi.waitFor(() => expect(document.querySelector("[data-board]")).toBeTruthy());
+      expect(mounts).toBe(1);
     } finally { release(); }
     expect(browserPanePort.Seat).toBeNull();
     expect(browserPanePort.openPort).toBeNull();

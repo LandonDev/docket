@@ -21,6 +21,7 @@ import { looksLikeProject, type RecentProject } from "../lib/recents";
 import { sessionDisplayTitle, type LoadState, type Session } from "../lib/session";
 import { rightPanel } from "../lib/rightPanel";
 import { commandMenuChunk, dialogsChunk, diffChunk, draftTypeChunk, failureCardChunk, inboxChunk, messageQueueChunk, messageListChunk, talkChunk, notesChunk, pickersChunk, questionChunk, reviewChunk, rightPanelChunk, searchChunk, selectChunk, threadViewsChunk } from "./chunks";
+import { masterFacesPort } from "../lib/threads/masterFacesPort";
 import { tooltipChunk } from "../components/ui/tooltip";
 import { preloadWhenIdle } from "../lib/lazyChunk";
 import { BusyLabel, Button } from "../components/ui/button";
@@ -105,6 +106,7 @@ export const SessionPane = memo(function SessionPane({
     preloadWhenIdle(talkChunk);
     preloadWhenIdle(draftTypeChunk);
     preloadWhenIdle(threadViewsChunk);
+    masterFacesPort.preloadIdle?.();
     preloadWhenIdle(rightPanelChunk);
     preloadWhenIdle(tooltipChunk);
     preloadWhenIdle(searchChunk);

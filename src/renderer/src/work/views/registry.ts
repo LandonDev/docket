@@ -4,6 +4,7 @@ import type { IconComponent } from "../../chrome/icons";
 import type { Chunk } from "../../lib/lazyChunk";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import type { LifeosSession } from "../shell/lifeos";
+import { TEMPLATES_ROW, type WorkViewId } from "./meta";
 import { agendaView } from "../agenda/view";
 import { filesView } from "../files/view";
 import { formsView } from "../msforms/view";
@@ -25,7 +26,6 @@ import { templatesView } from "../templates/view";
  * the thread strip. One closed list; each pillar fills its own `view.ts`
  * (milestones 23 and 25, and the rest after them) and edits nothing here.
  */
-import { TEMPLATES_ROW, type WorkViewId } from "./meta";
 export { TEMPLATES_ROW, type WorkViewId };
 
 export interface WorkViewProps {

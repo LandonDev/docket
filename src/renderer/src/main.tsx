@@ -51,6 +51,11 @@ import "./index.css";
 // while the server's half loads) beside this chunk's evaluation; never a sync IPC.
 // It carries the launch mirror; a snapshot without one asks for the mirror alone.
 performance.mark("tc:launch-mirror:start");
+const alternateLayout = bootChoice();
+const oneAppChunk = alternateLayout ? defineChunk("One Docket", () => import("./oneDocket/root/OneApp")) : null;
+// Preload the One Docket chunk in parallel with launchSnapshot/launchMirror/bootRead instead of waiting for first render.
+const oneAppReady = oneAppChunk ? oneAppChunk.load().catch(() => undefined) : undefined;
+const LaunchApp = oneAppChunk ? lazy(oneAppChunk.load) : App;
 const launchRead = askLaunchSnapshot().then(async (snapshot) => ({
   snapshot,
   mirror: snapshot?.mirror ?? (await askLaunchMirror()),
@@ -109,7 +114,7 @@ const mirrorHydrated = launchRead.then(({ snapshot, mirror }) => {
     performance.measure("tc:launch-mirror", "tc:launch-mirror:start", "tc:launch-mirror");
     // Their panes' chunks, while main is idle: the first render waits for them (bounded), never a skeleton. Boxed,
     // so the boot workspace's read goes beside them, not after.
-    return { panes: paintsFromLaunch() ? launchPanesReady(snapshot, windowSlot()) : undefined };
+    return { panes: paintsFromLaunch() ? launchPanesReady(snapshot, windowSlot(), undefined, oneAppReady) : undefined };
   } finally {
     // Nothing to paint without the server: main loads its half now rather than wait for a frame.
     if (!paintsFromLaunch()) sendLaunchFirstPaint();
@@ -165,11 +170,6 @@ function BootGate({ children }: { children: React.ReactNode }) {
 const PROFILED = import.meta.env.DEV || import.meta.env.TEMP_CODE_PROFILE === "1";
 
 // The root boundary owns a failed import as well as a failed first render.
-const alternateLayout = bootChoice();
-const oneAppChunk = alternateLayout ? defineChunk("One Docket", () => import("./oneDocket/root/OneApp")) : null;
-// Preload the One Docket chunk in parallel with launchSnapshot/launchMirror/bootRead instead of waiting for first render.
-if (oneAppChunk) void oneAppChunk.load().catch(() => {});
-const LaunchApp = oneAppChunk ? lazy(oneAppChunk.load) : App;
 
 function Root() {
   const tree = (

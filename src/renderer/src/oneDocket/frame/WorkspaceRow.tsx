@@ -1,5 +1,5 @@
 import { shallow } from "zustand/vanilla/shallow";
-import { memo, useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, MessageMultiple, Minus, MoveVertical, PanelLeft, PanelRight, Plus } from "../../chrome/icons";
 import { RowsMenu, type MenuRow, type RowsMenuProps } from "../../chrome/menuRows";
 import { tabAppearance } from "../features/layout/appearance";
@@ -7,7 +7,7 @@ import { WorkspaceGlyph } from "../../chrome/WorkspaceGlyph";
 import { Tip, useTruncated } from "../../components/tip";
 import { Button, buttonVariants } from "../../components/ui/button";
 import { bareKey } from "../../lib/keys";
-import { defineChunk } from "../../lib/lazyChunk";
+import { defineChunk, preloadWhenIdle } from "../../lib/lazyChunk";
 import { TabName } from "../../work/canvas/TabName";
 import { workspaceLayout, type LayoutSnapshot } from "../features/layout";
 import type { FramePorts } from "../ports";
@@ -19,9 +19,12 @@ import type { CodeKey, JobKey } from "../identity";
 import { RunningMark, runningLabel } from "../RunningMark";
 import { reorderSlots, type Row } from "./rows";
 
-const NewWorkspace = defineChunk("newWorkspace", () => import("../features/newWorkspace/NewWorkspace")).surface("NewWorkspace");
-const WorkspaceDialog = defineChunk("workspaceDialog", () => import("../features/workspaceMenu/WorkspaceDialog")).surface("WorkspaceDialog");
-const AddToJobItem = defineChunk("combine", () => import("../features/combine")).surface("AddToJobItem");
+const newWorkspaceChunk = defineChunk("newWorkspace", () => import("../features/newWorkspace/NewWorkspace"));
+const workspaceDialogChunk = defineChunk("workspaceDialog", () => import("../features/workspaceMenu/WorkspaceDialog"));
+const combineChunk = defineChunk("combine", () => import("../features/combine"));
+const NewWorkspace = newWorkspaceChunk.surface("NewWorkspace");
+const WorkspaceDialog = workspaceDialogChunk.surface("WorkspaceDialog");
+const AddToJobItem = combineChunk.surface("AddToJobItem");
 
 function glyph(row: Row, size: string) {
   return <WorkspaceGlyph {...tabAppearance(row.key, row.glyph, row.look).glyph} projectKey={row.key} workspaceId={row.repoId} className={size} />;
@@ -346,6 +349,10 @@ export function WorkspaceRow({
   // nothing about that particular tab changed.
   const actions = useRef({ onSelect, onChats });
   useLayoutEffect(() => { actions.current = { onSelect, onChats }; }, [onSelect, onChats]);
+  // Warm the code-tab context menu chunk quietly in an idle slice after mount so first right-click is instant.
+  useEffect(() => {
+    preloadWhenIdle(combineChunk);
+  }, []);
   const select = useCallback((row: Row) => actions.current.onSelect(row), []);
   const chats = useCallback(() => actions.current.onChats(), []);
   const railActions = ports.rail;

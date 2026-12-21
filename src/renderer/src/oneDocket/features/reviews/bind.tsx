@@ -3,10 +3,14 @@
  * review stands, and the panel's Review section. The root binds it at load, so the old app never asks a host.
  */
 import { reviewPort } from "../../../lib/threads/reviewPort";
-import { defineChunk } from "../../../lib/lazyChunk";
+import { defineChunk, preloadWhenIdle } from "../../../lib/lazyChunk";
+import { SurfaceSkeleton } from "../../../surfaces/SurfaceSkeleton";
 import { createReviewsStore, type ReviewsStore } from "./store";
 
-const ReviewSection = defineChunk("reviewSection", () => import("./ReviewSection")).surface("ReviewSection");
+const reviewSectionChunk = defineChunk("reviewSection", () => import("./ReviewSection"));
+const ReviewSection = reviewSectionChunk.surface("ReviewSection", <SurfaceSkeleton kind="rows" count={3} label="Loading review" />);
+
+export const warmReviewSectionChunk = (): void => preloadWhenIdle(reviewSectionChunk);
 
 let store: ReviewsStore | null = null;
 

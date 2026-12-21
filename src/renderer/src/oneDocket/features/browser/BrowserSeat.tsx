@@ -38,6 +38,67 @@ const SPLIT_START = 62;
  * under the same bar and the thread waits, parked, behind the bar's Thread press. The page itself is main's view, drawn
  * over the rectangle this reports.
  */
+/** Lazy split pane + sash rendered by SeatShell only when a browser page is seated beside the thread. */
+export function BrowserPaneSplit({
+  threadId,
+  page,
+  pages,
+  narrow,
+  rootRef,
+}: {
+  threadId: string;
+  page: BrowserPage;
+  pages: BrowserPage[];
+  narrow: boolean;
+  rootRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const seat = useSeat(threadId);
+  const split = useSplit(seat.split);
+  const { setSplit, setManual } = split;
+  useLayoutEffect(() => {
+    split.rootRef.current = rootRef.current;
+  });
+  useEffect(() => setSplit(browserStore.seatOf(threadId).split), [threadId, setSplit]);
+  useEffect(() => {
+    if (!split.dragging && Math.round(split.split) !== seat.split) browserStore.seat(threadId, { split: Math.round(split.split) });
+  }, [split.dragging, split.split, seat.split, threadId]);
+  const sashKeys = useSashKeys({
+    label: "Resize",
+    orientation: "vertical",
+    value: split.split,
+    min: SPLIT_MIN,
+    max: SPLIT_MAX,
+    getSpan: () => 100,
+    onChange: (next) => {
+      setManual(true);
+      setSplit(next);
+    },
+    onReset: () => setSplit(SPLIT_START),
+  });
+  return (
+    <>
+      <div data-board className="flex min-h-0 min-w-0 flex-col" style={{ flexBasis: narrow ? "100%" : `${String(split.split)}%`, flexGrow: 0, flexShrink: 1 }}>
+        <PagePane threadId={threadId} page={page} pages={pages} narrow={narrow} />
+      </div>
+      {!narrow ? (
+        <div
+          {...sashKeys}
+          onPointerDown={split.startDrag}
+          className={`relative w-px shrink-0 cursor-col-resize outline-none focus-visible:bg-accent ${split.dragging ? "bg-foreground/12" : "bg-border hover:bg-foreground/7"}`}
+        >
+          {/* The hairline is the sash; this widens the grab to 8px. */}
+          <span className="absolute inset-y-0 -inset-x-1" />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/** Lazy floating corner preview rendered by SeatShell only when a browser page is folded to its float. */
+export function BrowserFloat({ threadId, page }: { threadId: string; page: BrowserPage }) {
+  return <Float threadId={threadId} page={page} />;
+}
+
 export function BrowserSeat({ session, children, narrow: fixed }: BrowserSeatProps & { /** A static render's (ui:preview): it has no width to measure. */ narrow?: boolean }) {
   const threadId = session.id;
   useThreadState(threadId);

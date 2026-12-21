@@ -1,6 +1,7 @@
 import { screenThreadIds, type LaunchSnapshot } from "@server/shared/launchSnapshot";
 import { isWebMode, readLaunchSnapshot } from "../native";
 import { threadViewsChunk, workCanvasChunk } from "../../surfaces/chunks";
+import { masterFacesPort } from "../threads/masterFacesPort";
 import { markdownBodyReady } from "../../surfaces/markdownBody";
 import { LOCAL_ENVIRONMENT_ID } from "../connection/registry";
 import { sessionStore } from "./store";
@@ -74,10 +75,19 @@ export function launchPaneNeeds(snapshot: LaunchSnapshot | null, slot: string): 
  * lets main load the server's half): a chunk asked for after that waits behind serverMain on `tempcode-app://`, and
  * the pane shows its skeleton for the length of it. Settles when they are in, or after `capMs`; never rejects.
  */
-export function launchPanesReady(snapshot: LaunchSnapshot | null, slot: string, capMs = LAUNCH_PANES_WAIT_MS): Promise<void> {
+export function launchPanesReady(
+  snapshot: LaunchSnapshot | null,
+  slot: string,
+  capMs = LAUNCH_PANES_WAIT_MS,
+  extra?: Promise<unknown>,
+): Promise<void> {
   const needs = launchPaneNeeds(snapshot, slot);
   const loads: Promise<unknown>[] = [];
-  if (needs.views) loads.push(threadViewsChunk.load());
+  if (needs.views) {
+    loads.push(threadViewsChunk.load());
+    if (masterFacesPort.preload) loads.push(masterFacesPort.preload());
+    else if (extra) loads.push(extra.then(() => masterFacesPort.preload?.()));
+  }
   if (needs.work) loads.push(workCanvasChunk.load());
   if (needs.markdown) loads.push(markdownBodyReady());
   if (loads.length === 0) return Promise.resolve();

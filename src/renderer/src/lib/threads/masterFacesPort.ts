@@ -37,7 +37,13 @@ export type MasterFaces = {
 };
 
 /** Filled by One Docket at load (oneDocket/features/master/faces.ts `bindMasterPage`); read by the master's page. */
-export const masterFacesPort: { faces: MasterFaces | null } = { faces: null };
+export const masterFacesPort: {
+  faces: MasterFaces | null;
+  /** Starts loading the master page and run plan chunks beside `threadViewsChunk` when a master is on screen. */
+  preload: (() => Promise<unknown>) | null;
+  /** Queues the master page and run plan chunks in the idle preloader beside `threadViewsChunk`. */
+  preloadIdle: (() => void) | null;
+} = { faces: null, preload: null, preloadIdle: null };
 
 /** Who hears what he types in the master's field, on One Docket's master page. */
 export const TO_THE_MASTER = "Tell the master what to do";

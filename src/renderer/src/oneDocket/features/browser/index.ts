@@ -1,12 +1,10 @@
 import { browserPanePort, setPageFocused } from "../../../lib/browserPanePort";
 import { isLightScheme } from "../../../lib/appearance";
-import { defineChunk } from "../../../lib/lazyChunk";
+import { loadToast } from "../../../components/ui/toaster";
+import { browserPaneChunk, SeatShell } from "./SeatShell";
 import { browserStore } from "./store";
 import type { KeyAsk } from "@server/shared/keys";
 import { signInNeed } from "../../../lib/threads/signInNeed";
-
-const browser = defineChunk("browserPane", () => import("./BrowserSeat"));
-const BrowserSeat = browser.surface("BrowserSeat");
 
 /**
  * One Docket's browser pane (lib/browserPanePort.ts): the seat beside every root thread, a port's Open answered by the
@@ -21,12 +19,18 @@ export function bindBrowserPane(): () => void {
   if (!b) return () => {};
   // First: main offers no page and no tool until a One Docket window has said its pane is here.
   void b.bind();
-  browserPanePort.Seat = BrowserSeat;
+  browserPanePort.Seat = SeatShell;
   // Where pages cannot open (an instance with a DevTools port), a port's Open stays the system browser's.
   void b.state("none").then((s) => s && browserStore.setServers("none", [], s.refusal));
   browserPanePort.openPort = (threadId, port) => {
     if (browserStore.get().refusal) return false;
-    void browser.load().then(({ openHere }) => openHere(threadId, port));
+    void browserPaneChunk.load().then(
+      ({ openHere }) => openHere(threadId, port),
+      (err) => {
+        console.warn("[browser] failed to load browser pane chunk", err);
+        void loadToast().then((toast) => toast("Couldn't open the browser pane")).catch(() => {});
+      },
+    );
     return true;
   };
   void b.signInAsks().then((asks) => {
@@ -46,9 +50,18 @@ export function bindBrowserPane(): () => void {
   themes.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
   const offs = [
     b.onPages((threadId, pages) => browserStore.setPages(threadId, pages)),
-    // what a page he holds did that a browser would show him: one toast each
+    // what a page he holds did that a browser would show him: one toast each (never while the agent drives)
     b.onNotice((pageId, notice) => {
-      void browser.load().then(({ noticeToast }) => noticeToast(pageId, notice));
+      const page = Object.values(browserStore.get().pages)
+        .flat()
+        .find((p) => p.id === pageId);
+      if (page?.driver !== "owner") return;
+      void browserPaneChunk.load().then(
+        ({ noticeToast }) => noticeToast(pageId, notice),
+        (err) => {
+          console.warn("[browser] failed to load browser notice handler", err);
+        },
+      );
     }),
     // his sign-in card's asks on this computer
     b.onSignInAsks((asks) => {
