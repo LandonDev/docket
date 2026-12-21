@@ -2,7 +2,7 @@ import { OWNER_MARK } from '@shared/bashMarks'
 import { randomUUID } from 'node:crypto'
 import { sisterClaudeOptions, sisterHooks } from '../sister/harness'
 import type { ChildProcess } from 'node:child_process'
-import { harnessEnvFor, isTrial, TRIAL_DENIED_BUILTINS, TRIAL_NETWORK_TOOLS, trialNetwork, trialToolRefusal } from '../modelTests/fence'
+import { harnessEnvFor, isFenced, isTrial, TRIAL_DENIED_BUILTINS, TRIAL_NETWORK_TOOLS, trialNetwork, trialToolRefusal } from '../modelTests/fence'
 import { trialLaunch, trialShellPrefix } from '../modelTests/wall'
 import { trialClaudeConfig } from '../modelTests/claudeHome'
 import type {
@@ -2377,12 +2377,12 @@ export const claudeDriver: HarnessDriver = {
     // The Mac bridge's tools, when this thread (or its parent) may reach a Mac (macTools.ts).
     // A Work thread gets them only when its workspace may use that Mac (work/scope.ts).
     // A model-test attempt reaches no Mac.
-    if (!isTrial(session.id) && (!fencedSession(session) || mayUseFarDesktop(session, macToolsHooks.current?.macPeerOf(session.id).macPeer ?? null))) withMacTools(options, session)
+    if (!isFenced(session.id) && (!fencedSession(session) || mayUseFarDesktop(session, macToolsHooks.current?.macPeerOf(session.id).macPeer ?? null))) withMacTools(options, session)
     // Work's tools, when the thread's scope has any (apptools.ts): none for a code thread, whose options stay as built.
     withWorkTools(options, session)
     // His own servers this thread is not to start (userServers.ts), never a name one of the app's own servers bears.
     // A fenced thread loads none of his at all (fenceWorkOptions): there is nothing to hold back.
-    if (!fencedSession(session) && !isTrial(session.id)) {
+    if (!fencedSession(session) && !isFenced(session.id)) {
       const held = userServersHeldBack('claude', session).filter((name) => !Object.hasOwn(options.mcpServers ?? {}, name))
       if (held.length) options.extraArgs = claudeExtraArgs(session, held)
     }
@@ -2405,8 +2405,9 @@ export const claudeDriver: HarnessDriver = {
     const sisterMaster = sisterHooks.current?.masterOf(session.id) ?? null
     if (sisterMaster) releaseAppTools(options.mcpServers?.app)
     if (sisterMaster) sisterClaudeOptions(options, sisterHooks.current!.server(session.id, sisterMaster), sisterHooks.current!.prompt(sisterMaster))
-    // The fence around a model-test attempt and its helpers (modelTests/fence.ts), last as the Work fence is.
-    if (isTrial(session.id)) {
+    // The fence around a fenced model-test attempt and its helpers (modelTests/fence.ts), last as the Work fence is.
+    // An attempt with the fence off (his default) gets none of it: it is a thread like any he starts.
+    if (isFenced(session.id)) {
       const config = trialClaudeConfig(session.id, skillRoot?.dir ?? join(homedir(), '.claude'))
       fenceTrialOptions(options, { prefix: trialShellPrefix(session.id, session.cwd, options.env ?? process.env, config), network: trialNetwork(session.id), config })
     }
@@ -2429,7 +2430,7 @@ export const claudeDriver: HarnessDriver = {
     options.spawnClaudeCodeProcess = (spawnOpts) => {
       state.mcpStartedAt = performance.now()
       // A model-test attempt's CLI starts inside the outer wall (modelTests/wall.ts), its own folder and config alone in reach.
-      const launch = isTrial(session.id)
+      const launch = isFenced(session.id)
         ? trialLaunch({ sessionId: session.id, cwd: session.cwd, harness: 'claude', command: spawnOpts.command, args: spawnOpts.args, env: spawnOpts.env, config: spawnOpts.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude') })
         : null
       const spawned = spawnOrAdoptClaude(

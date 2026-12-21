@@ -715,6 +715,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // The fleet (lane N2): the box asks `mayAct`'s threads row for the computer behind the socket.
   'thread.fleet': 'admin',
   'thread.claim': 'admin',
+  'thread.trial': 'admin',
   // The relay (contract-relay.ts): a host's presence and its relayed lanes' frames, over its own link.
   'peer.presence': 'admin',
   'relay.browserEndpoints': 'admin',

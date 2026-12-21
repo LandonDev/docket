@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { ProviderId } from './catalog'
 
 /**
  * Model tests (docs/agents/model-tests.md): a task he would give a real
@@ -11,9 +12,19 @@ import { z } from 'zod'
 export const TEST_THREAD_TYPES = ['implementation', 'chat', 'research', 'planning'] as const
 export type TestThreadType = (typeof TEST_THREAD_TYPES)[number]
 
-/** The harnesses a trial's fence is proven on (fence.ts): any other provider's attempt is refused, never run unfenced. */
-export const TRIAL_PROVIDERS = ['claude', 'codex'] as const
-export type TrialProvider = (typeof TRIAL_PROVIDERS)[number]
+/**
+ * The harnesses the fence is proven on (fence.ts). A fenced attempt runs on one of these alone; an attempt with the
+ * fence off (his default) runs on any provider he can start a thread on.
+ */
+export const FENCE_PROVIDERS = ['claude', 'codex'] as const
+export type FenceProvider = (typeof FENCE_PROVIDERS)[number]
+export const fenceable = (provider: string): boolean => (FENCE_PROVIDERS as readonly string[]).includes(provider)
+
+/**
+ * Every provider a seat may name: the catalog's own (wireSchemas.ts `ProviderIdSchema`, which this file cannot import:
+ * the wire schemas read the tests' contract). providerEnums.test.ts keeps the two lists equal.
+ */
+export const SEAT_PROVIDERS = ['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'muse', 'antigravity'] as const satisfies readonly ProviderId[]
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, 'Invalid id')
 /** One shell line the host runs in the scratch copy. */
@@ -45,7 +56,8 @@ export type TestResultParts = z.infer<typeof TestResultPartsSchema>
 
 /** One seat of a lineup: a model at an effort. */
 export const SeatSchema = z.object({
-  provider: z.enum(TRIAL_PROVIDERS),
+  /** Any provider he can start a thread on; a fenced test takes the `FENCE_PROVIDERS` alone (`fenceProblem`). */
+  provider: z.enum(SEAT_PROVIDERS),
   model: z.string().min(1).max(120),
   reasoning: z.string().min(1).max(20),
   context1m: z.boolean().optional()
@@ -72,8 +84,13 @@ export const TestTaskSchema = z.object({
   setup: command.optional(),
   /** Add-ons the attempt may use, by id. None unless named. */
   addons: z.array(z.string().min(1).max(120)).max(12),
-  /** His "Allow network": the attempt's commands reach the network. Off unless he turns it on; a task that must fetch packages does it in `setup`. */
+  /** Kept from the first version's "Allow network" and read by nothing: an attempt has the network unless its test is fenced. */
   network: z.boolean(),
+  /**
+   * His "Fence attempts": the attempts run inside the sandbox with no network and none of his settings, for a brief
+   * made from material he does not trust. Off unless he turns it on (a task saved before the switch reads off).
+   */
+  fenced: z.boolean().default(false),
   /** The host's environment keys `setup` may read (a registry token an install needs), by name. None unless named. */
   setupKeys: z.array(z.string().regex(/^[A-Z_][A-Z0-9_]{0,63}$/)).max(8),
   /** The workspace's house rules in the brief, with landing taken out. */
@@ -98,6 +115,8 @@ export const TestTaskInputSchema = z.object({
   setup: command.nullish(),
   addons: TestTaskSchema.shape.addons.optional(),
   network: z.boolean().optional(),
+  /** Left out, a new test takes his default (`RunSettings.fenced`) and a saved one keeps its own. */
+  fenced: z.boolean().optional(),
   setupKeys: TestTaskSchema.shape.setupKeys.optional(),
   houseRules: z.boolean().optional(),
   lineup: LineupSchema.nullish()
@@ -124,7 +143,7 @@ export const KIND_DEFAULTS: Readonly<Record<string, KindDefaults>> = {
 export const kindDefaults = (kind: string): KindDefaults => KIND_DEFAULTS[kind.trim().toLowerCase()] ?? KIND_DEFAULTS['written answer']!
 
 /** A saved task from what he wrote: his fields, then the kind's, then the task's as it stood. */
-export function taskFrom(input: TestTaskInput, at: number, newId: string, was?: TestTask): TestTask {
+export function taskFrom(input: TestTaskInput, at: number, newId: string, was?: TestTask, defaults: { fenced?: boolean } = {}): TestTask {
   const d = kindDefaults(input.kind)
   const setup = input.setup === undefined ? was?.setup : (input.setup ?? undefined)
   const lineup = input.lineup === undefined ? was?.lineup : (input.lineup ?? undefined)
@@ -139,7 +158,8 @@ export function taskFrom(input: TestTaskInput, at: number, newId: string, was?: 
     result: input.result ?? was?.result ?? d.result,
     ...(setup ? { setup } : {}),
     addons: input.addons ?? was?.addons ?? [],
-    network: input.network ?? was?.network ?? false,
+    network: false,
+    fenced: input.fenced ?? was?.fenced ?? defaults.fenced ?? false,
     setupKeys: input.setupKeys ?? was?.setupKeys ?? [],
     houseRules: input.houseRules ?? was?.houseRules ?? true,
     ...(lineup ? { lineup } : {}),
@@ -155,9 +175,27 @@ export function taskProblem(task: TestTask): string | null {
   return null
 }
 
+/** What a fenced test says of the models it cannot take, on the control and at the start of a run. */
+export const FENCE_PROVIDERS_LINE = 'A fenced test runs on Claude Code and Codex alone.'
+/** What the fence costs, said on its control. */
+export const FENCE_NO_NETWORK_LINE = 'Fenced attempts have no network.'
+/**
+ * The risk of the default, said once where he reads it (the fence's control): with the fence off an attempt is a
+ * thread with his access that nobody watches.
+ */
+export const FENCE_OFF_RISK_LINE = 'Off, each attempt is a full-access thread nobody watches: a brief made from someone else\u2019s text can act on this computer as you can.'
+
+/** Why a fenced test cannot seat these models, or null: the fence is proven on two harnesses alone. */
+export function fenceProblem(task: Pick<TestTask, 'fenced' | 'lineup'>, lineup: readonly Seat[]): string | null {
+  if (!task.fenced) return null
+  const out = (task.lineup ?? lineup).filter((s) => !fenceable(s.provider))
+  if (!out.length) return null
+  return `${FENCE_PROVIDERS_LINE} Take ${[...new Set(out.map((s) => s.model))].join(', ')} out of its models, or turn off Fence attempts.`
+}
+
 // ── a run ────────────────────────────────────────────────────────────────
 
-/** His queue settings. All four are his; the defaults keep tests behind real work. */
+/** His queue settings and his default for the fence. All are his; the defaults keep tests behind real work and wall nothing. */
 export const RunSettingsSchema = z.object({
   /** Attempts a run may have live at once (in setup, running or captured): a small ceiling of his. Helpers are `helpers` each. */
   atOnce: z.number().int().min(1).max(8),
@@ -167,13 +205,15 @@ export const RunSettingsSchema = z.object({
   share: z.number().min(0.05).max(1),
   /** An attempt's time limit in minutes; null is none. */
   minutes: z.number().int().min(1).max(24 * 60).nullable(),
-  /** An attempt's helpers run on its own model and effort (a Fable attempt whose work Astra did is no Fable result). */
+  /** An attempt's helpers run on its own model and effort (a Fable attempt whose work Astra did is no Fable result). Off unless he turns it on. */
   ownModelHelpers: z.boolean(),
   /** Helpers one attempt may have live at once; past it a helper waits in line (scheduler.ts `trialHold`). */
-  helpers: z.number().int().min(0).max(4)
+  helpers: z.number().int().min(0).max(4),
+  /** Whether a new test starts fenced (`TestTask.fenced`): his default, off. */
+  fenced: z.boolean()
 })
 export type RunSettings = z.infer<typeof RunSettingsSchema>
-export const RUN_DEFAULTS: RunSettings = { atOnce: 3, yields: true, share: 0.5, minutes: null, ownModelHelpers: true, helpers: 2 }
+export const RUN_DEFAULTS: RunSettings = { atOnce: 3, yields: true, share: 0.5, minutes: null, ownModelHelpers: false, helpers: 2, fenced: false }
 /** The setting that holds his defaults for a new run, JSON. */
 export const RUN_SETTINGS_KEY = 'modelTests.run'
 
@@ -204,6 +244,12 @@ export interface TestRun {
   letters?: Record<string, Record<string, string>>
   /** Per task, when he pressed Reveal. */
   revealed?: Record<string, number>
+  /**
+   * A run this computer makes for another of his (far.ts): the computer that asked, and its task as it sent it. Such
+   * a run holds one attempt, is on no list of runs here, and is judged where it was asked.
+   */
+  guestOf?: string
+  guestTask?: TestTask
   createdAt: number
   endedAt: number | null
 }
@@ -220,7 +266,7 @@ export const ATTEMPT_LIVE: ReadonlySet<AttemptState> = new Set(['setup', 'runnin
 /** What the host kept of one attempt (capture.ts). The words and the patch are files beside it. */
 export interface AttemptResult {
   /** The files kept under the attempt's folder, by part. */
-  files: { reply?: string; diff?: string; file?: string; check?: string }
+  files: { reply?: string; diff?: string; file?: string; check?: string; /** What the thread did, a line per tool call (capture.ts `didOf`). */ did?: string }
   diff: { files: number; additions: number; deletions: number; /** The change was found on a branch or worktree the thread made, not in its folder. */ from?: string } | null
   check: { exit: number | null; tail: string } | null
   /** Time the thread worked, waits left out; and from its start to its end. */
@@ -247,11 +293,21 @@ export interface TestAttempt {
   /** Why it failed, in one line. */
   error: string | null
   result: AttemptResult | null
+  /** Its test was fenced when the run began: kept on the attempt, so a later edit of the test moves no wall. Absent on a row from before the switch: fenced. */
+  fenced?: boolean
+  /** The computer that ran it, once one took it: said after Reveal, never before. */
+  computer?: { id: string; name: string } | null
+  /** On another computer: that computer's own run of it (far.ts). */
+  far?: boolean
 }
 
+/** Whether an attempt runs inside the fence: its own record, and fenced when the record does not say. */
+export const attemptFenced = (a: Pick<TestAttempt, 'fenced'>): boolean => a.fenced !== false
+
+
 /** The attempts a run makes: each task by each seat of its lineup, in task order then seat order. */
-export function attemptsOf(tasks: readonly TestTask[], lineup: readonly Seat[]): { taskId: string; seat: Seat }[] {
-  return tasks.flatMap((task) => (task.lineup ?? lineup).map((seat) => ({ taskId: task.id, seat })))
+export function attemptsOf(tasks: readonly TestTask[], lineup: readonly Seat[]): { taskId: string; seat: Seat; fenced: boolean }[] {
+  return tasks.flatMap((task) => (task.lineup ?? lineup).map((seat) => ({ taskId: task.id, seat, fenced: task.fenced === true })))
 }
 
 // ── the queue's rule ─────────────────────────────────────────────────────
@@ -282,7 +338,8 @@ export interface QueueFacts {
   memoryLow: boolean
 }
 
-export type QueueHold = 'at-once' | 'real-work' | 'no-slot' | 'memory' | 'room'
+/** `computer`: what is left waits for a computer that is away. */
+export type QueueHold = 'at-once' | 'real-work' | 'no-slot' | 'memory' | 'room' | 'computer'
 export type QueueMove = { start: string } | { hold: QueueHold; seats?: string[] } | { idle: true }
 
 /** Whether a seat may take another attempt: it has room now, and the run has not used its share of the room it began with. */

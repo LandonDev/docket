@@ -13,7 +13,7 @@ import { landsNothing } from '../landsNothing'
 import { cancelMirrors } from '../mirror'
 import { orchSpawnAgent, setOrchestrationRegistry } from '../orchestration'
 import { SessionRegistry } from '../sessions'
-import { isTrial, loadTrialMarks, resetTrialMarks, TRIAL_APP_TOOLS, TRIAL_NO_ANSWER } from './fence'
+import { configureTrials, isFenced, isTrial, loadTrialMarks, resetTrialMarks, TRIAL_APP_TOOLS, TRIAL_NO_ANSWER, TRIAL_NO_APPROVAL } from './fence'
 import { TestStore } from './store'
 
 beforeAll(() => loadClaudeSdk())
@@ -70,6 +70,14 @@ async function attempt(provider: 'claude' | 'codex' = 'claude'): Promise<Session
   return registry.startWith({ workspaceId: null, provider, model: provider === 'claude' ? 'claude-opus-5-5' : 'gpt-6.3-astra', threadType: 'implementation', title: 'Model test · x' }, 'do the work', { trial: { attemptId: 'att1', cwd: scratch } })
 }
 
+/** An attempt of a test with the fence off (his default): the runner's start says so. */
+async function openAttempt(provider: 'claude' | 'codex' | 'muse' = 'claude'): Promise<SessionMeta> {
+  const scratch = join(root, 'scratch-open')
+  await mkdir(scratch, { recursive: true })
+  const model = provider === 'claude' ? 'claude-opus-5-5' : provider === 'codex' ? 'gpt-6.3-astra' : 'muse-wonder-1.0'
+  return registry.startWith({ workspaceId: null, provider, model, threadType: 'implementation', title: 'Model test · x' }, 'do the work', { trial: { attemptId: 'att2', cwd: scratch, fenced: false } })
+}
+
 async function toolNames(session: SessionMeta): Promise<string[]> {
   const server = appToolsMcp(session).instance
   const [a, b] = InMemoryTransport.createLinkedPair()
@@ -87,7 +95,9 @@ describe('the trial mark', () => {
     expect(t.cwd).toBe(join(root, 'scratch'))
     expect(t.projectId ?? null).toBeNull()
     expect(t.workspaceId).toBeNull()
-    expect(tests.trialMarks()).toEqual([{ sessionId: t.id, attemptId: 'att1' }])
+    // Fenced unless the runner says not: a start that does not say is walled.
+    expect(isFenced(t.id)).toBe(true)
+    expect(tests.trialMarks()).toEqual([{ sessionId: t.id, attemptId: 'att1', fenced: true }])
   })
 
   it('cannot be set by a client: a create naming a trial or a folder makes an ordinary thread', async () => {
@@ -199,5 +209,83 @@ describe('an attempt lands nothing, starts nothing, sends nothing', () => {
     expect(offersComputerTools(registry.get(t.id)!, host, () => true)).toBe(false)
     const real = await registry.create({ workspaceId: null, provider: 'claude', threadType: 'chat', title: 'real' })
     expect(offersComputerTools(registry.get(real.id)!, host, () => true)).toBe(true)
+  })
+})
+
+describe('an attempt with the fence off is a thread like any he starts, and still an attempt', () => {
+  afterEach(() => configureTrials({ wall: null }))
+
+  it('is marked an attempt and not fenced, on disk too, on any harness he can start a thread on', async () => {
+    const t = await openAttempt('muse')
+    expect(isTrial(t.id)).toBe(true)
+    expect(isFenced(t.id)).toBe(false)
+    expect(t.cwd).toBe(join(root, 'scratch-open'))
+    expect(tests.trialMarks()).toEqual([{ sessionId: t.id, attemptId: 'att2', fenced: false }])
+    // Read again as a boot reads it: still open, and a mark from before the column still fenced.
+    db.exec("INSERT INTO trial_sessions (session_id, attempt_id) VALUES ('old', 'att0')")
+    loadTrialMarks(tests.trialMarks(), (id, mark) => tests.setTrialMark(id, mark))
+    expect(isFenced(t.id)).toBe(false)
+    expect(isFenced('old')).toBe(true)
+  })
+
+  it('keeps every app tool, every bridge call and the computer a real thread has', async () => {
+    const t = await openAttempt()
+    const names = await toolNames(registry.get(t.id)!)
+    expect(names).toEqual(expect.arrayContaining(['app_start_thread', 'app_read_thread', 'html_render']))
+    const info = { tokens: { check: () => true } } as never
+    for (const method of ['app.startThread', 'app.readThread', 'app.htmlRender', 'app.computer', 'mac.run']) expect(bridgeCallRefusal(method, { sessionId: t.id, appToken: 'x' }, info, () => []), method).toBeNull()
+    expect(offersComputerTools(registry.get(t.id)!, { available: () => true } as never, () => true)).toBe(true)
+  })
+
+  it('is still on no list, lands nothing, cannot move, and has its question answered at once', async () => {
+    const plain: string[] = []
+    registry.onMeta((m) => plain.push(m.id))
+    const t = await openAttempt()
+    await settle()
+    expect(registry.list({ archived: undefined }).map((s) => s.id)).toEqual([])
+    expect(plain).not.toContain(t.id)
+    expect(landsNothing(t, { get: (id: string) => registry.get(id), getSetting: () => null })).toBe(true)
+    const answered = vi.spyOn(registry, 'answer')
+    emits.get(t.id)!({ type: 'question-request', requestId: 'q1', questions: [{ question: 'Which?', header: 'Pick', options: [{ label: 'A', description: '' }, { label: 'B', description: '' }], multiSelect: false }] } as AgentEvent)
+    await settle()
+    expect(answered).toHaveBeenCalledWith(t.id, 'q1', [[TRIAL_NO_ANSWER]])
+    emits.get(t.id)!({ type: 'status', status: 'idle' })
+    await settle()
+    expect(registry.moveBlocker(t.id)).toMatch(/model-test attempt/)
+  })
+
+  it('is told no at once when its access asks first: nobody is there to press Allow', async () => {
+    const t = await openAttempt()
+    await settle()
+    const approved = vi.spyOn(registry, 'approve')
+    emits.get(t.id)!({ type: 'approval-request', requestId: 'p1', toolName: 'Bash', input: { command: 'rm -rf build' } } as AgentEvent)
+    await settle()
+    expect(approved).toHaveBeenCalledWith(t.id, 'p1', false, TRIAL_NO_APPROVAL)
+  })
+
+  it('spawns its helpers as any thread does, and each takes the attempt\'s mark, open like it', async () => {
+    configureTrials({ wall: { bwrap: null, dataDir: root, trialsRoot: join(root, 'trials'), ownModelHelpers: () => false, signInVisible: false, runOf: () => null } })
+    const t = await openAttempt()
+    await settle()
+    const answer = await orchSpawnAgent(t, { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'high', agentType: 'implementer', task: 'help', useWorktree: false })
+    expect(answer).not.toMatch(/refused/)
+    const child = registry.childRows(t.id)[0]!
+    expect(child.provider).toBe('codex')
+    expect(isTrial(child.id)).toBe(true)
+    expect(isFenced(child.id)).toBe(false)
+  })
+
+  it('a fenced attempt\'s helper is fenced, whatever it is asked to be', async () => {
+    configureTrials({ wall: { bwrap: null, dataDir: root, trialsRoot: join(root, 'trials'), ownModelHelpers: () => false, signInVisible: false, runOf: () => null } })
+    const t = await attempt()
+    await settle()
+    await orchSpawnAgent(t, { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'high', agentType: 'implementer', task: 'help', useWorktree: false })
+    const child = registry.childRows(t.id)[0]!
+    expect(isFenced(child.id)).toBe(true)
+    // A Muse model asked of it runs on the fenced harness that serves it, inside the fence.
+    await orchSpawnAgent(t, { provider: 'muse', model: 'muse-wonder-1.0', reasoning: 'high', agentType: 'implementer', task: 'help', useWorktree: false })
+    expect(registry.childRows(t.id).map((c) => [c.provider, isFenced(c.id)])).toEqual(expect.arrayContaining([['claude', true], ['codex', true]]))
+    // And never a thread under it on a harness the fence is not proven on.
+    await expect(registry.create({ workspaceId: null, provider: 'muse', model: 'muse-wonder-1.0', threadType: 'chat', title: 'under', parentId: t.id })).rejects.toThrow(/fence is not proven/)
   })
 })

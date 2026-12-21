@@ -1,6 +1,6 @@
 import type { BlindResult, JudgeListAnswer, JudgeTask, RevealedSeat } from '@shared/contract-modelTests'
 import { CATALOG } from '@shared/catalog'
-import { judgmentComplete, judgmentProblem, lettersFor, scrub, type Judgment, type JudgmentInput, type TestAttempt, type TestRun } from '@shared/modelTests'
+import { attemptFenced, judgmentComplete, judgmentProblem, lettersFor, scrub, type Judgment, type JudgmentInput, type TestAttempt, type TestRun } from '@shared/modelTests'
 import { readKept } from './capture'
 import type { TestStore } from './store'
 
@@ -77,7 +77,9 @@ export class Judge {
     const names = catalogNames()
     // An attempt's own ids reach its words (its folder's path, its thread's mark in an env dump): put out too.
     const ids = this.store.attempts(runId).flatMap((a) => [a.id, a.sessionId]).filter((x): x is string => !!x)
-    const unnamed = (text: string): string => ids.reduce((t, id) => t.split(id).join('[attempt]'), scrub(text, names))
+    // The computers that ran them are said only after Reveal: a name in a result (a prompt, a path) would say which ran where.
+    const computers = [...new Set(this.store.attempts(runId).flatMap((a) => (a.computer?.name && a.computer.name.length > 2 ? [a.computer.name] : [])))]
+    const unnamed = (text: string): string => computers.reduce((t, name) => t.split(name).join('[computer]'), ids.reduce((t, id) => t.split(id).join('[attempt]'), scrub(text, names)))
     const clean = (text: string | null): string | null => (text === null ? null : unnamed(text))
     const results: BlindResult[] = Object.entries(letters).map(([letter, attemptId]) => {
       let cut = false
@@ -119,6 +121,9 @@ export class Judge {
       Object.entries(letters).map(([letter, attemptId]) => {
         const a = this.store.attempt(attemptId)
         const seat: RevealedSeat = {
+          attemptId,
+          computer: a?.computer?.name ?? null,
+          fenced: a ? attemptFenced(a) : true,
           provider: a?.seat.provider ?? '',
           model: a?.seat.model ?? '',
           reasoning: a?.seat.reasoning ?? '',

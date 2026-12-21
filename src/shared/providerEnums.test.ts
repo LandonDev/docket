@@ -6,6 +6,7 @@ import { ReviewSettingsSchema } from './review'
 import { ProviderIdSchema } from './wireSchemas'
 import { CreateSessionParams } from './contract'
 import { ThreadStartArgsSchema } from './contract-crosshost'
+import { SEAT_PROVIDERS, SeatSchema } from './modelTests'
 
 /**
  * Every provider id the catalog knows parses through every hand-copied zod
@@ -23,7 +24,10 @@ describe('provider enums', () => {
       expect(ThreadDefaultsSchema.parse({ provider: p }).provider).toBe(p)
       expect(CreateSessionParams.parse({ provider: p }).provider).toBe(p)
       expect(ThreadStartArgsSchema.parse({ threadType: 'chat', provider: p, firstMessage: 'm', cwd: '/w' }).provider).toBe(p)
+      // A model test seats any provider he can start a thread on (modelTests.ts `SEAT_PROVIDERS`).
+      expect(SeatSchema.parse({ provider: p, model: 'm', reasoning: 'high' }).provider).toBe(p)
     }
+    expect([...SEAT_PROVIDERS].sort()).toEqual([...PROVIDERS].sort())
   })
 
   it('muse is probed and keeps its own ids under its own harness', () => {

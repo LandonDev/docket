@@ -45,6 +45,43 @@ export function workedOf(rows: readonly EventRow[], endedAt: number): number {
   return total
 }
 
+/** One line of an input: the part that says what the call did (a command, a path, an address), else its start. */
+function inputLine(input: unknown): string {
+  if (typeof input === 'string') return input
+  if (!input || typeof input !== 'object') return ''
+  const o = input as Record<string, unknown>
+  for (const key of ['command', 'cmd', 'file_path', 'path', 'url', 'query', 'pattern', 'description', 'prompt']) {
+    const v = o[key]
+    if (typeof v === 'string' && v.trim()) return v
+    if (Array.isArray(v) && v.every((x) => typeof x === 'string')) return v.join(' ')
+  }
+  try {
+    return JSON.stringify(input)
+  } catch {
+    return ''
+  }
+}
+
+/** Most lines a record keeps, and the length each is cut at. */
+const DID_LINES = 2_000
+const DID_WIDTH = 240
+
+/**
+ * What a thread did, a line per tool call in the order it made them: the tool's name and the part of its input that
+ * says what (a command, a path, an address). The record he reads after Reveal of an attempt nobody watched; a call
+ * whose input came in pieces is taken once, whole.
+ */
+export function didOf(rows: readonly EventRow[]): string {
+  const calls = new Map<string, string>()
+  for (const { event } of rows) {
+    if (event.type !== 'tool-call' || event.partial) continue
+    const what = inputLine(event.input).replace(/\s+/g, ' ').trim()
+    calls.set(event.callId, `${event.name}${what ? `: ${what.length > DID_WIDTH ? `${what.slice(0, DID_WIDTH)}…` : what}` : ''}`)
+  }
+  const lines = [...calls.values()]
+  return lines.length > DID_LINES ? [...lines.slice(0, DID_LINES), `… ${lines.length - DID_LINES} more`].join('\n') : lines.join('\n')
+}
+
 export const compactionsOf = (rows: readonly EventRow[]): number => rows.filter((r) => r.event.type === 'compaction' && r.event.phase === 'done').length
 
 /** A file the task names, read from inside the folder only: never a path that leaves it, never a link out of it. */
@@ -84,10 +121,13 @@ export interface CaptureInput {
   startedAt: number
   endedAt: number
   stoppedItself: boolean
-  /** The environment capture's git and the check run with: a trial's, with no credential (fence.ts `trialEnv`). */
+  /** The environment capture's git and the check run with: a fenced attempt's has no credential (fence.ts `trialEnv`). */
   checkEnv: NodeJS.ProcessEnv
   checkTimeoutMs?: number
-  /** The wall the check runs in (wall.ts `checkWall`): it runs code the model wrote. Null runs no check. */
+  /**
+   * The wall the check runs in (wall.ts `checkWall`): it runs code the model wrote. Empty for an attempt with the
+   * fence off, whose check runs as its thread did. Null runs no check: a fenced attempt on a computer with no sandbox.
+   */
   checkWall: readonly string[] | null
   /** The host's copy of the clone's git config (scratch.ts `makeScratch`), put back before any git runs. */
   keptConfig: string | null
@@ -103,6 +143,8 @@ export async function capture(input: CaptureInput): Promise<AttemptResult> {
     return name
   }
   if (input.task.result.reply) files.reply = keep('reply.md', replyOf(input.rows))
+  const did = [didOf(input.rows), ...input.helperRows.map((rows) => didOf(rows)).filter(Boolean).map((text, i) => `\nHelper ${i + 1}\n${text}`)].filter(Boolean).join('\n')
+  if (did) files.did = keep('did.md', did)
   let diff: AttemptResult['diff'] = null
   let sealed: string | null = null
   if (input.dir && input.base && existsSync(input.dir)) {

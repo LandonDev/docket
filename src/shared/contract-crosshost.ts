@@ -7,6 +7,7 @@ import { ThreadTypeSchema } from './domain'
 import { PermissionPolicySchema, type SessionStatus } from './events'
 import { EffectiveRulesSchema } from './rules'
 import { BRIDGE_FORWARD_MAX_MS, FORWARD_MAX_MS, type ForwardAsker } from './forwarding'
+import { RunSettingsSchema, SeatSchema, TestTaskSchema } from './modelTests'
 
 // Threads on another host (docs/box.md "Threads across hosts"). A thread
 // on either host starts a thread, or spawns a subagent, on the other and
@@ -64,7 +65,8 @@ export const CROSS_HOST_PEER_METHODS = [
   'thread.join',
   'thread.askRule',
   'thread.fleet',
-  'thread.claim'
+  'thread.claim',
+  'thread.trial'
 ] as const
 export type CrossHostPeerMethod = (typeof CROSS_HOST_PEER_METHODS)[number]
 export const isCrossHostPeerMethod = (m: string): m is CrossHostPeerMethod =>
@@ -573,6 +575,24 @@ export const FLEET_HITS_MAX = 20
  * thread.claim: one branch of a linked project held by one thread, kept on the box. `claim` answers who holds it
  * when another thread does; `release` frees what the thread holds (a branch, or every branch it holds).
  */
+/** A model-test attempt's id, as its home made it. */
+const trialId = z.string().regex(/^[A-Za-z0-9_-]{1,60}$/, 'Invalid id')
+/**
+ * thread.trial: one model-test attempt run here for the computer that keeps the tests (docs/agents/model-tests.md
+ * "Where an attempt runs"). `start` hands the task, the seat and whether it is fenced, and this computer's own runner
+ * makes its scratch copy, runs the thread under its own queue and keeps the result; `get` says how it stands, with
+ * its kept words once it ended; `stop` ends it and keeps what it did; `remove` clears it. Each answers only the
+ * computer that started the attempt. Admitted as a thread start from that computer is (its cap here, never on a
+ * managed computer), and never carried through the box for a third.
+ */
+export const TrialArgsSchema = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('start'), attemptId: trialId, task: TestTaskSchema, seat: SeatSchema, fenced: z.boolean(), settings: RunSettingsSchema }),
+  z.object({ op: z.literal('get'), attemptId: trialId }),
+  z.object({ op: z.literal('stop'), attemptId: trialId }),
+  z.object({ op: z.literal('remove'), attemptId: trialId })
+])
+export type TrialArgs = z.infer<typeof TrialArgsSchema>
+
 export const ClaimArgsSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('claim'), linkId: z.string().min(1).max(200), branch: z.string().min(1).max(250), sessionId: z.string().min(1).max(200), title: z.string().max(300) }),
   z.object({ op: z.literal('release'), sessionId: z.string().min(1).max(200), branch: z.string().min(1).max(250).optional() })
@@ -606,7 +626,8 @@ export const THREAD_ARGS_SCHEMAS = {
   'thread.join': ThreadJoinArgsSchema,
   'thread.askRule': ThreadAskRuleArgsSchema,
   'thread.fleet': FleetArgsSchema,
-  'thread.claim': ClaimArgsSchema
+  'thread.claim': ClaimArgsSchema,
+  'thread.trial': TrialArgsSchema
 } as const satisfies Record<CrossHostPeerMethod, z.ZodType>
 
 export type CrossHostArgs =
@@ -628,6 +649,7 @@ export type CrossHostArgs =
   | ThreadAskRuleArgs
   | FleetArgs
   | ClaimArgs
+  | TrialArgs
 
 /** `peer.call` params for a thread.* method: the args plus the box thread asking. */
 export interface CrossHostCallParams {
@@ -1074,6 +1096,7 @@ export const CrossHostRequestSchemas = [
   req('thread.forward', ThreadForwardSchema),
   req('thread.fleet', z.object({ caller: CrossHostCallerSchema, args: FleetArgsSchema })),
   req('thread.claim', z.object({ caller: CrossHostCallerSchema, args: ClaimArgsSchema })),
+  req('thread.trial', z.object({ caller: CrossHostCallerSchema, args: TrialArgsSchema })),
   // A Mac bridge call for another of his computers, carried by the box (lane N3, remote/bridgeForward.ts).
   req('bridge.forward', BridgeForwardSchema)
 ] as const

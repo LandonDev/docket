@@ -10,8 +10,8 @@ import { JudgmentInputSchema, LineupSchema, RunSettingsSchema, SeatSchema, TestT
  * thread, tool or computer may write one or start a run.
  *
  * Blind by construction: `tests.judge.*` answers letters and results, scrubbed
- * of every model's name, and no model, provider, thread, attempt id, time or
- * tokens. A run's own read (`tests.run.*`) names each attempt's model but
+ * of every model's name, and no model, provider, thread, attempt id, computer,
+ * time or tokens. A run's own read (`tests.run.*`) names each attempt's model but
  * carries none of its results' words or shape, and `tests.attempt.get` answers
  * only after he pressed Reveal on that task, so no two reads pair a letter
  * with a model before Reveal.
@@ -129,6 +129,8 @@ export interface AttemptAnswer {
   diff: string | null
   file: string | null
   check: string | null
+  /** What its thread did, a line per tool call (capture.ts `didOf`): the record of an attempt nobody watched. */
+  did: string | null
   cut: boolean
 }
 export type EstimateAnswer = RunEstimate
@@ -158,9 +160,15 @@ export interface BlindResult {
 
 /** What Reveal adds, per letter. */
 export interface RevealedSeat {
+  /** Its attempt, for `tests.attempt.get` (its record of what it did): answered only now that its task is revealed. */
+  attemptId: string
   provider: string
   model: string
   reasoning: string
+  /** The computer that ran it, by name; null when none took it. */
+  computer: string | null
+  /** It ran inside the fence. */
+  fenced: boolean
   workedMs: number
   wallMs: number
   tokens: { input: number; output: number } | null

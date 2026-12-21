@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { addonTitle } from '@shared/addonNames'
-import { isTrial, TRIAL_ADDON_REFUSAL, trialAddons, trialScopeOf } from '../../modelTests/fence'
+import { isFenced, TRIAL_ADDON_REFUSAL, trialAddons, trialScopeOf } from '../../modelTests/fence'
 import { suggestedRule, toolWords, type ToolHints } from '@shared/addons'
 import type { AddonRow } from '@shared/contract-addons'
 import type { HeldWhy } from '@shared/contract-work-outbox'
@@ -153,9 +153,9 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
       const refusal = callRefusalOf(deps.modules(), deps.ctx, { sessionId: call.sessionId, via: 'addon', server: lifeos ? 'lifeos' : call.row.id, tool: call.tool, ...(args ? { args } : {}) }, deps.log)
       if (refusal) return { verdict: 'refuse', why: 'pillar', lifeos, refusal }
     }
-    // A model-test attempt sends nothing (modelTests/fence.ts): an add-on its task names runs only a tool its server
-    // lists as read-only, and one it does not name runs nothing, whatever the scope would show.
-    if (call.sessionId !== null && isTrial(call.sessionId)) {
+    // A fenced model-test attempt sends nothing (modelTests/fence.ts): an add-on its task names runs only a tool its
+    // server lists as read-only, and one it does not name runs nothing, whatever the scope would show.
+    if (call.sessionId !== null && isFenced(call.sessionId)) {
       const named = trialAddons(trialScopeOf(call.sessionId) ?? '').includes(call.row.id)
       if (!named || !readOnlyListed(call.row, call.tool)) return { verdict: 'refuse', why: 'pillar', lifeos, refusal: TRIAL_ADDON_REFUSAL }
     }

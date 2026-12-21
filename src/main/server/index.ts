@@ -2,8 +2,9 @@ import { browserHooks } from './browser/hooks'
 import { homedir, hostname, loadavg } from 'node:os'
 import { ReceivedCopies, copyHeldHere, readPiece } from './copyThere'
 import { TestStore } from './modelTests/store'
-import { configureTrials, isTrial, loadTrialMarks } from './modelTests/fence'
-import { Runner, trialWallHost, type RunnerRegistry } from './modelTests/runner'
+import { configureTrials, isTrial, loadTrialMarks, wallRefusal } from './modelTests/fence'
+import { Runner, trialWallHost, type FarAttempt, type FarRuns, type RunnerRegistry } from './modelTests/runner'
+import { placeAttempt } from './modelTests/place'
 import { findBwrap } from './modelTests/wall'
 import { handleTests, type TestsRpcDeps } from './modelTests/rpc'
 import { Judge } from './modelTests/judge'
@@ -41,7 +42,7 @@ import { observeHooks } from './gatewayObserve'
 import { HeadroomStore } from './headroom'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { createServer } from 'node:http'
-import { modelInfo, offeredProviders, visibleCatalog } from '@shared/catalog'
+import { CATALOG, modelInfo, offeredProviders, visibleCatalog } from '@shared/catalog'
 import { actingKind, hostKind, mayAct, type Caller, type ComputerKind, type HostKind, type ManagedBy } from '@shared/computerKind'
 import { bindingsStatus } from '@shared/syncStatus'
 import type { CheckoutsList } from '@shared/checkouts'
@@ -199,7 +200,7 @@ import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { ThreadForwardRelay } from './remote/threadForward'
 import { BridgeForwardRelay, BridgeReach } from './remote/bridgeForward'
 import { BRIDGE_FORWARD_FEATURE, FORWARD_FEATURE, forwardTerms } from '@shared/forwarding'
-import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, FLEET_HITS_MAX, MAC_HOST_ALIAS, type FleetAnswer } from '@shared/contract-crosshost'
+import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, FLEET_HITS_MAX, MAC_HOST_ALIAS, type CrossHostCaller, type FleetAnswer, type TrialArgs } from '@shared/contract-crosshost'
 import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, holdsBridgeCap, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
@@ -854,7 +855,7 @@ export async function startServer(
   bootMark('store')
   // Model tests' tables, and the trial mark loaded before the registry reads a row (modelTests/fence.ts).
   const testStore = new TestStore(db)
-  loadTrialMarks(testStore.trialMarks(), (sessionId, attemptId) => testStore.setTrialMark(sessionId, attemptId))
+  loadTrialMarks(testStore.trialMarks(), (sessionId, mark) => testStore.setTrialMark(sessionId, mark))
   // The fixed port behind the tunnel (remote/listener.ts). An env override
   // beats the settings so a dev instance never fights the installed app
   // for 7677; '0' turns it off.
@@ -2121,8 +2122,11 @@ export async function startServer(
     whisper: (id, text) => registry.whisper(id, text),
     log: (line) => console.log(`[claims] ${line}`)
   })
+  const trialsServe: { current: (from: string, args: TrialArgs) => Promise<unknown> } = { current: async () => { throw new Error('this computer is still starting') } }
   const crossHostThreads = new CrossHostThreads({
     environmentId,
+    // Model-test attempts this computer runs for another (the runner is made further down).
+    trials: { serve: (from, args) => trialsServe.current(from, args) },
     fleet: fleetThreads,
     claims: () => fleetClaims,
     store,
@@ -4822,7 +4826,39 @@ export async function startServer(
     (codex) => configureTrials({ wall: trialWallHost(testStore, { bwrap: findBwrap(codex), dataDir: testsDataDir }) }),
     () => {}
   )
+  // What this computer does for an attempt another asked it to run (thread.trial): its own runner's guest run.
+  trialsServe.current = async (from, args) => {
+    if (args.op === 'start') {
+      const { op: _op, ...ask } = args
+      testRunner.guestStart(ask, from)
+      return { ok: true }
+    }
+    if (args.op === 'get') return { attempt: testRunner.guestGet(args.attemptId, from) }
+    if (args.op === 'stop') await testRunner.guestStop(args.attemptId, from)
+    else await testRunner.guestRemove(args.attemptId, from)
+    return { ok: true }
+  }
   const testPushes = new Set<(push: ModelTestsPush) => void>()
+  const testsHere = (): { id: string; name: string } => ({ id: environmentId, name: hostLabel() })
+  /** The agent apps the Doctor looks for (drivers/binaries.ts `doctorVersions`): one it did not find is not set up here. */
+  const DOCTOR_APPS: ReadonlySet<string> = new Set(['claude', 'codex', 'muse', 'antigravity', 'cursor'])
+  // Why this computer cannot run a seat's model: the catalog does not offer it here, or its app was looked for and not found.
+  const testRunsHere = (seat: Seat): string | null => {
+    const label = CATALOG[seat.provider]?.label ?? seat.provider
+    if (!modelInfo(seat.provider, seat.model)) return `${seat.model} does not run on ${hostLabel()}: ${label} does not offer it here`
+    const apps = doctorVersions()
+    if (DOCTOR_APPS.has(seat.provider) && Object.keys(apps).length && apps[seat.provider] === undefined) return `${label} is not set up on ${hostLabel()}`
+    return null
+  }
+  // The asking side of an attempt on another computer (thread.trial, remote/crossHostThreads.ts).
+  const trialCaller = (): CrossHostCaller => ({ environmentId, sessionId: 'model-tests', title: 'Model tests', permission: 'safe' })
+  const trialAsk = <T,>(host: string, args: TrialArgs): Promise<T> => hostLinks.call<T>(host, 'thread.trial', { caller: trialCaller(), args }, CROSS_HOST_CALL_MS)
+  const trialFar: FarRuns = {
+    start: async (host, ask) => void (await trialAsk(host, { op: 'start', ...ask })),
+    get: async (host, attemptId) => (await trialAsk<{ attempt: FarAttempt | null }>(host, { op: 'get', attemptId })).attempt,
+    stop: async (host, attemptId) => void (await trialAsk(host, { op: 'stop', attemptId })),
+    remove: async (host, attemptId) => void (await trialAsk(host, { op: 'remove', attemptId }))
+  }
   const testRoom = (seat: Seat): SeatRoom => seatRoomOf(accounts.snapshot(), seat, (provider, model) => accounts.opensAt(provider, model))
   const testRunner = new Runner({
     store: testStore,
@@ -4844,7 +4880,19 @@ export async function startServer(
     push: (runId) => {
       for (const fn of testPushes) fn({ push: 'tests.run', runId })
     },
-    log: (line) => console.log(line)
+    log: (line) => console.log(line),
+    here: testsHere,
+    runsHere: testRunsHere,
+    // Where each attempt runs (modelTests/place.ts): here when this computer runs its model, else another of his.
+    place: (seat, need) =>
+      placeAttempt(seat, need, { here: testsHere(), runsHere: testRunsHere, wallHere: wallRefusal, hosts: () => hostsTable.answer(), reaches: (host) => hostLinks.via(host) !== null }),
+    far: trialFar,
+    repoHere: (task) => {
+      const key = task.workspace
+      const workspace = key?.startsWith('code:') ? store.listWorkspaces().find((w) => key === `code:${w.linkId}`) : undefined
+      const project = workspace ? store.listProjects().find((p) => p.workspaceId === workspace.id) : undefined
+      return project?.cwd ?? null
+    }
   })
   testRunner.boot()
   // The queue's facts move without a thread's word (memory, a limit coming back, a real thread's end): looked at again.

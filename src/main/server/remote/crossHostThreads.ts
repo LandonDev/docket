@@ -35,6 +35,8 @@ import {
   ThreadAskRuleArgsSchema,
   FleetArgsSchema,
   ClaimArgsSchema,
+  TrialArgsSchema,
+  type TrialArgs,
   type ThreadAskRuleResult,
   encodeAgentId,
   ThreadInterruptArgsSchema,
@@ -195,6 +197,8 @@ const OWED_LANDINGS = 'crossHost.owedLandings'
 const OWNER_PROTOCOLS = 'crossHost.ownerProtocols'
 
 export interface CrossHostThreadsDeps {
+  /** thread.trial: a model-test attempt run here for the computer that keeps the tests (modelTests/runner.ts `guest*`). */
+  trials?: { serve(from: string, args: TrialArgs): Promise<unknown> }
   /** thread.fleet: his computers' threads, read inside the reader's fence (lane N2). */
   fleet?: Pick<FleetThreads, 'serve'>
   /** thread.claim: the branch claims, on the box alone. */
@@ -958,6 +962,20 @@ export class CrossHostThreads {
         const a = FleetArgsSchema.parse(args)
         const answer = await this.deps.fleet.serve(caller, a, ctx.from)
         line(`fleet ${a.op}`)
+        return answer
+      }
+      case 'thread.trial': {
+        // A model-test attempt for the computer that keeps the tests: asked directly by that computer, never carried
+        // for a third, and admitted as its thread starts are (its cap here; a managed computer takes none).
+        if (params?.forwarded !== undefined) throw new Error('forbidden: a model-test attempt is asked by its own computer, not carried')
+        if (!this.deps.trials) throw new Error('this computer runs no model test for another')
+        const a = TrialArgsSchema.parse(args)
+        if (a.op === 'start') {
+          const verdict = this.admitThread(ctx.from)
+          if (!verdict.ok) throw new Error(verdict.reason)
+        }
+        const answer = await this.deps.trials.serve(ctx.from, a)
+        line(`trial ${a.op} ${a.attemptId}`)
         return answer
       }
       case 'thread.claim': {

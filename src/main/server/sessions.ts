@@ -281,7 +281,7 @@ import { titleSeed } from '@shared/titleSeed'
 import type { HeldRoute } from './gatewayWire'
 import { quietMaster, quietWatchSettle, TURN_EDGE, turnByFromLog, turnByOf, type TurnBy } from './quietWakes'
 import { PENDING_BUILD } from './looks'
-import { isTrial, markTrial, TRIAL_NO_ANSWER, trialAttemptOf, trialHolds, trialProviderRefusal, unmarkTrial } from './modelTests/fence'
+import { isTrial, markTrial, TRIAL_NO_ANSWER, TRIAL_NO_APPROVAL, trialAttemptOf, trialHolds, trialMarkOf, trialProviderRefusal, unmarkTrial } from './modelTests/fence'
 
 /** How far back `turnStartedBy` reads a turn's rows after a restart. */
 const TURN_LOG_ROWS = 400
@@ -572,7 +572,7 @@ export type StartWithOpts = RunSettings & {
   /** Who wrote the first message; its user row carries it (events.ts UserTextBySchema). Absent: the app. */
   by?: UserTextBy
   /** A model-test attempt (modelTests/runner.ts): the trial mark and the scratch folder it runs in. The host's word alone, never a client's. */
-  trial?: { attemptId: string; cwd: string }
+  trial?: { attemptId: string; cwd: string; /** Its test's "Fence attempts": the walls apply. Fenced unless the runner says not. */ fenced?: boolean }
   /** Run once the thread exists and before its message (a window's folded steps, createSteps.ts). A failure stops the
    *  message and keeps the thread, as the window's own step between its create and its send left it. */
   before?: (created: SessionMeta) => Promise<void>
@@ -5480,7 +5480,7 @@ export class SessionRegistry {
     // The promise holds across a restart: the thread is owed its brief from its row's write until the brief is stored
     // (`create`'s `owesBrief`), so a host that exits in between removes it at its next boot (`dropUnbriefed`) rather
     // than keep an empty thread a batch waits on.
-    const created = await this.create(raw, { handoff: false, routineRunId, farWork, farStarter, projectPress, writer: sendOpts.by, ceiling, eager: !before, owesBrief: !kept, ...(linkFrom ? { linkFrom } : {}), ...(trial ? { trial: trial.attemptId, cwd: trial.cwd } : {}) })
+    const created = await this.create(raw, { handoff: false, routineRunId, farWork, farStarter, projectPress, writer: sendOpts.by, ceiling, eager: !before, owesBrief: !kept, ...(linkFrom ? { linkFrom } : {}), ...(trial ? { trial: trial.attemptId, trialFenced: trial.fenced !== false, cwd: trial.cwd } : {}) })
     if (this.closed) throw new BootStopped()
     if (before) {
       try {
@@ -5585,7 +5585,7 @@ export class SessionRegistry {
   }
 
   /** `sisterOf`: the row is that master's sister (sister/open.ts), tied before anything hears of it. Only the host sets it. */
-  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; farStarter?: SessionMeta['farStarter']; projectPress?: true; writer?: UserTextBy; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string; owesBrief?: boolean; sisterOf?: string; hisPick?: true; trial?: string } = {}): Promise<SessionMeta> {
+  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; farStarter?: SessionMeta['farStarter']; projectPress?: true; writer?: UserTextBy; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string; owesBrief?: boolean; sisterOf?: string; hisPick?: true; trial?: string; trialFenced?: boolean } = {}): Promise<SessionMeta> {
     if (raw.id && this.store.getSession(raw.id)) throw new Error(`session id already taken: ${raw.id}`)
     // "New master from this…": pinned, in the old project or the next folder, with the old rules (masterSuccessor.ts).
     const successor = raw.successor ? await successorCreate(this.successorDeps(), SuccessorPickSchema.parse(raw.successor), raw) : null
@@ -5815,12 +5815,13 @@ export class SessionRegistry {
     // reads its root's (`setOneKindSource` below), so the text is stored once.
     const kindText = kindJob && !meta.parentId && projectThread(meta) ? await repoInstructionsAt(meta.cwd, project?.branch ?? null) : null
     // A model-test attempt, and any thread under one (modelTests/fence.ts): marked before its row exists, so no
-    // list, push or notice ever carries it. Only on a harness the fence is proven on, never a Work thread or a batch's.
-    const trial = internal.trial ?? (params.parentId ? trialAttemptOf(params.parentId) : null) ?? (params.startedBy ? trialAttemptOf(params.startedBy) : null)
+    // list, push or notice ever carries it. Never a Work thread or a batch's. A thread under an attempt takes its
+    // attempt's fence; a fenced one runs only on a harness the fence is proven on.
+    const trial = internal.trial ? { attemptId: internal.trial, fenced: internal.trialFenced !== false } : (trialMarkOf(params.parentId) ?? trialMarkOf(params.startedBy))
     if (trial) {
-      const refused = trialProviderRefusal(meta.provider) ?? (stamp || linkFrom ? 'refused: a model-test attempt is never a Work thread or a linked one' : null) ?? (meta.isMaster || meta.masterId ? 'refused: a model-test attempt joins no batch' : null)
+      const refused = trialProviderRefusal(meta.provider, trial.fenced) ?? (stamp || linkFrom ? 'refused: a model-test attempt is never a Work thread or a linked one' : null) ?? (meta.isMaster || meta.masterId ? 'refused: a model-test attempt joins no batch' : null)
       if (refused) throw new Error(refused)
-      markTrial(id, trial)
+      markTrial(id, trial.attemptId, trial.fenced)
     }
     this.store.insertSession(meta)
     if (kindJob) this.store.markOneKind(id, kindJob, kindText)
@@ -10600,6 +10601,11 @@ export class SessionRegistry {
     if (trialRow && event.type === 'question-request') {
       const answers = event.questions.map(() => [TRIAL_NO_ANSWER])
       queueMicrotask(() => void this.answer(sessionId, event.requestId, answers).catch(() => {}))
+    }
+    // Nor does anyone press Allow: an attempt whose access asks first (his New threads setting; a fenced one never
+    // asks) is told no at once and goes on, never left waiting on a card nobody sees.
+    if (trialRow && event.type === 'approval-request') {
+      queueMicrotask(() => void this.approve(sessionId, event.requestId, false, TRIAL_NO_APPROVAL).catch(() => {}))
     }
     // A subagent stopped with its tree reports to no one: its parent was
     // stopped by the same Stop, and the report would wake it again.

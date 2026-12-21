@@ -3,7 +3,7 @@ import { LinkedTaskSchema, type LinkedTask, type LinkedTaskReceipt } from '@shar
 import { sisterMethodRefusal } from '@shared/sister'
 import { raiseStart } from '@shared/playbook/floor'
 import type { TaskBinding } from './work/links/task'
-import { isTrial, TRIAL_APP_TOOLS, trialMethodRefusal } from './modelTests/fence'
+import { isFenced, TRIAL_APP_TOOLS, trialMethodRefusal } from './modelTests/fence'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { z, type ZodType } from 'zod'
 import { BatchStepSpecSchema, STATUS_MAX_CHARS } from '@shared/contract-batch'
@@ -410,11 +410,11 @@ export function bridgeCallRefusal(method: string, params: unknown, info: AppBrid
   // A review seat reports and does nothing else: no Mac, no other thread, no Work, no add-on, no page (reviews/engine.ts).
   if (typeof sessionId === 'string' && isReviewSeat(sessionId) && (method.startsWith('mac.') || (method.startsWith('app.') && method !== 'app.reportReview'))) return `forbidden: ${method} is not available to a reviewer`
   // The Mac bridge's calls (mac.run, mac.writeFile, …) are its own token's; a narrowed thread makes none of them.
-  if (method.startsWith('mac.')) return typeof sessionId === 'string' && (denied(sessionId).length || isTrial(sessionId)) ? `forbidden: ${method} is not available to this thread` : null
+  if (method.startsWith('mac.')) return typeof sessionId === 'string' && (denied(sessionId).length || isFenced(sessionId)) ? `forbidden: ${method} is not available to this thread` : null
   if (!method.startsWith('app.')) return null
   if (typeof sessionId !== 'string' || !info?.tokens.check(sessionId, appToken)) return `forbidden: ${method} needs the calling thread's own app token`
-  // A model-test attempt makes only the calls its fence lists (modelTests/fence.ts), whatever its bridge lists.
-  if (isTrial(sessionId)) return trialMethodRefusal(method)
+  // A fenced model-test attempt makes only the calls its fence lists (modelTests/fence.ts), whatever its bridge lists.
+  if (isFenced(sessionId)) return trialMethodRefusal(method)
   // A thread a pillar narrowed (a mail chat) keeps only the calls narrowing.ts lists: no thread or agent of its own, no app or desktop change.
   return denied(sessionId).length ? narrowedMethodRefusal(method) : null
 }
@@ -442,8 +442,8 @@ export function offersComputerTools(
 ): boolean {
   // Never a marked code thread's (docs/agents/workspace-links.md): it is not given his desktop.
   if (session.id && markedId(session.id)) return false
-  // Nor a model-test attempt's: it drives no computer (modelTests/fence.ts).
-  if (session.id && isTrial(session.id)) return false
+  // Nor a fenced model-test attempt's: it drives no computer (modelTests/fence.ts).
+  if (session.id && isFenced(session.id)) return false
   if (!host?.available() && !bridged(session)) return false
   return reachesAppTools(session.provider)
 }
@@ -515,7 +515,7 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
     : !box.viaWork(sessionId) ? { TEMP_CODE_BROWSER_TOKEN: box.tokenFor(sessionId) }
     : row?.agentType === 'reviewer' ? { TEMP_CODE_BROWSER_REVIEW: '1' } : {}
   // A marked code thread is given no desktop, here or on a Mac (docs/agents/workspace-links.md).
-  const trial = isTrial(sessionId)
+  const trial = isFenced(sessionId)
   const computer = markedId(sessionId) || trial
     ? null
     : computerHooks.current?.available()
@@ -2543,7 +2543,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
 
 /** A model-test attempt's app tools: its few by name; any other thread's, all of them. */
 function trialListed<T extends { name: string }>(session: Pick<SessionMeta, 'id'>, tools: T[]): T[] {
-  return isTrial(session.id) ? tools.filter((t) => TRIAL_APP_TOOLS.includes(t.name)) : tools
+  return isFenced(session.id) ? tools.filter((t) => TRIAL_APP_TOOLS.includes(t.name)) : tools
 }
 
 const ADDON_ADD_SHAPE = {

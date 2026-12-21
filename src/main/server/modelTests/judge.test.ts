@@ -24,8 +24,8 @@ beforeEach(() => {
   store = new TestStore(db)
   judge = new Judge(store, out, () => 1_000)
   store.putTask(taskFrom({ title: 'Answer', kind: 'written answer', brief: 'Why?' }, 1, 't1'))
-  store.putRun({ id: 'r1', title: 'r', taskIds: ['t1'], lineup: seats, settings: { atOnce: 2, yields: true, share: 0.5, minutes: null, ownModelHelpers: true, helpers: 2 }, state: 'running', skipped: [], roomAtStart: {}, createdAt: 1, endedAt: null })
-  store.addAttempts('r1', seats.map((seat, i) => ({ id: `a${i}`, taskId: 't1', seat })))
+  store.putRun({ id: 'r1', title: 'r', taskIds: ['t1'], lineup: seats, settings: { atOnce: 2, yields: true, share: 0.5, minutes: null, ownModelHelpers: true, helpers: 2, fenced: false }, state: 'running', skipped: [], roomAtStart: {}, createdAt: 1, endedAt: null })
+  store.addAttempts('r1', seats.map((seat, i) => ({ id: `a${i}`, taskId: 't1', seat, fenced: i === 0 })))
 })
 afterEach(() => {
   db.close()
@@ -108,5 +108,22 @@ describe('judgements and Reveal', () => {
     expect(Object.values(seen).map((s) => s.workedMs).sort((a, b) => a - b)).toEqual([60_000, 120_000])
     expect(judge.mayShow(store.attempt('a0')!)).toBe(true)
     expect(judge.set('r1', 't1', { ranks: { A: 2, B: 1 }, picks: [], unusable: [], reason: '', notes: {} }).blind).toBe(false)
+  })
+
+  it('says which computer ran each attempt, whether it was fenced and where its record is only after Reveal', () => {
+    store.patchAttempt('a0', { computer: { id: 'env-box', name: 'Rackbox' } })
+    store.patchAttempt('a1', { computer: { id: 'env-mini', name: 'Desk Mini' } })
+    finish(0, 'Ran on Rackbox, in /home/rackbox.')
+    finish(1, 'I am on Desk Mini.')
+    const blind = JSON.stringify(judge.get('r1', 't1'))
+    // Not the field, and not the name where an attempt's own words carry it.
+    for (const leak of ['Rackbox', 'Desk Mini', 'env-box', 'env-mini', '"computer"', '"fenced"', '"attemptId"']) expect(blind, leak).not.toContain(leak)
+    expect(blind).toContain('Ran on [computer]')
+    judge.reveal('r1', 't1')
+    const seen = Object.values(judge.get('r1', 't1').revealed!).sort((a, b) => a.attemptId.localeCompare(b.attemptId))
+    expect(seen.map((s) => [s.attemptId, s.computer, s.fenced, s.model])).toEqual([
+      ['a0', 'Rackbox', true, 'claude-opus-5-5'],
+      ['a1', 'Desk Mini', false, 'gpt-6.3-astra']
+    ])
   })
 })

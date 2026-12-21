@@ -1,17 +1,20 @@
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { nanoid } from 'nanoid'
 import type { EventRow, SessionMeta } from '@shared/events'
 import {
   ATTEMPT_ENDS,
   ATTEMPT_LIVE,
+  attemptFenced,
   attemptsOf,
+  fenceProblem,
   nextMove,
   progressOf,
   RUN_SETTINGS_KEY,
   runSettingsOf,
   seatKey,
   taskProblem,
+  type AttemptResult,
   type QueueHold,
   type RunSettings,
   type Seat,
@@ -21,8 +24,8 @@ import {
   type TestTask
 } from '@shared/modelTests'
 import type { RunAnswer, RunHold } from '@shared/contract-modelTests'
-import { capture } from './capture'
-import { isTrial, NO_NETWORK_YET, setupEnv, trialEnv, trialProviderRefusal, trialWall, wallRefusal, type WallHost } from './fence'
+import { capture, readKept } from './capture'
+import { isTrial, setupEnv, trialEnv, trialWall, wallRefusal, type WallHost } from './fence'
 import { checkWall, dropAttemptTraces, storeOf, storeRecordOf, storeRefusal } from './wall'
 import { sealLetters } from './judge'
 import { dropScratch, emptyConfigOf, makeScratch, runSetup, scratchRootOf } from './scratch'
@@ -41,7 +44,7 @@ import type { TestStore } from './store'
 const LIVE_STATUS: ReadonlySet<SessionMeta['status']> = new Set(['starting', 'running', 'waiting', 'watching', 'queued'])
 
 export interface RunnerRegistry {
-  startWith(raw: Record<string, unknown>, text: string, opts: { trial: { attemptId: string; cwd: string } }): Promise<SessionMeta>
+  startWith(raw: Record<string, unknown>, text: string, opts: { trial: { attemptId: string; cwd: string; fenced: boolean } }): Promise<SessionMeta>
   get(sessionId: string): SessionMeta | null
   childRows(parentId: string): readonly SessionMeta[]
   onMeta(listener: (meta: SessionMeta, producer: string) => void, opts: { trials: true }): () => void
@@ -70,26 +73,79 @@ export interface RunnerDeps {
   restMs?: number
   /** How often an attempt set up and waiting for room looks again (15 s); a test sets less. */
   recheckMs?: number
+  /** How often an attempt on another computer is asked about (5 s); a test sets less. */
+  farMs?: number
   /** A test's stand-in for the check's wall (wall.ts `checkWall`), so the runner's logic is tested on a host with no bubblewrap. */
   checkWall?: (own: string, attemptId: string) => string[] | null
+  /** This computer, as an attempt's record names it after Reveal. */
+  here?: () => { id: string; name: string }
+  /**
+   * Where a seat's attempt runs (place.ts): this computer, another of his, or nowhere now and why. Unset, every
+   * attempt runs here.
+   */
+  place?: (seat: Seat, need: { fenced: boolean; task: TestTask }) => Placement
+  /** The other computers' side of a run (far.ts). Unset, nothing runs elsewhere. */
+  far?: FarRuns
+  /** Why this computer cannot run a seat's model (its harness is not set up here), or null. Asked of a guest. */
+  runsHere?: (seat: Seat) => string | null
+  /** This computer's checkout of the workspace a guest's task names, or null. */
+  repoHere?: (task: TestTask) => string | null
+}
+
+/** Where an attempt runs: here, on another computer of his, or nowhere now (`wait`: it may later; else refused). */
+export type Placement = { here: true } | { host: string; name: string } | { nowhere: string; wait?: boolean }
+
+/** One attempt's state on the computer that runs it for this one (far.ts `GuestAnswer`). */
+export interface FarAttempt {
+  state: TestAttempt['state']
+  error: string | null
+  result: AttemptResult | null
+  /** The kept words, by file name (capture.ts), once it ended. */
+  texts: Record<string, string>
+}
+
+/** What one computer asks another to run for it: one attempt of one task. */
+export interface GuestAsk {
+  attemptId: string
+  task: TestTask
+  seat: Seat
+  fenced: boolean
+  settings: RunSettings
+}
+
+export interface FarRuns {
+  start(host: string, ask: GuestAsk): Promise<void>
+  get(host: string, attemptId: string): Promise<FarAttempt | null>
+  stop(host: string, attemptId: string): Promise<void>
+  remove(host: string, attemptId: string): Promise<void>
 }
 
 export class RunRefused extends Error {}
 
-/** The words every attempt's brief opens with, the same for every model. */
-export function trialPreamble(cwd: string, file: string | undefined): string {
+/** The files a capture keeps (capture.ts): the only names another computer's result may write here. */
+const KEPT_NAMES: ReadonlySet<string> = new Set(['reply.md', 'change.patch', 'file.md', 'check.txt', 'did.md'])
+
+/**
+ * The words every attempt's brief opens with, the same for every model. A fenced attempt is told what its walls do;
+ * one with the fence off is told only what is true of it: it works in a scratch copy, its landing is refused, and no
+ * one answers. How it does the work is its own.
+ */
+export function trialPreamble(cwd: string, file: string | undefined, fenced = true): string {
   return [
     '<model-test>',
-    `This thread is a model test. Nothing from it lands, is pushed or is sent, and no one watches it or answers its questions: decide for yourself. Work in this folder (${cwd}) and stop when the work is done.`,
+    fenced
+      ? `This thread is a model test. Nothing from it lands, is pushed or is sent, and no one watches it or answers its questions: decide for yourself. Work in this folder (${cwd}) and stop when the work is done.`
+      : `This thread is a model test in a scratch copy (${cwd}) with no remote. Nothing from it lands, and no one watches it or answers its questions: decide for yourself, and stop when the work is done.`,
     'Where the rules below speak of landing, merging, pushing, releasing, publishing or handing off, skip those steps here.',
-    'If this folder has a CLAUDE.md or AGENTS.md, read it first: it holds the repo\'s own rules.',
+    // A fenced attempt's harness loads the user tier alone, so the repo's own file is named; an open one loads it itself.
+    ...(fenced ? ['If this folder has a CLAUDE.md or AGENTS.md, read it first: it holds the repo\'s own rules.'] : []),
     ...(file ? [`Leave your result in ${file}, inside this folder.`] : []),
     '</model-test>'
   ].join('\n')
 }
 
-export function briefOf(task: TestTask, cwd: string, house: string | null): string {
-  return [trialPreamble(cwd, task.result.file), ...(task.houseRules && house ? [`<house-rules>\n${house}\n</house-rules>`] : []), task.brief].join('\n\n')
+export function briefOf(task: TestTask, cwd: string, house: string | null, fenced = true): string {
+  return [trialPreamble(cwd, task.result.file, fenced), ...(task.houseRules && house ? [`<house-rules>\n${house}\n</house-rules>`] : []), task.brief].join('\n\n')
 }
 
 export class Runner {
@@ -111,6 +167,8 @@ export class Runner {
     for (const a of this.deps.store.attemptsIn(['setup', 'running', 'capturing'])) {
       // A setup cut by the restart starts again from a clean copy; a capture cut by it is taken again.
       if (a.state === 'setup') this.deps.store.patchAttempt(a.id, { state: 'waiting', scratch: null, sessionId: null })
+      // On another computer: that computer kept it across this restart, and is asked again.
+      else if (a.far) this.watchFar()
       else if (a.sessionId) {
         this.began.add(a.sessionId)
         this.check(a.sessionId)
@@ -126,6 +184,10 @@ export class Runner {
     this.timers.clear()
     for (const t of this.checks.values()) clearTimeout(t)
     this.checks.clear()
+    if (this.farTimer) clearTimeout(this.farTimer)
+    this.farTimer = null
+    for (const t of this.retries) clearTimeout(t)
+    this.retries.clear()
   }
 
   settings(): RunSettings {
@@ -134,21 +196,20 @@ export class Runner {
 
   /** A run of these tasks by this lineup; its attempts wait until the queue lets each start. */
   start(input: { title?: string; taskIds: string[]; lineup: Seat[]; settings?: Partial<RunSettings> }): TestRun {
-    const unwalled = wallRefusal()
-    if (unwalled) throw new RunRefused(unwalled)
     const tasks = input.taskIds.map((id) => {
       const task = this.deps.store.task(id)
       if (!task) throw new RunRefused(`no task ${id}`)
-      const problem = taskProblem(task)
+      const problem = taskProblem(task) ?? fenceProblem(task, input.lineup)
       if (problem) throw new RunRefused(`${task.title}: ${problem}`)
-      if (task.network) throw new RunRefused(`${task.title}: ${NO_NETWORK_YET}. Turn off Allow network; its setup command may still fetch.`)
       return task
     })
-    for (const task of tasks) for (const seat of task.lineup ?? input.lineup) {
-      const refused = trialProviderRefusal(seat.provider)
-      if (refused) throw new RunRefused(refused)
-    }
     const pairs = attemptsOf(tasks, input.lineup)
+    // A seat no computer of his can run now is said before anything is made; one that must wait for a computer starts.
+    const byId = new Map(tasks.map((t) => [t.id, t]))
+    for (const pair of pairs) {
+      const placed = this.placeOf(pair.seat, pair.fenced, byId.get(pair.taskId)!)
+      if ('nowhere' in placed && !placed.wait) throw new RunRefused(`${byId.get(pair.taskId)!.title}: ${placed.nowhere}`)
+    }
     const roomAtStart: Record<string, number | null> = {}
     for (const { seat } of pairs) roomAtStart[seatKey(seat)] ??= this.deps.room(seat).left
     const run: TestRun = {
@@ -175,7 +236,7 @@ export class Runner {
     const run = this.deps.store.run(runId)
     if (!run) return null
     const attempts = this.deps.store.attempts(runId)
-    const { letters: _letters, ...shown } = run
+    const { letters: _letters, guestTask: _task, ...shown } = run
     const tasks = run.taskIds.map((taskId) => {
       const mine = attempts.filter((a) => a.taskId === taskId)
       return {
@@ -195,10 +256,32 @@ export class Runner {
   }
 
   private holdOf(run: TestRun, attempts: TestAttempt[]): RunHold | null {
+    // Everything left waits for a computer that is away (asked now, not from the last look).
+    const waiting = attempts.filter((a) => a.state === 'waiting' && !run.skipped.includes(seatKey(a.seat)))
+    if (waiting.length && waiting.every((a) => this.awayFor(a))) return { why: 'computer' }
     const move = this.moveFor(run, attempts)
     if (!('hold' in move)) return null
     const opens = (move.seats ?? []).map((key) => this.deps.room(attempts.find((a) => seatKey(a.seat) === key)!.seat).opensAt).filter((t): t is number => t !== null)
     return { why: move.hold as QueueHold, ...(move.seats ? { seats: move.seats, opensAt: opens.length ? Math.min(...opens) : null } : {}) }
+  }
+
+  private here(): { id: string; name: string } {
+    return this.deps.here?.() ?? { id: 'here', name: 'This computer' }
+  }
+
+  /** Where an attempt runs. With no placement wired it runs here, and a fenced one only where the sandbox is. */
+  private placeOf(seat: Seat, fenced: boolean, task: TestTask): Placement {
+    if (this.deps.place) return this.deps.place(seat, { fenced, task })
+    const unwalled = fenced ? wallRefusal() : null
+    return unwalled ? { nowhere: unwalled } : { here: true }
+  }
+
+  /** Whether an attempt can start nowhere now only because the computer that would take it is away. */
+  private awayFor(attempt: TestAttempt): boolean {
+    const task = this.taskOf(attempt)
+    if (!task) return false
+    const placed = this.placeOf(attempt.seat, attemptFenced(attempt), task)
+    return 'nowhere' in placed && !!placed.wait
   }
 
   private liveCount(): number {
@@ -209,9 +292,11 @@ export class Runner {
     const q = this.deps.queue()
     // An attempt in setup holds no slot yet but will take one: counted against the free slots now.
     const setup = this.deps.store.attemptsIn(['setup']).length
+    const at = this.now()
+    for (const [id, until] of this.parked) if (until <= at) this.parked.delete(id)
     return nextMove({
       settings: run.settings,
-      waiting: attempts.filter((a) => a.state === 'waiting'),
+      waiting: attempts.filter((a) => a.state === 'waiting' && !this.parked.has(a.id)),
       live: this.liveCount(),
       lastSeat: this.lastSeat.get(run.id) ?? null,
       skipped: new Set(run.skipped),
@@ -315,11 +400,38 @@ export class Runner {
     this.tick()
   }
 
+  /** The task an attempt runs: his, or the one another computer sent with a run it asked this one to make (`guestStart`). */
+  private taskOf(attempt: Pick<TestAttempt, 'taskId' | 'runId'>): TestTask | null {
+    return this.deps.store.task(attempt.taskId) ?? this.deps.store.run(attempt.runId)?.guestTask ?? null
+  }
+
+  /** Attempts no computer can take now, and when each is looked at again: left out of the queue's rule until then. */
+  private readonly parked = new Map<string, number>()
+  private readonly retries = new Set<ReturnType<typeof setTimeout>>()
+
   private async launch(run: TestRun, attempt: TestAttempt): Promise<void> {
-    const task = this.deps.store.task(attempt.taskId)
+    const task = this.taskOf(attempt)
     if (!task) return this.fail(attempt, 'its task was removed')
+    const fenced = attemptFenced(attempt)
+    const placed = this.placeOf(attempt.seat, fenced, task)
+    if ('nowhere' in placed) {
+      if (!placed.wait) return this.fail(attempt, placed.nowhere)
+      // Its computer is away: it waits, out of the rule's way, and is asked about again in a while.
+      const again = this.deps.recheckMs ?? 15_000
+      this.parked.set(attempt.id, this.now() + again)
+      this.deps.store.patchAttempt(attempt.id, { state: 'waiting', startedAt: null })
+      this.deps.push(run.id)
+      const timer = setTimeout(() => {
+        this.retries.delete(timer)
+        this.tick()
+      }, again + 5)
+      ;(timer as { unref?: () => void }).unref?.()
+      this.retries.add(timer)
+      return
+    }
+    if ('host' in placed) return this.launchFar(run, attempt, task, placed)
     const dir = this.scratchOf(attempt.id)
-    this.deps.store.patchAttempt(attempt.id, { scratch: dir })
+    this.deps.store.patchAttempt(attempt.id, { scratch: dir, computer: this.here() })
     let base: string | null = null
     try {
       if (task.start.kind === 'repo') {
@@ -330,7 +442,9 @@ export class Runner {
           mayShare: (path) => !storeRefusal(path, { dataDir: this.deps.dataDir, trialsRoot: root })
         })
         if (task.setup) {
-          const setup = await runSetup(dir, task.setup, setupEnv(await this.deps.hostEnv(), task.setupKeys ?? [], emptyConfigOf(scratchRootOf(this.deps.dataDir))))
+          // A fenced test's setup runs the commit's own code with no token of the host's; an open one's runs as he would run it.
+          const env = fenced ? setupEnv(await this.deps.hostEnv(), task.setupKeys ?? [], emptyConfigOf(scratchRootOf(this.deps.dataDir))) : await this.deps.hostEnv()
+          const setup = await runSetup(dir, task.setup, env)
           if (setup.exit !== 0) throw new Error(`its setup command ended ${setup.exit ?? 'cut'}: ${setup.tail.split('\n').filter(Boolean).pop() ?? ''}`)
         }
       } else {
@@ -359,8 +473,8 @@ export class Runner {
           threadType: task.threadType,
           title: `Model test · ${task.title}`
         },
-        briefOf(task, dir, this.deps.houseRules(task.workspace)),
-        { trial: { attemptId: attempt.id, cwd: dir } }
+        briefOf(task, dir, this.deps.houseRules(task.workspace), fenced),
+        { trial: { attemptId: attempt.id, cwd: dir, fenced } }
       )
     } catch (err) {
       return this.fail({ ...attempt, scratch: dir }, err instanceof Error ? err.message : String(err))
@@ -373,6 +487,89 @@ export class Runner {
     const minutes = run.settings.minutes
     if (minutes) this.timers.set(attempt.id, setTimeout(() => void this.cut(attempt.id), minutes * 60_000))
     this.deps.push(run.id)
+  }
+
+  // ── an attempt on another computer (far.ts) ──────────────────────────────
+
+  /** The attempt goes to another computer of his: that computer's own runner makes its copy, runs it, and keeps its result until this one takes it. */
+  private async launchFar(run: TestRun, attempt: TestAttempt, task: TestTask, placed: { host: string; name: string }): Promise<void> {
+    const far = this.deps.far
+    if (!far) return this.fail(attempt, `it would run on ${placed.name}, and this computer cannot ask it`)
+    const startedAt = this.now()
+    try {
+      await far.start(placed.host, { attemptId: attempt.id, task, seat: attempt.seat, fenced: attemptFenced(attempt), settings: run.settings })
+    } catch (err) {
+      return this.fail(attempt, `${placed.name}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    // Stopped while the ask was on its way: the other computer is told.
+    if (this.deps.store.attempt(attempt.id)?.state !== 'setup' || this.deps.store.run(run.id)?.state !== 'running') {
+      await far.stop(placed.host, attempt.id).catch(() => {})
+      await far.remove(placed.host, attempt.id).catch(() => {})
+      return
+    }
+    this.deps.store.patchAttempt(attempt.id, { state: 'running', far: true, computer: { id: placed.host, name: placed.name }, startedAt })
+    this.deps.push(run.id)
+    this.watchFar()
+  }
+
+  private farTimer: ReturnType<typeof setTimeout> | null = null
+  private farBusy = false
+
+  /** Look at the attempts other computers run, now and every few seconds while there is one. */
+  private watchFar(): void {
+    if (this.farTimer) return
+    this.farTimer = setTimeout(() => {
+      this.farTimer = null
+      void this.pollFar()
+    }, this.deps.farMs ?? 5_000)
+    ;(this.farTimer as { unref?: () => void }).unref?.()
+  }
+
+  private farAttempts(): TestAttempt[] {
+    return this.deps.store.attemptsIn(['running', 'capturing']).filter((a) => a.far && a.computer)
+  }
+
+  /** Each attempt on another computer, asked how it stands: one that ended is taken (its words and numbers) and cleared there. */
+  async pollFar(): Promise<void> {
+    const far = this.deps.far
+    if (!far || this.farBusy) return
+    this.farBusy = true
+    try {
+      for (const attempt of this.farAttempts()) {
+        let now: FarAttempt | null
+        try {
+          now = await far.get(attempt.computer!.id, attempt.id)
+        } catch {
+          // Its computer is away: asked again at the next look, however long that is.
+          continue
+        }
+        if (now && !ATTEMPT_ENDS.has(now.state)) continue
+        this.takeFar(attempt, now)
+        void far.remove(attempt.computer!.id, attempt.id).catch(() => {})
+      }
+    } finally {
+      this.farBusy = false
+    }
+    if (this.farAttempts().length) this.watchFar()
+  }
+
+  /** What the other computer kept of an attempt, written here as a local capture writes it. */
+  private takeFar(attempt: TestAttempt, now: FarAttempt | null): void {
+    const was = this.deps.store.attempt(attempt.id)
+    if (!was || ATTEMPT_ENDS.has(was.state)) return
+    if (!now) {
+      this.fail(attempt, `${attempt.computer?.name ?? 'its computer'} no longer has it`)
+      return
+    }
+    const out = this.outOf(attempt.runId, attempt.id)
+    mkdirSync(out, { recursive: true })
+    for (const [name, text] of Object.entries(now.texts)) if (KEPT_NAMES.has(name)) writeFileSync(join(out, name), text)
+    // His Stop reads `stopped`; an end the other computer gave reads as it gave it.
+    const state = was.state === 'capturing' && now.state === 'done' ? 'stopped' : now.state
+    this.deps.store.patchAttempt(attempt.id, { state, result: now.result, error: now.error, endedAt: this.now() })
+    this.seal(attempt.runId)
+    this.deps.push(attempt.runId)
+    this.tick()
   }
 
   /** The commit each live attempt started at (null without a repo); read again from its folder after a restart. */
@@ -444,9 +641,10 @@ export class Runner {
     clearTimeout(this.timers.get(attempt.id))
     this.timers.delete(attempt.id)
     try {
-      const task = this.deps.store.task(attempt.taskId)
+      const task = this.taskOf(attempt)
       this.deps.store.patchAttempt(attempt.id, { state: 'capturing' })
       if (!task || !attempt.sessionId) return this.fail(attempt, 'its task was removed')
+      const fenced = attemptFenced(attempt)
       const rows = await this.deps.rows(attempt.sessionId)
       const helpers = this.helpersOf(attempt.sessionId)
       const helperRows = await Promise.all(helpers.map((id) => this.deps.rows(id)))
@@ -463,8 +661,9 @@ export class Runner {
         startedAt: attempt.startedAt ?? endedAt,
         endedAt,
         stoppedItself,
-        checkEnv: trialEnv(await this.deps.hostEnv(), emptyConfigOf(scratchRootOf(this.deps.dataDir))),
-        checkWall: attempt.scratch ? (this.deps.checkWall ?? ((own, id) => this.checkWallFor(own, id)))(attempt.scratch, attempt.id) : null,
+        // A fenced attempt's check runs model-written code inside the wall with no credential; an open one's runs as its thread did.
+        checkEnv: fenced ? trialEnv(await this.deps.hostEnv(), emptyConfigOf(scratchRootOf(this.deps.dataDir))) : await this.deps.hostEnv(),
+        checkWall: !fenced ? [] : attempt.scratch ? (this.deps.checkWall ?? ((own, id) => this.checkWallFor(own, id)))(attempt.scratch, attempt.id) : null,
         keptConfig: task.start.kind === 'repo' ? this.keptConfigOf(attempt.id) : null,
         keptStore: storeOf(scratchRootOf(this.deps.dataDir), attempt.id)
       })
@@ -511,6 +710,7 @@ export class Runner {
             this.deps.store.patchAttempt(a.id, { state: 'stopped', endedAt: this.now() })
             return
           }
+          if (a.far && a.computer) return this.stopFar(a)
           if (a.sessionId) await this.deps.registry.stopSubtree(a.sessionId).catch(() => {})
           await this.finish({ ...a }, false)
         })
@@ -519,6 +719,97 @@ export class Runner {
     for (const a of this.deps.store.attempts(runId)) if (a.state === 'done' && a.result && !a.result.stoppedItself) this.deps.store.patchAttempt(a.id, { state: 'stopped' })
     this.seal(runId)
     this.deps.push(runId)
+  }
+
+  /** His Stop of an attempt another computer runs: it is told to stop, and what it kept is taken; away, the attempt reads stopped with nothing kept. */
+  private async stopFar(attempt: TestAttempt): Promise<void> {
+    const far = this.deps.far
+    const host = attempt.computer!.id
+    this.deps.store.patchAttempt(attempt.id, { state: 'capturing' })
+    try {
+      if (!far) throw new Error('no link')
+      await far.stop(host, attempt.id)
+      this.takeFar(attempt, await far.get(host, attempt.id))
+      void far.remove(host, attempt.id).catch(() => {})
+    } catch {
+      this.deps.store.patchAttempt(attempt.id, { state: 'stopped', error: `${attempt.computer!.name} could not be reached to stop it`, endedAt: this.now() })
+    }
+  }
+
+  // ── a run made here for another computer (far.ts serves these) ───────────
+
+  /** The run this computer keeps for an attempt another asked it to make. */
+  static guestRunId(attemptId: string): string {
+    return `g_${attemptId}`.slice(0, 64)
+  }
+
+  /**
+   * Another computer of his asks this one to run one attempt: a run of its own here, under this computer's queue
+   * rules (its cap, its real work first), with the task as sent. Asked twice, it is made once.
+   */
+  guestStart(ask: GuestAsk, from: string): void {
+    const runId = Runner.guestRunId(ask.attemptId)
+    if (this.deps.store.run(runId)) return
+    if (this.deps.store.attempt(ask.attemptId)) throw new RunRefused('that attempt is already here')
+    const problem = taskProblem(ask.task) ?? fenceProblem({ fenced: ask.fenced, lineup: [ask.seat] }, [ask.seat])
+    if (problem) throw new RunRefused(problem)
+    // Here or nowhere: a guest is never passed on to a third computer.
+    const unwalled = ask.fenced ? wallRefusal() : null
+    if (unwalled) throw new RunRefused(unwalled)
+    const cannot = this.deps.runsHere?.(ask.seat) ?? null
+    if (cannot) throw new RunRefused(cannot)
+    const repo = ask.task.start.kind === 'repo' ? (this.deps.repoHere?.(ask.task) ?? null) : null
+    if (ask.task.start.kind === 'repo' && !repo) throw new RunRefused('this computer has no checkout of that workspace')
+    const task: TestTask = { ...ask.task, fenced: ask.fenced, ...(ask.task.start.kind === 'repo' ? { start: { ...ask.task.start, repo: repo! } } : {}) }
+    const own = this.settings()
+    const run: TestRun = {
+      id: runId,
+      title: task.title,
+      taskIds: [task.id],
+      lineup: [ask.seat],
+      // The work's settings are the asker's (his time limit, its helpers); how many run at once here is this computer's.
+      settings: { ...ask.settings, atOnce: own.atOnce },
+      state: 'running',
+      skipped: [],
+      roomAtStart: { [seatKey(ask.seat)]: this.deps.room(ask.seat).left },
+      createdAt: this.now(),
+      endedAt: null,
+      guestOf: from,
+      guestTask: task
+    }
+    this.deps.store.putRun(run)
+    this.deps.store.addAttempts(run.id, [{ id: ask.attemptId, taskId: task.id, seat: ask.seat, fenced: ask.fenced }])
+    this.tick()
+  }
+
+  /** How a guest attempt stands, with its kept words once it ended. Null: not here (never made, or cleared). */
+  guestGet(attemptId: string, from: string): FarAttempt | null {
+    const attempt = this.deps.store.attempt(attemptId)
+    if (!attempt || this.deps.store.run(attempt.runId)?.guestOf !== from) return null
+    const texts: Record<string, string> = {}
+    if (ATTEMPT_ENDS.has(attempt.state)) {
+      const out = this.outOf(attempt.runId, attempt.id)
+      for (const name of Object.values(attempt.result?.files ?? {})) {
+        const kept = name ? readKept(out, name) : null
+        if (kept) texts[name!] = kept.cut ? `${kept.text}\n… cut` : kept.text
+      }
+    }
+    return { state: attempt.state, error: attempt.error, result: attempt.result, texts }
+  }
+
+  private guestRunOf(attemptId: string, from: string): TestRun | null {
+    const run = this.deps.store.run(Runner.guestRunId(attemptId))
+    return run?.guestOf === from ? run : null
+  }
+
+  async guestStop(attemptId: string, from: string): Promise<void> {
+    const run = this.guestRunOf(attemptId, from)
+    if (run?.state === 'running') await this.stopRun(run.id)
+  }
+
+  async guestRemove(attemptId: string, from: string): Promise<void> {
+    const run = this.guestRunOf(attemptId, from)
+    if (run) await this.remove(run.id)
   }
 
   skip(runId: string, seat: Seat): void {
@@ -538,6 +829,8 @@ export class Runner {
     for (const a of this.deps.store.attempts(runId)) {
       if (a.scratch) dropScratch(a.scratch)
       if (a.sessionId) await this.deps.registry.delete(a.sessionId).catch(() => {})
+      // What another computer still keeps of it goes too; one that is away keeps it until it is asked again.
+      if (a.far && a.computer) void this.deps.far?.remove(a.computer.id, a.id).catch(() => {})
     }
     rmSync(join(this.deps.dataDir, 'trials', runId), { recursive: true, force: true })
     const root = scratchRootOf(this.deps.dataDir)

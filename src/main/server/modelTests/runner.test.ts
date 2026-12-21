@@ -6,9 +6,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { EventRow, SessionMeta } from '@shared/events'
 import { taskFrom, type Seat, type SeatRoom } from '@shared/modelTests'
 import { openDb } from '../db'
-import { configureTrials, loadTrialMarks, markTrial, resetTrialMarks } from './fence'
+import { configureTrials, isFenced, isTrial, loadTrialMarks, markTrial, resetTrialMarks } from './fence'
 import { findBwrap } from './wall'
-import { briefOf, Runner, trialWallHost, type RunnerRegistry } from './runner'
+import { briefOf, Runner, trialWallHost, type FarRuns, type Placement, type RunnerRegistry } from './runner'
+import { placeAttempt } from './place'
 import { scratchRootOf } from './scratch'
 import { claudeProjectSlug } from './wall'
 import { TestStore } from './store'
@@ -32,9 +33,11 @@ class FakeRegistry implements RunnerRegistry {
   n = 0
   /** The next thread is made but its harness never takes the brief. */
   startIdle = false
-  async startWith(raw: Record<string, unknown>, text: string, opts: { trial: { attemptId: string; cwd: string } }): Promise<SessionMeta> {
-    const id = `s${++this.n}`
-    markTrial(id, opts.trial.attemptId)
+  /** A tag on every id this registry makes, so two registries in one test never make the same thread. */
+  tag = 's'
+  async startWith(raw: Record<string, unknown>, text: string, opts: { trial: { attemptId: string; cwd: string; fenced: boolean } }): Promise<SessionMeta> {
+    const id = `${this.tag}${++this.n}`
+    markTrial(id, opts.trial.attemptId, opts.trial.fenced)
     const meta = { id, parentId: null, cwd: opts.trial.cwd, status: this.startIdle ? 'idle' : 'starting', archived: false, provider: raw.provider, model: raw.model, busySince: null } as unknown as SessionMeta
     this.rows.set(id, meta)
     this.briefs.set(id, text)
@@ -88,6 +91,9 @@ let reg: FakeRegistry
 let queue: { realQueued: number; freeSlots: number; memoryLow: boolean }
 let room: (s: Seat) => SeatRoom
 let runner: Runner
+/** Where the next attempts are placed, and the other computers' side, when a test sets them. */
+let place: ((seat: Seat, need: { fenced: boolean }) => Placement) | undefined
+let far: FarRuns | undefined
 const root_ = (): string => root
 /**
  * A stand-in wall, on every platform: the runner's logic is tested here, the real walls in wall.test.ts (Linux
@@ -110,7 +116,11 @@ const make = (): Runner =>
     push: () => {},
     restMs: 20,
     recheckMs: 20,
-    checkWall: standInCheckWall
+    farMs: 20,
+    checkWall: standInCheckWall,
+    here: () => ({ id: 'env-box', name: 'Box' }),
+    ...(place ? { place: (seat: Seat, need: { fenced: boolean }) => place!(seat, need) } : {}),
+    ...(far ? { far } : {})
   })
 
 beforeEach(() => {
@@ -128,7 +138,12 @@ beforeEach(() => {
   reg = new FakeRegistry()
   queue = { realQueued: 0, freeSlots: 10, memoryLow: false }
   room = () => ({ left: 0.8, limited: false, opensAt: null })
-  store.putTask(taskFrom({ title: 'Blue links', kind: 'web screen', workspace: 'code:temp', brief: 'Make links blue.', start: { kind: 'repo', repo, commit: base }, result: { reply: true, diff: true, check: 'echo "token=${GH_TOKEN:-none}"; grep -q blue page.css' } }, 1, 'web'))
+  place = undefined
+  far = undefined
+  // `web` is a fenced test (his switch on); `open` is the same test as he makes it by default; `why` has no repo and no fence.
+  const web = { title: 'Blue links', kind: 'web screen', workspace: 'code:temp', brief: 'Make links blue.', start: { kind: 'repo' as const, repo, commit: base }, result: { reply: true, diff: true, check: 'echo "token=${GH_TOKEN:-none}"; grep -q blue page.css' } }
+  store.putTask(taskFrom({ ...web, fenced: true }, 1, 'web'))
+  store.putTask(taskFrom({ ...web, setup: 'echo "setup=${GH_TOKEN:-none}" > setup.txt' }, 1, 'open'))
   store.putTask(taskFrom({ title: 'Why', kind: 'written answer', brief: 'Why is the sky blue?' }, 1, 'why'))
   configureTrials({ wall: trialWallHost(store, { bwrap: STAND_IN_BWRAP, dataDir: join(root, 'data') }) })
   runner = make()
@@ -241,19 +256,23 @@ describe('a run', () => {
       const bwrap = findBwrap('/opt/codex/bin/codex', () => true, platform)
       expect(bwrap, platform).toBeNull()
       configureTrials({ wall: trialWallHost(store, { bwrap, dataDir: join(root, 'data') }) })
-      expect(() => runner.start({ taskIds: ['why'], lineup: [fable] }), platform).toThrow(/no bubblewrap/)
+      expect(() => runner.start({ taskIds: ['web'], lineup: [fable] }), platform).toThrow(/no bubblewrap/)
     }
     expect(store.runs()).toEqual([])
+    // The fence is what needs the sandbox: a test with it off starts on the same computer.
+    expect(runner.start({ taskIds: ['why'], lineup: [fable] }).state).toBe('running')
   })
 
-  it('refuses a task that asks for the network: no attempt has it yet', () => {
-    store.putTask(taskFrom({ title: 'Fetch', kind: 'written answer', brief: 'Fetch the page.', network: true }, 1, 'net'))
-    expect(() => runner.start({ taskIds: ['net'], lineup: [fable] })).toThrow(/Network for attempts is not available yet/)
+  it('starts a test saved with the old "Allow network" on: nothing reads it, and no run is refused for it', () => {
+    store.putTask({ ...taskFrom({ title: 'Fetch', kind: 'written answer', brief: 'Fetch the page.' }, 1, 'net'), network: true })
+    expect(runner.start({ taskIds: ['net'], lineup: [fable] }).state).toBe('running')
+    expect(taskFrom({ title: 'Fetch', kind: 'written answer', brief: 'x', network: true }, 1, 'n2').network).toBe(false)
+  })
+
+  it('refuses a fenced test a model that cannot be fenced, in one line, and a task that cannot run', () => {
+    const neon: Seat = { provider: 'antigravity', model: 'gemini-4-neon', reasoning: 'high' }
+    expect(() => runner.start({ taskIds: ['web'], lineup: [fable, neon] })).toThrow(/Blue links: A fenced test runs on Claude Code and Codex alone\. Take gemini-4-neon out of its models, or turn off Fence attempts\./)
     expect(store.runs()).toEqual([])
-  })
-
-  it('refuses an unproven harness and a task that cannot run', () => {
-    expect(() => runner.start({ taskIds: ['why'], lineup: [{ provider: 'muse' as never, model: 'm', reasoning: 'high' }] })).toThrow(/not proven/)
     expect(() => runner.start({ taskIds: ['nope'], lineup: [fable] })).toThrow(/no task/)
   })
 
@@ -345,5 +364,221 @@ describe('blind before Reveal, and Remove leaves nothing', () => {
     expect(existsSync(join(root, '.configs', `${a.id}.objects`))).toBe(true)
     await runner.remove(run.id)
     for (const path of [transcripts, join(root, 'homes', a.id), join(root, '.configs', `${a.id}.gitconfig`), join(root, '.configs', `${a.id}.objects`), join(root, '.walls', `${a.id}.claude-configs`)]) expect(existsSync(path), path).toBe(false)
+  })
+})
+
+describe('the default: an attempt is a thread like any he starts', () => {
+  it('a test he makes is not fenced, and its attempt starts unfenced on any provider he can start a thread on', async () => {
+    expect(store.task('why')!.fenced).toBe(false)
+    expect(store.task('web')!.fenced).toBe(true)
+    const neon: Seat = { provider: 'antigravity', model: 'gemini-4-neon', reasoning: 'high' }
+    const muse: Seat = { provider: 'muse', model: 'muse-wonder-1.0', reasoning: 'high' }
+    const run = runner.start({ taskIds: ['why'], lineup: [neon, muse, fable] })
+    await until(() => store.attempts(run.id).every((a) => a.state === 'running'))
+    const attempts = store.attempts(run.id)
+    expect(attempts.map((a) => [a.seat.provider, a.fenced, a.state])).toEqual([['antigravity', false, 'running'], ['muse', false, 'running'], ['claude', false, 'running']])
+    for (const a of attempts) {
+      // An attempt still (hidden, yields, lands nothing), but not a fenced one: no wall, no fence's tools.
+      expect(isTrial(a.sessionId)).toBe(true)
+      expect(isFenced(a.sessionId)).toBe(false)
+      expect(a.computer).toEqual({ id: 'env-box', name: 'Box' })
+    }
+  })
+
+  it('a fenced test marks its threads fenced, and the mark is the attempt\'s own: a later edit of the test moves no wall', async () => {
+    const run = runner.start({ taskIds: ['web'], lineup: [fable] })
+    await until(() => !!store.attempts(run.id)[0]?.sessionId)
+    const a = store.attempts(run.id)[0]!
+    expect(a.fenced).toBe(true)
+    expect(isFenced(a.sessionId)).toBe(true)
+    store.putTask({ ...store.task('web')!, fenced: false })
+    expect(isFenced(a.sessionId)).toBe(true)
+    expect(store.attempt(a.id)!.fenced).toBe(true)
+  })
+
+  it('tells an open attempt only what is true of it, and runs its setup and its check as he would run them', async () => {
+    const run = runner.start({ taskIds: ['open'], lineup: [fable] })
+    await until(() => !!store.attempts(run.id)[0]?.sessionId)
+    const a = store.attempts(run.id)[0]!
+    const brief = reg.briefs.get(a.sessionId!)!
+    expect(brief).toContain('a model test in a scratch copy')
+    expect(brief).toContain('Nothing from it lands')
+    // The fenced attempt's lines are not said to it: its harness loads the repo's own file, and nothing stops a send.
+    expect(brief).not.toContain('CLAUDE.md or AGENTS.md')
+    expect(brief).not.toContain('is sent')
+    // Its setup ran with the host's own environment (a fenced test's gets no token).
+    expect(readFileSync(join(a.scratch!, 'setup.txt'), 'utf8')).toBe('setup=host-secret\n')
+    reg.work(a.sessionId!, 'Blue.', () => writeFileSync(join(a.scratch!, 'page.css'), 'a { color: blue }\n'))
+    await until(() => store.attempt(a.id)!.state === 'done')
+    const done = store.attempt(a.id)!
+    expect(done.result!.check).toMatchObject({ exit: 0 })
+    expect(done.result!.check!.tail).toContain('token=host-secret')
+    // The page, and the file its setup wrote.
+    expect(done.result!.diff).toMatchObject({ files: 2 })
+  })
+
+  it('keeps a record of what the thread did, a line per tool call', async () => {
+    const run = runner.start({ taskIds: ['why'], lineup: [fable] })
+    await until(() => !!store.attempts(run.id)[0]?.sessionId)
+    const a = store.attempts(run.id)[0]!
+    reg.events.get(a.sessionId!)!.push(
+      { sessionId: a.sessionId!, seq: 90, ts: 1_500, event: { type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'curl' }, partial: true } as never },
+      { sessionId: a.sessionId!, seq: 91, ts: 1_600, event: { type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'curl -s https://example.com\n| head' } } as never },
+      { sessionId: a.sessionId!, seq: 92, ts: 1_700, event: { type: 'tool-call', callId: 'c2', name: 'WebFetch', input: { url: 'https://example.com' } } as never }
+    )
+    reg.work(a.sessionId!, 'Scattering.')
+    await until(() => store.attempt(a.id)!.state === 'done')
+    expect(store.attempt(a.id)!.result!.files.did).toBe('did.md')
+    expect(readFileSync(join(runner.outOf(run.id, a.id), 'did.md'), 'utf8')).toBe('Bash: curl -s https://example.com | head\nWebFetch: https://example.com')
+  })
+})
+
+describe('where an attempt runs', () => {
+  const neon: Seat = { provider: 'antigravity', model: 'gemini-4-neon', reasoning: 'high' }
+
+  it('refuses a run a seat no computer can take, before anything is made', () => {
+    place = (seat) => (seat.provider === 'antigravity' ? { nowhere: 'Antigravity is not set up on Box' } : { here: true })
+    runner.stop()
+    runner = make()
+    runner.boot()
+    expect(() => runner.start({ taskIds: ['why'], lineup: [fable, neon] })).toThrow(/Why: Antigravity is not set up on Box/)
+    expect(store.runs()).toEqual([])
+  })
+
+  it('lets an attempt wait for a computer that is away, says so, and starts it when the computer is back', async () => {
+    let away = true
+    place = (seat) => (seat.provider === 'antigravity' && away ? { nowhere: 'it waits for Mini, away now', wait: true } : { here: true })
+    runner.stop()
+    runner = make()
+    runner.boot()
+    const run = runner.start({ taskIds: ['why'], lineup: [neon] })
+    await settle(100)
+    expect(store.attempts(run.id)[0]!.state).toBe('waiting')
+    expect(runner.answer(run.id)!.hold).toEqual({ why: 'computer' })
+    expect(reg.rows.size).toBe(0)
+    away = false
+    await until(() => store.attempts(run.id)[0]!.state === 'running')
+    expect(store.attempts(run.id)[0]!.state).toBe('running')
+  })
+
+  it('runs an attempt on another computer through that computer\'s own runner, takes its result and clears it there', async () => {
+    // The other computer: its own database, registry and runner, with a checkout of the same workspace.
+    const farDb = openDb(':memory:')
+    const farStore = new TestStore(farDb)
+    const farReg = new FakeRegistry()
+    farReg.tag = 'f'
+    const farRunner = new Runner({
+      store: farStore,
+      registry: farReg,
+      dataDir: join(root, 'far-data'),
+      rows: async (id) => farReg.events.get(id) ?? [],
+      queue: () => queue,
+      room: (s) => room(s),
+      houseRules: () => null,
+      hostEnv: async () => ({ ...process.env }),
+      getSetting: () => null,
+      push: () => {},
+      restMs: 20,
+      recheckMs: 20,
+      checkWall: standInCheckWall,
+      here: () => ({ id: 'env-mini', name: 'Mini' }),
+      repoHere: () => repo
+    })
+    farRunner.boot()
+    const calls: string[] = []
+    far = {
+      start: async (host, ask) => {
+        calls.push(`start ${host}`)
+        farRunner.guestStart(structuredClone(ask), 'env-box')
+      },
+      get: async (_host, id) => structuredClone(farRunner.guestGet(id, 'env-box')),
+      stop: async (_host, id) => farRunner.guestStop(id, 'env-box'),
+      remove: async (_host, id) => {
+        calls.push('remove')
+        await farRunner.guestRemove(id, 'env-box')
+      }
+    }
+    place = (seat) => (seat.provider === 'antigravity' ? { host: 'env-mini', name: 'Mini' } : { here: true })
+    runner.stop()
+    runner = make()
+    runner.boot()
+    try {
+      const run = runner.start({ taskIds: ['open'], lineup: [neon] })
+      await until(() => farReg.rows.size === 1)
+      const home = store.attempts(run.id)[0]!
+      expect(home).toMatchObject({ state: 'running', far: true, sessionId: null, computer: { id: 'env-mini', name: 'Mini' } })
+      // No thread and no scratch copy here: both are the other computer's.
+      expect(reg.rows.size).toBe(0)
+      const guest = farStore.attempt(home.id)!
+      expect(guest).toMatchObject({ fenced: false, computer: { id: 'env-mini', name: 'Mini' } })
+      // Another computer than the one that asked is told nothing of it.
+      expect(farRunner.guestGet(home.id, 'env-other')).toBeNull()
+      farReg.work(guest.sessionId!, 'Blue on the Mini.', () => writeFileSync(join(guest.scratch!, 'page.css'), 'a { color: blue }\n'))
+      await until(() => store.attempt(home.id)!.state === 'done')
+      const done = store.attempt(home.id)!
+      expect(done.state).toBe('done')
+      expect(done.result).toMatchObject({ diff: { files: 2 }, check: { exit: 0 }, stoppedItself: true })
+      const out = runner.outOf(run.id, home.id)
+      expect(readFileSync(join(out, 'reply.md'), 'utf8')).toBe('Blue on the Mini.')
+      expect(readFileSync(join(out, 'change.patch'), 'utf8')).toContain('+a { color: blue }')
+      expect(store.run(run.id)!.state).toBe('done')
+      expect(Object.values(store.run(run.id)!.letters!.open!)).toEqual([home.id])
+      // Cleared there once taken, and never on that computer's list of runs.
+      await until(() => farStore.runs().length === 0)
+      expect(calls).toEqual(['start env-mini', 'remove'])
+      expect(farStore.attempt(home.id)).toBeNull()
+    } finally {
+      farRunner.stop()
+      farDb.close()
+    }
+  })
+
+  it('a guest refuses what this computer cannot do: a fenced attempt with no sandbox, a workspace it has no checkout of', () => {
+    const settings = runner.settings()
+    configureTrials({ wall: trialWallHost(store, { bwrap: null, dataDir: join(root, 'data') }) })
+    expect(() => runner.guestStart({ attemptId: 'g1', task: store.task('why')!, seat: fable, fenced: true, settings }, 'env-mini')).toThrow(/no bubblewrap/)
+    expect(() => runner.guestStart({ attemptId: 'g2', task: store.task('open')!, seat: fable, fenced: false, settings }, 'env-mini')).toThrow(/no checkout of that workspace/)
+    expect(() => runner.guestStart({ attemptId: 'g3', task: store.task('why')!, seat: { provider: 'antigravity', model: 'gemini-4-neon', reasoning: 'high' }, fenced: true, settings }, 'env-mini')).toThrow(/Claude Code and Codex alone/)
+    expect(store.runs()).toEqual([])
+  })
+})
+
+describe('placeAttempt', () => {
+  const neon: Seat = { provider: 'antigravity', model: 'gemini-4-neon', reasoning: 'high' }
+  const host = (id: string, name: string, o: { link?: 'up' | 'down'; platform?: string; kind?: string; apps?: Record<string, string> } = {}) =>
+    ({ environmentId: id, name, platform: o.platform ?? 'darwin', link: o.link ?? 'up', since: 0, screen: 'on', power: 'awake', kind: o.kind ?? 'own', facts: { apps: { at: 1, versions: o.apps ?? {} } } }) as never
+  const facts = (o: { here?: string | null; wall?: string | null; hosts?: unknown[]; order?: string[]; reaches?: (id: string) => boolean }) => ({
+    here: { id: 'env-box', name: 'Box' },
+    runsHere: () => o.here ?? null,
+    wallHere: () => o.wall ?? null,
+    hosts: () => ({ hosts: (o.hosts ?? []) as never[], order: o.order ?? [] }),
+    reaches: o.reaches ?? (() => true)
+  })
+
+  it('runs here when this computer runs the model, fenced only with its sandbox', () => {
+    expect(placeAttempt(fable, { fenced: false }, facts({}))).toEqual({ here: true })
+    expect(placeAttempt(fable, { fenced: true }, facts({}))).toEqual({ here: true })
+    // No sandbox here: an open attempt still runs here; a fenced one does not.
+    expect(placeAttempt(fable, { fenced: false }, facts({ wall: 'no bubblewrap' }))).toEqual({ here: true })
+    expect(placeAttempt(fable, { fenced: true }, facts({ wall: 'refused: no bubblewrap' }))).toEqual({ nowhere: 'refused: no bubblewrap' })
+  })
+
+  it('goes to another of his own computers that has the app, by his order', () => {
+    const hosts = [host('env-mini', 'Mini', { apps: { antigravity: '1.5.26' } }), host('env-book', 'Book', { apps: { antigravity: '1.5.26' } }), host('env-pc', 'PC', { apps: { codex: '0.177.0' } })]
+    expect(placeAttempt(neon, { fenced: false }, facts({ here: 'Antigravity is not set up on Box', hosts, order: ['env-book', 'env-mini'] }))).toEqual({ host: 'env-book', name: 'Book' })
+    // Never a computer that is not his own, whatever it has.
+    expect(placeAttempt(neon, { fenced: false }, facts({ here: 'no', hosts: [host('env-given', 'Given', { kind: 'given', apps: { antigravity: '1' } })] }))).toEqual({ nowhere: 'no' })
+  })
+
+  it('waits for a computer that could take it but is away, and refuses when none could', () => {
+    const away = [host('env-mini', 'Mini', { link: 'down', apps: { antigravity: '1.5.26' } })]
+    expect(placeAttempt(neon, { fenced: false }, facts({ here: 'no', hosts: away }))).toEqual({ nowhere: 'it waits for Mini, away now', wait: true })
+    expect(placeAttempt(neon, { fenced: false }, facts({ here: 'Antigravity is not set up on Box', hosts: [host('env-pc', 'PC', { apps: { codex: '1' } })] }))).toEqual({ nowhere: 'Antigravity is not set up on Box' })
+  })
+
+  it('sends a fenced attempt only where the sandbox can be: a Linux computer of his', () => {
+    const hosts = [host('env-mini', 'Mini', { apps: { claude: '2' } }), host('env-rig', 'Rig', { platform: 'linux', apps: { claude: '2' } })]
+    expect(placeAttempt(fable, { fenced: true }, facts({ wall: 'refused: no bubblewrap', hosts }))).toEqual({ host: 'env-rig', name: 'Rig' })
+    expect(placeAttempt(fable, { fenced: true }, facts({ wall: 'refused: no bubblewrap', hosts: [hosts[0]] }))).toEqual({ nowhere: 'refused: no bubblewrap' })
   })
 })

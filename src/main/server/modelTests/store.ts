@@ -18,6 +18,9 @@ export class TestStore {
       CREATE TABLE IF NOT EXISTS trial_sessions (session_id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS test_judgments (run_id TEXT NOT NULL, task_id TEXT NOT NULL, rev INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (run_id, task_id, rev));
     `)
+    // Whether the mark's attempt is fenced (fence.ts `isFenced`): a mark from before the column is fenced.
+    const columns = db.prepare('PRAGMA table_info(trial_sessions)').all() as { name: string }[]
+    if (!columns.some((c) => c.name === 'fenced')) db.exec('ALTER TABLE trial_sessions ADD COLUMN fenced INTEGER NOT NULL DEFAULT 1')
   }
 
   // ── tasks ──
@@ -69,12 +72,12 @@ export class TestStore {
     const row = this.db.prepare('SELECT json FROM test_attempts WHERE session_id = ?').get(sessionId) as { json: string } | undefined
     return row ? (JSON.parse(row.json) as TestAttempt) : null
   }
-  addAttempts(runId: string, rows: { id: string; taskId: string; seat: Seat }[]): void {
+  addAttempts(runId: string, rows: { id: string; taskId: string; seat: Seat; fenced: boolean }[]): void {
     const insert = this.db.prepare('INSERT INTO test_attempts (id, run_id, ord, state, session_id, json) VALUES (?, ?, ?, ?, NULL, ?)')
     this.db.exec('BEGIN')
     try {
       rows.forEach((r, ord) => {
-        const attempt: TestAttempt = { id: r.id, runId, taskId: r.taskId, seat: r.seat, state: 'waiting', sessionId: null, scratch: null, startedAt: null, endedAt: null, error: null, result: null }
+        const attempt: TestAttempt = { id: r.id, runId, taskId: r.taskId, seat: r.seat, state: 'waiting', sessionId: null, scratch: null, startedAt: null, endedAt: null, error: null, result: null, fenced: r.fenced, computer: null }
         insert.run(r.id, runId, ord, 'waiting', JSON.stringify(attempt))
       })
       this.db.exec('COMMIT')
@@ -84,7 +87,7 @@ export class TestStore {
     }
   }
   /** One attempt's fields changed; the row is rewritten whole. */
-  patchAttempt(id: string, patch: Partial<Omit<TestAttempt, 'id' | 'runId' | 'taskId' | 'seat'>> & { result?: AttemptResult | null }): TestAttempt | null {
+  patchAttempt(id: string, patch: Partial<Omit<TestAttempt, 'id' | 'runId' | 'taskId' | 'seat' | 'fenced'>> & { result?: AttemptResult | null }): TestAttempt | null {
     const was = this.attempt(id)
     if (!was) return null
     const next: TestAttempt = { ...was, ...patch }
@@ -108,11 +111,11 @@ export class TestStore {
   }
 
   // ── the trial mark on disk ──
-  trialMarks(): { sessionId: string; attemptId: string }[] {
-    return (this.db.prepare('SELECT session_id AS sessionId, attempt_id AS attemptId FROM trial_sessions').all() as { sessionId: string; attemptId: string }[]).map((r) => ({ ...r }))
+  trialMarks(): { sessionId: string; attemptId: string; fenced: boolean }[] {
+    return (this.db.prepare('SELECT session_id AS sessionId, attempt_id AS attemptId, fenced FROM trial_sessions').all() as { sessionId: string; attemptId: string; fenced: number }[]).map((r) => ({ ...r, fenced: r.fenced !== 0 }))
   }
-  setTrialMark(sessionId: string, attemptId: string | null): void {
-    if (attemptId === null) this.db.prepare('DELETE FROM trial_sessions WHERE session_id = ?').run(sessionId)
-    else this.db.prepare('INSERT OR REPLACE INTO trial_sessions (session_id, attempt_id) VALUES (?, ?)').run(sessionId, attemptId)
+  setTrialMark(sessionId: string, mark: { attemptId: string; fenced: boolean } | null): void {
+    if (mark === null) this.db.prepare('DELETE FROM trial_sessions WHERE session_id = ?').run(sessionId)
+    else this.db.prepare('INSERT OR REPLACE INTO trial_sessions (session_id, attempt_id, fenced) VALUES (?, ?, ?)').run(sessionId, mark.attemptId, mark.fenced ? 1 : 0)
   }
 }

@@ -2,7 +2,7 @@ import { maskGuestAddresses } from '@shared/work/guestChip'
 import { isReviewSeat } from './reviews/seats'
 import { raiseStart, withFloor } from '@shared/playbook/floor'
 import { gaveUpReport } from '@shared/limitResume'
-import { isTrial, ownModelHelpers, trialSpawn } from './modelTests/fence'
+import { isFenced, isTrial, ownModelHelpers, trialSpawn } from './modelTests/fence'
 import { deliverAsPerson, queuedNote } from './deliver'
 import { execFileBudgeted as execFileP } from './spawnBudget'
 import { notesMechanicsFor, STEER_MECHANICS } from './notesPrompts'
@@ -1261,11 +1261,12 @@ export function resolveSpawnSpecs(
 export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs): Promise<string> {
   if (!registry) return 'orchestration registry not ready'
   const parentNow = registry.get(parent.id) ?? parent
-  // A model-test attempt's helpers run on its own seat, here, in its folder (modelTests/fence.ts).
-  // His setting, on by default: off, they run as asked, still fenced (the mark follows them).
+  // A model-test attempt's helpers (modelTests/fence.ts). With his run setting "own model" on they run on its own
+  // seat, here, in its folder. Off (his default): a fenced attempt's run as asked but here, still fenced (the mark
+  // follows them); one with the fence off spawns as any thread does.
   if (isTrial(parent.id)) {
     if (ownModelHelpers(parent.id)) asked = trialSpawn(asked, parentNow)
-    else {
+    else if (isFenced(parent.id)) {
       const { environmentId: _e, needs: _n, ...here } = asked
       asked = { ...here, useWorktree: false, ...(asked.agents ? { agents: asked.agents.map(({ environmentId: _x, needs: _y, ...a }) => ({ ...a, useWorktree: false })) } : {}) }
     }

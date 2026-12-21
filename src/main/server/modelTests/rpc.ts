@@ -58,7 +58,8 @@ export async function handleTests(req: ClientRequest, deps: TestsRpcDeps, caller
     case 'tests.tasks.set': {
       const input = req.params.task
       const was = input.id ? store.task(input.id) : null
-      const task = taskFrom(input, now(), nanoid(12), was ?? undefined)
+      // A new test he did not say the fence of takes his default (off unless he set it); a saved one keeps its own.
+      const task = taskFrom(input, now(), nanoid(12), was ?? undefined, { fenced: runSettingsOf(deps.getSetting(RUN_SETTINGS_KEY)).fenced })
       store.putTask(task)
       return done({ task })
     }
@@ -81,7 +82,8 @@ export async function handleTests(req: ClientRequest, deps: TestsRpcDeps, caller
       return done(runner.answer(run.id))
     }
     case 'tests.run.list':
-      return done({ runs: store.runs().map((run) => ({ ...withoutLetters(run), progress: runner.answer(run.id)!.progress })) })
+      // A run made here for another computer is that computer's to list and judge.
+      return done({ runs: store.runs().filter((run) => !run.guestOf).map((run) => ({ ...withoutLetters(run), progress: runner.answer(run.id)!.progress })) })
     case 'tests.run.get': {
       const answer = runner.answer(req.params.runId)
       if (!answer) throw new Error(`no run ${req.params.runId}`)
@@ -104,7 +106,7 @@ export async function handleTests(req: ClientRequest, deps: TestsRpcDeps, caller
       const out = runner.outOf(attempt.runId, attempt.id)
       const files = attempt.result?.files ?? {}
       const read = (name?: string) => readKept(out, name)
-      const parts = { reply: read(files.reply), diff: read(files.diff), file: read(files.file), check: read(files.check) }
+      const parts = { reply: read(files.reply), diff: read(files.diff), file: read(files.file), check: read(files.check), did: read(files.did) }
       const answer: AttemptAnswer = {
         attempt,
         task: store.task(attempt.taskId),
@@ -113,6 +115,7 @@ export async function handleTests(req: ClientRequest, deps: TestsRpcDeps, caller
         diff: parts.diff?.text ?? null,
         file: parts.file?.text ?? null,
         check: parts.check?.text ?? null,
+        did: parts.did?.text ?? null,
         cut: Object.values(parts).some((p) => p?.cut)
       }
       return done(answer)
@@ -135,6 +138,6 @@ export const ATTEMPT_BLIND = 'blind: an attempt\'s words and its model are shown
 
 /** A run's read carries no letters: they pair with a model only at Reveal. */
 function withoutLetters(run: TestRun): TestRun {
-  const { letters: _letters, ...rest } = run
+  const { letters: _letters, guestTask: _task, ...rest } = run
   return rest
 }

@@ -34,7 +34,7 @@ import { harnessDeniedOf } from '../work/narrowing'
 import { isReviewSeat, REVIEW_SEAT_NO_DOOR } from '../reviews/seats'
 import { codexSkillRoot, codexSkillScope, disableHomeSkillsArgs, homeSkillFiles, trackCodexSkills } from '../skills/codexSkills'
 import { userServersHeldBack } from '../userServers'
-import { harnessEnvFor, isTrial, trialNetwork } from '../modelTests/fence'
+import { harnessEnvFor, isFenced, trialNetwork } from '../modelTests/fence'
 import { trialLaunch } from '../modelTests/wall'
 import { trialCodexHome } from '../modelTests/codexHome'
 import { COMPUTER_PICTURES_TEXT, MAX_IMAGE_PARTS, parseShotLine } from '@shared/computer/tools'
@@ -848,9 +848,9 @@ export const codexDriver: HarnessDriver = {
     if (workRefusal) throw new Error(workRefusal)
     // A seat's home is its own (0700): Codex keeps a thread's params, its app header among them, in the home's session logs.
     const workHome = seat ? reviewSeatCodexHome(session.id) : work ? codexWorkHome()! : null
-    // A model-test attempt runs inside its own fence (modelTests/fence.ts): no credential in its env, no plugin, app or
-    // hook of his, none of his servers, never a warm process.
-    const trial = isTrial(session.id)
+    // A fenced model-test attempt runs inside its own fence (modelTests/fence.ts): no credential in its env, no plugin,
+    // app or hook of his, none of his servers, never a warm process. One with the fence off is a thread like any other.
+    const trial = isFenced(session.id)
     // A model-test attempt runs under a Codex home of its own (modelTests/codexHome.ts): no config, server, plugin,
     // skill or AGENTS.md of his, signed in through the gateway; nothing of his ~/.codex is read to decide what loads.
     const trialHome = trial ? trialCodexHome(session.id) : null
