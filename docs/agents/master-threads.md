@@ -941,7 +941,9 @@ this is the short one.
   outcome as a `<batch-report>` ("batch_gate: passed on <head> in 4m 12s,
   release-N: a quick update for the Mac on 1.0.M (Restart to update)" or "FAILED on <head> at …" with the log tail) once the gating is
   released; a call while the batch's steps run answers where they stand
-  (`runWords`) and starts nothing. It fetches origin first when a far
+  (`runWords`) and starts nothing. A branch the master landed itself with `merge_branch` (for a thread that
+  could not) is a landing of its own batch (`landed`): `batch_gate` takes it, the land step counts it, and it
+  arms the end; a sub-master's own landing stays its batch above's. It fetches origin first when a far
   thread landed, and tags only the head its gate judged: the gate and its
   release are one turn at the queue, so no landing goes between them, and a
   head moved from outside the queue sends the gate round again by itself
@@ -960,7 +962,18 @@ this is the short one.
   the box's own process: the row is persisted before the trigger fires and
   `Batches.resumeAfterBoot` (after the BootResumer) closes the step from
   the trigger's exit file, runs the steps after it and `then` (owed on the
-  row with the pass, in the run's record, so they run once). At boot every armed batch is reviewed once,
+  row with the pass, in the run's record, so they run once). From the host's start until that look, every
+  batch's guard is held (`holdForBoot`, called before the engine follows the registry): a thread that settles
+  while the host still resumes its threads starts no end, resumes no saved run and asks for no deploy, a landing
+  resets no step, `batch_gate` answers "this host has just started…; call again in a moment", and the reviews
+  that came are run after the look. Without it a review took the saved run for one his returned master left
+  (below), asked for the deploy again and followed it beside boot's own follower; one follower was cut and its
+  hold of the guard never let go, so `batch_gate` answered "starting" until the next restart (release 547).
+  One follower a master holds one hold (`followDeploy`: a second closes the first and lets its hold go). A
+  guard held by nothing (no run in flight, counted by `working` from inside each run; no deploy followed; no
+  step running) is let go at the next review or `batch_gate`, with a line in the land step's log (`freeStuck`).
+  A publish lost to the restart ends its run's record at boot, before the feed answers, so no review asks the
+  Mac again. At boot every armed batch is reviewed once,
   its far hosts read afresh; a run cut between two steps resumes from its record (`phase: steps`: the run's id,
   the next step it owes, its "nothing landed" decision, its accepted steps' words) and never from the step rows;
   a release still owed after its gate runs that gate alone again, then goes on at the owed step. Both followers close
