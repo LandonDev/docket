@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import type { JudgeTask } from "@shared/contract-modelTests";
 import { judgmentComplete, type JudgmentInput } from "@shared/modelTests";
-import { ArrowLeft } from "../../../chrome/icons";
+import { ArrowLeft, ListView } from "../../../chrome/icons";
 import { ChoiceToggle } from "../../../components/choice-toggle";
 import { Region } from "../../../components/bones";
 import { Tip } from "../../../components/tip";
@@ -404,7 +404,7 @@ function Revealed({ task, letters, initialRecord, onAgain, onNext }: { task: Jud
             const m = markOf(judgment, l);
             const failed = !!task.results.find((r) => r.letter === l)?.unfinished;
             return (
-              <div key={l} className="grid min-h-12 grid-cols-[1.25rem_1.25rem_minmax(0,1fr)_auto_auto] items-center gap-3 border-t border-border py-2 first:border-t-0">
+              <div key={l} className="grid min-h-13 grid-cols-[1.25rem_1.25rem_minmax(0,1fr)_auto_auto] items-center gap-3 border-t border-border py-2 first:border-t-0">
                 <RankMark mark={m} failed={failed} className="justify-self-center" />
                 <LetterTile letter={l} />
                 {seat ? (
@@ -425,8 +425,10 @@ function Revealed({ task, letters, initialRecord, onAgain, onNext }: { task: Jud
                   <span />
                 )}
                 {seat ? (
-                  <Button variant="ghost" size="sm" className="-me-2.5" aria-label={`What ${l} did`} onClick={() => setRecord(l)}>
-                    What it did
+                  // On a phone the words would cut the model's name: the press keeps its place as a glyph.
+                  <Button variant="ghost" size="sm" className="-me-2.5 text-muted-foreground hover:text-foreground max-sm:-me-2 max-sm:px-2" aria-label={`What ${l} did`} onClick={() => setRecord(l)}>
+                    <span className="max-sm:hidden">What it did</span>
+                    <ListView className="sm:hidden" />
                   </Button>
                 ) : (
                   <span />

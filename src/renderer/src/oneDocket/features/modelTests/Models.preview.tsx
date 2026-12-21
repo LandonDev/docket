@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { TooltipProvider } from "../../../components/ui/tooltip";
+import { cn } from "../../../lib/cn";
 import type { WorkspaceIdentity } from "../../identity";
 import { fixtureHost, type Moment } from "./fixtures";
 import { ModelsView, type View } from "./Models";
@@ -70,7 +71,14 @@ export function ModelsPreview({
   const at = moment === "twelve" ? { taskId: "pricing", letter: letter ?? "C", open } : moment === "empty" || run ? undefined : { taskId: "pricing", letter: letter ?? (moment === "failed" ? "B" : "C"), open, record };
   return (
     <TooltipProvider>
-      <div data-preview-stage className="relative grid h-[844px] w-full grid-rows-[0_1fr_0] overflow-hidden bg-background text-foreground sm:h-[860px]">
+      {/* A still page cannot place a popover: the one the header's gear opens is set where the app puts it, under the gear at the header's end. */}
+      <div
+        data-preview-stage
+        className={cn(
+          "relative grid h-[844px] w-full grid-rows-[0_1fr_0] overflow-hidden bg-background text-foreground sm:h-[860px]",
+          settings ? "[&>.preview-portal]:absolute! [&>.preview-portal]:end-3! [&>.preview-portal]:top-10! [&>.preview-portal]:z-30 [&>.preview-portal]:m-0!" : null,
+        )}
+      >
         <Live view={moment === "revealed" ? "judged" : run ? (view ?? "running") : view} at={at} editing={editing} picked={picked} settings={settings} />
       </div>
     </TooltipProvider>

@@ -53,7 +53,9 @@ export function SwitchRow({
   const id = useId();
   const lineId = `${id}-line`;
   return (
-    <Item size="sm" className="items-start px-0">
+    // No padding or edge of its own: the dialog's 16px between fields, or the popover's inset, is the room round it,
+    // and its name starts on the same edge as the labels above it.
+    <Item size="sm" className="items-start border-0 p-0">
       <ItemContent className="min-w-0">
         <ItemTitle id={id}>{label}</ItemTitle>
         {description ? (

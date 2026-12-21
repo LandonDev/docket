@@ -2,9 +2,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { TestTask } from "@shared/modelTests";
 import { ChevronLeft, Settings } from "../../../chrome/icons";
-import { LazyPopover } from "../../../chrome/menuRows";
 import { Loaded, Region } from "../../../components/bones";
+import { Tip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "../../../components/ui/popover";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "../../../components/ui/empty";
 import { Tabs, TabsList, TabsTrigger } from "../../../components/ui/tabs";
 import { coverFrame, frameCovered } from "../../../lib/paneCover";
@@ -236,38 +237,33 @@ function TestSettings({ initialOpen = false }: { initialOpen?: boolean }) {
   const settings = useRunSettings();
   const [error, setError] = useState("");
   return (
-    <LazyPopover
-      open={open}
-      onOpenChange={setOpen}
-      align="end"
-      label="Test settings"
-      tip={{ label: "Test settings" }}
-      className="w-72 gap-0 px-3 py-1"
-      trigger={
-        <Button variant="ghost" size="icon-sm" aria-label="Test settings">
+    <Popover open={open} onOpenChange={setOpen}>
+      <Tip label="Test settings">
+        <PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Test settings" />}>
           <Settings />
-        </Button>
-      }
-    >
-      <Loaded data={settings} sample={RUN_DEFAULTS} label="Loading the settings">
-        {(s) => (
-          <SwitchRow
-            setting
-            label="Fence new tests"
-            checked={s.fenced}
-            onCheckedChange={(on) => {
-              setError("");
-              // The switch goes back by itself when this rejects (`SettingSwitch`); the line says why.
-              return saveSettings({ fenced: on }).catch((err) => {
-                setError(refusalWords(err) || "It could not be saved.");
-                throw err;
-              });
-            }}
-            description={error ? <span role="alert" className="text-destructive">{error}</span> : undefined}
-          />
-        )}
-      </Loaded>
-    </LazyPopover>
+        </PopoverTrigger>
+      </Tip>
+      <PopoverContent align="end" aria-label="Test settings" className="w-64 gap-0 p-3">
+        <Loaded data={settings} sample={RUN_DEFAULTS} label="Loading the settings">
+          {(s) => (
+            <SwitchRow
+              setting
+              label="Fence new tests"
+              checked={s.fenced}
+              onCheckedChange={(on) => {
+                setError("");
+                // The switch goes back by itself when this rejects (`SettingSwitch`); the line says why.
+                return saveSettings({ fenced: on }).catch((err) => {
+                  setError(refusalWords(err) || "It could not be saved.");
+                  throw err;
+                });
+              }}
+              description={error ? <span role="alert" className="text-destructive">{error}</span> : undefined}
+            />
+          )}
+        </Loaded>
+      </PopoverContent>
+    </Popover>
   );
 }
 

@@ -343,8 +343,11 @@ It covers the pane the way Away history does (`data-show-models`,
 ### The views
 
 One header: Back, Models, the four views as one segmented `Tabs` with their
-counts (none at zero), and New test… at the right. Below 640px the tabs take
-a row of their own.
+counts (none at zero), and at the right New test… and a gear. Below 640px the
+tabs take a row of their own. The gear opens his settings for tests in a
+popover: one switch, Fence new tests (`tests.settings.set { settings:
+{ fenced } }`, kept as he flips it; a refusal puts the switch back and says
+why under it). It says nothing of the risk: the test's own switch does.
 
 - **To judge.** The judging table (`Judge.tsx`). Every test whose attempts
   have all ended is a row; every result a cell under its letter. ← → move
@@ -364,8 +367,9 @@ a row of their own.
   as the host last answered it and says so on one line over Rank ("Not
   saved", the host's reason, Retry). Results that could not be read say so,
   with Retry, in place of the pane.
-- **Running.** Each run at work: its state line (`holdWords`: why it waits),
-  then its tests with how many attempts have ended, then its models with how
+- **Running.** Each run at work: its state line (`holdWords`: why it waits;
+  for the `computer` hold the line reads "Waiting for a computer that is
+  away"), then its tests with how many attempts have ended, then its models with how
   many of their tests have ended. While the run is blind (a test of it is not
   revealed) an attempt that did not finish counts as ended and is said
   nowhere here: which one failed is said in To judge, under its letter. A run
@@ -374,32 +378,56 @@ a row of their own.
   first: what has finished stays to judge.
 - **Judged.** The revealed tests in the same table; the pane lists the
   letters best first with each one's model (provider's mark and plain name),
-  its worked time and tokens, then his reason. Judge again opens the rank
-  pane for that test; what he saves then is a not-blind revision (host).
+  under the name the computer that ran it (`RevealedSeat.computer`, left out
+  when the host names none), its worked time and tokens, and What it did,
+  then his reason. What it did (a glyph below 640px) opens the record of the
+  attempt's thread in a dialog (`Record.tsx`: `tests.attempt.get`'s `did`, a
+  line per tool call in a `CONSOLE`; bones while it loads, "No record was
+  kept." when there is none, the host's reason with Retry when it cannot be
+  read). The dialog's line under its title names the model, and adds
+  "fenced" for an attempt that ran fenced: the one place that is said. Judge
+  again opens the rank pane for that test; what he saves then is a not-blind
+  revision (host).
 - **Tests.** Every test, newest first, ticked to run together: Run N tests…
   (shown from the first tick)
   opens the run sheet (`RunSheet.tsx`: models, at once, what it will take
   from `tests.run.estimate`; At once starts at his saved default,
-  `tests.settings.get`). A press on a test opens it to edit, with Remove…,
+  `tests.settings.get`). With a fenced test among the ticked ones the sheet
+  offers only the models a fence holds, and one line under them says why
+  (`FENCE_PROVIDERS_LINE`). A press on a test opens it to edit, with Remove…,
   which asks first (`useConfirm`): the test goes, its runs and judgements
   stay.
 
 New test… (`TaskDialog.tsx`): Title, Workspace (the synced key), Kind of
 work, Brief, Starts from (nothing, or the workspace's checkout on the box at
-one of its last twenty commits, with a command to run first), Allow network
-(drawn off with "Not yet: every test runs with no network.": the host refuses
-the network to attempts until an outward-only network exists; the dialog sends
-no `network`), Models. Save
-keeps the test; Start test keeps it and starts a run of it on the models.
+one of its last twenty commits, with a command to run first), Fence attempts,
+Models. Save keeps the test; Start test keeps it and starts a run of it on
+the models.
+
+Fence attempts is one switch (`SwitchRow` in parts.tsx: the name, the switch
+at the row's end, its line under the name, read whole). The line is the one
+place the page says what the fence is for. Off, it is `FENCE_OFF_RISK_LINE`.
+On, it is `FENCE_NO_NETWORK_LINE`, followed by `FENCE_PROVIDERS_LINE` when
+a model he could seat cannot be fenced (`fenceProblem`). The words are the
+host's own, from shared/modelTests.ts. A saved test shows its own switch. A
+new test starts at his default (`tests.settings.get`, read once while the
+page stands: `useRunSettings` in store.ts), off unless he changed it. A paste
+into Brief turns a new test's switch on, since pasted words may be someone
+else's; his own press on the switch wins from then on, so he can clear it and
+a later paste leaves it alone. The page has no way to make a test from a past
+thread. The dialog always sends `fenced` and never `network`.
 
 ### Blind
 
 The judging views read only `tests.judge.list`, `.get`, `.set` and
-`tests.reveal`, which name no model, time or tokens before Reveal. The
-Running view, which reads `tests.run.get` and names models, is a different
-view and is unmounted while he judges. `Models.dom.test.tsx` reads every
-word and attribute of the To judge view and fails on any catalog model's id
-or label, on a time or on a token count.
+`tests.reveal`, which name no model, computer, time or tokens before Reveal.
+The Running view, which reads `tests.run.get` and names models, is a
+different view and is unmounted while he judges. The computer and What it
+did are drawn by the revealed pane alone (`Revealed` in Judge.tsx), from
+what `tests.reveal` added; `tests.attempt.get` is asked only from there.
+`Models.dom.test.tsx` reads every word and attribute of the To judge view
+and fails on any catalog model's id or label, on a computer's name, on a
+time, on a token count or on a way to a record.
 
 ### Writes
 
@@ -416,24 +444,55 @@ read, and a test is read once per set of tests, not once per push.
 
 ### Seats
 
-`lineup.ts` offers the models his rules allow (Settings, Orchestration,
-`rules.models`: any not turned off) that the catalog serves on the two fenced
-harnesses, a model both serve once, on Claude Code; each at high effort.
-Until his rules are read it offers the models in use when this was written.
-His picks are kept by seat in this window's localStorage, and a seat his rules
-drop leaves the lineup. The first time it is Fable 5.2, Opus 5.5 and GPT-6.3
-Astra.
+`lineup.ts` offers every model he can start a thread on: the rows of the
+catalogs that his rules (Settings, Orchestration, `rules.models`) have not
+turned off. The catalogs are `catalog.get`, the read the thread model picker
+draws from: this window's host first, then each other computer whose link is
+open, each joining as it answers. So Gemini 4 Neon (Antigravity) and Muse
+Code's models are subjects wherever a computer in reach serves them. A model
+several harnesses serve is seated once, on the first in the catalog's order
+of providers (`SEAT_PROVIDERS`), so on Claude Code or Codex where one of
+them serves it. Each seat runs at high effort or the nearest its model has
+(`clampReasoning` on the catalog's own row). Nothing is offered until his
+rules and this host's catalog have answered: the list is bones meanwhile, and
+a read that fails says so with Retry. No provider and no model is written
+into the page.
+
+A fenced test is offered only the seats `fenceable` allows (`seatsFor`). His
+picks are kept by seat in this window's localStorage; a seat his rules drop,
+or one a fenced test cannot take, leaves the lineup and comes back with it
+(`usePicks`). The first time the picks are Fable 5.2, Opus 5.5 and GPT-6.3
+Astra, where offered. A model only another computer serves is named by that
+computer's catalog (`useModelName` in parts.tsx).
 
 ### Pictures and tests
 
 `Models.preview.tsx` draws the page on a made-up host (`fixtures.ts`,
 `answerWith` in store.ts) at each moment: `empty`, `twelve`, `tie`,
-`failed`, `ready`, `revealed`, `running`, `onetest`, `refused`;
-`{"view":"tests"}`,
-`{"editing":"new"}` and `{"view":"tests","picked":[…]}` for the list, the
-dialog and the run sheet. `judgeKeys.test.ts` holds
-the key rules; `store.test.ts` the order of writes; `result.test.ts` a
-diff's files and the seats his rules allow; `Models.dom.test.tsx`
-the views, blindness (the judging table and a run of one test with a
-failure), ranking by keys, ties, Reveal, a refused save, results that could
-not be read, Remove…, Stop…, Allow network drawn off and the Pages door.
+`failed`, `ready`, `revealed`, `running`, `away` (a run that waits for a
+computer), `onetest`, `refused`; `{"view":"tests"}`, `{"editing":"new"}`
+and `{"view":"tests","picked":[…]}` for the list, the dialog and the run
+sheet (the refund test is fenced, so ticking it shows the sheet's line);
+`{"editing":"new","fenced":true}` for the dialog with the fence on and the
+models it leaves out; `{"settings":true}` for the gear's popover (a still
+page cannot place a popover, so the preview sets it under the gear);
+`{"moment":"revealed","record":true}` for a letter's record, with
+`"letter":"D"` for the attempt that kept none. The made-up host answers
+`catalog.get` and `rules.get` too (`FIXTURE_CATALOG`, `FIXTURE_ALLOWED`:
+Claude Code, Codex, Muse Code and Antigravity), and names its computers
+(`FIXTURE_COMPUTERS`) only on a revealed test.
+
+`judgeKeys.test.ts` holds the key rules; `store.test.ts` the order of
+writes; `result.test.ts` a diff's files and the seats: from the catalog and
+his rules, an Antigravity and a Muse Code model among them, none of the
+page's own, one seat for a model several harnesses serve, another computer's
+catalog, the effort, and a fenced test's seats. `Models.dom.test.tsx` holds
+the views, blindness (the judging table, with no computer's name and no
+way to a record, and a run of one test with a failure), ranking by keys,
+ties, Reveal with its computers, a record and a record the host did not
+keep, "fenced" once under a record's title, a refused save, results that
+could not be read, Remove…, Stop…, the fence switch (off by default, at his
+default, on after a paste and his to clear, a saved test's own), what a save
+sends (`fenced`, no `network`), the models a new test and a run are offered
+with the fence off and on and the one line that says why, the gear's switch,
+the `computer` hold's words and the Pages door.
