@@ -10234,6 +10234,43 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
     await until(() => steps(b.get('m')).check[0] === 'passed')
   })
 
+  it("a landing under boot's hold on a finished batch reopens its end steps at the look: the new cycle's deploy does not take the last cycle's publish for its own", async () => {
+    const w = world()
+    w.store.setSetting(
+      'batch:m',
+      JSON.stringify({
+        masterId: 'm',
+        rules: { land: 'as-they-finish', steps: DEPLOY_FIRST, then: 'notify' },
+        version: '1.0.9',
+        released: 'c0ffee0000000000000000000000000000000000',
+        armed: false,
+        finishedAt: 5,
+        ranChildren: ['b', 'a'],
+        steps: [
+          { id: 'land', status: 'passed', detail: '1 of 2 landed', at: 1, log: [] },
+          { id: 'gate', status: 'passed', detail: 'passed', at: 1, log: [] },
+          { id: 'release', status: 'passed', detail: 'release-9 tagged', at: 1, log: [] },
+          { id: 'deploy', status: 'passed', detail: 'v1.0.9 deployed', at: 1, log: [] },
+          { id: 'publish', status: 'passed', detail: 'v1.0.9 published', at: 1, log: [] }
+        ],
+        landed: ['a']
+      })
+    )
+    w.set('b', { status: 'idle' })
+    const b = w.make({ ...quick, releaseState: fakeFeed().releaseState })
+    b.holdForBoot()
+    b.landed(w.landed('b'))
+    // Nothing reset under the hold.
+    expect(steps(b.get('m')).publish[0]).toBe('passed')
+    await b.resumeAfterBoot()
+    expect(steps(b.get('m')).publish[0]).toBe('pending')
+    expect(b.get('m').finishedAt).toBeNull()
+    await until(() => w.deploy.requested.length === 1)
+    // The branch, not the tag of a publish this cycle has not made.
+    expect(w.deploy.requested).toEqual(['master'])
+    b.dispose()
+  })
+
   it("boot's hold has a limit: a boot resume that never ends is looked past once, and the host's late call looks at nothing twice", async () => {
     const w = world()
     const b = w.make()

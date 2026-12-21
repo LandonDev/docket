@@ -884,6 +884,8 @@ export class Batches {
     this.bootTimer.unref?.()
   }
   private bootTimer: NodeJS.Timeout | null = null
+  /** batches a landing reached under boot's hold: their end steps reopen at the look (`reopen`) */
+  private readonly reopenAtBoot = new Set<string>()
   /** boot's look ran at the hold's limit (`holdForBoot`) */
   private bootLooked = false
 
@@ -1068,6 +1070,17 @@ export class Batches {
         this.schedule(id)
       }
     }
+    // A landing under boot's hold reset no step (`reopen`). Where no run above holds the batch, its end steps
+    // reopen now, as a landing's always do: the cycle it armed starts from pending steps, and no step reads what the
+    // cycle before it left (a deploy that takes a passed publish for this cycle's asks for a tag not made yet). Where
+    // one does, it is a landing while the end runs, and the end gives way to it (`landedLate`).
+    for (const id of this.reopenAtBoot) {
+      const row = this.rows.get(id)
+      if (!row || this.gating.has(id)) continue
+      this.reopen(row)
+      this.save(row)
+    }
+    this.reopenAtBoot.clear()
     // The reviews that came while boot held every batch run now; one whose guard a run above holds waits for it to
     // let go (`letGo`), and a lost publish's batch waits for his rules call, as above.
     for (const id of [...this.dueUnderGuard]) {
@@ -2361,6 +2374,12 @@ export class Batches {
 
   /** The end steps back to pending after a landing, unless they are running now. */
   private reopen(row: StoredBatch): void {
+    // Under boot's hold nothing is reset: the row may hold a deploy to follow or an end to go on with, and only
+    // boot's look knows. The look resets it then, unless a run it started holds the batch (`resumeAfterBoot`).
+    if (this.gating.all) {
+      this.reopenAtBoot.add(row.masterId)
+      return
+    }
     const endSteps = this.specs(row).filter((s) => s.kind !== 'land' && s.when !== 'each-landing')
     if ((row.finishedAt || endSteps.some((s) => this.step(row, s.id).status !== 'pending')) && !this.gating.has(row.masterId)) {
       for (const s of endSteps) this.reset(row, s.id)
@@ -4504,6 +4523,8 @@ export class Batches {
       else if (sameDeploy(row.deployId, status, live()) === false) close(status)
     }
     const off = deploy.subscribe(DEPLOY_LOG_CONNECTION, (push) => {
+      // Ended (closed, or another follower in its place): a push still on its way writes nothing.
+      if (closed) return
       if (push.append) feed(push.append)
       heard(push.status as DeployStatus)
     })
@@ -5320,17 +5341,33 @@ export class Batches {
     // Let go here, the batch is looked at again whatever this call answers: an end that was due runs.
     if (this.freeStuck(row)) this.schedule(master.id)
     if (this.gating.has(master.id)) return `The batch's own steps are running, nothing new started: ${this.runWords(row)}.`
+    // The guard is taken before the checkout is read, as `gate` takes it: a review that comes in that wait (the one
+    // just scheduled, a thread's settle) starts no end beside this run.
+    this.gating.add(master.id)
+    this.working.add(master.id)
+    const out = (): void => {
+      this.working.delete(master.id)
+      this.gating.delete(master.id)
+      this.schedule(master.id)
+    }
     const branch = found.branch ?? (await this.branchOf(cwd).catch(() => null))
     const on = await this.branchOf(cwd).catch(() => null)
-    if (this.disposed) return `refused: ${CLOSED}`
-    if (!branch || on !== branch) return `refused: ${ship.name}'s checkout at ${cwd} is on ${on ?? 'a detached HEAD'}, not ${branch ?? 'its project branch'}`
+    if (this.disposed) {
+      out()
+      return `refused: ${CLOSED}`
+    }
+    if (!branch || on !== branch) {
+      out()
+      return `refused: ${ship.name}'s checkout at ${cwd} is on ${on ?? 'a detached HEAD'}, not ${branch ?? 'its project branch'}`
+    }
     const views = [gate, ...(rel ? [rel] : [])].map(view)
     row.shipSteps = [...(row.shipSteps ?? []).filter((x) => !views.some((v) => v.id === x.id)), ...views.map((v) => emptyStep(v))]
-    this.gating.add(master.id)
     this.gateCalls.add(master.id)
     row.gateCall = 'started'
     this.save(row)
     void this.gateRun(master, row, views[0], views[1] ?? null, { cwd, branch }, { ...(release === undefined ? {} : { release }), project: true })
+    // The run counts itself from its first line: this call's own count ends here, the guard stays the run's.
+    this.working.delete(master.id)
     return `Started: ${views[0].name}${views[1] && release !== false ? `, then ${views[1].name}` : ''}, in ${cwd}. You are told how it ends by a <batch-report>; end your turn now, do not wait or poll.`
   }
 

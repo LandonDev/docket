@@ -262,6 +262,22 @@ describe('the ship steps of the other projects a batch landed in', () => {
 })
 
 describe('batch_gate {project}', () => {
+  it('takes the guard before it reads the checkout: a second call in that wait starts nothing beside the first', async () => {
+    const p1 = repo('master')
+    const other = repo('other')
+    const w = world([meta('a', { masterId: 'm', projectId: 'p2', status: 'running' })], { p1, p2: other }, { p2: { id: 'wp2', name: 'Site', order: 1, steps: [gate, release] } })
+    const b = w.make()
+    const m = w.sessions.get('m')!
+    b.landed(w.landed('a'))
+    const [first, second] = await Promise.all([b.gate(m, { project: 'site' }), b.gate(m, { project: 'site' })])
+    expect(first).toMatch(/^Started: Site · Gate, then Site · Release, in /)
+    expect(second).toMatch(/^The batch's own steps are running, nothing new started: /)
+    await new Promise<void>((r) => {
+      const t = setInterval(() => w.reports.length && (clearInterval(t), r()), 5)
+    })
+    expect(w.gates.map((g) => g.step)).toEqual(['gate', 'release'])
+  })
+
   it("runs another landed project's gate and release in its checkout, with the app's notes; an unknown project is refused", async () => {
     const p1 = repo('master')
     const other = repo('other')

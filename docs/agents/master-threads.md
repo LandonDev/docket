@@ -965,7 +965,8 @@ this is the short one.
   row with the pass, in the run's record, so they run once). From the host's start until that look, every
   batch's guard is held (`holdForBoot`, called before the engine follows the registry): a thread that settles
   while the host still resumes its threads starts no end, resumes no saved run and asks for no deploy; its
-  review reads, writes and tells nothing and is run after the look; a landing is recorded but resets no step,
+  review reads, writes and tells nothing and is run after the look; a landing is recorded but resets no step
+  (the look reopens its batch's end steps unless a run it started holds the batch),
   and its own commands wait, owed on the row; `batch_gate` answers "this host has just started…; call again in
   a moment". The hold has a limit (`BOOT_HOLD_MS`, ten minutes): a boot resume that has not ended by then is
   looked past once, said in the log, so a thread that never comes back cannot hold every batch. Without the hold a review took the saved run for one his returned master left
