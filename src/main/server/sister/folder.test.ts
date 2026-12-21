@@ -65,6 +65,46 @@ describe('SisterFolder', () => {
     expect(cut.newest()!.compactions![0]).toMatchObject({ phase: 'stopped' })
   })
 
+  it("a compaction's own turn never stamps the answer before it: its error, its stop, or a turn with no compaction row at all", () => {
+    // It fails with an error row and no outcome of its own: the row says why, her answer keeps no error.
+    const failed = new SisterFolder(titles)
+    for (const r of asked()) failed.feed(r)
+    failed.feed(row(5, { type: 'status', status: 'running' }, 9000))
+    failed.feed(row(6, { type: 'compaction', phase: 'start' }, 9100))
+    expect(failed.feed(row(7, { type: 'error', message: 'The model is at its limit.' }, 9400)).kind).toBe('milestone')
+    expect(failed.feed(row(8, { type: 'status', status: 'error' }, 9401)).kind).toBe('none')
+    expect(failed.newest()).toMatchObject({ state: 'done', endedAt: 2000, error: null, compactions: [{ id: 6, phase: 'failed', endedAt: 9400, error: 'The model is at its limit.' }] })
+
+    // His Stop of it: the stop's own line says nothing, and the settle closes the row as stopped.
+    const stopped = new SisterFolder(titles)
+    for (const r of asked()) stopped.feed(r)
+    stopped.feed(row(5, { type: 'status', status: 'running' }, 9000))
+    stopped.feed(row(6, { type: 'compaction', phase: 'start' }, 9100))
+    expect(stopped.feed(row(7, { type: 'error', message: 'Stopped', stopped: true }, 9300)).kind).toBe('none')
+    stopped.feed(row(8, { type: 'status', status: 'idle', stopped: true }, 9301))
+    expect(stopped.newest()).toMatchObject({ state: 'done', endedAt: 2000, error: null, compactions: [{ phase: 'stopped', endedAt: 9301 }] })
+
+    // The turn ends before any compaction row came: an answer that was stopped stays stopped, at its own end.
+    const bare = new SisterFolder(titles)
+    bare.feed(row(1, { type: 'user-text', text: 'Where is it at?' }, 1000))
+    bare.feed(row(2, { type: 'status', status: 'stopped' }, 1500))
+    bare.feed(row(3, { type: 'status', status: 'running' }, 9000))
+    bare.feed(row(4, { type: 'error', message: 'Nothing to compact.' }, 9100))
+    bare.feed(row(5, { type: 'turn-complete' }, 9200))
+    bare.feed(row(6, { type: 'status', status: 'idle' }, 9201))
+    expect(bare.newest()).toMatchObject({ state: 'stopped', endedAt: 1500, error: null })
+
+    // A failed answer tried again is her answer going on: its words and its end are hers.
+    const again = new SisterFolder(titles)
+    again.feed(row(1, { type: 'user-text', text: 'Where is it at?' }, 1000))
+    again.feed(row(2, { type: 'error', message: 'Overloaded.' }, 1400))
+    again.feed(row(3, { type: 'status', status: 'error' }, 1500))
+    again.feed(row(4, { type: 'status', status: 'running' }, 2000))
+    again.feed(row(5, { type: 'assistant-text', text: 'Landed.', delta: false, msgId: 'm', blockIndex: 0 }, 2500))
+    again.feed(row(6, { type: 'turn-complete' }, 2600))
+    expect(again.newest()).toMatchObject({ state: 'done', endedAt: 2600, answer: 'Landed.' })
+  })
+
   it('a compaction inside an answer rides it, and an answer sent again after one goes on', () => {
     const auto = new SisterFolder(titles)
     auto.feed(row(1, { type: 'user-text', text: 'Read it all?' }, 1000))

@@ -38,7 +38,8 @@ type Draft = SisterExchange & {
   joined: string | null
   /** Last materialized immutable snapshot of this draft; invalidated whenever mutated. */
   snap: SisterExchange | null
-  /** A compaction ran after this answer ended and nothing of an answer has come since: that turn's end is not this answer's. */
+  /** A turn began or a compaction ran after this answer ended, and nothing of an answer has come since: that turn's
+   *  end and its failure are not this answer's. */
   after: boolean
 }
 
@@ -180,10 +181,23 @@ export class SisterFolder {
       if (e.phase === 'done') this.compactedAtValue = row.ts
       return { kind: 'milestone', id: c.id }
     }
-    // A compaction after her answer ended runs in a turn that is no answer: what settles that turn closes the
-    // compaction, never the answer before it. Words or a read after it are her answer going on (the host sent a
-    // refused turn again after making room), and the answer's own rules take over.
+    // A turn that begins after her answer ended, with no question of his, is no answer (a compaction at rest, whether
+    // or not its rows have come yet): what settles or fails in it closes the compaction it ran, never the answer
+    // before it. Words or a read in it are her answer going on (the host sent a refused turn again after making
+    // room, or tried a failed one again), and the answer's own rules take over.
+    if (!c.after && c.endedAt !== null && e.type === 'status' && (e.status === 'running' || e.status === 'starting')) c.after = true
     if (c.after) {
+      if (e.type === 'error') {
+        // Its failure is the compaction's: said on its row when it had no outcome yet, and never on her answer. A
+        // stop's own line says nothing: the settle after it closes the row as stopped.
+        const open = openCompaction(c)
+        if (!open || e.stopped) return { kind: 'none' }
+        open.phase = 'failed'
+        open.endedAt = row.ts
+        open.error = e.message.slice(0, 400)
+        c.snap = null
+        return { kind: 'milestone', id: c.id }
+      }
       if (e.type === 'turn-complete' || e.type === 'status') {
         const settles = e.type === 'turn-complete' || !LIVE_STATUSES.has(e.status)
         if (settles && stopCompaction(c, row.ts)) {

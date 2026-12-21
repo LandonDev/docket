@@ -211,6 +211,36 @@ describe('her compact', () => {
     await expect(sisters.compact(master.id)).rejects.toThrow(SISTER_STOPPED)
   })
 
+  it('his Stop drops a compact that waited, though a stopped Claude turn settles as idle', async () => {
+    const master = await masterThread()
+    const her = await asked(master)
+    await sisters.compact(master.id)
+    expect(sisters.meter(master.id).compact).toBe('queued')
+    await sisters.stop(master.id)
+    // Dropped at his press: while her turn winds down it is offered again, and its settle starts nothing.
+    expect(sisters.meter(master.id).compact).toBe('queue')
+    her.emit({ type: 'turn-complete' })
+    her.emit({ type: 'status', status: 'idle' })
+    await settle()
+    expect(harness.compacts).toEqual([])
+    expect(sisters.meter(master.id)).toMatchObject({ compact: 'now', compacting: false })
+  })
+
+  it('Start over between her answer and the compact it owed runs nothing and writes nothing', async () => {
+    const master = await masterThread()
+    const her = await asked(master)
+    await sisters.compact(master.id)
+    her.emit({ type: 'assistant-text', text: 'Landed.', delta: false, msgId: 'm', blockIndex: 0 })
+    her.emit({ type: 'turn-complete' })
+    her.emit({ type: 'status', status: 'idle' })
+    // The settle claimed it for the next tick; he starts over first.
+    const rows = registry.events(her.id, {}).length
+    await sisters.startOver(master.id)
+    await settle()
+    expect(harness.compacts).toEqual([])
+    expect(registry.events(her.id, {}).slice(rows).some((r) => r.event.type === 'compaction')).toBe(false)
+  })
+
   it('says why when it is refused: before she exists, by her harness, and for one that waited', async () => {
     const master = await masterThread()
     await expect(sisters.compact(master.id)).rejects.toThrow(SISTER_NOTHING_TO_COMPACT)

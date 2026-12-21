@@ -125,8 +125,10 @@ it, with a thread's own parts and words.
   through the registry's own `compact`, as the thread menu's does. At rest it runs now. While she answers it
   waits (`wantsCompact`, held here and not in the registry's queue: a queued `/compact` would write a question's
   row into her log) and runs once when her answer ends at rest, the wait taken before it runs; `cancel` takes it
-  back; his Stop drops it with the answer, and a stopped sister offers none until his next question, as a
-  stopped thread's menu offers none (`canCompact`). One at a time: a press while one runs or waits is that one,
+  back; his Stop drops it with the answer, at his press (`Sisters.stop`: a stopped Claude turn settles as idle, so
+  the settle alone could not tell his Stop from her answer's end), and a sister whose row reads stopped offers
+  none until his next question, as a stopped thread's menu offers none (`canCompact`). The run the settle owes goes
+  a tick later and only while its claim stands, so Start over in between runs nothing. One at a time: a press while one runs or waits is that one,
   and from the press to its turn's end she takes no question (`SISTER_BUSY`: it waits as Next). A `/compact` typed
   in her field is the command, in the window (SisterFace.tsx `Field`) and again on the host (`Sisters.open`). Her
   compact carries no instructions, so words after `/compact` are refused in one line ("Her Compact takes no
@@ -141,8 +143,10 @@ it, with a thread's own parts and words.
 - **By itself.** She compacts at the point every Claude thread does (shared/compaction.ts): her options keep the
   driver's `autoCompactEnabled` and `autoCompactWindow` (harness.test.ts), 157K of a 200k window and 850K of 1M.
 - **The result** is her session's own `compaction` rows, folded onto the exchange they fall in or follow
-  (`SisterExchange.compactions`, sister/answers.ts): the turn a compaction at rest runs in is no answer, so its end
-  never moves the answer before it, and words after an overflow compaction are her answer going on.
+  (`SisterExchange.compactions`, sister/answers.ts): a turn that begins after her answer ended, with no question
+  of his, is no answer, so its end, its error (said on the compaction's row) and his Stop of it never move the
+  answer before it; words or a read in such a turn are her answer going on (a refused turn sent again after an
+  overflow compaction, a failed one tried again).
 - **Her breakdown** (`sister.context { masterId }`) is her harness's own `/context` reading, as `session.context`
   answers for a thread: null while she answers or with no live harness.
 - **Her queue is hers.** A question that arrives as her compaction begins waits in the registry's queue behind it;
@@ -151,7 +155,9 @@ it, with a thread's own parts and words.
 In the window (features/sister/SisterOptions.tsx): the master's own `ContextMeter` and `CompactNow`
 (chrome/ContextMeter.tsx) in `ComposerBar`'s `context` and `compact` seats, before "Answers only". The meter's
 popover reads her breakdown through a `ContextCache` of its own (`sisterContextCache`, keyed by her master's
-computer and id, since her id never reaches the window), polled only while it is open and she is at rest. The
+computer and id, since her id never reaches the window), polled only while it is open and she is at rest, and
+forgotten at Start over, its Undo and when her computer's link goes (`ContextCache.forget`). A question waiting
+as Next goes after a compact queued for the answer's end, never between the two pushes. The
 words are the thread's: Compact, Queue compact (read as queued from the press), Compact queued (a press takes it
 back), and "She did not compact" with the host's reason on a refusal. A compaction draws as the transcript's own
 row (`CompactionCard`) under the answer it followed (features/sister/Compactions.tsx, mounted last in Exchange.tsx

@@ -190,6 +190,15 @@ export class ContextCache {
   polling(sessionId: string): boolean {
     return this.polls.has(sessionId);
   }
+
+  /** Forget the readings whose key the test picks (a session that is another one now), or all of them: the next
+   *  read starts from none. A poll in flight keeps running and fills it again. */
+  forget(which?: (key: string) => boolean): void {
+    let moved = false;
+    for (const map of [this.readings, this.reads] as Map<string, unknown>[])
+      for (const key of [...map.keys()]) if (!which || which(key)) moved = map.delete(key) || moved;
+    if (moved) for (const l of this.listeners) l();
+  }
 }
 
 export const contextCache = new ContextCache();

@@ -4,7 +4,7 @@
  * answer it followed; `/compact` in her field is the command, never a question; and while she compacts she is at
  * work, so a question waits as Next and Stop ends it.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { SisterCompaction, SisterExchange, SisterMeter, SisterView } from "@shared/contract-sister";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../../components/ui/tooltip";
@@ -137,6 +137,31 @@ it("a compaction after her answer stands under that answer's own actions", () =>
   const tell = [...section.querySelectorAll("button")].find((b) => b.textContent?.includes("Tell the master"))!;
   const row = section.querySelector("[data-compactions]")!;
   expect(tell.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("a question waiting as Next goes after a compact queued for this answer's end, never between the two", async () => {
+  const live = ex({ id: 2, state: "reading", answer: "", endedAt: null, firstWordAt: null, askedAt: NOW - 5_000 });
+  h.view = base([ex(), live], { ...METER, compact: "queued" });
+  const face = () => <TooltipProvider><SisterFace masterId="m1" environmentId="env" /></TooltipProvider>;
+  const r = render(face());
+  const field = screen.getByLabelText("Ask the sister");
+  fireEvent.change(field, { target: { value: "And now?" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(document.querySelector("[data-next]")!.textContent).toContain("And now?");
+  // Her answer ends; the compact it owed has not begun in this window yet.
+  const ended = { ...live, state: "done" as const, answer: "Done.", endedAt: NOW, firstWordAt: NOW - 1_000 };
+  h.view = base([ex(), ended], { ...METER, compact: "queued" });
+  r.rerender(face());
+  await act(async () => {});
+  expect(h.open).not.toHaveBeenCalled();
+  h.view = base([ex(), ended], { ...METER, compact: null, compacting: true });
+  r.rerender(face());
+  await act(async () => {});
+  expect(h.open).not.toHaveBeenCalled();
+  // Compacted: now it goes.
+  h.view = base([ex(), { ...ended, compactions: [done] }], { usage: { used: 9_200, window: 200_000 }, compact: "now", compacting: false, compactedAt: NOW });
+  r.rerender(face());
+  await waitFor(() => expect(h.open).toHaveBeenCalledWith("env", "m1", "And now?"));
 });
 
 it("while she compacts she is at work: a question waits as Next, and Stop ends it", () => {

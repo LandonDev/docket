@@ -203,6 +203,10 @@ describe('useSister shared store, cache hydration and streaming deltas', () => {
     await sisterContextCache.refresh(sisterContextKey('env1', 'm1'))
     expect(mock.request).toHaveBeenLastCalledWith('sister.context', { masterId: 'm1' }, { retry: false, lane: 'ui' })
     expect(sisterContextCache.get(sisterContextKey('env1', 'm1'))).toMatchObject({ totalTokens: 88_400, maxTokens: 200_000 })
+    // Start over makes another session of her: the breakdown read for this one goes with her.
+    mock.request.mockResolvedValue({ ok: true })
+    await sisterCalls.startOver('env1', 'm1')
+    expect(sisterContextCache.get(sisterContextKey('env1', 'm1'))).toBeNull()
   })
 
   it('deduplicates concurrent sister.get across multiple consumers and sends lane: ui + deltas: true', async () => {

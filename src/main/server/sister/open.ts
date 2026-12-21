@@ -453,8 +453,9 @@ export class Sisters {
 
   /**
    * Her row moved: the turn of a compact the host asked for began or settled, and a compact that waited for her
-   * answer's end goes now, once (the wait is taken before it runs). His Stop drops it with the answer; a start that
-   * fails is said in her own log, since no call waits for it.
+   * answer's end goes now, once (the wait is taken before it runs). His Stop drops it with the answer (`stop`: a
+   * stopped Claude turn settles idle, so the drop is at his press); a start that fails is said in her own log, since
+   * no call waits for it.
    */
   private settleCompact(masterId: string, meta: SessionMeta): void {
     const live = LIVE.has(meta.status)
@@ -463,8 +464,11 @@ export class Sisters {
     else if (claim?.live) this.asked.delete(meta.id)
     if (live || !this.wantsCompact.delete(meta.id) || !COMPACT_AT_REST.has(meta.status)) return
     // Claimed in this pass, so a question that arrives first waits; run after the registry has settled her turn.
-    this.asked.set(meta.id, { live: false })
+    const owed = { live: false }
+    this.asked.set(meta.id, owed)
     setTimeout(() => {
+      // His Stop, Start over or her master's going took the claim back in between: nothing runs, nothing is said.
+      if (this.asked.get(meta.id) !== owed) return
       void this.runCompact(masterId, meta.id).catch((err: unknown) => {
         try {
           this.deps.registry.append(meta.id, { type: 'compaction', phase: 'failed', trigger: 'manual', error: compactRefusalWords(err) })
@@ -823,7 +827,14 @@ export class Sisters {
 
   async stop(masterId: string): Promise<void> {
     const id = this.deps.store.sisterFor(masterId)
-    if (id) await this.deps.registry.interrupt(id, { person: true })
+    if (!id) return
+    // His Stop drops a compact that waited for this answer, and one the host has claimed but not yet started: a
+    // stopped Claude turn settles as idle, so the settle alone could not tell his Stop from her answer's end.
+    const waited = this.wantsCompact.delete(id)
+    const claim = this.asked.get(id)
+    if (claim && !claim.live) this.asked.delete(id)
+    if (waited || (claim && !claim.live)) this.tellMeter(masterId)
+    await this.deps.registry.interrupt(id, { person: true })
   }
 
   /** Start over: her session goes to the archive; his next question makes a new one. */

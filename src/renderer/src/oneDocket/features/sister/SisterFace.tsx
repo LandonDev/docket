@@ -637,7 +637,9 @@ function Field({
       setNext(question);
     });
   useEffect(() => {
-    if (busy || holding || next === null || heldAt === view) return;
+    // A compact queued for this answer's end goes first: her answer's end and her compacting reach the window as two
+    // pushes, and a question sent between them would only be refused as busy and come back.
+    if (busy || holding || next === null || heldAt === view || view.meter?.compact === "queued") return;
     const question = next;
     setNext(null);
     ask(question);

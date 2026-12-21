@@ -174,6 +174,7 @@ function ensureGlobalHooks(): void {
   registry.onLink((link, event) => {
     if (event === 'removed') {
       sisterCache.forgetHost(link.environmentId)
+      sisterContextCache.forget((key) => key.startsWith(`${link.environmentId}\n`))
       for (const [k, entry] of [...entries]) {
         if (entry.environmentId !== link.environmentId) continue
         detachLink(entry)
@@ -460,6 +461,8 @@ export const sisterCalls = {
   startOver: (environmentId: string, masterId: string) =>
     change(environmentId, masterId, 'sister.startOver', {}).then((res) => {
       sisterCache.forgetMaster(environmentId, masterId)
+      // The next sister is another session: the breakdown read for this one is not hers.
+      sisterContextCache.forget((key) => key === keyOf(environmentId, masterId))
       const entry = entries.get(keyOf(environmentId, masterId))
       if (entry) {
         cancelPersist(entry)
@@ -474,6 +477,7 @@ export const sisterCalls = {
     }),
   restore: (environmentId: string, masterId: string) =>
     change(environmentId, masterId, 'sister.restore', {}).then((res) => {
+      sisterContextCache.forget((key) => key === keyOf(environmentId, masterId))
       const entry = entries.get(keyOf(environmentId, masterId))
       if (entry) {
         cancelPersist(entry)
@@ -520,5 +524,6 @@ export function resetSisterClient(): void {
   }
   entries.clear()
   sisterCache.clear()
+  sisterContextCache.forget()
   facePreloaded = false
 }
