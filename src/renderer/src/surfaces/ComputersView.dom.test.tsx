@@ -5,7 +5,7 @@ import type { ComputerTile } from "../lib/computers";
 import { closeFullWindow, fullWindowTarget, toggleFullScreen } from "../lib/fullWindow";
 import { closePopOut, popOutTarget, requestStage } from "../lib/popOut";
 import { registry } from "../lib/connection/registry";
-import { degradedNow } from "../lib/connection/degraded";
+import { DEGRADED_GRACE_MS, degradedNow } from "../lib/connection/degraded";
 import { awayWords, ComputersPage, PICTURE_STOPPED, screenAwayPlate, computersState, ComputersView, LOST_TRIES, lostPlate, PICK_A_COMPUTER, pictureFrame, RestingVmPicture, Stage, tileLine } from "./ComputersView";
 import fixtures from "./ComputersView.fixtures";
 import type { BarReading } from "./threads/computer/ComputerBar";
@@ -658,7 +658,7 @@ describe("the Windows VM in every state", () => {
       status.mockReturnValue({ transport: "reconnecting", lastHello: null } as never);
       shown.rerender(<RestingVmPicture host="box" vm={vm} place={room} pressed wake={failing} />);
       await act(async () => {
-        vi.advanceTimersByTime(1600);
+        vi.advanceTimersByTime(DEGRADED_GRACE_MS + 100);
       });
       const retry = screen.getByRole("button", { name: "Retry" });
       expect(retry.hasAttribute("disabled")).toBe(true);
@@ -921,12 +921,12 @@ describe("driving from the page", () => {
       const status = vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "reconnecting" } as never);
       const tree = () => <ComputersPage tiles={[vmTile({ driving: false })]} remembered={VM} vms={{ box: { state: "awake", cannot: null, error: null } }} onOpenSession={() => undefined} size={{ width: 1200, height: 800 }} />;
       const shown = render(tree());
-      // a blip inside the 1.5 s grace: the picture and its stream stay, every press live
+      // a blip inside the link's grace: the picture and its stream stay, every press live
       expect(document.querySelector('[data-face="plate"]')).toBeNull();
       expect(h.streams.at(-1)!.run).toBe(true);
       expect(screen.getByRole("button", { name: "Take over" }).hasAttribute("disabled")).toBe(false);
       await act(async () => {
-        vi.advanceTimersByTime(1600);
+        vi.advanceTimersByTime(DEGRADED_GRACE_MS + 100);
       });
       expect(screen.getByRole("status").textContent).toMatch(/^Reconnecting to /);
       // past it, the bar's presses stay in place, held, the link's words their tip
@@ -960,7 +960,7 @@ describe("driving from the page", () => {
     try {
       render(<ComputersPage tiles={[vmTile({ driving: false })]} remembered={VM} onOpenSession={() => undefined} size={{ width: 1200, height: 800 }} />);
       await act(async () => {
-        vi.advanceTimersByTime(1600);
+        vi.advanceTimersByTime(DEGRADED_GRACE_MS + 100);
       });
     } finally {
       vi.useRealTimers();

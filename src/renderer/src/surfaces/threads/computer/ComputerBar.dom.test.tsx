@@ -5,7 +5,7 @@ import { registry } from "../../../lib/connection/registry";
 import type { VmState } from "../../../lib/winvmWake";
 import { OPEN_SETTINGS_EVENT, peekSettingsRow } from "../../../lib/monaco/debugTab";
 import { ComputerBar, DelayButton, FOLD, FOLD_LAST, NO_LIVE_PICTURE, OpenSettingsButton, WakeButton, barSentence, glyphOf, NO_RESIZE, THREAD_HOLDS, ViewButton, delayWords, vmMenuRows, type VmScreenSeam } from "./ComputerBar";
-import { degradedNow } from "../../../lib/connection/degraded";
+import { DEGRADED_GRACE_MS, degradedNow } from "../../../lib/connection/degraded";
 import { resetTakeOver } from "../../../lib/takeOver";
 import type { Capability } from "@shared/capabilities";
 import { tile } from "./FullWindow.fixtures";
@@ -371,11 +371,11 @@ describe("the bar's presses and the host's link and key (D5)", () => {
       vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([{ id: "box", name: "box", routes: [], credentialRef: null }] as never);
       vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "reconnecting", lastHello: null } as never);
       render(<ComputerBar tile={tile()} />);
-      // a blip inside the 1.5 s grace takes nothing away and holds nothing: Stop is in reach
+      // a blip inside the link's grace takes nothing away and holds nothing: Stop is in reach
       expect(screen.getByRole("button", { name: "Stop File the March expense report" }).hasAttribute("disabled")).toBe(false);
       expect(screen.getByRole("button", { name: "Take over" }).hasAttribute("disabled")).toBe(false);
       await act(async () => {
-        vi.advanceTimersByTime(1600);
+        vi.advanceTimersByTime(DEGRADED_GRACE_MS + 100);
       });
       // past it, each stays where it was, disabled, its tip the link's words
       const stop = screen.getByRole("button", { name: "Stop File the March expense report" });

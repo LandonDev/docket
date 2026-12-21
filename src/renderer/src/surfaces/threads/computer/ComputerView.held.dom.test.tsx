@@ -2,12 +2,13 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Capability } from "@shared/capabilities";
+import { DEGRADED_GRACE_MS } from "../../../lib/connection/degraded";
 import { registry } from "../../../lib/connection/registry";
 import { ComputerView, type ComputerViewProps } from "./ComputerView";
 
 /**
  * D5 for the Computer section's Stop (docs/DESIGN.md "Loading and empty states"): a key that may not stop a computer is
- * not offered Stop; a host whose link drops keeps Stop live through the 1.5 s grace, then holds it in place with the
+ * not offered Stop; a host whose link drops keeps Stop live through the link's grace, then holds it in place with the
  * link's words, so no one who may stop a computer that is acting ever finds the press gone.
  */
 
@@ -58,7 +59,7 @@ describe("the Computer section's Stop", () => {
       render(view());
       expect(screen.getByRole("button", { name: "Stop" }).hasAttribute("disabled")).toBe(false);
       await act(async () => {
-        vi.advanceTimersByTime(1600);
+        vi.advanceTimersByTime(DEGRADED_GRACE_MS + 100);
       });
       const stop = screen.getByRole("button", { name: "Stop" });
       expect(stop.hasAttribute("disabled")).toBe(true);
