@@ -4313,18 +4313,18 @@ waiting or running. The host's own jobs wait for a quiet loop. CLAUDE.md
 
 **The cap.** `admission.maxRunning` when pinned, else
 floor((budget − reserve) / per-process memory), and on macOS also capped at
-`cores * 5` (`DARWIN_THREADS_PER_CORE`, grounded in Mac mini 1–80 thread
-benchmarks). The budget is the smaller of
+`cores * 5` (`DARWIN_THREADS_PER_CORE`, grounded in Mac mini 1–80 streaming and
+75-thread concurrent `vitest` CPU-burst benchmarks). The budget is the smaller of
 the cgroup's `memory.high` or `memory.max` and the machine's RAM. The
-reserve is the larger of 15% and 8 GiB on Linux and Windows, of 30% and 8 GiB on
+reserve is the larger of 15% and 8 GiB on Linux and Windows, of 50% and 16 GiB on
 macOS. The per-process figure is each live harness's whole tree (the
 harness and every process under it, at most 256), sampled per provider; the cap
 reads the live mix, each provider's median weighted by how many of it run. On
 Linux a tree's size is PSS (`Pss` in /proc/<pid>/smaps_rollup), since every
 `claude` maps the same binary and RSS counts it once per process; on macOS it is
 physical footprint (`MEM` from one `top -l 1 -stats pid,ppid,mem`, falling back
-to tree-summed `ps -axo pid=,ppid=,rss=`), avoiding the ~3.5× RSS overcount on
-shared binary/dyld pages while counting MCP servers and tool children; Windows
+to tree-summed `ps -axo pid=,ppid=,rss=`), which excludes clean file-backed
+(shared binary/dyld) pages while counting MCP servers and tool children; Windows
 reads the harness's CIM working set. Until five samples
 exist a provider is 240 MB on Linux (Antigravity and Muse 320 MB,
 `LINUX_PROVIDER_MB`), 200 MB on macOS (Antigravity and Muse 280 MB,
@@ -4339,7 +4339,8 @@ less its working set (`memory.current` less `inactive_file`), as
 29 GB while agents.slice held 91.3 GB of its 96.6 GB `memory.high` (5.3 GB of
 room, 1.36 billion `high` events, 7 OOM kills), so admission saw no pressure
 while the slice was throttled. On a 15-core 24 GiB Mac mini the default cap is
-75 (up from 18 unsampled / 41 sampled); on a 14-core 36 GiB MacBook Pro, 70; on
+40 unsampled / 75 once sampled on light trees (up from 18 unsampled / 41 sampled,
+keeping the full 16 GiB desktop reserve); on a 14-core 36 GiB MacBook Pro, 70; on
 a 16-core 48 GiB MacBook Pro, 80. Every
 harness process counts, roots and subagents; Start now and the focused
 thread's sends go past it, and so does a parked thread waking. Settings →
