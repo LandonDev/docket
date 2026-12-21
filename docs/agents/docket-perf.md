@@ -223,8 +223,8 @@ What one running thread holds on the box, and how many run at once (docs/box.md 
   threads for claude (17 → 11 threads, 4 MB less PSS) and sets `GOMAXPROCS=4` for agy (16 to 22 → 8 threads),
   with no change in turn latency over the bench; no other child gets them. Other allocator knobs measured as
   noise and were left out.
-- **Put down sooner.** An idle harness goes after one minute on Linux and macOS (two on Windows, Pi's 30), and a quiet
-  `watching` thread is parked after 60 s on Linux and macOS (90 on Windows), freeing its slot and its process tree.
+- **Put down sooner.** An idle harness goes after one minute on the box (headless Linux) and macOS (two elsewhere, Pi's 30), and a quiet
+  `watching` thread is parked after 60 s on the box (headless Linux) and macOS (90 elsewhere), freeing its slot and its process tree.
 - **A smaller warm pool.** Each warm shape retires three minutes after its last start (ten before), and the pool
   keeps one shape while free memory is under 25% of the budget or more than ten threads run.
 - **Admission reads the real room.** The Linux reserve is the larger of 15% and 8 GiB (25% before), each provider

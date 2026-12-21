@@ -626,7 +626,7 @@ async function markedPidsFor(marker: string): Promise<number[]> {
     return out
   }
   try {
-    const { stdout } = await execFileP('ps', ['-axeww', '-o', 'pid=,command='], { maxBuffer: 64 * 1024 * 1024, timeout: 10_000 })
+    const { stdout } = await execFileP('ps', ['-axEww', '-o', 'pid=,command='], { maxBuffer: 64 * 1024 * 1024, timeout: 10_000 })
     const out: number[] = []
     for (const line of stdout.split('\n')) {
       const m = /^\s*(\d+)\s+(.*)$/.exec(line)

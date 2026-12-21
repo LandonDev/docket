@@ -3101,7 +3101,10 @@ every host:
   owner; it replaces the earlier `Nice=-5` advice). The hand relief of
   2026-11-04 (`renice 19` on every java, `-10` on the server's threads) is
   what these make permanent.
-- **The orphan sweep.** Every 10 s the host reads one process table:
+- **The orphan sweep.** Every 10 s while active (backing off to 30 s,
+  `GUARD_IDLE_TICK_MS`, when no harnesses, open calls, tracked orphans or
+  pending SIGKILLs exist, and rescheduling back to 10 s the moment work opens)
+  the host reads one process table:
   `/proc` directly on Linux (procScan.ts: `stat` and `cmdline` of each pid
   in the server's own cgroup tree, `temp-code.service` on the box, else of
   every pid its user owns; two reads in flight at most, each into a reused
@@ -3110,9 +3113,11 @@ every host:
   64 KB buffer per file: at 30 threads that was a scan every 2 s, thousands
   of jobs ahead of every other file read in libuv's four threads and a
   second of loop stall in two ("Answers under load"); a call ending within 2 s of a sweep
-  reads the sweep's rows (`SCAN_SHARE_MS`), and a process's environment is
-  read once (`/proc/<pid>/environ` on Linux, `ps -E` on macOS, which has no
-  /proc);
+  reads the sweep's rows (`SCAN_SHARE_MS`), open-call and `killCall` scans filter
+  to subtrees under live harnesses, this server or marked tree roots so unrelated
+  desktop apps are skipped, and a process's environment is
+  read once (`/proc/<pid>/environ` on Linux, batched `ps -ww -E` in chunks of 25
+  on macOS, which has no /proc);
   a process whose parent is gone (ppid 1) that carries a thread's mark
   (`TEMP_CODE_THREAD`, the gateway's `~t=` scope in ANTHROPIC_BASE_URL, or
   CLAUDE_PID, which names the thread while its harness lives) and is not a
@@ -4331,8 +4336,8 @@ thread's sends go past it, and so does a parked thread waking. Settings →
 Threads (this Mac) and each computer's page have Threads at once: "118 of
 120 running, 7 waiting".
 
-**Idle release.** A harness idle for one minute on Linux and macOS, two on
-Windows, is put down (`IDLE_DISPOSE_MS`, sessions.ts
+**Idle release.** A harness idle for one minute on the box (headless Linux) and
+macOS, two elsewhere, is put down (`IDLE_DISPOSE_MS`, sessions.ts
 `sweepIdle`, every 20 s); the session stays listed and its next send resumes
 it. A thread still starting, or with a card waiting on him, is never put
 down, and a harness booted ahead of a send (`focusBoot`) counts from that
@@ -4344,7 +4349,7 @@ browser stops after 5 idle minutes (chromium.ts `IDLE_STOP_MS`).
 
 **Parking a quiet watch.** A `watching` thread whose harness is quiet (the
 driver's `quiet()`: no turn open, no background task, cron, steer or whisper
-of its own) for 60 s on Linux and macOS, 90 s on Windows (`WATCH_PARK_MS`), is put
+of its own) for 60 s on the box (headless Linux) and macOS, 90 s elsewhere (`WATCH_PARK_MS`), is put
 down and the row stays `watching` (`registry.parked`). It is kept while its
 tree listens on a port or runs any process started 30 s or more after the
 harness (threadPorts.ts `workUnder`, `HARNESS_BOOT_MS`: MCP servers start
