@@ -4,7 +4,7 @@ import { computerSessionsStore } from "./computerSessions";
 import { TimeoutError } from "./connection/transport";
 import { holdDrive, HAND_BACK_AFTER_MS } from "./driveHold";
 import { resetScreens, screenTile, screensStore } from "./screens";
-import { formatTakeOverError, isTransientTakeOverError, resetTakeOver, runTakeOver, setTakeOverFailed, takeOverFailureLine, takeOverKey, takeOverStore, type TakeOverDeps } from "./takeOver";
+import { cancelTakeOver, formatTakeOverError, isTransientTakeOverError, resetTakeOver, runTakeOver, setTakeOverFailed, takeOverFailureLine, takeOverKey, takeOverStore, type TakeOverDeps } from "./takeOver";
 
 afterEach(() => {
   resetTakeOver();
@@ -120,6 +120,32 @@ describe("takeOver state machine", () => {
     expect(res).toEqual({ ok: false, reason: "The box did not hand it over. Try again" });
     expect(calls).toEqual(["owner", "agent"]);
     expect(takeOverStore.getState().byKey[takeOverKey(vmTile())]).toMatchObject({ status: "failed", reason: "The box did not hand it over. Try again" });
+  });
+
+  it("ends without a word and without a rollback when he hands back while the press is still in flight", async () => {
+    const calls: string[] = [];
+    let release: (v: { ok: false; reason: string }) => void = () => undefined;
+    const deps: TakeOverDeps = {
+      retryDelaysMs: [0],
+      timeoutMs: 2_000,
+      async driveRequest(_host, _computer, driver) {
+        calls.push(driver);
+      },
+      wakeVm: async () => undefined,
+      refreshSessions: async () => undefined,
+      waitForDrive: () => new Promise((resolve) => (release = resolve)),
+    };
+    const key = takeOverKey(screenMini());
+    const press = runTakeOver(screenMini(), deps);
+    await vi.waitFor(() => expect(calls).toEqual(["owner"]));
+    await new Promise((r) => setTimeout(r, 0));
+    // his Hand back (lib/computers.ts handBack) replaces the press; the stream wait then fails late
+    cancelTakeOver(key);
+    release({ ok: false, reason: "The picture did not start in time." });
+    expect(await press).toEqual({ ok: false, reason: "", superseded: true });
+    expect(calls).toEqual(["owner"]);
+    expect(takeOverStore.getState().byKey[key]).toBeUndefined();
+    expect(screensStore.getState().refused["env_mini"]).toBeUndefined();
   });
 
   it("cancels a pending auto-hand-back timer when Take over starts", async () => {

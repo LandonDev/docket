@@ -44,7 +44,12 @@ interface TakeOverStoreState {
 export const takeOverStore = createStore<TakeOverStoreState>(() => ({ byKey: {} }));
 
 const failTimers = new Map<string, ReturnType<typeof setTimeout>>();
-const inFlight = new Map<string, Promise<{ ok: true } | { ok: false; reason: string }>>();
+export type TakeOverResult = { ok: true } | { ok: false; reason: string; superseded?: true };
+
+const inFlight = new Map<string, Promise<TakeOverResult>>();
+/** Bumped by his Hand back of a key: a Take over still in flight for it ends there, with no words and no rollback. */
+const handBacks = new Map<string, number>();
+const SUPERSEDED: TakeOverResult = { ok: false, reason: "", superseded: true };
 let resetEpoch = 0;
 
 export const takeOverKey = (tile: Pick<ComputerTile, "entry" | "computer" | "pane">): string => {
@@ -85,6 +90,16 @@ function setKeyState(key: string, next: TakeOverStatus): void {
 }
 
 export function clearTakeOverState(key: string): void {
+  setKeyState(key, IDLE);
+}
+
+/**
+ * His Hand back of `key`: its state is cleared, and a Take over still in flight for it is over. That press says
+ * nothing after this and hands nothing back itself: the Hand back that replaced it does.
+ */
+export function cancelTakeOver(key: string): void {
+  handBacks.set(key, (handBacks.get(key) ?? 0) + 1);
+  inFlight.delete(key);
   setKeyState(key, IDLE);
 }
 
@@ -256,7 +271,7 @@ function raceDeadline<T>(work: Promise<T>, ms: number, message: string): Promise
  * 5. On any failure or timeout, rolls back and records one plain reason in `takeOverStore` (and `screensStore.refused`
  *    for whole screens) so the bar always explains why — never a silent revert.
  */
-export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps): Promise<{ ok: true } | { ok: false; reason: string }> {
+export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps): Promise<TakeOverResult> {
   const key = takeOverKey(tile);
   const existing = inFlight.get(key);
   if (existing) return existing;
@@ -274,13 +289,23 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
   const wakeBudgetMs = deps.wakeTimeoutMs ?? (deps.timeoutMs !== undefined ? budgetMs : VM_WAKE_TIMEOUT_MS);
 
   const epoch = resetEpoch;
+  const handBackAt = handBacks.get(key) ?? 0;
+  /** He handed this computer back while the press was in flight. */
+  const superseded = (): boolean => (handBacks.get(key) ?? 0) !== handBackAt;
   const rollback = (): void => {
-    if (epoch !== resetEpoch) return;
+    if (epoch !== resetEpoch || superseded()) return;
     if (tile.screen) setScreenDriving(host, false);
     void trackHandBack(key, () => deps.driveRequest(host, computer, "agent", ROLLBACK_TIMEOUT_MS)).catch(() => undefined);
   };
+  /** The one way a press fails: its reason on the bar, unless his Hand back replaced the press. */
+  const fail = (reason: string): TakeOverResult => {
+    if (superseded()) return SUPERSEDED;
+    if (tile.screen) setScreenRefused(host, reason);
+    setKeyState(key, { status: "failed", reason, at: Date.now() });
+    return { ok: false, reason };
+  };
 
-  const work = (async (): Promise<{ ok: true } | { ok: false; reason: string }> => {
+  const work = (async (): Promise<TakeOverResult> => {
     const startedAt = Date.now();
     let driveAttempted = false;
     let confirmedDrive = false;
@@ -304,6 +329,7 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
       let lastErr: unknown = null;
       let granted = false;
       for (let attempt = 0; ; attempt++) {
+        if (superseded()) return SUPERSEDED;
         const left = deadlineAt - Date.now();
         if (left <= 0) {
           lastErr ??= new Error("Did not answer in time");
@@ -327,11 +353,9 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
         // If any owner request went out and we gave up on a timeout/transient error (or exhausted host budget), release on the host so no late grant lingers.
         const rawErr = lastErr instanceof Error ? lastErr.message : String(lastErr ?? "");
         if (driveAttempted && (isTransientTakeOverError(lastErr) || /^exhausted:/i.test(rawErr))) rollback();
-        const reason = await formatTakeOverError(lastErr, tile);
-        if (tile.screen) setScreenRefused(host, reason);
-        setKeyState(key, { status: "failed", reason, at: Date.now() });
-        return { ok: false, reason };
+        return fail(await formatTakeOverError(lastErr, tile));
       }
+      if (superseded()) return SUPERSEDED;
 
       // Host granted the wheel: flip local screen driving flag (whole screens have no session row) or confirm the host row.
       let drivePreviewKey = basePreviewKey;
@@ -343,9 +367,7 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
           rollback();
           // The host granted the wheel and then never showed him as its driver: the link is up, so the words
           // do not send him to wait for a connection.
-          const reason = notConfirmedLine(tile);
-          setKeyState(key, { status: "failed", reason, at: Date.now() });
-          return { ok: false, reason };
+          return fail(notConfirmedLine(tile));
         }
         if (computer.startsWith("browser:")) {
           drivePreviewKey = ownerRowThreadId(host, computer, tile.pane) ?? tile.pane;
@@ -355,12 +377,10 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
       // Verify the drive video/input channel actually comes up live before ending the busy state.
       const remaining = deadlineAt - Date.now();
       const streamRes = remaining <= 0 ? { ok: false as const, reason: "The picture did not start in time." } : await deps.waitForDrive(previewHost, drivePreviewKey, remaining);
+      if (superseded()) return SUPERSEDED;
       if (!streamRes.ok) {
         rollback();
-        const reason = await formatTakeOverError(streamRes.reason, tile);
-        if (tile.screen) setScreenRefused(host, reason);
-        setKeyState(key, { status: "failed", reason, at: Date.now() });
-        return { ok: false, reason };
+        return fail(await formatTakeOverError(streamRes.reason, tile));
       }
 
       confirmedDrive = true;
@@ -368,10 +388,7 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
       return { ok: true };
     } catch (err) {
       if (driveAttempted && !confirmedDrive) rollback();
-      const reason = await formatTakeOverError(err, tile);
-      if (tile.screen) setScreenRefused(host, reason);
-      setKeyState(key, { status: "failed", reason, at: Date.now() });
-      return { ok: false, reason };
+      return fail(await formatTakeOverError(err, tile));
     }
   })().finally(() => {
     if (inFlight.get(key) === work) inFlight.delete(key);
@@ -387,5 +404,6 @@ export function resetTakeOver(): void {
   for (const timer of failTimers.values()) clearTimeout(timer);
   failTimers.clear();
   inFlight.clear();
+  handBacks.clear();
   takeOverStore.setState({ byKey: {} });
 }

@@ -7,7 +7,7 @@ import { BOX_BROWSER_BUNDLE, computerSessionsStore, entriesOf, startComputerSess
 import { screenEnvOf } from "@server/shared/video/screen";
 import { trackHandBack } from "./driveHold";
 import { screenRowKey, setScreenDriving } from "./screens";
-import { clearTakeOverState, runTakeOver, takeOverKey } from "./takeOver";
+import { cancelTakeOver, runTakeOver, takeOverKey } from "./takeOver";
 import { hostWords, type HostState } from "@server/shared/hostState";
 import { platformOf } from "./hostPlatform";
 import { drivenScreen, type DrivenScreen } from "./video/videoInput";
@@ -238,14 +238,15 @@ export const driveName = (tile: ComputerTile): string => (tile.computer.startsWi
  */
 export async function takeOver(tile: ComputerTile): Promise<void> {
   const res = await runTakeOver(tile);
-  if (!res.ok) throw new Error(res.reason);
+  // his Hand back replaced the press: nothing failed, so nothing is said
+  if (!res.ok && !res.superseded) throw new Error(res.reason);
 }
 
 export async function handBack(tile: ComputerTile): Promise<void> {
   const link = registry.link(tile.entry.host);
   if (!link) throw new Error("the host is not connected");
   const key = takeOverKey(tile);
-  clearTakeOverState(key);
+  cancelTakeOver(key);
   if (tile.screen) setScreenDriving(tile.entry.host, false);
   await trackHandBack(key, () => link.request("computer.drive", { computer: driveName(tile), driver: "agent" }));
 }

@@ -918,6 +918,41 @@ describe("the window's streams", () => {
     await expect(waiting).resolves.toEqual({ ok: true });
   });
 
+  it("counts a refused drive stream on the box's page as driving through its picture, and fails only a whole screen", async () => {
+    const box = rig([{ ok: false, reason: "busy" }]);
+    const a = box.streams.acquire("box", "t1", { edge: 1280, take: true, drive: true });
+    await settle();
+    expect(a.view()).toEqual({ status: "over", face: "picture" });
+    await expect(box.streams.waitForDrive("box", "t1", 500)).resolves.toEqual({ ok: true });
+    a.release();
+    const mini = rig([{ ok: false, reason: "busy" }]);
+    const b = mini.streams.acquire("env_mini", "screen:env_mini", { edge: 1920, take: true, drive: true });
+    await settle();
+    await expect(mini.streams.waitForDrive("env_mini", "screen:env_mini", 500)).resolves.toEqual({ ok: false, reason: "The display is busy right now." });
+    b.release();
+  });
+
+  it("does not wait out the limit on a pending entry no place will turn to drive", async () => {
+    // held only by a place that watches (the thread's Computer section): taken as watch-only after a second
+    const r = rig([{ ok: true, stream: "s1", ticket: "k1", width: 1280, height: 800, fps: 30 }]);
+    const h = r.streams.acquire("box", "t1", { edge: 640, take: false });
+    await settle();
+    r.streams.prepareDrive("box", "t1");
+    let got: unknown = null;
+    void r.streams.waitForDrive("box", "t1", 12_000).then((res) => (got = res));
+    await vi.advanceTimersByTimeAsync(900);
+    expect(got).toBeNull();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(got).toEqual({ ok: true });
+    // lingering after its last place left: as with no entry at all
+    r.streams.prepareDrive("box", "t1");
+    h.release();
+    got = null;
+    void r.streams.waitForDrive("box", "t1", 12_000).then((res) => (got = res));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(got).toEqual({ ok: true });
+  });
+
   it("does not retry explicit refused: errors in open catch and preserves the refusal words, and ignores late prepareDrive on an already-driving entry", async () => {
     const r = rig([new Error("refused: peer denied publish")]);
     const h = r.streams.acquire("env_mini", "screen:env_mini", { edge: 1920, take: true, drive: true });

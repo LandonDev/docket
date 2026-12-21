@@ -213,6 +213,23 @@ describe('the desktop engine', () => {
     expect(next.text).toContain('[2] button "Apply"')
   })
 
+  it("ends an act in flight when he takes the page, and never stops the page's own load", async () => {
+    const e = engine()
+    await e.openTool('t1', {})
+    const stopped = vi.fn()
+    ;(h.made[0] as unknown as { stop: () => void }).stop = stopped
+    let took: Promise<void> | null = null
+    // his press lands while the first step runs: a submit that step made must go through
+    h.duringAct = () => {
+      took ??= e.take('p1', 'window-1')
+    }
+    const answer = await e.actTool('t1', { steps: [{ do: 'click', ref: 1 }, { do: 'click', ref: 1 }] })
+    await took
+    expect(answer.text).toBe(BROWSER_WORDS.ownerDrives)
+    expect(e.pagesOf('t1')[0]!.driver).toBe('owner')
+    expect(stopped).not.toHaveBeenCalled()
+  })
+
   it('puts a hidden, unused page to sleep and wakes it at the next read, its old refs never given again', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const e = engine()

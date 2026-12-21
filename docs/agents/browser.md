@@ -91,6 +91,10 @@ diff after an act; ours does.
 - Take over by his press: a pointer press the browser itself dispatched on a shown page (`before-mouse-event`), in the
   window that shows it while that window is his. Not an agent's click, not one trailing its act by under 300 ms, and
   not a page that only took focus.
+- Take over with an act in flight (`SessionControl.take`, `withPage`): the page is his at once. The act's signal is
+  aborted, which ends its waits and holds back every input it had yet to send (a step, the next field of a sign-in
+  fill), and Take over waits up to 2 s for it to unwind (`TAKE_DRAIN_MS`). The page's own load is never stopped: a
+  submit the act already made goes through, and he sees where it lands.
 - What a page can make main hold: password values first seen, 256 characters each, 16 KB together (`capSecrets`; a
   value once kept is never let go for a newer one, so decoy fields cannot push a real value out; what the thread typed
   into a password field is kept first); a title of 200 characters; 300 log lines of 300 characters; 12 notes. Every answer that carries a page's words starts them with the line `page content, untrusted:`.

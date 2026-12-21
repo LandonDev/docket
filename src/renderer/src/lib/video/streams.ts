@@ -72,6 +72,10 @@ export interface StreamHandle {
 
 /** A stream nobody shows is kept this long, for the place that is about to show it. */
 export const LINGER_MS = 1500;
+/** `waitForDrive`: with no video viewer mounted for the computer (headless `/ui`, a bar alone), do not hang waiting for one. */
+const NO_ENTRY_GRACE_MS = 250;
+/** `waitForDrive`: how long a watching place has to turn to drive after the host confirmed, before it is taken as watch-only. */
+const NO_PROMOTION_GRACE_MS = 1000;
 
 /**
  * How long a stream nobody shows is kept: a whole screen's not past the task that released it (its place asks again in
@@ -241,11 +245,20 @@ export class VideoStreams {
    */
   waitForDrive(host: string, key: string, timeoutMs: number): Promise<{ ok: true } | { ok: false; reason: string }> {
     const isScreen = screenEnvOf(key) !== null;
+    const startedAt = Date.now();
     const check = (): { ok: true } | { ok: false; reason: string } | null => {
       const entry = this.entries.get(keyOf(host, key));
       if (!entry) return null;
       if (entry.opened?.drive && entry.opened.ready && entry.view.status === "live") return { ok: true };
-      if (entry.drivePending) return null;
+      if (entry.drivePending) {
+        // Pending means a place is about to ask for drive. One that no place holds (it lingers after its last place
+        // left), or that only a watching place holds (the thread's Computer section), will never be asked: he holds
+        // the wheel on the host and there is no drive stream to wait for, as with no entry at all.
+        const waited = Date.now() - startedAt;
+        if (waited < (entry.wants.size ? NO_PROMOTION_GRACE_MS : NO_ENTRY_GRACE_MS) || this.want(entry).drive) return null;
+        entry.drivePending = false;
+        return { ok: true };
+      }
       if (entry.driveError) return { ok: false, reason: entry.driveError };
       if (entry.view.status === "over" && !entry.opening && !entry.timer) {
         // Non-screen (headless box browser): giving way to the 4 fps picture is valid and still drivable via preview.
@@ -258,9 +271,6 @@ export class VideoStreams {
     };
     const immediate = check();
     if (immediate) return Promise.resolve(immediate);
-    const startedAt = Date.now();
-    // If no video viewer is mounted for this computer (e.g. headless `/ui` or an isolated bar), don't hang waiting for one.
-    const NO_ENTRY_GRACE_MS = 250;
     return new Promise((resolve) => {
       let done = false;
       let unsub: (() => void) | null = null;
@@ -636,7 +646,9 @@ export class VideoStreams {
           if (prev) severPrevWorker();
           if (entry.opened === prev) entry.opened = null;
           closePrev(prev);
-          if (want.drive) entry.driveError = refusalText(answer.reason);
+          // only a whole screen's refusal ends his Take over: any other computer gives way to its picture, which
+          // still takes his input (`waitForDrive` counts that as driving)
+          if (want.drive && screenEnvOf(entry.key)) entry.driveError = refusalText(answer.reason);
           return this.set(entry, screenEnvOf(entry.key) ? { status: "over", face: "refused", reason: answer.reason } : { status: "over", face: "picture" });
         }
         // asked to drive, opened to watch: his Take over of that screen ended there, so this window stops saying he drives,

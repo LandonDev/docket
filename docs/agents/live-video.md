@@ -922,6 +922,12 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
   12-second budget (`TAKE_OVER_TIMEOUT_MS`), waits for host confirmation and
   the drive stream (`VideoStreams.waitForDrive`), and rolls back cleanly with
   one plain reason on failure — never silently reverting to Take over.
+  A drive stream the host refuses ends the press only on a whole screen; any
+  other computer gives way to its picture, which still takes his input. An
+  entry no place will turn to drive (it lingers after its last place left, or
+  only the thread's Computer section holds it, which watches) is not waited
+  for. His Hand back while a press is still in flight ends that press with no
+  words and no rollback of its own (`cancelTakeOver`).
   For every computer kind (whole screen, Windows VM, box browser), a refusal
   or failure is said where he looks: the bar puts it in its line's
   place, in foreground, until his next press, a Take over that holds, or two

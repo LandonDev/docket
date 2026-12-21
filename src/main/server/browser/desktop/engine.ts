@@ -935,22 +935,12 @@ export class DesktopBrowser extends EventEmitter {
       const text = await woken.control.agent(threadId, async (signal) => {
         t.queueMs = Math.round(performance.now() - queued)
         this.book.touch(entry.id)
-        const onAbort = (): void => {
-          try {
-            woken.view.webContents.stop()
-          } catch {
-            // view already closed
-          }
-        }
-        signal.addEventListener('abort', onAbort, { once: true })
-        try {
-          // a field Docket filled kept its value: nothing of the page reaches the thread until it loads another
-          // (browser_open loads it again, which ends the hold; it reads only once the new document is in)
-          if (woken.held && tool !== 'browser_sign_in' && tool !== 'browser_open') return BROWSER_WORDS.heldAfterSignIn
-          return await run(entry, woken, t, signal)
-        } finally {
-          signal.removeEventListener('abort', onAbort)
-        }
+        // a field Docket filled kept its value: nothing of the page reaches the thread until it loads another
+        // (browser_open loads it again, which ends the hold; it reads only once the new document is in)
+        if (woken.held && tool !== 'browser_sign_in' && tool !== 'browser_open') return BROWSER_WORDS.heldAfterSignIn
+        // His Take over aborts `signal`: it ends this act's waits and holds back its next input. It never stops the
+        // page's own load: a submit the act already made goes through, and he sees where it lands.
+        return run(entry, woken, t, signal)
       })
       const masked = maskValues(text, [...woken.typed, ...woken.secrets])
       return done(Buffer.byteLength(masked) > ANSWER_MAX_BYTES ? `${Buffer.from(masked).subarray(0, ANSWER_MAX_BYTES).toString().replace(/\uFFFD$/, '')}\n… cut at 32 KB` : masked)
