@@ -231,7 +231,7 @@ describe('a catalog row the saved rules have never seen', () => {
   })
 
   it('turns Opus 5.6 on and leaves Sonnet 5.6 off on a copy saved before either joined (his: Opus 5.5 on, Sonnet 5.5 off)', () => {
-    const models = { ...DEFAULT_RULES.models, 'claude:claude-sonnet-5-5': { approved: false } }
+    const models: OrchestrationRules['models'] = { ...DEFAULT_RULES.models, 'claude:claude-sonnet-5-5': { approved: false } }
     delete models['claude:claude-opus-5-6']
     delete models['claude:claude-sonnet-5-6']
     const read = withNewRowDefaults(parseRules(JSON.stringify({ ...DEFAULT_RULES, models, seen: undefined }))!)

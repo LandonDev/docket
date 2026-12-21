@@ -125,7 +125,7 @@ function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDep
   return { engine, store, sent, reports, interrupted, created, thread, advance, metas, set, remove }
 }
 
-const OPUS = 'claude-opus-5-5'
+const OPUS = 'claude-opus-5-6'
 const ASTRA = 'gpt-6.3-astra'
 const MUSE = 'muse-wonder-full-1.0'
 

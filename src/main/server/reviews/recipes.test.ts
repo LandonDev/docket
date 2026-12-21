@@ -73,7 +73,7 @@ describe("the engine's doors onto his book", () => {
     let book = withRecipe(SEED_BOOK, withSeat(SEED_BOOK.recipes[0]!, 3, { off: true }))
     book = withDefault(book, { scope: 'project', linkId: 'pl_set' }, 'plumbing', 'screens')
     const doors = bookForEngine(() => book, (t: { batch: string | null }) => ({ ...place, batch: t.batch }))
-    expect(doors.recipes()[0]!.seats.map((s) => s.model)).toEqual(['claude-opus-5-5', 'gpt-6.3-astra', 'muse-wonder-full-1.0'])
+    expect(doors.recipes()[0]!.seats.map((s) => s.model)).toEqual(['claude-opus-5-6', 'gpt-6.3-astra', 'muse-wonder-full-1.0'])
     expect(doors.runRecipe({ batch: null }, 'plumbing', null)).toMatchObject({ id: 'screens' })
     expect(doors.runRecipe({ batch: 'Council' }, 'plumbing', null)).toMatchObject({ id: 'council' })
     expect(doors.runRecipe({ batch: null }, 'plumbing', 'Nope')).toBe('refused: no kind of review named Nope. Kinds here: Council, Screens.')
@@ -83,7 +83,7 @@ describe("the engine's doors onto his book", () => {
     const doors = bookForEngine(() => null, () => ({ ...place, rule: { opus: 9, sol: 0, rounds: 3 } }))
     const run = doors.runRecipe({}, 'plumbing', null) as Recipe
     expect(run.seats.map((s) => [s.model, s.passAt])).toEqual([
-      ['claude-opus-5-5', 9],
+      ['claude-opus-5-6', 9],
       ['gpt-6.3-astra', 0],
       ['muse-wonder-full-1.0', 0],
       ['gemini-4-neon', 0]
