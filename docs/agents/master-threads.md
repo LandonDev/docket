@@ -964,16 +964,18 @@ this is the short one.
   the trigger's exit file, runs the steps after it and `then` (owed on the
   row with the pass, in the run's record, so they run once). From the host's start until that look, every
   batch's guard is held (`holdForBoot`, called before the engine follows the registry): a thread that settles
-  while the host still resumes its threads starts no end, resumes no saved run and asks for no deploy, a landing
-  resets no step, `batch_gate` answers "this host has just started…; call again in a moment", and the reviews
-  that came are run after the look. Without it a review took the saved run for one his returned master left
+  while the host still resumes its threads starts no end, resumes no saved run and asks for no deploy; its
+  review reads, writes and tells nothing and is run after the look; a landing is recorded but resets no step,
+  and its own commands wait, owed on the row; `batch_gate` answers "this host has just started…; call again in
+  a moment". The hold has a limit (`BOOT_HOLD_MS`, ten minutes): a boot resume that has not ended by then is
+  looked past once, said in the log, so a thread that never comes back cannot hold every batch. Without the hold a review took the saved run for one his returned master left
   (below), asked for the deploy again and followed it beside boot's own follower; one follower was cut and its
   hold of the guard never let go, so `batch_gate` answered "starting" until the next restart (release 547).
   One follower a master holds one hold (`followDeploy`: a second closes the first and lets its hold go). A
   guard held by nothing (no run in flight, counted by `working` from inside each run; no deploy followed; no
   step running) is let go at the next review or `batch_gate`, with a line in the land step's log (`freeStuck`).
-  A publish lost to the restart ends its run's record at boot, before the feed answers, so no review asks the
-  Mac again. At boot every armed batch is reviewed once,
+  A publish lost to the restart ends its run's record at boot (whatever phase the row held), before the feed
+  answers, so no review asks the Mac again. At boot every armed batch is reviewed once,
   its far hosts read afresh; a run cut between two steps resumes from its record (`phase: steps`: the run's id,
   the next step it owes, its "nothing landed" decision, its accepted steps' words) and never from the step rows;
   a release still owed after its gate runs that gate alone again, then goes on at the owed step. Both followers close

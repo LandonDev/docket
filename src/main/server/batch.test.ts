@@ -10134,6 +10134,26 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
     await until(() => steps(b2.get('m')).release[0] === 'passed')
     await flush()
     expect(b2.get('m').steps[0].log).not.toContain(STUCK)
+
+    // So does a run with no step running yet: batch_gate still reading the checkout's branch.
+    const w3 = world()
+    let read = (): void => {}
+    const reading = new Promise<void>((r) => (read = r))
+    const b3 = w3.make({ branchOf: async () => (await reading, 'master') })
+    b3.setRules('m', { steps: [S.land, S.gate, S.release] })
+    b3.landed(w3.landed('a'))
+    await flush()
+    const call = b3.gate(master(w3))
+    await flush()
+    expect(guard(b3).own('m')).toBe(true)
+    expect(b3.get('m').steps.some((x) => x.kind !== 'land' && x.status === 'running')).toBe(false)
+    await b3.review('m')
+    expect(await b3.gate(master(w3))).toBe("The batch's own steps are running, nothing new started: starting.")
+    expect(guard(b3).own('m')).toBe(true)
+    read()
+    expect(await call).toMatch(/^Started: Gate/)
+    await until(() => steps(b3.get('m')).release[0] === 'passed')
+    expect(b3.get('m').steps[0].log).not.toContain(STUCK)
   })
 
   it('batch_gate on a guard held by nothing lets it go and starts, instead of answering "starting" (rule d)', async () => {
@@ -10146,6 +10166,17 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
     expect(await b.gate(master(w))).toMatch(/^Started: Gate/)
     expect(b.get('m').steps[0].log).toContain(STUCK)
     await until(() => steps(b.get('m')).release[0] === 'passed')
+
+    // Let go by a call that then refuses: the batch is looked at again all the same, and the end that was due runs.
+    const w2 = world()
+    const b2 = w2.make()
+    b2.setRules('m', { steps: [S.land, S.gate] })
+    await flush()
+    // Every thread done with no review of it (nothing follows the registry here), and the guard held by nothing.
+    w2.set('b', { status: 'idle' })
+    guard(b2).add('m')
+    expect(await b2.gate(master(w2))).toBe('refused: nothing has landed yet; children land through merge_branch first')
+    await until(() => b2.get('m').finishedAt !== null)
   })
 
   it('while boot holds every batch, batch_gate says the host has just started and a review starts nothing; after boot the review that came runs (rule d)', async () => {
@@ -10165,18 +10196,115 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
     expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
   })
 
+  it('a review under boot\'s hold reads, writes and tells nothing: a saved outage and a failed thread are boot\'s to read first', async () => {
+    const w = world()
+    w.set('a', { status: 'error' })
+    const saved = JSON.stringify({
+      masterId: 'm',
+      rules: { land: 'as-they-finish', steps: [S.land, S.gate, S.release], then: 'notify' },
+      armed: true,
+      ranChildren: null,
+      blocked: { sessionId: 'env_far:x1', why: 'unreachable', environmentId: 'env_far' },
+      steps: [],
+      landed: []
+    })
+    w.store.setSetting('batch:m', saved)
+    const b = w.make()
+    b.holdForBoot()
+    await b.review('m')
+    await flush()
+    expect(w.store.getSetting('batch:m')).toBe(saved)
+    expect(w.reports).toEqual([])
+    // After the look the review that came runs, and says what blocks the batch.
+    await b.resumeAfterBoot()
+    await until(() => w.reports.length > 0)
+    expect(w.reports.at(-1)?.status).toBe('blocked')
+  })
+
+  it("a landing's own commands wait under boot's hold, owed on the row, and run after the look", async () => {
+    const w = world()
+    const b = w.make({ shell: sh })
+    b.setRules('m', { steps: [S.land, shell('check', 'true', { when: 'each-landing' })] })
+    b.holdForBoot()
+    b.landed(w.landed('a'))
+    await new Promise((r) => setTimeout(r, 30))
+    expect(steps(b.get('m')).check[0]).toBe('pending')
+    expect(JSON.parse(w.store.getSetting('batch:m')!).landingDebts).toHaveLength(1)
+    await b.resumeAfterBoot()
+    await until(() => steps(b.get('m')).check[0] === 'passed')
+  })
+
+  it("boot's hold has a limit: a boot resume that never ends is looked past once, and the host's late call looks at nothing twice", async () => {
+    const w = world()
+    const b = w.make()
+    b.holdForBoot(20)
+    b.landed(w.landed('a'))
+    w.set('b', { status: 'idle' })
+    await b.review('m')
+    expect(w.runs).toEqual([])
+    await until(() => steps(b.get('m')).release[0] === 'passed')
+    expect(await b.gate(master(w), { release: false })).toMatch(/^Started: Gate/)
+    await until(() => w.runs.length === 3)
+    await flush()
+    // The boot resume ends after all: its look is the one already made, and a gate that runs now is not called lost.
+    let pass = (): void => {}
+    const held = new Promise<void>((r) => (pass = r))
+    const b2w = world()
+    const b2 = b2w.make({ runGate: async (o) => (await held, b2w.runGate(o)) })
+    b2.holdForBoot(20)
+    b2.landed(b2w.landed('a'))
+    b2w.set('b', { status: 'idle' })
+    await b2.review('m')
+    await until(() => steps(b2.get('m')).gate[0] === 'running')
+    await b2.resumeAfterBoot()
+    expect(steps(b2.get('m')).gate[0]).toBe('running')
+    pass()
+    await until(() => steps(b2.get('m')).release[0] === 'passed')
+  })
+
+  it('a deploy whose end is heard as the follower subscribes closes once and leaves no follower behind', async () => {
+    const w = world()
+    const following = (b: Batches) => (b as unknown as { following: Map<string, unknown> }).following
+    const b = w.make({
+      deploy: {
+        ...w.deploy,
+        subscribe: (connection: number, send: (push: HostLogPush) => void) => {
+          const off = w.deploy.subscribe(connection, send)
+          send({ push: 'host-log', job: 'deploy', status: { ...w.deploy.status(), phase: 'done', finishedAt: 2, exit: 0 } })
+          return off
+        }
+      }
+    })
+    b.setRules('m', { steps: [S.land, S.gate, S.release, S.deploy] })
+    w.set('b', { status: 'idle' })
+    b.landed(w.landed('a'))
+    await b.review('m')
+    await until(() => b.get('m').finishedAt !== null)
+    await flush()
+    expect(steps(b.get('m')).deploy[0]).toBe('passed')
+    expect(following(b).size).toBe(0)
+    expect(guard(b).own('m')).toBe(false)
+  })
+
   it('a landing in the boot window leaves the deploy the old process asked for to be followed, and the cycle it armed runs after (rule a)', async () => {
     const { w, b2 } = await restartedInDeploy('held')
-    w.sessions.set('c', meta('c', { masterId: 'm', createdAt: 5 }))
+    w.sessions.set('c', meta('c', { masterId: 'm', createdAt: 5, status: 'done' }))
     b2.landed(w.landed('c'))
     await flush()
     // Not reset under boot's hold: the step is still the running deploy, and boot follows it.
     expect(steps(b2.get('m')).deploy).toEqual(['running', 'master requested'])
+    const gates = w.runs.filter((r) => r.step === 'gate').length
     await b2.resumeAfterBoot()
     await flush()
-    w.deploy.exit(0)
-    await until(() => steps(b2.get('m')).deploy[0] === 'passed')
     expect(w.deploy.requested).toEqual(['master'])
+    w.deploy.exit(0)
+    // The deploy passed; the publish after it gives way to the landing, and the cycle the landing armed runs the end
+    // again on the head that has it: its gate, its release, and its own deploy.
+    await until(() => w.deploy.requested.length === 2)
+    expect(w.runs.filter((r) => r.step === 'gate').length).toBe(gates + 1)
+    expect(w.publish.calls).toEqual([])
+    expect(b2.get('m').steps[0].log).toContain('br-c landed')
+    b2.dispose()
   })
 
   it('a publish that fails after the restart ends the run: nothing resumes it, and the next rules call runs a whole new end (rule b)', async () => {
@@ -10203,7 +10331,11 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
     b2.dispose()
   })
 
-  it('a publish lost to the restart ends its run at boot: a review while the feed is read asks no Mac again (rule b)', async () => {
+  it.each([
+    ['a run with its record', { at: 'steps', run: 'r1', next: 3, said: {}, gated: true }],
+    ['a row from before the record', { at: 'steps' }],
+    ['an after-deploy phase', { at: 'after-deploy', deploy: 'deploy' }]
+  ])('a publish lost to the restart ends its run at boot: a review while the feed is read asks no Mac again (rule b; %s)', async (_what, phase) => {
     const w = world()
     w.store.setSetting(
       'batch:m',
@@ -10214,7 +10346,7 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
         released: 'c0ffee0000000000000000000000000000000000',
         armed: false,
         ranChildren: ['b', 'a'],
-        phase: { at: 'steps', run: 'r1', next: 3, said: {}, gated: true },
+        phase,
         steps: [
           { id: 'gate', status: 'passed', detail: 'passed', at: 1, log: [] },
           { id: 'release', status: 'passed', detail: 'release-9 tagged', at: 1, log: [] },
@@ -10252,10 +10384,17 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
     expect(await b.gate(master(w), { release: false })).toMatch(/^Started: Gate/)
     await until(() => steps(b.get('m')).gate[0] === 'passed')
     await flush()
-    // And for the end: armed by it, the end runs once every thread is done, with its subject in the release's notes.
-    b.landed(ownLanding(w))
+    // And for the end. An end that ran leaves the batch unarmed and finished; the master's landing alone arms it
+    // again, and the end runs once more, with the landing's subject in the release's notes.
     w.set('b', { status: 'idle' })
-    await until(() => steps(b.get('m')).release[0] === 'passed')
+    await b.review('m')
+    expect(b.get('m').finishedAt).not.toBeNull()
+    expect(JSON.parse(w.store.getSetting('batch:m')!).armed).toBe(false)
+    const releases = w.runs.filter((r) => r.step === 'release').length
+    b.landed(ownLanding(w))
+    expect(JSON.parse(w.store.getSetting('batch:m')!).armed).toBe(true)
+    expect(b.get('m').finishedAt).toBeNull()
+    await until(() => w.runs.filter((r) => r.step === 'release').length === releases + 1 && b.get('m').finishedAt !== null)
     expect(w.runs.at(-1)?.notes).toContain('m: landed it itself')
 
     // A sub-master's own landing stays its batch above's.

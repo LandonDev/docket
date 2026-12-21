@@ -860,6 +860,33 @@ export class Batches {
     return this.detach
   }
 
+  /**
+   * The host has just started and boot has not looked at the saved rows yet (`resumeAfterBoot`, which runs once the
+   * threads cut by the shutdown are resumed): until it has, every batch's guard is held. A row may hold an end cut
+   * between two steps, a deploy to follow or a step lost with the old process, and only boot's look knows which. A
+   * thread that settled in that gap once had its batch reviewed first: the review took the saved run for one his
+   * returned master left, asked for the deploy a second time and followed it, boot followed it too, and one of the
+   * two holds was never let go (release 547). Reviews that come meanwhile are kept (`dueUnderGuard`) and run after.
+   * The hold has a limit: a boot resume that has not ended in `maxMs` (a thread that never comes back) must not hold
+   * every batch for the life of the process, so the look runs then, once, and the log says so.
+   */
+  holdForBoot(maxMs = BOOT_HOLD_MS): void {
+    this.gating.all = true
+    this.bootTimer = setTimeout(() => {
+      this.bootTimer = null
+      if (this.disposed || !this.gating.all) return
+      console.log(`[batch] the boot resume has not ended in ${formatDuration(maxMs)}: the batches are looked at now`)
+      const look = this.resumeAfterBoot()
+      // The look the host asks for when its resume does end is this one: it does not run twice.
+      this.bootLooked = true
+      look.catch((err) => console.log(`[batch] resume: ${err instanceof Error ? err.message : String(err)}`))
+    }, maxMs)
+    this.bootTimer.unref?.()
+  }
+  private bootTimer: NodeJS.Timeout | null = null
+  /** boot's look ran at the hold's limit (`holdForBoot`) */
+  private bootLooked = false
+
   /** After the BootResumer: a deploy that was running when this process
    *  restarted (the deploy restarts the box's service) is closed from the
    *  trigger's files, or followed on, and the rest runs; a publish, a gate,
@@ -868,20 +895,10 @@ export class Batches {
    *  landing until the end closes it, so one found open lost nothing, and
    *  the end stays (or is again) armed for it. A batch the restart left
    *  with nothing to move it is looked at once. */
-  /**
-   * The host has just started and boot has not looked at the saved rows yet (`resumeAfterBoot`, which runs once the
-   * threads cut by the shutdown are resumed): until it has, every batch's guard is held. A row may hold an end cut
-   * between two steps, a deploy to follow or a step lost with the old process, and only boot's look knows which. A
-   * thread that settled in that gap once had its batch reviewed first: the review took the saved run for one his
-   * returned master left, asked for the deploy a second time and followed it, boot followed it too, and one of the
-   * two holds was never let go (release 547). Reviews that come meanwhile are kept (`dueUnderGuard`) and run after.
-   */
-  holdForBoot(): void {
-    this.gating.all = true
-  }
-
   async resumeAfterBoot(): Promise<void> {
-    if (this.disposed) return
+    if (this.disposed || this.bootLooked) return
+    if (this.bootTimer) clearTimeout(this.bootTimer)
+    this.bootTimer = null
     // Boot's look is this pass over the rows, in one stretch: each run it starts takes its own hold before the next
     // review can run.
     this.gating.all = false
@@ -928,7 +945,7 @@ export class Batches {
         delete row.publishWait
         // The run ended with its process, and nothing runs the steps after this one: its record goes now, not when
         // the feed has answered. Kept, a review in that wait took it for a run to go on with and asked the Mac again.
-        if (row.phase?.at === 'steps') this.setPhase(row, null)
+        if (row.phase) this.setPhase(row, null)
         if (master && row.version && this.deps.releaseState) {
           void this.publishLostAtBoot(master, row, publish.id)
           continue
@@ -2311,7 +2328,8 @@ export class Batches {
     // The landing and its own commands in one write.
     const debt = this.oweCommands(row)
     this.save(row)
-    if (debt) this.runLandingSteps(row, debt)
+    // Under boot's hold its commands wait, owed on the row: the review after the look runs them.
+    if (debt && !this.gating.all) this.runLandingSteps(row, debt)
     this.schedule(masterId)
   }
 
@@ -2495,7 +2513,8 @@ export class Batches {
     this.record(row, id, l.branch, l.subjects)
     const debt = this.oweCommands(row)
     this.save(row)
-    if (debt) this.runLandingSteps(row, debt)
+    // Under boot's hold its commands wait, owed on the row: the review after the look runs them.
+    if (debt && !this.gating.all) this.runLandingSteps(row, debt)
     this.schedule(l.masterId)
     return { hold: false }
   }
@@ -2875,6 +2894,12 @@ export class Batches {
    *  all done and armed: run the steps. Nothing otherwise. */
   async review(masterId: string): Promise<void> {
     if (this.disposed) return
+    // Boot has not looked at the rows yet (`holdForBoot`): nothing of this batch is read, written or told before it
+    // has (its saved outage and its unfinished end are boot's to read first). The review runs after the look.
+    if (this.gating.all) {
+      this.dueUnderGuard.add(masterId)
+      return
+    }
     const master = this.deps.registry.get(masterId)
     if (!master || master.archived || !master.isMaster) return
     const row = this.row(masterId)
@@ -4347,6 +4372,7 @@ export class Batches {
     const before = this.following.get(row.masterId)
     if (before) {
       before()
+      this.following.delete(row.masterId)
       this.gating.delete(row.masterId)
     }
     let partial = ''
@@ -4481,11 +4507,14 @@ export class Batches {
       if (push.append) feed(push.append)
       heard(push.status as DeployStatus)
     })
+    // Closed already, by a status the subscription gave at once: nothing is left to follow.
+    if (closed) off()
     // What ends this follower from outside (another takes its place, the engine closes): no later status closes it.
-    this.following.set(row.masterId, () => {
-      closed = true
-      off()
-    })
+    else
+      this.following.set(row.masterId, () => {
+        closed = true
+        off()
+      })
     let now: DeployStatus
     try {
       now = await deploy.status()
@@ -4574,6 +4603,8 @@ export class Batches {
     const id = row.masterId
     if (this.gating.all || !this.gating.own(id) || this.working.has(id) || this.following.has(id) || this.stepRunning(row)) return false
     this.gating.clear(id)
+    // A review kept for when the guard lets go is this caller's to run: `review` goes on itself, a call schedules one.
+    this.dueUnderGuard.delete(id)
     this.logLine(row, this.landId(row), "== the end's guard was held with no step running and nothing queued: let go, so the batch goes on")
     this.save(row)
     console.log(`[batch] ${id}: the guard was held by nothing, and was let go`)
@@ -5213,7 +5244,8 @@ export class Batches {
     if (!project) return 'refused: this thread has no project'
     const row = this.row(master.id)
     if (this.gating.all) return `refused: ${BOOTING}`
-    this.freeStuck(row)
+    // Let go here, the batch is looked at again whatever this call answers: an end that was due runs.
+    if (this.freeStuck(row)) this.schedule(master.id)
     this.bindShip(row)
     if (this.gating.has(master.id)) {
       return this.gateCalls.has(master.id)
@@ -5282,7 +5314,8 @@ export class Batches {
     if (!gate) return `refused: ${ship.name}'s ship steps name no gate`
     const rel = ship.steps.find((s) => s.kind === 'release')
     if (this.gating.all) return `refused: ${BOOTING}`
-    this.freeStuck(row)
+    // Let go here, the batch is looked at again whatever this call answers: an end that was due runs.
+    if (this.freeStuck(row)) this.schedule(master.id)
     if (this.gating.has(master.id)) return `The batch's own steps are running, nothing new started: ${this.runWords(row)}.`
     const branch = found.branch ?? (await this.branchOf(cwd).catch(() => null))
     const on = await this.branchOf(cwd).catch(() => null)
@@ -6155,6 +6188,8 @@ export class Batches {
 
   dispose(): void {
     this.disposed = true
+    if (this.bootTimer) clearTimeout(this.bootTimer)
+    this.bootTimer = null
     this.closing.abort()
     for (const controller of this.checking.values()) controller.abort()
     this.detach?.()
@@ -6272,6 +6307,8 @@ export function builtCommit(log: readonly string[], ref: string): string | null 
 }
 
 /** How long a deploy step waits for another master's deploy to end before asking for its own. */
+/** The longest boot holds every batch for the boot resume to end (`holdForBoot`): it takes seconds, a minute or two with many threads cut mid-turn. */
+export const BOOT_HOLD_MS = 10 * 60_000
 export const DEPLOY_WAIT_MS = 30 * 60_000
 
 /** What the box already runs of a deploy asked for, in words, or null: a tag of its own version, or (a branch bound to
