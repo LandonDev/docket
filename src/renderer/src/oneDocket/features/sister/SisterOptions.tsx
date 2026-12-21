@@ -85,7 +85,8 @@ const runsOfPick = (pick: SisterPick, was: Runs): Runs =>
  * numbers as the host carries them (`view.meter`, "Her context"): how full her window is, its popover with her
  * harness's breakdown (`sister.context`), and Compact by her state. Compact compacts now, Queue compact waits for her
  * answer's end and reads queued from the press, Compact queued takes it back. A host older than the meter sends
- * none, and the row draws neither.
+ * none, and the row draws neither. Her pane is often 400px wide beside the master's log: there the percent stays
+ * (`roomy`) and "Answers only" gives way to its lock while Compact is in the row (`ComposerBarWords`).
  */
 export function SisterOptions({
   view,
@@ -164,6 +165,7 @@ export function SisterOptions({
         <ContextMeter
           sessionId={sisterContextKey(environmentId, masterId)}
           cache={sisterContextCache}
+          roomy
           usage={usage}
           busy={busy}
           compacting={meter?.compacting}

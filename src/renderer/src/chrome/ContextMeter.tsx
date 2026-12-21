@@ -40,6 +40,7 @@ export function ContextMeter({
   compactedAt = null,
   harness,
   cache,
+  roomy = false,
 }: {
   /** The thread; with `cache`, the key that cache reads by. */
   sessionId: string;
@@ -58,6 +59,9 @@ export function ContextMeter({
   harness?: string;
   /** Where the breakdown is read from when it is no thread's `session.context` (the sister's, by her master). */
   cache?: ContextCache;
+  /** The row has room for the words in a narrow box (the sister's: fixed words stand in the mode's seat and give way
+   *  first), so they stay down to 18rem instead of 25rem. */
+  roomy?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const reading = useContextReading(sessionId, open && !busy, cache);
@@ -89,7 +93,7 @@ export function ContextMeter({
           {compacting ? <span role="status" aria-label={COMPACTING_WORDS}><BusyLabel busy label="" /></span> : <ContextRing ratio={ratio} />}
         </SwapIcon>
       </span>
-      <span className="tabular-nums @max-[25rem]/composer-bar:hidden">{tokens ? ofWindow : `${percent}%`}</span>
+      <span className={cn("tabular-nums", roomy ? "@max-[18rem]/composer-bar:hidden" : "@max-[25rem]/composer-bar:hidden")}>{tokens ? ofWindow : `${percent}%`}</span>
     </Button>
   );
   const foot = compact

@@ -197,6 +197,8 @@ it("draws her meter from the host's numbers, and none where the host sent none",
   const { rerender } = drawMeter(METER);
   const meter = screen.getByRole("button", { name: "Context 44% full" });
   expect(meter.textContent).toBe("44%");
+  // In her narrow pane the number stays beside the ring: it gives way under 18rem, not a thread row's 25rem.
+  expect(meter.querySelector(".tabular-nums")!.className).toContain("@max-[18rem]/composer-bar:hidden");
   expect(meter.querySelector("[data-context-ring]")).not.toBeNull();
   // Before her first reading, and with no window: no ring guessing at a number.
   rerender({ ...METER, usage: null });

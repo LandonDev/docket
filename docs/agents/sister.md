@@ -153,8 +153,9 @@ words are the thread's: Compact, Queue compact (read as queued from the press), 
 back), and "She did not compact" with the host's reason on a refusal. A compaction draws as the transcript's own
 row (`CompactionCard`) under the answer it followed (features/sister/Compactions.tsx, mounted in Exchange.tsx
 `Answer` after her filed pages). While she compacts her field reads "Ask next" and Send is Stop. In her narrow
-pane (400px beside the master's log) "Answers only" gives way to its lock under 25rem while Compact is in the row
-(`ComposerBarWords`), so Compact's words fit and her model's name is not cut.
+pane (400px beside the master's log) the percent stays beside the ring (`ContextMeter`'s `roomy`: it gives way
+under 18rem, not a thread row's 25rem), and "Answers only" gives way to its lock under 25rem while Compact is in
+the row (`ComposerBarWords`), so Compact's words fit and her model's name is not cut.
 
 ## Her first request
 
