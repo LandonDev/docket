@@ -17,7 +17,7 @@ import { SISTER_BUSY, SISTER_COMPACT_PLAIN, SISTER_NOTHING_TO_COMPACT, SISTER_ST
  */
 const emits = new Map<string, (e: AgentEvent) => void>()
 /** What the fake harness was asked: each compact, and whether the next one refuses. */
-const harness = { compacts: [] as string[], interrupts: 0, refuse: null as string | null, breakdown: null as unknown }
+const harness = { compacts: [] as string[], interrupts: 0, refuse: null as string | null, breakdown: null as unknown, hold: null as Promise<void> | null }
 
 vi.mock('../drivers', () => {
   const fake = (driverId: string) => ({
@@ -29,6 +29,8 @@ vi.mock('../drivers', () => {
         confirmsSteers: true,
         send: async () => ctx.emit({ type: 'status', status: 'running' }),
         compact: async () => {
+          // A harness still starting: the call hangs until the test lets it answer.
+          if (harness.hold) await harness.hold
           if (harness.refuse) throw new Error(harness.refuse)
           harness.compacts.push(id)
           ctx.emit({ type: 'status', status: 'running' })
@@ -71,6 +73,7 @@ beforeEach(() => {
   emits.clear()
   harness.compacts = []
   harness.interrupts = 0
+  harness.hold = null
   harness.refuse = null
   harness.breakdown = null
 })
@@ -281,20 +284,30 @@ describe('her compact', () => {
     const master = await masterThread()
     const her = await asked(master)
     // Owed by a settle, then stopped as it starts: its refusal (the boot he stopped) writes no row.
+    let letGo!: () => void
+    const starting = (): void => {
+      harness.hold = new Promise((resolve) => (letGo = resolve))
+    }
     await sisters.compact(master.id)
     harness.refuse = 'stopped while booting'
+    starting()
     her.emit({ type: 'assistant-text', text: 'Landed.', delta: false, msgId: 'm', blockIndex: 0 })
     her.emit({ type: 'turn-complete' })
     her.emit({ type: 'status', status: 'idle' })
-    // The tick that runs it, then his Stop before her harness answers.
-    await new Promise((r) => setTimeout(r, 0))
+    // The tick that runs it; her harness has the call and has not answered when he presses Stop.
+    await settle()
+    expect(sisters.meter(master.id)).toMatchObject({ compacting: true })
     await sisters.stop(master.id)
+    letGo()
     await settle()
     expect(registry.events(her.id, {}).some((r) => r.event.type === 'compaction')).toBe(false)
     expect(sisters.meter(master.id)).toMatchObject({ compacting: false })
     // Pressed, then stopped: the call ends quietly, with no reason to show.
+    starting()
     const pressed = sisters.compact(master.id)
+    await settle()
     await sisters.stop(master.id)
+    letGo()
     await expect(pressed).resolves.toBeUndefined()
     expect(registry.events(her.id, {}).some((r) => r.event.type === 'compaction')).toBe(false)
   })
