@@ -29,6 +29,7 @@ import { resetClosed } from "./closed";
 import { workspaceLayout } from "../layout";
 import { Notices } from "./Notices";
 import { StatusLine } from "../footer/StatusLine";
+import { LineUsage } from "../footer/Usage";
 import { navigationRows, withClear } from "./ThreadActions";
 import { doorKey } from "./shortcut";
 import { asWebPage } from "../../../test/webMode";
@@ -183,6 +184,27 @@ it("puts the existing Away switch and usage per provider on the status line", as
   expect((await screen.findByRole("dialog", { name: "Usage" })).textContent).toContain("Claude");
 });
 
+it("closes the Usage view with its line, so it does not come back open by itself", async () => {
+  vi.spyOn(registry, "primary").mockReturnValue({ environmentId: "local" } as never);
+  await Promise.all([menuChunk.load(), tooltipChunk.load()]);
+  warmTooltips();
+  warmMenus();
+  const snapshot = emptyAccounts();
+  snapshot.providers.claude.profiles = [{ name: "personal", email: "", createdAt: 1, active: true }];
+  const read = vi.spyOn(accounts, "useAccounts").mockReturnValue({ snapshot, loaded: true } as never);
+  const view = render(<LineUsage />);
+  fireEvent.click(screen.getByRole("button", { name: "Usage" }));
+  await screen.findByRole("dialog", { name: "Usage" });
+  read.mockReturnValue({ snapshot: emptyAccounts(), loaded: true } as never);
+  view.rerender(<LineUsage />);
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Usage" })).toBeNull());
+  read.mockReturnValue({ snapshot, loaded: true } as never);
+  view.rerender(<LineUsage />);
+  expect(screen.getByRole("button", { name: "Usage" })).toBeTruthy();
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+  expect(screen.queryByRole("dialog", { name: "Usage" })).toBeNull();
+});
+
 it("opens Settings at AI accounts from the Usage view's foot and closes the view", async () => {
   vi.spyOn(registry, "primary").mockReturnValue({ environmentId: "local" } as never);
   const openSettings = vi.spyOn(shell, "openSettings").mockImplementation(() => {});
@@ -200,7 +222,16 @@ it("opens Settings at AI accounts from the Usage view's foot and closes the view
   // on open, so the keys scroll the view.
   expect(view.lastElementChild!.contains(manage)).toBe(true);
   await waitFor(() => expect(document.activeElement).toBe(view.querySelector("[data-usage-scroll]")));
-  fireEvent.click(manage);
+  // The keyboard reaches it: the list holding the focus is no tab stop, and the button is the view's one stop after it.
+  expect([...view.querySelectorAll<HTMLElement>("button, a[href], input, [tabindex]")].filter(el => el.tabIndex >= 0)).toEqual([manage]);
+  // Escape closes the view and hands the focus back to the line, as it always did.
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Usage" })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Usage" })));
+  fireEvent.click(screen.getByRole("button", { name: "Usage" }));
+  const again = await screen.findByRole("dialog", { name: "Usage" });
+  await waitFor(() => expect(document.activeElement).toBe(again.querySelector("[data-usage-scroll]")));
+  fireEvent.click(screen.getByRole("button", { name: "Manage accounts" }));
   expect(openSettings).toHaveBeenCalledExactlyOnceWith("accounts");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Usage" })).toBeNull());
   // Settings is in front now: the focus does not go back to the line, whose tip would cover it.

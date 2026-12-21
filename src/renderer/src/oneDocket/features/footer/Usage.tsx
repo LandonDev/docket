@@ -52,7 +52,11 @@ export function LineUsage({ sessionId }: { sessionId?: string }) {
       if (meters.length > 0) break;
     }
   }
-  if (lines.length === 0 && meters.length === 0) return null;
+  if (lines.length === 0 && meters.length === 0) {
+    // The view goes with its line; held open, it would come back by itself when usage did.
+    if (open) setOpen(false);
+    return null;
+  }
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
