@@ -97,6 +97,9 @@ export function holdWords(hold: RunHold, answer: Pick<RunAnswer, "run">): string
       return "No free slot on the box";
     case "memory":
       return "The box is short of memory";
+    // The line reads on from its word: "Waiting for a computer that is away".
+    case "computer":
+      return "for a computer that is away";
     case "room": {
       const seats = answer.run.lineup.filter((s) => hold.seats?.includes(seatKey(s))).map((s) => modelMarkName(s.provider, s.model));
       const back = hold.opensAt ? `, back ${clockTime(hold.opensAt)}` : "";
@@ -163,7 +166,7 @@ function RunLists({ answer, tasks, where }: { answer: RunAnswer; tasks: readonly
 
 /** What a run looks like while it is read: its bones are drawn from this. */
 const SAMPLE: RunAnswer = {
-  run: { id: "s", title: "Run", taskIds: ["a", "b"], lineup: [], settings: { atOnce: 3, yields: true, share: 0.5, minutes: null, ownModelHelpers: true, helpers: 2 }, state: "running", skipped: [], roomAtStart: {}, createdAt: 0, endedAt: null },
+  run: { id: "s", title: "Run", taskIds: ["a", "b"], lineup: [], settings: { atOnce: 3, yields: true, share: 0.5, minutes: null, ownModelHelpers: false, helpers: 2, fenced: false }, state: "running", skipped: [], roomAtStart: {}, createdAt: 0, endedAt: null },
   tasks: [
     { taskId: "a", title: "A test", total: 3, done: 1, failed: 0, live: 1, waiting: 1 },
     { taskId: "b", title: "Another test", total: 3, done: 1, failed: 0, live: 0, waiting: 2 },

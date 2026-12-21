@@ -1,18 +1,76 @@
+import { useId, type ReactNode } from "react";
 import { CircleAlert, X } from "../../../chrome/icons";
 import { HarnessIcon } from "../../../chrome/HarnessIcon";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "../../../components/ui/item";
+import { SettingSwitch } from "../../../components/setting-switch";
+import { Switch } from "../../../components/ui/switch";
 import { cn } from "../../../lib/cn";
 import { asHarness } from "../../../lib/tcserver/store";
 import { modelVendor } from "../../../lib/threads/agents";
 import { modelMarkName } from "../../../surfaces/threads/ModelMark";
 import type { Mark } from "./judgeKeys";
+import { useCatalogName } from "./lineup";
 
-/** A model as the page names it: the provider's mark and the model's plain name ("Fable 5.2"), never its id. */
+/**
+ * A model's plain name ("Fable 5.2"), never its id: the window's own word for it, else the label a catalog gave
+ * (a model only another computer serves is in no list of this window's).
+ */
+export function useModelName(provider: string, model: string): string {
+  const own = modelMarkName(provider, model);
+  const read = useCatalogName(provider, model, own === model);
+  return own === model ? (read ?? own) : own;
+}
+
+/** A model as the page names it: the provider's mark and the model's plain name. */
 export function ModelName({ provider, model, className }: { provider: string; model: string; className?: string }) {
+  const name = useModelName(provider, model);
   return (
     <span className={cn("flex min-w-0 items-center gap-1.5 whitespace-nowrap", className)}>
       <HarnessIcon harness={modelVendor(provider, model) ?? asHarness(provider)} className="size-3 shrink-0" />
-      <span className="min-w-0 truncate">{modelMarkName(provider, model)}</span>
+      <span className="min-w-0 truncate">{name}</span>
     </span>
+  );
+}
+
+/**
+ * One switch of his on a row: its name at the start, the switch at the end, and under the name the line that says
+ * what it does, read whole (never cut). `FieldRow`'s shape, with a description that wraps. `setting` is a setting
+ * kept as he flips it (`SettingSwitch`: its cue, and the thumb back where the host refuses); else a form's choice.
+ */
+export function SwitchRow({
+  label,
+  description,
+  checked,
+  setting = false,
+  onCheckedChange,
+}: {
+  label: string;
+  description?: ReactNode;
+  checked: boolean;
+  setting?: boolean;
+  onCheckedChange: (on: boolean) => void | Promise<unknown>;
+}) {
+  const id = useId();
+  const lineId = `${id}-line`;
+  return (
+    <Item size="sm" className="items-start px-0">
+      <ItemContent className="min-w-0">
+        <ItemTitle id={id}>{label}</ItemTitle>
+        {description ? (
+          <ItemDescription id={lineId} className="line-clamp-none text-pretty">
+            {description}
+          </ItemDescription>
+        ) : null}
+      </ItemContent>
+      {/* The switch sits on the name's line (18px in a 20px line), whatever the line under it wraps to. */}
+      <ItemActions className="shrink-0 py-px">
+        {setting ? (
+          <SettingSwitch label={label} on={checked} onChange={onCheckedChange} />
+        ) : (
+          <Switch checked={checked} onCheckedChange={(on) => void onCheckedChange(on)} aria-labelledby={id} aria-describedby={description ? lineId : undefined} />
+        )}
+      </ItemActions>
+    </Item>
   );
 }
 

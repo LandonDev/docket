@@ -65,6 +65,7 @@ export function Tasks({
       {sheet ? (
         <RunSheet
           taskIds={live.map((t) => t.id)}
+          fenced={live.some((t) => t.fenced)}
           onClose={() => setSheet(false)}
           onStarted={() => {
             setPicked(new Set());

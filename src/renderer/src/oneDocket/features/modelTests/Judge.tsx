@@ -13,6 +13,7 @@ import { cn } from "../../../lib/cn";
 import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
 import { clear, judgmentOf, keyMove, markOf, ordinal, rank, step, unusable } from "./judgeKeys";
 import { LetterTile, ModelName, RankMark, markWords, minutesWords, tokenWords } from "./parts";
+import { RecordDialog } from "./Record";
 import { ResultView } from "./ResultView";
 import { changeJudgment, readAgain, reveal, useJudged, useJudgeProblem, useUnread, type JudgeProblem, type JudgeRow } from "./store";
 
@@ -37,8 +38,8 @@ export type JudgeProps = {
   onRevealed?: (row: JudgeRow) => void;
   /** He pressed Next test on a test he revealed here: it leaves the list. */
   onDone?: (row: JudgeRow) => void;
-  /** Where the cursor starts, and whether the pane is open on a phone. */
-  initial?: { taskId: string; letter: string; open?: boolean };
+  /** Where the cursor starts, whether the pane is open on a phone, and (a preview's moment) that letter's record open. */
+  initial?: { taskId: string; letter: string; open?: boolean; record?: boolean };
 };
 
 const keyOf = (row: Pick<JudgeRow, "runId" | "taskId">) => `${row.runId}/${row.taskId}`;
@@ -206,7 +207,7 @@ export function Judge({ rows, where, judged = false, onRevealed, onDone, initial
               </div>
             ) : task ? (
               task.revealed && !again.has(keyOf(row)) ? (
-                <Revealed task={task} letters={letters} onAgain={() => setAgain(new Set([...again, keyOf(row)]))} onNext={() => {
+                <Revealed task={task} letters={letters} initialRecord={initial?.record && initial.taskId === row.taskId ? initial.letter : undefined} onAgain={() => setAgain(new Set([...again, keyOf(row)]))} onNext={() => {
                   onDone?.(row);
                   moveTo(index + 1 < rows.length ? index + 1 : index - 1);
                 }} />
@@ -383,10 +384,17 @@ function Pane({
   );
 }
 
-/** Who made what, best first, with what each took; his reason under it. */
-function Revealed({ task, letters, onAgain, onNext }: { task: JudgeTask; letters: readonly string[]; onAgain: () => void; onNext: () => void }) {
+/**
+ * Who made what, best first: each letter's model with the computer that ran
+ * it under its name, what it took, and the way to read what its thread did;
+ * his reason under the rows. Drawn only for a revealed test.
+ */
+function Revealed({ task, letters, initialRecord, onAgain, onNext }: { task: JudgeTask; letters: readonly string[]; initialRecord?: string; onAgain: () => void; onNext: () => void }) {
   const judgment = judgmentOf(task.judgment);
   const order = [...letters].sort((a, b) => place(judgment, a) - place(judgment, b));
+  /** The letter whose record is open. */
+  const [record, setRecord] = useState<string | null>(initialRecord ?? null);
+  const reading = record ? task.revealed?.[record] : undefined;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-4">
@@ -396,15 +404,30 @@ function Revealed({ task, letters, onAgain, onNext }: { task: JudgeTask; letters
             const m = markOf(judgment, l);
             const failed = !!task.results.find((r) => r.letter === l)?.unfinished;
             return (
-              <div key={l} className="grid min-h-12 grid-cols-[1.25rem_1.25rem_minmax(0,1fr)_auto] items-center gap-3 border-t border-border py-2 first:border-t-0">
+              <div key={l} className="grid min-h-12 grid-cols-[1.25rem_1.25rem_minmax(0,1fr)_auto_auto] items-center gap-3 border-t border-border py-2 first:border-t-0">
                 <RankMark mark={m} failed={failed} className="justify-self-center" />
                 <LetterTile letter={l} />
-                {seat ? <ModelName provider={seat.provider} model={seat.model} className={m && m !== "unusable" && m.rank === 1 ? "font-medium" : undefined} /> : <span />}
+                {seat ? (
+                  <span className="flex min-w-0 flex-col">
+                    <ModelName provider={seat.provider} model={seat.model} className={m && m !== "unusable" && m.rank === 1 ? "font-medium" : undefined} />
+                    {/* Under the name, on the name's own edge (past the 12px mark and its 6px gap). */}
+                    {seat.computer ? <span className="truncate ps-4.5 text-xs text-muted-foreground">{seat.computer}</span> : null}
+                  </span>
+                ) : (
+                  <span />
+                )}
                 {seat ? (
                   <span className="flex flex-col items-end text-xs tabular-nums text-muted-foreground">
                     <span>{minutesWords(seat.workedMs)}</span>
                     <span>{tokenWords(seat.tokens) || " "}</span>
                   </span>
+                ) : (
+                  <span />
+                )}
+                {seat ? (
+                  <Button variant="ghost" size="sm" className="-me-2.5" aria-label={`What ${l} did`} onClick={() => setRecord(l)}>
+                    What it did
+                  </Button>
                 ) : (
                   <span />
                 )}
@@ -422,6 +445,7 @@ function Revealed({ task, letters, onAgain, onNext }: { task: JudgeTask; letters
           Next test
         </Button>
       </div>
+      {record && reading ? <RecordDialog letter={record} seat={reading} onClose={() => setRecord(null)} /> : null}
     </div>
   );
 }

@@ -18,15 +18,17 @@ export const PREVIEW_IDENTITY = {
   wireHost: (host: string) => host,
 } as unknown as WorkspaceIdentity;
 
-function Live({ view, at, editing, picked }: { view?: View; at?: { taskId: string; letter: string; open?: boolean }; editing?: "new"; picked?: readonly string[] }) {
+function Live({ view, at, editing, picked, settings }: { view?: View; at?: { taskId: string; letter: string; open?: boolean; record?: boolean }; editing?: "new"; picked?: readonly string[]; settings?: boolean }) {
   const data = useModelTests();
-  return <ModelsView data={data} identity={PREVIEW_IDENTITY} close={() => {}} initial={view} initialAt={at} initialEditing={editing} initialPicked={picked} />;
+  return <ModelsView data={data} identity={PREVIEW_IDENTITY} close={() => {}} initial={view} initialAt={at} initialEditing={editing} initialPicked={picked} initialSettings={settings} />;
 }
 
 /**
  * The Models page on the made-up host, at one moment: an empty suite, twelve
  * tests to judge, a tie, a model that did not finish, a test ready to reveal,
- * a test revealed, a run at work, a run of one test, a save the host refused. `bun run ui:preview src/renderer/src/oneDocket/features/modelTests/Models.preview.tsx#ModelsPreview --props '{"moment":"tie"}'`
+ * a test revealed (with `record`, a letter's record open), a run at work, a run that waits for a computer (`away`),
+ * a run of one test, a save the host refused. `editing: "new"` opens the test dialog, with `fenced` his default
+ * for a new test on; `settings` opens the header's settings; `picked` ticks tests under the run sheet. `bun run ui:preview src/renderer/src/oneDocket/features/modelTests/Models.preview.tsx#ModelsPreview --props '{"moment":"tie"}'`
  */
 export function ModelsPreview({
   moment = "twelve",
@@ -35,6 +37,9 @@ export function ModelsPreview({
   open,
   editing,
   picked,
+  fenced,
+  settings,
+  record,
 }: {
   moment?: Moment;
   view?: View;
@@ -43,8 +48,14 @@ export function ModelsPreview({
   editing?: "new";
   /** Tests ticked on the Tests view, with the run sheet open. */
   picked?: readonly string[];
+  /** His default for a new test: the dialog opens with Fence attempts on. */
+  fenced?: boolean;
+  /** The header's settings open. */
+  settings?: boolean;
+  /** The revealed test's record open, on the letter in front. */
+  record?: boolean;
 }) {
-  useState(() => answerWith(fixtureHost(moment)));
+  useState(() => answerWith(fixtureHost(moment, fenced ? { fenced: true } : {})));
   // A save the host refuses: one press once the test is read, so the pane shows what he sees.
   useEffect(() => {
     if (moment !== "refused") return;
@@ -55,11 +66,12 @@ export function ModelsPreview({
     }, 10);
     return () => clearInterval(timer);
   }, [moment]);
-  const at = moment === "twelve" ? { taskId: "pricing", letter: letter ?? "C", open } : moment === "empty" || moment === "running" || moment === "onetest" ? undefined : { taskId: "pricing", letter: letter ?? (moment === "failed" ? "B" : "C"), open };
+  const run = moment === "running" || moment === "away" || moment === "onetest";
+  const at = moment === "twelve" ? { taskId: "pricing", letter: letter ?? "C", open } : moment === "empty" || run ? undefined : { taskId: "pricing", letter: letter ?? (moment === "failed" ? "B" : "C"), open, record };
   return (
     <TooltipProvider>
       <div data-preview-stage className="relative grid h-[844px] w-full grid-rows-[0_1fr_0] overflow-hidden bg-background text-foreground sm:h-[860px]">
-        <Live view={moment === "revealed" ? "judged" : moment === "running" || moment === "onetest" ? (view ?? "running") : view} at={at} editing={editing} picked={picked} />
+        <Live view={moment === "revealed" ? "judged" : run ? (view ?? "running") : view} at={at} editing={editing} picked={picked} settings={settings} />
       </div>
     </TooltipProvider>
   );

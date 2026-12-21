@@ -1,37 +1,41 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { EstimateAnswer, SettingsAnswer } from "@shared/contract-modelTests";
-import { seatKey, type Seat } from "@shared/modelTests";
+import { FENCE_PROVIDERS_LINE, fenceProblem, seatKey, type Seat } from "@shared/modelTests";
 import { DialogFooter } from "../../../chrome/ConfirmDialog";
 import { CheckRow, Field } from "../../../chrome/DialogField";
+import { Button } from "../../../components/ui/button";
 import { Modal, ModalBody } from "../../../chrome/Modal";
 import { Loaded } from "../../../components/bones";
 import { ChoiceSelect } from "../../../components/choice-select";
 import { clockTime } from "../../../lib/duration";
 import { cn } from "../../../lib/cn";
 import { refusalWords } from "../../../lib/settingsHome";
-import { keepLineup, savedLineup, useOfferedSeats } from "./lineup";
+import { keepLineup, seatsFor, useOfferedSeats, usePicks } from "./lineup";
 import { ModelName } from "./parts";
 import { ask, estimate, startRun } from "./store";
 
 const AT_ONCE = ["1", "2", "3", "4", "5", "6"] as const;
 
+/** What the Models list looks like while his rules and the catalog are read: its bones are drawn from these. */
+const SAMPLE_SEATS: Seat[] = [
+  { provider: "claude", model: "claude-fable-5-2", reasoning: "high" },
+  { provider: "claude", model: "claude-opus-5-5", reasoning: "high" },
+  { provider: "codex", model: "gpt-6.3-astra", reasoning: "high" },
+];
+
 /**
  * A run of the tests he picked: which models take them, how many at once,
  * and what it will take, read from the box before anything starts. Each
  * model's row says its attempts, its time where real work gives one, and
- * the room it has now.
+ * the room it has now. With a fenced test among them (`fenced`) the run
+ * seats only the models a fence holds, and one line says so.
  */
-export function RunSheet({ taskIds, onClose, onStarted }: { taskIds: string[]; onClose: () => void; onStarted: () => void }) {
-  const offered = useOfferedSeats();
-  // His picks by seat; the lineup is the offered seats he picked, so his rules arriving late never seat a model he turned off.
-  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(savedLineup(offered).map(seatKey)));
-  const lineup = useMemo(() => offered.filter((s) => picked.has(seatKey(s))), [offered, picked]);
-  const pick = (seat: Seat, on: boolean) => {
-    const next = new Set(picked);
-    if (on) next.add(seatKey(seat));
-    else next.delete(seatKey(seat));
-    setPicked(next);
-  };
+export function RunSheet({ taskIds, fenced = false, onClose, onStarted }: { taskIds: string[]; fenced?: boolean; onClose: () => void; onStarted: () => void }) {
+  const offer = useOfferedSeats();
+  const offered = useMemo(() => offer.seats ?? [], [offer.seats]);
+  const { lineup, pick } = usePicks(offered, fenced);
+  /** A model he could seat is left out for the fence. */
+  const leavesOut = fenceProblem({ fenced, lineup: undefined }, offered) !== null;
   const [atOnce, setAtOnce] = useState("3");
   /** His saved default for attempts at once, until he picks another here. */
   const chose = useRef(false);
@@ -82,22 +86,42 @@ export function RunSheet({ taskIds, onClose, onStarted }: { taskIds: string[]; o
       <ModalBody>
         <div className="flex flex-col">
           <span className="text-xs font-medium text-muted-foreground">Models</span>
-          <div className="mt-1 flex flex-col">
-            {offered.map((seat) => {
-              const on = lineup.some((s) => seatKey(s) === seatKey(seat));
-              const row = guess?.seats.find((s) => seatKey(s.seat) === seatKey(seat));
-              return (
-                <div key={seatKey(seat)} className="grid min-h-7 grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-                  <CheckRow
-                    checked={on}
-                    onCheckedChange={(next) => pick(seat, next)}
-                    label={<ModelName provider={seat.provider} model={seat.model} />}
-                  />
-                  {on && row ? <span className={cn("py-1 text-xs leading-5 tabular-nums", row.room.limited ? "text-warning" : "text-muted-foreground")}>{roomWords(row.room)}</span> : null}
+          <Loaded
+            data={offer.seats}
+            sample={SAMPLE_SEATS}
+            label="Loading the models"
+            failed={
+              offer.failed ? (
+                <div className="mt-1 flex min-h-7 items-center gap-3">
+                  <span className="text-muted-foreground">The models could not be read.</span>
+                  <Button variant="ghost" size="sm" onClick={offer.retry}>
+                    Retry
+                  </Button>
                 </div>
-              );
-            })}
-          </div>
+              ) : null
+            }
+          >
+            {(seats) => (
+              <div className="mt-1 flex flex-col">
+                {seatsFor(seats, fenced).map((seat) => {
+                  const on = lineup.some((s) => seatKey(s) === seatKey(seat));
+                  const row = guess?.seats.find((s) => seatKey(s.seat) === seatKey(seat));
+                  return (
+                    <div key={seatKey(seat)} className="grid min-h-7 grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+                      <CheckRow
+                        checked={on}
+                        onCheckedChange={(next) => pick(seat, next)}
+                        label={<ModelName provider={seat.provider} model={seat.model} />}
+                      />
+                      {on && row ? <span className={cn("py-1 text-xs leading-5 tabular-nums", row.room.limited ? "text-warning" : "text-muted-foreground")}>{roomWords(row.room)}</span> : null}
+                    </div>
+                  );
+                })}
+                {seats.length === 0 ? <p className="m-0 text-xs text-muted-foreground">No model is turned on in Settings</p> : null}
+              </div>
+            )}
+          </Loaded>
+          {leavesOut ? <p className="m-0 mt-1 text-xs text-muted-foreground">{FENCE_PROVIDERS_LINE}</p> : null}
         </div>
         <Field label="At once">
           <ChoiceSelect label="At once" className="w-24" value={atOnce} onChange={(n) => ((chose.current = true), setAtOnce(n))} options={AT_ONCE.map((n) => ({ value: n, label: n }))} />

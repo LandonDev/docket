@@ -2,18 +2,24 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { CATALOG } from "@shared/catalog";
+import { FENCE_NO_NETWORK_LINE, FENCE_OFF_RISK_LINE, FENCE_PROVIDERS_LINE, type RunSettings } from "@shared/modelTests";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import { cancelConfirms, headConfirm } from "../../../chrome/confirmQueue";
 import { directory } from "../pages/directory";
 import { onModelTestsDoor } from "./door";
-import { fixtureHost, type Moment } from "./fixtures";
+import { FIXTURE_CATALOG, FIXTURE_COMPUTERS, fixtureHost, type Moment } from "./fixtures";
+import { forgetNames } from "./lineup";
 import { ModelsView, type View } from "./Models";
+import { holdWords } from "./Running";
 import { PREVIEW_IDENTITY } from "./Models.preview";
+import { RecordDialog } from "./Record";
 import { answerWith, useModelTests } from "./store";
 
 afterEach(() => {
   cleanup();
   answerWith(null);
+  forgetNames();
+  localStorage.clear();
 });
 
 function Live({ view }: { view?: View }) {
@@ -21,8 +27,8 @@ function Live({ view }: { view?: View }) {
   return <ModelsView data={data} identity={PREVIEW_IDENTITY} close={() => {}} initial={view} />;
 }
 
-function open(moment: Moment, view?: View) {
-  const host = fixtureHost(moment);
+function open(moment: Moment, view?: View, his: Partial<RunSettings> = {}) {
+  const host = fixtureHost(moment, his);
   const calls = vi.fn(host);
   answerWith(calls);
   render(
@@ -34,7 +40,7 @@ function open(moment: Moment, view?: View) {
 }
 
 /** Every name a model goes by: the catalog's ids and labels, and their short forms. */
-const MODEL_NAMES = Object.values(CATALOG)
+const MODEL_NAMES = [...Object.values(CATALOG), ...Object.values(FIXTURE_CATALOG)]
   .flatMap((p) => p.models.flatMap((m) => [m.id, m.label, m.label.replace(/^Claude\s+/, "")]))
   // "auto" is a picker's word, not a model's name.
   .filter((name) => name.length > 4);
@@ -45,7 +51,7 @@ it("draws an empty suite as one line and one verb", async () => {
   expect(screen.getAllByRole("button", { name: "New test…" })).toHaveLength(1);
 });
 
-it("lists twelve tests to judge and names no model, time or token count before Reveal", async () => {
+it("lists twelve tests to judge and names no model, computer, time or token count before Reveal", async () => {
   open("twelve");
   const grid = await screen.findByRole("grid", { name: "Tests to judge" });
   await waitFor(() => expect(within(grid).getAllByRole("row")).toHaveLength(13));
@@ -58,7 +64,10 @@ it("lists twelve tests to judge and names no model, time or token count before R
   );
   const page = [document.body.textContent ?? "", ...attributes].join("\n");
   for (const name of MODEL_NAMES) expect(page, name).not.toContain(name);
+  for (const name of FIXTURE_COMPUTERS) expect(page, name).not.toContain(name);
   expect(document.body.textContent).not.toMatch(/\d+ min\b|tokens/);
+  // Nor a way to the record of what an attempt did: the host answers it only after Reveal.
+  expect(screen.queryByRole("button", { name: /^What \w did$/ })).toBeNull();
 });
 
 it("ranks with the number keys, ties two letters, and keeps each press", async () => {
@@ -102,6 +111,37 @@ it("holds Reveal until every result is ranked or set aside, then names who made 
   expect(await screen.findByText("GPT-6.3 Astra")).toBeTruthy();
   expect(screen.getByText("22 min")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Next test" })).toBeTruthy();
+  // The computer that ran each, once per row; the fourth ran on none the host names, and says none.
+  expect(screen.getAllByText(FIXTURE_COMPUTERS[0])).toHaveLength(2);
+  expect(screen.getAllByText(FIXTURE_COMPUTERS[1])).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: /^What \w did$/ })).toHaveLength(4);
+});
+
+it("opens what a revealed attempt did, and says so when the host kept no record", async () => {
+  const calls = open("revealed", "judged");
+  fireEvent.click(await screen.findByRole("button", { name: "What C did" }));
+  const dialog = await screen.findByRole("dialog", { name: "What C did" });
+  expect(await within(dialog).findByText(/Bash: bun run typecheck/)).toBeTruthy();
+  expect(calls).toHaveBeenCalledWith("tests.attempt.get", { attemptId: "pricing-C" });
+  // The model the letter was, under the title; this test ran with no fence, so it says no more.
+  expect(dialog.textContent).toContain("GPT-6.3 Astra");
+  expect(dialog.textContent).not.toContain("fenced");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "What C did" })).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "What D did" }));
+  expect(await within(await screen.findByRole("dialog", { name: "What D did" })).findByText("No record was kept.")).toBeTruthy();
+});
+
+it("says a record's attempt ran fenced, once, under its title", async () => {
+  answerWith(fixtureHost("revealed"));
+  render(
+    <TooltipProvider>
+      <RecordDialog letter="B" seat={{ attemptId: "pricing-B", provider: "claude", model: "claude-opus-5-5", reasoning: "high", computer: "Loft box", fenced: true, workedMs: 1, wallMs: 1, tokens: null }} onClose={() => {}} />
+    </TooltipProvider>,
+  );
+  const dialog = await screen.findByRole("dialog", { name: "What B did" });
+  expect(within(dialog).getAllByText(/fenced/)).toHaveLength(1);
+  expect(within(dialog).getByText("Opus 5.5, fenced")).toBeTruthy();
 });
 
 it("shows a run by test and by model, never a test and a model on one row", async () => {
@@ -193,13 +233,112 @@ it("asks before it stops a run", async () => {
   cancelConfirms();
 });
 
-it("draws Allow network off, and a new test sends no network", async () => {
-  open("twelve", "tests");
+async function newTest(his: Partial<RunSettings> = {}) {
+  const calls = open("twelve", "tests", his);
   fireEvent.click((await screen.findAllByRole("button", { name: "New test…" }))[0]!);
-  const box = await screen.findByRole("checkbox", { name: /Allow network/ });
-  expect(box.getAttribute("aria-checked")).toBe("false");
-  expect(box.hasAttribute("data-disabled") || box.getAttribute("aria-disabled") === "true").toBe(true);
-  expect(screen.getByText("Not yet: every test runs with no network.")).toBeTruthy();
+  const fence = await screen.findByRole("switch", { name: "Fence attempts" });
+  return { calls, fence };
+}
+
+it("starts Fence attempts off, and says the risk of that on its line", async () => {
+  const { fence } = await newTest();
+  expect(fence.getAttribute("aria-checked")).toBe("false");
+  expect(screen.getAllByText(FENCE_OFF_RISK_LINE)).toHaveLength(1);
+  expect(screen.queryByText(/Allow network/)).toBeNull();
+});
+
+it("starts Fence attempts at his default when he turned it on", async () => {
+  const { fence } = await newTest({ fenced: true });
+  await waitFor(() => expect(fence.getAttribute("aria-checked")).toBe("true"));
+  expect(screen.queryByText(FENCE_OFF_RISK_LINE)).toBeNull();
+  expect(screen.getByText(new RegExp(`^${FENCE_NO_NETWORK_LINE}`))).toBeTruthy();
+});
+
+it("turns the fence on when the brief is pasted in, lets him clear it, and then leaves his choice alone", async () => {
+  const { fence } = await newTest();
+  const brief = screen.getByLabelText("Brief");
+  fireEvent.paste(brief);
+  expect(fence.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(fence);
+  expect(fence.getAttribute("aria-checked")).toBe("false");
+  fireEvent.paste(brief);
+  expect(fence.getAttribute("aria-checked")).toBe("false");
+});
+
+it("offers every model his rules allow from the catalog, Antigravity's and Muse Code's among them", async () => {
+  await newTest();
+  for (const name of ["Fable 5.2", "Opus 5.5", "GPT-6.3 Astra", "Muse Wonder 1.0", "Muse Wonder Full 1.0", "Gemini 4 Neon"]) expect(await screen.findByRole("checkbox", { name })).toBeTruthy();
+  // Turned off in his rules, and never decided: neither is offered.
+  expect(screen.queryByRole("checkbox", { name: "GPT-6.2 Sol" })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: "Sonnet 5.5" })).toBeNull();
+  expect(screen.queryByText(FENCE_PROVIDERS_LINE, { exact: false })).toBeNull();
+});
+
+it("offers a fenced test only the models a fence holds, and says why on one line", async () => {
+  const { fence } = await newTest();
+  expect(await screen.findByRole("checkbox", { name: "Gemini 4 Neon" })).toBeTruthy();
+  fireEvent.click(fence);
+  expect(screen.queryByRole("checkbox", { name: "Gemini 4 Neon" })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: "Muse Wonder Full 1.0" })).toBeNull();
+  expect(screen.getByRole("checkbox", { name: "Fable 5.2" })).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: "GPT-6.3 Astra" })).toBeTruthy();
+  expect(screen.getAllByText(FENCE_PROVIDERS_LINE, { exact: false })).toHaveLength(1);
+  expect(screen.getByText(`${FENCE_NO_NETWORK_LINE} ${FENCE_PROVIDERS_LINE}`)).toBeTruthy();
+});
+
+it("sends fenced with a test, and never network", async () => {
+  const calls = open("twelve", "tests");
+  fireEvent.click(await screen.findByRole("button", { name: /^Plan the ticketing move/ }));
+  const fence = await screen.findByRole("switch", { name: "Fence attempts" });
+  expect(fence.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(fence);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(calls).toHaveBeenCalledWith("tests.tasks.set", { task: expect.objectContaining({ id: "tickets", fenced: true }) }));
+  const sent = calls.mock.calls.find(([method]) => method === "tests.tasks.set")![1].task as Record<string, unknown>;
+  expect("network" in sent).toBe(false);
+});
+
+it("shows a saved test's own fence, whatever his default is", async () => {
+  open("twelve", "tests", { fenced: true });
+  fireEvent.click(await screen.findByRole("button", { name: /^Plan the ticketing move/ }));
+  expect((await screen.findByRole("switch", { name: "Fence attempts" })).getAttribute("aria-checked")).toBe("false");
+});
+
+it("seats only what a fence holds in a run with a fenced test, and says why once", async () => {
+  open("twelve", "tests");
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Pick Plan the ticketing move" }));
+  fireEvent.click(screen.getByRole("button", { name: "Run 1 test…" }));
+  const open1 = await screen.findByRole("dialog", { name: "Run 1 test" });
+  expect(await within(open1).findByRole("checkbox", { name: "Gemini 4 Neon" })).toBeTruthy();
+  expect(within(open1).queryByText(FENCE_PROVIDERS_LINE)).toBeNull();
+  fireEvent.click(within(open1).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Run 1 test" })).toBeNull());
+  // The refund reply is fenced: with it ticked the run seats Claude Code's and Codex's models alone.
+  fireEvent.click(screen.getByRole("checkbox", { name: "Pick Reply to a refund request" }));
+  fireEvent.click(screen.getByRole("button", { name: "Run 2 tests…" }));
+  const sheet = await screen.findByRole("dialog", { name: "Run 2 tests" });
+  expect(await within(sheet).findByRole("checkbox", { name: "Fable 5.2" })).toBeTruthy();
+  expect(within(sheet).queryByRole("checkbox", { name: "Gemini 4 Neon" })).toBeNull();
+  expect(within(sheet).getAllByText(FENCE_PROVIDERS_LINE)).toHaveLength(1);
+});
+
+it("keeps his default for new tests from the header's settings", async () => {
+  const calls = open("twelve", "tests");
+  fireEvent.click(await screen.findByRole("button", { name: "Test settings" }));
+  const fence = await screen.findByRole("switch", { name: "Fence new tests" });
+  expect(fence.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(fence);
+  await waitFor(() => expect(calls).toHaveBeenCalledWith("tests.settings.set", { settings: { fenced: true } }));
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Fence new tests" }).getAttribute("aria-checked")).toBe("true"));
+  // The risk is said once, on the test's own switch: the settings say no more.
+  expect(screen.queryByText(FENCE_OFF_RISK_LINE)).toBeNull();
+});
+
+it("says a run waits for a computer that is away", async () => {
+  expect(holdWords({ why: "computer" }, { run: { lineup: [] } as never })).toBe("for a computer that is away");
+  open("away", "running");
+  const detail = await screen.findByText("for a computer that is away");
+  expect(detail.parentElement?.textContent?.replace(/\s+/g, " ")).toMatch(/Waiting ?for a computer that is away/);
 });
 
 it("is listed under Pages only while a view answers the door", () => {

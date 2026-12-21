@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import type { EstimateAnswer, JudgeListAnswer, JudgeTask, RunAnswer, RunsAnswer, TasksAnswer } from "@shared/contract-modelTests";
-import type { JudgmentInput, Seat, TestTask, TestTaskInput } from "@shared/modelTests";
+import type { AttemptAnswer, EstimateAnswer, JudgeListAnswer, JudgeTask, RunAnswer, RunsAnswer, SettingsAnswer, TasksAnswer } from "@shared/contract-modelTests";
+import type { JudgmentInput, RunSettings, Seat, TestTask, TestTaskInput } from "@shared/modelTests";
 import { registry } from "../../../lib/connection";
 import { refusalWords } from "../../../lib/settingsHome";
 
@@ -47,6 +47,9 @@ export function answerWith(answer: Asker | null): void {
   asker = answer;
   resetModelTests();
 }
+
+/** Whether a made-up host answers (a test, a preview): it is then the only computer there is. */
+export const madeUp = (): boolean => asker !== null;
 
 /** A run's judging rows as read, each kept as the object it was while it did not change, so a push redraws only what moved. */
 function rowsOf(runId: string, list: JudgeListAnswer["tasks"]): JudgeRow[] {
@@ -146,6 +149,45 @@ export async function stopRun(runId: string): Promise<void> {
 }
 
 export const estimate = (taskIds: string[], lineup: Seat[]): Promise<EstimateAnswer> => ask<EstimateAnswer>("tests.run.estimate", { taskIds, lineup });
+
+/** What a revealed attempt's thread did, a line per tool call; null when the host kept none. Refused before Reveal. */
+export const attemptRecord = (attemptId: string): Promise<string | null> => ask<AttemptAnswer>("tests.attempt.get", { attemptId }).then((answer) => answer.did);
+
+// ── his settings for tests: read once while the page stands ────────────
+
+let settings: RunSettings | null = null;
+let settingsAsked = false;
+const settingsListeners = new Set<() => void>();
+
+function setSettings(next: RunSettings | null): void {
+  settings = next;
+  for (const listener of settingsListeners) listener();
+}
+
+const subscribeSettings = (listener: () => void) => {
+  settingsListeners.add(listener);
+  return () => void settingsListeners.delete(listener);
+};
+
+/** His run settings (`tests.settings.get`); null until they are read, or when they could not be. */
+export function useRunSettings(): RunSettings | null {
+  useEffect(() => {
+    if (settingsAsked) return;
+    settingsAsked = true;
+    ask<SettingsAnswer>("tests.settings.get").then(
+      (answer) => setSettings(answer.settings),
+      // Asked again by the next view that needs them.
+      () => void (settingsAsked = false),
+    );
+  }, []);
+  return useSyncExternalStore(subscribeSettings, () => settings);
+}
+
+/** Saves part of his settings; what he sees is what the host kept, and a refusal rejects with the host's words. */
+export async function saveSettings(patch: Partial<RunSettings>): Promise<void> {
+  const answer = await ask<SettingsAnswer>("tests.settings.set", { settings: patch });
+  setSettings(answer.settings);
+}
 
 // ── one task's judging: blind until Reveal ─────────────────────────────
 
@@ -351,5 +393,7 @@ export function resetModelTests(): void {
   generation++;
   snapshot = EMPTY;
   held.clear();
+  settingsAsked = false;
+  setSettings(null);
   judgedChanged();
 }

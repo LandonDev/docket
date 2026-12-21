@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { TestTask } from "@shared/modelTests";
-import { ChevronLeft } from "../../../chrome/icons";
-import { Region } from "../../../components/bones";
+import { ChevronLeft, Settings } from "../../../chrome/icons";
+import { LazyPopover } from "../../../chrome/menuRows";
+import { Loaded, Region } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "../../../components/ui/empty";
 import { Tabs, TabsList, TabsTrigger } from "../../../components/ui/tabs";
@@ -13,7 +14,10 @@ import type { FramePorts } from "../../ports";
 import { onModelTestsDoor } from "./door";
 import { Judge } from "./Judge";
 import { Running } from "./Running";
-import { reload, useModelTests, type JudgeRow, type Snapshot } from "./store";
+import { RUN_DEFAULTS } from "@shared/modelTests";
+import { refusalWords } from "../../../lib/settingsHome";
+import { SwitchRow } from "./parts";
+import { reload, saveSettings, useModelTests, useRunSettings, type JudgeRow, type Snapshot } from "./store";
 import { TaskDialog, kindWord } from "./TaskDialog";
 import { Tasks } from "./Tasks";
 import "./models.css";
@@ -110,15 +114,18 @@ export function ModelsView({
   initialAt,
   initialEditing,
   initialPicked,
+  initialSettings,
 }: {
   data: Snapshot;
   identity: WorkspaceIdentity;
   close: () => void;
   initial?: View;
   /** Where the judging cursor starts (a preview's moment). */
-  initialAt?: { taskId: string; letter: string; open?: boolean };
+  initialAt?: { taskId: string; letter: string; open?: boolean; record?: boolean };
   initialEditing?: "new";
   initialPicked?: readonly string[];
+  /** The settings popover open (a preview's moment). */
+  initialSettings?: boolean;
 }) {
   const [held, setHeld] = useState<ReadonlySet<string>>(new Set());
   const [chosen, setView] = useState<View | null>(initial ?? null);
@@ -157,11 +164,14 @@ export function ModelsView({
         </Button>
         <h2 className="m-0 font-medium">Models</h2>
         {empty || loading ? null : <div className="ms-3 max-sm:hidden">{tabs}</div>}
-        {empty ? null : (
-          <Button variant="ghost" size="sm" className="ms-auto" onClick={() => setEditing("new")}>
-            New test…
-          </Button>
-        )}
+        <div className="ms-auto flex items-center gap-1">
+          {empty ? null : (
+            <Button variant="ghost" size="sm" onClick={() => setEditing("new")}>
+              New test…
+            </Button>
+          )}
+          <TestSettings initialOpen={initialSettings} />
+        </div>
       </header>
       {empty || loading ? null : <div className="flex h-12 shrink-0 items-center px-4 sm:hidden">{tabs}</div>}
       <Region loading={loading} label="Loading the tests" fill bones={() => <ViewBones />}>
@@ -214,6 +224,50 @@ export function ModelsView({
         />
       ) : null}
     </section>
+  );
+}
+
+/**
+ * His settings for tests, behind the header's gear: one switch, whether a new test starts fenced. It is kept as he
+ * flips it (`tests.settings.set`); a refusal puts the switch back and says why under it.
+ */
+function TestSettings({ initialOpen = false }: { initialOpen?: boolean }) {
+  const [open, setOpen] = useState(initialOpen);
+  const settings = useRunSettings();
+  const [error, setError] = useState("");
+  return (
+    <LazyPopover
+      open={open}
+      onOpenChange={setOpen}
+      align="end"
+      label="Test settings"
+      tip={{ label: "Test settings" }}
+      className="w-72 gap-0 px-3 py-1"
+      trigger={
+        <Button variant="ghost" size="icon-sm" aria-label="Test settings">
+          <Settings />
+        </Button>
+      }
+    >
+      <Loaded data={settings} sample={RUN_DEFAULTS} label="Loading the settings">
+        {(s) => (
+          <SwitchRow
+            setting
+            label="Fence new tests"
+            checked={s.fenced}
+            onCheckedChange={(on) => {
+              setError("");
+              // The switch goes back by itself when this rejects (`SettingSwitch`); the line says why.
+              return saveSettings({ fenced: on }).catch((err) => {
+                setError(refusalWords(err) || "It could not be saved.");
+                throw err;
+              });
+            }}
+            description={error ? <span role="alert" className="text-destructive">{error}</span> : undefined}
+          />
+        )}
+      </Loaded>
+    </LazyPopover>
   );
 }
 

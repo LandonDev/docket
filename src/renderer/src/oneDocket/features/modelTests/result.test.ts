@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { diffLines } from "./ResultView";
-import { offeredSeats } from "./lineup";
+import { CATALOG } from "@shared/catalog";
+import { FENCE_PROVIDERS, fenceable } from "@shared/modelTests";
+import { FIXTURE_ALLOWED, FIXTURE_CATALOG } from "./fixtures";
+import { offeredSeats, savedLineup, seatsFor } from "./lineup";
 
 describe("a result's change", () => {
   it("keeps each file's name before its hunks and drops the header lines", () => {
@@ -32,21 +35,56 @@ describe("a result's change", () => {
 });
 
 describe("the seats a run may use", () => {
-  it("seats the models his rules allow, once each, and none he turned off", () => {
-    const seats = offeredSeats({
-      "claude:claude-fable-5-2": { approved: true },
-      "claude:claude-opus-5-5": { approved: false },
-      "codex:gpt-6.3-astra": { approved: "orchestrators" },
-      "claude:muse-wonder-1.0": { approved: true },
-      "codex:muse-wonder-1.0": { approved: true },
-    }).map((s) => `${s.provider}:${s.model}`);
-    expect(seats).toContain("claude:claude-fable-5-2");
-    expect(seats).toContain("codex:gpt-6.3-astra");
-    expect(seats).not.toContain("claude:claude-opus-5-5");
-    expect(seats.filter((s) => s.endsWith("muse-wonder-1.0"))).toEqual(["claude:muse-wonder-1.0"]);
+  const names = (catalogs: Parameters<typeof offeredSeats>[0], allowed: Parameters<typeof offeredSeats>[1]) => offeredSeats(catalogs, allowed).map((s) => `${s.provider}:${s.model}`);
+
+  it("seats every catalog model his rules have not turned off, an Antigravity and a Muse Code model among them", () => {
+    const seats = names([FIXTURE_CATALOG], FIXTURE_ALLOWED);
+    expect([...seats].sort()).toEqual(
+      ["antigravity:gemini-4-neon", "claude:claude-fable-5-2", "claude:claude-opus-5-5", "claude:muse-wonder-1.0", "codex:gpt-6.3-astra", "muse:muse-wonder-full-1.0"].sort(),
+    );
+    // Turned off, and never decided: neither is a subject.
+    expect(seats).not.toContain("codex:gpt-6.2-sol");
+    expect(seats).not.toContain("claude:claude-sonnet-5-5");
   });
 
-  it("falls back to the models in use before his rules are read", () => {
-    expect(offeredSeats().map((s) => s.model)).toEqual(expect.arrayContaining(["claude-fable-5-2", "claude-opus-5-5", "gpt-6.3-astra"]));
+  it("offers nothing of its own: no catalog or no rules is no seat", () => {
+    expect(offeredSeats([], FIXTURE_ALLOWED)).toEqual([]);
+    expect(offeredSeats([FIXTURE_CATALOG], {})).toEqual([]);
+  });
+
+  it("seats a model several harnesses serve once, on Claude Code or Codex where one of them serves it", () => {
+    const allowed = { "claude:muse-wonder-1.0": { approved: true }, "codex:muse-wonder-1.0": { approved: true }, "muse:muse-wonder-1.0": { approved: true } };
+    const muse = { ...CATALOG.muse, models: [{ id: "muse-wonder-1.0", label: "Muse Wonder 1.0", reasoning: [] }] };
+    expect(names([{ ...FIXTURE_CATALOG, muse }], allowed)).toEqual(["claude:muse-wonder-1.0"]);
+    // Off on both of those, it is seated on the harness that is left.
+    expect(names([{ ...FIXTURE_CATALOG, muse }], { "muse:muse-wonder-1.0": { approved: "orchestrators" } })).toEqual(["muse:muse-wonder-1.0"]);
+  });
+
+  it("takes a model only another computer serves from that computer's catalog", () => {
+    const here = { claude: FIXTURE_CATALOG.claude, codex: FIXTURE_CATALOG.codex };
+    expect(names([here], FIXTURE_ALLOWED)).not.toContain("antigravity:gemini-4-neon");
+    expect(names([here, { antigravity: FIXTURE_CATALOG.antigravity }], FIXTURE_ALLOWED)).toContain("antigravity:gemini-4-neon");
+  });
+
+  it("runs each seat at high effort, or the nearest its model has", () => {
+    const low = { ...CATALOG.muse, models: [{ id: "small-1.0", label: "Small 1.0", reasoning: ["low" as const, "medium" as const], defaultReasoning: "medium" as const }] };
+    const seats = offeredSeats([{ ...FIXTURE_CATALOG, muse: low }], { ...FIXTURE_ALLOWED, "muse:small-1.0": { approved: true } });
+    expect(seats.find((s) => s.model === "small-1.0")?.reasoning).toBe("medium");
+    expect(seats.filter((s) => s.model !== "small-1.0").every((s) => s.reasoning === "high")).toBe(true);
+  });
+
+  it("gives a fenced test only the models a fence holds", () => {
+    const seats = offeredSeats([FIXTURE_CATALOG], FIXTURE_ALLOWED);
+    expect(seatsFor(seats, false)).toEqual(seats);
+    const fenced = seatsFor(seats, true);
+    expect(fenced.length).toBeGreaterThan(0);
+    expect(fenced.every((s) => fenceable(s.provider))).toBe(true);
+    expect(new Set(fenced.map((s) => s.provider))).toEqual(new Set(FENCE_PROVIDERS));
+  });
+
+  it("starts from the first three until he has picked, then from his picks that are still offered", () => {
+    const seats = offeredSeats([FIXTURE_CATALOG], FIXTURE_ALLOWED);
+    expect(savedLineup(seats, null).map((s) => s.model)).toEqual(["claude-fable-5-2", "claude-opus-5-5", "gpt-6.3-astra"]);
+    expect(savedLineup(seats, ["antigravity/gemini-4-neon/high", "codex/gone/high"]).map((s) => s.model)).toEqual(["gemini-4-neon"]);
   });
 });

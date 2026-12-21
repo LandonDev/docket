@@ -1,54 +1,154 @@
-import { useMemo } from "react";
-import { clampReasoning, visibleModels, type ProviderId } from "@shared/catalog";
-import { TRIAL_PROVIDERS, seatKey, type Seat } from "@shared/modelTests";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { clampReasoning, type ProviderInfo } from "@shared/catalog";
+import { SEAT_PROVIDERS, fenceable, seatKey, type Seat } from "@shared/modelTests";
 import { registry } from "../../../lib/connection";
-import { useRulesScope } from "../../../lib/tcserver/rules";
+import { ask, madeUp } from "./store";
 
-/** Until his rules are read: the models in use as this was written, each on one harness. */
-const CURRENT: Record<string, (typeof TRIAL_PROVIDERS)[number]> = {
-  "claude-fable-5-2": "claude",
-  "claude-opus-5-5": "claude",
-  "gpt-6.3-astra": "codex",
-  "muse-wonder-1.0": "claude",
-  "muse-spark-1.3": "claude",
-};
+/** A computer's `catalog.get`: the providers it serves, each with its models. */
+export type SeatCatalog = Partial<Record<string, ProviderInfo>>;
+/** His rules' models (Settings, Orchestration: `rules.models`), by `provider:model`. */
+export type Allowed = Readonly<Record<string, { approved?: boolean | "orchestrators" }>>;
 
 /**
- * The models a run may seat: those he allows threads to use (Settings, Orchestration: `rules.models`, any model
- * not turned off) that this window's catalog offers on the harnesses a trial is fenced on, Claude Code then Codex.
- * A model both harnesses serve is seated once, on the first. Each runs at high effort or the nearest its model has.
- * Before his rules are read, the models in use when this was written.
+ * The models a run may seat: every model he can start a thread on. They are the rows of the catalogs (this window's
+ * host first, then each computer it reaches: `catalog.get`, the read the thread model picker draws from) that his
+ * rules have not turned off. A model several harnesses serve is seated once, on the first in the catalog's own order
+ * of providers, so on Claude Code or Codex where one of them serves it. Each runs at high effort or the nearest its
+ * model has.
  */
-export function offeredSeats(allowed?: Readonly<Record<string, { approved?: boolean | "orchestrators" }>>): Seat[] {
+export function offeredSeats(catalogs: readonly SeatCatalog[], allowed: Allowed): Seat[] {
   const seen = new Set<string>();
-  return TRIAL_PROVIDERS.flatMap((provider) =>
-    visibleModels(provider as ProviderId)
-      .filter((m) => (allowed ? (allowed[`${provider}:${m.id}`]?.approved ?? false) !== false : CURRENT[m.id] === provider))
-      .filter((m) => !seen.has(m.id) && (seen.add(m.id), true))
-      .map((m) => ({ provider, model: m.id, reasoning: clampReasoning(provider as ProviderId, m.id, "high") })),
-  );
+  const seats: Seat[] = [];
+  for (const provider of SEAT_PROVIDERS) {
+    for (const catalog of catalogs) {
+      for (const model of catalog[provider]?.models ?? []) {
+        if (seen.has(model.id) || (allowed[`${provider}:${model.id}`]?.approved ?? false) === false) continue;
+        seen.add(model.id);
+        seats.push({ provider, model: model.id, reasoning: clampReasoning(provider, model.id, "high", model) });
+      }
+    }
+  }
+  return seats;
 }
 
-/** `offeredSeats` from his rules as this window's host reads them, live. */
-export function useOfferedSeats(): Seat[] {
-  const { scope } = useRulesScope(registry.primary().environmentId, null);
-  const allowed = scope?.rules.models;
-  return useMemo(() => offeredSeats(allowed), [allowed]);
+/** The seats a test may take: all of them, or for a fenced test those the fence is proven on (`fenceable`). */
+export const seatsFor = (offered: readonly Seat[], fenced: boolean): Seat[] => offered.filter((s) => !fenced || fenceable(s.provider));
+
+// ── names: a model another computer serves has its label in that computer's catalog alone ──
+
+const names = new Map<string, string>();
+const nameListeners = new Set<() => void>();
+let namesVersion = 0;
+let namesAsked = false;
+
+function learn(catalog: SeatCatalog): void {
+  let changed = false;
+  for (const provider of Object.values(catalog)) {
+    for (const model of provider?.models ?? []) {
+      const key = `${provider!.id}:${model.id}`;
+      if (names.get(key) === model.label) continue;
+      names.set(key, model.label);
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  namesVersion++;
+  for (const listener of nameListeners) listener();
+}
+
+const subscribeNames = (listener: () => void) => {
+  nameListeners.add(listener);
+  return () => void nameListeners.delete(listener);
+};
+
+/** A model's label as a catalog gave it, for a name this window does not know by itself; asks the catalogs once. */
+export function useCatalogName(provider: string, model: string, wanted: boolean): string | undefined {
+  useSyncExternalStore(subscribeNames, () => namesVersion);
+  useEffect(() => {
+    if (!wanted || namesAsked) return;
+    namesAsked = true;
+    readCatalogs(() => undefined);
+  }, [wanted]);
+  return names.get(`${provider}:${model}`);
+}
+
+/** For a test: forget every name read. */
+export function forgetNames(): void {
+  names.clear();
+  namesAsked = false;
+  namesVersion++;
+}
+
+// ── the read ──
+
+/** Every catalog in reach: this window's host, then each other computer whose link is open, each as it answers. */
+function readCatalogs(onCatalog: (at: number, catalog: SeatCatalog) => void, onFail: () => void = () => undefined): void {
+  const took = (at: number) => (catalog: SeatCatalog) => {
+    learn(catalog);
+    onCatalog(at, catalog);
+  };
+  ask<SeatCatalog>("catalog.get").then(took(0), onFail);
+  // A made-up host (a test, a preview) is the only computer there is.
+  if (madeUp()) return;
+  const home = registry.primaryEnvironmentId;
+  registry
+    .links()
+    .filter((link) => link.environmentId !== home && registry.statusOf(link.environmentId).transport === "open")
+    .forEach((link, i) => void link.request<SeatCatalog>("catalog.get").then(took(i + 1), () => undefined));
+}
+
+/**
+ * `offeredSeats`, read when a dialog opens: null until his rules and this host's catalog have answered; another
+ * computer's models join as its catalog lands. `failed` when either read did not answer, with `retry`.
+ */
+export function useOfferedSeats(): { seats: Seat[] | null; failed: boolean; retry: () => void } {
+  const [allowed, setAllowed] = useState<Allowed | null>(null);
+  const [catalogs, setCatalogs] = useState<readonly (SeatCatalog | undefined)[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setFailed(false);
+    ask<{ rules: { models: Allowed } }>("rules.get", { workspaceId: null }).then(
+      (answer) => live && setAllowed(answer.rules.models),
+      () => live && setFailed(true),
+    );
+    readCatalogs(
+      (at, catalog) => {
+        if (!live) return;
+        setCatalogs((was) => {
+          const next = [...was];
+          next[at] = catalog;
+          return next;
+        });
+      },
+      () => live && setFailed(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [turn]);
+  const seats = useMemo(() => (allowed && catalogs[0] ? offeredSeats(catalogs.filter((c): c is SeatCatalog => !!c), allowed) : null), [allowed, catalogs]);
+  return { seats, failed: failed && seats === null, retry: () => setTurn((n) => n + 1) };
 }
 
 /** The first version's three: Fable 5.2, Opus 5.5 and GPT-6.3 Astra, where offered. */
 const FIRST = ["claude-fable-5-2", "claude-opus-5-5", "gpt-6.3-astra"];
 const KEY = "modelTests.lineup";
 
-export function savedLineup(offered: readonly Seat[] = offeredSeats()): Seat[] {
-  let keys: string[] = [];
+/** His picks as he last left them, by seat; null when he has made none (the first three stand in). */
+export function savedPicks(): string[] | null {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    if (Array.isArray(raw)) keys = raw.filter((k): k is string => typeof k === "string");
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    return Array.isArray(raw) ? raw.filter((k): k is string => typeof k === "string") : null;
   } catch {
-    keys = [];
+    return null;
   }
-  const kept = offered.filter((s) => keys.includes(seatKey(s)));
+}
+
+/** The offered seats he picked last time; the first three when none of his picks is offered. */
+export function savedLineup(offered: readonly Seat[], picks: readonly string[] | null = savedPicks()): Seat[] {
+  const kept = offered.filter((s) => picks?.includes(seatKey(s)));
   return kept.length ? kept : offered.filter((s) => FIRST.includes(s.model));
 }
 
@@ -58,4 +158,21 @@ export function keepLineup(lineup: readonly Seat[]): void {
   } catch {
     // A window that cannot keep it starts from the first three next time.
   }
+}
+
+/**
+ * His picks in a dialog, over seats that arrive after it opens: until he ticks one himself they are `savedLineup`
+ * of what is offered; from his first tick, the seats he ticked. The lineup is those a test may take (`seatsFor`):
+ * a seat his rules drop, or one a fenced test cannot take, leaves the lineup and comes back with it.
+ */
+export function usePicks(offered: readonly Seat[], fenced: boolean): { lineup: Seat[]; pick: (seat: Seat, on: boolean) => void } {
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
+  const lineup = useMemo(() => seatsFor(picked ? offered.filter((s) => picked.has(seatKey(s))) : savedLineup(offered), fenced), [offered, picked, fenced]);
+  const pick = (seat: Seat, on: boolean) => {
+    const next = new Set(picked ?? savedLineup(offered).map(seatKey));
+    if (on) next.add(seatKey(seat));
+    else next.delete(seatKey(seat));
+    setPicked(next);
+  };
+  return { lineup, pick };
 }

@@ -1,5 +1,6 @@
-import type { BlindResult, JudgeTask, RevealedSeat, RunAnswer } from "@shared/contract-modelTests";
-import type { Judgment, JudgmentInput, RunEstimate, Seat, TestRun, TestTask } from "@shared/modelTests";
+import { CATALOG, type ProviderInfo } from "@shared/catalog";
+import type { BlindResult, JudgeTask, RevealedSeat, RunAnswer, RunHold } from "@shared/contract-modelTests";
+import { RUN_DEFAULTS, taskFrom, type Judgment, type JudgmentInput, type RunEstimate, type RunSettings, type Seat, type TestRun, type TestTask, type TestTaskInput } from "@shared/modelTests";
 
 /**
  * A made-up host for the Models page: twelve tests of a seed shop, a garden
@@ -8,7 +9,43 @@ import type { Judgment, JudgmentInput, RunEstimate, Seat, TestRun, TestTask } fr
  * anyone's real work.
  */
 
-export type Moment = "empty" | "twelve" | "tie" | "failed" | "ready" | "revealed" | "running" | "onetest" | "refused";
+export type Moment = "empty" | "twelve" | "tie" | "failed" | "ready" | "revealed" | "running" | "away" | "onetest" | "refused";
+
+/** The made-up computers that ran the attempts: named only after Reveal. */
+export const FIXTURE_COMPUTERS = ["Loft box", "Shed Mac"] as const;
+
+/**
+ * What the made-up computer serves (`catalog.get`): the built-in Claude Code and Codex rows, and two harnesses no
+ * fence holds, Muse Code and Antigravity, as a computer that has them installed would list them.
+ */
+export const FIXTURE_CATALOG: Record<string, ProviderInfo> = {
+  claude: CATALOG.claude,
+  codex: CATALOG.codex,
+  muse: { ...CATALOG.muse, models: [{ id: "muse-wonder-full-1.0", label: "Muse Wonder Full 1.0", reasoning: ["low", "medium", "high"], defaultReasoning: "high" }] },
+  antigravity: { ...CATALOG.antigravity, defaultModel: "gemini-4-neon", models: [{ id: "gemini-4-neon", label: "Gemini 4 Neon", reasoning: ["low", "medium", "high", "xhigh"], defaultReasoning: "high" }] },
+};
+
+/** His rules' models (`rules.get`): six on, Sol turned off, the rest never decided. */
+export const FIXTURE_ALLOWED: Record<string, { approved: boolean | "orchestrators" }> = {
+  "claude:claude-fable-5-2": { approved: true },
+  "claude:claude-opus-5-5": { approved: true },
+  "codex:gpt-6.3-astra": { approved: true },
+  "codex:gpt-6.2-sol": { approved: false },
+  "claude:muse-wonder-1.0": { approved: true },
+  "muse:muse-wonder-full-1.0": { approved: true },
+  "antigravity:gemini-4-neon": { approved: true },
+};
+
+/** What a revealed attempt's thread did, as the host keeps it: a line per tool call. */
+const DID = [
+  "Read: src/pages/Pricing.tsx",
+  "Read: src/components/Plan.tsx",
+  "Bash: bun run typecheck",
+  "WebFetch: https://seedshop.example/plans.json",
+  "Edit: src/pages/Pricing.tsx",
+  "Bash: bun x vitest run src/pages/Pricing.test.tsx",
+  "Bash: git diff --stat",
+].join("\n");
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 19, 18, 0);
@@ -48,6 +85,8 @@ export const fixtureTasks = (): TestTask[] =>
     addons: [],
     houseRules: true,
     network: false,
+    // One test made from a stranger's words: the run sheet seats only what a fence holds when it is ticked.
+    fenced: id === "refund",
     setupKeys: [],
     createdAt: NOW - (i + 1) * DAY,
     updatedAt: NOW - i * 3_600_000,
@@ -94,8 +133,10 @@ const MARKS: Record<string, Partial<JudgmentInput>> = {
   checkout: { ranks: {}, unusable: [] },
 };
 
-export function fixtureHost(moment: Moment) {
+export function fixtureHost(moment: Moment, his: Partial<RunSettings> = {}) {
   const tasks = moment === "empty" ? [] : fixtureTasks();
+  let settings: RunSettings = { ...RUN_DEFAULTS, ...his };
+  const live = moment === "running" || moment === "away" || moment === "onetest";
   const letters = (id: string) => (id === "refund" ? ["A", "B", "C"] : ["A", "B", "C", "D"]);
   const judgments = new Map<string, Judgment>();
   const revealed = new Set<string>();
@@ -104,12 +145,12 @@ export function fixtureHost(moment: Moment) {
     title: moment === "onetest" ? "Pricing page for the seed shop" : "Twelve tests, four models",
     taskIds: moment === "onetest" ? ["pricing"] : tasks.map((t) => t.id),
     lineup: SEATS,
-    settings: { atOnce: 3, yields: true, share: 0.5, minutes: null, ownModelHelpers: true, helpers: 2 },
-    state: moment === "running" || moment === "onetest" ? "running" : "done",
+    settings,
+    state: live ? "running" : "done",
     skipped: [],
     roomAtStart: {},
     createdAt: NOW - 2 * DAY,
-    endedAt: moment === "running" || moment === "onetest" ? null : NOW - DAY,
+    endedAt: live ? null : NOW - DAY,
   };
   const marks: Record<string, Partial<JudgmentInput>> = moment === "tie" ? { ...MARKS, pricing: { ranks: { A: 1, C: 1, B: 3 }, reason: "A and C are as good as each other." } } : MARKS;
   for (const [taskId, mark] of Object.entries(marks)) {
@@ -120,8 +161,17 @@ export function fixtureHost(moment: Moment) {
     if (moment === "revealed") revealed.add("pricing");
   }
   const failedLetter = (id: string) => (id === "checkout" || (moment === "failed" && id === "pricing") ? "B" : undefined);
-  const running = moment === "running";
-  const seat = (i: number): RevealedSeat => ({ ...SEATS[i]!, workedMs: [22, 41, 9, 64][i]! * 60_000, wallMs: 0, tokens: { input: [3_100_000, 5_800_000, 900_000, 7_400_000][i]!, output: 120_000 } });
+  const running = moment === "running" || moment === "away";
+  // The fourth ran on no computer the host can name: its row says none.
+  const seat = (taskId: string, letter: string, i: number): RevealedSeat => ({
+    ...SEATS[i]!,
+    attemptId: `${taskId}-${letter}`,
+    computer: [FIXTURE_COMPUTERS[0], FIXTURE_COMPUTERS[0], FIXTURE_COMPUTERS[1], null][i]!,
+    fenced: taskId === "refund",
+    workedMs: [22, 41, 9, 64][i]! * 60_000,
+    wallMs: 0,
+    tokens: { input: [3_100_000, 5_800_000, 900_000, 7_400_000][i]!, output: 120_000 },
+  });
 
   const judgeTask = (taskId: string): JudgeTask => {
     const task = tasks.find((t) => t.id === taskId)!;
@@ -135,7 +185,7 @@ export function fixtureHost(moment: Moment) {
       results: results(ls, failedLetter(taskId)),
       judgment: judgments.get(taskId) ?? null,
       revisions: judgments.has(taskId) ? 1 : 0,
-      revealed: revealed.has(taskId) ? Object.fromEntries(ls.map((l, i) => [l, seat(i)])) : null,
+      revealed: revealed.has(taskId) ? Object.fromEntries(ls.map((l, i) => [l, seat(taskId, l, i)])) : null,
     };
   };
 
@@ -174,9 +224,32 @@ export function fixtureHost(moment: Moment) {
         revealed.add(String(params.taskId));
         return { ok: true };
       case "tests.run.get":
-        return moment === "onetest" ? { run: done, ...ONE_TEST, hold: null } : runAnswer(done, tasks, running);
+        return moment === "onetest" ? { run: done, ...ONE_TEST, hold: null } : runAnswer(done, tasks, running, moment === "away" ? { why: "computer" } : null);
       case "tests.settings.get":
-        return { settings: { atOnce: 3, yields: true, share: 0.5, minutes: null, ownModelHelpers: true, helpers: 2 } };
+        return { settings };
+      case "tests.settings.set":
+        settings = { ...settings, ...(params.settings as Partial<RunSettings>) };
+        return { settings };
+      case "tests.tasks.set": {
+        const input = params.task as TestTaskInput;
+        const was = tasks.find((t) => t.id === input.id);
+        const task = taskFrom(input, NOW, `made${tasks.length}`, was, { fenced: settings.fenced });
+        if (was) tasks.splice(tasks.indexOf(was), 1, task);
+        else tasks.push(task);
+        return { task };
+      }
+      case "tests.run.start":
+        return runAnswer(done, tasks, true, null);
+      case "tests.attempt.get": {
+        // The host answers an attempt only once its test is revealed.
+        const [taskId, letter] = String(params.attemptId).split("-");
+        if (!revealed.has(taskId!)) throw new Error("refused: reveal the test first");
+        return { did: letter === "D" ? null : DID };
+      }
+      case "catalog.get":
+        return FIXTURE_CATALOG;
+      case "rules.get":
+        return { rules: { models: FIXTURE_ALLOWED }, overridden: false, home: null };
       case "tests.tasks.remove":
         tasks.splice(tasks.findIndex((t) => t.id === params.id), 1);
         return { tasks };
@@ -236,7 +309,7 @@ function progress(running: boolean): RunAnswer["progress"] {
   };
 }
 
-function runAnswer(run: TestRun, tasks: TestTask[], running: boolean): RunAnswer {
+function runAnswer(run: TestRun, tasks: TestTask[], running: boolean, hold: RunHold | null): RunAnswer {
   return {
     run,
     tasks: tasks.map((t, i) => {
@@ -246,6 +319,6 @@ function runAnswer(run: TestRun, tasks: TestTask[], running: boolean): RunAnswer
       return { taskId: t.id, title: t.title, total: 4, done, failed, live, waiting: 4 - done - failed - live };
     }),
     progress: progress(running),
-    hold: null,
+    hold,
   };
 }

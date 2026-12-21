@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { KIND_DEFAULTS, kindDefaults, seatKey, taskProblem, type Seat, type TestTask, type TestTaskInput } from "@shared/modelTests";
+import { FENCE_NO_NETWORK_LINE, FENCE_OFF_RISK_LINE, FENCE_PROVIDERS_LINE, KIND_DEFAULTS, fenceProblem, kindDefaults, seatKey, taskProblem, type Seat, type TestTask, type TestTaskInput } from "@shared/modelTests";
 import { DialogFooter } from "../../../chrome/ConfirmDialog";
 import { useConfirm } from "../../../chrome/confirmQueue";
 import { CheckRow, Field } from "../../../chrome/DialogField";
 import { Modal, ModalBody } from "../../../chrome/Modal";
+import { Loaded } from "../../../components/bones";
 import { ChoiceSelect } from "../../../components/choice-select";
 import { ChoiceToggle } from "../../../components/choice-toggle";
 import { Button } from "../../../components/ui/button";
@@ -13,9 +14,9 @@ import { dayShort } from "../../../lib/duration";
 import { gitLog, type GitLogEntry } from "../../../lib/fs";
 import { refusalWords } from "../../../lib/settingsHome";
 import type { WorkspaceIdentity } from "../../identity";
-import { keepLineup, savedLineup, useOfferedSeats } from "./lineup";
-import { ModelName } from "./parts";
-import { removeTask, saveTask, startRun } from "./store";
+import { keepLineup, seatsFor, useOfferedSeats, usePicks } from "./lineup";
+import { ModelName, SwitchRow } from "./parts";
+import { removeTask, saveTask, startRun, useRunSettings } from "./store";
 
 /** A kind as a sentence's first word: "Web screen". */
 export const kindWord = (kind: string): string => (kind ? kind[0]!.toUpperCase() + kind.slice(1) : kind);
@@ -30,10 +31,24 @@ export function homeCopy(identity: WorkspaceIdentity, key: string | null): { env
   return copy?.git ? { environmentId: copy.environmentId, path: copy.path } : null;
 }
 
+/** What the Models list looks like while his rules and the catalog are read: its bones are drawn from these. */
+const SAMPLE_SEATS: Seat[] = [
+  { provider: "claude", model: "claude-fable-5-2", reasoning: "high" },
+  { provider: "claude", model: "claude-opus-5-5", reasoning: "high" },
+  { provider: "codex", model: "gpt-6.3-astra", reasoning: "high" },
+  { provider: "codex", model: "gpt-6.2-sol", reasoning: "high" },
+];
+
 /**
- * A test, made or edited: the words every model gets and where it starts.
- * A new one also names the models and can start at once; a test he edits
- * keeps its runs, and Remove takes the test away.
+ * A test, made or edited: the words every model gets, where it starts and
+ * whether its attempts run fenced. A new one also names the models and can
+ * start at once; a test he edits keeps its runs, and Remove takes the test
+ * away.
+ *
+ * Fence attempts is his switch. A saved test shows its own; a new one starts
+ * at his default (off unless he changed it), or on once he pastes into the
+ * brief: pasted words may be someone else's. His own press on the switch
+ * wins from then on.
  */
 export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask | null; identity: WorkspaceIdentity; kinds: readonly string[]; onClose: () => void }) {
   const [title, setTitle] = useState(task?.title ?? "");
@@ -43,16 +58,16 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
   const [from, setFrom] = useState<"nothing" | "repo">(task?.start.kind ?? "nothing");
   const [commit, setCommit] = useState(task?.start.kind === "repo" ? task.start.commit : "");
   const [setup, setSetup] = useState(task?.setup ?? "");
-  const offered = useOfferedSeats();
-  // His picks by seat; the lineup is the offered seats he picked, so his rules arriving late never seat a model he turned off.
-  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(savedLineup(offered).map(seatKey)));
-  const lineup = useMemo(() => offered.filter((s) => picked.has(seatKey(s))), [offered, picked]);
-  const pick = (seat: Seat, on: boolean) => {
-    const next = new Set(picked);
-    if (on) next.add(seatKey(seat));
-    else next.delete(seatKey(seat));
-    setPicked(next);
-  };
+  const settings = useRunSettings();
+  /** His own press on the switch; null until he makes one. */
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const [pasted, setPasted] = useState(false);
+  const fenced = chosen ?? (task ? task.fenced : pasted || (settings?.fenced ?? false));
+  const offer = useOfferedSeats();
+  const offered = useMemo(() => offer.seats ?? [], [offer.seats]);
+  const { lineup, pick } = usePicks(offered, fenced);
+  /** Some model he could seat cannot run fenced: the switch says which harnesses a fenced test runs on. */
+  const leavesOut = fenceProblem({ fenced: true, lineup: task?.lineup }, offered) !== null;
   const [pending, setPending] = useState<"save" | "start" | null>(null);
   const confirm = useConfirm();
   const [error, setError] = useState("");
@@ -82,6 +97,7 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
       start: repo ? { kind: "repo", repo: copy.path, commit } : { kind: "nothing" },
       result: repo ? (task?.result ?? d.result) : { ...(task?.result ?? d.result), diff: false, check: undefined },
       setup: repo && setup.trim() ? setup.trim() : null,
+      fenced,
     };
   };
   const problem = !title.trim() || !kind || !brief.trim() ? "" : from === "repo" && !copy ? "That workspace has no checkout on the box." : from === "repo" && !commit ? "Pick a commit." : null;
@@ -137,7 +153,7 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
           </Field>
         </div>
         <Field label="Brief">
-          <Textarea rows={4} className="max-sm:max-h-[7.5rem]" value={brief} onChange={(e) => setBrief(e.target.value)} />
+          <Textarea rows={4} className="max-sm:max-h-[7.5rem]" value={brief} onChange={(e) => setBrief(e.target.value)} onPaste={() => !task && setPasted(true)} />
         </Field>
         <Field label="Starts from">
           <ChoiceToggle
@@ -162,32 +178,47 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
             <Input aria-label="Before it starts" value={setup} onChange={(e) => setSetup(e.target.value)} placeholder="Run first" />
           </div>
         ) : null}
-        {/* The host refuses the network to every attempt until an outward-only network is built: the box is drawn off, never a working switch. */}
-        <CheckRow
-          className="-mt-2"
-          disabled
-          checked={false}
-          onCheckedChange={() => undefined}
-          label={
-            <>
-              <span className="block">Allow network</span>
-              <span className="block text-xs text-muted-foreground">Not yet: every test runs with no network.</span>
-            </>
-          }
+        <SwitchRow
+          label="Fence attempts"
+          checked={fenced}
+          onCheckedChange={setChosen}
+          description={fenced ? (leavesOut ? `${FENCE_NO_NETWORK_LINE} ${FENCE_PROVIDERS_LINE}` : FENCE_NO_NETWORK_LINE) : FENCE_OFF_RISK_LINE}
         />
         {task ? null : (
           <div className="flex flex-col">
             <span className="text-xs font-medium text-muted-foreground">Models</span>
-            <div className="mt-1 grid grid-cols-2 gap-x-6 max-sm:grid-cols-1">
-              {offered.map((seat) => (
-                <CheckRow
-                  key={seatKey(seat)}
-                  checked={lineup.some((s) => seatKey(s) === seatKey(seat))}
-                  onCheckedChange={(on) => pick(seat, on)}
-                  label={<ModelName provider={seat.provider} model={seat.model} />}
-                />
-              ))}
-            </div>
+            <Loaded
+              data={offer.seats}
+              sample={SAMPLE_SEATS}
+              label="Loading the models"
+              failed={
+                offer.failed ? (
+                  <div className="mt-1 flex min-h-7 items-center gap-3">
+                    <span className="text-muted-foreground">The models could not be read.</span>
+                    <Button variant="ghost" size="sm" onClick={offer.retry}>
+                      Retry
+                    </Button>
+                  </div>
+                ) : null
+              }
+            >
+              {(seats) =>
+                seats.length ? (
+                  <div className="mt-1 grid grid-cols-2 gap-x-6 max-sm:grid-cols-1">
+                    {seatsFor(seats, fenced).map((seat) => (
+                      <CheckRow
+                        key={seatKey(seat)}
+                        checked={lineup.some((s) => seatKey(s) === seatKey(seat))}
+                        onCheckedChange={(on) => pick(seat, on)}
+                        label={<ModelName provider={seat.provider} model={seat.model} />}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="m-0 mt-1 text-xs text-muted-foreground">No model is turned on in Settings</p>
+                )
+              }
+            </Loaded>
           </div>
         )}
       </ModalBody>
