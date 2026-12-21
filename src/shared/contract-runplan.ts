@@ -5,7 +5,7 @@ import { RolePickSchema } from './rules'
 import { RULE_ROLES } from './standingRules'
 import { BatchStepSpecSchema } from './contract-batch'
 import { PLAN_THREADS_PARAMS } from './contract-eta'
-import { PLAN_AFTER_MAX, PLAN_BRIEF_MAX, PLAN_NOTE_MAX, PLAN_ROUNDS_MAX, PLAN_THREADS_MAX, PLAN_TITLE_MAX, type PlanView, type RunPlan } from './runPlan'
+import { PLAN_AFTER_MAX, PLAN_BRIEF_MAX, PLAN_MOVED, PLAN_NOTE_MAX, PLAN_ROUNDS_MAX, PLAN_THREADS_MAX, PLAN_TITLE_MAX, type PlanView, type RunPlan } from './runPlan'
 
 /**
  * The run plan on the wire (docs/agents/run-plan.md; the shape and its rules are runPlan.ts).
@@ -170,7 +170,7 @@ export interface RunPlanPress extends RunPlanResult {
 }
 
 /** The first words of the error a press hears when the plan moved since the rev it names. */
-export const PLAN_MOVED = 'moved:'
+export { PLAN_MOVED }
 
 export const RunPlanRequestSchemas = [
   // → RunPlanResult

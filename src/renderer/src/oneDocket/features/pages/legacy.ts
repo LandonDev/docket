@@ -1,4 +1,5 @@
-import { parseWorkspaceLayout, type WorkspaceLayout } from "@shared/workspaceLayout";
+import type { WorkspaceLayout } from "@shared/workspaceLayout";
+import { parseWorkspaceLayout } from "@shared/workspaceLayoutMerge";
 
 // The old cache held a whole snapshot, including read-only copies. Keep
 // only page choices, with their original clocks, until the local host can

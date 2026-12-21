@@ -1,4 +1,4 @@
-import { projectThread } from "@shared/work/ids";
+import { projectThread } from "@shared/work/sessionScope";
 import { lazy, Suspense, useState } from "react";
 import { ArrowLeft } from "../../../chrome/icons";
 import { Button } from "../../../components/ui/button";

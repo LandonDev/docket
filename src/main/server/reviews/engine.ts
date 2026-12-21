@@ -184,6 +184,7 @@ export class Reviews {
   }
 
   list(params: ReviewsListParams): ReviewSummary[] {
+    if (this.deps.store.listSummaries) return this.deps.store.listSummaries(params)
     return this.deps.store.list(params).map(summaryOf)
   }
 

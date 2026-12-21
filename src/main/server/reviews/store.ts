@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { reviewOpen, type Review, type ReviewFinding, type ReviewRound, type ReviewSeat, type ReviewsListParams, type ReviewState } from '@shared/contract-reviews'
+import { reviewOpen, type Review, type ReviewFinding, type ReviewRound, type ReviewSeat, type ReviewsListParams, type ReviewState, type ReviewSummary } from '@shared/contract-reviews'
 import { registerMoveModule, tableMoveModule } from '../sessionMove'
 
 /*
@@ -42,6 +42,8 @@ export interface ReviewStore {
   replaceFinding(reviewId: string, finding: ReviewFinding): void
   get(id: string): Review | null
   list(params: Pick<ReviewsListParams, 'scope' | 'id' | 'open' | 'limit'>): Review[]
+  /** Fast summary read matching `list(params).map(summaryOf)` without N+1 queries or finding bodies. */
+  listSummaries?(params: Pick<ReviewsListParams, 'scope' | 'id' | 'open' | 'limit'>): ReviewSummary[]
   /** The newest review of a thread that is not over. */
   openFor(sessionId: string): Review | null
   /** The newest review of a thread, over or not. */
@@ -138,6 +140,31 @@ export function createReviewStore(db: DatabaseSync): ReviewStore {
     why: str(r.why)
   })
 
+  const assemble = (r: Row, rounds: ReviewRound[], findings: ReviewFinding[]): Review => ({
+    id: String(r.id),
+    sessionId: String(r.session_id),
+    masterId: str(r.master_id),
+    projectId: str(r.project_id),
+    workspaceId: str(r.workspace_id),
+    linkId: str(r.link_id),
+    subject: json<Review['subject']>(r.subject, { kind: 'branch', repo: '', branch: '', target: '', base: '', head: '', patchId: null }),
+    askedBy: String(r.asked_by) as Review['askedBy'],
+    askerId: str(r.asker_id),
+    recipeId: String(r.recipe_id),
+    recipe: json<Review['recipe']>(r.recipe, null as unknown as Review['recipe']),
+    skips: json<number[]>(r.skips, []),
+    workKind: String(r.work_kind) as Review['workKind'],
+    builder: json<Review['builder']>(r.builder, { provider: '', model: '', effort: null }),
+    state: String(r.state) as ReviewState,
+    until: num(r.until),
+    note: str(r.note),
+    createdAt: Number(r.created_at),
+    endedAt: num(r.ended_at),
+    imported: !!r.imported,
+    rounds,
+    findings
+  })
+
   const whole = (r: Row): Review => {
     const id = String(r.id)
     const seats = (db.prepare('SELECT * FROM review_seats WHERE review_id = ? ORDER BY round, seat').all(id) as Row[]).map(seatOfRow)
@@ -154,30 +181,61 @@ export function createReviewStore(db: DatabaseSync): ReviewStore {
       })
     )
     const findings = (db.prepare('SELECT * FROM review_findings WHERE review_id = ? ORDER BY round, kind, id').all(id) as Row[]).map(findingOfRow)
-    return {
-      id,
-      sessionId: String(r.session_id),
-      masterId: str(r.master_id),
-      projectId: str(r.project_id),
-      workspaceId: str(r.workspace_id),
-      linkId: str(r.link_id),
-      subject: json<Review['subject']>(r.subject, { kind: 'branch', repo: '', branch: '', target: '', base: '', head: '', patchId: null }),
-      askedBy: String(r.asked_by) as Review['askedBy'],
-      askerId: str(r.asker_id),
-      recipeId: String(r.recipe_id),
-      recipe: json<Review['recipe']>(r.recipe, null as unknown as Review['recipe']),
-      skips: json<number[]>(r.skips, []),
-      workKind: String(r.work_kind) as Review['workKind'],
-      builder: json<Review['builder']>(r.builder, { provider: '', model: '', effort: null }),
-      state: String(r.state) as ReviewState,
-      until: num(r.until),
-      note: str(r.note),
-      createdAt: Number(r.created_at),
-      endedAt: num(r.ended_at),
-      imported: !!r.imported,
-      rounds,
-      findings
+    return assemble(r, rounds, findings)
+  }
+
+  /** Bulk-hydrate many reviews in 3 queries instead of 3N queries (chunked under SQLite's bind limit). */
+  const wholeMany = (rows: Row[]): Review[] => {
+    if (rows.length === 0) return []
+    if (rows.length === 1) return [whole(rows[0]!)]
+    const seatsByReviewRound = new Map<string, ReviewSeat[]>()
+    const roundsByReview = new Map<string, ReviewRound[]>()
+    const findingsByReview = new Map<string, ReviewFinding[]>()
+    for (let i = 0; i < rows.length; i += 400) {
+      const ids = rows.slice(i, i + 400).map((r) => String(r.id))
+      const ph = ids.map(() => '?').join(',')
+      for (const s of db.prepare(`SELECT * FROM review_seats WHERE review_id IN (${ph}) ORDER BY review_id, round, seat`).all(...ids) as Row[]) {
+        const key = `${String(s.review_id)}\0${Number(s.round)}`
+        let list = seatsByReviewRound.get(key)
+        if (!list) {
+          list = []
+          seatsByReviewRound.set(key, list)
+        }
+        list.push(seatOfRow(s))
+      }
+      for (const q of db.prepare(`SELECT * FROM review_rounds WHERE review_id IN (${ph}) ORDER BY review_id, n`).all(...ids) as Row[]) {
+        const rid = String(q.review_id)
+        const n = Number(q.n)
+        let list = roundsByReview.get(rid)
+        if (!list) {
+          list = []
+          roundsByReview.set(rid, list)
+        }
+        list.push({
+          n,
+          head: String(q.head),
+          beganAt: Number(q.began_at),
+          readEndedAt: num(q.read_ended_at),
+          fixedAt: num(q.fixed_at),
+          verdict: str(q.verdict) as ReviewRound['verdict'],
+          given: json<ReviewRound['given']>(q.given, { diffBytes: 0, cut: false, pictures: [], files: [] }),
+          seats: seatsByReviewRound.get(`${rid}\0${n}`) ?? []
+        })
+      }
+      for (const f of db.prepare(`SELECT * FROM review_findings WHERE review_id IN (${ph}) ORDER BY review_id, round, kind, id`).all(...ids) as Row[]) {
+        const rid = String(f.review_id)
+        let list = findingsByReview.get(rid)
+        if (!list) {
+          list = []
+          findingsByReview.set(rid, list)
+        }
+        list.push(findingOfRow(f))
+      }
     }
+    return rows.map((r) => {
+      const id = String(r.id)
+      return assemble(r, roundsByReview.get(id) ?? [], findingsByReview.get(id) ?? [])
+    })
   }
 
   const OPEN = `state IN ('reading', 'fixing', 'waiting')`
@@ -252,7 +310,109 @@ export function createReviewStore(db: DatabaseSync): ReviewStore {
       const rows = db
         .prepare(`SELECT * FROM reviews ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY (${OPEN}) DESC, created_at DESC LIMIT ?`)
         .all(...args, Math.min(limit ?? 100, 500)) as Row[]
-      return rows.map(whole)
+      return wholeMany(rows)
+    },
+    listSummaries({ scope, id, open, limit }) {
+      const where: string[] = []
+      const args: string[] = []
+      if (scope !== 'all') {
+        if (!id) return []
+        where.push(`${SCOPE_COLUMN[scope]} = ?`)
+        args.push(id)
+      }
+      if (open) where.push(OPEN)
+      const rows = db
+        .prepare(
+          `SELECT id, session_id, recipe, state, asked_by, until, created_at, ended_at FROM reviews ${
+            where.length ? `WHERE ${where.join(' AND ')}` : ''
+          } ORDER BY (${OPEN}) DESC, created_at DESC LIMIT ?`
+        )
+        .all(...args, Math.min(limit ?? 100, 500)) as Row[]
+      if (rows.length === 0) return []
+      const latestRound = new Map<string, { n: number; beganAt: number; readEndedAt: number | null; verdict: ReviewRound['verdict'] }>()
+      const seatsByReview = new Map<string, ReviewSummary['seats']>()
+      const openCounts = new Map<string, { must: number; should: number }>()
+      for (let i = 0; i < rows.length; i += 400) {
+        const ids = rows.slice(i, i + 400).map((r) => String(r.id))
+        const ph = ids.map(() => '?').join(',')
+        for (const q of db
+          .prepare(`SELECT review_id, n, began_at, read_ended_at, verdict FROM review_rounds WHERE review_id IN (${ph}) ORDER BY review_id, n`)
+          .all(...ids) as Row[]) {
+          latestRound.set(String(q.review_id), {
+            n: Number(q.n),
+            beganAt: Number(q.began_at),
+            readEndedAt: num(q.read_ended_at),
+            verdict: str(q.verdict) as ReviewRound['verdict']
+          })
+        }
+        for (const s of db
+          .prepare(
+            `SELECT review_id, round, seat, label, model, state, score, pass_at, why, until, began_at FROM review_seats WHERE review_id IN (${ph}) ORDER BY review_id, round, seat`
+          )
+          .all(...ids) as Row[]) {
+          const rid = String(s.review_id)
+          if (Number(s.round) !== latestRound.get(rid)?.n) continue
+          let seats = seatsByReview.get(rid)
+          if (!seats) {
+            seats = []
+            seatsByReview.set(rid, seats)
+          }
+          const score = num(s.score)
+          const passAt = num(s.pass_at)
+          const why = str(s.why) as ReviewSeat['why']
+          const until = num(s.until)
+          const beganAt = num(s.began_at)
+          seats.push({
+            label: String(s.label),
+            model: String(s.model),
+            state: String(s.state) as ReviewSeat['state'],
+            ...(score !== null ? { score } : {}),
+            ...(passAt !== null ? { passAt } : {}),
+            ...(why ? { why } : {}),
+            ...(until !== null ? { until } : {}),
+            ...(beganAt !== null ? { beganAt } : {})
+          })
+        }
+        for (const c of db
+          .prepare(`SELECT review_id, kind, COUNT(*) AS n FROM review_findings WHERE review_id IN (${ph}) AND state = 'open' GROUP BY review_id, kind`)
+          .all(...ids) as Row[]) {
+          const rid = String(c.review_id)
+          let counts = openCounts.get(rid)
+          if (!counts) {
+            counts = { must: 0, should: 0 }
+            openCounts.set(rid, counts)
+          }
+          if (c.kind === 'must') counts.must = Number(c.n)
+          else if (c.kind === 'should') counts.should = Number(c.n)
+        }
+      }
+      return rows.map((r): ReviewSummary => {
+        const rid = String(r.id)
+        const state = String(r.state) as ReviewState
+        const until = num(r.until)
+        const endedAt = num(r.ended_at)
+        const createdAt = Number(r.created_at)
+        const recipe = json<Review['recipe']>(r.recipe, null as unknown as Review['recipe'])
+        const round = latestRound.get(rid)
+        const since = endedAt ?? (round ? (state === 'reading' ? round.beganAt : (round.readEndedAt ?? round.beganAt)) : createdAt)
+        const counts = openCounts.get(rid) ?? { must: 0, should: 0 }
+        return {
+          id: rid,
+          sessionId: String(r.session_id),
+          source: 'review',
+          recipe: recipe.name,
+          state,
+          by: String(r.asked_by) as Review['askedBy'],
+          ...(state === 'waiting' ? { waitsOn: 'limit' as const } : {}),
+          ...(recipe.rounds !== null ? { cap: recipe.rounds } : {}),
+          round: round?.n ?? 1,
+          seats: seatsByReview.get(rid) ?? [],
+          open: counts,
+          ...(round?.verdict ? { verdict: round.verdict } : {}),
+          since,
+          ...(state === 'waiting' && until !== null ? { until } : {})
+        }
+      })
     },
     openFor(sessionId) {
       const row = db.prepare(`SELECT * FROM reviews WHERE session_id = ? AND ${OPEN} ORDER BY created_at DESC LIMIT 1`).get(sessionId) as Row | undefined
@@ -263,7 +423,7 @@ export function createReviewStore(db: DatabaseSync): ReviewStore {
       return row ? whole(row) : null
     },
     openAll() {
-      return (db.prepare(`SELECT * FROM reviews WHERE ${OPEN} ORDER BY created_at`).all() as Row[]).map(whole)
+      return wholeMany(db.prepare(`SELECT * FROM reviews WHERE ${OPEN} ORDER BY created_at`).all() as Row[])
     },
     seatOf(reviewerId) {
       const row = db.prepare('SELECT review_id, round, seat, state FROM review_seats WHERE reviewer_id = ? ORDER BY round DESC LIMIT 1').get(reviewerId) as Row | undefined

@@ -10,7 +10,7 @@ import type { ReviewRule, RolePick, RuleRole } from "@server/shared/standingRule
 
 export type { PlanReview, PlanRound, PlanRun, PlanThread, RoundBegins, RunPlan, StartScope, Who } from "@server/shared/runPlan";
 export type { RunPlanPush as PlanPush } from "@server/shared/contract-runplan";
-export { PLAN_MOVED } from "@server/shared/contract-runplan";
+export { PLAN_MOVED } from "@server/shared/runPlan";
 
 /** The host's reading of a plan (`viewOf`): each thread's state and resolved model, each round's state, the count that waits for his press. */
 export type HostView = PlanView;

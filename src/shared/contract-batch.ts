@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { BATCH_STEP_KINDS, DEFAULT_BATCH_STEPS, STATUS_STALE_MS, statusStale } from './batchStatus'
 import { START_AGAIN_RULE_MAX, START_AGAIN_RULE_MIN } from './startAgain'
 import { AgentEtaSchema, EtaCauseSchema, EtaMoveWhySchema, EtaPastSchema, EtaSchema, ThreadEtaSchema } from './contract-eta'
 import { DigestLooksSchema } from './looks'
@@ -20,7 +21,7 @@ import { DigestLooksSchema } from './looks'
 const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
   z.object({ id: z.string(), method: z.literal(method), params })
 
-export const BatchStepKindSchema = z.enum(['land', 'gate', 'release', 'publish', 'deploy', 'shell'])
+export const BatchStepKindSchema = z.enum(BATCH_STEP_KINDS)
 export type BatchStepKind = z.infer<typeof BatchStepKindSchema>
 
 export const BatchStepStatusSchema = z.enum(['pending', 'running', 'passed', 'failed', 'skipped'])
@@ -85,11 +86,7 @@ export const BatchStepDeltaSchema = BatchStepSchema.omit({ log: true }).extend({
 export type BatchStepDelta = z.infer<typeof BatchStepDeltaSchema>
 
 /** The steps every batch has unless the master writes others: land, the gate, the release. */
-export const DEFAULT_BATCH_STEPS: readonly BatchStepSpec[] = [
-  { id: 'land', name: 'Land', kind: 'land' },
-  { id: 'gate', name: 'Gate', kind: 'gate' },
-  { id: 'release', name: 'Release', kind: 'release' }
-]
+export { DEFAULT_BATCH_STEPS }
 
 /**
  * What happens when the batch is done, decided by the master (the
@@ -362,7 +359,7 @@ export const TIMELINE_LINE_MAX = 140
 export { fitLine } from './fitLine'
 
 /** How old a master's status may grow, once its batch has moved since, before it reads stale. */
-export const STATUS_STALE_MS = 10 * 60_000
+export { STATUS_STALE_MS }
 
 /**
  * A master's status as the board heads it (boardDigest.ts): the first line
@@ -384,9 +381,7 @@ export const MasterStatusSchema = z.object({
 export type MasterStatus = z.infer<typeof MasterStatusSchema>
 
 /** The stale rule: the batch moved after the status was written, and the status is older than STATUS_STALE_MS. */
-export function statusStale(at: number, movedAt: number | null, now: number): boolean {
-  return movedAt !== null && movedAt > at && now - at > STATUS_STALE_MS
-}
+export { statusStale }
 
 /**
  * One master as the Mac's menu bar item and the Masters page list it

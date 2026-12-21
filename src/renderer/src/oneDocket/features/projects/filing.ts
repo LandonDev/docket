@@ -1,4 +1,5 @@
-import { projectOfRow, type ProjectList, type WorkspaceProject } from "@shared/work/workspaceProjects";
+import type { ProjectList, WorkspaceProject } from "@shared/work/workspaceProjects";
+import { projectOfRow } from "@shared/work/projectRow";
 import type { CodeGroup, WorkspaceIdentity } from "../../identity";
 
 // How the window reads a workspace's saved project list (docs/agents/work-projects.md "Workspace projects on the

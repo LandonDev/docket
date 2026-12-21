@@ -5,7 +5,7 @@ import { installEditorKeys } from "./lib/editorKeys";
 import { installHeldKeys } from "./lib/heldKeys";
 import { installScrollActivity } from "./lib/scrollActivity";
 import App from "./App";
-import { defineChunk } from "./lib/lazyChunk";
+import { defineChunk, settled } from "./lib/lazyChunk";
 import { bootChoice, restartClassic } from "./root/choice";
 import { ConfirmGate } from "./chrome/ConfirmGate";
 /* The toast stack rides its own chunk: sonner is not part of the first paint. */
@@ -56,7 +56,12 @@ const alternateLayout = bootChoice();
 const oneAppChunk = alternateLayout ? defineChunk("One Docket", () => import("./oneDocket/root/OneApp")) : null;
 // Preload the One Docket chunk in parallel with launchSnapshot/launchMirror/bootRead instead of waiting for first render.
 const oneAppReady = oneAppChunk ? oneAppChunk.load().catch(() => undefined) : undefined;
-const LaunchApp = oneAppChunk ? lazy(oneAppChunk.load) : App;
+const LaunchApp = oneAppChunk
+  ? lazy(() => {
+      const loaded = oneAppChunk.loaded();
+      return (loaded ? settled(loaded) : oneAppChunk.load()) as unknown as Promise<{ default: typeof App }>;
+    })
+  : App;
 const launchRead = askLaunchSnapshot().then(async (snapshot) => ({
   snapshot,
   mirror: snapshot?.mirror ?? (await askLaunchMirror()),

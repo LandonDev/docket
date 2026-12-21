@@ -138,3 +138,141 @@ export function mergeWorkspaceLayout(current: WorkspaceLayout, incoming: Workspa
   if (compact !== merged && JSON.stringify(compact) === JSON.stringify(current)) return current
   return compact
 }
+
+const LOCAL_KEY_RE = /^(?:(?:code|job):.+|chats|workChats)$/
+const WIRE_CODE_RE = /^code:[^:]+:.+$/
+const LAST_LINK_RE = /^code:[^:]+$/
+const HEX_COLOR_RE = /^#[a-fA-F0-9]{6}$/
+const MASCOT_RE = /^[a-zA-Z0-9_-]{1,64}$/
+const NOTICE_KEY_RE = /^limit:.+$/
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const isPosInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0
+const isLocalKey = (id: unknown): id is string => typeof id === 'string' && id.length <= 512 && LOCAL_KEY_RE.test(id)
+const isKey = (id: unknown): id is string => isLocalKey(id) && !isWindowKey(id)
+const isWireCode = (id: unknown): id is string => isKey(id) && WIRE_CODE_RE.test(id)
+const isPage = (id: unknown): id is string => typeof id === 'string' && id.length >= 1 && id.length <= 256 && !Object.hasOwn(Object.prototype, id)
+const isNoticeKey = (id: unknown): id is string => typeof id === 'string' && id.length <= 256 && NOTICE_KEY_RE.test(id) && !Object.hasOwn(Object.prototype, id)
+const isFold = (v: unknown): v is PlaceFold => v === 'open' || v === 'running' || v === 'closed'
+
+function parseStamped<T>(raw: unknown, check: (v: unknown) => v is T): { value: T; at: number } | null {
+  if (!isObj(raw) || !isPosInt(raw.at) || !check(raw.value)) return null
+  return { value: raw.value, at: raw.at }
+}
+
+const isBool = (v: unknown): v is boolean => typeof v === 'boolean'
+const isLastLinkVal = (v: unknown): v is string | null => v === null || (typeof v === 'string' && v.length <= 512 && LAST_LINK_RE.test(v))
+const isClosedNoticeVal = (v: unknown): v is string => typeof v === 'string' && v.length >= 1 && v.length <= 8192
+const isColorVal = (v: unknown): v is number | string | null =>
+  v === null || (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= 8) || (typeof v === 'string' && HEX_COLOR_RE.test(v))
+const isMascotVal = (v: unknown): v is string | null => v === null || (typeof v === 'string' && MASCOT_RE.test(v))
+const isSchemeVal = (v: unknown): v is 'dark' | 'light' | 'system' => v === 'dark' || v === 'light' || v === 'system'
+
+function parseEntry(raw: unknown): LayoutEntry | null {
+  if (!isObj(raw)) return null
+  const out: LayoutEntry = {}
+  if (raw.hidden !== undefined) {
+    const p = parseStamped(raw.hidden, isBool)
+    if (!p) return null
+    out.hidden = p
+  }
+  if (raw.color !== undefined) {
+    const p = parseStamped(raw.color, isColorVal)
+    if (!p) return null
+    out.color = p
+  }
+  if (raw.mascot !== undefined) {
+    const p = parseStamped(raw.mascot, isMascotVal)
+    if (!p) return null
+    out.mascot = p
+  }
+  if (raw.scheme !== undefined) {
+    const p = parseStamped(raw.scheme, isSchemeVal)
+    if (!p) return null
+    out.scheme = p
+  }
+  // Lenient: a place or fold this build cannot name is dropped alone without refusing the row.
+  if (isObj(raw.places) && isPosInt(raw.places.at) && Array.isArray(raw.places.value)) {
+    const seen = new Set<string>()
+    const list: string[] = []
+    for (const id of raw.places.value) {
+      if (isKey(id) && !seen.has(id)) {
+        seen.add(id)
+        list.push(id)
+        if (list.length >= MAX_PLACES) break
+      }
+    }
+    out.places = { value: list, at: raw.places.at }
+  }
+  if (isObj(raw.folds) && isPosInt(raw.folds.at) && isObj(raw.folds.value)) {
+    const folds: Record<string, PlaceFold> = {}
+    let n = 0
+    for (const [id, fold] of Object.entries(raw.folds.value)) {
+      if (!isKey(id) || !isFold(fold)) continue
+      folds[id] = fold
+      if (++n >= MAX_PLACES) break
+    }
+    out.folds = { value: folds, at: raw.folds.at }
+  }
+  if (raw.favorites !== undefined) {
+    if (!isObj(raw.favorites)) return null
+    const entries = Object.entries(raw.favorites)
+    if (entries.length > MAX_PAGES) return null
+    const favorites: Record<string, { value: boolean; at: number }> = {}
+    for (const [pageId, choice] of entries) {
+      const p = parseStamped(choice, isBool)
+      if (!isPage(pageId) || !p) return null
+      favorites[pageId] = p
+    }
+    out.favorites = favorites
+  }
+  return out
+}
+
+/** Zod-free parser matching `WorkspaceLayoutSchema` so One Docket first paint stays zod-free. */
+export function parseWorkspaceLayout(raw: unknown, windowOnly = false, maxStamp = Infinity): WorkspaceLayout {
+  if (!raw || typeof raw !== 'object') return {}
+  const { order, workspaces, links, notices } = raw as Record<string, unknown>
+  const result: WorkspaceLayout = {}
+  const keyOk = windowOnly ? isLocalKey : isKey
+  if (isObj(order) && isPosInt(order.at) && order.at <= maxStamp && Array.isArray(order.value) && order.value.length <= MAX_LAYOUT_KEYS) {
+    const seen = new Set<string>()
+    let ok = true
+    for (const id of order.value) {
+      if (!keyOk(id) || seen.has(id)) {
+        ok = false
+        break
+      }
+      seen.add(id)
+    }
+    if (ok) result.order = { value: [...(order.value as string[])], at: order.at }
+  }
+  if (links && typeof links === 'object') {
+    for (const [id, value] of Object.entries(links)) {
+      const link = parseStamped(value, isLastLinkVal)
+      if (isWireCode(id) && link && link.at <= maxStamp) (result.links ??= {})[id] = link
+    }
+  }
+  if (notices && typeof notices === 'object') {
+    for (const [id, value] of Object.entries(notices)) {
+      const closed = parseStamped(value, isClosedNoticeVal)
+      if (isNoticeKey(id) && closed && closed.at <= maxStamp) (result.notices ??= {})[id] = closed
+    }
+  }
+  if (workspaces && typeof workspaces === 'object') {
+    for (const [id, value] of Object.entries(workspaces)) {
+      if (!keyOk(id)) continue
+      const row = parseEntry(value)
+      if (!row) continue
+      // Reject future edits before they can move the removal cutoff.
+      for (const field of ['hidden', 'color', 'mascot', 'scheme', 'places', 'folds'] as const)
+        if (row[field] && row[field].at > maxStamp) delete row[field]
+      if (row.favorites) {
+        for (const [page, choice] of Object.entries(row.favorites))
+          if (choice.at > maxStamp) delete row.favorites[page]
+      }
+      ;(result.workspaces ??= {})[id] = row
+    }
+  }
+  return compactLayout(result)
+}

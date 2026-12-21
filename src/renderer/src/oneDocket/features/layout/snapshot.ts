@@ -1,4 +1,5 @@
-import { isWindowKey, MAX_LAYOUT_KEYS, mergeLayoutEntry, mergeWorkspaceLayout, type LayoutEntry, type WorkspaceLayout } from "@shared/workspaceLayout";
+import type { LayoutEntry, WorkspaceLayout } from "@shared/workspaceLayout";
+import { isWindowKey, MAX_LAYOUT_KEYS, mergeLayoutEntry, mergeWorkspaceLayout } from "@shared/workspaceLayoutMerge";
 import type { PlaceFold } from "@shared/workspaceLayoutMerge";
 import { moveSavedOrder, moveSavedState, type WorkspaceKey } from "../../identity";
 

@@ -1,5 +1,4 @@
-import { needsHim } from '@shared/work/outboxCount'
-import { sendWords } from '@shared/work/threadRecord'
+import { needsHim, sendWords } from '@shared/work/outboxCount'
 import { sessionStore } from '../../../lib/tcserver/store'
 import type { HostItem } from '../../../work/outbox/store'
 import { threadWorkspace, type WorkspaceIdentity } from '../../identity'

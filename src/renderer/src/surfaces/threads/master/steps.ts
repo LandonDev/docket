@@ -1,13 +1,12 @@
 import { detailText, sentenceStart } from "@shared/statusWords";
-import {
-  BatchStepKindSchema,
-  DEFAULT_BATCH_STEPS,
-  type BatchRules,
-  type BatchState,
-  type BatchStep,
-  type BatchStepKind,
-  type BatchStepSpec,
+import type {
+  BatchRules,
+  BatchState,
+  BatchStep,
+  BatchStepKind,
+  BatchStepSpec,
 } from "@server/shared/contract-batch";
+import { DEFAULT_BATCH_STEPS, isBatchStepKind } from "@server/shared/batchStatus";
 import type { ThreadState } from "../../../components/ui/status";
 import { duration, TIME_SHOWN_FROM_MS } from "../../../lib/duration";
 
@@ -57,7 +56,7 @@ type WireStep = Omit<BatchStep, "status" | "id" | "name" | "kind"> & {
 
 /** The rules' step list; the contract's default list for a host that sent none. */
 export function stepsOf(rules: Pick<BatchRules, "steps">): BatchStepSpec[] {
-  return rules.steps ?? DEFAULT_BATCH_STEPS;
+  return rules.steps ?? [...DEFAULT_BATCH_STEPS];
 }
 
 /** The spec of a step the state names: the rules' row, else one made from
@@ -65,8 +64,7 @@ export function stepsOf(rules: Pick<BatchRules, "steps">): BatchStepSpec[] {
 export function specOf(id: string, specs: readonly BatchStepSpec[]): BatchStepSpec {
   const spec = specs.find((s) => s.id === id);
   if (spec) return spec;
-  const kind = BatchStepKindSchema.safeParse(id);
-  return { id, name: id, kind: kind.success ? kind.data : "shell" };
+  return { id, name: id, kind: isBatchStepKind(id) ? id : "shell" };
 }
 
 /** The state's own name and kind when the host sent them (the step row

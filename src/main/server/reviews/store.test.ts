@@ -161,6 +161,46 @@ describe('the review store', () => {
     expect(store.openAll().map((r) => r.id)).toEqual(['open', 'other'])
   })
 
+  it('listSummaries matches list().map(summaryOf) byte-for-byte across rounds, seats, states, and open findings', () => {
+    const { store } = fresh()
+    // Multi-round fixing review with mixed open/closed findings and optional seat fields
+    store.create(sampleReview({ id: 'fix', state: 'fixing', createdAt: 100, recipe: { ...COUNCIL, rounds: 4 } }))
+    store.addRound('fix', { n: 1, head: 'h1', beganAt: 110, readEndedAt: 150, fixedAt: 180, verdict: 'not-yet', given: { diffBytes: 0, cut: false, pictures: [], files: [] } })
+    store.putSeat('fix', sampleSeat({ round: 1, seat: 0, label: 'Opus', state: 'scored', score: 6, passAt: 9, beganAt: 110 }))
+    store.addRound('fix', { n: 2, head: 'h2', beganAt: 200, readEndedAt: 250, fixedAt: null, verdict: 'not-yet', given: { diffBytes: 0, cut: false, pictures: [], files: [] } })
+    store.putSeat('fix', sampleSeat({ round: 2, seat: 0, label: 'Opus', state: 'scored', score: 8, passAt: 9, beganAt: 200 }))
+    store.putSeat('fix', sampleSeat({ round: 2, seat: 1, label: 'Astra', state: 'skipped', why: 'limited', until: 900, passAt: null }))
+    store.addFindings('fix', [
+      finding({ id: 'M1', kind: 'must', state: 'open' }),
+      finding({ id: 'M2', kind: 'must', state: 'fixed', closedRound: 2 }),
+      finding({ id: 'S1', kind: 'should', state: 'open' }),
+      finding({ id: 'S2', kind: 'should', state: 'open' }),
+    ])
+    // Waiting review with until and zero rounds
+    store.create(sampleReview({ id: 'wait', sessionId: 's2', masterId: 'm2', workspaceId: 'w2', projectId: 'p2', state: 'waiting', until: 5000, createdAt: 300 }))
+    // Passed review with endedAt
+    store.create(sampleReview({ id: 'done', state: 'passed', createdAt: 50, endedAt: 400 }))
+    store.addRound('done', { n: 1, head: 'h3', beganAt: 60, readEndedAt: 390, fixedAt: null, verdict: 'pass', given: { diffBytes: 0, cut: false, pictures: [], files: [] } })
+    store.putSeat('done', sampleSeat({ round: 1, seat: 0, state: 'scored', score: 9.5 }))
+    // Reading review with beganAt since
+    store.create(sampleReview({ id: 'read', state: 'reading', createdAt: 250 }))
+    store.addRound('read', { n: 1, head: 'h4', beganAt: 260, readEndedAt: null, fixedAt: null, verdict: null, given: { diffBytes: 0, cut: false, pictures: [], files: [] } })
+    store.putSeat('read', sampleSeat({ round: 1, seat: 0, state: 'reading', score: null, beganAt: 260 }))
+
+    const queries = [
+      { scope: 'all' as const },
+      { scope: 'all' as const, open: true },
+      { scope: 'thread' as const, id: 's1' },
+      { scope: 'master' as const, id: 'm2' },
+      { scope: 'workspace' as const, id: 'w1', limit: 2 },
+      { scope: 'project' as const, id: 'p2' },
+      { scope: 'thread' as const },
+    ]
+    for (const q of queries) {
+      expect(store.listSummaries!(q)).toEqual(store.list(q).map(summaryOf))
+    }
+  })
+
   it('finds the seat a reviewer session holds', () => {
     const { store } = fresh()
     store.create(sampleReview())

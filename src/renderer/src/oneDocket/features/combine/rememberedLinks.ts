@@ -1,9 +1,54 @@
-import { WorkspaceLinkSchema, type WorkspaceLink } from "@shared/contract-work-links";
+import type { WorkspaceLink } from "@shared/contract-work-links";
 import { jobHome, type GroupInput, type JobGroup } from "../../identity";
 import type { Read } from "./links";
 
 const prefix = "docket.oneDocket.links.v1.";
-const rows = WorkspaceLinkSchema.array();
+
+const isId = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= 200;
+const isName = (v: unknown): v is string => typeof v === "string" && v.length <= 200;
+const isSector = (v: unknown): v is string | null =>
+  v === null || (typeof v === "string" && v.length >= 1 && v.length <= 64);
+
+/** Runtime validator matching `WorkspaceLinkSchema.array()` without pulling Zod into OneApp boot. */
+export function parseSavedLinks(raw: unknown): WorkspaceLink[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: WorkspaceLink[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const r = item as Record<string, unknown>;
+    if (
+      !isId(r.id) ||
+      !isId(r.workHost) ||
+      !isId(r.workWorkspaceId) ||
+      !isName(r.workName) ||
+      !isSector(r.workSector) ||
+      (r.sectorOwner !== undefined && typeof r.sectorOwner !== "string") ||
+      !isId(r.codeHost) ||
+      !isId(r.codeWorkspaceId) ||
+      !(r.codeLinkId === null || isId(r.codeLinkId)) ||
+      !isName(r.codeName) ||
+      typeof r.madeAt !== "number" ||
+      !Number.isSafeInteger(r.madeAt) ||
+      r.madeAt < 0
+    ) {
+      return null;
+    }
+    out.push({
+      id: r.id,
+      workHost: r.workHost,
+      workWorkspaceId: r.workWorkspaceId,
+      workName: r.workName,
+      workSector: r.workSector,
+      ...(r.sectorOwner !== undefined ? { sectorOwner: r.sectorOwner } : {}),
+      codeHost: r.codeHost,
+      codeWorkspaceId: r.codeWorkspaceId,
+      codeLinkId: r.codeLinkId,
+      codeName: r.codeName,
+      madeAt: r.madeAt,
+    });
+  }
+  return out;
+}
 
 // The layout mounts before all computers have registered. Restore by wire ID
 // so a local or web alias cannot carry links over to a different computer.
@@ -14,8 +59,8 @@ export function savedReads() {
       if (!key.startsWith(prefix)) continue;
       const host = key.slice(prefix.length);
       try {
-        const result = rows.safeParse(JSON.parse(localStorage.getItem(key) ?? "null"));
-        if (result.success) saved.set(host, { state: "offline", rows: result.data.filter((row) => row.workHost === host) });
+        const parsed = parseSavedLinks(JSON.parse(localStorage.getItem(key) ?? "null"));
+        if (parsed) saved.set(host, { state: "offline", rows: parsed.filter((row) => row.workHost === host) });
       } catch {
         // A damaged entry has no bearing on any other home.
       }

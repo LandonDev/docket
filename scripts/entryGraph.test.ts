@@ -133,7 +133,8 @@ it("keeps One Docket's optional surfaces and schemas out of its static imports",
     renderer + 'lib/linkMay.ts',
     'node_modules/@base-ui/react/select',
     'node_modules/@base-ui/react/dialog',
-    ...['capabilities', 'contract-work', 'contract-reviews', 'contract-reviewView', 'contract-computer', 'hostLoad', 'reviewWords']
+    'node_modules/zod',
+    ...['capabilities', 'contract-work', 'contract-work-links', 'contract-runplan', 'contract-reviews', 'contract-reviewView', 'contract-computer', 'hostLoad', 'reviewWords']
       .map(name => 'src/shared/' + name + '.ts')
   ]
   expect(lazy.filter(id => graph.has(id)).map(id => chainTo(graph, id))).toEqual([])

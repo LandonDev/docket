@@ -85,8 +85,9 @@
   each host at `MIRROR_MAX_SESSIONS` (2,000, live first then newest) before
   diffing each LISTED host's rows against what it last wrote (object identity),
   and sends the difference over `launch-mirror:write` (JSON-stringified before
-  crossing Electron's contextBridge for batches of 32+ upserts so structured
-  cloning never stalls the renderer) after a 750 ms quiet period or when the
+  crossing Electron's contextBridge for `full` writes and batches of 32+ rows
+  across upserts, workspaces, projects, and removals so structured-cloning never
+  stalls the renderer) after a 750 ms quiet period or when the
   page hides, landed in batches of 200 rows on the host;
   the first write per host is `full`. A host still painted from the mirror
   is never written (it would be rewritten from itself). The cursor saved

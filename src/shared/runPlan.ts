@@ -22,6 +22,9 @@ import { parseForward } from './forward'
  *   session, and the session is made under that id. After a crash the id says which of the two happened.
  */
 
+/** The first words of the error a press hears when the plan moved since the rev it names. */
+export const PLAN_MOVED = 'moved:'
+
 export const PLAN_THREADS_MAX = 200
 export const PLAN_ROUNDS_MAX = 12
 /** A brief's length in characters. It guards the wire and the database, not the work. */

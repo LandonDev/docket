@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { projectPressRequired, projectThread, sessionScopeOf, type SessionScope } from './sessionScope'
 
 /**
  * Work's names (docs/agents/work.md): hosts, sectors, pillars, who wrote
@@ -145,14 +146,14 @@ export type WorkspaceKind = z.infer<typeof WorkspaceKindSchema>
 
 /** `sessions.scope`, stamped once at create and kept across a move. */
 export const SessionScopeSchema = z.enum(['code', 'work'])
-export type SessionScope = z.infer<typeof SessionScopeSchema>
+export type { SessionScope }
 
 /** The home of Work Chats, beside today's `"~"` for Chats. */
 export const WORK_HOME = '~work'
 
 /** A row from before the column, or one a code path wrote, reads as code. */
 export const workspaceKindOf = (workspace: { kind?: WorkspaceKind | null }): WorkspaceKind => (workspace.kind === 'work' ? 'work' : 'code')
-export const sessionScopeOf = (session: { scope?: SessionScope | null }): SessionScope => (session.scope === 'work' ? 'work' : 'code')
+export { sessionScopeOf }
 
 /**
  * Whether a thread runs inside Work's fence (docs/agents/workspace-links.md "The risk"): a Work thread, and a code
@@ -162,8 +163,7 @@ export const sessionScopeOf = (session: { scope?: SessionScope | null }): Sessio
 export const fencedSession = (session: { scope?: SessionScope | null; linkFrom?: { by: string } | null }): boolean => session.scope === 'work' || session.linkFrom?.by === 'thread'
 
 // A project thread stays a marked code thread even on a host that predates projectSector.
-export const projectThread = (session: { linkFrom?: { by: string; projectSector?: string } | null }): boolean =>
-  session.linkFrom?.by === 'thread' && session.linkFrom.projectSector !== undefined
+export { projectThread }
 
 // A failed Work startup must leave ordinary code creates alone. The router and
 // Work both check the stored mark before treating a parent or starter as a project.
@@ -180,8 +180,7 @@ export function workAdmissionFor(
 }
 
 /** A delegated Work thread keeps its own scope. The flag only withholds automatic release. */
-export const projectPressRequired = (session: { openedRepo?: unknown; projectPress?: true; linkFrom?: { by: string; projectSector?: string; projectPress?: true } | null }): boolean =>
-  !!session.openedRepo || !!session.projectPress || projectThread(session) || session.linkFrom?.projectPress === true
+export { projectPressRequired }
 
 /** A plain batch cannot take or copy this thread, even when only a message put it under the press rule. */
 export const protectedBatchThread = (session: Parameters<typeof projectPressRequired>[0] & { scope?: SessionScope | null; farStarter?: string }): boolean =>

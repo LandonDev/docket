@@ -458,14 +458,19 @@ export function touchLaunchSnapshot(): void {
 }
 
 /** Threshold above which a launch-mirror write crosses contextBridge as JSON:
- *  structured-cloning thousands of nested session objects across Electron's
- *  bridge blocks the renderer for seconds, whereas JSON.stringify takes a few
- *  milliseconds. */
-const MIRROR_STRINGIFY_MIN_UPSERTS = 32;
+ *  structured-cloning nested session, workspace, or project arrays across Electron's
+ *  bridge blocks the renderer main thread, whereas JSON.stringify takes a few
+ *  milliseconds. Full host writes always cross as JSON. */
+const MIRROR_STRINGIFY_MIN_ROWS = 32;
 
 /** One coalesced launch-mirror write; fire and forget. */
 export function writeLaunchMirror(write: MirrorWrite): void {
-  const payload = (write.upserts?.length ?? 0) >= MIRROR_STRINGIFY_MIN_UPSERTS ? JSON.stringify(write) : write;
+  const rows =
+    (write.upserts?.length ?? 0) +
+    (write.workspaces?.length ?? 0) +
+    (write.projects?.length ?? 0) +
+    (write.removed?.length ?? 0);
+  const payload = write.full || rows >= MIRROR_STRINGIFY_MIN_ROWS ? JSON.stringify(write) : write;
   api().launchMirror.write(payload);
 }
 

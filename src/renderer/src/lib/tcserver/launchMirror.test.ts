@@ -389,11 +389,26 @@ describe("writeLaunchMirror IPC payload threshold", () => {
         environmentId: "local",
         upserts: Array.from({ length: 32 }, (_, i) => summarize(meta({ id: `l-${i}` }))),
       };
+      const fullSmall: MirrorWrite = {
+        environmentId: "local",
+        full: true,
+        upserts: [summarize(meta({ id: "f-0" }))],
+      };
+      const manyWorkspaces: MirrorWrite = {
+        environmentId: "local",
+        workspaces: Array.from({ length: 32 }, (_, i) => ({ id: `w-${i}` })),
+      };
       writeLaunchMirror(small);
       writeLaunchMirror(large);
+      writeLaunchMirror(fullSmall);
+      writeLaunchMirror(manyWorkspaces);
       expect(sent[0]).toBe(small);
       expect(typeof sent[1]).toBe("string");
       expect(parseMirrorWrite(sent[1])).toEqual(large);
+      expect(typeof sent[2]).toBe("string");
+      expect(parseMirrorWrite(sent[2])).toEqual(fullSmall);
+      expect(typeof sent[3]).toBe("string");
+      expect(parseMirrorWrite(sent[3])).toEqual(manyWorkspaces);
     } finally {
       if (prevWindow === undefined) vi.unstubAllGlobals();
       else vi.stubGlobal("window", prevWindow);

@@ -1,4 +1,4 @@
-import { projectPressRequired } from "@shared/work/ids";
+import { projectPressRequired } from "@shared/work/sessionScope";
 import { prepareCheckout } from "./checkout";
 import { homeProject } from "./home";
 import { useLayoutEffect, useRef } from "react";

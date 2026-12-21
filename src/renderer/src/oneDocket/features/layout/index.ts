@@ -1,5 +1,5 @@
-import { isWindowKey, mergeWorkspaceLayout, parseWorkspaceLayout, type WorkspaceLayout } from "@shared/workspaceLayout";
-import type { PlaceFold } from "@shared/workspaceLayoutMerge";
+import type { WorkspaceLayout } from "@shared/workspaceLayout";
+import { isWindowKey, mergeWorkspaceLayout, parseWorkspaceLayout, type PlaceFold } from "@shared/workspaceLayoutMerge";
 import type { WorkspaceLayoutPush } from "@shared/contract-workspaceLayout";
 import type { EnvLink } from "../../../lib/connection/link";
 import { moveSchemeKeys } from "../../../lib/workspaceScheme";

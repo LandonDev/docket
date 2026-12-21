@@ -104,13 +104,22 @@ function markUnseen(root: HTMLElement) {
   const filled = (style: CSSStyleDeclaration) => !clear(style.backgroundColor) || !none(style.backgroundImage) || !none(style.boxShadow);
   const paints = (style: CSSStyleDeclaration) => filled(style) || (!none(style.borderTopStyle) && style.borderTopWidth !== "0px");
   const sides = ["Top", "Right", "Bottom", "Left"] as const;
+  // Batch all DOM/style mutations after the read loop so getComputedStyle never forces per-node style recalculations.
+  const ignored = new Set<Element>();
+  const toIgnore: HTMLElement[] = [];
+  const toPad: Array<[HTMLElement, string]> = [];
+  const underIgnored = (el: Element): boolean => {
+    for (let p = el.parentElement; p && p !== root; p = p.parentElement) if (ignored.has(p)) return true;
+    return false;
+  };
   for (const element of root.querySelectorAll<HTMLElement>("*")) {
-    if (element.closest("svg, [skullet-ignore]") || element.hasAttribute("skullet-block")) continue;
+    if (underIgnored(element) || element.closest("svg, [skullet-ignore]") || element.hasAttribute("skullet-block")) continue;
     const style = getComputedStyle(element);
     const unseen = style.opacity === "0" || element.classList.contains("invisible");
     const hollow = !element.firstChild && element.matches(textTags) && !paints(style);
     if (unseen || hollow) {
-      element.setAttribute("skullet-ignore", "");
+      ignored.add(element);
+      toIgnore.push(element);
       continue;
     }
     // A clear border all round is room kept for a state (every `Item` row has one), and Skullet takes any border
@@ -118,9 +127,13 @@ function markUnseen(root: HTMLElement) {
     // padding, so the box keeps its size and reads as the plain row it is.
     const bordered = sides.every((side) => !none(style[`border${side}Style`]) && style[`border${side}Width`] !== "0px");
     if (bordered && !filled(style) && sides.every((side) => clear(style[`border${side}Color`]))) {
-      element.style.paddingTop = `${parseFloat(style.paddingTop) + parseFloat(style.borderTopWidth)}px`;
-      element.style.borderTopStyle = "none";
+      toPad.push([element, `${parseFloat(style.paddingTop) + parseFloat(style.borderTopWidth)}px`]);
     }
+  }
+  for (const element of toIgnore) element.setAttribute("skullet-ignore", "");
+  for (const [element, pad] of toPad) {
+    element.style.paddingTop = pad;
+    element.style.borderTopStyle = "none";
   }
 }
 

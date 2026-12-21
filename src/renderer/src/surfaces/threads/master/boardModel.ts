@@ -1,6 +1,6 @@
 import { needEnds } from "@shared/needEnds";
 import type { BoardWait, MasterStatus, NeedsYou } from "@server/shared/contract-batch";
-import { statusStale } from "@server/shared/contract-batch";
+import { statusStale } from "@server/shared/batchStatus";
 import type { BatchEta, Coming, Eta } from "@server/shared/contract-eta";
 import { waitWords } from "@shared/batchWords";
 import { ETA_GRACE_MS, etaLive } from "@shared/etaWords";

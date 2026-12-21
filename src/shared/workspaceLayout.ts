@@ -1,8 +1,8 @@
 import { z } from 'zod'
-import { compactLayout, isWindowKey, MAX_LAYOUT_KEYS, MAX_NOTICES, MAX_PAGES, MAX_PLACES } from './workspaceLayoutMerge'
+import { isWindowKey, MAX_LAYOUT_KEYS, MAX_NOTICES, MAX_PAGES, MAX_PLACES } from './workspaceLayoutMerge'
 
-// The record's schema. Its merge is zod-free (workspaceLayoutMerge.ts): the first paint folds a record.
-export { isWindowKey, MAX_LAYOUT_KEYS, mergeLayoutEntry, mergeWorkspaceLayout } from './workspaceLayoutMerge'
+// The record's schema. Its merge and parser are zod-free (workspaceLayoutMerge.ts): the first paint folds a record.
+export { isWindowKey, MAX_LAYOUT_KEYS, mergeLayoutEntry, mergeWorkspaceLayout, parseWorkspaceLayout } from './workspaceLayoutMerge'
 
 // Each star and each tab has its own clock. Keep false values: a computer
 // returning with an old star must not bring it back. Order is one choice.
@@ -55,45 +55,5 @@ const schema = (key: z.ZodString) => z.object({
   workspaces: z.record(key, entry).refine(rows => Object.keys(rows).length <= MAX_LAYOUT_KEYS).optional()
 })
 export const WorkspaceLayoutSchema = schema(key)
-const WindowLayoutSchema = schema(localKey)
 export type WorkspaceLayout = z.infer<typeof WorkspaceLayoutSchema>
 export type LayoutEntry = z.infer<typeof entry>
-
-export function parseWorkspaceLayout(raw: unknown, windowOnly = false, maxStamp = Infinity): WorkspaceLayout {
-  if (!raw || typeof raw !== 'object') return {}
-  const { order, workspaces, links, notices } = raw as Record<string, unknown>
-  const result: WorkspaceLayout = {}
-  const parsed = (windowOnly ? WindowLayoutSchema : WorkspaceLayoutSchema).shape.order.safeParse(order)
-  if (parsed.success && parsed.data && parsed.data.at <= maxStamp) result.order = parsed.data
-  if (links && typeof links === 'object') {
-    for (const [id, value] of Object.entries(links)) {
-      const link = lastLink.safeParse(value)
-      if (wireCode.safeParse(id).success && link.success && link.data.at <= maxStamp)
-        (result.links ??= {})[id] = link.data
-    }
-  }
-  if (notices && typeof notices === 'object') {
-    for (const [id, value] of Object.entries(notices)) {
-      const closed = closedNotice.safeParse(value)
-      if (notice.safeParse(id).success && closed.success && closed.data.at <= maxStamp)
-        (result.notices ??= {})[id] = closed.data
-    }
-  }
-  if (workspaces && typeof workspaces === 'object') {
-    for (const [id, value] of Object.entries(workspaces)) {
-      if (!(windowOnly ? localKey : key).safeParse(id).success) continue
-      const row = entry.safeParse(value)
-      if (!row.success) continue
-      // Reject future edits before they can move the removal cutoff. Zod
-      // returns a copy, so filtering never changes the sender's record.
-      for (const field of ['hidden', 'color', 'mascot', 'scheme', 'places', 'folds'] as const)
-        if (row.data[field] && row.data[field].at > maxStamp) delete row.data[field]
-      if (row.data.favorites) {
-        for (const [page, choice] of Object.entries(row.data.favorites))
-          if (choice.at > maxStamp) delete row.data.favorites[page]
-      }
-      ;(result.workspaces ??= {})[id] = row.data
-    }
-  }
-  return compactLayout(result)
-}
