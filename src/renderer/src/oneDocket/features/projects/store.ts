@@ -1,6 +1,6 @@
 import type { BatchStepSpec } from "@shared/contract-batch";
 import type { ProjectEdit, ProjectList, ProjectProposal, ProjectReview } from "@shared/work/workspaceProjects";
-import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
 import { registry, useEnvironmentStatuses } from "../../../lib/connection";
 import type { JobGroup, JobKey } from "../../identity";
 
@@ -102,9 +102,13 @@ export function useProjects(job: JobGroup | null | undefined): (Listed & { readi
   const readLatest = useEffectEvent((freshMs = 0) => {
     if (job) void readProjects(job, { freshMs });
   });
+  const wasOpen = useRef(open);
   useEffect(() => {
+    const reconnected = open && !wasOpen.current;
+    wasOpen.current = open;
     if (!key || !open) return;
-    readLatest(MOUNT_FRESH_MS);
+    // Refresh immediately on link reconnect (false -> true); reuse a fresh mount read within MOUNT_FRESH_MS.
+    readLatest(reconnected ? 0 : MOUNT_FRESH_MS);
     const onFocus = () => readLatest(0);
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);

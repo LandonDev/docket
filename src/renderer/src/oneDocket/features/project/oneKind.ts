@@ -11,7 +11,7 @@ const prefix = "docket.oneDocket.oneKind.v1.";
 /** Mount reads reuse a recent answer within this window so tab switches do not re-fetch `work.workspace.get`. */
 const FRESH_MS = 30_000;
 const held = new Map<JobKey, boolean>();
-const fetchedAt = new Map<string, number>();
+const fetchedAt = new Map<JobKey, number>();
 const flights = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
 
@@ -39,6 +39,7 @@ export function putOneKind(key: JobKey, on: boolean) {
     if (on) localStorage.setItem(prefix + key, "1");
     else localStorage.removeItem(prefix + key);
   } catch { /* This window still holds it. */ }
+  fetchedAt.set(key, Date.now());
   if (readOneKind(key) === on) return;
   held.set(key, on);
   for (const listener of listeners) listener();
@@ -58,7 +59,7 @@ export function useOneKind(job: JobGroup | null | undefined): boolean {
   useEffect(() => {
     if (!key || !env || !workspaceId || !open) return;
     const reqKey = `${key}\0${env}\0${workspaceId}`;
-    const last = fetchedAt.get(reqKey);
+    const last = fetchedAt.get(key);
     if (last !== undefined && Date.now() - last < FRESH_MS) return;
     if (flights.has(reqKey)) return;
     const link = registry.link(env);
@@ -66,7 +67,6 @@ export function useOneKind(job: JobGroup | null | undefined): boolean {
     const req = link.request<WorkspaceWorkSettings>("work.workspace.get", { workspaceId }, { retry: false })
       .then(
         settings => {
-          fetchedAt.set(reqKey, Date.now());
           putOneKind(key, settings?.oneKind === true);
         },
         () => { /* Keep what is held. */ },

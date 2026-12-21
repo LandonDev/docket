@@ -58,6 +58,11 @@ The pair reports times by case. A missing or cut-short navigation press fails it
   in `gate-nav.json` and reports misses.
 - **The host bench** (`bun scripts/perf/host.ts --scene connect|loop|read|flush|settle|watch [--browser]`, and
   `--boot [--copy <scrubbed dir>]`): a headless instance under load, the loop's windows and the asks' times.
+- **One Docket real-data bench** (`node scripts/perf/one-docket-bench.mjs <proof-window-dir> <label> [spawn-epoch-ms]`):
+  drives an isolated `scripts/one-docket-proof/proof window` over CDP and reports boot, host RPCs, Overview, workspace
+  tab switches, 194-child master open and face switches, child open/back, Reviews, streaming frame drops/hover latency,
+  typing under streaming, and V8 CPU profile hot frames as one private-name-free `BENCH_RESULT` JSON line (dynamically
+  selecting the two largest unarchived masters, overridable via `OD_BENCH_MASTER_ID` / `OD_BENCH_ALT_MASTER_ID`).
 - **The renderer soak** (`bun scripts/measure-renderer-soak.ts --scene idle|long|day`): idle's CPU, running
   animations (and any left on an element out of the page), main frames with the load held and renders for an off-screen push in three phases (focused, covered, hidden); long's open, stream,
   top and jump in the 30,000-row thread; day's heap, loaded transcripts and raw rows after ten threads opened and

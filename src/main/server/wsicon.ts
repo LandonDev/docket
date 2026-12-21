@@ -35,9 +35,6 @@ const MIME: Record<string, string> = {
 
 const cache = new Map<string, Promise<WorkspaceIcon>>()
 
-/** Maximum time a first `workspace.icon` call waits on an external GitHub avatar fetch before returning `{ dataUrl: null, host }` while finishing in the background. */
-const AVATAR_WAIT_MS = 400
-
 export function workspaceIcon(dir: string): Promise<WorkspaceIcon> {
   let hit = cache.get(dir)
   if (!hit) {
@@ -56,22 +53,8 @@ async function resolve(dir: string): Promise<WorkspaceIcon> {
   const [local, { host, owner }] = await Promise.all([localIcon(dir), originHost(dir)])
   if (local) return { dataUrl: local, host }
   if (host === 'github' && owner) {
-    const avatarPromise = fetchAvatar(`https://github.com/${owner}.png?size=128`)
-    let settled = false
-    const avatar = await Promise.race([
-      avatarPromise.then((v) => {
-        settled = true
-        return v
-      }),
-      new Promise<null>((r) => setTimeout(() => r(null), AVATAR_WAIT_MS))
-    ])
+    const avatar = await fetchAvatar(`https://github.com/${owner}.png?size=128`)
     if (avatar) return { dataUrl: avatar, host }
-    if (!settled) {
-      // Warm the cache when GitHub eventually answers so subsequent callers get the avatar without waiting.
-      void avatarPromise.then((late) => {
-        if (late) cache.set(dir, Promise.resolve({ dataUrl: late, host }))
-      })
-    }
   }
   return { dataUrl: null, host }
 }

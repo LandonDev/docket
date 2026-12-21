@@ -92,7 +92,7 @@ import type { FarAskReport } from '@shared/farAsks'
 import { WORK_SETTING_KEY } from '@shared/work/scope'
 import { DeviceIdentities } from './devices/identity'
 import { GiverDevices, boxHolds, type ManifestSource } from './devices/giverDevices'
-import { ComputersReadCache, withTimeout } from './devices/computersCache'
+import { ComputersReadCache, withTimeoutStatus } from './devices/computersCache'
 import type { DeviceBinding, GiverRecord, RekeyStart } from '@shared/contract-devices'
 import { DeviceBindings, deviceBindingsHook } from './devices/binding'
 import { ManagedHere, managedBound, managedCallRefusal, managedRequestRule, purgeManagedCopies } from './devices/managedFence'
@@ -2730,7 +2730,13 @@ export async function startServer(
     pickEverywhere: (service, account) => giverDevices.pickEverywhere(service, account)
   })
   // A window hears an offer as it comes, and after his answer in any window, and reads the list again.
-  giverOffersRef = (envId) => toSetupWindows({ push: 'device-offer', envId })
+  // Clear `computersReadCache` first so the window's immediate `devices.computers` read never sees stale offers.
+  giverOffersRef = (envId) => {
+    computersReadCache.invalidate()
+    toSetupWindows({ push: 'device-offer', envId })
+  }
+  peers.onLinkUp(() => computersReadCache.invalidate())
+  peers.onRemoved(() => computersReadCache.invalidate())
   /** This host's Work LifeOS session (work/lifeos/ctx.ts), once Work has started; loaded on first need. */
   const lifeosHost = async () => {
     const { lifeosHostOf } = await import('./work/lifeos/ctx')
@@ -6229,45 +6235,57 @@ export async function startServer(
         }
         if (req.method === 'devices.giver') return sendFrame({ id: req.id, ok: true, result: { giver: givers.giver(), upgradeAt: givers.upgradeAt() } })
         // The giver's own window: its Computers group (devices/giverDevices.ts), what the box heard merged in.
-        // Single-flight + short TTL + bounded remote timeouts so slow peer links never pile up 7–16 s stalls.
+        // Single-flight + short TTL + bounded remote timeouts so slow peer links never pile up 7–16 s stalls,
+        // without caching degraded timeout/error fallbacks.
         if (req.method === 'devices.computers') {
           const result = await computersReadCache.get(async () => {
             const link = boxLink()
-            const [bindings, giver, offers] = await Promise.all([
+            const [bindingsRead, giverRead, offersRead] = await Promise.all([
               link
-                ? withTimeout(link.request<{ bindings: DeviceBinding[] }>('devices.list').then((a) => a.bindings), [] as DeviceBinding[])
-                : Promise.resolve([] as DeviceBinding[]),
+                ? withTimeoutStatus(link.request<{ bindings: DeviceBinding[] }>('devices.list').then((a) => a.bindings), [] as DeviceBinding[])
+                : Promise.resolve({ value: [] as DeviceBinding[], ok: true }),
               link
-                ? withTimeout(link.request<{ giver: GiverRecord | null }>('devices.giver').then((a) => a.giver), null as GiverRecord | null)
-                : Promise.resolve(null),
-              withTimeout(giverOffers.offered(), [])
+                ? withTimeoutStatus(link.request<{ giver: GiverRecord | null }>('devices.giver').then((a) => a.giver), null as GiverRecord | null)
+                : Promise.resolve({ value: null as GiverRecord | null, ok: true }),
+              withTimeoutStatus(giverOffers.offered(), [])
             ])
             // The box's own row: what it holds of what this Mac gives (static grants, the ones it refreshes) and the last sync.
             const box = link ? { envId: link.id, name: link.env.name, holds: boxHolds(giverSource, link.id), syncedAt: link.lastSyncAt ?? null } : null
-            return { computers: giverDevices.rows(bindings), giver, box, offers }
+            return {
+              value: { computers: giverDevices.rows(bindingsRead.value), giver: giverRead.value, box, offers: offersRead.value },
+              cacheable: bindingsRead.ok && giverRead.ok && offersRead.ok
+            }
           })
           return sendFrame({ id: req.id, ok: true, result })
         }
         if (req.method === 'devices.computer') {
           computersReadCache.invalidate()
-          const { envId, action } = req.params
-          // His press on an offered sign-in (devices/giverOffers.ts).
-          if (action === 'add' || action === 'decline') {
-            if (!req.params.offer) throw new Error('an answer names the offer')
-            return sendFrame({ id: req.id, ok: true, result: await giverOffers.answer(req.params.offer, action === 'add') })
+          try {
+            const { envId, action } = req.params
+            // His press on an offered sign-in (devices/giverOffers.ts).
+            if (action === 'add' || action === 'decline') {
+              if (!req.params.offer) throw new Error('an answer names the offer')
+              return sendFrame({ id: req.id, ok: true, result: await giverOffers.answer(req.params.offer, action === 'add') })
+            }
+            const done =
+              action === 'stop' ? await giverDevices.stop(envId)
+              : action === 'start' ? await giverDevices.start(envId)
+              : action === 'retry' ? await giverDevices.retry(envId)
+              : (await giverDevices.remove(envId, removeEnrollment)) !== null
+            return sendFrame({ id: req.id, ok: true, result: { ok: done } })
+          } finally {
+            computersReadCache.invalidate()
           }
-          const done =
-            action === 'stop' ? await giverDevices.stop(envId)
-            : action === 'start' ? await giverDevices.start(envId)
-            : action === 'retry' ? await giverDevices.retry(envId)
-            : (await giverDevices.remove(envId, removeEnrollment)) !== null
-          return sendFrame({ id: req.id, ok: true, result: { ok: done } })
         }
         if (req.method === 'devices.setKind') {
           computersReadCache.invalidate()
-          const k = req.params.kind
-          const done = await giverDevices.setKind(req.params.envId, k.kind, k.kind === 'managed' ? { by: k.by, sector: k.sector } : undefined)
-          return sendFrame({ id: req.id, ok: true, result: { ok: done } })
+          try {
+            const k = req.params.kind
+            const done = await giverDevices.setKind(req.params.envId, k.kind, k.kind === 'managed' ? { by: k.by, sector: k.sector } : undefined)
+            return sendFrame({ id: req.id, ok: true, result: { ok: done } })
+          } finally {
+            computersReadCache.invalidate()
+          }
         }
         if (req.method === 'devices.setOpen') {
           computersReadCache.invalidate()
@@ -6279,18 +6297,26 @@ export async function startServer(
         }
         if (req.method === 'devices.setAccounts') {
           computersReadCache.invalidate()
-          // His press in this Mac's window, never a thread's.
-          const refused = forwardRefusal(req.method, mine())
-          if (refused) throw new Error(refused)
-          return sendFrame({ id: req.id, ok: true, result: { ok: await giverDevices.setPicked(req.params.envId, req.params.accounts) } })
+          try {
+            // His press in this Mac's window, never a thread's.
+            const refused = forwardRefusal(req.method, mine())
+            if (refused) throw new Error(refused)
+            return sendFrame({ id: req.id, ok: true, result: { ok: await giverDevices.setPicked(req.params.envId, req.params.accounts) } })
+          } finally {
+            computersReadCache.invalidate()
+          }
         }
         if (req.method === 'devices.managed') {
           computersReadCache.invalidate()
-          // His press in this Mac's window, never a thread's.
-          const refused = forwardRefusal(req.method, mine())
-          if (refused) throw new Error(refused)
-          const { op, ...p } = req.params
-          return sendFrame({ id: req.id, ok: true, result: op === 'preview' ? await giverRekeys.preview(p.envId) : await giverRekeys.start(p as RekeyStart) })
+          try {
+            // His press in this Mac's window, never a thread's.
+            const refused = forwardRefusal(req.method, mine())
+            if (refused) throw new Error(refused)
+            const { op, ...p } = req.params
+            return sendFrame({ id: req.id, ok: true, result: op === 'preview' ? await giverRekeys.preview(p.envId) : await giverRekeys.start(p as RekeyStart) })
+          } finally {
+            computersReadCache.invalidate()
+          }
         }
         // The setup link (devices/setup/makeLink.ts on the giver, useLink.ts on the computer being set up): local only.
         if (req.method.startsWith('devices.setup.')) {

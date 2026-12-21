@@ -56,7 +56,12 @@ function useDirectories(workOn: ReadonlySet<string>) {
         const sig = `${st?.lifeos?.state ?? ""}|${st?.sectorGeneration ?? ""}`;
         if (sig === lastSig) return;
         lastSig = sig;
-        if (st?.lifeos?.state && st.lifeos.state !== "connected") return;
+        if (st?.lifeos?.state && st.lifeos.state !== "connected") {
+          // Bump ticket to invalidate any in-flight `sectors()` call and clear stale custom sectors immediately.
+          labels += 1;
+          set(old => (old.get(env)?.length ? new Map(old).set(env, []) : old));
+          return;
+        }
         sectors();
       });
       if (link.connected) sectors();

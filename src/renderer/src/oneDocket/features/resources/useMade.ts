@@ -45,11 +45,23 @@ export function withHead(held: MadeList, head: MadeList, page = PAGE): MadeList 
 
 /** Single-flight & short-TTL coalescing for `resources.made.list` so concurrent face + tab-dot asks share one RPC. */
 const ASK_TTL_MS = 1_500;
+const ASK_FLIGHTS_MAX = 32;
 type AskEntry = { at: number; promise: Promise<Answer>; broad: boolean; env: string; scope: string; limit: number };
 const askFlights = new Map<string, AskEntry>();
 /** Cross-mount LRU cache of the last `Held` per query key so revisiting a scope paints synchronously on Frame 1. */
 const HELD_CACHE_MAX = 24;
 const heldCache = new Map<string, Held>();
+
+function pruneAskFlights(now: number): void {
+  for (const [k, entry] of askFlights) {
+    if (now - entry.at >= ASK_TTL_MS) askFlights.delete(k);
+  }
+  while (askFlights.size > ASK_FLIGHTS_MAX) {
+    const oldest = askFlights.keys().next().value;
+    if (oldest === undefined) break;
+    askFlights.delete(oldest);
+  }
+}
 
 function cacheHeld(k: string, value: Held): void {
   heldCache.delete(k);
@@ -67,38 +79,59 @@ export function resetMadeCacheForTest(): void {
   heldCache.clear();
 }
 
-function sliceBroadAnswer(at: number, answer: Answer, more: { pinned?: boolean; limit?: number }): Answer {
-  if (!answer.list) return { ...answer, at };
-  const limit = more.limit ?? PAGE;
-  const rows = more.pinned === undefined
-    ? answer.list.rows.slice(0, limit)
-    : answer.list.rows.filter((r) => Boolean(r.pinned) === more.pinned).slice(0, limit);
-  return { at, environmentId: answer.environmentId, list: { ...answer.list, rows } };
+/** Tests: inspect current coalescing map size (verifies bounded/evicted entries). */
+export function askFlightsSizeForTest(): number {
+  return askFlights.size;
 }
 
-/** One computer's page, or why it gave none. */
-export async function askOne(at: number, ask: Ask, kinds: readonly MadeKind[], text: string, cursor?: string, more: { pinned?: boolean; limit?: number } = {}): Promise<Answer> {
+/**
+ * Derive a pinned-filtered answer from a broad head answer ONLY when the broad page cannot have
+ * truncated matching rows (either there is no `next` cursor, or at least `limit` matching rows already fit).
+ */
+function sliceBroadAnswer(at: number, answer: Answer, more: { pinned?: boolean; limit?: number }): Answer | null {
+  if (!answer.list) return { ...answer, at };
+  const limit = more.limit ?? PAGE;
+  const filtered = more.pinned === undefined
+    ? answer.list.rows
+    : answer.list.rows.filter((r) => Boolean(r.pinned) === more.pinned);
+  if (more.pinned !== undefined && answer.list.next && filtered.length < limit) return null;
+  return { at, environmentId: answer.environmentId, list: { ...answer.list, rows: filtered.slice(0, limit) } };
+}
+
+/** One computer's page, or why it gave none. Pass `fresh: true` to bypass the short coalescing cache (retries, post-mutation, `again`). */
+export async function askOne(
+  at: number,
+  ask: Ask,
+  kinds: readonly MadeKind[],
+  text: string,
+  cursor?: string,
+  more: { pinned?: boolean; limit?: number; fresh?: boolean } = {},
+): Promise<Answer> {
   const limit = more.limit ?? PAGE;
   const params = { scope: ask.scope, ...(kinds.length ? { kind: [...kinds] } : {}), ...(text ? { text } : {}), ...(cursor ? { cursor } : {}), ...(more.pinned === undefined ? {} : { pinned: more.pinned }), limit };
   const status = registry.holds(ask.environmentId) ? registry.statusOf(ask.environmentId) : null;
   if (status?.transport !== "open") return { at, environmentId: ask.environmentId, list: null, why: "offline" };
   if (!status.lastHello?.features?.includes(MADE_FEATURE)) return { at, environmentId: ask.environmentId, list: null, why: "behind" };
   const now = Date.now();
+  pruneAskFlights(now);
   const scopeKey = JSON.stringify(ask.scope);
   const exactKey = `${ask.environmentId}\0${JSON.stringify(params)}`;
   const broadKey = `${ask.environmentId}\0${scopeKey}\0broad`;
   const isUnfilteredHead = kinds.length === 0 && !text && !cursor;
-  // Exact single-flight / short-TTL hit.
-  const exact = askFlights.get(exactKey);
-  if (exact && now - exact.at < ASK_TTL_MS) {
-    return exact.promise.then((a) => ({ ...a, at }));
-  }
-  // When `ResourcesMark` asks for `{ pinned: false, limit: 5 }` right beside `ResourcesFace`'s
-  // unfiltered `{ limit: 50 }` head read for the same computer + scope, derive its slice with zero second RPC.
-  if (isUnfilteredHead && more.pinned !== undefined) {
-    const broad = askFlights.get(broadKey);
-    if (broad && now - broad.at < ASK_TTL_MS && broad.limit >= limit) {
-      return broad.promise.then((a) => sliceBroadAnswer(at, a, more));
+  if (!more.fresh) {
+    // Exact single-flight / short-TTL hit.
+    const exact = askFlights.get(exactKey);
+    if (exact && now - exact.at < ASK_TTL_MS) {
+      return exact.promise.then((a) => ({ ...a, at }));
+    }
+    // When `ResourcesMark` asks for `{ pinned: false, limit: 5 }` right beside `ResourcesFace`'s
+    // unfiltered `{ limit: 50 }` head read for the same computer + scope, derive its slice when complete.
+    if (isUnfilteredHead && more.pinned !== undefined) {
+      const broad = askFlights.get(broadKey);
+      if (broad && now - broad.at < ASK_TTL_MS && broad.limit >= limit) {
+        const derived = sliceBroadAnswer(at, await broad.promise, more);
+        if (derived) return derived;
+      }
     }
   }
   const promise: Promise<Answer> = registry.linkOf(ask.environmentId).request("resources.made.list", params).then(
@@ -109,11 +142,17 @@ export async function askOne(at: number, ask: Ask, kinds: readonly MadeKind[], t
   askFlights.set(exactKey, entry);
   if (entry.broad) askFlights.set(broadKey, entry);
   void promise.then((ans) => {
-    // Don't keep offline failures cached so retries hit the wire immediately.
     if (!ans.list) {
       if (askFlights.get(exactKey) === entry) askFlights.delete(exactKey);
       if (entry.broad && askFlights.get(broadKey) === entry) askFlights.delete(broadKey);
+      return;
     }
+    // Evict resolved responses after the coalescing window so thumbnails/lists never leak across a long session.
+    const timer = setTimeout(() => {
+      if (askFlights.get(exactKey) === entry) askFlights.delete(exactKey);
+      if (entry.broad && askFlights.get(broadKey) === entry) askFlights.delete(broadKey);
+    }, ASK_TTL_MS);
+    (timer as { unref?: () => void }).unref?.();
   });
   return promise;
 }
@@ -139,8 +178,10 @@ export function useMade(asks: readonly Ask[], kinds: readonly MadeKind[], text: 
     const warm = heldCache.get(key);
     if (warm) setHeld((prev) => (prev?.key === key ? prev : warm));
     // A word typed is asked for once he pauses; a scope or a kind at once (synchronously on mount so concurrent mark asks coalesce).
+    // Explicit retries (`attempt > 0`, including post-mutation refreshes) always bypass the short coalescing cache.
+    const fresh = attempt > 0;
     const run = () => {
-      void Promise.all(asks.map((ask, at) => askOne(at, ask, kinds, words))).then((answered) => {
+      void Promise.all(asks.map((ask, at) => askOne(at, ask, kinds, words, undefined, fresh ? { fresh: true } : {}))).then((answered) => {
         if (!alive) return;
         const next: Held = {
           asks: scope,
@@ -171,7 +212,7 @@ export function useMade(asks: readonly Ask[], kinds: readonly MadeKind[], text: 
     if (again === heard.current) return undefined;
     heard.current = again;
     let alive = true;
-    void Promise.all(asks.map((ask, at) => askOne(at, ask, kinds, words))).then((answered) => {
+    void Promise.all(asks.map((ask, at) => askOne(at, ask, kinds, words, undefined, { fresh: true }))).then((answered) => {
       if (!alive) return;
       setHeld((prev) => (prev?.key !== key ? prev : { ...prev, lists: prev.lists.map((each) => {
         const head = answered.find((a) => a.at === each.at && a.list)?.list;

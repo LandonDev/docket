@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MadeList, MadeRow } from "@shared/contract-resources-made";
 import { registry } from "../../../lib/connection";
-import { askOne, MADE_FEATURE, resetMadeCacheForTest, withHead } from "./useMade";
+import { askFlightsSizeForTest, askOne, MADE_FEATURE, resetMadeCacheForTest, withHead } from "./useMade";
 
 const row = (id: string, changedAt: number, title = id): MadeRow => ({ id, changedAt, madeAt: changedAt, title }) as MadeRow;
 const list = (rows: MadeRow[], next?: string): MadeList => ({ rows, counts: { board: rows.length }, ...(next ? { next } : {}) });
@@ -85,6 +85,50 @@ describe("askOne request coalescing", () => {
     ]);
     expect(req).toHaveBeenCalledTimes(1);
     expect(broad.list?.rows.map((r) => r.id)).toEqual(["p1", "u1", "u2"]);
+    expect(mark.list?.rows.map((r) => r.id)).toEqual(["u1", "u2"]);
+  });
+
+  it("bypasses the coalescing cache when fresh: true and evicts settled entries after TTL", async () => {
+    vi.useFakeTimers();
+    try {
+      const req = vi.fn().mockResolvedValue({ rows: [row("a", 10)], counts: { board: 1 } });
+      vi.spyOn(registry, "holds").mockReturnValue(true);
+      vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "open", lastHello: { features: [MADE_FEATURE] } } as never);
+      vi.spyOn(registry, "linkOf").mockReturnValue({ request: req } as never);
+
+      const scope = { environmentId: "env-1", scope: { master: "m1" } };
+      await askOne(0, scope, [], "");
+      await askOne(0, scope, [], "", undefined, { fresh: true });
+      expect(req).toHaveBeenCalledTimes(2);
+      expect(askFlightsSizeForTest()).toBeGreaterThan(0);
+
+      await vi.advanceTimersByTimeAsync(1_600);
+      expect(askFlightsSizeForTest()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("falls back to a filtered RPC when pinned rows fill page 1 with a next cursor", async () => {
+    const broadRows = [{ ...row("p1", 30), pinned: true }, { ...row("u1", 20), pinned: false }] as MadeRow[];
+    const unpinnedRows = [{ ...row("u1", 20), pinned: false }, { ...row("u2", 10), pinned: false }] as MadeRow[];
+    const req = vi.fn(async (_m: string, params: { pinned?: boolean }) =>
+      params.pinned === false
+        ? { rows: unpinnedRows, counts: { board: 2 } }
+        : { rows: broadRows, counts: { board: 10 }, next: "20|u1" },
+    );
+    vi.spyOn(registry, "holds").mockReturnValue(true);
+    vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "open", lastHello: { features: [MADE_FEATURE] } } as never);
+    vi.spyOn(registry, "linkOf").mockReturnValue({ request: req } as never);
+
+    const scope = { environmentId: "env-1", scope: { master: "m1" } };
+    const [broad, mark] = await Promise.all([
+      askOne(0, scope, [], ""),
+      askOne(0, scope, [], "", undefined, { pinned: false, limit: 5 }),
+    ]);
+    expect(broad.list?.next).toBe("20|u1");
+    // Because page 1 had `next` and only 1 unpinned row (< limit 5), mark must issue its own filtered RPC.
+    expect(req).toHaveBeenCalledTimes(2);
     expect(mark.list?.rows.map((r) => r.id)).toEqual(["u1", "u2"]);
   });
 });

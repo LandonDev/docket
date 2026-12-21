@@ -115,14 +115,15 @@ export function ResourcesMark({ masterId, environmentId, front }: { masterId: st
     now.current = { key, before, batch, workspaceId };
   });
 
-  const ask = useCallback((): void => {
+  const ask = useCallback((fresh = false): void => {
     const from = now.current;
     const at = Date.now();
     // Two signals in one moment (the page mounts with the face in front) are one ask.
     if (at - (asked.get(from.key) ?? 0) < 500) return;
     asked.set(from.key, at);
     const asks = masterAsks(masterId, environmentId, hostsOf(from.batch).map((env) => ({ masterId, environmentId: env })));
-    void Promise.all(asks.map((each, i) => askOne(i, each, [], "", undefined, { pinned: false, limit: 5 }))).then((answers) => {
+    const opts = fresh ? { pinned: false, limit: 5, fresh: true } : { pinned: false, limit: 5 };
+    void Promise.all(asks.map((each, i) => askOne(i, each, [], "", undefined, opts))).then((answers) => {
       // No computer answered: nothing is learned, and nothing is called seen.
       if (!answers.some((a) => a.list)) return;
       const k = keyOf(environmentId, masterId);
@@ -139,7 +140,7 @@ export function ResourcesMark({ masterId, environmentId, front }: { masterId: st
   useEffect(() => {
     if (!shown) return undefined;
     const last = asked.get(key) ?? 0;
-    const timer = setTimeout(ask, last === 0 ? 0 : Math.max(SETTLE_MS, GAP_MS - (Date.now() - last)));
+    const timer = setTimeout(() => ask(last > 0), last === 0 ? 0 : Math.max(SETTLE_MS, GAP_MS - (Date.now() - last)));
     return () => clearTimeout(timer);
   }, [ask, key, batch, shown]);
 

@@ -19,8 +19,8 @@ const label = process.argv[3] || 'run'
 const spawnEpochMs = Number(process.argv[4] || Date.now())
 if (!dir) throw new Error('usage: one-docket-bench.mjs <window-dir> <label> [spawn-epoch-ms]')
 
-const BIG_MASTER_ID = '674cced4-8fbd-42a8-b18c-4b29cfa6b9be'
-const ALT_MASTER_ID = '80108d7d-8364-4f35-84f5-e56d8985bd46'
+const OVERRIDE_BIG_MASTER_ID = process.env.OD_BENCH_MASTER_ID || ''
+const OVERRIDE_ALT_MASTER_ID = process.env.OD_BENCH_ALT_MASTER_ID || ''
 
 function httpGet(path) {
   return new Promise((resolve, reject) => {
@@ -319,6 +319,26 @@ async function main() {
     cdp = booted.cdp
     await sleep(1200)
     const harness = await installHarness(cdp)
+
+    // Pick the two unarchived masters with the most children dynamically (with optional env overrides)
+    // so the bench runs cleanly on any real-data copy without hardcoded personal session IDs.
+    const pickedMasters = await cdp.evalJs(`(() => {
+      const metas = window.__docket?.sessionStore?.metas?.() ?? [];
+      const counts = new Map();
+      for (const m of metas) {
+        if (m.masterId && !m.archived) counts.set(m.masterId, (counts.get(m.masterId) || 0) + 1);
+      }
+      const masters = metas
+        .filter((m) => m.isMaster && !m.archived)
+        .map((m) => ({ id: m.id, children: counts.get(m.id) || 0 }))
+        .sort((a, b) => b.children - a.children);
+      return {
+        big: ${JSON.stringify(OVERRIDE_BIG_MASTER_ID)} || masters[0]?.id || '',
+        alt: ${JSON.stringify(OVERRIDE_ALT_MASTER_ID)} || masters[1]?.id || masters[0]?.id || '',
+      };
+    })()`)
+    const BIG_MASTER_ID = pickedMasters.big
+    const ALT_MASTER_ID = pickedMasters.alt
 
     // Measure 1: Host direct RPC timings on live proof host (cold & warm where applicable)
     const hostTimings = await cdp.evalJs(`(async () => {
