@@ -306,10 +306,10 @@ ends when that socket closes. The key itself never rides in a URL.
 `VideoSockets` (src/main/server/video/sockets.ts) upgrades
 `/video/<stream>?ticket=…` on the local server (beside `/lsp/` and `/dap/`)
 and on the fixed-port listener (ahead of its `/ws` check), so it rides the
-tunnel that already carries `/ws`. Binary frames, no deflate, explicit
-`TCP_NODELAY` (`setNoDelay(true)`) on upgrade (likewise on `VideoPublishing`
-upgrades in `published.ts`, outbound publish sockets in `publisher.ts`, and
-the box engine's loopback socket in `engineFeed.ts`).
+tunnel that already carries `/ws`. Binary frames, no deflate; explicit
+`setNoDelay(true)` guards `TCP_NODELAY` (which `ws` also sets internally)
+across `VideoSockets`, `VideoPublishing` (`published.ts`), `VideoPublisher`
+(`publisher.ts`), and `EngineFeed` (`engineFeed.ts`).
 
 | Refused with | When |
 |---|---|
@@ -1320,10 +1320,7 @@ DataRateLimits does not hold `quality` near 20 Mbit/s (1.8 to 1.9 times it;
 one run dropped frames and its encode p95 reached 42 ms), and it does not
 hold `budget` within 1.5 times 8 Mbit/s (3.5 to 3.8 times). So `quality` keeps
 the default rate control and `budget` keeps low-latency rate control
-(`VideoTuning.qualityDataRateLimits` and `budgetDataRateLimits` are false;
-`VideoTuning.queueDepth` is 3 surfaces — matching `CaptureTuning.streamQueueDepth` —
-so ScreenCaptureKit buffers at most one held `last` picture, one frame in
-VideoToolbox, and one incoming surface instead of 6).
+(`VideoTuning.qualityDataRateLimits` and `budgetDataRateLimits` are false).
 
 In `budget` the flow at first never raised the bitrate, though every ack came
 at once: low-latency rate control drops frames of a busy window, and

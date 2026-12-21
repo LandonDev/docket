@@ -49,10 +49,6 @@ import Testing
         // a display smaller than the edge comes whole
         #expect(VideoGeometry.picture(WindowVideoCapture.pixels(CGSize(width: 1_440, height: 900), scale: 1), maxEdge: 1_920) == PixelSize(width: 1_440, height: 900))
     }
-
-    @Test func captureQueueDepthIsCappedAtThreeSurfaces() {
-        #expect(VideoTuning.queueDepth == 3)
-    }
 }
 
 /// A stream's side as the encoder sees it: admits what it is told, keeps what comes back.

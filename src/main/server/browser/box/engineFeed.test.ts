@@ -118,13 +118,23 @@ describe('EngineFeed.close', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('default socket disables permessage-deflate and enables TCP_NODELAY over loopback', async () => {
-    const noDelaySpy = vi.spyOn(Socket.prototype, 'setNoDelay')
+  it('default socket disables permessage-deflate and enables TCP_NODELAY on the client socket over loopback', async () => {
+    const clientNoDelay: (boolean | undefined)[] = []
+    const serverSockets = new Set<unknown>()
+    const origSetNoDelay = Socket.prototype.setNoDelay
+    const noDelaySpy = vi.spyOn(Socket.prototype, 'setNoDelay').mockImplementation(function (this: Socket, on?: boolean) {
+      if (!serverSockets.has(this)) clientNoDelay.push(on)
+      return origSetNoDelay.call(this, on)
+    })
     const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false })
-    const srv = createServer((_req, res) => res.writeHead(404).end())
+    const srv = createServer({ noDelay: false }, (_req, res) => res.writeHead(404).end())
     let seenExt: string | undefined = 'unset'
     let connected = false
+    srv.on('connection', (sock) => {
+      serverSockets.add(sock)
+    })
     srv.on('upgrade', (req, sock, head) => {
+      serverSockets.add(sock)
       seenExt = req.headers['sec-websocket-extensions']
       wss.handleUpgrade(req, sock, head, () => {
         connected = true
@@ -137,12 +147,12 @@ describe('EngineFeed.close', () => {
     try {
       feed.start({ frame: () => {}, end: () => {} })
       const deadline = Date.now() + 3000
-      while (!connected && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10))
-      // Allow the client's `open` handler to run.
-      await new Promise((r) => setTimeout(r, 20))
+      while ((!connected || !clientNoDelay.includes(true)) && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 10))
+      }
       expect(connected).toBe(true)
       expect(seenExt).toBeUndefined()
-      expect(noDelaySpy).toHaveBeenCalledWith(true)
+      expect(clientNoDelay).toContain(true)
     } finally {
       noDelaySpy.mockRestore()
       feed.close()
