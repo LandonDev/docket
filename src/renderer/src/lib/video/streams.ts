@@ -700,7 +700,9 @@ export class VideoStreams {
         if (prev) severPrevWorker();
         if (entry.opened === prev) entry.opened = null;
         closePrev(prev);
-        if (want.drive) {
+        // as with a refused answer: a failed open ends his Take over only on a whole screen, or when the host said he
+        // may not; any other computer gives way to its picture, which still takes his input
+        if (want.drive && (explicitRefusal || screenEnvOf(entry.key))) {
           entry.driveError = explicitRefusal ? msg.replace(/^(forbidden|refused):\s*/i, "").trim() || "The computer refused the stream." : "The computer did not answer.";
         }
         // a host that does not know the call, or a socket that dropped: the picture says which

@@ -925,6 +925,17 @@ describe("the window's streams", () => {
     expect(a.view()).toEqual({ status: "over", face: "picture" });
     await expect(box.streams.waitForDrive("box", "t1", 500)).resolves.toEqual({ ok: true });
     a.release();
+    // the same when the open throws (an older Docket there that does not know the call), but never past a refusal
+    const old = rig([new Error("unknown method video.open")]);
+    const c = old.streams.acquire("box", "t1", { edge: 1280, take: true, drive: true });
+    await settle();
+    await expect(old.streams.waitForDrive("box", "t1", 500)).resolves.toEqual({ ok: true });
+    c.release();
+    const barred = rig([new Error("forbidden: video.open needs operate")]);
+    const d = barred.streams.acquire("box", "t1", { edge: 1280, take: true, drive: true });
+    await settle();
+    await expect(barred.streams.waitForDrive("box", "t1", 500)).resolves.toEqual({ ok: false, reason: "video.open needs operate" });
+    d.release();
     const mini = rig([{ ok: false, reason: "busy" }]);
     const b = mini.streams.acquire("env_mini", "screen:env_mini", { edge: 1920, take: true, drive: true });
     await settle();
