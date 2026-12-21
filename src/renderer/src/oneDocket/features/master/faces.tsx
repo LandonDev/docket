@@ -77,18 +77,17 @@ export function lastSend(session: Pick<Session, "blocks"> | undefined): string {
 }
 
 /**
- * The sign of this master, followed: a render only when it changes. `pressed`: the sign is working by his press
- * alone, the host has not said so yet. `sent`: `lastSend`, which changes once at each press.
+ * The sign of this master, followed: a render only when it changes. `sent`: `lastSend`, which changes once at each
+ * press.
  */
-export function useTranscriptSign(masterId: string): { sign: TranscriptSign | null; pressed: boolean; sent: string } {
+export function useTranscriptSign(masterId: string): { sign: TranscriptSign | null; sent: string } {
   const own = useSessionMetaValue(masterId, transcriptSign) ?? null;
   const status = useSessionMetaValue(masterId, (meta) => meta.status);
   // One session's changes; the snapshots are a flag and an id, so a streamed word renders nothing here.
   const subscribe = useCallback((listener: () => void) => sessionStore.subscribeSession(masterId, listener), [masterId]);
   const busy = useSyncExternalStore(subscribe, () => !!sessionStore.get(masterId)?.busy);
   const sent = useSyncExternalStore(subscribe, () => lastSend(sessionStore.get(masterId)));
-  const sign = signFromPress(own, busy, status);
-  return { sign, pressed: sign === "working" && own !== "working", sent };
+  return { sign: signFromPress(own, busy, status), sent };
 }
 
 export type RunPlanCard = ComponentType<{ masterId: string; environmentId: string }>;

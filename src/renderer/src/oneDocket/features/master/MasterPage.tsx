@@ -1,10 +1,10 @@
 import { createContext, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleHelp, FolderLibrary, Layers, MessageSquare, PanelRight } from "../../../chrome/icons";
+import { Columns2, FolderLibrary, MessageQuestion, MessageSquare, PanelRight } from "../../../chrome/icons";
 import { Bones } from "../../../components/bones";
 import { STATUS_WORD, StatusMark } from "../../../components/ui/status";
 import { Tabs, TabsIndicator, TabsList, TabsTrigger, TABS_PILL_TRIGGER } from "../../../components/ui/tabs";
 import { cn } from "../../../lib/cn";
-import { DUR, EASE_OUT_CSS } from "../../../lib/ease";
+import { BOARD_LIVE, DUR, EASE_OUT_CSS } from "../../../lib/ease";
 import { reducedMotion } from "../../../lib/motion";
 import { SwapIcon } from "../../../motion/IconSwap";
 import type { MasterPageProps } from "../../../lib/threads/masterFacesPort";
@@ -33,29 +33,60 @@ import { useBoundFaces, useTranscriptSign, type SideFace, type TranscriptSign } 
 
 type Glyph = typeof PanelRight;
 
-/** The faces, each with the glyph its tab leads with: the app's own for a conversation, for a question asked and for
- *  what threads made for him (chrome/icons.ts). */
+/** The faces, each with the glyph its tab leads with: a conversation, a question asked of the batch, and Resources'
+ *  own for what threads made for him (chrome/icons.tsx). */
 const FACES: readonly { id: FaceId; label: string; glyph: Glyph }[] = [
   { id: "transcript", label: "Transcript", glyph: MessageSquare },
-  { id: "sister", label: "Sister", glyph: CircleHelp },
+  { id: "sister", label: "Sister", glyph: MessageQuestion },
   { id: "resources", label: "Resources", glyph: FolderLibrary },
 ];
 
-/** The board's tab on the narrow row: it has no sign, and leads with a glyph as the faces' tabs do. */
-const BOARD = { id: "log", label: "Board", glyph: Layers } as const;
+/** The board's tab on the narrow row: it has no sign, and leads with a glyph as the faces' tabs do (the board's
+ *  columns; no place of the window's top row wears it). */
+const BOARD = { id: "log", label: "Board", glyph: Columns2 } as const;
 
 /** "Transcript, Sister and Resources": the fold control's name. */
 const named = (labels: readonly string[]): string => (labels.length < 3 ? labels.join(" and ") : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`);
 
-/** The tab's glyph in its slot: shown while the slot's sign is empty, and shrunk out of it, fast, while a sign stands
- *  there. Reduced motion fades it and scales nothing. */
-const SLOT_GLYPH =
-  "col-start-1 row-start-1 grid scale-25 place-items-center opacity-0 transition-[opacity,scale] duration-(--dur-fast) ease-(--ease-out) group-has-[[data-tab-sign]:empty]/slot:scale-100 group-has-[[data-tab-sign]:empty]/slot:opacity-100 group-has-[[data-tab-sign]:empty]/slot:duration-(--dur-layout) group-has-[[data-tab-sign]:empty]/slot:ease-(--ease-layout) motion-reduce:scale-100! motion-reduce:duration-(--dur-fast)!";
+/** A swap in the slot moves only on a page that has stood (`data-live`, below) and only for a state's mark. The
+ *  unread dot is still: it comes and goes at once, as it does everywhere. */
+const SLOT_MOVES = "group-data-[live]/slot:group-has-[[data-slot=status-mark]]/slot:transition-[opacity,scale]";
 
-/** The slot's sign: whatever the tab's mark draws, grown in on the layout spring when it comes after the tab was
- *  drawn (the rule turns on the wrapper going from empty to not; a tab drawn with its sign shows it at once). */
-const SLOT_SIGN =
-  "col-start-1 row-start-1 grid size-3.5 place-items-center transition-[opacity,scale] duration-(--dur-layout) ease-(--ease-layout) empty:scale-25 empty:opacity-0 motion-reduce:scale-100! motion-reduce:duration-(--dur-fast)!";
+/** The tab's glyph in its slot: shown while the slot's sign is empty, and shrunk out of it, fast, while a sign stands
+ *  there; it grows back when the sign goes. Reduced motion fades it and scales nothing. */
+const SLOT_GLYPH = cn(
+  "col-start-1 row-start-1 grid scale-25 place-items-center opacity-0 duration-(--dur-fast) ease-(--ease-out)",
+  SLOT_MOVES,
+  "group-data-[live]/slot:group-has-[[data-tab-sign]:empty]/slot:transition-[opacity,scale]",
+  "group-has-[[data-tab-sign]:empty]/slot:scale-100 group-has-[[data-tab-sign]:empty]/slot:opacity-100 group-has-[[data-tab-sign]:empty]/slot:duration-(--dur-layout) group-has-[[data-tab-sign]:empty]/slot:ease-(--ease-layout)",
+  "motion-reduce:scale-100! motion-reduce:duration-(--dur-fast)!",
+);
+
+/** The slot's sign: whatever the tab's mark draws. A state's mark that comes while the page stands grows in on the
+ *  layout spring (the rule turns on the wrapper going from empty to not). */
+const SLOT_SIGN = cn(
+  "col-start-1 row-start-1 grid size-3.5 place-items-center duration-(--dur-layout) ease-(--ease-layout) empty:scale-25 empty:opacity-0",
+  "group-data-[live]/slot:has-[[data-slot=status-mark]]:transition-[opacity,scale]",
+  "motion-reduce:scale-100! motion-reduce:duration-(--dur-fast)!",
+);
+
+/** Whether the page has stood long enough for a swap in a slot to move (`useStood`): the slots read it. */
+const SlotsLive = createContext(false);
+
+/**
+ * Whether this master's page has stood `BOARD_LIVE.openMs`, the board's own wait before anything on it moves. A page
+ * opens many times a day, and a sign read a moment after it opens (her view, the hosts' answer on Resources), or the
+ * signs of the next master when he switches, are how the page stands, not news: they draw at once. After that a
+ * change is live and moves.
+ */
+function useStood(masterId: string): boolean {
+  const [stood, setStood] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setStood(masterId), BOARD_LIVE.openMs);
+    return () => clearTimeout(timer);
+  }, [masterId]);
+  return stood === masterId;
+}
 
 /**
  * A tab's glyph slot (docs/DESIGN.md, "A busy tab": a tab's state is drawn in its glyph slot, and the slot keeps its
@@ -63,12 +94,13 @@ const SLOT_SIGN =
  * tab's own glyph. A sign takes the glyph's place and nothing else: the status vocabulary's mark (`StatusMark`: the
  * spinner, the ring) or the kit's `UnreadMark` (a still 6px dot, which stands where a state's glyph would), each
  * with hidden words that join the tab's name. So a sign that comes or goes changes no width, moves no name and
- * leaves every gap in the row as it was; the three shapes tell the signs apart with no colour. The slot is drawn
+ * leaves every gap in the row as it was; the three shapes tell the signs apart with no colour. Nothing in a slot
+ * moves until the page has stood a moment (`useStood`), and the dot never moves. The slot is drawn
  * first and written after the name (`order-first`), so the tab's name still reads "Transcript: working".
  */
 function GlyphSlot({ id, glyph: Icon, children }: { id: string; glyph: Glyph; children?: ReactNode }) {
   return (
-    <span data-tab-mark={id} className="group/slot order-first grid size-3.5 shrink-0 place-items-center">
+    <span data-tab-mark={id} data-live={useContext(SlotsLive) ? "" : undefined} className="group/slot order-first grid size-3.5 shrink-0 place-items-center">
       <span aria-hidden data-tab-glyph className={SLOT_GLYPH}>
         <Icon className="size-3.5" />
       </span>
@@ -230,6 +262,7 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
   }, [toTranscript, masterId, workspaceId]);
   const bound = useBoundFaces();
   const { sign, sent } = useTranscriptSign(masterId);
+  const stood = useStood(masterId);
   const faces = FACES.filter(({ id }) => id === "transcript" || bound[id]);
   // A face he left that is no longer bound reads as the first that is.
   const shown = faces.find((f) => f.id === remembered.face) ?? faces[0]!;
@@ -239,7 +272,7 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
   const covered = face.open && narrow;
   useEffect(() => onCovered(covered), [covered, onCovered]);
 
-  // What each face's tab holds in its box. A face is before him only while the pane is open on it.
+  // What each face's tab holds in its glyph slot. A face is before him only while the pane is open on it.
   const front = face.open ? shown.id : null;
   // His send with the transcript out of view: counted once at the press, for the wash where the transcript lives.
   // In view, his message appears in the transcript itself and nothing else is owed.
@@ -312,6 +345,7 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
     </div>
   );
   return (
+    <SlotsLive value={stood}>
     <FoldWorks value={working}>
     <SplitShell
       board={
@@ -333,5 +367,6 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
       chatToggle={narrow ? false : { label: named(faces.map((f) => f.label)), icon: FoldGlyph, mark: foldMark }}
     />
     </FoldWorks>
+    </SlotsLive>
   );
 }

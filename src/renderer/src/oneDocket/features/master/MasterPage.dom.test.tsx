@@ -69,6 +69,7 @@ const signOf = (tab: HTMLElement) => boxOf(tab).querySelector<HTMLElement>("[dat
 const frame = (list: HTMLElement): string => {
   const copy = list.cloneNode(true) as HTMLElement;
   for (const sign of copy.querySelectorAll("[data-tab-sign]")) sign.replaceChildren();
+  for (const slot of copy.querySelectorAll("[data-live]")) slot.removeAttribute("data-live");
   for (const tab of copy.querySelectorAll("[role=tab]")) for (const name of tab.getAttributeNames()) if (name !== "class" && name !== "role") tab.removeAttribute(name);
   return copy.innerHTML;
 };
@@ -489,6 +490,30 @@ describe("the master page", () => {
       expect(control()).toBe(screen.getByRole("button", { name: "Transcript and Sister" }));
     });
 
+    it("lets nothing in a slot move until this master's page has stood a moment, and again after he switches masters", () => {
+      vi.useFakeTimers();
+      try {
+        bind("sister", sister);
+        keepFace("w1", "m1", { open: true, face: "sister" });
+        keepFace("w1", "m2", { open: true, face: "sister" });
+        const view = render(<Page />);
+        const live = () => within(pane(view)).getAllByRole("tab").map((each) => boxOf(each).hasAttribute("data-live"));
+        // Just opened: a sign read now (her view, the hosts' answer) draws at once.
+        expect(live()).toEqual([false, false]);
+        act(() => void vi.advanceTimersByTime(1100));
+        expect(live()).toEqual([false, false]);
+        act(() => void vi.advanceTimersByTime(200));
+        expect(live()).toEqual([true, true]);
+        // Another master in the same page: its signs are how it stands, not news.
+        view.rerender(<Page masterId="m2" />);
+        expect(live()).toEqual([false, false]);
+        act(() => void vi.advanceTimersByTime(1300));
+        expect(live()).toEqual([true, true]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("grows a sign in by the stylesheet alone, on the wrapper going from empty to not: no class comes or goes with it", () => {
       bind("sister", sister);
       keepFace("w1", "m1", { open: true, face: "sister" });
@@ -496,11 +521,14 @@ describe("the master page", () => {
       const view = render(<Page />);
       const sign = () => signOf(tab(view));
       const rest = [sign().className, boxOf(tab(view)).querySelector("[data-tab-glyph]")!.className];
-      // The wrapper is small and clear while empty and moves on a transition; the glyph answers the same rule.
+      // The wrapper is small and clear while empty; the glyph answers the same rule.
       expect(rest[0]).toContain("empty:scale-25");
       expect(rest[0]).toContain("empty:opacity-0");
-      expect(rest[0]).toContain("transition-[opacity,scale]");
       expect(rest[1]).toContain("group-has-[[data-tab-sign]:empty]/slot:opacity-100");
+      // Both move only on a page that has stood, and only for a state's mark: the unread dot comes and goes at once.
+      expect(rest[0]).toContain("group-data-[live]/slot:has-[[data-slot=status-mark]]:transition-[opacity,scale]");
+      expect(rest[1]).toContain("group-data-[live]/slot:group-has-[[data-slot=status-mark]]/slot:transition-[opacity,scale]");
+      expect(rest.join(" ").split(" ").filter((name) => name.endsWith("transition-[opacity,scale]")).every((name) => name.startsWith("group-data-[live]/slot:"))).toBe(true);
       // Less motion: a fade, and nothing scales.
       expect(rest.every((classes) => classes.includes("motion-reduce:scale-100!"))).toBe(true);
       press();

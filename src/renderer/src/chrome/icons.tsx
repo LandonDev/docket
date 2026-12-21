@@ -108,6 +108,7 @@ import UngroupItemsIcon from "@hugeicons/core-free-icons/UngroupItemsIcon";
 import Wrench01Icon from "@hugeicons/core-free-icons/Wrench01Icon";
 import Moon02Icon from "@hugeicons/core-free-icons/Moon02Icon";
 import Sun03Icon from "@hugeicons/core-free-icons/Sun03Icon";
+import BubbleChatQuestionIcon from "@hugeicons/core-free-icons/BubbleChatQuestionIcon";
 import HelpCircleIcon from "@hugeicons/core-free-icons/HelpCircleIcon";
 import { forwardRef, type Ref } from "react";
 
@@ -284,6 +285,8 @@ export const LogIn = wrap(Login03Icon, "LogIn");
 export const LockOpen = wrap(SquareUnlock01Icon, "LockOpen");
 export const Maximize2 = wrap(ArrowExpand01Icon, "Maximize2");
 export const MessageMultiple = wrap(MessageMultiple01Icon, "MessageMultiple");
+// The sister's tab on a master's page: a question asked of the batch (oneDocket/features/master).
+export const MessageQuestion = wrap(BubbleChatQuestionIcon, "MessageQuestion");
 export const MessageSquare = wrap(Comment01Icon, "MessageSquare");
 export const MessageSquarePlus = wrap(CommentAdd01Icon, "MessageSquarePlus");
 export const Minus = wrap(MinusSignIcon, "Minus");

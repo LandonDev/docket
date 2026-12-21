@@ -1337,8 +1337,8 @@ this section is drawn or read.
   loading spinner on sister when it is working too and an unread badge on
   resources when there is a new one"). Every tab of the switcher leads with
   a glyph in a 14px slot, 6px before its name (`GlyphSlot`, MasterPage.tsx:
-  the conversation glyph, the question glyph, Resources' own; Board's on
-  the narrow row), and a tab's sign stands in that slot in the glyph's
+  a conversation, a question in a bubble, Resources' own; the board's
+  columns on the narrow row), and a tab's sign stands in that slot in the glyph's
   place: the status vocabulary's mark or the kit's `UnreadMark`, with
   hidden words in the tab's name. It is DESIGN.md's rule for a busy tab
   (state is drawn in the glyph slot, and the slot keeps its 14px). His
@@ -1369,9 +1369,12 @@ this section is drawn or read.
   unpinned) when it mounts, when a thread of the batch starts or ends a
   turn, when he opens the face and when the page comes back in view,
   never on a timer: a resource made mid-turn raises the dot at the next
-  of those. A sign that comes after the tab was drawn grows in, and the
-  glyph shrinks out, by the stylesheet alone (the slot's sign wrapper
-  going from `:empty` to not); reduced motion fades them.
+  of those. A state's mark that comes while the page stands grows in, and
+  the glyph shrinks out, by the stylesheet alone (the slot's sign wrapper
+  going from `:empty` to not); reduced motion fades them. Nothing in a
+  slot moves until the master's page has stood `BOARD_LIVE.openMs`
+  (`useStood`): a sign read just after it opens, or the next master's
+  signs when he switches, draw at once. The unread dot never moves.
 - **The Transcript tab's sign** says, whichever face is in front, what
   the transcript's own foot says of the master's turn (TurnEnd.tsx): it
   works (the turn runs) or it watches (the turn ended behind a batch,
