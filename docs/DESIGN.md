@@ -1690,21 +1690,19 @@ place, opened by a key many times a day: no motion on open or close.
   - **Take over** (secondary, only where the computer takes input from its
     picture: the box's page and the Windows VM with its window) and
     **Stop** (a quiet icon button with a tip; none on an idle page). While
-    Take over is in flight (until host confirmation and the live drive
-    picture both settle, bounded to 12 s after any VM wake, retrying
-    transient link drops inside), the bar keeps its busy secondary Take over
-    (`BusyLabel`), holds Stop disabled, and keeps its previous status line —
-    never flashing "You are driving" or Hand back early. Once control is
-    real, **Hand back** alone replaces them, the page's one primary button,
-    with the chord that leaves the picture as a key cap inside it. When
-    Take over fails or is refused on any computer kind (whole screen,
-    Windows VM, box browser), its plain reason (worded once through
-    `workErrorWords` with the computer named) takes the status line's place
-    in foreground until his next press, a Take over that holds, or two
-    minutes, with no toast except in the compact pop-out whose bar has no
-    status line. A computer that granted the press and then never showed
-    him driving reads "The box did not hand it over. Try again", never the
-    link's words: the link answered. A VM not set up has Open Settings in their place; after his
+    a Take over is in flight (until the computer confirms it and the picture
+    takes his input, 12 s at most), the bar keeps Take over, busy
+    (`BusyLabel`), holds Stop, and keeps the status line it had: it never
+    shows "You are driving" or Hand back early. Once he drives, **Hand
+    back** alone replaces them, the page's one primary button, with the
+    chord that leaves the picture as a key cap inside it. A Take over that
+    fails or is refused, on any computer, says why in one plain sentence
+    with the computer named: it takes the status line's place in
+    foreground until his next Take over or two minutes, with no toast
+    except in the pop-out, whose bar has no status line. A computer that
+    granted the press and then never showed him driving reads "The box did
+    not hand it over. Try again", never the link's words: the link
+    answered. A VM not set up has Open Settings in their place; after his
     own Sleep, Wake.
   - **A whole screen's presses**: Sharper (a `Toggle`, 2,560 pixels in
     place of 1,920; it gives way under 640px), Take over (none while the Mac

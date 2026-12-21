@@ -1826,10 +1826,10 @@ is first seen in the owner's own use:
   starts with the grant off is refused with `permission`. Whether macOS
   stops a running capture with the code the service reads as `permission`
   was not tried; it may end with "The preview stopped" instead.
-- **Sharpness by default, glass-to-glass smoothness, and live hardware runs.**
-  Default sharpness / removing Sharper and glass-to-glass latency/jitter
-  optimization—together with live Windows VM (`rig`) and Mac mini hardware
-  measurements—are tracked in the follow-on sharpness and smoothness passes.
+- **A live Take over press.** The press was not made in a real window on a
+  Mac's screen, the Windows VM or the box's page. `scripts/e2e-screens-bench.ts`
+  re-enacts it through the real relay, tickets and sockets, and for the box
+  through a real Xorg display and engine with the pointer read back.
 
 ## What this cannot stop
 
