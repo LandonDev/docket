@@ -115,7 +115,7 @@ const Transcript = () => (
 
 /** The masters whose turn runs or who watch, in the window's store as a host's push leaves them, once at load: what
  *  the Transcript tab's sign reads. Every other master here has no row and is at rest. */
-const STATES: Record<string, SessionMeta["status"]> = { "m-working": "running", "m-working-sister": "running", "m-watching": "watching", "m-watching-sister": "watching", "m-narrow-working": "running" };
+const STATES: Record<string, SessionMeta["status"]> = { "m-she-works-both": "running",  "m-working": "running", "m-working-sister": "running", "m-watching": "watching", "m-watching-sister": "watching", "m-narrow-working": "running" };
 for (const [id, status] of Object.entries(STATES))
   sessionStore.adopt({ id, environmentId: "preview", status, archived: false, workspaceId: "w", projectId: null, createdAt: clock, updatedAt: clock } as unknown as SessionMeta, { created: true });
 // His send, a moment after the press: the master's open session busy in the window, its host still saying idle.
@@ -179,6 +179,8 @@ export const NarrowOnTranscript = () => {
 /** Her tab while she works on an answer: with her face in front, and behind the transcript. */
 export const SisterWorksInFront = () => <Page id="m-she-works" face={open("sister")} />;
 export const SisterWorksBehind = () => <Page id="m-she-works-behind" face={open("transcript")} />;
+/** The master's turn runs and she works on an answer: two workers, two marks. */
+export const BothWork = () => <Page id="m-she-works-both" face={open("resources")} />;
 /** A resource he has not seen: the dot on the Resources tab, gone with the face in front, and on the fold control. */
 export const ResourceNew = () => <Page id="m-quiet-new-resource" face={open("transcript")} />;
 export const ResourceNewInFront = () => <Page id="m-quiet-new-resource-front" face={open("resources")} />;

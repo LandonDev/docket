@@ -1353,7 +1353,9 @@ this section is drawn or read.
   raises no dot anywhere. A master this window never looked at starts
   seen, so nothing old raises a dot; a resource made while he looks is
   read into the list at once, over the pages he already loaded
-  (`withHead`, useMade.ts), and is seen. No host pushes a new resource, so the tab
+  (`withHead`, useMade.ts), and is seen. The master's turn and her answer
+  are two workers, so the Transcript tab and the Sister tab may both spin;
+  each mark is its own tab's. No host pushes a new resource, so the tab
   asks the master's computers (`resources.made.list`, the newest five
   unpinned) when it mounts, when a thread of the batch starts or ends a
   turn, when he opens the face and when the page comes back in view,
@@ -1375,9 +1377,9 @@ this section is drawn or read.
   words name both states). So a master at rest over a batch at work
   spins on its row and wears the ring here, as its transcript's foot
   does. Needs you, paused and failed draw no sign: the board's head and
-  Needs you say those. The fold control carries no sign of the master's
-  state: folded, the board's head is in view and says its state and live
-  line already.
+  Needs you say those. Folded, the control wears this sign for working
+  alone (`FoldGlyph`, above) and nothing for watching or rest: the board's
+  head is in view and says those.
 - **His send, with the transcript out of view** (his words of
   2026-12-21: "we need some sort of animation or visual effect to know it
   was sent and the transcript is now working"). The sign is working from

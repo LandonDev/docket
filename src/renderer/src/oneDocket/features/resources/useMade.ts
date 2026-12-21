@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { MadeKind, MadeList } from "@shared/contract-resources-made";
 import { registry } from "../../../lib/connection";
 import { merge, sumCounts, type Ask, type Made } from "./model";
@@ -31,15 +31,16 @@ export type MadeState = {
 };
 
 /**
- * A list's first page read again, laid over what is held. A held list that is whole (no page left) is replaced by
- * the head: a new row comes in and a trashed one goes. A held list with a page left keeps its rows and its cursor:
- * the head's rows come first and replace their older copies, the rest stays in place, and the next page still
- * follows the last row held (`<changedAt>|<id>`), so a More that is out, or pressed later, drops and repeats nothing.
+ * A list's first page read again, laid over what is held. One whole page held (no page left, no more rows than a
+ * page) is replaced by the head: a new row comes in and a trashed one goes. Anything more keeps its rows: the
+ * head's rows come first and replace their older copies, the rest stays in place, and the held cursor stands (it
+ * names the last row held, `<changedAt>|<id>`; none once he has paged to the end). So pages he loaded stay under
+ * him, and a More that is out, or pressed later, drops and repeats nothing.
  */
-export function withHead(held: MadeList, head: MadeList): MadeList {
-  if (!held.next) return head;
+export function withHead(held: MadeList, head: MadeList, page = PAGE): MadeList {
+  if (!held.next && held.rows.length <= page) return head;
   const fresh = new Set(head.rows.map((row) => row.id));
-  return { rows: [...head.rows, ...held.rows.filter((row) => !fresh.has(row.id))], counts: head.counts, next: held.next };
+  return { rows: [...head.rows, ...held.rows.filter((row) => !fresh.has(row.id))], counts: head.counts, ...(held.next ? { next: held.next } : {}) };
 }
 
 /** One computer's page, or why it gave none. */
@@ -96,8 +97,11 @@ export function useMade(asks: readonly Ask[], kinds: readonly MadeKind[], text: 
 
   // Told a newer resource was made: read each computer's first page and lay it over what is held (`withHead`), so
   // the pages he loaded with More stay under him. A list not yet read, or of another query, is left to its own ask.
+  const heard = useRef(again);
   useEffect(() => {
-    if (again === 0) return undefined;
+    // Only a change of it since this list mounted: the list's own first ask already read the head.
+    if (again === heard.current) return undefined;
+    heard.current = again;
     let alive = true;
     void Promise.all(asks.map((ask, at) => askOne(at, ask, kinds, words))).then((answered) => {
       if (!alive) return;
