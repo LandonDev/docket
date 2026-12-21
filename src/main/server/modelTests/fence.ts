@@ -44,6 +44,13 @@ export const isFenced = (sessionId: string | null | undefined): boolean => !!ses
 /** The attempt a trial thread belongs to. */
 export const trialAttemptOf = (sessionId: string): string | null => marked.get(sessionId)?.attemptId ?? null
 
+/** Every thread that carries an attempt's mark: its root, its helpers, and any thread one of them started. */
+export function trialThreadsOf(attemptId: string): string[] {
+  const out: string[] = []
+  for (const [sessionId, mark] of marked) if (mark.attemptId === attemptId) out.push(sessionId)
+  return out
+}
+
 /** The mark a thread made under this one inherits: its attempt and its fence. */
 export const trialMarkOf = (sessionId: string | null | undefined): { attemptId: string; fenced: boolean } | null => (sessionId ? (marked.get(sessionId) ?? null) : null)
 
@@ -259,6 +266,9 @@ export const TRIAL_NO_APPROVAL = 'Not approved: this is a model test and no one 
  * a thread there would carry no mark, so it would be on his lists, could land, and its work would not be captured.
  */
 export const TRIAL_STAYS_HERE = 'refused: a model-test attempt runs its threads and helpers on its own computer. Leave environmentId out to start it here.'
+
+/** What starting a build from a planning attempt's plan is refused with: the plan is the attempt's result. */
+export const TRIAL_PLAN_BUILDS_NOTHING = 'refused: a model-test attempt\'s plan starts no build. The plan is its result.'
 
 /** What a model-test attempt's add-on call is refused with. */
 export const TRIAL_ADDON_REFUSAL = 'refused: a model-test attempt sends nothing; only a read-only tool of an add-on its task names runs.'

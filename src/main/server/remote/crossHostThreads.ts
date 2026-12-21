@@ -36,6 +36,7 @@ import {
   FleetArgsSchema,
   ClaimArgsSchema,
   TrialArgsSchema,
+  TRIAL_OFFER,
   type TrialArgs,
   type ThreadAskRuleResult,
   encodeAgentId,
@@ -2652,7 +2653,7 @@ export class CrossHostThreads {
 }
 
 /** The offer this Mac adds to its peer.register: it runs threads for the hosts it links to. */
-export const crossHostOffers = (): string[] => [CROSS_HOST_OFFER, START_ONCE, CROSS_HOST_REACH, CROSS_HOST_PRESS, START_AGAIN]
+export const crossHostOffers = (): string[] => [CROSS_HOST_OFFER, START_ONCE, CROSS_HOST_REACH, CROSS_HOST_PRESS, START_AGAIN, TRIAL_OFFER]
 
 /** A settle's fixed id on this host: the seq of the thread's newest own status row (a subagent's is its own business).
  *  Undefined with none. */

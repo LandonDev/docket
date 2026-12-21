@@ -5817,7 +5817,8 @@ export class SessionRegistry {
     // A model-test attempt, and any thread under one (modelTests/fence.ts): marked before its row exists, so no
     // list, push or notice ever carries it. Never a Work thread or a batch's. A thread under an attempt takes its
     // attempt's fence; a fenced one runs only on a harness the fence is proven on.
-    const trial = internal.trial ? { attemptId: internal.trial, fenced: internal.trialFenced !== false } : (trialMarkOf(params.parentId) ?? trialMarkOf(params.startedBy))
+    // The thread a plan of an attempt's names as its planner takes the mark too, by whatever way it was made.
+    const trial = internal.trial ? { attemptId: internal.trial, fenced: internal.trialFenced !== false } : (trialMarkOf(params.parentId) ?? trialMarkOf(params.startedBy) ?? trialMarkOf(planner?.id))
     if (trial) {
       const refused = trialProviderRefusal(meta.provider, trial.fenced) ?? (stamp || linkFrom ? 'refused: a model-test attempt is never a Work thread or a linked one' : null) ?? (meta.isMaster || meta.masterId ? 'refused: a model-test attempt joins no batch' : null)
       if (refused) throw new Error(refused)

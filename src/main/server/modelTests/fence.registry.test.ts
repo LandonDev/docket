@@ -12,9 +12,10 @@ import type { DriverCtx, DriverHandle } from '../drivers/types'
 import { landsNothing } from '../landsNothing'
 import { cancelMirrors } from '../mirror'
 import { orchSpawnAgent, setOrchestrationRegistry } from '../orchestration'
+import { implementPlan, settlePlan } from '../planFlow'
 import { SessionRegistry } from '../sessions'
 import { CrossHostAgents } from '../crossHostAgents'
-import { configureTrials, isFenced, isTrial, loadTrialMarks, resetTrialMarks, TRIAL_APP_TOOLS, TRIAL_NO_ANSWER, TRIAL_NO_APPROVAL, TRIAL_STAYS_HERE } from './fence'
+import { configureTrials, isFenced, isTrial, loadTrialMarks, resetTrialMarks, TRIAL_APP_TOOLS, TRIAL_NO_ANSWER, TRIAL_NO_APPROVAL, TRIAL_PLAN_BUILDS_NOTHING, TRIAL_STAYS_HERE, trialThreadsOf } from './fence'
 import { TestStore } from './store'
 
 beforeAll(() => loadClaudeSdk())
@@ -290,6 +291,30 @@ describe('an attempt with the fence off is a thread like any he starts, and stil
     const agents = new CrossHostAgents({ environmentId: 'env-box', store: { getSetting: () => null, setSetting: () => {} }, sessions: { get: (id: string) => registry.get(id), append: () => {}, deliverAgentReport: () => {} }, links: { reachable: () => [{ id: 'env-mini', via: 'link' as const }], via: () => 'link' as const, refusal: () => null, call: async () => ({}) as never, offers: () => true }, macPeerOf: () => null, workRoot: () => root })
     await expect(agents.startThread(registry.get(t.id)!, 'env-mini', { threadType: 'chat', provider: 'claude', firstMessage: 'go' } as never)).rejects.toThrow(TRIAL_STAYS_HERE)
     await expect(agents.spawn(registry.get(t.id)!, 'env-mini', [])).rejects.toThrow(TRIAL_STAYS_HERE)
+  })
+
+  it('a planning attempt\'s finished plan starts no build, by the auto-start or by any other way in', async () => {
+    const scratch = join(root, 'scratch-plan')
+    await mkdir(scratch, { recursive: true })
+    const t = await registry.startWith({ workspaceId: null, provider: 'claude', model: 'claude-opus-5-5', threadType: 'planning', title: 'Model test · plan' }, 'plan it', { trial: { attemptId: 'att3', cwd: scratch, fenced: false } })
+    await settle()
+    const before = registry.listRaw({ archived: undefined, trials: true }).length
+    // As it stands once the attempt called plan_complete: a plan file, completed, with auto-start on by his settings.
+    const plan = { ...registry.get(t.id)!, planPath: join(scratch, 'plan.md'), planCompletedAt: Date.now() }
+    expect(await settlePlan(registry as never, plan)).toBeNull()
+    await expect(implementPlan(registry as never, t.id)).rejects.toThrow(TRIAL_PLAN_BUILDS_NOTHING)
+    expect(registry.listRaw({ archived: undefined, trials: true }).length).toBe(before)
+    expect(registry.list({ archived: undefined })).toEqual([])
+  })
+
+  it('a thread an attempt starts for itself carries its mark: off his lists, and the runner can find it', async () => {
+    const t = await openAttempt()
+    await settle()
+    const started = await registry.create({ workspaceId: null, provider: 'claude', threadType: 'chat', title: 'started by the attempt', startedBy: t.id })
+    expect(isTrial(started.id)).toBe(true)
+    expect(isFenced(started.id)).toBe(false)
+    expect(trialThreadsOf('att2').sort()).toEqual([t.id, started.id].sort())
+    expect(registry.list({ archived: undefined })).toEqual([])
   })
 
   it('a fenced attempt\'s helper is fenced, whatever it is asked to be', async () => {

@@ -25,7 +25,7 @@ import {
 } from '@shared/modelTests'
 import type { RunAnswer, RunHold } from '@shared/contract-modelTests'
 import { capture, readKept } from './capture'
-import { isTrial, setupEnv, trialEnv, trialWall, wallPending, wallRefusal, type WallHost } from './fence'
+import { setupEnv, trialAttemptOf, trialEnv, trialThreadsOf, trialWall, wallPending, wallRefusal, type WallHost } from './fence'
 import { checkWall, dropAttemptTraces, storeOf, storeRecordOf, storeRefusal } from './wall'
 import { sealLetters } from './judge'
 import { dropScratch, emptyConfigOf, makeScratch, runSetup, scratchRootOf } from './scratch'
@@ -420,7 +420,8 @@ export class Runner {
 
   /** The task an attempt runs: his, or the one another computer sent with a run it asked this one to make (`guestStart`). */
   private taskOf(attempt: Pick<TestAttempt, 'taskId' | 'runId'>): TestTask | null {
-    return this.deps.store.task(attempt.taskId) ?? this.deps.store.run(attempt.runId)?.guestTask ?? null
+    // A guest's task is the one sent with it, whatever task of his own here shares its id.
+    return this.deps.store.run(attempt.runId)?.guestTask ?? this.deps.store.task(attempt.taskId)
   }
 
   /** Attempts no computer can take now, and when each is looked at again: left out of the queue's rule until then. */
@@ -633,22 +634,23 @@ export class Runner {
     return task.start.kind === 'repo' ? task.start.commit : null
   }
 
-  /** A meta change of an attempt's thread, or of a helper under one: look again once it rests. */
+  /**
+   * A meta change of an attempt's thread, or of any thread that carries its mark (a helper, a helper's helper, a
+   * thread one of them started): look at the attempt again once it rests.
+   */
   private heard(meta: SessionMeta): void {
-    if (!isTrial(meta.id)) return
-    if (!meta.parentId && LIVE_STATUS.has(meta.status) && meta.status !== 'queued') this.began.add(meta.id)
-    if (meta.parentId) return this.check(this.rootOf(meta))
+    const attemptId = trialAttemptOf(meta.id)
+    if (!attemptId) return
+    const root = this.deps.store.attempt(attemptId)?.sessionId ?? null
+    if (root && root !== meta.id) return this.check(root)
+    if (LIVE_STATUS.has(meta.status) && meta.status !== 'queued') this.began.add(meta.id)
     this.check(meta.id)
   }
 
-  private rootOf(meta: SessionMeta): string {
-    let at = meta
-    for (let i = 0; at.parentId && i < 16; i++) {
-      const up = this.deps.registry.get(at.parentId)
-      if (!up) break
-      at = up
-    }
-    return at.id
+  /** The other threads of an attempt: every one that carries its mark but its root, live, ended or archived. */
+  private othersOf(rootId: string): string[] {
+    const attemptId = trialAttemptOf(rootId)
+    return attemptId ? trialThreadsOf(attemptId).filter((id) => id !== rootId) : []
   }
 
   private checks = new Map<string, ReturnType<typeof setTimeout>>()
@@ -677,14 +679,17 @@ export class Runner {
     const meta = this.deps.registry.get(sessionId)
     if (!meta) return false
     if (LIVE_STATUS.has(meta.status)) return true
-    return this.deps.registry.childRows(sessionId).some((c) => !c.archived && this.busy(c.id))
+    return this.othersOf(sessionId).some((id) => {
+      const other = this.deps.registry.get(id)
+      return !!other && !other.archived && LIVE_STATUS.has(other.status)
+    })
   }
 
   /** His time limit: the thread is stopped and what it did is kept. */
   private async cut(attemptId: string): Promise<void> {
     const attempt = this.deps.store.attempt(attemptId)
     if (!attempt?.sessionId || attempt.state !== 'running') return
-    await this.deps.registry.stopSubtree(attempt.sessionId).catch(() => {})
+    await this.stopThreads(attempt.sessionId)
     await this.finish(attempt, false)
   }
 
@@ -724,6 +729,8 @@ export class Runner {
       const failed = meta?.status === 'error'
       this.deps.store.patchAttempt(attempt.id, { state: failed ? 'failed' : 'done', result, endedAt, scratch: null, ...(failed ? { error: 'its thread ended on an error' } : {}) })
       await this.deps.registry.setArchived(attempt.sessionId, true).catch(() => {})
+      // A thread it started by another way than a spawn is no child of its root: archived with it all the same.
+      for (const id of helpers) if (this.deps.registry.get(id) && !this.deps.registry.get(id)!.archived) await this.deps.registry.setArchived(id, true).catch(() => {})
       this.seal(attempt.runId)
       this.deps.push(attempt.runId)
     } catch (err) {
@@ -735,17 +742,18 @@ export class Runner {
     }
   }
 
+  /** Every other thread of the attempt, for its tokens, its record and its count of helpers. */
   private helpersOf(rootId: string): string[] {
-    const out: string[] = []
-    const walk = (id: string, depth: number): void => {
-      if (depth > 8) return
-      for (const c of this.deps.registry.childRows(id)) {
-        out.push(c.id)
-        walk(c.id, depth + 1)
-      }
+    return this.othersOf(rootId).filter((id) => !!this.deps.registry.get(id))
+  }
+
+  /** Stop the attempt's root with its children, and every other thread that carries its mark. */
+  private async stopThreads(rootId: string): Promise<void> {
+    await this.deps.registry.stopSubtree(rootId).catch(() => {})
+    for (const id of this.othersOf(rootId)) {
+      const meta = this.deps.registry.get(id)
+      if (meta && LIVE_STATUS.has(meta.status)) await this.deps.registry.stopSubtree(id).catch(() => {})
     }
-    walk(rootId, 0)
-    return out
   }
 
   /** His Stop: the run's threads stop, what they did is kept, nothing waiting starts. */
@@ -760,11 +768,14 @@ export class Runner {
         .filter((a) => ATTEMPT_LIVE.has(a.state))
         .map(async (a): Promise<void> => {
           if (a.state === 'setup') {
-            this.deps.store.patchAttempt(a.id, { state: 'stopped', endedAt: this.now() })
+            // An ask to another computer may be on its way: that computer is told to clear it, across a restart too.
+            const asked = !!a.far && !!a.computer
+            this.deps.store.patchAttempt(a.id, { state: 'stopped', endedAt: this.now(), ...(asked ? { farOwes: true } : {}) })
+            if (asked) void this.clearFar(a)
             return
           }
           if (a.far && a.computer) return this.stopFar(a)
-          if (a.sessionId) await this.deps.registry.stopSubtree(a.sessionId).catch(() => {})
+          if (a.sessionId) await this.stopThreads(a.sessionId)
           await this.finish({ ...a }, false)
         })
     )
@@ -808,7 +819,8 @@ export class Runner {
     const problem = taskProblem(ask.task) ?? fenceProblem({ fenced: ask.fenced, lineup: [ask.seat] }, [ask.seat])
     if (problem) throw new RunRefused(problem)
     // Here or nowhere: a guest is never passed on to a third computer.
-    const unwalled = ask.fenced ? wallRefusal() : null
+    // A host that has not yet looked for its sandbox takes the ask and lets the attempt wait for the answer (`placeOf`).
+    const unwalled = ask.fenced && !wallPending() ? wallRefusal() : null
     if (unwalled) throw new RunRefused(unwalled)
     const cannot = this.deps.runsHere?.(ask.seat) ?? null
     if (cannot) throw new RunRefused(cannot)
@@ -882,7 +894,11 @@ export class Runner {
     if (this.deps.store.run(runId)?.state === 'running') await this.stopRun(runId)
     for (const a of this.deps.store.attempts(runId)) {
       if (a.scratch) dropScratch(a.scratch)
-      if (a.sessionId) await this.deps.registry.delete(a.sessionId).catch(() => {})
+      if (a.sessionId) {
+        const others = this.othersOf(a.sessionId)
+        await this.deps.registry.delete(a.sessionId).catch(() => {})
+        for (const id of others) if (this.deps.registry.get(id)) await this.deps.registry.delete(id).catch(() => {})
+      }
       // What another computer still keeps of it goes too. One that is away now keeps its copy: the run's rows go here,
       // so nothing is left to ask it again from (said in the log).
       if ((a.far || a.farOwes) && a.computer) void this.clearFar(a).then((cleared) => cleared || this.deps.log?.(`[tests] ${a.id}: ${a.computer!.name} did not answer the clear; it keeps its copy of the attempt`))

@@ -200,7 +200,7 @@ import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { ThreadForwardRelay } from './remote/threadForward'
 import { BridgeForwardRelay, BridgeReach } from './remote/bridgeForward'
 import { BRIDGE_FORWARD_FEATURE, FORWARD_FEATURE, forwardTerms } from '@shared/forwarding'
-import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, FLEET_HITS_MAX, MAC_HOST_ALIAS, type CrossHostCaller, type FleetAnswer, type TrialArgs } from '@shared/contract-crosshost'
+import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, FLEET_HITS_MAX, MAC_HOST_ALIAS, TRIAL_OFFER, type CrossHostCaller, type FleetAnswer, type TrialArgs } from '@shared/contract-crosshost'
 import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, holdsBridgeCap, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
@@ -4819,7 +4819,7 @@ export async function startServer(
     addons: (attemptId) => {
       const attempt = testStore.attempt(attemptId)
       // A run made here for another computer keeps its task on the run (`guestTask`).
-      return attempt ? ((testStore.task(attempt.taskId) ?? testStore.run(attempt.runId)?.guestTask)?.addons ?? []) : []
+      return attempt ? ((testStore.run(attempt.runId)?.guestTask ?? testStore.task(attempt.taskId))?.addons ?? []) : []
     },
     // Not looked for yet: a fenced attempt waits for the answer (`wallPending`), it is not refused.
     wall: trialWallHost(testStore, { bwrap: null, dataDir: testsDataDir, pending: true })
@@ -4847,7 +4847,8 @@ export async function startServer(
   const testProjectOf = (task: TestTask) => {
     const key = task.workspace
     const workspace = key?.startsWith('code:') ? store.listWorkspaces().find((w) => key === `code:${w.linkId}`) : undefined
-    return (workspace ? store.listProjects().find((p) => p.workspaceId === workspace.id) : undefined) ?? null
+    // The workspace's own project that is in use: never an archived one.
+    return (workspace ? store.listProjects().find((p) => p.workspaceId === workspace.id && !p.archived) : undefined) ?? null
   }
   /** The agent apps the Doctor looks for (drivers/binaries.ts `doctorVersions`): one it did not find is not set up here. */
   const DOCTOR_APPS: ReadonlySet<string> = new Set(['claude', 'codex', 'muse', 'antigravity', 'cursor'])
@@ -4897,8 +4898,9 @@ export async function startServer(
       placeAttempt(
         seat,
         { fenced: need.fenced, project: need.task.start.kind === 'repo' ? (testProjectOf(need.task)?.linkId ?? null) : null },
-        // `via`: a socket it registered or a link this host holds. A computer reached only through the box is not asked (thread.trial is not carried).
-        { here: testsHere(), runsHere: testRunsHere, wallHere: wallRefusal, wallPending, hosts: () => hostsTable.answer(), reaches: (host) => ['registered', 'link'].includes(hostLinks.via(host) ?? '') }
+        // `via`: a socket it registered or a link this host holds. A computer reached only through the box is not asked
+        // (thread.trial is not carried), nor one whose Docket does not say it serves the call (an older one).
+        { here: testsHere(), runsHere: testRunsHere, wallHere: wallRefusal, wallPending, hosts: () => hostsTable.answer(), reaches: (host) => ['registered', 'link'].includes(hostLinks.via(host) ?? '') && hostLinks.offers(host, TRIAL_OFFER) }
       ),
     far: trialFar,
     repoHere: (task) => testProjectOf(task)?.cwd ?? null

@@ -803,3 +803,92 @@ describe('a run on another computer, through restarts, stops and removals', () =
     expect(store.attempts(run.id)[0]!.state).toBe('running')
   })
 })
+
+describe('every thread that carries an attempt\'s mark is the attempt\'s', () => {
+  /** A thread the attempt started by another way than a spawn: no child of its root, marked all the same. */
+  const startedBy = (attemptId: string, id: string, status: SessionMeta['status']): void => {
+    markTrial(id, attemptId, false)
+    reg.rows.set(id, { id, parentId: null, cwd: '/x', status, archived: false, provider: 'claude', model: 'm', busySince: null } as unknown as SessionMeta)
+    reg.events.set(id, [{ sessionId: id, seq: 1, ts: 1_000, event: { type: 'tool-call', callId: 'x1', name: 'Bash', input: { command: 'make it' } } as never }])
+  }
+
+  it('is not captured while such a thread still works, and its work is in the record', async () => {
+    const run = runner.start({ taskIds: ['why'], lineup: [fable] })
+    await until(() => !!store.attempts(run.id)[0]?.sessionId)
+    const a = store.attempts(run.id)[0]!
+    startedBy(a.id, 'side1', 'running')
+    reg.work(a.sessionId!, 'Root is done.')
+    await settle(200)
+    expect(store.attempt(a.id)!.state).toBe('running')
+    reg.set('side1', 'idle')
+    await until(() => store.attempt(a.id)!.state === 'done')
+    const done = store.attempt(a.id)!
+    expect(done.state).toBe('done')
+    expect(done.result!.helpers).toBe(1)
+    expect(readFileSync(join(runner.outOf(run.id, a.id), 'did.md'), 'utf8')).toContain('Bash: make it')
+    expect(reg.rows.get('side1')!.archived).toBe(true)
+  })
+
+  it('his Stop stops it, and Remove deletes it', async () => {
+    const run = runner.start({ taskIds: ['why'], lineup: [fable] })
+    await until(() => !!store.attempts(run.id)[0]?.sessionId)
+    const a = store.attempts(run.id)[0]!
+    startedBy(a.id, 'side2', 'running')
+    reg.set(a.sessionId!, 'running')
+    await runner.stopRun(run.id)
+    expect(reg.stopped.sort()).toEqual([a.sessionId!, 'side2'].sort())
+    await runner.remove(run.id)
+    expect(reg.rows.has('side2')).toBe(false)
+    expect(reg.rows.has(a.sessionId!)).toBe(false)
+  })
+})
+
+describe('a guest on a computer that is still starting, and a Stop while the ask is on its way', () => {
+  it('takes a fenced ask while it has not yet looked for its sandbox, and lets the attempt wait for the answer', async () => {
+    configureTrials({ wall: trialWallHost(store, { bwrap: null, dataDir: join(root, 'data'), pending: true }) })
+    runner.guestStart({ attemptId: 'gp1', task: { ...store.task('why')!, fenced: true }, seat: fable, fenced: true, settings: runner.settings() }, 'env-home')
+    await settle(120)
+    expect(store.attempt('gp1')!.state).toBe('waiting')
+    configureTrials({ wall: trialWallHost(store, { bwrap: STAND_IN_BWRAP, dataDir: join(root, 'data') }) })
+    await until(() => store.attempt('gp1')!.state === 'running')
+    expect(store.attempt('gp1')!.state).toBe('running')
+  })
+
+  it('a guest runs the task sent with it, whatever task of this computer\'s own shares its id', async () => {
+    const sent = { ...store.task('why')!, brief: 'The brief the other computer sent.' }
+    runner.guestStart({ attemptId: 'gp2', task: sent, seat: fable, fenced: false, settings: runner.settings() }, 'env-home')
+    await until(() => !!store.attempt('gp2')?.sessionId)
+    expect(reg.briefs.get(store.attempt('gp2')!.sessionId!)!.endsWith('The brief the other computer sent.')).toBe(true)
+  })
+
+  it('a Stop while the ask to another computer is on its way leaves that computer owed a clear, across a restart', async () => {
+    const calls: string[] = []
+    let release: () => void = () => {}
+    far = {
+      start: (_host, ask) => new Promise<void>((resolve) => {
+        calls.push(`start ${ask.attemptId}`)
+        release = resolve
+      }),
+      get: async () => null,
+      stop: async (_host, id) => {
+        calls.push(`stop ${id}`)
+        throw new Error('the link is down')
+      },
+      remove: async (_host, id) => void calls.push(`remove ${id}`)
+    }
+    place = () => ({ host: 'env-mini', name: 'Mini' })
+    runner.stop()
+    runner = make()
+    runner.boot()
+    const run = runner.start({ taskIds: ['why'], lineup: [fable] })
+    await until(() => calls.length === 1)
+    const a = store.attempts(run.id)[0]!
+    expect(a).toMatchObject({ state: 'setup', far: true, computer: { id: 'env-mini' } })
+    await runner.stopRun(run.id)
+    // Written at the stop, so a restart before the ask is answered still knows which computer to tell.
+    expect(store.attempt(a.id)!).toMatchObject({ state: 'stopped', farOwes: true })
+    release()
+    await settle(50)
+    expect(store.attemptsOwing().map((x) => x.id)).toEqual([a.id])
+  })
+})

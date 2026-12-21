@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { isTrial, TRIAL_PLAN_BUILDS_NOTHING } from './modelTests/fence'
 import { modelInfo, resolveModel, supportsContext1m, type ProviderId, type Reasoning } from '@shared/catalog'
 import type { RolePick } from '@shared/standingRules'
 import type { CreateSessionInput } from '@shared/contract'
@@ -250,6 +251,8 @@ export function isPlanSettle(
 /** The flow itself: start the build when the settings say so, then tell
  *  whoever started the plan. Returns the build thread, if one started. */
 export async function settlePlan(reg: PlanFlowRegistry, meta: SessionMeta): Promise<SessionMeta | null> {
+  // A model-test attempt's plan is its result (modelTests/fence.ts): it starts no build and tells no one.
+  if (isTrial(meta.id)) return null
   if (settling.has(meta.id)) return null
   settling.add(meta.id)
   try {
@@ -323,6 +326,8 @@ export async function implementPlan(
 ): Promise<SessionMeta> {
   const plan = reg.get(planId)
   if (!plan) throw new Error(`unknown session: ${planId}`)
+  // By any way in (the auto-start, Start build, a tool): a build would be an ordinary thread that could land.
+  if (isTrial(planId)) throw new Error(TRIAL_PLAN_BUILDS_NOTHING)
   if (plan.threadType !== 'planning' || !plan.planPath) throw new Error('not a planning thread')
   const existing = plan.implementationId ? reg.get(plan.implementationId) : null
   if (existing && !existing.archived) return existing

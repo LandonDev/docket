@@ -78,6 +78,8 @@ What protects the judging and his computers, and says nothing of how the work is
 | Never waits on him | A question is answered at once with `TRIAL_NO_ANSWER`. An approval its access asks for is answered "not approved" at once (`TRIAL_NO_APPROVAL`): nobody is there to press Allow, and allowing would be consent he did not give | fence.registry.test.ts |
 | Takes no slot real work needs, and no more at once than he allows | The runner's rule and the scheduler's `trialHold` | scheduler.test.ts, runner.test.ts |
 | Stays on the computer that runs it, with every thread and helper it starts | `moveBlocker`; `orchSpawnAgent` drops a computer a helper names, and `CrossHostAgents.startThread` and `.spawn` refuse an attempt (`TRIAL_STAYS_HERE`). The mark lives on this host: a thread elsewhere would be on his lists, could land, and would not be captured | fence.registry.test.ts |
+| Starts no build from a plan | A planning attempt's plan is its result: `settlePlan` skips an attempt and `implementPlan` refuses one (`TRIAL_PLAN_BUILDS_NOTHING`); a thread made with an attempt as its planner takes its mark | fence.registry.test.ts |
+| Is one thing with every thread it makes | The mark follows a helper, a thread it starts (`startedBy`) and a plan's build (`create`). The runner follows the mark, not the parent tree (`trialThreadsOf`): it waits for each, counts and records each, and Stop and Remove take each | runner.test.ts, fence.registry.test.ts |
 | Can be stopped | Stop on the run, Skip on a seat, his time limit | runner.test.ts |
 | Leaves a record | The reply, the diff, the check, and `did.md`: a line per tool call with the command, path or address, and each ask for approval it was refused ("Not approved: …") (capture.ts `didOf`), read after Reveal | runner.test.ts |
 
@@ -247,7 +249,8 @@ made) and again when the attempt starts.
 4. A test that starts from a repo goes to a computer whose facts say it has that project's checkout
    (`checkouts.rows`), never to one that says it has not; one that does not say is asked only when none says yes.
 5. Only a computer this one can ask itself counts (a socket it registered or a link this one holds), since
-   `thread.trial` is not carried through the box.
+   `thread.trial` is not carried through the box, and only one whose Docket says it serves the call (`TRIAL_OFFER`,
+   `threads.trial`, in its registration's offers and its hello's features): an older Docket is never placed one.
 6. A computer that could take it but is away: the attempt waits (the run's hold reads `computer`) and is asked about
    again every 15 s. No computer at all: the run is refused in words ("Antigravity is not set up on …"). For three
    minutes after a boot nothing is failed for want of a computer: links and facts are still arriving.
@@ -257,7 +260,7 @@ An attempt on another computer is that computer's own runner's work. The home as
 
 | `op` | What the other computer does |
 |---|---|
-| `start` | Makes a run of its own for the one attempt (`Runner.guestStart`: `TestRun.guestOf`, `guestTask`), in a scratch copy of its own checkout of the task's workspace, under its own queue rules. It refuses what it cannot do: a fenced attempt with no sandbox, a model it does not run, a workspace it has no checkout of. |
+| `start` | Makes a run of its own for the one attempt (`Runner.guestStart`: `TestRun.guestOf`, `guestTask`), in a scratch copy of its own checkout of the task's workspace, under its own queue rules. It refuses what it cannot do: a fenced attempt with no sandbox (one that has not yet looked for its sandbox takes the ask and lets the attempt wait), a model it does not run, a workspace it has no checkout of. It runs the task as sent, whatever task of its own shares the id. |
 | `get` | How it stands, and once it ended its kept words (`guestGet`). The home polls every 5 s, writes the result as a local capture writes it, and seals the letters. |
 | `stop` | Stops it and keeps what it did. |
 | `remove` | Clears the run, its thread and its folders. The home asks once it took the result, and again at Remove. |
@@ -276,8 +279,9 @@ An attempt on another computer is that computer's own runner's work. The home as
   guest is not left behind. The one gap: Remove of a run while its computer is away deletes the rows here, so that
   computer keeps its copy (said in the log).
 - **Blind.** The computer's name is on the attempt, never in a run's read or the judge's blind read. `judge.get`
-  puts out every computer's name and id, in any case, where a result's own words carry it (`[computer]`), and each
-  seat's own model id (`[model]`), which this host's catalog may not know. Reveal names them.
+  puts out every computer's name where a result's own words carry it by itself, in any case (`[computer]`; a computer
+  named "box" leaves "checkbox" whole), its id wherever it is, and each seat's own model id (`[model]`), which this
+  host's catalog may not know. Reveal names them.
 - **Not built:** a call carried by the box between two Macs that hold no link to each other, and sending the task's
   repo to a computer that has no checkout of it (it refuses).
 

@@ -140,4 +140,12 @@ describe('judgements and Reveal', () => {
     expect(blind).not.toContain('farmodel-x')
     expect(blind).not.toContain('env-box')
   })
+
+  it('puts out a computer\'s name only where it stands by itself: a short name leaves the words around it whole', () => {
+    store.patchAttempt('a0', { computer: { id: 'env_box_0001', name: 'Box' } })
+    finish(0, 'Tick the checkbox and the sandbox flag; ran on box, at ~/BOX/work, id env_box_0001.')
+    finish(1, 'two')
+    const reply = judge.get('r1', 't1').results.find((r) => r.reply !== 'two')!.reply!
+    expect(reply).toBe('Tick the checkbox and the sandbox flag; ran on [computer], at ~/[computer]/work, id [computer].')
+  })
 })

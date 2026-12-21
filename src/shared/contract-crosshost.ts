@@ -46,6 +46,10 @@ export { CROSS_HOST_PRESS } from './moveFeature'
  *  registration's offers. An older one would drop `wip` and start the thread on a bare checkout, so none is sent it. */
 export const START_AGAIN = 'threads.startAgain'
 
+/** A host that serves `thread.trial` (a model-test attempt run for another computer): named in its registration's
+ *  offers and its hello's features. An older one is never placed an attempt (modelTests/place.ts). */
+export const TRIAL_OFFER = 'threads.trial'
+
 export const CROSS_HOST_PEER_METHODS = [
   'thread.start',
   'thread.spawn',

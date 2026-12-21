@@ -18,10 +18,16 @@ export function catalogNames(): string[] {
 }
 
 const escaped = (word: string): string => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-/** `text` with each of `words` put out as `mark`, longest first; `anyCase` for a name a shell prompt may lowercase. */
-function putOut(text: string, words: readonly string[], mark: string, anyCase: boolean): string {
+/**
+ * `text` with each of `words` put out as `mark`, longest first. `whole`: a name (a computer's, a model's), put out
+ * in any case and only where it stands by itself, never inside a longer word or identifier (a computer named "box"
+ * leaves "checkbox" alone). Without it: an id, put out wherever it is.
+ */
+function putOut(text: string, words: readonly string[], mark: string, whole: boolean): string {
   const sorted = [...words].sort((a, b) => b.length - a.length)
-  return sorted.length ? text.replace(new RegExp(sorted.map(escaped).join('|'), anyCase ? 'gi' : 'g'), mark) : text
+  if (!sorted.length) return text
+  const any = sorted.map(escaped).join('|')
+  return text.replace(whole ? new RegExp(`(?<![A-Za-z0-9])(?:${any})(?![A-Za-z0-9])`, 'gi') : new RegExp(any, 'g'), mark)
 }
 
 /**
@@ -89,8 +95,9 @@ export class Judge {
     const ids = attempts.flatMap((a) => [a.id, a.sessionId]).filter((x): x is string => !!x)
     // The computers that ran them are said only after Reveal: a name or an id in a result (a prompt, a path, an env
     // dump), in any case, would say which ran where.
-    const computers = [...new Set(attempts.flatMap((a) => [a.computer?.name, a.computer?.id]).filter((x): x is string => !!x && x.length > 2))]
-    const unnamed = (text: string): string => putOut(putOut(putOut(scrub(text, names), models, '[model]', true), ids, '[attempt]', false), computers, '[computer]', true)
+    const computers = [...new Set(attempts.flatMap((a) => (a.computer?.name && a.computer.name.length > 2 ? [a.computer.name] : [])))]
+    const computerIds = [...new Set(attempts.flatMap((a) => (a.computer?.id && a.computer.id.length > 5 ? [a.computer.id] : [])))]
+    const unnamed = (text: string): string => putOut(putOut(putOut(putOut(scrub(text, names), models, '[model]', true), ids, '[attempt]', false), computerIds, '[computer]', false), computers, '[computer]', true)
     const clean = (text: string | null): string | null => (text === null ? null : unnamed(text))
     const results: BlindResult[] = Object.entries(letters).map(([letter, attemptId]) => {
       let cut = false
