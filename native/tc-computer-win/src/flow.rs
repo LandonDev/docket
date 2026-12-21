@@ -258,7 +258,7 @@ impl FlowControl {
     pub const IDLE_SAMPLE_INTERVAL_US: u64 = 100_000;
     pub const FAST_PROBE_INTERVAL_US: u64 = 250_000;
     pub const FAST_PROBE_MAX_WIRE_QUEUE_US: u64 = 5_000;
-    pub const FAST_PROBE_MAX_WIRE_SPREAD_US: u64 = 10_000;
+    pub const FAST_PROBE_MAX_WIRE_SPREAD_US: u64 = 15_000;
     pub const FAST_PROBE_SPREAD_WINDOW_US: u64 = 1_000_000;
     pub const FAST_PROBE_DEEP_RECOVERY_COOLDOWN_US: u64 = 1_000_000;
 
@@ -573,12 +573,20 @@ impl FlowControl {
                 self.delivery_span_start_us = 0;
                 self.delivery_span_bytes = 0;
                 self.delivery_span_frames = 0;
-                if wire_rtt >= 400_000 && frame.bytes >= 65_536 {
+                let min_rtt_us = if self.saw_congestion { 250_000 } else { 400_000 };
+                let min_bytes = if self.saw_congestion { 32_768 } else { 65_536 };
+                if wire_rtt >= min_rtt_us && frame.bytes >= min_bytes {
                     let bound = frame.bytes as f64 * 8_000_000.0 / wire_rtt as f64;
-                    if bound < self.target_bitrate as f64 * 0.75 {
-                        self.acked_delivery_bps = if self.acked_delivery_bps == 0.0 { bound } else { self.acked_delivery_bps.min(bound) };
+                    if bound < self.target_bitrate as f64 * 0.75 || self.saw_congestion {
+                        self.acked_delivery_bps = if self.acked_delivery_bps == 0.0 {
+                            bound
+                        } else {
+                            (self.acked_delivery_bps * 0.5 + bound * 0.5).min(bound)
+                        };
                         self.last_delivery_update_us = now;
-                        self.last_frame_overload = true;
+                        if bound < self.target_bitrate as f64 * 0.75 {
+                            self.last_frame_overload = true;
+                        }
                     }
                 }
             }
@@ -794,8 +802,8 @@ impl FlowControl {
         if !wire_clean {
             self.clean_probes = 0;
         }
-        // Clear stale squeeze delivery estimate once the wire is genuinely clear or unbacklogged for >= 500 ms.
-        if self.acked_delivery_bps > 0.0 && (wire_clean || (self.delivery_span_frames == 0 && now.wrapping_sub(self.last_delivery_update_us) >= 500_000)) {
+        // Clear stale squeeze delivery estimate once the wire is genuinely clear or idle for >= 2 s.
+        if self.acked_delivery_bps > 0.0 && (wire_clean || (self.frames.is_empty() && self.delivery_span_frames == 0 && now.wrapping_sub(self.last_delivery_update_us) >= 2_000_000)) {
             self.acked_delivery_bps = 0.0;
             self.last_frame_overload = false;
         }
@@ -811,9 +819,9 @@ impl FlowControl {
         let fast_allowed = wire_clean && (!self.saw_congestion || (recovering_to_proven && self.clean_probes >= 1));
         let probe_rate_bps = if probe_interval > 0 { self.probe_bytes as f64 * 8_000_000.0 / probe_interval as f64 } else { 0.0 };
         let demand_fast = self.probe_start_us != 0
-            && self.probe_acks >= 4
-            && (self.probe_drops > 0 || (self.probe_bytes >= 16_384 && probe_rate_bps >= self.target_bitrate as f64 * 0.5));
-        let demand_slow = self.probe_start_us != 0 && ((self.probe_acks >= 8 && self.probe_bytes >= 65_536) || (self.probe_drops > 0 && self.probe_acks >= 8));
+            && ((self.probe_acks >= 4 && self.probe_bytes >= 16_384 && probe_rate_bps >= self.target_bitrate as f64 * 0.5)
+                || (self.probe_drops > 0 && self.probe_acks >= 2));
+        let demand_slow = self.probe_start_us != 0 && ((self.probe_acks >= 8 && self.probe_bytes >= 65_536) || (self.probe_drops > 0 && self.probe_acks >= 2));
 
         let queue_congested = self.frames.len() >= 2 && self.bytes as u64 >= (self.target_bitrate / 80).min(65_536) && state >= Pressure::Congested;
         let delivery_congested = self.acked_delivery_bps > 0.0
@@ -1346,6 +1354,35 @@ mod tests {
         eprintln!("Squeeze: end_target={} sq_p95={:.1}ms rec={:?}s", sq.end_target, sq.squeeze_p95_ms, sq.recovery_sec);
         assert!(sq.squeeze_p95_ms < 600.0, "squeeze p95 too high: {}", sq.squeeze_p95_ms);
         assert!(sq.recovery_sec.is_some_and(|r| r < 4.0), "squeeze recovery too slow: {:?}", sq.recovery_sec);
+
+        // Low-FPS post-squeeze starvation (~3 fps with active encoder drops at minBitrate) must still unlock
+        // recovery on a clear wire rather than deadlocking below 8 fps.
+        let mut low_fps = configured(1_000_000, 8_000_000, 20_000_000, 120);
+        let mut lseq = 1u32;
+        for i in 0..90u64 {
+            let now = 1_000_000 + i * 16_667;
+            assert!(low_fps.enqueue(lseq, 35_000, now, now) && low_fps.sent(lseq, now) && low_fps.ack(lseq, now + 5_000, 0));
+            lseq += 1;
+        }
+        assert!(low_fps.proven_bitrate >= 15_000_000);
+        low_fps.target_bitrate = 1_200_000;
+        let c1 = lseq;
+        lseq += 1;
+        let c2 = lseq;
+        lseq += 1;
+        assert!(low_fps.enqueue(c1, 100_000, 3_000_000, 3_000_000) && low_fps.sent(c1, 3_000_000));
+        assert!(low_fps.enqueue(c2, 100_000, 3_016_667, 3_016_667) && low_fps.sent(c2, 3_016_667));
+        low_fps.update(3_500_000);
+        assert_eq!(low_fps.target_bitrate, 1_000_000);
+        assert!(low_fps.ack(c1, 3_510_000, 0) && low_fps.ack(c2, 3_520_000, 0));
+        // Clear wire at ~3.5 fps (every 280 ms) with encoder drops in between for 4.5 s:
+        for i in 0..16u64 {
+            let now = 3_700_000 + i * 280_000;
+            low_fps.encoder_dropped(now - 100_000);
+            assert!(low_fps.enqueue(lseq, 50_000, now, now) && low_fps.sent(lseq, now) && low_fps.ack(lseq, now + 5_000, 0));
+            lseq += 1;
+        }
+        assert!(low_fps.target_bitrate >= 4_000_000, "low-fps recovery deadlocked at {}", low_fps.target_bitrate);
     }
 
     #[test]

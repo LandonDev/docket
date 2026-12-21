@@ -30,7 +30,7 @@ public struct FlowControl: Sendable {
     public static let idleSampleIntervalUs: UInt64 = 100_000
     public static let fastProbeIntervalUs: UInt64 = 250_000
     public static let fastProbeMaxWireQueueUs: UInt64 = 5_000
-    public static let fastProbeMaxWireSpreadUs: UInt64 = 10_000
+    public static let fastProbeMaxWireSpreadUs: UInt64 = 15_000
     public static let fastProbeSpreadWindowUs: UInt64 = 1_000_000
     public static let fastProbeDeepRecoveryCooldownUs: UInt64 = 1_000_000
 
@@ -361,14 +361,16 @@ public struct FlowControl: Sendable {
                 }
             } else {
                 deliverySpanStartUs = 0; deliverySpanBytes = 0; deliverySpanFrames = 0
-                // A single large frame taking >= 400 ms on the wire (e.g. initial IDR on a 2 Mbit/s link)
-                // immediately bounds wire capacity before frame 2 can flood the pipe.
-                if wireRtt >= 400_000 && frame.bytes >= 65_536 {
+                // A single large frame taking >= 400 ms on the wire (e.g. initial IDR on a 2 Mbit/s link),
+                // or >= 250 ms once congestion has been seen, bounds wire capacity even at 1 frame in flight.
+                let minRttUs: UInt64 = sawCongestion ? 250_000 : 400_000
+                let minBytes = sawCongestion ? 32_768 : 65_536
+                if wireRtt >= minRttUs && frame.bytes >= minBytes {
                     let bound = Double(frame.bytes) * 8_000_000.0 / Double(wireRtt)
-                    if bound < Double(targetBitrate) * 0.75 {
-                        ackedDeliveryBps = ackedDeliveryBps == 0 ? bound : min(ackedDeliveryBps, bound)
+                    if bound < Double(targetBitrate) * 0.75 || sawCongestion {
+                        ackedDeliveryBps = ackedDeliveryBps == 0 ? bound : min(ackedDeliveryBps * 0.5 + bound * 0.5, bound)
                         lastDeliveryUpdateUs = now
-                        lastFrameOverload = true
+                        if bound < Double(targetBitrate) * 0.75 { lastFrameOverload = true }
                     }
                 }
             }
@@ -494,8 +496,8 @@ public struct FlowControl: Sendable {
             && wireQueueUs() <= Self.fastProbeMaxWireQueueUs
             && wireSpreadUs(now) <= Self.fastProbeMaxWireSpreadUs
         if !wireClean { cleanProbes = 0 }
-        // Clear stale squeeze delivery estimate once the wire is genuinely clear or unbacklogged for >= 500 ms.
-        if ackedDeliveryBps > 0 && (wireClean || (deliverySpanFrames == 0 && now &- lastDeliveryUpdateUs >= 500_000)) {
+        // Clear stale squeeze delivery estimate once the wire is genuinely clear or idle for >= 2 s.
+        if ackedDeliveryBps > 0 && (wireClean || (frames.isEmpty && deliverySpanFrames == 0 && now &- lastDeliveryUpdateUs >= 2_000_000)) {
             ackedDeliveryBps = 0
             lastFrameOverload = false
         }
@@ -510,9 +512,13 @@ public struct FlowControl: Sendable {
         let decCooldownOk = !sawCongestion || now &- lastDecreaseUs >= cooldownUs
         let fastAllowed = wireClean && (!sawCongestion || (recoveringToProven && cleanProbes >= 1))
         let probeRateBps = probeInterval > 0 ? Double(probeBytes) * 8_000_000.0 / Double(probeInterval) : 0
-        let demandFast = probeStartUs != 0 && probeAcks >= 4
-            && (probeDrops > 0 || (probeBytes >= 16_384 && probeRateBps >= Double(targetBitrate) * 0.5))
-        let demandSlow = probeStartUs != 0 && ((probeAcks >= 8 && probeBytes >= 65_536) || (probeDrops > 0 && probeAcks >= 8))
+        // When low-latency rate control is actively dropping frames (`probeDrops > 0`), 2 acked frames prove
+        // starvation even when throttled to 2-7 fps after a squeeze (preventing a <8 fps deadlock at minBitrate).
+        let demandFast = probeStartUs != 0
+            && ((probeAcks >= 4 && probeBytes >= 16_384 && probeRateBps >= Double(targetBitrate) * 0.5)
+                || (probeDrops > 0 && probeAcks >= 2))
+        let demandSlow = probeStartUs != 0
+            && ((probeAcks >= 8 && probeBytes >= 65_536) || (probeDrops > 0 && probeAcks >= 2))
 
         let queueCongested = frames.count >= 2 && UInt64(bytes) >= min(targetBitrate / 80, 65_536) && state >= .congested
         let deliveryCongested = ackedDeliveryBps > 0 && ackedDeliveryBps < Double(targetBitrate) * 0.80

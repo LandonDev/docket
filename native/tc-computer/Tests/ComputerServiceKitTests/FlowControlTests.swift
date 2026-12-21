@@ -302,6 +302,33 @@ import Testing
             sqStart: 2_000_000, sqEnd: 5_000_000
         )
         check(sq.sqP95Ms < 600 && (sq.recSec ?? 99) < 4.0)
+
+        // Low-FPS post-squeeze starvation (~3.5 fps with active encoder drops at minBitrate) must still unlock
+        // recovery on a clear wire rather than deadlocking below 8 fps.
+        var lowFps = Flow()
+        lowFps.configure(1_000_000, 8_000_000, 20_000_000, fps: 120)
+        var lseq: UInt32 = 1
+        for i in 0..<90 {
+            let now = 1_000_000 + UInt64(i) * 16_667
+            check(lowFps.enqueue(lseq, 35_000, now, now) && lowFps.sent(lseq, now) && lowFps.ack(lseq, now + 5_000))
+            lseq += 1
+        }
+        check(lowFps.provenBitrate >= 15_000_000)
+        lowFps.targetBitrate = 1_200_000
+        let c1 = lseq; lseq += 1
+        let c2 = lseq; lseq += 1
+        check(lowFps.enqueue(c1, 100_000, 3_000_000, 3_000_000) && lowFps.sent(c1, 3_000_000))
+        check(lowFps.enqueue(c2, 100_000, 3_016_667, 3_016_667) && lowFps.sent(c2, 3_016_667))
+        lowFps.update(3_500_000)
+        check(lowFps.targetBitrate == 1_000_000)
+        check(lowFps.ack(c1, 3_510_000) && lowFps.ack(c2, 3_520_000))
+        for i in 0..<16 {
+            let now = 3_700_000 + UInt64(i) * 280_000
+            lowFps.encoderDropped(at: now - 100_000)
+            check(lowFps.enqueue(lseq, 50_000, now, now) && lowFps.sent(lseq, now) && lowFps.ack(lseq, now + 5_000))
+            lseq += 1
+        }
+        check(lowFps.targetBitrate >= 4_000_000)
     }
 
     /// ACKs arrive after 55ms while capture continues, matching an uncongested 50ms path.

@@ -1325,7 +1325,7 @@ added, both probes climbed only +10% once a second — taking ~10 s to climb fro
   `VideoOutput.dropped(rateControl: true)`; encode/scale errors and stale
   resize drops pass `rateControl: false`) while keeping the separate drop-free
   goodput sample for congestion cuts. On an uncongested wire (0 standing queue,
-  wire-only RTT queue ≤5 ms, 1 s wire RTT spread ≤10 ms) with sustained demand
+  wire-only RTT queue ≤5 ms, 1 s wire RTT spread ≤15 ms) with sustained demand
   (≥50% of `targetBitrate` or encoder-dropped), it probes +25%/250 ms.
 - **Post-congestion clamp and recovery.** Once congestion occurs, fast probing
   only recovers back to `provenBitrate` (highest clean carried rate before
