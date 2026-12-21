@@ -192,8 +192,10 @@ let addonsOf: (attemptId: string) => readonly string[] = () => []
 
 /** What the wall needs of the host, set once at boot by the runner's wiring (index.ts). Null: no attempt may start. */
 export interface WallHost {
-  /** bubblewrap, found on this host (wall.ts `findBwrap`); null refuses every attempt here. */
+  /** bubblewrap, found on this host (wall.ts `findBwrap`); null refuses every fenced attempt here. */
   bwrap: string | null
+  /** Not looked for yet (the host is still starting): a fenced attempt waits, it is not refused. */
+  pending?: boolean
   dataDir: string
   trialsRoot: string
   /** Helpers run on the attempt's own model (his setting, on by default), by attempt. */
@@ -212,6 +214,9 @@ export function configureTrials(opts: { empty?: { dir: string; file: string }; a
 }
 
 export const trialWall = (): WallHost | null => wallHost
+
+/** Whether this host has not yet looked for its sandbox (a boot's first moments): a fenced attempt waits for the answer. */
+export const wallPending = (): boolean => !wallHost || wallHost.pending === true
 
 /** Why no fenced attempt may run on this host now, or null: no wall, no fenced attempt. An attempt with the fence off needs none. */
 export function wallRefusal(): string | null {
@@ -248,6 +253,12 @@ export const TRIAL_NO_ANSWER = 'No one will answer: this is a model test. Decide
 
 /** What an attempt's ask for approval is answered with, at once: his access asks first, and no one is there to allow it. */
 export const TRIAL_NO_APPROVAL = 'Not approved: this is a model test and no one watches it. Go on without this, or another way.'
+
+/**
+ * What an attempt is told when it asks for a thread or a helper on another computer. Every attempt, fenced or not:
+ * a thread there would carry no mark, so it would be on his lists, could land, and its work would not be captured.
+ */
+export const TRIAL_STAYS_HERE = 'refused: a model-test attempt runs its threads and helpers on its own computer. Leave environmentId out to start it here.'
 
 /** What a model-test attempt's add-on call is refused with. */
 export const TRIAL_ADDON_REFUSAL = 'refused: a model-test attempt sends nothing; only a read-only tool of an add-on its task names runs.'

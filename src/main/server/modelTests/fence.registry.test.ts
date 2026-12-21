@@ -13,7 +13,8 @@ import { landsNothing } from '../landsNothing'
 import { cancelMirrors } from '../mirror'
 import { orchSpawnAgent, setOrchestrationRegistry } from '../orchestration'
 import { SessionRegistry } from '../sessions'
-import { configureTrials, isFenced, isTrial, loadTrialMarks, resetTrialMarks, TRIAL_APP_TOOLS, TRIAL_NO_ANSWER, TRIAL_NO_APPROVAL } from './fence'
+import { CrossHostAgents } from '../crossHostAgents'
+import { configureTrials, isFenced, isTrial, loadTrialMarks, resetTrialMarks, TRIAL_APP_TOOLS, TRIAL_NO_ANSWER, TRIAL_NO_APPROVAL, TRIAL_STAYS_HERE } from './fence'
 import { TestStore } from './store'
 
 beforeAll(() => loadClaudeSdk())
@@ -273,6 +274,22 @@ describe('an attempt with the fence off is a thread like any he starts, and stil
     expect(child.provider).toBe('codex')
     expect(isTrial(child.id)).toBe(true)
     expect(isFenced(child.id)).toBe(false)
+  })
+
+  it('keeps an open attempt\'s helper on its own computer, whatever computer it names: a thread elsewhere would carry no mark', async () => {
+    configureTrials({ wall: { bwrap: null, dataDir: root, trialsRoot: join(root, 'trials'), ownModelHelpers: () => false, signInVisible: false, runOf: () => null } })
+    const t = await openAttempt()
+    await settle()
+    const answer = await orchSpawnAgent(t, { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'high', agentType: 'implementer', task: 'help', environmentId: 'mac', needs: ['screen'], useWorktree: false })
+    expect(answer).not.toMatch(/refused/)
+    const child = registry.childRows(t.id)[0]!
+    // Here, marked, on the model it asked for.
+    expect(child.provider).toBe('codex')
+    expect(isTrial(child.id)).toBe(true)
+    // And the doors to another computer refuse any attempt themselves.
+    const agents = new CrossHostAgents({ environmentId: 'env-box', store: { getSetting: () => null, setSetting: () => {} }, sessions: { get: (id: string) => registry.get(id), append: () => {}, deliverAgentReport: () => {} }, links: { reachable: () => [{ id: 'env-mini', via: 'link' as const }], via: () => 'link' as const, refusal: () => null, call: async () => ({}) as never, offers: () => true }, macPeerOf: () => null, workRoot: () => root })
+    await expect(agents.startThread(registry.get(t.id)!, 'env-mini', { threadType: 'chat', provider: 'claude', firstMessage: 'go' } as never)).rejects.toThrow(TRIAL_STAYS_HERE)
+    await expect(agents.spawn(registry.get(t.id)!, 'env-mini', [])).rejects.toThrow(TRIAL_STAYS_HERE)
   })
 
   it('a fenced attempt\'s helper is fenced, whatever it is asked to be', async () => {

@@ -68,15 +68,20 @@ const DID_WIDTH = 240
 
 /**
  * What a thread did, a line per tool call in the order it made them: the tool's name and the part of its input that
- * says what (a command, a path, an address). The record he reads after Reveal of an attempt nobody watched; a call
- * whose input came in pieces is taken once, whole.
+ * says what (a command, a path, an address), and each ask for approval it was refused ("Not approved: …"). The
+ * record he reads after Reveal of an attempt nobody watched; a call whose input came in pieces is taken once, whole.
  */
 export function didOf(rows: readonly EventRow[]): string {
   const calls = new Map<string, string>()
+  const line = (name: string, input: unknown): string => {
+    const what = inputLine(input).replace(/\s+/g, ' ').trim()
+    return `${name}${what ? `: ${what.length > DID_WIDTH ? `${what.slice(0, DID_WIDTH)}…` : what}` : ''}`
+  }
   for (const { event } of rows) {
+    // An attempt's ask for approval is answered no at once (fence.ts `TRIAL_NO_APPROVAL`): what it was refused is part of what it did.
+    if (event.type === 'approval-request') calls.set(`ask:${event.requestId}`, `Not approved: ${line(event.toolName, event.input)}`)
     if (event.type !== 'tool-call' || event.partial) continue
-    const what = inputLine(event.input).replace(/\s+/g, ' ').trim()
-    calls.set(event.callId, `${event.name}${what ? `: ${what.length > DID_WIDTH ? `${what.slice(0, DID_WIDTH)}…` : what}` : ''}`)
+    calls.set(event.callId, line(event.name, event.input))
   }
   const lines = [...calls.values()]
   return lines.length > DID_LINES ? [...lines.slice(0, DID_LINES), `… ${lines.length - DID_LINES} more`].join('\n') : lines.join('\n')

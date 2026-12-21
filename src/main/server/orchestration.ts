@@ -1261,14 +1261,16 @@ export function resolveSpawnSpecs(
 export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs): Promise<string> {
   if (!registry) return 'orchestration registry not ready'
   const parentNow = registry.get(parent.id) ?? parent
-  // A model-test attempt's helpers (modelTests/fence.ts). With his run setting "own model" on they run on its own
-  // seat, here, in its folder. Off (his default): a fenced attempt's run as asked but here, still fenced (the mark
-  // follows them); one with the fence off spawns as any thread does.
+  // A model-test attempt's helpers (modelTests/fence.ts) run on its own computer, whatever computer it names: the
+  // mark that keeps an attempt off his lists and from landing lives on this host, and a helper elsewhere would be an
+  // ordinary thread there. Which model a helper runs on is the attempt's own choice unless he turned on "own model"
+  // (then its own seat, in its folder). A fenced attempt's helpers also stay in its folder, inside its fence.
   if (isTrial(parent.id)) {
     if (ownModelHelpers(parent.id)) asked = trialSpawn(asked, parentNow)
-    else if (isFenced(parent.id)) {
-      const { environmentId: _e, needs: _n, ...here } = asked
-      asked = { ...here, useWorktree: false, ...(asked.agents ? { agents: asked.agents.map(({ environmentId: _x, needs: _y, ...a }) => ({ ...a, useWorktree: false })) } : {}) }
+    else {
+      const fenced = isFenced(parent.id)
+      const here = <T extends { environmentId?: string; needs?: string[]; useWorktree?: boolean }>({ environmentId: _e, needs: _n, ...spec }: T) => ({ ...spec, ...(fenced ? { useWorktree: false } : {}) })
+      asked = { ...here(asked), ...(asked.agents ? { agents: asked.agents.map((a) => here(a)) } : {}) } as SpawnAgentArgs
     }
   }
   // `mac` and `needs` are placed once, here: the catalog check and the start read the host it picked.

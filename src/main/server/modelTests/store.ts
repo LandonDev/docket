@@ -70,6 +70,10 @@ export class TestStore {
     const marks = states.map(() => '?').join(',')
     return (this.db.prepare(`SELECT json FROM test_attempts WHERE state IN (${marks}) ORDER BY run_id, ord`).all(...states) as { json: string }[]).map((r) => JSON.parse(r.json) as TestAttempt)
   }
+  /** Attempts another computer may still hold, of any run and any state (`TestAttempt.farOwes`). */
+  attemptsOwing(): TestAttempt[] {
+    return (this.db.prepare(`SELECT json FROM test_attempts WHERE json LIKE '%"farOwes":true%'`).all() as { json: string }[]).map((r) => JSON.parse(r.json) as TestAttempt).filter((a) => a.farOwes === true)
+  }
   attempt(id: string): TestAttempt | null {
     const row = this.db.prepare('SELECT json FROM test_attempts WHERE id = ?').get(id) as { json: string } | undefined
     return row ? (JSON.parse(row.json) as TestAttempt) : null

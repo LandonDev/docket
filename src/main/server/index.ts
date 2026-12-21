@@ -2,7 +2,7 @@ import { browserHooks } from './browser/hooks'
 import { homedir, hostname, loadavg } from 'node:os'
 import { ReceivedCopies, copyHeldHere, readPiece } from './copyThere'
 import { TestStore } from './modelTests/store'
-import { configureTrials, isTrial, loadTrialMarks, wallRefusal } from './modelTests/fence'
+import { configureTrials, isTrial, loadTrialMarks, wallPending, wallRefusal } from './modelTests/fence'
 import { Runner, trialWallHost, type FarAttempt, type FarRuns, type RunnerRegistry } from './modelTests/runner'
 import { placeAttempt } from './modelTests/place'
 import { findBwrap } from './modelTests/wall'
@@ -13,7 +13,7 @@ import { seatRoomOf } from './modelTests/room'
 import { testEstimateFacts } from './modelTests/facts'
 import type { ModelTestsPush } from '@shared/contract-modelTests'
 import type { SisterExchange } from '@shared/contract-sister'
-import type { Seat, SeatRoom } from '@shared/modelTests'
+import type { Seat, SeatRoom, TestTask } from '@shared/modelTests'
 import { effectivePreamble, substitutePreamble } from '@shared/preamble'
 import { uiOpener, type UiOpener } from './uiOpen'
 import { dropAnswers, failAnswers, FAILED_ANSWER } from './answerSeams'
@@ -4818,13 +4818,16 @@ export async function startServer(
     empty: emptyConfigOf(scratchRootOf(testsDataDir)),
     addons: (attemptId) => {
       const attempt = testStore.attempt(attemptId)
-      return attempt ? (testStore.task(attempt.taskId)?.addons ?? []) : []
+      // A run made here for another computer keeps its task on the run (`guestTask`).
+      return attempt ? ((testStore.task(attempt.taskId) ?? testStore.run(attempt.runId)?.guestTask)?.addons ?? []) : []
     },
-    wall: trialWallHost(testStore, { bwrap: null, dataDir: testsDataDir })
+    // Not looked for yet: a fenced attempt waits for the answer (`wallPending`), it is not refused.
+    wall: trialWallHost(testStore, { bwrap: null, dataDir: testsDataDir, pending: true })
   })
   void resolveBinary('codex').then(
     (codex) => configureTrials({ wall: trialWallHost(testStore, { bwrap: findBwrap(codex), dataDir: testsDataDir }) }),
-    () => {}
+    // No codex to ship one: bubblewrap on PATH, or none.
+    () => configureTrials({ wall: trialWallHost(testStore, { bwrap: findBwrap(null), dataDir: testsDataDir }) })
   )
   // What this computer does for an attempt another asked it to run (thread.trial): its own runner's guest run.
   trialsServe.current = async (from, args) => {
@@ -4840,6 +4843,12 @@ export async function startServer(
   }
   const testPushes = new Set<(push: ModelTestsPush) => void>()
   const testsHere = (): { id: string; name: string } => ({ id: environmentId, name: hostLabel() })
+  /** This computer's project for the workspace a test names by its synced key (`code:<linkId>`), or null. */
+  const testProjectOf = (task: TestTask) => {
+    const key = task.workspace
+    const workspace = key?.startsWith('code:') ? store.listWorkspaces().find((w) => key === `code:${w.linkId}`) : undefined
+    return (workspace ? store.listProjects().find((p) => p.workspaceId === workspace.id) : undefined) ?? null
+  }
   /** The agent apps the Doctor looks for (drivers/binaries.ts `doctorVersions`): one it did not find is not set up here. */
   const DOCTOR_APPS: ReadonlySet<string> = new Set(['claude', 'codex', 'muse', 'antigravity', 'cursor'])
   // Why this computer cannot run a seat's model: the catalog does not offer it here, or its app was looked for and not found.
@@ -4885,14 +4894,14 @@ export async function startServer(
     runsHere: testRunsHere,
     // Where each attempt runs (modelTests/place.ts): here when this computer runs its model, else another of his.
     place: (seat, need) =>
-      placeAttempt(seat, need, { here: testsHere(), runsHere: testRunsHere, wallHere: wallRefusal, hosts: () => hostsTable.answer(), reaches: (host) => hostLinks.via(host) !== null }),
+      placeAttempt(
+        seat,
+        { fenced: need.fenced, project: need.task.start.kind === 'repo' ? (testProjectOf(need.task)?.linkId ?? null) : null },
+        // `via`: a socket it registered or a link this host holds. A computer reached only through the box is not asked (thread.trial is not carried).
+        { here: testsHere(), runsHere: testRunsHere, wallHere: wallRefusal, wallPending, hosts: () => hostsTable.answer(), reaches: (host) => ['registered', 'link'].includes(hostLinks.via(host) ?? '') }
+      ),
     far: trialFar,
-    repoHere: (task) => {
-      const key = task.workspace
-      const workspace = key?.startsWith('code:') ? store.listWorkspaces().find((w) => key === `code:${w.linkId}`) : undefined
-      const project = workspace ? store.listProjects().find((p) => p.workspaceId === workspace.id) : undefined
-      return project?.cwd ?? null
-    }
+    repoHere: (task) => testProjectOf(task)?.cwd ?? null
   })
   testRunner.boot()
   // The queue's facts move without a thread's word (memory, a limit coming back, a real thread's end): looked at again.

@@ -297,8 +297,10 @@ export interface TestAttempt {
   fenced?: boolean
   /** The computer that ran it, once one took it: said after Reveal, never before. */
   computer?: { id: string; name: string } | null
-  /** On another computer: that computer's own run of it (far.ts). */
+  /** On another computer: that computer's own run of it (runner.ts `launchFar`). Written with `computer` before the ask goes out. */
   far?: boolean
+  /** That computer may still hold it (an ask or a clear that got no answer): it is told to stop and clear it until it answers. */
+  farOwes?: boolean
 }
 
 /** Whether an attempt runs inside the fence: its own record, and fenced when the record does not say. */

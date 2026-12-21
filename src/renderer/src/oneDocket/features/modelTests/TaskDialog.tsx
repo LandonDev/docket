@@ -65,7 +65,7 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
   const fenced = chosen ?? (task ? task.fenced : pasted || (settings?.fenced ?? false));
   const offer = useOfferedSeats();
   const offered = useMemo(() => offer.seats ?? [], [offer.seats]);
-  const { lineup, pick } = usePicks(offered, fenced);
+  const { lineup, picks, pick } = usePicks(offered, fenced);
   /** Some model he could seat cannot run fenced: the switch says which harnesses a fenced test runs on. */
   const leavesOut = fenceProblem({ fenced: true, lineup: task?.lineup }, offered) !== null;
   const [pending, setPending] = useState<"save" | "start" | null>(null);
@@ -122,7 +122,7 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
         return;
       }
       if (what === "start") {
-        keepLineup(lineup);
+        keepLineup(picks);
         await startRun([saved.id], lineup);
       }
       onClose();

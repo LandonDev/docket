@@ -162,17 +162,20 @@ export function keepLineup(lineup: readonly Seat[]): void {
 
 /**
  * His picks in a dialog, over seats that arrive after it opens: until he ticks one himself they are `savedLineup`
- * of what is offered; from his first tick, the seats he ticked. The lineup is those a test may take (`seatsFor`):
- * a seat his rules drop, or one a fenced test cannot take, leaves the lineup and comes back with it.
+ * of what is offered; from his first tick, the seats he ticked (`picks`). The lineup is those a test may take
+ * (`seatsFor`): a seat his rules drop, or one a fenced test cannot take, leaves the lineup and comes back with it.
+ * A fenced run keeps `picks`, never its narrowed lineup, so starting one does not untick his other models for good.
  */
-export function usePicks(offered: readonly Seat[], fenced: boolean): { lineup: Seat[]; pick: (seat: Seat, on: boolean) => void } {
+export function usePicks(offered: readonly Seat[], fenced: boolean): { lineup: Seat[]; picks: Seat[]; pick: (seat: Seat, on: boolean) => void } {
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
-  const lineup = useMemo(() => seatsFor(picked ? offered.filter((s) => picked.has(seatKey(s))) : savedLineup(offered), fenced), [offered, picked, fenced]);
+  /** Every seat he has ticked, a fenced test's unseated ones too: what is kept for next time (`keepLineup`). */
+  const picks = useMemo(() => (picked ? offered.filter((s) => picked.has(seatKey(s))) : savedLineup(offered)), [offered, picked]);
+  const lineup = useMemo(() => seatsFor(picks, fenced), [picks, fenced]);
   const pick = (seat: Seat, on: boolean) => {
     const next = new Set(picked ?? savedLineup(offered).map(seatKey));
     if (on) next.add(seatKey(seat));
     else next.delete(seatKey(seat));
     setPicked(next);
   };
-  return { lineup, pick };
+  return { lineup, picks, pick };
 }

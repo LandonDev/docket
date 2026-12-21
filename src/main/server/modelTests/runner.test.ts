@@ -430,12 +430,14 @@ describe('the default: an attempt is a thread like any he starts', () => {
     reg.events.get(a.sessionId!)!.push(
       { sessionId: a.sessionId!, seq: 90, ts: 1_500, event: { type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'curl' }, partial: true } as never },
       { sessionId: a.sessionId!, seq: 91, ts: 1_600, event: { type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'curl -s https://example.com\n| head' } } as never },
-      { sessionId: a.sessionId!, seq: 92, ts: 1_700, event: { type: 'tool-call', callId: 'c2', name: 'WebFetch', input: { url: 'https://example.com' } } as never }
+      { sessionId: a.sessionId!, seq: 92, ts: 1_700, event: { type: 'tool-call', callId: 'c2', name: 'WebFetch', input: { url: 'https://example.com' } } as never },
+      // An ask its access made, answered no at once: what it was refused is part of the record.
+      { sessionId: a.sessionId!, seq: 93, ts: 1_800, event: { type: 'approval-request', requestId: 'p1', toolName: 'Bash', input: { command: 'rm -rf build' } } as never }
     )
     reg.work(a.sessionId!, 'Scattering.')
     await until(() => store.attempt(a.id)!.state === 'done')
     expect(store.attempt(a.id)!.result!.files.did).toBe('did.md')
-    expect(readFileSync(join(runner.outOf(run.id, a.id), 'did.md'), 'utf8')).toBe('Bash: curl -s https://example.com | head\nWebFetch: https://example.com')
+    expect(readFileSync(join(runner.outOf(run.id, a.id), 'did.md'), 'utf8')).toBe('Bash: curl -s https://example.com | head\nWebFetch: https://example.com\nNot approved: Bash: rm -rf build')
   })
 })
 
@@ -582,9 +584,222 @@ describe('placeAttempt', () => {
     expect(placeAttempt(neon, { fenced: false }, facts({ here: 'Antigravity is not set up on Box', hosts: [host('env-pc', 'PC', { apps: { codex: '1' } })] }))).toEqual({ nowhere: 'Antigravity is not set up on Box' })
   })
 
+  it('waits while this computer has not yet looked for its sandbox, and never counts a computer it cannot ask itself', () => {
+    expect(placeAttempt(fable, { fenced: true }, { ...facts({}), wallPending: () => true })).toEqual({ nowhere: 'this computer is still starting', wait: true })
+    // An open attempt needs no sandbox, so it does not wait for one.
+    expect(placeAttempt(fable, { fenced: false }, { ...facts({}), wallPending: () => true })).toEqual({ here: true })
+    // A computer reached only through the box is not asked (thread.trial is not carried): the attempt waits for a link of its own.
+    const hosts = [host('env-mini', 'Mini', { apps: { antigravity: '1' } })]
+    expect(placeAttempt(neon, { fenced: false }, facts({ here: 'no', hosts, reaches: () => false }))).toEqual({ nowhere: 'it waits for Mini, away now', wait: true })
+  })
+
+  it('sends a repo\'s test to a computer that has the checkout, and never to one that says it has not', () => {
+    const rows = (project: string) => ({ at: 1, rows: [{ project, name: 'p', branch: 'master', ahead: 0, behind: 0, uncommitted: 0, fetchedAt: null }] })
+    const withRepo = (h: unknown, checkouts: unknown) => ({ ...(h as object), facts: { ...(h as { facts: object }).facts, checkouts } })
+    const silent = host('env-old', 'Old', { apps: { antigravity: '1' } })
+    const has = withRepo(host('env-mini', 'Mini', { apps: { antigravity: '1' } }), rows('link-1'))
+    const lacks = withRepo(host('env-book', 'Book', { apps: { antigravity: '1' } }), rows('link-other'))
+    // His order puts the one without it first; it is passed over.
+    expect(placeAttempt(neon, { fenced: false, project: 'link-1' }, facts({ here: 'no', hosts: [lacks, has, silent], order: ['env-book', 'env-old', 'env-mini'] }))).toEqual({ host: 'env-mini', name: 'Mini' })
+    // One that does not say is asked only when none says yes (it refuses itself if it has none).
+    expect(placeAttempt(neon, { fenced: false, project: 'link-1' }, facts({ here: 'no', hosts: [lacks, silent] }))).toEqual({ host: 'env-old', name: 'Old' })
+    expect(placeAttempt(neon, { fenced: false, project: 'link-1' }, facts({ here: 'Antigravity is not set up on Box', hosts: [lacks] }))).toEqual({ nowhere: 'Antigravity is not set up on Box' })
+    // A test that starts from nothing goes by his order alone.
+    expect(placeAttempt(neon, { fenced: false }, facts({ here: 'no', hosts: [lacks, has], order: ['env-book'] }))).toEqual({ host: 'env-book', name: 'Book' })
+  })
+
   it('sends a fenced attempt only where the sandbox can be: a Linux computer of his', () => {
     const hosts = [host('env-mini', 'Mini', { apps: { claude: '2' } }), host('env-rig', 'Rig', { platform: 'linux', apps: { claude: '2' } })]
     expect(placeAttempt(fable, { fenced: true }, facts({ wall: 'refused: no bubblewrap', hosts }))).toEqual({ host: 'env-rig', name: 'Rig' })
     expect(placeAttempt(fable, { fenced: true }, facts({ wall: 'refused: no bubblewrap', hosts: [hosts[0]] }))).toEqual({ nowhere: 'refused: no bubblewrap' })
+  })
+})
+
+describe('a run on another computer, through restarts, stops and removals', () => {
+  const neon: Seat = { provider: 'antigravity', model: 'gemini-4-neon', reasoning: 'high' }
+  /** The other computer's side as a fake that keeps what it was asked, and can be away. */
+  const fakeFar = () => {
+    const state = { away: false, held: new Map<string, { state: string; texts: Record<string, string> }>(), calls: [] as string[] }
+    const reach = (): void => {
+      if (state.away) throw new Error('the link is down')
+    }
+    const runs: FarRuns = {
+      start: async (host, ask) => {
+        state.calls.push(`start ${host} ${ask.attemptId}`)
+        reach()
+        state.held.set(ask.attemptId, { state: 'running', texts: {} })
+      },
+      get: async (_host, id) => {
+        reach()
+        const h = state.held.get(id)
+        return h ? { state: h.state as never, error: null, result: h.state === 'running' ? null : { files: { reply: 'reply.md' }, diff: null, check: null, workedMs: 5, wallMs: 9, tokens: null, helpers: 0, compactions: 0, stoppedItself: h.state === 'done' }, texts: h.texts } : null
+      },
+      stop: async (_host, id) => {
+        state.calls.push(`stop ${id}`)
+        reach()
+        const h = state.held.get(id)
+        if (h && h.state === 'running') state.held.set(id, { state: 'stopped', texts: { 'reply.md': 'cut short' } })
+      },
+      remove: async (_host, id) => {
+        state.calls.push(`remove ${id}`)
+        reach()
+        state.held.delete(id)
+      }
+    }
+    return { state, runs }
+  }
+  const withFar = (f: ReturnType<typeof fakeFar>): void => {
+    far = f.runs
+    place = (seat) => (seat.provider === 'antigravity' ? { host: 'env-mini', name: 'Mini' } : { here: true })
+    runner.stop()
+    runner = make()
+    runner.boot()
+  }
+
+  it('asks again after its own restart, and takes what the other computer finished meanwhile', async () => {
+    const f = fakeFar()
+    withFar(f)
+    const run = runner.start({ taskIds: ['why'], lineup: [neon] })
+    await until(() => store.attempts(run.id)[0]!.state === 'running')
+    const a = store.attempts(run.id)[0]!
+    runner.stop()
+    f.state.held.set(a.id, { state: 'done', texts: { 'reply.md': 'Done while you were down.', '../escape.md': 'no' } })
+    runner = make()
+    runner.boot()
+    await until(() => store.attempt(a.id)!.state === 'done')
+    expect(store.attempt(a.id)!.state).toBe('done')
+    const out = runner.outOf(run.id, a.id)
+    expect(readFileSync(join(out, 'reply.md'), 'utf8')).toBe('Done while you were down.')
+    // Only a capture's own file names are written here, whatever the other computer sent.
+    expect(existsSync(join(out, '..', 'escape.md'))).toBe(false)
+    await until(() => !f.state.held.has(a.id))
+    expect(f.state.held.has(a.id)).toBe(false)
+  })
+
+  it('a restart while the ask was on its way tells that computer to clear it before the attempt runs anywhere again', async () => {
+    const f = fakeFar()
+    withFar(f)
+    const run = runner.start({ taskIds: ['why'], lineup: [neon] })
+    await until(() => store.attempts(run.id)[0]!.state === 'running')
+    const a = store.attempts(run.id)[0]!
+    runner.stop()
+    // As the row stood between the write of its computer and the answer to the ask.
+    store.patchAttempt(a.id, { state: 'setup' })
+    f.state.calls.length = 0
+    runner = make()
+    runner.boot()
+    await until(() => store.attempt(a.id)!.state === 'running')
+    // Cleared there first, then asked anew: one copy, never two.
+    expect(f.state.calls.slice(0, 3)).toEqual([`stop ${a.id}`, `remove ${a.id}`, `start env-mini ${a.id}`])
+    expect(store.attempt(a.id)!.farOwes).toBe(false)
+  })
+
+  it('his Stop reaches the other computer and keeps what it did; one that is away reads stopped and is told when it is back', async () => {
+    const f = fakeFar()
+    withFar(f)
+    const run = runner.start({ taskIds: ['why'], lineup: [neon] })
+    await until(() => store.attempts(run.id)[0]!.state === 'running')
+    const a = store.attempts(run.id)[0]!
+    await runner.stopRun(run.id)
+    expect(store.attempt(a.id)!.state).toBe('stopped')
+    expect(readFileSync(join(runner.outOf(run.id, a.id), 'reply.md'), 'utf8')).toBe('cut short')
+    await until(() => !f.state.held.has(a.id))
+    expect(f.state.held.has(a.id)).toBe(false)
+
+    const again = runner.start({ taskIds: ['why'], lineup: [neon] })
+    await until(() => store.attempts(again.id)[0]!.state === 'running')
+    const b = store.attempts(again.id)[0]!
+    f.state.away = true
+    await runner.stopRun(again.id)
+    expect(store.attempt(b.id)!).toMatchObject({ state: 'stopped', farOwes: true })
+    expect(store.attempt(b.id)!.error).toMatch(/Mini could not be reached/)
+    expect(f.state.held.has(b.id)).toBe(true)
+    f.state.away = false
+    runner.tick()
+    await until(() => !f.state.held.has(b.id))
+    expect(f.state.held.has(b.id)).toBe(false)
+    expect(store.attempt(b.id)!.farOwes).toBe(false)
+  })
+
+  it('an ask that got no answer fails the attempt and still clears whatever that computer made of it', async () => {
+    const f = fakeFar()
+    withFar(f)
+    // The ask lands there and the answer is lost.
+    const start = f.runs.start
+    f.runs.start = async (host, ask) => {
+      await start(host, ask)
+      throw new Error('timed out')
+    }
+    const run = runner.start({ taskIds: ['why'], lineup: [neon] })
+    await until(() => store.attempts(run.id)[0]!.state === 'failed')
+    const a = store.attempts(run.id)[0]!
+    expect(a.error).toMatch(/Mini: timed out/)
+    await until(() => !f.state.held.has(a.id))
+    expect(f.state.held.has(a.id)).toBe(false)
+  })
+
+  it('Remove clears the other computer\'s copy too', async () => {
+    const f = fakeFar()
+    withFar(f)
+    const run = runner.start({ taskIds: ['why'], lineup: [neon] })
+    await until(() => store.attempts(run.id)[0]!.state === 'running')
+    const a = store.attempts(run.id)[0]!
+    await runner.remove(run.id)
+    await until(() => !f.state.held.has(a.id))
+    expect(f.state.held.has(a.id)).toBe(false)
+    expect(store.run(run.id)).toBeNull()
+  })
+
+  it('a guest runs here or nowhere: it is never passed on to a third computer, whatever placement would say', async () => {
+    const f = fakeFar()
+    far = f.runs
+    // Placement would send every attempt away; a guest ignores it.
+    place = () => ({ host: 'env-third', name: 'Third' })
+    runner.stop()
+    runner = make()
+    runner.boot()
+    runner.guestStart({ attemptId: 'guest1', task: store.task('why')!, seat: fable, fenced: false, settings: runner.settings() }, 'env-home')
+    await until(() => store.attempt('guest1')?.state === 'running')
+    expect(store.attempt('guest1')!).toMatchObject({ state: 'running', computer: { id: 'env-box' } })
+    expect(store.attempt('guest1')!.far ?? false).toBe(false)
+    expect(f.state.calls).toEqual([])
+    expect(reg.rows.size).toBe(1)
+  })
+
+  it('just after a boot nothing is failed for want of a computer: it waits for the links and facts to arrive', async () => {
+    let known = false
+    place = (seat) => (seat.provider !== 'antigravity' ? { here: true } : known ? { host: 'env-mini', name: 'Mini' } : { nowhere: 'Antigravity is not set up on Box' })
+    const f = fakeFar()
+    far = f.runs
+    runner.stop()
+    runner = make()
+    runner.boot()
+    // A run from before the restart: its seat was placeable when it began.
+    known = true
+    const run = runner.start({ taskIds: ['why'], lineup: [neon] })
+    await until(() => store.attempts(run.id)[0]!.state === 'running')
+    const a = store.attempts(run.id)[0]!
+    runner.stop()
+    store.patchAttempt(a.id, { state: 'waiting', far: false, computer: null })
+    f.state.held.clear()
+    known = false
+    runner = make()
+    runner.boot()
+    await settle(150)
+    expect(store.attempt(a.id)!.state).toBe('waiting')
+    known = true
+    await until(() => store.attempt(a.id)!.state === 'running')
+    expect(store.attempt(a.id)!.state).toBe('running')
+  })
+
+  it('a fenced attempt waits while this computer has not yet looked for its sandbox, then starts', async () => {
+    configureTrials({ wall: trialWallHost(store, { bwrap: null, dataDir: join(root, 'data'), pending: true }) })
+    const run = runner.start({ taskIds: ['web'], lineup: [fable] })
+    await settle(150)
+    expect(store.attempts(run.id)[0]!.state).toBe('waiting')
+    expect(runner.answer(run.id)!.hold).toEqual({ why: 'computer' })
+    configureTrials({ wall: trialWallHost(store, { bwrap: STAND_IN_BWRAP, dataDir: join(root, 'data') }) })
+    await until(() => store.attempts(run.id)[0]!.state === 'running')
+    expect(store.attempts(run.id)[0]!.state).toBe('running')
   })
 })

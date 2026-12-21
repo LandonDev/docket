@@ -33,7 +33,7 @@ const SAMPLE_SEATS: Seat[] = [
 export function RunSheet({ taskIds, fenced = false, onClose, onStarted }: { taskIds: string[]; fenced?: boolean; onClose: () => void; onStarted: () => void }) {
   const offer = useOfferedSeats();
   const offered = useMemo(() => offer.seats ?? [], [offer.seats]);
-  const { lineup, pick } = usePicks(offered, fenced);
+  const { lineup, picks, pick } = usePicks(offered, fenced);
   /** A model he could seat is left out for the fence. */
   const leavesOut = fenceProblem({ fenced, lineup: undefined }, offered) !== null;
   const [atOnce, setAtOnce] = useState("3");
@@ -70,7 +70,7 @@ export function RunSheet({ taskIds, fenced = false, onClose, onStarted }: { task
     setPending(true);
     setError("");
     try {
-      keepLineup(lineup);
+      keepLineup(picks);
       await startRun(taskIds, lineup, Number(atOnce));
       onStarted();
       onClose();

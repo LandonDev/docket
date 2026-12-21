@@ -119,11 +119,25 @@ describe('judgements and Reveal', () => {
     // Not the field, and not the name where an attempt's own words carry it.
     for (const leak of ['Rackbox', 'Desk Mini', 'env-box', 'env-mini', '"computer"', '"fenced"', '"attemptId"']) expect(blind, leak).not.toContain(leak)
     expect(blind).toContain('Ran on [computer]')
+    // In any case (a shell prompt lowercases a host's name), and its id where an env dump carries it.
+    expect(blind).toContain('/home/[computer]')
+    expect(blind).not.toMatch(/rackbox/i)
     judge.reveal('r1', 't1')
     const seen = Object.values(judge.get('r1', 't1').revealed!).sort((a, b) => a.attemptId.localeCompare(b.attemptId))
     expect(seen.map((s) => [s.attemptId, s.computer, s.fenced, s.model])).toEqual([
       ['a0', 'Rackbox', true, 'claude-opus-5-5'],
       ['a1', 'Desk Mini', false, 'gpt-6.3-astra']
     ])
+  })
+
+  it('puts out a seat\'s own model id even when no catalog here knows it (another computer serves it)', () => {
+    store.putRun({ ...store.run('r1')!, lineup: [{ provider: 'antigravity', model: 'farmodel-x', reasoning: 'high' }] })
+    db.prepare("UPDATE test_attempts SET json = json_set(json, '$.seat.model', 'farmodel-x') WHERE id = 'a1'").run()
+    finish(0, 'one')
+    finish(1, 'I am farmodel-x, on env-box.')
+    store.patchAttempt('a1', { computer: { id: 'env-box', name: 'Rackbox' } })
+    const blind = JSON.stringify(judge.get('r1', 't1'))
+    expect(blind).not.toContain('farmodel-x')
+    expect(blind).not.toContain('env-box')
   })
 })

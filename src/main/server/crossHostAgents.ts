@@ -1,4 +1,5 @@
 import type { LinkedTaskReceipt } from '@shared/contract-work-links'
+import { isTrial, TRIAL_STAYS_HERE } from './modelTests/fence'
 import type { TaskBinding } from './work/links/task'
 import { taskAccess } from './work/links/rows'
 import { taskReport } from './work/links/rule'
@@ -1404,6 +1405,8 @@ export class CrossHostAgents {
     args: StartOnHostArgs
   ): Promise<{ threadId: string; title: string; host: string; cwd: string; projectId: string | null; cwdNote?: string; pending?: string }> {
     const session = this.fresh(caller)
+    // A model-test attempt starts no thread on another computer (modelTests/fence.ts): its mark lives on this host.
+    if (isTrial(session.id)) throw new Error(TRIAL_STAYS_HERE)
     // A Work thread starts a thread there only as a Work start, which a host from before Work refuses (contract-crosshost.ts).
     // Or as a start across a workspace link, whose message rides `link` (docs/agents/workspace-links.md).
     const linkCode = args.link?.kind === 'code' || args.link?.kind === 'task'
@@ -1543,6 +1546,8 @@ export class CrossHostAgents {
     specs: ResolvedSpawn[]
   ): Promise<{ agentId: string; title: string; cwd: string; host: string; cwdNote?: string }[]> {
     const session = this.fresh(caller)
+    // Nor does a model-test attempt's helper run there (orchestration.ts sends none; this is the door itself).
+    if (isTrial(session.id)) throw new Error(TRIAL_STAYS_HERE)
     // A marked code thread's subagents run on this host, inside its fence (docs/agents/workspace-links.md).
     if (isMarked(session)) throw new WorkRefused("a thread a job's thread started runs its subagents on this host")
     // A Work thread's subagent there is a Work thread of that host's own workspace for the job, or the call is refused there.

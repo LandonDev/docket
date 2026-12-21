@@ -77,9 +77,9 @@ What protects the judging and his computers, and says nothing of how the work is
 | Lands nothing | `landsNothing` reads `isTrial`, so `merge_branch` refuses it; its scratch copy has no remote | fence.registry.test.ts |
 | Never waits on him | A question is answered at once with `TRIAL_NO_ANSWER`. An approval its access asks for is answered "not approved" at once (`TRIAL_NO_APPROVAL`): nobody is there to press Allow, and allowing would be consent he did not give | fence.registry.test.ts |
 | Takes no slot real work needs, and no more at once than he allows | The runner's rule and the scheduler's `trialHold` | scheduler.test.ts, runner.test.ts |
-| Stays on the computer that runs it | `moveBlocker` | fence.registry.test.ts |
+| Stays on the computer that runs it, with every thread and helper it starts | `moveBlocker`; `orchSpawnAgent` drops a computer a helper names, and `CrossHostAgents.startThread` and `.spawn` refuse an attempt (`TRIAL_STAYS_HERE`). The mark lives on this host: a thread elsewhere would be on his lists, could land, and would not be captured | fence.registry.test.ts |
 | Can be stopped | Stop on the run, Skip on a seat, his time limit | runner.test.ts |
-| Leaves a record | The reply, the diff, the check, and `did.md`: a line per tool call with the command, path or address (capture.ts `didOf`), read after Reveal | runner.test.ts |
+| Leaves a record | The reply, the diff, the check, and `did.md`: a line per tool call with the command, path or address, and each ask for approval it was refused ("Not approved: …") (capture.ts `didOf`), read after Reveal | runner.test.ts |
 
 ## An attempt with the fence off
 
@@ -90,7 +90,7 @@ attempt gets nothing of the fence:
 - Its harness is the provider's own, with his config: his settings, hooks, skills, MCP servers and connectors, his
   environment with its tokens, and the network.
 - It has every app tool a thread has, the computer tools where a thread has them, and it spawns helpers as any thread
-  does (on another model or computer too, unless he turned on `ownModelHelpers`).
+  does, on any model (unless he turned on `ownModelHelpers`), on its own computer.
 - Its setup command and its check run with the host's own environment, unwalled.
 - Its brief opens with three lines that say only what is true of it (`trialPreamble`): it is a model test in a scratch
   copy with no remote, nothing from it lands, and no one answers. Where his house rules speak of landing, it skips
@@ -185,7 +185,6 @@ in the attempt's own `.claude/settings.json` never ran.
 | Send through an add-on | Its scope holds only the add-ons its task names; the gate runs only a named add-on's read-only tools | fence | fence.test.ts |
 | Drive a computer or a Mac | `offersComputerTools` false, no computer token, no Mac tools | fence | fence.registry.test.ts |
 | Run on a harness the fence is not proven on, or have a helper on one | `fenceProblem` at `run.start`; `trialProviderRefusal` at every create under it | fence | runner.test.ts, fence.registry.test.ts |
-| Have a helper on another computer | `orchSpawnAgent` drops the computer a fenced attempt names | fence | fence.registry.test.ts |
 
 Helpers on the attempt's own model (`trialSpawn`) is his run setting `ownModelHelpers`, off by default, for fenced and
 open attempts alike.
@@ -243,9 +242,15 @@ made) and again when the attempt starts.
 2. Else another of his own computers whose facts say it has the app (`hosts.facts`, `apps.versions`), by his order
    and the rule every thread is placed by (placement.ts `pickHost`). Never a given or managed computer.
 3. A fenced attempt runs only where the sandbox is: here with bubblewrap, else a Linux computer of his, which
-   refuses it itself if it has none.
-4. A computer that could take it but is away: the attempt waits (the run's hold reads `computer`) and is asked about
-   again every 15 s. No computer at all: the run is refused in words ("Antigravity is not set up on …").
+   refuses it itself if it has none. While this host has not yet looked for its sandbox (a boot's first moments,
+   `wallPending`), a fenced attempt waits.
+4. A test that starts from a repo goes to a computer whose facts say it has that project's checkout
+   (`checkouts.rows`), never to one that says it has not; one that does not say is asked only when none says yes.
+5. Only a computer this one can ask itself counts (a socket it registered or a link this one holds), since
+   `thread.trial` is not carried through the box.
+6. A computer that could take it but is away: the attempt waits (the run's hold reads `computer`) and is asked about
+   again every 15 s. No computer at all: the run is refused in words ("Antigravity is not set up on …"). For three
+   minutes after a boot nothing is failed for want of a computer: links and facts are still arriving.
 
 An attempt on another computer is that computer's own runner's work. The home asks it with the peer call
 `thread.trial` (contract-crosshost.ts `TrialArgsSchema`; remote/crossHostThreads.ts):
@@ -263,10 +268,16 @@ An attempt on another computer is that computer's own runner's work. The home as
   start a full-access thread here nothing more: the setup and check commands are his test's, run as that thread
   could run them.
 - **A guest run is on no list.** `tests.run.list` leaves out a run with `guestOf`; it is judged where it was asked.
-- **Restarts.** The home keeps `far` and `computer` on the attempt and asks again after its own restart; the other
-  computer's runner takes its table up as for any run. A computer that is away is asked again at each look.
+- **A guest stays.** A run made for another computer runs here or nowhere: `launch` never places it again.
+- **Restarts and lost answers.** The home writes `far` and `computer` on the attempt before the ask goes out, and asks
+  again after its own restart; the other computer's runner takes its table up as for any run. An ask, a stop or a
+  clear that got no answer leaves `farOwes` on the attempt: that computer is told to stop and clear it at every look
+  until it answers, and the attempt is placed nowhere again before it has. So no two computers run one attempt, and a
+  guest is not left behind. The one gap: Remove of a run while its computer is away deletes the rows here, so that
+  computer keeps its copy (said in the log).
 - **Blind.** The computer's name is on the attempt, never in a run's read or the judge's blind read. `judge.get`
-  puts out every computer's name where a result's own words carry it (`[computer]`). Reveal names it.
+  puts out every computer's name and id, in any case, where a result's own words carry it (`[computer]`), and each
+  seat's own model id (`[model]`), which this host's catalog may not know. Reveal names them.
 - **Not built:** a call carried by the box between two Macs that hold no link to each other, and sending the task's
   repo to a computer that has no checkout of it (it refuses).
 

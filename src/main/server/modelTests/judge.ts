@@ -17,6 +17,13 @@ export function catalogNames(): string[] {
   return Object.values(CATALOG).flatMap((p) => [p.label, ...p.models.flatMap((m) => [m.id, m.label])])
 }
 
+const escaped = (word: string): string => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** `text` with each of `words` put out as `mark`, longest first; `anyCase` for a name a shell prompt may lowercase. */
+function putOut(text: string, words: readonly string[], mark: string, anyCase: boolean): string {
+  const sorted = [...words].sort((a, b) => b.length - a.length)
+  return sorted.length ? text.replace(new RegExp(sorted.map(escaped).join('|'), anyCase ? 'gi' : 'g'), mark) : text
+}
+
 /**
  * A task's letters, made once when its last attempt ended (the runner calls it at each end) and kept on the run, so
  * B stays B. Nothing when some attempt of the task has not ended, or the letters exist already.
@@ -74,12 +81,16 @@ export class Judge {
     const letters = this.lettersOf(run, taskId)
     if (!letters) throw new Error('not ready: some of this task\'s attempts are still running')
     const task = this.store.task(taskId)
-    const names = catalogNames()
     // An attempt's own ids reach its words (its folder's path, its thread's mark in an env dump): put out too.
-    const ids = this.store.attempts(runId).flatMap((a) => [a.id, a.sessionId]).filter((x): x is string => !!x)
-    // The computers that ran them are said only after Reveal: a name in a result (a prompt, a path) would say which ran where.
-    const computers = [...new Set(this.store.attempts(runId).flatMap((a) => (a.computer?.name && a.computer.name.length > 2 ? [a.computer.name] : [])))]
-    const unnamed = (text: string): string => computers.reduce((t, name) => t.split(name).join('[computer]'), ids.reduce((t, id) => t.split(id).join('[attempt]'), scrub(text, names)))
+    const attempts = this.store.attempts(runId)
+    const names = catalogNames()
+    // A seat's own model id, whole and in any case: one another computer serves may be in no catalog of this host's.
+    const models = [...new Set(attempts.map((a) => a.seat.model).filter((m) => m.length > 3))]
+    const ids = attempts.flatMap((a) => [a.id, a.sessionId]).filter((x): x is string => !!x)
+    // The computers that ran them are said only after Reveal: a name or an id in a result (a prompt, a path, an env
+    // dump), in any case, would say which ran where.
+    const computers = [...new Set(attempts.flatMap((a) => [a.computer?.name, a.computer?.id]).filter((x): x is string => !!x && x.length > 2))]
+    const unnamed = (text: string): string => putOut(putOut(putOut(scrub(text, names), models, '[model]', true), ids, '[attempt]', false), computers, '[computer]', true)
     const clean = (text: string | null): string | null => (text === null ? null : unnamed(text))
     const results: BlindResult[] = Object.entries(letters).map(([letter, attemptId]) => {
       let cut = false

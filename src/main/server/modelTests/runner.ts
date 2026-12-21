@@ -25,7 +25,7 @@ import {
 } from '@shared/modelTests'
 import type { RunAnswer, RunHold } from '@shared/contract-modelTests'
 import { capture, readKept } from './capture'
-import { isTrial, setupEnv, trialEnv, trialWall, wallRefusal, type WallHost } from './fence'
+import { isTrial, setupEnv, trialEnv, trialWall, wallPending, wallRefusal, type WallHost } from './fence'
 import { checkWall, dropAttemptTraces, storeOf, storeRecordOf, storeRefusal } from './wall'
 import { sealLetters } from './judge'
 import { dropScratch, emptyConfigOf, makeScratch, runSetup, scratchRootOf } from './scratch'
@@ -75,6 +75,8 @@ export interface RunnerDeps {
   recheckMs?: number
   /** How often an attempt on another computer is asked about (5 s); a test sets less. */
   farMs?: number
+  /** How long after a boot an attempt no computer can take waits before it fails (3 min); a test sets less. */
+  bootGraceMs?: number
   /** A test's stand-in for the check's wall (wall.ts `checkWall`), so the runner's logic is tested on a host with no bubblewrap. */
   checkWall?: (own: string, attemptId: string) => string[] | null
   /** This computer, as an attempt's record names it after Reveal. */
@@ -163,10 +165,13 @@ export class Runner {
 
   /** Follow the registry and take the table up again: an attempt whose thread ended while the host was down is captured now. */
   boot(): void {
+    this.bootedAt = this.now()
     this.offs.push(this.deps.registry.onMeta((meta) => this.heard(meta), { trials: true }))
     for (const a of this.deps.store.attemptsIn(['setup', 'running', 'capturing'])) {
       // A setup cut by the restart starts again from a clean copy; a capture cut by it is taken again.
-      if (a.state === 'setup') this.deps.store.patchAttempt(a.id, { state: 'waiting', scratch: null, sessionId: null })
+      // A setup cut by the restart starts again. One whose ask to another computer was on its way may have been made
+      // there: that computer is told to clear it before the attempt is placed anew.
+      if (a.state === 'setup') this.deps.store.patchAttempt(a.id, { state: 'waiting', scratch: null, sessionId: null, far: false, ...(a.far && a.computer ? { farOwes: true } : { computer: null }) })
       // On another computer: that computer kept it across this restart, and is asked again.
       else if (a.far) this.watchFar()
       else if (a.sessionId) {
@@ -269,18 +274,29 @@ export class Runner {
     return this.deps.here?.() ?? { id: 'here', name: 'This computer' }
   }
 
-  /** Where an attempt runs. With no placement wired it runs here, and a fenced one only where the sandbox is. */
-  private placeOf(seat: Seat, fenced: boolean, task: TestTask): Placement {
-    if (this.deps.place) return this.deps.place(seat, { fenced, task })
+  /**
+   * Where an attempt runs. A run made here for another computer (`guest`) runs here or nowhere: it is never passed
+   * on to a third. With no placement wired every attempt runs here. A fenced one runs here only where the sandbox
+   * is, and waits while this host has not yet looked for it.
+   */
+  private placeOf(seat: Seat, fenced: boolean, task: TestTask, guest = false): Placement {
+    if (this.deps.place && !guest) return this.deps.place(seat, { fenced, task })
+    const cannot = guest ? (this.deps.runsHere?.(seat) ?? null) : null
+    if (cannot) return { nowhere: cannot }
+    if (fenced && wallPending()) return { nowhere: 'this computer is still starting', wait: true }
     const unwalled = fenced ? wallRefusal() : null
     return unwalled ? { nowhere: unwalled } : { here: true }
   }
+
+  /** When this runner took its table up: what no computer can take in its first minutes waits (links and facts are still arriving). */
+  private bootedAt = 0
+  private static readonly BOOT_GRACE_MS = 3 * 60_000
 
   /** Whether an attempt can start nowhere now only because the computer that would take it is away. */
   private awayFor(attempt: TestAttempt): boolean {
     const task = this.taskOf(attempt)
     if (!task) return false
-    const placed = this.placeOf(attempt.seat, attemptFenced(attempt), task)
+    const placed = this.placeOf(attempt.seat, attemptFenced(attempt), task, !!this.deps.store.run(attempt.runId)?.guestOf)
     return 'nowhere' in placed && !!placed.wait
   }
 
@@ -333,6 +349,8 @@ export class Runner {
       return
     }
     this.ticking = true
+    // What other computers still owe an answer for is asked again at each look.
+    if (this.deps.far && !this.farBusy && this.deps.store.attemptsOwing().some((a) => ATTEMPT_ENDS.has(a.state))) void this.pollFar()
     try {
       do {
         this.again = false
@@ -409,26 +427,35 @@ export class Runner {
   private readonly parked = new Map<string, number>()
   private readonly retries = new Set<ReturnType<typeof setTimeout>>()
 
+  /** Back to waiting, left out of the queue's rule for a while, then looked at again. */
+  private park(run: TestRun, attempt: TestAttempt): void {
+    const again = this.deps.recheckMs ?? 15_000
+    this.parked.set(attempt.id, this.now() + again)
+    this.deps.store.patchAttempt(attempt.id, { state: 'waiting', startedAt: null })
+    this.deps.push(run.id)
+    const timer = setTimeout(() => {
+      this.retries.delete(timer)
+      this.tick()
+    }, again + 5)
+    ;(timer as { unref?: () => void }).unref?.()
+    this.retries.add(timer)
+  }
+
   private async launch(run: TestRun, attempt: TestAttempt): Promise<void> {
     const task = this.taskOf(attempt)
     if (!task) return this.fail(attempt, 'its task was removed')
     const fenced = attemptFenced(attempt)
-    const placed = this.placeOf(attempt.seat, fenced, task)
+    const placed = this.placeOf(attempt.seat, fenced, task, !!run.guestOf)
     if ('nowhere' in placed) {
-      if (!placed.wait) return this.fail(attempt, placed.nowhere)
+      // Just after a boot the other computers' links and facts are still arriving: nothing is failed for want of them yet.
+      const settling = !run.guestOf && this.now() - this.bootedAt < (this.deps.bootGraceMs ?? Runner.BOOT_GRACE_MS)
+      if (!placed.wait && !settling) return this.fail(attempt, placed.nowhere)
       // Its computer is away: it waits, out of the rule's way, and is asked about again in a while.
-      const again = this.deps.recheckMs ?? 15_000
-      this.parked.set(attempt.id, this.now() + again)
-      this.deps.store.patchAttempt(attempt.id, { state: 'waiting', startedAt: null })
-      this.deps.push(run.id)
-      const timer = setTimeout(() => {
-        this.retries.delete(timer)
-        this.tick()
-      }, again + 5)
-      ;(timer as { unref?: () => void }).unref?.()
-      this.retries.add(timer)
+      this.park(run, attempt)
       return
     }
+    // An earlier ask of this attempt that got no answer: cleared first, wherever it went, so no two computers run it.
+    if (attempt.farOwes && attempt.computer && !(await this.clearFar(attempt))) return this.park(run, attempt)
     if ('host' in placed) return this.launchFar(run, attempt, task, placed)
     const dir = this.scratchOf(attempt.id)
     this.deps.store.patchAttempt(attempt.id, { scratch: dir, computer: this.here() })
@@ -496,18 +523,22 @@ export class Runner {
     const far = this.deps.far
     if (!far) return this.fail(attempt, `it would run on ${placed.name}, and this computer cannot ask it`)
     const startedAt = this.now()
+    const computer = { id: placed.host, name: placed.name }
+    // Written before the ask goes out, so a restart in between knows which computer to tell.
+    this.deps.store.patchAttempt(attempt.id, { far: true, computer })
     try {
       await far.start(placed.host, { attemptId: attempt.id, task, seat: attempt.seat, fenced: attemptFenced(attempt), settings: run.settings })
     } catch (err) {
-      return this.fail(attempt, `${placed.name}: ${err instanceof Error ? err.message : String(err)}`)
+      // No answer is not "not made": the computer is told to clear it, now and until it answers.
+      void this.clearFar({ ...attempt, far: true, computer })
+      return this.fail({ ...attempt, computer }, `${placed.name}: ${err instanceof Error ? err.message : String(err)}`)
     }
     // Stopped while the ask was on its way: the other computer is told.
     if (this.deps.store.attempt(attempt.id)?.state !== 'setup' || this.deps.store.run(run.id)?.state !== 'running') {
-      await far.stop(placed.host, attempt.id).catch(() => {})
-      await far.remove(placed.host, attempt.id).catch(() => {})
+      void this.clearFar({ ...attempt, far: true, computer })
       return
     }
-    this.deps.store.patchAttempt(attempt.id, { state: 'running', far: true, computer: { id: placed.host, name: placed.name }, startedAt })
+    this.deps.store.patchAttempt(attempt.id, { state: 'running', far: true, computer, startedAt })
     this.deps.push(run.id)
     this.watchFar()
   }
@@ -545,12 +576,34 @@ export class Runner {
         }
         if (now && !ATTEMPT_ENDS.has(now.state)) continue
         this.takeFar(attempt, now)
-        void far.remove(attempt.computer!.id, attempt.id).catch(() => {})
+        void this.clearFar(attempt)
       }
+      // What another computer may still hold of an attempt that ended here (a stop or a clear it did not answer). One
+      // that waits to run again clears its own, in `launch`, before it is placed.
+      for (const attempt of this.deps.store.attemptsOwing()) if (ATTEMPT_ENDS.has(attempt.state)) await this.clearFar(attempt)
     } finally {
       this.farBusy = false
     }
     if (this.farAttempts().length) this.watchFar()
+  }
+
+  /**
+   * Tell the computer that ran an attempt (or was asked to) to stop it and clear it. Whether it answered: until it
+   * does the attempt keeps `farOwes`, and every look (a tick, a poll, a boot) asks again.
+   */
+  private async clearFar(attempt: TestAttempt): Promise<boolean> {
+    const far = this.deps.far
+    const host = attempt.computer?.id
+    if (!far || !host) return false
+    try {
+      await far.stop(host, attempt.id)
+      await far.remove(host, attempt.id)
+      if (this.deps.store.attempt(attempt.id)?.farOwes) this.deps.store.patchAttempt(attempt.id, { farOwes: false })
+      return true
+    } catch {
+      if (this.deps.store.attempt(attempt.id)) this.deps.store.patchAttempt(attempt.id, { farOwes: true })
+      return false
+    }
   }
 
   /** What the other computer kept of an attempt, written here as a local capture writes it. */
@@ -730,9 +783,10 @@ export class Runner {
       if (!far) throw new Error('no link')
       await far.stop(host, attempt.id)
       this.takeFar(attempt, await far.get(host, attempt.id))
-      void far.remove(host, attempt.id).catch(() => {})
+      void this.clearFar(attempt)
     } catch {
-      this.deps.store.patchAttempt(attempt.id, { state: 'stopped', error: `${attempt.computer!.name} could not be reached to stop it`, endedAt: this.now() })
+      // Away: it reads stopped here, and that computer is told to stop and clear it as soon as it answers.
+      this.deps.store.patchAttempt(attempt.id, { state: 'stopped', error: `${attempt.computer!.name} could not be reached to stop it`, endedAt: this.now(), farOwes: true })
     }
   }
 
@@ -829,8 +883,9 @@ export class Runner {
     for (const a of this.deps.store.attempts(runId)) {
       if (a.scratch) dropScratch(a.scratch)
       if (a.sessionId) await this.deps.registry.delete(a.sessionId).catch(() => {})
-      // What another computer still keeps of it goes too; one that is away keeps it until it is asked again.
-      if (a.far && a.computer) void this.deps.far?.remove(a.computer.id, a.id).catch(() => {})
+      // What another computer still keeps of it goes too. One that is away now keeps its copy: the run's rows go here,
+      // so nothing is left to ask it again from (said in the log).
+      if ((a.far || a.farOwes) && a.computer) void this.clearFar(a).then((cleared) => cleared || this.deps.log?.(`[tests] ${a.id}: ${a.computer!.name} did not answer the clear; it keeps its copy of the attempt`))
     }
     rmSync(join(this.deps.dataDir, 'trials', runId), { recursive: true, force: true })
     const root = scratchRootOf(this.deps.dataDir)
@@ -842,9 +897,10 @@ export class Runner {
 }
 
 /** What the wall reads of this host and of his tasks and runs (fence.ts `WallHost`), from the store. */
-export function trialWallHost(store: TestStore, o: { bwrap: string | null; dataDir: string; signInVisible?: boolean }): WallHost {
+export function trialWallHost(store: TestStore, o: { bwrap: string | null; dataDir: string; signInVisible?: boolean; pending?: boolean }): WallHost {
   return {
     bwrap: o.bwrap,
+    ...(o.pending ? { pending: true } : {}),
     dataDir: o.dataDir,
     trialsRoot: scratchRootOf(o.dataDir),
     ownModelHelpers: (attemptId) => {
