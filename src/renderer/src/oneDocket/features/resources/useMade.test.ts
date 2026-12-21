@@ -2,9 +2,10 @@
  * A list's first page read again while he looks (useMade.ts `withHead`): the pages he loaded with More stay under
  * him, the newer rows come first, and the next page still follows the last row held.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MadeList, MadeRow } from "@shared/contract-resources-made";
-import { withHead } from "./useMade";
+import { registry } from "../../../lib/connection";
+import { askOne, MADE_FEATURE, resetMadeCacheForTest, withHead } from "./useMade";
 
 const row = (id: string, changedAt: number, title = id): MadeRow => ({ id, changedAt, madeAt: changedAt, title }) as MadeRow;
 const list = (rows: MadeRow[], next?: string): MadeList => ({ rows, counts: { board: rows.length }, ...(next ? { next } : {}) });
@@ -57,5 +58,33 @@ describe("a list's head read again", () => {
     const head = list([row("b", 60, "New name"), row("d", 40)]);
     const merged = withHead(held, head, PAGE);
     expect(merged.rows.map((r) => [r.id, r.title])).toEqual([["b", "New name"], ["d", "d"], ["c", "c"], ["a", "a"]]);
+  });
+});
+
+describe("askOne request coalescing", () => {
+  afterEach(() => {
+    resetMadeCacheForTest();
+    vi.restoreAllMocks();
+  });
+
+  it("derives a pinned=false mark read from a concurrent broad head read without a second RPC", async () => {
+    const rows = [
+      { ...row("p1", 30), pinned: true },
+      { ...row("u1", 20), pinned: false },
+      { ...row("u2", 10), pinned: false },
+    ] as MadeRow[];
+    const req = vi.fn().mockResolvedValue({ rows, counts: { board: 3 } });
+    vi.spyOn(registry, "holds").mockReturnValue(true);
+    vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "open", lastHello: { features: [MADE_FEATURE] } } as never);
+    vi.spyOn(registry, "linkOf").mockReturnValue({ request: req } as never);
+
+    const scope = { environmentId: "env-1", scope: { master: "m1" } };
+    const [broad, mark] = await Promise.all([
+      askOne(0, scope, [], ""),
+      askOne(0, scope, [], "", undefined, { pinned: false, limit: 5 }),
+    ]);
+    expect(req).toHaveBeenCalledTimes(1);
+    expect(broad.list?.rows.map((r) => r.id)).toEqual(["p1", "u1", "u2"]);
+    expect(mark.list?.rows.map((r) => r.id)).toEqual(["u1", "u2"]);
   });
 });

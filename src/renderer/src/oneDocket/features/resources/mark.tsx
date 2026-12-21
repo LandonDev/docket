@@ -152,7 +152,14 @@ export function ResourcesMark({ masterId, environmentId, front }: { masterId: st
       if (keep !== null) keepResourcesSeen(workspaceId, masterId, keep);
       if (keep !== null) put(key, next);
     }
-    ask();
+    // Run after the face's own mount effect in the same commit so `askOne` coalesces into the face's broad read.
+    let alive = true;
+    queueMicrotask(() => {
+      if (alive) ask();
+    });
+    return () => {
+      alive = false;
+    };
   }, [ask, before, key, masterId, workspaceId]);
 
   if (!unseenResource(news) || before) return null;

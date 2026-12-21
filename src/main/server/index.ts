@@ -92,6 +92,7 @@ import type { FarAskReport } from '@shared/farAsks'
 import { WORK_SETTING_KEY } from '@shared/work/scope'
 import { DeviceIdentities } from './devices/identity'
 import { GiverDevices, boxHolds, type ManifestSource } from './devices/giverDevices'
+import { ComputersReadCache, withTimeout } from './devices/computersCache'
 import type { DeviceBinding, GiverRecord, RekeyStart } from '@shared/contract-devices'
 import { DeviceBindings, deviceBindingsHook } from './devices/binding'
 import { ManagedHere, managedBound, managedCallRefusal, managedRequestRule, purgeManagedCopies } from './devices/managedFence'
@@ -2677,6 +2678,12 @@ export async function startServer(
   const portSourceLook = setInterval(() => portSource?.refresh(), 30_000)
   portSourceLook.unref()
   const giverSource: ManifestSource = { profiles: (s) => vault.profiles(s), readSecret: (s, n) => vault.readSecret(s, n) }
+  const computersReadCache = new ComputersReadCache<{
+    computers: ReturnType<GiverDevices['rows']>
+    giver: GiverRecord | null
+    box: { envId: string; name: string; holds: ReturnType<typeof boxHolds>; syncedAt: number | null } | null
+    offers: Awaited<ReturnType<GiverOffers['offered']>>
+  }>()
   const giverDevices = new GiverDevices({
     store,
     forgotten: (envId) => dropHostReach(envId),
@@ -2687,6 +2694,7 @@ export async function startServer(
       return link ? { envId: link.id, request: <T,>(method: string, params?: unknown) => link.request<T>(method, params) } : null
     },
     changed: () => {
+      computersReadCache.invalidate()
       for (const l of computersListeners) l()
     }
   })
@@ -6221,18 +6229,27 @@ export async function startServer(
         }
         if (req.method === 'devices.giver') return sendFrame({ id: req.id, ok: true, result: { giver: givers.giver(), upgradeAt: givers.upgradeAt() } })
         // The giver's own window: its Computers group (devices/giverDevices.ts), what the box heard merged in.
+        // Single-flight + short TTL + bounded remote timeouts so slow peer links never pile up 7–16 s stalls.
         if (req.method === 'devices.computers') {
-          const link = boxLink()
-          const [bindings, giver, offers] = await Promise.all([
-            link ? link.request<{ bindings: DeviceBinding[] }>('devices.list').then((a) => a.bindings, () => [] as DeviceBinding[]) : Promise.resolve([] as DeviceBinding[]),
-            link ? link.request<{ giver: GiverRecord | null }>('devices.giver').then((a) => a.giver, () => null) : Promise.resolve(null),
-            giverOffers.offered()
-          ])
-          // The box's own row: what it holds of what this Mac gives (static grants, the ones it refreshes) and the last sync.
-          const box = link ? { envId: link.id, name: link.env.name, holds: boxHolds(giverSource, link.id), syncedAt: link.lastSyncAt ?? null } : null
-          return sendFrame({ id: req.id, ok: true, result: { computers: giverDevices.rows(bindings), giver, box, offers } })
+          const result = await computersReadCache.get(async () => {
+            const link = boxLink()
+            const [bindings, giver, offers] = await Promise.all([
+              link
+                ? withTimeout(link.request<{ bindings: DeviceBinding[] }>('devices.list').then((a) => a.bindings), [] as DeviceBinding[])
+                : Promise.resolve([] as DeviceBinding[]),
+              link
+                ? withTimeout(link.request<{ giver: GiverRecord | null }>('devices.giver').then((a) => a.giver), null as GiverRecord | null)
+                : Promise.resolve(null),
+              withTimeout(giverOffers.offered(), [])
+            ])
+            // The box's own row: what it holds of what this Mac gives (static grants, the ones it refreshes) and the last sync.
+            const box = link ? { envId: link.id, name: link.env.name, holds: boxHolds(giverSource, link.id), syncedAt: link.lastSyncAt ?? null } : null
+            return { computers: giverDevices.rows(bindings), giver, box, offers }
+          })
+          return sendFrame({ id: req.id, ok: true, result })
         }
         if (req.method === 'devices.computer') {
+          computersReadCache.invalidate()
           const { envId, action } = req.params
           // His press on an offered sign-in (devices/giverOffers.ts).
           if (action === 'add' || action === 'decline') {
@@ -6247,19 +6264,28 @@ export async function startServer(
           return sendFrame({ id: req.id, ok: true, result: { ok: done } })
         }
         if (req.method === 'devices.setKind') {
+          computersReadCache.invalidate()
           const k = req.params.kind
           const done = await giverDevices.setKind(req.params.envId, k.kind, k.kind === 'managed' ? { by: k.by, sector: k.sector } : undefined)
           return sendFrame({ id: req.id, ok: true, result: { ok: done } })
         }
-        if (req.method === 'devices.setOpen') return sendFrame({ id: req.id, ok: true, result: { ok: giverDevices.setOpen(req.params.envId, req.params.on) } })
-        if (req.method === 'devices.setWatch') return sendFrame({ id: req.id, ok: true, result: { ok: giverDevices.setWatch(req.params.envId, req.params.on) } })
+        if (req.method === 'devices.setOpen') {
+          computersReadCache.invalidate()
+          return sendFrame({ id: req.id, ok: true, result: { ok: giverDevices.setOpen(req.params.envId, req.params.on) } })
+        }
+        if (req.method === 'devices.setWatch') {
+          computersReadCache.invalidate()
+          return sendFrame({ id: req.id, ok: true, result: { ok: giverDevices.setWatch(req.params.envId, req.params.on) } })
+        }
         if (req.method === 'devices.setAccounts') {
+          computersReadCache.invalidate()
           // His press in this Mac's window, never a thread's.
           const refused = forwardRefusal(req.method, mine())
           if (refused) throw new Error(refused)
           return sendFrame({ id: req.id, ok: true, result: { ok: await giverDevices.setPicked(req.params.envId, req.params.accounts) } })
         }
         if (req.method === 'devices.managed') {
+          computersReadCache.invalidate()
           // His press in this Mac's window, never a thread's.
           const refused = forwardRefusal(req.method, mine())
           if (refused) throw new Error(refused)

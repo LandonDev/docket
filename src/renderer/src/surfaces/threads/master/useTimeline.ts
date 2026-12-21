@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import type { BatchTimeline, FeedSummary } from "@server/shared/contract-batch";
+import { TIMELINE_PAGE_MAX, type BatchTimeline, type FeedSummary } from "@server/shared/contract-batch";
 import { usePaneVisible } from "../../../hooks/paneVisibility";
 import { registry } from "../../../lib/connection";
 import { masterFacesPort } from "../../../lib/threads/masterFacesPort";
@@ -331,8 +331,11 @@ export function timelineOf(holder: BatchHolder, masterId: string, environmentId:
       if (!link) throw new Error("The master's host is not connected");
       const params = { masterId, ...(before !== undefined ? { before } : {}) };
       if (older) return link.request<BatchTimeline>("batch.timeline", params);
+      // Keep head params bare (`{ masterId }`) for compatibility, and use `TIMELINE_PAGE_MAX`
+      // on older/reach `batch.log` pages so catching up over a remote relay needs far fewer serial round-trips.
+      const logParams = before !== undefined ? { ...params, limit: TIMELINE_PAGE_MAX } : params;
       try {
-        return await link.request<BatchTimeline>("batch.log", params);
+        return await link.request<BatchTimeline>("batch.log", logParams);
       } catch (err) {
         if (!lacksLog(err)) throw err;
         older = true;

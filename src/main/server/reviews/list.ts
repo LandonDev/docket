@@ -15,7 +15,7 @@ import { stateLine } from '@shared/notes'
 import { reviewLive } from '@shared/reviewWords'
 import { roundsFor, type RoundRow } from '../eta/rounds'
 import { isWorking } from '../eta/track'
-import { fromRounds } from './fromRounds'
+import { counted, fromRounds } from './fromRounds'
 
 const DAY = 86_400_000
 /** How far back a thread's own list reads: the rounds table keeps 90 days. */
@@ -57,21 +57,69 @@ export function listReviews(deps: ReviewsDeps, params: RoundsListParams): { asOf
   const now = deps.now()
   const one = params.scope === 'thread'
   const from = now - (params.days ?? (one ? THREAD_DAYS : LIST_DAYS)) * DAY
-  // The whole host: the threads with a round in the window, read in one pass of the small rounds table.
-  const ids = one ? [params.id ?? ''] : params.scope === 'host' ? deps.db.prepare('SELECT DISTINCT session_id AS id FROM eta_rounds WHERE began_at>=? AND review_id IS NULL').all(from).map((r) => String(r.id)) : null
-  const metas = ids ? ids.map(deps.meta).filter((m): m is SessionMeta => !!m) : params.id ? deps.threads(params.scope as 'master' | 'workspace' | 'project', params.id, params.archived) : []
-  // A round the engine wrote (`review_id`, reviews/toRounds.ts) is its kept review's own: never read back as one done by hand.
-  const read = deps.db.prepare('SELECT * FROM eta_rounds WHERE session_id=? AND began_at>=? AND review_id IS NULL ORDER BY began_at,id')
+  // Read all candidate rows in one pass (avoids N+1 SQLite queries per session).
+  const bySession = new Map<string, RoundRow[]>()
+  const take = (raw: unknown[]): void => {
+    for (const value of raw) {
+      const row = value as Omit<RoundRow, 'scores'> & { scores: string }
+      const parsed: RoundRow = { ...row, scores: JSON.parse(row.scores) as RoundRow['scores'] }
+      let bucket = bySession.get(parsed.session_id)
+      if (!bucket) {
+        bucket = []
+        bySession.set(parsed.session_id, bucket)
+      }
+      bucket.push(parsed)
+    }
+  }
+  let metas: SessionMeta[]
+  if (one) {
+    const id = params.id ?? ''
+    const m = deps.meta(id)
+    metas = m ? [m] : []
+    if (m && (!m.archived || params.archived)) {
+      take(deps.db.prepare('SELECT * FROM eta_rounds WHERE session_id=? AND began_at>=? AND review_id IS NULL ORDER BY began_at,id').all(id, from))
+    }
+  } else if (params.scope === 'host') {
+    take(deps.db.prepare('SELECT * FROM eta_rounds WHERE began_at>=? AND review_id IS NULL ORDER BY session_id,began_at,id').all(from))
+    metas = []
+    for (const id of bySession.keys()) {
+      const m = deps.meta(id)
+      if (m) metas.push(m)
+    }
+  } else {
+    metas = params.id ? [...deps.threads(params.scope as 'master' | 'workspace' | 'project', params.id, params.archived)] : []
+    const wanted = new Set<string>()
+    for (const m of metas) if (!m.archived || params.archived) wanted.add(m.id)
+    if (wanted.size > 0) {
+      const raw = deps.db.prepare('SELECT * FROM eta_rounds WHERE began_at>=? AND review_id IS NULL ORDER BY session_id,began_at,id').all(from)
+      for (const value of raw) {
+        const row = value as Omit<RoundRow, 'scores'> & { scores: string }
+        if (!wanted.has(row.session_id)) continue
+        const parsed: RoundRow = { ...row, scores: JSON.parse(row.scores) as RoundRow['scores'] }
+        let bucket = bySession.get(parsed.session_id)
+        if (!bucket) {
+          bucket = []
+          bySession.set(parsed.session_id, bucket)
+        }
+        bucket.push(parsed)
+      }
+    }
+  }
   const reviews: (ReviewSummary | ReviewView)[] = []
   for (const meta of metas) {
     if (meta.archived && !params.archived) continue
-    const rows = read.all(meta.id, from).map((value) => {
-      const row = value as Omit<RoundRow, 'scores'> & { scores: string }
-      return { ...row, scores: JSON.parse(row.scores) as RoundRow['scores'] }
-    })
-    if (!rows.length) continue
+    const rows = bySession.get(meta.id)
+    if (!rows?.length) continue
     const working = isWorking(meta.status) || !!meta.treeHasLiveWork
-    const facts = { working, saysInReview: saysInReview(stateLine(deps.notes(meta.id) ?? '')), ...(deps.reviewing?.(meta) ?? {}) }
+    // `saysInReview` only changes `fromRounds` when the newest round is an open `own` round
+    // that doesn't already count on its own evidence — skip synchronous disk reads of notes.md otherwise.
+    const last = rows[rows.length - 1]!
+    const needsNotes = last.by === 'own' && last.ended_at === null && !counted(last, false)
+    const facts = {
+      working,
+      saysInReview: needsNotes ? saysInReview(stateLine(deps.notes(meta.id) ?? '')) : false,
+      ...(deps.reviewing?.(meta) ?? {})
+    }
     const review = fromRounds(meta.id, rows, facts)
     if (!review) continue
     // A row speaks of a review while it moves, and of a pass while the thread still works on.
@@ -147,8 +195,16 @@ export function watchReviews(
       send()
     }, wait)
   }
+  const seenMeta = new Map<string, string>()
+  const onMeta = (meta: SessionMeta) => {
+    // Only status, archive, or tree-work transitions can move a review's state; ignore streaming activity/text ticks.
+    const sig = `${meta.status}|${meta.archived ? 1 : 0}|${meta.treeHasLiveWork ? 1 : 0}`
+    if (seenMeta.get(meta.id) === sig) return
+    seenMeta.set(meta.id, sig)
+    soon()
+  }
   const rounds = roundsFor(db)
-  const offs = [rounds.onRound(soon), rounds.onReading(soon), sources.onNotes(soon), sources.onMeta(soon)]
+  const offs = [rounds.onRound(soon), rounds.onReading(soon), sources.onNotes(soon), sources.onMeta(onMeta)]
   return () => {
     if (timer) clearTimeout(timer)
     for (const off of offs) off()

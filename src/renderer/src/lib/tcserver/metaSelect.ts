@@ -41,7 +41,7 @@ export function metasWhere(keep: (meta: SessionMeta) => boolean, store = session
     }
     if (!sameItems(next, value)) value = next;
     held = ids;
-    seen = all;
+    seen = listening === 0 ? all : null;
     stale = false;
   };
   const touches = (changes: MetaChanges): boolean => {

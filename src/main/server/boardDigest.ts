@@ -176,10 +176,16 @@ const WORKING = new Set<SessionMeta['status']>(['running', 'starting'])
 const isStreamed = (event: AgentEvent): boolean =>
   (event.type === 'assistant-text' && event.delta) || (event.type === 'tool-call' && !!event.partial) || event.type === 'thinking'
 
+/** How many settled (done/idle) children read their tail rows concurrently after a cold board open. */
+const SETTLED_READ_CONCURRENCY = 4
+
 export class BoardDigests {
   private readonly lines = new Map<string, Lines>()
   /** first reads in flight, with the rows appended meanwhile */
   private readonly reading = new Map<string, { done: Promise<void>; live: EventRow[] }>()
+  /** settled children waiting for bounded-concurrency tail reads (sessionId → masterId) */
+  private readonly settledQueue = new Map<string, string>()
+  private settledRunning = 0
   private readonly states = new Map<string, string | null>()
   /** the digest last pushed per child (JSON), so an unchanged one is never
    *  sent; dropped when the child moves while nobody watches, since a later
@@ -271,6 +277,30 @@ export class BoardDigests {
     return this.detach
   }
 
+  /** Kick off one child's tail read and notify the board if it carries digest lines or status time. */
+  private startChildRead(childId: string, masterId: string): Promise<void> {
+    return this.ensureLines(childId).then(() => {
+      const lines = this.lines.get(childId)
+      if (lines?.last || lines?.questions.size || lines?.status || lines?.said) this.touch(childId, masterId)
+      if (lines?.status) this.statusMoved(masterId)
+    })
+  }
+
+  private pumpSettled(): void {
+    while (this.settledRunning < SETTLED_READ_CONCURRENCY && this.settledQueue.size > 0) {
+      const next = this.settledQueue.entries().next().value
+      if (!next) break
+      const [childId, masterId] = next
+      this.settledQueue.delete(childId)
+      if (this.lines.has(childId) || this.reading.has(childId)) continue
+      this.settledRunning++
+      void this.startChildRead(childId, masterId).finally(() => {
+        this.settledRunning--
+        this.pumpSettled()
+      })
+    }
+  }
+
   /** The board: the children here, their digests, the batch's state, at
    *  once, with what this host holds. A child whose first tail read is not
    *  in yet answers without its last words and question; they follow as
@@ -278,27 +308,22 @@ export class BoardDigests {
    *  master from its ask, boardWatch.ts), so a first open after a boot
    *  waits on no child's rows. */
   async board(masterId: string, state: () => BatchState): Promise<BatchBoard> {
-    const reading = new Set<string>()
-    const read = (children: SessionMeta[]): void => {
-      for (const child of children) {
-        if (this.lines.has(child.id) || reading.has(child.id)) continue
-        reading.add(child.id)
-        void this.ensureLines(child.id).then(() => {
-          const lines = this.lines.get(child.id)
-          if (lines?.last || lines?.questions.size || lines?.status || lines?.said) this.touch(child.id, masterId)
-          if (lines?.status) this.statusMoved(masterId)
-        })
-      }
-    }
-    // The one wait, for the master's own row when this host has not read it yet, comes before anything is captured:
-    // the answer is one moment's batch, so it never lays an older list (a need he has since dismissed) over a push
-    // that went out while it waited. The children are listed, each decorated, once for the answer and its status.
+    // Wait for the master's own row BEFORE fanning out child tail reads so a cold
+    // board open never queues `ensureMaster` behind hundreds of child SQLite reads.
     if (!this.masterLines.has(masterId)) {
-      read(this.deps.children(masterId))
       await this.ensureMaster(masterId)
     }
     const children = this.deps.children(masterId)
-    read(children)
+    for (const child of children) {
+      if (this.lines.has(child.id) || this.reading.has(child.id)) continue
+      if (child.status === 'done' || child.status === 'idle') {
+        if (!this.settledQueue.has(child.id)) this.settledQueue.set(child.id, masterId)
+      } else {
+        this.settledQueue.delete(child.id)
+        void this.startChildRead(child.id, masterId)
+      }
+    }
+    this.pumpSettled()
     const status = this.statusNow(masterId, this.now(), children) ?? null
     const digests: Record<string, BoardDigest> = {}
     for (const child of children) digests[child.id] = this.digest(child)
@@ -352,6 +377,21 @@ export class BoardDigests {
     return line && at !== null ? { line, at, ...(own?.summary ? { summary: true as const } : {}) } : null
   }
 
+  /** The newest status row time known for a child, including one buffered while its initial tail read is still in flight. */
+  private liveStatusOf(sessionId: string): { status: string; at: number } | undefined {
+    const folded = this.lines.get(sessionId)?.status
+    if (folded) return folded
+    const live = this.reading.get(sessionId)?.live
+    if (!live?.length) return undefined
+    for (let i = live.length - 1; i >= 0; i--) {
+      const row = live[i]!
+      if (row.event.type === 'status' && !('parentCallId' in row.event && row.event.parentCallId)) {
+        return { status: row.event.status, at: row.ts }
+      }
+    }
+    return undefined
+  }
+
   /** The master's status from what is held; undefined before its row was read. `children`: the list the caller holds. */
   statusNow(masterId: string, now = this.now(), children?: readonly SessionMeta[]): MasterStatus | null | undefined {
     const own = this.ownLine(masterId)
@@ -361,7 +401,7 @@ export class BoardDigests {
     const later = (t: number | null | undefined): void => {
       if (t && (movedAt === null || t > movedAt)) movedAt = t
     }
-    for (const child of children ?? this.deps.children(masterId)) later(this.lines.get(child.id)?.status?.at ?? this.sinceOf(child))
+    for (const child of children ?? this.deps.children(masterId)) later(this.liveStatusOf(child.id)?.at ?? this.sinceOf(child))
     for (const step of this.deps.steps?.(masterId) ?? []) later(step.at)
     return { line, at, movedAt, stale: statusStale(at, movedAt, now), ...(summary ? { summary } : {}) }
   }
@@ -477,7 +517,7 @@ export class BoardDigests {
 
   /** When the child took its status: the row that set it, else the meta's own time for a working or paused child. */
   private sinceOf(meta: SessionMeta): number | null {
-    const folded = this.lines.get(meta.id)?.status
+    const folded = this.liveStatusOf(meta.id)
     if (folded?.status === meta.status) return folded.at
     if (WORKING.has(meta.status)) return meta.busySince
     return meta.status === 'paused' ? meta.pausedAt : null
@@ -558,6 +598,7 @@ export class BoardDigests {
   forget(sessionIds: readonly string[]): void {
     for (const id of sessionIds) {
       this.lines.delete(id)
+      this.settledQueue.delete(id)
       this.states.delete(id)
       this.masterLines.delete(id)
       this.masterReads.delete(id)
@@ -575,6 +616,11 @@ export class BoardDigests {
     if (row.event.type === 'status-update' && (this.masterLines.has(row.sessionId) || this.deps.meta(row.sessionId)?.isMaster)) {
       this.masterLines.set(row.sessionId, { line: row.event.line, at: row.ts, ...(row.event.summary ? { summary: true as const } : {}) })
       this.statusMoved(row.sessionId)
+    }
+    const queuedMaster = this.settledQueue.get(row.sessionId)
+    if (queuedMaster && row.event.type === 'status') {
+      this.settledQueue.delete(row.sessionId)
+      void this.startChildRead(row.sessionId, queuedMaster)
     }
     const reading = this.reading.get(row.sessionId)
     if (reading) reading.live.push(row)

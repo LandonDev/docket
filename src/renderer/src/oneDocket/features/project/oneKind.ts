@@ -8,11 +8,22 @@ import type { JobGroup, JobKey } from "../../identity";
 // yet read, One Docket looks as it did. The last answer is kept across launches so the first frame matches.
 
 const prefix = "docket.oneDocket.oneKind.v1.";
+/** Mount reads reuse a recent answer within this window so tab switches do not re-fetch `work.workspace.get`. */
+const FRESH_MS = 30_000;
 const held = new Map<JobKey, boolean>();
+const fetchedAt = new Map<string, number>();
+const flights = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
 
 function saved(key: JobKey) {
   try { return localStorage.getItem(prefix + key) === "1"; } catch { return false; }
+}
+
+/** Tests: forget cached oneKind read timestamps and in-flight requests. */
+export function resetOneKindForTest() {
+  held.clear();
+  fetchedAt.clear();
+  flights.clear();
 }
 
 /** Whether a job's workspace is flipped, as held. Off until read. */
@@ -46,10 +57,24 @@ export function useOneKind(job: JobGroup | null | undefined): boolean {
   const open = useEnvironmentStatuses().get(env ?? "")?.transport === "open";
   useEffect(() => {
     if (!key || !env || !workspaceId || !open) return;
-    let current = true;
-    registry.link(env)?.request<WorkspaceWorkSettings>("work.workspace.get", { workspaceId }, { retry: false })
-      .then(settings => { if (current) putOneKind(key, settings?.oneKind === true); }, () => { /* Keep what is held. */ });
-    return () => { current = false; };
+    const reqKey = `${key}\0${env}\0${workspaceId}`;
+    const last = fetchedAt.get(reqKey);
+    if (last !== undefined && Date.now() - last < FRESH_MS) return;
+    if (flights.has(reqKey)) return;
+    const link = registry.link(env);
+    if (!link) return;
+    const req = link.request<WorkspaceWorkSettings>("work.workspace.get", { workspaceId }, { retry: false })
+      .then(
+        settings => {
+          fetchedAt.set(reqKey, Date.now());
+          putOneKind(key, settings?.oneKind === true);
+        },
+        () => { /* Keep what is held. */ },
+      )
+      .finally(() => {
+        if (flights.get(reqKey) === req) flights.delete(reqKey);
+      });
+    flights.set(reqKey, req);
   }, [key, env, workspaceId, open]);
   return useSyncExternalStore(subscribeOneKind, () => (key ? readOneKind(key) : false));
 }

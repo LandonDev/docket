@@ -142,10 +142,10 @@ describe("a master's status on its board", () => {
   it('lists the batch, each thread decorated, once a board once the head is read', async () => {
     const w = world({ lastStatus: { sessionId: 'm', seq: 9, ts: 95 * MIN, event: { type: 'status-update', line: 'Two building.' } } })
     await w.digests.board('m', () => state)
-    // The first: once to start the threads' reads before the wait for the head, once for the answer.
-    expect(w.childLists).toBe(2)
+    // Cold board waits for the master's head first and lists the batch once for the answer.
+    expect(w.childLists).toBe(1)
     const board = await w.digests.board('m', () => state)
-    expect(w.childLists).toBe(3)
+    expect(w.childLists).toBe(2)
     expect(board.status).toMatchObject({ line: 'Two building.', movedAt: 90 * MIN })
   })
 

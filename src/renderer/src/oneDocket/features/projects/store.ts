@@ -12,7 +12,10 @@ import type { JobGroup, JobKey } from "../../identity";
 export type Listed = { list: ProjectList | null; state: "loading" | "ready" | "failed" };
 
 const prefix = "docket.oneDocket.projects.v1.";
+/** Mount reads reuse a recent answer within this window; window focus, reconnect and writes still refresh immediately. */
+const MOUNT_FRESH_MS = 30_000;
 const reads = new Map<JobKey, Listed>();
+const fetchedAt = new Map<JobKey, number>();
 const listeners = new Set<() => void>();
 const flights = new Map<JobKey, Promise<void>>();
 
@@ -45,6 +48,7 @@ export function listed(key: JobKey): Listed {
 /** Tests: forget every list this window holds. */
 export function resetProjectsForTest() {
   reads.clear();
+  fetchedAt.clear();
   flights.clear();
 }
 
@@ -56,6 +60,7 @@ export function subscribe(listener: () => void) {
 /** Take a list the home just answered: a read's, or a write's reply. */
 export function putProjects(key: JobKey, list: ProjectList) {
   try { localStorage.setItem(prefix + key, JSON.stringify(list)); } catch { /* This window still holds it. */ }
+  fetchedAt.set(key, Date.now());
   const { projects, repos, looseThreads, host, sector, revision } = list;
   publish(key, { list: { projects, repos, looseThreads, host, sector, revision }, state: "ready" });
 }
@@ -66,9 +71,14 @@ function homeOf(job: JobGroup) {
 }
 
 /** Read the list from the job's home. One read at a time a job; a home out of reach keeps what is held. */
-export function readProjects(job: JobGroup): Promise<void> {
+export function readProjects(job: JobGroup, options?: { freshMs?: number }): Promise<void> {
   const home = homeOf(job);
   if (!home) return Promise.resolve();
+  const freshMs = options?.freshMs ?? 0;
+  const last = fetchedAt.get(job.key);
+  if (freshMs > 0 && last !== undefined && Date.now() - last < freshMs && listed(job.key).state === "ready") {
+    return Promise.resolve();
+  }
   const flying = flights.get(job.key);
   if (flying) return flying;
   const flight = home.link.request<ProjectList>("work.projects.list", { workspaceId: home.workspaceId }).then(
@@ -89,15 +99,15 @@ export function useProjects(job: JobGroup | null | undefined): (Listed & { readi
   // effect keys on that and reads the latest job through an effect event.
   const key = job?.key;
   const homeId = job?.home?.id;
-  const readLatest = useEffectEvent(() => {
-    if (job) void readProjects(job);
+  const readLatest = useEffectEvent((freshMs = 0) => {
+    if (job) void readProjects(job, { freshMs });
   });
   useEffect(() => {
     if (!key || !open) return;
-    const read = () => readLatest();
-    read();
-    window.addEventListener("focus", read);
-    return () => window.removeEventListener("focus", read);
+    readLatest(MOUNT_FRESH_MS);
+    const onFocus = () => readLatest(0);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, [key, env, homeId, open]);
   const read = useSyncExternalStore(subscribe, () => (job ? listed(job.key) : undefined));
   return read && { ...read, reading: open && read.state === "loading" && !read.list };

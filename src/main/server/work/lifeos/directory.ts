@@ -40,6 +40,7 @@ export class SectorDirectory {
   private stop?: () => void
   private last: number | null = null
   private serial = 0
+  private flight?: { key: string; promise: Promise<SectorResult<SectorSnapshot>> }
   constructor(
     private session: LifeosSession,
     private issuer: string,
@@ -50,6 +51,7 @@ export class SectorDirectory {
         this.stop?.()
         this.stop = undefined
         this.last = null
+        this.flight = undefined
         this.serial++
       }
     })
@@ -73,6 +75,7 @@ export class SectorDirectory {
   }
 
   private invalidate(): void {
+    this.flight = undefined
     this.serial++
     this.changed()
   }
@@ -81,36 +84,46 @@ export class SectorDirectory {
     const account = this.account()
     if (!account) return { ok: false, code: this.session.state().state === 'unreachable' ? 'unreachable' : 'unauthenticated' }
     const epoch = this.session.generation()
+    const serial = this.serial
+    const flightKey = `${epoch}:${serial}:${account.ownerId}:${account.session}:${watch ? 1 : 0}`
+    if (this.flight?.key === flightKey) return this.flight.promise
     const live = () => this.session.generation() === epoch && this.current(account)
-    try {
-      const data = await this.session.authorized<{ version?: unknown }>('query', 'sectors:directory', { version: 1 })
-      if (!live()) return { ok: false, code: 'unauthenticated' }
-      if (data?.version !== 1) return { ok: false, code: 'unsupported-version' }
-      const result = directorySchema.safeParse(data)
-      if (!result.success || !validDirectory(result.data)) return { ok: false, code: 'repair-required' }
-      if (result.data.ownerId !== account.ownerId) return { ok: false, code: 'forbidden' }
-      if (watch && !this.stop) {
-        this.last = result.data.revision
-        this.stop = this.session.subscribe(
-          'sectors:directory',
-          { version: 1 },
-          (value) => {
-            if (!live()) return
-            const next = directorySchema.safeParse(value)
-            if (!next.success || next.data.ownerId !== account.ownerId || next.data.revision !== this.last || this.last === null) {
-              this.last = next.success ? next.data.revision : null
-              this.invalidate()
+    let run!: Promise<SectorResult<SectorSnapshot>>
+    run = (async (): Promise<SectorResult<SectorSnapshot>> => {
+      try {
+        const data = await this.session.authorized<{ version?: unknown }>('query', 'sectors:directory', { version: 1 })
+        if (!live()) return { ok: false, code: 'unauthenticated' }
+        if (data?.version !== 1) return { ok: false, code: 'unsupported-version' }
+        const result = directorySchema.safeParse(data)
+        if (!result.success || !validDirectory(result.data)) return { ok: false, code: 'repair-required' }
+        if (result.data.ownerId !== account.ownerId) return { ok: false, code: 'forbidden' }
+        if (watch && !this.stop) {
+          this.last = result.data.revision
+          this.stop = this.session.subscribe(
+            'sectors:directory',
+            { version: 1 },
+            (value) => {
+              if (!live()) return
+              const next = directorySchema.safeParse(value)
+              if (!next.success || next.data.ownerId !== account.ownerId || next.data.revision !== this.last || this.last === null) {
+                this.last = next.success ? next.data.revision : null
+                this.invalidate()
+              }
+            },
+            () => {
+              if (live()) this.invalidate()
             }
-          },
-          () => {
-            if (live()) this.invalidate()
-          }
-        )
+          )
+        }
+        return { ok: true, value: { ...result.data, ...account } }
+      } catch (err) {
+        return { ok: false, code: live() ? failure(err) : 'unauthenticated' }
+      } finally {
+        if (this.flight?.promise === run) this.flight = undefined
       }
-      return { ok: true, value: { ...result.data, ...account } }
-    } catch (err) {
-      return { ok: false, code: live() ? failure(err) : 'unauthenticated' }
-    }
+    })()
+    this.flight = { key: flightKey, promise: run }
+    return run
   }
 
   async active(account: SectorAccount | undefined, key: string | null): Promise<() => void> {

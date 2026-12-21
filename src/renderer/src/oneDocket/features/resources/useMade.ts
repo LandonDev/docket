@@ -43,17 +43,79 @@ export function withHead(held: MadeList, head: MadeList, page = PAGE): MadeList 
   return { rows: [...head.rows, ...held.rows.filter((row) => !fresh.has(row.id))], counts: head.counts, ...(held.next ? { next: held.next } : {}) };
 }
 
+/** Single-flight & short-TTL coalescing for `resources.made.list` so concurrent face + tab-dot asks share one RPC. */
+const ASK_TTL_MS = 1_500;
+type AskEntry = { at: number; promise: Promise<Answer>; broad: boolean; env: string; scope: string; limit: number };
+const askFlights = new Map<string, AskEntry>();
+/** Cross-mount LRU cache of the last `Held` per query key so revisiting a scope paints synchronously on Frame 1. */
+const HELD_CACHE_MAX = 24;
+const heldCache = new Map<string, Held>();
+
+function cacheHeld(k: string, value: Held): void {
+  heldCache.delete(k);
+  heldCache.set(k, value);
+  while (heldCache.size > HELD_CACHE_MAX) {
+    const oldest = heldCache.keys().next().value;
+    if (oldest === undefined) break;
+    heldCache.delete(oldest);
+  }
+}
+
+/** Tests: clear shared request coalescing and cross-mount caches. */
+export function resetMadeCacheForTest(): void {
+  askFlights.clear();
+  heldCache.clear();
+}
+
+function sliceBroadAnswer(at: number, answer: Answer, more: { pinned?: boolean; limit?: number }): Answer {
+  if (!answer.list) return { ...answer, at };
+  const limit = more.limit ?? PAGE;
+  const rows = more.pinned === undefined
+    ? answer.list.rows.slice(0, limit)
+    : answer.list.rows.filter((r) => Boolean(r.pinned) === more.pinned).slice(0, limit);
+  return { at, environmentId: answer.environmentId, list: { ...answer.list, rows } };
+}
+
 /** One computer's page, or why it gave none. */
 export async function askOne(at: number, ask: Ask, kinds: readonly MadeKind[], text: string, cursor?: string, more: { pinned?: boolean; limit?: number } = {}): Promise<Answer> {
-  const params = { scope: ask.scope, ...(kinds.length ? { kind: [...kinds] } : {}), ...(text ? { text } : {}), ...(cursor ? { cursor } : {}), ...(more.pinned === undefined ? {} : { pinned: more.pinned }), limit: more.limit ?? PAGE };
+  const limit = more.limit ?? PAGE;
+  const params = { scope: ask.scope, ...(kinds.length ? { kind: [...kinds] } : {}), ...(text ? { text } : {}), ...(cursor ? { cursor } : {}), ...(more.pinned === undefined ? {} : { pinned: more.pinned }), limit };
   const status = registry.holds(ask.environmentId) ? registry.statusOf(ask.environmentId) : null;
   if (status?.transport !== "open") return { at, environmentId: ask.environmentId, list: null, why: "offline" };
   if (!status.lastHello?.features?.includes(MADE_FEATURE)) return { at, environmentId: ask.environmentId, list: null, why: "behind" };
-  try {
-    return { at, environmentId: ask.environmentId, list: (await registry.linkOf(ask.environmentId).request("resources.made.list", params)) as MadeList };
-  } catch {
-    return { at, environmentId: ask.environmentId, list: null, why: "offline" };
+  const now = Date.now();
+  const scopeKey = JSON.stringify(ask.scope);
+  const exactKey = `${ask.environmentId}\0${JSON.stringify(params)}`;
+  const broadKey = `${ask.environmentId}\0${scopeKey}\0broad`;
+  const isUnfilteredHead = kinds.length === 0 && !text && !cursor;
+  // Exact single-flight / short-TTL hit.
+  const exact = askFlights.get(exactKey);
+  if (exact && now - exact.at < ASK_TTL_MS) {
+    return exact.promise.then((a) => ({ ...a, at }));
   }
+  // When `ResourcesMark` asks for `{ pinned: false, limit: 5 }` right beside `ResourcesFace`'s
+  // unfiltered `{ limit: 50 }` head read for the same computer + scope, derive its slice with zero second RPC.
+  if (isUnfilteredHead && more.pinned !== undefined) {
+    const broad = askFlights.get(broadKey);
+    if (broad && now - broad.at < ASK_TTL_MS && broad.limit >= limit) {
+      return broad.promise.then((a) => sliceBroadAnswer(at, a, more));
+    }
+  }
+  const promise: Promise<Answer> = registry.linkOf(ask.environmentId).request("resources.made.list", params).then(
+    (list) => ({ at, environmentId: ask.environmentId, list: list as MadeList }),
+    () => ({ at, environmentId: ask.environmentId, list: null, why: "offline" as const }),
+  );
+  const entry: AskEntry = { at: now, promise, broad: isUnfilteredHead && more.pinned === undefined, env: ask.environmentId, scope: scopeKey, limit };
+  askFlights.set(exactKey, entry);
+  if (entry.broad) askFlights.set(broadKey, entry);
+  void promise.then((ans) => {
+    // Don't keep offline failures cached so retries hit the wire immediately.
+    if (!ans.list) {
+      if (askFlights.get(exactKey) === entry) askFlights.delete(exactKey);
+      if (entry.broad && askFlights.get(broadKey) === entry) askFlights.delete(broadKey);
+    }
+  });
+  return promise;
 }
 
 /**
@@ -67,30 +129,36 @@ export function useMade(asks: readonly Ask[], kinds: readonly MadeKind[], text: 
   const scope = JSON.stringify(asks);
   const words = text.trim();
   const key = JSON.stringify([scope, kinds, words]);
-  const [held, setHeld] = useState<Held | null>(null);
+  const [held, setHeld] = useState<Held | null>(() => heldCache.get(key) ?? null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [asked, setAsked] = useState(0);
 
   useEffect(() => {
     let alive = true;
-    // A word typed is asked for once he pauses; a scope or a kind at once.
-    const timer = setTimeout(() => {
+    const warm = heldCache.get(key);
+    if (warm) setHeld((prev) => (prev?.key === key ? prev : warm));
+    // A word typed is asked for once he pauses; a scope or a kind at once (synchronously on mount so concurrent mark asks coalesce).
+    const run = () => {
       void Promise.all(asks.map((ask, at) => askOne(at, ask, kinds, words))).then((answered) => {
         if (!alive) return;
-        setHeld({
+        const next: Held = {
           asks: scope,
           key,
           lists: answered.flatMap((a) => (a.list ? [{ at: a.at, environmentId: a.environmentId, list: a.list }] : [])),
           // One line names a computer once, however many of its workspaces were asked.
           unanswered: answered.flatMap((a, i) => (a.list || answered.findIndex((b) => !b.list && b.environmentId === a.environmentId) !== i ? [] : [{ environmentId: a.environmentId, why: a.why ?? "offline" }])),
-        });
+        };
+        if (next.lists.length > 0) cacheHeld(key, next);
+        setHeld(next);
         setAsked(attempt);
       });
-    }, words ? 200 : 0);
+    };
+    const timer = words ? setTimeout(run, 200) : null;
+    if (!words) run();
     return () => {
       alive = false;
-      clearTimeout(timer);
+      if (timer !== null) clearTimeout(timer);
     };
     // `key` names the asks, kinds and words whole.
   }, [key, attempt]);

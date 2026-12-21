@@ -7,7 +7,7 @@
   the session SUMMARIES the renderer last saw (a SessionMeta minus
   `activity`/`activityKind`), the workspace and project lists, and the list
   cursor. Summaries only, never transcript rows; capped at
-  `MIRROR_MAX_SESSIONS` (2,000) per host, newest kept, and archived threads
+  `MIRROR_MAX_SESSIONS` (2,000) per host, live threads first, then newest, and archived threads
   older than 30 days leave the mirror (the host still has them).
 - Boot (src/renderer/src/main.tsx → lib/tcserver/launchMirror.ts): the
   first statement of the index chunk asks for the mirror once

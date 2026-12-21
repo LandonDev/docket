@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import { roundsFor } from '../eta/rounds'
-import { joinRounds, listReviews, saysInReview, type ReviewsDeps } from './list'
+import { joinRounds, listReviews, saysInReview, watchReviews, type ReviewsDeps } from './list'
 
 const NOW = 10_000_000
 function setup(statuses: Record<string, SessionMeta['status']>, notes: Record<string, string> = {}) {
@@ -50,6 +50,46 @@ describe('listReviews', () => {
     expect(saysInReview('In review, round 2: Opus 8')).toBe(true)
     expect(saysInReview('Review round 2 of 2: fixing')).toBe(true)
     expect(saysInReview('Reviewed and ready to merge')).toBe(false)
+  })
+  it('skips synchronous notes reads for rounds that already count or have ended', () => {
+    const { insert, deps } = setup({ a: 'running', b: 'idle', c: 'running' })
+    insert.run('a', 'own', 'council', NOW - 5_000, null, null, opus(null), null, null)
+    insert.run('b', 'own', 'reviewer', NOW - 9_000, NOW - 8_000, NOW - 7_000, opus(6), 6, 0)
+    insert.run('c', 'own', 'reviewer', NOW - 4_000, null, null, opus(null), null, null)
+    const noteReads: string[] = []
+    const tracked: ReviewsDeps = { ...deps, notes: (id) => (noteReads.push(id), deps.notes(id)) }
+    listReviews(tracked, { scope: 'host' })
+    expect(noteReads).toEqual(['c'])
+  })
+
+  it('watchReviews ignores streaming activity ticks when status, archive, and tree work are unchanged', async () => {
+    const db = new DatabaseSync(':memory:')
+    roundsFor(db)
+    let onMetaCb!: (m: SessionMeta) => void
+    let fires = 0
+    const off = watchReviews(
+      db,
+      {
+        onMeta: (cb) => ((onMetaCb = cb), () => {}),
+        onNotes: () => () => {}
+      },
+      () => { fires++ },
+      10
+    )
+    const base = { id: 's1', status: 'running', archived: false, treeHasLiveWork: false } as SessionMeta
+    onMetaCb(base)
+    await new Promise((r) => setTimeout(r, 25))
+    expect(fires).toBe(1)
+    // Pure activity/updatedAt ticks with unchanged status/archived/treeHasLiveWork must not fire again.
+    onMetaCb({ ...base, activity: 'Step 2', updatedAt: 2 })
+    onMetaCb({ ...base, activity: 'Step 3', updatedAt: 3 })
+    await new Promise((r) => setTimeout(r, 25))
+    expect(fires).toBe(1)
+    // Status transition fires once.
+    onMetaCb({ ...base, status: 'idle' })
+    await new Promise((r) => setTimeout(r, 25))
+    expect(fires).toBe(2)
+    off()
   })
 })
 

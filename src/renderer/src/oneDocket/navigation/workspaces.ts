@@ -17,7 +17,9 @@ type Directory = SectorSnapshot["rows"];
 
 function useDirectories(workOn: ReadonlySet<string>) {
   const [directories, set] = useState(new Map<string, Directory>());
+  const workKey = [...workOn].sort().join("\n");
   useEffect(() => {
+    const allowed = new Set(workKey ? workKey.split("\n") : []);
     const stops = new Map<string, () => void>();
     const off = registry.onLink((link, event) => {
       const env = link.environmentId;
@@ -32,9 +34,10 @@ function useDirectories(workOn: ReadonlySet<string>) {
         });
         return;
       }
-      if (!workOn.has(env)) return;
+      if (!allowed.has(env)) return;
       let live = true;
       let labels = 0;
+      let lastSig: string | null = null;
       function sectors() {
         if (!link.transport?.hello?.features?.includes(SECTOR_DIRECTORY_FEATURE)) return;
         labels += 1;
@@ -43,13 +46,24 @@ function useDirectories(workOn: ReadonlySet<string>) {
           if (live && ticket === labels) set(old => new Map(old).set(env, answer?.ok ? answer.value.rows : []));
         }).catch(() => {});
       }
-      const opened = link.onOpen(sectors);
-      const pushed = link.onPush(push => { if (push.push === "work.lifeos") sectors(); });
+      const opened = link.onOpen(() => {
+        lastSig = null;
+        sectors();
+      });
+      const pushed = link.onPush(push => {
+        if (push.push !== "work.lifeos") return;
+        const st = push.status as { lifeos?: { state?: string }; sectorGeneration?: number } | undefined;
+        const sig = `${st?.lifeos?.state ?? ""}|${st?.sectorGeneration ?? ""}`;
+        if (sig === lastSig) return;
+        lastSig = sig;
+        if (st?.lifeos?.state && st.lifeos.state !== "connected") return;
+        sectors();
+      });
       if (link.connected) sectors();
       stops.set(env, () => { live = false; opened(); pushed(); });
     });
     return () => { off(); for (const stop of stops.values()) stop(); };
-  }, [workOn]);
+  }, [workKey]);
   return directories;
 }
 

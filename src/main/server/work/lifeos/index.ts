@@ -56,9 +56,15 @@ export const lifeos: WorkModule = {
         const answer = await host.directory.read(true)
         requireScreen(by, 'approve')
         if (answer.ok && !by.caps.includes('admin')) {
-          answer.value.canManage = false
-          answer.value.revision = null
-          answer.value.rows = answer.value.rows.filter(r => r.archivedAt === null)
+          return handled({
+            ok: true as const,
+            value: {
+              ...answer.value,
+              canManage: false,
+              revision: null,
+              rows: answer.value.rows.filter(r => r.archivedAt === null)
+            }
+          })
         }
         return handled(answer)
       }
