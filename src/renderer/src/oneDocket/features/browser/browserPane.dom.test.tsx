@@ -386,6 +386,15 @@ describe("the port", () => {
       await vi.waitFor(() => expect(document.querySelector("[data-board]")).toBeTruthy());
       expect(mounts).toBe(1);
 
+      // SeatShell skips synchronous layout measurement when no browser page is open on the thread.
+      const idleRectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
+      try {
+        render(<Seat session={{ id: "no-page-layout" } as Session}><div>plain-thread</div></Seat>);
+        expect(idleRectSpy).not.toHaveBeenCalled();
+      } finally {
+        idleRectSpy.mockRestore();
+      }
+
       // Opening a page in a narrow row measures width synchronously before first paint (no wrong-width frame).
       const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 500, 400));
       try {

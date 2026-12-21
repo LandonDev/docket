@@ -3,10 +3,9 @@ import type { BrowserPage } from "@server/shared/browserPane";
 import type { BrowserSeatProps } from "../../../lib/browserPanePort";
 import { defineChunk } from "../../../lib/lazyChunk";
 import { SurfaceSkeleton } from "../../../surfaces/SurfaceSkeleton";
+import { NARROW_FOLD } from "../../../surfaces/threads/narrowFold";
 import { browserStore, usePages, useSeat } from "./store";
 
-/** Under this shell width a seated browser pane takes the full width (matching SplitShell `NARROW_FOLD`). */
-const NARROW_FOLD = 680;
 /** The float's room: where the row is wide enough, the thread keeps its words clear of the float's corner (its 18rem and
  *  the 1rem it stands off the edge, and a gap); narrower, the float lies over the thread as a layer does. */
 const FLOAT_ROOM = "@min-[60rem]:pr-80";
@@ -73,7 +72,7 @@ export function SeatShell({
   const [measured, setNarrow] = useState(false);
   const narrow = fixed ?? measured;
   useLayoutEffect(() => {
-    if (fixed !== undefined) return;
+    if (fixed !== undefined || !shown) return;
     const el = rootRef.current;
     if (!el) return;
     const width = el.getBoundingClientRect().width;

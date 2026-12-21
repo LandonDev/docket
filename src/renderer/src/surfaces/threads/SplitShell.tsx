@@ -11,6 +11,7 @@ import { animate } from "motion/react";
 import { SPRING_GLIDE } from "../../lib/ease";
 import { pushSample, releaseVelocity, rubber, suppressTextSelection, type DragSample } from "../../lib/drag";
 import { reducedMotion } from "../../lib/motion";
+import { NARROW_FOLD } from "./narrowFold";
 
 /**
  * The board | sash | chat recipe every thread view with a board shares.
@@ -39,7 +40,7 @@ import { reducedMotion } from "../../lib/motion";
  */
 
 /** Under this shell width a `narrowFold` view's chat lies over its board: the chat's 360px and the board's 320px. The classes below spell it. */
-export const NARROW_FOLD = 680;
+export { NARROW_FOLD };
 const FOLD_BOARD = "@max-[680px]/split:basis-full!";
 const FOLD_SASH = "@max-[680px]/split:hidden";
 const FOLD_CHAT = "@max-[680px]/split:absolute @max-[680px]/split:inset-x-0 @max-[680px]/split:bottom-0 @max-[680px]/split:min-w-0 @max-[680px]/split:bg-background";

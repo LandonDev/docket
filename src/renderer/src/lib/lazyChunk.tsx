@@ -125,7 +125,7 @@ export interface Chunk<M extends object> {
 }
 
 /** A thenable that is already settled and calls `then` back synchronously. */
-function settled<T>(value: T): PromiseLike<T> {
+export function settled<T>(value: T): PromiseLike<T> {
   return {
     then(onFulfilled) {
       const next = onFulfilled ? onFulfilled(value) : value;

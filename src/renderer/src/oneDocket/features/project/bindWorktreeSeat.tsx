@@ -1,13 +1,20 @@
 import { Component, lazy, Suspense, type ComponentType, type LazyExoticComponent, type ReactNode } from "react";
 import { draftPlacePort, type DraftPlaceSeatProps } from "../../../lib/draftPlacePort";
-import { defineChunk, preloadWhenIdle } from "../../../lib/lazyChunk";
+import { defineChunk, preloadWhenIdle, settled } from "../../../lib/lazyChunk";
 import { tagRendererError } from "../../../lib/rendererErrors";
 import { worktreeRepo } from "./worktreeRepo";
 
 const worktree = defineChunk("worktree", () => import("./WorktreeControl"));
 
 const makeLazy = (): LazyExoticComponent<ComponentType<DraftPlaceSeatProps>> =>
-  lazy(async () => ({ default: (await worktree.load()).WorktreeSeat }));
+  lazy(() => {
+    const loaded = worktree.loaded();
+    return (loaded
+      ? settled({ default: loaded.WorktreeSeat })
+      : worktree.load().then((m) => ({ default: m.WorktreeSeat }))) as Promise<{
+      default: ComponentType<DraftPlaceSeatProps>;
+    }>;
+  });
 
 let CurrentSeat: LazyExoticComponent<ComponentType<DraftPlaceSeatProps>> = makeLazy();
 
@@ -30,23 +37,18 @@ class WorktreeBoundary extends Component<
 
 function DraftSeat(props: DraftPlaceSeatProps) {
   "use no memo";
-  const Loaded = worktree.loaded()?.WorktreeSeat;
-  const Rendered = Loaded ?? CurrentSeat;
+  const Rendered = CurrentSeat;
   return (
     <WorktreeBoundary
       fallback={props.children}
       onError={() => {
         // Drop the rejected lazy so the next mount retries the import cleanly.
-        if (!Loaded && Rendered === CurrentSeat) CurrentSeat = makeLazy();
+        if (!worktree.loaded() && Rendered === CurrentSeat) CurrentSeat = makeLazy();
       }}
     >
-      {Loaded ? (
-        <Loaded {...props} />
-      ) : (
-        <Suspense fallback={props.children}>
-          <Rendered {...props} />
-        </Suspense>
-      )}
+      <Suspense fallback={props.children}>
+        <Rendered {...props} />
+      </Suspense>
     </WorktreeBoundary>
   );
 }

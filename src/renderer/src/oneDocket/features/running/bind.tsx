@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, type ComponentProps, type ComponentType, type LazyExoticComponent, type ReactNode } from "react";
 import { runningPort, type RunningParts } from "../../../lib/runningPort";
-import { defineChunk, preloadWhenIdle } from "../../../lib/lazyChunk";
+import { defineChunk, preloadWhenIdle, settled } from "../../../lib/lazyChunk";
 import { tagRendererError } from "../../../lib/rendererErrors";
 import { SurfaceSkeleton } from "../../../surfaces/SurfaceSkeleton";
 
@@ -15,7 +15,14 @@ const RunningSection = runningSectionChunk.surface(
 );
 
 const makeComputerLazy = (): LazyExoticComponent<ComponentType<ComputerRunningProps>> =>
-  lazy(async () => ({ default: (await computerRunningChunk.load()).ComputerRunning }));
+  lazy(() => {
+    const loaded = computerRunningChunk.loaded();
+    return (loaded
+      ? settled({ default: loaded.ComputerRunning })
+      : computerRunningChunk.load().then((m) => ({ default: m.ComputerRunning }))) as Promise<{
+      default: ComponentType<ComputerRunningProps>;
+    }>;
+  });
 
 let CurrentComputer: LazyExoticComponent<ComponentType<ComputerRunningProps>> = makeComputerLazy();
 
@@ -39,22 +46,17 @@ class ComputerRunningBoundary extends Component<
 /** Keeps the computer page's legacy `fallback` list if the lazy chunk is still loading or fails to load. */
 function ComputerRunningSeat(props: ComputerRunningProps) {
   "use no memo";
-  const Loaded = computerRunningChunk.loaded()?.ComputerRunning;
-  const Rendered = Loaded ?? CurrentComputer;
+  const Rendered = CurrentComputer;
   return (
     <ComputerRunningBoundary
       fallback={props.fallback}
       onError={() => {
-        if (!Loaded && Rendered === CurrentComputer) CurrentComputer = makeComputerLazy();
+        if (!computerRunningChunk.loaded() && Rendered === CurrentComputer) CurrentComputer = makeComputerLazy();
       }}
     >
-      {Loaded ? (
-        <Loaded {...props} />
-      ) : (
-        <Suspense fallback={props.fallback}>
-          <Rendered {...props} />
-        </Suspense>
-      )}
+      <Suspense fallback={props.fallback}>
+        <Rendered {...props} />
+      </Suspense>
     </ComputerRunningBoundary>
   );
 }
