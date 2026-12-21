@@ -60,6 +60,20 @@ export type LaunchMirrorSnapshot = {
   hosts: MirrorHost[]
 }
 
+/** Decode a launch-mirror write arriving over IPC (either raw object or JSON string). */
+export function parseMirrorWrite(raw: unknown): MirrorWrite | null {
+  let value = raw
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value)
+    } catch {
+      return null
+    }
+  }
+  if (!value || typeof value !== 'object' || typeof (value as { environmentId?: unknown }).environmentId !== 'string') return null
+  return value as MirrorWrite
+}
+
 /** A far computer's environment as a write carries it, or null when it is not one: its own id, a `via`, routes. */
 export function farEnvironmentOf(value: unknown, environmentId: string): MirrorEnvironment | null {
   const e = value as Partial<MirrorEnvironment> | null | undefined

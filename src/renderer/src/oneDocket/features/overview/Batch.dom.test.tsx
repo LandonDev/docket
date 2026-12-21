@@ -280,6 +280,17 @@ it('draws again only for a change of its own data', () => {
   quietChild.children = quietChild.children.map((c) => (c.row.title === 'Landed' ? { ...c, row: { ...c.row, title: 'Landed renamed' } } : c))
   view.rerender(<Batch item={quietChild} now={now} visible picked={[]} bar={false} {...props} />)
   expect(devRenders.overviewBatch).toBe(before + 1)
+  // Gaining a saved result pin on the master or a shown batch thread MUST re-render the block.
+  const pin = { ref: { ...ref('Lead'), seq: 1 }, ts: now } as Item['pins'][number]
+  const pinnedHead = { ...quietChild, pins: [pin] }
+  view.rerender(<Batch item={pinnedHead} now={now} visible picked={[]} bar={false} {...props} />)
+  expect(devRenders.overviewBatch).toBe(before + 2)
+  const pinnedChild = {
+    ...pinnedHead,
+    children: pinnedHead.children.map((c) => (c.row.title === 'Quick' ? { ...c, pins: [{ ...pin, ref: { ...ref('Quick'), seq: 2 } }] } : c))
+  }
+  view.rerender(<Batch item={pinnedChild} now={now} visible picked={[]} bar={false} {...props} />)
+  expect(devRenders.overviewBatch).toBe(before + 3)
 })
 
 it('names a thread’s repo on its row only where it is another than its master’s', () => {

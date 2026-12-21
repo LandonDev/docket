@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hydrateFromLaunchMirror, installLaunchMirrorWriter, sameSummary, summarize, type WriterCatalogSource, type WriterSessionSource } from "./launchMirror";
+import { writeLaunchMirror } from "../native";
 import { registry } from "../connection";
 import { sessionStore } from "./store";
 import { workspaceStore } from "./workspaces";
-import { MIRROR_ARCHIVED_KEEP_MS, MIRROR_MAX_SESSIONS, type MirrorCursor, type MirrorWrite } from "@server/shared/launchMirror";
+import { MIRROR_ARCHIVED_KEEP_MS, MIRROR_MAX_SESSIONS, parseMirrorWrite, type MirrorCursor, type MirrorWrite } from "@server/shared/launchMirror";
 import type { ProjectMeta, SessionMeta, WorkspaceMeta } from "./types";
 
 function meta(over: Partial<SessionMeta> = {}): SessionMeta {
@@ -332,6 +333,71 @@ describe("installLaunchMirrorWriter", () => {
     expect(writes).toHaveLength(2);
     expect(writes[1].upserts?.map((u) => u.id)).toEqual(["fresher"]);
     expect(writes[1].removed).toEqual(["a-0"]);
+  });
+
+  it("promotes a previously excluded live row when a mirrored row leaves or is archived under the cap", () => {
+    const now = 100 * MIRROR_ARCHIVED_KEEP_MS;
+    const byId = new Map<string, SessionMeta>();
+    for (let i = 0; i < MIRROR_MAX_SESSIONS + 2; i++) {
+      const m = meta({ id: `live-${i}`, archived: false, updatedAt: i + 1 });
+      byId.set(m.id, m);
+    }
+    let say: ((changes?: { ids: ReadonlySet<string> }) => void) | null = null;
+    const source: WriterSessionSource = {
+      onMetaChange: (l) => ((say = l), () => (say = null)),
+      metas: () => [...byId.values()],
+      metaOf: (id) => byId.get(id) ?? null,
+      cursorOf: () => null,
+      listedEnvironmentIds: () => ["local"],
+    };
+    off = installLaunchMirrorWriter({ sessions: source, catalog, write: (w) => writes.push(w), delayMs: 100, now: () => now });
+    vi.advanceTimersByTime(100);
+    expect(writes).toHaveLength(1);
+    expect(writes[0].upserts).toHaveLength(MIRROR_MAX_SESSIONS);
+    // live-0 and live-1 were excluded (oldest updatedAt). Archive a mirrored live row: live-1 must be promoted.
+    const topId = `live-${MIRROR_MAX_SESSIONS + 1}`;
+    byId.set(topId, meta({ id: topId, archived: true, updatedAt: now }));
+    say!({ ids: new Set([topId]) });
+    vi.advanceTimersByTime(100);
+    expect(writes).toHaveLength(2);
+    expect(writes[1].upserts?.map((u) => u.id)).toEqual(["live-1"]);
+    expect(writes[1].removed).toEqual([topId]);
+    // Delete a mirrored live row: live-0 must now be promoted.
+    const nextTop = `live-${MIRROR_MAX_SESSIONS}`;
+    byId.delete(nextTop);
+    say!({ ids: new Set([nextTop]) });
+    vi.advanceTimersByTime(100);
+    expect(writes).toHaveLength(3);
+    expect(writes[2].upserts?.map((u) => u.id)).toEqual(["live-0"]);
+    expect(writes[2].removed).toEqual([nextTop]);
+  });
+});
+
+describe("writeLaunchMirror IPC payload threshold", () => {
+  it("passes small writes as objects and stringifies writes with >= 32 upserts before crossing contextBridge", () => {
+    const sent: unknown[] = [];
+    const prevWindow = globalThis.window;
+    vi.stubGlobal("window", {
+      api: { launchMirror: { write: (payload: unknown) => sent.push(payload) } },
+    });
+    try {
+      const small: MirrorWrite = {
+        environmentId: "local",
+        upserts: Array.from({ length: 31 }, (_, i) => summarize(meta({ id: `s-${i}` }))),
+      };
+      const large: MirrorWrite = {
+        environmentId: "local",
+        upserts: Array.from({ length: 32 }, (_, i) => summarize(meta({ id: `l-${i}` }))),
+      };
+      writeLaunchMirror(small);
+      writeLaunchMirror(large);
+      expect(sent[0]).toBe(small);
+      expect(typeof sent[1]).toBe("string");
+      expect(parseMirrorWrite(sent[1])).toEqual(large);
+    } finally {
+      if (prevWindow === undefined) vi.unstubAllGlobals();
+      else vi.stubGlobal("window", prevWindow);
+    }
   });
 });
 

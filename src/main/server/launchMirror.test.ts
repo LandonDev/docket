@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { LaunchMirror, MIRROR_ARCHIVED_KEEP_MS, MIRROR_MAX_SESSIONS, type MirrorSummary } from './launchMirror'
+import { parseMirrorWrite } from '@shared/launchMirror'
 
 const summary = (id: string, updatedAt: number, extra: Partial<MirrorSummary> = {}): MirrorSummary => ({
   id,
@@ -110,6 +111,30 @@ describe('LaunchMirror', () => {
     expect(kept.some((s) => s.id === 's0')).toBe(false)
     expect(kept.some((s) => s.id === 's24')).toBe(false)
     expect(kept.some((s) => s.id === 's25')).toBe(true)
+  })
+
+  it('prunes archived rows before older live rows when exceeding MIRROR_MAX_SESSIONS', async () => {
+    const mirror = open()
+    const now = 100 * MIRROR_ARCHIVED_KEEP_MS
+    const live = Array.from({ length: 1_500 }, (_, i) => summary(`live-${i}`, i + 1, { archived: false }))
+    const archived = Array.from({ length: 600 }, (_, i) => summary(`arch-${i}`, now - 1_000 + i, { archived: true }))
+    await mirror.write({ environmentId: 'box', full: true, upserts: [...live, ...archived] }, now)
+    const kept = mirror.read()[0].sessions
+    expect(kept).toHaveLength(MIRROR_MAX_SESSIONS)
+    expect(kept.filter((s) => !s.archived)).toHaveLength(1_500)
+    expect(kept.some((s) => s.id === 'live-0')).toBe(true)
+    expect(kept.filter((s) => s.archived)).toHaveLength(500)
+    expect(kept.some((s) => s.id === 'arch-599')).toBe(true)
+    expect(kept.some((s) => s.id === 'arch-0')).toBe(false)
+  })
+
+  it('parseMirrorWrite decodes both raw objects and JSON strings, rejecting invalid payloads', () => {
+    const sample = { environmentId: 'box', full: true, upserts: [summary('a', 1)] }
+    expect(parseMirrorWrite(sample)).toEqual(sample)
+    expect(parseMirrorWrite(JSON.stringify(sample))).toEqual(sample)
+    expect(parseMirrorWrite('{not-json')).toBeNull()
+    expect(parseMirrorWrite(JSON.stringify({ nope: true }))).toBeNull()
+    expect(parseMirrorWrite(null)).toBeNull()
   })
 
   it('ignores malformed writes and summaries instead of throwing', async () => {

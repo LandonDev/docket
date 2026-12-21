@@ -123,16 +123,19 @@ function sameItemHead(a: Item, b: Item): boolean {
   return (
     a.key === b.key &&
     a.count === b.count &&
+    a.group === b.group &&
     a.project === b.project &&
     a.repo === b.repo &&
     a.state === b.state &&
     a.working === b.working &&
+    a.orphanResult === b.orphanResult &&
     a.unread === b.unread &&
     a.unseen === b.unseen &&
     a.held === b.held &&
     a.master === b.master &&
     a.apart === b.apart &&
     a.host?.state === b.host?.state &&
+    sameData(a.pins, b.pins) &&
     sameData(a.pass, b.pass) &&
     sameData(a.space, b.space) &&
     sameData(a.mark, b.mark) &&

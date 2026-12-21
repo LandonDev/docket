@@ -182,18 +182,15 @@ function wake(): void {
   const background = !everything && wanted.size === 0 && published !== null;
   everything = false;
   wanted.clear();
-  const commit = (): void => {
+  const started = performance.now();
+  flushSync(() => {
     published = mod;
     for (const cell of group) {
       cell.awake = true;
       for (const listener of cell.listeners) listener();
     }
-  };
-  const needsSync = !background || focus.kind === "trigger";
-  const started = performance.now();
-  if (needsSync) flushSync(commit);
-  else commit();
-  if (background && group.length > 0 && needsSync) {
+  });
+  if (background && group.length > 0) {
     const ms = performance.now() - started;
     slice = Math.max(4, Math.min(64, Math.round((group.length * SLICE_MS) / Math.max(ms, 0.5))));
   }

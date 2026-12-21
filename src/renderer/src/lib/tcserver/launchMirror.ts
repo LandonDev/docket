@@ -130,6 +130,8 @@ export type WriterDeps = {
 type HostState = {
   /** The metas last written, by id, as the objects they were: identity is the diff. */
   written: Map<string, SessionMeta>;
+  /** Whether the host's last write dropped eligible rows to stay under `MIRROR_MAX_SESSIONS`. */
+  capped: boolean;
   workspaces: readonly WorkspaceMeta[] | null;
   projects: readonly ProjectMeta[] | null;
   cursor: MirrorCursor | null;
@@ -170,13 +172,31 @@ export function installLaunchMirrorWriter(deps: WriterDeps): () => void {
     // A host's first write, a change that named no ids or a source that cannot
     // look one up diffs every row; otherwise only the changed ids are visited.
     let byHost: Map<string, Map<string, SessionMeta>> | null = null;
-    const anew = [...listed].some((environmentId) => !hosts.has(environmentId) || !wasListed.has(environmentId));
-    wasListed = listed;
     const cutoff = clock() - MIRROR_ARCHIVED_KEEP_MS;
-    if (!ids || !metaOf || anew) {
+    const needsFullHost = (environmentId: string): boolean => {
+      const state = hosts.get(environmentId);
+      if (!state || !wasListed.has(environmentId)) return true;
+      if (!ids || !metaOf) return true;
+      if (!state.capped) return false;
+      // When the mirror previously dropped eligible rows to stay under the cap,
+      // deleting or archiving a mirrored row frees a slot (or lowers its rank
+      // below an excluded live row), so re-evaluate this host's full set once.
+      for (const id of ids) {
+        const was = state.written.get(id);
+        if (!was) continue;
+        const raw = metaOf(id);
+        const here = raw && raw.environmentId === environmentId && keptForMirror(raw, cutoff) ? raw : null;
+        if (!here || (!was.archived && here.archived)) return true;
+      }
+      return false;
+    };
+    const fullHosts = new Set<string>();
+    for (const environmentId of listed) if (needsFullHost(environmentId)) fullHosts.add(environmentId);
+    wasListed = listed;
+    if (fullHosts.size > 0) {
       byHost = new Map();
       for (const meta of deps.sessions.metas()) {
-        if (!listed.has(meta.environmentId) || !keptForMirror(meta, cutoff)) continue;
+        if (!fullHosts.has(meta.environmentId) || !keptForMirror(meta, cutoff)) continue;
         let rows = byHost.get(meta.environmentId);
         if (!rows) byHost.set(meta.environmentId, (rows = new Map()));
         rows.set(meta.id, meta);
@@ -186,12 +206,14 @@ export function installLaunchMirrorWriter(deps: WriterDeps): () => void {
     for (const environmentId of listed) {
       let state = hosts.get(environmentId);
       const first = !state;
-      if (!state) hosts.set(environmentId, (state = { written: new Map(), workspaces: null, projects: null, cursor: null }));
+      if (!state) hosts.set(environmentId, (state = { written: new Map(), capped: false, workspaces: null, projects: null, cursor: null }));
       const write: MirrorWrite = { environmentId };
       const upserts: MirrorSummary[] = [];
       const removed: string[] = [];
-      if (byHost) {
-        const current = capForMirror(byHost.get(environmentId) ?? new Map<string, SessionMeta>());
+      if (fullHosts.has(environmentId)) {
+        const rawHost = byHost!.get(environmentId) ?? new Map<string, SessionMeta>();
+        state.capped = rawHost.size > MIRROR_MAX_SESSIONS;
+        const current = capForMirror(rawHost);
         for (const [id, meta] of current) if (moves(state.written.get(id), meta)) upserts.push(summarize(meta));
         for (const id of state.written.keys()) if (!current.has(id)) removed.push(id);
         state.written = current;
@@ -213,6 +235,7 @@ export function installLaunchMirrorWriter(deps: WriterDeps): () => void {
         }
         const removedSet = new Set<string>();
         if (state.written.size > MIRROR_MAX_SESSIONS) {
+          state.capped = true;
           const capped = capForMirror(state.written);
           for (const id of state.written.keys()) {
             if (capped.has(id)) continue;

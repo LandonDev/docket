@@ -67,6 +67,8 @@ export function metasWhere(keep: (meta: SessionMeta) => boolean, store = session
         stale = true;
         notify();
       }
+      // Do not pin an old full metas() array while subscribed; onMetaChange tracks staleness.
+      seen = null;
       return () => {
         listening--;
         if (listening === 0) seen = null;

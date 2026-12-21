@@ -21,7 +21,7 @@ import { EditorLauncher, defaultEditorLaunchDeps, editorChoice, type EditorTarge
 import { isProdData } from './server/processGuard'
 import { startServer, type RunningServer } from './server'
 import { listEnvironments } from './server/remote/environments'
-import type { LaunchMirrorSnapshot, MirrorWrite } from '@shared/launchMirror'
+import { parseMirrorWrite, type LaunchMirrorSnapshot, type MirrorWrite } from '@shared/launchMirror'
 import { forgetUnsavedHosts } from './bootMirror'
 import { deferred } from './desktopBoot'
 import { preconnectAccount } from './server/preconnect'
@@ -322,7 +322,8 @@ function registerWindowHandlers(): void {
   if ((process.platform === 'darwin' || process.env.TEMP_CODE_AIM_ENGINE) && !headless) registerAppshotIpc()
   ipcMain.on('launch-mirror:write', async (_e, raw: MirrorWrite | string) => {
     try {
-      const write = typeof raw === 'string' ? (JSON.parse(raw) as MirrorWrite) : raw
+      const write = parseMirrorWrite(raw)
+      if (!write) return
       await (await serverUp).launchMirror.write(write)
       snapshot?.touch()
     } catch (err) {

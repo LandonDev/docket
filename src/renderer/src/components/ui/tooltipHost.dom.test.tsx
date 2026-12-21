@@ -114,15 +114,19 @@ describe("TooltipHost", () => {
     expect(labels()).toEqual(["moved label"]);
   });
 
-  it("does not spin when wake runs while the tooltip chunk is not yet loaded", async () => {
+  it("does not spin when partial wake runs while the tooltip chunk is not yet loaded", async () => {
     const loadedSpy = vi.spyOn(tooltipChunk, "loaded").mockReturnValue(null);
     const loadSpy = vi.spyOn(tooltipChunk, "load").mockResolvedValue(null as never);
     resetTooltips();
     try {
-      render(<><TooltipHost /><Row name="cold" /></>);
-      warmTooltips();
-      await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+      render(<><TooltipHost /><Row name="cold-1" /><Row name="cold-2" /></>);
+      loadedSpy.mockClear();
+      // Trigger a partial wake (warmSoon) while another cold tooltip stays mounted.
+      await act(async () => { trigger("cold-1").focus(); });
+      await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
       expect(labels()).toEqual([]);
+      // wake() must return immediately when loaded() is null rather than looping setTimeout(wake, 0).
+      expect(loadedSpy.mock.calls.length).toBeLessThanOrEqual(4);
     } finally {
       loadedSpy.mockRestore();
       loadSpy.mockRestore();
