@@ -18,7 +18,7 @@ import { Running } from "./Running";
 import { RUN_DEFAULTS } from "@shared/modelTests";
 import { refusalWords } from "../../../lib/settingsHome";
 import { SwitchRow } from "./parts";
-import { reload, saveSettings, useModelTests, useRunSettingsRead, type JudgeRow, type Snapshot } from "./store";
+import { reload, saveSettings, useModelTests, refreshRunSettings, useRunSettingsRead, type JudgeRow, type Snapshot } from "./store";
 import { TaskDialog, kindWord } from "./TaskDialog";
 import { Tasks } from "./Tasks";
 import "./models.css";
@@ -237,7 +237,14 @@ function TestSettings({ initialOpen = false }: { initialOpen?: boolean }) {
   const { settings, failed, retry } = useRunSettingsRead();
   const [error, setError] = useState("");
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        // His default as the host has it now.
+        if (next) refreshRunSettings();
+        setOpen(next);
+      }}
+    >
       <Tip label="Test settings">
         <PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Test settings" />}>
           <Settings />

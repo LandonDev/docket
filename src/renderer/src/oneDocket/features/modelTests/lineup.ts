@@ -36,7 +36,7 @@ export function offeredSeats(catalogs: readonly SeatCatalog[], allowed: Allowed)
 /**
  * What the dialog's fence switch shows, and whether that is known: his own press; else the saved test's own; else on
  * for a brief he pasted in; else his default once it is read. `known` false: his default has not been read and he has
- * said nothing, so the dialog sends no `fenced` and the host applies his default (never "off" by guess).
+ * said nothing, so the dialog draws no switch and holds Save until it is (never "off" by guess).
  */
 export function fenceChoice(o: { chosen: boolean | null; saved: boolean | null; pasted: boolean; his: boolean | null }): { fenced: boolean; known: boolean } {
   if (o.chosen !== null) return { fenced: o.chosen, known: true };

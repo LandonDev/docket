@@ -16,7 +16,7 @@ import { refusalWords } from "../../../lib/settingsHome";
 import type { WorkspaceIdentity } from "../../identity";
 import { fenceChoice, keepLineup, seatsFor, useOfferedSeats, usePicks } from "./lineup";
 import { ModelName, SwitchRow } from "./parts";
-import { removeTask, saveTask, startRun, useRunSettingsRead } from "./store";
+import { refreshRunSettings, removeTask, saveTask, startRun, useRunSettingsRead } from "./store";
 
 /** A kind as a sentence's first word: "Web screen". */
 export const kindWord = (kind: string): string => (kind ? kind[0]!.toUpperCase() + kind.slice(1) : kind);
@@ -55,6 +55,8 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
   const [commit, setCommit] = useState(task?.start.kind === "repo" ? task.start.commit : "");
   const [setup, setSetup] = useState(task?.setup ?? "");
   const { settings, failed: settingsFailed, retry: readSettingsAgain } = useRunSettingsRead();
+  // His default as the host has it now, not as this window last read it.
+  useEffect(refreshRunSettings, []);
   /** His own press on the switch; null until he makes one. */
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [pasted, setPasted] = useState(false);
@@ -94,8 +96,7 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
       start: repo ? { kind: "repo", repo: copy.path, commit } : { kind: "nothing" },
       result: repo ? (task?.result ?? d.result) : { ...(task?.result ?? d.result), diff: false, check: undefined },
       setup: repo && setup.trim() ? setup.trim() : null,
-      // His default not read yet, and he has said nothing: left out, so the host applies his default (never "off" by guess).
-      ...(fenceKnown ? { fenced } : {}),
+      fenced,
     };
   };
   const problem = !title.trim() || !kind || !brief.trim() || !fenceKnown ? "" : from === "repo" && !copy ? "That workspace has no checkout on the box." : from === "repo" && !commit ? "Pick a commit." : null;

@@ -91,7 +91,7 @@ describe("the seats a run may use", () => {
 
   it("shows the fence at his press, the saved test's own, a paste, then his default; and sends none while his default is not read", () => {
     const none = { chosen: null, saved: null, pasted: false, his: null };
-    // His default not read and nothing said: the dialog sends no `fenced`, and the host applies his default.
+    // His default not read and nothing said: not known, so the dialog draws no switch and holds Save.
     expect(fenceChoice(none)).toEqual({ fenced: false, known: false });
     expect(fenceChoice({ ...none, his: true })).toEqual({ fenced: true, known: true });
     expect(fenceChoice({ ...none, his: false })).toEqual({ fenced: false, known: true });

@@ -444,7 +444,7 @@ page stands: `useRunSettings` in store.ts), off unless he changed it. A paste
 into Brief turns a new test's switch on, since pasted words may be someone
 else's; his own press on the switch wins from then on, so he can clear it and
 a later paste leaves it alone. The page has no way to make a test from a past
-thread. The dialog sends `fenced` and never `network`; while his default has not been read and he has said nothing it sends no `fenced`, and the host applies his default (`fenceChoice`).
+thread. The dialog sends `fenced` and never `network`. While his default has not been read and he has said nothing (`fenceChoice`), it draws no switch and Save waits; New test and the gear read his settings again each time they open, so a window left open does not send an old default.
 
 ### Blind
 

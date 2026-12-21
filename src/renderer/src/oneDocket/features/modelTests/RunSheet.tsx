@@ -23,18 +23,19 @@ const SAMPLE_SEATS: Seat[] = [
   { provider: "codex", model: "gpt-6.3-astra", reasoning: "high" },
 ];
 
-/**
- * A run of the tests he picked: which models take them, how many at once,
- * and what it will take, read from the box before anything starts. Each
- * model's row says its attempts, its time where real work gives one, and
- * the room it has now. With a fenced test among them (`fenced`) the run
- * seats only the models a fence holds, and one line says so.
- */
 /** Why a run with fenced tests in it seats fewer models: which test is fenced, said once. */
 export function fencedRunLine(titles: readonly string[]): string {
   if (titles.length === 1) return `\u201c${titles[0]}\u201d is fenced, so this run takes Claude Code and Codex alone.`;
   return titles.length ? `${titles.length} of these tests are fenced, so this run takes Claude Code and Codex alone.` : FENCE_PROVIDERS_LINE;
 }
+
+/**
+ * A run of the tests he picked: which models take them, how many at once,
+ * and what it will take, read from the box before anything starts. Each
+ * model's row says its attempts, its time where real work gives one, and
+ * the room it has now. With a fenced test among them (`fenced`) the run
+ * seats only the models a fence holds, and one line says which test is fenced.
+ */
 
 export function RunSheet({ taskIds, fenced = false, fencedTitles = [], onClose, onStarted }: { taskIds: string[]; fenced?: boolean; /** The fenced tests among them, by title. */ fencedTitles?: readonly string[]; onClose: () => void; onStarted: () => void }) {
   const offer = useOfferedSeats();

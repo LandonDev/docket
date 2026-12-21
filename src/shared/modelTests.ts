@@ -191,7 +191,9 @@ export function fenceProblem(task: Pick<TestTask, 'fenced' | 'lineup'>, lineup: 
   if (!task.fenced) return null
   const out = (task.lineup ?? lineup).filter((s) => !fenceable(s.provider))
   if (!out.length) return null
-  return `${FENCE_PROVIDERS_LINE} Take ${[...new Set(out.map(seatName))].join(', ')} out of its models, or turn off Fence attempts.`
+  // By label; a model no catalog here knows is said by its harness, never by its id.
+  const names = [...new Set(out.map((s) => (seatName(s) === s.model ? `the ${CATALOG[s.provider]?.label ?? s.provider} model` : seatName(s))))]
+  return `${FENCE_PROVIDERS_LINE} Take ${names.join(', ')} out of its models, or turn off Fence attempts.`
 }
 
 /** A seat's model as he reads it: the catalog's label, else its id (a model only another computer's catalog knows). */

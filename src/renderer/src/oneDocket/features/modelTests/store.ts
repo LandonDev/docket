@@ -64,8 +64,8 @@ function rowsOf(runId: string, list: JudgeListAnswer["tasks"]): JudgeRow[] {
 /** Reads tasks, runs and each run's judging list again. A newer read drops an older one's answer. */
 export async function reload(): Promise<void> {
   const mine = ++generation;
-  // His settings too, when the last read of them failed (the link is back).
-  if (settings === null && settingsFailed) readSettings();
+  // His settings too: another window or computer may have changed them, and a failed read is asked again.
+  readSettings(true);
   try {
     const [{ tasks }, { runs }] = await Promise.all([ask<TasksAnswer>("tests.tasks.list"), ask<RunsAnswer>("tests.run.list")]);
     const lists = await Promise.all(runs.map((run) => ask<JudgeListAnswer>("tests.judge.list", { runId: run.id })));
@@ -173,39 +173,47 @@ const subscribeSettings = (listener: () => void) => {
 
 let settingsFailed = false;
 
-/** Read his run settings, once at a time; a read that fails says so (`settingsFailed`) until one answers. */
-function readSettings(): void {
-  if (settingsAsked) return;
+let settingsReading = false;
+
+/**
+ * Read his run settings, one read at a time. `again`: read them even when they were read before (New test and the
+ * gear ask so, since another window or computer may have changed his default); the last value stays on screen
+ * meanwhile. A read that fails says so (`settingsFailed`) until one answers.
+ */
+function readSettings(again = false): void {
+  if (settingsReading || (settingsAsked && !again)) return;
   settingsAsked = true;
+  settingsReading = true;
   if (settingsFailed) {
     settingsFailed = false;
     for (const listener of settingsListeners) listener();
   }
   ask<SettingsAnswer>("tests.settings.get").then(
-    (answer) => setSettings(answer.settings),
+    (answer) => {
+      settingsReading = false;
+      setSettings(answer.settings);
+    },
     () => {
+      settingsReading = false;
       settingsAsked = false;
-  settingsFailed = false;
       settingsFailed = true;
       for (const listener of settingsListeners) listener();
     },
   );
 }
 
+/** His settings as the host has them now: asked when New test or the gear opens. */
+export const refreshRunSettings = (): void => readSettings(true);
+
 /**
  * His run settings (`tests.settings.get`): `settings` null until they are read; `failed` when the read did not
  * answer (the box out of reach), with `retry`. The tests' own reload asks again too, so a link that comes back does.
  */
 export function useRunSettingsRead(): { settings: RunSettings | null; failed: boolean; retry: () => void } {
-  useEffect(readSettings, []);
+  useEffect(() => readSettings(), []);
   const now = useSyncExternalStore(subscribeSettings, () => settings);
   const failed = useSyncExternalStore(subscribeSettings, () => settingsFailed);
-  return { settings: now, failed: failed && now === null, retry: readSettings };
-}
-
-/** His run settings; null until they are read, or when they could not be. */
-export function useRunSettings(): RunSettings | null {
-  return useRunSettingsRead().settings;
+  return { settings: now, failed: failed && now === null, retry: refreshRunSettings };
 }
 
 /** Saves part of his settings; what he sees is what the host kept, and a refusal rejects with the host's words. */
@@ -419,6 +427,8 @@ export function resetModelTests(): void {
   snapshot = EMPTY;
   held.clear();
   settingsAsked = false;
+  settingsFailed = false;
+  settingsReading = false;
   setSettings(null);
   judgedChanged();
 }

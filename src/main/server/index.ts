@@ -4855,7 +4855,8 @@ export async function startServer(
   // Why this computer cannot run a seat's model: the catalog does not offer it here, or its app was looked for and not found.
   const testRunsHere = (seat: Seat): string | null => {
     const label = CATALOG[seat.provider]?.label ?? seat.provider
-    if (!modelInfo(seat.provider, seat.model)) return `${seatName(seat)} does not run on ${hostLabel()}: ${label} does not offer it here`
+    // A model only another computer's catalog knows has no name here: said by its provider alone, never by its id.
+    if (!modelInfo(seat.provider, seat.model)) return seatName(seat) === seat.model ? `${label} does not offer that model on ${hostLabel()}` : `${seatName(seat)} does not run on ${hostLabel()}: ${label} does not offer it here`
     const apps = doctorVersions()
     if (DOCTOR_APPS.has(seat.provider) && Object.keys(apps).length && apps[seat.provider] === undefined) return `${label} is not set up on ${hostLabel()}`
     return null

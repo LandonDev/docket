@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { EventRow, SessionMeta } from '@shared/events'
-import { seatName, taskFrom, type Seat, type SeatRoom } from '@shared/modelTests'
+import { taskFrom, type Seat, type SeatRoom } from '@shared/modelTests'
 import { openDb } from '../db'
 import { configureTrials, isFenced, isTrial, loadTrialMarks, markTrial, resetTrialMarks } from './fence'
 import { findBwrap } from './wall'
@@ -282,7 +282,7 @@ describe('a run', () => {
 
   it('refuses a fenced test a model that cannot be fenced, in one line, and a task that cannot run', () => {
     const neon: Seat = { provider: 'antigravity', model: 'gemini-4-neon', reasoning: 'high' }
-    expect(() => runner.start({ taskIds: ['web'], lineup: [fable, neon] })).toThrow(`Blue links: A fenced test runs on Claude Code and Codex alone. Take ${seatName(neon)} out of its models, or turn off Fence attempts.`)
+    expect(() => runner.start({ taskIds: ['web'], lineup: [fable, neon] })).toThrow(`Blue links: A fenced test runs on Claude Code and Codex alone. Take the Antigravity model out of its models, or turn off Fence attempts.`)
     expect(store.runs()).toEqual([])
     expect(() => runner.start({ taskIds: ['nope'], lineup: [fable] })).toThrow(/no task/)
   })

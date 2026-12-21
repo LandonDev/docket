@@ -218,7 +218,9 @@ describe('the fence: his switch, off unless he turns it on', () => {
     expect(fenceable('antigravity') || fenceable('muse') || fenceable('cursor')).toBe(false)
     expect(fenceProblem({ fenced: false }, [opus, neon])).toBeNull()
     expect(fenceProblem({ fenced: true }, [opus])).toBeNull()
-    expect(fenceProblem({ fenced: true }, [opus, neon])).toBe(`A fenced test runs on Claude Code and Codex alone. Take ${seatName(neon)} out of its models, or turn off Fence attempts.`)
+    expect(fenceProblem({ fenced: true }, [opus, neon])).toBe(`A fenced test runs on Claude Code and Codex alone. Take the Antigravity model out of its models, or turn off Fence attempts.`)
+    // A model the catalog knows is said by its label; one it does not, by its harness, never by its id.
+    expect(fenceProblem({ fenced: true }, [{ provider: 'cursor', model: 'composer-2.5', reasoning: 'high' }])).toContain('Take Composer 2.5 out of its models')
     // He reads the model's name, not its id; a model no catalog here knows reads as its id.
     expect(seatName(opus)).toBe('Opus 5.5')
     expect(seatName({ provider: 'antigravity', model: 'far-model-9' })).toBe('far-model-9')
