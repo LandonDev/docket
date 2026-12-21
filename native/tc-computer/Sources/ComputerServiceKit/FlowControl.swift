@@ -31,7 +31,6 @@ public struct FlowControl: Sendable {
     public static let fastProbeMaxWireQueueUs: UInt64 = 5_000
     public static let fastProbeMaxWireSpreadUs: UInt64 = 10_000
     public static let fastProbeSpreadWindowUs: UInt64 = 1_000_000
-    public static let fastProbeRecoveryClears = 2
     public static let fastProbeDeepRecoveryCooldownUs: UInt64 = 1_000_000
 
     public struct TransportSample: Sendable {
@@ -218,9 +217,8 @@ public struct FlowControl: Sendable {
         return hi > base ? hi - base : 0
     }
 
-    /// Records a frame dropped at `now` (µs) by a low-latency rate-controlled encoder: excuses only the gap containing `now`.
+    /// Records a frame dropped at `now` (µs) by a low-latency rate-controlled encoder: excuses and counts only for the frame interval containing `now`.
     public mutating func encoderDropped(at now: UInt64) {
-        probeDrops += 1
         if encoderDropTimes.count >= 64 { encoderDropTimes.removeFirst() }
         encoderDropTimes.append(now)
     }
@@ -311,10 +309,16 @@ public struct FlowControl: Sendable {
         // Sample continuous demand only: idle gaps and tiny updates are not capacity evidence.
         if !transportAvailable {
             let gap = previousSentUs != 0 && frame.sentUs &- previousSentUs > 3 * frameIntervalUs()
-            while let first = encoderDropTimes.first, first <= previousSentUs {
-                encoderDropTimes.removeFirst()
+            if previousSentUs != 0 {
+                while let first = encoderDropTimes.first, first <= previousSentUs {
+                    encoderDropTimes.removeFirst()
+                }
             }
-            let dropInGap = previousSentUs != 0 && encoderDropTimes.contains { $0 > previousSentUs && $0 <= frame.sentUs }
+            var dropsInInterval: UInt64 = 0
+            for t in encoderDropTimes where (previousSentUs == 0 || t > previousSentUs) && t <= frame.sentUs {
+                dropsInInterval += 1
+            }
+            let dropInGap = previousSentUs != 0 && dropsInInterval > 0
             if gap {
                 sampleStartUs = 0; sampleBytes = 0; sampleAcks = 0
                 if !dropInGap {
@@ -325,7 +329,7 @@ public struct FlowControl: Sendable {
             if probeStartUs == 0 { probeStartUs = frame.sentUs }
             previousSentUs = frame.sentUs
             sampleBytes += UInt64(frame.bytes); sampleAcks += 1
-            probeBytes += UInt64(frame.bytes); probeAcks += 1
+            probeBytes += UInt64(frame.bytes); probeAcks += 1; probeDrops += dropsInInterval
         }
         bytes -= frame.bytes; frames.removeFirst(); acknowledged += 1; lastProgressUs = now
         update(now)
@@ -417,21 +421,20 @@ public struct FlowControl: Sendable {
         if busy && interval >= 500_000 { goodputBps = Double(sampleBytes) * 8_000_000.0 / Double(interval) }
         let probeInterval = probeStartUs != 0 ? now - min(now, probeStartUs) : 0
         let state = networkPressure(now)
-        if state >= .building { cleanProbes = 0 }
         let wireClean = state == .clear && standingNetworkQueueUs(now) == 0
             && wireQueueUs() <= Self.fastProbeMaxWireQueueUs
             && wireSpreadUs(now) <= Self.fastProbeMaxWireSpreadUs
-        // Post-squeeze recovery is anchored to what THIS link already carried cleanly (`provenBitrate`), never to
-        // `initialBitrate`, so permanent thin links stay strictly conservative.
+        if !wireClean { cleanProbes = 0 }
+        // Wire-clean gating (queue <= 5 ms, 1 s spread <= 10 ms) guards fast probing before congestion.
+        // Once congestion has occurred (`sawCongestion`), fast probing ONLY recovers back to `provenBitrate`
+        // (highest clean carried rate before congestion, after 1 wire-clean slow probe, with a 1 s cooldown below
+        // half) and clamps strictly there; permanent thin links (`provenBitrate == 0`) and probing above
+        // `provenBitrate` stay strictly on conservative +10%/s.
         let recoveringToProven = wireClean && sawCongestion && provenBitrate > targetBitrate
         let deepRecovery = recoveringToProven && targetBitrate < provenBitrate / 2
         let cooldownUs: UInt64 = deepRecovery ? Self.fastProbeDeepRecoveryCooldownUs : 2_000_000
         let decCooldownOk = !sawCongestion || now &- lastDecreaseUs >= cooldownUs
-        let fastAllowed = wireClean && (
-            !sawCongestion
-                || cleanProbes >= Self.fastProbeRecoveryClears
-                || (recoveringToProven && cleanProbes >= 1)
-        )
+        let fastAllowed = wireClean && (!sawCongestion || (recoveringToProven && cleanProbes >= 1))
         let probeRateBps = probeInterval > 0 ? Double(probeBytes) * 8_000_000.0 / Double(probeInterval) : 0
         let demandFast = probeStartUs != 0 && probeAcks >= 4
             && (probeDrops > 0 || (probeBytes >= 16_384 && probeRateBps >= Double(targetBitrate) * 0.5))
@@ -446,19 +449,19 @@ public struct FlowControl: Sendable {
             cleanProbes = 0
         } else if fastAllowed && demandFast && probeInterval >= Self.fastProbeIntervalUs
             && (lastIncreaseUs == 0 || now &- lastIncreaseUs >= Self.fastProbeIntervalUs) && decCooldownOk {
-            // Link just carried `carried` cleanly on a clear wire: record it as proven before stepping +25%.
+            // Before congestion, record actual clean carried rate as proven; during post-squeeze recovery, clamp strictly at provenBitrate.
             let carried = min(targetBitrate, UInt64(max(0, probeRateBps)))
-            if !sawCongestion || cleanProbes >= Self.fastProbeRecoveryClears {
+            if !sawCongestion {
                 provenBitrate = max(provenBitrate, carried)
             }
-            let cap = (recoveringToProven && cleanProbes < Self.fastProbeRecoveryClears) ? min(maxBitrate, provenBitrate) : maxBitrate
+            let cap = sawCongestion ? min(maxBitrate, provenBitrate) : maxBitrate
             targetBitrate = min(cap, targetBitrate + targetBitrate / 4)
             lastIncreaseUs = now
             probeStartUs = now; probeBytes = 0; probeAcks = 0; probeDrops = 0
         } else if demandSlow && probeInterval >= 1_000_000 && state == .clear
             && (lastIncreaseUs == 0 || now &- lastIncreaseUs >= 1_000_000) && decCooldownOk {
-            // Conservative +10%/s probe near capacity, above provenBitrate, or on links with serialization spread.
-            if wireClean && probeRateBps >= Double(targetBitrate) * 0.5 {
+            // Conservative +10%/s probe after congestion (above provenBitrate or on thin links) or when wire spread is high.
+            if wireClean && !sawCongestion && probeRateBps >= Double(targetBitrate) * 0.5 {
                 provenBitrate = max(provenBitrate, min(targetBitrate, UInt64(max(0, probeRateBps))))
             }
             targetBitrate = min(maxBitrate, targetBitrate + targetBitrate / 10)

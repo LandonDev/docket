@@ -144,8 +144,8 @@ import Testing
         }
         check(appLimited.targetBitrate == 8_000_000)
 
-        // 4. Permanent thin link cut under 4M with no prior proven rate stays strictly conservative (M16):
-        // 2 s cooldown + +10%/s, never fast-ramping after 1 clean probe.
+        // 4. Permanent thin link cut under 4M with no prior proven rate stays strictly conservative (+10%/s forever, M1/M16):
+        // even across 5+ seconds (past 2+ slow probes) on a low-spread wire, never re-enables +25%/250 ms probing.
         var permanentThin = Flow()
         permanentThin.configure(1_000_000, 8_000_000, 40_000_000, fps: 60)
         permanentThin.targetBitrate = 2_000_000
@@ -162,20 +162,20 @@ import Testing
             tseq += 1
         }
         check(permanentThin.targetBitrate == 1_500_000)
-        // Next 1.2 s (past 2 s cooldown, 1 conservative probe only): still <= 1.65M, no fast step yet
-        for i in 0..<72 {
+        // Next 4.0 s (past 2 s cooldown + 3 conservative probes): strictly +10%/s, never fast-ramping
+        for i in 0..<240 {
             let now = 12_100_000 + UInt64(i) * 16_667
             check(permanentThin.enqueue(tseq, 25_000, now, now) && permanentThin.sent(tseq, now) && permanentThin.ack(tseq, now + 5_000))
             tseq += 1
         }
-        check(permanentThin.targetBitrate <= 1_650_000)
+        check(permanentThin.targetBitrate > 1_650_000 && permanentThin.targetBitrate <= 2_250_000)
 
-        // 5. Link that previously proved >= 16M cleanly, then gets squeezed to 1.5M, fast-recovers back toward
-        // provenBitrate within 4.5 s and clamps there instead of racing past it (M16).
+        // 5. Link that previously proved >= 15M cleanly, then gets squeezed to 1.5M, fast-recovers back to
+        // provenBitrate, clamps there, and climbs strictly at +10%/s above provenBitrate even after 2+ slow probes (M1/M16).
         var squeeze = Flow()
         squeeze.configure(1_000_000, 8_000_000, 40_000_000, fps: 60)
         var sseq: UInt32 = 1
-        for i in 0..<90 { // 1.5 s at 16.8 Mbit/s demand -> proves ~15.6–19.5M cleanly
+        for i in 0..<90 { // 1.5 s at 16.8 Mbit/s demand -> proves ~16.8M cleanly
             let now = 10_000_000 + UInt64(i) * 16_667
             check(squeeze.enqueue(sseq, 35_000, now, now) && squeeze.sent(sseq, now) && squeeze.ack(sseq, now + 5_000))
             sseq += 1
@@ -191,28 +191,37 @@ import Testing
         squeeze.update(12_500_000) // cut 2M -> 1.5M
         check(squeeze.targetBitrate == 1_500_000)
         check(squeeze.ack(sq1, 12_510_000) && squeeze.ack(sq2, 12_520_000))
-        for i in 0..<270 { // 4.5 s on clear wire at 16.8 Mbit/s demand
+        for i in 0..<270 { // 4.5 s on clear wire: fast recovery climbs to provenBitrate and clamps
             let now = 12_600_000 + UInt64(i) * 16_667
             check(squeeze.enqueue(sseq, 35_000, now, now) && squeeze.sent(sseq, now) && squeeze.ack(sseq, now + 5_000))
             sseq += 1
         }
         check(squeeze.targetBitrate >= 15_000_000 && squeeze.targetBitrate <= provedBefore)
+        for i in 0..<180 { // 3.0 more seconds above provenBitrate (past 2+ slow probes): strictly +10%/s
+            let now = 17_100_000 + UInt64(i) * 16_667
+            check(squeeze.enqueue(sseq, 35_000, now, now) && squeeze.sent(sseq, now) && squeeze.ack(sseq, now + 5_000))
+            sseq += 1
+        }
+        check(squeeze.targetBitrate > provedBefore && squeeze.targetBitrate <= provedBefore * 14 / 10)
 
-        // 6. Timestamped encoder drop excuses ONLY the gap containing it, surviving pipelined acks and later drops,
-        // and never excusing an earlier or later idle gap (S51).
+        // 6. Timestamped encoder drop excuses AND counts ONLY for the interval containing it, surviving pipelined acks,
+        // later drops, and idle-gap resets (S5/S51).
         var dropGap = Flow()
         dropGap.configure(1_000_000, 8_000_000, 40_000_000, fps: 60)
         check(dropGap.enqueue(1, 20_000, 10_000_000, 10_000_000) && dropGap.sent(1, 10_000_000))
         dropGap.encoderDropped(at: 10_020_000)
         check(dropGap.enqueue(2, 20_000, 10_080_000, 10_080_000) && dropGap.sent(2, 10_080_000))
-        // Frame 3 after an idle gap (10.08 -> 10.20s, NO drop inside), followed by a later drop at 10.22s before acks arrive:
+        // Frame 3 after an idle gap (10.08 -> 10.20s, NO drop inside), followed by a drop at 10.22s and frame 4 at 10.28s:
         check(dropGap.enqueue(3, 20_000, 10_200_000, 10_200_000) && dropGap.sent(3, 10_200_000))
         dropGap.encoderDropped(at: 10_220_000)
-        check(dropGap.ack(1, 10_225_000))
-        check(dropGap.ack(2, 10_230_000)) // excused by drop at 10.020s despite later drop at 10.220s
-        check(dropGap.probeAcks == 2)
-        check(dropGap.ack(3, 10_235_000)) // idle gap (10.08 -> 10.20s) NOT excused by drop at 10.220s
+        check(dropGap.enqueue(4, 20_000, 10_280_000, 10_280_000) && dropGap.sent(4, 10_280_000))
+        check(dropGap.ack(1, 10_285_000))
+        check(dropGap.ack(2, 10_290_000)) // excused by drop at 10.020s despite later drop at 10.220s
+        check(dropGap.probeAcks == 2 && dropGap.probeDrops == 1)
+        check(dropGap.ack(3, 10_295_000)) // idle gap (10.08 -> 10.20s) NOT excused -> resets probe sample
         check(dropGap.probeAcks == 1 && dropGap.probeDrops == 0)
+        check(dropGap.ack(4, 10_300_000)) // gap (10.20 -> 10.28s) excused AND drop at 10.220s counted despite frame 3's reset!
+        check(dropGap.probeAcks == 2 && dropGap.probeDrops == 1)
     }
 
     /// ACKs arrive after 55ms while capture continues, matching an uncongested 50ms path.

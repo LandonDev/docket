@@ -243,7 +243,6 @@ impl FlowControl {
     pub const FAST_PROBE_MAX_WIRE_QUEUE_US: u64 = 5_000;
     pub const FAST_PROBE_MAX_WIRE_SPREAD_US: u64 = 10_000;
     pub const FAST_PROBE_SPREAD_WINDOW_US: u64 = 1_000_000;
-    pub const FAST_PROBE_RECOVERY_CLEARS: u32 = 2;
     pub const FAST_PROBE_DEEP_RECOVERY_COOLDOWN_US: u64 = 1_000_000;
 
     /// Applies the configured bitrate limits and starts at the configured initial rate.
@@ -498,11 +497,17 @@ impl FlowControl {
         // Sample continuous demand only: idle gaps and tiny updates are not capacity evidence.
         if !self.transport_available {
             let gap = self.previous_sent_us != 0 && frame.sent_us.wrapping_sub(self.previous_sent_us) > 3 * self.frame_interval_us();
-            while self.encoder_drop_times.front().is_some_and(|&t| t <= self.previous_sent_us) {
-                self.encoder_drop_times.pop_front();
+            if self.previous_sent_us != 0 {
+                while self.encoder_drop_times.front().is_some_and(|&t| t <= self.previous_sent_us) {
+                    self.encoder_drop_times.pop_front();
+                }
             }
-            let drop_in_gap = self.previous_sent_us != 0
-                && self.encoder_drop_times.iter().any(|&t| t > self.previous_sent_us && t <= frame.sent_us);
+            let drops_in_interval = self
+                .encoder_drop_times
+                .iter()
+                .filter(|&&t| (self.previous_sent_us == 0 || t > self.previous_sent_us) && t <= frame.sent_us)
+                .count() as u64;
+            let drop_in_gap = self.previous_sent_us != 0 && drops_in_interval > 0;
             if gap {
                 self.sample_start_us = 0;
                 self.sample_bytes = 0;
@@ -525,6 +530,7 @@ impl FlowControl {
             self.sample_acks += 1;
             self.probe_bytes += frame.bytes as u64;
             self.probe_acks += 1;
+            self.probe_drops += drops_in_interval;
         }
         self.bytes -= frame.bytes;
         self.frames.pop_front();
@@ -661,9 +667,8 @@ impl FlowControl {
         hi.saturating_sub(base)
     }
 
-    /// Records a frame dropped at `now` (µs) by a low-latency rate-controlled encoder: excuses only the gap containing `now`.
+    /// Records a frame dropped at `now` (µs) by a low-latency rate-controlled encoder: excuses and counts only for the frame interval containing `now`.
     pub fn encoder_dropped(&mut self, now: u64) {
-        self.probe_drops += 1;
         if self.encoder_drop_times.len() >= 64 {
             self.encoder_drop_times.pop_front();
         }
@@ -686,21 +691,23 @@ impl FlowControl {
         }
         let probe_interval = if self.probe_start_us != 0 { now - now.min(self.probe_start_us) } else { 0 };
         let state = self.network_pressure(now);
-        if state >= Pressure::Building {
-            self.clean_probes = 0;
-        }
         let wire_clean = state == Pressure::Clear
             && self.standing_network_queue_us(now) == 0
             && self.wire_queue_us() <= Self::FAST_PROBE_MAX_WIRE_QUEUE_US
             && self.wire_spread_us(now) <= Self::FAST_PROBE_MAX_WIRE_SPREAD_US;
-        // Post-squeeze recovery is anchored to what THIS link already carried cleanly (`proven_bitrate`), never to
-        // `initial_bitrate`, so permanent thin links stay strictly conservative.
+        if !wire_clean {
+            self.clean_probes = 0;
+        }
+        // Wire-clean gating (queue <= 5 ms, 1 s spread <= 10 ms) guards fast probing before congestion.
+        // Once congestion has occurred (`saw_congestion`), fast probing ONLY recovers back to `proven_bitrate`
+        // (highest clean carried rate before congestion, after 1 wire-clean slow probe, with a 1 s cooldown below
+        // half) and clamps strictly there; permanent thin links (`proven_bitrate == 0`) and probing above
+        // `proven_bitrate` stay strictly on conservative +10%/s.
         let recovering_to_proven = wire_clean && self.saw_congestion && self.proven_bitrate > self.target_bitrate;
         let deep_recovery = recovering_to_proven && self.target_bitrate < self.proven_bitrate / 2;
         let cooldown_us = if deep_recovery { Self::FAST_PROBE_DEEP_RECOVERY_COOLDOWN_US } else { 2_000_000 };
         let dec_cooldown_ok = !self.saw_congestion || now.wrapping_sub(self.last_decrease_us) >= cooldown_us;
-        let fast_allowed = wire_clean
-            && (!self.saw_congestion || self.clean_probes >= Self::FAST_PROBE_RECOVERY_CLEARS || (recovering_to_proven && self.clean_probes >= 1));
+        let fast_allowed = wire_clean && (!self.saw_congestion || (recovering_to_proven && self.clean_probes >= 1));
         let probe_rate_bps = if probe_interval > 0 { self.probe_bytes as f64 * 8_000_000.0 / probe_interval as f64 } else { 0.0 };
         let demand_fast = self.probe_start_us != 0
             && self.probe_acks >= 4
@@ -727,16 +734,12 @@ impl FlowControl {
             && (self.last_increase_us == 0 || now.wrapping_sub(self.last_increase_us) >= Self::FAST_PROBE_INTERVAL_US)
             && dec_cooldown_ok
         {
-            // Link just carried `carried` cleanly on a clear wire: record it as proven before stepping +25%.
+            // Before congestion, record actual clean carried rate as proven; during post-squeeze recovery, clamp strictly at proven_bitrate.
             let carried = self.target_bitrate.min(probe_rate_bps.max(0.0) as u64);
-            if !self.saw_congestion || self.clean_probes >= Self::FAST_PROBE_RECOVERY_CLEARS {
+            if !self.saw_congestion {
                 self.proven_bitrate = self.proven_bitrate.max(carried);
             }
-            let cap = if recovering_to_proven && self.clean_probes < Self::FAST_PROBE_RECOVERY_CLEARS {
-                self.max_bitrate.min(self.proven_bitrate)
-            } else {
-                self.max_bitrate
-            };
+            let cap = if self.saw_congestion { self.max_bitrate.min(self.proven_bitrate) } else { self.max_bitrate };
             self.target_bitrate = cap.min(self.target_bitrate + self.target_bitrate / 4);
             self.last_increase_us = now;
             self.probe_start_us = now;
@@ -749,8 +752,8 @@ impl FlowControl {
             && (self.last_increase_us == 0 || now.wrapping_sub(self.last_increase_us) >= 1_000_000)
             && dec_cooldown_ok
         {
-            // Conservative +10%/s probe near capacity, above proven_bitrate, or on links with serialization spread.
-            if wire_clean && probe_rate_bps >= self.target_bitrate as f64 * 0.5 {
+            // Conservative +10%/s probe after congestion (above proven_bitrate or on thin links) or when wire spread is high.
+            if wire_clean && !self.saw_congestion && probe_rate_bps >= self.target_bitrate as f64 * 0.5 {
                 self.proven_bitrate = self.proven_bitrate.max(self.target_bitrate.min(probe_rate_bps.max(0.0) as u64));
             }
             self.target_bitrate = self.max_bitrate.min(self.target_bitrate + self.target_bitrate / 10);
@@ -1049,7 +1052,8 @@ mod tests {
         }
         assert_eq!(app_limited.target_bitrate, 8_000_000);
 
-        // 4. Permanent thin link cut under 4M with no prior proven rate stays strictly conservative (M16).
+        // 4. Permanent thin link cut under 4M with no prior proven rate stays strictly conservative (+10%/s forever, M1/M16):
+        // even across 5+ seconds (past 2+ slow probes) on a low-spread wire, never re-enables +25%/250 ms probing.
         let mut permanent_thin = configured(1_000_000, 8_000_000, 40_000_000, 60);
         permanent_thin.target_bitrate = 2_000_000;
         assert!(permanent_thin.enqueue(1, 100_000, 10_000_000, 10_000_000) && permanent_thin.sent(1, 10_000_000));
@@ -1064,15 +1068,16 @@ mod tests {
             tseq += 1;
         }
         assert_eq!(permanent_thin.target_bitrate, 1_500_000);
-        for i in 0..72u64 {
+        for i in 0..240u64 { // 4.0 more seconds (past 2 s cooldown + 3 conservative probes)
             let now = 12_100_000 + i * 16_667;
             assert!(permanent_thin.enqueue(tseq, 25_000, now, now) && permanent_thin.sent(tseq, now) && permanent_thin.ack(tseq, now + 5_000, 0));
             tseq += 1;
         }
-        assert!(permanent_thin.target_bitrate <= 1_650_000);
+        // Strictly +10%/s: 1.5M * 1.1^3 = 1.9965M (never unlocked +25%/250 ms)
+        assert!(permanent_thin.target_bitrate > 1_650_000 && permanent_thin.target_bitrate <= 2_250_000);
 
-        // 5. Link that previously proved >= 15M cleanly, then gets squeezed to 1.5M, fast-recovers back toward
-        // proven_bitrate within 4.5 s and clamps there instead of racing past it (M16).
+        // 5. Link that previously proved >= 15M cleanly, then gets squeezed to 1.5M, fast-recovers back to
+        // proven_bitrate, clamps there, and climbs strictly at +10%/s above proven_bitrate even after 2+ slow probes (M1/M16).
         let mut squeeze = configured(1_000_000, 8_000_000, 40_000_000, 60);
         let mut sseq = 1u32;
         for i in 0..90u64 {
@@ -1092,27 +1097,36 @@ mod tests {
         squeeze.update(12_500_000);
         assert_eq!(squeeze.target_bitrate, 1_500_000);
         assert!(squeeze.ack(sq1, 12_510_000, 0) && squeeze.ack(sq2, 12_520_000, 0));
-        for i in 0..270u64 {
+        for i in 0..270u64 { // 4.5 s: fast recovery climbs to proven_bitrate and clamps
             let now = 12_600_000 + i * 16_667;
             assert!(squeeze.enqueue(sseq, 35_000, now, now) && squeeze.sent(sseq, now) && squeeze.ack(sseq, now + 5_000, 0));
             sseq += 1;
         }
         assert!(squeeze.target_bitrate >= 15_000_000 && squeeze.target_bitrate <= proved_before);
+        for i in 0..180u64 { // 3.0 more seconds above proven_bitrate (past 2+ slow probes): strictly +10%/s, never racing to 40M
+            let now = 17_100_000 + i * 16_667;
+            assert!(squeeze.enqueue(sseq, 35_000, now, now) && squeeze.sent(sseq, now) && squeeze.ack(sseq, now + 5_000, 0));
+            sseq += 1;
+        }
+        assert!(squeeze.target_bitrate > proved_before && squeeze.target_bitrate <= proved_before * 14 / 10);
 
-        // 6. Timestamped encoder drop excuses ONLY the gap containing it, surviving pipelined acks and later drops,
-        // and never excusing an earlier or later idle gap (S51).
+        // 6. Timestamped encoder drop excuses AND counts ONLY for the interval containing it, surviving pipelined acks,
+        // later drops, and idle-gap resets (S5/S51).
         let mut drop_gap = configured(1_000_000, 8_000_000, 40_000_000, 60);
         assert!(drop_gap.enqueue(1, 20_000, 10_000_000, 10_000_000) && drop_gap.sent(1, 10_000_000));
         drop_gap.encoder_dropped(10_020_000);
         assert!(drop_gap.enqueue(2, 20_000, 10_080_000, 10_080_000) && drop_gap.sent(2, 10_080_000));
-        // Frame 3 after an idle gap (10.08 -> 10.20s, NO drop inside), followed by a later drop at 10.22s before acks arrive:
+        // Frame 3 after an idle gap (10.08 -> 10.20s, NO drop inside), followed by a drop at 10.22s and frame 4 at 10.28s:
         assert!(drop_gap.enqueue(3, 20_000, 10_200_000, 10_200_000) && drop_gap.sent(3, 10_200_000));
         drop_gap.encoder_dropped(10_220_000);
-        assert!(drop_gap.ack(1, 10_225_000, 0));
-        assert!(drop_gap.ack(2, 10_230_000, 0)); // excused by drop at 10.020s despite later drop at 10.220s
-        assert_eq!(drop_gap.probe_acks, 2);
-        assert!(drop_gap.ack(3, 10_235_000, 0)); // idle gap (10.08 -> 10.20s) NOT excused by drop at 10.220s
+        assert!(drop_gap.enqueue(4, 20_000, 10_280_000, 10_280_000) && drop_gap.sent(4, 10_280_000));
+        assert!(drop_gap.ack(1, 10_285_000, 0));
+        assert!(drop_gap.ack(2, 10_290_000, 0)); // excused by drop at 10.020s despite later drop at 10.220s
+        assert_eq!((drop_gap.probe_acks, drop_gap.probe_drops), (2, 1));
+        assert!(drop_gap.ack(3, 10_295_000, 0)); // idle gap (10.08 -> 10.20s) NOT excused -> resets probe sample
         assert_eq!((drop_gap.probe_acks, drop_gap.probe_drops), (1, 0));
+        assert!(drop_gap.ack(4, 10_300_000, 0)); // gap (10.20 -> 10.28s) excused AND drop at 10.220s counted despite frame 3's reset!
+        assert_eq!((drop_gap.probe_acks, drop_gap.probe_drops), (2, 1));
     }
 
     #[test]

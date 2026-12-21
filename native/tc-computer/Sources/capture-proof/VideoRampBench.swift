@@ -68,6 +68,8 @@ enum VideoRampBench {
         private var reserved = 0
         private var bitrate: Int
         private var wireFreeUs: UInt64 = 0
+        private var lastArriveUs: UInt64 = 0
+        private var lastAckUs: UInt64 = 0
         private var pending: [PendingAck] = []
         private var totalBytes = 0
         private var sentCount = 0
@@ -186,8 +188,10 @@ enum VideoRampBench {
                 let ph = phase(at: now)
                 let serUs: UInt64 = ph.bps > 0 ? UInt64((Double(unit.accessUnit.count) * 8_000_000.0 / ph.bps).rounded(.up)) : 0
                 wireFreeUs = max(wireFreeUs, now) + serUs
-                let arrive = wireFreeUs + ph.rttUs / 2
-                let ack = arrive + ph.rttUs / 2
+                let arrive = max(lastArriveUs, wireFreeUs + ph.rttUs / 2)
+                lastArriveUs = arrive
+                let ack = max(lastAckUs, arrive + ph.rttUs / 2)
+                lastAckUs = ack
                 pending.append(PendingAck(seq: seq, arriveUs: arrive, ackUs: ack, captureUs: unit.captureMicros))
                 let delay = arrive >= unit.captureMicros ? arrive - unit.captureMicros : 0
                 delaysUs.append(delay)
@@ -201,19 +205,25 @@ enum VideoRampBench {
             }
         }
 
-        func dropped() {
+        func dropped(rateControl: Bool) {
             lock.withLock {
                 reserved = max(0, reserved - 1)
-                encDrops += 1
-                if legacyRamp {
-                    legacyEdgeDrops += 1
-                } else {
-                    flow.encoderDropped(at: monotonicMicros())
+                if rateControl {
+                    encDrops += 1
+                    if legacyRamp {
+                        legacyEdgeDrops += 1
+                    } else {
+                        flow.encoderDropped(at: monotonicMicros())
+                    }
                 }
             }
         }
 
         func failed(_ why: String) { lock.withLock { failures.append(why) } }
+
+        func failureMessage() -> String? {
+            lock.withLock { failures.isEmpty ? nil : failures.joined(separator: "; ") }
+        }
 
         func summary(name: String, size: PixelSize, durationSec: Double) -> Metrics {
             lock.withLock {
@@ -412,6 +422,9 @@ enum VideoRampBench {
             usleep(2_000)
         }
         queue.sync { session.close() }
+        if let err = harness.failureMessage() {
+            throw BenchError(description: "encoder failed: \(err)")
+        }
         return harness.summary(name: sc.name, size: size, durationSec: Double(totalUs) / 1_000_000.0)
     }
 

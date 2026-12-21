@@ -476,7 +476,7 @@ public final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
     public func offer(_ picture: VideoPicture, again: Bool) {
         guard !closed, let session, output.admit(captureMicros: picture.captureMicros, again: again) else { return }
         guard let buffer = sized(picture.buffer, session: session) else {
-            output.dropped()
+            output.dropped(rateControl: false)
             return
         }
         // our own clock, strictly rising, so a repeated picture is a new frame to the encoder
@@ -498,7 +498,7 @@ public final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
             queue.async { self?.finished(unit, submit: submit, generation: generation, size: size, picture: picture) }
         }
         if status != noErr, owed.removeValue(forKey: submit) != nil {
-            output.dropped()
+            output.dropped(rateControl: false)
             if forced { keyNext = true }
             failed(status)
         }
@@ -506,7 +506,7 @@ public final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
 
     /// Every frame still owed to the stream goes as dropped; their handlers, if they come, change nothing.
     private func settleOwed() {
-        for _ in owed { output.dropped() }
+        for _ in owed { output.dropped(rateControl: false) }
         owed.removeAll()
     }
 
@@ -548,7 +548,7 @@ public final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
         guard let forced = owed.removeValue(forKey: submit) else { return }
         // a frame of a session made again, or of a closed one, never reaches the stream
         guard !closed, generation == self.generation else {
-            output.dropped()
+            output.dropped(rateControl: false)
             return
         }
         // a forced keyframe that never came out is asked of the next frame
@@ -563,9 +563,9 @@ public final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
                 encodeMicros: monotonicMicros() &- picture.enteredMicros
             ))
         case .dropped:
-            output.dropped()
+            output.dropped(rateControl: true)
         case .failed(let status):
-            output.dropped()
+            output.dropped(rateControl: false)
             failed(status)
         }
     }

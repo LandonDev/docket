@@ -3166,20 +3166,23 @@ the video calls.
   sequence 1 and keeps the bitrate it had. No frame goes out until a
   keyframe: at the start, in a new generation, and after a frame the flow
   refused, the frames that lean on it are dropped and a keyframe asked for.
-  In `budget` the Mac encoder's own low-latency drops notify the flow directly
-  with their timestamp (`FlowControl.encoderDropped(at:)`) so only a gap
-  containing an encoder drop counts as bitrate demand rather than idleness
-  (while the goodput sample used to cap congestion cuts still resets on every
-  gap). On an uncongested low-queue wire (standing network queue 0, smoothed
-  wire-only RTT within 5 ms of its 10 s minimum, 1 s wire RTT spread within
-  10 ms) with sustained demand (≥50% of `targetBitrate` or encoder-dropped),
-  the flow probes upward every 250 ms (+25%) so fast links climb promptly to
-  capacity instead of crawling at +10%/s; app-limited streams and constrained
-  links with serialization spread stay on conservative +10%/s probing. After a
-  congestion cut, fast recovery is anchored strictly to the highest rate this
-  link previously carried cleanly (`provenBitrate`, clamping recovery steps at
-  `provenBitrate`, and using conservative +10%/s above it or on permanent thin
-  links with no higher proven rate). Every cut stays screen-relay's own.
+  In `budget` the Mac encoder's own low-latency rate-control drops
+  (`VideoOutput.dropped(rateControl: true)`) notify the flow directly with
+  their timestamp (`FlowControl.encoderDropped(at:)`) so only a gap containing
+  a rate-control drop counts as bitrate demand rather than idleness (encode
+  errors and stale resize drops pass `rateControl: false`; the goodput sample
+  used to cap congestion cuts still resets on every gap). On an uncongested
+  low-queue wire (standing network queue 0, smoothed wire-only RTT within 5 ms
+  of its 10 s minimum, 1 s wire RTT spread within 10 ms) with sustained demand
+  (≥50% of `targetBitrate` or encoder-dropped), the flow probes upward every
+  250 ms (+25%) so fast links climb promptly to capacity instead of crawling at
+  +10%/s; app-limited streams and constrained links with serialization spread
+  stay on conservative +10%/s probing. Once a congestion cut has occurred, fast
+  probing only recovers back to `provenBitrate` (highest clean carried rate
+  before congestion, after 1 wire-clean slow probe, with a 1 s cooldown below
+  half) and clamps strictly there; permanent thin links (`provenBitrate == 0`)
+  and probing above `provenBitrate` stay strictly on conservative +10%/s. Every
+  cut stays screen-relay's own.
   Each stream holds the capture it joined, so a capture's end, or a stop,
   never reaches another capture of the same window; a start that finds its
   capture over answers `window_not_found`. A 10 ms clock runs the flow's

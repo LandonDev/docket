@@ -65,7 +65,7 @@ private final class Recorder: VideoOutput, @unchecked Sendable {
     }
 
     func encoded(_ unit: EncodedVideo) { lock.withLock { units.append(unit) } }
-    func dropped() { lock.withLock { drops += 1 } }
+    func dropped(rateControl _: Bool) { lock.withLock { drops += 1 } }
     var dropCount: Int { lock.withLock { drops } }
     func failed(_ why: String) { lock.withLock { failures.append(why) } }
 
@@ -275,6 +275,6 @@ private final class SPSRecorder: VideoOutput, @unchecked Sendable {
     var unit: Data? { lock.withLock { first } }
     func admit(captureMicros: UInt64, again: Bool) -> Bool { true }
     func encoded(_ unit: EncodedVideo) { lock.withLock { if first == nil { first = unit.accessUnit } } }
-    func dropped() {}
+    func dropped(rateControl _: Bool) {}
     func failed(_ why: String) {}
 }

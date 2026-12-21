@@ -209,7 +209,7 @@ final class ProofViewer: VideoOutput, @unchecked Sendable {
         }
     }
 
-    func dropped() {
+    func dropped(rateControl _: Bool) {
         lock.withLock {
             reserved = max(0, reserved - 1)
             if !pending.isEmpty { pending.removeFirst() }

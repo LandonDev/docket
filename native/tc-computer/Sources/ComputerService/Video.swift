@@ -153,10 +153,10 @@ final class VideoStream: VideoOutput, @unchecked Sendable {
         if let record { write(record) }
     }
 
-    func dropped() {
+    func dropped(rateControl: Bool) {
         lock.withLock {
             reserved = max(0, reserved - 1)
-            flow.encoderDropped(at: monotonicMicros())
+            if rateControl { flow.encoderDropped(at: monotonicMicros()) }
         }
     }
 

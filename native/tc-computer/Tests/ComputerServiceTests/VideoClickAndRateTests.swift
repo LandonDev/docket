@@ -5,7 +5,7 @@ import ComputerServiceKit
 import Foundation
 import Testing
 
-/// The agent's click on a video stream (P2 on §30), and `budget`'s bitrate at the flow's edge.
+/// The agent's click on a video stream (P2 on §30), and `budget`'s encoder-drop demand in `FlowControl`.
 @Suite(.serialized) struct VideoClickAndRateTests {
     private func clicking(_ rig: ServiceRig) {
         rig.input.onPerform = { action, _ in
@@ -91,7 +91,7 @@ import Testing
                     let bytes = stream.counts.bitrate / 8 / 40
                     stream.encoded(EncodedVideo(generation: 1, keyframe: offered == 1, size: spec.size, captureMicros: now, accessUnit: Data(repeating: 0x41, count: bytes), encodeMicros: 900))
                 } else {
-                    stream.dropped()
+                    stream.dropped(rateControl: true)
                 }
             }
             let fresh = lock.withLock { () -> [Data] in
@@ -132,5 +132,32 @@ import Testing
         // a 3 Mbit/s link under a stream that starts at 8: a queue builds behind it
         let result = await run(seconds: 5, ackDelayMs: 20, linkBitsPerSecond: 3_000_000)
         #expect(result.end < result.start, "the stream asked \(result.asked)")
+    }
+
+    @Test func nonRateControlDropsDoNotFastRampAppLimitedStreams() async {
+        let start = 8_000_000
+        let spec = VideoEncoderSpec(maxEdge: 1_280, fps: 60, mode: .budget, bitrate: start, size: PixelSize(width: 1_280, height: 800))
+        let entry = WindowVideoEntry(source: .window(7), start: Task { FakeWindowVideo(pixels: PixelSize(width: 1_280, height: 800), log: CallLog()) })
+        let stream = VideoStream(id: 1, session: "s1", windowID: 7, entry: entry, spec: spec, write: { _ in }, fail: { _ in })
+        let encoder = FakeEncoder(spec: spec, output: stream)
+        stream.attach(encoder)
+        var encodedSeq: UInt32 = 0
+        for step in 1...36 { // ~0.6 s of app-limited traffic (~0.32 Mbit/s) with non-rate-control drops
+            let now = monotonicMicros()
+            if stream.admit(captureMicros: now, again: false) {
+                if step % 3 == 0 {
+                    // Non-rate-control failure/resize drop must release `reserved` without feeding demandFast.
+                    stream.dropped(rateControl: false)
+                } else {
+                    encodedSeq += 1
+                    stream.encoded(EncodedVideo(generation: 1, keyframe: encodedSeq == 1, size: spec.size, captureMicros: now, accessUnit: Data(repeating: 0x41, count: 1_000), encodeMicros: 500))
+                    stream.ack(VideoRecord(stream: 1, type: NSL1.ackType, flags: 0, generation: 1, sequence: encodedSeq, payload: Data()))
+                }
+            }
+            _ = stream.tick(now: now)
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+        stream.end()
+        #expect(stream.counts.bitrate == start)
     }
 }

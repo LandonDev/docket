@@ -81,8 +81,9 @@ public protocol VideoOutput: AnyObject, Sendable {
     func admit(captureMicros: UInt64, again: Bool) -> Bool
     /// An admitted picture as an access unit.
     func encoded(_ unit: EncodedVideo)
-    /// The encoder gave nothing for an admitted picture.
-    func dropped()
+    /// The encoder gave nothing for an admitted picture. `rateControl` is true only for the encoder's own
+    /// rate-control frame drops, never for scaling/encode errors or stale frames settled on close or resize.
+    func dropped(rateControl: Bool)
     /// The encoder failed and could not be made again: the stream ends with `error`.
     func failed(_ why: String)
 }

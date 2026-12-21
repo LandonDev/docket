@@ -1319,18 +1319,27 @@ frames as idle and starts its sample again. Even after `probeAtTheEdge` was
 added, both the flow's own probe and `probeAtTheEdge` climbed only +10% once a
 second — taking ~10 s to climb from 8 → 20 Mbit/s, leaving 4 s scrolling bursts
 stuck near 9.5 Mbit/s. `FlowControl` (`FlowControl.swift` and `flow.rs`) now
-implements timestamped encoder-drop demand (`encoderDropped(at:)`, wired from
-`VideoStream.dropped()` on Mac while removing the duplicate `probeAtTheEdge` in
-`Video.swift`; Windows Media Foundation does not drop frames via low-latency
-rate control so it does not call `encoder_dropped`) while keeping the separate
-drop-free goodput sample for congestion cuts, and uses a wire-clean fast ramp
-(+25%/250 ms when standing network queue is 0, wire-only RTT queue ≤5 ms, 1 s
-wire RTT spread ≤10 ms, and probe demand is ≥50% of `targetBitrate` or
-encoder-dropped). Constrained links with serialization spread stay on +10%/s,
-and post-squeeze fast recovery clamps strictly to the highest rate the link
-previously carried cleanly (`provenBitrate`) rather than a fixed bitrate
-threshold. Reproducible offscreen VideoToolbox bench (supports `--legacy-ramp`
-for before/after): `cd native/tc-computer && swift run -c release capture-proof --video-ramp`.
+implements timestamped encoder-drop demand (`encoderDropped(at:)`, wired on Mac
+only from VideoToolbox's rate-control `.dropped` path via
+`VideoOutput.dropped(rateControl: true)` while removing the duplicate
+`probeAtTheEdge` in `Video.swift`; encode/scale failures and stale resize drops
+pass `rateControl: false` and do not trigger demand, and Windows Media
+Foundation does not drop frames via low-latency rate control so it does not
+call `encoder_dropped`) while keeping the separate drop-free goodput sample for
+congestion cuts, and uses a wire-clean fast ramp (+25%/250 ms when standing
+network queue is 0, wire-only RTT queue ≤5 ms, 1 s wire RTT spread ≤10 ms, and
+probe demand is ≥50% of `targetBitrate` or encoder-dropped). The wire-clean gate (queue ≤5 ms, 1 s spread ≤10 ms) guards fast probing before
+congestion; once congestion has occurred, fast probing ONLY recovers back to
+`provenBitrate` (highest clean carried rate before congestion, after 1
+wire-clean slow probe, with a 1 s cooldown below half) and clamps strictly
+there, while permanent thin links (`provenBitrate == 0`) and probing above
+`provenBitrate` stay strictly on conservative +10%/s. Windows `flow.rs` shares the exact same fast ramp (its CBR
+MFT encoder satisfies the ≥50% demand gate whenever frames flow, so an
+uncongested local VM wire climbs to `MAX_BITRATE` in ~1 s; live Windows VM and
+real relayed-link measurements are not yet run on this slice and belong to the
+`r9-screens-smooth` work). Reproducible offscreen VideoToolbox bench (supports
+`--legacy-ramp` for before/after):
+`cd native/tc-computer && swift run -c release capture-proof --video-ramp`.
 
 ## A Windows PC (`tc-computer.exe`)
 
