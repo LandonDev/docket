@@ -3118,7 +3118,8 @@ every host:
   `TEMP_CODE_INSTANCE` roots and `wrapBashCommand` shells) so unrelated
   desktop apps are skipped while Linux keeps scanning every row, and a process's environment is
   read once (`/proc/<pid>/environ` on Linux, batched `ps -ww -E -o pid=,ppid=,pgid=,command=`
-  in chunks of 25 on macOS, which has no /proc);
+  in chunks of 25 as a fast unmarked-process filter on macOS with isolated single-pid `ps -E`
+  fallback whenever a chunk carries any mark, multiline continuation, or drifted row);
   a process whose parent is gone (ppid 1) that carries a thread's mark
   (`TEMP_CODE_THREAD`, the gateway's `~t=` scope in ANTHROPIC_BASE_URL, or
   CLAUDE_PID, which names the thread while its harness lives) and is not a

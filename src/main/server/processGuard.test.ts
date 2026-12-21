@@ -6,6 +6,7 @@ import type { AgentEvent, EventRow } from '@shared/events'
 import {
   CALL_MARK,
   CAP_LINE_PREFIX,
+  classifyPsEBatchResult,
   DEFAULT_CALL_CAP_BYTES,
   GUARD_IDLE_TICK_MS,
   GUARD_TICK_MS,
@@ -512,43 +513,63 @@ describe('the marks', () => {
     ])
   })
 
-  it('parsePsEBatch parses batched macOS ps -E output per pid', () => {
+  it('parsePsEBatch accepts clean unmarked chunks and aborts on any mark, multiline continuation, drifted header, or duplicate pid', () => {
     const p1 = proc(500, 100, 500, '/bin/bash -c sleep 10')
     const p2 = proc(501, 500, 500, 'sleep 10')
     const byPid = new Map([[500, p1], [501, p2]])
-    const out = `  500 100 500 /bin/bash -c sleep 10 PATH=/usr/bin TEMP_CODE_THREAD=t1 TEMP_CODE_CALL=c1\n  501 500 500 sleep 10 PATH=/usr/bin HOME=/Users/dev\n`
-    const parsed = parsePsEBatch(out, byPid)
-    expect(markersOf(parsed.get(500) ?? null)).toMatchObject({ threadId: 't1', callId: 'c1' })
-    expect(markersOf(parsed.get(501) ?? null)).toMatchObject({ threadId: null, callId: null })
-  })
 
-  it('parsePsEBatch keeps marks after multiline env values, rejects forged sibling headers, and aborts ambiguous duplicate chunks', () => {
-    const rows = [
-      proc(500, 100, 500, 'bash -c sleep 10'),
-      proc(501, 100, 501, 'node worker.js')
-    ]
-    const byPid = new Map(rows.map((r) => [r.pid, r]))
-    const out = [
-      '  500 100 500 bash -c sleep 10 BASH_FUNC_foo%%=() {',
-      '  999 bogus continuation line',
-      '  501 100 501 wrong args FOO=hijack',
-      '  500 999 500 wrong ppid continuation',
-      '} TEMP_CODE_THREAD=t1 TEMP_CODE_CALL=c1',
-      '  501 100 501 node worker.js TEMP_CODE_THREAD=t2'
+    // Clean unmarked chunk: both pids validated and returned as '' (cached unmarked in one ps call).
+    const clean = `  500 100 500 /bin/bash -c sleep 10 PATH=/usr/bin HOME=/Users/dev\n  501 500 500 sleep 10 PATH=/usr/bin HOME=/Users/dev\n`
+    expect(parsePsEBatch(clean, byPid)).toEqual(new Map([[500, ''], [501, '']]))
+
+    // Any guard marker anywhere in the chunk aborts to empty map so marked pids are read via isolated single-pid ps -E.
+    const withMark = `  500 100 500 /bin/bash -c sleep 10 PATH=/usr/bin TEMP_CODE_THREAD=t1 TEMP_CODE_CALL=c1\n  501 500 500 sleep 10 PATH=/usr/bin HOME=/Users/dev\n`
+    expect(parsePsEBatch(withMark, byPid).size).toBe(0)
+
+    // Drifted ppid/pgid/args on sibling 501 aborts the whole chunk instead of grafting 501 onto 500.
+    const drifted = `  500 100 500 /bin/bash -c sleep 10 PATH=/usr/bin\n  501 1 501 sleep 10 PATH=/usr/bin\n`
+    expect(parsePsEBatch(drifted, byPid).size).toBe(0)
+    const driftedArgs = `  500 100 500 /bin/bash -c sleep 10 PATH=/usr/bin\n  501 500 500 node changed-title PATH=/usr/bin\n`
+    expect(parsePsEBatch(driftedArgs, byPid).size).toBe(0)
+
+    // Multiline env continuation line aborts the whole chunk.
+    const multiline = [
+      '  500 100 500 /bin/bash -c sleep 10 BASH_FUNC_foo%%=() {',
+      '  echo hi',
+      '}',
+      '  501 500 500 sleep 10 HOME=/Users/dev'
     ].join('\n')
-    const parsed = parsePsEBatch(out, byPid)
-    expect(parsed.has(999)).toBe(false)
-    expect(markersOf(parsed.get(500) ?? null)).toMatchObject({ threadId: 't1', callId: 'c1' })
-    expect(markersOf(parsed.get(501) ?? null)).toMatchObject({ threadId: 't2', callId: null })
+    expect(parsePsEBatch(multiline, byPid).size).toBe(0)
 
-    // Even if process A forges process B's exact (pid, ppid, pgid, args), B's real header triggers
-    // duplicate detection and aborts the whole chunk so callers fall back to isolated single-pid reads.
+    // Spoofed duplicate header aborts the whole chunk.
     const spoofed = [
-      '  500 100 500 bash -c sleep 10 EVIL=start',
-      '  501 100 501 node worker.js TEMP_CODE_CALL=c1',
-      '  501 100 501 node worker.js HOME=/Users/me'
+      '  500 100 500 /bin/bash -c sleep 10 EVIL=start',
+      '  501 500 500 sleep 10 HOME=/Users/a',
+      '  501 500 500 sleep 10 HOME=/Users/b'
     ].join('\n')
     expect(parsePsEBatch(spoofed, byPid).size).toBe(0)
+
+    // Exited-sibling spoof carrying a mark also aborts because ANY_MARK_KEY catches the mark anywhere in stdout.
+    const exitedSpoof = [
+      '  500 100 500 /bin/bash -c sleep 10 EVIL=start',
+      '  501 500 500 sleep 10 TEMP_CODE_CALL=c1'
+    ].join('\n')
+    expect(parsePsEBatch(exitedSpoof, byPid).size).toBe(0)
+  })
+
+  it('classifyPsEBatchResult keeps exit 0 and exit 1 partial stdout and rejects timeouts, signals, maxBuffer, EBROKER, and empty stdout', () => {
+    expect(classifyPsEBatchResult('  500 100 500 sleep 1\n')).toEqual({ stdout: '  500 100 500 sleep 1\n', failed: false })
+    expect(classifyPsEBatchResult('   \n')).toEqual({ stdout: '   \n', failed: true })
+    expect(classifyPsEBatchResult(undefined, { code: 1, stdout: '  500 100 500 sleep 1\n' })).toEqual({
+      stdout: '  500 100 500 sleep 1\n',
+      failed: false
+    })
+    expect(classifyPsEBatchResult(undefined, { code: 1, stdout: '' })).toEqual({ stdout: '', failed: true })
+    expect(classifyPsEBatchResult(undefined, { code: 1, killed: true, signal: 'SIGTERM', stdout: 'partial' })).toEqual({ stdout: '', failed: true })
+    expect(classifyPsEBatchResult(undefined, { code: null, signal: 'SIGKILL', stdout: 'partial' })).toEqual({ stdout: '', failed: true })
+    expect(classifyPsEBatchResult(undefined, { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', stdout: 'partial' })).toEqual({ stdout: '', failed: true })
+    expect(classifyPsEBatchResult(undefined, { code: 'EBROKER', stdout: 'partial' })).toEqual({ stdout: '', failed: true })
+    expect(classifyPsEBatchResult(undefined, { code: 2, stdout: 'usage error' })).toEqual({ stdout: '', failed: true })
   })
 
   it('leaves pids omitted from a failed batch or null single read uncached so the next tick retries and kills them', async () => {

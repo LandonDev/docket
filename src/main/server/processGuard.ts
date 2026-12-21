@@ -250,6 +250,9 @@ export function environFromPsE(text: string, args?: string): string | null {
   return out.length ? `${out.join('\0')}\0` : ''
 }
 
+/** Matches any guard marker key anywhere in batched `ps -E` stdout. */
+const ANY_MARK_KEY = new RegExp(`(?:${MARK_KEYS.join('|')})=`)
+
 const matchesPsEHeader = (line: string, byPid: ReadonlyMap<number, GuardProc>): { pid: number; rest: string } | null => {
   const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/.exec(line)
   if (!m) return null
@@ -263,34 +266,43 @@ const matchesPsEHeader = (line: string, byPid: ReadonlyMap<number, GuardProc>): 
 }
 
 /**
- * Parse `ps -ww -E -o pid=,ppid=,pgid=,command= -p <csv>` output into per-pid NUL-separated mark strings.
- * Validates `(pid, ppid, pgid, args)` on every header line so multiline environment continuation lines
- * cannot start a bogus record, and aborts the chunk (returning an empty map for single-pid fallback) if
- * any duplicate header is seen.
+ * Sort a batched macOS `ps -E` outcome into usable stdout vs failure.
+ * Only exit 0 with non-empty output or exit 1 (a listed pid vanished before `ps` read it)
+ * with no kill/signal and non-empty stdout is usable; timeouts, signals (`brokerGone`),
+ * `ERR_CHILD_PROCESS_STDIO_MAXBUFFER`, `EBROKER`, other exit codes, or empty output fail
+ * so callers leave those pids uncached.
+ */
+export function classifyPsEBatchResult(
+  stdout: string | undefined,
+  err?: { stdout?: string; killed?: boolean; signal?: string | null; code?: string | number | null } | null
+): { stdout: string; failed: boolean } {
+  if (!err) {
+    const text = stdout ?? ''
+    return { stdout: text, failed: !text.trim() }
+  }
+  const text = err.stdout ?? ''
+  const partialExit = err.code === 1 && !err.killed && !err.signal && text.trim().length > 0
+  return { stdout: partialExit ? text : '', failed: !partialExit }
+}
+
+/**
+ * Parse `ps -ww -E -o pid=,ppid=,pgid=,command= -p <csv>` output as a fast unmarked-process filter.
+ * Every non-empty line must uniquely match a requested row's `(pid, ppid, pgid, args)`, and the
+ * chunk must contain no guard marker key anywhere in its output. Any multiline continuation line,
+ * drifted process metadata, duplicate header, or guard marker aborts the entire chunk (returning
+ * an empty map) so callers fall back to isolated single-pid `ps -E` reads where cross-process
+ * line grafting, spoofing, false kills, and containment escape are impossible.
  */
 export function parsePsEBatch(text: string, byPid: ReadonlyMap<number, GuardProc>): Map<number, string | null> {
-  const rawByPid = new Map<number, string>()
-  let currentPid: number | null = null
-  for (const line of text.split('\n')) {
-    const hdr = matchesPsEHeader(line, byPid)
-    if (hdr) {
-      if (rawByPid.has(hdr.pid)) {
-        // Duplicate header (e.g. a multiline env value impersonating another pid in this chunk):
-        // drop the chunk so callers fall back to isolated single-pid ps reads.
-        return new Map()
-      }
-      currentPid = hdr.pid
-      rawByPid.set(hdr.pid, hdr.rest)
-      continue
-    }
-    if (currentPid !== null && line.length > 0) {
-      rawByPid.set(currentPid, `${rawByPid.get(currentPid)!}\n${line}`)
-    }
-  }
+  if (!text.trim() || ANY_MARK_KEY.test(text)) return new Map()
   const out = new Map<number, string | null>()
-  for (const [pid, raw] of rawByPid) {
-    const env = environFromPsE(raw, byPid.get(pid)?.args)
-    if (env !== null) out.set(pid, env)
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue
+    const hdr = matchesPsEHeader(line, byPid)
+    if (!hdr || out.has(hdr.pid)) return new Map()
+    const env = environFromPsE(hdr.rest, byPid.get(hdr.pid)?.args)
+    if (env !== '') return new Map()
+    out.set(hdr.pid, '')
   }
   return out
 }
@@ -736,14 +748,9 @@ const darwinEnvironBatch = async (procs: readonly GuardProc[]): Promise<Map<numb
       timeout: 5_000,
       maxBuffer: 16 * 1024 * 1024
     }).then(
-      ({ stdout }) => ({ stdout, failed: false }),
-      (err: { stdout?: string; killed?: boolean; signal?: string | null; code?: string | number }) => {
-        const truncated = Boolean(err.killed || err.signal || err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
-        const stdout = err.stdout ?? ''
-        // `ps` exits 1 when one of the listed pids exited before ps read it; stdout still holds the rest.
-        // Timeouts, signals, maxBuffer truncation, or empty stdout mean the chunk failed and must stay uncached.
-        return { stdout, failed: truncated || !stdout }
-      }
+      ({ stdout }) => classifyPsEBatchResult(stdout),
+      (err: { stdout?: string; killed?: boolean; signal?: string | null; code?: string | number | null }) =>
+        classifyPsEBatchResult(undefined, err)
     )
     if (res.failed) continue
     for (const [pid, env] of parsePsEBatch(res.stdout, chunkByPid)) out.set(pid, env)
