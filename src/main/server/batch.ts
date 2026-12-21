@@ -15,6 +15,7 @@ import {
   NEEDS_DETAIL_MAX,
   NEEDS_TITLE_MAX,
   NEEDS_YOU_OPEN_MAX,
+  PLAN_NEED_ID,
   emptyBatch,
   emptyStep,
   rulesLine,
@@ -401,8 +402,8 @@ export const startingRulesFor = (master: Pick<SessionMeta, 'id' | 'parentId' | '
 /** A batch thread at work or yet to start: while a master has one, its editing tools refuse it (masterEditRefusal). */
 const AT_WORK = new Set<SessionMeta['status']>(['queued', 'starting', 'running', 'waiting', 'watching', 'paused'])
 
-/** The id of the one need the host raises for a master's run plan (`planNeed`). */
-export const PLAN_NEED_ID = 'plan'
+/** Re-exported from @shared/contract-batch for host callers and tests. */
+export { PLAN_NEED_ID }
 
 /** The row nobody has run: every step pending, nothing landed (a proof's seed starts from this). */
 export const freshRow = (masterId: string, rules: BatchRules = DEFAULT_BATCH_RULES): StoredBatch => ({

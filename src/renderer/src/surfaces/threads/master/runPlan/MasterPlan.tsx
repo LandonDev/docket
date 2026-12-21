@@ -29,7 +29,7 @@ export function computerNamer(masterHost: string, environments: readonly { id: s
   };
 }
 
-/** `expected`: the batch's planned rows say a plan is there (the host makes them from it), so its read draws bones and a failed one says so. */
+/** `expected`: true only when this window has a real run-plan signal (the host's `plan` need or a known/pushed plan), never for titles-only `plan_threads`; draws bones while the first read is out and says so if it fails. */
 export function MasterPlan({ master, masterHost, steps, held, expected }: { master: SessionMeta | null; masterHost: string; steps: readonly BatchStepSpec[]; held: string | null; expected?: boolean }) {
   const masterId = master?.id ?? "";
   const store = usePlan(masterId, masterHost);

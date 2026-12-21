@@ -8,6 +8,11 @@ const h = vi.hoisted(() => ({
   push: null as null | ((push: unknown) => void),
   open: null as null | (() => void),
   caps: null as null | string[],
+  sharedLink: null as null | {
+    request: (method: string, params: unknown) => Promise<unknown>;
+    onPush: (listener: (push: unknown) => void) => () => void;
+    onOpen: (listener: () => void) => () => void;
+  },
 }));
 
 const hello = () => ({ lastHello: h.caps ? { caps: h.caps, key: { id: "k", name: "Phone" } } : null });
@@ -15,17 +20,18 @@ vi.mock("../../../../lib/connection", () => ({
   useEnvironmentStatus: () => hello(),
   useEnvironmentStatuses: () => new Map([["box", hello()]]),
   registry: {
-    link: () => ({
-      request: (method: string, params: unknown) => h.request(method, params),
-      onPush: (listener: (push: unknown) => void) => {
-        h.push = listener;
-        return () => undefined;
+    link: () =>
+      h.sharedLink ?? {
+        request: (method: string, params: unknown) => h.request(method, params),
+        onPush: (listener: (push: unknown) => void) => {
+          h.push = listener;
+          return () => undefined;
+        },
+        onOpen: (listener: () => void) => {
+          h.open = listener;
+          return () => undefined;
+        },
       },
-      onOpen: (listener: () => void) => {
-        h.open = listener;
-        return () => undefined;
-      },
-    }),
   },
 }));
 vi.mock("../../../../lib/connection/status", () => ({ useEnvironmentStatus: () => hello(), useEnvironments: () => [{ id: "box", name: "The box", platform: "linux" }] }));
@@ -46,9 +52,7 @@ import { answerOf, fixtureFacts, largePlan, oneRoundPlan, smallPlan } from "./pl
 import { readAlone } from "./planModel";
 import { RunPlanCard } from "./RunPlanCard";
 import { MasterPlanSlot, PlanSlotContext } from "./MasterPlan";
-import { shownPlan } from "./usePlan";
-import { MOVED_WORDS, usePlan } from "./usePlan";
-import { MasterPlanSlot, PlanSlotContext } from "./MasterPlan";
+import { MOVED_WORDS, RUN_PLAN_GET_TIMEOUT_MS, hasKnownPlan, resetPlanCache, shownPlan, usePlan } from "./usePlan";
 import type { SessionMeta } from "../../../../lib/tcserver/types";
 import type { PlanAnswer } from "./planWire";
 
@@ -72,8 +76,13 @@ beforeEach(() => {
   h.request.mockReset();
   h.push = null;
   h.caps = null;
+  h.sharedLink = null;
+  resetPlanCache();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("the run plan card", () => {
   it("draws nothing for a master with no plan", async () => {
@@ -423,5 +432,98 @@ describe("the run plan card", () => {
     h.request.mockImplementation(() => new Promise(() => undefined));
     draw(true);
     expect(document.querySelector("[aria-busy]")).not.toBeNull();
+  });
+
+  it("ends an unanswered run plan skeleton after RUN_PLAN_GET_TIMEOUT_MS and lets Try again succeed", async () => {
+    vi.useFakeTimers();
+    let reads = 0;
+    h.request.mockImplementation(() => (reads++ === 0 ? new Promise(() => undefined) : Promise.resolve(answerOf(smallPlan()))));
+    draw(true);
+    expect(document.querySelector("[aria-busy]")).not.toBeNull();
+    await act(async () => {
+      vi.advanceTimersByTime(RUN_PLAN_GET_TIMEOUT_MS);
+    });
+    expect(document.querySelector("[aria-busy]")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("Couldn't load the run plan");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
+  });
+
+  it("caches answers across child-thread remounts on the same link, and refreshes after a background push or reconnect", async () => {
+    const pushListeners = new Set<(push: unknown) => void>();
+    const openListeners = new Set<() => void>();
+    h.sharedLink = {
+      request: (method: string, params: unknown) => h.request(method, params),
+      onPush: (listener: (push: unknown) => void) => {
+        pushListeners.add(listener);
+        return () => pushListeners.delete(listener);
+      },
+      onOpen: (listener: () => void) => {
+        openListeners.add(listener);
+        return () => openListeners.delete(listener);
+      },
+    };
+    const emitPush = (p: unknown) => {
+      for (const l of pushListeners) l(p);
+    };
+    const emitOpen = () => {
+      for (const l of openListeners) l();
+    };
+
+    // 1. Master with no plan: caches { plan: null }, remount shows zero bones and makes zero extra RPC.
+    answering({ "runPlan.get": answerOf(null) });
+    const first = draw(false);
+    await settle();
+    expect(h.request).toHaveBeenCalledTimes(1);
+    expect(hasKnownPlan("m1", "box")).toBe(false);
+    first.unmount();
+
+    const second = draw(false);
+    expect(document.querySelector("[aria-busy]")).toBeNull();
+    await settle();
+    expect(h.request).toHaveBeenCalledTimes(1);
+    second.unmount();
+
+    // 2. A run-plan push arrives while unmounted (inside a child thread): hasKnownPlan flips true and remount fetches.
+    emitPush({ push: "run-plan", masterId: "m1", rev: 4, seq: 4, state: "proposed", toApprove: 3 });
+    expect(hasKnownPlan("m1", "box")).toBe(true);
+    answering({ "runPlan.get": answerOf(smallPlan()) });
+    const third = draw(true);
+    await settle();
+    expect(h.request).toHaveBeenCalledTimes(2);
+    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
+    third.unmount();
+
+    // 3. Remounting a master with a cached plan paints immediately on frame 1 without re-asking.
+    const fourth = draw(true);
+    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
+    expect(document.querySelector("[aria-busy]")).toBeNull();
+    await settle();
+    expect(h.request).toHaveBeenCalledTimes(2);
+    fourth.unmount();
+
+    // 4. Reconnecting while unmounted marks generation stale; remount paints cached plan immediately and refreshes quietly.
+    emitOpen();
+    const fifth = draw(true);
+    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
+    expect(document.querySelector("[aria-busy]")).toBeNull();
+    await settle();
+    expect(h.request).toHaveBeenCalledTimes(3);
+    fifth.unmount();
+  });
+
+  it("makes no runPlan.get request when masterId is empty", async () => {
+    function Empty() {
+      const store = usePlan("", "box");
+      return <RunPlanCard store={store} facts={fixtureFacts()} held={null} expected />;
+    }
+    render(<TooltipProvider><Empty /></TooltipProvider>);
+    await settle();
+    expect(h.request).not.toHaveBeenCalled();
+    expect(document.querySelector("[aria-busy]")).toBeNull();
   });
 });

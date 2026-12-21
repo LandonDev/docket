@@ -66,6 +66,8 @@ describe('laneOf', () => {
     expect(laneOf(req('batch.get', { masterId: 'master' }), focus)).toBe('interactive')
     expect(laneOf(req('sister.get', { masterId: 'master' }), focus)).toBe('interactive')
     expect(laneOf(req('sister.open', { masterId: 'master', text: 'hi' }), focus)).toBe('interactive')
+    expect(laneOf(req('runPlan.get', { masterId: 'master' }), focus)).toBe('interactive')
+    expect(laneOf(req('runPlan.start', { masterId: 'master', rev: 1, scope: 'all' }), focus)).toBe('interactive')
   })
 
   it('a person\'s click is interactive; the polls and walks are bulk; the rest normal', () => {

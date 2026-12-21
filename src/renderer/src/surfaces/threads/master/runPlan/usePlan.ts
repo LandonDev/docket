@@ -51,6 +51,89 @@ export const MOVED_WORDS = "The plan changed while you looked. Check it and pres
 /** The `run-plan` push for this master. */
 const planPush = (push: { push: string }, masterId: string): PlanPush | null => (push.push === "run-plan" && (push as PlanPush).masterId === masterId ? (push as PlanPush) : null);
 
+/** Maximum time an unanswered `runPlan.get` may hold a loading skeleton before settling to failed. */
+export const RUN_PLAN_GET_TIMEOUT_MS = 10_000;
+
+const PLAN_CACHE_MAX = 64;
+
+type PlanCacheEntry = {
+  answer: PlanAnswer;
+  rev: number | null;
+  seq: number | null;
+  generation: number;
+  dirty: boolean;
+};
+
+type LinkPlanState = {
+  generation: number;
+  cache: Map<string, PlanCacheEntry>;
+  pushed: Map<string, { rev: number; seq: number }>;
+};
+
+/** Per-link run plan cache, keyed by link identity so child-thread round-trips paint immediately without re-asking or flashing bones. */
+let linkStates = new WeakMap<object, LinkPlanState>();
+
+function ensureLinkState(link: { onOpen: (l: () => void) => () => void; onPush: (l: (push: { push: string }) => void) => () => void }): LinkPlanState {
+  const existing = linkStates.get(link);
+  if (existing) return existing;
+  const state: LinkPlanState = { generation: 0, cache: new Map(), pushed: new Map() };
+  linkStates.set(link, state);
+  // Passive tracking outlives individual MasterPlan mounts so pushes or reconnects while inside a child thread still mark cache entries dirty.
+  link.onOpen(() => {
+    state.generation += 1;
+  });
+  link.onPush((push) => {
+    if (push.push !== "run-plan") return;
+    const p = push as PlanPush;
+    state.pushed.set(p.masterId, { rev: p.rev, seq: p.seq });
+    const entry = state.cache.get(p.masterId);
+    if (entry && (entry.seq !== p.seq || entry.rev !== p.rev)) entry.dirty = true;
+  });
+  return state;
+}
+
+function writeCache(state: LinkPlanState, masterId: string, answer: PlanAnswer): void {
+  state.cache.delete(masterId);
+  state.cache.set(masterId, {
+    answer,
+    rev: answer.plan?.rev ?? null,
+    seq: answer.plan?.seq ?? null,
+    generation: state.generation,
+    dirty: false,
+  });
+  if (state.cache.size > PLAN_CACHE_MAX) {
+    const oldest = state.cache.keys().next().value;
+    if (oldest !== undefined) state.cache.delete(oldest);
+  }
+}
+
+function pushedDiffers(pushed: { rev: number; seq: number } | undefined, entry: PlanCacheEntry): boolean {
+  return !!pushed && (pushed.seq !== entry.seq || pushed.rev !== entry.rev);
+}
+
+/** Whether this window already knows this master holds a real run plan (cached non-null plan or a `run-plan` push on its link). */
+export function hasKnownPlan(masterId: string, environmentId: string): boolean {
+  if (!masterId || !environmentId) return false;
+  const link = registry.link(environmentId);
+  if (!link) return false;
+  const state = linkStates.get(link);
+  if (!state) return false;
+  if (state.pushed.has(masterId)) return true;
+  return !!state.cache.get(masterId)?.answer.plan;
+}
+
+/** Test seam: drop cached run plan answers across all links. */
+export function resetPlanCache(): void {
+  linkStates = new WeakMap<object, LinkPlanState>();
+}
+
+function readCached(masterId: string, environmentId: string): PlanCacheEntry | null {
+  if (!masterId || !environmentId) return null;
+  const link = registry.link(environmentId);
+  if (!link) return null;
+  return linkStates.get(link)?.cache.get(masterId) ?? null;
+}
+
 /**
  * Whether this window may press, by the link's key (`runPlan.start`'s row: approve). The host checks his press itself
  * (`hisPress`); this only keeps a press off a key that would be refused.
@@ -60,48 +143,100 @@ export function useMayPress(environmentId: string): boolean {
 }
 
 export function usePlan(masterId: string, environmentId: string): PlanStore {
-  const [answer, setAnswer] = useState<PlanAnswer | null>(null);
-  const [read, setRead] = useState<PlanRead>("loading");
+  const key = `${environmentId}\0${masterId}`;
+  const initial = readCached(masterId, environmentId);
+  const [slot, setSlot] = useState<{ key: string; answer: PlanAnswer | null; read: PlanRead }>(() => ({
+    key,
+    answer: initial ? initial.answer : null,
+    read: !masterId || initial ? "ready" : "loading",
+  }));
   const [pressing, setPressing] = useState<string | null>(null);
   const [refused, setRefused] = useState<Refusal | null>(null);
   // The rev a press names (what he saw) and the seq a push is read against (every write, the host's own too).
   const rev = useRef<number | null>(null);
   const seq = useRef<number | null>(null);
+  const reqSeq = useRef(0);
   const ask = useRef<() => Promise<void>>(() => Promise.resolve());
   const may = useMayPress(environmentId);
 
-  const take = useCallback((next: PlanAnswer) => {
-    if (next.plan) shown.set(masterId, { rev: next.plan.rev, waits: (next.view?.toApprove ?? 0) > 0 });
+  const take = useCallback((next: PlanAnswer, state?: LinkPlanState | null) => {
+    const normalized: PlanAnswer = { plan: next.plan ?? null, view: next.view ?? null, warnings: next.warnings, finish: next.finish };
+    if (normalized.plan) shown.set(masterId, { rev: normalized.plan.rev, waits: (normalized.view?.toApprove ?? 0) > 0 });
     else shown.delete(masterId);
-    rev.current = next.plan?.rev ?? null;
-    seq.current = next.plan?.seq ?? null;
-    setAnswer({ plan: next.plan ?? null, view: next.view ?? null, warnings: next.warnings, finish: next.finish });
-    setRead("ready");
-  }, [masterId]);
+    rev.current = normalized.plan?.rev ?? null;
+    seq.current = normalized.plan?.seq ?? null;
+    if (state) writeCache(state, masterId, normalized);
+    setSlot({ key, answer: normalized, read: "ready" });
+  }, [key, masterId]);
 
   useEffect(() => {
     let alive = true;
-    rev.current = null;
-    seq.current = null;
-    setAnswer(null);
-    setRead("loading");
     setRefused(null);
-    const link = registry.link(environmentId);
-    if (!link) {
-      setRead("failed");
+    if (!masterId || !environmentId) {
+      rev.current = null;
+      seq.current = null;
+      setSlot({ key, answer: null, read: "ready" });
+      ask.current = () => Promise.resolve();
       return;
     }
-    const get = (): Promise<void> =>
-      link.request<PlanAnswer>(RUN_PLAN_GET, { masterId }).then(
+    const link = registry.link(environmentId);
+    if (!link) {
+      rev.current = null;
+      seq.current = null;
+      setSlot({ key, answer: null, read: "failed" });
+      ask.current = () => Promise.resolve();
+      return;
+    }
+    const state = ensureLinkState(link);
+    const cached = state.cache.get(masterId) ?? null;
+    if (cached) {
+      rev.current = cached.rev;
+      seq.current = cached.seq;
+      setSlot({ key, answer: cached.answer, read: "ready" });
+    } else {
+      rev.current = null;
+      seq.current = null;
+      setSlot({ key, answer: null, read: "loading" });
+    }
+    let inflight: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const cancelInflight = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (inflight) {
+        inflight.abort();
+        inflight = null;
+      }
+    };
+    const markFailed = () =>
+      setSlot((was) => (was.key === key && was.read === "ready" ? was : { key, answer: null, read: "failed" }));
+    const get = (): Promise<void> => {
+      cancelInflight();
+      const myReq = ++reqSeq.current;
+      const controller = new AbortController();
+      inflight = controller;
+      timer = setTimeout(() => {
+        timer = null;
+        if (inflight === controller) inflight = null;
+        controller.abort();
+        if (alive && reqSeq.current === myReq) markFailed();
+      }, RUN_PLAN_GET_TIMEOUT_MS);
+      return link.request<PlanAnswer>(RUN_PLAN_GET, { masterId }, { retry: false, signal: controller.signal, timeoutMs: RUN_PLAN_GET_TIMEOUT_MS }).then(
         (next) => {
-          if (alive) take(next ?? { plan: null });
+          if (inflight === controller) cancelInflight();
+          if (alive && reqSeq.current === myReq) take(next ?? { plan: null }, state);
         },
         () => {
-          if (alive) setRead((was) => (was === "ready" ? was : "failed"));
+          if (inflight === controller) cancelInflight();
+          if (alive && reqSeq.current === myReq) markFailed();
         },
       );
+    };
     ask.current = get;
-    void get();
+    const fresh = !!cached && !cached.dirty && cached.generation === state.generation && !pushedDiffers(state.pushed.get(masterId), cached);
+    if (!fresh) void get();
     const readers = rereads.get(masterId) ?? new Set<() => void>();
     const reread = () => void get();
     readers.add(reread);
@@ -114,22 +249,24 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
     });
     return () => {
       alive = false;
+      cancelInflight();
       readers.delete(reread);
       offOpen();
       offPush();
     };
-  }, [masterId, environmentId, take]);
+  }, [key, masterId, environmentId, take]);
 
   const retry = useCallback(() => {
-    setRead("loading");
+    setSlot((was) => ({ key, answer: was.key === key ? was.answer : null, read: "loading" }));
     void ask.current();
-  }, []);
+  }, [key]);
 
   const press = useCallback(
     ({ label, call }: Press) => {
       const link = registry.link(environmentId);
       const at = rev.current;
       if (!link || at === null || pressing) return;
+      const state = linkStates.get(link) ?? null;
       setPressing(label);
       setRefused(null);
       const sent =
@@ -141,7 +278,7 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
       sent.then(
         (next) => {
           setPressing(null);
-          if (next) take(next);
+          if (next) take(next, state);
         },
         (error: unknown) => {
           setPressing(null);
@@ -158,5 +295,7 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
     [environmentId, masterId, pressing, take],
   );
 
+  const answer = slot.key === key ? slot.answer : (initial ? initial.answer : null);
+  const read: PlanRead = slot.key === key ? slot.read : (!masterId || initial ? "ready" : "loading");
   return { answer, read, retry, pressing, refused, press, may };
 }

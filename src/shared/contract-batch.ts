@@ -222,6 +222,8 @@ export const NeedsYouSchema = z.object({
 })
 export type NeedsYou = z.infer<typeof NeedsYouSchema>
 export const NEEDS_YOU_OPEN_MAX = 5
+/** The id of the one need the host raises for a master's run plan (`Batches.planNeed`). */
+export const PLAN_NEED_ID = 'plan'
 
 /** One thread of the batch as the board draws it: on this host or another (`environmentId`), with the state the host last saw. */
 export const BatchChildSchema = z.object({

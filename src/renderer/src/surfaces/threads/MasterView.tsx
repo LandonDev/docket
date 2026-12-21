@@ -35,9 +35,10 @@ import { sessionStore, useSessionMetasWhen, useSessionMetaValue } from "../../li
 import { COLUMN_GUTTER_CLASS, ChatColumn, columnClass, heldRowOf, type ChatOpts, type ChatSlots } from "./chatSlots";
 import { registerToastAnchor } from "../../lib/toastAnchor";
 import { MasterPlan, PlanSlotContext, withPlanHead } from "./master/runPlan/MasterPlan";
+import { hasKnownPlan } from "./master/runPlan/usePlan";
 import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
-import { DEFAULT_BATCH_STEPS, updateUnseen, type BatchState, type FeedSeen, type FeedSummary, type NeedsYou } from "@server/shared/contract-batch";
+import { DEFAULT_BATCH_STEPS, PLAN_NEED_ID, updateUnseen, type BatchState, type FeedSeen, type FeedSummary, type NeedsYou } from "@server/shared/contract-batch";
 import { boardItems, clockOf, expiryOf, expiryParts, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsHim, needsLine, openNeeds, rowTimed, runAgainWords, sortBy, stepRowsOf, stickyHeader, workingOrder, type BoardItem as ListItem, type ComingRow, type LimitRow, type LimitTarget, type WorkingSort } from "./master/boardModel";
 import { accountItems, linesWant, updateTimes, type AccountInput } from "./master/accountModel";
 import { AccountRow, type AccountPresses } from "./master/AccountRows";
@@ -1734,9 +1735,12 @@ function MasterBoardView(props: ThreadViewProps) {
   const strip = useMemo(() => (hasBoard && !showBoard ? <LiveStrip holder={batch} needsOf={needsNames} onShow={showTheBoard} held={!!hostHeld} /> : undefined), [hasBoard, showBoard, batch, needsNames, showTheBoard, hostHeld]);
   // The run plan card (master/runPlan/): Classic draws it at the head of the master's transcript; One Docket's page
   // draws it in its own slot under the board's head (faces.RunPlan). Its steps are the batch's own.
+  // Only show loading bones when a real run plan is indicated (the host's `plan` need or a known/pushed plan), never
+  // for legacy titles-only `plan_threads` (`eta_planned` rows in `batch.etaOf().coming`).
   const endSteps = useSyncExternalStore(batch.subscribe, () => batch.get().rules.steps);
-  const planHead = useMemo(() => (faces ? null : <MasterPlan master={meta ?? null} masterHost={masterHost} steps={endSteps ?? DEFAULT_BATCH_STEPS} held={hostHeld} expected={planned} />), [faces, meta, masterHost, endSteps, hostHeld, planned]);
-  const planSlot = useMemo(() => ({ master: meta ?? null, steps: endSteps ?? DEFAULT_BATCH_STEPS, held: hostHeld, expected: planned }), [meta, endSteps, hostHeld, planned]);
+  const planExpected = view.needs.some((n) => n.id === PLAN_NEED_ID) || hasKnownPlan(session.id, masterHost);
+  const planHead = useMemo(() => (faces ? null : <MasterPlan master={meta ?? null} masterHost={masterHost} steps={endSteps ?? DEFAULT_BATCH_STEPS} held={hostHeld} expected={planExpected} />), [faces, meta, masterHost, endSteps, hostHeld, planExpected]);
+  const planSlot = useMemo(() => ({ master: meta ?? null, steps: endSteps ?? DEFAULT_BATCH_STEPS, held: hostHeld, expected: planExpected }), [meta, endSteps, hostHeld, planExpected]);
   const chat = useMemo(() => (faces ? null : withPlanHead({ renderSlots, renderChat }, strip ? { topSlot: strip } : undefined, planHead)), [faces, renderSlots, renderChat, strip, planHead]);
   // One Docket's page builds the chat's slots once: the field docks under the board column, and the transcript reads
   // in the pane's Transcript face, mounted only while that face is in front. A master with no board is its whole chat.

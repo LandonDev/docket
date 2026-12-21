@@ -14,6 +14,7 @@ import { resetWorkLog, setWorkLogShown, WORK_LOG_KEY } from "../../lib/threads/w
 import { masterFacesPort, type MasterPageProps } from "../../lib/threads/masterFacesPort";
 import type { Link } from "../../lib/tcserver/store";
 import type { SessionMeta, ServerPush } from "../../lib/tcserver/types";
+import { resetPlanCache } from "./master/runPlan/usePlan";
 
 /**
  * The master view on a fixture batch: the sections, the rows' two lines
@@ -6127,5 +6128,36 @@ describe("Working sorted by finish", () => {
     expect([...document.querySelectorAll("[data-sort]")].map((el) => el.textContent)).toEqual(["Done", "Done by", "Done by"]);
     expect(document.querySelectorAll("[data-group-header='working'] [data-group-sort]")).toHaveLength(1);
     expect(document.querySelectorAll("[data-group-header='waiting'] [data-sort]")).toHaveLength(0);
+  });
+
+  it("never shows run plan skeleton bones for legacy titles-only planned threads, even on return from a child thread, while a real plan need still does", async () => {
+    resetPlanCache();
+    seed([meta({ id: "c-run", title: "Home", status: "running", createdAt: 1 })]);
+    // Legacy titles-only plan_threads rows in BatchEta.coming, with no real RunPlan (no `plan` need).
+    link.eta = { coming: [{ kind: "planned", id: "p1", title: "Release notes" }] };
+    link.held.set("runPlan.get", new Promise(() => undefined));
+    render(
+      <SessionActionsContext.Provider value={actions}>
+        <MasterView {...props} renderChat={(opts) => <div data-testid="chat">{opts?.topSlot}chat</div>} />
+      </SessionActionsContext.Provider>,
+    );
+    await flush();
+    expect(document.querySelector('[aria-label="Loading the run plan"], [data-region][aria-busy="true"]')).toBeNull();
+    // Open a child thread and come back: still zero run plan skeleton bones.
+    fireEvent.click(screen.getByRole("button", { name: /Home/ }));
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: /Back/i }));
+    await flush();
+    expect(document.querySelector('[aria-label="Loading the run plan"], [data-region][aria-busy="true"]')).toBeNull();
+    // Once the host raises the real run-plan need (`id: "plan"`), bones appear while `runPlan.get` is in flight.
+    act(() => {
+      link.push({
+        push: "batch",
+        state: { ...batch, needs: [{ id: "plan", title: "Proposed a plan", at: 1 }] },
+      } as unknown as ServerPush);
+    });
+    await flush();
+    expect(document.querySelector('[data-region][aria-busy="true"]')).not.toBeNull();
+    resetPlanCache();
   });
 });

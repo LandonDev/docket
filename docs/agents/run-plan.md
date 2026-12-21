@@ -266,6 +266,11 @@ fallback with no press, unless the fallback is out too; `<plan-started>` names t
 `Etas.setRunPlan` makes the plan's threads still to start the batch's planned list, in place of titles. Their waits
 are said by title, a round's name rides on `Coming.round` (in the phone's contract, optional), and a thread's own
 pick times its length (`plannedLength`). A started thread leaves the list and hands its minutes to its session.
+On the master's page (`MasterView.tsx`, `usePlan.ts`), loading bones for the run plan card show only when a real run
+plan is indicated (the host's `PLAN_NEED_ID` need or a cached/pushed plan), never for legacy titles-only `plan_threads`;
+`usePlan` caches answers per link across child-thread round-trips, routes `runPlan.*` for the focused master on the
+interactive lane, and bounds unanswered `runPlan.get` reads (`RUN_PLAN_GET_TIMEOUT_MS`, 10 s, `retry: false`) so bones
+always settle.
 
 ## Not yet
 
