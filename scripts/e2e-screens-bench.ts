@@ -34,7 +34,7 @@ import type { Principal } from '../src/shared/capabilities'
 import type { ComputerSessionRow } from '../src/shared/contract-computer'
 import { VIDEO_CLOSE, VIDEO_FPS } from '../src/shared/contract-video'
 import { VIDEO_PUBLISH_PATH, type VideoDriveArgs, type VideoPublishArgs } from '../src/shared/contract-videopublish'
-import { encodeFrame, HEADER_SIZE, MESSAGE_TYPES, messageType, parseFrame, parseHeader, parseInput, SUBPROTOCOL, type InputEvent } from '../src/shared/video/nsl1'
+import { encodeFrame, HEADER_SIZE, MESSAGE_TYPES, messageType, parseFrame, parseInput, SUBPROTOCOL, type InputEvent } from '../src/shared/video/nsl1'
 import { screenKey } from '../src/shared/video/screen'
 import { openDb } from '../src/main/server/db'
 import { RemoteAuth, type StreamClaim } from '../src/main/server/remote/auth'
@@ -1420,8 +1420,8 @@ interface SmoothRow {
   fps: number
   drawn: number
   dropped: number
-  glassP50Ms: number
-  glassP95Ms: number
+  capToDrawP50Ms: number
+  capToDrawP95Ms: number
   waitP50Ms: number
   waitP95Ms: number
   jitterDevMs: number
@@ -1641,7 +1641,7 @@ async function benchSmoothRealBox(secs: number, toolsDir: string): Promise<Smoot
       const url = `ws://127.0.0.1:${connectPort}/video/${stream}?ticket=${ticket}`
 
       const frameMeta = new Map<number, { captureUs: number; arrivedMs: number }>()
-      const glassMs: number[] = []
+      const capToDrawMs: number[] = []
       const waitMs: number[] = []
       const drawDts: number[] = []
       let lastDrawAt = 0
@@ -1730,74 +1730,77 @@ async function benchSmoothRealBox(secs: number, toolsDir: string): Promise<Smoot
         mode === 'drive'
       )
 
-      player.show({
-        draw: (frame) => {
-          const meta = frameMeta.get(frame.timestamp)
-          if (meta) {
-            frameMeta.delete(frame.timestamp)
-            if (recording) {
-              const nowPerf = performance.now()
-              glassMs.push(Math.max(0, (nowUs() - meta.captureUs) / 1000))
-              waitMs.push(Math.max(0, nowPerf - meta.arrivedMs))
-              if (lastDrawAt) drawDts.push(nowPerf - lastDrawAt)
-              lastDrawAt = nowPerf
-              drawnInWindow++
+      try {
+        player.show({
+          draw: (frame) => {
+            const meta = frameMeta.get(frame.timestamp)
+            if (meta) {
+              frameMeta.delete(frame.timestamp)
+              if (recording) {
+                const nowPerf = performance.now()
+                capToDrawMs.push(Math.max(0, (nowUs() - meta.captureUs) / 1000))
+                waitMs.push(Math.max(0, nowPerf - meta.arrivedMs))
+                if (lastDrawAt) drawDts.push(nowPerf - lastDrawAt)
+                lastDrawAt = nowPerf
+                drawnInWindow++
+              }
             }
           }
+        })
+
+        await waitFor(() => live, 8_000)
+        await sleep(1_500)
+        const getDropped = (): number => ((player as unknown as { dropped?: number }).dropped ?? 0)
+        droppedBefore = getDropped()
+        recording = true
+        const tStart = performance.now()
+
+        const inputLats: number[] = []
+        if (mode === 'drive') {
+          const w = browser.wm?.screen.width ?? 1280
+          const h = browser.wm?.screen.height ?? 800
+          const probes = 20
+          const stepMs = Math.max(80, Math.floor((secs * 1000) / probes))
+          for (let i = 0; i < probes; i++) {
+            const targetX = 160 + ((i * 47) % (w - 320))
+            const targetY = 120 + ((i * 31) % (h - 240))
+            const tIn = performance.now()
+            player.input({ type: 'pointerMove', x: targetX / w, y: targetY / h })
+            const hit = await waitFor(async () => {
+              const pt = await queryX11Pointer(xclient!)
+              return Math.abs(pt.x - targetX) <= 3 && Math.abs(pt.y - targetY) <= 3
+            }, 800, 2)
+            if (hit) inputLats.push(performance.now() - tIn)
+            const left = tStart + (i + 1) * stepMs - performance.now()
+            if (left > 0) await sleep(left)
+          }
+        } else {
+          await sleep(secs * 1000)
         }
-      })
 
-      await waitFor(() => live, 8_000)
-      await sleep(1_500)
-      const getDropped = (): number => ((player as unknown as { dropped?: number }).dropped ?? 0)
-      droppedBefore = getDropped()
-      recording = true
-      const tStart = performance.now()
+        const elapsedS = (performance.now() - tStart) / 1000
+        recording = false
+        const dropped = getDropped() - droppedBefore
 
-      const inputLats: number[] = []
-      if (mode === 'drive') {
-        const w = browser.wm?.screen.width ?? 1280
-        const h = browser.wm?.screen.height ?? 800
-        const probes = 20
-        const stepMs = Math.max(80, Math.floor((secs * 1000) / probes))
-        for (let i = 0; i < probes; i++) {
-          const targetX = 160 + ((i * 47) % (w - 320))
-          const targetY = 120 + ((i * 31) % (h - 240))
-          const tIn = performance.now()
-          player.input({ type: 'pointerMove', x: targetX / w, y: targetY / h })
-          const hit = await waitFor(async () => {
-            const pt = await queryX11Pointer(xclient!)
-            return Math.abs(pt.x - targetX) <= 3 && Math.abs(pt.y - targetY) <= 3
-          }, 800, 2)
-          if (hit) inputLats.push(performance.now() - tIn)
-          const left = tStart + (i + 1) * stepMs - performance.now()
-          if (left > 0) await sleep(left)
+        return {
+          scenario,
+          mode,
+          fps: Number((drawnInWindow / elapsedS).toFixed(1)),
+          drawn: drawnInWindow,
+          dropped,
+          capToDrawP50Ms: Number(percentile(capToDrawMs, 0.5).toFixed(1)),
+          capToDrawP95Ms: Number(percentile(capToDrawMs, 0.95).toFixed(1)),
+          waitP50Ms: Number(percentile(waitMs, 0.5).toFixed(1)),
+          waitP95Ms: Number(percentile(waitMs, 0.95).toFixed(1)),
+          jitterDevMs: Number((percentile(drawDts, 0.95) - percentile(drawDts, 0.5)).toFixed(1)),
+          inputP50Ms: inputLats.length ? Number(percentile(inputLats, 0.5).toFixed(1)) : null,
+          inputP95Ms: inputLats.length ? Number(percentile(inputLats, 0.95).toFixed(1)) : null
         }
-      } else {
-        await sleep(secs * 1000)
-      }
-
-      const elapsedS = (performance.now() - tStart) / 1000
-      recording = false
-      const dropped = getDropped() - droppedBefore
-      clearTimeout(wakeTimer)
-      player.close()
-      relay.close(stream)
-      await sleep(150)
-
-      return {
-        scenario,
-        mode,
-        fps: Number((drawnInWindow / elapsedS).toFixed(1)),
-        drawn: drawnInWindow,
-        dropped,
-        glassP50Ms: Number(percentile(glassMs, 0.5).toFixed(1)),
-        glassP95Ms: Number(percentile(glassMs, 0.95).toFixed(1)),
-        waitP50Ms: Number(percentile(waitMs, 0.5).toFixed(1)),
-        waitP95Ms: Number(percentile(waitMs, 0.95).toFixed(1)),
-        jitterDevMs: Number((percentile(drawDts, 0.95) - percentile(drawDts, 0.5)).toFixed(1)),
-        inputP50Ms: inputLats.length ? Number(percentile(inputLats, 0.5).toFixed(1)) : null,
-        inputP95Ms: inputLats.length ? Number(percentile(inputLats, 0.95).toFixed(1)) : null
+      } finally {
+        clearTimeout(wakeTimer)
+        player.close()
+        relay.close(stream)
+        await sleep(150)
       }
     }
 
@@ -1849,15 +1852,15 @@ async function main() {
     const toolsDir = realIdx > 0 ? process.argv[realIdx + 1]! : (process.env.TEMP_CODE_TEST_VIDEO_TOOLS ?? '/srv/agents/temp-code-data')
     console.error(`[bench ${sha}] running --smooth (${secs}s/scenario on real Xorg + Chromium + relay-engine)...`)
     const rows = await benchSmoothRealBox(secs, toolsDir)
-    console.log(`\n=== Real box smooth & shaped-relay benchmark (git ${sha}, ${secs}s/scenario) ===`)
-    console.log('Scenario           | Mode  |   FPS | Drawn | Drop | Glass p50/p95 ms | Wait p50/p95 ms | JitterDev | Input p50/p95 ms')
+    console.log(`\n=== Real box smooth & shaped-relay benchmark (git ${sha}, ${secs}s/scenario; capture -> presenter draw, 1 ms stub decoder, no canvas paint) ===`)
+    console.log('Scenario           | Mode  |   FPS | Drawn | Drop | Cap->Draw p50/95 | Wait p50/p95 ms | JitterDev | Input p50/p95 ms')
     console.log('-------------------+-------+-------+-------+------+------------------+-----------------+-----------+-----------------')
     for (const r of rows) {
-      const glass = `${r.glassP50Ms.toFixed(1)} / ${r.glassP95Ms.toFixed(1)}`
+      const cap = `${r.capToDrawP50Ms.toFixed(1)} / ${r.capToDrawP95Ms.toFixed(1)}`
       const wait = `${r.waitP50Ms.toFixed(1)} / ${r.waitP95Ms.toFixed(1)}`
       const inp = r.inputP50Ms !== null && r.inputP95Ms !== null ? `${r.inputP50Ms.toFixed(1)} / ${r.inputP95Ms.toFixed(1)}` : '—'
       console.log(
-        `${r.scenario.padEnd(18)} | ${r.mode.padEnd(5)} | ${r.fps.toFixed(1).padStart(5)} | ${String(r.drawn).padStart(5)} | ${String(r.dropped).padStart(4)} | ${glass.padStart(16)} | ${wait.padStart(15)} | ${`${r.jitterDevMs.toFixed(1)} ms`.padStart(9)} | ${inp.padStart(16)}`
+        `${r.scenario.padEnd(18)} | ${r.mode.padEnd(5)} | ${r.fps.toFixed(1).padStart(5)} | ${String(r.drawn).padStart(5)} | ${String(r.dropped).padStart(4)} | ${cap.padStart(16)} | ${wait.padStart(15)} | ${`${r.jitterDevMs.toFixed(1)} ms`.padStart(9)} | ${inp.padStart(16)}`
       )
     }
     if (JSON_OUT) {

@@ -29,6 +29,8 @@ export type PlayerFault = "unsupported" | "decode" | "wire" | "stalled" | "behin
 
 const BEHIND_MS = 250;
 const BEHIND_FOR_MS = 500;
+/** Longest unbroken span of pre-draw frame skips before forcing a draw (~1 frame at 60 Hz). */
+const MAX_SKIP_RUN_MS = 16;
 
 export interface PlayerSocket {
   binaryType: string;
@@ -112,6 +114,8 @@ export class StreamPlayer<F extends { timestamp: number; close(): void }> {
   private pingPending = false;
   private pong: { at: number; roundTripMs: number; captureMs?: number } | null = null;
   private size: { width: number; height: number } | null = null;
+  /** Timestamp of the first consecutive pre-draw skip since the last draw, or null after any draw. */
+  private skipSince: number | null = null;
   /** frames drawn since the stream opened */
   frames = 0;
 
@@ -244,6 +248,7 @@ export class StreamPlayer<F extends { timestamp: number; close(): void }> {
         this.presenter.flush(this.deps.now());
         this.resetDecoder();
         this.behind = null;
+        this.skipSince = null;
         this.generation = frame.generation;
         this.sequence = 0;
         this.draws.clear();
@@ -303,10 +308,14 @@ export class StreamPlayer<F extends { timestamp: number; close(): void }> {
         const now = this.deps.now();
         // If a newer frame of the same size is already in the decoder and already due (e.g. jitter burst or
         // post-stall catch-up), retire this superseded frame undrawn in strict sequence order instead of
-        // burning GPU/2D drawImage time on obsolete frames.
+        // burning GPU/2D drawImage time on obsolete frames. Bound unbroken skip runs to MAX_SKIP_RUN_MS so
+        // steady decoder backlog still paints at least once per display frame instead of freezing at 0 fps.
         const sameSize = this.size?.width === waiting.width && this.size?.height === waiting.height;
-        if (sameSize && this.hasNewerDuePending(waiting.sequence, now) && this.presenter.dropDue(now)) {
+        const maySkip = this.skipSince === null || now - this.skipSince < MAX_SKIP_RUN_MS;
+        if (sameSize && maySkip && this.hasNewerDuePending(waiting.sequence, now) && this.presenter.allDue(now)) {
+          this.presenter.dropDue(now);
           this.presenter.noteDropped();
+          this.skipSince ??= now;
           frame.close();
           this.ack(waiting.generation, waiting.sequence, now - waiting.arrived);
           return;
@@ -324,6 +333,7 @@ export class StreamPlayer<F extends { timestamp: number; close(): void }> {
   private draw(item: Decoded<F>): void {
     const size = this.sizes.get(item.sequence);
     if (!size) return;
+    this.skipSince = null;
     for (const surface of this.surfaces) surface.draw(item.frame, size.width, size.height);
     this.frames++;
     this.draws.add(Math.max(0, this.deps.now() - item.arrived));

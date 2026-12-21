@@ -114,3 +114,38 @@ it("refreshes watch streams via a fallback timer when requestAnimationFrame stal
   expect(pendingRaf.size).toBe(0);
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it("cancels the fallback timer when healthy requestAnimationFrame fires first", async () => {
+  vi.useFakeTimers();
+  let rafId = 0;
+  const pendingRaf = new Map<number, () => void>();
+  const scope = {
+    postMessage: () => {},
+    onmessage: null as ((event: { data: ToWorker }) => void) | null,
+    requestAnimationFrame: vi.fn((cb: () => void) => {
+      const id = ++rafId;
+      pendingRaf.set(id, cb);
+      return id;
+    }),
+    cancelAnimationFrame: vi.fn((id: number) => {
+      pendingRaf.delete(id);
+    }),
+  };
+  vi.stubGlobal("self", scope);
+  await import("./video.worker");
+  scope.onmessage?.({ data: { t: "open", stream: 1, url: "ws://example.test/video/1", drive: false } });
+  players[0].nextDrawAt = performance.now() + 8;
+  players[0].wake();
+  // Healthy 60 Hz display rAF fires at 16 ms before the 25 ms fallback timer.
+  await vi.advanceTimersByTimeAsync(16);
+  const cb = pendingRaf.get(1);
+  expect(cb).toBeDefined();
+  pendingRaf.delete(1);
+  cb!();
+  expect(players[0].refresh).toHaveBeenCalledTimes(1);
+  // Advancing past the fallback deadline must not trigger a second refresh.
+  await vi.advanceTimersByTimeAsync(50);
+  expect(players[0].refresh).toHaveBeenCalledTimes(1);
+  scope.onmessage?.({ data: { t: "close", stream: 1 } });
+  expect(vi.getTimerCount()).toBe(0);
+});

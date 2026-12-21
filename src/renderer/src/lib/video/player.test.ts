@@ -404,4 +404,62 @@ describe("a live stream in the worker", () => {
     expect(r.socket().acks()).toEqual([[1, 1], [1, 2], [1, 3], [1, 4], [1, 5], [1, 6]]);
     expect(r.frames.every((f) => f.closed)).toBe(true);
   });
+
+  it("bounds pre-draw skips under steady backlog so the picture still draws at least once per display frame", () => {
+    const r = rig({ auto: false, drive: true });
+    const picture = r.surface();
+    r.player.show(picture);
+    // Frame 1 establishes stream size and draws at t = 1000.
+    r.send(1, { at: 1000 });
+    r.decoders[0].out(1);
+    const drawTimes = [r.state.now];
+    // Feed a continuous stream where the decoder always has a newer due frame queued (steady overload):
+    // every 4 ms a new frame arrives and the previous frame finishes decoding with the newer frame already due.
+    r.send(2, { at: 1004 });
+    for (let seq = 2; seq <= 30; seq++) {
+      r.state.now += 4;
+      r.send(seq + 1, { at: 1000 + seq * 4 });
+      const before = picture.drew.length;
+      r.decoders[0].out(seq);
+      if (picture.drew.length > before) drawTimes.push(r.state.now);
+    }
+    r.decoders[0].out(31);
+    // Never freezes at 0 fps: must draw periodically (~every 16-20 ms) while still dropping superseded frames.
+    expect(drawTimes.length).toBeGreaterThanOrEqual(6);
+    for (let i = 1; i < drawTimes.length; i++) expect(drawTimes[i] - drawTimes[i - 1]).toBeLessThanOrEqual(20);
+    expect(r.player.dropped).toBeGreaterThan(15);
+    expect(r.socket().acks()).toEqual(Array.from({ length: 31 }, (_, i) => [1, i + 1]));
+    expect(r.frames.every((f) => f.closed)).toBe(true);
+  });
+
+  it("does not drop waiting frames when a future frame in the presenter prevents pre-draw skipping", () => {
+    const r = rig({ auto: false, drive: false });
+    const picture = r.surface();
+    r.player.show(picture);
+    // Frame 1 draws at t = 1000; jitter spike raises watch hold to 32 ms.
+    r.send(1, { at: 1000 });
+    r.decoders[0].out(1);
+    r.state.now = 1060;
+    r.send(2, { at: 1016 }); // late by 44 ms -> holdMs = 32 ms
+    r.decoders[0].out(2); // due immediately (1016 + 0 + 32 = 1048 <= 1060), draws
+    // Queue two future frames into the presenter: frame 3 due at 1072, frame 4 due at 1092.
+    r.send(3, { at: 1040 });
+    r.decoders[0].out(3);
+    r.send(4, { at: 1060 });
+    r.decoders[0].out(4);
+    // At t = 1075, frame 3 is due (1072 <= 1075) while frame 4 is still future (1092 > 1075).
+    // Even with a newer already-due frame 6 in pending, `allDue(1075)` is false so frame 3 is NOT dropped
+    // prematurely by `dropDue`; instead `presenter.push` draws frame 3 normally with zero drops.
+    r.state.now = 1075;
+    r.send(5, { at: 1065 });
+    r.send(6, { at: 1030 }); // dueAt = 1030 + 0 + 32 = 1062 <= 1075 without triggering clock jump
+    r.decoders[0].out(5);
+    expect(picture.drew.map((d) => d[0])).toEqual([1, 2, 3]);
+    expect(r.player.dropped).toBe(0);
+    r.decoders[0].out(6);
+    r.state.now = 1100;
+    r.player.refresh(r.state.now);
+    expect(r.socket().acks()).toEqual([[1, 1], [1, 2], [1, 3], [1, 4], [1, 5], [1, 6]]);
+    expect(r.frames.every((f) => f.closed)).toBe(true);
+  });
 });

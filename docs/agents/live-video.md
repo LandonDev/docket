@@ -616,10 +616,13 @@ first wanted; nothing of it is in the first paint.
   evens out. Held drive frames get a timer for their deadline. Held watch frames
   use the worker's `requestAnimationFrame` clock backed by a 25–40 ms fallback
   timer (above one 60 Hz frame so healthy display rAF fires first) so a stalled
-  main thread or throttled window never queues frames or starves source ACKs. Whenever multiple frames are due at once (including
-  decoded frames whose successor is already in the decoder and due during a
-  burst or post-stall catch-up), the viewer retires superseded frames undrawn in
-  sequence order and paints only the single newest due frame.
+  main thread or throttled window never queues frames or starves source ACKs.
+  Whenever multiple frames are due at once (including decoded frames whose
+  successor is already in the decoder and due during a burst or post-stall
+  catch-up), the viewer retires superseded frames undrawn in sequence order and
+  paints only the single newest due frame; unbroken pre-draw skip runs are
+  bounded to 16 ms (~1 display frame at 60 Hz) so steady decoder backlog never
+  freezes the picture at 0 fps.
 - **Acks.** Every frame is acked in the order it came, drawn or passed
   over, with how long it waited in the viewer. Closing a stream acks what
   still waits.
@@ -1763,29 +1766,37 @@ and pointer event-to-worker handoff times.
 
 Measured 2026-12-21 on `r9-screens-smooth-viewer` vs `a25713375d` (2 interleaved
 trials, 2560×1600): `even/drive` held 60.2–60.3 fps with 0 drops (`drawMs`
-p50/p95 1.3–1.5/2.2–2.4 → 1.2–1.3/2.3 ms, `inputMs` 0.3–0.5/0.5–0.7 ms);
-`jitter/drive` cut `drawMs` p50/p95 from 21.8/39.2–41.1 ms to 6.9/10.3–10.6 ms
-(3.2× p50, 3.7–4.0× p95) by retiring superseded burst frames undrawn;
-`jitter/watch` cut `drawMs` p50/p95 from 69.9–84.8/100.0–112.8 ms to
-24.6–29.4/42.1–47.4 ms; and `jitter/watch-stall` (4.5 s main-thread freeze)
-cut post-freeze replay `drawMs` p50/p95/max from
-319.1–333.5/624.6–625.7/4,558–4,561 ms to 3.0–9.1/35.5–41.6/39.1–42.2 ms.
-Under Linux `xvfb` software rendering, Chromium's `PlaceholderCanvas` blocks
-`OffscreenCanvas` commits (`2d`, `bitmaprenderer`, `webgl2`) after one frame
-while the main thread is frozen, even though WebSocket + `VideoDecoder` keep
-running; retiring superseded due frames ensures recovery jumps straight to live
-instead of replaying ~100 stale frames in slow motion.
+p50/p95 1.3–1.5/2.2–2.4 → 1.2–1.3/2.3 ms, `jitterDev` 1.3–1.8 → 1.2–1.4 ms,
+`inputMs` 0.3–0.5/0.5–0.7 ms); `jitter/drive` cut `drawMs` p50/p95 from
+21.8/39.2–41.1 ms to 6.9/10.3–10.6 ms (3.2× p50, 3.7–4.0× p95) by retiring
+superseded burst frames undrawn (`jitterDev` 86.0–86.2 → 97.3–97.7 ms, `maxGap`
+95.8–96.5 → 114.8–115.1 ms); `jitter/watch` cut `drawMs` p50/p95 from
+69.9–84.8/100.0–112.8 ms to 24.6–29.4/42.1–47.4 ms while `jitterDev` rose from
+1.4–12.8 ms to 56.1–61.3 ms and `maxGap` rose from 20.2–32.6 ms to 77.6–80.6 ms
+(the 32 ms watch hold keeps real-relay jitter flat on `5M/60ms` below while
+refusing to buffer 100 ms behind live to hide 80–100 ms synthetic stalls); and
+`jitter/watch-stall` (4.5 s main-thread freeze) cut post-freeze replay `drawMs`
+p50/p95/max from 319.1–333.5/624.6–625.7/4,558–4,561 ms to
+3.0–9.1/35.5–41.6/39.1–42.2 ms. Under Linux `xvfb` software rendering,
+Chromium's `PlaceholderCanvas` blocks `OffscreenCanvas` commits (`2d`,
+`bitmaprenderer`, `webgl2`) after one frame while the main thread is frozen,
+even though WebSocket + `VideoDecoder` keep running; retiring superseded due
+frames ensures recovery jumps straight to live instead of replaying ~100 stale
+frames in slow motion.
 
 On the real box stack (`NODE_ENV=test bun scripts/e2e-screens-bench.ts --smooth
 --secs 4`: real `BoxXDisplay` Xorg + headed `BoxChromium` scrolling page +
-`relay-engine` + `VideoRelay` + `VideoSockets` + `StreamPlayer`, 1280×800),
-measured 2026-12-21 against `a25713375d`: `box-relay-8M/50ms (drive)` moved
-from 94.0 to 116.8 fps, viewer wait p50/p95 9.2/17.7 → 1.2/6.2 ms, glass-to-glass
-p50/p95 52.8/82.6 → 39.7/75.4 ms, X11 input p50/p95 27.4/37.2 → 27.3/28.3 ms;
-`box-relay-5M/60ms (watch)` cut glass-to-glass p50/p95 from 144.9/201.5 ms to
+`relay-engine` + `VideoRelay` + `VideoSockets` + `StreamPlayer` with a 1 ms
+stub decoder and no canvas paint — measuring capture → presenter draw latency,
+not real WebCodecs decode/paint, 1280×800), measured 2026-12-21 against
+`a25713375d`: `box-relay-8M/50ms (drive)` moved from 94.0 to 116.8 fps, viewer
+wait p50/p95 9.2/17.7 → 1.2/6.2 ms, capture→draw p50/p95 52.8/82.6 → 39.7/75.4 ms,
+`jitterDev` 9.0 → 6.0 ms, X11 input p50/p95 27.4/37.2 → 27.3/28.3 ms;
+`box-relay-5M/60ms (watch)` cut capture→draw p50/p95 from 144.9/201.5 ms to
 64.5/111.5 ms and viewer wait p50/p95 from 74.3/103.1 ms to 15.4/33.9 ms at
-114.0 fps; `box-relay-jitter (drive/watch)` cut glass-to-glass p50/p95 from
-87.0/129.8 and 147.2/175.0 ms to 51.6/73.2 and 65.9/71.3 ms.
+114.0 fps with `jitterDev` flat (7.3 → 7.8 ms); `box-relay-jitter (drive/watch)`
+cut capture→draw p50/p95 from 87.0/129.8 and 147.2/175.0 ms to 51.6/73.2 and
+65.9/71.3 ms (`jitterDev` drive 85.4 → 57.6 ms, watch 5.3 → 48.0 ms).
 
 Re-run of `bun scripts/e2e-computer-win.ts --legs video` in the Windows 11 rig
 on 2026-12-21 with the landed flow controller (`a25713375d`) passed all 17
@@ -1887,16 +1898,16 @@ is first seen in the owner's own use:
 - **A Mac's window watched from another device.** The publish leg is proven
   between two hosts on one machine with a recorded stream, not from a real
   Mac through the real box to a real viewer.
-- **Thin-link flow control on a live shaped Windows VM or real Cloudflare relay.**
-  The transport-less `ackedDeliveryBps` delivery estimator, bounded `pauseQueueUs`
-  and `windowWithoutTransport`, and post-squeeze recovery rules have been
-  measured on the offscreen Mac VideoToolbox bench (`capture-proof --video-ramp`)
-  with a shaped token-bucket link and in Swift/Rust unit simulations; clean-link
-  Windows 11 VM video (`e2e-computer-win.ts --legs video`) and real box
-  `VideoRelay` + `VideoSockets` + `StreamPlayer` over shaped 8M/50 ms, 5M/60 ms,
-  and jitter proxies (`e2e-screens-bench.ts --smooth`) have been verified, while
-  shaped thin-link runs on a real Windows PC/GPU and over a live Cloudflare
-  tunnel have not.
+- **Thin-link flow control on a live relay and shaped Windows VM.** The
+  transport-less `ackedDeliveryBps` delivery estimator, bounded `pauseQueueUs`
+  and `windowWithoutTransport`, and post-squeeze recovery rules in
+  `FlowControl.swift` / `flow.rs` have been measured on the offscreen Mac
+  VideoToolbox bench (`capture-proof --video-ramp`) with a shaped token-bucket
+  link and in Swift/Rust unit simulations. The 2026-12-21 box `--smooth` runs
+  measured viewer smoothness over `relay-engine` (not the Mac/Windows flow
+  controller), and the Windows 11 rig `--legs video` run exercised `flow.rs` on
+  an unshaped clean link; the Mac and Windows thin-link flow controllers remain
+  unproven on a live relayed WebSocket link or shaped Windows VM.
 - **The Mac's encode time.** The rule is a p95 under 12 ms at 2560×1664; it
   measured 9.0 ms in one quiet run and 12.38 ms in another.
 - **Windows.** No hardware encoder (the rig has no GPU), no PrintWindow

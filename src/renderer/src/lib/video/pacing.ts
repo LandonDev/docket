@@ -4,11 +4,12 @@
  * refresh when frames stand in line.
  *
  * Ported from screen-relay 0.1.2 (github.com/vercel-labs/screen-relay,
- * `viewer/main.ts`: `observeArrival`, `isDue`, `presenterPhase`,
- * `trimDecoded`, `presentDecoded`, `present`), licensed under the Apache
+ * `viewer/main.ts`: `observeArrival`, `isDue`), licensed under the Apache
  * License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Changed
- * here: the same rules as two classes with no DOM in them, so they run in a
- * worker and under test. Drive has its own hold limit and due frames draw on decode.
+ * here: the arrival clock and presenter run as two DOM-free classes in a worker
+ * and under test, drive has its own tighter hold limit, due frames draw on
+ * decode, and superseded due frames are retired undrawn so only the newest due
+ * frame paints.
  */
 
 /** How far back the smallest arrival-minus-capture offset is searched, in ms. */
@@ -36,8 +37,8 @@ interface Sample {
  * The source stamps each frame with its capture time on a clock of its own.
  * The smallest recent difference between arrival and capture is the base a
  * frame is timed against; the hold is a high percentile of how much later
- * than that frames arrive, capped by the kind of stream, and it shrinks slowly
- * once arrival is even again.
+ * than that frames arrive, capped by the kind of stream, and decays at
+ * `HOLD_DECAY` ms/ms once arrival is even again.
  */
 export class ArrivalClock {
   holdMs = 0;
@@ -167,18 +168,23 @@ export class Presenter<F> {
     return this.decoded.length > 0;
   }
 
+  /** True when every decoded frame waiting in line (if any) is already due at `now`. */
+  allDue(now: number): boolean {
+    return this.dueCount(now) === this.decoded.length;
+  }
+
   /**
    * Retire every currently-due waiting frame undrawn in order, used when a newer already-due
-   * frame is already decoding behind them. Returns true if no earlier future frame still waits.
+   * frame is already decoding behind them. Callers check `allDue(now)` first so no frames are
+   * dropped if a future frame prevents skipping.
    */
-  dropDue(now: number): boolean {
+  dropDue(now: number): void {
     const due = this.dueCount(now);
     for (let i = 0; i < due; i++) {
       const dropped = this.decoded.shift()!;
       this.dropped++;
       this.hooks.retire(dropped, now - dropped.arrived, false);
     }
-    return this.decoded.length === 0;
   }
 
   /** Record a decoded frame retired undrawn directly by the player because a newer pending frame is already due. */
