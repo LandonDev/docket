@@ -1,9 +1,11 @@
 import { useEffect } from "react";
+import { modKey } from "../lib/keys";
 
 /**
  * Select all, kept to one pane of read-only words. The window's own Select All selects nothing there: the page's body
  * is `user-select: none`, so the browser's command finds no root it may select. While `root` holds his place (his last
- * press was in it, or the focus is on a control inside it), ⌘A or Ctrl+A selects its contents and nothing else. A
+ * press was in it, or the focus is on a control inside it), the platform's select-all chord (`modKey` and A) selects its
+ * contents and nothing else. A
  * field keeps its own select all, and a press anywhere else gives the key back to the window.
  */
 export function useSelectAllWithin(root: HTMLElement | null): void {
@@ -14,7 +16,7 @@ export function useSelectAllWithin(root: HTMLElement | null): void {
       pressedInside = event.target instanceof Node && root.contains(event.target);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.key.toLowerCase() !== "a" || event.metaKey === event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (event.defaultPrevented || event.key.toLowerCase() !== "a" || !modKey(event) || event.altKey || event.shiftKey) return;
       const at = document.activeElement;
       if (at instanceof HTMLElement && (at.isContentEditable || at.matches("input, textarea, select"))) return;
       // The focus on a control says where he is; with the focus on nothing, his last press does.

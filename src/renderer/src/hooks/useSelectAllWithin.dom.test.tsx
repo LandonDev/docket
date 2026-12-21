@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, expect, it } from "vitest";
+import { IS_MAC } from "../lib/platform";
 import { useSelectAllWithin } from "./useSelectAllWithin";
 
 function Page() {
@@ -25,7 +26,10 @@ afterEach(() => {
   window.getSelection()?.removeAllRanges();
 });
 
-const selectAll = (target: Element | Document = document, init: KeyboardEventInit = { metaKey: true }) => fireEvent.keyDown(target, { key: "a", ...init });
+/** The platform's command key (lib/keys.ts `modKey`), and the other one, which is no select all here. */
+const MOD: KeyboardEventInit = IS_MAC ? { metaKey: true } : { ctrlKey: true };
+const OTHER: KeyboardEventInit = IS_MAC ? { ctrlKey: true } : { metaKey: true };
+const selectAll = (target: Element | Document = document, init: KeyboardEventInit = MOD) => fireEvent.keyDown(target, { key: "a", ...init });
 const selected = () => window.getSelection()!.toString();
 
 it("after a press in the pane, select all takes the pane's words and nothing beside them", () => {
@@ -37,8 +41,9 @@ it("after a press in the pane, select all takes the pane's words and nothing bes
   expect(selected()).toContain("Second answer.");
   expect(selected()).not.toContain("The board beside it.");
   expect(selected()).not.toContain("his own words");
+  // The key as Shift or Caps Lock sends it.
   window.getSelection()!.removeAllRanges();
-  expect(selectAll(document, { ctrlKey: true })).toBe(false);
+  expect(fireEvent.keyDown(document, { key: "A", ...MOD })).toBe(false);
   expect(selected()).toContain("Second answer.");
 });
 
@@ -58,8 +63,10 @@ it("a field keeps its own select all, and so does any other chord on the key", (
   expect(selectAll(field)).toBe(true);
   expect(selected()).toBe("");
   field.blur();
-  expect(selectAll(document, { metaKey: true, shiftKey: true })).toBe(true);
+  expect(selectAll(document, { ...MOD, shiftKey: true })).toBe(true);
+  expect(selectAll(document, { ...MOD, altKey: true })).toBe(true);
   expect(selectAll(document, { metaKey: true, ctrlKey: true })).toBe(true);
+  expect(selectAll(document, OTHER)).toBe(true);
   expect(selectAll(document, {})).toBe(true);
   expect(selected()).toBe("");
 });
