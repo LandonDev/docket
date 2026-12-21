@@ -319,7 +319,7 @@ describe('video socket TCP_NODELAY', () => {
       source: {
         open: async () => ({
           ok: true,
-          feed: { start: () => undefined, ack: () => undefined, input: () => undefined, close: () => undefined },
+          feed: { start: () => undefined, ack: () => undefined, input: () => undefined, release: () => undefined, close: () => undefined },
           width: 1280,
           height: 800,
           fps: 60,
