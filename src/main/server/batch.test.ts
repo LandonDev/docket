@@ -7,7 +7,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { BOARD_WATCH_MS, type BatchBoard, type BatchPushState, type BatchState } from '@shared/contract-batch'
 import type { DeployStatus, HostLogPush } from '@shared/contract-host'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
-import { PublishWaits, MacWentOffline } from '@shared/contract-publish'
+import { MacCannotSign, PublishWaits, MacWentOffline } from '@shared/contract-publish'
 import type { ReleaseState } from '@shared/releaseFeed'
 import { Batches, RELEASE_NOTES_MAX, batchTally, withPointer, boundNotes, freshRow, handleBatch, releaseOutcome, releaseReach, releaseTag, spawnShellStep, type BatchesDeps, type PublishRun } from './batch'
 import { BoardDigests, type BoardPush } from './boardDigest'
@@ -9637,9 +9637,14 @@ describe('Batches: a publish that checks before it says failed', () => {
     // One step from the wait's start: its time counts the wait too, and its log keeps the wait's lines.
     expect(b.get('m').steps[3].startedAt).toBe(since)
     expect(b.get('m').steps[3].log).toContain('== the Mac can publish again: starting v1.0.277')
+    feed.live('1.0.277')
     w.publish.line('phase ✓ total 4m12s 1.0.277')
+    // The Mac half is live: announced at once. The step ends when the Mac's Windows pass has said how it went.
+    await until(() => w.announced.includes('1.0.277'))
+    expect(steps(b.get('m')).publish).toEqual(['running', 'v1.0.277 is live for the Mac; its Windows files next'])
+    w.publish.line('phase ✓ windows 4m02s')
     await run
-    expect(steps(b.get('m')).publish[0]).toBe('passed')
+    expect(steps(b.get('m')).publish).toEqual(['passed', expect.stringMatching(/^v1\.0\.277 published in \d+s; Windows files live$/)])
   })
 
   it('a wait can be stopped, and says what it waited for', async () => {
@@ -9698,7 +9703,9 @@ describe('Batches: a publish that checks before it says failed', () => {
     w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'a publish of v1.0.276 is already running' })
     await until(() => w.publish.calls.length === 2)
     expect(b.get('m').steps[3].log).toContain('== the Mac is publishing v1.0.276: v1.0.277 is asked of it again when that ends')
+    feed.live('1.0.277')
     w.publish.line('phase ✓ total 4m12s 1.0.277')
+    w.publish.line('phase ✓ windows 4m02s')
     await run
     expect(steps(b.get('m')).publish[0]).toBe('passed')
 
@@ -9749,7 +9756,9 @@ describe('Batches: a publish that checks before it says failed', () => {
     const second = b.review('n')
     await until(() => steps(b.get('n')).publish[0] === 'running')
     expect(steps(b.get('n')).publish).toEqual(['running', 'v1.0.277, with the publish "T m" started'])
+    feed.live('1.0.277')
     w.publish.line('phase ✓ total 4m12s 1.0.277')
+    w.publish.line('phase ✓ windows 4m02s')
     await first
     await second
     expect(w.publish.calls).toHaveLength(1)
@@ -9764,11 +9773,15 @@ describe('Batches: a publish that checks before it says failed', () => {
     const builds: string[] = []
     const windowsHalf = { build: (job: { version: string }) => (builds.push(job.version), { done: Promise.resolve({ ok: true, text: 'done' }), stop: () => {} }) }
     const { b, review } = ending({ releaseState: feed.releaseState, windowsHalf, winGraceMs: 80 })
-    await review()
+    const run = review()
     await until(() => b.get('m').steps[3].log.some((l) => l.includes("the Mac's own Windows pass is given until")))
+    // The step runs on while it waits: nothing after it starts under the Windows files.
+    expect(steps(b.get('m')).publish).toEqual(['running', 'v1.0.277 is live for the Mac; its Windows files next'])
     // The Mac's pass adds the files while the grace runs; after it, the release is read again.
     feed.set({ windows: 'live' })
-    await until(() => b.get('m').steps[3].log.includes('== v1.0.277: Mac half live, Windows half live'))
+    await run
+    expect(b.get('m').steps[3].log).toContain('== v1.0.277: Mac half live, Windows half live')
+    expect(steps(b.get('m')).publish).toEqual(['passed', 'v1.0.277 is live for the Mac; Windows files live'])
     expect(builds).toEqual([])
   })
 
@@ -9798,7 +9811,9 @@ describe('Batches: a publish that checks before it says failed', () => {
     w.publish.macBack()
     await until(() => w.publish.calls.length === 1)
     expect(w.publish.calls[0].args.version).toBe('1.0.278')
+    feed.live('1.0.278')
     w.publish.line('phase ✓ total 4m12s 1.0.278')
+    w.publish.line('phase ✓ windows 4m02s')
     await second
     await until(() => steps(b.get('n')).publish[0] !== 'running')
     expect(steps(b.get('n')).publish[0]).toBe('passed')
@@ -9820,15 +9835,147 @@ describe('Batches: a publish that checks before it says failed', () => {
     await until(() => w.reports.some((r) => r.text.includes('Windows files were missing')))
     expect(builds).toEqual([{ cwd: expect.any(String), version: '1.0.277', sha: 'c0ffee0000000000000000000000000000000000' }])
     expect(steps(b.get('m')).publish[1]).toMatch(/^v1\.0\.277 is live for the Mac; Windows files added from this host in \d+s$/)
-    expect(w.reports.at(-1)!.text).toContain('This host built them from the tag and added them')
+    expect(w.reports.some((r) => r.text.includes('This host built them from the tag and added them'))).toBe(true)
+    // Both halves were there before the batch said done: the build's report comes before the batch's own.
+    expect(w.reports.findIndex((r) => r.text.includes('This host built them'))).toBeLessThan(w.reports.findIndex((r) => r.text.includes('The batch is done')))
 
     // Its build failing: the Mac's release stays live, and the master is told how to add them by hand.
     const failing = { build: () => ({ done: Promise.resolve({ ok: false, text: 'the upload of temp-code-1.0.277-setup.exe failed 6 times: GitHub answered 503' }), stop: () => {} }) }
     const e2 = ending({ releaseState: feed.releaseState, windowsHalf: failing, winGraceMs: 0 })
     await e2.review()
     await until(() => e2.w.reports.some((r) => r.text.includes('NOT on the release')))
-    expect(steps(e2.b.get('m')).publish[0]).toBe('passed')
-    expect(e2.w.reports.at(-1)!.text).toContain("this host's build from the tag failed")
-    expect(e2.w.reports.at(-1)!.text).toContain('scripts/release-publish-win.sh in a clean tree at the tag v1.0.277')
+    expect(steps(e2.b.get('m')).publish).toEqual(['passed', 'v1.0.277 is live for the Mac; Windows files NOT on it'])
+    const told = e2.w.reports.find((r) => r.text.includes('NOT on the release'))!.text
+    expect(told).toContain("this host's build from the tag failed")
+    expect(told).toContain('scripts/release-publish-win.sh in a clean tree at the tag v1.0.277')
+  })
+
+  it("a Mac with no cargo-xwin leaves the Windows files to this host: built at once from the tag, and the step says done only with both halves", async () => {
+    const feed = fakeFeed()
+    const builds: string[] = []
+    let built!: (out: { ok: boolean; text: string }) => void
+    const windowsHalf = {
+      build: (job: { version: string }) => {
+        builds.push(job.version)
+        return { done: new Promise<{ ok: boolean; text: string }>((resolve) => (built = resolve)), stop: () => {} }
+      }
+    }
+    const w = world()
+    // The Mac's own pass would get twelve minutes of grace: its line ends the wait at once.
+    const b = w.make({ ...quick, releaseState: feed.releaseState, windowsHalf })
+    b.setRules('m', { steps: [S.land, S.gate, S.release, S.publish, S.deploy] })
+    w.set('b', { status: 'idle' })
+    b.landed(w.landed('a'))
+    const run = b.review('m')
+    await until(() => w.publish.calls.length === 1)
+    feed.live('1.0.277', 'absent')
+    w.publish.line('phase ✓ total 4m12s 1.0.277')
+    w.publish.line('phase – windows left to the box: no cargo-xwin on this Mac')
+    // The Mac's run goes on (its proofs): the build here does not wait for it.
+    await until(() => builds.length === 1)
+    expect(b.get('m').steps[3].log).toContain("== v1.0.277: Mac half live, Windows half not there (the Mac's pass: left to this host, it has no cargo-xwin). Building it here from the tag")
+    expect(w.announced).toEqual(['1.0.277'])
+    // Not done yet: the step runs, and the deploy after it has not started (it would restart this host under the build).
+    expect(steps(b.get('m')).publish).toEqual(['running', 'v1.0.277 is live for the Mac; its Windows files next'])
+    expect(steps(b.get('m')).deploy[0]).toBe('pending')
+    expect(w.deploy.requested).toEqual([])
+    feed.set({ windows: 'live' })
+    built({ ok: true, text: 'done' })
+    await until(() => steps(b.get('m')).publish[0] === 'passed')
+    expect(steps(b.get('m')).publish[1]).toMatch(/^v1\.0\.277 published in \d+s; Windows files added from this host in \d+s$/)
+    await until(() => w.deploy.requested.length === 1)
+    expect(w.deploy.requested).toEqual(['v1.0.277'])
+    w.publish.finish({ ok: true, exit: 0, version: '1.0.277', text: 'Published 1.0.277' })
+    await run.catch(() => undefined)
+  })
+
+  it('a publish asked for without the Windows files (--no-win) owes none: nothing is built, and the step passes on the Mac half', async () => {
+    const feed = fakeFeed()
+    const builds: string[] = []
+    const windowsHalf = { build: (job: { version: string }) => (builds.push(job.version), { done: Promise.resolve({ ok: true, text: 'done' }), stop: () => {} }) }
+    const { w, b, review } = ending({ releaseState: feed.releaseState, windowsHalf })
+    const run = review()
+    await until(() => w.publish.calls.length === 1)
+    feed.live('1.0.277', 'absent')
+    w.publish.line('phase ✓ total 4m12s 1.0.277')
+    w.publish.line('phase – windows skipped (--no-win)')
+    await run
+    expect(builds).toEqual([])
+    expect(steps(b.get('m')).publish).toEqual(['passed', expect.stringMatching(/^v1\.0\.277 published in \d+s$/)])
+  })
+
+  it('Stop during the wait for the Windows files ends the wait, not the release: the step passes on the Mac half and says so', async () => {
+    const feed = fakeFeed()
+    const windowsHalf = { build: () => ({ done: new Promise<{ ok: boolean; text: string }>(() => {}), stop: () => {} }) }
+    const { w, b, review } = ending({ releaseState: feed.releaseState, windowsHalf })
+    const run = review()
+    await until(() => w.publish.calls.length === 1)
+    feed.live('1.0.277', 'absent')
+    w.publish.line('phase ✓ total 4m12s 1.0.277')
+    w.publish.line('phase – windows left to the box: no cargo-xwin on this Mac')
+    await until(() => b.get('m').steps[3].log.some((l) => l.includes('Building it here from the tag')))
+    expect(await b.stopStep('m', 'publish')).toEqual({ stopped: true })
+    await run
+    expect(steps(b.get('m')).publish).toEqual(['passed', expect.stringMatching(/^v1\.0\.277 published in \d+s; its Windows files were not waited for$/)])
+    expect(w.reports.filter((r) => r.status === 'failed')).toEqual([])
+  })
+
+  it("a Mac that answers 'no signing identity' is not asked twice: the step chooses again and waits for one that can, and fails nothing", async () => {
+    const feed = fakeFeed()
+    const { w, b, review } = ending({ releaseState: feed.releaseState })
+    const run = review()
+    await until(() => w.publish.calls.length === 1)
+    // The box has struck that Mac from the choice (peerPublish.ts): the next look finds none that can.
+    w.publish.waitFor('a Mac that can publish', 'Mac mini has no signing identity')
+    w.publish.fail(new MacCannotSign('env_mac', 'On Mac mini, the Keychain holds no Developer ID Application identity (security find-identity -v -p codesigning): this Mac cannot sign a release.'))
+    await until(() => steps(b.get('m')).publish[1] === 'waiting for a Mac that can publish: Mac mini has no signing identity')
+    expect(b.get('m').steps[3].log.some((l) => l.includes('the Keychain holds no Developer ID Application identity') && l.endsWith('It is not asked again until its Keychain says otherwise'))).toBe(true)
+    expect(w.reports.filter((r) => r.status === 'failed')).toEqual([])
+    // Its certificate arrives and it registers again: asked, and the release goes out.
+    w.publish.macBack()
+    await until(() => w.publish.calls.length === 2)
+    feed.live('1.0.277')
+    w.publish.line('phase ✓ total 4m12s 1.0.277')
+    w.publish.line('phase ✓ windows 4m02s')
+    await run
+    expect(steps(b.get('m')).publish[0]).toBe('passed')
+
+    // The same Mac saying so twice in one run is a failure, said once, not a loop.
+    const again = ending({ releaseState: fakeFeed().releaseState })
+    const run2 = again.review()
+    await until(() => again.w.publish.calls.length === 1)
+    again.w.publish.fail(new MacCannotSign('env_mac', 'On Mac mini, the Keychain holds no Developer ID Application identity'))
+    await until(() => again.w.publish.calls.length === 2)
+    again.w.publish.fail(new MacCannotSign('env_mac', 'On Mac mini, the Keychain holds no Developer ID Application identity'))
+    await run2
+    expect(again.w.publish.calls).toHaveLength(2)
+    expect(steps(again.b.get('m')).publish[0]).toBe('failed')
+  })
+
+  it('a restart during the wait for the Windows files: the step found running reads the feed, keeps the count of builds, builds once more and passes', async () => {
+    const feed = fakeFeed()
+    feed.live('1.0.9', 'absent')
+    const w = world()
+    w.store.setSetting(
+      'batch:m',
+      JSON.stringify({
+        masterId: 'm',
+        rules: { land: 'as-they-finish', steps: [S.land, S.gate, S.release, S.publish], then: 'notify' },
+        version: '1.0.9',
+        released: 'c0ffee0000000000000000000000000000000000',
+        winOwed: { version: '1.0.9', sha: 'c0ffee0000000000000000000000000000000000', since: 1, tries: 1 },
+        steps: [{ id: 'publish', status: 'running', detail: 'v1.0.9 is live for the Mac; its Windows files next', at: 1, log: [] }],
+        landed: ['a']
+      })
+    )
+    const builds: string[] = []
+    const windowsHalf = { build: (job: { version: string }) => (builds.push(job.version), feed.set({ windows: 'live' }), { done: Promise.resolve({ ok: true, text: 'done' }), stop: () => {} }) }
+    const b = w.make({ ...quick, releaseState: feed.releaseState, windowsHalf, winGraceMs: 0 })
+    await b.resumeAfterBoot()
+    await until(() => steps(b.get('m')).publish[0] !== 'running')
+    // One look, one build: the boot does not start a second beside the step's own.
+    expect(builds).toEqual(['1.0.9'])
+    expect(steps(b.get('m')).publish[1]).toMatch(/^v1\.0\.9 is live for the Mac; Windows files added from this host in \d+s$/)
+    expect(w.reports.some((r) => r.text.includes("The batch's publish of v1.0.9 went out: this host restarted while it ran"))).toBe(true)
   })
 })

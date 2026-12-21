@@ -43,6 +43,9 @@ describe('parsePhaseLine', () => {
     expect(parsePhaseLine('phase ✓ gate 71s')).toEqual({ kind: 'end', phase: 'gate', ok: true, ms: 71_000 })
     expect(parsePhaseLine('phase ✗ build 12s')).toEqual({ kind: 'end', phase: 'build', ok: false, ms: 12_000 })
     expect(parsePhaseLine('phase – gate skipped')).toEqual({ kind: 'skipped', phase: 'gate' })
+    // Skipped here and still owed: another host does it (a Mac with no cargo-xwin leaves the Windows files to the box).
+    expect(parsePhaseLine('phase – windows left to the box: no cargo-xwin on this Mac')).toEqual({ kind: 'skipped', phase: 'windows', handed: true })
+    expect(parsePhaseLine('phase – windows skipped (--no-win)')).toEqual({ kind: 'skipped', phase: 'windows' })
     expect(parsePhaseLine('phase ✓ total 4m12s 1.0.283')).toEqual({ kind: 'total', ms: 252_000, version: '1.0.283' })
     expect(parsePhaseLine('  phase ✓ total 4m12s v1.0.283\r')).toEqual({ kind: 'total', ms: 252_000, version: '1.0.283' })
     expect(parsePhaseLine('phase ✓ total 4m12s')).toEqual({ kind: 'total', ms: 252_000, version: null })

@@ -3613,7 +3613,13 @@ export class Batches {
       const took = formatDuration(this.now() - (this.step(row, stepId).startedAt ?? this.now()))
       this.logLine(row, stepId, `== v${published} published in ${took}${phases.summary() ? ` (${phases.summary()})` : ''}`)
       this.progress(row, stepId, { done: PUBLISH_PHASES.length, total: PUBLISH_PHASES.length })
-      if (this.deps.releaseState) row.winOwed = { version: published, sha, since: this.now(), tries: 0 }
+      if (this.deps.releaseState) {
+        row.winOwed = { version: published, sha, since: this.now(), tries: 0 }
+        // The step's line says so from this moment: the Mac's own pass, then this host's look, come under it.
+        const step = this.step(row, stepId)
+        step.detail = `v${published} is live for the Mac; its Windows files next`
+        step.at = this.now()
+      }
       this.save(row)
       this.deps.announce?.(published)
       // Ended, the Mac's own Windows pass is over and what the release holds now says whether it worked; the link
@@ -3633,8 +3639,10 @@ export class Batches {
             settled()
             this.save(row)
           })
-        // Its Windows phase line comes before the proofs: the step does not wait for those.
-        await Promise.race([winSettled, proofs])
+        // With Windows files owed, the Mac's own pass is heard out first: its phase line comes before the proofs,
+        // which the step does not wait for. A pass that says nothing in its time (`WIN_GRACE_MS`) is waited for no
+        // longer, and what the release holds decides.
+        if (row.winOwed) await Promise.race([winSettled, proofs, this.pause(this.deps.winGraceMs ?? WIN_GRACE_MS)])
         if (this.disposed) return 'failed'
         macEnded = ended || phases.times.has('windows') || phases.skipped.has('windows')
       } else settled()
