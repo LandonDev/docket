@@ -220,3 +220,22 @@ it("opts only enabled messages on a supporting host into quiet Away prompts", as
     }
   }
 });
+
+it("aborts a retrying safe read immediately during backoff when its AbortSignal fires", async () => {
+  const link = new EnvLink("box", "remote");
+  const session = new Scripted();
+  link.setSession(session.asTransport());
+  const ctrl = new AbortController();
+  const pending = link.request("session.events", { sessionId: "s1" }, { signal: ctrl.signal });
+  await settle();
+  expect(session.calls).toHaveLength(1);
+  // First attempt fails with a retryable relay linkDown error, entering the 1 s backoff sleep.
+  session.calls[0].reject(new Error("linkDown: peer went away"));
+  await vi.advanceTimersByTimeAsync(100);
+  expect(session.calls).toHaveLength(1);
+  // Abort during the backoff sleep: rejects immediately with AbortError and never sends a second ask.
+  ctrl.abort();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(session.calls).toHaveLength(1);
+});

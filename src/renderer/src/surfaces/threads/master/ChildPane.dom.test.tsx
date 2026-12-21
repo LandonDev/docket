@@ -147,4 +147,15 @@ describe("ChildPane", () => {
     pane();
     expect(screen.getByTestId("thread-view")).toBeTruthy();
   });
+
+  it("a provisional subthread resolved as gone renders SessionGone instead of an endless skeleton", () => {
+    const onBack = vi.fn();
+    h.meta = null;
+    h.session = { id: "c1", environmentId: "local", blocks: [], load: { phase: "gone", since: 0, attempt: 0 } } as unknown as Session;
+    render(<ChildPane sessionId="c1" environmentId="local" title="Deleted" focusComposer={false} onBack={onBack} onOpenFile={noop} onOpenDiff={noop} />);
+    expect(skeleton()).toBeNull();
+    expect(document.querySelector('[data-session-gone="c1"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close pane" }));
+    expect(onBack).toHaveBeenCalledOnce();
+  });
 });

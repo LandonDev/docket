@@ -264,10 +264,15 @@ export class OlderPager {
 
   constructor(private readonly source: OlderSource) {}
 
-  /** Clear a failed-page latch (e.g. when the host's link reconnects) so the pager retries automatically. */
-  clearStuck(id?: string): void {
-    if (!this.stuck) return;
-    if (!id || this.stuck.startsWith(`${id}:`)) this.stuck = null;
+  /** Clear a failed-page latch (e.g. when the host's link reconnects) so the pager retries automatically.
+   *  Returns true if a latch was cleared. */
+  clearStuck(id?: string): boolean {
+    if (!this.stuck) return false;
+    if (!id || this.stuck.startsWith(`${id}:`)) {
+      this.stuck = null;
+      return true;
+    }
+    return false;
   }
 
   /** The reader's viewport moved, or the rows changed under it. */
@@ -302,10 +307,15 @@ export class LaterPager {
 
   constructor(private readonly source: LaterSource) {}
 
-  /** Clear a failed-page latch (e.g. when the host's link reconnects) so the pager retries automatically. */
-  clearStuck(id?: string): void {
-    if (!this.stuck) return;
-    if (!id || this.stuck.startsWith(`${id}:`)) this.stuck = null;
+  /** Clear a failed-page latch (e.g. when the host's link reconnects) so the pager retries automatically.
+   *  Returns true if a latch was cleared. */
+  clearStuck(id?: string): boolean {
+    if (!this.stuck) return false;
+    if (!id || this.stuck.startsWith(`${id}:`)) {
+      this.stuck = null;
+      return true;
+    }
+    return false;
   }
 
   near(id: string, below: number, clientHeight: number): void {

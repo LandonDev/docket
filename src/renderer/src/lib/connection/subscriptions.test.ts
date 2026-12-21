@@ -434,7 +434,7 @@ describe("Subscriptions", () => {
     expect(link.calls.filter((c) => c.method === "session.events")).toHaveLength(2);
   });
 
-  it("a cached-tail first load (afterSeq > 0 with hedge: true) hedges at COLD_OPEN_DEADLINE_MS too", async () => {
+  it("a cached-tail first load (afterSeq > 0 with hedge: true) hedges at COLD_OPEN_DEADLINE_MS and subscribes when the unsubscribed hedge wins", async () => {
     const link = new FakeLink("remote");
     const clock = handTimer();
     const subs = new Subscriptions(link, undefined, clock.timer);
@@ -446,10 +446,19 @@ describe("Subscriptions", () => {
     expect(link.pendingOf("session.events")).toEqual([{ sessionId: "s1", afterSeq: 50, subscribe: true }]);
     clock.pass();
     await flush();
-    expect(link.pendingOf("session.events")).toHaveLength(2);
-    link.answerLast("session.events", { rows: [row(51)], moreBefore: false, moreAfter: false, reset: false, subscribed: true });
+    expect(link.pendingOf("session.events")).toEqual([
+      { sessionId: "s1", afterSeq: 50, subscribe: true },
+      { sessionId: "s1", afterSeq: 50 },
+    ]);
+    // The hedged second ask (which omits subscribe: true) answers without `subscribed: true`,
+    // so Subscriptions follows up with session.subscribe + a gap fetch.
+    link.answerLast("session.events", { rows: [row(51)], moreBefore: false, moreAfter: false, reset: false });
+    await flush();
+    link.answer("session.subscribe", {});
+    await flush();
+    link.answerLast("session.events", { rows: [row(52)], moreBefore: false, moreAfter: false, reset: false });
     await p;
-    expect(a.log).toEqual(["begin", "page reset=false rows=51", "end"]);
+    expect(a.log).toEqual(["begin", "page reset=false rows=51", "page reset=false rows=52", "end"]);
     expect(subs.isLive("s1")).toBe(true);
   });
 

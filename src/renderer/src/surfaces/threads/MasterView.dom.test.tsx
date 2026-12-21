@@ -333,6 +333,7 @@ vi.mock("./SplitShell", async (original) => ({
 import * as commands from "../../lib/tcserver/commands";
 import { ConnectionLostError } from "../../lib/connection/transport";
 import { sessionStore } from "../../lib/tcserver/store";
+import { openStamps } from "../../lib/openStamps";
 import { resetNotesStore } from "../../lib/threadNotes";
 import { resetChatFolds } from "../../lib/chatFold";
 import { SessionActionsContext, type SessionActions } from "../threadChat";
@@ -1147,10 +1148,19 @@ describe("the master view", () => {
     expect(chat.querySelector("[data-row-status]")?.textContent).toBe("Reading");
     expect(chat.querySelector("[data-done]")).toBeNull();
     expect(chat.querySelector("[data-tally='']")?.textContent).toBe("1 of 3 tasks");
-    // The row's own press still opens the thread.
-    fireEvent.click(impl());
-    await flush();
-    expect(document.querySelector("[data-child-pane='c-impl']")).toBeTruthy();
+    // The row's own press still opens the thread, pressing it on screen and stamping its open clock immediately.
+    const pressOnScreen = vi.spyOn(sessionStore, "pressOnScreen");
+    const stampPress = vi.spyOn(openStamps, "press");
+    try {
+      fireEvent.click(impl());
+      await flush();
+      expect(document.querySelector("[data-child-pane='c-impl']")).toBeTruthy();
+      expect(pressOnScreen).toHaveBeenCalledWith("c-impl");
+      expect(stampPress).toHaveBeenCalledWith("c-impl");
+    } finally {
+      pressOnScreen.mockRestore();
+      stampPress.mockRestore();
+    }
   });
 
   it("research and orchestration rows say their summary once settled and their activity while working, from the one answer", async () => {

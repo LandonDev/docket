@@ -109,24 +109,31 @@ describe("CatchUpLane", () => {
     expect(h.started).toEqual(["a", "c", "b"]);
   });
 
-  it("evicts a stale queued background entry when that same thread starts as shown, avoiding a duplicate fetch", async () => {
+  it("replaces a stale queued entry when that same thread starts as shown and settles its waiter with the shown fetch", async () => {
     const h = harness();
     let warmRan = 0;
     void h.lane.run("a", h.fetch("a"));
-    const warm = h.lane.run("b", async () => {
+    const queued = h.lane.run("b", async () => {
       warmRan++;
       return "warm";
     });
     await flush();
     expect(h.started).toEqual(["a"]);
     expect(h.lane.queued()).toEqual(["b"]);
-    // User clicks "b": now shown, its real open runs immediately and the stale queued warm is evicted without running.
+    // Thread "b" becomes shown before promoteShown drains the queue: the shown fetch replaces the queued one
+    // without running the old callback, and the queued caller settles with the shown fetch's outcome (not undefined).
     h.state.shown = "b";
-    void h.lane.run("b", h.fetch("b"));
+    let finishShown!: (v: string) => void;
+    const shown = h.lane.run("b", () => new Promise<string>((r) => (finishShown = r)));
     await flush();
-    expect(h.started).toEqual(["a", "b"]);
     expect(h.lane.queued()).toEqual([]);
-    await expect(warm).resolves.toBeUndefined();
+    let queuedSettled = false;
+    void queued.then(() => (queuedSettled = true));
+    await flush();
+    expect(queuedSettled).toBe(false);
+    finishShown("real");
+    await expect(shown).resolves.toBe("real");
+    await expect(queued).resolves.toBe("real");
     await h.answer("a");
     expect(warmRan).toBe(0);
   });

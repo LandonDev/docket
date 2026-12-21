@@ -2035,12 +2035,18 @@ describe("remote paging resilience: interactive lane, hedge, linkDown retry, rec
     }
   });
 
-  it("loadOlder hedges a hung remote page past COLD_OPEN_DEADLINE_MS instead of waiting 30 s", async () => {
+  it("loadOlder hedges a hung remote page past COLD_OPEN_DEADLINE_MS and aborts the losing first ask", async () => {
     link.pages = [[wireMeta({ id: "s1" })]];
     link.events.set("s1", turns("s1", 12));
     link.pageRows = 4;
     await boot(link);
     await sessionStore.ensureLoaded("s1");
+    const orig = link.request.bind(link);
+    const signals: Array<AbortSignal | undefined> = [];
+    vi.spyOn(link, "request").mockImplementation((method, params, options?: { signal?: AbortSignal }) => {
+      if (method === "session.events") signals.push(options?.signal);
+      return orig(method, params);
+    });
     vi.useFakeTimers();
     try {
       const held: (() => void)[] = [];
@@ -2051,11 +2057,36 @@ describe("remote paging resilience: interactive lane, hedge, linkDown retry, rec
       expect(await loading).toBe(true);
       const asks = link.calls.slice(before).filter((c) => c.method === "session.events");
       expect(asks.length).toBeGreaterThanOrEqual(2);
-      // Releasing the stale first answer after the hedge won is harmless.
+      // The losing first ask's AbortSignal is aborted as soon as the hedge wins so it never times out or retries.
+      expect(signals[0]?.aborted).toBe(true);
+      expect(signals[1]?.aborted).toBe(false);
       for (const release of held) release();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("warmTailCache queued behind another fetch sends no duplicate session.events when pressOnScreen promotes it before ensureLoaded", async () => {
+    link.pages = [[wireMeta({ id: "w1" }), wireMeta({ id: "w2" })]];
+    link.events.set("w1", turns("w1", 2));
+    link.events.set("w2", turns("w2", 2));
+    await boot(link);
+    // Hold w1's load in CatchUpLane so w2's warmTailCache queues behind it.
+    const gate: (() => void)[] = [];
+    link.holdNext = gate;
+    const loadW1 = sessionStore.ensureLoaded("w1");
+    await vi.waitFor(() => expect(gate).toHaveLength(1));
+    const warmW2 = sessionStore.warmTailCache("w2");
+    await Promise.resolve();
+    // User clicks w2: pressOnScreen marks w2 onScreen and calls promoteShown() BEFORE ensureLoaded sets entry.wanted.
+    sessionStore.pressOnScreen("w2");
+    const loadW2 = sessionStore.ensureLoaded("w2", "open");
+    for (const release of gate) release();
+    await Promise.all([loadW1, warmW2, loadW2]);
+    // Only ONE session.events (subscribed open) was sent for w2 — warmTailCache saw onScreen(id) and exited cleanly.
+    const w2Asks = link.calls.filter((c) => c.method === "session.events" && (c.params as { sessionId?: string }).sessionId === "w2");
+    expect(w2Asks).toHaveLength(1);
+    expect(w2Asks[0]?.params).toMatchObject({ sessionId: "w2", subscribe: true });
   });
 
   it("retries a first load automatically after a relayed linkDown error instead of giving up", async () => {

@@ -421,8 +421,8 @@ export class HostRelay {
       key: { id: principal.keyId, name: principal.name },
       ...(row?.build ? { build: row.build } : {}),
       // The far host swallows its own hello (relayServe.ts SWALLOW_HELLO): what it takes is what its presence said,
-      // left out when it said nothing, so a client reads an older host as old. Omit `answer.parts` because relayed
-      // lanes carry JSON request frames only (non-JSON `#parts`/`#ack` control lines are not forwarded).
+      // left out when it said nothing, so a client reads an older host as old. Omit `answer.parts` as hygiene so
+      // windows do not send `#parts` control lines that `onMessage` discards (non-JSON lines are not forwarded).
       ...(features ? { features } : {}),
       via: this.deps.environmentId,
       ...(row ? { presence: row } : {})

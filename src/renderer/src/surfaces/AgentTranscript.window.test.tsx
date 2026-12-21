@@ -366,12 +366,10 @@ describe("AgentTranscript viewport window", () => {
 describe("AgentTranscript older rows", () => {
   /** A remote thread with older rows on its host: the store's answers, and its asks counted. */
   const withOlder = () => {
-    const spies = [
-      vi.spyOn(sessionStore, "hasOlderHistory").mockReturnValue(true),
-      vi.spyOn(sessionStore, "olderBefore").mockReturnValue(401),
-    ];
+    const before = vi.spyOn(sessionStore, "olderBefore").mockReturnValue(401);
+    const spies = [vi.spyOn(sessionStore, "hasOlderHistory").mockReturnValue(true), before];
     const load = vi.spyOn(sessionStore, "loadOlder").mockImplementation(() => new Promise<boolean>(() => {}));
-    return { load, restore: () => [...spies, load].forEach((s) => s.mockRestore()) };
+    return { load, before, restore: () => [...spies, load].forEach((s) => s.mockRestore()) };
   };
 
   it("page in as the reader nears the top, one ask at a time, and never while it follows the end", () => {
@@ -418,18 +416,41 @@ describe("AgentTranscript older rows", () => {
     }
   });
 
-  it("a short tail that fits inside two screens backfills older rows automatically while staying pinned to the end", () => {
+  it("a short tail that fits inside two screens backfills once while staying pinned to the end, and never climbs unboundedly", async () => {
     const older = withOlder();
+    let resolveFirst!: (v: boolean) => void;
+    older.load.mockImplementationOnce(() => new Promise<boolean>((r) => (resolveFirst = r)));
     try {
-      render(<AgentTranscript sessionId="o2" blocks={chat(2, 100)} busy={false} visible />);
+      const { container, rerender } = render(<AgentTranscript sessionId="o2" blocks={chat(2, 100)} busy={false} visible />);
+      const el = scrollerOf(container);
       expect(older.load).toHaveBeenCalledTimes(1);
       expect(older.load).toHaveBeenCalledWith("o2");
+      // Finish the first backfill and prepend a small older page that STILL leaves scrollHeight <= 2 * clientHeight
+      // (e.g. a master with short folded rows): scroll stays pinned to the bottom, and follow-mode backfill does not loop.
+      await act(async () => {
+        older.before.mockReturnValue(390);
+        resolveFirst(true);
+        await Promise.resolve();
+        rerender(<AgentTranscript sessionId="o2" blocks={[...chat(2, 98), ...chat(2, 100)]} busy={false} visible />);
+      });
+      expect(el.scrollTop).toBe(el.scrollHeight);
+      expect(older.load).toHaveBeenCalledTimes(1);
     } finally {
       older.restore();
     }
   });
 
-  it("retries a failed older page automatically when the thread's host reconnects", async () => {
+  it("a tall tail longer than two screens does not backfill while following the end", () => {
+    const older = withOlder();
+    try {
+      render(<AgentTranscript sessionId="o2-tall" blocks={chat(100, 100)} busy={false} visible />);
+      expect(older.load).not.toHaveBeenCalled();
+    } finally {
+      older.restore();
+    }
+  });
+
+  it("retries a failed older page automatically when the thread's host reconnects (including when parked and later revealed)", async () => {
     const listeners = new Set<(envId: string) => void>();
     const envSpy = vi.spyOn(sessionStore, "environmentOf").mockReturnValue("env_box");
     const reconSpy = vi.spyOn(sessionStore, "onEnvironmentReconnected").mockImplementation((fn) => {
@@ -438,11 +459,13 @@ describe("AgentTranscript older rows", () => {
     });
     const older = withOlder();
     let resolveFirst!: (v: boolean) => void;
+    let resolveSecond!: (v: boolean) => void;
     older.load
       .mockImplementationOnce(() => new Promise<boolean>((r) => (resolveFirst = r)))
+      .mockImplementationOnce(() => new Promise<boolean>((r) => (resolveSecond = r)))
       .mockImplementationOnce(() => new Promise<boolean>(() => {}));
     try {
-      const { container } = render(<AgentTranscript sessionId="o4" blocks={chat(100, 100)} busy={false} visible />);
+      const { container, rerender } = render(<AgentTranscript sessionId="o4" blocks={chat(100, 100)} busy={false} visible />);
       const el = scrollerOf(container);
       scrollTo(el, 0);
       expect(older.load).toHaveBeenCalledTimes(1);
@@ -453,11 +476,24 @@ describe("AgentTranscript older rows", () => {
       });
       scrollTo(el, 10);
       expect(older.load).toHaveBeenCalledTimes(1);
-      // Host reconnects: latch clears and the dropped page is retried automatically without a press.
+      // Host reconnects while visible: latch clears and the dropped page is retried automatically without a press.
       act(() => {
         for (const fn of listeners) fn("env_box");
       });
       expect(older.load).toHaveBeenCalledTimes(2);
+      // Second load also fails, then tab parks (visible=false) before the next reconnect.
+      await act(async () => {
+        resolveSecond(true);
+        await Promise.resolve();
+      });
+      rerender(<AgentTranscript sessionId="o4" blocks={chat(100, 100)} busy={false} visible={false} />);
+      act(() => {
+        for (const fn of listeners) fn("env_box");
+      });
+      expect(older.load).toHaveBeenCalledTimes(2);
+      // Revealing the parked tab triggers the missed reconnect retry automatically without any row changes.
+      rerender(<AgentTranscript sessionId="o4" blocks={chat(100, 100)} busy={true} visible />);
+      expect(older.load).toHaveBeenCalledTimes(3);
     } finally {
       older.restore();
       envSpy.mockRestore();

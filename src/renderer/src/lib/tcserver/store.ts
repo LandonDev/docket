@@ -1853,7 +1853,7 @@ class SessionStore {
    *  without subscribing or marking the session loaded (so live memory and D18 stay untouched). */
   async warmTailCache(id: string): Promise<boolean> {
     const entry = this.entries.get(id);
-    if (!entry?.meta || entry.provisional || entry.loaded || entry.loading || entry.wanted || this.warmingTail.has(id)) return false;
+    if (!entry?.meta || entry.provisional || entry.loaded || entry.loading || entry.wanted || this.onScreen(id) || this.warmingTail.has(id)) return false;
     if (!this.isRemote(entry)) return false;
     const envId = entry.meta.environmentId;
     const cached = transcriptTailCache.getSync(envId, id);
@@ -1868,7 +1868,7 @@ class SessionStore {
     if (!link?.connected) return false;
     this.warmingTail.add(id);
     const run = async (): Promise<boolean> => {
-      if (this.entries.get(id) !== entry || entry.loaded || entry.loading || entry.wanted || transcriptTailCache.has(envId, id)) return false;
+      if (this.entries.get(id) !== entry || entry.loaded || entry.loading || entry.wanted || this.onScreen(id) || transcriptTailCache.has(envId, id)) return false;
       const result = await link.request<EventsResult>("session.events", {
         sessionId: id,
         afterSeq: 0,
@@ -2461,19 +2461,30 @@ class SessionStore {
     }
   }
 
-  /** Ask for one history page, hedging on remote links past COLD_OPEN_DEADLINE_MS so a hung/dropped page never stalls 30 s. */
+  /** Ask for one history page, hedging on remote links past COLD_OPEN_DEADLINE_MS so a hung/dropped page never stalls 30 s.
+   *  The losing ask is aborted immediately via AbortController so it never times out at 30 s or runs background retries. */
   private askHistoryPage(link: Link, params: Record<string, unknown>): Promise<EventsResult> {
     const ask = (opts?: LinkRequestOptions): Promise<EventsResult> =>
       link.request<EventsResult>("session.events", params, opts);
     if (link.profile !== "remote") return ask();
+    const firstCtrl = new AbortController();
+    const hedgeCtrl = new AbortController();
     let timer: ReturnType<typeof setTimeout> | null = null;
     const deadline = new Promise<void>((resolve) => {
       timer = setTimeout(resolve, COLD_OPEN_DEADLINE_MS);
     });
     const hedge = (): Promise<EventsResult> =>
-      link.connected ? ask({ retry: false }) : Promise.reject(new Error("offline"));
-    return firstOfTwo(ask(), hedge, deadline)
-      .then(({ answer }) => answer)
+      link.connected ? ask({ retry: false, signal: hedgeCtrl.signal }) : Promise.reject(new Error("offline"));
+    return firstOfTwo(ask({ signal: firstCtrl.signal }), hedge, deadline)
+      .then(({ answer, second }) => {
+        (second ? firstCtrl : hedgeCtrl).abort();
+        return answer;
+      })
+      .catch((err) => {
+        firstCtrl.abort();
+        hedgeCtrl.abort();
+        throw err;
+      })
       .finally(() => {
         if (timer !== null) clearTimeout(timer);
       });

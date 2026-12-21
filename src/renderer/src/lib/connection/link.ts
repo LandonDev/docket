@@ -1,7 +1,7 @@
 import type { ServerPush } from "@server/shared/contract";
 import type { EventsPage, WireProfile } from "@server/shared/wire";
 import { openStamps } from "../openStamps";
-import { ConnectionLostError, READ_TIMEOUT_MS, SLOW_MS, TimeoutError, type RequestOptions, type Transport } from "./transport";
+import { ConnectionLostError, READ_TIMEOUT_MS, SLOW_MS, TimeoutError, abortError, type RequestOptions, type Transport } from "./transport";
 
 /** Waits between retries of a failed load or read: 1, 2, 4, 8, then 15 s. */
 /** The box's refusal of a method a relayed lane does not carry (shared/contract-relay.ts `relayForbidden`), or the
@@ -134,11 +134,12 @@ export class EnvLink implements Link {
   async request<T>(method: string, params?: unknown, options: LinkRequestOptions = {}): Promise<T> {
     const retry = options.retry ?? SAFE_READS.has(method);
     for (let attempt = 0; ; attempt++) {
+      if (options.signal?.aborted) throw abortError();
       try {
         return await this.once<T>(method, params, options);
       } catch (e) {
         if (!retry || options.signal?.aborted || !isRetryableReadError(e) || attempt >= RETRY_BACKOFF_MS.length) throw e;
-        await this.nextChance(retryDelay(attempt));
+        await this.nextChance(retryDelay(attempt), options.signal);
       }
     }
   }
@@ -165,16 +166,19 @@ export class EnvLink implements Link {
       });
   }
 
-  /** The backoff, cut short by a new socket. */
-  private nextChance(ms: number): Promise<void> {
+  /** The backoff, cut short by a new socket or caller abort. */
+  private nextChance(ms: number, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return Promise.resolve();
     return new Promise<void>((resolve) => {
       const done = (): void => {
         clearTimeout(timer);
         off();
+        signal?.removeEventListener("abort", done);
         resolve();
       };
       const timer = setTimeout(done, ms);
       const off = this.onOpen(done);
+      signal?.addEventListener("abort", done, { once: true });
     });
   }
 

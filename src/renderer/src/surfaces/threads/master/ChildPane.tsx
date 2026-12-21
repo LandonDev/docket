@@ -7,6 +7,7 @@ import { useMetaById, useSessionById } from "../../../lib/threads/agents";
 import { useSessionActions, useThreadChat, type SessionActions } from "../../threadChat";
 import { SurfaceSkeleton } from "../../SurfaceSkeleton";
 import { LoadLine } from "../../SessionPane";
+import { SessionGone } from "../../SessionGone";
 import { useEnvironmentBlock } from "../../../chrome/ConnectionLine";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { ThreadView } from "../ThreadView";
@@ -70,7 +71,8 @@ export function ChildPane({
   // from its meta has no `load` at all until useSessionById's fetch starts:
   // that is loading too, never an empty thread.
   const answered = session?.loaded === true || session?.load?.phase === "loaded";
-  const loading = !meta || !session || (session.blocks.length === 0 && !answered);
+  const gone = !meta && session?.load?.phase === "gone";
+  const loading = !gone && (!meta || !session || (session.blocks.length === 0 && !answered));
   const block = useEnvironmentBlock(environmentId);
   // A board-type view's own header takes Back (viewBack.tsx); then this bar steps aside.
   const [claimed, setClaimed] = useState(false);
@@ -101,7 +103,11 @@ export function ChildPane({
           <span data-child-title className="min-w-0 truncate text-sm font-semibold text-foreground">{meta?.title || title || "Untitled"}</span>
         </div>
       )}
-      {loading ? (
+      {gone ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <SessionGone id={sessionId} host={environmentId} inSplit onClose={onBack} />
+        </div>
+      ) : loading ? (
         <div className="flex min-h-0 flex-1 flex-col" data-transcript-loading={session?.load?.phase ?? "loading"}>
           {/* Slow or failed: SessionPane's one line, with Retry. */}
           {session?.load ? <LoadLine name={block.name} load={session.load} onRetry={() => sessionStore.retryLoad(sessionId)} /> : null}

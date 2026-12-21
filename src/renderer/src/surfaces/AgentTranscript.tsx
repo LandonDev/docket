@@ -242,14 +242,21 @@ export const AgentTranscript = memo(function AgentTranscript({
   if (!laterRef.current) laterRef.current = new LaterPager(sessionStore);
   const sessionRef = useRef(sessionId);
   sessionRef.current = sessionId;
+  // Cap follow-mode short-tail auto-backfill to one loadOlder run per thread open so short-drawing logs
+  // (e.g. a master with collapsed reports) can never climb tens of thousands of rows on open.
+  const followBackfilledRef = useRef<string | null>(null);
+  const reconnectMissedRef = useRef(false);
   /** The reader is up the thread, not following its end — OR following a short tail that does not yet fill two
-   *  viewports (so "Load earlier" is on screen or less than one screen away): backfill older rows without moving off
-   *  the bottom, and for a jump window ask for later rows when the gap is near. */
+   *  viewports (at most one bounded backfill run per open so "Load earlier" is not stranded with no scrollbar),
+   *  and for a jump window ask for later rows when the gap is near. */
   const askOlder = useCallback((el: HTMLElement, top = el.scrollTop, height = el.clientHeight) => {
     const id = sessionRef.current;
     if (!id) return;
     if (mode.current === "follow") {
-      if (height > 0 && el.scrollHeight <= height * 2) pagerRef.current!.near(id, top, height);
+      if (height > 0 && el.scrollHeight <= height * 2 && followBackfilledRef.current !== id && sessionStore.hasOlderHistory(id)) {
+        followBackfilledRef.current = id;
+        pagerRef.current!.near(id, top, height);
+      }
       return;
     }
     pagerRef.current!.near(id, top, height);
@@ -257,15 +264,18 @@ export const AgentTranscript = memo(function AgentTranscript({
     if (gap >= 0) laterRef.current!.near(id, rowLayout.offsetOf(gap) - (top + height), height);
   }, [rowLayout]);
 
-  // A dropped older/later page retries automatically the moment the thread's host link comes back.
+  // A dropped older/later page retries automatically the moment the thread's host link comes back (or on reveal if parked).
   useEffect(() => {
+    reconnectMissedRef.current = false;
     if (!sessionId) return;
     return sessionStore.onEnvironmentReconnected((envId) => {
       if (sessionStore.environmentOf(sessionId) !== envId) return;
-      pagerRef.current?.clearStuck(sessionId);
+      const wasStuck = pagerRef.current?.clearStuck(sessionId) ?? false;
       laterRef.current?.clearStuck(sessionId);
+      if (wasStuck && followBackfilledRef.current === sessionId) followBackfilledRef.current = null;
       const el = scroller.current;
       if (el && visibleRef.current) askOlder(el);
+      else reconnectMissedRef.current = true;
     });
   }, [sessionId, askOlder]);
   const [mounted, setMounted] = useState<RowRange>({ start: 0, end: 0 });
@@ -1145,6 +1155,10 @@ export const AgentTranscript = memo(function AgentTranscript({
     } else if (mode.current === "follow") scrollTo(el, el.scrollHeight, true);
     else if (mode.current === "parked") layoutRunway();
     reconcileWindow(el);
+    if (reconnectMissedRef.current) {
+      reconnectMissedRef.current = false;
+      askOlder(el);
+    }
     syncPill(el);
     schedule();
     // eslint-disable-next-line react-hooks/exhaustive-deps
