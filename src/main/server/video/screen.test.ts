@@ -447,4 +447,52 @@ describe('a Take over while its drive stream is still opening', () => {
       vi.useRealTimers()
     }
   })
+
+  it('ScreenWheel retries transient peer errors on Take over without retrying policy refusals', async () => {
+    let calls = 0
+    const relay = new VideoRelay()
+    const wheel = new ScreenWheel({
+      retryDelaysMs: [0, 0],
+      relay,
+      call: async (_mac, args) => {
+        calls++
+        if (args.driver === 'owner' && calls < 3) throw new Error('Mac offline: transient blip')
+        return { ok: true }
+      }
+    })
+    await expect(wheel.drive('mac-env', KEY, 'owner', { kind: 'giver', sector: null, name: 'MacBook Pro' })).resolves.toEqual({ computer: KEY, driver: 'owner' })
+    expect(calls).toBe(3)
+    expect(wheel.driving(KEY)).toBe(true)
+
+    // Policy refusal returns immediately on attempt 1 (never retried)
+    let refusalCalls = 0
+    const refusingWheel = new ScreenWheel({
+      retryDelaysMs: [0, 0],
+      relay,
+      call: async () => {
+        refusalCalls++
+        return { ok: false, reason: screenDriveRefusal.here('Mac mini') }
+      }
+    })
+    await expect(refusingWheel.drive('mac-env', KEY, 'owner', { kind: 'giver', sector: null, name: 'MacBook Pro' })).rejects.toThrow(/using Mac mini/)
+    expect(refusalCalls).toBe(1)
+  })
+
+  it('VideoPublisher.drive(owner) cancels a stale hand-back timer from an earlier closed stream', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const s = swap()
+      await s.publisher.publish('box-env', s.ask('p1'))
+      ;[...(s.publisher as unknown as { live: Set<{ stop: () => void }> }).live][0]!.stop()
+      // Advance almost to the end of the old grace window, then take over fresh
+      vi.advanceTimersByTime(SCREEN_DRIVE_GRACE_MS - 100)
+      expect(s.drive.drive({ key: KEY, driver: 'owner', viewer: 'own', viewerName: 'MacBook Pro' })).toEqual({ ok: true })
+      s.publisher.drive({ key: KEY, driver: 'owner', viewer: 'own', viewerName: 'MacBook Pro' })
+      // The old timer must not fire 100 ms later
+      vi.advanceTimersByTime(500)
+      expect(s.drive.driving()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

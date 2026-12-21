@@ -5,7 +5,9 @@ import { parseMacComputerKey } from "@server/shared/computer/macKey";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
 import { BOX_BROWSER_BUNDLE, computerSessionsStore, entriesOf, startComputerSessions, type ComputerEntry, type PreviewContext } from "./computerSessions";
 import { screenEnvOf } from "@server/shared/video/screen";
+import { trackHandBack } from "./driveHold";
 import { screenRowKey, setScreenDriving } from "./screens";
+import { clearTakeOverState, runTakeOver, takeOverKey } from "./takeOver";
 import { hostWords, type HostState } from "@server/shared/hostState";
 import { platformOf } from "./hostPlatform";
 import { drivenScreen, type DrivenScreen } from "./video/videoInput";
@@ -229,26 +231,23 @@ export const tileScreen = (tile: Pick<ComputerTile, "computer" | "entry" | "scre
 export const driveName = (tile: ComputerTile): string => (tile.computer.startsWith("window:") ? `browser:${tile.pane}` : tile.computer);
 
 /**
- * Take over a tile's computer: one call, and the host does the rest in order
- * (computer/drive.ts). He holds the wheel first, which refuses the agent every
- * further act and keeps the page listed; then every session that drove it is
- * stopped for its turn, wherever it runs.
+ * Take over a tile's computer through the predictable state machine (`lib/takeOver.ts`):
+ * cancels pending auto-hand-back, wakes a resting VM, retries transient link failures
+ * internally, confirms host driving state and waits for the drive video/input stream to
+ * become live before resolving, or throws one plain reason on failure.
  */
 export async function takeOver(tile: ComputerTile): Promise<void> {
-  const link = registry.link(tile.entry.host);
-  if (!link) throw new Error("the host is not connected");
-  // a VM that is not awake is woken first: one press whatever its state (the host does it too since it learned how)
-  if (tile.vm) await link.request("work.winvm.wake", {});
-  await link.request("computer.drive", { computer: driveName(tile), driver: "owner" });
-  // a screen has no row to say he drives it: this window keeps it
-  if (tile.screen) setScreenDriving(tile.entry.host, true);
+  const res = await runTakeOver(tile);
+  if (!res.ok) throw new Error(res.reason);
 }
 
 export async function handBack(tile: ComputerTile): Promise<void> {
   const link = registry.link(tile.entry.host);
   if (!link) throw new Error("the host is not connected");
+  const key = takeOverKey(tile);
+  clearTakeOverState(key);
   if (tile.screen) setScreenDriving(tile.entry.host, false);
-  await link.request("computer.drive", { computer: driveName(tile), driver: "agent" });
+  await trackHandBack(key, () => link.request("computer.drive", { computer: driveName(tile), driver: "agent" }));
 }
 
 /** The rail row's mark: waiting while a session's card needs him, working while anything is driven (an idle page is not), else none. It carries no count. */

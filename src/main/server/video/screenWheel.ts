@@ -1,6 +1,7 @@
 import { VIDEO_PUBLISH_MS, VideoDriveAnswerSchema, type VideoDriveArgs } from '@shared/contract-videopublish'
 import { screenEnvOf } from '@shared/video/screen'
 import { isPublishViewer } from '@shared/video/watchRule'
+import { PeerRefusal } from '../remote/peerCalls'
 import { unknownComputer, type ComputerDriver } from '../computer/drive'
 import type { VideoRelay } from './relay'
 import { askViewer, type AskViewer, type VideoAsk, type VideoOpening } from './rpc'
@@ -17,12 +18,19 @@ import type { VideoPublishing } from './published'
 /** A phone's Take over of a whole screen, asked without Face ID first. */
 export const SCREEN_FACE_ID = 'forbidden: taking over a screen from the phone needs Face ID'
 
+/** Backoff before retrying an idempotent `video.drive` after a transient peer blip; policy refusals never retry. */
+export const SCREEN_DRIVE_RETRY_MS: readonly number[] = [250, 600]
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
 export interface ScreenWheelDeps {
   /** `video.drive` on the computer, over its peer link */
   call(mac: string, args: VideoDriveArgs, deadlineMs: number): Promise<unknown>
   relay: Pick<VideoRelay, 'setDriver'>
   /** the watch rule as the box can ask it before the computer (video/published.ts `mayAsk`): a Take over it refuses is never asked */
   mayAsk?(mac: string, viewer: AskViewer): boolean
+  /** waits between transient retries of `video.drive` (empty to disable in a test) */
+  retryDelaysMs?: readonly number[]
   log?: (line: string) => void
 }
 
@@ -78,12 +86,22 @@ export class ScreenWheel {
       }
       return { computer: key, driver }
     }
+    const retryDelays = this.deps.retryDelaysMs ?? SCREEN_DRIVE_RETRY_MS
     let answer
-    try {
-      answer = VideoDriveAnswerSchema.parse(await this.deps.call(mac, args, VIDEO_PUBLISH_MS))
-    } catch (err) {
-      this.deps.log?.(`video: ${mac} did not answer the Take over (${err instanceof Error ? err.message : String(err)})`)
-      throw new Error('The computer did not answer. Try again once it is back.')
+    for (let attempt = 0; ; attempt++) {
+      try {
+        answer = VideoDriveAnswerSchema.parse(await this.deps.call(mac, args, VIDEO_PUBLISH_MS))
+        break
+      } catch (err) {
+        // Policy/method refusals from the computer itself never retry; transient link/timeout drops retry idempotently.
+        if (err instanceof PeerRefusal || attempt >= retryDelays.length) {
+          this.deps.log?.(`video: ${mac} did not answer the Take over (${err instanceof Error ? err.message : String(err)})`)
+          throw new Error('The computer did not answer. Try again once it is back.')
+        }
+        const wait = retryDelays[attempt]!
+        this.deps.log?.(`video: ${mac} Take over attempt ${attempt + 1} failed (${err instanceof Error ? err.message : String(err)}), retrying in ${wait} ms`)
+        if (wait > 0) await sleep(wait)
+      }
     }
     if (!answer.ok) throw new Error(answer.reason)
     this.driven.add(key)

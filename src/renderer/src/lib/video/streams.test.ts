@@ -369,7 +369,7 @@ describe("the window's streams", () => {
     const b = r.streams.acquire("box", "thread-1", { edge: 640, take: false });
     await settle();
     expect(r.opens()).toEqual([{ threadId: "thread-1", maxEdge: 1280, take: true, accepts: ["pong"] }]);
-    expect(r.posted).toEqual([{ t: "open", stream: 1, url: "wss://box.example/video/s1?ticket=t1" }]);
+    expect(r.posted).toEqual([{ t: "open", stream: 1, openId: 1, url: "wss://box.example/video/s1?ticket=t1" }]);
     expect(r.workers()).toBe(1);
     // the shape is known before the first frame
     expect(a.view()).toEqual({ status: "opening", width: 1280, height: 800 });
@@ -398,7 +398,7 @@ describe("the window's streams", () => {
     ]);
     expect(h.view()).toEqual({ status: "live", width: 1280, height: 800 });
     await settle();
-    expect(r.posted.at(-1)).toEqual({ t: "open", stream: 1, url: "wss://box.example/video/s2?ticket=t2", drive: true });
+    expect(r.posted.at(-1)).toEqual({ t: "open", stream: 1, openId: 2, url: "wss://box.example/video/s2?ticket=t2", drive: true });
     expect(r.posted.filter((m) => m.t === "bind")).toEqual([{ t: "bind", surface: 1, stream: 1 }]);
   });
 
@@ -414,7 +414,7 @@ describe("the window's streams", () => {
       await settle();
     }
     expect(h.view()).toEqual({ status: "live", width: 1280, height: 800 });
-    expect(r.posted.at(-1)).toEqual({ t: "open", stream: 1, url: "wss://box.example/video/s7?ticket=t7", drive: true });
+    expect(r.posted.at(-1)).toEqual({ t: "open", stream: 1, openId: 7, url: "wss://box.example/video/s7?ticket=t7", drive: true });
     expect(r.posted.filter((m) => m.t === "bind")).toEqual([{ t: "bind", surface: 1, stream: 1 }]);
     for (const delay of RETRY_DELAYS_MS) {
       r.say({ t: "closed", stream: 1, code: 1006 });
@@ -504,7 +504,7 @@ describe("the window's streams", () => {
       await vi.advanceTimersByTimeAsync(1);
       await settle();
       expect(r.opens()).toHaveLength(i + 2);
-      expect(r.posted.at(-1)).toEqual({ t: "open", stream: 1, url: `wss://box.example/video/s${i + 2}?ticket=t${i + 2}` });
+      expect(r.posted.at(-1)).toEqual({ t: "open", stream: 1, openId: i + 2, url: `wss://box.example/video/s${i + 2}?ticket=t${i + 2}` });
     }
     r.say({ t: "closed", stream: 1, code: 1006 });
     expect(a.view()).toEqual({ status: "over", face: "picture" });
@@ -846,5 +846,46 @@ describe("the window's streams", () => {
     await drive.paste("hunter2");
     await drive.paste("");
     expect(r.calls.filter((c) => c.method === "video.paste").map((c) => c.params)).toEqual([{ stream: "s2", text: "hunter2" }]);
+  });
+
+  it("uses make-before-break when promoting watch to drive so a 4100 close from the old socket cannot abort the drive stream", async () => {
+    const r = rig();
+    const watch = r.streams.acquire("box", "screen:env_mini", { edge: 1920, take: true });
+    await settle();
+    r.say({ t: "drawn", stream: 1, openId: 1, width: 1920, height: 1080 });
+    expect(watch.view()).toEqual({ status: "live", width: 1920, height: 1080 });
+
+    // Promote in place without releasing the handle: new video.open starts while old stream s1 stays open.
+    watch.update({ edge: 1920, take: true, drive: true });
+    // Even if the old socket closes with 4100 while the new drive open is in flight, it must not abort the swap.
+    r.say({ t: "closed", stream: 1, openId: 1, code: VIDEO_CLOSE.ended });
+    await settle();
+    // New drive stream s2 opens first, worker switches to openId 2, then old s1 closes.
+    expect(r.opens()).toHaveLength(2);
+    expect(r.opens()[1]).toMatchObject({ threadId: "screen:env_mini", drive: true });
+    expect(r.posted.at(-1)).toEqual({ t: "open", stream: 1, openId: 2, url: "wss://box.example/video/s2?ticket=t2", drive: true });
+    expect(r.closes()).toEqual(["s1"]);
+    // A late 4100 close carrying the superseded openId 1 is ignored after the swap too.
+    r.say({ t: "closed", stream: 1, openId: 1, code: VIDEO_CLOSE.ended });
+    r.say({ t: "drawn", stream: 1, openId: 2, width: 1920, height: 1080 });
+    expect(watch.view()).toEqual({ status: "live", width: 1920, height: 1080 });
+    expect(r.streams.driveReady("box", "screen:env_mini")).toBe(true);
+    await expect(r.streams.waitForDrive("box", "screen:env_mini", 1000)).resolves.toEqual({ ok: true });
+  });
+
+  it("retries once after closing its own previous stream when make-before-break hits busy", async () => {
+    const r = rig([
+      { ok: true, stream: "s1", ticket: "t1", width: 1280, height: 800, fps: 120 },
+      { ok: false, reason: "busy" },
+      { ok: true, stream: "s2", ticket: "t2", width: 1280, height: 800, fps: 120 },
+    ]);
+    const h = r.streams.acquire("box", "vm:windows", { edge: 1280, take: true });
+    await settle();
+    r.say({ t: "drawn", stream: 1, openId: 1, width: 1280, height: 800 });
+    h.update({ edge: 1280, take: true, drive: true });
+    await vi.advanceTimersByTimeAsync(50);
+    await settle();
+    expect(r.closes()).toEqual(["s1"]);
+    expect(r.posted.at(-1)).toEqual({ t: "open", stream: 1, openId: 2, url: "wss://box.example/video/s2?ticket=t2", drive: true });
   });
 });

@@ -293,4 +293,31 @@ describe('a box thread bridged to its Mac', () => {
     expect(h.sessions.rows().map((r) => r.threadId).sort()).toEqual(['env_abcdefghijklmnopqrstuv:b1', 't1'])
     expect(rpc.sessions().sessions.map((r) => r.threadId)).toEqual(['t1'])
   })
+
+  it('stops a box computer session even after Take over already replaced its row with the owner row, and flush() pushes immediately', async () => {
+    const rpc = new ComputerRpc(null)
+    let owner = false
+    const stopped: string[] = []
+    rpc.setBox({
+      rows: () =>
+        owner
+          ? [{ threadId: 'vm:windows', since: 1, lastCallAt: 1, apps: [], running: null, tier: null, computer: 'vm:windows', driver: 'owner' }]
+          : [{ threadId: 'agent-1', since: 1, lastCallAt: 1, apps: [], running: null, tier: null, computer: 'vm:windows' }],
+      onRows: () => () => undefined,
+      stop: async (id) => {
+        if (id !== 'agent-1') return false
+        stopped.push(id)
+        return true
+      }
+    })
+    const pushes: number[] = []
+    rpc.onPush(() => pushes.push(Date.now()))
+    // Owner row already replaced agent-1 before stop('agent-1') runs
+    owner = true
+    expect(await rpc.stop('agent-1')).toEqual({ stopped: true })
+    expect(stopped).toEqual(['agent-1'])
+    rpc.flush()
+    expect(pushes).toHaveLength(1)
+    rpc.close()
+  })
 })

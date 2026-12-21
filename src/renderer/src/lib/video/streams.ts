@@ -1,12 +1,12 @@
 import type { ServerPush } from "@server/shared/contract";
 import type { CursorShape, InputEvent } from "@server/shared/video/nsl1";
-import { VIDEO_MIN_EDGE, type VideoCloseFace, type VideoCopyAnswer, type VideoRefusal, type VideoOpenAnswer, type VideoSizeAnswer, type VideoSizeParams } from "@server/shared/contract-video";
+import { VIDEO_MIN_EDGE, VIDEO_RETRIES, type VideoCloseFace, type VideoCopyAnswer, type VideoRefusal, type VideoOpenAnswer, type VideoSizeAnswer, type VideoSizeParams } from "@server/shared/contract-video";
 import { SIZE_REST_MS, sizeAskDue } from "@server/shared/video/guestSize";
 import { registry } from "../connection/registry";
 import { SCREEN_DRIVE_ENDED, screenAskEdge, setScreenDriving, setScreenRefused } from "../screens";
 import { screenEnvOf } from "@server/shared/video/screen";
 import type { GuestSizeAsk } from "../guestSize";
-import { afterClose, streamUrl, type FromWorker, type StreamReading, type ToWorker } from "./messages";
+import { afterClose, RETRY_DELAYS_MS, streamUrl, type FromWorker, type StreamReading, type ToWorker } from "./messages";
 import { REGROW, SHRINK, SHRINK_QUIET_MS } from "./support";
 
 /**
@@ -63,6 +63,8 @@ export interface StreamHandle {
   paste(text: string): Promise<void>;
   /** the far clipboard's text after his copy in the page he drives (`video.copy`); null when it holds none */
   copy(): Promise<string | null>;
+  /** updates the place's edge/take/drive in place without releasing the stream or detaching its canvas */
+  update(want: StreamWant): void;
   /** opens a stream that is over once more */
   retry(): void;
   release(): void;
@@ -120,6 +122,12 @@ interface Entry {
   tries: number;
   /** moves with every open: an answer to an older one is dropped */
   round: number;
+  /** monotonic token sent to the worker on each `open`: stale worker events from a replaced socket are dropped */
+  openId: number;
+  /** true while a `video.open` RPC for `round` is in flight (prevents a closing previous socket from killing the swap) */
+  opening: boolean;
+  /** last failure reason when a drive open did not settle to live */
+  driveError: string | null;
   listeners: Set<() => void>;
   counts: Set<(frames: number, fps: number) => void>;
   reading: StreamReading | null;
@@ -153,6 +161,22 @@ const sameSize = (a: GuestSizeAsk, b: GuestSizeAsk): boolean => sameSetting(a, b
 
 const keyOf = (host: string, key: string): string => `${host}\n${key}`;
 
+function refusalText(reason: VideoRefusal): string {
+  switch (reason) {
+    case "permission":
+      return "Screen Recording is off on that computer.";
+    case "off":
+    case "refused":
+      return "That computer doesn't let this one watch its screen.";
+    case "busy":
+      return "The display is busy right now.";
+    case "no-tools":
+      return "Live video tools are not installed on that host.";
+    default:
+      return "That computer can't stream live video right now.";
+  }
+}
+
 /** The source answered at the edge asked for, so the edge is what sizes it: a window smaller than that, or the box's page, comes at its own size whatever is asked. */
 const heldDown = (opened: { edge: number; long: number }): boolean => opened.long <= opened.edge && opened.long >= opened.edge - 2;
 
@@ -164,6 +188,7 @@ export class VideoStreams {
   private readonly bound = new Map<number, number>();
   private worker: WorkerLike | null = null;
   private nextId = 1;
+  private nextOpenId = 1;
   private nextSurface = 1;
   /** this machine cannot decode the stream, or the worker would not load: no stream is asked for again */
   private broken = false;
@@ -189,22 +214,94 @@ export class VideoStreams {
     return true;
   }
 
+  /** Whether the stream for `(host, key)` is currently live with an active drive channel. */
+  driveReady(host: string, key: string): boolean {
+    const entry = this.entries.get(keyOf(host, key));
+    return !!entry?.opened?.drive && entry.opened.ready && entry.view.status === "live";
+  }
+
+  /**
+   * Waits until `(host, key)` has a live drive stream ready for input (or settles on a headless non-screen picture, or
+   * fails with a plain reason). Used by the Take over state machine so a press never resolves before control works.
+   */
+  waitForDrive(host: string, key: string, timeoutMs: number): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const isScreen = screenEnvOf(key) !== null;
+    const check = (): { ok: true } | { ok: false; reason: string } | null => {
+      const entry = this.entries.get(keyOf(host, key));
+      if (!entry) return null;
+      if (entry.opened?.drive && entry.opened.ready && entry.view.status === "live") return { ok: true };
+      if (entry.driveError) return { ok: false, reason: entry.driveError };
+      if (entry.view.status === "over" && !entry.opening && !entry.timer) {
+        // Non-screen (headless box browser): giving way to the 4 fps picture is valid and still drivable via preview.
+        if (!isScreen && entry.view.face === "picture") return { ok: true };
+        if (entry.view.face === "refused") return { ok: false, reason: refusalText(entry.view.reason) };
+        if (entry.view.face === "permission") return { ok: false, reason: "Screen Recording is off on that computer." };
+        return { ok: false, reason: "The live video channel did not come up." };
+      }
+      return null;
+    };
+    const immediate = check();
+    if (immediate) return Promise.resolve(immediate);
+    const startedAt = Date.now();
+    // If no video viewer is mounted for this computer (e.g. headless `/ui` or an isolated bar), don't hang waiting for one.
+    const NO_ENTRY_GRACE_MS = 250;
+    return new Promise((resolve) => {
+      let done = false;
+      let unsub: (() => void) | null = null;
+      let poll: ReturnType<typeof setInterval> | null = null;
+      const finish = (res: { ok: true } | { ok: false; reason: string }): void => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (poll) clearInterval(poll);
+        unsub?.();
+        resolve(res);
+      };
+      const attach = (): void => {
+        const res = check();
+        if (res) return finish(res);
+        const entry = this.entries.get(keyOf(host, key));
+        if (!entry) {
+          if (Date.now() - startedAt >= NO_ENTRY_GRACE_MS) finish({ ok: true });
+          return;
+        }
+        if (!unsub) {
+          const onChange = (): void => {
+            const next = check();
+            if (next) finish(next);
+          };
+          entry.listeners.add(onChange);
+          unsub = () => entry.listeners.delete(onChange);
+          onChange();
+        }
+      };
+      poll = setInterval(attach, 25);
+      const timer = setTimeout(() => {
+        const entry = this.entries.get(keyOf(host, key));
+        if (!entry) return finish({ ok: true });
+        finish({ ok: false, reason: "Timed out waiting for the video input channel." });
+      }, Math.max(100, timeoutMs));
+      attach();
+    });
+  }
+
   acquire(host: string, key: string, want: StreamWant): StreamHandle {
     const id = keyOf(host, key);
     let entry = this.entries.get(id);
     if (!entry) {
-      entry = { id: this.nextId++, host, key, wants: new Map(), view: { status: "opening" }, opened: null, size: { places: new Map(), room: null, since: 0, asked: null, inputs: 0 }, tries: 0, round: 0, listeners: new Set(), counts: new Set(), reading: null, readings: new Set(), cursor: null, cursors: new Set(), clicks: new Set(), timer: null, linger: null, shrink: null, offs: [] };
+      entry = { id: this.nextId++, host, key, wants: new Map(), view: { status: "opening" }, opened: null, size: { places: new Map(), room: null, since: 0, asked: null, inputs: 0 }, tries: 0, round: 0, openId: 0, opening: false, driveError: null, listeners: new Set(), counts: new Set(), reading: null, readings: new Set(), cursor: null, cursors: new Set(), clicks: new Set(), timer: null, linger: null, shrink: null, offs: [] };
       this.entries.set(id, entry);
       this.byId.set(entry.id, entry);
     }
     const mine = entry;
     const token = {};
+    let currentWant = want;
     if (mine.linger) clearTimeout(mine.linger);
     mine.linger = null;
     // new, or kept with nobody showing it and over since: a place that shows it now is a reason to ask again
     const fresh = mine.wants.size === 0 && (mine.round === 0 || mine.view.status === "over");
-    mine.wants.set(token, want);
-    if (!want.drive && !this.want(mine).drive) this.resetSizeAsk(mine);
+    mine.wants.set(token, currentWant);
+    if (!currentWant.drive && !this.want(mine).drive) this.resetSizeAsk(mine);
     if (fresh) {
       mine.tries = 0;
       this.open(mine);
@@ -217,17 +314,19 @@ export class VideoStreams {
       onCount: (fn) => (mine.counts.add(fn), () => void mine.counts.delete(fn)),
       reading: () => mine.reading,
       onReading: (fn) => (mine.readings.add(fn), () => void mine.readings.delete(fn)),
-      cursor: () => (want.drive ? mine.cursor : null),
+      cursor: () => (currentWant.drive ? mine.cursor : null),
       onCursor: (fn) => {
-        if (!want.drive) return () => {};
-        mine.cursors.add(fn);
-        return () => void mine.cursors.delete(fn);
+        const wrapped = (shape: CursorShape | null): void => {
+          if (currentWant.drive || shape === null) fn(currentWant.drive ? shape : null);
+        };
+        mine.cursors.add(wrapped);
+        return () => void mine.cursors.delete(wrapped);
       },
       onClick: (fn) => (mine.clicks.add(fn), () => void mine.clicks.delete(fn)),
       input: (event) => {
         if (!mine.opened?.drive || mine.view.status !== "live" || !this.worker) return;
         this.post({ t: "input", stream: mine.id, event });
-        if (!want.drive || !mine.opened.ready || event.type === "releaseAll") return;
+        if (!currentWant.drive || !mine.opened.ready || event.type === "releaseAll") return;
         const place = mine.size.places.get(token);
         if (place && token !== mine.size.place) {
           // Several canvases can show the same stream. Input chooses which room sizes it.
@@ -238,7 +337,7 @@ export class VideoStreams {
         this.sizeInput(mine);
       },
       setGuestSize: (ask) => {
-        if (released || !want.drive) return;
+        if (released || !currentWant.drive) return;
         if (ask) mine.size.places.set(token, ask);
         else if (!mine.size.places.delete(token)) return;
         this.sizeRoom(mine);
@@ -254,8 +353,31 @@ export class VideoStreams {
         const answer = await this.deps.link(mine.host)?.request<VideoCopyAnswer>("video.copy", { stream: stream.stream });
         return answer?.text ?? null;
       },
+      update: (nextWant) => {
+        if (released || this.entries.get(id) !== mine) return;
+        const wasDrive = !!currentWant.drive;
+        currentWant = nextWant;
+        mine.wants.set(token, currentWant);
+        if (wasDrive && !currentWant.drive) {
+          if (mine.size.places.delete(token)) this.sizeRoom(mine);
+          if (!this.want(mine).drive) {
+            this.resetSizeAsk(mine);
+            if (mine.opened?.drive) {
+              mine.opened.drive = false;
+              this.setCursor(mine, null);
+              this.post({ t: "watch", stream: mine.id });
+            }
+          }
+        }
+        if (currentWant.drive && !wasDrive) {
+          mine.driveError = null;
+          mine.tries = 0;
+        }
+        this.grown(mine);
+      },
       retry: () => {
         if (mine.view.status !== "over" || this.entries.get(id) !== mine) return;
+        mine.driveError = null;
         mine.tries = 0;
         this.open(mine);
       },
@@ -356,8 +478,8 @@ export class VideoStreams {
     const want = this.want(entry);
     const opened = entry.opened;
     if (entry.view.status === "over") {
-      // refused as busy when nobody asked to take the display, and now somebody does
-      if (entry.view.face === "picture" && want.take && !(opened?.take ?? false) && !this.broken) this.open(entry);
+      // refused as busy when nobody asked to take the display, or transitioning into a Take over drive stream
+      if (!this.broken && ((entry.view.face === "picture" && want.take && !(opened?.take ?? false)) || (want.drive && !(opened?.drive ?? false) && entry.view.face !== "refused" && entry.view.face !== "permission"))) this.open(entry);
       return;
     }
     // he took over: a watch stream is never turned into one that takes input, so a new one is asked for
@@ -405,16 +527,22 @@ export class VideoStreams {
     for (const fn of [...entry.cursors]) fn(shape);
   }
 
-  private open(entry: Entry): void {
+  private open(entry: Entry, opts: { replaceLive?: boolean } = {}): void {
+    const replaceLive = opts.replaceLive ?? true;
     this.setCursor(entry, null);
     const round = ++entry.round;
+    entry.opening = true;
+    entry.driveError = null;
     if (entry.timer) clearTimeout(entry.timer);
     if (entry.shrink) clearTimeout(entry.shrink);
     clearTimeout(entry.size.timer);
     entry.timer = entry.shrink = null;
     const link = this.broken ? null : this.deps.link(entry.host);
     const rpcUrl = link?.transport?.url;
-    if (!link || !rpcUrl) return this.set(entry, { status: "over", face: "picture" });
+    if (!link || !rpcUrl) {
+      entry.opening = false;
+      return this.set(entry, { status: "over", face: "picture" });
+    }
     if (!entry.offs.length) {
       entry.offs.push(
         link.onPush((push) => {
@@ -425,50 +553,103 @@ export class VideoStreams {
         link.onOpen(() => {
           if (!entry.wants.size || this.broken) return;
           entry.tries = 0;
-          this.open(entry);
+          this.open(entry, { replaceLive: false });
         }),
       );
     }
-    const closing = entry.opened;
-    entry.opened = null;
-    if (closing) void link.request("video.close", { stream: closing.stream }).catch(() => undefined);
+    // Make-before-break on live swaps (watch->drive, Sharper, resize) keeps the existing stream & capture warm so
+    // its `video.close` (4100) can never race ahead and kill this open; when reopening an already-closed socket,
+    // close the old server stream up front to free its engine slot immediately.
+    let prev = entry.opened;
+    if (!replaceLive && prev) {
+      entry.opened = null;
+      void link.request("video.close", { stream: prev.stream }).catch(() => undefined);
+      prev = null;
+    }
     if (entry.view.status === "over") this.set(entry, { status: "opening" });
     const want = this.want(entry);
-    link
-      // a computer that outlives every thread (the Windows VM, a whole screen) is asked for by its name; a screen at 1,920, or 2,560 with Sharper
-      .request<VideoOpenAnswer>("video.open", {
-        threadId: entry.key,
-        ...(entry.key.startsWith("vm:") || screenEnvOf(entry.key) ? { computer: entry.key } : {}),
-        maxEdge: Math.max(VIDEO_MIN_EDGE, screenAskEdge(entry.key, want.edge)),
-        ...(want.take ? { take: true } : {}),
-        ...(want.drive ? { drive: true } : {}),
-        accepts: want.drive ? ["cursor", "pong"] : ["pong"],
-      })
+    const askParams = {
+      threadId: entry.key,
+      ...(entry.key.startsWith("vm:") || screenEnvOf(entry.key) ? { computer: entry.key } : {}),
+      maxEdge: Math.max(VIDEO_MIN_EDGE, screenAskEdge(entry.key, want.edge)),
+      ...(want.take ? { take: true } : {}),
+      ...(want.drive ? { drive: true } : {}),
+      accepts: want.drive ? ["cursor", "pong"] : ["pong"],
+    };
+    const closePrev = (superseded: { stream: string } | null, keepStream?: string): void => {
+      if (superseded && superseded.stream !== keepStream) void link.request("video.close", { stream: superseded.stream }).catch(() => undefined);
+    };
+    const requestOpen = async (): Promise<VideoOpenAnswer> => {
+      const first = await link.request<VideoOpenAnswer>("video.open", askParams);
+      // If all engine slots on the box were full solely because our own previous stream held one, release it and retry once.
+      if (!first.ok && first.reason === "busy" && prev && entry.round === round && this.byId.has(entry.id)) {
+        const toClose = prev;
+        prev = null;
+        if (entry.opened === toClose) entry.opened = null;
+        closePrev(toClose);
+        await new Promise((r) => setTimeout(r, 40));
+        if (entry.round !== round || !this.byId.has(entry.id)) return first;
+        return link.request<VideoOpenAnswer>("video.open", askParams);
+      }
+      return first;
+    };
+    void requestOpen()
       .then((answer) => {
         if (entry.round !== round || !this.byId.has(entry.id)) {
           if (answer.ok) void link.request("video.close", { stream: answer.stream }).catch(() => undefined);
           return;
         }
+        entry.opening = false;
         // a refusal gives way to the picture, which says what there is to say (Screen Recording off, no window); a whole
         // screen has none, so its reason is kept for the words (`screenRefusedWords`)
-        if (!answer.ok) return this.set(entry, screenEnvOf(entry.key) ? { status: "over", face: "refused", reason: answer.reason } : { status: "over", face: "picture" });
+        if (!answer.ok) {
+          if (entry.opened === prev) entry.opened = null;
+          closePrev(prev);
+          if (want.drive) entry.driveError = refusalText(answer.reason);
+          return this.set(entry, screenEnvOf(entry.key) ? { status: "over", face: "refused", reason: answer.reason } : { status: "over", face: "picture" });
+        }
         // asked to drive, opened to watch: his Take over of that screen ended there, so this window stops saying he drives,
         // and its bar says it ended rather than going back to Take over with no word
         if (want.drive && answer.drive === false) {
+          entry.driveError = SCREEN_DRIVE_ENDED;
           dropScreenDrive(entry.key);
           const env = screenEnvOf(entry.key);
           if (env) setScreenRefused(env, SCREEN_DRIVE_ENDED);
         }
         const drives = this.want(entry).drive;
-        const drive = !!want.drive && !!drives;
+        const drive = !!want.drive && !!drives && answer.drive !== false;
+        const openId = this.nextOpenId++;
+        entry.openId = openId;
         entry.opened = { stream: answer.stream, edge: want.edge, take: want.take, drive, long: Math.max(answer.width, answer.height), ready: false };
-        if (!want.drive && drives) return this.open(entry);
+        if (!want.drive && drives) {
+          closePrev(prev, answer.stream);
+          return this.open(entry);
+        }
         if (entry.view.status === "opening") this.set(entry, { status: "opening", width: answer.width, height: answer.height });
-        this.post({ t: "open", stream: entry.id, url: streamUrl(rpcUrl, answer.stream, answer.ticket), ...(drive ? { drive: true } : {}) });
+        this.post({ t: "open", stream: entry.id, openId, url: streamUrl(rpcUrl, answer.stream, answer.ticket), ...(drive ? { drive: true } : {}) });
+        // Close the superseded server stream only AFTER the worker has switched to `openId`.
+        closePrev(prev, answer.stream);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
+        if (entry.round !== round || !this.byId.has(entry.id)) return;
+        entry.opening = false;
+        const msg = err instanceof Error ? err.message : String(err);
+        const transient = /unavailable:|did not answer|timed out|no answer|not connected|connection closed|socket closed/i.test(msg);
+        if (transient && entry.tries < VIDEO_RETRIES && entry.wants.size) {
+          const delay = want.drive ? Math.min(250 * (entry.tries + 1), 1000) : RETRY_DELAYS_MS[Math.min(entry.tries, RETRY_DELAYS_MS.length - 1)];
+          entry.tries++;
+          const retryRound = ++entry.round;
+          entry.timer = setTimeout(() => {
+            entry.timer = null;
+            if (entry.round === retryRound && entry.wants.size) this.open(entry);
+          }, delay);
+          return;
+        }
+        if (entry.opened === prev) entry.opened = null;
+        closePrev(prev);
+        if (want.drive) entry.driveError = "The computer did not answer.";
         // a host that does not know the call, or a socket that dropped: the picture says which
-        if (entry.round === round) this.set(entry, { status: "over", face: "picture" });
+        this.set(entry, { status: "over", face: "picture" });
       });
   }
 
@@ -541,6 +722,8 @@ export class VideoStreams {
   private heard(message: FromWorker): void {
     const entry = this.byId.get(message.stream);
     if (!entry) return;
+    // Ignore stale messages from a superseded socket after a make-before-break swap.
+    if (message.openId !== undefined && message.openId !== entry.openId) return;
     if (message.t === "cursor") {
       if (entry.opened?.drive) this.setCursor(entry, message.shape);
       return;
@@ -561,6 +744,8 @@ export class VideoStreams {
       for (const fn of [...entry.counts]) fn(message.frames, message.fps);
       return;
     }
+    // A previous socket closing while its replacement `video.open` is already in flight must not abort the swap.
+    if (entry.opening) return;
     this.setCursor(entry, null);
     if (message.fault === "unsupported") return this.fail();
     if (entry.opened) entry.opened.ready = false;
@@ -573,11 +758,11 @@ export class VideoStreams {
     }
     // the last frame stays on the canvases while the stream is opened again
     if (!next.keepTries) entry.tries++;
-    if (!next.delayMs && entry.wants.size) return this.open(entry);
+    if (!next.delayMs && entry.wants.size) return this.open(entry, { replaceLive: false });
     const round = ++entry.round;
     entry.timer = setTimeout(() => {
       entry.timer = null;
-      if (entry.round === round && entry.wants.size) this.open(entry);
+      if (entry.round === round && entry.wants.size) this.open(entry, { replaceLive: false });
     }, next.delayMs);
   }
 }

@@ -37,6 +37,7 @@ class CanvasSurface implements Surface<VideoFrame> {
 
 interface Playing {
   player: StreamPlayer<VideoFrame>;
+  openId?: number;
   counted: number;
   at: number;
   health: LinkHealth;
@@ -109,15 +110,16 @@ function close(stream: number): void {
   entry.player.close();
 }
 
-function open(stream: number, url: string, drive: boolean): void {
+function open(stream: number, url: string, drive: boolean, openId?: number): void {
   close(stream);
   const health = links.get(stream) ?? new LinkHealth();
   health.restart();
   links.set(stream, health);
+  const tag = openId !== undefined ? { openId } : {};
   const player = new StreamPlayer<VideoFrame>(url, { ...deps, wake: () => schedule(entry) }, {
     arrived: (at, late) => health.frame(at, late),
-    cursor: (shape) => scope.postMessage({ t: "cursor", stream, shape } satisfies FromWorker, [shape.rgba.buffer as ArrayBuffer]),
-    drawn: (width, height) => post({ t: "drawn", stream, width, height }),
+    cursor: (shape) => scope.postMessage({ t: "cursor", stream, ...tag, shape } satisfies FromWorker, [shape.rgba.buffer as ArrayBuffer]),
+    drawn: (width, height) => post({ t: "drawn", stream, ...tag, width, height }),
     closed: (code, fault) => {
       if (players.get(stream) !== entry) return;
       players.delete(stream);
@@ -125,11 +127,11 @@ function open(stream: number, url: string, drive: boolean): void {
       stopTimer(entry);
       const now = performance.now();
       if (code === VIDEO_CLOSE.slow) health.slowClose(now);
-      post({ t: "closed", stream, code, link: health.state(now), ...(fault ? { fault } : {}) });
+      post({ t: "closed", stream, ...tag, code, link: health.state(now), ...(fault ? { fault } : {}) });
     },
   }, drive);
   const now = performance.now();
-  const entry: Playing = { player, drive, counted: 0, at: now, health, readingAt: now, readingFrames: 0 };
+  const entry: Playing = { player, ...(openId !== undefined ? { openId } : {}), drive, counted: 0, at: now, health, readingAt: now, readingFrames: 0 };
   players.set(stream, entry);
   pace();
   for (const surface of surfaces.values()) if (surface.stream === stream) player.show(surface);
@@ -137,7 +139,7 @@ function open(stream: number, url: string, drive: boolean): void {
 
 scope.onmessage = (event: MessageEvent<ToWorker>) => {
   const message = event.data;
-  if (message.t === "open") open(message.stream, message.url, !!message.drive);
+  if (message.t === "open") open(message.stream, message.url, !!message.drive, message.openId);
   else if (message.t === "close") {
     close(message.stream);
     links.delete(message.stream);
@@ -175,7 +177,7 @@ const countAll = () => {
       entry.at = now;
       continue;
     }
-    post({ t: "count", stream, frames, fps: Math.round(((frames - entry.counted) * 1000) / Math.max(1, now - entry.at)) });
+    post({ t: "count", stream, ...(entry.openId !== undefined ? { openId: entry.openId } : {}), frames, fps: Math.round(((frames - entry.counted) * 1000) / Math.max(1, now - entry.at)) });
     entry.counted = frames;
     entry.at = now;
   }
@@ -186,7 +188,7 @@ const readAll = () => {
   for (const [stream, entry] of players) {
     const frames = entry.player.frames;
     const fps = ((frames - entry.readingFrames) * 1000) / Math.max(1, now - entry.readingAt);
-    post({ t: "reading", stream, reading: { ...entry.player.timing(now), fps, link: entry.health.state(now) } });
+    post({ t: "reading", stream, ...(entry.openId !== undefined ? { openId: entry.openId } : {}), reading: { ...entry.player.timing(now), fps, link: entry.health.state(now) } });
     entry.readingAt = now;
     entry.readingFrames = frames;
     entry.player.ping(now);

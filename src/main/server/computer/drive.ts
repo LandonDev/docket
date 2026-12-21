@@ -51,6 +51,9 @@ export function parseComputer(computer: string): { kind: string; id: string } | 
   return at > 0 && at < computer.length - 1 ? { kind: computer.slice(0, at), id: computer.slice(at + 1) } : null
 }
 
+/** How long Take over waits for a mid-turn agent session to finish unwinding after its abort was sent. */
+export const DRIVE_STOP_WAIT_MS = 2_000
+
 /** Hands a computer's wheel to him or back: the hook's answer, after his Take over stopped what was driving it. */
 export async function driveComputer<T = unknown>(computer: string, driver: ComputerDriver, log: (line: string) => void = console.log): Promise<T> {
   const named = parseComputer(computer)
@@ -60,12 +63,25 @@ export async function driveComputer<T = unknown>(computer: string, driver: Compu
   const holds = hook.holds(named.id)
   const live = driver === 'owner' ? (sessions?.sessions().sessions ?? []).filter((r) => r.driver !== 'owner' && holds(r.threadId)) : []
   const answer = (await hook.drive(named.id, driver)) as T
-  await Promise.all(
-    live.map((r) =>
-      sessions!.stop(r.threadId).catch((err) => {
-        log(`[computer] Take over could not stop ${r.threadId}: ${String(err)}`)
-      })
+  if (live.length) {
+    // Each stop aborts the in-flight agent call synchronously; bound how long Take over blocks on its unwind
+    // so a slow mid-turn tool cannot time out Take over after the owner already holds the wheel.
+    const stopping = Promise.all(
+      live.map((r) =>
+        sessions!.stop(r.threadId).catch((err) => {
+          log(`[computer] Take over could not stop ${r.threadId}: ${String(err)}`)
+        })
+      )
     )
-  )
+    let timer: NodeJS.Timeout | undefined
+    await Promise.race([
+      stopping,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, DRIVE_STOP_WAIT_MS)
+        timer.unref?.()
+      })
+    ])
+    if (timer) clearTimeout(timer)
+  }
   return answer
 }

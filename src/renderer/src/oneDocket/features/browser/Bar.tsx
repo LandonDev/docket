@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { BrowserPage } from "@server/shared/browserPane";
-import { Button } from "../../../components/ui/button";
+import { BusyLabel, Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { defineChunk } from "../../../lib/lazyChunk";
 import { Tip } from "../../../components/tip";
@@ -32,6 +32,7 @@ export function Bar({
   onFold,
   onClose,
   onDriver,
+  driverBusy = null,
   narrow = false,
 }: {
   page: BrowserPage | null;
@@ -48,6 +49,8 @@ export function Bar({
   onFold: () => void;
   onClose: () => void;
   onDriver: (driver: "owner" | "agent") => void;
+  /** Active Take over / Hand back transition on this page. */
+  driverBusy?: "take" | "back" | null;
   /** The row holds the page alone: the bar carries the press that brings the thread back, the page folded over it. */
   narrow?: boolean;
 }) {
@@ -171,8 +174,8 @@ export function Bar({
         </Tip>
       ) : null}
       {page ? (
-        <Button data-browser-verb variant={owner || asked ? "default" : "secondary"} size="xs" onClick={() => onDriver(owner ? "agent" : "owner")}>
-          {owner ? "Hand back" : "Take over"}
+        <Button data-browser-verb variant={owner || asked ? "default" : "secondary"} size="xs" disabled={!!driverBusy} onClick={() => onDriver(owner ? "agent" : "owner")}>
+          <BusyLabel busy={!!driverBusy} label={owner ? "Hand back" : "Take over"} />
         </Button>
       ) : null}
       {loading ? (

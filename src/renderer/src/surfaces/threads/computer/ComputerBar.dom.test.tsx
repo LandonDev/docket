@@ -5,6 +5,8 @@ import { registry } from "../../../lib/connection/registry";
 import type { VmState } from "../../../lib/winvmWake";
 import { OPEN_SETTINGS_EVENT, peekSettingsRow } from "../../../lib/monaco/debugTab";
 import { ComputerBar, DelayButton, FOLD, FOLD_LAST, NO_LIVE_PICTURE, OpenSettingsButton, WakeButton, barSentence, glyphOf, NO_RESIZE, THREAD_HOLDS, ViewButton, delayWords, vmMenuRows, type VmScreenSeam } from "./ComputerBar";
+import { degradedNow } from "../../../lib/connection/degraded";
+import { resetTakeOver } from "../../../lib/takeOver";
 import type { Capability } from "@shared/capabilities";
 import { tile } from "./FullWindow.fixtures";
 
@@ -22,6 +24,7 @@ vi.mock("../../../chrome/ConfirmDialog", () => ({ confirmAction: async (r: { tit
 
 afterEach(() => {
   cleanup();
+  resetTakeOver();
   vi.restoreAllMocks();
 });
 
@@ -120,17 +123,34 @@ describe("the computer's bar", () => {
     expect(barSentence(null)).toEqual([]);
   });
 
-  it("words a failed press in Work's words, never the host's raw text", async () => {
+  it("words a failed Take over plainly on the bar line (never raw host text) and as a toast in the compact pop-out", async () => {
     press.toasts.length = 0;
     press.take = () => Promise.reject(new Error("Cannot read properties of undefined (reading 'drive') at /srv/agents/app/out/main/index.js:12"));
     render(<ComputerBar tile={tile()} />);
     fireEvent.click(screen.getByRole("button", { name: "Take over" }));
-    await vi.waitFor(() => expect(press.toasts).toHaveLength(1));
-    expect(press.toasts[0]).toEqual({ title: "Couldn't take over", description: "File the March expense report" });
-    // a refusal already in a person's words follows the computer's name
+    await vi.waitFor(() => expect(document.querySelector("[data-bar-sentence]")?.textContent).toBe("Couldn't take over. Try again"));
+    expect(document.querySelector("[data-bar-sentence] .text-foreground")).not.toBeNull();
+    expect(press.toasts).toHaveLength(0);
+    // a refusal already in a person's words appears right on the bar's status line
     cleanup();
+    resetTakeOver();
     press.take = () => Promise.reject(new Error("The box refused it"));
     render(<ComputerBar tile={tile()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Take over" }));
+    await vi.waitFor(() => expect(document.querySelector("[data-bar-sentence]")?.textContent).toBe("The box refused it"));
+    expect(press.toasts).toHaveLength(0);
+    // in the compact pop-out (no status line), the failure is shown as a toast in Work's words, never raw text
+    cleanup();
+    resetTakeOver();
+    press.take = () => Promise.reject(new Error("Cannot read properties of undefined (reading 'drive') at /srv/agents/app/out/main/index.js:12"));
+    render(<ComputerBar tile={tile()} small />);
+    fireEvent.click(screen.getByRole("button", { name: "Take over" }));
+    await vi.waitFor(() => expect(press.toasts).toHaveLength(1));
+    expect(press.toasts[0]).toEqual({ title: "Couldn't take over", description: "File the March expense report" });
+    cleanup();
+    resetTakeOver();
+    press.take = () => Promise.reject(new Error("The box refused it"));
+    render(<ComputerBar tile={tile()} small />);
     fireEvent.click(screen.getByRole("button", { name: "Take over" }));
     await vi.waitFor(() => expect(press.toasts).toHaveLength(2));
     expect(press.toasts[1]).toEqual({ title: "Couldn't take over", description: "File the March expense report: The box refused it" });
@@ -337,6 +357,7 @@ describe("the bar's presses and the host's link and key (D5)", () => {
   });
 
   it("holds Take over, Stop, Keys, the VM menu and Wake in place while the link is down, the link's words their tip, and keeps every press through the grace", async () => {
+    degradedNow("box", { transport: "open" } as never);
     vi.useFakeTimers();
     try {
       vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([{ id: "box", name: "box", routes: [], credentialRef: null }] as never);

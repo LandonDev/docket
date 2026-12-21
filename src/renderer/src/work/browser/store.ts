@@ -3,6 +3,8 @@ import type { BrowserDriver, BrowserState } from "@shared/contract-work-browser"
 import type { OutboxItem } from "@shared/contract-work-outbox";
 import type { HeldRef } from "@shared/work";
 import { registry } from "../../lib/connection";
+import { awaitHandBack, trackHandBack } from "../../lib/driveHold";
+import { isTransientTakeOverError, TAKE_OVER_RETRY_MS } from "../../lib/takeOver";
 
 /**
  * The browser kind's reads and presses (docs/agents/work-browser.md): who
@@ -98,9 +100,23 @@ export function useHeldActs(env: string, pane: string): OutboxItem[] {
   return items;
 }
 
-/** Take over or Hand back the pane's page: the host stops what was driving it after he has the wheel (computer/drive.ts); the state comes by its push. */
+/** Take over or Hand back the pane's page: serializes against pending hand-back and retries transient drops on Take over. */
 export async function setDriver(env: string, sessionId: string, driver: BrowserDriver): Promise<void> {
-  await registry.linkOf(env).request("computer.drive", { computer: `browser:${sessionId}`, driver });
+  const key = `${env}\nbrowser:${sessionId}`;
+  if (driver === "agent") {
+    await trackHandBack(key, () => registry.linkOf(env).request("computer.drive", { computer: `browser:${sessionId}`, driver }));
+    return;
+  }
+  await awaitHandBack(key);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await registry.linkOf(env).request("computer.drive", { computer: `browser:${sessionId}`, driver });
+      return;
+    } catch (err) {
+      if (!isTransientTakeOverError(err) || attempt >= TAKE_OVER_RETRY_MS.length) throw err;
+      await new Promise((r) => setTimeout(r, TAKE_OVER_RETRY_MS[attempt]!));
+    }
+  }
 }
 
 /** His press on the held submit: it runs once, as it was held, if the page still shows what he saw. */

@@ -378,4 +378,39 @@ describe("the port", () => {
     release();
     browserStore.setServers("none", [], null);
   });
+
+  it("retries Take over once on a transient error and shows one plain reason inline on refusal", async () => {
+    const b = bridge();
+    let calls = 0;
+    b.take.mockImplementation(async () => {
+      calls++;
+      if (calls === 1) throw new Error("IPC channel busy");
+    });
+    window.tcBrowser = b as never;
+    const p = page({ id: "p1", threadId: "t1", driver: "agent" });
+    browserStore.setPages("t1", [p]);
+    browserStore.seat("t1", { open: true, float: false, page: "p1" });
+    render(
+      <BrowserSeat session={{ id: "t1" } as never}>
+        <div>thread</div>
+      </BrowserSeat>,
+    );
+    const btn = screen.getByRole("button", { name: "Take over" }) as HTMLButtonElement;
+    fireEvent.click(btn);
+    expect(btn.disabled).toBe(true);
+    await vi.waitFor(() => expect(calls).toBe(2));
+    await vi.waitFor(() => expect(btn.disabled).toBe(false));
+    expect(document.querySelector("[data-slot=browser-driver-error]")).toBeNull();
+
+    // Policy refusal does not retry and surfaces plainly inline under the bar
+    calls = 0;
+    b.take.mockImplementation(async () => {
+      calls++;
+      throw new Error("Another window holds this page.");
+    });
+    fireEvent.click(btn);
+    await vi.waitFor(() => expect(document.querySelector("[data-slot=browser-driver-error]")?.textContent).toBe("Another window holds this page"));
+    expect(calls).toBe(1);
+    expect(btn.disabled).toBe(false);
+  });
 });

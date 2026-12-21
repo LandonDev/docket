@@ -11,7 +11,7 @@ import type { PlayerFault } from "./player";
 
 /** Window to worker. A canvas is handed over once (`surface`) and then bound to a stream, or to none. */
 export type ToWorker =
-  | { t: "open"; stream: number; url: string; drive?: true }
+  | { t: "open"; stream: number; openId?: number; url: string; drive?: true }
   | { t: "watch"; stream: number }
   | { t: "close"; stream: number }
   | { t: "surface"; surface: number; canvas: OffscreenCanvas }
@@ -30,11 +30,11 @@ export interface StreamReading {
 
 /** Worker to window. */
 export type FromWorker =
-  | { t: "cursor"; stream: number; shape: CursorShape }
-  | { t: "drawn"; stream: number; width: number; height: number }
-  | { t: "reading"; stream: number; reading: StreamReading }
-  | { t: "count"; stream: number; frames: number; fps: number }
-  | { t: "closed"; stream: number; code: number; fault?: PlayerFault; link?: "good" | "poor" };
+  | { t: "cursor"; stream: number; openId?: number; shape: CursorShape }
+  | { t: "drawn"; stream: number; openId?: number; width: number; height: number }
+  | { t: "reading"; stream: number; openId?: number; reading: StreamReading }
+  | { t: "count"; stream: number; openId?: number; frames: number; fps: number }
+  | { t: "closed"; stream: number; openId?: number; code: number; fault?: PlayerFault; link?: "good" | "poor" };
 
 /** The address of a stream's own socket on the host an RPC socket is connected to. */
 export function streamUrl(rpcUrl: string, stream: string, ticket: string): string {

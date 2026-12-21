@@ -97,8 +97,13 @@ export class ComputerRpc {
   }
 
   async stop(sessionId: string): Promise<{ stopped: boolean }> {
-    const box = this.boxes.find((b) => b.rows().some((r) => r.threadId === sessionId))
-    if (box) return { stopped: await box.stop(sessionId) }
+    const matched = this.boxes.find((b) => b.rows().some((r) => r.threadId === sessionId))
+    if (matched) return { stopped: await matched.stop(sessionId) }
+    // Take over hands the wheel to the owner first (replacing the thread's row with the owner's) before calling stop(),
+    // so check every box computer even when `rows()` already switched to the owner row.
+    for (const box of this.boxes) {
+      if (await box.stop(sessionId)) return { stopped: true }
+    }
     if (this.bridged?.bridge.rows().some((r) => r.threadId === sessionId)) return { stopped: await this.bridged.bridge.stop(sessionId) }
     return { stopped: this.host ? await this.host.sessions.stop(sessionId) : false }
   }
@@ -149,6 +154,17 @@ export class ComputerRpc {
     for (const stop of this.stops.splice(0)) stop()
     if (this.timer) clearTimeout(this.timer)
     for (const s of [...this.sockets]) s.close()
+  }
+
+  /** Push the current rows at once (e.g. after Take over or Hand back), bypassing the 250 ms coalescing timer. */
+  flush(): void {
+    if (this.timer) {
+      clearTimeout(this.timer)
+      this.timer = null
+    }
+    this.lastPush = Date.now()
+    const push: ComputerPush = { push: 'computer', ...this.sessions() }
+    for (const fn of this.listeners) fn(push)
   }
 
   private schedule(): void {

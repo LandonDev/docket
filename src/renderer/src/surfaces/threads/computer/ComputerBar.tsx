@@ -15,6 +15,7 @@ import { pressKeys } from "../../../lib/computerVideo";
 import { canTakeOver, handBack, takeOver, type ComputerTile } from "../../../lib/computers";
 import { useHostState } from "../../../lib/hostState";
 import { clearPick, screenCannotShow, setScreenRefused, setScreenSharp, useScreenLocked } from "../../../lib/screens";
+import { clearTakeOverState, takeOverFailureLine, takeOverKey, takeOverStore, useTakeOverState } from "../../../lib/takeOver";
 import { screenDriveLine } from "@server/shared/video/screen";
 import { videoStreams } from "../../../lib/video/streams";
 import { Toggle } from "@renderer/components/ui/toggle";
@@ -130,17 +131,17 @@ export const FOLD_LAST = "@max-[400px]/bar:hidden";
 function usePress(title: string) {
   const [busy, setBusy] = useState<string | null>(null);
   const pressing = useRef(false);
-  const press = (which: string, run: () => Promise<unknown>, failed: string, said?: (why: string) => boolean): void => {
+  const press = (which: string, run: () => Promise<unknown>, failed: string, said?: (why: string, err: unknown) => boolean): void => {
     if (pressing.current) return;
     pressing.current = true;
     setBusy(which);
     void run()
       // The toast's two lines, as every failed act's: what failed, then the computer and why in Work's words, never the
       // host's raw text (a path, a method, a stack), which leaves the computer's name alone. `said`: a place that says
-      // the why itself (a whole screen's bar), which then needs no toast.
+      // the why itself (the bar's status line), which then needs no toast.
       .catch((err: unknown) => {
         const why = workErrorWords(err);
-        if (why && said?.(why)) return;
+        if (said?.(why, err)) return;
         return loadToast().then((toast) => toast.error(failed, { description: why ? `${title}: ${why}` : title }));
       })
       .finally(() => {
@@ -161,6 +162,9 @@ function usePress(title: string) {
 export function StageControls({ tile, onTookOver, onStopWatching, small = false, held = null }: { tile: ComputerTile; onTookOver?: () => void; onStopWatching?: () => void; small?: boolean; held?: string | null }) {
   const { busy, press } = usePress(tile.title);
   const host = tile.entry.host;
+  const key = takeOverKey(tile);
+  const takeState = useTakeOverState(key);
+  const taking = busy === "take" || takeState.status === "taking";
   const mayDrive = useLinkMay(host, "computer.drive");
   const mayStop = useLinkMay(host, "computer.stop");
   // Take over on the Windows VM wakes it first
@@ -183,8 +187,8 @@ export function StageControls({ tile, onTookOver, onStopWatching, small = false,
         </Button>
       </HeldTip>
     );
-  if (tile.screen) return <ScreenControls tile={tile} sharp={tile.screen.sharp} take={mayDrive && !locked && !away} busy={busy} press={press} onTookOver={onTookOver} onStopWatching={onStopWatching} small={small} held={held} />;
-  const stop = <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground" aria-label={`Stop ${tile.title}`} disabled={!!busy || !!held} onClick={() => press("stop", () => stopComputer(tile.entry), "Couldn't stop it")} />;
+  if (tile.screen) return <ScreenControls tile={tile} sharp={tile.screen.sharp} take={mayDrive && !locked && !away} busy={taking ? "take" : busy} press={press} onTookOver={onTookOver} onStopWatching={onStopWatching} small={small} held={held} />;
+  const stop = <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground" aria-label={`Stop ${tile.title}`} disabled={!!busy || taking || !!held} onClick={() => press("stop", () => stopComputer(tile.entry), "Couldn't stop it")} />;
   const square = <Square className="size-2.5 fill-current" />;
   return (
     <>
@@ -193,19 +197,27 @@ export function StageControls({ tile, onTookOver, onStopWatching, small = false,
           <Button
             variant="secondary"
             size={small ? "xs" : "sm"}
-            disabled={!!busy || !!held}
+            disabled={!!busy || taking || !!held}
             onClick={() =>
               press(
                 "take",
                 async () => {
+                  clearTakeOverState(key);
                   onTookOver?.();
                   await takeOver(tile);
                 },
                 "Couldn't take over",
+                small
+                  ? undefined
+                  : (_why, err) => {
+                      const reason = takeOverFailureLine(err, tile);
+                      takeOverStore.setState((s) => ({ byKey: { ...s.byKey, [key]: { status: "failed", reason, at: Date.now() } } }));
+                      return true;
+                    },
               )
             }
           >
-            <BusyLabel busy={busy === "take"} label="Take over" />
+            <BusyLabel busy={taking} label="Take over" />
           </Button>
         </HeldTip>
       ) : null}
@@ -256,6 +268,7 @@ function ScreenControls({ tile, sharp, take, busy, press, onTookOver, onStopWatc
                 "take",
                 async () => {
                   setScreenRefused(tile.entry.host, null);
+                  clearTakeOverState(takeOverKey(tile));
                   onTookOver?.();
                   await takeOver(tile);
                 },
@@ -263,8 +276,9 @@ function ScreenControls({ tile, sharp, take, busy, press, onTookOver, onStopWatc
                 // the computer's why stays on the bar's line where he looks; the pop-out has no line, so its toast says it
                 small
                   ? undefined
-                  : (why) => {
-                      setScreenRefused(tile.entry.host, screenDriveLine(why));
+                  : (why, err) => {
+                      const line = why ? screenDriveLine(why) : takeOverFailureLine(err, tile);
+                      setScreenRefused(tile.entry.host, line);
                       return true;
                     },
               )
@@ -527,10 +541,11 @@ function VmPoints({ host, onClose }: { host: string; onClose: () => void }) {
  * (`nameInLine`). A card's question goes without the place: a question mark and a comma do not meet, and the strip and
  * the thread say where.
  */
-export function barSentence(tile: ComputerTile | null, where?: string | null): string[] {
+export function barSentence(tile: ComputerTile | null, where?: string | null, failed?: string | null): string[] {
   if (!tile) return [];
-  // a refused Take over says why in place of the line: the computer's name is the title above it
-  if (tile.screen?.refused && !tile.driving) return [tile.screen.refused];
+  // a refused or failed Take over says why in place of the line: the computer's name is the title above it
+  const refused = tile.screen?.refused ?? failed;
+  if (refused && !tile.driving) return [refused];
   const line = tileLine(tile);
   const asking = !!tile.entry.row.asking && !tile.driving;
   const place = asking ? null : where === undefined ? tile.where : where;
@@ -624,8 +639,10 @@ export function ComputerBar({ tile, held: given, name, onOpenSession, onTookOver
   const title = tile?.title ?? name ?? "";
   const vmHere = !!tile?.computer.startsWith("vm:");
   const state = vm?.state ?? (vmHere ? "awake" : null);
-  const words = barSentence(tile, where);
-  const loud = (w: string) => (line && w === line && (tile?.driving || asking)) || w === tile?.screen?.refused;
+  const takeState = useTakeOverState(tile ? takeOverKey(tile) : null);
+  const failed = !tile?.driving && takeState.status === "failed" ? takeState.reason : null;
+  const words = barSentence(tile, where, failed);
+  const loud = (w: string) => (line && w === line && (tile?.driving || asking)) || w === tile?.screen?.refused || (failed !== null && w === failed);
   const parts: ReactNode[] = words.map((w, i) => (i === 0 && loud(w) ? <span className="text-foreground">{w}</span> : w));
   const titleLine = small ? "h-4 text-xs leading-4" : "h-4.5 text-[13px] leading-4.5";
   return (

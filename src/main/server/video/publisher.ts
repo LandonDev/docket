@@ -74,7 +74,7 @@ export function publishUrl(rpcUrl: string, publish: string, ticket: string): str
 }
 
 /** How long a Take over outlives its last screen stream. */
-export const SCREEN_DRIVE_GRACE_MS = 5_000
+export const SCREEN_DRIVE_GRACE_MS = 15_000
 
 export class VideoPublisher {
   /** every stream being published now: its feed, the socket it goes up, and who watches it (the sign) */
@@ -107,7 +107,20 @@ export class VideoPublisher {
   /** `video.drive`: his Take over or Hand back of this machine's whole screen, judged by the screen's own rules. */
   drive(args: VideoDriveArgs): VideoDriveAnswer {
     if (!this.deps.drive || !screenEnvOf(args.key)) return { ok: false, reason: 'This computer takes no input from the picture.' }
-    return this.deps.drive.drive(args)
+    const answer = this.deps.drive.drive(args)
+    if (args.driver === 'owner' && answer.ok) {
+      // Cancel any stale grace timer from a stream closed before this Take over; if no stream is open or opening yet,
+      // start a fresh grace window so a crashed viewer still hands back cleanly.
+      if (this.handBackTimer) {
+        clearTimeout(this.handBackTimer)
+        this.handBackTimer = null
+      }
+      if (this.screensOpening === 0 && ![...this.live].some((e) => e.screen)) this.handBackSoon()
+    } else if (args.driver === 'agent' && this.handBackTimer) {
+      clearTimeout(this.handBackTimer)
+      this.handBackTimer = null
+    }
+    return answer
   }
 
   /** `video.publish` from a host this machine has saved. */

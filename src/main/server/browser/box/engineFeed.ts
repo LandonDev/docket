@@ -165,13 +165,38 @@ export class EngineFeed implements VideoFeed {
     this.sink = null
     const ws = this.ws
     this.ws = null
-    try {
-      ws?.close()
-    } catch {
-      // closed already
+    let released = false
+    const finish = (): void => {
+      if (released) return
+      released = true
+      this.lease.release()
+      this.on.close?.()
     }
-    this.lease.release()
-    this.on.close?.()
+    if (!ws || ws.readyState === 3) {
+      finish()
+      return
+    }
+    // Wait for the engine socket to finish closing before returning a single-client engine to the warm pool,
+    // so an immediate watch->drive swap never collides with the old socket still tearing down.
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const done = (): void => {
+      if (timer) clearTimeout(timer)
+      timer = null
+      finish()
+    }
+    ws.addEventListener('close', done, { once: true })
+    try {
+      ws.close()
+    } catch {
+      done()
+      return
+    }
+    if ((ws.readyState as number) === 3) {
+      done()
+      return
+    }
+    timer = setTimeout(done, 150)
+    timer.unref?.()
   }
 
   private send(bytes: Uint8Array): void {

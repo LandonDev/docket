@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ComputerSessionRow } from '@shared/contract-computer'
 import { configureComputerDrive, configureDriveSessions, driveComputer, NOT_DRIVABLE, parseComputer, unknownComputer, type ComputerDriveHook } from './drive'
 
@@ -102,5 +102,28 @@ describe('computer.drive', () => {
     expect(parseComputer('vm:windows')).toEqual({ kind: 'vm', id: 'windows' })
     expect(parseComputer(':x')).toBeNull()
     expect(parseComputer('x:')).toBeNull()
+  })
+
+  it('bounds waiting on a stuck mid-turn session stop after handing over the wheel', async () => {
+    vi.useFakeTimers()
+    try {
+      const stopStarted = vi.fn()
+      configureComputerDrive('vm', { holds: () => () => true, drive: async () => ({ driver: 'owner' }) })
+      configureDriveSessions({
+        sessions: () => ({
+          sessions: [{ threadId: 'stuck-agent', since: 1, lastCallAt: 1, apps: [], running: { tool: 'computer_act', words: 'Waiting', startedAt: 1 }, tier: null, computer: 'vm:windows' }]
+        }),
+        stop: () => {
+          stopStarted()
+          return new Promise(() => undefined)
+        }
+      })
+      const pending = driveComputer('vm:windows', 'owner')
+      await vi.advanceTimersByTimeAsync(2_100)
+      await expect(pending).resolves.toEqual({ driver: 'owner' })
+      expect(stopStarted).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

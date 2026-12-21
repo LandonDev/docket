@@ -5,7 +5,7 @@ import { useSplit, NARROW_FOLD } from "../../../surfaces/threads/SplitShell";
 import { useSashKeys } from "../../../hooks/useSashKeys";
 import { EmptyState } from "../../../surfaces/SurfaceSkeleton";
 import { Bone } from "../../../components/bones";
-import { Button } from "../../../components/ui/button";
+import { BusyLabel, Button } from "../../../components/ui/button";
 import { Tip } from "../../../components/tip";
 import { Globe, Maximize2 } from "../../../chrome/icons";
 import { loadToast } from "../../../components/ui/toaster";
@@ -111,6 +111,91 @@ export function BrowserSeat({ session, children, narrow: fixed }: BrowserSeatPro
 }
 
 let leaveSaid = false;
+const SEAT_TAKE_TIMEOUT_MS = 10_000;
+const SEAT_ERROR_MS = 120_000;
+
+function seatDriverError(err: unknown, to: "owner" | "agent"): string {
+  const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  const cleaned = raw.replace(/^Error invoking remote method '[^']+':\s*/i, "").replace(/^(Error|BrowserControlInterrupted):\s*/i, "").trim();
+  if (cleaned && !/[/\\]|:\d+|stack/i.test(cleaned)) return cleaned.replace(/\.$/, "");
+  return to === "owner" ? "Couldn't take over. Try again" : "Couldn't hand it back. Try again";
+}
+
+function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    work.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+function usePageDriver(page: BrowserPage, opts: { onTook?: () => void; toastOnError?: boolean } = {}) {
+  const [busy, setBusy] = useState<"take" | "back" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const pressing = useRef(false);
+  const errTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onTookRef = useRef(opts.onTook);
+  onTookRef.current = opts.onTook;
+
+  useEffect(() => {
+    setError(null);
+    return () => {
+      if (errTimer.current) clearTimeout(errTimer.current);
+    };
+  }, [page.id, page.driver]);
+
+  const setTimedError = (reason: string): void => {
+    if (errTimer.current) clearTimeout(errTimer.current);
+    setError(reason);
+    errTimer.current = setTimeout(() => setError(null), SEAT_ERROR_MS);
+  };
+
+  const run = (to: "owner" | "agent"): void => {
+    const b = bridge();
+    if (!b || pressing.current) return;
+    pressing.current = true;
+    setBusy(to === "owner" ? "take" : "back");
+    setError(null);
+    const attempt = async (): Promise<void> => {
+      const fn = () => (to === "owner" ? b.take(page.id) : b.handBack(page.id));
+      try {
+        await withTimeout(fn(), SEAT_TAKE_TIMEOUT_MS, to === "owner" ? "Timed out taking over the page" : "Timed out handing back the page");
+      } catch (firstErr) {
+        const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+        // Retry once internally on transient IPC/timing errors; never retry explicit ownership/closed refusals.
+        if (/another window|closed|not control/i.test(msg)) throw firstErr;
+        await new Promise((r) => setTimeout(r, 200));
+        await withTimeout(fn(), SEAT_TAKE_TIMEOUT_MS, to === "owner" ? "Timed out taking over the page" : "Timed out handing back the page");
+      }
+    };
+    void attempt()
+      .then(() => {
+        if (to === "owner") onTookRef.current?.();
+      })
+      .catch((err: unknown) => {
+        const reason = seatDriverError(err, to);
+        if (opts.toastOnError) {
+          void loadToast().then((toast) => toast.error(to === "owner" ? "Couldn't take over" : "Couldn't hand it back", { description: reason }));
+        } else {
+          setTimedError(reason);
+        }
+      })
+      .finally(() => {
+        pressing.current = false;
+        setBusy(null);
+      });
+  };
+
+  return { busy, error, run };
+}
 
 function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: BrowserPage; pages: BrowserPage[]; narrow: boolean }) {
   const servers = useBrowser((s) => s.servers[threadId]) ?? NO_SERVERS;
@@ -132,15 +217,15 @@ function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: B
     document.body.addEventListener("keydown", onKey);
     return () => document.body.removeEventListener("keydown", onKey);
   }, [page.id, threadId]);
-  const driver = (to: "owner" | "agent"): void => {
-    if (to === "agent") return void b?.handBack(page.id);
-    void b?.take(page.id);
-    // Said once a launch, as the live browser says it (DESIGN.md); not where the row holds the page alone, since a
-    // toast there would lie over the page he has just taken.
-    if (leaveSaid || narrow) return;
-    leaveSaid = true;
-    void loadToast().then((toast) => toast(`Press ${keyHint(LEAVE_CHORD)} to leave the page`));
-  };
+  const { busy: driverBusy, error: driverError, run: driver } = usePageDriver(page, {
+    onTook: () => {
+      // Said once a launch, as the live browser says it (DESIGN.md); not where the row holds the page alone, since a
+      // toast there would lie over the page he has just taken.
+      if (leaveSaid || narrow) return;
+      leaveSaid = true;
+      void loadToast().then((toast) => toast(`Press ${keyHint(LEAVE_CHORD)} to leave the page`));
+    },
+  });
   return (
     <div ref={root} className="flex min-h-0 flex-1 flex-col bg-background">
       <Bar
@@ -165,8 +250,13 @@ function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: B
         narrow={narrow}
         onClose={() => void b?.close(page.id)}
         onDriver={driver}
+        driverBusy={driverBusy}
       />
-      {ask ? (
+      {driverError ? (
+        <div data-slot="browser-driver-error" role="status" className="flex h-8 shrink-0 items-center border-b border-border px-3 text-xs text-foreground">
+          <span className="min-w-0 truncate">{driverError}</span>
+        </div>
+      ) : ask ? (
         <SignInAsk key={ask.id} ask={ask} onAnswer={(answer) => b?.answerSignIn(ask.id, answer) ?? Promise.resolve("refused")} />
       ) : page.needs && page.driver === "agent" ? (
         <NeedsLine needs={page.needs} />
@@ -274,7 +364,10 @@ function Float({ threadId, page }: { threadId: string; page: BrowserPage }) {
     return () => clearInterval(t);
   }, [page.id]);
   const owner = page.driver === "owner";
-  const b = bridge();
+  const { busy: driverBusy, run: driver } = usePageDriver(page, {
+    onTook: () => browserStore.seat(threadId, { float: false }),
+    toastOnError: true,
+  });
   return (
     <div data-slot="browser-float" className="absolute top-3 right-4 z-10 w-72 overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-overlay ring-1 ring-border">
       <div className="aspect-[16/10] bg-background">{still ? <img src={still} alt="" className="size-full object-cover object-top-left" /> : <Bone className="size-full" />}</div>
@@ -286,8 +379,8 @@ function Float({ threadId, page }: { threadId: string; page: BrowserPage }) {
             <Maximize2 />
           </Button>
         </Tip>
-        <Button variant={owner ? "default" : "secondary"} size="xs" onClick={() => void (owner ? b?.handBack(page.id) : b?.take(page.id).then(() => browserStore.seat(threadId, { float: false })))}>
-          {owner ? "Hand back" : "Take over"}
+        <Button variant={owner ? "default" : "secondary"} size="xs" disabled={!!driverBusy} onClick={() => driver(owner ? "agent" : "owner")}>
+          <BusyLabel busy={!!driverBusy} label={owner ? "Hand back" : "Take over"} />
         </Button>
       </div>
     </div>

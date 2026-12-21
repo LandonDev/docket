@@ -8557,6 +8557,9 @@ export async function startServer(
             const refused = driveRefusal(principal.kind === 'remote' ? principal.keyId : null)
             if (refused) throw new Error(refused)
             await driveComputer(computer, driver)
+            // Push updated driver rows immediately instead of waiting up to 250 ms for the coalescer,
+            // so Take over / Hand back never flashes back while the client awaits confirmation.
+            computerRpc.flush()
             sendFrame({ id: req.id, ok: true, result: { driver } })
             break
           }

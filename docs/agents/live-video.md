@@ -909,15 +909,23 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
   stream again (`videoStreams.reopen`).
 - **Take over.** `computer.drive { computer: 'screen:<envId>' }` on that lane
   is the box's (`RelayServer`'s `video` hook takes it): the box asks the Mac
-  `video.drive` and only once it says yes lets his input through
-  (`ScreenWheel`, the relay's `setDriver` on the group `screen:<envId>`). The
+  `video.drive` (`ScreenWheel`, with internal retries on transient peer drops
+  never on policy refusals) and only once it says yes lets his input through
+  (the relay's `setDriver` on the group `screen:<envId>`). The
   Mac judges it alone (`ScreenDrive`): the watch rule, then its lock, then
   whether he is using it now, the 120 s idle rule (`HERE_IDLE_MS`), unless he
   turned on "Allow Take over while I'm using it" there
   (`computer.screen.takeover`, `screenTakeover` in the computer settings).
-  Its refusal is said where he looks: the stage's bar puts it in its line's
+  The window runs Take over through a predictable state machine
+  (`lib/takeOver.ts`, `runTakeOver`): it cancels any pending auto-hand-back
+  (`driveHold`), retries transient RPC/peer failures internally within a
+  12-second budget (`TAKE_OVER_TIMEOUT_MS`), waits for host confirmation and
+  the drive stream (`VideoStreams.waitForDrive`), and rolls back cleanly with
+  one plain reason on failure — never silently reverting to Take over.
+  For every computer kind (whole screen, Windows VM, box browser), a refusal
+  or failure is said where he looks: the bar puts it in its line's
   place, in foreground, until his next press, a Take over that holds, or two
-  minutes (`setScreenRefused`, lib/screens.ts; `screenDriveLine`,
+  minutes (`setScreenRefused` / `useTakeOverState`, lib/takeOver.ts; `screenDriveLine`,
   src/shared/video/screen.ts). The in-use refusal reads "In use. Try again
   after 2 idle minutes, or allow Take over in Settings there", an older
   computer's words too; any other is the computer's own sentence. No toast
@@ -939,13 +947,18 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
   `useDriveHold`, surfaces/ComputersView.tsx), and a pick back within the
   moment keeps it. The box lets go first (every key and button he holds goes
   up), then tells the Mac. The Take over also ends with the switch turned
-  off, his Stop on the Mac, and five seconds after the last screen stream
+  off, his Stop on the Mac, and fifteen seconds after the last screen stream
   goes (`SCREEN_DRIVE_GRACE_MS`), so a window that closed never leaves the Mac
-  driven. A screen stream still opening holds it as a live one does
-  (`VideoPublisher` `screensOpening`): the window swaps its watch stream for a
-  drive stream by closing one and asking the other, and a capture that took
-  longer than the grace to start used to hand back inside the swap, so his
-  press went to "You are driving" and back to Take over with no word. A screen has no host row that says who drives it, so the window
+  driven. Taking over cancels any stale grace timer from an earlier stream,
+  and a screen stream still opening holds it as a live one does
+  (`VideoPublisher` `screensOpening`). The viewer swaps its watch stream for a
+  drive stream make-before-break (`VideoStreams.open` tags worker events with
+  `openId`, keeps the old stream alive until the new `video.open` answers, and
+  only closes the old stream after handing off to the new `openId`), so a
+  closing watch stream's `ended` (4100) close never races and kills an
+  in-flight drive open or silently drops Take over. `useComputerVideo` updates
+  `drive`/`edge`/`take` in place (`StreamHandle.update`) without tearing down
+  or re-transferring the canvas. A screen has no host row that says who drives it, so the window
   keeps it (`setScreenDriving`) and drops it when the Take over ends
   elsewhere: when the screen's stream ends (his Stop there closes it with
   `ended`), and when a stream asked with `drive` opens only to watch, which
@@ -1046,10 +1059,17 @@ phone's full screen ("The phone" below), and from then on:
 
 - **The stream.** A place that drives asks `video.open` with `drive`. The
   host gives a `drive` stream only while he is the driver; a watch stream
-  is never turned into one, so the window's streams ask for a new one at
-  each take over (streams.ts). The Computer section and a Computers tile
-  show the page he drives and take no input; the browser canvas, the full
-  view and the phone's full screen do.
+  is never turned into one, so the window's streams swap make-before-break to
+  a new drive stream at each take over (streams.ts, `openId`-tagged worker
+  messages). `driveComputer` bounds stopping an in-flight agent session
+  (`DRIVE_STOP_WAIT_MS = 2 s`) after claiming the wheel synchronously and
+  `ComputerRpc.flush()` pushes the new `driver: 'owner'` row immediately
+  without waiting for the 250 ms push coalescer. `EngineFeed.close` waits
+  for the engine's WebSocket to close (up to 150 ms) before releasing its
+  single-client engine lease, and `VideoPublishing.from` retries transient
+  peer publish failures once rather than reporting them as `unsupported`.
+  The Computer section and a Computers tile show the page he drives and take
+  no input; the browser canvas, the full view and the phone's full screen do.
 - **The picture is his keyboard and pointer** (`useDrivingInput`,
   Viewport.tsx): its box takes focus on a click and wears the focus ring
   for as long as it holds the keyboard (`focus-ring-held`); a click outside

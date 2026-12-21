@@ -16,15 +16,44 @@ export const HAND_BACK_AFTER_MS = 1500;
 
 const holds = new Map<string, number>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+const inFlightHandBacks = new Map<string, Promise<unknown>>();
 
-/** One place holds the drive of `key` (`<host>\n<computer>`); the undo lets go, and the last to let go hands back. */
-export function holdDrive(key: string, handBack: () => Promise<unknown>): (handBackIfLast: boolean) => void {
-  holds.set(key, (holds.get(key) ?? 0) + 1);
+/** Cancel any scheduled auto-hand-back for `key` (called when Take over starts so an old timer never fires after it). */
+export function cancelHandBack(key: string): void {
   const pending = timers.get(key);
   if (pending) {
     clearTimeout(pending);
     timers.delete(key);
   }
+}
+
+/** Track an in-flight Hand back for `key` so a subsequent Take over waits for it instead of racing on the host. */
+export function trackHandBack<T>(key: string, run: () => Promise<T>): Promise<T> {
+  cancelHandBack(key);
+  const promise = run();
+  const entry = promise
+    .then(
+      () => undefined,
+      () => undefined,
+    )
+    .finally(() => {
+      if (inFlightHandBacks.get(key) === entry) inFlightHandBacks.delete(key);
+    });
+  inFlightHandBacks.set(key, entry);
+  return promise;
+}
+
+/** Wait for any in-flight Hand back on `key` to settle before issuing a new Take over. */
+export async function awaitHandBack(key: string): Promise<void> {
+  cancelHandBack(key);
+  const pending = inFlightHandBacks.get(key);
+  if (pending) await pending.catch(() => undefined);
+}
+
+/** One place holds the drive of `key` (`<host>\n<computer>`); the undo lets go, and the last to let go hands back. */
+export function holdDrive(key: string, handBack: () => Promise<unknown>): (handBackIfLast: boolean) => void {
+  holds.set(key, (holds.get(key) ?? 0) + 1);
+  cancelHandBack(key);
   let released = false;
   return (handBackIfLast) => {
     if (released) return;
@@ -37,7 +66,7 @@ export function holdDrive(key: string, handBack: () => Promise<unknown>): (handB
       key,
       setTimeout(() => {
         timers.delete(key);
-        if (!holds.has(key)) void handBack().catch(() => undefined);
+        if (!holds.has(key)) void trackHandBack(key, () => handBack()).catch(() => undefined);
       }, HAND_BACK_AFTER_MS),
     );
   };

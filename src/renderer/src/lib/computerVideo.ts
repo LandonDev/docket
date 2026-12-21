@@ -136,6 +136,9 @@ export function useComputerVideo(entry: ComputerEntry, opts: VideoOptions): { st
   }, [canvas]);
   useEffect(sync);
 
+  const wantRef = useRef({ edge: edge ?? 0, take, drive });
+  wantRef.current = { edge: edge ?? 0, take, drive };
+
   useEffect(() => {
     if (!run || !host || !key || edge === null) return;
     let alive = true;
@@ -144,7 +147,7 @@ export function useComputerVideo(entry: ComputerEntry, opts: VideoOptions): { st
     void loadStreams().then(
       ({ videoStreams }) => {
         if (!alive) return;
-        const stream = videoStreams.acquire(host, key, { edge, take, drive });
+        const stream = videoStreams.acquire(host, key, wantRef.current);
         handle.current = stream;
         handleOwner.current = owner;
         if (size.current.owner === owner) stream.setGuestSize(size.current.ask);
@@ -183,7 +186,14 @@ export function useComputerVideo(entry: ComputerEntry, opts: VideoOptions): { st
       onReading.current?.(null);
       setState((prev) => (prev.status === "live" ? starting(prev) : prev));
     };
-  }, [attempt, box, drive, edge, host, key, owner, run, sync, take]);
+  }, [attempt, box, host, key, owner, run, sync]);
+
+  // Update drive, edge, and take on the existing handle without releasing the stream (avoids lingerOf=0 teardown and canvas flicker).
+  useEffect(() => {
+    if (!run || edge === null || handleOwner.current !== owner || !handle.current) return;
+    handle.current.update({ edge, take, drive });
+    if (!drive) setCursor(null);
+  }, [drive, edge, owner, run, take]);
 
   const driving = useMemo<VideoDrive>(
     () => ({ send: (event) => handle.current?.input(event), paste: async (text) => handle.current?.paste(text), copy: async () => (await handle.current?.copy()) ?? null }),

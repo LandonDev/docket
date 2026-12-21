@@ -34,4 +34,18 @@ describe('who drives a page (T3 Code\'s SessionControl)', () => {
     await c.close()
     await expect(c.agent('t1', async () => 1)).rejects.toMatchObject({ reason: 'closed' })
   })
+
+  it('bounds how long Take over waits for a slow mid-turn agent act after claiming ownership', async () => {
+    const c = new SessionControl('t1')
+    let release!: () => void
+    const slow = c.agent('t1', () => new Promise<string>((r) => (release = () => r('done'))))
+    await new Promise((r) => setTimeout(r, 5))
+    const t0 = performance.now()
+    await c.take('w1', { drainMs: 40 })
+    expect(performance.now() - t0).toBeLessThan(300)
+    expect(c.controller).toBe('w1')
+    await expect(c.agent('t1', async () => 'nope')).rejects.toMatchObject({ reason: 'ownerDrives' })
+    release()
+    expect(await slow).toBe('done')
+  })
 })

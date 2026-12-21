@@ -25,6 +25,9 @@ const settle = (work: Promise<unknown>): Promise<void> =>
  * the page at once but waits for the act in flight to drain; Hand back bumps the generation, so every ref and every act
  * queued under the old one dies.
  */
+/** Maximum time Take over waits for an in-flight agent act to drain once ownership is reserved. */
+export const TAKE_DRAIN_MS = 2_000
+
 export class SessionControl {
   private tail: Promise<unknown> = Promise.resolve()
   private pending: Promise<void> = Promise.resolve()
@@ -101,15 +104,31 @@ export class SessionControl {
     })
   }
 
-  /** His Take over: the page is his at once, and the act in flight drains before anything of his runs. */
-  async take(viewer: string): Promise<void> {
+  /** His Take over: the page is his at once, and the act in flight drains (up to `drainMs`) before returning. */
+  async take(viewer: string, opts: { drainMs?: number } = {}): Promise<void> {
     this.assertOpen()
     if (this.owner !== null && this.owner !== viewer) throw new BrowserControlInterrupted('Another window holds this page.')
     if (this.owner !== viewer) this.changeOwner(viewer)
-    await this.action(
+    const drained = this.action(
       () => this.owner === viewer,
       async () => {}
     )
+    const limit = opts.drainMs ?? TAKE_DRAIN_MS
+    if (limit <= 0) return drained
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      drained,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, limit)
+        timer.unref?.()
+      })
+    ]).finally(() => {
+      if (timer) clearTimeout(timer)
+    })
+    // Swallow a late rejection if ownership changed after the drain bound elapsed while another caller took over.
+    void drained.catch(() => undefined)
+    this.assertOpen()
+    if (this.owner !== viewer) throw new BrowserControlInterrupted('Browser control changed before Take over settled.')
   }
 
   /** His Hand back: a new generation, so the thread's next read is fresh. */

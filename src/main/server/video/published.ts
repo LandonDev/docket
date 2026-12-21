@@ -12,6 +12,13 @@ import { isPublishViewer, mayAskToWatch, shownKind } from '@shared/video/watchRu
 import type { HostKind } from '@shared/computerKind'
 import { askViewer, type AskViewer, type VideoAsk, type VideoOpening, type VideoSource } from './rpc'
 import { offeredProtocols, type VideoUpgradeRefusal } from './sockets'
+import { PeerRefusal } from '../remote/peerCalls'
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+/** Backoff before retrying `video.publish` once on a transient peer blip. */
+export const PUBLISH_RETRY_MS = 300
+/** Older build or explicit unsupported refusal from the publishing host (not a transient link drop). */
+const UNSUPPORTED_PEER = /unknown.*method|not.*supported|no handler|unhandled/i
 
 /**
  * The host's end of the publish leg (docs/agents/live-video.md "From his
@@ -147,6 +154,8 @@ export interface PublishingDeps {
    */
   turnedOn?(mac: string, viewer: AskViewer): boolean
   joinMs?: number
+  /** backoff before retrying `video.publish` once on a transient peer failure (0 disables wait in tests) */
+  retryDelayMs?: number
   log?: (line: string) => void
 }
 
@@ -176,25 +185,48 @@ export class VideoPublishing implements VideoSource {
     const screen = screenEnvOf(key)
     // a screen is asked of the machine it is, never of another
     if (screen !== null && screen !== mac) return { ok: false, reason: 'refused' }
-    const id = randomBytes(12).toString('base64url')
-    const feed = new PublishedFeed(id, () => void this.feeds.delete(id), this.deps.joinMs)
-    this.feeds.set(id, feed)
-    const { ticket } = this.deps.auth.mintStreamTicket({ stream: id, scope: 'publish', holder: { local: `publish:${mac}` } })
-    let answer: VideoPublishAnswer
-    try {
-      const edge = screen !== null ? screenEdge(maxEdge) : Math.min(maxEdge, VIDEO_LINK_EDGE)
-      answer = VideoPublishAnswerSchema.parse(
-        await this.deps.call(
-          mac,
-          { key, publish: id, ticket, maxEdge: edge, ...(owner ? { owner: true } : {}), viewer: viewer.kind, viewerName: viewer.name.slice(0, 120) || 'Another computer', ...(viewer.env ? { viewerEnv: viewer.env } : {}), ...(screen !== null && drive ? { drive: true } : {}) },
-          VIDEO_PUBLISH_MS
-        )
-      )
-    } catch (err) {
-      feed.close()
-      // not connected, an older build that does not know the call, or no answer in time
-      this.deps.log?.(`video: ${mac} did not publish (${err instanceof Error ? err.message : String(err)})`)
-      return { ok: false, reason: 'unsupported' }
+    const edge = screen !== null ? screenEdge(maxEdge) : Math.min(maxEdge, VIDEO_LINK_EDGE)
+    let feed!: PublishedFeed
+    let answer!: VideoPublishAnswer
+    const retryMs = this.deps.retryDelayMs ?? PUBLISH_RETRY_MS
+    for (let attempt = 0; ; attempt++) {
+      const id = randomBytes(12).toString('base64url')
+      feed = new PublishedFeed(id, () => void this.feeds.delete(id), this.deps.joinMs)
+      this.feeds.set(id, feed)
+      const { ticket } = this.deps.auth.mintStreamTicket({ stream: id, scope: 'publish', holder: { local: `publish:${mac}` } })
+      const callArgs: VideoPublishArgs = {
+        key,
+        publish: id,
+        ticket,
+        maxEdge: edge,
+        ...(owner ? { owner: true } : {}),
+        viewer: viewer.kind,
+        viewerName: viewer.name.slice(0, 120) || 'Another computer',
+        ...(viewer.env ? { viewerEnv: viewer.env } : {}),
+        ...(screen !== null && drive ? { drive: true } : {})
+      }
+      try {
+        answer = VideoPublishAnswerSchema.parse(await this.deps.call(mac, callArgs, VIDEO_PUBLISH_MS))
+        break
+      } catch (err) {
+        feed.close()
+        const msg = err instanceof Error ? err.message : String(err)
+        const unsupported = err instanceof PeerRefusal && UNSUPPORTED_PEER.test(msg)
+        if (unsupported) {
+          this.deps.log?.(`video: ${mac} did not publish (${msg})`)
+          return { ok: false, reason: 'unsupported' }
+        }
+        if (attempt === 0) {
+          this.deps.log?.(`video: ${mac} video.publish attempt 1 failed (${msg}), retrying`)
+          if (retryMs > 0) await sleep(retryMs)
+          continue
+        }
+        this.deps.log?.(`video: ${mac} did not publish (${msg})`)
+        // Transient peer drop or timeout: throw instead of falsely reporting `unsupported` ("Update Docket there")
+        // so the viewer retries or reports that the computer did not answer.
+        if (screen !== null) throw new Error('unavailable: the computer did not answer. Try again once it is back.')
+        return { ok: false, reason: 'unsupported' }
+      }
     }
     if (!answer.ok) {
       feed.close()
