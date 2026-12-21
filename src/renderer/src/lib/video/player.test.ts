@@ -398,9 +398,10 @@ describe("a live stream in the worker", () => {
     r.state.now = 1120;
     for (let s = 2; s <= 6; s++) r.send(s, { at: 1000 + (s - 1) * 16 });
     for (let s = 2; s <= 6; s++) r.decoders[0].out(s);
-    // Only the newest due frame (6) is drawn; frames 2..5 are retired undrawn, closed, and acked in strict order.
-    expect(picture.drew).toEqual([[1, 1280, 800], [6, 1280, 800]]);
-    expect(r.player.dropped).toBe(4);
+    // Frames 2..4 are retired undrawn while >= 2 newer frames remain pending; frame 5 (last before fresh
+    // frame 6, protecting 1-frame holding decoders) and frame 6 draw, with all ACKs in strict order.
+    expect(picture.drew).toEqual([[1, 1280, 800], [5, 1280, 800], [6, 1280, 800]]);
+    expect(r.player.dropped).toBe(3);
     expect(r.socket().acks()).toEqual([[1, 1], [1, 2], [1, 3], [1, 4], [1, 5], [1, 6]]);
     expect(r.frames.every((f) => f.closed)).toBe(true);
   });
@@ -434,28 +435,58 @@ describe("a live stream in the worker", () => {
     expect(r.frames.every((f) => f.closed)).toBe(true);
   });
 
-  it.each([17, 16, 8])("does not drop frames under drive when a pipelined decoder holds 1 frame back (%s ms spacing)", (stepMs) => {
+  it.each([17, 16, 8])("does not drop frames under drive when a pipelined decoder holds 1 frame back (%s ms spacing, +25 ms RTT)", (stepMs) => {
     const r = rig({ auto: false, drive: true });
     const picture = r.surface();
     r.player.show(picture);
-    // Frame 1 arrives and enters the pipelined decoder; it outputs only once frame 2 arrives one frame period later.
+    // Frame 1 establishes a low clock base; subsequent frames arrive with +25 ms higher RTT (well below BEHIND_MS).
     r.send(1, { at: 1000 });
     const drawTimes: number[] = [];
     for (let seq = 1; seq <= 24; seq++) {
-      r.state.now = 1000 + seq * stepMs;
+      r.state.now = 1000 + seq * stepMs + 25;
       r.send(seq + 1, { at: 1000 + seq * stepMs });
       const before = picture.drew.length;
       r.decoders[0].out(seq);
       if (picture.drew.length > before) drawTimes.push(r.state.now);
     }
-    r.state.now = 1000 + 25 * stepMs;
+    r.state.now = 1000 + 25 * stepMs + 25;
     r.decoders[0].out(25);
     drawTimes.push(r.state.now);
-    // Zero frames dropped: every frame draws at full source cadence (60 fps / 120 fps), never halved to 30/60 fps.
+    // Zero frames dropped despite +25 ms RTT rise above clock.base: full source cadence preserved.
     expect(r.player.dropped).toBe(0);
     expect(picture.drew).toHaveLength(25);
     for (let i = 1; i < drawTimes.length; i++) expect(drawTimes[i] - drawTimes[i - 1]).toBe(stepMs);
     expect(r.socket().acks()).toEqual(Array.from({ length: 25 }, (_, i) => [1, i + 1]));
+    expect(r.frames.every((f) => f.closed)).toBe(true);
+  });
+
+  it.each([16, 17, 33])("does not halve 30-60 Hz cadence when a steady pipeline holds 2 frames back (%s ms spacing)", (stepMs) => {
+    const r = rig({ auto: false, drive: true });
+    const picture = r.surface();
+    r.player.show(picture);
+    // Two-frame pipeline: frame N outputs as frame N+2 arrives.
+    r.send(1, { at: 1000 });
+    r.state.now = 1000 + stepMs;
+    r.send(2, { at: 1000 + stepMs });
+    const drawTimes: number[] = [];
+    for (let seq = 1; seq <= 20; seq++) {
+      r.state.now = 1000 + (seq + 1) * stepMs;
+      r.send(seq + 2, { at: 1000 + (seq + 1) * stepMs });
+      const before = picture.drew.length;
+      r.decoders[0].out(seq);
+      if (picture.drew.length > before) drawTimes.push(r.state.now);
+    }
+    r.state.now = 1000 + 22 * stepMs;
+    r.decoders[0].out(21);
+    drawTimes.push(r.state.now);
+    r.state.now = 1000 + 23 * stepMs;
+    r.decoders[0].out(22);
+    drawTimes.push(r.state.now);
+    // Steady 30-60 Hz spacing is never halved to 15-30 fps by pre-draw skipping.
+    expect(r.player.dropped).toBe(0);
+    expect(picture.drew).toHaveLength(22);
+    for (let i = 1; i < drawTimes.length; i++) expect(drawTimes[i] - drawTimes[i - 1]).toBe(stepMs);
+    expect(r.socket().acks()).toEqual(Array.from({ length: 22 }, (_, i) => [1, i + 1]));
     expect(r.frames.every((f) => f.closed)).toBe(true);
   });
 

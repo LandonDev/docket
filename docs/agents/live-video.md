@@ -618,13 +618,14 @@ first wanted; nothing of it is in the first paint.
   timer (above one 60 Hz frame so healthy display rAF fires first) so a stalled
   main thread or throttled window never queues frames or starves source ACKs.
   Whenever multiple frames are due at once (including decoded frames behind a
-  real decoder backlog — at least two newer due frames pending or a newer frame
-  already ≥16 ms overdue — during a burst or post-stall catch-up), the viewer
-  retires superseded frames undrawn in sequence order and paints only the single
-  newest due frame; normal 1-frame hardware-decoder pipelining never triggers a
-  skip, and unbroken pre-draw skip runs are bounded to 16 ms (~1 display frame
-  at 60 Hz, anchored to the last draw under continuous load) so steady decoder
-  backlog never freezes the picture at 0 fps.
+  real decoder backlog — at least two newer due frames pending or a newer due
+  frame already sitting in the decoder for ≥16 ms — during a burst or
+  post-stall catch-up), the viewer retires superseded frames undrawn in sequence
+  order and paints only the single newest due frame; normal 1-frame
+  hardware-decoder pipelining never triggers a skip (even when RTT rises above
+  the 5 s minimum), and pre-draw skip runs only start within 16 ms of the last
+  draw or after a ≥48 ms stall gap and are bounded to 16 ms so steady 30–60 Hz
+  pipelines never lose half their cadence or freeze at 0 fps.
 - **Acks.** Every frame is acked in the order it came, drawn or passed
   over, with how long it waited in the viewer. Closing a stream acks what
   still waits.
@@ -1767,24 +1768,25 @@ and reports arrival-to-draw, draw-complete, draw-interval deviation (`p95−p50`
 and pointer event-to-worker handoff times.
 
 Measured 2026-12-21 on `r9-screens-smooth-viewer` vs `a25713375d` (2 interleaved
-trials, 2560×1600): `even/drive` held 60.2–60.3 fps with 0 drops (`drawMs`
-p50/p95 1.3–1.5/2.2–2.4 → 1.2–1.3/2.3 ms, `jitterDev` 1.3–1.8 → 1.2–1.4 ms,
-`inputMs` 0.3–0.5/0.5–0.7 ms); `jitter/drive` cut `drawMs` p50/p95 from
-21.8/39.2–41.1 ms to 6.9/10.3–10.6 ms (3.2× p50, 3.7–4.0× p95) by retiring
-superseded burst frames undrawn (`jitterDev` 86.0–86.2 → 97.3–97.7 ms, `maxGap`
-95.8–96.5 → 114.8–115.1 ms); `jitter/watch` cut `drawMs` p50/p95 from
-69.9–84.8/100.0–112.8 ms to 24.6–29.4/42.1–47.4 ms while `jitterDev` rose from
-1.4–12.8 ms to 56.1–61.3 ms and `maxGap` rose from 20.2–32.6 ms to 77.6–80.6 ms
-(the 32 ms watch hold keeps real-relay jitter flat on `5M/60ms` below while
-refusing to buffer 100 ms behind live to hide 80–100 ms synthetic stalls); and
-`jitter/watch-stall` (4.5 s main-thread freeze) cut post-freeze replay `drawMs`
-p50/p95/max from 319.1–333.5/624.6–625.7/4,558–4,561 ms to
-3.0–9.1/35.5–41.6/39.1–42.2 ms. Under Linux `xvfb` software rendering,
-Chromium's `PlaceholderCanvas` blocks `OffscreenCanvas` commits (`2d`,
-`bitmaprenderer`, `webgl2`) after one frame while the main thread is frozen,
-even though WebSocket + `VideoDecoder` keep running; retiring superseded due
-frames ensures recovery jumps straight to live instead of replaying ~100 stale
-frames in slow motion.
+trials, 2560×1600): `even/drive` held 60.3 fps with 0 drops (`drawMs` p50/p95
+0.9–1.7/2.1–2.8 → 1.7–1.8/2.8 ms, `jitterDev` 1.0–1.2 → 1.1–1.2 ms, `inputMs`
+0.3/0.5 ms); `jitter/drive` cut `drawMs` p50/p95 from 19.4–19.5/36.0–36.1 ms to
+6.9–7.9/14.5–14.6 ms (2.5–2.8× p50, 2.5× p95) at 36.5 fps by retiring
+superseded burst frames undrawn (`jitterDev` 87.3–87.4 → 101.8–103.2 ms,
+`maxGap` 97.5–100.9 → 113.0–117.3 ms); `jitter/watch` cut `drawMs` p50/p95 from
+76.8–86.1/109.0–113.9 ms to 19.5–20.3/33.5–46.4 ms (3.8–4.4× p50, 2.3–3.4× p95)
+at 45.2–45.7 fps while `jitterDev` rose from 8.1–13.6 ms to 56.7–69.7 ms and
+`maxGap` rose from 26.2–32.4 ms to 74.9–89.0 ms (the 32 ms watch hold keeps
+real-relay jitter flat on `5M/60ms` below while refusing to buffer 100 ms behind
+live to hide 80–100 ms synthetic stalls); and `jitter/watch-stall` (4.5 s
+main-thread freeze) cut post-freeze replay `drawMs` p50/p95/max from
+333.0–341.7/627.7–634.5/4,557–4,559 ms to 16.0–25.1/124.8–155.0/155.8–186.6 ms
+(painting bounded progress frames every 16 ms while draining ~100 queued
+frames). Under Linux `xvfb` software rendering, Chromium's `PlaceholderCanvas`
+blocks `OffscreenCanvas` commits (`2d`, `bitmaprenderer`, `webgl2`) after one
+frame while the main thread is frozen, even though WebSocket + `VideoDecoder`
+keep running; retiring superseded due frames ensures recovery catches up cleanly
+instead of replaying ~120 stale frames in slow motion.
 
 On the real box stack (`NODE_ENV=test bun scripts/e2e-screens-bench.ts --smooth
 --secs 4`: real `BoxXDisplay` Xorg + headed `BoxChromium` scrolling page +

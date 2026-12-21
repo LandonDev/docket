@@ -31,6 +31,8 @@ const BEHIND_MS = 250;
 const BEHIND_FOR_MS = 500;
 /** Longest unbroken span of pre-draw frame skips before forcing a draw (~1 frame at 60 Hz). */
 const MAX_SKIP_RUN_MS = 16;
+/** Draw gap that marks a stall or burst arrival rather than steady 30-60 Hz playback (~3 frames at 60 Hz). */
+const STALL_SKIP_GAP_MS = 48;
 
 export interface PlayerSocket {
   binaryType: string;
@@ -294,18 +296,18 @@ export class StreamPlayer<F extends { timestamp: number; close(): void }> {
 
   /**
    * True when the decoder already holds a real backlog behind `sequence` at `now`: either at least
-   * two newer due frames are waiting in `pending`, or a newer frame has already been due for at
-   * least `MAX_SKIP_RUN_MS`. A single just-arrived frame in a 1-frame pipelined hardware decoder
-   * does not count as backlog, so clean 60/120 fps playback never drops every other frame.
+   * two newer due frames are waiting in `pending`, or a newer due frame has already been sitting in
+   * the decoder (`now - arrived`) for at least `MAX_SKIP_RUN_MS`. Checking decoder residency rather
+   * than network lateness ensures a single just-arrived frame in a 1-frame pipelined hardware
+   * decoder never triggers skips even when RTT rises above `clock.base`.
    */
   private hasBacklogPending(sequence: number, now: number): boolean {
     const hold = this.clock.holdMs;
     let newerDue = 0;
     for (const [seq, w] of this.pending) {
       if (seq <= sequence) continue;
-      const dueAt = w.timestamp / 1000 + w.base + hold;
-      if (dueAt <= now + 1e-6) {
-        if (++newerDue >= 2 || now - dueAt >= MAX_SKIP_RUN_MS) return true;
+      if (w.timestamp / 1000 + w.base + hold <= now + 1e-6) {
+        if (++newerDue >= 2 || now - w.arrived >= MAX_SKIP_RUN_MS) return true;
       }
     }
     return false;
@@ -321,16 +323,20 @@ export class StreamPlayer<F extends { timestamp: number; close(): void }> {
         const now = this.deps.now();
         // If a real backlog of newer due frames is already in the decoder (e.g. jitter burst or
         // post-stall catch-up), retire this superseded frame undrawn in strict sequence order instead of
-        // burning GPU/2D drawImage time on obsolete frames. Bound unbroken skip runs to MAX_SKIP_RUN_MS
-        // (anchored to lastDrawAt under continuous load, or to the first skip after an idle/stall gap)
-        // so steady decoder backlog still paints at least once per display frame instead of freezing.
+        // burning GPU/2D drawImage time on obsolete frames. Only start a skip run within one display
+        // frame of the last draw (< MAX_SKIP_RUN_MS) or after a genuine stall gap (>= STALL_SKIP_GAP_MS),
+        // so steady 30-60 Hz pipelines >= 2 frames deep never drop every other frame.
         const sameSize = this.size?.width === waiting.width && this.size?.height === waiting.height;
-        const maySkip = this.skipSince === null || now - this.skipSince < MAX_SKIP_RUN_MS;
+        const sinceDraw = now - this.lastDrawAt;
+        const maySkip =
+          this.skipSince !== null
+            ? now - this.skipSince < MAX_SKIP_RUN_MS
+            : sinceDraw < MAX_SKIP_RUN_MS || sinceDraw >= STALL_SKIP_GAP_MS;
         if (sameSize && maySkip && this.hasBacklogPending(waiting.sequence, now) && this.presenter.allDue(now)) {
           this.presenter.dropDue(now);
           this.presenter.noteDropped();
           if (this.skipSince === null) {
-            this.skipSince = now - this.lastDrawAt < MAX_SKIP_RUN_MS ? this.lastDrawAt : now;
+            this.skipSince = sinceDraw < MAX_SKIP_RUN_MS ? this.lastDrawAt : now;
           }
           frame.close();
           this.ack(waiting.generation, waiting.sequence, now - waiting.arrived);
