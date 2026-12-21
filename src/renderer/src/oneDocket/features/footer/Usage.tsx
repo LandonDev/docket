@@ -7,6 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../../../components/ui/
 import { registry } from "../../../lib/connection";
 import { useLimitShown } from "../../../lib/limitShown";
 import { desktopOnly } from "../../../lib/nativeWeb";
+import { OVERFLOW_FADE_Y_EDGE, useOverflowEdges } from "../../../hooks/useOverflowEdges";
 import { sessionStore, useSessionMeta } from "../../../lib/tcserver/store";
 import { useSlowClock } from "../../../lib/turnClock";
 import { accountsStore, useAccounts } from "../../../stores/accounts";
@@ -68,37 +69,44 @@ export function LineUsage({ sessionId }: { sessionId?: string }) {
  */
 export function UsageView({ lines, meters, now, onAccounts }: { lines: readonly RunningLine[]; meters: ReturnType<typeof metersOf>; now: number; onAccounts?: () => void }) {
   const { folded } = foldLines(lines);
-  // Opened, the view holds the focus itself, as it did before it had a control: the foot's button would take it and
-  // scroll a long view to its end. Left for Settings, the focus stays off the line, whose tip would cover the page.
-  const popup = useRef<HTMLDivElement>(null);
+  // The view scrolls above its foot and fades the edge it cuts. Opened, the scroller holds the focus, so the keys
+  // scroll it and the foot's button never takes the focus and scrolls a long view to its end. Left for Settings, the
+  // focus stays off the line, whose tip would cover the page.
+  const edges = useOverflowEdges<HTMLDivElement>("y", { content: true });
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const holdScroller = (el: HTMLDivElement | null) => {
+    scroller.current = el;
+    edges(el);
+  };
   const leaving = useRef(false);
   const focusOnOpen = () => {
     leaving.current = false;
-    return popup.current;
+    return scroller.current;
   };
   const leave = () => {
     leaving.current = true;
     onAccounts?.();
   };
   return (
-    <PopoverContent ref={popup} initialFocus={focusOnOpen} finalFocus={() => !leaving.current} side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-72 gap-0 overflow-x-hidden overflow-y-auto px-3 py-0">
-      {folded.length > 0 && (
-        <div data-folded className={`${LINE_COLUMNS} border-b border-border py-3`}>
-          {folded.map(line => <ModelLine key={`${line.provider}:${line.model}`} line={line} now={now} />)}
-        </div>
-      )}
-      {/* The folded lines above count the accounts their threads spend from; what follows pools every account. With
-          nothing above it, the label would head the view alone, so it goes. */}
-      {folded.length > 0 && meters.length > 0 && <p data-pooled className="pt-3 text-xs text-muted-foreground">All accounts</p>}
-      {meters.map(row => (
-        <div key={row.provider} className="grid gap-3 border-b border-border py-3 last:border-0 [&:has(+[data-foot])]:border-0">
-          <Meter {...row} />
-        </div>
-      ))}
-      {/* Held at the view's end while a long view scrolls under it, its own hairline over it; its ghost's word stands on
-          the view's text edge. */}
+    <PopoverContent initialFocus={focusOnOpen} finalFocus={() => !leaving.current} side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-72 gap-0 overflow-hidden p-0">
+      <div ref={holdScroller} tabIndex={-1} data-usage-scroll className={`focus-ring min-h-0 overflow-x-hidden overflow-y-auto px-3 ${OVERFLOW_FADE_Y_EDGE}`}>
+        {folded.length > 0 && (
+          <div data-folded className={`${LINE_COLUMNS} border-b border-border py-3 last:border-0`}>
+            {folded.map(line => <ModelLine key={`${line.provider}:${line.model}`} line={line} now={now} />)}
+          </div>
+        )}
+        {/* The folded lines above count the accounts their threads spend from; what follows pools every account. With
+            nothing above it, the label would head the view alone, so it goes. */}
+        {folded.length > 0 && meters.length > 0 && <p data-pooled className="pt-3 text-xs text-muted-foreground">All accounts</p>}
+        {meters.map(row => (
+          <div key={row.provider} className="grid gap-3 border-b border-border py-3 last:border-0">
+            <Meter {...row} />
+          </div>
+        ))}
+      </div>
+      {/* Its hairline parts it from the list; its ghost's word stands on the view's text edge. */}
       {onAccounts && (
-        <div data-foot className="sticky bottom-0 -mx-3 border-t border-border bg-popover px-3 py-2">
+        <div data-foot className="border-t border-border px-3 py-2">
           <Button variant="ghost" size="xs" className="-mx-2 font-normal text-muted-foreground" onClick={leave}>Manage accounts</Button>
         </div>
       )}

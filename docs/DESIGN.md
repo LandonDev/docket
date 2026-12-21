@@ -6926,23 +6926,24 @@ marks no other model’s line. Draw three lines at most, else the two
 tightest and “+N”; the view a press opens lists the folded lines first, and
 All accounts heads the pooled meters only below them. The lines are one
 button. Usage shows once on a screen. With no thread at work, keep the
-word Usage. Usage opens a popover, the focus on the popover itself; its
-foot, held at its end with a hairline over it while a long view scrolls, is
+word Usage. Usage opens a popover whose list scrolls above its foot, fades
+the edge it cuts and takes the focus on open; the foot, under a hairline, is
 Manage accounts, a muted ghost whose word stands on the popover's text
-edge: it closes the popover and opens Settings at AI accounts. Away is the moon, its word and the still
-track. As the window narrows the least fact goes first, and whole: below
-1280px each model's name (its mark, tip and label still name it), save a
-short word ("Fable", "Opus") where two shown models share a mark; below
-1100px Away's word and track; when the left runs short the master's title
-is cut, then the master goes, and Needs you and Working are never covered;
-below 760px each fact keeps its mark and number, each model its mark and
-bar. The line does not repeat what the notice rows say (a limit, a
-computer out of reach). The thread menu is the line's on every route with
-a thread list; the pane's strip shows none while the line holds it. Put
-Agents, Computer and Open beside in the thread's own strip. All chats opens
-on ⌘⇧J or Pages → All chats, with the current workspace filter pressed.
-Below 420px of panel width, use one Filter picker. A resting chat shows its
-time under the model instead of a status mark. A draft keeps Draft.
+edge: it closes the popover and opens Settings at AI accounts. Away is the
+moon, its word and the still track. As the window narrows the least fact
+goes first, and whole: below 1280px each model's name (its mark, tip and
+label still name it), save a short word ("Fable", "Opus") where two shown
+models share a mark; below 1100px Away's word and track; when the left
+runs short the master's title is cut, then the master goes, and Needs you
+and Working are never covered; below 760px each fact keeps its mark and
+number, each model its mark and bar. The line does not repeat what the
+notice rows say (a limit, a computer out of reach). The thread menu is the
+line's on every route with a thread list; the pane's strip shows none
+while the line holds it. Put Agents, Computer and Open beside in the
+thread's own strip. All chats opens on ⌘⇧J or Pages → All chats, with the
+current workspace filter pressed. Below 420px of panel width, use one
+Filter picker. A resting chat shows its time under the model instead of a
+status mark. A draft keeps Draft.
 
 Keep the top edge of Pages and All chats fixed as results change.
 The Pages mark follows its label by 4px. When the label gives way, put

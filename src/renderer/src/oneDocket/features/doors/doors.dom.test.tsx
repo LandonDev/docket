@@ -196,9 +196,10 @@ it("opens Settings at AI accounts from the Usage view's foot and closes the view
   fireEvent.click(screen.getByRole("button", { name: "Usage" }));
   const view = await screen.findByRole("dialog", { name: "Usage" });
   const manage = screen.getByRole("button", { name: "Manage accounts" });
-  // The way out is the view's last word, after every meter, and the view, not the button, takes the focus on open.
+  // The way out is the view's last word, after every meter, and the view's scroller, not the button, takes the focus
+  // on open, so the keys scroll the view.
   expect(view.lastElementChild!.contains(manage)).toBe(true);
-  await waitFor(() => expect(document.activeElement).toBe(view));
+  await waitFor(() => expect(document.activeElement).toBe(view.querySelector("[data-usage-scroll]")));
   fireEvent.click(manage);
   expect(openSettings).toHaveBeenCalledExactlyOnceWith("accounts");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Usage" })).toBeNull());
