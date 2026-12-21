@@ -342,7 +342,11 @@ public struct FlowControl: Sendable {
             wireRttUs = wireRttUs * 0.75 + Double(wireRtt) * 0.25
         }
         minWireRtt.push(now, wireRtt, Self.baseWindowUs)
-        peakWireRtt.push(now, wireRtt, Self.fastProbeSpreadWindowUs)
+        // A large initial IDR keyframe (>= 128 KB) serializes far longer than P-frames even on 100M fiber;
+        // omit it from peakWireRtt so it does not poison wireSpreadUs for the entire first second.
+        if acknowledged > 0 || frame.bytes < 131_072 {
+            peakWireRtt.push(now, wireRtt, Self.fastProbeSpreadWindowUs)
+        }
         recordDepth(frame.capturedUs, now, viewerWaitUs)
         // Sample continuous demand only: idle gaps and tiny updates are not capacity evidence.
         if !transportAvailable {
@@ -529,6 +533,16 @@ public struct FlowControl: Sendable {
         let decCooldownOk = !sawCongestion || now &- lastDecreaseUs >= cooldownUs
         let fastAllowed = wireClean && (!sawCongestion || (recoveringToProven && cleanProbes >= 1))
         let probeRateBps = probeInterval > 0 ? Double(probeBytes) * 8_000_000.0 / Double(probeInterval) : 0
+        // Continuously record honest carried bitrate on a clean uncongested wire so a sudden squeeze
+        // does not lose link memory (e.g., if congestion hits before the next probe step).
+        if wireClean && !sawCongestion {
+            if busy && interval >= 500_000 {
+                provenBitrate = max(provenBitrate, min(targetBitrate, UInt64(max(0, goodputBps))))
+            }
+            if probeAcks >= 2 && probeBytes >= 65_536 && probeInterval >= Self.fastProbeIntervalUs {
+                provenBitrate = max(provenBitrate, min(targetBitrate, UInt64(max(0, probeRateBps))))
+            }
+        }
         // When low-latency rate control is actively dropping frames (`probeDrops`), either 2 acked frames or
         // 1 substantial (>=16 KB) acked frame after >=4 drops proves starvation even below 1 fps after a squeeze
         // (never true on app-limited streams where `probeDrops == 0`).

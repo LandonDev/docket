@@ -548,7 +548,11 @@ impl FlowControl {
             self.wire_rtt_us * 0.75 + wire_rtt as f64 * 0.25
         };
         self.min_wire_rtt.push(now, wire_rtt, Self::BASE_WINDOW_US);
-        self.peak_wire_rtt.push(now, wire_rtt, Self::FAST_PROBE_SPREAD_WINDOW_US);
+        // A large initial IDR keyframe (>= 128 KB) serializes far longer than P-frames even on 100M fiber;
+        // omit it from peak_wire_rtt so it does not poison wire_spread_us for the entire first second.
+        if self.acknowledged > 0 || frame.bytes < 131_072 {
+            self.peak_wire_rtt.push(now, wire_rtt, Self::FAST_PROBE_SPREAD_WINDOW_US);
+        }
         self.record_depth(frame.captured_us, now, viewer_wait_us);
         // Sample continuous demand only: idle gaps and tiny updates are not capacity evidence.
         if !self.transport_available {
@@ -836,6 +840,16 @@ impl FlowControl {
         let dec_cooldown_ok = !self.saw_congestion || now.wrapping_sub(self.last_decrease_us) >= cooldown_us;
         let fast_allowed = wire_clean && (!self.saw_congestion || (recovering_to_proven && self.clean_probes >= 1));
         let probe_rate_bps = if probe_interval > 0 { self.probe_bytes as f64 * 8_000_000.0 / probe_interval as f64 } else { 0.0 };
+        // Continuously record honest carried bitrate on a clean uncongested wire so a sudden squeeze
+        // does not lose link memory (e.g., if congestion hits before the next probe step).
+        if wire_clean && !self.saw_congestion {
+            if busy && interval >= 500_000 {
+                self.proven_bitrate = self.proven_bitrate.max(self.target_bitrate.min(self.goodput_bps.max(0.0) as u64));
+            }
+            if self.probe_acks >= 2 && self.probe_bytes >= 65_536 && probe_interval >= Self::FAST_PROBE_INTERVAL_US {
+                self.proven_bitrate = self.proven_bitrate.max(self.target_bitrate.min(probe_rate_bps.max(0.0) as u64));
+            }
+        }
         let starved = self.probe_drops >= 4 && self.probe_acks >= 1 && self.probe_bytes >= 16_384;
         let demand_fast = self.probe_start_us != 0
             && ((self.probe_acks >= 4 && self.probe_bytes >= 16_384 && probe_rate_bps >= self.target_bitrate as f64 * 0.5)
