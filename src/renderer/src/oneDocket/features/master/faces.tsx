@@ -28,10 +28,11 @@ export type SideFaceProps = {
 export type SideFace = {
   /** The face's body: fills `flex min-h-0 min-w-0 flex-1 flex-col`, draws no head, docks its own field. May be lazy. */
   Body: ComponentType<SideFaceProps>;
-  /** What stands in its tab's box (MasterPage.tsx): nothing, the status vocabulary's working mark, or the kit's
-   *  `UnreadMark`, each with hidden words that join the tab's name (": working", ": a new answer"). It is mounted
-   *  with the tabs, pane open or folded. `front`: the face is before him now (the pane open on it), so a face marks
-   *  nothing he is already looking at. The box keeps its room; the mark never moves a tab. */
+  /** Its tab's sign, drawn in the tab's glyph slot in the glyph's place (MasterPage.tsx `GlyphSlot`): nothing, the
+   *  status vocabulary's working mark, or the kit's `UnreadMark`, each with hidden words that join the tab's name
+   *  (": working", ": a new answer"). It is mounted with the tabs, pane open or folded. `front`: the face is before
+   *  him now (the pane open on it), so a face marks nothing he is already looking at. The slot is always there; a
+   *  mark takes no room of its own and never moves a tab. */
   Mark?: ComponentType<{ masterId: string; environmentId: string; front: boolean }>;
   /** What the face holds unseen, on the pane's fold control while the pane is folded on a wide window, where no tab
    *  shows: the kit's `UnreadMark` in the control's corner and its words in a hidden `data-fold-says` span, which the

@@ -6968,11 +6968,18 @@ They sit under one segmented `Tabs` at the header's 36px, its pill gliding,
 the pane a third of the page to start and dragged by the sash. Narrow, the
 pane lies over the board's body and one row of tabs (Board first) is the
 one control. Bones of a sample stand in while a face's code loads. The
-three faces' tabs are one control: each ends in a 14px box that is always
-there, 4px after the name and 4px from the tab's edge, so no name and no
-tab ever moves when a mark comes and goes. A box holds the status
-vocabulary's own glyph or the kit's unread dot and nothing else. The
-Transcript tab carries the state of the master's own turn whichever face
+tabs are one control, and they keep the busy tab's rule: every tab leads
+with its own glyph in a 14px slot, 6px before its name, inside a tab's
+10px each side, and a tab's sign is drawn in that slot in the glyph's
+place. The slot holds the tab's glyph (a conversation, a question,
+Resources' folder; the board's on the narrow row), or the status
+vocabulary's own glyph, or the kit's unread dot, and nothing else. So a
+sign takes no room: no tab changes width, no name moves, the gap from a
+name to the next tab's glyph is 20px in every state, and the pill is the
+whole tab with its glyph and name centred in it. A sign that comes after
+the tab was drawn grows in from a quarter on the layout spring while the
+glyph shrinks out over `--dur-fast`, as a status glyph changes; reduced
+motion fades both. The Transcript tab carries the state of the master's own turn whichever face
 is in front, as the transcript's foot says it: the spinner while the
 master works and the ring while it watches, nothing at rest. The Sister
 tab carries the spinner while she works on an answer, in front or not, and
@@ -6983,9 +6990,8 @@ both move: a mark that depends on another mark (a subagent's line under
 its thread's row, a file tab under a busy title) still draws working as
 the still dot, one moving mark a row. The Resources
 tab carries the dot for a resource he has not seen, never with its own
-face in front. With an empty box the pill behind the tab in front ends
-10px after the name, and grows over a mark on its own glide when one
-comes. A tab's name says its mark in words ("Transcript: watching",
+face in front. The three signs differ by shape, not ink: an arc that
+turns, a 14px ring, a still 6px dot. A tab's name says its mark in words ("Transcript: watching",
 "Resources: a new resource"): for a state it is the vocabulary's own word,
 since a tab's name is a place where no line is at hand. Folded, the fold
 control stands for the tabs: one dot in its corner for whatever the faces
@@ -6994,8 +7000,7 @@ the master's turn runs, the two swapping as a control's glyph does
 (`SwapIcon`); its name says both, joined once ("…: working, a new
 answer"). When he sends to the master with the transcript out of view,
 the Transcript tab (folded, the fold control) takes the working mark at
-the press and washes once in the press tone ("Motion values"); a mark
-that comes by his press from nothing grows in as a status glyph does.
+the press and washes once in the press tone ("Motion values").
 Nothing travels, and reduced motion draws the mark alone.
 
 Overview has two views, Running and Needs you, as one segmented `Tabs`

@@ -91,7 +91,7 @@ export const batchKey = (metas: readonly Member[], masterId: string): string =>
 export const hostsOf = (key: string): string[] => [...new Set(key.split("\n").filter(Boolean).map((line) => line.split(" ")[0]!))];
 
 /**
- * The mark in the Resources tab's box (MasterPage.tsx `SideFace.Mark`): the kit's dot while the master holds a
+ * The Resources tab's sign, drawn in the tab's glyph slot (MasterPage.tsx `GlyphSlot`, `SideFace.Mark`): the kit's dot while the master holds a
  * resource he has not seen, said in the tab's name. It is also the one asker: mounted with the tabs, it asks the
  * hosts and keeps the record the fold control's dot and the face read.
  */

@@ -58,8 +58,20 @@ const says = (words: string) => (
 );
 /** The fold control's name is joined from what stands in it, a moment after it changes; a glyph that left is gone by then. */
 const joined = () => act(async () => void (await new Promise((done) => setTimeout(done, 20))));
-/** A face's box on its tab. */
+/** A tab's glyph slot, and the sign in it: the slot always holds the tab's glyph; the sign's wrapper is empty at rest. */
 const boxOf = (tab: HTMLElement) => tab.querySelector<HTMLElement>("[data-tab-mark]")!;
+const signOf = (tab: HTMLElement) => boxOf(tab).querySelector<HTMLElement>("[data-tab-sign]")!;
+/**
+ * Everything of the row that takes room, with what stands inside each sign's wrapper left out: each tab's classes and
+ * text, its elements in order with their classes, the slot's glyph, and the pill's classes. jsdom lays nothing out,
+ * so "a sign adds no width and moves no sibling" is read here as: with a sign and without, this is the same string.
+ */
+const frame = (list: HTMLElement): string => {
+  const copy = list.cloneNode(true) as HTMLElement;
+  for (const sign of copy.querySelectorAll("[data-tab-sign]")) sign.replaceChildren();
+  for (const tab of copy.querySelectorAll("[role=tab]")) for (const name of tab.getAttributeNames()) if (name !== "class" && name !== "role") tab.removeAttribute(name);
+  return copy.innerHTML;
+};
 
 /** The master's own state as a host's push leaves it in the window's store. */
 const push = (status: SessionMeta["status"], over: Partial<SessionMeta> = {}) =>
@@ -193,36 +205,39 @@ describe("the master page", () => {
       expect(tab(view).querySelectorAll("[data-slot=status-mark]")).toHaveLength(1);
     });
 
-    it("gives the box and the tab the same classes in all three states, the box the tab's one element", () => {
+    it("stands in the tab's glyph slot in the glyph's place: the slot, the tab and the row take the same room in all three states", () => {
       bind("sister", sister);
       keepFace("w1", "m1", { open: true, face: "sister" });
       const view = render(<Page />);
-      const room = () => [box(view).className, tab(view).className];
-      const rest = room();
-      expect(box(view).className).toContain("size-3.5");
-      expect(tab(view).className).toContain("gap-1 pe-1");
+      const list = pane(view).querySelector<HTMLElement>("[data-slot=tabs-list]")!;
+      const rest = frame(list);
+      // A 14px slot that never shrinks, drawn before the name; its glyph is always in it, hidden from a screen reader.
+      expect(box(view).className).toContain("size-3.5 shrink-0");
+      expect(box(view).className).toContain("order-first");
+      expect(box(view).querySelector("[data-tab-glyph]")!.getAttribute("aria-hidden")).toBe("true");
+      expect(box(view).querySelector("[data-tab-glyph] svg")).toBeTruthy();
+      // At rest the sign's wrapper is :empty (no node at all): the stylesheet shows the glyph on that.
+      expect(signOf(tab(view)).childNodes).toHaveLength(0);
       for (const status of ["running", "watching", "idle"] as const) {
         push(status);
-        expect([status, ...room()]).toEqual([status, ...rest]);
-        // The name is the tab's text; the box and the send's wash are its only elements: the sign never stands outside the box.
+        expect([status, frame(list)]).toEqual([status, rest]);
+        // The name is the tab's text; the slot and the send's wash are its only elements: a sign never stands outside the slot.
         expect([...tab(view).children].map((child) => child.getAttributeNames().find((name) => name.startsWith("data-")))).toEqual(["data-tab-mark", "data-send-wash"]);
+        expect(tab(view).querySelectorAll("[data-slot=status-mark]")).toHaveLength(status === "idle" ? 0 : 1);
+        expect(signOf(tab(view)).childNodes.length > 0).toBe(status !== "idle");
       }
     });
 
-    it("leaves the pill's width to the stylesheet: the tab in front with an empty box, and a box that is empty only with no sign", () => {
+    it("leaves the pill alone: it is the whole tab in every state, with no width of its own", () => {
       bind("sister", sister);
       keepFace("w1", "m1", { open: true, face: "transcript" });
       const view = render(<Page />);
-      // The rule: the pill ends 12px short while the active tab's box is :empty.
-      expect(pane(view).querySelector<HTMLElement>("[data-slot=tabs-indicator]")!.className).toContain("group-has-[[data-active]_[data-tab-mark]:empty]/tabs-list:w-[calc(var(--active-tab-width)-0.75rem)]");
-      expect(pane(view).querySelector("[data-slot=tabs-list]")!.className).toContain("group/tabs-list");
-      expect(tab(view).hasAttribute("data-active")).toBe(true);
-      // :empty is no child node at all, text or element.
-      expect(box(view).childNodes).toHaveLength(0);
+      const pill = () => pane(view).querySelector<HTMLElement>("[data-slot=tabs-indicator]")!.className;
+      const rest = pill();
+      expect(rest).toContain("w-(--active-tab-width)");
+      expect(rest).not.toContain("calc(");
       push("running");
-      expect(box(view).childNodes.length).toBeGreaterThan(0);
-      push("idle");
-      expect(box(view).childNodes).toHaveLength(0);
+      expect(pill()).toBe(rest);
     });
 
     it("shows with the transcript in front too, and on the narrow page's row of tabs", () => {
@@ -258,23 +273,49 @@ describe("the master page", () => {
   });
 
   describe("the three tabs as one control", () => {
-    it("gives every face's tab the same box, whatever it holds, and the board's tab on the narrow row none", () => {
-      const Working = () => <span data-testid="she-works" />;
-      bind("sister", { ...sister, Mark: Working });
-      bind("resources", { ...resources, Mark: ({ front }) => (front ? null : <span data-testid="new-resource" />) });
+    it("gives every tab the same glyph slot, whatever sign it holds, and a sign on one tab moves nothing on the others", () => {
+      let works = false;
+      let made = false;
+      bind("sister", { ...sister, Mark: () => (works ? <span data-testid="she-works" /> : null) });
+      bind("resources", { ...resources, Mark: ({ front }) => (made && !front ? <span data-testid="new-resource" /> : null) });
       keepFace("w1", "m1", { open: true, face: "sister" });
       const view = render(<Page />);
+      const list = pane(view).querySelector<HTMLElement>("[data-slot=tabs-list]")!;
       const tabs = within(pane(view)).getAllByRole("tab");
       expect(tabs.map((each) => boxOf(each).getAttribute("data-tab-mark"))).toEqual(["transcript", "sister", "resources"]);
-      // One box, one room: the three differ in nothing but what stands in the box.
+      // One slot, one room: the three tabs differ in nothing but their glyph and what stands in the slot.
       expect(new Set(tabs.map((each) => boxOf(each).className)).size).toBe(1);
-      expect(tabs.every((each) => each.className.includes("gap-1 pe-1"))).toBe(true);
-      // Her working mark shows with her own face in front; a new resource shows on the tab behind.
-      expect(boxOf(tabs[1]!).querySelector("[data-testid=she-works]")).toBeTruthy();
-      expect(boxOf(tabs[2]!).querySelector("[data-testid=new-resource]")).toBeTruthy();
+      expect(new Set(tabs.map((each) => each.className)).size).toBe(1);
+      expect(tabs.every((each) => !!boxOf(each).querySelector("[data-tab-glyph] svg"))).toBe(true);
+      const rest = frame(list);
+      // Every combination he can meet: her sign, a new resource, the master's turn, and all at once.
+      const combos: [boolean, boolean, SessionMeta["status"]][] = [[true, false, "idle"], [false, true, "idle"], [true, true, "idle"], [false, false, "running"], [true, false, "running"], [true, true, "watching"], [false, false, "idle"]];
+      for (const [she, resource, status] of combos) {
+        works = she;
+        made = resource;
+        push(status);
+        view.rerender(<Page />);
+        expect([she, resource, status, frame(list)]).toEqual([she, resource, status, rest]);
+        expect(!!signOf(tabs[1]!).querySelector("[data-testid=she-works]")).toBe(she);
+        expect(!!signOf(tabs[2]!).querySelector("[data-testid=new-resource]")).toBe(resource);
+      }
+      // Her working mark shows with her own face in front; a new resource never with its own.
+      works = true;
+      made = true;
+      view.rerender(<Page />);
       act(() => fireEvent.click(tabs[2]!));
-      expect(boxOf(tabs[2]!).childNodes).toHaveLength(0);
-      expect(boxOf(tabs[1]!).querySelector("[data-testid=she-works]")).toBeTruthy();
+      expect(signOf(tabs[2]!).childNodes).toHaveLength(0);
+      expect(signOf(tabs[1]!).querySelector("[data-testid=she-works]")).toBeTruthy();
+    });
+
+    it("writes the slot after the name, so a tab's name reads the name first and then its sign", () => {
+      bind("sister", sister);
+      keepFace("w1", "m1", { open: true, face: "sister" });
+      push("running");
+      const view = render(<Page />);
+      const tab = within(pane(view)).getByRole("tab", { name: "Transcript: working" });
+      expect(tab.textContent).toBe("Transcript: working");
+      expect(tab.firstChild!.nodeType).toBe(Node.TEXT_NODE);
     });
 
     it("tells a face it is in front only while the pane is open on it", () => {
@@ -288,14 +329,17 @@ describe("the master page", () => {
       expect(fronts.at(-1)).toBe(true);
     });
 
-    it("narrow, the board's tab has no box and the faces' tabs keep theirs", () => {
+    it("narrow, the board's tab leads with a glyph slot too, and holds no sign", () => {
       bind("sister", sister);
       const real = Element.prototype.getBoundingClientRect;
       Element.prototype.getBoundingClientRect = () => ({ width: 390, height: 760, x: 0, y: 0, top: 0, left: 0, right: 390, bottom: 760, toJSON: () => ({}) });
       try {
         render(<Page />);
         const row = screen.getAllByRole("tab").slice(0, 3);
-        expect(row.map((each) => each.querySelector("[data-tab-mark]")?.getAttribute("data-tab-mark") ?? null)).toEqual([null, "transcript", "sister"]);
+        expect(row.map((each) => boxOf(each).getAttribute("data-tab-mark"))).toEqual(["log", "transcript", "sister"]);
+        expect(new Set(row.map((each) => boxOf(each).className)).size).toBe(1);
+        expect(new Set(row.map((each) => each.className)).size).toBe(1);
+        expect(signOf(row[0]!).childNodes).toHaveLength(0);
       } finally {
         Element.prototype.getBoundingClientRect = real;
       }
@@ -354,7 +398,7 @@ describe("the master page", () => {
 
       fail();
       expect(within(pane(view)).getByRole("tab", { name: "Transcript" })).toBe(tab(view));
-      expect(boxOf(tab(view)).childNodes).toHaveLength(0);
+      expect(signOf(tab(view)).childNodes).toHaveLength(0);
     });
 
     it("keeps the sign when the host says the turn runs, and washes again for a message sent into the running turn", () => {
@@ -445,23 +489,23 @@ describe("the master page", () => {
       expect(control()).toBe(screen.getByRole("button", { name: "Transcript and Sister" }));
     });
 
-    it("grows the mark in when it comes by his press, and never at mount or for a state the host brought", () => {
+    it("grows a sign in by the stylesheet alone, on the wrapper going from empty to not: no class comes or goes with it", () => {
       bind("sister", sister);
       keepFace("w1", "m1", { open: true, face: "sister" });
       open();
       const view = render(<Page />);
-      const grown = () => boxOf(tab(view)).querySelector("[data-grow]");
+      const sign = () => signOf(tab(view));
+      const rest = [sign().className, boxOf(tab(view)).querySelector("[data-tab-glyph]")!.className];
+      // The wrapper is small and clear while empty and moves on a transition; the glyph answers the same rule.
+      expect(rest[0]).toContain("empty:scale-25");
+      expect(rest[0]).toContain("empty:opacity-0");
+      expect(rest[0]).toContain("transition-[opacity,scale]");
+      expect(rest[1]).toContain("group-has-[[data-tab-sign]:empty]/slot:opacity-100");
+      // Less motion: a fade, and nothing scales.
+      expect(rest.every((classes) => classes.includes("motion-reduce:scale-100!"))).toBe(true);
       press();
-      expect(grown()!.className).toContain("glyph-in");
-      fail();
-      // The host starts a turn of its own: the mark appears as any state does, with no entrance.
-      push("running");
-      expect(boxOf(tab(view)).querySelector("[data-slot=status-mark]")).toBeTruthy();
-      expect(grown()).toBeNull();
-      cleanup();
-      // A page drawn over a running turn: nothing animates at mount.
-      const again = render(<Page />);
-      expect(boxOf(within(pane(again)).getByRole("tab", { name: /^Transcript/ })).querySelector("[data-grow]")).toBeNull();
+      expect(sign().querySelector("[data-slot=status-mark]")).toBeTruthy();
+      expect([sign().className, boxOf(tab(view)).querySelector("[data-tab-glyph]")!.className]).toEqual(rest);
     });
   });
 

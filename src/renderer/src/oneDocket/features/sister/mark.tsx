@@ -23,7 +23,7 @@ function unseen(view: Pick<SisterView, "exchanges" | "seenTo">): boolean {
   return newestDone > view.seenTo;
 }
 
-/** The mark in the Sister tab's box (MasterPage.tsx `SideFace.Mark`): the status vocabulary's working mark while she
+/** The Sister tab's sign, drawn in the tab's glyph slot (MasterPage.tsx `GlyphSlot`, `SideFace.Mark`): the status vocabulary's working mark while she
  *  answers, the kit's dot for an answer unseen, each said in the tab's name; the glyph is hidden from a screen reader. */
 export function SisterMark({ masterId, environmentId, front }: { masterId: string; environmentId: string; front: boolean }) {
   const { state } = useSister(masterId, environmentId);

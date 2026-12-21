@@ -142,7 +142,7 @@ master.
 
 ## The face (One Docket)
 
-`oneDocket/features/sister/`: `SisterFace` (the body, lazy), `SisterMark` (what stands in her tab's box: the working mark while she answers, her face
+`oneDocket/features/sister/`: `SisterFace` (the body, lazy), `SisterMark` (her tab's sign, drawn in the tab's glyph slot in the glyph's place: the working mark while she answers, her face
 in front or not, and a dot for an answer he has not seen while another face is in front; `sisterSign`, mark.tsx), and `SisterUnseen` (that dot alone, in the corner of the pane's fold toggle
 while the pane is folded on a wide window, where no tab shows), bound into the master page's side pane by
 `sisterFace` (index.ts): OneApp.tsx calls `bindSideFace("sister", sisterFace)` at load, then Resources'

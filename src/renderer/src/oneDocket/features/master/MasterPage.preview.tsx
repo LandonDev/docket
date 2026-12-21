@@ -115,7 +115,7 @@ const Transcript = () => (
 
 /** The masters whose turn runs or who watch, in the window's store as a host's push leaves them, once at load: what
  *  the Transcript tab's sign reads. Every other master here has no row and is at rest. */
-const STATES: Record<string, SessionMeta["status"]> = { "m-she-works-both": "running",  "m-working": "running", "m-working-sister": "running", "m-watching": "watching", "m-watching-sister": "watching", "m-narrow-working": "running" };
+const STATES: Record<string, SessionMeta["status"]> = { "m-quiet-c-tw-transcript": "running", "m-quiet-c-tw-sister": "running", "m-quiet-c-tw-resources": "running", "m-quiet-c-tv-transcript": "watching", "m-quiet-c-tv-sister": "watching", "m-quiet-c-tv-resources": "watching", "m-c-both-she-works-transcript": "running", "m-c-both-she-works-sister": "running", "m-c-both-she-works-resources": "running", "m-c-all-she-works-new-resource-transcript": "running", "m-c-all-she-works-new-resource-sister": "running", "m-c-all-she-works-new-resource-resources": "running",  "m-she-works-both": "running",  "m-working": "running", "m-working-sister": "running", "m-watching": "watching", "m-watching-sister": "watching", "m-narrow-working": "running" };
 for (const [id, status] of Object.entries(STATES))
   sessionStore.adopt({ id, environmentId: "preview", status, archived: false, workspaceId: "w", projectId: null, createdAt: clock, updatedAt: clock } as unknown as SessionMeta, { created: true });
 // His send, a moment after the press: the master's open session busy in the window, its host still saying idle.
@@ -188,6 +188,35 @@ export const FoldedWithBoth = () => <Page id="m-new-resource-folded" face={{ ope
 /** His send with the transcript out of view: the working sign from the press, on the tab and on the fold control. */
 export const SentBehindSister = () => <Page id="m-quiet-pressed" face={open("sister")} />;
 export const SentFolded = () => <Page id="m-quiet-pressed-folded" face={{ open: false, face: "transcript" }} />;
+/**
+ * The switcher in every combination he can meet, with each face in front in turn: all at rest, the master working,
+ * the master watching, the sister working, both working, her answer unseen, a resource unseen, and all three at once.
+ * A face's own unseen mark never shows with that face in front.
+ */
+export const ComboRestOnTranscript = () => <Page id="m-quiet-c-rest-transcript" face={open("transcript")} />;
+export const ComboRestOnSister = () => <Page id="m-quiet-c-rest-sister" face={open("sister")} />;
+export const ComboRestOnResources = () => <Page id="m-quiet-c-rest-resources" face={open("resources")} />;
+export const ComboTranscriptWorkingOnTranscript = () => <Page id="m-quiet-c-tw-transcript" face={open("transcript")} />;
+export const ComboTranscriptWorkingOnSister = () => <Page id="m-quiet-c-tw-sister" face={open("sister")} />;
+export const ComboTranscriptWorkingOnResources = () => <Page id="m-quiet-c-tw-resources" face={open("resources")} />;
+export const ComboTranscriptWatchingOnTranscript = () => <Page id="m-quiet-c-tv-transcript" face={open("transcript")} />;
+export const ComboTranscriptWatchingOnSister = () => <Page id="m-quiet-c-tv-sister" face={open("sister")} />;
+export const ComboTranscriptWatchingOnResources = () => <Page id="m-quiet-c-tv-resources" face={open("resources")} />;
+export const ComboSisterWorkingOnTranscript = () => <Page id="m-c-she-works-transcript" face={open("transcript")} />;
+export const ComboSisterWorkingOnSister = () => <Page id="m-c-she-works-sister" face={open("sister")} />;
+export const ComboSisterWorkingOnResources = () => <Page id="m-c-she-works-resources" face={open("resources")} />;
+export const ComboBothWorkingOnTranscript = () => <Page id="m-c-both-she-works-transcript" face={open("transcript")} />;
+export const ComboBothWorkingOnSister = () => <Page id="m-c-both-she-works-sister" face={open("sister")} />;
+export const ComboBothWorkingOnResources = () => <Page id="m-c-both-she-works-resources" face={open("resources")} />;
+export const ComboSisterUnreadOnTranscript = () => <Page id="m-c-unread-transcript" face={open("transcript")} />;
+export const ComboSisterUnreadOnSister = () => <Page id="m-c-unread-sister" face={open("sister")} />;
+export const ComboSisterUnreadOnResources = () => <Page id="m-c-unread-resources" face={open("resources")} />;
+export const ComboResourceNewOnTranscript = () => <Page id="m-quiet-c-new-resource-transcript" face={open("transcript")} />;
+export const ComboResourceNewOnSister = () => <Page id="m-quiet-c-new-resource-sister" face={open("sister")} />;
+export const ComboResourceNewOnResources = () => <Page id="m-quiet-c-new-resource-resources" face={open("resources")} />;
+export const ComboAllThreeOnTranscript = () => <Page id="m-c-all-she-works-new-resource-transcript" face={open("transcript")} />;
+export const ComboAllThreeOnSister = () => <Page id="m-c-all-she-works-new-resource-sister" face={open("sister")} />;
+export const ComboAllThreeOnResources = () => <Page id="m-c-all-she-works-new-resource-resources" face={open("resources")} />;
 export const NarrowWorking = () => {
   narrow();
   return <Page id="m-narrow-working" face={open("transcript")} />;

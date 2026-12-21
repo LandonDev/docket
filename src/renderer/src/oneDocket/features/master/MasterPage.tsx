@@ -1,5 +1,5 @@
 import { createContext, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { PanelRight } from "../../../chrome/icons";
+import { CircleHelp, FolderLibrary, Layers, MessageSquare, PanelRight } from "../../../chrome/icons";
 import { Bones } from "../../../components/bones";
 import { STATUS_WORD, StatusMark } from "../../../components/ui/status";
 import { Tabs, TabsIndicator, TabsList, TabsTrigger, TABS_PILL_TRIGGER } from "../../../components/ui/tabs";
@@ -18,7 +18,8 @@ import { useBoundFaces, useTranscriptSign, type SideFace, type TranscriptSign } 
  * header's Work log, lib/threads/workLog.ts), the master's field docked under it. Beside it a pane holds the faces:
  * first the master's own transcript, to watch what it is doing without asking it, then Sister and Resources, each
  * bound by its own build (faces.tsx). The transcript is mounted only while its face is in front; its tab says, face
- * in front or not, whether the master works or watches (`TranscriptSign`).
+ * in front or not, whether the master works or watches (`TranscriptSign`). Every tab leads with a glyph in a 14px
+ * slot, and a tab's sign stands in that slot in the glyph's place (`GlyphSlot`), so no sign ever takes or gives room.
  *
  * Wide, the pane folds from the header's toggle, at once, as the chat beside any board does (SplitShell), and the
  * faces share one segmented toggle at its head. Under SplitShell's narrow width the pane lies over the board's body
@@ -30,25 +31,50 @@ import { useBoundFaces, useTranscriptSign, type SideFace, type TranscriptSign } 
  * window (faceMemory.ts).
  */
 
-const FACES: readonly { id: FaceId; label: string }[] = [
-  { id: "transcript", label: "Transcript" },
-  { id: "sister", label: "Sister" },
-  { id: "resources", label: "Resources" },
+type Glyph = typeof PanelRight;
+
+/** The faces, each with the glyph its tab leads with: the app's own for a conversation, for a question asked and for
+ *  what threads made for him (chrome/icons.ts). */
+const FACES: readonly { id: FaceId; label: string; glyph: Glyph }[] = [
+  { id: "transcript", label: "Transcript", glyph: MessageSquare },
+  { id: "sister", label: "Sister", glyph: CircleHelp },
+  { id: "resources", label: "Resources", glyph: FolderLibrary },
 ];
+
+/** The board's tab on the narrow row: it has no sign, and leads with a glyph as the faces' tabs do. */
+const BOARD = { id: "log", label: "Board", glyph: Layers } as const;
 
 /** "Transcript, Sister and Resources": the fold control's name. */
 const named = (labels: readonly string[]): string => (labels.length < 3 ? labels.join(" and ") : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`);
 
+/** The tab's glyph in its slot: shown while the slot's sign is empty, and shrunk out of it, fast, while a sign stands
+ *  there. Reduced motion fades it and scales nothing. */
+const SLOT_GLYPH =
+  "col-start-1 row-start-1 grid scale-25 place-items-center opacity-0 transition-[opacity,scale] duration-(--dur-fast) ease-(--ease-out) group-has-[[data-tab-sign]:empty]/slot:scale-100 group-has-[[data-tab-sign]:empty]/slot:opacity-100 group-has-[[data-tab-sign]:empty]/slot:duration-(--dur-layout) group-has-[[data-tab-sign]:empty]/slot:ease-(--ease-layout) motion-reduce:scale-100! motion-reduce:duration-(--dur-fast)!";
+
+/** The slot's sign: whatever the tab's mark draws, grown in on the layout spring when it comes after the tab was
+ *  drawn (the rule turns on the wrapper going from empty to not; a tab drawn with its sign shows it at once). */
+const SLOT_SIGN =
+  "col-start-1 row-start-1 grid size-3.5 place-items-center transition-[opacity,scale] duration-(--dur-layout) ease-(--ease-layout) empty:scale-25 empty:opacity-0 motion-reduce:scale-100! motion-reduce:duration-(--dur-fast)!";
+
 /**
- * A tab's box: 14px at the tab's end, always there, so the tab keeps its width, its name its place and its neighbours
- * theirs when a mark comes and goes. Every face's tab has one, and the three behave as one control. What stands in it
- * is the app's own: the status vocabulary's mark (`StatusMark`, docs/DESIGN.md "Status vocabulary") or the kit's
- * `UnreadMark`, with hidden words that join the tab's name; the glyph is hidden from a screen reader.
+ * A tab's glyph slot (docs/DESIGN.md, "A busy tab": a tab's state is drawn in its glyph slot, and the slot keeps its
+ * 14px so the name never moves). Every tab of the switcher leads with one, 6px before its name. At rest it holds the
+ * tab's own glyph. A sign takes the glyph's place and nothing else: the status vocabulary's mark (`StatusMark`: the
+ * spinner, the ring) or the kit's `UnreadMark` (a still 6px dot, which stands where a state's glyph would), each
+ * with hidden words that join the tab's name. So a sign that comes or goes changes no width, moves no name and
+ * leaves every gap in the row as it was; the three shapes tell the signs apart with no colour. The slot is drawn
+ * first and written after the name (`order-first`), so the tab's name still reads "Transcript: working".
  */
-function MarkBox({ id, children }: { id: string; children: ReactNode }) {
+function GlyphSlot({ id, glyph: Icon, children }: { id: string; glyph: Glyph; children?: ReactNode }) {
   return (
-    <span data-tab-mark={id} className="grid size-3.5 shrink-0 place-items-center">
-      {children}
+    <span data-tab-mark={id} className="group/slot order-first grid size-3.5 shrink-0 place-items-center">
+      <span aria-hidden data-tab-glyph className={SLOT_GLYPH}>
+        <Icon className="size-3.5" />
+      </span>
+      <span data-tab-sign className={SLOT_SIGN}>
+        {children}
+      </span>
     </span>
   );
 }
@@ -60,18 +86,11 @@ function MarkBox({ id, children }: { id: string; children: ReactNode }) {
  * a tab's name has no room for a watching thread's line, so this is a place "where no line is at hand", and the line
  * itself stands at the transcript's foot.
  */
-function TranscriptMark({ state, pressed }: { state: TranscriptSign | null; pressed: boolean }) {
-  // Come by his press from nothing, the mark grows in as a glyph does when a state changes (`glyph-in`, the status
-  // mark's own entrance; reduced motion fades): something moves where his send went. Never at mount, and never for
-  // a state the host brought.
-  const [shown, setShown] = useState({ state, grow: false });
-  if (shown.state !== state) setShown({ state, grow: shown.state === null && state !== null && pressed });
+function TranscriptMark({ state }: { state: TranscriptSign | null }) {
   return state ? (
     <>
       <span className="sr-only">: {STATUS_WORD[state].toLowerCase()}</span>
-      <span data-grow={shown.grow ? "" : undefined} className={cn("grid place-items-center", shown.grow && "glyph-in")}>
-        <StatusMark state={state} word={false} aria-hidden />
-      </span>
+      <StatusMark state={state} word={false} aria-hidden />
     </>
   ) : null;
 }
@@ -79,7 +98,7 @@ function TranscriptMark({ state, pressed }: { state: TranscriptSign | null; pres
 /**
  * His send, answered where the transcript lives while it is out of view (the Transcript tab, or the pane's fold
  * control): the place washes once in the kit's press tone and lets it go, as a pressed control does. The working
- * mark beside it comes at the same press and stays (`signFromPress`), so the wash only draws the eye; nothing is
+ * mark in the tab's glyph slot comes at the same press and stays (`signFromPress`), so the wash only draws the eye; nothing is
  * lost without it. A send is frequent and comes from a key, so nothing travels across the page and nothing bounces:
  * opacity alone, `--dur-slow`, held for the first half so it can be seen at all. A second send starts it again.
  * Reduced motion draws no wash: the mark is the whole change.
@@ -143,27 +162,20 @@ function FoldSays({ children }: { children: ReactNode }) {
   );
 }
 
-/** The room a box takes at a tab's end: 4px after the name and 4px before the tab's edge, as a chip's trailing glyph
- *  sits. That is 12px more than a tab's own 10px. */
-const MARK_ROOM = "gap-1 pe-1";
-
-/** The pill behind the tab in front while its box is empty: it stops 10px after the name, as on a tab with no box,
- *  and leaves the box's 12px outside it. When a mark comes the pill grows over it on the glide it already has
- *  (`TabsIndicator`; reduced motion jumps); the tab, its name and its neighbours stay where they are. The rule is
- *  the stylesheet's (`:has` the active tab's empty box), so it holds whatever a face draws. */
-const PILL_AT_REST = "group-has-[[data-active]_[data-tab-mark]:empty]/tabs-list:w-[calc(var(--active-tab-width)-0.75rem)]";
-
 /** The faces' toggle: the app's segmented `Tabs` at the header's 36px, its pill gliding, as the Outbox's head draws it.
- *  Each face's tab ends in its box (`marks`); the board's tab on the narrow row has none. */
-function FaceTabs({ tabs, value, onChange, marks, cue, label }: { tabs: readonly { id: string; label: string }[]; value: string; onChange: (next: string) => void; marks: Partial<Record<string, ReactNode>>; cue: number; label: string }) {
+ *  Every tab is its glyph slot, 6px, its name, in a tab's own 10px each side: the same room in every state, so the pill
+ *  is the whole tab and its glyph and name sit centred in it. */
+function FaceTabs({ tabs, value, onChange, marks, cue, label }: { tabs: readonly { id: string; label: string; glyph: Glyph }[]; value: string; onChange: (next: string) => void; marks: Partial<Record<string, ReactNode>>; cue: number; label: string }) {
   return (
     <Tabs value={value} onValueChange={(next) => onChange(String(next))} className="min-w-0">
       <TabsList aria-label={label} className="relative bg-transparent p-0 group-data-[orientation=horizontal]/tabs:h-7">
-        <TabsIndicator className={cn("bg-foreground/7", PILL_AT_REST)} />
+        <TabsIndicator className="bg-foreground/7" />
         {tabs.map((tab) => (
-          <TabsTrigger key={tab.id} value={tab.id} className={cn("h-7 gap-1.5 px-2.5 text-[13px]", TABS_PILL_TRIGGER, tab.id in marks && MARK_ROOM)}>
+          <TabsTrigger key={tab.id} value={tab.id} className={cn("h-7 gap-1.5 px-2.5 text-[13px]", TABS_PILL_TRIGGER)}>
             {tab.label}
-            {tab.id in marks ? <MarkBox id={tab.id}>{marks[tab.id]}</MarkBox> : null}
+            <GlyphSlot id={tab.id} glyph={tab.glyph}>
+              {marks[tab.id]}
+            </GlyphSlot>
             {tab.id === "transcript" ? <SendWash cue={cue} /> : null}
           </TabsTrigger>
         ))}
@@ -173,7 +185,7 @@ function FaceTabs({ tabs, value, onChange, marks, cue, label }: { tabs: readonly
 }
 
 /** The 36px row a face's name stands in: the header's height and hairline, so the pane's head and the board's line up.
- *  The row's 6px and a tab's 10px put the name on the pane's 16px text edge, where its body starts. */
+ *  The row's 6px and a tab's 10px put the first tab's glyph on the pane's 16px text edge, where its body starts. */
 const HEAD = "flex h-9 shrink-0 items-center border-b border-border px-1.5";
 
 /** While a face's own code loads: a sample of what it holds, drawn as bones (components/bones.tsx). The face draws
@@ -217,7 +229,7 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
     keepFace(workspaceId, masterId, next);
   }, [toTranscript, masterId, workspaceId]);
   const bound = useBoundFaces();
-  const { sign, pressed, sent } = useTranscriptSign(masterId);
+  const { sign, sent } = useTranscriptSign(masterId);
   const faces = FACES.filter(({ id }) => id === "transcript" || bound[id]);
   // A face he left that is no longer bound reads as the first that is.
   const shown = faces.find((f) => f.id === remembered.face) ?? faces[0]!;
@@ -236,7 +248,7 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
   const marks: Partial<Record<string, ReactNode>> = {};
   for (const { id } of faces) {
     const Mark = id === "transcript" ? undefined : bound[id]?.Mark;
-    marks[id] = id === "transcript" ? <TranscriptMark state={sign} pressed={pressed} /> : Mark ? <Mark masterId={masterId} environmentId={environmentId} front={front === id} /> : null;
+    marks[id] = id === "transcript" ? <TranscriptMark state={sign} /> : Mark ? <Mark masterId={masterId} environmentId={environmentId} front={front === id} /> : null;
   }
   const pick = (next: string) => (next === "log" ? setFace({ ...face, open: false }) : setFace({ open: true, face: next as FaceId }));
   // Words she placed in the master's draft: the field is before him, the log with it.
@@ -246,7 +258,7 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
   };
   // Narrow, one row of tabs heads the page, over the board and over the pane that lies on it: the board first, named
   // Board whether its log shows or not.
-  const narrowTabs = (value: string) => <FaceTabs label="Master page" tabs={[{ id: "log", label: "Board" }, ...faces]} value={value} onChange={pick} marks={marks} cue={cue.n} />;
+  const narrowTabs = (value: string) => <FaceTabs label="Master page" tabs={[BOARD, ...faces]} value={value} onChange={pick} marks={marks} cue={cue.n} />;
   const shownFace = shown.id === "transcript" ? null : bound[shown.id];
   // Folded on a wide window no tab shows: what the faces hold unseen goes on the fold control. Each draws the kit's
   // dot in the same corner, so two unseen things are still one dot, and each adds its own words to the control's name.
@@ -279,10 +291,12 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
         ) : faces.length > 1 ? (
           <FaceTabs label="Beside the board" tabs={faces} value={shown.id} onChange={pick} marks={marks} cue={cue.n} />
         ) : (
-          // One face, the transcript: its name, on the tabs' text edge, with no toggle of one, and its sign after it.
-          <span className="relative flex h-7 items-center gap-1 rounded-md px-2.5 text-[13px] leading-5 font-medium text-foreground">
+          // One face, the transcript: its glyph slot and name as a tab draws them, with no toggle of one.
+          <span className="relative flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[13px] leading-5 font-medium text-foreground">
             {shown.label}
-            <MarkBox id={shown.id}>{marks[shown.id]}</MarkBox>
+            <GlyphSlot id={shown.id} glyph={shown.glyph}>
+              {marks[shown.id]}
+            </GlyphSlot>
             <SendWash cue={cue.n} />
           </span>
         )}

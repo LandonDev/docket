@@ -1314,7 +1314,7 @@ this section is drawn or read.
   first"), built in: the master's own live transcript, to watch what it
   does and thinks without asking it (his words of 2026-12-20). After it
   come those bound (OneApp.tsx binds the sister, then Resources, with
-  `bindSideFace`: a `Body`, a `Mark` for its tab's box, told whether the
+  `bindSideFace`: a `Body`, a `Mark` for its tab's glyph slot, told whether the
   face is in `front`, and an `Unseen` for the fold). Transcript is mounted only
   while it is the face in front of an open pane, never with the field (that
   stays under the board; a host that gives the chat whole, without slots,
@@ -1335,10 +1335,19 @@ this section is drawn or read.
   when it is done.
 - **The three tabs are one control** (his words of 2026-12-21: "put a
   loading spinner on sister when it is working too and an unread badge on
-  resources when there is a new one"). Each face's tab ends in the same
-  14px box, always there, 4px after the name, so no tab changes width and
-  no name moves. What stands in it is the status vocabulary's working mark
-  or the kit's `UnreadMark`, with hidden words in the tab's name. The
+  resources when there is a new one"). Every tab of the switcher leads with
+  a glyph in a 14px slot, 6px before its name (`GlyphSlot`, MasterPage.tsx:
+  the conversation glyph, the question glyph, Resources' own; Board's on
+  the narrow row), and a tab's sign stands in that slot in the glyph's
+  place: the status vocabulary's mark or the kit's `UnreadMark`, with
+  hidden words in the tab's name. It is DESIGN.md's rule for a busy tab
+  (state is drawn in the glyph slot, and the slot keeps its 14px). His
+  words of 2026-12-21 made it so, after the first build put the sign in a
+  box after the name: "The new spinning or watching icons ... take up the
+  spacing between them and make them look really uneven and wrong". Now a
+  sign takes no room of its own: no tab changes width, no name moves, the
+  gap from one name to the next tab's glyph is 20px in every state, and
+  the pill is the whole tab, its glyph and name centred in it. The
   sister's tab spins while she works on an answer (`sisterSign`,
   sister/mark.tsx, from `live` in living.ts), her face in front or not,
   and wears the dot for an answer unseen while another face is in front.
@@ -1360,9 +1369,9 @@ this section is drawn or read.
   unpinned) when it mounts, when a thread of the batch starts or ends a
   turn, when he opens the face and when the page comes back in view,
   never on a timer: a resource made mid-turn raises the dot at the next
-  of those. With an empty box the pill behind the tab in front ends 10px
-  after the name; the stylesheet's `:has` rule grows it over a mark
-  (`PILL_AT_REST`).
+  of those. A sign that comes after the tab was drawn grows in, and the
+  glyph shrinks out, by the stylesheet alone (the slot's sign wrapper
+  going from `:empty` to not); reduced motion fades them.
 - **The Transcript tab's sign** says, whichever face is in front, what
   the transcript's own foot says of the master's turn (TurnEnd.tsx): it
   works (the turn runs) or it watches (the turn ended behind a batch,
@@ -1389,9 +1398,9 @@ this section is drawn or read.
   field as before. While the Transcript face is not in front, the place
   the transcript lives (its tab; folded, the fold control) also washes
   once in the kit's press tone (`SendWash`: opacity alone, `--dur-slow`,
-  held for its first half, none under reduced motion), and a mark that
-  comes by his press from nothing grows in as a status glyph does
-  (`glyph-in`). Nothing travels across the page: a send is frequent and
+  held for its first half, none under reduced motion), and the working mark
+  grows into the tab's glyph slot as any sign does. Nothing travels across
+  the page: a send is frequent and
   comes from a key. Folded, the fold control takes the working mark at the
   press and keeps it until the turn ends. A message sent into a running
   turn washes the same way; the sign is already there.
