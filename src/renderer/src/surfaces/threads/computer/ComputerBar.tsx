@@ -14,10 +14,8 @@ import { LazyPopover, RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { pressKeys } from "../../../lib/computerVideo";
 import { canTakeOver, handBack, takeOver, type ComputerTile } from "../../../lib/computers";
 import { useHostState } from "../../../lib/hostState";
-import { clearPick, screenCannotShow, setScreenRefused, setScreenSharp, useScreenLocked } from "../../../lib/screens";
+import { clearPick, screenCannotShow, setScreenRefused, useScreenLocked } from "../../../lib/screens";
 import { clearTakeOverState, formatTakeOverError, setTakeOverFailed, takeOverKey, takeOverStore, useTakeOverState } from "../../../lib/takeOver";
-import { videoStreams } from "../../../lib/video/streams";
-import { Toggle } from "@renderer/components/ui/toggle";
 import { stopComputer } from "../../../lib/computerSessions";
 import { registry } from "../../../lib/connection/registry";
 import { useHostHeld } from "../../../lib/connection/degraded";
@@ -189,7 +187,7 @@ export function StageControls({ tile, onTookOver, onStopWatching, small = false,
         </Button>
       </HeldTip>
     );
-  if (tile.screen) return <ScreenControls tile={tile} sharp={tile.screen.sharp} take={mayDrive && !locked && !away} busy={taking ? "take" : busy} press={press} onTookOver={onTookOver} onStopWatching={onStopWatching} small={small} held={held} />;
+  if (tile.screen) return <ScreenControls tile={tile} take={mayDrive && !locked && !away} busy={taking ? "take" : busy} press={press} onTookOver={onTookOver} onStopWatching={onStopWatching} small={small} held={held} />;
   const stop = <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground" aria-label={`Stop ${tile.title}`} disabled={!!busy || taking || !!held} onClick={() => press("stop", () => stopComputer(tile.entry), "Couldn't stop it")} />;
   const square = <Square className="size-2.5 fill-current" />;
   return (
@@ -239,28 +237,15 @@ export function StageControls({ tile, onTookOver, onStopWatching, small = false,
 }
 
 /**
- * A whole screen's presses (docs/DESIGN.md "Computers", "The bar"): Sharper, which sends it at 2,560 in place of 1,920
- * and opens its stream again; Take over, which its computer judges (it refuses while he uses it there, unless he allowed
- * that there); and on Screens' stage Stop watching, which clears his pick: the stage says "Pick a computer" and the
- * stream closes. Nothing runs on it to stop. The pop-out and full screen have their own way out, so no Stop watching.
+ * A whole screen's presses (docs/DESIGN.md "Computers", "The bar"): Take over, which its computer judges (it refuses
+ * while he uses it there, unless he allowed that there); and on Screens' stage Stop watching, which clears his pick:
+ * the stage says "Pick a computer" and the stream closes. Whole screens stream at the viewer's real pixel size up to
+ * 2,560 px by default, so no Sharper toggle is needed. Nothing runs on it to stop. The pop-out and full screen have
+ * their own way out, so no Stop watching.
  */
-function ScreenControls({ tile, sharp, take, busy, press, onTookOver, onStopWatching, small, held }: { tile: ComputerTile; sharp: boolean; take: boolean; busy: string | null; press: ReturnType<typeof usePress>["press"]; onTookOver?: () => void; onStopWatching?: () => void; small: boolean; held: string | null }) {
-  const env = tile.entry.host;
+function ScreenControls({ tile, take, busy, press, onTookOver, onStopWatching, small, held }: { tile: ComputerTile; take: boolean; busy: string | null; press: ReturnType<typeof usePress>["press"]; onTookOver?: () => void; onStopWatching?: () => void; small: boolean; held: string | null }) {
   return (
     <>
-      <Tip label="Send the screen at 2,560 pixels in place of 1,920">
-        <Toggle
-          size="sm"
-          className={cn("px-2", FOLD)}
-          pressed={sharp}
-          onPressedChange={(on) => {
-            setScreenSharp(env, on);
-            videoStreams.reopen(env, tile.computer);
-          }}
-        >
-          Sharper
-        </Toggle>
-      </Tip>
       {take ? (
         <HeldTip held={held}>
           <Button

@@ -2,10 +2,10 @@ import type { IncomingMessage } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
-import { VIDEO_LINK_EDGE, videoCloseReason, type VideoCloseReason } from '@shared/contract-video'
+import { VIDEO_LINK_EDGE, VIDEO_PHONE_LINK_EDGE, videoCloseReason, type VideoCloseReason } from '@shared/contract-video'
 import { VIDEO_PUBLISH_MS, VIDEO_PUBLISH_PATH, VideoPublishAnswerSchema, type VideoPublishAnswer, type VideoPublishArgs } from '@shared/contract-videopublish'
 import { MAX_MESSAGE_BYTES, MESSAGE_TYPES, SUBPROTOCOL, encodeInput, messageType } from '@shared/video/nsl1'
-import { screenEdge, screenEnvOf } from '@shared/video/screen'
+import { SCREEN_PHONE_EDGE, screenEdge, screenEnvOf } from '@shared/video/screen'
 import type { RemoteAuth } from '../remote/auth'
 import type { FeedSink, VideoFeed } from './feed'
 import { isPublishViewer, mayAskToWatch, shownKind } from '@shared/video/watchRule'
@@ -174,9 +174,10 @@ export class VideoPublishing implements VideoSource {
 
   /**
    * Asks `mac` to publish the session it knows as `key`, once the watch rule lets this viewer ask that machine at all;
-   * the machine asks the rule again with its own switch. Every such viewer is across a link: a window's picture is at
-   * most 1280 on its long edge, a whole screen's (`screen:<envId>`) 1,920 or, asked, 2,560. `drive` asks for a screen
-   * stream that takes his input, which the machine gives only while its Take over holds.
+   * the machine asks the rule again with its own switch. Every such viewer is across a link: both a window's picture
+   * and a whole screen's (`screen:<envId>`) stream at the viewer's real pixel size up to 2,560 on the long edge
+   * (`VIDEO_LINK_EDGE` / `SCREEN_EDGE`). `drive` asks for a screen stream that takes his input, which the machine
+   * gives only while its Take over holds.
    */
   async from(mac: string, key: string, maxEdge: number, viewer: AskViewer, drive = false): Promise<VideoOpening> {
     if (!isPublishViewer(viewer.kind) || !this.mayAsk(mac, viewer)) return { ok: false, reason: 'refused' }
@@ -185,7 +186,13 @@ export class VideoPublishing implements VideoSource {
     const screen = screenEnvOf(key)
     // a screen is asked of the machine it is, never of another
     if (screen !== null && screen !== mac) return { ok: false, reason: 'refused' }
-    const edge = screen !== null ? screenEdge(maxEdge) : Math.min(maxEdge, VIDEO_LINK_EDGE)
+    // phone viewers keep their existing 1,280 (window) / 1,920 (screen) contract; desktop viewers get up to 2,560 by default
+    const edge =
+      screen !== null
+        ? viewer.kind === 'phone'
+          ? Math.min(maxEdge, SCREEN_PHONE_EDGE)
+          : screenEdge(maxEdge)
+        : Math.min(maxEdge, viewer.kind === 'phone' ? VIDEO_PHONE_LINK_EDGE : VIDEO_LINK_EDGE)
     let feed!: PublishedFeed
     let answer!: VideoPublishAnswer
     const retryMs = this.deps.retryDelayMs ?? PUBLISH_RETRY_MS

@@ -139,9 +139,9 @@ describe('the publish leg, between two hosts', () => {
     const r = await hosts()
     const answer = await r.open()
     if (!answer.ok) throw new Error(`refused: ${answer.reason}`)
-    // the Mac was asked for the session by its own key, across a link: at most 1280, the encoder following the link
-    expect(r.calls[0]).toMatchObject({ key: 'box-env:t1', maxEdge: 1280 })
-    expect(r.starts()[0].params).toMatchObject({ app: { pid: 16800 }, window: { id: 1581 }, maxEdge: 1280, mode: 'budget' })
+    // the Mac was asked for the session by its own key, across a link: sharp at viewer's real pixel ask up to 2560, the encoder following the link
+    expect(r.calls[0]).toMatchObject({ key: 'box-env:t1', maxEdge: 2560 })
+    expect(r.starts()[0].params).toMatchObject({ app: { pid: 16800 }, window: { id: 1581 }, maxEdge: 2560, mode: 'budget' })
     expect(answer).toMatchObject({ fps: 120 })
     expect(r.publisher.count).toBe(1)
     const viewer = r.watch(answer)
@@ -152,6 +152,14 @@ describe('the publish leg, between two hosts', () => {
     // the viewer leaves: the Mac's stream stops and nothing is left published
     viewer.ws.close()
     await until(() => r.stops().length === 1 && r.publisher.count === 0 && r.publishing.count === 0)
+  })
+
+  it('keeps phone viewers capped at 1,280 and 8 Mbit/s without changing the iOS contract', async () => {
+    const r = await hosts({ viewer: 'phone' })
+    const answer = await r.open()
+    if (!answer.ok) throw new Error(`refused: ${answer.reason}`)
+    expect(r.calls[0]).toMatchObject({ key: 'box-env:t1', maxEdge: 1280 })
+    expect(r.starts()[0].params).toMatchObject({ maxEdge: 1280, mode: 'budget', bitrate: 8_000_000 })
   })
 
   it('stops at the service’s window when the viewer acks nothing', async () => {

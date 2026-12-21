@@ -16,9 +16,10 @@ public enum VideoTuning {
     /// true adds `DataRateLimits` at `qualityBitrate` over `dataRateWindowSeconds`, if the trial showed it
     /// still keeps every frame.
     public static let qualityDataRateLimits = false
-    /// `budget`: low-latency rate control holds the bitrate by dropping frames (13 of 105 a second busy
-    /// at 8 Mbit/s). True uses `DataRateLimits` without it instead, if the trial showed 90 fps or more within
-    /// 1.5 times the bitrate.
+    /// `budget`: keeps `EnableLowLatencyRateControl` (`budgetDataRateLimits = false`). Proven on Landon's M5 Pro
+    /// Mac mini through throttled 8 Mbit/s (50 ms RTT) and 5 Mbit/s (60 ms RTT) links: DataRateLimits overshoots
+    /// constrained links up to 2× (1.4–4.9 s queue lag), whereas low-latency holds actual bitrate inside the link
+    /// with 4–6× lower delay and crisp +1s text SSIM at 2560×1600@120.
     public static let budgetDataRateLimits = false
     public static let dataRateWindowSeconds = 1.0
     /// Surfaces ScreenCaptureKit may have out at once: the encoders' frames in flight and the last picture

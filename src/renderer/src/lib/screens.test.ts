@@ -15,7 +15,6 @@ import {
   screenTile,
   screensStore,
   setScreenDriving,
-  setScreenSharp,
 } from "./screens";
 
 afterEach(() => {
@@ -27,25 +26,27 @@ const mini = () => screenTile("env_mini", "Mac mini", screensStore.getState());
 const kept = () => JSON.parse(localStorage.getItem("docket.computers.stage")!);
 
 describe("the stage's record", () => {
-  it("moves the old asked list once: its newest computer is the pick, each Sharper moves, the old key goes", () => {
+  it("moves the old asked list once: its newest computer is the pick, legacy sharp flags are ignored, the old key goes", () => {
     localStorage.setItem("docket.computers.screens", JSON.stringify({ env_mini: { at: 1, sharp: true }, env_pro: { at: 2, sharp: false }, env_bad: { sharp: true } }));
-    expect(readStage()).toEqual({ pick: "env_pro\nscreen:env_pro", sharp: { env_mini: true } });
+    expect(readStage()).toEqual({ pick: "env_pro\nscreen:env_pro" });
     expect(localStorage.getItem("docket.computers.screens")).toBeNull();
-    expect(kept()).toEqual({ pick: "env_pro\nscreen:env_pro", sharp: { env_mini: true } });
+    expect(kept()).toEqual({ pick: "env_pro\nscreen:env_pro" });
     // read again, the new key answers and nothing moves twice
     localStorage.setItem("docket.computers.screens", JSON.stringify({ env_air: { at: 9, sharp: false } }));
     expect(readStage().pick).toBe("env_pro\nscreen:env_pro");
   });
 
-  it("reads nothing picked from no record, an empty list or one it cannot read", () => {
-    expect(readStage()).toEqual({ pick: null, sharp: {} });
-    expect(movedStage({})).toEqual({ pick: null, sharp: {} });
-    expect(movedStage(null)).toEqual({ pick: null, sharp: {} });
+  it("reads nothing picked from no record, an empty list or one it cannot read, and ignores legacy sharp maps", () => {
+    expect(readStage()).toEqual({ pick: null });
+    expect(movedStage({})).toEqual({ pick: null });
+    expect(movedStage(null)).toEqual({ pick: null });
     localStorage.setItem("docket.computers.screens", "{not json");
-    expect(readStage()).toEqual({ pick: null, sharp: {} });
+    expect(readStage()).toEqual({ pick: null });
     expect(localStorage.getItem("docket.computers.screens")).toBeNull();
     localStorage.setItem("docket.computers.stage", JSON.stringify({ pick: 4, sharp: { env_mini: "yes", env_pro: true } }));
-    expect(readStage()).toEqual({ pick: null, sharp: { env_pro: true } });
+    expect(readStage()).toEqual({ pick: null });
+    localStorage.setItem("docket.computers.stage", JSON.stringify({ pick: "env_mini\nscreen:env_mini", sharp: { env_mini: true } }));
+    expect(readStage()).toEqual({ pick: "env_mini\nscreen:env_mini" });
   });
 
   it("names a computer's screen row by its host then its key, and reads the computer back from no other row", () => {
@@ -59,11 +60,11 @@ describe("the stage's record", () => {
 
   it("remembers one pick, any row's, and Stop watching clears it", () => {
     pickScreen("env_mini");
-    expect(kept()).toEqual({ pick: "env_mini\nscreen:env_mini", sharp: {} });
+    expect(kept()).toEqual({ pick: "env_mini\nscreen:env_mini" });
     pickRow("box\nvm:windows");
     expect(screensStore.getState().pick).toBe("box\nvm:windows");
     clearPick();
-    expect(kept()).toEqual({ pick: null, sharp: {} });
+    expect(kept()).toEqual({ pick: null });
   });
 });
 
@@ -80,17 +81,13 @@ describe("a whole screen's tile", () => {
     expect(tile.entry).toMatchObject({ host: "env_mini", previewable: true, previewHost: "env_mini", previewKey: "screen:env_mini" });
   });
 
-  it("is asked for at 1,920 at most, 2,560 with Sharper kept per computer whether or not it has the stage, and a thread's window as its place wants", () => {
+  it("asks sharp by default at the viewer's real pixel size up to 2,560, and a thread's window as its place wants", () => {
     pickScreen("env_mini");
-    expect(screenAskEdge("screen:env_mini", 3840)).toBe(1920);
     expect(screenAskEdge("screen:env_mini", 1200)).toBe(1200);
-    setScreenSharp("env_mini", true);
+    expect(screenAskEdge("screen:env_mini", 2560)).toBe(2560);
     expect(screenAskEdge("screen:env_mini", 3840)).toBe(2560);
-    expect(mini().screen).toEqual({ sharp: true });
-    setScreenSharp("env_pro", true);
-    expect(kept()).toEqual({ pick: "env_mini\nscreen:env_mini", sharp: { env_mini: true, env_pro: true } });
-    setScreenSharp("env_mini", false);
-    expect(screenAskEdge("screen:env_mini", 3840)).toBe(1920);
+    expect(screenAskEdge("screen:env_mini", 5120)).toBe(2560);
+    expect(mini().screen).toEqual({});
     expect(screenAskEdge("t1", 3840)).toBe(3840);
   });
 

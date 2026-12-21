@@ -313,7 +313,7 @@ extension ComputerService {
         if p.input == true { try requireAccessibility() }
         guard !pipe.isLost else { throw ComputerError(kind: .captureFailed, message: "The bytes pipe for video is closed; restart the service.") }
 
-        let ask = VideoAsk(maxEdge: p.maxEdge, fps: p.fps, bitrate: p.bitrate, mode: p.mode, linkEdge: ComputerDefaults.ScreenStream.sharpEdge)
+        let ask = VideoAsk(maxEdge: p.maxEdge, fps: p.fps, bitrate: p.bitrate, mode: p.mode, linkEdge: ComputerDefaults.ScreenStream.defaultEdge)
         let (stream, encoder, video) = try await openStream(.screen, ask: ask, session: "", windowID: 0, input: p.input == true ? screenInput : nil, pipe: pipe)
         enum Kept { case kept, cancelled, ended }
         let kept = lock.withLock { () -> Kept in

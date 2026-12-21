@@ -25,7 +25,7 @@ public struct ScreenMachine: Equatable, Sendable, Identifiable {
 /// Which computers show a whole screen on the phone, and the words their tiles say.
 public enum ScreenMachines {
     static let prefix = "screen:"
-    /// The longest edge a screen is asked at from the phone: the desktop's default, never Sharper's 2,560.
+    /// The longest edge a screen is asked at from the phone (1,920 px).
     public static let edge = 1_920
     public static let line = "Whole screen"
     public static let locked = "Locked"

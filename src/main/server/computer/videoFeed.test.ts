@@ -217,4 +217,37 @@ describe('a window in tc-computer as live video', () => {
     await sleep(50)
     expect(viewer.closed).toBeNull()
   })
+
+  it('gives a direct remote desktop viewer up to 2,560 while keeping phone viewers at 1,280 / 8 Mbit/s', async () => {
+    const r = await setup({}, { remote: true })
+    const feed = new ComputerVideo({ service: r.h.service, sessions: r.h.sessions, remote: () => true })
+    const desktopAsk = await feed.open({
+      thread: 't1',
+      maxEdge: 3200,
+      take: false,
+      drive: false,
+      principal: phone,
+      local: false,
+      published: true,
+      viewer: { kind: 'own', sector: null, name: 'MacBook' }
+    })
+    expect(desktopAsk?.ok).toBe(true)
+    const phoneAsk = await feed.open({
+      thread: 't1',
+      maxEdge: 3200,
+      take: false,
+      drive: false,
+      principal: phone,
+      local: false,
+      published: true,
+      viewer: { kind: 'phone', sector: null, name: 'iPhone' }
+    })
+    expect(phoneAsk?.ok).toBe(true)
+    const starts = r.requests('capture.video.start')
+    expect(starts[0]?.params).toMatchObject({ maxEdge: 2560, mode: 'budget' })
+    expect(starts[0]?.params.bitrate).toBeUndefined()
+    expect(starts[1]?.params).toMatchObject({ maxEdge: 1280, mode: 'budget', bitrate: 8_000_000 })
+    if (desktopAsk?.ok) desktopAsk.feed.close()
+    if (phoneAsk?.ok) phoneAsk.feed.close()
+  })
 })

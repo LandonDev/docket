@@ -598,4 +598,52 @@ describe("driving the page from the picture", () => {
       resetTakeOver();
     }
   });
+
+  it("ignores panel height in the thread right panel and uses the fitted picture edge when a room is given", async () => {
+    width = 480;
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 1000 });
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 2 });
+    try {
+      // Right panel (no `room`): asks by width alone (480 - 24 inset = 456 -> 960 at 2x), NEVER 1000*2=2048
+      const rightPanel = mount();
+      await flush();
+      expect(h.acquired[0].want.edge).toBe(videoEdge(480 - VIEWPORT_INSETS, 2));
+      rightPanel.unmount();
+
+      // Stage/PopOut with `room` and a portrait frame: fits the frame into the room and asks by the exact fitted long edge
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      width = 1600;
+      const staged = mount({ inset: 0, room: { width: 1600, height: 900 } });
+      await flush();
+      const stream = h.acquired.at(-1)!;
+      await act(async () => stream.set({ status: "live", width: 900, height: 1600 }));
+      await act(async () => void vi.advanceTimersByTime(600));
+      vi.useRealTimers();
+      await flush();
+      // Portrait 900x1600 fitted in 1600x900 is 506x900 CSS px -> long edge 900*2 = 1856 (not 1600*2 = 3200)
+      expect(stream.want.edge).toBe(videoEdge(506, 2, 900));
+      expect(stream.want.edge).toBe(1856);
+      staged.unmount();
+    } finally {
+      Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 0 });
+    }
+  });
+
+  it("reads devicePixelRatio from the pop-out window's measure element even when the inner box mounts late", async () => {
+    width = 640;
+    const popView = {
+      devicePixelRatio: 2,
+      matchMedia: vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    };
+    const fakeDoc = { defaultView: popView };
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
+    const view = mount({ inset: 0, run: false });
+    const section = screen.getByTestId("section");
+    Object.defineProperty(section, "ownerDocument", { configurable: true, value: fakeDoc });
+    view.again({ inset: 0, run: true });
+    await flush();
+    expect(h.acquired.at(-1)!.want.edge).toBe(videoEdge(640, 2));
+    expect(popView.matchMedia).toHaveBeenCalledWith("(resolution: 2dppx)");
+  });
 });

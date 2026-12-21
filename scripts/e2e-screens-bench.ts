@@ -9,6 +9,7 @@
  *
  * Modes:
  *   --takeover [--clean] [--presses 200] [--only screen|vm|box|desktop|real-box] [--json <path>]
+ *   --sharp [--real-box <dataDir>] [--json <path>]
  *
  * Portable across both v1.0.541 (baseline tag) and this branch: run the exact same
  * script inside a detached worktree at tag v1.0.541 and in this branch.
@@ -1408,8 +1409,15 @@ async function benchRealBoxEngine(presses: number, toolsDir: string): Promise<Pr
 }
 
 async function main() {
+  if (process.argv.includes('--sharp')) {
+    const { runSharpBench } = await import('./lib/screensSharpBench')
+    const realIdx = process.argv.indexOf('--real-box')
+    const toolsDir = realIdx > 0 ? process.argv[realIdx + 1]! : process.env.TEMP_CODE_TEST_VIDEO_TOOLS ?? '/srv/agents/temp-code-data'
+    await runSharpBench(toolsDir, JSON_OUT || undefined)
+    return
+  }
   if (!process.argv.includes('--takeover')) {
-    console.error('Usage: bun scripts/e2e-screens-bench.ts --takeover [--presses 200] [--only screen|vm|box|desktop|real-box] [--real-box <dataDir>] [--json path]')
+    console.error('Usage: bun scripts/e2e-screens-bench.ts (--takeover [--presses 200] | --sharp) [--real-box <dataDir>] [--json path]')
     process.exit(2)
   }
   const sha = (() => {

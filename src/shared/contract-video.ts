@@ -14,8 +14,11 @@ const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
 /** The long edge a viewer may ask for, in frame pixels. */
 export const VIDEO_MIN_EDGE = 256
 export const VIDEO_MAX_EDGE = 3840
-/** The long edge of a Mac's or a PC's window sent across a link. */
-export const VIDEO_LINK_EDGE = 1280
+/** The long edge of a Mac's or a PC's window sent across a link to a desktop viewer (4× the pixels of 1280). */
+export const VIDEO_LINK_EDGE = 2560
+/** Remote window long-edge cap and starting bitrate for phone viewers, unchanged without an iOS plan. */
+export const VIDEO_PHONE_LINK_EDGE = 1280
+export const VIDEO_PHONE_BITRATE = 8_000_000
 /** The rate every source aims at. */
 export const VIDEO_FPS = 120
 /** The upgrade path of a stream's own socket, on the local server and on the fixed-port listener. */

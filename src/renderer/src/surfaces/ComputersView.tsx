@@ -31,6 +31,7 @@ import { offerFullScreen, openFullWindow, screenRectOf, useFullWindow, type Scre
 import { openPopOut, takeStageRequest, useStageRequest } from "../lib/popOut";
 import { drawnPixelated, fitStage, pictureKind, roomKnown, stageLayout, stageOf, type PictureKind, type Size, type StageLayout } from "../lib/stageLayout";
 import { pixelRatioOf } from "../lib/video/support";
+import { usePixelRatio } from "../lib/computerVideo";
 import { usePageEscape } from "../lib/pageEscape";
 import { IS_MAC } from "../lib/platform";
 import { offersWake, restingVmTiles, stageWakes, useVmStates, vmPlate, wakeVm, type VmState } from "../lib/winvmWake";
@@ -160,13 +161,13 @@ function LivePicture({ tile, place, focusOnDrive, readStage, onReading }: { tile
   const label = tileLabel(tile);
   const frame = pictureFrame(frameKey(tile), streamSize(state), vm);
   const kind = pictureKind(tile.computer);
+  const dpr = usePixelRatio(measure);
   if (away) return <PlatePicture place={place} frame={frame} kind={kind} label={label} plate={away} />;
   if (!linked) {
     const lost = lostPlate(hostName(tile.entry.host), link.attempts);
     return <PlatePicture place={place} frame={frame} kind={kind} label={label} plate={{ ...lost, still: still?.src, action: lost.retry ? <RetryButton onRetry={() => registry.retry(tile.entry.host)} /> : undefined }} />;
   }
   if (locked) return <PlatePicture place={place} frame={frame} kind={kind} label={label} plate={{ title: SCREEN_LOCKED }} />;
-  const dpr = pixelRatioOf(measure.current);
   const fit = place.stage && roomKnown(place.room) ? fitStage(place.room, frame, dpr, kind) : null;
   const face = over ? null : liveFace(stream, place.stage ? (from) => openFullWindow({ host: tile.entry.host, threadId: viewKey(tile), name: label, from: screenRectOf(from) }) : undefined);
   const drawn = state.status === "live" && state.drawn;

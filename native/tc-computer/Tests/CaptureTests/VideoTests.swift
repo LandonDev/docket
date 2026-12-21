@@ -188,6 +188,24 @@ private final class Recorder: VideoOutput, @unchecked Sendable {
         #expect(recorder.encoded.map(\.keyframe) == [true, false, true])
         queue.sync { session.close() }
     }
+
+    @Test func stillRefreshRefinesWithPFramesInsideFlowAndDefersBitrateUntilMotionResumes() async throws {
+        let last = try picture(640, 400, frame: 0)
+        let (session, recorder, queue) = try encoder(PixelSize(width: 640, height: 400), mode: .budget, last: last)
+        queue.sync { session.offer(last, again: false) }
+        #expect(await settle(recorder, count: 1))
+        // Still refresh refines with P-frames (no forced IDR) and keeps a flow update deferred until motion resumes
+        session.encodeLast()
+        #expect(await settle(recorder, count: 2))
+        session.setBitrate(6_000_000)
+        session.encodeLast()
+        #expect(await settle(recorder, count: 3))
+        queue.sync { session.offer(try! picture(640, 400, frame: 1), again: false) }
+        #expect(await settle(recorder, count: 4))
+        #expect(recorder.encoded.map(\.keyframe) == [true, false, false, false])
+        #expect(recorder.failed.isEmpty)
+        queue.sync { session.close() }
+    }
 }
 
 @Suite struct SamePixelsTests {

@@ -81,19 +81,18 @@ public enum ComputerDefaults {
         public static let maxFps = 120
         public static let minMaxEdge = 256
         public static let maxMaxEdge = 3840
-        public static let linkMaxEdge = 1280
-        public static let qualityBitrate = 20000000
+        public static let linkMaxEdge = 2560
+        public static let qualityBitrate = 32000000
         public static let startBitrate = 8000000
         public static let minBitrate = 1000000
-        public static let maxBitrate = 20000000
+        public static let maxBitrate = 40000000
         public static let sharpenAfterMs = 150
         public static let sharpenFrames = 4
         public static let pipeFd = 3
         public static let pipeIdBytes = 4
     }
     public enum ScreenStream {
-        public static let defaultEdge = 1920
-        public static let sharpEdge = 2560
+        public static let defaultEdge = 2560
     }
     public enum EscapeWatch {
         public static let leaseMs = 30000

@@ -1,5 +1,5 @@
 import type { ComputerClickPush } from '@shared/contract-computer'
-import { VIDEO_FPS, VIDEO_LINK_EDGE, VIDEO_MAX_EDGE, type VideoCloseReason, type VideoRefusal } from '@shared/contract-video'
+import { VIDEO_FPS, VIDEO_LINK_EDGE, VIDEO_MAX_EDGE, VIDEO_PHONE_BITRATE, VIDEO_PHONE_LINK_EDGE, type VideoCloseReason, type VideoRefusal } from '@shared/contract-video'
 import { VIDEO_STREAM, type ComputerNotification } from '@shared/computer/protocol'
 import { HEADER_SIZE, MESSAGE_TYPES, encodeInput, messageType, parseInput } from '@shared/video/nsl1'
 import type { FeedSink, VideoFeed } from '../video/feed'
@@ -86,7 +86,7 @@ export class ServiceVideoFeed implements VideoFeed {
     private readonly deps: ComputerVideoDeps,
     private readonly conn: ComputerConnection,
     private readonly thread: string,
-    private readonly ask: { maxEdge: number; mode: 'quality' | 'budget'; push?: (push: ComputerClickPush) => void },
+    private readonly ask: { maxEdge: number; mode: 'quality' | 'budget'; bitrate?: number; push?: (push: ComputerClickPush) => void },
     /** a whole display (computer/screenVideo.ts) in place of a session's window: it follows no session, and while `driving` holds it takes his input */
     private readonly screen?: { input: boolean; driving: () => boolean; gone?: () => void }
   ) {
@@ -239,20 +239,27 @@ export class ServiceVideoFeed implements VideoFeed {
   }
 }
 
-function startVideo(conn: ComputerConnection, target: PreviewTarget, ask: { maxEdge: number; mode: 'quality' | 'budget' }): Promise<Started> {
+function startVideo(conn: ComputerConnection, target: PreviewTarget, ask: { maxEdge: number; mode: 'quality' | 'budget'; bitrate?: number }): Promise<Started> {
   return conn.request('capture.video.start', {
     session: target.serviceSession,
     app: { pid: target.app.pid },
     window: { id: target.window.id },
     maxEdge: ask.maxEdge,
     fps: VIDEO_STREAM.defaultFps,
-    mode: ask.mode
+    mode: ask.mode,
+    ...(ask.bitrate !== undefined ? { bitrate: ask.bitrate } : {})
   })
 }
 
 /** The main display, whole (§30 "A whole screen"); `input` has the service post the stream's input records. */
-function startScreen(conn: ComputerConnection, ask: { maxEdge: number; mode: 'quality' | 'budget' }, input: boolean): Promise<Started> {
-  return conn.request('capture.screen.start', { maxEdge: ask.maxEdge, fps: VIDEO_STREAM.defaultFps, mode: ask.mode, ...(input ? { input: true } : {}) })
+function startScreen(conn: ComputerConnection, ask: { maxEdge: number; mode: 'quality' | 'budget'; bitrate?: number }, input: boolean): Promise<Started> {
+  return conn.request('capture.screen.start', {
+    maxEdge: ask.maxEdge,
+    fps: VIDEO_STREAM.defaultFps,
+    mode: ask.mode,
+    ...(ask.bitrate !== undefined ? { bitrate: ask.bitrate } : {}),
+    ...(input ? { input: true } : {})
+  })
 }
 
 export class ComputerVideo implements VideoSource {
@@ -274,8 +281,16 @@ export class ComputerVideo implements VideoSource {
       return { ok: false, reason: 'unsupported' }
     }
     if (!conn.video) return { ok: false, reason: 'unsupported' }
-    // across a link the picture is at most 1280 on its long edge and the encoder follows the link; here it is the window's own
-    const shape = ask.local && !ask.published ? { maxEdge: Math.min(ask.maxEdge, VIDEO_MAX_EDGE), mode: 'quality' as const } : { maxEdge: Math.min(ask.maxEdge, VIDEO_LINK_EDGE), mode: 'budget' as const }
+    // across a link desktop viewers get their real pixel size up to VIDEO_LINK_EDGE (2,560);
+    // phone viewers keep their existing 1,280 / 8 Mbit/s contract unchanged; local viewers get the window's own pixels.
+    // Prefer ask.viewer?.kind === 'phone' (direct remote desktop links don't set ask.owner); fall back to ask.owner !== true.
+    const isPhone = ask.viewer ? ask.viewer.kind === 'phone' : ask.owner !== true
+    const shape =
+      ask.local && !ask.published
+        ? { maxEdge: Math.min(ask.maxEdge, VIDEO_MAX_EDGE), mode: 'quality' as const }
+        : !isPhone
+          ? { maxEdge: Math.min(ask.maxEdge, VIDEO_LINK_EDGE), mode: 'budget' as const }
+          : { maxEdge: Math.min(ask.maxEdge, VIDEO_PHONE_LINK_EDGE), mode: 'budget' as const, bitrate: VIDEO_PHONE_BITRATE }
     try {
       await sessions.ensureOpen(ask.thread)
       const feed = new ServiceVideoFeed(this.deps, conn, ask.thread, { ...shape, push: ask.push })

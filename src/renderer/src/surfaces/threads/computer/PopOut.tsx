@@ -11,7 +11,7 @@ import { useDriveHold } from "../../../lib/driveHold";
 import { onWindowFullScreen, setWindowFullScreen } from "../../../lib/native";
 import { POP_OUT_FRAME, closePopOut, usePopOut } from "../../../lib/popOut";
 import { drawnPixelated, fitStage, pictureKind, type Size } from "../../../lib/stageLayout";
-import { pixelRatioOf } from "../../../lib/video/support";
+import { usePixelRatio } from "../../../lib/computerVideo";
 import { ComputerBar, ViewButton } from "./ComputerBar";
 import { DRIVEN, DRIVEN_CLASS, ENDED_WORDS, PIXELATED, RETRY_ENDS, ViewportLine, liveFace, streamSize, useDrivingInput, useLiveStream, type LiveStream } from "./Viewport";
 
@@ -228,6 +228,7 @@ function PopOutBody({ host, threadId, name, title, onBack }: { host: string; thr
     const timer = setTimeout(closePopOut, LEFT_AFTER_MS);
     return () => clearTimeout(timer);
   }, [tile]);
+  const dpr = usePixelRatio(measure);
   return (
     <PopOutView
       tile={tile}
@@ -236,7 +237,7 @@ function PopOutBody({ host, threadId, name, title, onBack }: { host: string; thr
       boxRef={box}
       measureRef={measure}
       room={room}
-      dpr={pixelRatioOf(measure.current)}
+      dpr={dpr}
       full={full}
       onBack={() => {
         onBack({ host, threadId });

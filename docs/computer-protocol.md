@@ -2944,7 +2944,7 @@ feature `video`, and a service that does not is never asked.
 
 | Method | Params | Result |
 |---|---|---|
-| `capture.video.start` | `Target & { maxEdge: 256..3840, fps?: 10..120 (default 120), bitrate?: 1M..20M, mode: 'quality' \| 'budget' }` | `{ stream: number, width, height }` |
+| `capture.video.start` | `Target & { maxEdge: 256..3840, fps?: 10..120 (default 120), bitrate?: 1M..40M, mode: 'quality' \| 'budget' }` | `{ stream: number, width, height }` |
 | `capture.video.stop` | `{ stream }` | `{}` |
 
 `capture/videoEnded { stream, reason }` is sent when a stream ends on its
@@ -3039,21 +3039,22 @@ the video calls.
 
 | Method | Params | Result |
 |---|---|---|
-| `capture.screen.start` | `{ maxEdge: 256..3840, fps?: 10..120, bitrate?: 1M..20M, mode: 'quality' \| 'budget', input?: boolean }` | `{ stream, width, height }` |
+| `capture.screen.start` | `{ maxEdge: 256..3840, fps?: 10..120, bitrate?: 1M..40M, mode: 'quality' \| 'budget', input?: boolean }` | `{ stream, width, height }` |
 
 - **The picture.** The main display (`CGMainDisplayID`) at its points times
   its scale, fitted to `maxEdge` on the long edge, at its own refresh rate.
   The pointer is drawn in, since the person far away has no other. Only the
   main display: a second display is not shown.
 - **The stream.** It is one of the same streams: the same numbers, encoder,
-  flow, pacing and still window, ended by `capture.video.stop`, with
-  `capture/videoEnded` when it ends on its own. Streams of the screen share
-  one capture. It belongs to no session, so `session.close` leaves it. The
-  display going away ends it `window-closed`. In `budget` the long edge is
-  the host's `maxEdge` up to `SCREEN_STREAM.sharpEdge` (2,560), not a
-  window's `linkMaxEdge`; the host sends `SCREEN_STREAM.defaultEdge` (1,920)
-  unless he asks for more. Both keep a 6400×3600 display under the H.264
-  decode cap of 4096×2304.
+  flow, pacing and still window (refining with P-frames at up to 1.5× the
+  flow's target bitrate without forcing an IDR), ended by
+  `capture.video.stop`, with `capture/videoEnded` when it ends on its own.
+  Streams of the screen share one capture. It belongs to no session, so
+  `session.close` leaves it. The display going away ends it `window-closed`.
+  In `budget` the long edge is the host's `maxEdge` up to
+  `SCREEN_STREAM.defaultEdge` (2,560), staying inside H.264 High Level 5.2 on
+  every display without a toggle. Phone viewers stay capped at 1,920 on whole
+  screens and 1,280 on remote windows.
 - **The grants.** Screen Recording off answers `permission_missing`, as for a
   window. With `input` the stream also needs Accessibility, and answers
   `permission_missing` without it; the picture alone does not.

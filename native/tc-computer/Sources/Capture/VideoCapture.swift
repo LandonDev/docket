@@ -352,6 +352,7 @@ public final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
     private var generation: UInt32 = 0
     private var keyNext = true
     private var bitrate: Int
+    private var sharpening = false
     private var lastPTS: Int64 = 0
     private var failures = 0
     private var closed = false
@@ -372,9 +373,9 @@ public final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
 
     public func setBitrate(_ bitsPerSecond: Int) {
         queue.async { [self] in
-            guard spec.mode == .budget, bitsPerSecond != bitrate, let session else { return }
+            guard spec.mode == .budget, bitsPerSecond != bitrate else { return }
             bitrate = bitsPerSecond
-            applyBitrate(session)
+            if !sharpening, let session { applyBitrate(session) }
         }
     }
 
@@ -427,6 +428,7 @@ public final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
         set(kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_709_2)
         set(kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_ITU_R_709_2)
         set(kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
+        sharpening = false
         applyBitrate(made)
         VTCompressionSessionPrepareToEncodeFrames(made)
         session = made
@@ -437,10 +439,11 @@ public final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
         closed = false
     }
 
-    private func applyBitrate(_ session: VTCompressionSession) {
-        _ = VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: bitrate as CFTypeRef)
+    private func applyBitrate(_ session: VTCompressionSession, overrideRate: Int? = nil) {
+        let rateBps = overrideRate ?? bitrate
+        _ = VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: rateBps as CFTypeRef)
         if rate.dataRateLimits {
-            let bytes = Double(bitrate) / 8 * VideoTuning.dataRateWindowSeconds
+            let bytes = Double(rateBps) / 8 * VideoTuning.dataRateWindowSeconds
             _ = VTSessionSetProperty(session, key: kVTCompressionPropertyKey_DataRateLimits, value: [bytes, VideoTuning.dataRateWindowSeconds] as CFArray)
         }
     }
@@ -478,6 +481,18 @@ public final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
         guard let buffer = sized(picture.buffer, session: session) else {
             output.dropped(rateControl: false)
             return
+        }
+        // On still-frame refresh passes (`again`), refine stopped text with P-frames at up to 1.5x the flow's target
+        // bitrate (never forcing an IDR that would spike latency when motion resumes); restore flow bitrate on live frames.
+        if again && !sharpening {
+            sharpening = true
+            if spec.mode == .budget {
+                let boosted = min(ComputerDefaults.VideoStream.maxBitrate, max(bitrate, (bitrate * 3) / 2))
+                applyBitrate(session, overrideRate: boosted)
+            }
+        } else if !again && sharpening {
+            sharpening = false
+            if spec.mode == .budget { applyBitrate(session) }
         }
         // our own clock, strictly rising, so a repeated picture is a new frame to the encoder
         let pts = max(lastPTS + 1, Int64(monotonicMicros()))

@@ -15,14 +15,15 @@ export const screenKey = (envId: string): string => `${PREFIX}${envId}`
 export const screenEnvOf = (key: string | null | undefined): string | null => (key?.startsWith(PREFIX) && key.length > PREFIX.length ? key.slice(PREFIX.length) : null)
 
 /**
- * The long edge a whole screen crosses a link at: 1,920 unless he asks for 2,560 (Sharper). Both keep the picture
- * under the H.264 hardware decode cap of 4096×2304, whatever the display.
+ * The long edge a whole screen crosses a link at: 2,560 by default (what "Sharper" used to ask for, without a toggle,
+ * staying inside H.264 High Level 5.2 on every display).
  */
-export const SCREEN_EDGE = 1_920
-export const SCREEN_SHARP_EDGE = 2_560
+export const SCREEN_EDGE = 2_560
+/** The phone's whole-screen long-edge cap, unchanged without a phone plan (`ScreenMachines.edge`). */
+export const SCREEN_PHONE_EDGE = 1_920
 
-/** The edge a screen's stream is asked at, never past Sharper's. */
-export const screenEdge = (asked: number): number => Math.min(asked, SCREEN_SHARP_EDGE)
+/** The edge a screen's stream is asked at, capped at the default whole-screen edge. */
+export const screenEdge = (asked: number): number => Math.min(asked, SCREEN_EDGE)
 
 /** Why a Take over of a whole screen is refused, in words the picture shows (the watched computer says them). */
 export const screenDriveRefusal = {

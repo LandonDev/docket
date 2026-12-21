@@ -308,11 +308,11 @@ fn start_answers_an_even_picture_that_fits_max_edge() {
     assert_eq!((q["stream"].as_i64(), q["width"].as_i64(), q["height"].as_i64()), (Some(1), Some(1000), Some(624)));
     let whole = rig.start(json!({}))["result"].clone();
     assert_eq!((whole["stream"].as_i64(), whole["width"].as_i64(), whole["height"].as_i64()), (Some(2), Some(2560), Some(1600)));
-    // budget is held to the link's edge whatever it asks, and starts at its bitrate; quality asks 20 Mbit/s
+    // budget is held to the link's edge (2,560) whatever it asks, and starts at its bitrate; quality asks 32 Mbit/s
     let budget = rig.start(json!({ "mode": "budget", "maxEdge": 3000, "bitrate": 5_000_000 }))["result"].clone();
-    assert_eq!((budget["width"].as_i64(), budget["height"].as_i64()), (Some(1280), Some(800)));
+    assert_eq!((budget["width"].as_i64(), budget["height"].as_i64()), (Some(2560), Some(1600)));
     let added: Vec<String> = rig.fake.log.lock().unwrap().iter().filter(|l| l.starts_with("addEncoder")).cloned().collect();
-    assert_eq!(added, ["addEncoder 1000x624 quality 20000000", "addEncoder 2560x1600 quality 20000000", "addEncoder 1280x800 budget 5000000"]);
+    assert_eq!(added, ["addEncoder 1000x624 quality 32000000", "addEncoder 2560x1600 quality 32000000", "addEncoder 2560x1600 budget 5000000"]);
     let budget_default = rig.start(json!({ "mode": "budget", "maxEdge": 1280 }))["result"].clone();
     assert!(budget_default["stream"].is_number());
     assert!(rig.fake.log.lock().unwrap().iter().any(|l| l == "addEncoder 1280x800 budget 8000000"));
@@ -641,7 +641,7 @@ fn screen_is_named_only_where_the_desktop_has_one_and_the_host_offered_it() {
 #[test]
 fn a_screen_stream_is_the_whole_screen_and_belongs_to_no_session() {
     let mut rig = screen_rig();
-    // budget: the host's ask up to Sharper's 2,560, never a window's link edge
+    // budget: the host's ask up to SCREEN_STREAM.defaultEdge (2,560), never a window's link edge
     let sharp = screen(&mut rig, json!({ "mode": "budget", "maxEdge": 3840 }))["result"].clone();
     assert_eq!((sharp["width"].as_i64(), sharp["height"].as_i64()), (Some(2560), Some(1440)));
     let shown = screen(&mut rig, json!({ "mode": "budget", "maxEdge": 1920 }))["result"].clone();

@@ -504,17 +504,22 @@ export function useLiveStream(
   const videoCanvas = useRef<HTMLCanvasElement>(null);
   const ring = useRef<HTMLDivElement>(null);
   const [timing, setTiming] = useState<StreamReading | null>(null);
-  const [boxWidth, setBoxWidth] = useState(0);
+  const [boxSize, setBoxSize] = useState({ width: 0, height: 0 });
+  const boxWidth = boxSize.width;
   const marks = useRef(0);
 
   // The measured element is the section's own, which never unmounts while it is shown, so Retry finds the width it had.
   useLayoutEffect(() => {
     const el = measure.current;
     if (!el) return;
-    const inner = (w: number): number => Math.max(0, Math.round(w) - inset);
-    setBoxWidth(inner(el.clientWidth));
+    const read = (w: number, h: number): void => {
+      const width = Math.max(0, Math.round(w) - inset);
+      const height = Math.max(0, Math.round(h));
+      setBoxSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+    };
+    read(el.clientWidth, el.clientHeight);
     if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver((entries) => setBoxWidth(inner(entries[0]?.contentRect.width ?? el.clientWidth)));
+    const ro = new ResizeObserver((entries) => read(entries[0]?.contentRect.width ?? el.clientWidth, entries[0]?.contentRect.height ?? el.clientHeight));
     ro.observe(el);
     return () => ro.disconnect();
   }, [inset, measure]);
@@ -541,7 +546,9 @@ export function useLiveStream(
   // he drives the page of a row kept for him: the drive stream opens underneath as soon as the host confirms,
   // while the picture's DRIVEN face, focus ring and keyboard/pointer wait until Take over finishes confirming it.
   const taking = useTakeOverState(takeKey !== undefined ? takeKey : entry ? entryTakeOverKey(entry) : null).status === "taking";
-  const video = useComputerVideo(entry ?? NO_ENTRY, { run: on, boxWidth, canvas: videoCanvas, box, onClick, take, drive: drive && entry?.row.driver === "owner", room, guestSize: guestSize ?? hostSize, onReading: read ? setTiming : undefined });
+  // Only count height when `room` bounds the picture itself (stage, pop-out, full window); in the thread right panel
+  // `measure` is the whole section (picture + step rows), so asking by its height would over-ask by ~4× pixels.
+  const video = useComputerVideo(entry ?? NO_ENTRY, { run: on, boxWidth, boxHeight: room ? boxSize.height : undefined, measure, canvas: videoCanvas, box, onClick, take, drive: drive && entry?.row.driver === "owner", room, guestSize: guestSize ?? hostSize, onReading: read ? setTiming : undefined });
   const confirmedDrive = taking ? null : video.drive;
   // a whole screen has no 4 fps picture: the preview is never asked for one, and video that gave way there has stopped
   const screen = !!screenEnvOf(entry?.previewKey);

@@ -69,11 +69,11 @@ const vm = tile({
 const stopped = tile({ id: "box\nt5", title: "Book the arena for Saturday", doing: "Filling in the booking form", pane: "t5", computer: "browser:t5" });
 
 // Screens' list: five computers he may watch (his order, the Windows VM where the box stands), then what agents drive.
-const sharp = { sharp: {}, driving: {} };
-const pro = screenTile("env_pro", "MacBook Pro 16", sharp);
-const mini = screenTile("env_mini", "Mac mini", sharp);
-const gaming = screenTile("env_gaming", "Gaming PC", sharp);
-const studio = screenTile("env_studio", "Studio", sharp);
+const screen = { driving: {} };
+const pro = screenTile("env_pro", "MacBook Pro 16", screen);
+const mini = screenTile("env_mini", "Mac mini", screen);
+const gaming = screenTile("env_gaming", "Gaming PC", screen);
+const studio = screenTile("env_studio", "Studio", screen);
 const restingVm = restingVmTiles({ box: { state: "asleep", cannot: null, error: null, since: 1 } }, [], () => "the box")[0]!;
 /** The computers in his order; the box is listed for where its VM stands, its own screen is not. */
 const MACHINES = [
@@ -160,11 +160,11 @@ export const barStates: { name: string; props: ComputersPageProps }[] = [
   // A whole screen whose Take over Mac mini refused: the computer's why on the bar's line, the picture kept as it was.
   {
     name: "Take over refused while Mac mini is in use: why and the way through on the line, the picture kept",
-    props: one(screenTile("env_mini", "Mac mini", { ...sharp, refused: { env_mini: screenDriveLine(screenDriveRefusal.here("Mac mini")) } }), shot("page", "Live view of Mac mini", "screen")),
+    props: one(screenTile("env_mini", "Mac mini", { ...screen, refused: { env_mini: screenDriveLine(screenDriveRefusal.here("Mac mini")) } }), shot("page", "Live view of Mac mini", "screen")),
   },
   {
     name: "Take over ended on Mac mini as the drive stream opened",
-    props: one(screenTile("env_mini", "Mac mini", { ...sharp, refused: { env_mini: SCREEN_DRIVE_ENDED } }), shot("page", "Live view of Mac mini", "screen")),
+    props: one(screenTile("env_mini", "Mac mini", { ...screen, refused: { env_mini: SCREEN_DRIVE_ENDED } }), shot("page", "Live view of Mac mini", "screen")),
   },
 ];
 

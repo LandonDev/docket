@@ -1,13 +1,31 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { PreviewOptions, PreviewState } from "./computerPreview";
 import type { ComputerEntry } from "./computerSessions";
 import type { CursorShape, InputEvent } from "@server/shared/video/nsl1";
 import type { Room } from "@server/shared/video/guestSize";
 import { guestSizeAsk, type GuestSizeAsk, type GuestSizeSetting } from "./guestSize";
+import { fitStage } from "./stageLayout";
 import type { StreamReading } from "./video/messages";
 import type { StreamHandle, StreamView } from "./video/streams";
-import { REGROW_QUIET_MS, nextEdge, pixelRatioOf, videoEdge, videoSupported } from "./video/support";
+import { REGROW_QUIET_MS, nextEdge, pixelRatioOf, videoEdge, videoSupported, watchPixelRatio } from "./video/support";
 import { registry } from "./connection/registry";
+
+/** Live `devicePixelRatio` of the window an element lives in, re-rendering when mounted or moved across 1× and Retina displays. */
+export function usePixelRatio(
+  ref?: RefObject<Element | null> | null,
+  fallback?: RefObject<Element | null> | null,
+  third?: RefObject<Element | null> | null,
+  readyKey?: unknown,
+): number {
+  const [dpr, setDpr] = useState(() => pixelRatioOf(ref?.current ?? fallback?.current ?? third?.current));
+  useEffect(() => {
+    const el = ref?.current ?? fallback?.current ?? third?.current;
+    const now = pixelRatioOf(el);
+    setDpr((prev) => (prev === now ? prev : now));
+    return watchPixelRatio(el, (next) => setDpr((prev) => (prev === next ? prev : next)));
+  }, [ref, fallback, third, readyKey]);
+  return dpr;
+}
 
 export type { GuestSizeSetting } from "./guestSize";
 
@@ -29,6 +47,10 @@ export interface VideoOptions extends PreviewOptions {
   take: boolean;
   /** he drives this page from this place: the stream is asked for as one his pointer and keys go down */
   drive?: boolean;
+  /** measured height of the picture's own box (stage, pop-out, full window — never a taller parent panel) */
+  boxHeight?: number;
+  /** always-mounted element inside the target window, so pop-outs read their own display's DPR even before the box mounts */
+  measure?: RefObject<Element | null>;
   /** the whole room its picture may fill; only the places that size the guest supply it */
   room?: Room;
   guestSize?: GuestSizeSetting;
@@ -113,16 +135,34 @@ export function useComputerVideo(entry: ComputerEntry, opts: VideoOptions): { st
     if (handleOwner.current === owner) handle.current?.setGuestSize(ask);
   });
 
-  // The edge follows the size shown, in the pixels of the window that shows it: larger past REGROW, smaller below SHRINK
-  // (the stream itself waits until every place has shrunk, streams.ts), each once the resize has been quiet.
+  const dpr = usePixelRatio(opts.measure, box, canvas, opts.run && opts.boxWidth > 0);
+  const lastDpr = useRef(dpr);
+  const frameWidth = (state.status === "live" || state.status === "starting") && state.width ? state.width : 0;
+  const frameHeight = (state.status === "live" || state.status === "starting") && state.height ? state.height : 0;
+
+  // The edge follows the size shown, in the real device pixels of the window that shows it (including Retina DPR moves
+  // and uncapped room fits once a frame is known so a growing window upgrades in one step without staying blurred past REGROW).
+  // Height is only counted where `room` / `boxHeight` bounds the picture itself, and once the frame's shape is known
+  // the long edge is the fitted picture's own width or height (so a landscape picture in a tall box never over-asks).
   useEffect(() => {
     if (opts.boxWidth <= 0) return;
-    const next = nextEdge(edge, videoEdge(opts.boxWidth, pixelRatioOf(box?.current ?? canvas.current)));
-    if (edge === null) return setEdge(next);
+    const roomW = opts.room && opts.room.width > 0 && opts.room.height > 0 ? opts.room.width : 0;
+    const roomH = opts.room && opts.room.width > 0 && opts.room.height > 0 ? opts.room.height : 0;
+    const fitted =
+      roomW > 0 && frameWidth > 0 && frameHeight > 0
+        ? fitStage({ width: roomW, height: roomH }, { width: frameWidth, height: frameHeight }, dpr, "screen")
+        : null;
+    const cssWidth = fitted ? fitted.width : opts.boxWidth;
+    const cssHeight = fitted ? fitted.height : (opts.boxHeight ?? 0);
+    const want = videoEdge(cssWidth, dpr, cssHeight);
+    const dprChanged = lastDpr.current !== dpr;
+    lastDpr.current = dpr;
+    const next = dprChanged ? want : nextEdge(edge, want);
+    if (edge === null || dprChanged) return setEdge(next);
     if (next === edge) return;
     const timer = setTimeout(() => setEdge(next), REGROW_QUIET_MS);
     return () => clearTimeout(timer);
-  }, [box, canvas, edge, opts.boxWidth]);
+  }, [dpr, edge, frameHeight, frameWidth, opts.boxHeight, opts.boxWidth, opts.room]);
 
   /** The stream is drawn on the canvas that is there now: it may mount after the stream opened, or be another one. */
   const sync = useCallback(() => {

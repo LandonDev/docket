@@ -11,7 +11,7 @@ import { closeFullWindow, useFullWindow, type ScreenRect } from "../../../lib/fu
 import { reducedMotion } from "../../../lib/motion";
 import { onWindowFullScreen, setWindowFullScreen } from "../../../lib/native";
 import { drawnPixelated, fitStage, pictureKind, type PictureKind, type Size } from "../../../lib/stageLayout";
-import { pixelRatioOf } from "../../../lib/video/support";
+import { usePixelRatio } from "../../../lib/computerVideo";
 import { ComputerBar, ViewButton, type BarReading } from "./ComputerBar";
 import { FullScreenHint } from "./FullScreenHint";
 import { openPopOut } from "../../../lib/popOut";
@@ -420,6 +420,7 @@ export function FullWindow({ onOpenSession, reading = null }: { onOpenSession: (
     el.addEventListener("dblclick", closeFullWindow);
     return () => el.removeEventListener("dblclick", closeFullWindow);
   });
+  const dpr = usePixelRatio(measure);
   if (!target) return null;
   return (
     <div ref={dialog} role="dialog" aria-modal="true" aria-label={target.name} data-full-window tabIndex={-1} onKeyDown={(e) => onScopeKey(e.nativeEvent)} className="fixed inset-0 z-(--layer-dialog) bg-matte text-foreground outline-none">
@@ -431,7 +432,7 @@ export function FullWindow({ onOpenSession, reading = null }: { onOpenSession: (
         kind={pictureKind(tile?.computer ?? target.threadId)}
         boxRef={box}
         measureRef={measure}
-        dpr={pixelRatioOf(measure.current)}
+        dpr={dpr}
         barShown={floating.shown}
         barRef={bar}
         onMenuOpen={floating.onMenuOpen}

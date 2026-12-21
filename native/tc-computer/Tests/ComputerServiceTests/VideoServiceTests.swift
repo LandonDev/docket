@@ -48,10 +48,10 @@ import Testing
         // the window's own pixels when they fit
         let whole = await start(rig, #""mode":"quality","maxEdge":3840"#)
         #expect(whole.stream == 2 && whole.width == 2_560 && whole.height == 1_600)
-        // budget is held to the link's edge whatever it asks, and starts at its bitrate
+        // budget is held to the link's edge (2,560) whatever it asks, and starts at its bitrate; quality asks 32 Mbit/s
         let budget = await start(rig, #""mode":"budget","maxEdge":3000,"bitrate":5000000"#)
-        #expect(budget.width == 1_280 && budget.height == 800)
-        #expect(rig.log.all.filter { $0.hasPrefix("addEncoder") } == ["addEncoder 1000x624 quality 20000000", "addEncoder 2560x1600 quality 20000000", "addEncoder 1280x800 budget 5000000"])
+        #expect(budget.width == 2_560 && budget.height == 1_600)
+        #expect(rig.log.all.filter { $0.hasPrefix("addEncoder") } == ["addEncoder 1000x624 quality 32000000", "addEncoder 2560x1600 quality 32000000", "addEncoder 2560x1600 budget 5000000"])
         let odd = ServiceRig(videoPipe: true)
         odd.capture.videos.pixels = PixelSize(width: 1_001, height: 333)
         await ready(odd)

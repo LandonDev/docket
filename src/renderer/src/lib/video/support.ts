@@ -11,14 +11,15 @@ export function videoSupported(): boolean {
   return typeof Worker !== "undefined" && typeof VideoDecoder !== "undefined" && typeof HTMLCanvasElement !== "undefined" && "transferControlToOffscreen" in HTMLCanvasElement.prototype;
 }
 
-/** The edge to ask for: the place's width in device pixels, rounded up to 64, inside the wire's bounds. */
-export function videoEdge(cssWidth: number, dpr: number): number {
-  const want = Math.ceil((Math.max(1, cssWidth) * Math.max(1, dpr)) / 64) * 64;
+/** The edge to ask for: the place's long edge in device pixels, rounded up to 64, inside the wire's bounds. */
+export function videoEdge(cssWidth: number, dpr: number, cssHeight = 0): number {
+  const long = Math.max(1, cssWidth, cssHeight);
+  const want = Math.ceil((long * Math.max(1, dpr)) / 64) * 64;
   return Math.min(VIDEO_MAX_EDGE, Math.max(VIDEO_MIN_EDGE, want));
 }
 
 /** A place that grew this much past the edge the stream was opened at has it opened again, larger, once the resize has been quiet this long. */
-export const REGROW = 1.25;
+export const REGROW = 1.05;
 export const REGROW_QUIET_MS = 500;
 /**
  * A stream every place of which has shrunk below this share of the edge it was opened at is opened again, smaller,
@@ -37,6 +38,33 @@ export function nextEdge(asked: number | null, want: number): number {
 export function pixelRatioOf(el: Element | null | undefined): number {
   const view = el?.ownerDocument?.defaultView ?? (typeof window === "undefined" ? null : window);
   return view?.devicePixelRatio || 1;
+}
+
+/** Watches the window's `devicePixelRatio` (moving between 1× and 2× Retina displays, or scaling changes) and calls `onChange`. */
+export function watchPixelRatio(el: Element | null | undefined, onChange: (dpr: number) => void): () => void {
+  const view = el?.ownerDocument?.defaultView ?? (typeof window === "undefined" ? null : window);
+  if (!view?.matchMedia) return () => undefined;
+  let active = true;
+  let query: MediaQueryList | null = null;
+  const subscribe = (): void => {
+    if (!active) return;
+    const dpr = view.devicePixelRatio || 1;
+    query = view.matchMedia(`(resolution: ${dpr}dppx)`);
+    query.addEventListener?.("change", onStep);
+  };
+  const onStep = (): void => {
+    query?.removeEventListener?.("change", onStep);
+    query = null;
+    if (!active) return;
+    onChange(view.devicePixelRatio || 1);
+    subscribe();
+  };
+  subscribe();
+  return () => {
+    active = false;
+    query?.removeEventListener?.("change", onStep);
+    query = null;
+  };
 }
 
 /** The widest a frame is drawn in a column: its own pixels. A narrower column scales it down. */

@@ -104,11 +104,13 @@ async function hosts(opts: { giver?: { feature: boolean; open: Set<string> }; vi
       rmSync(dir, { recursive: true, force: true })
     }
   )
-  // ── his other Mac's window: a key that may watch, on a lane relayed to the Mac ──
+  // ── his other Mac's window (or phone when requested): a key that may watch, on a lane relayed to the Mac ──
   const desk = (await auth.verifyToken((await auth.createKey({ name: 'MacBook Pro', audience: 'client', caps: ['read', 'approve'], createdBy: 'local' })).token))! as Principal & { kind: 'remote' }
+  const phoneKey = (await auth.verifyToken((await auth.createKey({ name: 'iPhone', audience: 'client', caps: ['read', 'approve'], createdBy: 'local', client: 'phone' })).token))! as Principal & { kind: 'remote' }
   const me = { principal: desk, connection: {}, connectionId: 'c1' }
-  const open = (o: { drive?: boolean; maxEdge?: number; key?: string } = {}): Promise<VideoOpenAnswer> =>
-    rpc.open({ threadId: o.key ?? KEY, computer: o.key ?? KEY, maxEdge: o.maxEdge ?? 1920, ...(o.drive ? { drive: true } : {}) }, me, (ask) => wheel.open('mac-env', ask, publishing))
+  const phoneMe = { principal: phoneKey, connection: {}, connectionId: 'c2' }
+  const open = (o: { drive?: boolean; maxEdge?: number; key?: string; phone?: boolean } = {}): Promise<VideoOpenAnswer> =>
+    rpc.open({ threadId: o.key ?? KEY, computer: o.key ?? KEY, maxEdge: o.maxEdge ?? 1920, ...(o.drive ? { drive: true } : {}) }, o.phone ? phoneMe : me, (ask) => wheel.open('mac-env', ask, publishing))
   const takeOver = () => wheel.drive('mac-env', KEY, 'owner', rpc.viewerOf(desk))
   const handBack = () => wheel.drive('mac-env', KEY, 'agent', rpc.viewerOf(desk))
   const watchStream = (answer: VideoOpenAnswer & { ok: true }) => {
@@ -140,7 +142,7 @@ async function hosts(opts: { giver?: { feature: boolean; open: Set<string> }; vi
 }
 
 describe('a whole screen across a link', () => {
-  it('brings the Mac’s display to his other computer at 1,920, 2,560 at most, and takes none of his input while he watches', async () => {
+  it('brings the Mac’s display to his other computer at its requested size up to 2,560, and takes none of his input while he watches', async () => {
     const r = await hosts()
     const answer = await r.open()
     if (!answer.ok) throw new Error(`refused: ${answer.reason}`)
@@ -157,10 +159,15 @@ describe('a whole screen across a link', () => {
     viewer.ws.send(encodeInput({ type: 'pointerMove', x: 0.5, y: 0.5 }, viewer.frames[0]!.generation))
     await sleep(100)
     expect(r.inputs()).toEqual([])
-    // Sharper's 2,560 is the most it crosses at
-    const sharp = await r.open({ maxEdge: 3840 })
+    // sharp by default: Retina requests up to 2,560 cross at full resolution, and larger asks cap at 2,560
+    const sharp = await r.open({ maxEdge: 4096 })
     expect(sharp.ok).toBe(true)
     expect(r.calls[1]).toMatchObject({ maxEdge: 2560 })
+    // phone viewers stay capped at 1,920 and 8 Mbit/s without changing the phone contract
+    const ph = await r.open({ maxEdge: 2560, phone: true })
+    expect(ph.ok).toBe(true)
+    expect(r.calls[2]).toMatchObject({ maxEdge: 1920 })
+    expect(r.starts()[2]!.params).toMatchObject({ maxEdge: 1920, mode: 'budget', bitrate: 8_000_000 })
   })
 
   it('asks a screen only of the machine it is', async () => {

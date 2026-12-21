@@ -319,10 +319,11 @@ describe("where a stream's socket is, and what a closed one does next", () => {
     expect(afterClose(0, "unsupported", 0)).toEqual({ then: "over", face: "picture" });
   });
 
-  it("asks again only past a quarter larger or below six tenths, and in the pixels of the window the picture is in", () => {
+  it("asks again past 5% larger (REGROW) or below six tenths, and in the pixels of the window the picture is in", () => {
     expect(nextEdge(null, 1280)).toBe(1280);
-    expect(nextEdge(1280, 1536)).toBe(1280);
-    expect(nextEdge(1280, 1664)).toBe(1664);
+    // <= 5% growth (1280 * 1.05 = 1344) stays put; past 5% upgrades immediately on settle so resize never stays blurry
+    expect(nextEdge(1280, 1344)).toBe(1280);
+    expect(nextEdge(1280, 1408)).toBe(1408);
     expect(nextEdge(1280, 832)).toBe(1280);
     expect(nextEdge(1280, 704)).toBe(704);
     const inPopOut = { ownerDocument: { defaultView: { devicePixelRatio: 1 } } } as unknown as Element;
@@ -331,11 +332,31 @@ describe("where a stream's socket is, and what a closed one does next", () => {
     expect(pixelRatioOf(onRetina)).toBe(2);
   });
 
-  it("asks for the place's width in device pixels, in steps of 64, inside the wire's bounds", () => {
+  it("asks for the place's long edge (width or height) in device pixels, in steps of 64, inside the wire's bounds", () => {
     expect(videoEdge(640, 2)).toBe(1280);
     expect(videoEdge(333, 2)).toBe(704);
     expect(videoEdge(10, 1)).toBe(256);
     expect(videoEdge(5000, 2)).toBe(3840);
+    // portrait box uses its taller height as the long edge
+    expect(videoEdge(600, 2, 1000)).toBe(2048);
+  });
+
+  it("recognizes 2 px even alignment in heldDown and upgrades on resize without falsely reopening a smaller native window", async () => {
+    const r = rig([
+      { ok: true, stream: "s1", ticket: "t1", width: 1918, height: 1078, fps: 60 },
+      { ok: true, stream: "s2", ticket: "t2", width: 2000, height: 1124, fps: 60 },
+    ]);
+    const h = r.streams.acquire("box", "t1", { edge: 1920, take: true });
+    await settle();
+    r.say({ t: "drawn", stream: 1, width: 1918, height: 1078 });
+    // growing past 5% (1920 -> 2112) reopens because 1918 is within 2 px even alignment of 1920
+    h.update({ edge: 2112, take: true });
+    await settle();
+    expect(r.opens().map((o) => o.maxEdge)).toEqual([1920, 2112]);
+    // native 2000 px window answered below 2112 - 2: growing further does not cause a wasted reopen
+    h.update({ edge: 2560, take: true });
+    await settle();
+    expect(r.opens().map((o) => o.maxEdge)).toEqual([1920, 2112]);
   });
 });
 
@@ -612,19 +633,27 @@ describe("the window's streams", () => {
     expect(c.view()).toEqual({ status: "over", face: "picture" });
   });
 
-  it("opens it again larger when a place grows well past its edge, but not a stream whose size is the source's own", async () => {
-    const mac = rig([{ ok: true, stream: "m1", ticket: "t", width: 640, height: 400, fps: 120 }]);
+  it("opens it again larger when a place grows past REGROW (5%), but not a stream whose size is the source's own", async () => {
+    const mac = rig([
+      { ok: true, stream: "m1", ticket: "t", width: 640, height: 400, fps: 120 },
+      { ok: true, stream: "m2", ticket: "t", width: 768, height: 480, fps: 120 },
+    ]);
     mac.streams.acquire("mac", "t1", { edge: 640, take: true });
     await settle();
-    // a little larger: not worth a new encoder
-    mac.streams.acquire("mac", "t1", { edge: 768, take: true });
+    // within 5% (640 * 1.05 = 672): not worth a new encoder
+    mac.streams.acquire("mac", "t1", { edge: 672, take: true });
     await settle();
     expect(mac.opens()).toHaveLength(1);
+    // 20% larger (768): upgrades immediately instead of staying upscaled and blurred
+    mac.streams.acquire("mac", "t1", { edge: 768, take: true });
+    await settle();
+    expect(mac.opens()[1]).toEqual({ threadId: "t1", maxEdge: 768, take: true, accepts: ["pong"] });
+    expect(mac.closes()).toEqual(["m1"]);
     // the full view
     mac.streams.acquire("mac", "t1", { edge: 2560, take: true });
     await settle();
-    expect(mac.opens()[1]).toEqual({ threadId: "t1", maxEdge: 2560, take: true, accepts: ["pong"] });
-    expect(mac.closes()).toEqual(["m1"]);
+    expect(mac.opens()[2]).toEqual({ threadId: "t1", maxEdge: 2560, take: true, accepts: ["pong"] });
+    expect(mac.closes()).toEqual(["m1", "m2"]);
     // the box's page is 1280 wide whatever is asked
     const box = rig();
     box.streams.acquire("box", "t1", { edge: 640, take: true });

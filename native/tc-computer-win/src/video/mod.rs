@@ -352,8 +352,8 @@ impl<D: Desktop> Service<D> {
     /// `input` it posts his input from the picture.
     pub(crate) fn screen_start(self: &Arc<Self>, p: CaptureScreenStartParams) -> Result<CaptureScreenStartResult, ComputerError> {
         let pipe = self.live_pipe()?;
-        // in `budget` the long edge is the host's ask up to Sharper's, never a window's link edge
-        let edge_cap = if p.mode == VideoMode::Budget { crate::generated::contract::screen::SHARP_EDGE } else { limits::MAX_MAX_EDGE };
+        // in `budget` the long edge is the host's ask up to SCREEN_STREAM.defaultEdge (2,560)
+        let edge_cap = if p.mode == VideoMode::Budget { crate::generated::contract::screen::DEFAULT_EDGE } else { limits::MAX_MAX_EDGE };
         let ask = Ask { fps: p.fps, max_edge: p.max_edge, edge_cap, mode: p.mode, bitrate: p.bitrate, input: p.input == Some(true) };
         let (id, (w, h)) = self.start_stream(pipe, SCREEN, "", ask)?;
         Ok(CaptureScreenStartResult { stream: id as i64, width: w as i64, height: h as i64 })
@@ -625,6 +625,7 @@ impl<D: Desktop> Service<D> {
         let _ = ready.send(Ok(encoder.as_ref().map_or((spec.width, spec.height), |e| e.size())));
         let budget = spec.mode == VideoMode::Budget;
         let mut bitrate = spec.bitrate;
+        let mut sharpening = false;
         {
             let mut st = guard(&s.state);
             st.flow.configure(limits::MIN_BITRATE as u64, bitrate as u64, limits::MAX_BITRATE as u64, spec.fps as u32);
@@ -656,8 +657,10 @@ impl<D: Desktop> Service<D> {
             };
             if let Some(w) = wanted.filter(|w| *w != bitrate) {
                 bitrate = w;
-                if let Some(e) = encoder.as_mut() {
-                    e.set_bitrate(w);
+                if !sharpening {
+                    if let Some(e) = encoder.as_mut() {
+                        e.set_bitrate(w);
+                    }
                 }
             }
             let (pic, at, again) = match fresh {
@@ -704,6 +707,7 @@ impl<D: Desktop> Service<D> {
                     }
                 }
                 in_encoder = 0;
+                sharpening = false;
                 stats.generations += 1;
                 let mut st = guard(&s.state);
                 // the flow starts again at sequence 1, keeping the bitrate it learned
@@ -714,6 +718,20 @@ impl<D: Desktop> Service<D> {
                 st.need_key = true;
             }
             let Some(enc) = encoder.as_mut() else { continue };
+            // Refine stopped text with P-frames at up to 1.5x the flow's target bitrate (no forced IDR)
+            // and restore flow bitrate immediately when motion resumes.
+            if again && !sharpening {
+                sharpening = true;
+                if budget {
+                    let boosted = (bitrate.saturating_mul(3) / 2).min(limits::MAX_BITRATE as u32).max(bitrate);
+                    enc.set_bitrate(boosted);
+                }
+            } else if !again && sharpening {
+                sharpening = false;
+                if budget {
+                    enc.set_bitrate(bitrate);
+                }
+            }
             let (w, h) = enc.size();
             let started = Instant::now();
             let nv12 = nv12.of(&pic, w, h);

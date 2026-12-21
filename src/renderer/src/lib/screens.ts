@@ -1,19 +1,19 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import type { ComputerSessionRow } from "@server/shared/contract-computer";
-import { SCREEN_EDGE, SCREEN_SHARP_EDGE, screenEnvOf, screenKey } from "@server/shared/video/screen";
+import { SCREEN_EDGE, screenEnvOf, screenKey } from "@server/shared/video/screen";
 import type { ComputerTile } from "./computers";
 import { useHostLocked } from "./hostState";
 import type { HostLink } from "@shared/hostState";
 
 /**
  * The stage he picked in Screens (docs/agents/live-video.md "A whole screen"): one remembered pick, the row he last
- * put on the stage by its key (a computer's whole screen is `screenRowKey(env)`), and each computer's Sharper (2,560
- * in place of 1,920). Kept per window in `docket.computers.stage`; the old asked list (`docket.computers.screens`) is
- * read once and moved over: its newest computer becomes the pick, each Sharper moves, the old key goes. A screen has no
- * session row on any host, so its tile is made here (`screenTile`) for each computer Screens lists, as the Windows VM's
- * resting tile is from its state. Who
- * drives a screen is this window's own: his Take over answered, and his Hand back ends it.
+ * put on the stage by its key (a computer's whole screen is `screenRowKey(env)`). Kept per window in
+ * `docket.computers.stage`; the old asked list (`docket.computers.screens`) is read once and moved over: its newest
+ * computer becomes the pick, the old key goes. Whole screens always stream sharp by default up to `SCREEN_EDGE`
+ * (2,560 px), so legacy per-screen `sharp` flags in storage are ignored cleanly. A screen has no session row on any
+ * host, so its tile is made here (`screenTile`) for each computer Screens lists, as the Windows VM's resting tile is
+ * from its state. Who drives a screen is this window's own: his Take over answered, and his Hand back ends it.
  */
 
 const KEY = "docket.computers.stage";
@@ -27,8 +27,6 @@ export const SCREEN_LOCKED = "Locked";
 export interface StageRecord {
   /** the row he last put on the stage, by its key; null: nothing picked, the stage says "Pick a computer" */
   pick: string | null;
-  /** each computer whose screen he asked Sharper, by its environment id */
-  sharp: Record<string, true>;
 }
 
 interface ScreensState extends StageRecord {
@@ -49,30 +47,22 @@ export function screenOfRow(key: string | null): string | null {
   return env && key === screenRowKey(env) && screenEnvOf(key.slice(cut + 1)) === env ? env : null;
 }
 
-const EMPTY: StageRecord = { pick: null, sharp: {} };
+const EMPTY: StageRecord = { pick: null };
 
-function sharpOf(raw: unknown): Record<string, true> {
-  const out: Record<string, true> = {};
-  if (raw && typeof raw === "object") for (const [env, on] of Object.entries(raw)) if (on === true) out[env] = true;
-  return out;
-}
-
-/** The asked list moved to a stage: its newest computer is the pick, each Sharper is kept. */
+/** The asked list moved to a stage: its newest computer is the pick. */
 export function movedStage(raw: unknown): StageRecord {
   if (!raw || typeof raw !== "object") return EMPTY;
   let newest: { env: string; at: number } | null = null;
-  const sharp: Record<string, true> = {};
-  for (const [env, ask] of Object.entries(raw as Record<string, { at?: unknown; sharp?: unknown } | null>)) {
+  for (const [env, ask] of Object.entries(raw as Record<string, { at?: unknown } | null>)) {
     if (typeof ask?.at !== "number") continue;
     if (!newest || ask.at > newest.at) newest = { env, at: ask.at };
-    if (ask.sharp === true) sharp[env] = true;
   }
-  return { pick: newest ? screenRowKey(newest.env) : null, sharp };
+  return { pick: newest ? screenRowKey(newest.env) : null };
 }
 
 function parse(raw: string): StageRecord {
   const value = JSON.parse(raw) as Partial<StageRecord> | null;
-  return { pick: typeof value?.pick === "string" ? value.pick : null, sharp: sharpOf(value?.sharp) };
+  return { pick: typeof value?.pick === "string" ? value.pick : null };
 }
 
 function write(stage: StageRecord): void {
@@ -109,8 +99,8 @@ export const screensStore = createStore<ScreensState>(() => ({ ...readStage(), d
 
 function save(next: Partial<StageRecord>): void {
   screensStore.setState(next);
-  const { pick, sharp } = screensStore.getState();
-  write({ pick, sharp });
+  const { pick } = screensStore.getState();
+  write({ pick });
 }
 
 /** He puts a row on the stage: it is remembered for the next time Screens opens in this window. */
@@ -124,14 +114,6 @@ export const pickScreen = (env: string): void => pickRow(screenRowKey(env));
 /** Stop watching: nothing is picked, and the stage says "Pick a computer". */
 export function clearPick(): void {
   if (screensStore.getState().pick !== null) save({ pick: null });
-}
-
-/** Sharper on a computer's screen, kept whether or not it has the stage. */
-export function setScreenSharp(env: string, sharp: boolean): void {
-  const was = screensStore.getState().sharp;
-  if (!!was[env] === sharp) return;
-  const { [env]: _was, ...rest } = was;
-  save({ sharp: sharp ? { ...rest, [env]: true } : rest });
 }
 
 export function setScreenDriving(env: string, on: boolean): void {
@@ -167,15 +149,15 @@ export function setScreenRefused(env: string, words: string | null): void {
   } else if (was !== undefined) screensStore.setState({ refused: rest });
 }
 
-/** The long edge a screen's stream is asked at: what the picture's room wants, up to 1,920, or 2,560 with Sharper. */
+/** The long edge a screen's stream is asked at: what the picture's room wants in real device pixels, up to 2,560. */
 export function screenAskEdge(key: string, wanted: number): number {
   const env = screenEnvOf(key);
   if (!env) return wanted;
-  return Math.min(wanted, screensStore.getState().sharp[env] ? SCREEN_SHARP_EDGE : SCREEN_EDGE);
+  return Math.min(wanted, SCREEN_EDGE);
 }
 
 /** A computer's whole screen as a tile: no thread holds it, so its row is made here. */
-export function screenTile(env: string, name: string, state: Pick<ScreensState, "sharp" | "driving"> & Partial<Pick<ScreensState, "refused">>): ComputerTile {
+export function screenTile(env: string, name: string, state: Pick<ScreensState, "driving"> & Partial<Pick<ScreensState, "refused">>): ComputerTile {
   const key = screenKey(env);
   const driving = !!state.driving[env];
   const refused = driving ? undefined : state.refused?.[env];
@@ -204,7 +186,7 @@ export function screenTile(env: string, name: string, state: Pick<ScreensState, 
     shownOn: null,
     computer: key,
     idle: false,
-    screen: { sharp: !!state.sharp[env], ...(refused ? { refused } : {}) },
+    screen: refused ? { refused } : {},
   };
 }
 

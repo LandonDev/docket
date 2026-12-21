@@ -234,16 +234,16 @@ the one rule for both ends:
 - Even numbers. Never under 1024×640 points: a smaller room grows in its
   shape. The shape held between 5:4 and 32:9: past it the long side is cut,
   and the picture keeps a matte.
-- Never more pixels than the host's cap (`GUEST_CAPS`: 9,216,000 until M0's
-  numbers set `work.winvm.maxPixels`), never wider than 4096 or taller than
-  2400 (his Mac decodes H.264 in hardware to there). Over a cap the scale
-  steps down 200, 175, 150, 125, 100, then the size, in its shape.
+- Never more pixels than the host's cap (`GUEST_CAPS`: 9,216,000, staying
+  under the H.264 Level 5.2 hardware decode cap of 4096×2304 / 9.43M px),
+  never wider than 4096 or taller than 2400. Over a cap the scale steps down
+  200, 175, 150, 125, 100, then the size, in its shape.
 - His screens: the ASUS (3200×1800 points, dpr 2) gives 4000×2250 at 125%,
   the MacBook (1728×1117, dpr 2) 3456×2234 at 200%, the LG (3840×1620)
   3840×1620 at 100%.
 - `sizeAskDue(asked, room, restedMs)`: a viewer asks only once the room has
-  rested 400 ms and moved 16 points or more from its last ask, so a window
-  dragged to a size is one ask, at its end.
+  rested 300 ms (`SIZE_REST_MS`) and moved 16 points or more from its last
+  ask, so a window dragged to a size is one ask, at its end.
 
 `video.size` (`VideoRpc.size`, video/rpc.ts) takes `video.paste`'s gate (a
 `drive` stream the same socket opened, while he drives) and two rules more,
@@ -415,9 +415,9 @@ refresh rate when it starts, so the display is 120 Hz for the browser's
 whole life and lives exactly as long as the browser does.
 
 - The driver refuses a pixel clock above 300 MHz unless told otherwise, and
-  falls back to a mode of its own. 2560×1600 at 120 Hz is 504 MHz, so the
-  config says `DacSpeed 1000`. The Xorg log in `display/Xorg.log` names
-  the mode it took.
+  falls back to a mode of its own. 2560×1600 at 120 Hz is 504 MHz and
+  4000×2250 at 120 Hz is 1,098 MHz, so the config says `DacSpeed 2000`. The
+  Xorg log in `display/Xorg.log` names the mode it took.
 - `BoxXDisplay` takes any scale (`headedScale.test.ts` runs 2 and 1.5). The
   numbers behind 2 are in "The proofs".
 
@@ -630,18 +630,21 @@ first wanted; nothing of it is in the first paint.
   keeps it), so a pick away from a screen in Screens ends its capture and its
   sign on that computer without waiting, and three quick picks never hold
   three (scripts/perf/budgets.ts P06).
-  A place asks for the width it shows the picture at, less only what its
-  measured element holds around it (`inset`: the right panel's section and
-  the browser canvas have 12px a side, a tile and the stage none), in the
-  device pixels of the window the picture is in (`pixelRatioOf`, so a
-  pop-out on another screen asks in its own). It asks again half a second
-  after it grows past a quarter larger or shrinks below six tenths
-  (`nextEdge`). The stream takes the largest ask of its places: it is
-  opened again, larger, as soon as one grows past a quarter, and smaller
-  once every place has stayed below six tenths for five seconds
-  (`SHRINK_QUIET_MS`), so a pop-out left alone does not hold a 4K stream
-  open. Either only when the edge is what held the picture down (a Mac's
-  window; the box's page is 2560 wide whatever is asked).
+  A place asks for the long edge it shows the picture at: in the thread right
+  panel by its measured width alone (less `inset`), and in places with a
+  picture `room` (stage, pop-out, full window) by the fitted picture's own
+  width or height once a frame is known, in the live device pixels of the
+  window the picture is in (`pixelRatioOf` + `watchPixelRatio`, reading from
+  the always-mounted `measure` element so pop-outs on a 2× display ask in
+  their own pixels). On a resize it asks again 500 ms (`REGROW_QUIET_MS`)
+  after it grows past 5% larger (`REGROW = 1.05`) or shrinks below six tenths
+  (`nextEdge`). The stream takes the largest ask of its places: it is opened
+  again make-before-break, larger, as soon as one grows past 5% (recognizing
+  2 px even alignment in `heldDown`), and smaller once every place has stayed
+  below six tenths for five seconds (`SHRINK_QUIET_MS`), so a pop-out left
+  alone does not hold a 4K stream open. Either only when the edge is what
+  held the picture down (a Mac's window; the box's page is 2560 wide whatever
+  is asked).
 - **A hidden window watches nothing.** The Computers page, the Computer
   section and the browser canvas (work/browser/BrowserCanvas.tsx) put their
   place only while the document is visible (`useDocumentVisible`): a hidden
@@ -832,7 +835,8 @@ admit the viewer.
    publish, ticket, maxEdge, viewer, viewerName }` (`src/shared/contract-videopublish.ts`). The
    ticket is a stream ticket of scope `publish`, single use, 30 seconds.
 3. The machine asks the watch rule with its switch, checks that it has saved the asking host,
-   opens its own window source in `budget` mode at 1280 at most, and dials
+   opens its own window source in `budget` mode at 2560 at most for desktop viewers (1280 and
+   8 Mbit/s for phones), and dials
    that host's `/video-publish/<publish>?ticket=…` (subprotocol `nsl1`). It
    sends frames up the socket and takes the viewer's acks down it
    (`video/publisher.ts`, `VideoPublisher`). It answers the box with the
@@ -883,8 +887,8 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
   made in the window (`screenTile`; lib/computerTiles.ts `useComputers`, kept out of the first paint, makes one for every listed
   computer; no host lists a row for it), and only the stage mounts its
   picture, so only the staged screen asks for a stream. Its bar is the Mac's
-  name, "Whole screen", Sharper, Take over and Stop watching, which clears the
-  pick: the stage says "Pick a computer" and the stream closes.
+  name, "Whole screen", Take over and Stop watching, which clears the pick:
+  the stage says "Pick a computer" and the stream closes.
 - **The way it goes.** The tile's entry is drawable (`screenTile` gives it
   `previewable`, `previewHost` the computer, `previewKey` its screen key), so
   `useComputerVideo` asks the box on the lane relayed to that Mac,
@@ -902,11 +906,21 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
   own switch. The sign on the Mac says "MacBook Pro is watching", and
   "MacBook Pro is driving" while his Take over holds (`VideoWatcher.screen`,
   `driving`). His Stop there ends every stream and the Take over with them.
-- **Size.** 1,920 on the long edge by default, 2,560 with Sharper
-  (`SCREEN_EDGE`, `SCREEN_SHARP_EDGE`; the window asks by `screenAskEdge`, the
-  box caps by `screenEdge`, the service honours it in `budget`). Both keep any
-  display under the 4096×2304 H.264 hardware decode cap. Sharper opens the
-  stream again (`videoStreams.reopen`).
+- **Size & sharpness.** Desktop whole screens and published windows stream at
+  the viewer's real device pixel size up to 2,560 on the long edge by default
+  (`SCREEN_EDGE`, `VIDEO_LINK_EDGE`; the window asks by `screenAskEdge`, the
+  box caps by `screenEdge`, the service honours it in `budget`), staying inside
+  H.264 High Level 5.2 without a "Sharper" toggle. Local desktop windows stay
+  up to 3,840 in `quality` mode (`VIDEO_MAX_EDGE`). Phone viewers keep their
+  existing caps (`SCREEN_PHONE_EDGE` 1,920 for screens, `VIDEO_PHONE_LINK_EDGE`
+  1,280 and `VIDEO_PHONE_BITRATE` 8 Mbit/s for windows). Mac and Windows
+  services keep the 1 Mbit/s floor and 8 Mbit/s start in `budget` while raising
+  ceilings for fast links (1/8/40 Mbit/s in `budget`, 32 Mbit/s in `quality`);
+  box browser (`1/8/20`) and Windows VM (`1/8/20`, `1/12/40` past 2560×1600)
+  engine tunes stay at baseline. Once motion stops for 150 ms (`sharpenAfterMs`),
+  the Mac and Windows services refine stopped text with P-frames at up to 1.5×
+  the flow's target bitrate (never forcing an IDR that would stall motion
+  resume).
 - **Take over.** `computer.drive { computer: 'screen:<envId>' }` on that lane
   is the box's (`RelayServer`'s `video` hook takes it): the box asks the Mac
   `video.drive` (`ScreenWheel`, with internal retries on transient peer drops
@@ -1308,9 +1322,52 @@ after 2 s, the rate held fixed), two runs on 2026-11-19:
 
 DataRateLimits does not hold `quality` near 20 Mbit/s (1.8 to 1.9 times it;
 one run dropped frames and its encode p95 reached 42 ms), and it does not
-hold `budget` within 1.5 times 8 Mbit/s (3.5 to 3.8 times). So `quality` keeps
-the default rate control and `budget` keeps low-latency rate control
-(`VideoTuning.qualityDataRateLimits` and `budgetDataRateLimits` are false).
+hold `budget` within 1.5 times 8 Mbit/s (3.5 to 3.8 times). A second trial on
+2026-12-21 on an M5 Pro Mac mini through simulated throttled links (real
+`FlowControl` + `FramePacer` + VideoToolbox, 3 s scroll + 1 s still P-frame
+refinement at 1.5× flow rate) confirmed the same result:
+
+| Link | Size & fps | `budgetDataRateLimits` | Actual Mbps | FPS | Delay p50 / p95 ms | +1s SSIM |
+|---|---|---|---|---|---|---|
+| 8M / 50 ms RTT | 1920×1200@120 | false (low-latency) | 7.56 | 55.0 | 378 / 489 | 0.9985 |
+| 8M / 50 ms RTT | 1920×1200@120 | true (DataRateLimits) | 6.35 | 80.0 | 86 / 787 | 0.9977 |
+| 8M / 50 ms RTT | 2560×1600@120 | false (low-latency) | 6.67 | 66.7 | 187 / 398 | 0.9765 |
+| 8M / 50 ms RTT | 2560×1600@120 | true (DataRateLimits) | 8.14 | 36.3 | 1,385 / 1,717 | 0.9935 |
+| 8M / 50 ms RTT | 3840×2160@60 | false (low-latency) | 7.82 | 24.3 | 391 / 573 | 0.9432 |
+| 8M / 50 ms RTT | 3840×2160@60 | true (DataRateLimits) | 16.36 | 37.7 | 2,658 / 3,310 | 0.1042 |
+| 5M / 60 ms RTT | 2560×1600@120 | false (low-latency) | 5.03 | 30.7 | 618 / 1,254 | 0.9837 |
+| 5M / 60 ms RTT | 2560×1600@120 | true (DataRateLimits) | 9.02 | 55.0 | 2,671 / 3,193 | 0.1081 |
+
+DataRateLimits overshoots constrained links up to 2× and piles up 1.4–4.9 s
+of queue delay, whereas low-latency holds actual bitrate inside the link with
+4–6× lower delay. So `quality` keeps the default rate control and `budget`
+keeps low-latency rate control (`VideoTuning.qualityDataRateLimits` and
+`budgetDataRateLimits` are false).
+
+Like-for-like before vs after on an M5 Pro Mac mini (2026-12-21, real
+VideoToolbox + `FlowControl`, identical 3456×2234 Retina dense-text source,
+4 s scrolling + 1 s rest, decoded frames bilinearly upscaled to 3456×2234 for
+SSIM):
+
+| Link | Mode | Encoded | Actual Mbps | Out FPS | Delay p50 / p95 ms | Jitter p95 ms | +1s SSIM (vs 3456×2234) |
+|---|---|---|---|---|---|---|---|
+| Unlimited | Old window (`1280@120`, 1/8/20) | 1280×826 | 9.25 | 119.5 | 4.2 / 9.9 | 8.7 | 0.386 |
+| Unlimited | Old screen (`1920@120`, 1/8/20) | 1920×1240 | 9.97 | 113.5 | 6.7 / 7.0 | 9.9 | 0.620 |
+| Unlimited | New (`2560@120`, 1/8/40 + 1.5× still) | 2560×1654 | 9.55 | 84.3 | 14.0 / 18.4 | 33.1 | 0.741 |
+| 8M / 50 ms RTT | Old window (`1280@120`, 1/8/20) | 1280×826 | 7.24 | 113.0 | 45.8 / 103.5 | 14.1 | 0.378 |
+| 8M / 50 ms RTT | Old screen (`1920@120`, 1/8/20) | 1920×1240 | 7.56 | 107.5 | 63.6 / 131.1 | 14.7 | 0.596 |
+| 8M / 50 ms RTT | New (`2560@120`, 1/8/40 + 1.5× still) | 2560×1654 | 6.68 | 70.8 | 49.4 / 95.9 | 25.4 | 0.721 |
+| 5M / 60 ms RTT | Old screen (`1920@120`, 1/8/20) | 1920×1240 | 4.02 | 49.8 | 53.7 / 481.3 | 33.7 | 0.602 |
+| 5M / 60 ms RTT | New (`2560@120`, 1/8/40 + 1.5× still) | 2560×1654 | 4.03 | 35.3 | 236.9 / 397.1 | 95.7 | 0.151* (repeats 0.669 / 0.677) |
+
+On unlimited and 8 Mbit/s links, 2,560 delivers all four still P-frame
+refreshes and raises Retina-scale +1 s SSIM from 0.386 → 0.741 (remote window)
+and 0.620 → 0.741 (whole screen) unlimited, and 0.378 / 0.596 → 0.721 at 8M
+while lowering 8M delay vs Old screen (63.6/131.1 → 49.4/95.9 ms), at 84.3 and
+70.8 fps respectively. \*On a 5 Mbit/s continuous-scroll link, 2,560 drops to
+35.3 fps with 237/397 ms delay and 95.7 ms p95 jitter; in the first run flow
+congestion withheld the final frame 100 ms behind rest (0.151 SSIM), while two
+repeat runs caught up to 0.669 and 0.677 SSIM.
 
 In `budget` the flow at first never raised the bitrate, though every ack came
 at once: low-latency rate control drops frames of a busy window, and
@@ -1408,12 +1465,12 @@ use physical pixels.
   does not put it to sleep. When it sleeps its streams end with `ended`.
   Who may watch is `mayWatch`, as for the box's browser.
 - **Its engines** (`vmEngineTune`, window.ts) run `--fps 60` (the guest
-  never draws faster), start at 8 Mbit/s and top at 20 up to 2560×1600,
+  never draws faster), starting at 8 Mbit/s and topping at 20 up to 2560×1600,
   12 and 40 above, and are pinned to CPUs 26 to 31 by `taskset` before
-  `spawnLowered`'s nice 10 (`LowerOptions.cpus`, childPriority.ts): the
-  VM's encoding takes six of the box's 32 CPUs at most, whatever is
-  watched. The box's browser's engines start exactly as before
-  (`BROWSER_TUNE`, 120 fps on any CPU).
+  `spawnLowered`'s nice 10 (`LowerOptions.cpus`, childPriority.ts): the VM's
+  encoding takes six of the box's 32 CPUs at most, whatever is watched. The
+  box's browser's engines (`BROWSER_TUNE`, 120 fps on any CPU) keep their
+  1/8/20 Mbit/s tune.
 - **Its size follows him** on virtio-gpu (`VmDisplay`, work/winvm/display.ts;
   work-winvm.md "The picture"): `video.size` from his drive stream sets the
   guest's mode through the door, the display follows by RandR
@@ -1554,7 +1611,7 @@ The iPhone plays a stream as the desktop's viewer does, natively
   asleep, for a key with `video.open`. The phone asks the screen's key on that
   computer's lane, `video.open { threadId: 'screen:<envId>', computer: the
   same }` (`LiveVideo`), at the picture's width up to 1,920
-  (`ScreenMachines.edge`, never Sharper), and the box answers as for a
+  (`ScreenMachines.edge`), and the box answers as for a
   desktop ("A whole screen"); S1's watch rule lets the phone in only where
   that computer's switch says "my computers and my phone". A screen plays only
   on his Watch, and on mobile data asks before it plays. A locked computer is
@@ -1851,6 +1908,29 @@ is first seen in the owner's own use:
   Mac's screen, the Windows VM or the box's page. `scripts/e2e-screens-bench.ts`
   re-enacts it through the real relay, tickets and sockets, and for the box
   through a real Xorg display and engine with the pointer read back.
+- **Sharp by default on physical displays and native capture.** Measured
+  end-to-end on real Linux Xorg + Chromium + `relay-engine` + `VideoRelay`
+  (`scripts/e2e-screens-bench.ts --sharp`, 2026-12-21, before `f3170d212` →
+  after `r9-screens-sharp`, baseline `BROWSER_TUNE` 1/8/20 and `vmEngineTune`
+  1/12/40 unchanged):
+
+  | Scenario | Encoded (B → A) | Rest SSIM / Edge (B → A) | +1s SSIM / Edge (B → A) | FPS (B → A) | Delay p50/p95 ms (B → A) | Jitter p95 ms (B → A) |
+  |---|---|---|---|---|---|---|
+  | Box browser (loopback) | 2560×1600 | 0.865/77.4% → 0.860/76.7% | 0.881/81.9% → 0.887/82.8% | 119.7 → 120.0 | 3.3/4.8 → 3.2/3.9 | 9.5 → 9.0 |
+  | Box browser (8M/50 ms) | 2560×1600 | 0.869/78.7% → 0.881/80.7% | 0.854/77.1% → 0.835/76.1% | 118.8 → 120.5 | 39.2/77.2 → 37.5/79.9 | 12.0 → 11.1 |
+  | Box browser (5M/60 ms) | 2560×1600 | 0.869/78.5% → 0.879/80.6% | 0.774/63.2% → 0.780/65.0% | 117.1 → 116.1 | 42.7/114.7 → 42.7/111.5 | 12.2 → 12.2 |
+  | Box browser (2M/80 ms) | 2560×1600 | 0.859/76.3% → 0.890/82.1% | 0.731/54.5% → 0.741/57.9% | 94.7 → 96.6 | 53.4/657.6 → 50.3/632.4 | 29.2 → 27.2 |
+
+  `BROWSER_TUNE` (`1/8/20`), `vmEngineTune` (`1/8/20`, `1/12/40`), and VM
+  `GUEST_CAPS` (`7,720,704`) are unchanged from baseline; the box-browser rows
+  above match baseline within single-run variance. Mac VideoToolbox (`2560`
+  low-latency + 1.5× P-frame still refresh) is measured directly on an M5 Pro
+  Mac mini in the table above (note the 26–34% scroll-fps drop under the 8M
+  start flow before the flow-ramp fix lands). Still unproven on live hardware:
+  live Mac Screen Recording capture of his active desktop (isolated builds lack
+  the privacy grant), Windows native `tc-computer-win` hardware MFT encoding
+  (no Windows GPU host; Rust logic is unit-tested), and a visual check on his
+  physical ASUS 6K display.
 
 ## What this cannot stop
 

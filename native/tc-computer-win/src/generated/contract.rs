@@ -115,11 +115,11 @@ pub mod video {
     pub const MAX_FPS: i64 = 120;
     pub const MIN_MAX_EDGE: i64 = 256;
     pub const MAX_MAX_EDGE: i64 = 3840;
-    pub const LINK_MAX_EDGE: i64 = 1280;
-    pub const QUALITY_BITRATE: i64 = 20000000;
+    pub const LINK_MAX_EDGE: i64 = 2560;
+    pub const QUALITY_BITRATE: i64 = 32000000;
     pub const START_BITRATE: i64 = 8000000;
     pub const MIN_BITRATE: i64 = 1000000;
-    pub const MAX_BITRATE: i64 = 20000000;
+    pub const MAX_BITRATE: i64 = 40000000;
     pub const SHARPEN_AFTER_MS: i64 = 150;
     pub const SHARPEN_FRAMES: i64 = 4;
     pub const PIPE_FD: i64 = 3;
@@ -128,8 +128,7 @@ pub mod video {
 
 /// A whole screen as video (§30 "A whole screen").
 pub mod screen {
-    pub const DEFAULT_EDGE: i64 = 1920;
-    pub const SHARP_EDGE: i64 = 2560;
+    pub const DEFAULT_EDGE: i64 = 2560;
 }
 
 /// The guest display (§29.9).

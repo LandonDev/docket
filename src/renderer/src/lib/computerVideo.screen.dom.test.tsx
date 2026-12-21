@@ -76,12 +76,14 @@ function renderTile() {
 
 const opens = () => h.calls.filter((c) => c.method === "video.open");
 
-it("asks that computer's lane for its screen by the screen's key, at 1,920 at most", async () => {
+it("asks that computer's lane for its screen by the screen's key at the viewer's real pixel size up to 2,560", async () => {
   renderTile();
   await waitFor(() => expect(opens()).toHaveLength(1));
   const [open] = opens();
   expect(open!.host).toBe(ENV);
   expect(open!.params).toMatchObject({ threadId: screenKey(ENV), computer: screenKey(ENV) });
+  // 3000 CSS px at 1x caps cleanly at SCREEN_EDGE (2560, sharp by default instead of 1920)
+  expect(open!.params.maxEdge).toBe(2560);
   expect(open!.params.maxEdge as number).toBeLessThanOrEqual(SCREEN_EDGE);
 });
 
@@ -94,4 +96,37 @@ it("keeps a refusal's reason and never runs the 4 fps picture for a screen", asy
   expect(result.current.state).toEqual({ status: "ended", reason: "refused", refused: "unsupported" });
   // the preview's hook may be called (hooks run in order) but never asked to run for a screen
   for (const [, opts] of vi.mocked(useComputerPreview).mock.calls) expect(opts.run).toBe(false);
+});
+
+it("upgrades maxEdge immediately when devicePixelRatio moves from 1x to 2x Retina", async () => {
+  const listeners = new Set<() => void>();
+  const origMatchMedia = window.matchMedia;
+  const origDpr = window.devicePixelRatio;
+  Object.defineProperty(window, "devicePixelRatio", { configurable: true, writable: true, value: 1 });
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: () => ({
+      matches: true,
+      addEventListener: (_e: string, fn: () => void) => void listeners.add(fn),
+      removeEventListener: (_e: string, fn: () => void) => void listeners.delete(fn),
+    }),
+  });
+  try {
+    h.answer = { ok: true, stream: "s1", ticket: "k1", width: 1728, height: 1116, fps: 60 };
+    const tile = screenTile(ENV, "Mac mini", screensStore.getState());
+    const measure = { current: Object.assign(document.createElement("div"), {}) };
+    Object.defineProperty(measure.current, "clientWidth", { value: 1728 });
+    const box = { current: document.createElement("div") };
+    renderHook(() => useLiveStream(tile.entry, true, box, measure, { take: true, drive: true }));
+    await waitFor(() => expect(opens()).toHaveLength(1));
+    expect(opens()[0]!.params.maxEdge).toBe(1728);
+    // move the window onto a 2x Retina display: asks for 2560 immediately without waiting on a resize
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, writable: true, value: 2 });
+    for (const fn of [...listeners]) fn();
+    await waitFor(() => expect(opens()).toHaveLength(2));
+    expect(opens()[1]!.params.maxEdge).toBe(2560);
+  } finally {
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, writable: true, value: origDpr });
+    Object.defineProperty(window, "matchMedia", { configurable: true, value: origMatchMedia });
+  }
 });

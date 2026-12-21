@@ -1704,8 +1704,7 @@ place, opened by a key many times a day: no motion on open or close.
     not hand it over. Try again", never the link's words: the link
     answered. A VM not set up has Open Settings in their place; after his
     own Sleep, Wake.
-  - **A whole screen's presses**: Sharper (a `Toggle`, 2,560 pixels in
-    place of 1,920; it gives way under 640px), Take over (none while the Mac
+  - **A whole screen's presses**: Take over (none while the Mac
     is locked; the Mac may refuse while he is using it, and its why takes
     the line's place in foreground until his next press or two minutes:
     "In use. Try again after 2 idle minutes, or allow Take over in Settings

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { VIDEO_REFUSALS } from '../contract-video'
-import { SCREEN_EDGE, SCREEN_SHARP_EDGE, screenEdge, screenEnvOf, screenKey, screenRefusedWords } from './screen'
+import { SCREEN_EDGE, SCREEN_PHONE_EDGE, screenEdge, screenEnvOf, screenKey, screenRefusedWords } from './screen'
 
 describe('a screen key', () => {
   it('names one computer and nothing else', () => {
@@ -11,9 +11,12 @@ describe('a screen key', () => {
     expect(screenEnvOf(null)).toBeNull()
   })
 
-  it('crosses a link at 2,560 at most', () => {
-    expect(screenEdge(4000)).toBe(SCREEN_SHARP_EDGE)
-    expect(screenEdge(SCREEN_EDGE)).toBe(SCREEN_EDGE)
+  it('crosses a link at 2,560 at most by default, keeping the phone cap at 1,920', () => {
+    expect(SCREEN_EDGE).toBe(2_560)
+    expect(SCREEN_PHONE_EDGE).toBe(1_920)
+    expect(screenEdge(4000)).toBe(SCREEN_EDGE)
+    expect(screenEdge(2560)).toBe(2560)
+    expect(screenEdge(1920)).toBe(1920)
   })
 })
 

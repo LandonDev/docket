@@ -1,6 +1,6 @@
-import { VIDEO_FPS } from '@shared/contract-video'
+import { VIDEO_FPS, VIDEO_PHONE_BITRATE } from '@shared/contract-video'
 import type { VideoDriveAnswer, VideoDriveArgs } from '@shared/contract-videopublish'
-import { screenDriveRefusal, screenEdge, screenKey } from '@shared/video/screen'
+import { SCREEN_PHONE_EDGE, screenDriveRefusal, screenEdge, screenKey } from '@shared/video/screen'
 import type { PublishViewer } from '@shared/video/watchRule'
 import { HERE_IDLE_MS } from '@shared/hostFacts'
 import type { VideoAsk, VideoOpening, VideoSource } from '../video/rpc'
@@ -136,7 +136,12 @@ export class ScreenVideo implements VideoSource {
     }
     if (!conn.video || !conn.features.has('screen')) return { ok: false, reason: 'unsupported' }
     const input = ask.drive && this.deps.drive.driving()
-    const feed: ServiceVideoFeed = new ServiceVideoFeed(this.deps, conn, key, { maxEdge: screenEdge(ask.maxEdge), mode: 'budget' }, { input, driving: () => this.deps.drive.driving(), gone: () => void this.feeds.delete(feed) })
+    const isPhone = ask.viewer ? ask.viewer.kind === 'phone' : ask.owner !== true
+    const askShape =
+      !isPhone
+        ? { maxEdge: screenEdge(ask.maxEdge), mode: 'budget' as const }
+        : { maxEdge: Math.min(ask.maxEdge, SCREEN_PHONE_EDGE), mode: 'budget' as const, bitrate: VIDEO_PHONE_BITRATE }
+    const feed: ServiceVideoFeed = new ServiceVideoFeed(this.deps, conn, key, askShape, { input, driving: () => this.deps.drive.driving(), gone: () => void this.feeds.delete(feed) })
     let started
     try {
       started = await feed.begin(null)

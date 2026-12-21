@@ -185,7 +185,7 @@ function refusalText(reason: VideoRefusal): string {
   }
 }
 
-/** The source answered at the edge asked for, so the edge is what sizes it: a window smaller than that, or the box's page, comes at its own size whatever is asked. */
+/** The source answered at the edge asked for (within 2 px even alignment), so the edge is what sizes it: a window smaller than that, or the box's page, comes at its own size whatever is asked. */
 const heldDown = (opened: { edge: number; long: number }): boolean => opened.long <= opened.edge && opened.long >= opened.edge - 2;
 
 export class VideoStreams {
@@ -207,12 +207,6 @@ export class VideoStreams {
    * A chord on the drive stream of a host's computer, from a control beside the picture (the Windows VM's keys
    * menu): each key down in order, then up in reverse. False when no drive stream of it is live here.
    */
-  /** Opens a live stream again at what its places want now: a whole screen's Sharper changed. */
-  reopen(host: string, key: string): void {
-    const entry = this.entries.get(keyOf(host, key));
-    if (entry?.wants.size && entry.view.status !== "over") this.open(entry);
-  }
-
   press(host: string, key: string, keys: readonly number[]): boolean {
     const entry = this.entries.get(keyOf(host, key));
     if (!entry?.opened?.drive || entry.view.status !== "live" || !this.worker) return false;
@@ -517,7 +511,8 @@ export class VideoStreams {
     // he took over: a watch stream is never turned into one that takes input, so a new one is asked for
     if (opened && want.drive && !opened.drive) return this.open(entry);
     // larger only when the edge we asked for is what held the picture down: the box's page comes at one size whatever is asked
-    if (opened && want.edge > opened.edge * REGROW && heldDown(opened)) return this.open(entry);
+    const effectiveEdge = Math.max(VIDEO_MIN_EDGE, screenAskEdge(entry.key, want.edge));
+    if (opened && effectiveEdge > opened.edge * REGROW && heldDown(opened)) return this.open(entry);
     this.shrunk(entry);
   }
 
@@ -525,7 +520,7 @@ export class VideoStreams {
   private shrunk(entry: Entry): void {
     const small = (): boolean => {
       const opened = entry.opened;
-      return !!opened && entry.view.status !== "over" && heldDown(opened) && this.want(entry).edge < opened.edge * SHRINK;
+      return !!opened && entry.view.status !== "over" && heldDown(opened) && Math.max(VIDEO_MIN_EDGE, screenAskEdge(entry.key, this.want(entry).edge)) < opened.edge * SHRINK;
     };
     if (!small()) {
       if (entry.shrink) clearTimeout(entry.shrink);
@@ -590,7 +585,7 @@ export class VideoStreams {
         }),
       );
     }
-    // Make-before-break on live swaps (watch->drive, Sharper, resize) keeps the existing stream & capture warm so
+    // Make-before-break on live swaps (watch->drive, resize) keeps the existing stream & capture warm so
     // its `video.close` (4100) can never race ahead and kill this open; when reopening an already-closed socket,
     // close the old server stream up front to free its engine slot immediately.
     let prev = entry.opened;
@@ -663,7 +658,7 @@ export class VideoStreams {
         const drive = !!want.drive && !!drives && answer.drive !== false;
         const openId = this.nextOpenId++;
         entry.openId = openId;
-        entry.opened = { stream: answer.stream, edge: want.edge, take: want.take, drive, long: Math.max(answer.width, answer.height), ready: false };
+        entry.opened = { stream: answer.stream, edge: askParams.maxEdge, take: want.take, drive, long: Math.max(answer.width, answer.height), ready: false };
         if (!want.drive && drives) {
           closePrev(prev, answer.stream);
           return this.open(entry);

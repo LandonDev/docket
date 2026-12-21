@@ -131,14 +131,14 @@ export const VIDEO_STREAM = {
   minMaxEdge: 256,
   /** a viewer on the same machine gets the window's own pixels */
   maxMaxEdge: 3_840,
-  /** a viewer across a link gets at most this on the long edge */
-  linkMaxEdge: 1_280,
-  /** bits a second: what `quality` asks of the encoder, and where `budget` starts and may move between */
-  qualityBitrate: 20_000_000,
+  /** a desktop viewer across a link gets up to 2,560 on the long edge by default */
+  linkMaxEdge: 2_560,
+  /** bits a second: quality target and budget's floor/start/ceiling; floor stays 1 Mbit/s and start stays 8 Mbit/s so thin links never queue while fast links ramp to 40 Mbit/s */
+  qualityBitrate: 32_000_000,
   startBitrate: 8_000_000,
   minBitrate: 1_000_000,
-  maxBitrate: 20_000_000,
-  /** a window at rest this long has its last frame encoded again, this many times, to sharpen it */
+  maxBitrate: 40_000_000,
+  /** a window at rest this long triggers crisp still-frame refresh passes, wiping any motion quantization blur */
   sharpenAfterMs: 150,
   sharpenFrames: 4,
   /** the file descriptor of the bytes pipe in the service (the host's fourth stdio entry) */
@@ -148,13 +148,11 @@ export const VIDEO_STREAM = {
 } as const
 
 /**
- * A Mac's whole display as video (§30 "A whole screen", behind the `screen` feature): what crosses a link. The long
- * edge is 1,920 unless he asks for 2,560, which also keeps the picture under the H.264 hardware decode cap of
- * 4096×2304 on any display.
+ * A Mac's whole display as video (§30 "A whole screen", behind the `screen` feature): sharp by default at 2,560 on the
+ * long edge (what "Sharper" used to ask for, staying inside H.264 High Level 5.2 on every display).
  */
 export const SCREEN_STREAM = {
-  defaultEdge: 1_920,
-  sharpEdge: 2_560
+  defaultEdge: 2_560
 } as const
 
 /** The person's Escape while the session is held (§8, P1): the host renews the watch, and it ends on its own when the host stops. */
