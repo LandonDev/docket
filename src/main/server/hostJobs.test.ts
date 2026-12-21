@@ -584,7 +584,7 @@ describe('Publisher', () => {
     const shell = join(root, 'fake-shell')
     writeFileSync(
       shell,
-      `#!/bin/sh\nn=$(ls "${out}" | wc -l)\nprintf '%s\\n' "$@" > "${out}/argv-$n"\nenv | awk '{ if (length($0) > m) m = length($0) } END { print m }' > "${out}/env-$n"\nif [ -n "$TC_RELEASE_NOTES_FILE" ]; then cp "$TC_RELEASE_NOTES_FILE" "${out}/notes-$n"; echo "$TC_RELEASE_NOTES_FILE" > "${out}/path-$n"; fi\n`
+      `#!/bin/sh\nn=$(ls "${out}" | wc -l | tr -d " ")\nprintf '%s\\n' "$@" > "${out}/argv-$n"\nenv | awk '{ if (length($0) > m) m = length($0) } END { print m }' > "${out}/env-$n"\nif [ -n "$TC_RELEASE_NOTES_FILE" ]; then cp "$TC_RELEASE_NOTES_FILE" "${out}/notes-$n"; echo "$TC_RELEASE_NOTES_FILE" > "${out}/path-$n"; fi\n`
     )
     chmodSync(shell, 0o755)
     const publisher = new Publisher({
