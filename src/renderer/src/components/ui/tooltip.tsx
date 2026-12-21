@@ -2,6 +2,7 @@ import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import { Children, cloneElement, createContext, Fragment, isValidElement, useContext, useId, useLayoutEffect, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { defineChunk } from "@renderer/lib/lazyChunk";
+import { useKept } from "@renderer/lib/keptValue";
 import { SCROLL_QUIET_MS, TOOLTIP } from "@renderer/lib/ease";
 import { QUIET_ATTR } from "@renderer/lib/scrollActivity";
 import type * as Primitive from "./tooltip-primitive";
@@ -144,6 +145,8 @@ const SLICE_MS = 6;
  *  carries it across. */
 function wake(): void {
   queued = false;
+  const mod = tooltipChunk.loaded();
+  if (!mod) return;
   if (pressed) {
     heldWake = true;
     return;
@@ -179,15 +182,18 @@ function wake(): void {
   const background = !everything && wanted.size === 0 && published !== null;
   everything = false;
   wanted.clear();
-  const started = performance.now();
-  flushSync(() => {
-    published = tooltipChunk.loaded();
+  const commit = (): void => {
+    published = mod;
     for (const cell of group) {
       cell.awake = true;
       for (const listener of cell.listeners) listener();
     }
-  });
-  if (background && group.length > 0) {
+  };
+  const needsSync = !background || focus.kind === "trigger";
+  const started = performance.now();
+  if (needsSync) flushSync(commit);
+  else commit();
+  if (background && group.length > 0 && needsSync) {
     const ms = performance.now() - started;
     slice = Math.max(4, Math.min(64, Math.round((group.length * SLICE_MS) / Math.max(ms, 0.5))));
   }
@@ -341,12 +347,48 @@ function sharedOf(props: TooltipPrimitive.Root.Props<unknown>, container: HTMLEl
   return content ? { payload: content, disabled } : null;
 }
 
+function samePlainNode(a: ReactNode, b: ReactNode): boolean {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a)) {
+    return Array.isArray(b) && a.length === b.length && a.every((item, i) => samePlainNode(item, b[i]));
+  }
+  if (!isValidElement(a) || !isValidElement(b)) return false;
+  if (a.type !== b.type || a.key !== b.key) return false;
+  const pa = a.props as Record<string, unknown>;
+  const pb = b.props as Record<string, unknown>;
+  const keys = Object.keys(pa);
+  if (keys.length !== Object.keys(pb).length) return false;
+  for (const key of keys) {
+    if (!Object.prototype.hasOwnProperty.call(pb, key)) return false;
+    if (key === "children") {
+      if (!samePlainNode(pa.children as ReactNode, pb.children as ReactNode)) return false;
+    } else if (!Object.is(pa[key], pb[key])) return false;
+  }
+  return true;
+}
+
+function sameShared(a: Shared | null, b: Shared | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.disabled !== b.disabled) return false;
+  const pa = a.payload as Record<string, unknown>;
+  const pb = b.payload as Record<string, unknown>;
+  const keys = Object.keys(pa);
+  if (keys.length !== Object.keys(pb).length) return false;
+  for (const key of keys) {
+    if (!Object.prototype.hasOwnProperty.call(pb, key)) return false;
+    if (key === "children") {
+      if (!samePlainNode(pa.children as ReactNode, pb.children as ReactNode)) return false;
+    } else if (!Object.is(pa[key], pb[key])) return false;
+  }
+  return true;
+}
+
 function Tooltip<Payload>(props: TooltipPrimitive.Root.Props<Payload>) {
   const id = useId();
   const P = usePrimitive(id);
   const shares = useSyncExternalStore(subscribe, hosted, hosted);
   const container = useContext(TooltipContainer);
-  const shared = P && shares ? sharedOf(props as TooltipPrimitive.Root.Props<unknown>, container) : null;
+  const shared = useKept(P && shares ? sharedOf(props as TooltipPrimitive.Root.Props<unknown>, container) : null, sameShared);
   // Cold, or shared, its children are the triggers alone (a payload function is the primitive's to call).
   return (
     <TipId.Provider value={id}>

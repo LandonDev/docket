@@ -386,3 +386,42 @@ it('joins browser rows by hello, keeps unknown hosts provisional and never reads
   await flush()
   expect(web.calls[0].ids).toEqual(['b'])
 })
+
+it('skips scheduling a refresh when a meta flush touches only archived threads outside the live set', async () => {
+  const c = connection()
+  const records = new Map<string, SessionMeta>([['live', meta('live')]])
+  let emit!: (changes: { ids: ReadonlySet<string>; affected: ReadonlySet<string> }) => void
+  vi.spyOn(sessionStore, 'metas').mockImplementation(() => [...records.values()])
+  vi.spyOn(sessionStore, 'metaOf').mockImplementation((id) => records.get(id) ?? null)
+  vi.spyOn(sessionStore, 'onMetaChange').mockImplementation((fn) => {
+    emit = fn
+    return () => {}
+  })
+  vi.spyOn(registry, 'onLink').mockImplementation((fn) => {
+    fn(c.link, 'added')
+    return () => {}
+  })
+  vi.spyOn(masterFeed, 'subscribe').mockReturnValue(() => {})
+  const store = entry.connect()
+  dispose = () => store.dispose()
+  const rev0 = store.getSnapshot().revision
+  const listener = vi.fn()
+  store.subscribe(listener)
+  // Load 20 archived threads: none are live, so no refresh runs.
+  const archivedIds = new Set<string>()
+  for (let i = 0; i < 20; i++) {
+    const id = `arch-${i}`
+    records.set(id, meta(id, { archived: true, status: 'done' }))
+    archivedIds.add(id)
+  }
+  emit({ ids: archivedIds, affected: archivedIds })
+  await flush()
+  expect(listener).not.toHaveBeenCalled()
+  expect(store.getSnapshot().revision).toBe(rev0)
+  // Archiving a previously live thread DOES trigger a refresh.
+  records.set('live', meta('live', { archived: true, status: 'done' }))
+  emit({ ids: new Set(['live']), affected: new Set(['live']) })
+  await flush()
+  expect(listener).toHaveBeenCalledTimes(1)
+  expect(store.getSnapshot().rows).toHaveLength(0)
+})

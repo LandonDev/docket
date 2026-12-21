@@ -1144,9 +1144,10 @@ class SessionStore {
     link: Link,
     params: Record<string, unknown> | undefined,
     options?: LinkRequestOptions,
-  ): Promise<SessionMeta[]> {
+  ): Promise<{ metas: SessionMeta[]; paged: boolean }> {
     const environmentId = link.environmentId;
     const all: SessionMeta[] = [];
+    const archived = params?.archived === true;
     let cursor: string | null = null;
     for (;;) {
       const result: WireSessionMeta[] | SessionPage = await link.request<WireSessionMeta[] | SessionPage>(
@@ -1154,15 +1155,16 @@ class SessionStore {
         cursor ? { ...(params ?? {}), cursor } : params,
         options,
       );
-      if (Array.isArray(result)) return result.map((meta) => ({ ...meta, environmentId }));
+      if (Array.isArray(result)) return { metas: result.map((meta) => ({ ...meta, environmentId })), paged: false };
       for (const wire of result.sessions ?? []) {
         const meta: SessionMeta = { ...wire, environmentId };
         all.push(meta);
         this.mergeMeta(meta);
       }
-      this.bumpMeta();
+      if (archived) this.bumpMetaSoon();
+      else this.bumpMeta();
       cursor = result.cursor;
-      if (!cursor) return all;
+      if (!cursor) return { metas: all, paged: true };
     }
   }
 
@@ -1192,8 +1194,8 @@ class SessionStore {
     const inFlight = this.archivedLoads.get(scope);
     if (inFlight) return inFlight;
     const load = this.fetchList(link, this.archivedParams(scope), options?.retry === undefined ? undefined : { retry: options.retry })
-      .then((metas) => {
-        for (const meta of metas ?? []) this.mergeMeta(meta);
+      .then(({ metas, paged }) => {
+        if (!paged) for (const meta of metas ?? []) this.mergeMeta(meta);
         this.archivedScopes.add(scope);
         this.bumpMeta();
       })
@@ -1478,13 +1480,15 @@ class SessionStore {
       this.fetchList(link, undefined),
       ...[...this.archivedScopes]
         .filter((scope) => scopeEnvironment(scope) === environmentId)
-        .map((scope) => this.fetchList(link, this.archivedParams(scope)).catch(() => [] as SessionMeta[])),
+        .map((scope) => this.fetchList(link, this.archivedParams(scope)).catch(() => ({ metas: [] as SessionMeta[], paged: false }))),
     ]);
     const seen = new Set<string>();
-    for (const meta of lists.flat()) {
-      if (!meta) continue;
-      seen.add(meta.id);
-      this.mergeMeta(meta);
+    for (const { metas, paged } of lists) {
+      for (const meta of metas) {
+        if (!meta) continue;
+        seen.add(meta.id);
+        if (!paged) this.mergeMeta(meta);
+      }
     }
     for (const [id, entry] of this.entries) {
       if (!entry.meta || entry.meta.environmentId !== environmentId) continue;
@@ -3767,8 +3771,13 @@ export function metaEqual(a: unknown, b: unknown): boolean {
   }
   const left = a as Record<string, unknown>;
   const right = b as Record<string, unknown>;
-  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
-  for (const key of keys) if (!metaEqual(left[key], right[key])) return false;
+  for (const key in left) {
+    if (!metaEqual(left[key], right[key])) return false;
+  }
+  for (const key in right) {
+    if (Object.prototype.hasOwnProperty.call(left, key)) continue;
+    if (!metaEqual(undefined, right[key])) return false;
+  }
   return true;
 }
 

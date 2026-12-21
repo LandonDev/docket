@@ -4,6 +4,11 @@
  * src/main/server/launchMirror.ts). Summaries only, never transcript rows.
  */
 
+/** The launch mirror's per-host cap and archived retention window, shared by
+ *  renderer and main so the renderer never ships rows the host will prune. */
+export const MIRROR_MAX_SESSIONS = 2_000
+export const MIRROR_ARCHIVED_KEEP_MS = 30 * 24 * 60 * 60_000
+
 /** The renderer's summary of one thread: a SessionMeta without its
  *  transient fields. The main process reads only these three keys. */
 export type MirrorSummary = { id: string; archived: boolean; updatedAt: number } & Record<string, unknown>

@@ -27,7 +27,8 @@ import { changePlace, placeState, schemeOf, showWorkspace } from "../../lib/plac
 import { leaveParked } from "../../lib/parked";
 import { registerToastAnchor } from "../../lib/toastAnchor";
 import { useLastSeen, useSeenFloor } from "../../lib/sessionSeen";
-import { useSessionMetas } from "../../lib/tcserver/store";
+import { useSessionMetasWhere } from "../../lib/tcserver/metaSelect";
+import type { SessionMeta } from "../../lib/tcserver/types";
 import { workspaceIdOf, workspaceStore, WORK_CHATS } from "../../lib/tcserver/workspaces";
 import { batchHome, housedIds, railMasters, threadRow } from "../../lib/workspaceSessions";
 import { choose, stillChosen, workViewNow } from "../../lib/workSwitch";
@@ -60,6 +61,7 @@ import "./frame.css";
 const overviewRoute = { version: 2, kind: "overview" } as const;
 const utility = (utility: Utility): Route => ({ version: 2, kind: "utility", utility });
 const chats: Route = { version: 2, kind: "chats", workspaceKey: "chats" };
+const isLiveMeta = (m: SessionMeta): boolean => !m.archived;
 
 export function canEscape(event: KeyboardEvent) {
   return (
@@ -170,7 +172,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   }
   const directory = useRef<HTMLDivElement>(null);
 
-  const metas = useSessionMetas();
+  const metas = useSessionMetasWhere(isLiveMeta);
   const seen = useLastSeen();
   const floor = useSeenFloor();
   const labels = useTabGroupLabels();

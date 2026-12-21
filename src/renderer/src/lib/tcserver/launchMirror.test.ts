@@ -3,7 +3,7 @@ import { hydrateFromLaunchMirror, installLaunchMirrorWriter, sameSummary, summar
 import { registry } from "../connection";
 import { sessionStore } from "./store";
 import { workspaceStore } from "./workspaces";
-import type { MirrorCursor, MirrorWrite } from "@server/shared/launchMirror";
+import { MIRROR_ARCHIVED_KEEP_MS, MIRROR_MAX_SESSIONS, type MirrorCursor, type MirrorWrite } from "@server/shared/launchMirror";
 import type { ProjectMeta, SessionMeta, WorkspaceMeta } from "./types";
 
 function meta(over: Partial<SessionMeta> = {}): SessionMeta {
@@ -267,6 +267,71 @@ describe("installLaunchMirrorWriter", () => {
     vi.advanceTimersByTime(100);
     expect(writes[2].removed).toEqual(["t3"]);
     expect(reads).toBe(0);
+  });
+
+  it("drops archived threads older than MIRROR_ARCHIVED_KEEP_MS and caps per host at MIRROR_MAX_SESSIONS, keeping live threads first", () => {
+    const now = 100 * MIRROR_ARCHIVED_KEEP_MS;
+    const live = Array.from({ length: 1_800 }, (_, i) => meta({ id: `live-${i}`, archived: false, updatedAt: i }));
+    const oldArchived = Array.from({ length: 50 }, (_, i) =>
+      meta({ id: `old-arch-${i}`, archived: true, updatedAt: now - MIRROR_ARCHIVED_KEEP_MS - 1 - i }),
+    );
+    const recentArchived = Array.from({ length: 400 }, (_, i) =>
+      meta({ id: `new-arch-${i}`, archived: true, updatedAt: now - 10_000 + i }),
+    );
+    sessions.rows = [...live, ...oldArchived, ...recentArchived];
+    sessions.listed = ["local"];
+    off = installLaunchMirrorWriter({ sessions, catalog, write: (w) => writes.push(w), delayMs: 100, now: () => now });
+    vi.advanceTimersByTime(100);
+    expect(writes).toHaveLength(1);
+    const upserts = writes[0].upserts ?? [];
+    expect(upserts).toHaveLength(MIRROR_MAX_SESSIONS);
+    // Every live thread stays, even with tiny updatedAt; old archived are dropped; only the 200 newest recent archived fit.
+    expect(upserts.filter((u) => !u.archived)).toHaveLength(1_800);
+    expect(upserts.some((u) => u.id.startsWith("old-arch-"))).toBe(false);
+    const keptArch = upserts.filter((u) => u.archived).map((u) => u.id);
+    expect(keptArch).toHaveLength(200);
+    expect(keptArch).toContain("new-arch-399");
+    expect(keptArch).not.toContain("new-arch-0");
+  });
+
+  it("on an incremental ids flush, newly arrived archived rows that lose the cap produce no IPC write", () => {
+    const now = 100 * MIRROR_ARCHIVED_KEEP_MS;
+    const rows = Array.from({ length: MIRROR_MAX_SESSIONS }, (_, i) =>
+      meta({ id: `a-${i}`, archived: true, updatedAt: now - 5_000 + i }),
+    );
+    const byId = new Map(rows.map((m) => [m.id, m]));
+    let say: ((changes?: { ids: ReadonlySet<string> }) => void) | null = null;
+    const source: WriterSessionSource = {
+      onMetaChange: (l) => ((say = l), () => (say = null)),
+      metas: () => [...byId.values()],
+      metaOf: (id) => byId.get(id) ?? null,
+      cursorOf: () => null,
+      listedEnvironmentIds: () => ["local"],
+    };
+    off = installLaunchMirrorWriter({ sessions: source, catalog, write: (w) => writes.push(w), delayMs: 100, now: () => now });
+    vi.advanceTimersByTime(100);
+    expect(writes).toHaveLength(1);
+    // Flood 500 older recent-archived rows + 500 expired archived rows: none beat the 2,000 already mirrored.
+    const added = new Set<string>();
+    for (let i = 0; i < 500; i++) {
+      const older = meta({ id: `older-${i}`, archived: true, updatedAt: now - 10_000 - i });
+      const expired = meta({ id: `expired-${i}`, archived: true, updatedAt: now - MIRROR_ARCHIVED_KEEP_MS - 1 - i });
+      byId.set(older.id, older);
+      byId.set(expired.id, expired);
+      added.add(older.id);
+      added.add(expired.id);
+    }
+    say!({ ids: added });
+    vi.advanceTimersByTime(100);
+    expect(writes).toHaveLength(1);
+    // A newer archived row beats the oldest mirrored one: one upsert, one removal.
+    const fresher = meta({ id: "fresher", archived: true, updatedAt: now });
+    byId.set(fresher.id, fresher);
+    say!({ ids: new Set([fresher.id]) });
+    vi.advanceTimersByTime(100);
+    expect(writes).toHaveLength(2);
+    expect(writes[1].upserts?.map((u) => u.id)).toEqual(["fresher"]);
+    expect(writes[1].removed).toEqual(["a-0"]);
   });
 });
 

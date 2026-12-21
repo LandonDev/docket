@@ -37,8 +37,8 @@ import './overview.css'
 
 const absent = () => undefined
 const noop = () => absent
-function useSnapshot<T>(store: Store<T> | null) {
-  return useSyncExternalStore(store?.subscribe ?? noop, store?.getSnapshot ?? absent)
+function useSnapshot<T>(store: Store<T> | null, active = true) {
+  return useSyncExternalStore(active && store?.subscribe ? store.subscribe : noop, store?.getSnapshot ?? absent)
 }
 
 // Skullet measures real briefs. These rows never enter the activity store.
@@ -125,8 +125,8 @@ function Heading({ space }: { space: Item['space'] }) {
  */
 export function Overview({ ports }: { ports: FramePorts }) {
   const visible = ports.getRoute().kind === 'overview'
-  const activity = useSnapshot(ports.activity) as ActivitySnapshot | undefined
-  const results = useSnapshot(ports.results) as ResultsSnapshot | undefined
+  const activity = useSnapshot(ports.activity, visible) as ActivitySnapshot | undefined
+  const results = useSnapshot(ports.results, visible) as ResultsSnapshot | undefined
   const projects = useProjects()
   const hosts = useWorkHosts()
   const count = useOutboxWaiting()

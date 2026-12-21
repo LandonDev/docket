@@ -7596,8 +7596,9 @@ export async function startServer(
             const opts = { archived: req.params?.archived ?? false, projectId: req.params?.projectId, scope: req.params?.scope }
             // The remote profile pages the raw rows first and decorates the
             // page alone: a 3,000-thread host once decorated every row to
-            // answer a 60-row page.
-            const sessions = profile === 'remote' ? registry.listRaw(opts) : registry.list(opts)
+            // answer a 60-row page. Skip listRaw's createdAt sort because
+            // sessionPage orders by (bucket, updatedAt, id).
+            const sessions = profile === 'remote' ? registry.listRaw({ ...opts, sort: false }) : registry.list(opts)
             if (!firstListMarked) {
               firstListMarked = true
               bootMark('first-session-list', `${sessions.length} sessions`)

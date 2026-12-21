@@ -105,6 +105,69 @@ function Chip({ thread, now, picked, place, pick, inspect }: {
  * off with why where this window may not clear (features/clearNeed.tsx). The threads that wait their turn
  * and the ones at rest are the board's alone. One surface: no box in it.
  */
+type BatchProps = Acts & {
+  item: Item
+  own?: Need
+  /** The master's newest status line as its host holds it (the brief's `line`, the board's head sentence). */
+  line?: string | null
+  now: number
+  visible: boolean
+  /** The batch threads he picked: each has a panel under the block. */
+  picked: readonly string[]
+  /** The master's composer holds one of the four live fields. */
+  bar: boolean
+}
+
+function sameItemHead(a: Item, b: Item): boolean {
+  if (a === b) return true
+  return (
+    a.key === b.key &&
+    a.count === b.count &&
+    a.project === b.project &&
+    a.repo === b.repo &&
+    a.state === b.state &&
+    a.working === b.working &&
+    a.unread === b.unread &&
+    a.unseen === b.unseen &&
+    a.held === b.held &&
+    a.master === b.master &&
+    a.apart === b.apart &&
+    a.host?.state === b.host?.state &&
+    sameData(a.pass, b.pass) &&
+    sameData(a.space, b.space) &&
+    sameData(a.mark, b.mark) &&
+    sameData(a.row, b.row)
+  )
+}
+
+/** Compare only what Batch renders (its head and its active/needing rows), never hundreds of unrendered rested children. */
+function sameBatchProps(a: BatchProps, b: BatchProps): boolean {
+  if (
+    a.line !== b.line ||
+    a.now !== b.now ||
+    a.visible !== b.visible ||
+    a.bar !== b.bar ||
+    a.open !== b.open ||
+    a.pick !== b.pick ||
+    a.inspect !== b.inspect
+  ) return false
+  if (Boolean(a.own) !== Boolean(b.own) || a.own?.words !== b.own?.words) return false
+  if (!sameItemHead(a.item, b.item)) return false
+  const sa = batchThreads(a.item).shown
+  const sb = batchThreads(b.item).shown
+  if (sa.length !== sb.length) return false
+  for (let i = 0; i < sa.length; i++) {
+    const ta = sa[i]!
+    const tb = sb[i]!
+    if (ta.key !== tb.key || ta.title !== tb.title || ta.group !== tb.group || ta.status !== tb.status) return false
+    if (a.picked.includes(ta.key) !== b.picked.includes(tb.key)) return false
+    if (!sameData(ta.ref, tb.ref)) return false
+    if (Boolean(ta.item) !== Boolean(tb.item)) return false
+    if (ta.item && tb.item && !sameItemHead(ta.item, tb.item)) return false
+  }
+  return true
+}
+
 export const Batch = memo(function Batch({
   item,
   own,
@@ -116,18 +179,7 @@ export const Batch = memo(function Batch({
   open,
   pick,
   inspect
-}: Acts & {
-  item: Item
-  own?: Need
-  /** The master's newest status line as its host holds it (the brief's `line`, the board's head sentence). */
-  line?: string | null
-  now: number
-  visible: boolean
-  /** The batch threads he picked: each has a panel under the block. */
-  picked: readonly string[]
-  /** The master's composer holds one of the four live fields. */
-  bar: boolean
-}) {
+}: BatchProps) {
   tallyRender('overviewBatch')
   const { row } = item
   const id = useId()
@@ -198,4 +250,4 @@ export const Batch = memo(function Batch({
       <MasterBar item={item} visible={visible} live={bar} pick={pick} onStatus={setPosted} />
     </section>
   )
-}, sameData)
+}, sameBatchProps)

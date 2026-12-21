@@ -294,3 +294,36 @@ it('shows only saved blocks in panels waiting behind two Work docks', async () =
     act(() => sessionStore.showApart('dock2', false))
   }
 })
+
+it('defers ResizeObserver pinning to the next animation frame without triggering scroll-quiet', async () => {
+  const callbacks: ResizeObserverCallback[] = []
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(cb: ResizeObserverCallback) { callbacks.push(cb) }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
+  const { installScrollActivity, QUIET_ATTR } = await import('../../../lib/scrollActivity')
+  const stopScroll = installScrollActivity(document)
+  try {
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400)
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(600)
+    await attach(['pine'], id => [message(id, 1)])
+    const view = render(<Tail item={item('pine')} visible onStatus={vi.fn()} />)
+    await screen.findByText('pine message 1')
+    const transcript = view.container.querySelector<HTMLElement>('.agent-transcript')!
+    expect(transcript.scrollTop).toBe(200)
+    height.mockReturnValue(800)
+    // ResizeObserver must not synchronously write scrollTop inside its delivery pass.
+    act(() => { for (const cb of callbacks) cb([], {} as ResizeObserver) })
+    expect(transcript.scrollTop).toBe(200)
+    await act(() => new Promise(resolve => requestAnimationFrame(() => resolve(undefined))))
+    expect(transcript.scrollTop).toBe(400)
+    // Programmatic pinning via restoreScrollTop must not arm data-scroll-quiet on the scroller.
+    act(() => { transcript.dispatchEvent(new Event('scroll')) })
+    expect(transcript.hasAttribute(QUIET_ATTR)).toBe(false)
+    view.unmount()
+  } finally {
+    stopScroll()
+  }
+})

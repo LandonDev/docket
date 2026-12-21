@@ -80,6 +80,7 @@ export function createActivityStore(): ActivityStore {
   const listeners = new Set<() => void>()
   const settled = new WeakMap<SessionMeta, ActivityRow>()
   const connections = new Map<string, Connection>()
+  let liveIds = new Set<string>()
   let interest = new Map<string, ThreadRef>()
   let local: string | null = null
   let disposed = false
@@ -110,6 +111,9 @@ export function createActivityStore(): ActivityStore {
     }
 
     const metas = sessionStore.metas()
+    const nextLive = new Set<string>()
+    for (const m of metas) if (!m.archived) nextLive.add(m.id)
+    liveIds = nextLive
     // A visible batch or parent depends on hidden children too. Observe the folds, never ask for their rows.
     const children = new Map<string, string[]>()
     if (interest.size) {
@@ -259,7 +263,24 @@ export function createActivityStore(): ActivityStore {
       schedule()
     }),
     registry.subscribe(schedule),
-    sessionStore.onMetaChange(schedule),
+    sessionStore.onMetaChange((changes) => {
+      if (changes && changes.ids.size > 0) {
+        let affectsLive = false
+        for (const id of changes.ids) {
+          if (liveIds.has(id)) {
+            affectsLive = true
+            break
+          }
+          const meta = sessionStore.metaOf(id)
+          if (meta && !meta.archived) {
+            affectsLive = true
+            break
+          }
+        }
+        if (!affectsLive) return
+      }
+      schedule()
+    }),
     workspaceStore.subscribe(schedule),
     masterFeed.subscribe(schedule),
     signInNeed.subscribe(schedule)

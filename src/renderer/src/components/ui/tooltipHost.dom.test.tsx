@@ -1,19 +1,30 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { createContext, useContext } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { Tooltip, TooltipContent, TooltipHost, TooltipTrigger, tooltipChunk, warmTooltips } from "./tooltip";
+import { Tooltip, TooltipContent, TooltipHost, TooltipTrigger, resetTooltips, tooltipChunk, warmTooltips } from "./tooltip";
 
-/** The primitive's own roots, counted as they mount. */
+/** The primitive's own roots and trigger payloads, recorded as they render. */
 const ownRoots = vi.hoisted(() => ({ count: 0 }));
+const payloads = vi.hoisted(() => [] as unknown[]);
 vi.mock("./tooltip-primitive", async (importOriginal) => {
   const real = await importOriginal<typeof import("./tooltip-primitive")>();
-  return { ...real, Tooltip: (props: Parameters<typeof real.Tooltip>[0]) => { ownRoots.count++; return real.Tooltip(props); } };
+  return {
+    ...real,
+    Tooltip: (props: Parameters<typeof real.Tooltip>[0]) => {
+      ownRoots.count++;
+      return real.Tooltip(props);
+    },
+    TooltipTrigger: (props: Parameters<typeof real.TooltipTrigger>[0]) => {
+      if ("payload" in props) payloads.push(props.payload);
+      return real.TooltipTrigger(props);
+    },
+  };
 });
 
 beforeAll(async () => {
   await act(async () => { await tooltipChunk.load(); warmTooltips(); });
 });
-afterEach(() => { cleanup(); ownRoots.count = 0; });
+afterEach(() => { cleanup(); ownRoots.count = 0; payloads.length = 0; });
 
 // The host comes first in the tree, as in App.tsx.
 
@@ -87,5 +98,35 @@ describe("TooltipHost", () => {
     await act(async () => { trigger("alone").focus(); });
     await settle();
     expect(labels()).toEqual(["alone label"]);
+  });
+
+  it("keeps shared payload identity across re-renders with identical label text, and updates when the label changes", async () => {
+    const view = render(<><TooltipHost /><Row name="steady" /></>);
+    await act(async () => { trigger("steady").focus(); });
+    await settle();
+    expect(labels()).toEqual(["steady label"]);
+    const first = payloads.at(-1);
+    view.rerender(<><TooltipHost /><Row name="steady" /></>);
+    expect(payloads.at(-1)).toBe(first);
+    view.rerender(<><TooltipHost /><Row name="moved" /></>);
+    expect(payloads.at(-1)).not.toBe(first);
+    await settle();
+    expect(labels()).toEqual(["moved label"]);
+  });
+
+  it("does not spin when wake runs while the tooltip chunk is not yet loaded", async () => {
+    const loadedSpy = vi.spyOn(tooltipChunk, "loaded").mockReturnValue(null);
+    const loadSpy = vi.spyOn(tooltipChunk, "load").mockResolvedValue(null as never);
+    resetTooltips();
+    try {
+      render(<><TooltipHost /><Row name="cold" /></>);
+      warmTooltips();
+      await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+      expect(labels()).toEqual([]);
+    } finally {
+      loadedSpy.mockRestore();
+      loadSpy.mockRestore();
+      await act(async () => { await tooltipChunk.load(); warmTooltips(); });
+    }
   });
 });

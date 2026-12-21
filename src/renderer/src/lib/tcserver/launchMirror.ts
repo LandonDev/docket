@@ -1,4 +1,12 @@
-import type { LaunchMirrorSnapshot, MirrorCursor, MirrorEnvironment, MirrorSummary, MirrorWrite } from "@server/shared/launchMirror";
+import {
+  MIRROR_ARCHIVED_KEEP_MS,
+  MIRROR_MAX_SESSIONS,
+  type LaunchMirrorSnapshot,
+  type MirrorCursor,
+  type MirrorEnvironment,
+  type MirrorSummary,
+  type MirrorWrite,
+} from "@server/shared/launchMirror";
 import { isWebMode, readLaunchMirror, writeLaunchMirror } from "../native";
 import { registry, savedEnvironment } from "../connection";
 import { metaEqual, sessionStore } from "./store";
@@ -18,8 +26,28 @@ import type { ProjectMeta, SessionMeta, WorkspaceMeta } from "./types";
 
 /** Fields a meta carries only while a turn runs; the mirror leaves them out. */
 const TRANSIENT: readonly (keyof SessionMeta)[] = ["activity", "activityKind", "background", "busyWith"];
+const TRANSIENT_SET: ReadonlySet<string> = new Set<string>(TRANSIENT);
 
 export const MIRROR_WRITE_DELAY_MS = 750;
+
+/** Whether a meta belongs in the mirror: every live thread, and archived threads within the retention window. */
+function keptForMirror(meta: SessionMeta, cutoff: number): boolean {
+  return !meta.archived || meta.updatedAt >= cutoff;
+}
+
+/** Cap a host's mirror set to `MIRROR_MAX_SESSIONS`: live threads first, then newest `updatedAt` desc. */
+function capForMirror(rows: Map<string, SessionMeta>): Map<string, SessionMeta> {
+  if (rows.size <= MIRROR_MAX_SESSIONS) return rows;
+  const sorted = [...rows.values()].sort(
+    (a, b) => Number(a.archived) - Number(b.archived) || b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  const kept = new Map<string, SessionMeta>();
+  for (let i = 0; i < MIRROR_MAX_SESSIONS; i++) {
+    const meta = sorted[i]!;
+    kept.set(meta.id, meta);
+  }
+  return kept;
+}
 
 /** Two metas the mirror keeps the same: equal but for the transient fields. A
  *  running thread's push moves its activity and nothing the mirror holds. */
@@ -27,8 +55,13 @@ export function sameSummary(a: SessionMeta, b: SessionMeta): boolean {
   if (a === b) return true;
   const left = a as unknown as Record<string, unknown>;
   const right = b as unknown as Record<string, unknown>;
-  for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
-    if (!(TRANSIENT as readonly string[]).includes(key) && !metaEqual(left[key], right[key])) return false;
+  for (const key in left) {
+    if (TRANSIENT_SET.has(key)) continue;
+    if (!metaEqual(left[key], right[key])) return false;
+  }
+  for (const key in right) {
+    if (TRANSIENT_SET.has(key) || Object.prototype.hasOwnProperty.call(left, key)) continue;
+    if (!metaEqual(undefined, right[key])) return false;
   }
   return true;
 }
@@ -86,6 +119,8 @@ export type WriterDeps = {
   catalog: WriterCatalogSource;
   write(write: MirrorWrite): void;
   delayMs?: number;
+  /** Clock for archived retention filtering (defaults to `Date.now`). */
+  now?: () => number;
   /** A far computer's environment (lib/farHosts.ts), written with its first list; null for any other host. */
   environmentOf?(environmentId: string): MirrorEnvironment | null;
   /** The document whose `visibilitychange` flushes a pending write at once. */
@@ -109,6 +144,7 @@ type HostState = {
  */
 export function installLaunchMirrorWriter(deps: WriterDeps): () => void {
   const delay = deps.delayMs ?? MIRROR_WRITE_DELAY_MS;
+  const clock = deps.now ?? Date.now;
   const hosts = new Map<string, HostState>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let dirty = false;
@@ -136,10 +172,11 @@ export function installLaunchMirrorWriter(deps: WriterDeps): () => void {
     let byHost: Map<string, Map<string, SessionMeta>> | null = null;
     const anew = [...listed].some((environmentId) => !hosts.has(environmentId) || !wasListed.has(environmentId));
     wasListed = listed;
+    const cutoff = clock() - MIRROR_ARCHIVED_KEEP_MS;
     if (!ids || !metaOf || anew) {
       byHost = new Map();
       for (const meta of deps.sessions.metas()) {
-        if (!listed.has(meta.environmentId)) continue;
+        if (!listed.has(meta.environmentId) || !keptForMirror(meta, cutoff)) continue;
         let rows = byHost.get(meta.environmentId);
         if (!rows) byHost.set(meta.environmentId, (rows = new Map()));
         rows.set(meta.id, meta);
@@ -154,23 +191,46 @@ export function installLaunchMirrorWriter(deps: WriterDeps): () => void {
       const upserts: MirrorSummary[] = [];
       const removed: string[] = [];
       if (byHost) {
-        const current = byHost.get(environmentId) ?? new Map<string, SessionMeta>();
+        const current = capForMirror(byHost.get(environmentId) ?? new Map<string, SessionMeta>());
         for (const [id, meta] of current) if (moves(state.written.get(id), meta)) upserts.push(summarize(meta));
         for (const id of state.written.keys()) if (!current.has(id)) removed.push(id);
         state.written = current;
       } else {
+        const prev = new Map<string, SessionMeta | undefined>();
         for (const id of ids!) {
-          const meta = metaOf!(id);
-          const here = meta && meta.environmentId === environmentId ? meta : null;
+          const raw = metaOf!(id);
+          const here = raw && raw.environmentId === environmentId && keptForMirror(raw, cutoff) ? raw : null;
           const was = state.written.get(id);
           if (here) {
-            if (moves(was, here)) upserts.push(summarize(here));
-            state.written.set(id, here);
+            if (here !== was) {
+              prev.set(id, was);
+              state.written.set(id, here);
+            }
           } else if (was) {
-            removed.push(id);
+            prev.set(id, was);
             state.written.delete(id);
           }
         }
+        const removedSet = new Set<string>();
+        if (state.written.size > MIRROR_MAX_SESSIONS) {
+          const capped = capForMirror(state.written);
+          for (const id of state.written.keys()) {
+            if (capped.has(id)) continue;
+            // Only previously-written rows need removal; newly arrived rows
+            // that lose the cap are dropped before summarizing or IPC.
+            if (!prev.has(id) || prev.get(id) !== undefined) removedSet.add(id);
+          }
+          state.written = capped;
+        }
+        for (const [id, was] of prev) {
+          const nowMeta = state.written.get(id);
+          if (nowMeta) {
+            if (moves(was, nowMeta)) upserts.push(summarize(nowMeta));
+          } else if (was) {
+            removedSet.add(id);
+          }
+        }
+        for (const id of removedSet) removed.push(id);
       }
       if (first) write.full = true;
       const environment = first ? deps.environmentOf?.(environmentId) : null;

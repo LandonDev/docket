@@ -81,10 +81,13 @@
   phase for the stores main.tsx connects and the parts App starts, with no
   thread shown: 7 before usable (at most 15), none twice, 6 after.
 - The writer (`installLaunchMirrorWriter`) follows `onMetaChange` and the
-  workspace catalog, diffs each LISTED host's rows against what it last
-  wrote (object identity), and sends the difference over
-  `launch-mirror:write` after a 750 ms quiet period or when the page hides,
-  landed in batches of 200 rows on the host;
+  workspace catalog, filters out archived threads older than 30 days and caps
+  each host at `MIRROR_MAX_SESSIONS` (2,000, live first then newest) before
+  diffing each LISTED host's rows against what it last wrote (object identity),
+  and sends the difference over `launch-mirror:write` (JSON-stringified before
+  crossing Electron's contextBridge for batches of 32+ upserts so structured
+  cloning never stalls the renderer) after a 750 ms quiet period or when the
+  page hides, landed in batches of 200 rows on the host;
   the first write per host is `full`. A host still painted from the mirror
   is never written (it would be rewritten from itself). The cursor saved
   with the host is the `session.changes` head the next boot resumes from.

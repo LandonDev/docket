@@ -122,6 +122,7 @@ it('draws no bar and no percent with no estimate, and says No finish yet with wh
 })
 
 it('reads its progress line as the side column’s card does for the same master, word for word', () => {
+  vi.spyOn(Date, 'now').mockReturnValue(now)
   const held = { title: 'Slow', more: 0, why: 'no-time' } as const
   for (const lead of [{}, { forecast: null, heldBy: held }] as Partial<ActivityRow>[]) {
     const data = items(lead)
@@ -273,6 +274,11 @@ it('draws again only for a change of its own data', () => {
   view.rerender(<Batch item={items().items[0]} now={now} visible picked={[]} bar={false} {...props} />)
   expect(devRenders.overviewBatch).toBe(before)
   view.rerender(<Batch item={items({ latestStep: 'Seven chapters are set.' }).items[0]} now={now} visible picked={[]} bar={false} {...props} />)
+  expect(devRenders.overviewBatch).toBe(before + 1)
+  // Changing an unrendered rested child does not re-render the batch block.
+  const quietChild = items({ latestStep: 'Seven chapters are set.' }).items[0]
+  quietChild.children = quietChild.children.map((c) => (c.row.title === 'Landed' ? { ...c, row: { ...c.row, title: 'Landed renamed' } } : c))
+  view.rerender(<Batch item={quietChild} now={now} visible picked={[]} bar={false} {...props} />)
   expect(devRenders.overviewBatch).toBe(before + 1)
 })
 

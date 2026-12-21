@@ -320,8 +320,9 @@ function registerWindowHandlers(): void {
   // A window announces appshot-ready once, as it mounts: its listener exists before the first window does.
   // A proof's stand-in engine (TEMP_CODE_AIM_ENGINE) runs capture on any platform.
   if ((process.platform === 'darwin' || process.env.TEMP_CODE_AIM_ENGINE) && !headless) registerAppshotIpc()
-  ipcMain.on('launch-mirror:write', async (_e, write: MirrorWrite) => {
+  ipcMain.on('launch-mirror:write', async (_e, raw: MirrorWrite | string) => {
     try {
+      const write = typeof raw === 'string' ? (JSON.parse(raw) as MirrorWrite) : raw
       await (await serverUp).launchMirror.write(write)
       snapshot?.touch()
     } catch (err) {

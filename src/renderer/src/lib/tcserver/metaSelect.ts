@@ -60,17 +60,16 @@ export function metasWhere(keep: (meta: SessionMeta) => boolean, store = session
         if (stale || touches(changes)) {
           stale = true;
           notify();
-        } else {
-          seen = store.metas();
         }
       });
-      // A change between the render that read and this subscription: read again.
-      if (seen !== store.metas()) {
+      // A change between the render that read and the first subscription: read again.
+      if (listening === 1 && seen !== store.metas()) {
         stale = true;
         notify();
       }
       return () => {
         listening--;
+        if (listening === 0) seen = null;
         off();
       };
     },

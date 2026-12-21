@@ -2,6 +2,7 @@ import { memo, useLayoutEffect, useRef, type RefObject } from 'react'
 import { hostWords } from '@shared/hostState'
 import { tallyRender } from '../../../lib/devRenders'
 import { hostStateNow } from '../../../lib/hostState'
+import { restoreScrollTop } from '../../../lib/scrollActivity'
 import { sessionStore, useSessionMetaValue } from '../../../lib/tcserver/store'
 import { useSessionById } from '../../../lib/threads/agents'
 import { AgentTranscript } from '../../../surfaces/AgentTranscript'
@@ -29,6 +30,7 @@ function useEnd(hasText: boolean, pageId: string | null, paged: Props['paged']) 
     const scroller = region.querySelector<HTMLElement>('.agent-transcript')
     const viewport = scroller ?? region
     let frame = 0
+    let pinFrame = 0
     function fill() {
       frame = 0
       if (!pageId || paged.current === pageId || !viewport.clientHeight ||
@@ -42,17 +44,25 @@ function useEnd(hasText: boolean, pageId: string | null, paged: Props['paged']) 
     }
     const pin = () => {
       const end = Math.max(0, viewport.scrollHeight - viewport.clientHeight)
-      scroller?.toggleAttribute('data-clipped', end > 0)
-      if (Math.abs(viewport.scrollTop - end) > 1) viewport.scrollTop = end
+      const clipped = end > 0
+      if (scroller && scroller.hasAttribute('data-clipped') !== clipped) scroller.toggleAttribute('data-clipped', clipped)
+      if (Math.abs(viewport.scrollTop - end) > 1) restoreScrollTop(viewport, end)
       if (!end && pageId && paged.current !== pageId && !frame) frame = requestAnimationFrame(fill)
     }
+    // Defer ResizeObserver pins by one frame so mutating data-clipped or
+    // scrollTop never fights AgentTranscript's own ResizeObserver in the same
+    // observation cycle (which causes ResizeObserver loop errors under streaming).
+    const schedulePin = () => {
+      if (!pinFrame) pinFrame = requestAnimationFrame(() => { pinFrame = 0; pin() })
+    }
     pin()
-    const resize = new ResizeObserver(pin)
+    const resize = new ResizeObserver(schedulePin)
     resize.observe(viewport)
     for (const child of viewport.children) resize.observe(child)
     viewport.addEventListener('scroll', pin)
     return () => {
       cancelAnimationFrame(frame)
+      cancelAnimationFrame(pinFrame)
       resize.disconnect()
       viewport.removeEventListener('scroll', pin)
     }

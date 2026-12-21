@@ -1070,7 +1070,7 @@ const PROVIDER_TICK_MS = 5_000
 /** What `session.list` narrows by: archived or not, one project, Work's threads alone (`scope: 'work'`, the Work column's archived list). */
 /** `sisters`: a master's sister is listed too (docs/agents/sister.md); without it no list holds her. `trials`: the
  *  host's own read of model-test attempts too (modelTests/); never a client's. */
-export type ListOptions = { archived?: boolean; projectId?: string; scope?: 'work'; sisters?: true; trials?: true }
+export type ListOptions = { archived?: boolean; projectId?: string; scope?: 'work'; sisters?: true; trials?: true; sort?: boolean }
 
 /** How long a thread's first message waits for Work's notice (a sign-in check reads kept state; 10 s at worst). */
 const FIRST_NOTICE_MS = 3_000
@@ -3104,6 +3104,7 @@ export class SessionRegistry {
       if (!opts.trials && isTrial(s.id)) continue
       if ((opts.archived === undefined || s.archived === opts.archived) && (opts.projectId === undefined || s.projectId === opts.projectId) && (opts.scope === undefined || s.scope === opts.scope)) rows.push(s)
     }
+    if (opts.sort === false) return rows
     return rows.sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   }
 

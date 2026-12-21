@@ -127,7 +127,7 @@ const api = {
   launchMirror: {
     read: (): Promise<LaunchMirrorSnapshot | null> =>
       ipcRenderer.invoke('launch-mirror:read').then((snapshot: LaunchMirrorSnapshot | null) => snapshot ?? null),
-    write: (write: MirrorWrite): void => ipcRenderer.send('launch-mirror:write', write)
+    write: (write: MirrorWrite | string): void => ipcRenderer.send('launch-mirror:write', write)
   },
   /** The launch snapshot (src/shared/launchSnapshot.ts): the window paints the thread he left from it before the
    *  server's half of main has loaded. `firstPaint` tells main the first frame is up, so it loads that half now;

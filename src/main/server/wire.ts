@@ -570,9 +570,68 @@ function compareKeys(a: ListKey, b: ListKey): number {
   return a.bucket - b.bucket || b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 }
 
+function compareParts(bucket: number, updatedAt: number, id: string, b: ListKey): number {
+  return bucket - b.bucket || b.updatedAt - updatedAt || (id < b.id ? -1 : id > b.id ? 1 : 0)
+}
+
 function parseCursor(cursor: string): ListKey | null {
   const m = /^(\d+):(\d+):(.+)$/.exec(cursor)
   return m ? { bucket: Number(m[1]), updatedAt: Number(m[2]), id: m[3] } : null
+}
+
+type KeyedMeta = { meta: SessionMeta; key: ListKey }
+
+/** Keep at most `limit` smallest keys (by `compareKeys`) strictly after `after`,
+ *  using a bounded max-heap so paging through tens of thousands of archived rows
+ *  avoids allocating and sorting the entire set on every page. */
+function selectPageCandidates(sessions: SessionMeta[], after: ListKey | null, limit: number): KeyedMeta[] {
+  if (limit >= Number.MAX_SAFE_INTEGER || sessions.length <= limit * 2) {
+    const out: KeyedMeta[] = []
+    for (const meta of sessions) {
+      const bucket = bucketOf(meta)
+      if (after && compareParts(bucket, meta.updatedAt, meta.id, after) <= 0) continue
+      out.push({ meta, key: { bucket, updatedAt: meta.updatedAt, id: meta.id } })
+    }
+    return out.sort((a, b) => compareKeys(a.key, b.key))
+  }
+  const heap: KeyedMeta[] = []
+  const siftUp = (i: number): void => {
+    while (i > 0) {
+      const parent = (i - 1) >> 1
+      if (compareKeys(heap[parent].key, heap[i].key) >= 0) break
+      const tmp = heap[parent]
+      heap[parent] = heap[i]
+      heap[i] = tmp
+      i = parent
+    }
+  }
+  const siftDown = (i: number): void => {
+    const n = heap.length
+    for (;;) {
+      const left = (i << 1) + 1
+      const right = left + 1
+      let largest = i
+      if (left < n && compareKeys(heap[left].key, heap[largest].key) > 0) largest = left
+      if (right < n && compareKeys(heap[right].key, heap[largest].key) > 0) largest = right
+      if (largest === i) break
+      const tmp = heap[i]
+      heap[i] = heap[largest]
+      heap[largest] = tmp
+      i = largest
+    }
+  }
+  for (const meta of sessions) {
+    const bucket = bucketOf(meta)
+    if (after && compareParts(bucket, meta.updatedAt, meta.id, after) <= 0) continue
+    if (heap.length < limit) {
+      heap.push({ meta, key: { bucket, updatedAt: meta.updatedAt, id: meta.id } })
+      siftUp(heap.length - 1)
+    } else if (compareParts(bucket, meta.updatedAt, meta.id, heap[0].key) < 0) {
+      heap[0] = { meta, key: { bucket, updatedAt: meta.updatedAt, id: meta.id } }
+      siftDown(0)
+    }
+  }
+  return heap.sort((a, b) => compareKeys(a.key, b.key))
 }
 
 /** One page of `sessions` for a remote connection: working rows first,
@@ -587,20 +646,18 @@ export function sessionPage(
 ): SessionPage {
   const maxBytes = limits.maxBytes ?? SHELL_PAGE_BYTES
   const maxRows = limits.maxRows ?? SHELL_PAGE_ROWS
-  const ordered = sessions
-    .map((meta) => ({ meta, key: { bucket: bucketOf(meta), updatedAt: meta.updatedAt, id: meta.id } }))
-    .sort((a, b) => compareKeys(a.key, b.key))
-  let start = 0
+  let after: ListKey | null = null
   if (cursor) {
-    const after = parseCursor(cursor)
+    after = parseCursor(cursor)
     if (!after) return { sessions: [], cursor: null }
-    start = ordered.findIndex((entry) => compareKeys(entry.key, after) > 0)
-    if (start < 0) return { sessions: [], cursor: null }
   }
+  const limit = maxRows >= Number.MAX_SAFE_INTEGER - 1 ? Number.MAX_SAFE_INTEGER : Math.max(2, maxRows + 1)
+  const ordered = selectPageCandidates(sessions, after, limit)
+  if (ordered.length === 0) return { sessions: [], cursor: null }
   const page: SessionMeta[] = []
   let bytes = 0
   let last: ListKey | null = null
-  let i = start
+  let i = 0
   for (; i < ordered.length; i++) {
     const size = encodedBytes(ordered[i].meta) + 1
     if (page.length > 0 && (page.length >= maxRows || bytes + size > maxBytes)) break

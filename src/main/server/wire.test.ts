@@ -654,6 +654,29 @@ describe('sessionPage', () => {
   it('a bad cursor ends the walk', () => {
     expect(sessionPage(sessions, 'nonsense')).toEqual({ sessions: [], cursor: null })
   })
+
+  it('walks a large unsorted list via bounded heap selection in exact bucket/updatedAt/id order', () => {
+    const bigList: SessionMeta[] = []
+    for (let i = 0; i < 650; i++) {
+      const status = i % 11 === 0 ? 'running' : i % 13 === 0 ? 'waiting' : 'done'
+      const parentId = i % 3 === 0 ? null : 'root'
+      bigList.push(meta(`s-${String((i * 197) % 650).padStart(4, '0')}`, { status, parentId, updatedAt: (i * 73) % 200 }))
+    }
+    const expected = sessionPage(bigList, null, { maxRows: 1000, maxBytes: 10_000_000 }).sessions.map((s) => s.id)
+    expect(expected).toHaveLength(650)
+    const walked: string[] = []
+    let cursor: string | null = null
+    let pages = 0
+    for (;;) {
+      const page: ReturnType<typeof sessionPage> = sessionPage(bigList, cursor, { maxRows: 50, maxBytes: 10_000_000 })
+      pages++
+      walked.push(...page.sessions.map((s) => s.id))
+      cursor = page.cursor
+      if (!cursor) break
+    }
+    expect(pages).toBe(13)
+    expect(walked).toEqual(expected)
+  })
 })
 
 describe('PushCoalescer', () => {

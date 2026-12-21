@@ -1,6 +1,16 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { farEnvironmentOf, type MirrorCursor, type MirrorEnvironment, type MirrorHost, type MirrorSummary, type MirrorWrite } from '@shared/launchMirror'
+import {
+  farEnvironmentOf,
+  MIRROR_ARCHIVED_KEEP_MS,
+  MIRROR_MAX_SESSIONS,
+  type MirrorCursor,
+  type MirrorEnvironment,
+  type MirrorHost,
+  type MirrorSummary,
+  type MirrorWrite
+} from '@shared/launchMirror'
 
+export { MIRROR_ARCHIVED_KEEP_MS, MIRROR_MAX_SESSIONS }
 export type { MirrorCursor, MirrorHost, MirrorSummary, MirrorWrite }
 
 /**
@@ -16,8 +26,7 @@ export type { MirrorCursor, MirrorHost, MirrorSummary, MirrorWrite }
  * mirror (the host still has them).
  */
 
-export const MIRROR_MAX_SESSIONS = 2_000
-export const MIRROR_ARCHIVED_KEEP_MS = 30 * 24 * 60 * 60_000
+// Limits live in @shared/launchMirror so renderer and main agree before IPC.
 
 type HostRow = {
   environment_id: string
@@ -162,7 +171,7 @@ export class LaunchMirror {
       .prepare(
         `DELETE FROM launch_mirror_sessions WHERE environment_id = ? AND id IN (
            SELECT id FROM launch_mirror_sessions WHERE environment_id = ?
-           ORDER BY updated_at DESC LIMIT -1 OFFSET ?)`
+           ORDER BY archived ASC, updated_at DESC, id ASC LIMIT -1 OFFSET ?)`
       )
       .run(env, env, MIRROR_MAX_SESSIONS)
   }
