@@ -58,6 +58,8 @@ export interface SisterDelta {
   id: number
   delta: string
   firstWordAt: number
+  /** Expected length of `exchange.answer` before applying `delta` (omitted when `replace` is true). */
+  offset?: number
   replace?: true
   /** Full exchange snapshot for legacy sockets that do not consume `sister.delta`. */
   exchange: SisterExchange
@@ -238,10 +240,12 @@ export class Sisters {
     if (!d) return
     if (d.timer) clearTimeout(d.timer)
     this.deltas.delete(masterId)
+    if (!d.delta) return
     const cached = this.cache.get(sessionId)
     const exchange = cached?.folder.newest()
     if (!exchange) return
-    this.tellDelta(masterId, { id: d.id, delta: d.delta, firstWordAt: d.firstWordAt, ...(d.replace ? { replace: true } : {}), exchange })
+    const offset = d.replace ? undefined : Math.max(0, exchange.answer.length - d.delta.length)
+    this.tellDelta(masterId, { id: d.id, delta: d.delta, firstWordAt: d.firstWordAt, ...(offset !== undefined ? { offset } : {}), ...(d.replace ? { replace: true } : {}), exchange })
   }
 
   /** Leading+trailing delta throttle: emits immediately after a quiet pause (`>= SISTER_DELTA_COALESCE_MS`),
@@ -255,7 +259,8 @@ export class Sisters {
         const exchange = this.cache.get(sessionId)?.folder.newest()
         if (exchange) {
           existing.lastSentAt = now
-          this.tellDelta(masterId, { id: part.id, delta: part.delta, firstWordAt: part.firstWordAt, ...(part.replace ? { replace: true } : {}), exchange })
+          const offset = part.replace ? undefined : Math.max(0, exchange.answer.length - part.delta.length)
+          this.tellDelta(masterId, { id: part.id, delta: part.delta, firstWordAt: part.firstWordAt, ...(offset !== undefined ? { offset } : {}), ...(part.replace ? { replace: true } : {}), exchange })
         }
         return
       }
@@ -276,7 +281,10 @@ export class Sisters {
           existing.lastSentAt = this.deps.now ? this.deps.now() : Date.now()
           if (!out) return
           const exchange = this.cache.get(sessionId)?.folder.newest()
-          if (exchange) this.tellDelta(masterId, { id: existing.id, delta: out, firstWordAt: existing.firstWordAt, ...(rep ? { replace: true } : {}), exchange })
+          if (exchange) {
+            const offset = rep ? undefined : Math.max(0, exchange.answer.length - out.length)
+            this.tellDelta(masterId, { id: existing.id, delta: out, firstWordAt: existing.firstWordAt, ...(offset !== undefined ? { offset } : {}), ...(rep ? { replace: true } : {}), exchange })
+          }
         }, wait)
       }
       return
@@ -284,14 +292,23 @@ export class Sisters {
     if (existing) this.flushDelta(masterId, sessionId)
     // Leading edge: emit at once and record timestamp so rapid follow-ups batch cleanly for SISTER_DELTA_COALESCE_MS.
     const exchange = this.cache.get(sessionId)?.folder.newest()
-    if (exchange) this.tellDelta(masterId, { id: part.id, delta: part.delta, firstWordAt: part.firstWordAt, ...(part.replace ? { replace: true } : {}), exchange })
+    if (exchange) {
+      const offset = part.replace ? undefined : Math.max(0, exchange.answer.length - part.delta.length)
+      this.tellDelta(masterId, { id: part.id, delta: part.delta, firstWordAt: part.firstWordAt, ...(offset !== undefined ? { offset } : {}), ...(part.replace ? { replace: true } : {}), exchange })
+    }
     this.deltas.set(masterId, { id: part.id, delta: '', firstWordAt: part.firstWordAt, timer: null, lastSentAt: now })
   }
 
   private onEvent(row: EventRow): void {
     const masterId = this.deps.registry.sisterOf(row.sessionId)
     if (!masterId) return
+    const inflight = this.loading.get(row.sessionId)
     const cached = this.cache.get(row.sessionId)
+    if (inflight) {
+      // Queue into any in-flight reload (including a larger-page reload while `cached` still serves) so no row is lost.
+      inflight.queued.push(row)
+      inflight.masterId = masterId
+    }
     if (cached) {
       const res = cached.folder.feed(row)
       if (res.kind === 'none') return
@@ -305,12 +322,7 @@ export class Sisters {
       if (newest) this.tellExchange(masterId, newest)
       return
     }
-    const inflight = this.loading.get(row.sessionId)
-    if (inflight) {
-      inflight.queued.push(row)
-      inflight.masterId = masterId
-      return
-    }
+    if (inflight) return
     // Brand-new sister starting at seq 1: seed RAM cache immediately with ZERO SQLite reads.
     if (row.seq === 1) {
       const folder = new SisterFolder(this.titleOf)

@@ -225,13 +225,19 @@ async function main() {
     const { masterId, sisterId, childIds } = await seed(server, root)
     const key = (await server.remoteAuth.createKey({ name: 'sister-bench', audience: 'client', caps: ['operate'], createdBy: 'local' })).token
 
-    // Count how many times store.events is invoked during sister operations.
-    let dbEventReads = 0
+    // Count BOTH sync `store.events` and interactive async `store.sisterEventsAsync` reads during sister operations.
+    let syncDbReads = 0
+    let asyncDbReads = 0
     const origEvents = server.store.events.bind(server.store)
     server.store.events = ((...args: Parameters<typeof origEvents>) => {
-      if (args[0] === sisterId) dbEventReads++
+      if (args[0] === sisterId) syncDbReads++
       return origEvents(...args)
     }) as typeof origEvents
+    const origSisterAsync = server.store.sisterEventsAsync.bind(server.store)
+    server.store.sisterEventsAsync = ((...args: Parameters<typeof origSisterAsync>) => {
+      if (args[0] === sisterId) asyncDbReads++
+      return origSisterAsync(...args)
+    }) as typeof origSisterAsync
 
     relay = await startSlowLink({ listen: 0, target: server.remote!.port, shape: { delayMs: 30, rateMbit: 10, jitter: HIS_JITTER } })
     const wsUrl = await remoteSocketUrl(`http://127.0.0.1:${relay.port}`, key)
@@ -240,25 +246,32 @@ async function main() {
     const direct = await openWs(directUrl)
     const remote = await openWs(wsUrl)
 
-    // 1. Cold sister.get (direct vs relay)
-    dbEventReads = 0
-    const coldDirect = await direct.request<SisterView>('sister.get', { masterId }, 'ui')
-    const coldDirectReads = dbEventReads
-
-    dbEventReads = 0
+    // 1. Cold sister.get over relay FIRST (genuinely cold host RAM cache — must hit worker DB read).
+    syncDbReads = 0
+    asyncDbReads = 0
     const coldRelay = await remote.request<SisterView>('sister.get', { masterId }, 'ui')
-    const coldRelayReads = dbEventReads
+    const coldRelaySyncReads = syncDbReads
+    const coldRelayAsyncReads = asyncDbReads
 
-    // 2. Cold sister.get under concurrent master-open burst (batch.board + active writes)
+    // Warm RAM-backed direct read after cold relay hydrated the host RAM folder.
+    syncDbReads = 0
+    asyncDbReads = 0
+    const warmDirect = await direct.request<SisterView>('sister.get', { masterId }, 'ui')
+    const warmDirectSyncReads = syncDbReads
+    const warmDirectAsyncReads = asyncDbReads
+
+    // 2. sister.get under concurrent master-open burst (batch.board + active writes)
     const writer = setInterval(() => {
       server!.store.appendEvent(childIds[0]!, { type: 'assistant-text', text: 'stream ', delta: true, msgId: 'w', blockIndex: 0 })
     }, 5)
-    dbEventReads = 0
+    syncDbReads = 0
+    asyncDbReads = 0
     const boardP = remote.request('batch.board', { masterId })
     const burstRelay = await remote.request<SisterView>('sister.get', { masterId }, 'ui')
     await boardP
     clearInterval(writer)
-    const burstReads = dbEventReads
+    const burstSyncReads = syncDbReads
+    const burstAsyncReads = asyncDbReads
 
     // 3. Repeated warm sister.get over relay (simulating reopen > 5s)
     const warmTimes: number[] = []
@@ -268,7 +281,7 @@ async function main() {
     }
     warmTimes.sort((a, b) => a - b)
 
-    // 4. Send-to-settled over relay (COLD legacy vs PRE-WARMED + DELTAS vs WARM + DELTAS)
+    // 4. Send-to-settled over relay (PRE-WARMED + DELTAS vs WARM + DELTAS)
     async function measureSend(label: string, opts: { warm?: boolean; deltas?: boolean }) {
       const cliBefore = cliBoots
       if (opts.warm || opts.deltas) {
@@ -277,7 +290,8 @@ async function main() {
         )
         if (opts.warm) await sleep(MODEL_COLD_CLI_BOOT_MS + 150)
       }
-      dbEventReads = 0
+      syncDbReads = 0
+      asyncDbReads = 0
       let pushCount = 0
       let deltaCount = 0
       let pushBytes = 0
@@ -342,7 +356,8 @@ async function main() {
           deltaCount,
           pushBytes,
           maxPushGapMs: Math.round(maxInterval),
-          dbEventReads,
+          syncDbReads,
+          asyncDbReads,
           liveId
         }
       }
@@ -357,14 +372,17 @@ async function main() {
       JSON.stringify(
         {
           open: {
-            coldDirectMs: Math.round(coldDirect.ms),
-            coldDirectBytes: coldDirect.bytes,
-            coldDirectDbReads: coldDirectReads,
             coldRelayMs: Math.round(coldRelay.ms),
             coldRelayBytes: coldRelay.bytes,
-            coldRelayDbReads: coldRelayReads,
+            coldRelaySyncDbReads: coldRelaySyncReads,
+            coldRelayAsyncDbReads: coldRelayAsyncReads,
+            warmDirectMs: Math.round(warmDirect.ms),
+            warmDirectBytes: warmDirect.bytes,
+            warmDirectSyncDbReads: warmDirectSyncReads,
+            warmDirectAsyncDbReads: warmDirectAsyncReads,
             burstRelayMs: Math.round(burstRelay.ms),
-            burstRelayDbReads: burstReads,
+            burstRelaySyncDbReads: burstSyncReads,
+            burstRelayAsyncDbReads: burstAsyncReads,
             warmRelayP50Ms: Math.round(warmTimes[2]!),
             warmRelayMaxMs: Math.round(warmTimes[4]!)
           },

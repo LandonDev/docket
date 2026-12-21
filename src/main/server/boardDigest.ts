@@ -307,14 +307,17 @@ export class BoardDigests {
   }
 
   /** Lightweight board summary for a sister's `<batch-now>` lead: master status + state + only active children's
-   *  status/question lines, without building digests/todos/ETAs for hundreds of landed children or queueing reads. */
+   *  status/question lines, without building digests/todos/ETAs for hundreds of landed children. Cold `waiting`
+   *  children load their tail lines so open questions are never missed after a restart. */
   async sisterSummary(masterId: string, state: () => BatchState): Promise<{ status: MasterStatus | null; state: BatchState; digests: Record<string, Pick<BoardDigest, 'state' | 'question'>> }> {
     if (!this.masterLines.has(masterId)) await this.ensureMaster(masterId)
     const batch = state()
     const landed = new Set(batch.landed)
+    const active = (batch.children ?? []).filter((c) => !landed.has(c.sessionId) && c.status !== 'done')
+    const coldWaiting = active.filter((c) => c.status === 'waiting' && !this.lines.has(c.sessionId))
+    if (coldWaiting.length > 0) await Promise.all(coldWaiting.map((c) => this.ensureLines(c.sessionId).catch(() => {})))
     const digests: Record<string, Pick<BoardDigest, 'state' | 'question'>> = {}
-    for (const child of batch.children ?? []) {
-      if (landed.has(child.sessionId) || child.status === 'done') continue
+    for (const child of active) {
       const lines = this.lines.get(child.sessionId)
       const st = this.stateOf(child.sessionId)
       const q = child.status === 'waiting' && lines?.questions.size ? [...lines.questions.values()].at(-1) : undefined

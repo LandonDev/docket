@@ -3415,8 +3415,9 @@ export class SessionRegistry {
    * reclaimIdle may put it down like any idle handle. Only for an idle or
    * done thread with no harness up or booting, not archived or moving, once
    * per FOCUS_BOOT_EVERY_MS per thread, and only while the scheduler has
-   * room (under the cap, nothing queued, memory clear). Answers whether it
-   * booted.
+   * room (under the cap — skipped for a sister since she holds no running
+   * slot — with nothing queued, line unheld, and memory clear). Answers
+   * whether it booted.
    */
   focusBoot(meta: SessionMeta): boolean {
     const id = meta.id
@@ -3425,7 +3426,8 @@ export class SessionRegistry {
     const now = Date.now()
     const last = this.focusBoots.get(id)
     if (last !== undefined && now - last < FOCUS_BOOT_EVERY_MS) return false
-    if (!this.scheduler.hasRoom() && !this.store.sisterOf(id)) return false
+    const isSister = this.store.sisterOf(id) !== null
+    if (!this.scheduler.hasRoom({ ignoreCap: isSister })) return false
     this.focusBoots.set(id, now)
     this.focusBooted.add(id)
     void this.handleFor(id).catch(() => this.focusBooted.delete(id))

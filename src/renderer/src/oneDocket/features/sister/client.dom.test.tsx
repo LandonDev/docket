@@ -157,6 +157,7 @@ describe('SisterViewCache', () => {
     await fresh.hydrate()
     expect(woke).toHaveBeenCalledTimes(1)
     expect(fresh.getSync('env1', 'stale')).toBeNull()
+    expect(rows.has('env1\0stale')).toBe(false)
     expect(fresh.getSync('env1', `m${SISTER_CACHE_MAX_ENTRIES + 3}`)).not.toBeNull()
   })
 })
@@ -229,10 +230,17 @@ describe('useSister shared store, cache hydration and streaming deltas', () => {
     await waitFor(() => expect(screen.getByTestId('face').textContent).toBe('Settled.|Start'))
 
     await act(async () => {
-      mock.emitPush({ push: 'sister.delta', masterId: 'm1', exchangeId: 2, delta: ' streamed.', firstWordAt: 1_002_100 })
+      mock.emitPush({ push: 'sister.delta', masterId: 'm1', exchangeId: 2, delta: ' streamed.', firstWordAt: 1_002_100, offset: 5 })
     })
     expect(screen.getByTestId('face').textContent).toBe('Settled.|Start streamed.')
     expect(latest!.exchanges[0]).toBe(first)
+
+    // A delta whose offset does not match local answer length (missed chunks) triggers a forced reload instead of garbling.
+    mock.request.mockResolvedValueOnce(view([first, ex(2, { state: 'answering', answer: 'Start streamed. [middle] end.', endedAt: null })], { seenTo: 1 }))
+    await act(async () => {
+      mock.emitPush({ push: 'sister.delta', masterId: 'm1', exchangeId: 2, delta: ' end.', firstWordAt: 1_002_100, offset: 99 })
+    })
+    await waitFor(() => expect(screen.getByTestId('face').textContent).toBe('Settled.|Start streamed. [middle] end.'))
 
     mock.request.mockResolvedValueOnce({ ok: true })
     await act(async () => {
@@ -241,6 +249,32 @@ describe('useSister shared store, cache hydration and streaming deltas', () => {
     expect(latest!.seenTo).toBe(2)
     // Cache was updated, not dropped.
     expect(sisterCache.getSync('env1', 'm1')).not.toBeNull()
+  })
+
+  it('unmounting all listeners resets fetchedAt so returning within 15s paints cached view immediately and refreshes silently', async () => {
+    mock.request.mockResolvedValueOnce(view([ex(1, { state: 'answering', answer: 'Halfway...', endedAt: null })]))
+    const first = render(<Probe label="face" />)
+    await waitFor(() => expect(screen.getByTestId('face').textContent).toBe('Halfway...'))
+    expect(mock.request).toHaveBeenCalledTimes(1)
+
+    // User opens a batch thread (unmounting all Sister views), then returns immediately (< 15s).
+    first.unmount()
+    let resolveReturn!: (v: SisterView) => void
+    mock.request.mockImplementationOnce(
+      () =>
+        new Promise<SisterView>((r) => {
+          resolveReturn = r
+        })
+    )
+    render(<Probe label="face" />)
+    // Instant cached paint (no bones), AND a quiet background refresh started immediately.
+    expect(screen.getByTestId('face').textContent).toBe('Halfway...')
+    await waitFor(() => expect(mock.request).toHaveBeenCalledTimes(2))
+
+    await act(async () => {
+      resolveReturn(view([ex(1, { state: 'done', answer: 'Finished while away.' })]))
+    })
+    expect(screen.getByTestId('face').textContent).toBe('Finished while away.')
   })
 
   it('warmSister sends warm: true once and deduplicates with mounted useSister', async () => {

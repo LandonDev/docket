@@ -5,9 +5,9 @@ import type { SisterExchange, SisterView } from '@shared/contract-sister'
  * following the same contract as `lib/tcserver/tailCache.ts`.
  *
  * - Bound: at most `SISTER_CACHE_MAX_ENTRIES` masters, `SISTER_CACHE_MAX_EXCHANGES`
- *   newest exchanges and `SISTER_CACHE_MAX_ENTRY_BYTES` per entry,
- *   `SISTER_CACHE_MAX_RAM_BYTES` in RAM, `SISTER_CACHE_MAX_DISK_BYTES` on disk;
- *   entries older than `SISTER_CACHE_MAX_AGE_MS` are dropped on read.
+ *   newest exchanges and `SISTER_CACHE_MAX_ENTRY_BYTES` per entry, and
+ *   `SISTER_CACHE_MAX_RAM_BYTES` across RAM and IndexedDB together; entries older
+ *   than `SISTER_CACHE_MAX_AGE_MS` are deleted from both RAM and IndexedDB on hydrate/read.
  * - Drop rules: LRU eviction past count or byte caps, `forgetMaster`, `forgetHost`,
  *   and `clear` on store reset.
  * - Staleness: cached views paint immediately (no skeleton) while `client.ts`
@@ -20,7 +20,6 @@ export const SISTER_CACHE_MAX_ENTRIES = 32
 export const SISTER_CACHE_MAX_EXCHANGES = 20
 export const SISTER_CACHE_MAX_ENTRY_BYTES = 160 * 1024
 export const SISTER_CACHE_MAX_RAM_BYTES = 2 * 1024 * 1024
-export const SISTER_CACHE_MAX_DISK_BYTES = 4 * 1024 * 1024
 export const SISTER_CACHE_MAX_AGE_MS = 14 * 24 * 60 * 60_000
 
 const DB_NAME = 'docket-sister-cache'
@@ -206,7 +205,15 @@ export class SisterViewCache {
       .loadAll()
       .then((rows) => {
         const now = this.now()
-        const valid = rows.filter((r) => validEntry(r, now)).sort((a, b) => a.savedAt - b.savedAt)
+        const valid: CachedSisterView[] = []
+        for (const r of rows) {
+          if (validEntry(r, now)) valid.push(r)
+          else if (r && typeof (r as Partial<CachedSisterView>).key === 'string') {
+            // Prune expired or corrupt rows from IndexedDB so they are not re-read on every boot.
+            void p.del((r as CachedSisterView).key).catch(() => {})
+          }
+        }
+        valid.sort((a, b) => a.savedAt - b.savedAt)
         let added = false
         for (const entry of valid) {
           // Never overwrite a newer live view fetched while IDB was still opening.

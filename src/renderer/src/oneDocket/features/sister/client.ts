@@ -118,6 +118,8 @@ type Entry = {
   /** Whether the user loaded earlier history pages onto this entry (preserved across quiet refreshes). */
   loadedEarlier: boolean
   listeners: Set<() => void>
+  subscribe: (listener: () => void) => () => void
+  getSnapshot: () => SisterState
   offPush?: () => void
   offOpen?: () => void
   offHydrate?: () => void
@@ -138,6 +140,7 @@ function ensureGlobalHooks(): void {
       for (const [k, entry] of [...entries]) {
         if (entry.environmentId !== link.environmentId) continue
         detachLink(entry)
+        entry.fetchedAt = 0
         if (entry.listeners.size === 0) entries.delete(k)
       }
       return
@@ -209,6 +212,12 @@ function attachLink(entry: Entry): void {
       return
     }
     if (p.push === 'sister.delta') {
+      const prev = entry.state.view.exchanges.find((e) => e.id === p.exchangeId)
+      if (!prev || (!p.replace && p.offset !== undefined && prev.answer.length !== p.offset)) {
+        // Missed an earlier exchange or streaming chunk (e.g., returned while she was mid-answer): reconcile cleanly.
+        void fetchEntry(entry, { force: true })
+        return
+      }
       const next = withDelta(entry.state.view, p.exchangeId, p.delta, p.firstWordAt, p.replace)
       if (next !== entry.state.view) setReady(entry, next, { persistImmediate: false })
       return
@@ -229,7 +238,7 @@ function getEntry(environmentId: string, masterId: string): Entry {
   let entry = entries.get(key)
   if (!entry) {
     const cached = sisterCache.getSync(environmentId, masterId)
-    entry = {
+    const created: Entry = {
       environmentId,
       masterId,
       state: cached ? { phase: 'ready', view: cached } : { phase: 'loading' },
@@ -237,8 +246,24 @@ function getEntry(environmentId: string, masterId: string): Entry {
       inFlight: null,
       warmedAt: 0,
       loadedEarlier: false,
-      listeners: new Set()
+      listeners: new Set(),
+      subscribe: (listener) => {
+        const wasEmpty = created.listeners.size === 0
+        created.listeners.add(listener)
+        if (wasEmpty) attachLink(created)
+        return () => {
+          created.listeners.delete(listener)
+          if (created.listeners.size === 0) {
+            detachLink(created)
+            // While unmounted this entry hears no pushes: keep the cached view for 0 ms paint on return,
+            // but force a quiet background refresh on remount so missed streaming chunks or completions catch up.
+            created.fetchedAt = 0
+          }
+        }
+      },
+      getSnapshot: () => created.state
     }
+    entry = created
     entry.offHydrate = sisterCache.onHydrate(() => {
       if (entry!.state.phase !== 'loading') return
       const late = sisterCache.getSync(environmentId, masterId)
@@ -302,18 +327,7 @@ export function warmSister(masterId: string, environmentId: string): void {
 
 export function useSister(masterId: string, environmentId: string): { state: SisterState; reload: () => void; earlier: () => Promise<void> } {
   const entry = getEntry(environmentId, masterId)
-  const state = useSyncExternalStore(
-    (listener) => {
-      const wasEmpty = entry.listeners.size === 0
-      entry.listeners.add(listener)
-      if (wasEmpty) attachLink(entry)
-      return () => {
-        entry.listeners.delete(listener)
-        if (entry.listeners.size === 0) detachLink(entry)
-      }
-    },
-    () => entry.state
-  )
+  const state = useSyncExternalStore(entry.subscribe, entry.getSnapshot)
 
   useEffect(() => {
     preloadFaceSoon()

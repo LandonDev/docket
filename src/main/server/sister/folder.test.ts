@@ -7,6 +7,7 @@ import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { withSources } from '@shared/sister'
 import { BoardDigests } from '../boardDigest'
 import { openDb, Store } from '../db'
+import { ThreadScheduler } from '../scheduler'
 import { foldExchanges, SisterFolder } from './answers'
 import { SISTER_DELTA_COALESCE_MS, Sisters, type SisterDelta, type SisterRegistry, type SisterStore } from './open'
 
@@ -224,10 +225,11 @@ describe('Sisters RAM cache, immediate milestones, delta coalescing and warm-up'
       expect(h.milestones[1]!.answer).toBe('Hello ')
       expect(h.deltas).toHaveLength(0)
 
-      // Next delta -> leading edge immediately (0ms)
+      // Next delta -> leading edge immediately (0ms), carrying pre-append offset
       h.emitEvent(row(6, { type: 'assistant-text', text: 'world', delta: true, msgId: 'm', blockIndex: 0 }, 10_020, 's1'))
       expect(h.deltas).toHaveLength(1)
       expect(h.deltas[0]!.delta).toBe('world')
+      expect(h.deltas[0]!.offset).toBe('Hello '.length)
 
       // Two rapid follow-ups within SISTER_DELTA_COALESCE_MS coalesce into ONE trailing emit
       h.advance(10)
@@ -239,6 +241,7 @@ describe('Sisters RAM cache, immediate milestones, delta coalescing and warm-up'
       h.advance(SISTER_DELTA_COALESCE_MS)
       expect(h.deltas).toHaveLength(2)
       expect(h.deltas[1]!.delta).toBe(' one two')
+      expect(h.deltas[1]!.offset).toBe('Hello world'.length)
 
       // A delta right after the trailing flush MUST NOT immediately double-fire (existing.lastSentAt is retained).
       h.advance(5)
@@ -296,6 +299,50 @@ describe('Sisters RAM cache, immediate milestones, delta coalescing and warm-up'
       expect(hBusy.preconnectIdle).not.toHaveBeenCalled()
     } finally {
       hBusy.detach()
+    }
+  })
+
+  it('preserves live rows emitted while a larger-page reload is in flight over a warm cache', async () => {
+    const h = harness()
+    try {
+      // Seed cache with 1 exchange and hasMore: true
+      h.sisterEventsAsync.mockResolvedValueOnce({
+        rows: [
+          row(10, { type: 'user-text', text: 'Q2?' }, 2000, 's1'),
+          row(11, { type: 'assistant-text', text: 'A2.', delta: false, msgId: 'm2', blockIndex: 0 }, 2100, 's1'),
+          row(12, { type: 'turn-complete' }, 2200, 's1')
+        ],
+        hasMore: true
+      })
+      await h.sisters.viewAsync('m1', undefined, 1)
+
+      // Request larger page (2 exchanges): defer resolution so a live row arrives mid-reload
+      let resolveBigger!: (v: { rows: EventRow[]; hasMore: boolean }) => void
+      h.sisterEventsAsync.mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            resolveBigger = r
+          })
+      )
+      const biggerP = h.sisters.viewAsync('m1', undefined, 2)
+      // Emit a brand-new question while the larger page reload is still in flight
+      h.emitEvent(row(13, { type: 'user-text', text: 'Live mid-reload?' }, 3000, 's1'))
+      resolveBigger({
+        rows: [
+          row(1, { type: 'user-text', text: 'Q1?' }, 1000, 's1'),
+          row(2, { type: 'assistant-text', text: 'A1.', delta: false, msgId: 'm1', blockIndex: 0 }, 1100, 's1'),
+          row(3, { type: 'turn-complete' }, 1200, 's1'),
+          row(10, { type: 'user-text', text: 'Q2?' }, 2000, 's1'),
+          row(11, { type: 'assistant-text', text: 'A2.', delta: false, msgId: 'm2', blockIndex: 0 }, 2100, 's1'),
+          row(12, { type: 'turn-complete' }, 2200, 's1')
+        ],
+        hasMore: false
+      })
+      await biggerP
+      const after = h.sisters.view('m1', undefined, 10)
+      expect(after.exchanges.map((e) => e.question)).toEqual(['Q1?', 'Q2?', 'Live mid-reload?'])
+    } finally {
+      h.detach()
     }
   })
 })
@@ -376,8 +423,12 @@ describe('Store.sisterEventsAsync and BoardDigests.sisterSummary', () => {
     }
   })
 
-  it('sisterSummary skips building digests for done/landed children and queues no background reads', async () => {
-    const readTail = vi.fn(async () => [])
+  it('sisterSummary skips done/running tail reads but loads cold waiting children so questions are never missed', async () => {
+    const readTail = vi.fn(async (id: string) =>
+      id === 'c3'
+        ? [row(1, { type: 'question-request', requestId: 'q1', questions: [{ question: 'Ship now?', options: [] }] }, 4000, 'c3')]
+        : []
+    )
     const todos = vi.fn(() => null)
     const digests = new BoardDigests({
       children: () => [],
@@ -393,7 +444,8 @@ describe('Store.sisterEventsAsync and BoardDigests.sisterSummary', () => {
       masterId: 'm1',
       children: [
         { sessionId: 'c1', environmentId: '', title: 'Done task', status: 'done', provider: 'claude', model: 'claude-fable-5-2' },
-        { sessionId: 'c2', environmentId: '', title: 'Live task', status: 'running', provider: 'claude', model: 'claude-fable-5-2' }
+        { sessionId: 'c2', environmentId: '', title: 'Live task', status: 'running', provider: 'claude', model: 'claude-fable-5-2' },
+        { sessionId: 'c3', environmentId: '', title: 'Waiting task', status: 'waiting', provider: 'claude', model: 'claude-fable-5-2' }
       ],
       landed: [],
       pending: [],
@@ -403,7 +455,55 @@ describe('Store.sisterEventsAsync and BoardDigests.sisterSummary', () => {
     expect(res.status?.line).toBe('All clear')
     expect(res.digests['c1']).toBeUndefined()
     expect(res.digests['c2']?.state).toBe('Building the thing')
-    expect(readTail).not.toHaveBeenCalled()
+    expect(res.digests['c3']?.question).toBe('Ship now?')
+    expect(readTail).toHaveBeenCalledTimes(1)
+    expect(readTail).toHaveBeenCalledWith('c3')
     expect(todos).not.toHaveBeenCalled()
+  })
+
+  it('ThreadScheduler.hasRoom({ ignoreCap: true }) skips only the running cap while obeying low memory, held line and queue', async () => {
+    let memoryLow = false
+    let queuedRows: SessionMeta[] = []
+    const liveIds = new Set<string>(['t1', 't2'])
+    const sched = new ThreadScheduler({
+      session: () => null,
+      queued: () => queuedRows,
+      hasUserText: () => true,
+      startQueued: async () => true,
+      setQueuedLine: () => {},
+      onMeta: () => () => {},
+      onRemoved: () => () => {},
+      cap: () => 2,
+      liveIds: () => new Set(liveIds),
+      memoryLow: () => memoryLow
+    })
+    // At cap: normal focusBoot is blocked, sister (ignoreCap) is allowed.
+    expect(sched.hasRoom()).toBe(false)
+    expect(sched.hasRoom({ ignoreCap: true })).toBe(true)
+
+    // Low memory blocks sisters too.
+    memoryLow = true
+    expect(sched.hasRoom({ ignoreCap: true })).toBe(false)
+    memoryLow = false
+
+    // Waiting queue blocks sisters too.
+    queuedRows = [{ id: 'q1' } as SessionMeta]
+    expect(sched.hasRoom({ ignoreCap: true })).toBe(false)
+    queuedRows = []
+
+    // Closed line blocks sisters too.
+    sched.close('Updating')
+    expect(sched.hasRoom({ ignoreCap: true })).toBe(false)
+    sched.close(null)
+    expect(sched.hasRoom({ ignoreCap: true })).toBe(true)
+
+    // Held boot resume blocks sisters too.
+    let releaseHold!: () => void
+    sched.holdUntil(new Promise<void>((r) => (releaseHold = r)))
+    expect(sched.hasRoom({ ignoreCap: true })).toBe(false)
+    releaseHold()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(sched.hasRoom({ ignoreCap: true })).toBe(true)
   })
 })

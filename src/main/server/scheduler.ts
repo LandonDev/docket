@@ -251,12 +251,14 @@ export class ThreadScheduler {
    * Room for a start that is no one's turn yet (a focus boot): under the
    * cap with nothing queued, memory clear and the boot resume done. Never
    * the focused send's exemption: browsing threads must not crowd out a
-   * queue.
+   * queue. A sister holds no running slot (`ignoreCap: true`) so she skips
+   * only the running-thread cap while still obeying low memory, a held
+   * line and a waiting queue.
    */
-  hasRoom(): boolean {
+  hasRoom(opts: { ignoreCap?: boolean } = {}): boolean {
     if (this.held || this.closedLine || this.reg.memoryLow?.()) return false
     if (this.reg.queued().length > 0) return false
-    return this.slots() < this.cap()
+    return opts.ignoreCap ? true : this.slots() < this.cap()
   }
 
   /** The threads up and waiting on helpers that hold a place in the waiting room: blocked, live, and not stuck. */

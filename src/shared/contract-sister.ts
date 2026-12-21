@@ -137,8 +137,9 @@ export type SisterPush =
   | { push: 'sister'; masterId: string; exchange: SisterExchange }
   | { push: 'sister'; masterId: string; view: SisterView }
   /** Streaming text chunk for an exchange on a delta-capable socket (`deltas: true` on `sister.get`).
-   *  Appends `delta` onto `exchange.answer` without resending the whole exchange; `replace` replaces the full answer text. */
-  | { push: 'sister.delta'; masterId: string; exchangeId: number; delta: string; firstWordAt: number; replace?: true }
+   *  Appends `delta` onto `exchange.answer` without resending the whole exchange; `offset` is the expected
+   *  pre-append length so a client that missed chunks reloads cleanly; `replace` replaces the full answer text. */
+  | { push: 'sister.delta'; masterId: string; exchangeId: number; delta: string; firstWordAt: number; offset?: number; replace?: true }
   /** His pick moved, or the master's model while she follows it: what she runs on from her next answer. A name of
    *  its own, so a window older than it, which reads every `sister` push as an exchange or a view, never sees it. */
   | ({ push: 'sister.runs'; masterId: string } & SisterRuns)

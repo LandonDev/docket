@@ -11,6 +11,7 @@ import { emptyConfigOf, scratchRootOf } from './modelTests/scratch'
 import { seatRoomOf } from './modelTests/room'
 import { testEstimateFacts } from './modelTests/facts'
 import type { ModelTestsPush } from '@shared/contract-modelTests'
+import type { SisterExchange } from '@shared/contract-sister'
 import type { Seat, SeatRoom } from '@shared/modelTests'
 import { effectivePreamble, substitutePreamble } from '@shared/preamble'
 import { uiOpener, type UiOpener } from './uiOpen'
@@ -4296,7 +4297,8 @@ export async function startServer(
     return master ? batchNow(sisterReads, master) : null
   }
   // Which sockets asked `sister.get` for which master, and whether each accepts compact `sister.delta` pushes.
-  const sisterWatch = new Map<number, Map<string, { deltas: boolean; lastLegacyAt: number }>>()
+  type SisterWatchEntry = { deltas: boolean; lastLegacyAt: number; legacyTimer: ReturnType<typeof setTimeout> | null; pendingLegacy: SisterExchange | null }
+  const sisterWatch = new Map<number, Map<string, SisterWatchEntry>>()
   // A thread's review as the host records it today (reviews/list.ts): read, never written.
   const reviewsDeps: ReviewsDeps = {
     db,
@@ -5575,18 +5577,49 @@ export async function startServer(
     const offLooks = threadLooks.onChange((doc) => emitPush({ push: 'looks', sessionId: doc.sessionId, looks: doc }))
     // A sister's answer moved: only a socket that asked `sister.get` for that master hears it (docs/agents/sister.md).
     const offSister = sisters.onChange((masterId, exchange) => {
-      if (sisterWatch.get(connection)?.has(masterId)) emitPush({ push: 'sister', masterId, exchange })
+      const watch = sisterWatch.get(connection)?.get(masterId)
+      if (!watch) return
+      if (watch.legacyTimer) {
+        clearTimeout(watch.legacyTimer)
+        watch.legacyTimer = null
+      }
+      watch.pendingLegacy = null
+      emitPush({ push: 'sister', masterId, exchange })
     })
     const offSisterDelta = sisters.onDelta((masterId, d) => {
       const watch = sisterWatch.get(connection)?.get(masterId)
       if (!watch) return
-      if (watch.deltas) emitPush({ push: 'sister.delta', masterId, exchangeId: d.id, delta: d.delta, firstWordAt: d.firstWordAt, ...(d.replace ? { replace: true } : {}) })
-      else {
-        // Legacy sockets expect full exchange snapshots at the older ~120 ms cadence, never 30 fps full copies.
-        const now = Date.now()
-        if (now - watch.lastLegacyAt < 120) return
+      if (watch.deltas) {
+        emitPush({
+          push: 'sister.delta',
+          masterId,
+          exchangeId: d.id,
+          delta: d.delta,
+          firstWordAt: d.firstWordAt,
+          ...(d.offset !== undefined ? { offset: d.offset } : {}),
+          ...(d.replace ? { replace: true } : {})
+        })
+        return
+      }
+      // Legacy sockets expect full exchange snapshots at the older ~120 ms cadence, with a trailing flush so no text is lost.
+      const now = Date.now()
+      const elapsed = now - watch.lastLegacyAt
+      if (elapsed >= 120 && !watch.legacyTimer) {
         watch.lastLegacyAt = now
+        watch.pendingLegacy = null
         emitPush({ push: 'sister', masterId, exchange: d.exchange })
+        return
+      }
+      watch.pendingLegacy = d.exchange
+      if (!watch.legacyTimer) {
+        watch.legacyTimer = setTimeout(() => {
+          watch.legacyTimer = null
+          const pending = watch.pendingLegacy
+          watch.pendingLegacy = null
+          if (!pending || !sisterWatch.get(connection)?.has(masterId)) return
+          watch.lastLegacyAt = Date.now()
+          emitPush({ push: 'sister', masterId, exchange: pending })
+        }, Math.max(1, 120 - elapsed))
       }
     })
     const offSisterRuns = sisters.onRuns((masterId, runs) => {
@@ -6453,7 +6486,12 @@ export async function startServer(
               let watched = sisterWatch.get(connection)
               if (!watched) sisterWatch.set(connection, (watched = new Map()))
               const prev = watched.get(req.params.masterId)
-              watched.set(req.params.masterId, { deltas: Boolean(req.params.deltas || prev?.deltas), lastLegacyAt: prev?.lastLegacyAt ?? 0 })
+              watched.set(req.params.masterId, {
+                deltas: Boolean(req.params.deltas || prev?.deltas),
+                lastLegacyAt: prev?.lastLegacyAt ?? 0,
+                legacyTimer: prev?.legacyTimer ?? null,
+                pendingLegacy: prev?.pendingLegacy ?? null
+              })
               return sendFrame({
                 id: req.id,
                 ok: true,
@@ -8756,6 +8794,9 @@ export async function startServer(
       offSister()
       offSisterDelta()
       offSisterRuns()
+      for (const watch of sisterWatch.get(connection)?.values() ?? []) {
+        if (watch.legacyTimer) clearTimeout(watch.legacyTimer)
+      }
       sisterWatch.delete(connection)
       offCatalog()
       offQueue()
