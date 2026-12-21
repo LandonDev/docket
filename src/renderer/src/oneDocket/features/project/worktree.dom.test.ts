@@ -234,18 +234,41 @@ describe("a worktree that was not made", () => {
     expect(box.request).not.toHaveBeenCalled();
   });
 
-  it("refuses a folder that is no git repository before it asks", async () => {
+  it("never stops a send it has no control left to change: moved to a folder that is no repo, the pick is dropped", async () => {
     const box = linkFor("box");
     vi.spyOn(registry, "link").mockReturnValue(box as never);
-    workspaces[1] = { ...copy, git: false } as WorkspaceMeta;
+    vi.spyOn(registry, "linkOf").mockReturnValue(box as never);
+    const stop = registerWorkspacePolicy(policy(false));
     try {
-      await expect(makeWorktree(draftOn("box"), { branch: "", baseRef: null })).rejects.toThrow(/not a git repository/);
-      expect(box.request).not.toHaveBeenCalled();
-    } finally { workspaces[1] = copy as WorkspaceMeta; }
+      // A folder with no repo, a chat outside every workspace, and a job's own folder: each sends, with no worktree.
+      const places: Partial<Session>[] = [{ projectId: null, workspaceId: null, cwd: "~" }, { projectId: null, workspaceId: "lab", cwd: "/lab" }];
+      for (const place of places) {
+        worktreePicks.set("draft", { branch: "feature", baseRef: null }, repoKey(repo));
+        const draft = draftOn("box", place);
+        expect(await makeWorktree(draft, { branch: "feature", baseRef: null })).toBe(draft);
+        expect(worktreePicks.get("draft")).toBeUndefined();
+      }
+      workspaces[1] = { ...copy, git: false } as WorkspaceMeta;
+      worktreePicks.set("draft", { branch: "feature", baseRef: null }, repoKey(repo));
+      await ensureCreated(draftOn("box", { cwd: "/copy" }));
+      expect(box.request).toHaveBeenCalledWith("session.create", expect.objectContaining({ projectId: "q", cwd: "/copy" }));
+      expect(box.request).not.toHaveBeenCalledWith("project.create", expect.anything());
+      expect(box.request).not.toHaveBeenCalledWith("project.branches", expect.anything());
+    } finally {
+      workspaces[1] = copy as WorkspaceMeta;
+      stop();
+    }
   });
 
   it("says a repo with no commit has nothing to start from, never an empty name", () => {
     expect(worktreeFailure(new Error("fatal: invalid reference: HEAD"), { branch: "", baseRef: null }, "MacBook"))
+      .toBe("This repo has no commit yet, so a worktree has nothing to start from.");
+  });
+
+  it("says the same of a named branch in a repo with no commit: the branch he named is not a missing start", () => {
+    expect(worktreeFailure(new Error("fatal: invalid reference: HEAD"), { branch: "first", baseRef: null }, "MacBook"))
+      .toBe("This repo has no commit yet, so a worktree has nothing to start from.");
+    expect(worktreeFailure(new Error("fatal: not a valid object name: 'HEAD'"), { branch: "first", baseRef: null }, "MacBook"))
       .toBe("This repo has no commit yet, so a worktree has nothing to start from.");
   });
 

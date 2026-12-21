@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import type { BranchList } from "@server/shared/domain";
 import { BranchField } from "../../../chrome/BranchFields";
 import { DialogFooter as Footer, ErrorLine } from "../../../chrome/ConfirmDialog";
@@ -18,7 +18,6 @@ import { cn } from "../../../lib/cn";
 import { registry } from "../../../lib/connection";
 import { dialogErrorWords } from "../../../lib/dialogErrorWords";
 import { draftPlacePort, type DraftPlaceSeatProps } from "../../../lib/draftPlacePort";
-import { subscribeGitChanged } from "../../../lib/gitChanged";
 import { prettyCwd } from "../../../lib/paths";
 import { normalizeProjectPath } from "../../../lib/recents";
 import { useSessionChrome, useSessionMeta } from "../../../lib/tcserver/store";
@@ -53,16 +52,18 @@ export function WorktreeSeat({ sessionId, enabled, master, onClose, children }: 
   const inWorktree = draft && filed?.mode === "worktree";
   // A master stays in the repo's folder (its batch lands on the folder's branch): a draft that stood in a worktree
   // when he made it a master goes back to the folder, where the classic picker then names the folder's branch.
+  // New master from this… is another matter: it follows the old master, which may live in a worktree.
+  const successor = !!session?.draftSuccessor;
   useEffect(() => {
-    if (master && inWorktree) workInFolder(sessionId);
-  }, [master, inWorktree, sessionId]);
+    if (master && inWorktree && !successor) workInFolder(sessionId);
+  }, [master, inWorktree, successor, sessionId]);
   if (!session || !draft || master) return <>{children}</>;
   const at = runsOn(session);
   const repo = at && workspaces.find(w => w.id === at.workspaceId && w.environmentId === at.environmentId);
   if (!at || !repo?.git || repo.kind === "work") return <>{children}</>;
   return (
     <FolderBranch repo={repo} enabled={enabled} known={rootBranch(projects, repo)}>
-      {(folder) => (
+      {(folder, ask) => (
         <WorktreeControl
           sessionId={sessionId}
           repo={repo}
@@ -71,6 +72,7 @@ export function WorktreeSeat({ sessionId, enabled, master, onClose, children }: 
           folder={folder}
           enabled={enabled}
           onClose={onClose}
+          onOpen={ask}
         />
       )}
     </FolderBranch>
@@ -80,32 +82,33 @@ export function WorktreeSeat({ sessionId, enabled, master, onClose, children }: 
 type FolderState = { branch: string | null; settled: boolean };
 /**
  * The repo folder's own branch, asked of the computer that holds this copy by the call the relay carries
- * (`project.branches`): a path alone does not say which computer, and two of his may hold the same path. Asked again
- * when git changes under the window.
+ * (`project.branches`): a path alone does not say which computer, and two of his may hold the same path. Asked once
+ * when the draft shows and again each time he opens the menu, never on every git change: the reply lists every
+ * branch, and a repo of his holds over a thousand.
  */
-function FolderBranch({ repo, enabled, known, children }: { repo: WorkspaceMeta; enabled: boolean; known: string | null; children: (folder: FolderState) => ReactNode }) {
+function FolderBranch({ repo, enabled, known, children }: {
+  repo: WorkspaceMeta; enabled: boolean; known: string | null; children: (folder: FolderState, ask: () => void) => ReactNode;
+}) {
   const key = `${repo.environmentId}:${repo.id}`;
   const [read, setRead] = useState<{ key: string; branch: string | null } | null>(null);
+  const live = useRef(true);
+  const ask = useCallback(() => {
+    registry.linkOf(repo.environmentId).request<BranchList>("project.branches", { workspaceId: repo.id }).then(
+      // git's own word for a detached checkout is HEAD: no branch to name.
+      (list) => live.current && setRead({ key, branch: list.current === "HEAD" ? "detached" : list.current }),
+      () => live.current && setRead({ key, branch: null }),
+    );
+  }, [repo.environmentId, repo.id, key]);
   useEffect(() => {
-    if (!enabled) return;
-    let live = true;
-    const ask = () => {
-      registry.linkOf(repo.environmentId).request<BranchList>("project.branches", { workspaceId: repo.id }).then(
-        // git's own word for a detached checkout is HEAD: no branch to name.
-        (list) => live && setRead({ key, branch: list.current === "HEAD" ? "detached" : list.current }),
-        () => live && setRead({ key, branch: null }),
-      );
-    };
-    ask();
-    const off = subscribeGitChanged(ask);
+    live.current = true;
+    if (enabled) ask();
     return () => {
-      live = false;
-      off();
+      live.current = false;
     };
-  }, [repo.environmentId, repo.id, key, enabled]);
+  }, [ask, enabled]);
   const settled = read?.key === key;
   // Until git answers, and when it cannot (a computer too busy to), the branch the repo's own project row holds.
-  return <>{children({ branch: (settled ? read.branch : null) ?? known, settled })}</>;
+  return <>{children({ branch: (settled ? read.branch : null) ?? known, settled }, ask)}</>;
 }
 
 /** The branch the repo's own project row says its folder is on: read with the catalog, before git is asked. */
@@ -114,7 +117,7 @@ function rootBranch(projects: readonly ProjectMeta[], repo: WorkspaceMeta): stri
     !p.archived && !!p.branch && normalizeProjectPath(p.cwd) === normalizeProjectPath(repo.path))?.branch ?? null;
 }
 
-export function WorktreeControl({ sessionId, repo, worktrees, current, folder, enabled, onClose, branches }: {
+export function WorktreeControl({ sessionId, repo, worktrees, current, folder, enabled, onClose, onOpen, branches }: {
   sessionId: string;
   /** The repo copy on the computer the thread will run on. */
   repo: WorkspaceMeta;
@@ -124,6 +127,8 @@ export function WorktreeControl({ sessionId, repo, worktrees, current, folder, e
   folder: FolderState;
   enabled: boolean;
   onClose: () => void;
+  /** The menu opened: the folder's branch is asked again. */
+  onOpen?: () => void;
   /** A preview's branch list; the app reads the repo's own. */
   branches?: BranchRead;
 }) {
@@ -204,7 +209,7 @@ export function WorktreeControl({ sessionId, repo, worktrees, current, folder, e
         rows={rows}
         onPick={choose}
         onOpenChange={(next) => {
-          if (next) return;
+          if (next) return onOpen?.();
           if (toForm.current) toForm.current = false;
           else onClose();
         }}

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetMenus } from "../../../chrome/menuRows";
 import { registry } from "../../../lib/connection";
 import { draftPlacePort } from "../../../lib/draftPlacePort";
+import { notifyGitChanged } from "../../../lib/gitChanged";
 import { newSession, type Session } from "../../../lib/session";
 import { sessionStore } from "../../../lib/tcserver/store";
 import type { ProjectMeta, WorkspaceMeta } from "../../../lib/tcserver/types";
@@ -292,6 +293,27 @@ describe("the seat in the draft row", () => {
     seat();
     await waitFor(() => expect(asked).toHaveBeenCalledTimes(2));
     expect(screen.getByRole("button", { name: "Branch main" })).toBeTruthy();
+  });
+
+  it("asks for the folder's branch once when the draft shows and again when he opens the menu, never in between", async () => {
+    asked.mockResolvedValue({ locals: ["main"], remotes: [], current: "main" });
+    seat();
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    notifyGitChanged();
+    notifyGitChanged("/code/site");
+    expect(asked).toHaveBeenCalledTimes(1);
+    fireEvent.click(document.querySelector<HTMLElement>("[data-worktree-control]")!);
+    await screen.findByRole("menu", { name: "Where this thread works" });
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves New master from this… where the old master lives, a worktree included", () => {
+    rows = rows.map(r => ({ ...r, projectId: "w1", cwd: "/wt/w1", draftMaster: true, draftSuccessor: { fromId: "old" } as never }));
+    seat({ master: true });
+    expect(filed).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-classic-picker]")).toBeTruthy();
+    const off = bindWorktreeSeat();
+    try { expect(draftPlacePort.folderOf!("d")).toBeUndefined(); } finally { off(); }
   });
 
   it("takes a draft that stood in a worktree back to the folder when he makes it a master", () => {

@@ -149,8 +149,8 @@ export function worktreeFailure(err: unknown, pick: NewWorktree, host: string): 
   const On = on.charAt(0).toUpperCase() + on.slice(1);
   if (/invalid reference|not a valid object name|unknown revision|bad revision|not a commit/i.test(raw)) {
     const ref = pick.baseRef ?? pick.branch;
-    // A repo with no commit yet has no HEAD to start from, and he named nothing.
-    if (!ref) return "This repo has no commit yet, so a worktree has nothing to start from.";
+    // A repo with no commit yet has no HEAD to start from: git names HEAD, and he named no start.
+    if (!ref || (!pick.baseRef && /\bHEAD\b/.test(raw))) return "This repo has no commit yet, so a worktree has nothing to start from.";
     return `“${ref}” is not a branch on ${on}. Pick another start for the worktree.`;
   }
   if (/not a valid branch name|invalid branch name/i.test(raw)) {
@@ -208,14 +208,14 @@ export async function makeWorktree(draft: Session, pick: NewWorktree): Promise<S
   const filed = draft.projectId ? projects.find(p => p.id === draft.projectId && p.environmentId === env) : undefined;
   const workspaceId = filed ? filed.workspaceId : draft.workspaceId;
   const repo = workspaces.find(w => w.id === workspaceId && w.environmentId === env);
-  if (!repo || !workspaceId) throw new Error("This draft is in no repo, so it has no worktree.");
-  // A pick made in another repo (he moved the draft since) is not this repo's: the thread starts in the folder.
+  // A pick is its repo's. He moved the draft since (another repo, a folder that is no repo, a job's own folder, a
+  // chat): the pick is dropped and the thread starts where the draft now is. It never stops a send it has no
+  // control left on screen to change.
   const madeIn = worktreePicks.repoOf(draft.id);
-  if (madeIn !== undefined && madeIn !== repoKey(repo)) {
+  if (!repo || !workspaceId || !repo.git || repo.kind === "work" || (madeIn !== undefined && madeIn !== repoKey(repo))) {
     worktreePicks.set(draft.id, null);
     return draft;
   }
-  if (!repo.git) throw new Error(worktreeFailure("not a git repository", pick, host));
   const link = registry.link(env);
   if (!link?.connected) throw new Error(worktreeFailure("not connected", pick, host));
   const branch = localBranch(pick.branch);
@@ -259,7 +259,8 @@ const placeOf = (p: Pick<ProjectMeta, "id" | "environmentId" | "workspaceId" | "
 /** The repo copy a draft's project belongs to, when that project is a worktree. */
 export function worktreeRepo(sessionId: string) {
   const draft = sessionStore.get(sessionId);
-  if (!draft?.projectId) return undefined;
+  // New master from this… keeps the old master's place, a worktree included (lib/successorDraft.ts): not ours.
+  if (!draft?.projectId || draft.draftSuccessor) return undefined;
   const { projects, workspaces } = workspaceStore.getSnapshot();
   const filed = projects.find(p => p.id === draft.projectId && p.environmentId === draft.environmentId);
   if (filed?.mode !== "worktree") return undefined;
