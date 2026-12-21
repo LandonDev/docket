@@ -103,6 +103,25 @@ describe("takeOver state machine", () => {
     expect(screensStore.getState().refused["env_mini"]).toBe("Screen Recording is off on that computer");
   });
 
+  it("says the computer did not hand it over, and hands back, when a granted Take over is never confirmed by the host's row", async () => {
+    const calls: string[] = [];
+    const deps: TakeOverDeps = {
+      retryDelaysMs: [0],
+      timeoutMs: 300,
+      async driveRequest(_host, _computer, driver) {
+        calls.push(driver);
+      },
+      wakeVm: async () => undefined,
+      refreshSessions: async () => undefined,
+      waitForDrive: async () => ({ ok: true }),
+    };
+    const res = await runTakeOver(vmTile(), deps);
+    // The link answered, so the words do not tell him to wait for a connection.
+    expect(res).toEqual({ ok: false, reason: "The box did not hand it over. Try again" });
+    expect(calls).toEqual(["owner", "agent"]);
+    expect(takeOverStore.getState().byKey[takeOverKey(vmTile())]).toMatchObject({ status: "failed", reason: "The box did not hand it over. Try again" });
+  });
+
   it("cancels a pending auto-hand-back timer when Take over starts", async () => {
     vi.useFakeTimers();
     const key = takeOverKey(screenMini());

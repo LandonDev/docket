@@ -1702,7 +1702,9 @@ place, opened by a key many times a day: no motion on open or close.
     `workErrorWords` with the computer named) takes the status line's place
     in foreground until his next press, a Take over that holds, or two
     minutes, with no toast except in the compact pop-out whose bar has no
-    status line. A VM not set up has Open Settings in their place; after his
+    status line. A computer that granted the press and then never showed
+    him driving reads "The box did not hand it over. Try again", never the
+    link's words: the link answered. A VM not set up has Open Settings in their place; after his
     own Sleep, Wake.
   - **A whole screen's presses**: Sharper (a `Toggle`, 2,560 pixels in
     place of 1,920; it gives way under 640px), Take over (none while the Mac
@@ -1721,7 +1723,7 @@ place, opened by a key many times a day: no motion on open or close.
     with tips.
   Under 640px of its own width the delay and Pop out give way, whole;
   under 400px Full screen too (a click on the picture opens it). While the
-  host's link is down past its 1.5 s grace (`useHostHeld`), every press
+  host's link is down past its grace (`useHostHeld`), every press
   that goes to the host (Keys, the VM's menu, Take over, Hand back, Stop,
   Wake) stays where it is, disabled, the link's words its tip; inside the
   grace nothing changes, so Stop is in reach through a blip. A press this
@@ -1813,7 +1815,7 @@ place, opened by a key many times a day: no motion on open or close.
   picture fits the page's measured room; before it is measured the picture
   takes the page's width, never a fit to nothing. Connecting: the last picture under a
   lighter wash, which fades out over `--dur-base` once the first frame is
-  on the canvas; nothing moves. Lost (the host's link down past its 1.5 s grace, as the
+  on the canvas; nothing moves. Lost (the host's link down past its grace, as the
   bar's presses are held; a shorter drop keeps the picture): "Reconnecting
   to the box…" (the host as a line says it, `nameInLine`), "Try 2 of 5", then "The picture stopped" with Retry; no
   stream is asked for meanwhile. Not set up: "The Windows VM is not set
@@ -2284,7 +2286,7 @@ The kinds, each a hand-made body built from components/ui:
   while the agent drives and as the primary when the thread asked him to take the page, Hand back as the primary
   while he holds it; both show `BusyLabel` while in flight (bounded to 10 s, one internal retry on fast transient IPC
   errors). When Take over or Hand back fails in the seated pane, a 32px `role="status"` strip sits under the bar with a
-  hairline beneath it, matching the ask line: muted lead ("Couldn't take over:" / "Couldn't hand back:"), 12px
+  hairline beneath it, matching the ask line: muted lead ("Couldn't take over:" / "Couldn't hand it back:"), 12px
   foreground reason (worded through `workErrorWords`), and a quiet dismiss ✕ button, clearing after two minutes or on
   the next press or driver change and never hiding a pending sign-in band. In the folded float, a failure raises a toast
   carrying `"<page title>: <why>"`. What the thread asked of him is one 32px line under the bar, "The thread asks:" muted, then its

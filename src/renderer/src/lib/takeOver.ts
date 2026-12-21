@@ -145,6 +145,12 @@ export function takeOverFailureLine(err: unknown, tile: Pick<ComputerTile, "scre
   return "Couldn't take over. Try again";
 }
 
+/** A granted Take over the host never confirmed with an owner row. */
+export function notConfirmedLine(tile: Pick<ComputerTile, "screen" | "title" | "where">): string {
+  const name = computerHostName(tile);
+  return `${name ? name.charAt(0).toUpperCase() + name.slice(1) : "That computer"} did not hand it over. Try again`;
+}
+
 function ownerRowThreadId(host: string, computer: string, pane: string): string | null {
   const rows = computerSessionsStore.getState().byHost[host] ?? [];
   const row = rows.find((r) => r.driver === "owner" && (r.computer === computer || (computer.startsWith("browser:") && r.threadId === pane)));
@@ -335,7 +341,9 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
         const confirmed = await waitForHostDriving(host, computer, tile.pane, deadlineAt, () => deps.refreshSessions(host));
         if (!confirmed) {
           rollback();
-          const reason = await formatTakeOverError(new Error("timed out"), tile);
+          // The host granted the wheel and then never showed him as its driver: the link is up, so the words
+          // do not send him to wait for a connection.
+          const reason = notConfirmedLine(tile);
           setKeyState(key, { status: "failed", reason, at: Date.now() });
           return { ok: false, reason };
         }
