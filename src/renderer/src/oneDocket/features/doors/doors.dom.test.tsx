@@ -202,6 +202,8 @@ it("opens Settings at AI accounts from the Usage view's foot and closes the view
   fireEvent.click(manage);
   expect(openSettings).toHaveBeenCalledExactlyOnceWith("accounts");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Usage" })).toBeNull());
+  // Settings is in front now: the focus does not go back to the line, whose tip would cover it.
+  expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "Usage" }));
   cleanup();
   // The web page draws no AI accounts page, so its Usage view has no way there.
   const restore = asWebPage();

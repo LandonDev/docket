@@ -69,10 +69,19 @@ export function LineUsage({ sessionId }: { sessionId?: string }) {
 export function UsageView({ lines, meters, now, onAccounts }: { lines: readonly RunningLine[]; meters: ReturnType<typeof metersOf>; now: number; onAccounts?: () => void }) {
   const { folded } = foldLines(lines);
   // Opened, the view holds the focus itself, as it did before it had a control: the foot's button would take it and
-  // scroll a long view to its end.
+  // scroll a long view to its end. Left for Settings, the focus stays off the line, whose tip would cover the page.
   const popup = useRef<HTMLDivElement>(null);
+  const leaving = useRef(false);
+  const focusOnOpen = () => {
+    leaving.current = false;
+    return popup.current;
+  };
+  const leave = () => {
+    leaving.current = true;
+    onAccounts?.();
+  };
   return (
-    <PopoverContent ref={popup} initialFocus={popup} side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-72 gap-0 overflow-x-hidden overflow-y-auto px-3 py-0">
+    <PopoverContent ref={popup} initialFocus={focusOnOpen} finalFocus={() => !leaving.current} side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-72 gap-0 overflow-x-hidden overflow-y-auto px-3 py-0">
       {folded.length > 0 && (
         <div data-folded className={`${LINE_COLUMNS} border-b border-border py-3`}>
           {folded.map(line => <ModelLine key={`${line.provider}:${line.model}`} line={line} now={now} />)}
@@ -90,7 +99,7 @@ export function UsageView({ lines, meters, now, onAccounts }: { lines: readonly 
           the view's text edge. */}
       {onAccounts && (
         <div data-foot className="sticky bottom-0 -mx-3 border-t border-border bg-popover px-3 py-2">
-          <Button variant="ghost" size="xs" className="-mx-2 font-normal text-muted-foreground" onClick={onAccounts}>Manage accounts</Button>
+          <Button variant="ghost" size="xs" className="-mx-2 font-normal text-muted-foreground" onClick={leave}>Manage accounts</Button>
         </div>
       )}
     </PopoverContent>
