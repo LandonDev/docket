@@ -266,7 +266,9 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
   selection: an answer's row keeps its element while another streams, takes his question's place and settles
   (SisterFace.interact.dom). **⌘A** selects her page and nothing beside it while his last press was in it or the
   focus is on one of its controls (`useSelectAllWithin`, hooks/; a field keeps its own). The window's own Select All
-  selects nothing in a transcript, since the body is unselectable; the main transcript does not use the hook yet.
+  does not work in a transcript: with the body unselectable it paints every selectable word in the window as
+  selected and then copies nothing (seen in the main transcript on release 550). The main transcript does not use
+  the hook yet; that is one line there, and a change to Classic.
   **A right-click** on an answer or on his question opens the transcript's message menu (`MessageMenu`) with **Copy
   message** alone: her session is no thread a message is sent on from, so Send to thread… and Report to Docket… are
   not offered, and Tell the master stays her one way to the master. The section's end row holds the transcript's

@@ -2,11 +2,12 @@ import { useEffect } from "react";
 import { modKey } from "../lib/keys";
 
 /**
- * Select all, kept to one pane of read-only words. The window's own Select All selects nothing there: the page's body
- * is `user-select: none`, so the browser's command finds no root it may select. While `root` holds his place (his last
- * press was in it, or the focus is on a control inside it), the platform's select-all chord (`modKey` and A) selects its
- * contents and nothing else. A
- * field keeps its own select all, and a press anywhere else gives the key back to the window.
+ * Select all, kept to one pane of read-only words. The window's own Select All does not work there: the page's body
+ * is `user-select: none`, so the browser's command paints every selectable word in the window as selected (a
+ * field's placeholder too) and then copies nothing, its selection holding no text. While `root` holds his place (his
+ * last press was in it, or the focus is on a control inside it), the platform's select-all chord (`modKey` and A)
+ * selects its contents and nothing else, and that selection copies. A field keeps its own select all, and a press
+ * anywhere else gives the key back to the window.
  */
 export function useSelectAllWithin(root: HTMLElement | null): void {
   useEffect(() => {
