@@ -1349,10 +1349,12 @@ added, both probes climbed only +10% once a second — taking ~10 s to climb fro
   age bound and wire-rate in-flight byte pacing in `pausedWithoutTransport`,
   and cuts `targetBitrate` directly under `ackedDeliveryBps * 0.85` when the
   link carries less than target. Measured on Mac mini M5 Pro (`capture-proof
-  --video-ramp`, 2560×1654/20M worst-case scroll at `31cbb8dc67` vs `694f258ac2`):
-  100M/50ms 18.5 → 94.8 fps (jitter 137 → 25 ms), 5M/60ms p50/p95
-  928/2,483 → 233/541 ms, 2M/80ms p50/p95 3,811/10,491 → 1,092/2,206 ms (end
-  target 8.0 → 1.70 Mbit/s).
+  --video-ramp`, 2560×1654/20M worst-case scroll at `fc36e17013` vs `694f258ac2`):
+  100M/50ms 18.5 → 90.5 fps (jitter 137 → 25 ms, end target 11.7 → 20.0 Mbit/s),
+  5M/60ms p50/p95 928/2,483 → 453/926 ms (40M cap: 236/463 ms), 2M/80ms p50/p95
+  3,811/10,491 → 1,189/2,240 ms (end target 8.0 → 1.70 Mbit/s), Squeeze p95
+  610 → 401 ms (squeeze phase 1,023 → 669 ms; 1920/20M Squeeze 8.6 → 18.4 fps,
+  overall p95 516 → 64 ms, end target 6.14 Mbit/s).
 - **Windows.** `native/tc-computer-win/src/flow.rs` shares the exact same rules.
   Windows Media Foundation does not drop frames via low-latency rate control so
   it does not call `encoder_dropped`; its CBR MFT satisfies the ≥50% demand
