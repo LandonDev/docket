@@ -1,8 +1,9 @@
 import { useSyncExternalStore, type ComponentType } from "react";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { useSessionMetaValue } from "../../../lib/tcserver/store";
+import { threadStateOf } from "../../../components/ui/status";
+import { settledWithAgents } from "../../../lib/threadStripModel";
 import { masterFacesPort } from "../../../lib/threads/masterFacesPort";
-import { displayStatus } from "../displayStatus";
 
 /**
  * The faces beside a master's board (docs/agents/one-docket.md "The master page"): Sister and Resources, each
@@ -33,19 +34,22 @@ export type SideFace = {
   Unseen?: ComponentType<{ masterId: string; environmentId: string }>;
 };
 
-/** What the Transcript tab says of the master whose transcript it holds: its turn runs, or its turn ended and it
- *  watches what it left running (docs/agents/background-work-and-watching.md). */
+/** What the Transcript tab says of the transcript it holds: the master's turn runs, or its turn ended and it watches
+ *  what it left running (docs/agents/background-work-and-watching.md). */
 export type TranscriptSign = "working" | "watching";
 
 /**
- * The master's own state as the Transcript tab's sign, or nothing at rest. It is the state a thread's row reads
- * (`displayStatus`), from the master's own turn: a batch at work under a master at rest is the board's to say
- * (`masterRunning`), not the transcript's. Needs you, paused, failed and done draw no sign here: the board's head
- * and its Needs you say them.
+ * The Transcript tab's sign, or nothing at rest: what the transcript's own foot says of its turn (TurnEnd.tsx: the
+ * live working line while the turn runs, the watching line once it ended behind a batch, subagents or background
+ * work), so the tab and the transcript under it never disagree. It reads the master's own turn and nothing else. A
+ * row elsewhere says more: it reads a resting master over a batch at work as Running (`masterRunning`) and a tree
+ * with a paused thread as Paused, because a row stands for the whole batch. Here the board beside the tab says the
+ * batch, and its head and Needs you say Needs you, paused and failed.
  */
-export function transcriptSign(meta: SessionMeta): TranscriptSign | null {
-  const { state } = displayStatus({ ...meta, failure: meta.failure?.summary });
-  return state === "working" || state === "watching" ? state : null;
+export function transcriptSign(meta: Pick<SessionMeta, "status" | "background">): TranscriptSign | null {
+  const own = threadStateOf(meta.status);
+  if (own === "working") return "working";
+  return own === "watching" || settledWithAgents(own, meta.background) ? "watching" : null;
 }
 
 /** The sign of this master, followed: a render only when it changes. */

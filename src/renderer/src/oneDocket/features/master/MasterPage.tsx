@@ -36,11 +36,12 @@ const FACES: readonly { id: FaceId; label: string }[] = [
 const named = (labels: readonly string[]): string => (labels.length < 3 ? labels.join(" and ") : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`);
 
 /**
- * The Transcript tab's sign: the app's own mark for the master's state (`StatusMark`, docs/DESIGN.md "Status
- * vocabulary": the spinner while its turn runs, the ring while it watches), so the state looks here as it does on a
- * thread's row, and a change between the two cross-fades as the mark's does. Nothing at rest. Its 14px box is always
- * there, so the tab keeps its width, its name its place and its neighbours theirs when the sign comes and goes. The
- * tab's name says the state in words ("Transcript: working"); the glyph is hidden from a screen reader.
+ * The Transcript tab's sign: the app's own mark for the state (`StatusMark`, docs/DESIGN.md "Status vocabulary": the
+ * spinner while the master's turn runs, the ring while it watches), so the state looks here as it does on a thread's
+ * row and at the transcript's foot, and a change between the two cross-fades as the mark's does. Nothing at rest. Its
+ * 14px box is always there, so the tab keeps its width, its name its place and its neighbours theirs when the sign
+ * comes and goes. The tab's name says the state in words ("Transcript: working"); the glyph is hidden from a screen
+ * reader.
  */
 function Sign({ state }: { state: TranscriptSign | null }) {
   return (
@@ -56,8 +57,13 @@ function Sign({ state }: { state: TranscriptSign | null }) {
 }
 
 /** The room the sign's box takes at the Transcript tab's end: 4px after the name and 4px before the tab's edge, as a
- *  chip's trailing glyph sits. */
+ *  chip's trailing glyph sits. That is 12px more than a tab's own 10px. */
 const SIGN_ROOM = "gap-1 pe-1";
+
+/** The pill behind the Transcript tab while there is no sign: it stops 10px after the name, as it does on every other
+ *  tab, and leaves the sign's 12px outside it. When the sign comes the pill grows over it on the glide it already
+ *  has (`TabsIndicator`; reduced motion jumps); the tab, its name and its neighbours stay where they are. */
+const PILL_AT_REST = "w-[calc(var(--active-tab-width)-0.75rem)]";
 
 /** The faces' toggle: the app's segmented `Tabs` at the header's 36px, its pill gliding, as the Outbox's head draws it. A
  *  face not in front carries its own mark; the Transcript tab carries the master's sign whichever face is in front. */
@@ -65,7 +71,7 @@ function FaceTabs({ tabs, value, onChange, marks, sign, label }: { tabs: readonl
   return (
     <Tabs value={value} onValueChange={(next) => onChange(String(next))} className="min-w-0">
       <TabsList aria-label={label} className="relative bg-transparent p-0 group-data-[orientation=horizontal]/tabs:h-7">
-        <TabsIndicator className="bg-foreground/7" />
+        <TabsIndicator className={cn("bg-foreground/7", value === "transcript" && !sign && PILL_AT_REST)} />
         {tabs.map((tab) => (
           <TabsTrigger key={tab.id} value={tab.id} className={cn("h-7 gap-1.5 px-2.5 text-[13px]", TABS_PILL_TRIGGER, tab.id === "transcript" && SIGN_ROOM)}>
             {tab.label}

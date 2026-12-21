@@ -159,34 +159,54 @@ describe("the master page", () => {
       expect(box(view).querySelector("[data-slot=status-mark]")).toBeNull();
     });
 
-    it("tells the two apart by glyph and by name, the glyph hidden from a screen reader", () => {
+    it("draws the status mark of each state inside its box, hidden from a screen reader, and the tab's name tells the two apart", () => {
       bind("sister", sister);
       keepFace("w1", "m1", { open: true, face: "sister" });
       push("running");
       const view = render(<Page />);
-      const working = box(view).querySelector("[data-slot=status-mark]")!;
-      expect(working.getAttribute("aria-hidden")).toBe("true");
-      const spinner = working.querySelector("[data-slot=status-glyph]")!.innerHTML;
+      const mark = () => [...box(view).children].find((child) => child.getAttribute("data-slot") === "status-mark")!;
+      // The mark is the box's own child, with the kit's glyph box in it.
+      expect([mark().getAttribute("data-state"), mark().getAttribute("aria-hidden"), !!mark().querySelector("[data-slot=status-glyph]")]).toEqual(["working", "true", true]);
+      expect(tab(view).textContent).toBe("Transcript: working");
       push("watching");
-      const watching = box(view).querySelector("[data-slot=status-mark]")!;
-      expect(watching.getAttribute("aria-hidden")).toBe("true");
-      // The ring that came in is not the spinner that went.
-      expect(watching.querySelector("[data-slot=status-glyph] > span:not([data-glyph-out])")!.innerHTML).not.toBe(spinner);
+      expect([mark().getAttribute("data-state"), mark().getAttribute("aria-hidden"), !!mark().querySelector("[data-slot=status-glyph]")]).toEqual(["watching", "true", true]);
+      expect(tab(view).textContent).toBe("Transcript: watching");
+      // One mark, whatever came before it.
+      expect(tab(view).querySelectorAll("[data-slot=status-mark]")).toHaveLength(1);
     });
 
-    it("keeps its box in all three states, so the tab keeps its width and its neighbours their place", () => {
+    it("gives the box and the tab the same classes in all three states, the box the tab's one element", () => {
       bind("sister", sister);
       keepFace("w1", "m1", { open: true, face: "sister" });
       const view = render(<Page />);
       const room = () => [box(view).className, tab(view).className];
       const rest = room();
       expect(box(view).className).toContain("size-3.5");
+      expect(tab(view).className).toContain("gap-1 pe-1");
+      for (const status of ["running", "watching", "idle"] as const) {
+        push(status);
+        expect([status, ...room()]).toEqual([status, ...rest]);
+        // The name is the tab's text, the box its one element: the sign never stands outside it.
+        expect([...tab(view).children]).toEqual([box(view)]);
+      }
+    });
+
+    it("ends the pill 10px after the name while the Transcript tab is in front with no sign, and over the sign once it comes", () => {
+      bind("sister", sister);
+      keepFace("w1", "m1", { open: true, face: "transcript" });
+      const view = render(<Page />);
+      const pill = () => pane(view).querySelector<HTMLElement>("[data-slot=tabs-indicator]")!.className;
+      const hugs = "w-[calc(var(--active-tab-width)-0.75rem)]";
+      expect(pill()).toContain(hugs);
+      expect(pill()).not.toContain("w-(--active-tab-width)");
       push("running");
-      expect(room()).toEqual(rest);
-      push("watching");
-      expect(room()).toEqual(rest);
-      // The name and the box are the tab's only children whatever the state.
-      expect(tab(view).children).toHaveLength(1);
+      expect(pill()).not.toContain(hugs);
+      expect(pill()).toContain("w-(--active-tab-width)");
+      push("idle");
+      expect(pill()).toContain(hugs);
+      // Another face in front: its pill is the kit's own.
+      act(() => fireEvent.click(within(pane(view)).getByRole("tab", { name: /Sister/ })));
+      expect(pill()).not.toContain(hugs);
     });
 
     it("shows with the transcript in front too, and on the narrow page's row of tabs", () => {

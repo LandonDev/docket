@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { resourcesFace } from "../resources/face";
 import { sisterFace } from "../sister";
+import { threadStatus } from "../../../lib/threadStripModel";
 import { transcriptSign } from "./faces";
 
 describe("the faces One Docket binds", () => {
@@ -21,6 +22,7 @@ describe("the faces One Docket binds", () => {
 describe("the Transcript tab's sign", () => {
   const meta = (over: Partial<SessionMeta>): SessionMeta => ({ id: "m", environmentId: "local", status: "idle", archived: false, isMaster: true, createdAt: 1, updatedAt: 1, ...over }) as SessionMeta;
   const agents = (n: number) => ({ tasks: [], agents: Array.from({ length: n }, (_, i) => ({ id: `a${i}`, title: `Agent ${i}` })) }) as unknown as NonNullable<SessionMeta["background"]>;
+  const batch = { tasks: [], agents: [], batch: { total: 7, waiting: 3 } } as unknown as NonNullable<SessionMeta["background"]>;
 
   it("is working while the master's turn runs or starts", () => {
     expect(transcriptSign(meta({ status: "running" }))).toBe("working");
@@ -38,8 +40,25 @@ describe("the Transcript tab's sign", () => {
     expect(transcriptSign(meta({ status: "idle", background: agents(0) }))).toBeNull();
   });
 
-  it("reads the tree as a thread's row does: paused anywhere, or a failure he can continue, is not working", () => {
-    expect(transcriptSign(meta({ status: "running", treeHasPaused: true }))).toBeNull();
-    expect(transcriptSign(meta({ status: "watching", treeCanContinue: true }))).toBeNull();
+  it("says what the transcript's own foot says of the turn (TurnEnd.tsx), whatever the batch does", () => {
+    // The foot's reading: the live working line while the turn runs, the watching line when this is watching.
+    const foot = (m: SessionMeta) => (m.status === "starting" || m.status === "running" ? "working" : threadStatus({ status: m.status, background: m.background, activity: m.activity }).state === "watching" ? "watching" : null);
+    const cases = [
+      meta({ status: "running" }),
+      // A master at rest over a batch at work: its row reads Running (`masterRunning`); its transcript, and this tab, watching.
+      meta({ status: "watching", background: batch, activity: "Waiting on 3 of 7 threads" }),
+      // A master whose host calls it idle while its batch works: the row reads Running; the transcript has no line, the tab no sign.
+      meta({ status: "idle", background: batch }),
+      meta({ status: "idle", background: agents(2) }),
+      meta({ status: "done" }),
+      meta({ status: "waiting" }),
+    ];
+    for (const m of cases) expect([m.status, transcriptSign(m)]).toEqual([m.status, foot(m)]);
+    expect(cases.map(transcriptSign)).toEqual(["working", "watching", null, "watching", null, null]);
+  });
+
+  it("reads the master's own turn, not its tree: a paused thread or a failure he can continue elsewhere hides no running turn", () => {
+    expect(transcriptSign(meta({ status: "running", treeHasPaused: true }))).toBe("working");
+    expect(transcriptSign(meta({ status: "watching", treeCanContinue: true }))).toBe("watching");
   });
 });

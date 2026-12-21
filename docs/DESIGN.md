@@ -6952,12 +6952,14 @@ the pane a third of the page to start and dragged by the sash. Narrow, the
 pane lies over the board's body and one row of tabs (Board first) is the
 one control. A face's mark sits on its tab only
 while another face is in front; bones of a sample stand in while a face's
-code loads. The Transcript tab carries the master's state whichever face
-is in front: the status vocabulary's own glyph, the spinner while the
-master works and the ring while it watches, nothing at rest, 4px after the
-name in a 14px box that is always there (4px from the tab's edge), so the
-name and the tabs after it never move when it comes and goes. The tab's
-name says the state in words.
+code loads. The Transcript tab carries the state of the master's own turn
+whichever face is in front, as the transcript's foot says it: the status
+vocabulary's own glyph, the spinner while the master works and the ring
+while it watches, nothing at rest, 4px after the name in a 14px box that is
+always there (4px from the tab's edge), so the name and the tabs after it
+never move when it comes and goes. With no sign the tab's pill ends 10px
+after the name, as on every tab, and grows over the sign on its own glide
+when it comes. The tab's name says the state in words.
 
 Overview has two views, Running and Needs you, as one segmented `Tabs`
 in its header; each name carries its count in muted tabular figures and

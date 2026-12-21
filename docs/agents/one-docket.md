@@ -1246,22 +1246,26 @@ this section is drawn or read.
   tab shows, so the first bound face's `Unseen` (the sister's new answer)
   is the kit's `UnreadMark` in that toggle's top corner, once, and the
   toggle's name gains ": a new answer" (SplitShell's `ChatToggleWords.mark`).
-- **The Transcript tab's sign** says, whichever face is in front, that the
-  master works (its turn runs) or watches (its turn ended behind what it
-  left running): `StatusMark`'s own glyph for the state (the spinner, the
-  ring; docs/DESIGN.md "Status vocabulary"), so it looks as it does on a
-  thread's row, and the tab's name says it in words ("Transcript:
-  working"). Nothing at rest, and nothing for Needs you, paused or failed:
-  the board's head and Needs you say those. It reads the master's own
-  state (`transcriptSign`, faces.tsx), not its batch's: a batch at work
-  under a master at rest is the board's to say. The sign's 14px box is
-  always there, so the tab keeps its width and its neighbours their place.
-  The fold control carries no sign: folded, the board's head is in view
-  and says the master's state and live line already.
-  Under SplitShell's narrow width it lies over the board's body, and one row
-  of tabs (Board, then each face) heads
-  the page as the one control: the header has no pane toggle there. While a
-  face's code loads the pane draws bones of a sample.
+- **The Transcript tab's sign** says, whichever face is in front, what
+  the transcript's own foot says of the master's turn (TurnEnd.tsx): it
+  works (the turn runs) or it watches (the turn ended behind a batch,
+  subagents or background work). It draws `StatusMark`'s own glyph for the
+  state (the spinner, the ring; docs/DESIGN.md "Status vocabulary"), and
+  the tab's name says it in words ("Transcript: working"). Nothing at
+  rest. This is the turn, not the row's rule: a master's row reads Running
+  while its batch is at work (`masterRunning`, "A workspace read by
+  project"), because a row stands for the whole batch; on its own page the board
+  beside the tab says the batch, and the tab says only whether the
+  master itself is writing or waiting (`transcriptSign`, faces.tsx; his
+  words name both states). So a master at rest over a batch at work
+  spins on its row and wears the ring here, as its transcript's foot
+  does. Needs you, paused and failed draw no sign: the board's head and
+  Needs you say those. The sign's 14px box is always there, so the tab
+  keeps its width, its name its place and its neighbours theirs. In front
+  with no sign, the tab's pill ends 10px after the name as on any tab
+  (`PILL_AT_REST`), and grows over the sign when it comes. The fold
+  control carries no sign: folded, the board's head is in view and says
+  the master's state and live line already.
 - **The run plan card** binds into the slot under the board's head
   (`bindRunPlan`); nothing is drawn while none is bound or none waits.
   Nothing binds it on master yet.
