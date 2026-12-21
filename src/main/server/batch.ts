@@ -3141,6 +3141,10 @@ export class Batches {
     this.bindShip(row, true)
     // A fresh end runs every other project's ship steps afresh.
     delete row.shipSteps
+    // An end step still running is no run of this end's (the guard was free): a publish the restart cut, watched on
+    // the feed, or one an act left when it gave way. This end runs it again, so it is reset now, and what watched it
+    // ends there (`publishLostAtBoot` holds to the step's run): it settles nothing on this end's steps or its record.
+    for (const s of this.specs(row)) if (s.kind !== 'land' && s.when !== 'each-landing' && this.step(row, s.id).status === 'running') this.reset(row, s.id)
     row.armed = false
     row.ranChildren = members.map((m) => m.id)
     row.finishedAt = null

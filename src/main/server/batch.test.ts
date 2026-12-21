@@ -10309,32 +10309,33 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
 
   it("a landing under boot's hold on a batch whose publish waited for its Mac: the wait is not resumed, the step is not left running, and the new cycle runs", async () => {
     const w = world()
-    w.store.setSetting(
-      'batch:m',
-      JSON.stringify({
-        masterId: 'm',
-        rules: { land: 'as-they-finish', steps: [S.land, S.gate, S.release, S.publish], then: 'notify' },
-        version: '1.0.9',
-        released: 'c0ffee0000000000000000000000000000000000',
-        armed: false,
-        ranChildren: ['b', 'a'],
-        publishWait: { mac: 'MacBook Pro', since: 1 },
-        phase: { at: 'steps', run: 'r1', next: 3, said: {}, gated: true },
-        steps: [
-          { id: 'gate', status: 'passed', detail: 'passed', at: 1, log: [] },
-          { id: 'release', status: 'passed', detail: 'release-9 tagged', at: 1, log: [] },
-          { id: 'publish', status: 'running', detail: 'waiting for MacBook Pro', at: 1, log: [] }
-        ],
-        landed: ['a']
-      })
-    )
     w.set('b', { status: 'running' })
     const b = w.make({ publishPollMs: 5, feedRereadMs: 60_000, releaseState: fakeFeed({ feed: '1.0.8' }).releaseState })
     b.holdForBoot()
+    // Set as the engine holds it in memory: a row read from the store keeps no wait (`parseRow`).
+    const waiting = freshRow('m', { land: 'as-they-finish', steps: [S.land, S.gate, S.release, S.publish], then: 'notify' })
+    Object.assign(waiting, {
+      version: '1.0.9',
+      released: 'c0ffee0000000000000000000000000000000000',
+      armed: false,
+      ranChildren: ['b', 'a'],
+      landed: ['a'],
+      publishWait: { version: '1.0.9', mac: 'MacBook Pro', since: 1 },
+      publishAsked: 1,
+      phase: { at: 'steps', run: 'r1', next: 3, said: {}, gated: true }
+    })
+    for (const step of waiting.steps) {
+      if (step.id === 'gate' || step.id === 'release') Object.assign(step, { status: 'passed', detail: 'passed', at: 1 })
+      if (step.id === 'publish') Object.assign(step, { status: 'running', detail: 'waiting for MacBook Pro', at: 1, startedAt: 1 })
+    }
+    b.seedRow(waiting)
     b.landed(w.landed('b'))
     await flush()
     await b.resumeAfterBoot()
     await flush()
+    // Nothing of the old cycle's publish is kept.
+    expect(waiting.publishWait).toBeUndefined()
+    expect(waiting.publishAsked).toBeUndefined()
     // A thread still out: no cycle yet, and nothing of the old one is left running.
     expect(steps(b.get('m')).publish[0]).toBe('pending')
     expect(guard(b).own('m')).toBe(false)
@@ -10447,6 +10448,32 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
     expect(steps(b.get('m')).publish).toEqual(['running', 'v1.0.277 on the Mac'])
     expect(JSON.parse(w.store.getSetting('batch:m')!).phase).toMatchObject({ at: 'steps' })
     expect(w.reports.some((r) => /went out: this host restarted/.test(r.text))).toBe(false)
+    b.dispose()
+  })
+
+  it("an end the rules start beside the watch of a cut publish resets that step first: the watch settles nothing on the new end's steps or its record", async () => {
+    const w = world()
+    cutPublish(w)
+    w.set('b', { status: 'idle' })
+    let pass = (): void => {}
+    const held = new Promise<void>((r) => (pass = r))
+    const feed = fakeFeed({ feed: '1.0.8' })
+    const b = w.make({ publishPollMs: 5, feedRereadMs: 10, releaseState: feed.releaseState, runGate: async (o) => (await held, w.runGate(o)) })
+    b.holdForBoot()
+    await b.resumeAfterBoot()
+    await until(() => /reading the feed each minute/.test(steps(b.get('m')).publish[1] as string))
+    // The master sets the rules again: the end runs from its gate, with no landing to reopen the steps.
+    b.setRules('m', { steps: [S.land, S.gate, S.release, S.publish] }, 'thread')
+    await until(() => steps(b.get('m')).gate[0] === 'running')
+    expect(steps(b.get('m')).publish[0]).toBe('pending')
+    // The old release goes live while the new end's gate runs: the watch is over, and writes nothing.
+    feed.live('1.0.9')
+    await new Promise((r) => setTimeout(r, 60))
+    expect(steps(b.get('m')).publish[0]).toBe('pending')
+    expect(JSON.parse(w.store.getSetting('batch:m')!).phase).toMatchObject({ at: 'steps', next: 0 })
+    expect(w.reports.some((r) => /went out: this host restarted/.test(r.text))).toBe(false)
+    pass()
+    await until(() => steps(b.get('m')).release[0] === 'passed')
     b.dispose()
   })
 
