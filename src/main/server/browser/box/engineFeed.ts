@@ -1,3 +1,4 @@
+import { WebSocket as WsWebSocket } from 'ws'
 import { HEADER_SIZE, INPUT_SIZE, MESSAGE_TYPES, SUBPROTOCOL, encodeInput, parseInput, type InputEvent } from '@shared/video/nsl1'
 import type { FeedSink, VideoFeed } from '../../video/feed'
 import type { EngineLease } from './engine'
@@ -58,7 +59,11 @@ export class EngineFeed implements VideoFeed {
   constructor(
     private readonly lease: EngineLease,
     private readonly drive: boolean,
-    private readonly socket: (url: string, protocols: string[]) => WebSocket = (url, protocols) => new WebSocket(url, protocols),
+    private readonly socket: (url: string, protocols: string[]) => WebSocket = (url, protocols) => {
+      const ws = new WsWebSocket(url, protocols, { perMessageDeflate: false })
+      ws.once('open', () => (ws as unknown as { _socket?: { setNoDelay?: (noDelay?: boolean) => unknown } })._socket?.setNoDelay?.(true))
+      return ws as unknown as WebSocket
+    },
     /** `close` once, when the feed is closed, started or not; `input` at each of his input records passed on */
     private readonly on: { close?: () => void; input?: () => void } = {},
     /** whose screen it is: what is never passed on */

@@ -261,6 +261,7 @@ export class VideoPublishing implements VideoSource {
     if (!claim || claim.scope !== 'publish') return 401
     const feed = this.feeds.get(id)
     if (!feed) return 404
+    ;(socket as Duplex & { setNoDelay?: (noDelay?: boolean) => unknown }).setNoDelay?.(true)
     this.wss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
       if (!feed.attach(ws as unknown as PublisherSocket)) ws.close(1008, 'gone')
     })

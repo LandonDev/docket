@@ -178,6 +178,7 @@ export class VideoPublisher {
     this.told()
     socket.on('open', () => {
       if (over) return
+      ;(socket as unknown as { _socket?: { setNoDelay?: (noDelay?: boolean) => unknown } })._socket?.setNoDelay?.(true)
       opening.feed.start({
         frame: (bytes) => {
           try {

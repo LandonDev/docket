@@ -301,3 +301,94 @@ describe('an own computer watches the giver once he turned it on there', () => {
     expect(given.calls).toEqual([])
   })
 })
+
+describe('video socket TCP_NODELAY', () => {
+  it('enables TCP_NODELAY on VideoSockets, VideoPublishing, and VideoPublisher sockets', async () => {
+    const noDelayCalls: { where: string; arg: boolean | undefined }[] = []
+    const dir = mkdtempSync(join(tmpdir(), 'tc-nodelay-'))
+    const db = openDb(join(dir, 'app.db'))
+    const auth = new RemoteAuth(db, { resolveHost: async () => [] })
+    const relay = new VideoRelay()
+    const sockets = new VideoSockets(relay, auth)
+    const server: Server = createServer((_req, res) => res.writeHead(404).end())
+    let port = 0
+
+    let publisherNoDelay: boolean | undefined
+    const publisher = new VideoPublisher({
+      remote: () => true,
+      source: {
+        open: async () => ({
+          ok: true,
+          feed: { start: () => undefined, ack: () => undefined, input: () => undefined, close: () => undefined },
+          width: 1280,
+          height: 800,
+          fps: 60,
+          scope: 'watch'
+        })
+      },
+      urlOf: () => `ws://127.0.0.1:${port}/ws`,
+      link: () => null,
+      dial: (url, protocols) => {
+        const ws = new WebSocket(url, protocols, { perMessageDeflate: false })
+        ws.prependOnceListener('open', () => {
+          const raw = (ws as unknown as { _socket?: { setNoDelay?: (on?: boolean) => unknown } })._socket
+          if (raw?.setNoDelay) {
+            const orig = raw.setNoDelay.bind(raw)
+            raw.setNoDelay = (on?: boolean) => {
+              publisherNoDelay = on
+              return orig(on)
+            }
+          }
+        })
+        return ws as never
+      }
+    })
+
+    const created = await auth.createKey({ name: 'Viewer', audience: 'client', caps: ['read', 'approve'], createdBy: 'local' })
+    const viewer = (await auth.verifyToken(created.token))! as Principal & { kind: 'remote' }
+    const rpc = new VideoRpc(relay, auth, () => false, { kindOfKey: () => ({ kind: 'giver' }), envOf: () => 'viewer-env' })
+    const publishing = new VideoPublishing({
+      auth,
+      call: async (_mac, args) => publisher.publish('box-env', args),
+      macOf: (thread) => (thread === 't1' ? { mac: 'mac-env', key: 'box-env:t1' } : null),
+      kindOf: () => 'own',
+      joinMs: 1_000
+    })
+    rpc.addSource(publishing, 'last')
+    server.on('upgrade', (req, socket, head) => {
+      const path = (req.url ?? '').split('?')[0]
+      const where = path.startsWith(VIDEO_PUBLISH_PATH) ? 'published' : 'sockets'
+      const orig = (socket as unknown as { setNoDelay: (on?: boolean) => unknown }).setNoDelay.bind(socket)
+      ;(socket as unknown as { setNoDelay: (on?: boolean) => unknown }).setNoDelay = (on?: boolean) => {
+        noDelayCalls.push({ where, arg: on })
+        return orig(on)
+      }
+      const refused = where === 'published' ? publishing.upgrade(req, socket, head) : sockets.upgrade(req, socket, head, 'remote')
+      if (refused !== null) refuseVideoUpgrade(socket, refused)
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+    port = (server.address() as { port: number }).port
+
+    cleanups.push(
+      () => publisher.closeAll(),
+      () => publishing.close(),
+      () => sockets.close(),
+      () => relay.shutdown(),
+      () => new Promise<void>((r) => (server.closeAllConnections(), server.close(() => r()))),
+      () => {
+        db.close()
+        rmSync(dir, { recursive: true, force: true })
+      }
+    )
+
+    const ans = await rpc.open({ threadId: 't1', maxEdge: 1280 }, { principal: viewer, connection: {}, connectionId: 'c1' })
+    expect(ans.ok).toBe(true)
+    if (!ans.ok) return
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/video/${ans.stream}?ticket=${ans.ticket}`, ['nsl1'])
+    cleanups.push(() => ws.terminate())
+    await until(() => noDelayCalls.some((c) => c.where === 'published' && c.arg === true) && noDelayCalls.some((c) => c.where === 'sockets' && c.arg === true) && publisherNoDelay === true)
+    expect(noDelayCalls).toContainEqual({ where: 'published', arg: true })
+    expect(noDelayCalls).toContainEqual({ where: 'sockets', arg: true })
+    expect(publisherNoDelay).toBe(true)
+  })
+})

@@ -21,9 +21,9 @@ public enum VideoTuning {
     /// 1.5 times the bitrate.
     public static let budgetDataRateLimits = false
     public static let dataRateWindowSeconds = 1.0
-    /// Surfaces ScreenCaptureKit may have out at once: the encoders' frames in flight and the last picture
-    /// kept for the still window.
-    public static let queueDepth = 6
+    /// Surfaces ScreenCaptureKit may have out at once: one held as `last` for still refreshes,
+    /// one encoding in VideoToolbox, and one incoming surface (matching `CaptureTuning.streamQueueDepth`).
+    public static let queueDepth = 3
     /// An encoder failing this many times in a row ends its stream with `error`; fewer make it again.
     public static let rebuildLimit = 3
     /// How often the window's live bounds are read: gone is `window-closed`, another size a resize.

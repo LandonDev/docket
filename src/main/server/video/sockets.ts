@@ -71,6 +71,7 @@ export class VideoSockets {
     if (!claim || claim.scope === 'publish') return 401
     if (('local' in claim.holder) !== (where === 'local')) return 403
     if (!this.relay.claimable(claim)) return 404
+    ;(socket as Duplex & { setNoDelay?: (noDelay?: boolean) => unknown }).setNoDelay?.(true)
     this.wss.handleUpgrade(req, socket, head, (ws) => {
       if (!this.relay.attach(claim, ws)) return ws.close(1008, 'gone')
       this.keepAlive(ws)

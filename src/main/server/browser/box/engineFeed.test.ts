@@ -1,4 +1,7 @@
+import { createServer } from 'node:http'
+import { Socket } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WebSocketServer } from 'ws'
 import { EngineFeed } from './engineFeed'
 import type { EngineLease } from './engine'
 
@@ -113,5 +116,38 @@ describe('EngineFeed.close', () => {
     ws.emit('close')
     expect(release).toHaveBeenCalledTimes(1)
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('default socket disables permessage-deflate and enables TCP_NODELAY over loopback', async () => {
+    const noDelaySpy = vi.spyOn(Socket.prototype, 'setNoDelay')
+    const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false })
+    const srv = createServer((_req, res) => res.writeHead(404).end())
+    let seenExt: string | undefined = 'unset'
+    let connected = false
+    srv.on('upgrade', (req, sock, head) => {
+      seenExt = req.headers['sec-websocket-extensions']
+      wss.handleUpgrade(req, sock, head, () => {
+        connected = true
+      })
+    })
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()))
+    const port = (srv.address() as { port: number }).port
+    const lease: EngineLease = { port, token: 'tok', pid: 1, onExit: () => {}, release: vi.fn() }
+    const feed = new EngineFeed(lease, false)
+    try {
+      feed.start({ frame: () => {}, end: () => {} })
+      const deadline = Date.now() + 3000
+      while (!connected && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10))
+      // Allow the client's `open` handler to run.
+      await new Promise((r) => setTimeout(r, 20))
+      expect(connected).toBe(true)
+      expect(seenExt).toBeUndefined()
+      expect(noDelaySpy).toHaveBeenCalledWith(true)
+    } finally {
+      noDelaySpy.mockRestore()
+      feed.close()
+      for (const c of wss.clients) c.terminate()
+      await new Promise<void>((r) => (srv.closeAllConnections(), srv.close(() => r())))
+    }
   })
 })
