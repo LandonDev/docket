@@ -133,6 +133,20 @@ describe("the draft's place control", () => {
     expect(within(dialog).getByRole("combobox").textContent).toContain("origin/late");
   });
 
+  it("gives the start a field that filters once the repo holds more branches than a list can be scanned for", async () => {
+    const locals = Array.from({ length: 30 }, (_, i) => `topic-${i}`);
+    mount({ branches: { list: { locals, remotes: ["origin/main"], current: "topic-0" }, error: null } });
+    const dialog = await form();
+    fireEvent.click(within(dialog).getByRole("combobox", { name: "Start from" }));
+    const search = await screen.findByRole("combobox", { name: "Search Start from" });
+    fireEvent.change(search, { target: { value: "topic-27" } });
+    await waitFor(() => expect(screen.getAllByRole("option").map(o => o.textContent)).toEqual(["topic-27"]));
+    fireEvent.click(screen.getByRole("option", { name: "topic-27" }));
+    type(dialog, "from-27");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use" }));
+    await waitFor(() => expect(worktreePicks.get("d")).toEqual({ branch: "from-27", baseRef: "topic-27" }));
+  });
+
   it("never shows a start the repo no longer has as picked", async () => {
     worktreePicks.set("d", { branch: "late-fix", baseRef: "origin/gone" });
     mount();

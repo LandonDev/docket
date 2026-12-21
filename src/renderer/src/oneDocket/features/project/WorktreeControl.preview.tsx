@@ -6,7 +6,7 @@ import { worktreePicks } from "./worktree";
 // src/renderer/src/oneDocket/features/project/WorktreeControl.preview.tsx#WorktreeControlPreview`. Rendered by
 // nothing in the app.
 
-type Scene = "folder" | "loading" | "worktree" | "new" | "unnamed" | "many" | "narrow";
+type Scene = "folder" | "loading" | "worktree" | "new" | "unnamed" | "many" | "narrow" | "branches";
 const repo = { id: "repo0", environmentId: "preview-box", name: "Plant guide", path: "/sites/plant-guide", git: true, createdAt: 1 } as WorkspaceMeta;
 const made = (id: string, branch: string, name = branch, createdAt = 1): ProjectMeta => ({
   id, environmentId: repo.environmentId, workspaceId: repo.id, name, mode: "worktree", branch,
@@ -16,6 +16,11 @@ const FEW = [made("beds", "raised-beds", "raised-beds", 3), made("swap", "tc/see
 const MANY = [...FEW, ...["frost-dates", "compost", "tool-shed", "watering", "herb-wall", "greenhouse", "bee-hotel"].map((b, i) => made(b, b, b, 10 + i))];
 const branches = {
   list: { locals: ["main", "raised-beds", "tc/seed-swap", "spring-plan"], remotes: ["origin/main", "origin/spring-plan", "origin/late-frost"], current: "main" },
+  error: null,
+};
+// A repo with more branches than a list can be scanned for: the start takes a field that filters.
+const MANY_BRANCHES = {
+  list: { ...branches.list, locals: [...branches.list.locals, ...Array.from({ length: 40 }, (_, i) => `bed-${String(i + 1).padStart(2, "0")}`)] },
   error: null,
 };
 const idle = () => {};
@@ -34,7 +39,7 @@ export function WorktreeControlPreview({ scene = "folder" }: { scene?: Scene }) 
         folder={{ branch: scene === "loading" ? null : "main", settled: scene !== "loading" }}
         enabled
         onClose={idle}
-        branches={branches}
+        branches={scene === "branches" ? MANY_BRANCHES : branches}
       />
     </div>
   );

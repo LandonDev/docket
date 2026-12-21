@@ -1,13 +1,16 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { BranchList } from "@server/shared/domain";
-import { BaseRefField, BranchField } from "../../../chrome/BranchFields";
+import { BranchField } from "../../../chrome/BranchFields";
 import { DialogFooter as Footer, ErrorLine } from "../../../chrome/ConfirmDialog";
+import { Field } from "../../../chrome/DialogField";
 import { folderName } from "../../../chrome/CwdPicker";
 import { ROW_CONTROL } from "../../../chrome/composerRow";
 import { ChevronDown, Folder, FolderPlus, GitBranch, MoreHorizontal } from "../../../chrome/icons";
 import { ModalPanel, useClosingDialog } from "../../../chrome/Modal";
 import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { Region } from "../../../components/bones";
+import { ChoiceCombobox } from "../../../components/choice-combobox";
+import { ChoiceSelect } from "../../../components/choice-select";
 import { TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import { Dialog } from "../../../components/ui/dialog";
@@ -247,8 +250,8 @@ export function NewWorktreeDialog({ repo, worktrees, pick, branches, onClose, on
               }
             />
             {target ? null : (
-              <Region loading={!list} label="Loading branches" bones={<BaseRefField value={HEAD} onChange={() => {}} branches={null} />}>
-                <BaseRefField value={start} onChange={setBaseRef} branches={list} />
+              <Region loading={!list} label="Loading branches" bones={<StartField value={HEAD} onChange={() => {}} branches={null} />}>
+                <StartField value={start} onChange={setBaseRef} branches={list} />
               </Region>
             )}
             <ErrorLine error={error} />
@@ -257,6 +260,31 @@ export function NewWorktreeDialog({ repo, worktrees, pick, branches, onClose, on
         </form>
       </ModalPanel>
     </Dialog>
+  );
+}
+
+/** Past this many branches the start is a select with a field that filters: a repo of his holds over a thousand. */
+const SCAN = 10;
+
+/** What a new branch forks from: the repo's current HEAD, or one of its local and remote branches. */
+function StartField({ value, onChange, branches }: { value: string; onChange: (ref: string) => void; branches: BranchList | null }) {
+  const locals = branches?.locals ?? [];
+  const remotes = branches?.remotes ?? [];
+  const Picker = locals.length + remotes.length > SCAN ? ChoiceCombobox : ChoiceSelect;
+  return (
+    <Field label="Start from">
+      <Picker
+        label="Start from"
+        className="w-full"
+        value={value}
+        onChange={onChange}
+        options={[
+          { value: HEAD, label: branches?.current ? `Current HEAD (${branches.current})` : "Current HEAD" },
+          ...locals.map((b) => ({ value: b, label: b, group: "Local" })),
+          ...remotes.map((b) => ({ value: b, label: b, group: "Remote" })),
+        ]}
+      />
+    </Field>
   );
 }
 

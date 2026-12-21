@@ -1350,8 +1350,10 @@ the menu); under a hairline, New worktree… ("Change the new worktree…"
 while he holds one). That opens the form dialog (448px): Branch (mono,
 "Branch (automatic)", up to four matching branches offered under it, a
 line under the field when the name already has a folder or a branch) and
-Start from (Current HEAD, then Local and Remote; gone when the branch
-exists; its bones while the list loads), then Cancel and Use. A list that
+Start from (Current HEAD, then Local and Remote; a select, and past ten
+branches the select with a field that filters, since a repo of his holds
+over a thousand; gone when the branch exists; its bones while the list
+loads), then Cancel and Use. A list that
 could not be read says so in the dialog's red line and the form still
 takes a name. A draft in a worktree keeps the repo's name in the project
 picker. A master's draft keeps the classic branch picker. Last in the row, on a
