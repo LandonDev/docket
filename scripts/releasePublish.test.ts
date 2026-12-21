@@ -344,8 +344,8 @@ describe("a fresh tree's install: Electron's own files and the hub's packages (s
     writeFileSync(path, text)
   }
 
-  /** A checkout with its packages in place, and a clean tree made off it whose install left Electron bare. */
-  function rig(name: string, opts: { treeElectron?: string; treeHubLock?: string } = {}): { main: string; tree: string; run: () => string } {
+  /** A clean tree made off a checkout that has its packages in place; the tree's own install left Electron bare. `bun` stands in for both installs. */
+  function rig(name: string, bun: string): { main: string; tree: string; run: () => string; asked: () => string } {
     const main = join(dir, name, 'main')
     const tree = join(dir, name, 'tree')
     mkdirSync(main, { recursive: true })
@@ -356,52 +356,59 @@ describe("a fresh tree's install: Electron's own files and the hub's packages (s
     put(join(main, '.gitignore'), 'node_modules\n')
     git('add', '.')
     git('commit', '-q', '--no-verify', '-m', 'one')
-    // The checkout's packages: Electron 39.8.10 with its own files, and the hub's.
+    // The checkout's own packages, the same version and lockfile: a copy would be easy, and is never taken.
     put(join(main, 'node_modules/electron/package.json'), '{\n  "name": "electron",\n  "version": "39.8.10",\n  "main": "index.js"\n}\n')
     put(join(main, 'node_modules/electron/path.txt'), 'electron')
     put(join(main, 'node_modules/electron/dist/version'), '39.8.10')
-    put(join(main, 'node_modules/electron/dist/electron'), 'the binary')
-    put(join(main, 'infra/hub/node_modules/wrangler/package.json'), '{}')
+    put(join(main, 'node_modules/electron/dist/electron'), "the checkout's binary")
+    put(join(main, 'infra/hub/node_modules/wrangler/package.json'), '{ "from": "the checkout" }')
     git('worktree', 'add', '-q', '--detach', tree, 'HEAD')
     // What `bun install` leaves in a fresh tree: the package, no dist/, no path.txt.
-    put(join(tree, 'node_modules/electron/package.json'), `{\n  "name": "electron",\n  "version": "${opts.treeElectron ?? '39.8.10'}",\n  "main": "index.js"\n}\n`)
-    if (opts.treeHubLock) writeFileSync(join(tree, 'infra/hub/package-lock.json'), opts.treeHubLock)
+    put(join(tree, 'node_modules/electron/package.json'), '{\n  "name": "electron",\n  "version": "39.8.10",\n  "main": "index.js"\n}\n')
     const bin = join(dir, name, 'bin')
     mkdirSync(bin)
-    // bun stands in for both installs and fails them: only a copy from the checkout can succeed.
-    writeFileSync(join(bin, 'bun'), '#!/bin/sh\necho "fake bun: $*"\nexit 1\n')
+    const asked = join(dir, name, 'bun.log')
+    writeFileSync(join(bin, 'bun'), `#!/bin/sh\necho "$(pwd -P | sed 's|.*/tree|tree|'): $*" >>"${asked}"\n${bun}\n`)
     chmodSync(join(bin, 'bun'), 0o755)
     return {
       main,
       tree,
-      run: () => execFileSync('sh', ['-c', `. "${lib}"; install_publish_extras "${join(dir, name, 'install.log')}"`], { cwd: tree, encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir } })
+      run: () => execFileSync('sh', ['-c', `. "${lib}"; install_publish_extras "${join(dir, name, 'install.log')}"`], { cwd: tree, encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir } }),
+      asked: () => readFileSync(asked, 'utf8')
     }
   }
 
-  it('takes both from the checkout the tree was made off when they are the same version and lockfile', () => {
-    const r = rig('same')
+  it("installs both in the tree (Electron by its own install.js, which checks its download; the hub by its lockfile) and copies nothing from the checkout", () => {
+    // bun as the real installs behave: install.js writes Electron's files, the hub install its packages.
+    const r = rig(
+      'installs',
+      `case "$*" in
+  "node_modules/electron/install.js") mkdir -p node_modules/electron/dist && printf 39.8.10 >node_modules/electron/dist/version && printf installed >node_modules/electron/dist/electron && printf electron >node_modules/electron/path.txt ;;
+  "install --frozen-lockfile") mkdir -p node_modules/wrangler && printf '{ "from": "the install" }' >node_modules/wrangler/package.json ;;
+esac`
+    )
     const out = r.run()
-    expect(out).toContain(`install: Electron's own files taken from ${r.main} (the same version)`)
-    expect(out).toContain(`install: the hub's packages taken from ${r.main} (the same lockfile)`)
-    expect(readFileSync(join(r.tree, 'node_modules/electron/path.txt'), 'utf8')).toBe('electron')
-    expect(readFileSync(join(r.tree, 'node_modules/electron/dist/electron'), 'utf8')).toBe('the binary')
-    expect(existsSync(join(r.tree, 'infra/hub/node_modules/wrangler/package.json'))).toBe(true)
+    expect(out).toBe("install: Electron's own files installed\ninstall: the hub's packages installed\n")
+    expect(r.asked()).toBe('tree: node_modules/electron/install.js\ntree/infra/hub: install --frozen-lockfile\n')
+    // The tree's files are the install's own, not the checkout's, though those were the same version and lockfile.
+    expect(readFileSync(join(r.tree, 'node_modules/electron/dist/electron'), 'utf8')).toBe('installed')
+    expect(readFileSync(join(r.tree, 'infra/hub/node_modules/wrangler/package.json'), 'utf8')).toBe('{ "from": "the install" }')
+    expect(readFileSync(join(r.main, 'node_modules/electron/dist/electron'), 'utf8')).toBe("the checkout's binary")
     // Ready already: a second run says and does nothing.
     expect(r.run()).toBe('')
-    // The checkout's own copies are untouched.
-    expect(readFileSync(join(r.main, 'node_modules/electron/dist/electron'), 'utf8')).toBe('the binary')
+    const script = readFileSync(lib, 'utf8')
+    expect(script).not.toMatch(/\bcp -R/)
+    expect(script).not.toContain('git-common-dir')
   })
 
-  it('never takes another version or another lockfile: it installs, and a failed install is one line, never a failed publish', () => {
-    const r = rig('other', { treeElectron: '40.0.0', treeHubLock: '{ "lockfileVersion": 3, "changed": true }\n' })
+  it('a failed install is one line each, never a failed publish, and leaves nothing half made', () => {
+    const r = rig('fails', 'exit 1')
     const out = r.run()
-    expect(out).not.toContain('taken from')
-    expect(out).toContain("install: Electron's own files are missing from node_modules/electron and could not be added")
+    expect(out).toContain("install: Electron's own files are missing from node_modules/electron and could not be installed")
     expect(out).toContain('the proofs that start Electron will be red')
     expect(out).toContain("install: the hub's packages could not be installed")
     expect(existsSync(join(r.tree, 'node_modules/electron/dist'))).toBe(false)
     expect(existsSync(join(r.tree, 'infra/hub/node_modules'))).toBe(false)
-    expect(readFileSync(join(dir, 'other', 'install.log'), 'utf8')).toContain('fake bun: node_modules/electron/install.js')
   })
 })
 

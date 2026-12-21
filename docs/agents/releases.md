@@ -363,10 +363,11 @@ for the Windows files (publishWin.ts):
   phase): `bun install` runs no postinstall, so `node_modules/electron` has no `dist/` and no `path.txt`, and
   `infra/hub` has a lockfile of its own. Only the proofs after the release use them (the soaks start Electron,
   `hub:test` runs in infra/hub); the app that ships holds neither, since electron-builder packs its own download of
-  Electron, checked against its checksums. Each is copied from the checkout the tree was made off when that copy is
-  the same (Electron's `dist/version` and its package.json; the hub's package-lock.json, byte for byte), else
-  installed (`bun node_modules/electron/install.js`, `bun install --frozen-lockfile` in infra/hub). A failure is one
-  `install:` line saying which proofs will be red, never a failed publish.
+  Electron, checked against its checksums. Each is installed in the tree: Electron by its own
+  `bun node_modules/electron/install.js`, which checks the download against the checksums the package carries
+  (pinned by bun.lock), the hub's by `bun install --frozen-lockfile` in infra/hub. Nothing is copied from the
+  person's checkout, though that would be quicker: a copy could be held to a version file and no more. On the Mac
+  mini both took seconds. A failure is one `install:` line saying which proofs will be red, never a failed publish.
 - **What outlives the tree**: the gate keeps its state in `<git-dir>/temp-code-gate`, and a tree's own git dir
   goes with the tree. So the app names the folder that lasts, the release checkout's own git dir, in
   `TEMP_CODE_GATE_DIR` (scripts/lib/gateDir.ts `gateStateDir`; gate.ts, the computer bench, release-publish.sh's

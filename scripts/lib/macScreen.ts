@@ -11,6 +11,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { gateStateDir } from './gateDir'
 import { classifyScreen, DISMISS_POLL_MS, DISMISS_WAIT_MS, IDLE_LAUNCH_MIN_S, parseLockPolicy, type LockPolicy, type ScreenCover } from '../../src/shared/screenState'
 
 /** `locked`: a password is needed; `saver`: a passwordless screen saver is up (locked false); `asleep`: the main display sleeps. */
@@ -23,7 +24,6 @@ export const SCREEN_SKIP_LINE = 'skipped: the Mac is locked or asleep'
 // (whole seconds since the last HID input) and `passwordAt` (CGSSessionScreenLockedTime, -1 when absent) let it be classified.
 export const SCREEN_SOURCE = String.raw`import CoreGraphics
 import Foundation
-import { gateStateDir } from './gateDir'
 let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
 let locked = session["CGSSessionScreenIsLocked"] as? Bool ?? false
 let onConsole = session["kCGSSessionOnConsoleKey"] as? Bool ?? true
@@ -150,14 +150,17 @@ export function readMacScreen(logDir: string): MacScreen | null {
   }
 }
 
+/** Where the screen read's compiled check is kept: the gate's logs folder (its state folder, scripts/lib/gateDir.ts). */
+export function screenLogsDir(root: string, env: NodeJS.ProcessEnv = process.env, gitDir?: (root: string) => string): string {
+  return join(gateStateDir(root, env, gitDir ?? ((r) => execFileSync('git', ['-C', r, 'rev-parse', '--git-dir'], { encoding: 'utf8', timeout: 400 }).trim())), 'logs')
+}
+
 /** Direct --gate runs check before any build, wait, scratch app, or model starts; a passwordless saver is dismissed first. */
 export function gateScreenSkip(
   gate: boolean,
   root: string,
   platform: NodeJS.Platform = process.platform,
-  read: () => MacScreen | null = () => {
-    return readMacScreen(join(gateStateDir(root, process.env, (r) => execFileSync('git', ['-C', r, 'rev-parse', '--git-dir'], { encoding: 'utf8', timeout: 400 }).trim()), 'logs'))
-  }
+  read: () => MacScreen | null = () => readMacScreen(screenLogsDir(root))
 ): string | null {
   if (!gate || platform !== 'darwin') return null
   try {

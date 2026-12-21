@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { gateScreenSkip, parseMacScreen, readMacScreen, readyMacScreen, SCREEN_SKIP_LINE, type MacScreen } from './macScreen'
+import { gateScreenSkip, parseMacScreen, readMacScreen, readyMacScreen, SCREEN_SKIP_LINE, SCREEN_SOURCE, screenLogsDir, type MacScreen } from './macScreen'
 
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }))
 afterEach(() => {
@@ -166,5 +166,14 @@ describe('direct --gate proof admission', () => {
     expect(gateScreenSkip(false, '/repo', 'darwin', read)).toBeNull()
     expect(gateScreenSkip(true, '/repo', 'linux', read)).toBeNull()
     expect(read).not.toHaveBeenCalled()
+  })
+
+  it("the screen check's source is Swift and nothing else, and its folder is the gate's logs, the lasting one when it is named", () => {
+    // A TypeScript import once landed inside this string: swiftc refused it, and every screen proof skipped on a Mac.
+    expect(SCREEN_SOURCE.startsWith('import CoreGraphics\nimport Foundation\nlet session = CGSessionCopyCurrentDictionary()')).toBe(true)
+    for (const line of SCREEN_SOURCE.split('\n').filter((l) => l.startsWith('import '))) expect(line).toMatch(/^import [A-Z][A-Za-z]+$/)
+    expect(SCREEN_SOURCE).not.toMatch(/from ['"]/)
+    expect(screenLogsDir('/repo', {}, () => '.git')).toBe('/repo/.git/temp-code-gate/logs')
+    expect(screenLogsDir('/trees/night-1.0.544', { TEMP_CODE_GATE_DIR: '/repo/.git/temp-code-gate' }, () => '/repo/.git/worktrees/night-1.0.544')).toBe('/repo/.git/temp-code-gate/logs')
   })
 })
