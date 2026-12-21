@@ -135,7 +135,8 @@ const task = (title: string, extra: Partial<TestTaskInput> = {}): TestTaskInput 
 })
 
 console.log(`\nroot ${root}\nbubblewrap ${bwrap ?? 'none'}  agy ${agy ?? 'none'}\n`)
-const opus: Seat = { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high' }
+// The catalog's current Opus (it lists the newest first): no version is named here.
+const opus: Seat = { provider: 'claude', model: CATALOG.claude.models.find((m) => m.id.startsWith('claude-opus-'))!.id, reasoning: 'high' }
 const astra: Seat = { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'high' }
 const neon: Seat = { provider: 'antigravity', model: CATALOG.antigravity.models.find((m) => /neon/i.test(m.id))?.id ?? 'gemini-4-neon', reasoning: 'high' }
 

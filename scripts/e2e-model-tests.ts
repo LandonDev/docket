@@ -137,7 +137,8 @@ put(
 )
 
 const lineup: Seat[] = [
-  { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high' },
+  // The catalog's current Opus (it lists the newest first): no version is named here.
+  { provider: 'claude', model: CATALOG.claude.models.find((m) => m.id.startsWith('claude-opus-'))!.id, reasoning: 'high' },
   { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'high' }
 ]
 let queue = { realQueued: 1, freeSlots: 20, memoryLow: false }

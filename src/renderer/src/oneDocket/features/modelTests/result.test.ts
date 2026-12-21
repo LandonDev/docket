@@ -3,7 +3,7 @@ import { diffLines } from "./ResultView";
 import { CATALOG } from "@shared/catalog";
 import { FENCE_PROVIDERS, fenceable } from "@shared/modelTests";
 import { FIXTURE_ALLOWED, FIXTURE_CATALOG } from "./fixtures";
-import { offeredSeats, savedLineup, seatsFor } from "./lineup";
+import { firstPicks, offeredSeats, savedLineup, seatsFor } from "./lineup";
 
 describe("a result's change", () => {
   it("keeps each file's name before its hunks and drops the header lines", () => {
@@ -86,5 +86,14 @@ describe("the seats a run may use", () => {
     const seats = offeredSeats([FIXTURE_CATALOG], FIXTURE_ALLOWED);
     expect(savedLineup(seats, null).map((s) => s.model)).toEqual(["claude-fable-5-2", "claude-opus-5-5", "gpt-6.3-astra"]);
     expect(savedLineup(seats, ["antigravity/gemini-4-neon/high", "codex/gone/high"]).map((s) => s.model)).toEqual(["gemini-4-neon"]);
+  });
+
+  it("picks each family's current model the first time, with no version named: a new Opus takes the old one's place", () => {
+    const seat = (provider: Seat["provider"], model: string): Seat => ({ provider, model, reasoning: "high" });
+    // As the catalog lists them: the newest of a family first.
+    const offered = [seat("claude", "claude-fable-5-2"), seat("claude", "claude-fable-5-1"), seat("claude", "claude-opus-5-6"), seat("claude", "claude-opus-5-5"), seat("claude", "claude-sonnet-5-6"), seat("codex", "gpt-6.3-astra"), seat("antigravity", "gemini-4-neon")];
+    expect(firstPicks(offered).map((s) => s.model)).toEqual(["claude-fable-5-2", "claude-opus-5-6", "gpt-6.3-astra"]);
+    // Where a family is not offered, it is left out.
+    expect(firstPicks(offered.filter((s) => s.provider !== "codex")).map((s) => s.model)).toEqual(["claude-fable-5-2", "claude-opus-5-6"]);
   });
 });

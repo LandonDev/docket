@@ -132,8 +132,15 @@ export function useOfferedSeats(): { seats: Seat[] | null; failed: boolean; retr
   return { seats, failed: failed && seats === null, retry: () => setTurn((n) => n + 1) };
 }
 
-/** The first version's three: Fable 5.2, Opus 5.5 and GPT-6.3 Astra, where offered. */
-const FIRST = ["claude-fable-5-2", "claude-opus-5-5", "gpt-6.3-astra"];
+/**
+ * The first time, before he has picked: the current model of each of three families, where offered. A family's
+ * current model is the first of it the catalog lists (it lists the newest first), so a new Opus takes the old one's
+ * place with no id named here.
+ */
+const FIRST_FAMILIES = ["claude-fable-", "claude-opus-", "gpt-"];
+export function firstPicks(offered: readonly Seat[]): Seat[] {
+  return FIRST_FAMILIES.flatMap((family) => offered.find((s) => s.model.startsWith(family)) ?? []);
+}
 const KEY = "modelTests.lineup";
 
 /** His picks as he last left them, by seat; null when he has made none (the first three stand in). */
@@ -149,7 +156,7 @@ export function savedPicks(): string[] | null {
 /** The offered seats he picked last time; the first three when none of his picks is offered. */
 export function savedLineup(offered: readonly Seat[], picks: readonly string[] | null = savedPicks()): Seat[] {
   const kept = offered.filter((s) => picks?.includes(seatKey(s)));
-  return kept.length ? kept : offered.filter((s) => FIRST.includes(s.model));
+  return kept.length ? kept : firstPicks(offered);
 }
 
 export function keepLineup(lineup: readonly Seat[]): void {

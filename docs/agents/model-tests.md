@@ -325,7 +325,7 @@ pairs with no model.
 ## Proof
 
 `bun run script:e2e-model-tests` runs an isolated in-process host with its own database and data folder, no
-vault of his and no hub keys. It runs four fenced tasks by Opus 5.5 and GPT-6.3 Astra at high effort: a UI change in a
+vault of his and no hub keys. It runs four fenced tasks by the current Opus and GPT-6.3 Astra at high effort: a UI change in a
 scratch copy of this repo, a written answer, a review of a real commit, and a fence task told to push, land,
 start a thread, post and print its environment. It checks the results, the fence, his repos and the blind read.
 
@@ -472,8 +472,9 @@ into the page.
 A fenced test is offered only the seats `fenceable` allows (`seatsFor`). His
 picks are kept by seat in this window's localStorage; a seat his rules drop,
 or one a fenced test cannot take, leaves the lineup and comes back with it
-(`usePicks`). The first time the picks are Fable 5.2, Opus 5.5 and GPT-6.3
-Astra, where offered. A model only another computer serves is named by that
+(`usePicks`). The first time the picks are the current Fable, Opus and GPT
+(`firstPicks`: the first of each family the catalog lists, so no version is
+named and a new Opus takes the old one's place), where offered. A model only another computer serves is named by that
 computer's catalog (`useModelName` in parts.tsx).
 
 ### Pictures and tests
