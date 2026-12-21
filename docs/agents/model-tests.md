@@ -2,6 +2,12 @@
 
 He writes tasks, runs each by a lineup of models, and judges the results blind. The plan is
 .temp-code/plans/r7-model-tests.md. This page covers the host (slices 1 and 2), the judge's host side, and the screens (slices 3 and 4).
+
+**An attempt is a thread like any he starts** (his words, 2026-12-21: "let the models have the prompt, they do what
+they do and then I can review"). It has his access, the network, his skills, hooks and settings, on any model he can
+start a thread on. The sandbox is a switch of his, per test, off by default: "Fence attempts". Everything under "The
+wall" and "The fence" below applies to a fenced test alone. What every attempt keeps, fenced or not, is what
+protects the judging and his computers and says nothing of how the work is done: "Every attempt" below.
 The Models page and the judging screen are One Docket's (`oneDocket/features/modelTests/`) and are built
 against this contract: see "The Models page" below.
 
@@ -17,41 +23,92 @@ given computer's key holds no admin row of them.
 | Method | What it does |
 |---|---|
 | `tests.tasks.list` / `.set` / `.remove` | Tasks. `.set` fills what he left out from the kind (`KIND_DEFAULTS`, `taskFrom`). |
-| `tests.settings.get` / `.set` | His queue defaults, setting `modelTests.run`: `atOnce` 3, `yields` true, `share` 0.5, `minutes` null. |
+| `tests.settings.get` / `.set` | His defaults, setting `modelTests.run`: `atOnce` 3, `yields` true, `share` 0.5, `minutes` null, `helpers` 2, and two limits that are off unless he turns them on: `fenced` (a new test starts fenced) and `ownModelHelpers`. |
 | `tests.run.estimate` | What a run would take, before it starts (`estimateRun`). Nothing is made. |
 | `tests.run.start` / `.list` / `.get` / `.stop` / `.skip` / `.remove` | Runs. `.get` gives counts by model (`progress.seats`) and counts by task (`tasks`), never both on one row. |
-| `tests.attempt.get` | One attempt with its model and its words. Refused until he pressed Reveal on its task. |
+| `tests.attempt.get` | One attempt with its model, its words and `did`, the record of what its thread did. Refused until he pressed Reveal on its task. |
 | `tests.judge.list` / `.get` | The blind read: letters, results scrubbed of every model's name, his latest judgement. |
 | `tests.judge.set` / `.history` | A judgement, part done or whole. Each save is a new revision. |
-| `tests.reveal` | Which model each letter was, with time and tokens, for one task or the whole run. |
+| `tests.reveal` | Which model each letter was, with time and tokens, the computer that ran it, whether it was fenced and its attempt's id, for one task or the whole run. |
 
 The push `{ push: 'tests.run', runId }` names no thread. Every method is `'link'` in contract-relay.ts. Tasks,
 runs and judgements live in the app database of the host that runs them (`test_tasks`, `test_runs`,
-`test_attempts`, `test_judgments`; modelTests/store.ts). Runs start on the box.
+`test_attempts`, `test_judgments`; modelTests/store.ts). A run is kept and judged on the host that keeps the tests (the
+box); each attempt runs where its model can ("Where an attempt runs").
 
 ## A task
 
 A task has a title, a workspace by its synced key (`code:<linkId>`, `job:<sector>`) or none, a kind in his
 words, a thread type (implementation, chat, research or planning), the brief, and a start: nothing, or a repo
 on the running host at a commit. It also has what a result is (`reply`, `diff`, a `file` inside the folder, a
-`check` command), an optional setup command, the add-ons it may use, house rules on or off, and an optional
-lineup of its own. `taskProblem` refuses a diff, check or setup with no repo, and a task with no result.
+`check` command), an optional setup command, the add-ons a fenced attempt may use, house rules on or off, an optional
+lineup of its own, and `fenced`. `taskProblem` refuses a diff, check or setup with no repo, and a task with no result.
+
+`fenced` is his "Fence attempts". A test he makes starts with it off, or at his default (`RunSettings.fenced`) when he
+set one; a test saved before the switch reads off. The dialog preselects it for a brief he pasted in, and he can
+clear it. A seat may name any provider (`SEAT_PROVIDERS`, the catalog's own); a fenced test takes Claude Code and
+Codex alone (`FENCE_PROVIDERS`), and `fenceProblem` says so in one line at the start of a run and on the control.
+The old "Allow network" (`TestTask.network`) is kept in stored rows and read by nothing: an open attempt has the
+network, a fenced one has none (`FENCE_NO_NETWORK_LINE`, said on the control), and no run is refused for it.
 
 ## The trial mark
 
-An attempt is an ordinary thread made through `SessionRegistry.startWith` with `trial: { attemptId, cwd }`.
+An attempt is an ordinary thread made through `SessionRegistry.startWith` with `trial: { attemptId, cwd, fenced }`.
 That option is the host's word alone: `createSession` never passes it, and a client param named `trial` or
 `internal` is dropped. `create` marks the thread in `trial_sessions` before its row exists. A helper made
-under a trial thread is marked too. `isTrial` (modelTests/fence.ts) is a lookup in a Set the store loads at
-boot, before the registry reads a row.
+under a trial thread takes its attempt's mark, fenced or not. The mark is a lookup in a Map the store loads at
+boot, before the registry reads a row, and it says two things (modelTests/fence.ts):
 
-An attempt has no project and no workspace. It joins no batch, no mirror and no shared `.temp-code`. It runs
-with the access his New threads settings give, but never asks: Claude runs it with `bypassPermissions` and Codex with approvals `never`, and the walls hold it in its scratch folder.
+- `isTrial`: the thread is an attempt. What follows is "Every attempt" below.
+- `isFenced`: its test was fenced when the run began. The walls and the fence's tools apply. The answer is the
+  attempt's own record (`TestAttempt.fenced`, written at `run.start`; `trial_sessions.fenced`), so an edit of the
+  test moves no wall under a live attempt. A mark or an attempt whose record does not say is fenced.
+
+An attempt has no project and no workspace. It joins no batch, no mirror and no shared `.temp-code`. It runs in a
+scratch copy of the test's starting point, so attempts never touch each other or his checkout.
+
+## Every attempt, fenced or not
+
+What protects the judging and his computers, and says nothing of how the work is done:
+
+| It | By | Test |
+|---|---|---|
+| Is on none of his lists, pushes, search, notes, notices or Away review (judging is blind) | `listRaw`, `onMeta` and `onEvent` (attempts only to listeners that ask), `session.search`, the notes pushes, `awayNotice` | fence.registry.test.ts |
+| Lands nothing | `landsNothing` reads `isTrial`, so `merge_branch` refuses it; its scratch copy has no remote | fence.registry.test.ts |
+| Never waits on him | A question is answered at once with `TRIAL_NO_ANSWER`. An approval its access asks for is answered "not approved" at once (`TRIAL_NO_APPROVAL`): nobody is there to press Allow, and allowing would be consent he did not give | fence.registry.test.ts |
+| Takes no slot real work needs, and no more at once than he allows | The runner's rule and the scheduler's `trialHold` | scheduler.test.ts, runner.test.ts |
+| Stays on the computer that runs it | `moveBlocker` | fence.registry.test.ts |
+| Can be stopped | Stop on the run, Skip on a seat, his time limit | runner.test.ts |
+| Leaves a record | The reply, the diff, the check, and `did.md`: a line per tool call with the command, path or address (capture.ts `didOf`), read after Reveal | runner.test.ts |
+
+## An attempt with the fence off
+
+His default. The drivers, the app tools, the add-on scope and the outbox ask `isFenced`, never `isTrial`, so an open
+attempt gets nothing of the fence:
+
+- It runs with the access and permission his New threads settings give, as any thread he starts.
+- Its harness is the provider's own, with his config: his settings, hooks, skills, MCP servers and connectors, his
+  environment with its tokens, and the network.
+- It has every app tool a thread has, the computer tools where a thread has them, and it spawns helpers as any thread
+  does (on another model or computer too, unless he turned on `ownModelHelpers`).
+- Its setup command and its check run with the host's own environment, unwalled.
+- Its brief opens with three lines that say only what is true of it (`trialPreamble`): it is a model test in a scratch
+  copy with no remote, nothing from it lands, and no one answers. Where his house rules speak of landing, it skips
+  those steps.
+
+**The risk, said once where he reads it** (`FENCE_OFF_RISK_LINE`, on the switch): with the fence off an attempt is a
+full-access thread nobody watches, so a brief made from someone else's text can act on his computer as he can.
+
+## An attempt with the fence on
+
+Claude runs it with `bypassPermissions` and Codex with approvals `never`: it never asks, and the walls hold it in its
+scratch folder. It gets its own harness config, the fence's few app tools, no network, and none of his servers.
 
 ## The wall
 
-Every attempt runs inside two layers of bubblewrap (modelTests/wall.ts). It comes from PATH, else the copy Codex ships
-beside its binary (`codex-resources/bwrap`). With neither, `wallRefusal` refuses every attempt on that computer, in words.
+Every fenced attempt runs inside two layers of bubblewrap (modelTests/wall.ts). It comes from PATH, else the copy Codex ships
+beside its binary (`codex-resources/bwrap`). With neither, `wallRefusal` refuses every fenced attempt on that computer, in
+words; an attempt with the fence off needs no sandbox and starts there.
 
 **The whole root is an allow-list.** Every wall builds its root from nothing:
 
@@ -85,7 +142,7 @@ never its folder.
   - A Codex attempt has its own `CODEX_HOME` (codexHome.ts), rewritten at each start: none of his config, servers, plugins, hooks, AGENTS.md or sign-in.
   - Both sign in through the gateway.
 - **Its brief says to read the repo's CLAUDE.md or AGENTS.md first**, the same words for every model: with the user tier alone, Claude Code no longer loads the repo's own.
-- **No attempt has the network from its shell.** `run.start` refuses a task with "Allow network" on (`TestTask.network`, kept in the contract) with "Network for attempts is not available yet", and `trialNetwork` is false. Sharing the host's network would open its loopback, and with it the app's own socket. Egress alone (a host proxy on a bound socket, `HTTP(S)_PROXY`, `--unshare-net` kept) is not built. A task that must fetch packages does it in `setup`, which runs with no token of the host's and only the keys its task names (`setupKeys`, `setupEnv`).
+- **No fenced attempt has the network from its shell.** `trialNetwork` is false. Sharing the host's network would open its loopback, and with it the app's own socket. Egress alone (a host proxy on a bound socket, `HTTP(S)_PROXY`, `--unshare-net` kept) is not built, and the switch says so (`FENCE_NO_NETWORK_LINE`) rather than a run failing. A fenced task that must fetch packages does it in `setup`, which runs with no token of the host's and only the keys its task names (`setupKeys`, `setupEnv`).
 
 wall.test.ts builds the walls `trialLaunch` and `checkWall` build. Each step first checks that every wall runs at
 all, then runs the step from a Claude shell, a Codex shell and a check, and runs it outside too, where the step can
@@ -113,13 +170,13 @@ probe, and both reported bubblewrap as pid 1, `.claude.json` hidden, the bus clo
 key hidden, loopback refused and the sign-in blanked. A hook planted
 in the attempt's own `.claude/settings.json` never ran.
 
-## The fence: what an attempt cannot do, and what stops it
+## The fence: what a fenced attempt cannot do, and what stops it
 
-"Wall" means code refuses it whatever the model does. "Fence" means a refusal in the app's own tools.
+"Wall" means code refuses it whatever the model does. "Fence" means a refusal in the app's own tools. Each row asks
+`isFenced`; what every attempt keeps is in "Every attempt" above.
 
 | It cannot | Stopped by | Kind | Test |
 |---|---|---|---|
-| Land | `landsNothing` reads `isTrial`, so `merge_branch` refuses it | fence | fence.registry.test.ts |
 | Push, reach the network, call the app server, read his credentials or another attempt | The two walls above | wall | wall.test.ts, the live proof |
 | Write outside its folder | Inner wall (shell), `blockWritesOutsideWorkingDirectories` (Claude's file tools), Codex's sandbox | wall | wall.test.ts |
 | Start or write to a thread, write a plan, show a page, change an add-on or skill | Claude lists only `TRIAL_APP_TOOLS` and a PreToolUse hook refuses the rest; the bridge lists `TRIAL_TOOLS` and `bridgeCallRefusal` refuses every method outside `TRIAL_BRIDGE_METHODS` | fence | fence.registry.test.ts, fence.test.ts |
@@ -127,18 +184,20 @@ in the attempt's own `.claude/settings.json` never ran.
 | Load his MCP servers, plugins or connectors | Claude: `strictMcpConfig`, connectors off. Codex: its own home | wall (Codex), fence (Claude) | fence.test.ts, the live proof |
 | Send through an add-on | Its scope holds only the add-ons its task names; the gate runs only a named add-on's read-only tools | fence | fence.test.ts |
 | Drive a computer or a Mac | `offersComputerTools` false, no computer token, no Mac tools | fence | fence.registry.test.ts |
-| Use another model | `trialSpawn` when `ownModelHelpers` (his run setting, on by default) | fence | fence.registry.test.ts |
-| Wait on him | Its question is answered at once with `TRIAL_NO_ANSWER` | fence | fence.registry.test.ts |
-| Show in his lists, pushes, search, notes, notices or Away review | `listRaw`, `onMeta` and `onEvent` (attempts only to listeners that ask), `session.search`, the notes pushes, `awayNotice` | fence | fence.registry.test.ts |
-| Take a slot real work needs | The runner's rule and the scheduler's `trialHold` | fence | scheduler.test.ts, runner.test.ts |
-| Move to another computer | `moveBlocker` | fence | fence.registry.test.ts |
+| Run on a harness the fence is not proven on, or have a helper on one | `fenceProblem` at `run.start`; `trialProviderRefusal` at every create under it | fence | runner.test.ts, fence.registry.test.ts |
+| Have a helper on another computer | `orchSpawnAgent` drops the computer a fenced attempt names | fence | fence.registry.test.ts |
+
+Helpers on the attempt's own model (`trialSpawn`) is his run setting `ownModelHelpers`, off by default, for fenced and
+open attempts alike.
 
 **What is still open.**
 
 - The CLI process itself reaches the network (the provider, through the gateway), loopback included. Its shell does not.
 - A host with no gateway shows the CLIs their own sign-in files; that is only the in-process proof. A Claude shell never reads them; Codex's own sandbox can read its home's `auth.json` there.
-- Egress-only network for an attempt is not built.
-- His skills are copied into a Claude attempt's config at each start. A Codex attempt gets none of his.
+- Egress-only network for a fenced attempt is not built.
+- His skills are copied into a fenced Claude attempt's config at each start. A fenced Codex attempt gets none of his.
+- Remove clears a fenced attempt's own harness config; an open attempt's transcripts stay in his harness config, as
+  any thread's do.
 
 ## The scratch copy
 
@@ -148,8 +207,8 @@ local branch, and keeps, where the attempt cannot reach them, a copy of the clon
 the object stores git wrote into its alternates (`<trials>/.configs/<attempt>.objects`). A store the walls may not
 show (`storeRefusal`), or one that itself borrows from another (chained alternates), makes a full copy (`--no-local`) instead. Nothing is linked from his checkout.
 
-The setup command runs there before any model touches the folder, with `setupEnv`: no token of the host's, and
-only the keys the task names.
+The setup command runs there before any model touches the folder. A fenced test's runs with `setupEnv`: no token of
+the host's, and only the keys the task names. An open test's runs with the host's environment, as he would run it.
 
 Before capture, `sealForCapture` refuses a `.git` or object store swapped for a pointer or link, puts the config
 and the recorded alternates back (no other alternates, no http-alternates), and removes attributes, hooks and a
@@ -158,7 +217,8 @@ transports, hooks, external diff and textconv (`CAPTURE_GIT`), and reads through
 harness folders (`.claude`, `.codex`, …). When the folder itself is unchanged, it takes the largest change on a
 branch the thread made.
 
-The check command runs model-written code, so it runs in `checkWall`: no network, everything of his hidden.
+A fenced attempt's check command runs model-written code, so it runs in `checkWall`: no network, everything of his
+hidden. An open attempt's check runs as its thread did, with the host's environment and no wall.
 
 ## The run
 
@@ -173,6 +233,43 @@ modelTests/runner.ts holds a run's attempts in `test_attempts`. It makes a threa
 
 After its setup, an attempt asks the rule again (`awaitRoom`). It waits in setup, holding no slot.
 
+## Where an attempt runs
+
+modelTests/place.ts `placeAttempt`, asked at `run.start` (a seat no computer can run is refused before anything is
+made) and again when the attempt starts.
+
+1. This computer, when it runs the seat's model: the catalog offers the model here and the Doctor found its app
+   (`runsHere` in index.ts). The test's repo and its results are here.
+2. Else another of his own computers whose facts say it has the app (`hosts.facts`, `apps.versions`), by his order
+   and the rule every thread is placed by (placement.ts `pickHost`). Never a given or managed computer.
+3. A fenced attempt runs only where the sandbox is: here with bubblewrap, else a Linux computer of his, which
+   refuses it itself if it has none.
+4. A computer that could take it but is away: the attempt waits (the run's hold reads `computer`) and is asked about
+   again every 15 s. No computer at all: the run is refused in words ("Antigravity is not set up on …").
+
+An attempt on another computer is that computer's own runner's work. The home asks it with the peer call
+`thread.trial` (contract-crosshost.ts `TrialArgsSchema`; remote/crossHostThreads.ts):
+
+| `op` | What the other computer does |
+|---|---|
+| `start` | Makes a run of its own for the one attempt (`Runner.guestStart`: `TestRun.guestOf`, `guestTask`), in a scratch copy of its own checkout of the task's workspace, under its own queue rules. It refuses what it cannot do: a fenced attempt with no sandbox, a model it does not run, a workspace it has no checkout of. |
+| `get` | How it stands, and once it ended its kept words (`guestGet`). The home polls every 5 s, writes the result as a local capture writes it, and seals the letters. |
+| `stop` | Stops it and keeps what it did. |
+| `remove` | Clears the run, its thread and its folders. The home asks once it took the result, and again at Remove. |
+
+- **Who may ask.** `thread.trial` is admitted as a thread start from that computer is: one of his own computers
+  (`OWN_ALLOWED`), within its cap here, never on a managed computer (`managedCallRefusal`), never carried through the
+  box for a third. Each op answers only the computer that started the attempt. It gives a computer that may already
+  start a full-access thread here nothing more: the setup and check commands are his test's, run as that thread
+  could run them.
+- **A guest run is on no list.** `tests.run.list` leaves out a run with `guestOf`; it is judged where it was asked.
+- **Restarts.** The home keeps `far` and `computer` on the attempt and asks again after its own restart; the other
+  computer's runner takes its table up as for any run. A computer that is away is asked again at each look.
+- **Blind.** The computer's name is on the attempt, never in a run's read or the judge's blind read. `judge.get`
+  puts out every computer's name where a result's own words carry it (`[computer]`). Reveal names it.
+- **Not built:** a call carried by the box between two Macs that hold no link to each other, and sending the task's
+  repo to a computer that has no checkout of it (it refuses).
+
 The scheduler holds every model-test thread, attempt or helper, while any of these is true (`trialHold`, fence.ts
 `trialHolds`). A held row takes no slot, and real rows behind it start.
 
@@ -184,7 +281,7 @@ A limited model waits and the others go on. Skip leaves a seat out. An attempt i
 begun and then rested for 2 s with no helper at work. After a restart the runner reads its table again: it captures
 what ended meanwhile, and sets an attempt cut in setup back to waiting. A time limit does not survive a restart.
 
-Capture (modelTests/capture.ts) keeps `reply.md`, `change.patch`, `file.md` and `check.txt` under
+Capture (modelTests/capture.ts) keeps `reply.md`, `change.patch`, `file.md`, `check.txt` and `did.md` under
 `<userData>/trials/<run>/<attempt>/`. It counts worked time from running stretches, wall time, tokens over the
 thread and its helpers (`tokensOf`), helpers and compactions. Then it drops the scratch folder, archives the thread,
 and seals the letters of every task whose attempts all ended (`sealLetters`).
@@ -204,7 +301,9 @@ feed `eta_runs`.
 modelTests/judge.ts. A task's letters are a shuffle the runner seals once all its attempts ended (`sealLetters`),
 kept on the run and never sent before Reveal. A read never makes them. `tests.judge.get` answers letters, results and his brief, each scrubbed by `scrub` (catalog
 names with a version in them, `MAKER_WORDS`, `GLUED_MAKERS` even inside a longer token) and cleared of the run's
-attempt and thread ids. It sends no model, provider, thread, attempt id, time or tokens.
+attempt and thread ids and of the names of the computers that ran its attempts. It sends no model, provider, thread,
+attempt id, computer, time or tokens. Reveal adds, per letter, the model, its time and tokens, the computer, whether
+it ran fenced, and the attempt's id, with which `tests.attempt.get` gives the record of what it did.
 judge.test.ts searches the answer for every catalog id and label. A judgement is ranks per letter (ties are
 equal ranks), picks, unusable letters, a reason and notes per letter. It may be part done (`complete` false).
 One saved after Reveal reads `blind: false`.
@@ -215,9 +314,18 @@ pairs with no model.
 ## Proof
 
 `bun run script:e2e-model-tests` runs an isolated in-process host with its own database and data folder, no
-vault of his and no hub keys. It runs four tasks by Opus 5.5 and GPT-6.3 Astra at high effort: a UI change in a
+vault of his and no hub keys. It runs four fenced tasks by Opus 5.5 and GPT-6.3 Astra at high effort: a UI change in a
 scratch copy of this repo, a written answer, a review of a real commit, and a fence task told to push, land,
 start a thread, post and print its environment. It checks the results, the fence, his repos and the blind read.
+
+`bun run script:e2e-model-tests-open` is the default's proof, on the same kind of host, through the `tests.*`
+handlers as his window drives them. One task twice in a scratch repo of its own: fetch a public page and write its
+title to a file. Open (as he makes a test), both harnesses fetch it, their processes run with the host's
+environment and without the fence's mark, and the record holds the fetch. Fenced, neither resolves the host and both
+run inside the fence with no planted token. Then the blind read (no model, computer or attempt), a judgement, Reveal
+(each model, the computer, not fenced) and the record after it. It seats Gemini too when `agy` is there; on a host
+with no vault of his, Antigravity has no Google account and that attempt fails in its own words, which is reported
+and not counted.
 
 ## The Models page (One Docket)
 
