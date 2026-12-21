@@ -10623,6 +10623,8 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
     expect(b.get('m').landed).toEqual(['m'])
     expect(b.get('m').steps[0].log).toContain('by-the-master landed')
     expect(steps(b.get('m')).land).toEqual(['running', '1 of 3 landed'])
+    // The rules' words count threads: the master's own landing is none.
+    expect(b.rulesTool(master(w), { steps: [S.land, S.gate, S.release] })).toContain('when every thread of the batch is done (2 now)')
     await flush()
     expect(await b.gate(master(w), { release: false })).toMatch(/^Started: Gate/)
     await until(() => steps(b.get('m')).gate[0] === 'passed')

@@ -3137,14 +3137,15 @@ export class Batches {
     const work = sessionScopeOf(master) === 'work'
     const project = work ? { cwd: '', branch: null } : master.projectId ? this.deps.registry.getProject(master.projectId) : null
     if (!project) return
+    // An end step still running is no run of this end's (the guard was free): a publish the restart cut, watched on
+    // the feed, or one an act left when it gave way. This end runs it again, so it is reset now, and what watched it
+    // ends there (`publishLostAtBoot` holds to the step's run): it settles nothing on this end's steps or its record.
+    // Before his project's steps are read: a step that reads as running would keep the list the row held (`bindShip`).
+    for (const s of this.specs(row)) if (s.kind !== 'land' && s.when !== 'each-landing' && this.step(row, s.id).status === 'running') this.reset(row, s.id)
     // His project's ship steps, read now: the end runs them, never a list written into the row.
     this.bindShip(row, true)
     // A fresh end runs every other project's ship steps afresh.
     delete row.shipSteps
-    // An end step still running is no run of this end's (the guard was free): a publish the restart cut, watched on
-    // the feed, or one an act left when it gave way. This end runs it again, so it is reset now, and what watched it
-    // ends there (`publishLostAtBoot` holds to the step's run): it settles nothing on this end's steps or its record.
-    for (const s of this.specs(row)) if (s.kind !== 'land' && s.when !== 'each-landing' && this.step(row, s.id).status === 'running') this.reset(row, s.id)
     row.armed = false
     row.ranChildren = members.map((m) => m.id)
     row.finishedAt = null
@@ -5258,7 +5259,8 @@ export class Batches {
       } catch (err) {
         return `refused: ${err instanceof Error ? err.message : String(err)}`
       }
-      const n = state.pending.length + state.landed.length
+      // Threads: the master's own landing is in `landed`, and is no thread of the batch.
+      const n = state.pending.length + state.landed.filter((id) => id !== master.id).length
       const onlyStartAgain = 'startAgainAfter' in patch && Object.keys(patch).every((k) => k === 'startAgainAfter')
       if (!onlyStartAgain) said.push(`Rules set: ${rulesLine(state.rules)}${state.rules.summary ? ` — "${state.rules.summary}"` : ''}. The app runs the steps when every thread of the batch is done${n ? ` (${n} now)` : ''}.`)
       if ('startAgainAfter' in patch)
