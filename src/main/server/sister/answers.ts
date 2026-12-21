@@ -82,10 +82,12 @@ export class SisterFolder {
     return this.compactedAtValue
   }
 
-  private closeCurrent(): void {
+  private closeCurrent(at: number): void {
     const cur = this.cur
     if (!cur) return
     if (cur.endedAt !== null) for (const step of cur.steps) endStep(step, cur)
+    // A compaction still open at his next question never said how it ended (a host that went down in it): stopped.
+    if (stopCompaction(cur, at)) cur.snap = null
     this.settled.push(this.materialize(cur))
     this.cur = null
   }
@@ -131,7 +133,7 @@ export class SisterFolder {
     }
     const e = row.event
     if (e.type === 'user-text') {
-      this.closeCurrent()
+      this.closeCurrent(row.ts)
       this.cur = {
         id: row.seq,
         question: e.text,

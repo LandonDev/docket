@@ -135,14 +135,15 @@ export function sisterPickRefusal(pick: SisterPick): string | null {
 /**
  * The host's claim on a compact it asked of her session, from the press (or the settle that owed it) to its turn's
  * end. `live`: that turn began. `running`: the registry has the call (her harness may still be booting). `stop`: he
- * pressed Stop before the turn began, and it is stopped the moment it does. `outcome`: a compaction row said how it
- * ended; `error`: what failed in its turn when none did.
+ * pressed Stop before the turn began, and it is stopped the moment it does. `row`: a compaction row of its turn
+ * came (a start or an outcome), so her log already holds a row that says how it went; `error`: what failed in its
+ * turn when none came.
  */
 interface CompactClaim {
   live: boolean
   running?: boolean
   stop?: boolean
-  outcome?: boolean
+  row?: boolean
   error?: string
 }
 
@@ -404,7 +405,7 @@ export class Sisters {
     // What the turn of a compact the host asked for said of itself: its outcome, or what failed in it.
     const claimed = this.asked.get(row.sessionId)
     if (claimed) {
-      if (row.event.type === 'compaction' && row.event.phase !== 'start') claimed.outcome = true
+      if (row.event.type === 'compaction') claimed.row = true
       else if (row.event.type === 'error' && !row.event.stopped) claimed.error = row.event.message
     }
     if (inflight) {
@@ -487,12 +488,16 @@ export class Sisters {
         claim.stop = false
         // A tick later: the registry is still in its own pass over the row that began the turn. Not as a second
         // press of his (the registry reads one soon after the first as its echo): the turn is interrupted outright.
-        setTimeout(() => void this.deps.registry.interrupt(meta.id).catch(() => {}), 0)
+        // Only that turn: once the claim is gone it has settled, and what runs then is not this Stop's.
+        setTimeout(() => {
+          if (this.asked.get(meta.id) === claim) void this.deps.registry.interrupt(meta.id).catch(() => {})
+        }, 0)
       }
     } else if (claim?.live) {
       this.asked.delete(meta.id)
-      // Its turn failed before any compaction row said so: her log says why, as for one that could not start.
-      if (!claim.outcome && claim.error) this.sayCompactFailed(meta.id, claim.error)
+      // Its turn failed with no compaction row at all: her log says why, as for one that could not start. With a
+      // row (a start the fold closes as failed with this error, or an outcome) her log has said it already.
+      if (!claim.row && claim.error) this.sayCompactFailed(meta.id, claim.error)
     }
     if (live || !this.wantsCompact.delete(meta.id) || !COMPACT_AT_REST.has(meta.status)) return
     // Claimed in this pass, so a question that arrives first waits; run after the registry has settled her turn.
@@ -501,7 +506,10 @@ export class Sisters {
     setTimeout(() => {
       // His Stop, Start over or her master's going took the claim back in between: nothing runs, nothing is said.
       if (this.asked.get(meta.id) !== owed) return
-      void this.runCompact(masterId, meta.id).catch((err: unknown) => this.sayCompactFailed(meta.id, compactRefusalWords(err), true))
+      void this.runCompact(masterId, meta.id).catch((err: unknown) => {
+        // He pressed Stop while her harness started for it: stopped, as he asked, and no failure of hers to say.
+        if (!owed.stop) this.sayCompactFailed(meta.id, compactRefusalWords(err), true)
+      })
     }, 0)
   }
 
@@ -522,7 +530,9 @@ export class Sisters {
 
   /** Compact her session now. The claim stands until its turn settles or its outcome lands; a refusal lets it go. */
   private async runCompact(masterId: string, id: string): Promise<void> {
-    const claim: CompactClaim = { live: false, running: true }
+    // The claim the settle made for it is this one: what his Stop marks on it is read where it was made.
+    const claim: CompactClaim = this.asked.get(id) ?? { live: false }
+    claim.running = true
     this.asked.set(id, claim)
     this.tellMeter(masterId)
     try {

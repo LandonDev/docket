@@ -63,6 +63,14 @@ describe('SisterFolder', () => {
     expect(cut.setLive('idle')).toBe(true)
     expect(cut.compacting).toBe(false)
     expect(cut.newest()!.compactions![0]).toMatchObject({ phase: 'stopped' })
+
+    // The same with his next question as the first row after it: the answer before keeps no spinner.
+    const asksOn = new SisterFolder(titles)
+    for (const r of asked()) asksOn.feed(r)
+    asksOn.feed(row(5, { type: 'compaction', phase: 'start' }, 9000))
+    asksOn.feed(row(6, { type: 'user-text', text: 'And now?' }, 20_000))
+    expect(asksOn.compacting).toBe(false)
+    expect(asksOn.exchanges()[0]!.compactions).toEqual([{ id: 5, phase: 'stopped', startedAt: 9000, endedAt: 20_000 }])
   })
 
   it("a compaction's own turn never stamps the answer before it: its error, its stop, or a turn with no compaction row at all", () => {

@@ -262,6 +262,21 @@ describe('her compact', () => {
     expect(view.meter).toMatchObject({ compacting: false })
   })
 
+  it('a compact that starts and then fails is said once, on the row it opened', async () => {
+    const master = await masterThread()
+    const her = await asked(master)
+    await answered(her.emit)
+    await sisters.compact(master.id)
+    her.emit({ type: 'compaction', phase: 'start' })
+    her.emit({ type: 'error', message: 'The model is at its limit until 3:10 PM.' })
+    her.emit({ type: 'status', status: 'error' })
+    await settle()
+    const view = await sisters.viewAsync(master.id)
+    expect(view.exchanges.at(-1)!.compactions).toMatchObject([{ phase: 'failed', error: 'The model is at its limit until 3:10 PM.' }])
+    expect(view.exchanges.at(-1)!.compactions).toHaveLength(1)
+    expect(registry.events(her.id, {}).filter((r) => r.event.type === 'compaction')).toHaveLength(1)
+  })
+
   it('Start over between her answer and the compact it owed runs nothing and writes nothing', async () => {
     const master = await masterThread()
     const her = await asked(master)
