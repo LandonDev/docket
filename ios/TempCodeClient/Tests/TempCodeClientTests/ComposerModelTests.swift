@@ -18,6 +18,30 @@ private func thread(provider: ProviderId, model: String, reasoning: Reasoning) -
 }
 
 @Suite struct ComposerModelSettleTests {
+    @Test func `Claude 5.6 choices keep the host labels, efforts and turn IDs`() throws {
+        let data = Data(#"""
+        {"claude":{"id":"claude","label":"Claude","defaultModel":"claude-opus-5-6","models":[
+            {"id":"claude-opus-5-6","label":"Opus 5.6","reasoning":["low","medium","high","xhigh","max"],"defaultReasoning":"medium","context":1000000},
+            {"id":"claude-sonnet-5-6","label":"Sonnet 5.6","reasoning":["low","medium","high","xhigh","max"],"defaultReasoning":"medium","context":1000000}
+        ]}}
+        """#.utf8)
+        let catalog = try JSONDecoder().decode(Catalog.self, from: data)
+        let choices = PlanBuild.providers(catalog)
+        let draft = ComposerModel.settle(provider: .claude, model: "", reasoning: nil, providers: choices, followsThread: false)
+        #expect(draft == .init(provider: .claude, model: "claude-opus-5-6", reasoning: .medium))
+        let previous = thread(provider: .claude, model: "claude-opus-5-5", reasoning: .high)
+        for id in ["claude-opus-5-6", "claude-sonnet-5-6"] {
+            let info = try #require(catalog["claude"]?.models.first { $0.id == id })
+            #expect(info.context == 1_000_000)
+            #expect(ModelName.short(id) == info.label)
+            #expect(PlanBuild.modelLabel(id, catalog: catalog) == info.label)
+            #expect(PlanBuild.ladder(model: id, catalog: catalog) == [.low, .medium, .high, .xhigh, .max])
+            let pick = ComposerModel.settle(provider: .claude, model: id, reasoning: .xhigh, providers: choices, followsThread: false)
+            let turn = TurnModel.override(for: previous, provider: pick.provider, model: pick.model, reasoning: pick.reasoning)
+            #expect(turn == TurnModel(provider: .claude, model: id, reasoning: .xhigh))
+        }
+    }
+
     @Test func `a followed thread keeps a model the catalog lacks`() {
         let settled = ComposerModel.settle(provider: .codex, model: "gpt-6.3-astra", reasoning: .high, providers: providers, followsThread: true)
         #expect(settled == .init(provider: .codex, model: "gpt-6.3-astra", reasoning: .high))

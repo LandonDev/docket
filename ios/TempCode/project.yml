@@ -76,7 +76,7 @@ targets:
       properties:
         CFBundleDisplayName: Docket
         CFBundleShortVersionString: "0.1"
-        CFBundleVersion: "1"
+        CFBundleVersion: "2"
         CFBundleURLTypes:
           - CFBundleURLName: dev.landon.tempcode.ios
             CFBundleURLSchemes: [tempcode]
@@ -152,7 +152,7 @@ targets:
       properties:
         CFBundleDisplayName: Docket
         CFBundleShortVersionString: "0.1"
-        CFBundleVersion: "1"
+        CFBundleVersion: "2"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
@@ -180,7 +180,7 @@ targets:
       properties:
         CFBundleDisplayName: Docket
         CFBundleShortVersionString: "0.1"
-        CFBundleVersion: "1"
+        CFBundleVersion: "2"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
@@ -238,7 +238,7 @@ targets:
       properties:
         CFBundleDisplayName: Save to Docket
         CFBundleShortVersionString: "0.1"
-        CFBundleVersion: "1"
+        CFBundleVersion: "2"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
