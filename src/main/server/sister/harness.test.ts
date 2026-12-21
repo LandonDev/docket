@@ -1,5 +1,7 @@
 import type { McpSdkServerConfigWithInstance, Options } from '@anthropic-ai/claude-agent-sdk'
 import { describe, expect, it } from 'vitest'
+import { claudeCompactWindow, claudeWindow } from '@shared/compaction'
+import { claudeExtraArgs } from '../drivers/claude'
 import { sisterClaudeOptions, sisterHook } from './harness'
 
 /** Her options pin the wall: whatever the driver built first, she leaves with one server, tool search and nothing read from a folder. */
@@ -43,6 +45,16 @@ describe('sisterClaudeOptions', () => {
     expect(settings.disableClaudeAiConnectors).toBe(true)
     expect(settings.deniedMcpServers).toBeUndefined()
     expect(settings.autoCompactEnabled).toBe(true)
+  })
+
+  it("keeps the thread's own compaction point, so she compacts by the rule every thread does", () => {
+    for (const context1m of [false, true]) {
+      const built = claudeExtraArgs({ model: 'claude-fable-5-2', context1m })
+      const o = sisterClaudeOptions({ ...dirty(), extraArgs: built }, server, 'p')
+      const settings = JSON.parse(o.extraArgs!.settings as string) as Record<string, unknown>
+      expect(settings.autoCompactEnabled).toBe(true)
+      expect(settings.autoCompactWindow).toBe(claudeCompactWindow(claudeWindow({ model: 'claude-fable-5-2', context1m })))
+    }
   })
 
   it('keeps the model, effort, 1M window and fast mode her pick asked for, and nothing else of them reaches past her wall', () => {

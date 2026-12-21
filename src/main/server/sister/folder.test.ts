@@ -15,6 +15,76 @@ const row = (seq: number, event: AgentEvent, ts = seq * 1000, sessionId = 'sis')
 const titles = (id: string) => (id === 't1' ? 'Build the log' : null)
 
 describe('SisterFolder', () => {
+  const asked = (): EventRow[] => [
+    row(1, { type: 'user-text', text: 'Where is it at?', model: 'claude-fable-5-2' }, 1000),
+    row(2, { type: 'assistant-text', text: 'Landed.', delta: false, msgId: 'm1', blockIndex: 0 }, 1500),
+    row(3, { type: 'turn-complete' }, 2000),
+    row(4, { type: 'status', status: 'idle' }, 2001)
+  ]
+
+  it('keeps a compaction at rest on the answer it follows, and its turn never moves that answer', () => {
+    const folder = new SisterFolder(titles)
+    for (const r of asked()) folder.feed(r)
+    const before = folder.newest()!
+    expect(folder.feed(row(5, { type: 'status', status: 'running' }, 9000)).kind).toBe('none')
+    expect(folder.feed(row(6, { type: 'compaction', phase: 'start' }, 9100)).kind).toBe('milestone')
+    expect(folder.compacting).toBe(true)
+    // The CLI says it again every 30 s: one record.
+    expect(folder.feed(row(7, { type: 'compaction', phase: 'start' }, 39_100)).kind).toBe('none')
+    expect(folder.feed(row(8, { type: 'compaction', phase: 'done', trigger: 'manual', preTokens: 151_000, postTokens: 9_000, durationMs: 41_000 }, 50_100)).kind).toBe('milestone')
+    expect(folder.feed(row(9, { type: 'turn-complete' }, 50_200)).kind).toBe('none')
+    expect(folder.feed(row(10, { type: 'status', status: 'idle' }, 50_201)).kind).toBe('none')
+    const after = folder.newest()!
+    expect(after).toMatchObject({ state: 'done', endedAt: before.endedAt, answer: 'Landed.', error: null })
+    expect(after.compactions).toEqual([{ id: 6, phase: 'done', startedAt: 9100, endedAt: 50_100, trigger: 'manual', preTokens: 151_000, postTokens: 9_000, durationMs: 41_000 }])
+    expect(folder.compacting).toBe(false)
+    expect(folder.compactedAt).toBe(50_100)
+    // The same rows read back from the log fold the same.
+    expect(foldExchanges([...asked(), row(5, { type: 'status', status: 'running' }, 9000), row(6, { type: 'compaction', phase: 'start' }, 9100), row(8, { type: 'compaction', phase: 'done', trigger: 'manual', preTokens: 151_000, postTokens: 9_000, durationMs: 41_000 }, 50_100), row(9, { type: 'turn-complete' }, 50_200)], 'idle', titles)).toEqual(folder.exchanges())
+  })
+
+  it('a compaction that fails says why, and one whose turn ends with no outcome reads stopped', () => {
+    const failed = new SisterFolder(titles)
+    for (const r of asked()) failed.feed(r)
+    failed.feed(row(5, { type: 'compaction', phase: 'failed', trigger: 'manual', error: 'Her model cannot compact.' }, 9000))
+    expect(failed.newest()!.compactions).toEqual([{ id: 5, phase: 'failed', startedAt: 9000, endedAt: 9000, trigger: 'manual', error: 'Her model cannot compact.' }])
+    expect(failed.newest()).toMatchObject({ state: 'done', error: null })
+
+    const stopped = new SisterFolder(titles)
+    for (const r of asked()) stopped.feed(r)
+    stopped.feed(row(5, { type: 'compaction', phase: 'start' }, 9000))
+    expect(stopped.feed(row(6, { type: 'status', status: 'stopped' }, 9500)).kind).toBe('milestone')
+    expect(stopped.newest()).toMatchObject({ state: 'done', endedAt: 2000, compactions: [{ id: 5, phase: 'stopped', startedAt: 9000, endedAt: 9500 }] })
+
+    // A host that went down mid-compaction: at rest with one still open, it ended with no outcome.
+    const cut = new SisterFolder(titles)
+    for (const r of asked()) cut.feed(r)
+    cut.feed(row(5, { type: 'compaction', phase: 'start' }, 9000))
+    expect(cut.setLive('idle')).toBe(true)
+    expect(cut.compacting).toBe(false)
+    expect(cut.newest()!.compactions![0]).toMatchObject({ phase: 'stopped' })
+  })
+
+  it('a compaction inside an answer rides it, and an answer sent again after one goes on', () => {
+    const auto = new SisterFolder(titles)
+    auto.feed(row(1, { type: 'user-text', text: 'Read it all?' }, 1000))
+    auto.feed(row(2, { type: 'compaction', phase: 'start' }, 1100))
+    auto.feed(row(3, { type: 'compaction', phase: 'done', trigger: 'auto', preTokens: 160_000, postTokens: 12_000 }, 1900))
+    auto.feed(row(4, { type: 'assistant-text', text: 'All read.', delta: false, msgId: 'm', blockIndex: 0 }, 2500))
+    auto.feed(row(5, { type: 'turn-complete' }, 2600))
+    expect(auto.newest()).toMatchObject({ state: 'done', endedAt: 2600, answer: 'All read.', compactions: [{ id: 2, phase: 'done', trigger: 'auto', preTokens: 160_000, postTokens: 12_000 }] })
+
+    // The host made room for a refused turn and sent it again: her words after the compaction are her answer.
+    const again = new SisterFolder(titles)
+    again.feed(row(1, { type: 'user-text', text: 'Read it all?' }, 1000))
+    again.feed(row(2, { type: 'turn-complete' }, 1200))
+    again.feed(row(3, { type: 'compaction', phase: 'done', overflow: true, preTokens: 210_000, postTokens: 9_000 }, 1900))
+    again.feed(row(4, { type: 'status', status: 'running' }, 1950))
+    again.feed(row(5, { type: 'assistant-text', text: 'All read.', delta: false, msgId: 'm', blockIndex: 0 }, 2500))
+    again.feed(row(6, { type: 'turn-complete' }, 2600))
+    expect(again.newest()).toMatchObject({ state: 'done', endedAt: 2600, answer: 'All read.' })
+  })
+
   it('matches foldExchanges identically across multi-exchange histories and preserves settled exchange identity', () => {
     const rows: EventRow[] = [
       row(1, { type: 'user-text', text: 'First question?', model: 'claude-fable-5-2' }, 1000),
@@ -135,6 +205,9 @@ describe('Sisters RAM cache, immediate milestones, delta coalescing and warm-up'
       send: vi.fn(async () => {}),
       tune,
       interrupt: vi.fn(async () => {}),
+      compact: vi.fn(async () => {}),
+      contextUsage: vi.fn(async () => null),
+      append: vi.fn(),
       setArchived: vi.fn(async () => {}),
       delete: vi.fn(async () => {}),
       events: eventsSync,

@@ -306,6 +306,8 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'sister.startOver': 'link',
   'sister.restore': 'link',
   'sister.seen': 'link',
+  'sister.compact': 'link',
+  'sister.context': 'link',
   'batch.seen': 'link',
   'batch.summarize': 'link',
   'batch.adopt': 'link',

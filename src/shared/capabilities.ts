@@ -531,6 +531,9 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'sister.startOver': 'operate',
   'sister.restore': 'operate',
   'sister.seen': 'operate',
+  // Compacting her spends his accounts, as a thread's compact does; her breakdown is a read.
+  'sister.compact': 'operate',
+  'sister.context': 'read',
   'batch.seen': 'operate',
   'batch.summarize': 'operate',
   'batch.adopt': 'operate',

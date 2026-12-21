@@ -1,11 +1,13 @@
-import { SISTER_STEPS_MAX, type SisterExchange, type SisterStep } from '@shared/contract-sister'
+import { SISTER_STEPS_MAX, type SisterCompaction, type SisterExchange, type SisterStep } from '@shared/contract-sister'
 import type { EventRow, SessionMeta } from '@shared/events'
 import { SISTER_SERVER, sourcesOf, type SisterSource } from '@shared/sister'
 
 /**
  * Her answers as exchanges, folded from her own rows (docs/agents/sister.md): his question is a `user-text` row, her
  * answer the assistant text after it, and what she read the host's `<sources>` line on each of her tool results,
- * never her words. No new event type and no table: the rows are her session's own.
+ * never her words. No new event type and no table: the rows are her session's own. A compaction of her context is her
+ * session's own `compaction` rows, kept on the exchange they fall in or follow (`compactions`): the turn a compaction
+ * at rest runs in is no answer, so its end never moves the answer before it.
  */
 const PREFIX = `mcp__${SISTER_SERVER}__`
 
@@ -36,6 +38,8 @@ type Draft = SisterExchange & {
   joined: string | null
   /** Last materialized immutable snapshot of this draft; invalidated whenever mutated. */
   snap: SisterExchange | null
+  /** A compaction ran after this answer ended and nothing of an answer has come since: that turn's end is not this answer's. */
+  after: boolean
 }
 
 /** Result of feeding one event row into a `SisterFolder`. */
@@ -55,6 +59,7 @@ export class SisterFolder {
   private readonly settled: SisterExchange[] = []
   private cur: Draft | null = null
   private lastSeqValue = 0
+  private compactedAtValue: number | null = null
 
   constructor(private readonly titleOf: (id: string) => string | null) {}
 
@@ -64,6 +69,16 @@ export class SisterFolder {
 
   get count(): number {
     return this.settled.length + (this.cur ? 1 : 0)
+  }
+
+  /** Her harness compacts now: the newest exchange holds a compaction with no outcome yet. */
+  get compacting(): boolean {
+    return !!this.cur && openCompaction(this.cur) !== undefined
+  }
+
+  /** When she last compacted, of the rows fed; null when never. */
+  get compactedAt(): number | null {
+    return this.compactedAtValue
   }
 
   private closeCurrent(): void {
@@ -100,7 +115,8 @@ export class SisterFolder {
       reading: cur.reading,
       steps: cur.steps.map((s) => ({ ...s })),
       stepsBefore: cur.stepsBefore,
-      error: cur.error
+      error: cur.error,
+      ...(cur.compactions?.length ? { compactions: cur.compactions.map((x) => ({ ...x })) } : {})
     }
     cur.snap = snap
     return snap
@@ -134,12 +150,49 @@ export class SisterFolder {
         streaming: new Map(),
         seen: new Set(),
         joined: '',
-        snap: null
+        snap: null,
+        after: false
       }
       return { kind: 'milestone', id: this.cur.id }
     }
     const c = this.cur
     if (!c) return { kind: 'none' }
+    if (e.type === 'compaction') {
+      const open = openCompaction(c)
+      // The CLI repeats its start every 30 s while it compacts: one record a compaction.
+      if (e.phase === 'start' && open) return { kind: 'none' }
+      c.snap = null
+      if (c.endedAt !== null) c.after = true
+      if (e.phase === 'start') {
+        ;(c.compactions ??= []).push({ id: row.seq, phase: 'start', startedAt: row.ts, endedAt: null })
+        return { kind: 'milestone', id: c.id }
+      }
+      const rec = open ?? { id: row.seq, phase: e.phase, startedAt: row.ts - (e.durationMs ?? 0), endedAt: row.ts }
+      if (!open) (c.compactions ??= []).push(rec)
+      rec.phase = e.phase
+      rec.endedAt = row.ts
+      if (e.trigger) rec.trigger = e.trigger
+      if (e.preTokens !== undefined) rec.preTokens = e.preTokens
+      if (e.postTokens !== undefined) rec.postTokens = e.postTokens
+      if (e.durationMs !== undefined) rec.durationMs = e.durationMs
+      if (e.phase === 'failed' && e.error) rec.error = e.error.slice(0, 400)
+      if (e.phase === 'done') this.compactedAtValue = row.ts
+      return { kind: 'milestone', id: c.id }
+    }
+    // A compaction after her answer ended runs in a turn that is no answer: what settles that turn closes the
+    // compaction, never the answer before it. Words or a read after it are her answer going on (the host sent a
+    // refused turn again after making room), and the answer's own rules take over.
+    if (c.after) {
+      if (e.type === 'turn-complete' || e.type === 'status') {
+        const settles = e.type === 'turn-complete' || !LIVE_STATUSES.has(e.status)
+        if (settles && stopCompaction(c, row.ts)) {
+          c.snap = null
+          return { kind: 'milestone', id: c.id }
+        }
+        return { kind: 'none' }
+      }
+      if (e.type === 'assistant-text' || e.type === 'tool-call') c.after = false
+    }
     if (e.type === 'assistant-text' && !e.parentCallId) {
       if (!e.text) return { kind: 'none' }
       const wasFirstWord = c.firstWordAt === null
@@ -223,6 +276,7 @@ export class SisterFolder {
       c.endedAt = row.ts
       c.reading = null
       for (const step of c.steps) endStep(step, c)
+      stopCompaction(c, row.ts)
       return { kind: 'milestone', id: c.id }
     }
     if (e.type === 'status') {
@@ -238,6 +292,7 @@ export class SisterFolder {
         c.endedAt = row.ts
         c.reading = null
         for (const step of c.steps) endStep(step, c)
+        stopCompaction(c, row.ts)
         return { kind: 'milestone', id: c.id }
       }
       if (e.status === 'error' && c.state !== 'done') {
@@ -246,6 +301,7 @@ export class SisterFolder {
         c.endedAt = row.ts
         c.reading = null
         for (const step of c.steps) endStep(step, c)
+        stopCompaction(c, row.ts)
         return { kind: 'milestone', id: c.id }
       }
       if ((e.status === 'idle' || e.status === 'done') && c.state !== 'done' && c.state !== 'failed' && c.state !== 'stopped') {
@@ -254,6 +310,7 @@ export class SisterFolder {
         c.endedAt = row.ts
         c.reading = null
         for (const step of c.steps) endStep(step, c)
+        stopCompaction(c, row.ts)
         return { kind: 'milestone', id: c.id }
       }
       return { kind: 'none' }
@@ -270,13 +327,21 @@ export class SisterFolder {
   setLive(live: SessionMeta['status'] | null): boolean {
     const c = this.cur
     if (!c) return false
-    if ((c.state === 'reading' || c.state === 'answering') && live !== null && !LIVE_STATUSES.has(live)) {
+    if (live === null || LIVE_STATUSES.has(live)) return false
+    if (c.state === 'reading' || c.state === 'answering') {
       c.snap = null
       const answer = this.answerOf(c)
       c.state = answer ? 'done' : 'stopped'
       c.reading = null
       c.endedAt ??= c.steps.reduce((at, s) => Math.max(at, s.endedAt ?? s.since), c.firstWordAt ?? c.askedAt)
       for (const step of c.steps) endStep(step, c)
+      stopCompaction(c, c.endedAt)
+      return true
+    }
+    // At rest with a compaction still open (a host that stopped mid-compaction): it ended with no outcome.
+    const open = openCompaction(c)
+    if (open && stopCompaction(c, open.startedAt)) {
+      c.snap = null
       return true
     }
     return false
@@ -301,6 +366,18 @@ export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['stat
   for (const row of rows) folder.feed(row)
   folder.setLive(live)
   return folder.exchanges()
+}
+
+/** The compaction of this exchange with no outcome yet. */
+const openCompaction = (c: Draft): SisterCompaction | undefined => c.compactions?.find((x) => x.phase === 'start')
+
+/** A compaction still open when its turn ended has neither outcome: stopped, as a thread's row says. Whether one was. */
+function stopCompaction(c: Draft, at: number): boolean {
+  const open = openCompaction(c)
+  if (!open) return false
+  open.phase = 'stopped'
+  open.endedAt = at
+  return true
 }
 
 /** Her answer's end closes a read still open; a failure or a stop cut it short, and it says so. */

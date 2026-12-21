@@ -135,3 +135,46 @@ it('preserves legacy socket streaming across repeated sister.get calls mid-strea
     legacy.close()
   }
 })
+
+it("pushes her meter to the sockets that watch her master, by its id alone, and refuses a read-only key's compact", async () => {
+  const { registry } = server
+  const master = await registry.create({ cwd: root, provider: 'claude', model: 'claude-fable-5-2', master: true }, { eager: false })
+  const sister = await registry.create(
+    { cwd: root, provider: 'claude', model: 'claude-fable-5-2', threadType: 'chat', agentType: 'explorer' },
+    { sisterOf: master.id, eager: false, handoff: false }
+  )
+  const compactSpy = vi.spyOn(registry, 'compact').mockResolvedValue(undefined)
+  const { token: readToken } = await server.remoteAuth.createKey({ name: 'meter-reader', audience: 'client', caps: ['read'], createdBy: 'local' })
+  const { token: operateToken } = await server.remoteAuth.createKey({ name: 'meter-operator', audience: 'client', caps: ['read', 'operate'], createdBy: 'local' })
+  const baseUrl = `http://127.0.0.1:${server.remote!.port}`
+  const frames: Record<string, unknown>[] = []
+  const elsewhere: Record<string, unknown>[] = []
+  const reader = await openClient(await remoteSocketUrl(baseUrl, readToken), 10000, { hello: true, onPush: (frame) => frames.push(frame as never) })
+  // A socket that never asked for her hears nothing of her.
+  const other = await openClient(await remoteSocketUrl(baseUrl, operateToken), 10000, { hello: true, onPush: (frame) => elsewhere.push(frame as never) })
+  try {
+    const view = (await ask(reader, 'sister.get', { masterId: master.id, deltas: true })) as { meter?: { usage: unknown; compact: unknown } }
+    expect(view.meter).toEqual({ usage: null, compact: 'now', compacting: false, compactedAt: null })
+
+    registry.append(sister.id, { type: 'context', tokens: 62_000, window: 200_000 })
+    await sleep(60)
+    const meters = frames.filter((f) => f.push === 'sister.meter')
+    expect(meters.at(-1)).toMatchObject({ push: 'sister.meter', masterId: master.id, usage: { used: 62_000, window: 200_000 }, compact: 'now', compacting: false })
+    // Her id is on no frame either socket got.
+    expect(JSON.stringify([...frames, ...elsewhere])).not.toContain(sister.id)
+    expect(elsewhere.some((f) => String(f.push).startsWith('sister'))).toBe(false)
+
+    // Her breakdown is a read; her compact spends his accounts, so a read-only key is refused before her session is touched.
+    expect(await ask(reader, 'sister.context', { masterId: master.id })).toBeNull()
+    const refused = await reader.request('sister.compact', { masterId: master.id }, 5000)
+    expect(refused.frame).toMatchObject({ ok: false })
+    expect(compactSpy).not.toHaveBeenCalled()
+
+    await ask(other, 'sister.compact', { masterId: master.id })
+    expect(compactSpy).toHaveBeenCalledWith(sister.id)
+  } finally {
+    reader.close()
+    other.close()
+    compactSpy.mockRestore()
+  }
+})

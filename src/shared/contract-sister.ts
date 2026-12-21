@@ -37,6 +37,40 @@ export interface SisterExchange {
   stepsBefore?: number
   /** Why it failed, in the host's words. */
   error: string | null
+  /** Her context compacted during this answer or after it, before his next question, oldest first: the host's record
+   *  of her session's own compaction rows. Absent when none, and from a host older than them. */
+  compactions?: SisterCompaction[]
+}
+
+/** One compaction of her context, as a thread's transcript row holds it (a `compaction` event's fields). */
+export interface SisterCompaction {
+  /** The seq of its first row: stable, and its key. */
+  id: number
+  /** start: her harness compacts now; done; failed; stopped: its turn ended with neither. */
+  phase: 'start' | 'done' | 'failed' | 'stopped'
+  startedAt: number
+  /** When its outcome came; null while it runs. */
+  endedAt: number | null
+  trigger?: 'auto' | 'manual'
+  preTokens?: number
+  postTokens?: number
+  durationMs?: number
+  /** Why it failed, in the host's words. */
+  error?: string
+}
+
+/** How full her context window is and the Compact she offers: her own session's numbers, as a thread's meter reads its. */
+export interface SisterMeter {
+  /** Tokens in her window as of her harness's last request, and the window they count against (`SessionMeta.context`);
+   *  null before her first reading. */
+  usage: { used: number; window: number | null } | null
+  /** The Compact on offer: now while she is at rest, queue while she answers, queued while one waits for her answer's
+   *  end (a press takes it back); null when none (no session yet, stopped, compacting). */
+  compact: 'now' | 'queue' | 'queued' | null
+  /** Her harness compacts now. */
+  compacting: boolean
+  /** When she last compacted, of the rows the host holds; null when never. */
+  compactedAt: number | null
 }
 
 /** One read she made, from the host's record of her call and its answer, never her words. */
@@ -82,6 +116,8 @@ export interface SisterView {
   more: boolean
   /** The newest exchange he has seen (its id), as this host keeps it; 0 when none. */
   seenTo: number
+  /** Her context meter and Compact. Absent from a host older than them: the window then draws neither. */
+  meter?: SisterMeter
 }
 
 /** Her pick and what it resolves to, as one push carries them. */
@@ -129,7 +165,14 @@ export const SisterRequestSchemas = [
   /** → { ok: true }. Undo of Start over: her newest archived session comes back, while no newer one took her place. */
   request('sister.restore', z.object({ masterId: id })),
   /** → { ok: true }. He has seen her answers up to this exchange. */
-  request('sister.seen', z.object({ masterId: id, to: z.number().int().min(0) }))
+  request('sister.seen', z.object({ masterId: id, to: z.number().int().min(0) })),
+  /** → { ok: true }. Compact her own session's context: now while she is at rest, once her answer ends while she
+   *  answers (one at a time); `cancel` takes a waiting one back. Sends nothing and changes nothing outside her session.
+   *  Refused, with the reason, when it cannot start. */
+  request('sister.compact', z.object({ masterId: id, cancel: z.boolean().optional() })),
+  /** → her harness's context breakdown, as `session.context` answers for a thread (null while she answers or with no
+   *  live harness, `{ failed: true }` for a read that did not answer). */
+  request('sister.context', z.object({ masterId: id }))
 ] as const
 
 /** To the sockets that asked `sister.get` for this master: her view moved (one exchange, a text delta, or all of it). */
@@ -143,3 +186,5 @@ export type SisterPush =
   /** His pick moved, or the master's model while she follows it: what she runs on from her next answer. A name of
    *  its own, so a window older than it, which reads every `sister` push as an exchange or a view, never sees it. */
   | ({ push: 'sister.runs'; masterId: string } & SisterRuns)
+  /** Her context level, her Compact or her compacting moved. A name of its own, as `sister.runs`. */
+  | ({ push: 'sister.meter'; masterId: string } & SisterMeter)

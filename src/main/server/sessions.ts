@@ -12395,6 +12395,9 @@ export class SessionRegistry {
       // A host going down keeps what it saved: an item in its handoff is found at boot.
     } else if (queue.length === 0) this.store.putSavedQueue(sessionId, null)
     else if (this.store.owedStart(sessionId) || this.store.savedQueue(sessionId)) this.store.putSavedQueue(sessionId, queue)
+    // A sister's queue is hers alone (a question that arrived as her compaction began waits there): no socket, list or
+    // mirror hears of it, or her id would be on the wire (docs/agents/sister.md "Hidden").
+    if (this.store.sisterOf(sessionId)) return
     for (const l of this.queueListeners) l(sessionId, items)
   }
 

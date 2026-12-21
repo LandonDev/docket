@@ -5658,6 +5658,10 @@ export async function startServer(
     const offSisterRuns = sisters.onRuns((masterId, runs) => {
       if (sisterWatch.get(connection)?.has(masterId)) emitPush({ push: 'sister.runs', masterId, ...runs })
     })
+    // Her context level, her Compact or her compacting moved: the same sockets, by the master's id.
+    const offSisterMeter = sisters.onMeter((masterId, meter) => {
+      if (sisterWatch.get(connection)?.has(masterId)) emitPush({ push: 'sister.meter', masterId, ...meter })
+    })
     // A master's batch moved a step, or one child's digest moved: the
     // sockets watching that master's board hear the delta (boardWatch.ts);
     // a socket that never asked for a board (the phone) gets the whole state.
@@ -6605,6 +6609,11 @@ export async function startServer(
             case 'sister.seen':
               sisters.seen(req.params.masterId, req.params.to)
               return sendFrame({ id: req.id, ok: true, result: { ok: true } })
+            case 'sister.compact':
+              await sisters.compact(req.params.masterId, !!req.params.cancel)
+              return sendFrame({ id: req.id, ok: true, result: { ok: true } })
+            case 'sister.context':
+              return sendFrame({ id: req.id, ok: true, result: await sisters.context(req.params.masterId) })
           }
         }
         // A recipe or a review bar may move under a run plan: each plan is looked at once the rules are set (runner.ts `sync`).
@@ -8887,6 +8896,7 @@ export async function startServer(
       offSister()
       offSisterDelta()
       offSisterRuns()
+      offSisterMeter()
       for (const watch of sisterWatch.get(connection)?.values() ?? []) {
         if (watch.legacyTimer) clearTimeout(watch.legacyTimer)
       }

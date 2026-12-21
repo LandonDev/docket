@@ -1,15 +1,17 @@
 import { clampReasoning, CURRENT_CLAUDE_MODELS, modelInfo, resolveModel, supportsContext1m } from '@shared/catalog'
 import type { ThreadDefaults } from '@shared/defaults'
-import type { SisterExchange, SisterRuns, SisterView } from '@shared/contract-sister'
+import type { SisterExchange, SisterMeter, SisterRuns, SisterView } from '@shared/contract-sister'
 import { SISTER_PAGE } from '@shared/contract-sister'
-import type { EventRow, SessionMeta, UserTextBy } from '@shared/events'
+import { isCompactCommand } from '@shared/compactCommand'
+import type { AgentEvent, EventRow, SessionMeta, UserTextBy } from '@shared/events'
 import { parseSisterPick, SISTER_PICK_SAME, SISTER_TITLE, sisterPickKey, sisterProviderRefusal, type SisterPick } from '@shared/sister'
 import { foldExchanges, SisterFolder } from './answers'
 
 /**
  * The sister's lifecycle on her master's computer (docs/agents/sister.md): made at his first question, her model his
  * pick or the master's, following her master through archive, restore and delete, and her answers folded for the
- * window. Nothing here sends to the master or to any thread but her own session.
+ * window. Nothing here sends to the master or to any thread but her own session. Her context meter is her own
+ * session's reading and her Compact her own session's compaction ("Her context"): neither is a send.
  */
 export interface SisterRegistry {
   get(id: string): SessionMeta | null
@@ -21,6 +23,12 @@ export interface SisterRegistry {
   send(id: string, text: string, opts: { by?: UserTextBy; provider?: SessionMeta['provider']; model?: string; reasoning?: SessionMeta['reasoning'] }): Promise<unknown>
   tune(id: string, patch: { model?: string; context1m?: boolean; fast?: boolean }): Promise<void>
   interrupt(id: string, opts?: { person?: boolean }): Promise<void>
+  /** Compact her session in place, as a thread's Compact does (`SessionRegistry.compact`). */
+  compact(id: string): Promise<void>
+  /** Her harness's context breakdown, as `session.context` reads a thread's. */
+  contextUsage(id: string): Promise<unknown>
+  /** A row into her own log: the host's word that a compaction it owed her did not start. */
+  append(id: string, event: AgentEvent): void
   setArchived(id: string, archived: boolean): Promise<void>
   delete(id: string): Promise<void>
   events(id: string, opts: { beforeSeq?: number; tail?: number }): EventRow[]
@@ -67,6 +75,22 @@ export interface SisterDelta {
 
 /** Why a question waits: she is answering one. */
 export const SISTER_BUSY = 'She is answering; ask when she is done.'
+/** Why a compact is refused before she exists. */
+export const SISTER_NOTHING_TO_COMPACT = 'She has nothing to compact yet.'
+/** Why a compact is refused after his Stop: a stopped thread offers none either (lib/threadMenu.ts `canCompact`). */
+export const SISTER_STOPPED = 'She was stopped; ask her something first.'
+
+/** Her session's statuses while she is at work, and those at rest where a compact starts now. */
+const LIVE = new Set<string>(['starting', 'running', 'waiting', 'queued'])
+const COMPACT_AT_REST = new Set<string>(['idle', 'done', 'error'])
+
+/** Why a compaction did not start, in his words: the registry's and the harness's reasons, said plainly. */
+export function compactRefusalWords(err: unknown): string {
+  const words = err instanceof Error ? err.message : String(err)
+  if (words === 'this provider cannot compact') return 'Her model cannot compact.'
+  if (words === 'the thread was archived') return 'She was started over.'
+  return words
+}
 
 /** How many of her rows one legacy sync fold reads at most: a page of exchanges, deltas and all. */
 export const SISTER_FOLD_ROWS = 4000
@@ -127,6 +151,13 @@ export class Sisters {
   private readonly listeners = new Set<(masterId: string, exchange: SisterExchange) => void>()
   private readonly deltaListeners = new Set<(masterId: string, delta: SisterDelta) => void>()
   private readonly runsListeners = new Set<(masterId: string, runs: SisterRuns) => void>()
+  private readonly meterListeners = new Set<(masterId: string, meter: SisterMeter) => void>()
+  /** Her sessions with a compact waiting for her answer's end: it runs once, then. */
+  private readonly wantsCompact = new Set<string>()
+  /** Her sessions whose compact the host has asked for and whose turn has not settled; `live` once that turn began. */
+  private readonly asked = new Map<string, { live: boolean }>()
+  /** Each master's meter as last told, so only a change is pushed. */
+  private readonly metersTold = new Map<string, string>()
   /** Each master whose sister a window has read, with his model and options as last seen: a change of his is pushed once. */
   private readonly followed = new Map<string, string>()
   /** Incremental folded exchange cache per live sister sessionId: avoids SQLite reads on `view` and streaming pushes. */
@@ -181,6 +212,9 @@ export class Sisters {
       this.deltas.clear()
       this.cache.clear()
       this.loading.clear()
+      this.wantsCompact.clear()
+      this.asked.clear()
+      this.metersTold.clear()
     }
   }
   /** Sisters archived because their master was: a restore of the master restores only these. */
@@ -190,7 +224,12 @@ export class Sisters {
     const masterId = this.deps.registry.sisterOf(sessionId)
     this.cache.delete(sessionId)
     this.loading.delete(sessionId)
-    if (masterId) this.clearDelta(masterId)
+    this.wantsCompact.delete(sessionId)
+    this.asked.delete(sessionId)
+    if (masterId) {
+      this.clearDelta(masterId)
+      this.metersTold.delete(masterId)
+    }
   }
 
   /** Her newest exchange moved (milestone, or fallback for delta-unaware sockets): heard by the server. */
@@ -209,6 +248,48 @@ export class Sisters {
   onRuns(listener: (masterId: string, runs: SisterRuns) => void): () => void {
     this.runsListeners.add(listener)
     return () => this.runsListeners.delete(listener)
+  }
+
+  /** Her context level, her Compact or her compacting moved. */
+  onMeter(listener: (masterId: string, meter: SisterMeter) => void): () => void {
+    this.meterListeners.add(listener)
+    return () => this.meterListeners.delete(listener)
+  }
+
+  /**
+   * Her meter (docs/agents/sister.md "Her context"): the level her session's harness last reported
+   * (`SessionMeta.context`, never a guess), whether it compacts, when it last did, and the Compact on offer by her
+   * session's state, one at a time.
+   */
+  meter(masterId: string): SisterMeter {
+    const id = this.deps.store.sisterFor(masterId)
+    const her = id ? this.deps.registry.get(id) : null
+    if (!id || !her) return { usage: null, compact: null, compacting: false, compactedAt: null }
+    const folder = this.cache.get(id)?.folder
+    const compacting = this.asked.has(id) || (folder?.compacting ?? false)
+    const compact = compacting ? null : this.wantsCompact.has(id) ? 'queued' : LIVE.has(her.status) ? 'queue' : COMPACT_AT_REST.has(her.status) ? 'now' : null
+    return {
+      usage: her.context ? { used: her.context.tokens, window: her.context.window } : null,
+      compact,
+      compacting,
+      compactedAt: folder?.compactedAt ?? null
+    }
+  }
+
+  /** Her meter for a view, kept as the mark a later change is weighed against. */
+  private told(masterId: string): SisterMeter {
+    const meter = this.meter(masterId)
+    this.metersTold.set(masterId, JSON.stringify(meter))
+    return meter
+  }
+
+  /** Tell her meter where it moved since it was last told. */
+  private tellMeter(masterId: string): void {
+    const meter = this.meter(masterId)
+    const key = JSON.stringify(meter)
+    if (this.metersTold.get(masterId) === key) return
+    this.metersTold.set(masterId, key)
+    for (const l of this.meterListeners) l(masterId, meter)
   }
 
   private tellRuns(masterId: string, runs: SisterRuns): void {
@@ -322,6 +403,16 @@ export class Sisters {
       this.clearDelta(masterId)
       const newest = cached.folder.newest()
       if (newest) this.tellExchange(masterId, newest)
+      if (row.event.type === 'compaction') {
+        // Its outcome ends the host's claim on the compact it asked for, at once when her turn has settled already,
+        // else when it does (`settleCompact`), so no Compact is offered in between.
+        const claim = this.asked.get(row.sessionId)
+        if (claim && row.event.phase !== 'start') {
+          if (LIVE.has(this.deps.registry.get(row.sessionId)?.status ?? 'idle')) claim.live = true
+          else this.asked.delete(row.sessionId)
+        }
+        this.tellMeter(masterId)
+      }
       return
     }
     if (inflight) return
@@ -349,12 +440,91 @@ export class Sisters {
       return
     }
     const cached = this.cache.get(meta.id)
-    if (!cached) return
-    if (cached.folder.setLive(meta.status)) {
+    if (cached?.folder.setLive(meta.status)) {
       this.clearDelta(masterId)
       const newest = cached.folder.newest()
       if (newest) this.tellExchange(masterId, newest)
     }
+    this.settleCompact(masterId, meta)
+    this.tellMeter(masterId)
+  }
+
+  /**
+   * Her row moved: the turn of a compact the host asked for began or settled, and a compact that waited for her
+   * answer's end goes now, once (the wait is taken before it runs). His Stop drops it with the answer; a start that
+   * fails is said in her own log, since no call waits for it.
+   */
+  private settleCompact(masterId: string, meta: SessionMeta): void {
+    const live = LIVE.has(meta.status)
+    const claim = this.asked.get(meta.id)
+    if (claim && live) claim.live = true
+    else if (claim?.live) this.asked.delete(meta.id)
+    if (live || !this.wantsCompact.delete(meta.id) || !COMPACT_AT_REST.has(meta.status)) return
+    // Claimed in this pass, so a question that arrives first waits; run after the registry has settled her turn.
+    this.asked.set(meta.id, { live: false })
+    setTimeout(() => {
+      void this.runCompact(masterId, meta.id).catch((err: unknown) => {
+        try {
+          this.deps.registry.append(meta.id, { type: 'compaction', phase: 'failed', trigger: 'manual', error: compactRefusalWords(err) })
+        } catch {
+          // Her session went with its master: nothing left to tell.
+        }
+      })
+    }, 0)
+  }
+
+  /** Compact her session now. The claim stands until its turn settles or its outcome lands; a refusal lets it go. */
+  private async runCompact(masterId: string, id: string): Promise<void> {
+    const claim = { live: false }
+    this.asked.set(id, claim)
+    this.tellMeter(masterId)
+    try {
+      const her = this.deps.registry.get(id)
+      if (!her || her.archived) throw new Error('the thread was archived')
+      await this.deps.registry.compact(id)
+    } catch (err) {
+      if (this.asked.get(id) === claim) this.asked.delete(id)
+      this.tellMeter(masterId)
+      throw err
+    }
+    // The registry took it as one already running or answered with no turn: nothing of this claim is left to settle.
+    if (this.asked.get(id) === claim && !claim.live && !LIVE.has(this.deps.registry.get(id)?.status ?? 'idle')) {
+      this.asked.delete(id)
+      this.tellMeter(masterId)
+    }
+  }
+
+  /**
+   * His Compact of her (`sister.compact`): now while she is at rest, once her answer ends while she answers, and
+   * `cancel` takes a waiting one back. One at a time: a press while one runs or waits is that one. It compacts her
+   * own session and nothing else: no send, no read, no file.
+   */
+  async compact(masterId: string, cancel = false): Promise<void> {
+    const got = this.masterOrRefusal(masterId)
+    if ('refusal' in got) throw new Error(got.refusal)
+    const id = this.deps.store.sisterFor(masterId)
+    const her = id ? this.deps.registry.get(id) : null
+    if (!id || !her) throw new Error(SISTER_NOTHING_TO_COMPACT)
+    if (cancel) {
+      if (this.wantsCompact.delete(id)) this.tellMeter(masterId)
+      return
+    }
+    if (this.asked.has(id) || this.wantsCompact.has(id) || this.cache.get(id)?.folder.compacting) return
+    if (LIVE.has(her.status)) {
+      this.wantsCompact.add(id)
+      this.tellMeter(masterId)
+      return
+    }
+    if (!COMPACT_AT_REST.has(her.status)) throw new Error(SISTER_STOPPED)
+    await this.runCompact(masterId, id).catch((err: unknown) => {
+      throw new Error(compactRefusalWords(err))
+    })
+  }
+
+  /** Her harness's context breakdown for the meter's popover (`sister.context`): null before she exists. */
+  async context(masterId: string): Promise<unknown> {
+    const id = this.deps.store.sisterFor(masterId)
+    return id ? this.deps.registry.contextUsage(id) : null
   }
 
   /** A master's model and its options, as one key: his row moving any other way is not hers. */
@@ -513,7 +683,8 @@ export class Sisters {
       runsOn,
       exchanges: page,
       more,
-      seenTo: Number(this.deps.store.getSetting(seenKey(masterId)) ?? 0) || 0
+      seenTo: Number(this.deps.store.getSetting(seenKey(masterId)) ?? 0) || 0,
+      meter: this.told(masterId)
     }
   }
 
@@ -585,7 +756,8 @@ export class Sisters {
       runsOn,
       exchanges: page,
       more,
-      seenTo: Number(this.deps.store.getSetting(seenKey(masterId)) ?? 0) || 0
+      seenTo: Number(this.deps.store.getSetting(seenKey(masterId)) ?? 0) || 0,
+      meter: this.told(masterId)
     }
   }
 
@@ -598,7 +770,10 @@ export class Sisters {
     let id = this.deps.store.sisterFor(masterId)
     // One question at a time: a second one sent into her live turn would steer it. The window holds it as "Next".
     const status = id ? this.deps.registry.get(id)?.status : null
-    if (status === 'starting' || status === 'running' || status === 'waiting' || status === 'queued') throw new Error(SISTER_BUSY)
+    // A /compact typed as a question is the command, as in a thread's field: never a question she answers.
+    if (isCompactCommand(text)) return this.compact(masterId)
+    // A compact the host has asked for holds her too, from the press: she takes one thing at a time.
+    if (status === 'starting' || status === 'running' || status === 'waiting' || status === 'queued' || (id && this.asked.has(id))) throw new Error(SISTER_BUSY)
     if (!id) {
       const made = await this.deps.registry.create(
         {
