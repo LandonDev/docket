@@ -90,3 +90,11 @@ export function useDriveHold(key: string | null, driving: boolean, handBack: () 
     return () => release(still.current);
   }, [key, driving]);
 }
+
+/** For tests: cancels pending auto-hand-back timers and resets holds. */
+export function resetDriveHold(): void {
+  for (const timer of timers.values()) clearTimeout(timer);
+  timers.clear();
+  holds.clear();
+  inFlightHandBacks.clear();
+}

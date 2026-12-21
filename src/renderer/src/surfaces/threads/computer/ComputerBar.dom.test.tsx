@@ -393,13 +393,15 @@ describe("the bar's presses and the host's link and key (D5)", () => {
     expect(screen.getByRole("button", { name: "Wake" }).closest("[data-held]")).not.toBeNull();
   });
 
-  it("keeps Hand back disabled with busy state until the drive stream is confirmed live even after tile.driving flips true", async () => {
+  it("keeps showing the busy Take over control and previous line until the drive stream is confirmed live even after tile.driving flips true", async () => {
     const { takeOverStore, takeOverKey, resetTakeOver } = await import("../../../lib/takeOver");
     const t = vmTile({ driving: true, idle: false });
     takeOverStore.setState({ byKey: { [takeOverKey(t)]: { status: "taking", since: Date.now(), attempt: 1 } } });
     try {
       render(<ComputerBar tile={t} vm={awake} />);
-      const btn = screen.getByRole("button", { name: /^Hand back/ }) as HTMLButtonElement;
+      expect(screen.queryByRole("button", { name: /^Hand back/ })).toBeNull();
+      expect(screen.queryByText("You are driving")).toBeNull();
+      const btn = screen.getByRole("button", { name: "Take over" }) as HTMLButtonElement;
       expect(btn.disabled).toBe(true);
     } finally {
       resetTakeOver();

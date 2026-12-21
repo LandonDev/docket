@@ -101,17 +101,41 @@ export function isTransientTakeOverError(err: unknown): boolean {
   return /did not answer|timed out|no answer|not connected|connection closed|socket closed|unavailable:|linkdown:|mac offline|peer/i.test(msg);
 }
 
-/** Plain reason shown on the bar's status line (or toast in compact pop-out) when Take over fails. Always non-empty. */
-export function takeOverFailureLine(err: unknown, tile: Pick<ComputerTile, "screen" | "title">): string {
+/** The computer name used in Take over error sentences ("Mac mini", "the box"). */
+function computerHostName(tile: Pick<ComputerTile, "screen" | "title" | "where">): string | undefined {
+  if (tile.screen) return tile.title || undefined;
+  const where = tile.where?.trim();
+  if (!where || /^whole screen$/i.test(where)) return undefined;
+  return where;
+}
+
+/**
+ * Words a Take over failure ONCE through `workErrorWords` (loaded lazily so the renderer entry graph stays Work-free)
+ * with the computer named, applying `screenDriveLine` for whole screens. Always returns a plain, non-empty line.
+ */
+export async function formatTakeOverError(err: unknown, tile: Pick<ComputerTile, "screen" | "title" | "where">): Promise<string> {
+  const { workErrorWords } = await import("./workErrorWords");
+  const worded = workErrorWords(err, { host: computerHostName(tile) });
+  if (tile.screen) {
+    const line = worded ? screenDriveLine(worded) : "Couldn't take over. Try again";
+    return line.replace(/\.$/, "");
+  }
+  return worded ? worded.replace(/\.$/, "") : "Couldn't take over. Try again";
+}
+
+/** Synchronous fallback wording for tests and pre-import paths; never lets raw JS/path/method errors onto the bar. */
+export function takeOverFailureLine(err: unknown, tile: Pick<ComputerTile, "screen" | "title" | "where">): string {
   const raw = (err instanceof Error ? err.message : typeof err === "string" ? err : "").trim();
   const stripped = raw.replace(/^(unavailable|refused|forbidden|exhausted):\s*/i, "").trim();
-  if (/^not connected\.?$/i.test(stripped) || /the host is not connected/i.test(stripped)) return "Not connected. Try again once it is back";
-  if (/connection closed|socket closed|^closed\.?$/i.test(stripped)) return "The connection dropped. Try again once it is back";
-  if (/^no answer in \d+ ?s\b|did not answer|\btimed out\b|^timeout\b/i.test(stripped)) return "Did not answer in time. Try again";
-  if (/^forbidden: \S+ (needs \w+|is not for a given computer|waits for Allow)/i.test(raw)) return "This computer's key can't drive that computer";
-  if (/^forbidden: \S+ is local-only/i.test(raw)) return "Take over is only available on that computer itself";
-  if (tile.screen) return stripped ? screenDriveLine(stripped) : "Couldn't take over. Try again";
-  if (stripped && !/[/\\]|:\d+|stack|zod|invalid_type|^\[\s*\{/i.test(stripped)) return stripped.replace(/\.$/, "");
+  const name = computerHostName(tile);
+  const Host = name ? name.charAt(0).toUpperCase() + name.slice(1) : "That computer";
+  if (/^not connected\.?$/i.test(stripped) || /the host is not connected/i.test(stripped)) return `${Host} is not connected. Try again once it is back`;
+  if (/connection closed|socket closed|^closed\.?$/i.test(stripped)) return `The connection to ${name ? name.toLowerCase() === "the box" ? "the box" : name : "that computer"} dropped. Try again once it is back`;
+  if (/^no answer in \d+ ?s\b|did not answer|\btimed out\b|^timeout\b/i.test(stripped)) return `${Host} did not answer. Try again once it is connected`;
+  if (/^forbidden: \S+ (needs \w+|is not for a given computer|waits for Allow)/i.test(raw)) return `This computer's key may not do that on ${name ?? "that computer"}`;
+  if (/^forbidden: \S+ is local-only/i.test(raw)) return `This is done in a window on ${name ?? "that computer"} itself`;
+  if (tile.screen) return stripped && !/\b(TypeError|ReferenceError|RangeError|SyntaxError)\b|Cannot read propert|[/\\]|:\d+|stack|zod|invalid_type/i.test(stripped) ? screenDriveLine(stripped) : "Couldn't take over. Try again";
+  if (stripped && !/\b(TypeError|ReferenceError|RangeError|SyntaxError)\b|Cannot read propert|No handler registered|[/\\]|:\d+|stack|zod|invalid_type|^\[\s*\{/i.test(stripped)) return stripped.replace(/\.$/, "");
   return "Couldn't take over. Try again";
 }
 
@@ -291,7 +315,7 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
         // If any owner request went out and we gave up on a timeout/transient error (or exhausted host budget), release on the host so no late grant lingers.
         const rawErr = lastErr instanceof Error ? lastErr.message : String(lastErr ?? "");
         if (driveAttempted && (isTransientTakeOverError(lastErr) || /^exhausted:/i.test(rawErr))) rollback();
-        const reason = takeOverFailureLine(lastErr, tile);
+        const reason = await formatTakeOverError(lastErr, tile);
         if (tile.screen) setScreenRefused(host, reason);
         setKeyState(key, { status: "failed", reason, at: Date.now() });
         return { ok: false, reason };
@@ -305,7 +329,7 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
         const confirmed = await waitForHostDriving(host, computer, tile.pane, deadlineAt, () => deps.refreshSessions(host));
         if (!confirmed) {
           rollback();
-          const reason = "The computer did not confirm control in time";
+          const reason = await formatTakeOverError(new Error("timed out"), tile);
           setKeyState(key, { status: "failed", reason, at: Date.now() });
           return { ok: false, reason };
         }
@@ -316,10 +340,10 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
 
       // Verify the drive video/input channel actually comes up live before ending the busy state.
       const remaining = deadlineAt - Date.now();
-      const streamRes = remaining <= 0 ? { ok: false as const, reason: "Timed out waiting for the video input channel." } : await deps.waitForDrive(previewHost, drivePreviewKey, remaining);
+      const streamRes = remaining <= 0 ? { ok: false as const, reason: "The picture did not start in time." } : await deps.waitForDrive(previewHost, drivePreviewKey, remaining);
       if (!streamRes.ok) {
         rollback();
-        const reason = takeOverFailureLine(streamRes.reason, tile);
+        const reason = await formatTakeOverError(streamRes.reason, tile);
         if (tile.screen) setScreenRefused(host, reason);
         setKeyState(key, { status: "failed", reason, at: Date.now() });
         return { ok: false, reason };
@@ -330,7 +354,7 @@ export function runTakeOver(tile: ComputerTile, deps: TakeOverDeps = defaultDeps
       return { ok: true };
     } catch (err) {
       if (driveAttempted && !confirmedDrive) rollback();
-      const reason = takeOverFailureLine(err, tile);
+      const reason = await formatTakeOverError(err, tile);
       if (tile.screen) setScreenRefused(host, reason);
       setKeyState(key, { status: "failed", reason, at: Date.now() });
       return { ok: false, reason };

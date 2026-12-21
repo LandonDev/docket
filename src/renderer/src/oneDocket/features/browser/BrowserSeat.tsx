@@ -7,7 +7,8 @@ import { EmptyState } from "../../../surfaces/SurfaceSkeleton";
 import { Bone } from "../../../components/bones";
 import { BusyLabel, Button } from "../../../components/ui/button";
 import { Tip } from "../../../components/tip";
-import { Globe, Maximize2 } from "../../../chrome/icons";
+import { Globe, Maximize2, X } from "../../../chrome/icons";
+import { workErrorWords } from "../../../lib/workErrorWords";
 import { loadToast } from "../../../components/ui/toaster";
 import { keyHint, modKey } from "../../../lib/keys";
 import { LEAVE_CHORD } from "../../../lib/video/videoInput";
@@ -115,10 +116,9 @@ const SEAT_TAKE_TIMEOUT_MS = 10_000;
 const SEAT_ERROR_MS = 120_000;
 
 function seatDriverError(err: unknown, to: "owner" | "agent"): string {
-  const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-  const cleaned = raw.replace(/^Error invoking remote method '[^']+':\s*/i, "").replace(/^(Error|BrowserControlInterrupted):\s*/i, "").trim();
-  if (cleaned && !/[/\\]|:\d+|stack/i.test(cleaned)) return cleaned.replace(/\.$/, "");
-  return to === "owner" ? "Couldn't take over. Try again" : "Couldn't hand it back. Try again";
+  const worded = workErrorWords(err);
+  if (worded) return worded.replace(/\.$/, "");
+  return to === "owner" ? "Try again" : "Try again";
 }
 
 function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
@@ -139,7 +139,7 @@ function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<
 
 function usePageDriver(page: BrowserPage, opts: { onTook?: () => void; toastOnError?: boolean } = {}) {
   const [busy, setBusy] = useState<"take" | "back" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ to: "owner" | "agent"; reason: string } | null>(null);
   const pressingFor = useRef<string | null>(null);
   const mounted = useRef(true);
   const activePageId = useRef(page.id);
@@ -159,19 +159,23 @@ function usePageDriver(page: BrowserPage, opts: { onTook?: () => void; toastOnEr
     };
   }, []);
 
-  useEffect(() => {
-    setError(null);
+  const clearError = (): void => {
     if (errTimer.current) {
       clearTimeout(errTimer.current);
       errTimer.current = null;
     }
+    setError(null);
+  };
+
+  useEffect(() => {
+    clearError();
     if (pressingFor.current !== page.id) setBusy(null);
   }, [page.id, page.driver]);
 
-  const setTimedError = (reason: string): void => {
+  const setTimedError = (to: "owner" | "agent", reason: string): void => {
     if (!mounted.current) return;
     if (errTimer.current) clearTimeout(errTimer.current);
-    setError(reason);
+    setError({ to, reason });
     errTimer.current = setTimeout(() => {
       errTimer.current = null;
       if (mounted.current) setError(null);
@@ -181,12 +185,13 @@ function usePageDriver(page: BrowserPage, opts: { onTook?: () => void; toastOnEr
   const run = (to: "owner" | "agent"): void => {
     const b = bridge();
     const targetId = page.id;
+    const pageName = page.title || addressParts(page.url).host;
     if (!b || pressingFor.current === targetId) return;
     pressingFor.current = targetId;
     setBusy(to === "owner" ? "take" : "back");
-    setError(null);
+    clearError();
     const deadlineAt = Date.now() + SEAT_TAKE_TIMEOUT_MS;
-    const timeoutMsg = to === "owner" ? "Timed out taking over the page" : "Timed out handing back the page";
+    const timeoutMsg = "timed out";
     const attempt = async (): Promise<void> => {
       const fn = () => (to === "owner" ? b.take(targetId) : b.handBack(targetId));
       try {
@@ -211,9 +216,11 @@ function usePageDriver(page: BrowserPage, opts: { onTook?: () => void; toastOnEr
         if (!mounted.current || activePageId.current !== targetId) return;
         const reason = seatDriverError(err, to);
         if (opts.toastOnError) {
-          void loadToast().then((toast) => toast.error(to === "owner" ? "Couldn't take over" : "Couldn't hand it back", { description: reason }));
+          const title = to === "owner" ? "Couldn't take over" : "Couldn't hand it back";
+          const description = pageName ? `${pageName}: ${reason}` : reason;
+          void loadToast().then((toast) => toast.error(title, { description }));
         } else {
-          setTimedError(reason);
+          setTimedError(to, reason);
         }
       })
       .finally(() => {
@@ -222,7 +229,7 @@ function usePageDriver(page: BrowserPage, opts: { onTook?: () => void; toastOnEr
       });
   };
 
-  return { busy, error, run };
+  return { busy, error, clearError, run };
 }
 
 function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: BrowserPage; pages: BrowserPage[]; narrow: boolean }) {
@@ -245,7 +252,7 @@ function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: B
     document.body.addEventListener("keydown", onKey);
     return () => document.body.removeEventListener("keydown", onKey);
   }, [page.id, threadId]);
-  const { busy: driverBusy, error: driverError, run: driver } = usePageDriver(page, {
+  const { busy: driverBusy, error: driverError, clearError: clearDriverError, run: driver } = usePageDriver(page, {
     onTook: () => {
       // Said once a launch, as the live browser says it (DESIGN.md); not where the row holds the page alone, since a
       // toast there would lie over the page he has just taken.
@@ -281,8 +288,12 @@ function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: B
         driverBusy={driverBusy}
       />
       {driverError ? (
-        <div data-slot="browser-driver-error" role="status" className="flex min-h-8 shrink-0 items-center border-b border-border px-3 py-1 text-xs text-foreground">
-          <span className="min-w-0 truncate" title={driverError}>{driverError}</span>
+        <div data-slot="browser-driver-error" role="status" className="flex h-8 shrink-0 items-center gap-1 border-b border-border px-3 text-xs">
+          <span className="shrink-0 text-muted-foreground">{driverError.to === "owner" ? "Couldn't take over:" : "Couldn't hand back:"}</span>
+          <span className="min-w-0 flex-1 truncate text-foreground" title={driverError.reason}>{driverError.reason}</span>
+          <Button variant="ghost" size="icon-xs" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label="Dismiss" onClick={clearDriverError}>
+            <X className="size-3.5" />
+          </Button>
         </div>
       ) : null}
       {ask ? (

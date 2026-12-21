@@ -173,9 +173,11 @@ function refusalText(reason: VideoRefusal): string {
     case "busy":
       return "The display is busy right now.";
     case "no-tools":
-      return "Live video tools are not installed on that host.";
+      return "Live video isn't set up on that computer.";
+    case "unsupported":
+      return "Update Docket on that computer.";
     default:
-      return "That computer can't stream live video right now.";
+      return "The picture did not start.";
   }
 }
 
@@ -250,7 +252,7 @@ export class VideoStreams {
         if (!isScreen && entry.view.face === "picture") return { ok: true };
         if (entry.view.face === "refused") return { ok: false, reason: refusalText(entry.view.reason) };
         if (entry.view.face === "permission") return { ok: false, reason: "Screen Recording is off on that computer." };
-        return { ok: false, reason: "The live video channel did not come up." };
+        return { ok: false, reason: "The picture did not start." };
       }
       return null;
     };
@@ -293,7 +295,7 @@ export class VideoStreams {
       const timer = setTimeout(() => {
         const entry = this.entries.get(keyOf(host, key));
         if (!entry) return finish({ ok: true });
-        finish({ ok: false, reason: "Timed out waiting for the video input channel." });
+        finish({ ok: false, reason: "The picture did not start in time." });
       }, Math.max(100, timeoutMs));
       attach();
     });

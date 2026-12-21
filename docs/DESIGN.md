@@ -1690,9 +1690,20 @@ place, opened by a key many times a day: no motion on open or close.
   - **Take over** (secondary, only where the computer takes input from its
     picture: the box's page and the Windows VM with its window) and
     **Stop** (a quiet icon button with a tip; none on an idle page). While
-    he drives, **Hand back** alone, the page's one primary button, with
-    the chord that leaves the picture as a key cap inside it. A VM not set
-    up has Open Settings in their place; after his own Sleep, Wake.
+    Take over is in flight (until host confirmation and the live drive
+    picture both settle, bounded to 12 s after any VM wake, retrying
+    transient link drops inside), the bar keeps its busy secondary Take over
+    (`BusyLabel`), holds Stop disabled, and keeps its previous status line —
+    never flashing "You are driving" or Hand back early. Once control is
+    real, **Hand back** alone replaces them, the page's one primary button,
+    with the chord that leaves the picture as a key cap inside it. When
+    Take over fails or is refused on any computer kind (whole screen,
+    Windows VM, box browser), its plain reason (worded once through
+    `workErrorWords` with the computer named) takes the status line's place
+    in foreground until his next press, a Take over that holds, or two
+    minutes, with no toast except in the compact pop-out whose bar has no
+    status line. A VM not set up has Open Settings in their place; after his
+    own Sleep, Wake.
   - **A whole screen's presses**: Sharper (a `Toggle`, 2,560 pixels in
     place of 1,920; it gives way under 640px), Take over (none while the Mac
     is locked; the Mac may refuse while he is using it, and its why takes
@@ -2271,7 +2282,12 @@ The kinds, each a hand-made body built from components/ui:
   Escape gives the keyboard back to the address. ⋯ holds Fold beside the thread, New page, the files the page saved
   under a "Saved" label (each shown in its folder on a press) and Close page. The verb: Take over as `secondary`
   while the agent drives and as the primary when the thread asked him to take the page, Hand back as the primary
-  while he holds it. What the thread asked of him is one 32px line under the bar, "The thread asks:" muted, then its
+  while he holds it; both show `BusyLabel` while in flight (bounded to 10 s, one internal retry on fast transient IPC
+  errors). When Take over or Hand back fails in the seated pane, a 32px `role="status"` strip sits under the bar with a
+  hairline beneath it, matching the ask line: muted lead ("Couldn't take over:" / "Couldn't hand back:"), 12px
+  foreground reason (worded through `workErrorWords`), and a quiet dismiss ✕ button, clearing after two minutes or on
+  the next press or driver change and never hiding a pending sign-in band. In the folded float, a failure raises a toast
+  carrying `"<page title>: <why>"`. What the thread asked of him is one 32px line under the bar, "The thread asks:" muted, then its
   words, a hairline under it, until he takes the page. While he drives, what a browser would show him of the page
   is one toast each: a dialog it raised and its answer ("The page asked: “…”, answered Cancel"), a download that
   landed (Show in folder) or was refused (why). A page loading draws a 2px accent

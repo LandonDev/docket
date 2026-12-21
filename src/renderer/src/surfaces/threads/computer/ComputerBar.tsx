@@ -15,8 +15,7 @@ import { pressKeys } from "../../../lib/computerVideo";
 import { canTakeOver, handBack, takeOver, type ComputerTile } from "../../../lib/computers";
 import { useHostState } from "../../../lib/hostState";
 import { clearPick, screenCannotShow, setScreenRefused, setScreenSharp, useScreenLocked } from "../../../lib/screens";
-import { clearTakeOverState, setTakeOverFailed, takeOverFailureLine, takeOverKey, takeOverStore, useTakeOverState } from "../../../lib/takeOver";
-import { screenDriveLine } from "@server/shared/video/screen";
+import { clearTakeOverState, formatTakeOverError, setTakeOverFailed, takeOverKey, takeOverStore, useTakeOverState } from "../../../lib/takeOver";
 import { videoStreams } from "../../../lib/video/streams";
 import { Toggle } from "@renderer/components/ui/toggle";
 import { stopComputer } from "../../../lib/computerSessions";
@@ -173,12 +172,12 @@ export function StageControls({ tile, onTookOver, onStopWatching, small = false,
   const locked = useScreenLocked(tile.screen ? host : "");
   // nor one whose computer is offline, asleep or no longer lets this one in: its plate says which
   const away = screenCannotShow(useHostState(tile.screen ? host : null)?.link);
-  // While Take over is still waiting for the drive stream to come up live, keep Hand back disabled with a busy label in every bar.
-  if (tile.driving)
+  // Keep the busy secondary Take over control until the drive stream is confirmed live (one predictable transition into Hand back).
+  if (tile.driving && !taking)
     return !mayDrive ? null : (
       <HeldTip held={held}>
-        <Button size={small ? "xs" : "sm"} data-hand-back disabled={!!busy || taking || !!held} onClick={() => press("back", () => handBack(tile), "Couldn't hand it back")}>
-          <BusyLabel busy={busy === "back" || taking} label="Hand back" />
+        <Button size={small ? "xs" : "sm"} data-hand-back disabled={!!busy || !!held} onClick={() => press("back", () => handBack(tile), "Couldn't hand it back")}>
+          <BusyLabel busy={busy === "back"} label="Hand back" />
           {small ? null : (
             // Under 400px of bar the key cap goes first, so the computer's name reads beside Hand back.
             <Kbd size="sm" aria-hidden="true" className={cn("border-transparent bg-transparent text-primary-foreground", FOLD_LAST)}>
@@ -211,9 +210,9 @@ export function StageControls({ tile, onTookOver, onStopWatching, small = false,
                 small
                   ? undefined
                   : (_why, err) => {
-                      // `runTakeOver` already arms the 2-minute timed failure state via `setKeyState`; only record here if it threw earlier.
+                      // `runTakeOver` already worded and armed the 2-minute failure state via `workErrorWords` + `setKeyState`.
                       if (takeOverStore.getState().byKey[key]?.status !== "failed") {
-                        setTakeOverFailed(key, takeOverFailureLine(err, tile));
+                        void formatTakeOverError(err, tile).then((reason) => setTakeOverFailed(key, reason));
                       }
                       return true;
                     },
@@ -279,9 +278,15 @@ function ScreenControls({ tile, sharp, take, busy, press, onTookOver, onStopWatc
                 // the computer's why stays on the bar's line where he looks; the pop-out has no line, so its toast says it
                 small
                   ? undefined
-                  : (why, err) => {
-                      const line = why ? screenDriveLine(why) : takeOverFailureLine(err, tile);
-                      setScreenRefused(tile.entry.host, line);
+                  : (_why, err) => {
+                      // `runTakeOver` already worded and recorded the failure once in both `takeOverStore` and `screensStore.refused`.
+                      const key = takeOverKey(tile);
+                      if (takeOverStore.getState().byKey[key]?.status !== "failed") {
+                        void formatTakeOverError(err, tile).then((line) => {
+                          setScreenRefused(tile.entry.host, line);
+                          setTakeOverFailed(key, line);
+                        });
+                      }
                       return true;
                     },
               )
@@ -635,17 +640,21 @@ export function ComputerBar({ tile, held: given, name, onOpenSession, onTookOver
   const held = given === undefined ? linkHeld : given;
   // Use Faster sets the VM's Detail (`work.winvm.settings`, admin), as the VM menu's Size and Detail do
   const mayResize = useLinkMay(tile?.entry.host ?? "", "work.winvm.settings");
-  const line = tile ? tileLine(tile) : null;
-  const asking = !!tile?.entry.row.asking && !tile.driving;
+  const takeState = useTakeOverState(tile ? takeOverKey(tile) : null);
+  const taking = takeState.status === "taking";
+  // Keep the bar's previous status line until Take over confirms control is real (no premature "You are driving").
+  const confirmedDriving = !!tile?.driving && !taking;
+  const shownTile = tile && tile.driving && taking ? { ...tile, driving: false } : tile;
+  const line = shownTile ? tileLine(shownTile) : null;
+  const asking = !!shownTile?.entry.row.asking && !confirmedDriving;
   // the Windows VM and a whole screen are no thread's: their names are no link
   const thread = tile && !tile.entry.row.threadId.startsWith("vm:") && !tile.screen ? tile.entry.row.threadId : null;
   const title = tile?.title ?? name ?? "";
   const vmHere = !!tile?.computer.startsWith("vm:");
   const state = vm?.state ?? (vmHere ? "awake" : null);
-  const takeState = useTakeOverState(tile ? takeOverKey(tile) : null);
-  const failed = !tile?.driving && takeState.status === "failed" ? takeState.reason : null;
-  const words = barSentence(tile, where, failed);
-  const loud = (w: string) => (line && w === line && (tile?.driving || asking)) || w === tile?.screen?.refused || (failed !== null && w === failed);
+  const failed = !confirmedDriving && takeState.status === "failed" ? takeState.reason : null;
+  const words = barSentence(shownTile, where, failed);
+  const loud = (w: string) => (line && w === line && (confirmedDriving || asking)) || w === shownTile?.screen?.refused || (failed !== null && w === failed);
   const parts: ReactNode[] = words.map((w, i) => (i === 0 && loud(w) ? <span className="text-foreground">{w}</span> : w));
   const titleLine = small ? "h-4 text-xs leading-4" : "h-4.5 text-[13px] leading-4.5";
   return (
@@ -667,9 +676,9 @@ export function ComputerBar({ tile, held: given, name, onOpenSession, onTookOver
       </div>
       <span data-slot="computer-reads" className="flex shrink-0 items-center gap-0.5">
         {reading ? <DelayButton reading={reading} onFaster={mayResize ? onFaster : undefined} held={held} onOpenChange={onMenuOpen} /> : null}
-        {tile?.driving && vmHere ? <KeysMenu tile={tile} held={held} onOpenChange={onMenuOpen} /> : null}
+        {confirmedDriving && vmHere ? <KeysMenu tile={tile!} held={held} onOpenChange={onMenuOpen} /> : null}
         {vm && tile && state && state !== "none" && state !== "setting-up" && !small ? (
-          <VmMenu host={tile.entry.host} state={state} held={!!thread && !tile.driving} screen={screen} linkHeld={held} onOpenChange={onMenuOpen} />
+          <VmMenu host={tile.entry.host} state={state} held={!!thread && !confirmedDriving} screen={screen} linkHeld={held} onOpenChange={onMenuOpen} />
         ) : null}
       </span>
       {tile && (action || vm?.state !== "none") ? (

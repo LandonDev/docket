@@ -4,7 +4,7 @@ import { computerSessionsStore } from "./computerSessions";
 import { TimeoutError } from "./connection/transport";
 import { holdDrive, HAND_BACK_AFTER_MS } from "./driveHold";
 import { resetScreens, screenTile, screensStore } from "./screens";
-import { isTransientTakeOverError, resetTakeOver, runTakeOver, setTakeOverFailed, takeOverFailureLine, takeOverKey, takeOverStore, type TakeOverDeps } from "./takeOver";
+import { formatTakeOverError, isTransientTakeOverError, resetTakeOver, runTakeOver, setTakeOverFailed, takeOverFailureLine, takeOverKey, takeOverStore, type TakeOverDeps } from "./takeOver";
 
 afterEach(() => {
   resetTakeOver();
@@ -126,12 +126,13 @@ describe("takeOver state machine", () => {
     expect(handed).not.toHaveBeenCalled();
   });
 
-  it("classifies transient vs policy errors accurately and always produces a non-empty plain failure line", () => {
+  it("classifies transient vs policy errors accurately and words failures once through workErrorWords without leaking internals", async () => {
     expect(isTransientTakeOverError(new TimeoutError("computer.drive", 30_000))).toBe(true);
     expect(isTransientTakeOverError(new Error("unavailable: mac-env did not answer"))).toBe(true);
     expect(isTransientTakeOverError(new Error("refused: unknown method video.drive"))).toBe(false);
     expect(isTransientTakeOverError(new Error("exhausted: The computer did not answer. Try again once it is back."))).toBe(false);
-    expect(takeOverFailureLine(new Error("exhausted: The computer did not answer. Try again once it is back."), screenMini())).toBe("Did not answer in time. Try again");
+    expect(await formatTakeOverError(new Error("exhausted: The computer did not answer. Try again once it is back."), screenMini())).toBe("Mac mini did not answer. Try again once it is connected");
+    expect(await formatTakeOverError(new Error("Cannot read properties of undefined (reading 'drive')"), vmTile())).toBe("Couldn't take over. Try again");
     expect(isTransientTakeOverError(new Error("forbidden: a managed computer's window does not take over a computer"))).toBe(false);
     expect(isTransientTakeOverError(new Error("Mac mini is locked. Its screen can't be unlocked from the picture."))).toBe(false);
     expect(takeOverFailureLine(new Error("TypeError at /srv/agents/out/main.js:42"), vmTile())).toBe("Couldn't take over. Try again");

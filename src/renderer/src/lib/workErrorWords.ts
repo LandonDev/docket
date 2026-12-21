@@ -64,8 +64,8 @@ const RULES: Rule[] = [
   // A live screen's act a restart took, in a row an older host wrote (outbox/store.ts's LIVE_LOST, gone since 753082206:
   // a held step now survives a restart and reads the window again on his press). Kept for the rows that still carry it.
   [/^the app restarted, so the screen this act was read from is gone/i, (c) => `${c.Host} restarted, so this step was lost. Ask the thread again.`],
-  // An answer that never came (files/store.ts, connection/transport.ts).
-  [/^no answer in \d+ ?s\b|timed out after \d|\btimed out\b|^timeout\b/i, lost],
+  // An answer that never came (files/store.ts, connection/transport.ts, video/screenWheel.ts, lib/takeOver.ts).
+  [/^no answer in \d+ ?s\b|timed out after \d|\btimed out\b|^timeout\b|^the computer did not answer\b|^did not answer in time\b/i, lost],
   // A caller's own stand-in for an answer that never came (work/sheets/sync.ts): told the computer, it says which.
   [/^the host did not answer\.?$/i, (c, m) => (c.named ? lost(c) : m.input)],
   // The link's own bare word: with a computer named it says which is away; unnamed it stands as it is.
@@ -119,11 +119,14 @@ const RULES: Rule[] = [
   [/its bytes go to no caller/i, () => "Open this file from its library in Files. The copy is made on the computer that runs the Windows VM."],
 ];
 
-/** What marks a line as never written for him: a wire method (capitalized when it starts the line), a path, a host's id, an errno, a schema's JSON, a stack, a setting's name in capitals (`TEMP_CODE_FAIL_ANSWERS`). */
-const RAW = /\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b|\b[Ww]ork\.[a-z][A-Za-z.]*|\b(session|workspace|remote|defaults)\.[a-z][A-Za-z]+\b|(^|[\s'"(])\/[\w.@-]+\/[\w.@/ -]+|[A-Za-z]:\\[\w\\. -]+|\benv_[\w-]{6,}|\bE[A-Z]{3,}\b(?=[:,]| )|^\s*[[{]|\n\s+at \S+ \(|^forbidden:/;
+/** What marks a line as never written for him: a wire method (capitalized when it starts the line), a path, a host's id, an errno, a schema's JSON, a stack, a JS runtime error, an IPC handler complaint, or a setting's name in capitals (`TEMP_CODE_FAIL_ANSWERS`). */
+const RAW = /\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b|\b[Ww]ork\.[a-z][A-Za-z.]*|\b(session|workspace|remote|defaults)\.[a-z][A-Za-z]+\b|(^|[\s'"(])\/[\w.@-]+\/[\w.@/ -]+|[A-Za-z]:\\[\w\\. -]+|\benv_[\w-]{6,}|\bE[A-Z]{3,}\b(?=[:,]| )|^\s*[[{]|\n\s+at \S+ \(|^forbidden:|\b(TypeError|ReferenceError|RangeError|SyntaxError)\b|Cannot read propert|No handler registered for|Browser control changed/;
 
 export function workErrorWords(error: unknown, context: ErrorContext = {}): string {
-  const words = refusalWords(error);
+  const words = refusalWords(error)
+    .replace(/^Error invoking remote method '[^']+':\s*/i, "")
+    .replace(/^(BrowserControlInterrupted|Exhausted|Unavailable):\s*/i, "")
+    .trim();
   if (!words) return "";
   const host = context.host?.trim() || "that computer";
   const c = { host, Host: host.charAt(0).toUpperCase() + host.slice(1), named: !!context.host?.trim(), write: context.write === true };

@@ -11,7 +11,7 @@ import fixtures from "./ComputersView.fixtures";
 import type { BarReading } from "./threads/computer/ComputerBar";
 import { tile } from "./threads/computer/FullWindow.fixtures";
 import { restingVmTiles } from "../lib/winvmWake";
-import { HAND_BACK_AFTER_MS } from "../lib/driveHold";
+import { HAND_BACK_AFTER_MS, resetDriveHold } from "../lib/driveHold";
 import { pickScreen, resetScreens, screenRowKey, screenTile, screensStore, setScreenDriving } from "../lib/screens";
 import { resetTakeOver } from "../lib/takeOver";
 import { tileKey } from "../lib/computers";
@@ -98,6 +98,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   resetTakeOver();
+  resetDriveHold();
   cleanup();
   vi.restoreAllMocks();
 });
@@ -111,11 +112,25 @@ const bar = (): HTMLElement => document.querySelector<HTMLElement>('[data-slot="
 
 describe("the Computers page", () => {
   it("keeps the same picture through Take over: one call, and the page's tile, box and canvas stay as its row moves to the pane's thread", async () => {
+    const { computerSessionsStore } = await import("../lib/computerSessions");
     const calls: { method: string; params: unknown }[] = [];
-    vi.spyOn(registry, "link").mockImplementation(() => ({ request: async (method: string, params: unknown) => void calls.push({ method, params }) }) as never);
+    const base = tile();
+    vi.spyOn(registry, "link").mockImplementation(
+      () =>
+        ({
+          request: async (method: string, params: unknown) => {
+            calls.push({ method, params });
+            if (method === "computer.drive") {
+              computerSessionsStore.setState({
+                byHost: { box: [{ ...base.entry.row, threadId: "t1", running: null, driver: "owner" }] },
+                serviceByHost: {},
+              });
+            }
+          },
+        }) as never,
+    );
     const page = (): React.ReactElement => <ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />;
     // a subagent's thread drives the page of the pane t1
-    const base = tile();
     h.tiles = [tile({ id: "box\nsub", pane: "t1", entry: { ...base.entry, row: { ...base.entry.row, threadId: "sub" }, previewKey: "sub" } })];
     const view = render(page());
     const article = screen.getByRole("article");
@@ -123,12 +138,12 @@ describe("the Computers page", () => {
     const canvas = face.querySelector("canvas")!;
     expect(canvas.className).not.toContain("invisible");
     fireEvent.click(screen.getByRole("button", { name: "Take over" }));
-    await act(async () => {});
-    // one call: the host hands him the wheel, then stops the agent's session itself
-    expect(calls).toEqual([{ method: "computer.drive", params: { computer: "browser:t1", driver: "owner" } }]);
     // what the host lists once the session is stopped: the page under the pane's own thread, his
     h.tiles = [tile({ id: "box\nt1", pane: "t1", driving: true, doing: null, entry: { ...base.entry, row: { ...base.entry.row, threadId: "t1", running: null, driver: "owner" }, previewKey: "t1" } })];
     view.rerender(page());
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Hand back" })).not.toBeNull());
+    // one call: the host hands him the wheel, then stops the agent's session itself
+    expect(calls).toEqual([{ method: "computer.drive", params: { computer: "browser:t1", driver: "owner" } }]);
     expect(screen.getByRole("article")).toBe(article);
     expect(document.querySelector('[data-face="live"]')).toBe(face);
     expect(face.querySelector("canvas")).toBe(canvas);
@@ -136,8 +151,8 @@ describe("the Computers page", () => {
     expect(h.streams.at(-1)).toMatchObject({ key: "t1", run: true });
     expect(canvas.className).not.toContain("invisible");
     expect(screen.getByText("You are driving")).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Hand back" })).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
+    computerSessionsStore.setState({ byHost: {}, serviceByHost: {} });
   });
 
   it("uses the selected picture’s live readings in the stage bar", async () => {

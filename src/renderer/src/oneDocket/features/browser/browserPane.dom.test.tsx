@@ -409,16 +409,18 @@ describe("the port", () => {
       throw new Error("Another window holds this page.");
     });
     fireEvent.click(btn);
-    await vi.waitFor(() => expect(document.querySelector("[data-slot=browser-driver-error]")?.textContent).toBe("Another window holds this page"));
+    await vi.waitFor(() => expect(document.querySelector("[data-slot=browser-driver-error]")?.textContent).toBe("Couldn't take over:Another window holds this page"));
     expect(calls).toBe(1);
     expect(btn.disabled).toBe(false);
 
-    // An arriving SignInAsk is never hidden by a lingering Take over failure strip.
+    // An arriving SignInAsk is never hidden by a lingering Take over failure strip, and Dismiss clears the strip.
     act(() => {
       browserStore.setAsks([{ id: "ask-1", pageId: "p1", site: "https://example.com", item: "Work", username: "user@example.com" } as never]);
     });
     expect(document.querySelector("[data-slot=browser-driver-error]")).not.toBeNull();
     expect(document.querySelector("[data-slot=browser-sign-in]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(document.querySelector("[data-slot=browser-driver-error]")).toBeNull();
     act(() => {
       browserStore.setAsks([]);
     });
