@@ -52,14 +52,14 @@ const named = (labels: readonly string[]): string => (labels.length < 3 ? labels
  *  unread dot is still: it comes and goes at once, as it does everywhere. */
 const SLOT_MOVES = "group-data-[live]/slot:group-has-[[data-slot=status-mark]]/slot:transition-[opacity,scale]";
 
-/** The tab's glyph in its slot: shown while the slot's sign is empty, and shrunk out of it, fast, while a sign stands
- *  there; it grows back when the sign goes. Reduced motion fades it and scales nothing. */
+/** The tab's glyph in its slot: shown while the slot's sign is empty, and shrunk out of it, fast, when a state's mark
+ *  comes. When a sign goes, mark or dot, the glyph is back at once: a sign leaves as it does everywhere, in one
+ *  frame, and only its coming moves. Reduced motion fades the glyph and scales nothing. */
 const SLOT_GLYPH = cn(
   "col-start-1 row-start-1 grid scale-25 place-items-center opacity-0 duration-(--dur-fast) ease-(--ease-out)",
   SLOT_MOVES,
-  "group-data-[live]/slot:group-has-[[data-tab-sign]:empty]/slot:transition-[opacity,scale]",
-  "group-has-[[data-tab-sign]:empty]/slot:scale-100 group-has-[[data-tab-sign]:empty]/slot:opacity-100 group-has-[[data-tab-sign]:empty]/slot:duration-(--dur-layout) group-has-[[data-tab-sign]:empty]/slot:ease-(--ease-layout)",
-  "motion-reduce:scale-100! motion-reduce:duration-(--dur-fast)!",
+  "group-has-[[data-tab-sign]:empty]/slot:scale-100 group-has-[[data-tab-sign]:empty]/slot:opacity-100",
+  "motion-reduce:scale-100!",
 );
 
 /** The slot's sign: whatever the tab's mark draws. A state's mark that comes while the page stands grows in on the

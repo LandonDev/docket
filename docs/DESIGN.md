@@ -6978,33 +6978,34 @@ changes width, no name moves, the gap from a name to the next tab's glyph
 is 20px in every state, and the pill is the whole tab with its glyph and
 name centred in it. A state's mark that comes while the page stands grows
 in from a quarter on the layout spring while the glyph shrinks out over
-`--dur-fast`, as a status glyph changes; reduced motion fades both. Nothing
-in a slot moves until the page has stood as long as the board waits before
-anything on it moves (1.2s), so a sign read as the page opens, or the next
-master's, draws at once; and the unread dot is still, it comes and goes at
-once. The Transcript tab carries the state of the master's own turn
-whichever face is in front, as the transcript's foot says it: the spinner
-while the master works and the ring while it watches, nothing at rest. The
-Sister tab carries the spinner while she works on an answer, in front or
-not, and the dot for an answer unseen while another face is in front. The
-master's turn and her answer are two separate workers, each on its own tab,
-so both tabs may spin at once. That is the one case two marks in a row of
-tabs both move: a mark that depends on another mark (a subagent's line
-under its thread's row, a file tab under a busy title) still draws working
-as the still dot, one moving mark a row. The Resources tab carries the dot
-for a resource he has not seen, never with its own face in front. The three
-signs differ by shape, not ink: an arc that turns, a 14px ring, a still 6px
-dot. A tab's name says its mark in words ("Transcript: watching",
-"Resources: a new resource"): for a state it is the vocabulary's own word,
-since a tab's name is a place where no line is at hand. Folded, the fold
-control stands for the tabs: one dot in its corner for whatever the faces
-hold unseen, and the vocabulary's working mark in its glyph's place while
-the master's turn runs, the two swapping as a control's glyph does
-(`SwapIcon`); its name says both, joined once ("…: working, a new answer").
-When he sends to the master with the transcript out of view, the Transcript
-tab (folded, the fold control) takes the working mark at the press and
-washes once in the press tone ("Motion values"). Nothing travels, and
-reduced motion draws the mark alone.
+`--dur-fast`, as a status glyph changes; reduced motion fades both. A sign
+that goes leaves in one frame and the glyph is back at once: only a mark's
+coming moves. Nothing in a slot moves until the page has stood as long as
+the board waits before anything on it moves (1.2s), so a sign read as the
+page opens, or the next master's, draws at once; and the unread dot is
+still, it comes and goes at once. The Transcript tab carries the state of
+the master's own turn whichever face is in front, as the transcript's foot
+says it: the spinner while the master works and the ring while it watches,
+nothing at rest. The Sister tab carries the spinner while she works on an
+answer, in front or not, and the dot for an answer unseen while another
+face is in front. The master's turn and her answer are two separate
+workers, each on its own tab, so both tabs may spin at once. That is the
+one case two marks in a row of tabs both move: a mark that depends on
+another mark (a subagent's line under its thread's row, a file tab under a
+busy title) still draws working as the still dot, one moving mark a row.
+The Resources tab carries the dot for a resource he has not seen, never
+with its own face in front. The three signs differ by shape, not ink: an
+arc that turns, a 14px ring, a still 6px dot. A tab's name says its mark in
+words ("Transcript: watching", "Resources: a new resource"): for a state it
+is the vocabulary's own word, since a tab's name is a place where no line
+is at hand. Folded, the fold control stands for the tabs: one dot in its
+corner for whatever the faces hold unseen, and the vocabulary's working
+mark in its glyph's place while the master's turn runs, the two swapping as
+a control's glyph does (`SwapIcon`); its name says both, joined once ("…:
+working, a new answer"). When he sends to the master with the transcript
+out of view, the Transcript tab (folded, the fold control) takes the
+working mark at the press and washes once in the press tone ("Motion
+values"). Nothing travels, and reduced motion draws the mark alone.
 
 Overview has two views, Running and Needs you, as one segmented `Tabs`
 in its header; each name carries its count in muted tabular figures and

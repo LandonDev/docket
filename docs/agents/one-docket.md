@@ -1371,7 +1371,8 @@ this section is drawn or read.
   never on a timer: a resource made mid-turn raises the dot at the next
   of those. A state's mark that comes while the page stands grows in, and
   the glyph shrinks out, by the stylesheet alone (the slot's sign wrapper
-  going from `:empty` to not); reduced motion fades them. Nothing in a
+  going from `:empty` to not); reduced motion fades them. A sign that
+  goes leaves at once and the glyph is back at once. Nothing in a
   slot moves until the master's page has stood `BOARD_LIVE.openMs`
   (`useStood`): a sign read just after it opens, or the next master's
   signs when he switches, draw at once. The unread dot never moves.

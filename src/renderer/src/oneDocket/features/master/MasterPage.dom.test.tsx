@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
  * One Docket's master page (MasterPage.tsx): the master's transcript beside the board, first of the faces and
- * mounted only while its face is in front; bound faces join it under one segmented toggle, each face's mark in its
- * tab's box, which is always there; the Transcript tab's sign while the master works or watches, and from his own
+ * mounted only while its face is in front; bound faces join it under one segmented toggle; every tab leads with a
+ * glyph slot, and a tab's sign stands in it in the glyph's place, so no sign takes room or moves a neighbour; the
+ * Transcript tab's sign while the master works or watches, and from his own
  * press; the wash where the transcript lives when he sends with it out of view; the face he left kept per master and
  * window (faceMemory.ts); bones while a face's code loads; narrow, the board's tab named Board whether its log shows
  * or not, for every master.
@@ -528,7 +529,10 @@ describe("the master page", () => {
       // Both move only on a page that has stood, and only for a state's mark: the unread dot comes and goes at once.
       expect(rest[0]).toContain("group-data-[live]/slot:has-[[data-slot=status-mark]]:transition-[opacity,scale]");
       expect(rest[1]).toContain("group-data-[live]/slot:group-has-[[data-slot=status-mark]]/slot:transition-[opacity,scale]");
-      expect(rest.join(" ").split(" ").filter((name) => name.endsWith("transition-[opacity,scale]")).every((name) => name.startsWith("group-data-[live]/slot:"))).toBe(true);
+      const moves = rest.join(" ").split(" ").filter((name) => name.endsWith("transition-[opacity,scale]"));
+      expect(moves.every((name) => name.startsWith("group-data-[live]/slot:"))).toBe(true);
+      // Only a state's mark coming moves anything: a sign that goes, mark or dot, leaves at once and the glyph is back at once.
+      expect(moves.every((name) => name.includes("[data-slot=status-mark]"))).toBe(true);
       // Less motion: a fade, and nothing scales.
       expect(rest.every((classes) => classes.includes("motion-reduce:scale-100!"))).toBe(true);
       press();
