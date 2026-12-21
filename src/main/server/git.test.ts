@@ -116,7 +116,10 @@ describe("a project's worktree", () => {
 
   it('never hands git a name it would read as a flag', async () => {
     await expect(addProjectWorktree(dir, 'x', { branch: 'x', baseRef: '--force' })).rejects.toThrow('invalid reference: --force')
-    await expect(addProjectWorktree(dir, 'x', { branch: '--detach' })).rejects.toThrow('invalid reference: --detach')
+    await expect(addProjectWorktree(dir, 'x', { branch: '--detach' })).rejects.toThrow("'--detach' is not a valid branch name")
+    // A remote pick's origin/ comes off before git sees the name: the guard reads what git will.
+    await expect(addProjectWorktree(dir, 'x', { branch: 'origin/--detach' })).rejects.toThrow("'origin/--detach' is not a valid branch name")
+    await expect(addProjectWorktree(dir, 'x', { branch: 'origin/-f', baseRef: 'master' })).rejects.toThrow('is not a valid branch name')
     expect(git('worktree', 'list').split('\n')).toHaveLength(1)
     expect(git('branch', '--list', 'x')).toBe('')
   })

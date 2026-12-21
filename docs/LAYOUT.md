@@ -1346,8 +1346,11 @@ for it (only the name is bones, and only where no row holds a branch), and
 where git cannot say it reads the folder glyph and the folder's name.
 Under 24rem the word goes and the glyph stays.
 Its menu (288px, as the project picker's) is one radio group, "Work in":
-the repo's folder by its name with its branch at the row's end, a new
-worktree's pick with "On send" there, then his worktrees by branch,
+the repo's folder by its folder's name (the folder glyph) with its branch
+at the row's end, a new worktree's pick (folder-plus) with "On send"
+there, then his worktrees by branch (the fork glyph, which the control
+wears too while the draft is in one, so folder, worktree and new each
+have a mark),
 newest first, a project's own name under the branch where it differs, six
 in the menu and the rest under More worktrees (the one he is in always in
 the menu); under a hairline, New worktree… ("Change the new worktree…"

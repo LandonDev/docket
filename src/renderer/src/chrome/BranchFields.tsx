@@ -5,8 +5,9 @@ import type { BranchList } from "../lib/tcserver/types";
 import { Field } from "./DialogField";
 
 /**
- * The two fields that name a worktree's branch and what a new branch forks from: the New project dialog's and a
- * project's settings' (ProjectDialogs.tsx), and One Docket's New worktree (oneDocket/features/project).
+ * The two fields that name a worktree's branch and what a new branch forks from, in the New project dialog and a
+ * project's settings (ProjectDialogs.tsx). One Docket's New worktree (oneDocket/features/project) takes the branch
+ * field and `branchExists`; its start is a picker of its own that filters.
  */
 
 export function branchExists(list: BranchList | null, name: string): boolean {
@@ -115,5 +116,3 @@ export function BaseRefField({
     </Field>
   );
 }
-
-/** A section of a form without a fold: the 12px muted heading over its fields. */

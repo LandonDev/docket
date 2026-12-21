@@ -107,6 +107,7 @@ function useBranches(workspaceId: string, enabled: boolean): BranchList | null {
   return list;
 }
 
+/** A section of a form without a fold: the 12px muted heading over its fields. */
 function Section({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
   return (
     // A group whose read failed is said at the sheet's head (FailureLinesHere): its own heading does not stand over

@@ -105,6 +105,24 @@ describe("the draft's place control", () => {
     expect(filed).toHaveBeenLastCalledWith("d", { environmentId: "box", projectId: null, workspaceId: "site", cwd: "/code/site" });
   });
 
+  it("gives each place a mark of its own, and names a worktree with no branch by its project", async () => {
+    const glyph = () => document.querySelector("[data-worktree-control] svg")!.outerHTML;
+    mount();
+    const folder = glyph();
+    cleanup();
+    mount({ current: trees[0] });
+    const worktree = glyph();
+    cleanup();
+    worktreePicks.set("d", { branch: "late", baseRef: null });
+    mount();
+    expect(new Set([folder, worktree, glyph()]).size).toBe(3);
+    cleanup();
+    worktreePicks.set("d", null);
+    const bare = { ...made("w9", "x", "Detached work"), branch: null } as ProjectMeta;
+    mount({ current: bare, worktrees: [...trees, bare] });
+    expect(screen.getByRole("button", { name: "Worktree Detached work" }).textContent).toBe("Detached work");
+  });
+
   it("keeps the worktree he is in in the menu itself when the list runs under More worktrees", async () => {
     const many = Array.from({ length: 9 }, (_, i) => made(`m${i}`, `b${i}`, `b${i}`, 20 - i));
     mount({ worktrees: many, current: many[8] });

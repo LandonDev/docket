@@ -171,6 +171,7 @@ describe("a draft's pick of a new worktree", () => {
 describe("a worktree that was not made", () => {
   const refused: [string, string, string][] = [
     ["a start that is no ref there", "fatal: invalid reference: origin/gone", "“origin/gone” is not a branch on the box. Pick another start for the worktree."],
+    ["a name the host reads as a flag", "'a b' is not a valid branch name", "“a b” is not a name git takes for a branch. Change the worktree's branch."],
     ["a name git refuses", "fatal: 'a b' is not a valid branch name", "“a b” is not a name git takes for a branch. Change the worktree's branch."],
     ["a branch open in a worktree Docket does not know", "fatal: 'a b' is already used by worktree at '/x'", "“a b” is open in another worktree on the box. Pick another branch."],
     ["a folder with no repo", "worktree projects need a git workspace", "This folder is not a git repository, so it has no worktrees."],
@@ -197,6 +198,16 @@ describe("a worktree that was not made", () => {
       expect(worktreePicks.get("draft")).toEqual(pick);
       expect(draftProgress("draft")).toBeUndefined();
     } finally { stop(); }
+  });
+
+  it("never makes a named branch blind: where the computer cannot say which branch its folder is on, the send stops", async () => {
+    const box = linkFor("box", method => { if (method === "project.branches") throw new Error("no answer in 20s"); return undefined; });
+    vi.spyOn(registry, "link").mockReturnValue(box as never);
+    vi.spyOn(registry, "environment").mockReturnValue({ id: "box", name: "The box" } as never);
+    worktreePicks.set("draft", { branch: "main", baseRef: null });
+    await expect(makeWorktree(draftOn("box"), worktreePicks.get("draft")!)).rejects.toThrow("The worktree was not made. The box did not answer. Try again.");
+    expect(box.request).not.toHaveBeenCalledWith("project.create", expect.anything());
+    expect(worktreePicks.get("draft")).toEqual({ branch: "main", baseRef: null });
   });
 
   it("says a computer out of reach is, and asks it nothing", async () => {

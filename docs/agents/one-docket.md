@@ -312,12 +312,13 @@ empty). Its menu, **Work in**, lists:
   `runsOn`). A pick files the draft in that project at once
   (`workInWorktree` over `fileWorkDraft`), as a Classic window files a
   thread in a worktree project;
-- **New worktree…**, a dialog with the old New project dialog's two
-  fields (chrome/BranchFields.tsx): the branch, named for him when left
-  empty, and for a new branch what it forks from (current HEAD, a local
-  or a remote branch). A name that already has a folder picks that
-  folder: a worktree he has, or the repo's own. The branch list is read
-  from that computer (`project.branches`).
+- **New worktree…**, a dialog: the old New project dialog's branch field
+  (chrome/BranchFields.tsx), named for him when left empty, and for a new
+  branch what it forks from (current HEAD, a local or a remote branch), a
+  picker of its own that filters once the repo holds more than ten
+  branches. A name that already has a folder picks that folder: a
+  worktree he has, or the repo's own. The branch list is read from that
+  computer (`project.branches`).
 
 The dialog makes nothing. The pick rides the draft by its id
 (`worktreePicks`, features/project/worktree.ts, kept in localStorage)
@@ -339,7 +340,10 @@ a folder with no repo, a computer out of reach or one that takes no
 such request yet), said after "Not sent:" over the field. The draft, its
 text and its pick stay, and the form shows a start the repo no longer
 has as Current HEAD. A worktree made before a failed create stays too:
-the draft is then filed in it, and the next send starts there.
+the draft is then filed in it, and the next send starts there. A named
+branch is never made without that computer saying which branch its
+folder is on (the host would hand the folder itself back as the
+worktree): where it cannot say, the send stops in words.
 
 New thread pressed while he stands in a worktree's thread starts in that
 worktree, as a draft filed in a project always did; the control shows it

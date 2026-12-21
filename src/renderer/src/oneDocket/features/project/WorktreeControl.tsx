@@ -5,7 +5,7 @@ import { DialogFooter as Footer, ErrorLine } from "../../../chrome/ConfirmDialog
 import { Field } from "../../../chrome/DialogField";
 import { folderName } from "../../../chrome/CwdPicker";
 import { ROW_CONTROL } from "../../../chrome/composerRow";
-import { ChevronDown, Folder, FolderPlus, GitBranch, MoreHorizontal } from "../../../chrome/icons";
+import { ChevronDown, Folder, FolderPlus, GitBranch, GitFork, MoreHorizontal } from "../../../chrome/icons";
 import { ModalPanel, useClosingDialog } from "../../../chrome/Modal";
 import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { Region } from "../../../components/bones";
@@ -101,21 +101,23 @@ export function WorktreeControl({ sessionId, repo, worktrees, current, folder, e
   // The name alone waits for git, never the control: the menu and the form need no branch of the folder's.
   const waiting = !pick && !current && !folderBranch && !folder.settled;
   // A folder whose branch could not be read is named as the menu names it: by its folder.
-  const name = pick ? pick.branch || "New branch" : current ? current.branch! : folderBranch ?? folderName(repo.path);
+  const folderWord = folderName(repo.path);
+  const name = pick ? pick.branch || "New branch" : current ? current.branch ?? current.name : folderBranch ?? folderWord;
   const at = pick ? NEW : current ? tree(current.id) : FOLDER;
-  const mono = pick ? !!pick.branch : !!current || !!folderBranch;
-  const Glyph = pick ? FolderPlus : current || folderBranch || waiting ? GitBranch : Folder;
+  const mono = pick ? !!pick.branch : current ? !!current.branch : !!folderBranch;
+  // One mark a place, on the control and in its menu: the folder's branch, a worktree, a worktree yet to be made.
+  const Glyph = pick ? FolderPlus : current ? GitFork : folderBranch || waiting ? GitBranch : Folder;
 
   const rows = (): MenuRow[] => {
     // The worktree he is in is always in the menu itself, never under More.
     const ordered = current ? [current, ...worktrees.filter(p => p.id !== current.id)] : worktrees;
     const row = (p: ProjectMeta): MenuRow => ({
-      kind: "item", id: tree(p.id), label: p.branch!, icon: GitBranch,
-      ...(p.name !== p.branch && `tc/${p.name}` !== p.branch ? { description: p.name } : {}),
+      kind: "item", id: tree(p.id), label: p.branch ?? p.name, icon: GitFork,
+      ...(p.branch && p.name !== p.branch && `tc/${p.name}` !== p.branch ? { description: p.name } : {}),
     });
     return [
       { kind: "label", label: "Work in", radio: at },
-      { kind: "item", id: FOLDER, label: folderName(repo.path), icon: Folder, ...(folderBranch ? { hint: folderBranch } : {}) },
+      { kind: "item", id: FOLDER, label: folderWord, icon: Folder, ...(folderBranch ? { hint: folderBranch } : {}) },
       ...(pick ? [{ kind: "item", id: NEW, label: pick.branch || "New branch", icon: FolderPlus, hint: "On send" } as const] : []),
       ...ordered.slice(0, SHOWN).map(row),
       ...(ordered.length > SHOWN
@@ -247,7 +249,7 @@ export function NewWorktreeDialog({ repo, worktrees, pick, branches, onClose, on
 
   return (
     <Dialog {...root}>
-      <ModalPanel onClose={onClose} title="New worktree" description={repo.name} size="sm">
+      <ModalPanel onClose={onClose} title="New worktree" description={folderName(repo.path)} size="sm">
         <form onSubmit={submit}>
           <div className="flex flex-col gap-4 px-5 py-4">
             <BranchField

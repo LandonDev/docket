@@ -1,4 +1,5 @@
 import type { BranchList } from "@server/shared/domain";
+import { branchExists } from "../../../chrome/BranchFields";
 import { useSyncExternalStore } from "react";
 import { segmentsText } from "../../../lib/composerText";
 import { registry } from "../../../lib/connection";
@@ -104,12 +105,6 @@ export function worktreesOf<P extends Row>(projects: readonly P[], at: { environ
 /** A remote pick (origin/fix) opens the local branch of that name, as the host does. */
 export const localBranch = (name: string): string => name.trim().replace(/^origin\//, "");
 
-export function branchExists(list: BranchList | null | undefined, name: string): boolean {
-  const branch = name.trim();
-  if (!list || !branch) return false;
-  return list.locals.includes(branch) || list.remotes.includes(branch) || list.remotes.includes(`origin/${branch}`);
-}
-
 /** What a typed branch name would open, read from the lists the form holds: a worktree he has, the repo's own
  *  folder, a branch with no folder yet, or nothing (a new branch). */
 export function opens<P extends Row>(name: string, list: BranchList | null | undefined, worktrees: readonly P[]):
@@ -119,7 +114,7 @@ export function opens<P extends Row>(name: string, list: BranchList | null | und
   const project = worktrees.find(p => p.branch === branch);
   if (project) return { kind: "worktree", project };
   if (list?.current === branch) return { kind: "folder" };
-  return branchExists(list, name) ? { kind: "branch" } : null;
+  return branchExists(list ?? null, name.trim()) ? { kind: "branch" } : null;
 }
 
 /** The name a worktree with no branch of his takes: the thread's typed name, else his message's first words. */
@@ -207,9 +202,15 @@ export async function makeWorktree(draft: Session, pick: NewWorktree): Promise<S
     if (branch) {
       const has = worktreesOf(projects, { environmentId: env, workspaceId }).find(p => p.branch === branch);
       if (has) return has;
-      // The repo's own folder on that branch is the place itself: a second project row there would be a lie.
-      const list = await link.request<BranchList>("project.branches", { workspaceId }).catch(() => null);
-      if (list?.current === branch) return null;
+      // The repo's own folder on that branch is the place itself, and the host would hand that folder back as the
+      // worktree: a named branch is never made without knowing which branch the folder is on.
+      let list: BranchList;
+      try {
+        list = await link.request<BranchList>("project.branches", { workspaceId });
+      } catch (err) {
+        throw new Error(worktreeFailure(err, pick, host));
+      }
+      if (list.current === branch) return null;
     }
     try {
       const meta = await link.request<WireProjectMeta>("project.create", {
