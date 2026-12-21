@@ -3854,3 +3854,44 @@ describe('CrossHostThreads: a call the box carried from another of his computers
   })
 })
 
+
+describe('CrossHostThreads: thread.trial, a model-test attempt run here for the computer that keeps the tests', () => {
+  const settings = { atOnce: 3, yields: true, share: 0.5, minutes: null, ownModelHelpers: false, helpers: 2, fenced: false }
+  const task = { id: 't1', title: 'Why', workspace: null, kind: 'written answer', threadType: 'chat', brief: 'Why?', start: { kind: 'nothing' }, result: { reply: true, diff: false }, addons: [], network: false, fenced: false, setupKeys: [], houseRules: true, createdAt: 1, updatedAt: 1 }
+  const start = { op: 'start', attemptId: 'att1', task, seat: { provider: 'antigravity', model: 'gemini-4-neon', reasoning: 'high' }, fenced: false, settings }
+  const serving = (opts: Parameters<typeof service>[0] = {}) => {
+    const made = service(opts)
+    const served: { from: string; args: unknown }[] = []
+    ;(made.svc as unknown as { deps: { trials: unknown } }).deps.trials = { serve: async (from: string, args: unknown) => (served.push({ from, args }), { ok: true }) }
+    return { ...made, served }
+  }
+
+  it('hands the ask to this computer\'s runner with the computer that asked, as that computer registered', async () => {
+    const { svc, served } = serving()
+    await expect(svc.handle('thread.trial', { caller, args: start as never }, ctx)).resolves.toEqual({ ok: true })
+    expect(served).toEqual([{ from: BOX, args: expect.objectContaining({ op: 'start', attemptId: 'att1', fenced: false }) }])
+    await svc.handle('thread.trial', { caller, args: { op: 'get', attemptId: 'att1' } }, ctx)
+    expect(served[1]).toEqual({ from: BOX, args: { op: 'get', attemptId: 'att1' } })
+  })
+
+  it('refuses a start where that computer may start no thread, a call carried for a third, and a shape it does not know', async () => {
+    const closed = serving({ maxThreads: () => 0 })
+    await expect(closed.svc.handle('thread.trial', { caller, args: start as never }, ctx)).rejects.toThrow(/takes no threads from box/)
+    // What is already here may still be asked about, stopped and cleared.
+    await expect(closed.svc.handle('thread.trial', { caller, args: { op: 'stop', attemptId: 'att1' } }, ctx)).resolves.toEqual({ ok: true })
+    const managed = serving({ managed: () => ({ by: 'Purdue', sector: 'purdue' }) })
+    await expect(managed.svc.handle('thread.trial', { caller, args: start as never }, ctx)).rejects.toThrow(/managed by Purdue/)
+    const open = serving()
+    await expect(open.svc.handle('thread.trial', { caller, args: start as never, forwarded: { environmentId: BOX } as never }, ctx)).rejects.toThrow(/forwarded call|not carried/)
+    await expect(open.svc.handle('thread.trial', { caller, args: { op: 'start', attemptId: '../x' } as never }, ctx)).rejects.toThrow()
+    await expect(open.svc.handle('thread.trial', { caller, args: { ...start, seat: { provider: 'nope', model: 'm', reasoning: 'high' } } as never }, ctx)).rejects.toThrow()
+    expect(closed.served.map((s) => (s.args as { op: string }).op)).toEqual(['stop'])
+    expect(managed.served).toEqual([])
+    expect(open.served).toEqual([])
+  })
+
+  it('answers nothing on a computer with no runner wired', async () => {
+    const { svc } = service()
+    await expect(svc.handle('thread.trial', { caller, args: start as never }, ctx)).rejects.toThrow(/runs no model test for another/)
+  })
+})

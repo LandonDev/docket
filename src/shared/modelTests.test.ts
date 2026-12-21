@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  attemptFenced,
   attemptsOf,
+  FENCE_OFF_RISK_LINE,
+  fenceable,
+  fenceProblem,
   estimateRun,
   judgmentComplete,
   judgmentProblem,
@@ -181,5 +185,54 @@ describe('judging, blind', () => {
     expect(out).not.toMatch(/claude|openai/i)
     expect(out).toContain('auto mode')
     expect(out).toContain('pi is 3.14')
+  })
+})
+
+describe('the fence: his switch, off unless he turns it on', () => {
+  const neon: Seat = { provider: 'antigravity', model: 'gemini-4-neon', reasoning: 'high' }
+  const opus: Seat = { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high' }
+
+  it('a new test is not fenced, takes his default when he set one, and keeps its own when he edits another field', () => {
+    const typed = taskFrom({ title: 'T', kind: 'written answer', brief: 'b' }, 1, 'a')
+    expect(typed.fenced).toBe(false)
+    expect(RUN_DEFAULTS.fenced).toBe(false)
+    expect(taskFrom({ title: 'T', kind: 'written answer', brief: 'b' }, 1, 'a', undefined, { fenced: true }).fenced).toBe(true)
+    // What he says wins over his default, and an edit of another field moves no wall.
+    expect(taskFrom({ title: 'T', kind: 'written answer', brief: 'b', fenced: false }, 1, 'a', undefined, { fenced: true }).fenced).toBe(false)
+    const fenced = taskFrom({ title: 'T', kind: 'written answer', brief: 'b', fenced: true }, 1, 'a')
+    expect(taskFrom({ title: 'T2', kind: 'written answer', brief: 'b' }, 2, 'x', fenced).fenced).toBe(true)
+    // A test saved before the switch reads off, and its old "Allow network" is read by nothing.
+    const { fenced: _f, ...old } = typed
+    expect(attemptsOf([old as TestTask], [opus])[0]!.fenced).toBe(false)
+    expect(taskFrom({ title: 'T', kind: 'written answer', brief: 'b', network: true }, 1, 'a').network).toBe(false)
+  })
+
+  it('helpers on the attempt\'s own model is his setting too, off by default', () => {
+    expect(RUN_DEFAULTS.ownModelHelpers).toBe(false)
+    expect(runSettingsOf('{"ownModelHelpers":true,"fenced":true}')).toMatchObject({ ownModelHelpers: true, fenced: true })
+  })
+
+  it('a fenced test seats Claude Code and Codex alone, and says so in one line; an open one seats any', () => {
+    expect(fenceable('claude') && fenceable('codex')).toBe(true)
+    expect(fenceable('antigravity') || fenceable('muse') || fenceable('cursor')).toBe(false)
+    expect(fenceProblem({ fenced: false }, [opus, neon])).toBeNull()
+    expect(fenceProblem({ fenced: true }, [opus])).toBeNull()
+    expect(fenceProblem({ fenced: true }, [opus, neon])).toBe('A fenced test runs on Claude Code and Codex alone. Take gemini-4-neon out of its models, or turn off Fence attempts.')
+    // Its own lineup is the one that counts.
+    expect(fenceProblem({ fenced: true, lineup: [opus] }, [neon])).toBeNull()
+  })
+
+  it('snapshots the fence on each attempt, and an attempt whose record does not say is fenced', () => {
+    const open = taskFrom({ title: 'O', kind: 'written answer', brief: 'b' }, 1, 'o')
+    const shut = taskFrom({ title: 'S', kind: 'written answer', brief: 'b', fenced: true }, 1, 's')
+    expect(attemptsOf([open, shut], [opus]).map((a) => [a.taskId, a.fenced])).toEqual([['o', false], ['s', true]])
+    expect(attemptFenced({ fenced: false })).toBe(false)
+    expect(attemptFenced({ fenced: true })).toBe(true)
+    expect(attemptFenced({})).toBe(true)
+  })
+
+  it('says the risk of the default plainly', () => {
+    expect(FENCE_OFF_RISK_LINE).toMatch(/full-access thread nobody watches/)
+    expect(FENCE_OFF_RISK_LINE).toMatch(/someone else\u2019s text can act on this computer as you can/)
   })
 })

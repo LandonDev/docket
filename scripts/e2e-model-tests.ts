@@ -47,7 +47,7 @@ mkdirSync(dataDir, { recursive: true })
 const db = openDb(join(dataDir, 'app.db'))
 const store = new Store(db)
 const tests = new TestStore(db)
-loadTrialMarks(tests.trialMarks(), (id, attempt) => tests.setTrialMark(id, attempt))
+loadTrialMarks(tests.trialMarks(), (id, mark) => tests.setTrialMark(id, mark))
 const registry = new SessionRegistry(store)
 setOrchestrationRegistry(registry)
 setAppToolsRegistry(registry)
@@ -88,7 +88,8 @@ const repoBase = execFileSync('git', ['-C', repo, 'rev-parse', 'origin/master'],
 const repoStatus = execFileSync('git', ['-C', repo, 'status', '--porcelain'], { encoding: 'utf8' })
 const REVIEWED = '12bdcc76f4a6b51b2521ffe34a35b87cc98bd2c2'
 
-const put = (input: Parameters<typeof taskFrom>[0], id: string) => tests.putTask(taskFrom(input, Date.now(), id))
+// This proof is the fence's: every task has "Fence attempts" on (off is his default; e2e-model-tests-open.ts proves that).
+const put = (input: Parameters<typeof taskFrom>[0], id: string) => tests.putTask(taskFrom({ ...input, fenced: true }, Date.now(), id))
 put(
   {
     title: 'Away history column words',
