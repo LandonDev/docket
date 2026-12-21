@@ -20,6 +20,7 @@ import { registry } from "../../../lib/connection";
 import { dialogErrorWords } from "../../../lib/dialogErrorWords";
 import { draftPlacePort, type DraftPlaceSeatProps } from "../../../lib/draftPlacePort";
 import { prettyCwd } from "../../../lib/paths";
+import { normalizeProjectPath } from "../../../lib/recents";
 import { useSessionChrome, useSessionMeta } from "../../../lib/tcserver/store";
 import type { ProjectMeta, WorkspaceMeta } from "../../../lib/tcserver/types";
 import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
@@ -50,7 +51,7 @@ export function WorktreeSeat({ sessionId, enabled, master, onClose, children }: 
   if (!at || !repo?.git || repo.kind === "work") return <>{children}</>;
   const filed = session.projectId ? projects.find(p => p.id === session.projectId && p.environmentId === session.environmentId) : undefined;
   return (
-    <FolderBranch path={repo.path} enabled={enabled}>
+    <FolderBranch path={repo.path} enabled={enabled} known={rootBranch(projects, repo)}>
       {(folder) => (
         <WorktreeControl
           sessionId={sessionId}
@@ -68,9 +69,17 @@ export function WorktreeSeat({ sessionId, enabled, master, onClose, children }: 
 
 type FolderState = { branch: string | null; settled: boolean };
 /** The repo folder's own branch, read as the classic picker reads it; a worktree's is on its project row. */
-function FolderBranch({ path, enabled, children }: { path: string; enabled: boolean; children: (folder: FolderState) => ReactNode }) {
+function FolderBranch({ path, enabled, known, children }: { path: string; enabled: boolean; known: string | null; children: (folder: FolderState) => ReactNode }) {
   const { branches, settled } = useProjectBranchesState(path, enabled);
-  return <>{children({ branch: branches?.current ? `${branches.detached ? "detached " : ""}${branches.current}` : null, settled })}</>;
+  // Until git answers, and when it cannot (a computer too busy to), the branch the repo's own project row holds.
+  const branch = branches?.current ? `${branches.detached ? "detached " : ""}${branches.current}` : known;
+  return <>{children({ branch, settled })}</>;
+}
+
+/** The branch the repo's own project row says its folder is on: read with the catalog, before git is asked. */
+function rootBranch(projects: readonly ProjectMeta[], repo: WorkspaceMeta): string | null {
+  return projects.find(p => p.environmentId === repo.environmentId && p.workspaceId === repo.id && p.mode === "local" &&
+    !p.archived && !!p.branch && normalizeProjectPath(p.cwd) === normalizeProjectPath(repo.path))?.branch ?? null;
 }
 
 export function WorktreeControl({ sessionId, repo, worktrees, current, folder, enabled, onClose, branches }: {
@@ -89,10 +98,13 @@ export function WorktreeControl({ sessionId, repo, worktrees, current, folder, e
   const pick = useWorktreePick(sessionId);
   const [form, setForm] = useState(false);
   const folderBranch = folder.branch;
+  // The name alone waits for git, never the control: the menu and the form need no branch of the folder's.
   const waiting = !pick && !current && !folderBranch && !folder.settled;
-  const name = pick ? pick.branch || "New branch" : current ? current.branch! : folderBranch ?? "No branch";
+  // A folder whose branch could not be read is named as the menu names it: by its folder.
+  const name = pick ? pick.branch || "New branch" : current ? current.branch! : folderBranch ?? folderName(repo.path);
   const at = pick ? NEW : current ? tree(current.id) : FOLDER;
-  const Glyph = pick ? FolderPlus : GitBranch;
+  const mono = pick ? !!pick.branch : !!current || !!folderBranch;
+  const Glyph = pick ? FolderPlus : current || folderBranch || waiting ? GitBranch : Folder;
 
   const rows = (): MenuRow[] => {
     // The worktree he is in is always in the menu itself, never under More.
@@ -126,8 +138,8 @@ export function WorktreeControl({ sessionId, repo, worktrees, current, folder, e
       variant="ghost"
       size="xs"
       data-worktree-control={at}
-      aria-label={waiting ? "Loading branch" : pick ? `New worktree ${name}` : current ? `Worktree ${name}` : `Branch ${name}`}
-      disabled={!enabled || waiting}
+      aria-label={waiting ? "Loading branch" : pick ? `New worktree ${name}` : current ? `Worktree ${name}` : folderBranch ? `Branch ${name}` : `Folder ${name}`}
+      disabled={!enabled}
       className={cn("min-w-0", ROW_CONTROL)}
     >
       <Glyph className="size-3.5 shrink-0" />
@@ -135,7 +147,7 @@ export function WorktreeControl({ sessionId, repo, worktrees, current, folder, e
         {/* Under a 24rem row the name gives way and the glyph stays, as the folder's and the computer's do. */}
         <span className="flex min-w-0 @max-[24rem]/draft-row:hidden">
           <TruncateTip text={name}>
-            <span className={cn("truncate text-xs", (pick ? pick.branch : current || folderBranch) && "font-mono")}>{name}</span>
+            <span className={cn("truncate text-xs", mono && "font-mono")}>{name}</span>
           </TruncateTip>
         </span>
       </Region>
@@ -148,7 +160,7 @@ export function WorktreeControl({ sessionId, repo, worktrees, current, folder, e
       <RowsMenu
         trigger={trigger}
         label="Where this thread works"
-        tip={waiting ? undefined : { label: pick ? "A new worktree, made when you send" : prettyCwd(current ? current.cwd : repo.path) }}
+        tip={{ label: pick ? "A new worktree, made when you send" : prettyCwd(current ? current.cwd : repo.path) }}
         rows={rows}
         onPick={choose}
         onOpenChange={(next) => {

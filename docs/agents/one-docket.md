@@ -348,7 +348,9 @@ and takes him back to the folder.
 A worktree with no branch of his is named from the thread's name, else
 his message's first words (`autoName`); the host makes `tc/<name>`.
 While a draft is in a worktree the row's folder control still names the
-repo (`draftPlacePort.folderOf`). Once the thread has started, its
+repo (`draftPlacePort.folderOf`). The control never waits for git: the
+folder's branch comes from the repo's own project row at once and from
+git when it answers, and the menu and the form open either way. Once the thread has started, its
 branch is the Changes head's, as for any thread.
 
 Not here: a master keeps the classic branch picker and stays in the

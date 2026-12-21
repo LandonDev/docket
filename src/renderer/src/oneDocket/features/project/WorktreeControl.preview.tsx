@@ -6,7 +6,7 @@ import { worktreePicks } from "./worktree";
 // src/renderer/src/oneDocket/features/project/WorktreeControl.preview.tsx#WorktreeControlPreview`. Rendered by
 // nothing in the app.
 
-type Scene = "folder" | "loading" | "worktree" | "new" | "unnamed" | "many" | "narrow" | "branches";
+type Scene = "folder" | "loading" | "unread" | "worktree" | "new" | "unnamed" | "many" | "narrow" | "branches";
 const repo = { id: "repo0", environmentId: "preview-box", name: "Plant guide", path: "/sites/plant-guide", git: true, createdAt: 1 } as WorkspaceMeta;
 const made = (id: string, branch: string, name = branch, createdAt = 1): ProjectMeta => ({
   id, environmentId: repo.environmentId, workspaceId: repo.id, name, mode: "worktree", branch,
@@ -36,7 +36,7 @@ export function WorktreeControlPreview({ scene = "folder" }: { scene?: Scene }) 
         repo={repo}
         worktrees={scene === "many" ? MANY : FEW}
         current={scene === "worktree" || scene === "narrow" ? FEW[1] : undefined}
-        folder={{ branch: scene === "loading" ? null : "main", settled: scene !== "loading" }}
+        folder={{ branch: scene === "loading" || scene === "unread" ? null : "main", settled: scene !== "loading" }}
         enabled
         onClose={idle}
         branches={scene === "branches" ? MANY_BRANCHES : branches}

@@ -1340,7 +1340,11 @@ lib/draftPlacePort.ts; the classic row keeps its branch picker): the same
 24px ghost control in the same place, the branch glyph and the branch in
 12px mono, its folder's path in the tooltip; holding a new worktree it
 reads the folder-plus glyph and the branch, or "New branch" in sans when
-the name is left to Docket. Under 24rem the word goes and the glyph stays.
+the name is left to Docket. The folder's branch comes from the repo's
+project row at once and from git when it answers; the control never waits
+for it (only the name is bones, and only where no row holds a branch), and
+where git cannot say it reads the folder glyph and the folder's name.
+Under 24rem the word goes and the glyph stays.
 Its menu (288px, as the project picker's) is one radio group, "Work in":
 the repo's folder by its name with its branch at the row's end, a new
 worktree's pick with "On send" there, then his worktrees by branch,

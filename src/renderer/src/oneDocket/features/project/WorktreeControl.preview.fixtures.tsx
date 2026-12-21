@@ -24,6 +24,7 @@ const form = (type?: string) => async (root: HTMLElement) => {
 export default [
   { name: "The repo's folder", props: { scene: "folder" } },
   { name: "Reading the folder's branch", props: { scene: "loading" } },
+  { name: "The folder's branch could not be read", props: { scene: "unread" } },
   { name: "In a worktree he made before", props: { scene: "worktree" } },
   { name: "A new worktree, named", props: { scene: "new" } },
   { name: "A new worktree, branch left to Docket", props: { scene: "unnamed" } },

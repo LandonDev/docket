@@ -65,9 +65,20 @@ describe("the draft's place control", () => {
     const trigger = screen.getByRole("button", { name: "Branch main" });
     expect(trigger.getAttribute("data-worktree-control")).toBe("folder");
     expect(trigger.textContent).toBe("main");
-    cleanup();
+  });
+
+  it("never waits for git: its menu and form open while the folder's branch is still being read, or could not be", async () => {
     mount({ folder: { branch: null, settled: false } });
-    expect(screen.getByRole("button", { name: "Loading branch" }).hasAttribute("disabled")).toBe(true);
+    const trigger = screen.getByRole("button", { name: "Loading branch" });
+    expect(trigger.hasAttribute("disabled")).toBe(false);
+    const menu = await open();
+    expect(within(menu).getAllByRole("menuitemradio")[0]!.textContent).toBe("site");
+    expect(within(menu).getByRole("menuitem", { name: "New worktree…" })).toBeTruthy();
+    cleanup();
+    resetMenus();
+    // Git could not say: the control names the folder, as its menu does, and claims no branch.
+    mount({ folder: { branch: null, settled: true } });
+    expect(screen.getByRole("button", { name: "Folder site" }).textContent).toBe("site");
   });
 
   it("lists the repo's folder with its branch, then each worktree by its branch, the place it is in ticked", async () => {
@@ -210,6 +221,11 @@ describe("the seat in the draft row", () => {
     seat();
     expect(document.querySelector("[data-worktree-control]")).toBeTruthy();
     expect(document.querySelector("[data-classic-picker]")).toBeNull();
+  });
+
+  it("names the folder's branch from the repo's own project row before git answers", () => {
+    seat();
+    expect(screen.getByRole("button", { name: "Branch main" }).textContent).toBe("main");
   });
 
   it("leaves a master, and a folder that is no repo, the classic branch picker", () => {
