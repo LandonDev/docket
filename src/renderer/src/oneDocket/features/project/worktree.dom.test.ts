@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registry } from "../../../lib/connection";
+import { notSentWords } from "../../../lib/dialogErrorWords";
 import { newThreadContext } from "../../../lib/projectHostChoice";
 import { projectDrafts } from "../../../lib/projectDrafts";
 import { newSession, type Session } from "../../../lib/session";
@@ -168,15 +169,15 @@ describe("a draft's pick of a new worktree", () => {
 });
 
 describe("a worktree that was not made", () => {
-  const refused: [string, string, RegExp][] = [
-    ["a start that is no ref there", "fatal: invalid reference: origin/gone", /“origin\/gone” is not a branch on the box\. Pick another start\./],
-    ["a name git refuses", "fatal: 'a b' is not a valid branch name", /“a b” is not a name git takes for a branch/],
-    ["a branch open in a worktree Docket does not know", "fatal: 'a b' is already used by worktree at '/x'", /“a b” is open in another worktree on the box/],
-    ["a folder with no repo", "worktree projects need a git workspace", /this folder is not a git repository/],
-    ["a computer that does not take the request from afar", "forbidden: project.create does not relay to another host", /the box takes no new worktree from this computer yet/],
-    ["a far computer on an older build", "forbidden: project.create is not carried by a relayed lane", /the box takes no new worktree from this computer yet/],
-    ["a key that may not", "forbidden: project.create needs operate", /This computer's key may not do that on the box/],
-    ["a link that dropped", "socket closed", /The box is not connected/],
+  const refused: [string, string, string][] = [
+    ["a start that is no ref there", "fatal: invalid reference: origin/gone", "“origin/gone” is not a branch on the box. Pick another start for the worktree."],
+    ["a name git refuses", "fatal: 'a b' is not a valid branch name", "“a b” is not a name git takes for a branch. Change the worktree's branch."],
+    ["a branch open in a worktree Docket does not know", "fatal: 'a b' is already used by worktree at '/x'", "“a b” is open in another worktree on the box. Pick another branch."],
+    ["a folder with no repo", "worktree projects need a git workspace", "This folder is not a git repository, so it has no worktrees."],
+    ["a computer that does not take the request from afar", "forbidden: project.create does not relay to another host", "The box takes no new worktree from this computer yet. Update Docket there."],
+    ["a far computer on an older build", "forbidden: project.create is not carried by a relayed lane", "The box takes no new worktree from this computer yet. Update Docket there."],
+    ["a key that may not", "forbidden: project.create needs operate", "The worktree was not made. This computer's key may not do that on the box."],
+    ["a link that dropped", "socket closed", "The worktree was not made. The box is not connected. Try again once it is back."],
   ];
   it.each(refused)("says so in his words and keeps the draft and its pick: %s", async (_case, raw, words) => {
     const box = linkFor("box", method => { if (method === "project.create") throw new Error(raw); return undefined; });
@@ -188,8 +189,9 @@ describe("a worktree that was not made", () => {
       const pick = { branch: "a b", baseRef: "origin/gone" };
       worktreePicks.set("draft", pick);
       const draft = draftOn("box", { cwd: "/copy" });
-      await expect(ensureCreated(draft)).rejects.toThrow(words);
-      await expect(ensureCreated(draft)).rejects.toThrow(/^The worktree was not made: /);
+      await expect(ensureCreated(draft)).rejects.toThrow(new Error(words));
+      // A failed send says it after "Not sent: ", as it is.
+      expect(notSentWords(new Error(words), "The box")).toBe(`Not sent: ${words}`);
       expect(box.request).not.toHaveBeenCalledWith("session.create", expect.anything());
       expect(rows[0]).toMatchObject({ projectId: "q", cwd: "/copy" });
       expect(worktreePicks.get("draft")).toEqual(pick);
@@ -201,7 +203,7 @@ describe("a worktree that was not made", () => {
     const box = { ...linkFor("box"), connected: false };
     vi.spyOn(registry, "link").mockReturnValue(box as never);
     vi.spyOn(registry, "environment").mockReturnValue({ id: "box", name: "The box" } as never);
-    await expect(makeWorktree(draftOn("box"), { branch: "", baseRef: null })).rejects.toThrow("The worktree was not made: The box is not connected. Try again once it is back.");
+    await expect(makeWorktree(draftOn("box"), { branch: "", baseRef: null })).rejects.toThrow("The worktree was not made. The box is not connected. Try again once it is back.");
     expect(box.request).not.toHaveBeenCalled();
   });
 
@@ -217,7 +219,7 @@ describe("a worktree that was not made", () => {
 
   it("names the branch when he gave no start", () => {
     expect(worktreeFailure(new Error("fatal: invalid reference: -x"), { branch: "-x", baseRef: null }, "MacBook"))
-      .toBe("The worktree was not made: “-x” is not a branch on MacBook. Pick another start.");
+      .toBe("“-x” is not a branch on MacBook. Pick another start for the worktree.");
   });
 });
 

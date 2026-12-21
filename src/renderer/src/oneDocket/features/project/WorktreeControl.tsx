@@ -216,6 +216,8 @@ export function NewWorktreeDialog({ repo, worktrees, pick, branches, onClose, on
   const read = useBranches(repo, !branches);
   const { list, error } = branches ?? read;
   const target = opens(branch, list, worktrees);
+  // A start the repo no longer has (a branch deleted since he picked it) is not shown as picked.
+  const start = baseRef !== HEAD && list && !list.locals.includes(baseRef) && !list.remotes.includes(baseRef) ? HEAD : baseRef;
   const { root, closeThen } = useClosingDialog(onClose, false);
 
   const submit = (e: FormEvent) => {
@@ -223,7 +225,7 @@ export function NewWorktreeDialog({ repo, worktrees, pick, branches, onClose, on
     closeThen(() => {
       if (target?.kind === "worktree") onWorktree(target.project);
       else if (target?.kind === "folder") onFolder();
-      else onNew({ branch: branch.trim(), baseRef: target || baseRef === HEAD ? null : baseRef });
+      else onNew({ branch: branch.trim(), baseRef: target || start === HEAD ? null : start });
       onClose();
     });
   };
@@ -246,7 +248,7 @@ export function NewWorktreeDialog({ repo, worktrees, pick, branches, onClose, on
             />
             {target ? null : (
               <Region loading={!list} label="Loading branches" bones={<BaseRefField value={HEAD} onChange={() => {}} branches={null} />}>
-                <BaseRefField value={baseRef} onChange={setBaseRef} branches={list} />
+                <BaseRefField value={start} onChange={setBaseRef} branches={list} />
               </Region>
             )}
             <ErrorLine error={error} />

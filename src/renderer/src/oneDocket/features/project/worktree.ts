@@ -130,29 +130,33 @@ export function autoName(title: string | undefined, words: string): string {
   return first || "thread";
 }
 
-/** Why the worktree was not made, in his words: git's and the host's own lines each get a sentence. */
+/**
+ * Why the worktree was not made, in his words: git's and the host's own lines each get a sentence. A failed send
+ * reads it after "Not sent: " (lib/dialogErrorWords.ts `notSentWords`), so each stands as a sentence of its own.
+ */
 export function worktreeFailure(err: unknown, pick: NewWorktree, host: string): string {
   const raw = err instanceof Error ? err.message : String(err ?? "");
   const on = nameInLine(host);
+  const On = on.charAt(0).toUpperCase() + on.slice(1);
   if (/invalid reference|not a valid object name|unknown revision|bad revision|not a commit/i.test(raw)) {
     const ref = pick.baseRef ?? pick.branch;
-    return `The worktree was not made: “${ref}” is not a branch on ${on}. Pick another start.`;
+    return `“${ref}” is not a branch on ${on}. Pick another start for the worktree.`;
   }
   if (/not a valid branch name|invalid branch name/i.test(raw)) {
-    return `The worktree was not made: “${pick.branch}” is not a name git takes for a branch.`;
+    return `“${pick.branch}” is not a name git takes for a branch. Change the worktree's branch.`;
   }
   if (/already (checked out|used by worktree)/i.test(raw)) {
-    return `The worktree was not made: “${localBranch(pick.branch)}” is open in another worktree on ${on}.`;
+    return `“${localBranch(pick.branch)}” is open in another worktree on ${on}. Pick another branch.`;
   }
   if (/need a git workspace|not a git repository/i.test(raw)) {
-    return "The worktree was not made: this folder is not a git repository.";
+    return "This folder is not a git repository, so it has no worktrees.";
   }
   // The box's gate, or the far computer's own, on a build older than this request's place on the relay.
   if (/does not relay to another host|is not carried by a relayed lane/i.test(raw)) {
-    return `The worktree was not made: ${on} takes no new worktree from this computer yet. Update Docket there.`;
+    return `${On} takes no new worktree from this computer yet. Update Docket there.`;
   }
   const why = dialogErrorWords(err, host);
-  return why ? `The worktree was not made: ${why}` : "The worktree was not made.";
+  return why ? `The worktree was not made. ${why}` : "The worktree was not made.";
 }
 
 const hostOf = (environmentId: string) => registry.environment(environmentId)?.name ?? "its computer";
@@ -193,7 +197,7 @@ export async function makeWorktree(draft: Session, pick: NewWorktree): Promise<S
   const filed = draft.projectId ? projects.find(p => p.id === draft.projectId && p.environmentId === env) : undefined;
   const workspaceId = filed ? filed.workspaceId : draft.workspaceId;
   const repo = workspaces.find(w => w.id === workspaceId && w.environmentId === env);
-  if (!repo || !workspaceId) throw new Error("The worktree was not made: this draft is in no repo.");
+  if (!repo || !workspaceId) throw new Error("This draft is in no repo, so it has no worktree.");
   if (!repo.git) throw new Error(worktreeFailure("not a git repository", pick, host));
   const link = registry.link(env);
   if (!link?.connected) throw new Error(worktreeFailure("not connected", pick, host));

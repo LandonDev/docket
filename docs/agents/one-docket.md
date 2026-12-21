@@ -336,9 +336,14 @@ refuses it. The host refuses a branch or ref that starts with `-`
 A worktree that could not be made stops the send with his words
 (`worktreeFailure`: a start that is no branch there, a name git refuses,
 a folder with no repo, a computer out of reach or one that takes no
-such request yet). The draft, its text and its pick stay. A worktree
-made before a failed create stays too: the draft is then filed in it,
-and the next send starts there.
+such request yet), said after "Not sent:" over the field. The draft, its
+text and its pick stay, and the form shows a start the repo no longer
+has as Current HEAD. A worktree made before a failed create stays too:
+the draft is then filed in it, and the next send starts there.
+
+New thread pressed while he stands in a worktree's thread starts in that
+worktree, as a draft filed in a project always did; the control shows it
+and takes him back to the folder.
 
 A worktree with no branch of his is named from the thread's name, else
 his message's first words (`autoName`); the host makes `tc/<name>`.

@@ -133,6 +133,15 @@ describe("the draft's place control", () => {
     expect(within(dialog).getByRole("combobox").textContent).toContain("origin/late");
   });
 
+  it("never shows a start the repo no longer has as picked", async () => {
+    worktreePicks.set("d", { branch: "late-fix", baseRef: "origin/gone" });
+    mount();
+    const dialog = await form();
+    expect(within(dialog).getByRole("combobox").textContent).toContain("Current HEAD (main)");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use" }));
+    await waitFor(() => expect(worktreePicks.get("d")).toEqual({ branch: "late-fix", baseRef: null }));
+  });
+
   it("says what a typed name opens, hides the start for a branch that exists, and picks the place that holds it", async () => {
     mount();
     let dialog = await form();
