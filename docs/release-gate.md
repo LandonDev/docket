@@ -835,7 +835,9 @@ bench's apps on his screen while he works. Instead:
   (`NIGHT_PREP`; the proofs never build). The gate's state stays in the
   release checkout's git dir (`TEMP_CODE_GATE_DIR`), where the publish left
   the due record. A publish that starts meanwhile takes the tree's slot: the
-  run stops and the rows stay due. A run that settled nothing (no tree, a
+  run stops and the rows stay due. Only a commit origin's master holds, as
+  this Mac last fetched it, is ever built and run: the record is a file, and
+  the night proves a release. A run that settled nothing (no tree, a
   tree that could not be prepared, a gate that died) is not tried again for
   30 minutes (`NIGHT_RETRY_MS`). Running
   from the Away switch needs no new timer or setting: Away is already his

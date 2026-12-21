@@ -160,6 +160,10 @@ export class NightProofs {
     const p = deps.presence()
     const verdict = nightVerdict({ due, away: deps.away(), screen: p.screen, saver: p.saver, power: p.power, idleS: deps.idleS(), busy: deps.busy() })
     if (!verdict.run || !due) return void (this.last = verdict.run ? '' : verdict.why)
+    // Only a commit origin's master holds, as this Mac last fetched it: the night builds and runs a release, never
+    // whatever commit a record names.
+    const released = /^[a-f0-9]{40}$/i.test(due.head) && (await deps.git(['merge-base', '--is-ancestor', due.head, 'refs/remotes/origin/master'], cwd).then(() => true, () => false))
+    if (!released) return void (this.last = `v${due.version}'s commit is not on origin's master, as this Mac last fetched it`)
     const now = deps.now ?? Date.now
     const triedAt = this.tried.get(due.head)
     if (triedAt !== undefined && now() - triedAt < NIGHT_RETRY_MS) return void (this.last = `a run for v${due.version} settled nothing ${Math.round((now() - triedAt) / 60_000)} min ago; it is tried again after ${NIGHT_RETRY_MS / 60_000} min`)

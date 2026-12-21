@@ -28,7 +28,7 @@ function fakeChild(): NightChild & { say(line: string): void; exit(): void; stop
   return c
 }
 
-function setup(over: Partial<NightProofsDeps> & { record?: ComputerDue | null; noTree?: string } = {}) {
+function setup(over: Partial<NightProofsDeps> & { record?: ComputerDue | null; noTree?: string; offMaster?: boolean } = {}) {
   const touch = fakeChild()
   const gate = fakeChild()
   const tell = vi.fn()
@@ -46,6 +46,7 @@ function setup(over: Partial<NightProofsDeps> & { record?: ComputerDue | null; n
     checkout: () => '/repo',
     git: async (args) => {
       gitCalls.push(args)
+      if (args[0] === 'merge-base' && over.offMaster) throw new Error('exit 1')
       return '/repo/.git\n'
     },
     trees: {
@@ -84,7 +85,7 @@ describe('the night run', () => {
     // A tree of that commit made for the run, off the release checkout's repository: the checkout itself is never
     // asked where it stands or what it holds (it may be far behind, with files of his).
     expect(made).toEqual([{ repo: '/repo', sha: HEAD, name: 'night-1.0.480' }])
-    expect(gitCalls).toEqual([['rev-parse', '--absolute-git-dir']])
+    expect(gitCalls).toEqual([['rev-parse', '--absolute-git-dir'], ['merge-base', '--is-ancestor', HEAD, 'refs/remotes/origin/master']])
     // The gate runs in the tree; its state stays in the checkout's own git dir, which outlives the tree.
     expect(startGate).toHaveBeenCalledWith(TREE, ['run', 'gate', '--tier', 'publish', '--computer', '--only', 'e2e-tc-computer,e2e-computer-bridge,e2e-computer-preview,computer-bench', '--after-release=v1.0.479'], '/repo/.git/temp-code-gate')
     expect(dropped).toEqual([])
@@ -217,7 +218,10 @@ describe('the night run', () => {
       [{ idleS: () => 30 }, 'the Mac has been idle 30s of 300s'],
       [{ away: () => false }, 'Away is off for Code'],
       [{ busy: () => 'a publish is running' }, 'a publish is running'],
-      [{ record: null }, 'nothing is due']
+      [{ record: null }, 'nothing is due'],
+      // A record is only a file: a commit origin's master does not hold is never built or run.
+      [{ offMaster: true }, "v1.0.480's commit is not on origin's master, as this Mac last fetched it"],
+      [{ record: { ...due, head: 'HEAD' } }, "v1.0.480's commit is not on origin's master, as this Mac last fetched it"]
     ] as const) {
       const { night, startGate, made } = setup(over)
       await night.tick()
