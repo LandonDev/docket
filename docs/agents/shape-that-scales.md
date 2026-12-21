@@ -120,7 +120,7 @@ proof and the sizing rules; the pieces, by name:
   to time the old queue). A thread's cost (descriptors, env, idle release, parking a quiet
   watch, the warm pool, the cgroup's room): docket-perf.md "A thread's cost
   on the host".
-- Running-thread load on macOS and Linux (`scripts/perf/mac-running-load.ts`,
+- Running-thread load on macOS and Linux (`scripts/bench-mac-running-load.ts`,
   isolated instance + loopback fake provider across rest, waiting, streaming and
   tool states plus a 1–80 thread curve): streamed pieces batch at 500 ms / 512 rows
   (`db.ts` `PIECE_FLUSH_MS`, `PIECE_FLUSH_ROWS`), deferred fold watermarks commit

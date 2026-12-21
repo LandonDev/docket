@@ -18,7 +18,7 @@ import {
   parseVmStat,
   type GroupTotals,
   type ProcSnapshot
-} from './mac-running-load'
+} from './bench-mac-running-load'
 
 describe('mac-running-load parsers and helpers', () => {
   it('parses CLI flags with defaults and overrides', () => {

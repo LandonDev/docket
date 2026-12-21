@@ -11,12 +11,12 @@
  * and `/proc` on Linux. Nothing requires sudo or a password.
  *
  * Usage:
- *   env -u ELECTRON_RUN_AS_NODE bun scripts/perf/mac-running-load.ts \
+ *   env -u ELECTRON_RUN_AS_NODE bun scripts/bench-mac-running-load.ts \
  *     [--mode states|curve|all] [--state-threads 10] [--curve 1,10,20,40,60,80] \
  *     [--window-sec 12] [--warm 1|0] [--headless] [--profile-at 20] [--out report.json]
  */
-import '../lib/asOwner'
-import { ownerEnv } from '../lib/ownerKey'
+import './lib/asOwner'
+import { ownerEnv } from './lib/ownerKey'
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import {
@@ -36,16 +36,16 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { chromiumEncrypt, deriveChromiumKey } from 'aliax-core/vault'
-import { openDb, Store } from '../../src/main/server/db'
-import type { AdmissionState } from '../../src/shared/contract-admission'
-import type { DoctorProfileResult } from '../../src/shared/contract'
-import type { SessionMeta } from '../../src/shared/events'
-import { attach, freePort, proofRpc, type Cdp } from '../e2e-work-lib'
-import { openClient } from '../lib/connectProbe'
-import { profileSummary, type CpuProfile } from '../profile-summary'
+import { openDb, Store } from '../src/main/server/db'
+import type { AdmissionState } from '../src/shared/contract-admission'
+import type { DoctorProfileResult } from '../src/shared/contract'
+import type { SessionMeta } from '../src/shared/events'
+import { attach, freePort, proofRpc, type Cdp } from './e2e-work-lib'
+import { openClient } from './lib/connectProbe'
+import { profileSummary, type CpuProfile } from './profile-summary'
 
 const execFileP = promisify(execFile)
-const REPO = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '')
+const REPO = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '')
 const OFFLINE = 'http://127.0.0.1:9'
 const STREAM_DELTAS_PER_SEC = 5
 const ACCOUNTS = [
