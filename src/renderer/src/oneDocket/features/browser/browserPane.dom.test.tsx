@@ -385,6 +385,21 @@ describe("the port", () => {
       });
       await vi.waitFor(() => expect(document.querySelector("[data-board]")).toBeTruthy());
       expect(mounts).toBe(1);
+
+      // Opening a page in a narrow row measures width synchronously before first paint (no wrong-width frame).
+      const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 500, 400));
+      try {
+        browserStore.setPages("narrow-cold", [page({ id: "p-narrow", threadId: "narrow-cold" })]);
+        browserStore.seat("narrow-cold", { open: true, float: false, page: "p-narrow" });
+        const { container } = render(
+          <TooltipProvider>
+            <Seat session={{ id: "narrow-cold" } as Session}><div>narrow-thread</div></Seat>
+          </TooltipProvider>,
+        );
+        expect(container.querySelector("[data-browser-thread]")?.hasAttribute("inert")).toBe(true);
+      } finally {
+        rectSpy.mockRestore();
+      }
     } finally { release(); }
     expect(browserPanePort.Seat).toBeNull();
     expect(browserPanePort.openPort).toBeNull();

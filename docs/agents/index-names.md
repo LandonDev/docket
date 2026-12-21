@@ -509,7 +509,7 @@ SplitShell `chatToggle={false}`.
   preamble.ts `linkPreambleHead` `fromThread`.
 - A thread's own worktree (`docs/agents/one-docket.md`): oneDocket/features/project/worktree.ts (`worktreePicks`,
   `makeWorktree`, `worktreesOf`, `opens`, `autoName`, `worktreeFailure`, `workInFolder`, `workInWorktree`, `workInNew`),
-  WorktreeControl.tsx (`WorktreeSeat`, `NewWorktreeDialog`, `bindWorktreeSeat`), start.ts `runsOn`, `prepare`;
+  WorktreeControl.tsx (`WorktreeSeat`, `NewWorktreeDialog`), bindWorktreeSeat.tsx (`bindWorktreeSeat`), start.ts `runsOn`, `prepare`;
   lib/draftPlacePort.ts; chrome/BranchFields.tsx; Composer.tsx `DraftRow`; contract-relay.ts `project.create`;
   git.ts `addProjectWorktree`.
 - The new shape in view (`docs/agents/one-docket.md`): oneDocket/features/project/oneKind.ts (`readOneKind`,

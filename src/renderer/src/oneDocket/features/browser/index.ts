@@ -24,13 +24,13 @@ export function bindBrowserPane(): () => void {
   void b.state("none").then((s) => s && browserStore.setServers("none", [], s.refusal));
   browserPanePort.openPort = (threadId, port) => {
     if (browserStore.get().refusal) return false;
-    void browserPaneChunk.load().then(
-      ({ openHere }) => openHere(threadId, port),
-      (err) => {
-        console.warn("[browser] failed to load browser pane chunk", err);
+    void browserPaneChunk
+      .load()
+      .then(({ openHere }) => openHere(threadId, port))
+      .catch((err) => {
+        console.warn("[browser] failed to open browser pane", err);
         void loadToast().then((toast) => toast("Couldn't open the browser pane")).catch(() => {});
-      },
-    );
+      });
     return true;
   };
   void b.signInAsks().then((asks) => {

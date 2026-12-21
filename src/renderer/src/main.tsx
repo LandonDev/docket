@@ -51,6 +51,7 @@ import "./index.css";
 // while the server's half loads) beside this chunk's evaluation; never a sync IPC.
 // It carries the launch mirror; a snapshot without one asks for the mirror alone.
 performance.mark("tc:launch-mirror:start");
+// The root boundary owns a failed import as well as a failed first render.
 const alternateLayout = bootChoice();
 const oneAppChunk = alternateLayout ? defineChunk("One Docket", () => import("./oneDocket/root/OneApp")) : null;
 // Preload the One Docket chunk in parallel with launchSnapshot/launchMirror/bootRead instead of waiting for first render.
@@ -168,8 +169,6 @@ function BootGate({ children }: { children: React.ReactNode }) {
 // the profiling reconciler) count every root commit for `__app.profile`; a
 // release build renders the bare tree.
 const PROFILED = import.meta.env.DEV || import.meta.env.TEMP_CODE_PROFILE === "1";
-
-// The root boundary owns a failed import as well as a failed first render.
 
 function Root() {
   const tree = (

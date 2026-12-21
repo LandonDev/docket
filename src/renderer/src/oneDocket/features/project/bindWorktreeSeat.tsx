@@ -30,18 +30,23 @@ class WorktreeBoundary extends Component<
 
 function DraftSeat(props: DraftPlaceSeatProps) {
   "use no memo";
-  const Rendered = CurrentSeat;
+  const Loaded = worktree.loaded()?.WorktreeSeat;
+  const Rendered = Loaded ?? CurrentSeat;
   return (
     <WorktreeBoundary
       fallback={props.children}
       onError={() => {
         // Drop the rejected lazy so the next mount retries the import cleanly.
-        if (Rendered === CurrentSeat) CurrentSeat = makeLazy();
+        if (!Loaded && Rendered === CurrentSeat) CurrentSeat = makeLazy();
       }}
     >
-      <Suspense fallback={props.children}>
-        <Rendered {...props} />
-      </Suspense>
+      {Loaded ? (
+        <Loaded {...props} />
+      ) : (
+        <Suspense fallback={props.children}>
+          <Rendered {...props} />
+        </Suspense>
+      )}
     </WorktreeBoundary>
   );
 }

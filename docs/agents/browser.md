@@ -213,8 +213,8 @@ peer call `browser.call {thread, rootId, tool, args, reviewer}` per tool call (s
 
 ## The pane (One Docket, src/renderer/src/oneDocket/features/browser/)
 
-Look A: the page left of the thread at the split he left (per thread), the thread never under 360px (`BrowserSeat`,
-on `useSplit` and `useSashKeys`). A thread with no page open is drawn as before, inside two plain boxes that clip and
+Look A: the page left of the thread at the split he left (per thread), the thread never under 360px (`SeatShell` in
+`SeatShell.tsx`, lazily mounting `BrowserPaneSplit` and `BrowserFloat` from `BrowserSeat.tsx` on `useSplit` and `useSashKeys`). A thread with no page open is drawn as before, inside two plain boxes that clip and
 position nothing, and its box is the same element throughout, so opening a page never remounts the thread.
 Bar 36px: Back (lit by the page's `canGoBack`), Reload (Stop while loading), the address (host in foreground, path
 muted and decoded, a loopback host `localhost`, the open lock for a web page over plain http, the search glyph and his

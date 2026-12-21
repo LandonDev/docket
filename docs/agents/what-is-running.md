@@ -118,7 +118,7 @@ It prints the read's cost, a check that every process of a thread sits in exactl
 
 ## The screens (One Docket, look A)
 
-Classic is unchanged. The shared panel and computer page read one neutral port, `lib/runningPort.ts`; One Docket's root binds it at load (`oneDocket/features/running/bind.ts`), so the old app never asks `running.get`.
+Classic is unchanged. The shared panel and computer page read one neutral port, `lib/runningPort.ts`; One Docket's root binds it at load (`oneDocket/features/running/bind.tsx`, lazily loading `RunningSection` and `ComputerRunning`), so the old app never asks `running.get`.
 
 - **A thread's Running section** (`RunningSection.tsx`). It takes Activity's seat in the panel (`PanelFacts.running`, `sectionsFor`); a Watching line's ask for Activity opens Running. It names the computer by its own mark, then two meters: the computer's CPU and memory, with the thread's share under each ("This thread 11.2 cores"). What is tight goes over them, naming the thing that holds memory when one does. Then each thing: its glyph, its name, its detail line (`detailWords`), its cost, and a Stop under the pointer. A thing that ended badly keeps its row last, its line in red and never cut (`endedLine`). A thing with a background task opens its output under the list (`RunConsole`). An empty list says "Nothing running".
 - **A master's section** asks `{ batch }` of its own computer and of every computer a batch thread lives on, and adds the answers up: "This batch", "8 things in 5 threads, on 2 computers". Each batch thread is a line that unfolds to its things and opens the thread. Its computer's name stands under its memory when the batch spans more than one.

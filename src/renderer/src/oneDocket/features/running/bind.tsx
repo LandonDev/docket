@@ -39,17 +39,22 @@ class ComputerRunningBoundary extends Component<
 /** Keeps the computer page's legacy `fallback` list if the lazy chunk is still loading or fails to load. */
 function ComputerRunningSeat(props: ComputerRunningProps) {
   "use no memo";
-  const Rendered = CurrentComputer;
+  const Loaded = computerRunningChunk.loaded()?.ComputerRunning;
+  const Rendered = Loaded ?? CurrentComputer;
   return (
     <ComputerRunningBoundary
       fallback={props.fallback}
       onError={() => {
-        if (Rendered === CurrentComputer) CurrentComputer = makeComputerLazy();
+        if (!Loaded && Rendered === CurrentComputer) CurrentComputer = makeComputerLazy();
       }}
     >
-      <Suspense fallback={props.fallback}>
-        <Rendered {...props} />
-      </Suspense>
+      {Loaded ? (
+        <Loaded {...props} />
+      ) : (
+        <Suspense fallback={props.fallback}>
+          <Rendered {...props} />
+        </Suspense>
+      )}
     </ComputerRunningBoundary>
   );
 }

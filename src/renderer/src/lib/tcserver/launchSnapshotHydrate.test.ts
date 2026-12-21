@@ -13,6 +13,7 @@ vi.mock("../../surfaces/chunks", () => ({
 vi.mock("../../surfaces/markdownBody", () => ({ markdownBodyReady: loads.markdown }));
 
 const { launchPaneNeeds, launchPanesReady } = await import("./launchSnapshotHydrate");
+const { masterFacesPort } = await import("../threads/masterFacesPort");
 
 const layout = (...ids: string[]) => ({
   tabs: [{ id: "t1", layout: { type: "split", children: ids.map((id) => ({ type: "leaf", id })) } }],
@@ -34,28 +35,29 @@ const snapshot = (windows: Record<string, unknown>, threads: LaunchSnapshot["thr
 
 beforeEach(() => {
   for (const load of Object.values(loads)) load.mockReset().mockResolvedValue(undefined);
+  masterFacesPort.preload = null;
 });
 
 describe("launchPaneNeeds", () => {
   it("asks nothing of the thread views for a plain chat", () => {
-    expect(launchPaneNeeds(snapshot({ main: layout("a") }, [thread("a", { threadType: "chat" })]), "main")).toEqual({ views: false, work: false, markdown: true });
-    expect(launchPaneNeeds(snapshot({ main: layout("a") }, [thread("a", { threadType: null }, 0)]), "main")).toEqual({ views: false, work: false, markdown: false });
+    expect(launchPaneNeeds(snapshot({ main: layout("a") }, [thread("a", { threadType: "chat" })]), "main")).toEqual({ views: false, master: false, work: false, markdown: true });
+    expect(launchPaneNeeds(snapshot({ main: layout("a") }, [thread("a", { threadType: null }, 0)]), "main")).toEqual({ views: false, master: false, work: false, markdown: false });
   });
 
   it("asks for the thread views for a master or a non-chat thread, and the canvas for a Work thread", () => {
-    expect(launchPaneNeeds(snapshot({ main: layout("a") }, [thread("a", { threadType: "chat", isMaster: true })]), "main").views).toBe(true);
+    expect(launchPaneNeeds(snapshot({ main: layout("a") }, [thread("a", { threadType: "chat", isMaster: true })]), "main")).toMatchObject({ views: true, master: true });
     for (const threadType of ["implementation", "planning", "project-plan", "research", "prototype", "orchestration"]) {
-      expect(launchPaneNeeds(snapshot({ main: layout("a") }, [thread("a", { threadType })]), "main").views).toBe(true);
+      expect(launchPaneNeeds(snapshot({ main: layout("a") }, [thread("a", { threadType })]), "main")).toMatchObject({ views: true, master: false });
     }
     expect(launchPaneNeeds(snapshot({ main: layout("a") }, [thread("a", { scope: "work" })]), "main").work).toBe(true);
   });
 
   it("reads only this window's active tab", () => {
     const snap = snapshot({ main: layout("a"), other: layout("b") }, [thread("a", { threadType: "chat" }, 0), thread("b", { threadType: "implementation", scope: "work" })]);
-    expect(launchPaneNeeds(snap, "main")).toEqual({ views: false, work: false, markdown: false });
-    expect(launchPaneNeeds(snap, "other")).toEqual({ views: true, work: true, markdown: true });
-    expect(launchPaneNeeds(snap, "none")).toEqual({ views: false, work: false, markdown: false });
-    expect(launchPaneNeeds(null, "main")).toEqual({ views: false, work: false, markdown: false });
+    expect(launchPaneNeeds(snap, "main")).toEqual({ views: false, master: false, work: false, markdown: false });
+    expect(launchPaneNeeds(snap, "other")).toEqual({ views: true, master: false, work: true, markdown: true });
+    expect(launchPaneNeeds(snap, "none")).toEqual({ views: false, master: false, work: false, markdown: false });
+    expect(launchPaneNeeds(null, "main")).toEqual({ views: false, master: false, work: false, markdown: false });
   });
 });
 
@@ -93,5 +95,24 @@ describe("launchPanesReady", () => {
     }
     loads.work.mockRejectedValue(new Error("gone"));
     await expect(launchPanesReady(snapshot({ main: layout("a") }, [thread("a", { scope: "work" }, 0)]), "main")).resolves.toBeUndefined();
+  });
+
+  it("preloads master page chunks only when a master is on screen, chaining through extra when OneApp loads asynchronously", async () => {
+    const preload = vi.fn().mockResolvedValue(undefined);
+    masterFacesPort.preload = preload;
+    // Ordinary implementation thread does NOT preload master chunks.
+    await launchPanesReady(snapshot({ main: layout("a") }, [thread("a", { threadType: "implementation" })]), "main");
+    expect(preload).not.toHaveBeenCalled();
+
+    // Master thread chains through `extra` (OneApp chunk) to invoke `masterFacesPort.preload`.
+    masterFacesPort.preload = null;
+    let resolveOneApp!: () => void;
+    const oneApp = new Promise<void>((r) => (resolveOneApp = r));
+    const ready = launchPanesReady(snapshot({ main: layout("m") }, [thread("m", { isMaster: true })]), "main", 10_000, oneApp);
+    expect(preload).not.toHaveBeenCalled();
+    masterFacesPort.preload = preload;
+    resolveOneApp();
+    await ready;
+    expect(preload).toHaveBeenCalledOnce();
   });
 });

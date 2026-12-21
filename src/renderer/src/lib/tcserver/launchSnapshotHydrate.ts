@@ -55,15 +55,20 @@ const VIEW_TYPES = new Set(["planning", "project-plan", "implementation", "resea
 export const LAUNCH_PANES_WAIT_MS = 600;
 
 /** The lazy chunks `slot`'s panes on screen draw with: the thread views for a master or a non-chat thread, the
- *  canvas seat for a Work thread, the markdown renderer for any rows. */
-export function launchPaneNeeds(snapshot: LaunchSnapshot | null, slot: string): { views: boolean; work: boolean; markdown: boolean } {
-  const needs = { views: false, work: false, markdown: false };
+ *  master page chunks for a master, the canvas seat for a Work thread, the markdown renderer for any rows. */
+export function launchPaneNeeds(snapshot: LaunchSnapshot | null, slot: string): { views: boolean; master: boolean; work: boolean; markdown: boolean } {
+  const needs = { views: false, master: false, work: false, markdown: false };
   const layout = snapshot?.windows[slot];
   if (!snapshot || !layout) return needs;
   const shown = new Set(screenThreadIds({ [slot]: layout }, slot));
   for (const { meta, rows } of snapshot.threads) {
     if (!shown.has(meta.id)) continue;
-    if (meta.isMaster === true || VIEW_TYPES.has(meta.threadType as string)) needs.views = true;
+    if (meta.isMaster === true) {
+      needs.views = true;
+      needs.master = true;
+    } else if (VIEW_TYPES.has(meta.threadType as string)) {
+      needs.views = true;
+    }
     if (meta.scope === "work") needs.work = true;
     if (rows.length > 0) needs.markdown = true;
   }
@@ -83,8 +88,8 @@ export function launchPanesReady(
 ): Promise<void> {
   const needs = launchPaneNeeds(snapshot, slot);
   const loads: Promise<unknown>[] = [];
-  if (needs.views) {
-    loads.push(threadViewsChunk.load());
+  if (needs.views) loads.push(threadViewsChunk.load());
+  if (needs.master) {
     if (masterFacesPort.preload) loads.push(masterFacesPort.preload());
     else if (extra) loads.push(extra.then(() => masterFacesPort.preload?.()));
   }

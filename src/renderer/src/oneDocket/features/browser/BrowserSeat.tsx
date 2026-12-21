@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { BrowserNotice, BrowserPage } from "@server/shared/browserPane";
 import type { BrowserSeatProps } from "../../../lib/browserPanePort";
-import { useSplit, NARROW_FOLD } from "../../../surfaces/threads/SplitShell";
+import { useSplit } from "../../../surfaces/threads/SplitShell";
 import { useSashKeys } from "../../../hooks/useSashKeys";
 import { EmptyState } from "../../../surfaces/SurfaceSkeleton";
 import { Bone } from "../../../components/bones";
@@ -13,8 +13,9 @@ import { loadToast } from "../../../components/ui/toaster";
 import { keyHint, modKey } from "../../../lib/keys";
 import { LEAVE_CHORD } from "../../../lib/video/videoInput";
 import { Bar, failureWords, NeedsLine } from "./Bar";
+import { SeatShell, type BrowserFloatProps, type BrowserPaneSplitProps } from "./SeatShell";
 import { SignInAsk } from "./SignInAsk";
-import { addressParts, browserStore, useBrowser, usePageAsk, usePages, useSeat } from "./store";
+import { addressParts, browserStore, useBrowser, usePageAsk, useSeat } from "./store";
 
 /** While folded, the float's still is taken again this often. */
 const FLOAT_STILL_MS = 2_000;
@@ -29,29 +30,8 @@ const SPLIT_MIN = 30;
 const SPLIT_MAX = 70;
 const SPLIT_START = 62;
 
-/**
- * The browser pane beside a thread (look A; docs/agents/browser.md): the page on the left at the split he left it, the
- * thread on the right, never under 360px. With no page open here the thread is drawn as it always was, inside two plain
- * boxes that clip and position nothing, so a thread that never opens a page is unchanged; the thread's own box is the
- * same element throughout, so opening a page never remounts it. Folded, the page is a still in the thread's corner with
- * its one verb; the grow press seats it again. In a row too narrow for both (`NARROW_FOLD`) the page takes the width
- * under the same bar and the thread waits, parked, behind the bar's Thread press. The page itself is main's view, drawn
- * over the rectangle this reports.
- */
 /** Lazy split pane + sash rendered by SeatShell only when a browser page is seated beside the thread. */
-export function BrowserPaneSplit({
-  threadId,
-  page,
-  pages,
-  narrow,
-  rootRef,
-}: {
-  threadId: string;
-  page: BrowserPage;
-  pages: BrowserPage[];
-  narrow: boolean;
-  rootRef: React.RefObject<HTMLDivElement | null>;
-}) {
+export function BrowserPaneSplit({ threadId, page, pages, narrow, rootRef }: BrowserPaneSplitProps) {
   const seat = useSeat(threadId);
   const split = useSplit(seat.split);
   const { setSplit, setManual } = split;
@@ -95,80 +75,16 @@ export function BrowserPaneSplit({
 }
 
 /** Lazy floating corner preview rendered by SeatShell only when a browser page is folded to its float. */
-export function BrowserFloat({ threadId, page }: { threadId: string; page: BrowserPage }) {
+export function BrowserFloat({ threadId, page }: BrowserFloatProps) {
   return <Float threadId={threadId} page={page} />;
 }
 
-export function BrowserSeat({ session, children, narrow: fixed }: BrowserSeatProps & { /** A static render's (ui:preview): it has no width to measure. */ narrow?: boolean }) {
-  const threadId = session.id;
-  useThreadState(threadId);
-  const pages = usePages(threadId);
-  const seat = useSeat(threadId);
-  const page = pages.find((p) => p.id === seat.page) ?? null;
-  const split = useSplit(seat.split);
-  const { rootRef, setSplit, setManual } = split;
-  // Another thread in the same view: its own split.
-  useEffect(() => setSplit(browserStore.seatOf(threadId).split), [threadId, setSplit]);
-  useEffect(() => {
-    if (!split.dragging && Math.round(split.split) !== seat.split) browserStore.seat(threadId, { split: Math.round(split.split) });
-  }, [split.dragging, split.split, seat.split, threadId]);
-  const [measured, setNarrow] = useState(false);
-  const narrow = fixed ?? measured;
-  useEffect(() => {
-    const el = rootRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(([e]) => setNarrow(e.contentRect.width < NARROW_FOLD));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [rootRef]);
-  const sashKeys = useSashKeys({
-    label: "Resize",
-    orientation: "vertical",
-    value: split.split,
-    min: SPLIT_MIN,
-    max: SPLIT_MAX,
-    getSpan: () => 100,
-    onChange: (next) => {
-      setManual(true);
-      setSplit(next);
-    },
-    onReset: () => setSplit(SPLIT_START),
-  });
-  const shown = seat.open && !seat.float && !!page;
-  const floating = seat.open && seat.float && !!page;
-  const parked = shown && narrow;
+/** Synchronous alias of `SeatShell` with eager pane/float components for static previews and tests. */
+export function BrowserSeat({ session, children, narrow }: BrowserSeatProps & { /** A static render's (ui:preview): it has no width to measure. */ narrow?: boolean }) {
   return (
-    <div ref={rootRef} className={`flex min-h-0 min-w-0 flex-1${shown ? " relative" : ""}${floating ? " @container" : ""}`}>
-      {shown ? (
-        <div data-board className="flex min-h-0 min-w-0 flex-col" style={{ flexBasis: narrow ? "100%" : `${String(split.split)}%`, flexGrow: 0, flexShrink: 1 }}>
-          <PagePane threadId={threadId} page={page} pages={pages} narrow={narrow} />
-        </div>
-      ) : null}
-      {shown && !narrow ? (
-        <div
-          {...sashKeys}
-          onPointerDown={split.startDrag}
-          className={`relative w-px shrink-0 cursor-col-resize outline-none focus-visible:bg-accent ${split.dragging ? "bg-foreground/12" : "bg-border hover:bg-foreground/7"}`}
-        >
-          {/* The hairline is the sash; this widens the grab to 8px. */}
-          <span className="absolute inset-y-0 -inset-x-1" />
-        </div>
-      ) : null}
-      <div
-        data-browser-thread
-        inert={parked || undefined}
-        className={
-          parked
-            ? "invisible absolute inset-y-0 right-0 flex w-90 flex-col"
-            : shown
-              ? "relative flex min-h-0 min-w-90 flex-1 flex-col overflow-hidden"
-              : `flex min-h-0 min-w-0 flex-1 flex-col${floating ? ` relative ${FLOAT_ROOM}` : ""}`
-        }
-      >
-        {children}
-        {floating ? <Float threadId={threadId} page={page} /> : null}
-      </div>
-    </div>
+    <SeatShell session={session} narrow={narrow} Pane={BrowserPaneSplit} Float={BrowserFloat}>
+      {children}
+    </SeatShell>
   );
 }
 
@@ -495,23 +411,12 @@ function Float({ threadId, page }: { threadId: string; page: BrowserPage }) {
 
 const NO_SERVERS: number[] = [];
 
-/** The float's room: where the row is wide enough, the thread keeps its words clear of the float's corner (its 18rem and
- *  the 1rem it stands off the edge, and a gap); narrower, the float lies over the thread as a layer does. */
-const FLOAT_ROOM = "@min-[60rem]:pr-80";
-
 /** The thread's pages and servers as main has them now. */
 async function readState(threadId: string): Promise<void> {
   const s = await bridge()?.state(threadId);
   if (!s) return;
   browserStore.setServers(threadId, s.servers, s.refusal);
   browserStore.setPages(threadId, s.pages);
-}
-
-/** Read when the thread's view mounts; main's pushes keep the pages after. */
-function useThreadState(threadId: string): void {
-  useEffect(() => {
-    void readState(threadId);
-  }, [threadId]);
 }
 
 /** Folds the pane to its float: the page's still is taken while it is still shown, since a hidden page gives none. */
