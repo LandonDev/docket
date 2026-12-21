@@ -17,8 +17,8 @@ import { PeerRefusal } from '../remote/peerCalls'
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 /** Backoff before retrying `video.publish` once on a transient peer blip. */
 export const PUBLISH_RETRY_MS = 300
-/** Older build or explicit unsupported refusal from the publishing host (not a transient link drop). */
-const UNSUPPORTED_PEER = /unknown.*method|not.*supported|no handler|unhandled/i
+/** A host too old to know the call says so in Docket's own words (`unknown method video.publish`); nothing else of a refusal means "Update Docket there". */
+const UNSUPPORTED_PEER = /^unknown method\b/i
 
 /**
  * The host's end of the publish leg (docs/agents/live-video.md "From his

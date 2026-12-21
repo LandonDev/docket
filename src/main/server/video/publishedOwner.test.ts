@@ -3,6 +3,7 @@ import type { Capability, Principal } from '@shared/capabilities'
 import type { HostKind } from '@shared/computerKind'
 import type { VideoPublishArgs } from '@shared/contract-videopublish'
 import type { Viewer } from '@shared/video/watchRule'
+import { PeerRefusal } from '../remote/peerCalls'
 import { VideoPublishing } from './published'
 
 /**
@@ -27,6 +28,35 @@ describe('a publish ask names its viewer', () => {
     return { args: calls[0], reason: answer && !answer.ok ? answer.reason : null }
   }
   const key = (caps: Capability[]): Principal => ({ kind: 'remote', keyId: 'k', name: 'K', audience: 'client', caps })
+
+  it('tries a lost publish ask once more with a new ticket, and never a refusal; only a host that does not know the call reads as unsupported', async () => {
+    const open = async (fail: (n: number) => Error | null): Promise<{ reason: string | null; tickets: string[] }> => {
+      const tickets: string[] = []
+      let minted = 0
+      const publishing = new VideoPublishing({
+        auth: { mintStreamTicket: () => ({ ticket: `ticket-${++minted}`.padEnd(16, 'x') }), consumeStreamTicket: () => null } as never,
+        call: async (_mac, args) => {
+          tickets.push(args.ticket)
+          const err = fail(tickets.length)
+          if (err) throw err
+          return { ok: false, reason: 'off' }
+        },
+        macOf: () => ({ mac: 'mac-env', key: 'box-env:t1' }),
+        kindOf: () => 'own',
+        retryDelayMs: 0
+      })
+      const answer = await publishing.open({ thread: 't1', maxEdge: 1280, take: false, drive: false, principal: key(['read', 'operate', 'approve', 'admin']), local: false, viewer: { kind: 'giver', sector: null, name: 'MacBook Pro' } })
+      return { reason: answer && !answer.ok ? answer.reason : null, tickets }
+    }
+    // the answer lost once: asked again, each ask with its own single-use ticket
+    const lost = await open((n) => (n === 1 ? new Error('no answer in 30 s') : null))
+    expect(lost.reason).toBe('off')
+    expect(lost.tickets).toHaveLength(2)
+    expect(lost.tickets[0]).not.toBe(lost.tickets[1])
+    // a refusal is the computer's answer: asked once
+    expect(await open(() => new PeerRefusal('capture is not supported on this display'))).toMatchObject({ reason: 'refused', tickets: [expect.any(String)] })
+    expect(await open(() => new PeerRefusal('unknown method video.publish'))).toMatchObject({ reason: 'unsupported', tickets: [expect.any(String)] })
+  })
 
   it("the giver's window and an own one: owner, their kind and name", async () => {
     expect((await ask('giver')).args).toMatchObject({ owner: true, viewer: 'giver', viewerName: 'MacBook Pro' })

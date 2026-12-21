@@ -314,7 +314,10 @@ describe('a box thread bridged to its Mac', () => {
     rpc.onPush(() => pushes.push(Date.now()))
     // Owner row already replaced agent-1 before stop('agent-1') runs
     owner = true
-    expect(await rpc.stop('agent-1')).toEqual({ stopped: true })
+    // a Stop press for an id no row names reaches no box computer; only Take over's stop of a replaced row does
+    expect(await rpc.stop('agent-1')).toEqual({ stopped: false })
+    expect(stopped).toEqual([])
+    expect(await rpc.stop('agent-1', { replaced: true })).toEqual({ stopped: true })
     expect(stopped).toEqual(['agent-1'])
     rpc.flush()
     expect(pushes).toHaveLength(1)

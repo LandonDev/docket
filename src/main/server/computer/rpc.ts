@@ -96,13 +96,17 @@ export class ComputerRpc {
     return { service: this.host.service.state(), sessions: [...own, ...mirrored] }
   }
 
-  async stop(sessionId: string): Promise<{ stopped: boolean }> {
+  /**
+   * Stops one session. `replaced` is Take over's alone (computer/drive.ts): it read the session's row, then gave him
+   * the wheel, and the owner's row took that row's place, so no row names the session any more and each box computer
+   * is asked. A Stop press (`computer.stop`) never passes it: an id no row names stops nothing.
+   */
+  async stop(sessionId: string, opts: { replaced?: boolean } = {}): Promise<{ stopped: boolean }> {
     const matched = this.boxes.find((b) => b.rows().some((r) => r.threadId === sessionId))
     if (matched) return { stopped: await matched.stop(sessionId) }
     if (this.bridged?.bridge.rows().some((r) => r.threadId === sessionId)) return { stopped: await this.bridged.bridge.stop(sessionId) }
     if (this.host && (await this.host.sessions.stop(sessionId))) return { stopped: true }
-    // Take over hands the wheel to the owner first (replacing the thread's row with the owner's) before calling stop(),
-    // so check box computers as a fallback only after bridged and host sessions find no match.
+    if (!opts.replaced) return { stopped: false }
     for (const box of this.boxes) {
       if (await box.stop(sessionId)) return { stopped: true }
     }

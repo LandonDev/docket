@@ -85,6 +85,22 @@ describe('computer.drive', () => {
     expect(lines[0]).toMatch(/could not stop t1/)
   })
 
+  it("stops each session it read as one whose row the owner's may have replaced", async () => {
+    const r = rig([row('t1')])
+    const asked: unknown[] = []
+    configureDriveSessions({
+      sessions: () => ({ sessions: [row('t1')] }),
+      stop: async (id, opts) => {
+        asked.push([id, opts])
+        return { stopped: true }
+      }
+    })
+    const take = driveComputer('browser:t1', 'owner')
+    r.land()
+    await take
+    expect(asked).toEqual([['t1', { replaced: true }]])
+  })
+
   it("refuses a person's own window, a name with no kind and a kind nobody registered", async () => {
     rig([])
     await expect(driveComputer('window:t1', 'owner')).rejects.toThrow(NOT_DRIVABLE)

@@ -829,7 +829,7 @@ async function benchBoxHosted(kind: 'vm' | 'box-browser', presses: number): Prom
   const flushRpc = typeof (computerRpc as unknown as { flush?: () => void }).flush === 'function' ? () => (computerRpc as unknown as { flush: () => void }).flush() : undefined
   configureDriveSessions({
     sessions: () => computerRpc.sessions(),
-    stop: (id) => computerRpc.stop(id),
+    stop: (id, opts) => computerRpc.stop(id, opts),
     ...(flushRpc ? { flush: flushRpc } : {})
   })
 
@@ -1211,7 +1211,7 @@ async function benchRealBoxEngine(presses: number, toolsDir: string): Promise<Pr
     const flushRpc = typeof (computerRpc as unknown as { flush?: () => void }).flush === 'function' ? () => (computerRpc as unknown as { flush: () => void }).flush() : undefined
     configureDriveSessions({
       sessions: () => computerRpc.sessions(),
-      stop: (id) => computerRpc.stop(id),
+      stop: (id, opts) => computerRpc.stop(id, opts),
       ...(flushRpc ? { flush: flushRpc } : {})
     })
 

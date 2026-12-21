@@ -25,7 +25,8 @@ export interface ComputerDriveHook<T = unknown> {
 /** What the host's computer methods give: every session row it lists, Stop for each, and immediate row push (computer/rpc.ts ComputerRpc). */
 export interface DriveSessions {
   sessions(): { sessions: readonly ComputerSessionRow[] }
-  stop(sessionId: string): Promise<{ stopped: boolean }>
+  /** `replaced`: the session's row was read before the wheel changed hands and may be gone by now (ComputerRpc.stop) */
+  stop(sessionId: string, opts?: { replaced?: boolean }): Promise<{ stopped: boolean }>
   flush?(): void
 }
 
@@ -71,7 +72,7 @@ export async function driveComputer<T = unknown>(computer: string, driver: Compu
     // so a slow mid-turn tool cannot time out Take over after the owner already holds the wheel.
     const stopping = Promise.all(
       live.map((r) =>
-        sessions!.stop(r.threadId).catch((err) => {
+        sessions!.stop(r.threadId, { replaced: true }).catch((err) => {
           log(`[computer] Take over could not stop ${r.threadId}: ${String(err)}`)
         })
       )

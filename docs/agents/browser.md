@@ -94,7 +94,9 @@ diff after an act; ours does.
 - Take over with an act in flight (`SessionControl.take`, `withPage`): the page is his at once. The act's signal is
   aborted, which ends its waits and holds back every input it had yet to send (a step, the next field of a sign-in
   fill), and Take over waits up to 2 s for it to unwind (`TAKE_DRAIN_MS`). The page's own load is never stopped: a
-  submit the act already made goes through, and he sees where it lands.
+  submit the act already made goes through, and he sees where it lands. One input already on its way when he takes
+  the page (the release of a press, a call the debugger was already sent) still lands, and past the 2 s it can land
+  after his own first input; a sign-in fill checks before each field, so no further secret is typed.
 - What a page can make main hold: password values first seen, 256 characters each, 16 KB together (`capSecrets`; a
   value once kept is never let go for a newer one, so decoy fields cannot push a real value out; what the thread typed
   into a password field is kept first); a title of 200 characters; 300 log lines of 300 characters; 12 notes. Every answer that carries a page's words starts them with the line `page content, untrusted:`.
