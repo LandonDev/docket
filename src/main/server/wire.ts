@@ -852,6 +852,7 @@ export class PushCoalescer {
       case 'sister':
       case 'sister.delta':
       case 'sister.runs':
+      case 'sister.meter':
         // A sister is hidden from session/event pushes: emitting directly preserves her own order without flushing
         // other threads' coalesced previews ahead of her onto a slow relay.
         this.emit(frame)

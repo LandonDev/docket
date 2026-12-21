@@ -830,8 +830,11 @@ describe('PushCoalescer', () => {
     c.push({ push: 'sister.delta', masterId: 'm1', exchangeId: 1, delta: 'hello ', firstWordAt: 100 })
     c.push({ push: 'sister.runs', masterId: 'm1', pick: { same: true }, runsOn: { provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high', context1m: false, fast: false } })
     expect(kinds(out)).toEqual(['sister.delta', 'sister.runs'])
+    // Her meter moves with every request she makes: it rides her lane too, and flushes no other thread's batch.
+    c.push({ push: 'sister.meter', masterId: 'm1', usage: { used: 51_600, window: 200_000 }, compact: 'queue', compacting: false, compactedAt: null })
+    expect(kinds(out)).toEqual(['sister.delta', 'sister.runs', 'sister.meter'])
     vi.advanceTimersByTime(100)
-    expect(kinds(out)).toEqual(['sister.delta', 'sister.runs', 'live-edits'])
+    expect(kinds(out)).toEqual(['sister.delta', 'sister.runs', 'sister.meter', 'live-edits'])
   })
 
   it('joins build lines of one run and keeps separate runs apart', () => {

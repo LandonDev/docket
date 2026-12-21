@@ -9,7 +9,7 @@ import { openDb, Store } from '../db'
 import type { DriverCtx, DriverHandle } from '../drivers/types'
 import { cancelMirrors } from '../mirror'
 import { SessionRegistry } from '../sessions'
-import { SISTER_BUSY, SISTER_NOTHING_TO_COMPACT, SISTER_STOPPED, Sisters } from './open'
+import { SISTER_BUSY, SISTER_COMPACT_PLAIN, SISTER_NOTHING_TO_COMPACT, SISTER_STOPPED, Sisters } from './open'
 
 /**
  * Her context (docs/agents/sister.md "Her context"), on a real registry: the level her session's harness reports is
@@ -240,6 +240,9 @@ describe('her compact', () => {
     const master = await masterThread()
     const her = await asked(master)
     await answered(her.emit)
+    // Words after it would be dropped unread: refused in one line, and nothing compacts.
+    await expect(sisters.open(master.id, '/compact keep the open questions', OWNER)).rejects.toThrow(SISTER_COMPACT_PLAIN)
+    expect(harness.compacts).toEqual([])
     await sisters.open(master.id, '/compact', OWNER)
     expect(harness.compacts).toEqual([her.id])
     expect(registry.events(her.id, {}).filter((r) => r.event.type === 'user-text')).toHaveLength(1)

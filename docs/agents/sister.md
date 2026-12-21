@@ -128,7 +128,10 @@ it, with a thread's own parts and words.
   back; his Stop drops it with the answer, and a stopped sister offers none until his next question, as a
   stopped thread's menu offers none (`canCompact`). One at a time: a press while one runs or waits is that one,
   and from the press to its turn's end she takes no question (`SISTER_BUSY`: it waits as Next). A `/compact` typed
-  in her field is the command, in the window (SisterFace.tsx `Field`) and again on the host (`Sisters.open`).
+  in her field is the command, in the window (SisterFace.tsx `Field`) and again on the host (`Sisters.open`). Her
+  compact carries no instructions, so words after `/compact` are refused in one line ("Her Compact takes no
+  instructions.", `SISTER_COMPACT_PLAIN`) and stay in his field; on a computer older than her Compact (no `meter`
+  in her view) the window says to update Docket there and calls no host.
 - **It is no send.** A compact reads nothing, files nothing and reaches no thread but her own session; the
   master's log holds no row of it (sister/context.test.ts).
 - **Refused, it says why.** The call rejects with the reason for a press (no sister yet, a master not here, a
@@ -151,8 +154,9 @@ popover reads her breakdown through a `ContextCache` of its own (`sisterContextC
 computer and id, since her id never reaches the window), polled only while it is open and she is at rest. The
 words are the thread's: Compact, Queue compact (read as queued from the press), Compact queued (a press takes it
 back), and "She did not compact" with the host's reason on a refusal. A compaction draws as the transcript's own
-row (`CompactionCard`) under the answer it followed (features/sister/Compactions.tsx, mounted in Exchange.tsx
-`Answer` after her filed pages). While she compacts her field reads "Ask next" and Send is Stop. In her narrow
+row (`CompactionCard`) under the answer it followed (features/sister/Compactions.tsx, mounted last in Exchange.tsx
+`Answer`, under that answer's own actions: it came after them). Her meter's push rides her own lane in the push
+coalescer, as `sister.runs` does (wire.ts). While she compacts her field reads "Ask next" and Send is Stop. In her narrow
 pane (400px beside the master's log) the percent stays beside the ring (`ContextMeter`'s `roomy`: it gives way
 under 18rem, not a thread row's 25rem), and "Answers only" gives way to its lock under 25rem while Compact is in
 the row (`ComposerBarWords`), so Compact's words fit and her model's name is not cut.

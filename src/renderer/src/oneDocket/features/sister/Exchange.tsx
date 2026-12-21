@@ -256,7 +256,6 @@ export function Answer({
         <EndLine state="failed">{e.error ?? "She could not answer."}</EndLine>
       ) : null}
       <MadeResources exchange={e} />
-      <Compactions exchange={e} />
       {settled && (tellable || copy || onFold) ? (
         <div className={cn("-mx-2 flex min-w-0 items-center justify-between gap-2", born && LAND)} {...intent}>
           {tellable ? (
@@ -291,6 +290,7 @@ export function Answer({
           </span>
         </div>
       ) : null}
+      <Compactions exchange={e} />
     </li>
   );
 }

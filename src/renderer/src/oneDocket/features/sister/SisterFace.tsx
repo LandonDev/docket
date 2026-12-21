@@ -26,7 +26,7 @@ import { addToField, fieldPaste, fieldTaker, quoted } from "./field";
 import { glideToFoot, glideToRow, gliding, PARK, stopGlide } from "./footGlide";
 import { adoptSent, clearSent, dropSent, hostRowOf, newSent, pageExchanges, putSent, rowKeys, SENT_ID, sentPageOf, settleSent, stopSent, stopWanted, unstopSent, watchSent } from "./sent";
 import { SisterHost } from "./MadeResource";
-import { isCompactCommand } from "@shared/compactCommand";
+import { COMPACT_COMMAND, isCompactCommand } from "@shared/compactCommand";
 import { compactHer, SisterOptions } from "./SisterOptions";
 import { isLive } from "./WorkHistory";
 import { endTell, tellMaster, tellWaiting } from "./tell";
@@ -630,6 +630,7 @@ function Field({
       }),
     [masterId],
   );
+  const host = useHostLabel(environmentId);
   const ask = (question: string) =>
     onAsk(question, () => {
       setHeldAt(view);
@@ -650,9 +651,16 @@ function Field({
   const submit = () => {
     const question = text.trim();
     if (!question) return;
-    setText("");
     // /compact is the command, as in a thread's field: it compacts her now, or once her answer ends, and is no question.
-    if (isCompactCommand(question)) return void compactHer(sisterCalls.compact, environmentId, masterId).catch(() => {});
+    if (isCompactCommand(question)) {
+      // What cannot compact says why in his words and asks no host: a computer older than her Compact, and words
+      // after the command (hers carries none), which stay in the field for him to take out.
+      const why = !view.meter ? `Update Docket on ${host ?? "the master's computer"} to compact her.` : question !== COMPACT_COMMAND ? "Her Compact takes no instructions." : null;
+      if (why) return void loadToast().then((toast) => toast.error("She did not compact", { description: why }));
+      setText("");
+      return void compactHer(sisterCalls.compact, environmentId, masterId).catch(() => {});
+    }
+    setText("");
     if (busy || holding) setNext(question);
     else ask(question);
   };

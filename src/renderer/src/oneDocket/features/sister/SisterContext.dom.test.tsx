@@ -106,6 +106,39 @@ it("a /compact the host refuses says why", async () => {
   expect(h.open).not.toHaveBeenCalled();
 });
 
+it("/compact with words after it, or on a computer older than her Compact, says why and calls no host", async () => {
+  h.view = base([ex()]);
+  const r = draw();
+  const field = screen.getByLabelText("Ask the sister") as HTMLTextAreaElement;
+  fireEvent.change(field, { target: { value: "/compact keep the open questions" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith("She did not compact", { description: "Her Compact takes no instructions." }));
+  // His words stay in the field for him to take out.
+  expect(field.value).toBe("/compact keep the open questions");
+  expect(h.compact).not.toHaveBeenCalled();
+  expect(h.open).not.toHaveBeenCalled();
+  r.unmount();
+  h.toast.error.mockClear();
+  // An older host sends no meter and does not know the call: no raw error from its wire.
+  h.view = { ...base([ex()]), meter: undefined };
+  draw();
+  const older = screen.getByLabelText("Ask the sister");
+  fireEvent.change(older, { target: { value: "/compact" } });
+  fireEvent.keyDown(older, { key: "Enter" });
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith("She did not compact", { description: expect.stringMatching(/^Update Docket on .+ to compact her\.$/) }));
+  expect(h.compact).not.toHaveBeenCalled();
+  expect(h.open).not.toHaveBeenCalled();
+});
+
+it("a compaction after her answer stands under that answer's own actions", () => {
+  h.view = base([ex({ compactions: [done] })]);
+  draw();
+  const section = document.querySelector("[data-exchange='1']")!;
+  const tell = [...section.querySelectorAll("button")].find((b) => b.textContent?.includes("Tell the master"))!;
+  const row = section.querySelector("[data-compactions]")!;
+  expect(tell.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 it("while she compacts she is at work: a question waits as Next, and Stop ends it", () => {
   h.view = base([ex({ compactions: [{ id: 9, phase: "start", startedAt: NOW - 3_000, endedAt: null }] })], { ...METER, compact: null, compacting: true });
   draw();

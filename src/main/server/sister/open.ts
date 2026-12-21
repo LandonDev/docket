@@ -2,7 +2,7 @@ import { clampReasoning, CURRENT_CLAUDE_MODELS, modelInfo, resolveModel, support
 import type { ThreadDefaults } from '@shared/defaults'
 import type { SisterExchange, SisterMeter, SisterRuns, SisterView } from '@shared/contract-sister'
 import { SISTER_PAGE } from '@shared/contract-sister'
-import { isCompactCommand } from '@shared/compactCommand'
+import { COMPACT_COMMAND, isCompactCommand } from '@shared/compactCommand'
 import type { AgentEvent, EventRow, SessionMeta, UserTextBy } from '@shared/events'
 import { parseSisterPick, SISTER_PICK_SAME, SISTER_TITLE, sisterPickKey, sisterProviderRefusal, type SisterPick } from '@shared/sister'
 import { foldExchanges, SisterFolder } from './answers'
@@ -77,6 +77,8 @@ export interface SisterDelta {
 export const SISTER_BUSY = 'She is answering; ask when she is done.'
 /** Why a compact is refused before she exists. */
 export const SISTER_NOTHING_TO_COMPACT = 'She has nothing to compact yet.'
+/** Why a `/compact` with words after it is refused: her compact is the registry's own, which carries none. */
+export const SISTER_COMPACT_PLAIN = 'Her Compact takes no instructions.'
 /** Why a compact is refused after his Stop: a stopped thread offers none either (lib/threadMenu.ts `canCompact`). */
 export const SISTER_STOPPED = 'She was stopped; ask her something first.'
 
@@ -770,8 +772,12 @@ export class Sisters {
     let id = this.deps.store.sisterFor(masterId)
     // One question at a time: a second one sent into her live turn would steer it. The window holds it as "Next".
     const status = id ? this.deps.registry.get(id)?.status : null
-    // A /compact typed as a question is the command, as in a thread's field: never a question she answers.
-    if (isCompactCommand(text)) return this.compact(masterId)
+    // A /compact typed as a question is the command, as in a thread's field: never a question she answers. Words
+    // after it would be dropped unread, so they are refused and nothing compacts.
+    if (isCompactCommand(text)) {
+      if (text.trim() !== COMPACT_COMMAND) throw new Error(SISTER_COMPACT_PLAIN)
+      return this.compact(masterId)
+    }
     // A compact the host has asked for holds her too, from the press: she takes one thing at a time.
     if (status === 'starting' || status === 'running' || status === 'waiting' || status === 'queued' || (id && this.asked.has(id))) throw new Error(SISTER_BUSY)
     if (!id) {
