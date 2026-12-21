@@ -18,8 +18,8 @@ export const CLOCK_WINDOW_MS = 5000;
 export const JITTER_WINDOW_MS = 2000;
 /** Share of recent arrivals the hold must cover. */
 export const JITTER_QUANTILE = 0.95;
-/** Longest watch hold in ms; caps arrival jitter buffering so watch stays responsive. */
-export const MAX_HOLD_MS = 32;
+/** Longest watch hold in ms; cuts the old 100 ms buffer by a third while keeping watch smooth through 60–100 ms stalls. */
+export const MAX_HOLD_MS = 64;
 /** Longest drive hold in ms; at most one 120 Hz frame so typing and pointer feel immediate. */
 export const DRIVE_HOLD_MS = 8;
 /** Milliseconds the hold shrinks per millisecond that passes once arrival is even again. */
@@ -166,30 +166,6 @@ export class Presenter<F> {
     this.hooks.draw(newest);
     this.hooks.retire(newest, now - newest.arrived, true);
     return this.decoded.length > 0;
-  }
-
-  /** True when every decoded frame waiting in line (if any) is already due at `now`. */
-  allDue(now: number): boolean {
-    return this.dueCount(now) === this.decoded.length;
-  }
-
-  /**
-   * Retire every currently-due waiting frame undrawn in order, used when a newer already-due
-   * frame is already decoding behind them. Callers check `allDue(now)` first so no frames are
-   * dropped if a future frame prevents skipping.
-   */
-  dropDue(now: number): void {
-    const due = this.dueCount(now);
-    for (let i = 0; i < due; i++) {
-      const dropped = this.decoded.shift()!;
-      this.dropped++;
-      this.hooks.retire(dropped, now - dropped.arrived, false);
-    }
-  }
-
-  /** Record a decoded frame retired undrawn directly by the player because a newer pending frame is already due. */
-  noteDropped(): void {
-    this.dropped++;
   }
 
   /** Every waiting frame is retired undrawn, in order: the stream is going, and the source is owed its acks. */

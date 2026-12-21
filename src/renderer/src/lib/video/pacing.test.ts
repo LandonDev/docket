@@ -56,11 +56,11 @@ describe("the hold", () => {
     expect(rare.holdMs).toBeLessThan(1);
   });
 
-  it("is never more than MAX_HOLD_MS (32 ms), however uneven the link", () => {
+  it("is never more than MAX_HOLD_MS (64 ms), however uneven the link", () => {
     const clock = new ArrivalClock();
     feed(clock, 240, (i) => (i % 3 === 0 ? 400 : 0));
     expect(clock.holdMs).toBe(MAX_HOLD_MS);
-    expect(MAX_HOLD_MS).toBe(32);
+    expect(MAX_HOLD_MS).toBe(64);
     expect(DRIVE_HOLD_MS).toBe(8);
   });
 

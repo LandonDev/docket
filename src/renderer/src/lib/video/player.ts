@@ -29,10 +29,6 @@ export type PlayerFault = "unsupported" | "decode" | "wire" | "stalled" | "behin
 
 const BEHIND_MS = 250;
 const BEHIND_FOR_MS = 500;
-/** Longest unbroken span of pre-draw frame skips before forcing a draw (~1 frame at 60 Hz). */
-const MAX_SKIP_RUN_MS = 16;
-/** Draw gap that marks a stall or burst arrival rather than steady 30-60 Hz playback (~3 frames at 60 Hz). */
-const STALL_SKIP_GAP_MS = 48;
 
 export interface PlayerSocket {
   binaryType: string;
@@ -116,10 +112,6 @@ export class StreamPlayer<F extends { timestamp: number; close(): void }> {
   private pingPending = false;
   private pong: { at: number; roundTripMs: number; captureMs?: number } | null = null;
   private size: { width: number; height: number } | null = null;
-  /** Timestamp of the most recent draw, used to anchor steady-backlog skip runs to the last draw. */
-  private lastDrawAt = -Infinity;
-  /** Start of the current unbroken pre-draw skip run, or null after any draw. */
-  private skipSince: number | null = null;
   /** frames drawn since the stream opened */
   frames = 0;
 
@@ -252,8 +244,6 @@ export class StreamPlayer<F extends { timestamp: number; close(): void }> {
         this.presenter.flush(this.deps.now());
         this.resetDecoder();
         this.behind = null;
-        this.lastDrawAt = -Infinity;
-        this.skipSince = null;
         this.generation = frame.generation;
         this.sequence = 0;
         this.draws.clear();
@@ -294,25 +284,6 @@ export class StreamPlayer<F extends { timestamp: number; close(): void }> {
     return arrived - this.behind.since >= BEHIND_FOR_MS;
   }
 
-  /**
-   * True when the decoder already holds a real backlog behind `sequence` at `now`: either at least
-   * two newer due frames are waiting in `pending`, or a newer due frame has already been sitting in
-   * the decoder (`now - arrived`) for at least `MAX_SKIP_RUN_MS`. Checking decoder residency rather
-   * than network lateness ensures a single just-arrived frame in a 1-frame pipelined hardware
-   * decoder never triggers skips even when RTT rises above `clock.base`.
-   */
-  private hasBacklogPending(sequence: number, now: number): boolean {
-    const hold = this.clock.holdMs;
-    let newerDue = 0;
-    for (const [seq, w] of this.pending) {
-      if (seq <= sequence) continue;
-      if (w.timestamp / 1000 + w.base + hold <= now + 1e-6) {
-        if (++newerDue >= 2 || now - w.arrived >= MAX_SKIP_RUN_MS) return true;
-      }
-    }
-    return false;
-  }
-
   private makeDecoder(): PlayerDecoder {
     const generation = this.generation;
     return this.deps.decoder({
@@ -320,31 +291,9 @@ export class StreamPlayer<F extends { timestamp: number; close(): void }> {
         const waiting = generation === this.generation && !this.over ? this.pending.get(frame.timestamp) : undefined;
         if (!waiting) return frame.close();
         this.pending.delete(frame.timestamp);
-        const now = this.deps.now();
-        // If a real backlog of newer due frames is already in the decoder (e.g. jitter burst or
-        // post-stall catch-up), retire this superseded frame undrawn in strict sequence order instead of
-        // burning GPU/2D drawImage time on obsolete frames. Only start a skip run within one display
-        // frame of the last draw (< MAX_SKIP_RUN_MS) or after a genuine stall gap (>= STALL_SKIP_GAP_MS),
-        // so steady 30-60 Hz pipelines >= 2 frames deep never drop every other frame.
-        const sameSize = this.size?.width === waiting.width && this.size?.height === waiting.height;
-        const sinceDraw = now - this.lastDrawAt;
-        const maySkip =
-          this.skipSince !== null
-            ? now - this.skipSince < MAX_SKIP_RUN_MS
-            : sinceDraw < MAX_SKIP_RUN_MS || sinceDraw >= STALL_SKIP_GAP_MS;
-        if (sameSize && maySkip && this.hasBacklogPending(waiting.sequence, now) && this.presenter.allDue(now)) {
-          this.presenter.dropDue(now);
-          this.presenter.noteDropped();
-          if (this.skipSince === null) {
-            this.skipSince = sinceDraw < MAX_SKIP_RUN_MS ? this.lastDrawAt : now;
-          }
-          frame.close();
-          this.ack(waiting.generation, waiting.sequence, now - waiting.arrived);
-          return;
-        }
         this.sizes.set(waiting.sequence, { width: waiting.width, height: waiting.height });
         const item: Decoded<F> = { generation: waiting.generation, sequence: waiting.sequence, timestamp: waiting.timestamp, arrived: waiting.arrived, base: waiting.base, frame };
-        if (this.presenter.push(item, now)) this.deps.wake();
+        if (this.presenter.push(item, this.deps.now())) this.deps.wake();
       },
       error: () => {
         if (generation === this.generation) this.fail("decode");
@@ -355,8 +304,6 @@ export class StreamPlayer<F extends { timestamp: number; close(): void }> {
   private draw(item: Decoded<F>): void {
     const size = this.sizes.get(item.sequence);
     if (!size) return;
-    this.lastDrawAt = this.deps.now();
-    this.skipSince = null;
     for (const surface of this.surfaces) surface.draw(item.frame, size.width, size.height);
     this.frames++;
     this.draws.add(Math.max(0, this.deps.now() - item.arrived));

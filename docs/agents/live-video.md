@@ -612,20 +612,14 @@ first wanted; nothing of it is in the first paint.
   (`h264Codec`), for low latency.
 - **Pacing** (pacing.ts, ported from screen-relay's viewer with its notice):
   the hold covers the 95th percentile of recent arrival jitter, caps at 8 ms
-  while driving and 32 ms while watching, and decays at 0.25 ms/ms once arrival
+  while driving and 64 ms while watching, and decays at 0.25 ms/ms once arrival
   evens out. Held drive frames get a timer for their deadline. Held watch frames
   use the worker's `requestAnimationFrame` clock backed by a 25–40 ms fallback
   timer (above one 60 Hz frame so healthy display rAF fires first) so a stalled
-  main thread or throttled window never queues frames or starves source ACKs.
-  Whenever multiple frames are due at once (including decoded frames behind a
-  real decoder backlog — at least two newer due frames pending or a newer due
-  frame already sitting in the decoder for ≥16 ms — during a burst or
-  post-stall catch-up), the viewer retires superseded frames undrawn in sequence
-  order and paints only the single newest due frame; normal 1-frame
-  hardware-decoder pipelining never triggers a skip (even when RTT rises above
-  the 5 s minimum), and pre-draw skip runs only start within 16 ms of the last
-  draw or after a ≥48 ms stall gap and are bounded to 16 ms so steady 30–60 Hz
-  pipelines never lose half their cadence or freeze at 0 fps.
+  main thread or throttled window never starves source ACKs. Whenever multiple
+  decoded frames are due at once in the presenter, it retires superseded frames
+  undrawn in sequence order and paints only the single newest due frame (instead
+  of waiting 500 ms before starting slow-motion catch-up).
 - **Acks.** Every frame is acked in the order it came, drawn or passed
   over, with how long it waited in the viewer. Closing a stream acks what
   still waits.
@@ -1769,38 +1763,42 @@ and pointer event-to-worker handoff times.
 
 Measured 2026-12-21 on `r9-screens-smooth-viewer` vs `a25713375d` (2 interleaved
 trials, 2560×1600): `even/drive` held 60.3 fps with 0 drops (`drawMs` p50/p95
-0.9–1.7/2.1–2.8 → 1.7–1.8/2.8 ms, `jitterDev` 1.0–1.2 → 1.1–1.2 ms, `inputMs`
-0.3/0.5 ms); `jitter/drive` cut `drawMs` p50/p95 from 19.4–19.5/36.0–36.1 ms to
-6.9–7.9/14.5–14.6 ms (2.5–2.8× p50, 2.5× p95) at 36.5 fps by retiring
-superseded burst frames undrawn (`jitterDev` 87.3–87.4 → 101.8–103.2 ms,
-`maxGap` 97.5–100.9 → 113.0–117.3 ms); `jitter/watch` cut `drawMs` p50/p95 from
-76.8–86.1/109.0–113.9 ms to 19.5–20.3/33.5–46.4 ms (3.8–4.4× p50, 2.3–3.4× p95)
-at 45.2–45.7 fps while `jitterDev` rose from 8.1–13.6 ms to 56.7–69.7 ms and
-`maxGap` rose from 26.2–32.4 ms to 74.9–89.0 ms (the 32 ms watch hold keeps
-real-relay jitter flat on `5M/60ms` below while refusing to buffer 100 ms behind
-live to hide 80–100 ms synthetic stalls); and `jitter/watch-stall` (4.5 s
-main-thread freeze) cut post-freeze replay `drawMs` p50/p95/max from
-333.0–341.7/627.7–634.5/4,557–4,559 ms to 16.0–25.1/124.8–155.0/155.8–186.6 ms
-(painting bounded progress frames every 16 ms while draining ~100 queued
-frames). Under Linux `xvfb` software rendering, Chromium's `PlaceholderCanvas`
-blocks `OffscreenCanvas` commits (`2d`, `bitmaprenderer`, `webgl2`) after one
-frame while the main thread is frozen, even though WebSocket + `VideoDecoder`
-keep running; retiring superseded due frames ensures recovery catches up cleanly
-instead of replaying ~120 stale frames in slow motion.
+1.8–2.2/2.8–3.2 → 1.7–1.8/2.4–2.8 ms, `jitterDev` 1.1–1.3 → 1.1–1.2 ms,
+`maxGap` 19.6–20.4 → 18.3–19.3 ms, `inputMs` 0.2–0.3/0.4–0.5 ms);
+`jitter/drive` held 61.7 fps (240/240) and cut `drawMs` p50 from 19.0–20.2 ms
+to 14.0–14.1 ms (`p95` 31.8–36.5 → 35.1–35.4 ms, `jitterDev` 86.6–87.0 →
+102.1–103.4 ms, `maxGap` 95.0–95.6 → 111.7–113.0 ms); `jitter/watch` held full
+60.2–60.3 fps (240/240) and cut `drawMs` p50/p95 from 84.5–85.2/113.5–114.4 ms
+to 40.2–41.6/74.8–76.6 ms (2.0–2.1× p50, 1.5× p95) while `jitterDev` went from
+12.6–14.9 ms to 24.7–26.1 ms and `maxGap` from 31.6–33.1 ms to 43.0–44.1 ms
+(64 ms cuts the old 100 ms watch hold by a third while keeping watch smooth
+through 60–100 ms stalls); and `jitter/watch-stall` (4.5 s main-thread freeze)
+cut peak `drawMs.max` from 4,551.7–4,556.1 ms to 654.9–664.9 ms (7× lower max
+when `Presenter.refresh` skips queued due frames), while `drawMs` p50/p95
+remained 330.8–331.7/619.3–634.9 ms (vs 337.0–339.3/623.2–633.3 ms) because
+under Linux `xvfb` software rendering Chromium's `PlaceholderCanvas` blocks
+`OffscreenCanvas` commits (`2d`, `bitmaprenderer`, `webgl2`) after one frame
+during the freeze and WebCodecs then drains its queued frames one-by-one into
+`Presenter.push` once unblocked.
 
 On the real box stack (`NODE_ENV=test bun scripts/e2e-screens-bench.ts --smooth
 --secs 4`: real `BoxXDisplay` Xorg + headed `BoxChromium` scrolling page +
 `relay-engine` + `VideoRelay` + `VideoSockets` + `StreamPlayer` with a 1 ms
 stub decoder and no canvas paint — measuring capture → presenter draw latency,
 not real WebCodecs decode/paint, 1280×800), measured 2026-12-21 against
-`a25713375d`: `box-relay-8M/50ms (drive)` moved from 94.0 to 116.8 fps, viewer
-wait p50/p95 9.2/17.7 → 1.2/6.2 ms, capture→draw p50/p95 52.8/82.6 → 39.7/75.4 ms,
-`jitterDev` 9.0 → 6.0 ms, X11 input p50/p95 27.4/37.2 → 27.3/28.3 ms;
-`box-relay-5M/60ms (watch)` cut capture→draw p50/p95 from 144.9/201.5 ms to
-64.5/111.5 ms and viewer wait p50/p95 from 74.3/103.1 ms to 15.4/33.9 ms at
-114.0 fps with `jitterDev` flat (7.3 → 7.8 ms); `box-relay-jitter (drive/watch)`
-cut capture→draw p50/p95 from 87.0/129.8 and 147.2/175.0 ms to 51.6/73.2 and
-65.9/71.3 ms (`jitterDev` drive 85.4 → 57.6 ms, watch 5.3 → 48.0 ms).
+`a25713375d`: `box-loopback (drive)` ran at 118.5 fps (vs 120.0; `Input` p50/p95
+2.4/3.2 → 2.5/3.3 ms, single-run `Wait` 4.2/8.2 ms on a brief 8 ms scheduling
+blip); `box-relay-8M/50ms (drive)` held 121.2 fps (vs 120.5), cut viewer wait
+p50/p95 from 12.9/24.2 ms to 2.0/8.1 ms (6.5×/3.0×), cut capture→draw p50 from
+45.5 ms to 35.5 ms (`p95` 51.2 → 98.6 ms), `jitterDev` 1.2 → 3.1 ms, X11 input
+p50/p95 27.2/28.0 → 26.1/28.3 ms; `box-relay-5M/60ms (watch)` cut capture→draw
+p50/p95 from 133.0/204.4 ms to 96.7/167.2 ms and viewer wait p50/p95 from
+81.0/104.4 ms to 19.9/66.4 ms at 116.2 fps (`jitterDev` 5.6 → 7.1 ms);
+`box-relay-jitter (drive)` held 120.0 fps and cut viewer wait p95 from 14.1 ms
+to 1.1 ms (`Cap→Draw` 85.0/127.5 → 85.6/127.9 ms, `jitterDev` 84.0 → 87.0 ms);
+`box-relay-jitter (watch)` cut capture→draw p50/p95 from 144.8/172.4 ms to
+98.6/128.5 ms and viewer wait p50/p95 from 71.3/107.9 ms to 1.1/55.3 ms at
+92.2 fps (`jitterDev` 7.1 → 23.0 ms, retiring 106 superseded due frames).
 
 Re-run of `bun scripts/e2e-computer-win.ts --legs video` in the Windows 11 rig
 on 2026-12-21 with the landed flow controller (`a25713375d`) passed all 17
