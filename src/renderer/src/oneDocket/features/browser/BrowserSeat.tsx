@@ -290,7 +290,7 @@ function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: B
       />
       {driverError ? (
         <div data-slot="browser-driver-error" role="status" className="flex h-8 shrink-0 items-center gap-1 border-b border-border px-3 text-xs">
-          <span className="shrink-0 text-muted-foreground">{driverError.to === "owner" ? "Couldn't take over:" : "Couldn't hand back:"}</span>
+          <span className="shrink-0 text-muted-foreground">{driverError.to === "owner" ? "Couldn't take over:" : "Couldn't hand it back:"}</span>
           <TruncateTip text={driverError.reason}>
             <span className="min-w-0 flex-1 truncate text-foreground">{driverError.reason}</span>
           </TruncateTip>

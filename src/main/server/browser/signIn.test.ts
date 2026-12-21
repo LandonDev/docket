@@ -327,4 +327,17 @@ describe('the fill', () => {
     const site = new FakeSite(done())
     expect((await run(site)).out).toMatchObject({ kind: 'refused', words: SIGN_IN_WORDS.noForm })
   })
+
+  it('stops typing immediately when Take over aborts its signal mid-fill', async () => {
+    const site = new FakeSite(login(), done())
+    const ac = new AbortController()
+    // Abort after the first field's focus so the password field is never typed after Take over.
+    site.onFocus = () => {
+      if (site.inserted.length >= 1) ac.abort()
+    }
+    const out = await fillSignIn({ ...site.page(), signal: ac.signal }, ITEM, SITE, async () => SECRET)
+    expect(out.kind).toBe('refused')
+    expect(out.words).toBe(SIGN_IN_WORDS.stopped)
+    expect(site.inserted).not.toContain(SECRET.password)
+  })
 })

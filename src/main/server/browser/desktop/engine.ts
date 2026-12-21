@@ -1380,8 +1380,9 @@ export class DesktopBrowser extends EventEmitter {
     /** The fill; `askId` is the card he answered, which shows Signing in… until it ends and then how it went. */
     const fill = async (askId?: string): Promise<string> => {
       let ok = false
-      const answer = await this.withPage(threadId, entry.id, 'browser_sign_in', async (e, l, t) => {
+      const answer = await this.withPage(threadId, entry.id, 'browser_sign_in', async (e, l, t, signal) => {
         if (!keys.grants.take(threadId, item.id, site)) return BROWSER_WORDS.grantEnded
+        if (signal.aborted) throw new BrowserControlInterrupted('He is driving this page.', 'ownerDrives')
         l.signing = true
         l.tainted = true
         try {
@@ -1392,11 +1393,12 @@ export class DesktopBrowser extends EventEmitter {
               topOrigin: () => (l.view.webContents.isDestroyed() ? '' : l.view.webContents.mainFrame.origin),
               navigations: () => l.navigations,
               loads: () => l.loads,
-              settle: () => this.settled(e, l, t, OPEN_SETTLE),
+              settle: () => this.settled(e, l, t, OPEN_SETTLE, signal),
               keep: (values) => {
                 keys.secrets.keep(threadId, values)
                 l.typed = capSecrets([...values, ...l.typed])
-              }
+              },
+              signal
             },
             item,
             site,
@@ -1408,6 +1410,7 @@ export class DesktopBrowser extends EventEmitter {
           // whatever the page shows now is read anew
           l.book.forget(`${e.id}:`)
           l.last = null
+          if (signal.aborted) throw new BrowserControlInterrupted('He is driving this page.', 'ownerDrives')
           return outcome.words
         } finally {
           l.signing = false

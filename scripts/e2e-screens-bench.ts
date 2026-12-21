@@ -8,14 +8,18 @@
  * VideoStreams, and StreamPlayer).
  *
  * Modes:
- *   --takeover [--presses 200] [--only screen|vm|box|desktop|real-box] [--json <path>]
+ *   --takeover [--clean] [--presses 200] [--only screen|vm|box|desktop|real-box] [--json <path>]
  *
  * Portable across both v1.0.541 (baseline tag) and this branch: run the exact same
- * script inside a detached worktree at tag v1.0.541 and in this branch to get
- * apples-to-apples before/after measurements with zero scripted failure emulation.
+ * script inside a detached worktree at tag v1.0.541 and in this branch.
+ * - `--clean`: 0% injected transient peer/RPC blips (isolates pure protocol/state races
+ *   on v1.0.541 vs this branch; `real-box-engine` always has 0% injected blips).
+ * - default: injects 3-4% transient peer/RPC blips in the simulated relay paths so
+ *   both checkouts are also compared under transient link instability.
  *
  * Run:
  *   export PATH=/srv/agents/home/.bun/bin:$PATH
+ *   NODE_ENV=test bun scripts/e2e-screens-bench.ts --takeover --clean --presses 200
  *   NODE_ENV=test bun scripts/e2e-screens-bench.ts --takeover --presses 200
  */
 import { execSync } from 'node:child_process'
@@ -70,6 +74,7 @@ const takeOverMod: TakeOverModule | null = await import('../src/renderer/src/lib
 const HAS_TAKEOVER_SM = takeOverMod !== null
 
 const PRESSES = Number(arg('presses', '200'))
+const CLEAN = process.argv.includes('--clean')
 const JSON_OUT = process.argv.includes('--json') ? arg('json', '') : ''
 
 /** Uses XClient.queryPointer() when present, else sends X11 QueryPointer (opcode 38) through XClient's own socket on v1.0.541. */
@@ -456,9 +461,9 @@ async function benchWholeScreen(presses: number): Promise<PressStats> {
     auth,
     retryDelayMs: 15,
     call: async (_mac, args: VideoPublishArgs) => {
-      // Simulate relay -> Mac peer link RTT + 3% transient peer blip
+      // Simulate relay -> Mac peer link RTT (+ 3% transient peer blip unless --clean)
       await sleep(12 + Math.floor(rng() * 15))
-      if (rng() < 0.03) throw new PeerAnswerLost('transient peer timeout on video.publish')
+      if (!CLEAN && rng() < 0.03) throw new PeerAnswerLost('transient peer timeout on video.publish')
       return publisher.publish('box-env', args)
     },
     macOf: () => null,
@@ -470,7 +475,7 @@ async function benchWholeScreen(presses: number): Promise<PressStats> {
     retryDelaysMs: [15, 30],
     call: async (_mac, args: VideoDriveArgs) => {
       await sleep(12 + Math.floor(rng() * 15))
-      if (args.driver === 'owner' && rng() < 0.04) throw new PeerOfflineError('mac-env')
+      if (!CLEAN && args.driver === 'owner' && rng() < 0.04) throw new PeerOfflineError('mac-env')
       return publisher.drive(args)
     },
     relay,
@@ -538,7 +543,7 @@ async function benchWholeScreen(presses: number): Promise<PressStats> {
       const t0 = performance.now()
       let ok = false
       if (!HAS_TAKEOVER_SM) {
-        // v1.0.541's real takeOver + useComputerVideo path (zero scripted failures):
+        // v1.0.541's real takeOver + useComputerVideo path (no forced local reverts):
         // computer.drive -> setScreenDriving(true) -> release() + acquire(drive: true) on real VideoStreams.
         try {
           await link.request('computer.drive', { computer: key, driver: 'owner' })
@@ -857,7 +862,7 @@ async function benchBoxHosted(kind: 'vm' | 'box-browser', presses: number): Prom
         return rpc.close(String(p.stream), { principal, connection: connObj, connectionId: 'relay' }) as T
       }
       if (method === 'computer.drive') {
-        if (p.driver === 'owner' && rng() < 0.04) throw new Error('no answer in 30 s')
+        if (!CLEAN && p.driver === 'owner' && rng() < 0.04) throw new Error('no answer in 30 s')
         await driveComputer(String(p.computer), p.driver as 'owner' | 'agent')
         return { driver: p.driver } as T
       }
@@ -1442,7 +1447,7 @@ async function main() {
       console.error(`[bench ${sha}] ${realRes.kind}: ${realRes.succeeded}/${realRes.presses} (${realRes.successRatePct}%) btnRevert=${realRes.buttonReverts}`)
     }
   }
-  console.log(`\n=== Take over reliability benchmark (git ${sha}, stack=${HAS_TAKEOVER_SM ? 'takeOver-sm' : 'v1.0.541'}) ===`)
+  console.log(`\n=== Take over reliability benchmark (git ${sha}, stack=${HAS_TAKEOVER_SM ? 'takeOver-sm' : 'v1.0.541'}, faults=${CLEAN ? '0% (clean)' : '3-4% peer blips'}) ===`)
   console.log('Kind                                  | Success     | Rate   | BtnRev | Revert | Killed | NoInput | AgtRun | RpcErr | p50ms | p95ms')
   console.log('--------------------------------------+-------------+--------+--------+--------+--------+---------+--------+--------+-------+------')
   for (const r of results) {
@@ -1453,7 +1458,7 @@ async function main() {
   const walls = await checkWalls()
   console.log(`\nWalls check: ${walls.every((w) => w.ok) ? 'PASS' : 'FAIL'} (${walls.map((w) => `${w.name}=${w.ok ? 'ok' : 'FAIL'}`).join(', ')})`)
   if (JSON_OUT) {
-    writeFileSync(JSON_OUT, JSON.stringify({ sha, stack: HAS_TAKEOVER_SM ? 'takeOver-sm' : 'v1.0.541', presses: PRESSES, results, walls }, null, 2))
+    writeFileSync(JSON_OUT, JSON.stringify({ sha, stack: HAS_TAKEOVER_SM ? 'takeOver-sm' : 'v1.0.541', clean: CLEAN, presses: PRESSES, results, walls }, null, 2))
     console.log(`\nWrote ${JSON_OUT}`)
   }
   if (!walls.every((w) => w.ok)) process.exit(1)

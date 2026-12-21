@@ -42,6 +42,8 @@ export interface FillPage {
   settle(): Promise<void>
   /** the values about to be typed: kept before they are typed, so nothing the page says back carries them */
   keep(values: string[]): void
+  /** aborted when the owner takes over the page mid-fill */
+  signal?: AbortSignal
 }
 
 export interface FillOutcome {
@@ -175,11 +177,14 @@ const sessionsOf = (page: FillPage): string[] => ['', ...page.oopifs.values()]
 
 /** One value into one field, behind every check of the file's head. */
 async function typeInto(page: FillPage, item: KeyItem, f: Field, value: string, nav: number): Promise<void> {
+  if (page.signal?.aborted) stop('refused', SIGN_IN_WORDS.stopped)
   const { link } = page
   const sessions = sessionsOf(page)
   try {
     for (const s of sessions) await link.send('Emulation.setScriptExecutionDisabled', { value: true }, s)
+    if (page.signal?.aborted) stop('refused', SIGN_IN_WORDS.stopped)
     await link.send('DOM.focus', { backendNodeId: f.backend }, f.sid)
+    if (page.signal?.aborted) stop('refused', SIGN_IN_WORDS.stopped)
     if (page.navigations() !== nav) stop('refused', SIGN_IN_WORDS.movedDuring)
     const origins = await frameOrigins(link, page.oopifs)
     const top = origins.get('') ?? ''
@@ -190,7 +195,9 @@ async function typeInto(page: FillPage, item: KeyItem, f: Field, value: string, 
     if (!object.objectId) stop('refused', SIGN_IN_WORDS.noFocus)
     const held = await link.send<{ result: { value?: unknown } }>('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: FOCUSED, returnByValue: true }, f.sid)
     if (held.result.value !== true) stop('refused', SIGN_IN_WORDS.noFocus)
+    if (page.signal?.aborted) stop('refused', SIGN_IN_WORDS.stopped)
     await link.send('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: SELECT }, f.sid)
+    if (page.signal?.aborted) stop('refused', SIGN_IN_WORDS.stopped)
     await link.send('Input.insertText', { text: value }, f.sid)
   } finally {
     for (const s of sessions) await link.send('Emulation.setScriptExecutionDisabled', { value: false }, s).catch(() => undefined)
@@ -239,6 +246,7 @@ async function fill(page: FillPage, item: KeyItem, site: string, reveal: () => P
   const typed = new Set<FieldKind>()
   try {
     for (let stage = 0; stage < STAGES; stage++) {
+      if (page.signal?.aborted) return { kind: 'refused', words: SIGN_IN_WORDS.stopped }
       const nav = page.navigations()
       const origins = await frameOrigins(page.link, page.oopifs)
       const top = origins.get('') ?? ''
@@ -261,6 +269,7 @@ async function fill(page: FillPage, item: KeyItem, site: string, reveal: () => P
       }
       if (!secret) {
         const got = await reveal()
+        if (page.signal?.aborted) return { kind: 'refused', words: SIGN_IN_WORDS.stopped }
         if (typeof got === 'string') return { kind: got.startsWith('needs you') ? 'needsYou' : 'refused', words: got }
         secret = got
         page.keep([secret.password, secret.totp].filter(Boolean))
@@ -273,12 +282,16 @@ async function fill(page: FillPage, item: KeyItem, site: string, reveal: () => P
       if (!plan.length) return { kind: 'refused', words: SIGN_IN_WORDS.notTaken }
       typedAt.loads = page.loads()
       for (const [f, value] of plan) {
+        if (page.signal?.aborted) return { kind: 'refused', words: SIGN_IN_WORDS.stopped }
         into.push(f)
         await typeInto(page, item, f, value, nav)
         typed.add(f.kind)
       }
+      if (page.signal?.aborted) return { kind: 'refused', words: SIGN_IN_WORDS.stopped }
       await submit(page.link, plan[plan.length - 1]![0])
+      if (page.signal?.aborted) return { kind: 'refused', words: SIGN_IN_WORDS.stopped }
       await page.settle()
+      if (page.signal?.aborted) return { kind: 'refused', words: SIGN_IN_WORDS.stopped }
     }
     return { kind: 'needsYou', words: SIGN_IN_WORDS.leftSite(page.topOrigin()) }
   } catch (err) {
