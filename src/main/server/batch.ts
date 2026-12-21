@@ -4508,19 +4508,22 @@ export class Batches {
       heard(push.status as DeployStatus)
     })
     // Closed already, by a status the subscription gave at once: nothing is left to follow.
-    if (closed) off()
+    if (closed) {
+      off()
+      return
+    }
     // What ends this follower from outside (another takes its place, the engine closes): no later status closes it.
-    else
-      this.following.set(row.masterId, () => {
-        closed = true
-        off()
-      })
+    this.following.set(row.masterId, () => {
+      closed = true
+      off()
+    })
     let now: DeployStatus
     try {
       now = await deploy.status()
     } catch (err) {
-      // The box is out of reach right now (its deploy restarts it): the pushes close the step when it is back.
-      this.logLine(row, spec.id, `== waiting for the box: ${err instanceof Error ? err.message : String(err)}`)
+      // The box is out of reach right now (its deploy restarts it): the pushes close the step when it is back. A
+      // follower ended meanwhile says nothing: the step is another's now.
+      if (!closed) this.logLine(row, spec.id, `== waiting for the box: ${err instanceof Error ? err.message : String(err)}`)
       return
     }
     heard(now)
@@ -6306,9 +6309,9 @@ export function builtCommit(log: readonly string[], ref: string): string | null 
   return null
 }
 
-/** How long a deploy step waits for another master's deploy to end before asking for its own. */
 /** The longest boot holds every batch for the boot resume to end (`holdForBoot`): it takes seconds, a minute or two with many threads cut mid-turn. */
 export const BOOT_HOLD_MS = 10 * 60_000
+/** How long a deploy step waits for another master's deploy to end before asking for its own. */
 export const DEPLOY_WAIT_MS = 30 * 60_000
 
 /** What the box already runs of a deploy asked for, in words, or null: a tag of its own version, or (a branch bound to
