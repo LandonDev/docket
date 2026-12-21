@@ -102,6 +102,16 @@ it("while her words land the answer takes no quote; settled, it is one message a
   expect(document.querySelector("[data-answer]")!.getAttribute("data-selectable-agent-response")).toBe("sister:7");
 });
 
+it("a page of hers opened whole takes a selection too: its dialog is drawn outside her scroller", async () => {
+  const page = JSON.stringify({ title: "The week so far", parts: ["Thirty-one landed."] });
+  draw(ex({ answer: `Here is the week.\n\n\`\`\`page\n${page}\n\`\`\`` }));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Open page" })));
+  const dialog = await screen.findByRole("dialog");
+  const whole = [...dialog.querySelectorAll("p")].find((p) => p.textContent === "Thirty-one landed.")!;
+  expect(whole.closest(".select-text")).not.toBeNull();
+  expect(dialog.contains(whole.closest(".select-text"))).toBe(true);
+});
+
 it("a thread's link in her words opens the thread", () => {
   const opened: string[] = [];
   const before = workOpenPort.get();

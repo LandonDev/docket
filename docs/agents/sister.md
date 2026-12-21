@@ -278,7 +278,8 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
   `TranscriptSelectionMenu`), which puts them in her field as a quote after what he typed (`addToField`, field.ts;
   Escape drops the selection). A thread's link in her words opens the thread (`SelectSessionContext` to
   `workOpenPort`, as a thread her history names does). Code blocks keep their Copy and tables scroll in their own
-  box: both are `AgentMarkdown`'s.
+  box: both are `AgentMarkdown`'s. A page of hers opened whole takes a selection too (its dialog is drawn outside her
+  scroller, so its body carries `select-text` itself).
 - **What her field takes** (field.ts `fieldPaste`): words, pasted as any field takes them. `sister.open` carries words
   alone, `SISTER_QUESTION_MAX` of them, so a file or a picture cannot reach her: pasted with no words it is refused,
   pasted with words the words go in, and either way a toast says "The sister takes words only". A paste the field's
