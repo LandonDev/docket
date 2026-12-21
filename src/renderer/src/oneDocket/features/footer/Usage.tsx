@@ -90,7 +90,7 @@ export function UsageView({ lines, meters, now, onAccounts }: { lines: readonly 
   };
   return (
     <PopoverContent initialFocus={focusOnOpen} finalFocus={() => !leaving.current} side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-72 gap-0 overflow-hidden p-0">
-      <div ref={holdScroller} tabIndex={-1} data-usage-scroll className={`min-h-0 overflow-x-hidden overflow-y-auto px-3 ${OVERFLOW_FADE_Y_EDGE}`}>
+      <div ref={holdScroller} tabIndex={-1} data-usage-scroll className={`min-h-0 overflow-x-hidden overflow-y-auto px-3 outline-none ${OVERFLOW_FADE_Y_EDGE}`}>
         {folded.length > 0 && (
           <div data-folded className={`${LINE_COLUMNS} border-b border-border py-3 last:border-0`}>
             {folded.map(line => <ModelLine key={`${line.provider}:${line.model}`} line={line} now={now} />)}
