@@ -214,6 +214,7 @@ const COMPUTER_PATHS = [
   'scripts/lib/chromiumForTests.ts',
   'scripts/lib/devInstance.ts',
   'scripts/lib/fewerLeg.ts',
+  'scripts/lib/gateDir.ts',
   'scripts/lib/guardWord.ts',
   'scripts/lib/legRerun.ts',
   'scripts/lib/macScreen.ts',
