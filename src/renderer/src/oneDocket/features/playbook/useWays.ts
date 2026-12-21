@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { PlaybookPage } from "@shared/playbook/page";
 import { LOCAL_ENVIRONMENT_ID, registry, useEnvironmentStatuses, useEnvironments } from "../../../lib/connection";
 import { useHostRead, type HostRead } from "../../../lib/connection/hostRead";
-import { capsMay } from "../../../lib/linkMay";
+import { capsMay } from "../../../lib/linkMayCore";
 import { hostLink, hostRequest } from "../../../surfaces/settings/parts/hostRpc";
 import type { WorkspaceIdentity, WorkspaceTab } from "../../identity";
 import { learnedPort, type LearnedHere, type Offered } from "./learnedPort";

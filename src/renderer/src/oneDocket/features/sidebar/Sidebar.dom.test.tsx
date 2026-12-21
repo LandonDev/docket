@@ -5,7 +5,7 @@ import { unreadByTab, workingByTab, workspaceIdentity } from "../../identity";
 import { workspaceLayout } from "../layout";
 import { registry } from "../../../lib/connection";
 import { sessionStore } from "../../../lib/tcserver/store";
-import * as linkAccess from "../../../lib/linkMay";
+import * as linkAccess from "../../../lib/linkMayCore";
 import * as native from "../../../lib/native";
 import { devRenders } from "../../../lib/devRenders";
 import { dayShort, dayTime } from "../../../lib/duration";

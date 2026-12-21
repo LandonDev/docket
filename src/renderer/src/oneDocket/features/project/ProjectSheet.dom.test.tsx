@@ -10,7 +10,7 @@ import { ProjectSheet } from "./ProjectSheet";
 // Edit that only his press saves.
 
 const may = vi.hoisted(() => ({ value: true }));
-vi.mock("../../../lib/linkMay", async real => ({ ...await real<object>(), useLinkMay: () => may.value }));
+vi.mock("../../../lib/linkMayCore", async real => ({ ...await real<object>(), useLinkMay: () => may.value }));
 const saved = vi.hoisted(() => vi.fn());
 const asked = vi.hoisted(() => vi.fn());
 vi.mock("../projects/store", async real => ({ ...await real<object>(), setSteps: saved, readProjects: asked }));

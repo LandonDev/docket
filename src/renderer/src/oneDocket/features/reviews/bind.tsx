@@ -3,8 +3,10 @@
  * review stands, and the panel's Review section. The root binds it at load, so the old app never asks a host.
  */
 import { reviewPort } from "../../../lib/threads/reviewPort";
-import { ReviewSection } from "./ReviewSection";
+import { defineChunk } from "../../../lib/lazyChunk";
 import { createReviewsStore, type ReviewsStore } from "./store";
+
+const ReviewSection = defineChunk("reviewSection", () => import("./ReviewSection")).surface("ReviewSection");
 
 let store: ReviewsStore | null = null;
 

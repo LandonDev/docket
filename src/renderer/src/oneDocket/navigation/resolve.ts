@@ -9,7 +9,7 @@ import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { workspaceByPath, workspaceIdOf, workspaceStore, WORK_CHATS } from "../../lib/tcserver/workspaces";
 import { choose, openWorkView, stillChosen, workSwitch, workViewNow } from "../../lib/workSwitch";
 import { shell, type ShellState } from "../../stores/shell";
-import { WORK_VIEWS, type WorkViewId } from "../../work/views/registry";
+import { WORK_VIEW_META, type WorkViewId } from "../../work/views/meta";
 import type { WorkspaceIdentity } from "../identity";
 import { hostOf, provisional } from "./host";
 import { pageOf, type Route, type ThreadRef, type Utility } from "./routes";
@@ -71,7 +71,7 @@ const utilities = {
 export type Failure = { reason: string; environmentId?: string; retryable?: boolean };
 const missing = { reason: "This place is no longer available.", retryable: false };
 export function allowedPage(w: WorkspaceMeta, view: string) {
-  return w.kind === "work" && !!w.sector && workSwitch.hosts().has(w.environmentId) && Object.hasOwn(WORK_VIEWS, view);
+  return w.kind === "work" && !!w.sector && workSwitch.hosts().has(w.environmentId) && Object.hasOwn(WORK_VIEW_META, view);
 }
 
 type Destination = Exclude<Route, { kind: "overview" }>;
@@ -179,7 +179,7 @@ export function openRoute(
     // already in, so a tab pressed from Settings would show no workspace.
     shell.closeOverlays();
     if (page) {
-      actions.onSelectProject(path, () => openWorkView({ ...page, workspaceId: row.id, view: WORK_VIEWS[page.view as WorkViewId].id }));
+      actions.onSelectProject(path, () => openWorkView({ ...page, workspaceId: row.id, view: WORK_VIEW_META[page.view as WorkViewId].id }));
     } else if (projectId) {
       actions.onSelectProject(path, () => actions.onSelectProjectCard?.(projectId));
     } else if (route.kind === "chats") {

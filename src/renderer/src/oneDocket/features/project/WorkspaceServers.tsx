@@ -14,7 +14,7 @@ import { Button } from "../../../components/ui/button";
 import { Switch } from "../../../components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../components/ui/select";
 import { registry } from "../../../lib/connection";
-import { useLinkMay } from "../../../lib/linkMay";
+import { useLinkMay } from "../../../lib/linkMayCore";
 import { PROJECT_SERVERS } from "../../../lib/settings/map";
 
 type Home = { environmentId: string; workspaceId: string };

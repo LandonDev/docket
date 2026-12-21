@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import { headlessOf } from "@shared/linkHomes";
 import { useWorkspaceLinks } from "../features/combine/useWorkspaceLinks";
-import { SECTOR_DIRECTORY_FEATURE } from "@shared/capabilities";
+import { SECTOR_DIRECTORY_FEATURE } from "@shared/sectorFeature";
 import type { SectorResult, SectorSnapshot } from "@shared/work/sectors";
 import { registry, useEnvironmentStatuses, useEnvironments, type EnvironmentStatus } from "../../lib/connection";
 import { hostFactsStore, useInHisOrder } from "../../lib/hostFacts";

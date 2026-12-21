@@ -10,7 +10,8 @@ import { sessionStore } from "../../../lib/tcserver/store";
 import type { ProjectMeta, WorkspaceMeta } from "../../../lib/tcserver/types";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import * as projectStore from "../../../stores/project";
-import { bindWorktreeSeat, WorktreeControl, WorktreeSeat } from "./WorktreeControl";
+import { bindWorktreeSeat } from "./bindWorktreeSeat";
+import { WorktreeControl, WorktreeSeat } from "./WorktreeControl";
 import * as start from "./start";
 import { worktreePicks } from "./worktree";
 
@@ -256,11 +257,16 @@ describe("the seat in the draft row", () => {
     vi.spyOn(registry, "linkOf").mockImplementation(env => ({ environmentId: env, request: (method: string, params: unknown) => asked(env, method, params) }) as never);
   });
 
-  it("is One Docket's alone: unbound, the port holds nothing", () => {
+  it("keeps the classic picker until the bound seat loads and clears the port on release", async () => {
     expect(draftPlacePort.Seat).toBeNull();
     const off = bindWorktreeSeat();
-    expect(draftPlacePort.Seat).toBe(WorktreeSeat);
-    off();
+    try {
+      const Seat = draftPlacePort.Seat!;
+      render(<Seat sessionId="d" enabled master={false} onClose={() => {}}>{picker}</Seat>);
+      expect(document.querySelector("[data-classic-picker]")).toBeTruthy();
+      await screen.findByRole("button", { name: "Branch main" });
+      expect(document.querySelector("[data-classic-picker]")).toBeNull();
+    } finally { off(); }
     expect(draftPlacePort.Seat).toBeNull();
     expect(draftPlacePort.folderOf).toBeNull();
   });

@@ -1,3 +1,4 @@
+import { worktreeRepo } from "./worktreeRepo";
 import type { BranchList } from "@server/shared/domain";
 import { useSyncExternalStore } from "react";
 import { segmentsText } from "../../../lib/composerText";
@@ -255,17 +256,6 @@ export async function makeWorktree(draft: Session, pick: NewWorktree): Promise<S
 
 const placeOf = (p: Pick<ProjectMeta, "id" | "environmentId" | "workspaceId" | "cwd">): DraftPlace =>
   ({ environmentId: p.environmentId, projectId: p.id, workspaceId: p.workspaceId, cwd: p.cwd });
-
-/** The repo copy a draft's project belongs to, when that project is a worktree. */
-export function worktreeRepo(sessionId: string) {
-  const draft = sessionStore.get(sessionId);
-  // New master from this… keeps the old master's place, a worktree included (lib/successorDraft.ts): not ours.
-  if (!draft?.projectId || draft.draftSuccessor) return undefined;
-  const { projects, workspaces } = workspaceStore.getSnapshot();
-  const filed = projects.find(p => p.id === draft.projectId && p.environmentId === draft.environmentId);
-  if (filed?.mode !== "worktree") return undefined;
-  return workspaces.find(w => w.id === filed.workspaceId && w.environmentId === filed.environmentId);
-}
 
 /** The draft works in a worktree he made before: filed in its project now, his words and picks with it. */
 export function workInWorktree(sessionId: string, project: Pick<ProjectMeta, "id" | "environmentId" | "workspaceId" | "cwd">): void {

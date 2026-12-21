@@ -94,6 +94,15 @@
   buttons and tooltips. `lib/colourGuard.test.ts`
   checks literal renderer colours against the token layer and counted
   palette exceptions; the counts only shrink.
+- One Docket binds its ports when `oneDocket/root/OneApp.tsx` loads.
+  `defineChunk` loads Running, Review, the browser pane, the worktree picker,
+  the master page and the run plan card on first use. Browser IPC listeners
+  bind at once. The draft keeps its branch picker while the worktree control
+  loads. Each review read loads its schema alongside the first host request.
+  First-paint controls use `lib/linkMayCore.ts`. Its test checks each method
+  against the host for every set of capabilities, including device keys.
+  `scripts/entryGraph.test.ts` follows static imports from OneApp as well
+  as the renderer entry.
 - The renderer is split (docs/bundle-split.md): the index chunk carries
   only the first paint (rail, transcript, composer, thread header; 4,035.1
   kB on 2026-12-10, once the markdown renderer left it, under the 4 MiB

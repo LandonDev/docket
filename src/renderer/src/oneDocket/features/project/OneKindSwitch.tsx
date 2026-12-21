@@ -5,7 +5,7 @@ import { Bones } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { Switch } from "../../../components/ui/switch";
 import { registry } from "../../../lib/connection";
-import { useLinkMay } from "../../../lib/linkMay";
+import { useLinkMay } from "../../../lib/linkMayCore";
 import { PROJECT_ONE_KIND } from "../../../lib/settings/map";
 import { SaveMark } from "../../../surfaces/settings/parts/SaveMark";
 import { useSaved } from "../../../surfaces/settings/parts/useSaved";

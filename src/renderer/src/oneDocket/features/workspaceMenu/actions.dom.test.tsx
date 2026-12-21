@@ -8,7 +8,7 @@ import { Moon } from "../../../chrome/icons";
 import { registry } from "../../../lib/connection";
 import * as offline from "../../../chrome/hostOffline";
 import * as scheme from "../../../chrome/schemeRows";
-import * as access from "../../../lib/linkMay";
+import * as access from "../../../lib/linkMayCore";
 import * as fs from "../../../lib/fs";
 import * as seen from "../../../lib/sessionSeen";
 import { useDormantPick, closeDormantPick } from "../../../lib/archiveDormantThreads";

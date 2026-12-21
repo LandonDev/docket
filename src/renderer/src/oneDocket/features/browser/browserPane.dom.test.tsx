@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BrowserPage } from "@server/shared/browserPane";
+import type { BrowserNotice, BrowserPage } from "@server/shared/browserPane";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import { browserPanePort } from "../../../lib/browserPanePort";
 import type { Session } from "../../../lib/session";
@@ -24,7 +24,7 @@ const bridge = () => ({
   go: vi.fn(async () => ({ ok: true as const, pageId: "p1" })),
   reveal: vi.fn(async () => {}),
   external: vi.fn(async () => {}),
-  onNotice: vi.fn(() => () => {}),
+  onNotice: vi.fn((_cb: (pageId: string, notice: BrowserNotice) => void) => () => {}),
   show: vi.fn(async () => {}),
   hide: vi.fn(async () => {}),
   freeze: vi.fn(async () => null),
@@ -351,7 +351,7 @@ describe("the seat beside a thread", () => {
 });
 
 describe("the port", () => {
-  it("is empty until One Docket binds it, and empty again after", () => {
+  it("binds IPC before the seat loads, handles Open and notices, and clears the port on release", async () => {
     expect(browserPanePort.Seat).toBeNull();
     expect(bindBrowserPane()).toBeTypeOf("function");
     expect(browserPanePort.Seat).toBeNull();
@@ -360,9 +360,18 @@ describe("the port", () => {
     const release = bindBrowserPane();
     // main offers no page and no tool until a One Docket window says its pane is here
     expect(b.bind).toHaveBeenCalledTimes(1);
-    expect(browserPanePort.Seat).toBe(BrowserSeat);
-    expect(browserPanePort.openPort?.("t1", 5173)).toBe(true);
-    release();
+    try {
+      expect(b.onPages).toHaveBeenCalledOnce();
+      expect(b.onNotice).toHaveBeenCalledOnce();
+      browserStore.setPages("owner", [page({ id: "owned", threadId: "owner", driver: "owner" })]);
+      b.onNotice.mock.calls[0]![0]("owned", { kind: "dialog", message: "Close?", answer: "Cancel" });
+      expect(browserPanePort.openPort?.("t1", 5173)).toBe(true);
+      await vi.waitFor(() => expect(b.open).toHaveBeenCalledWith("t1", 5173, "/"));
+      await vi.waitFor(() => expect(toasts.said.some(t => t.text.includes("Close?"))).toBe(true));
+      const Seat = browserPanePort.Seat!;
+      render(<Seat session={{ id: "cold" } as Session}>thread</Seat>);
+      expect((await screen.findByText("thread")).closest("[data-browser-thread]")).toBeTruthy();
+    } finally { release(); }
     expect(browserPanePort.Seat).toBeNull();
     expect(browserPanePort.openPort).toBeNull();
   });

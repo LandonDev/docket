@@ -1,9 +1,12 @@
 import { browserPanePort, setPageFocused } from "../../../lib/browserPanePort";
 import { isLightScheme } from "../../../lib/appearance";
-import { BrowserSeat, noticeToast, openHere } from "./BrowserSeat";
+import { defineChunk } from "../../../lib/lazyChunk";
 import { browserStore } from "./store";
 import type { KeyAsk } from "@server/shared/keys";
 import { signInNeed } from "../../../lib/threads/signInNeed";
+
+const browser = defineChunk("browserPane", () => import("./BrowserSeat"));
+const BrowserSeat = browser.surface("BrowserSeat");
 
 /**
  * One Docket's browser pane (lib/browserPanePort.ts): the seat beside every root thread, a port's Open answered by the
@@ -23,7 +26,7 @@ export function bindBrowserPane(): () => void {
   void b.state("none").then((s) => s && browserStore.setServers("none", [], s.refusal));
   browserPanePort.openPort = (threadId, port) => {
     if (browserStore.get().refusal) return false;
-    void openHere(threadId, port);
+    void browser.load().then(({ openHere }) => openHere(threadId, port));
     return true;
   };
   void b.signInAsks().then((asks) => {
@@ -44,7 +47,9 @@ export function bindBrowserPane(): () => void {
   const offs = [
     b.onPages((threadId, pages) => browserStore.setPages(threadId, pages)),
     // what a page he holds did that a browser would show him: one toast each
-    b.onNotice(noticeToast),
+    b.onNotice((pageId, notice) => {
+      void browser.load().then(({ noticeToast }) => noticeToast(pageId, notice));
+    }),
     // his sign-in card's asks on this computer
     b.onSignInAsks((asks) => {
       // a new ask seats its page beside its thread, unfolded, so the band is in sight

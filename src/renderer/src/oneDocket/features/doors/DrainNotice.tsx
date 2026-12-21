@@ -7,7 +7,7 @@ import { RailRow } from "../../../chrome/RailRow";
 import { Button } from "../../../components/ui/button";
 import { useEnvironmentStatus } from "../../../lib/connection";
 import { LOCAL_ENVIRONMENT_ID, registry } from "../../../lib/connection/registry";
-import { capsMay } from "../../../lib/linkMay";
+import { capsMay } from "../../../lib/linkMayCore";
 import { ensureHostFeed, hostFactsStore } from "../../../lib/hostFacts";
 import { hostStateNow } from "../../../lib/hostState";
 import { shell } from "../../../stores/shell";

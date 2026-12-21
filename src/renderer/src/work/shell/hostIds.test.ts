@@ -22,7 +22,7 @@ vi.mock("../../lib/connection", () => {
   };
 });
 vi.mock("../../lib/tcserver/workspaces", () => ({ workspaceStore: { refresh: async () => undefined } }));
-vi.mock("../../lib/linkMay", async (original) => (await import("../../lib/linkMay.testkit")).linkMayMock(await original()));
+vi.mock("../../lib/linkMayCore", async (original) => (await import("../../lib/linkMay.testkit")).linkMayMock(await original()));
 const { GIVEN_KEY, resetTestKey, testKey } = await import("../../lib/linkMay.testkit");
 const { createWorkWorkspace, desktopRows, hostIdOfLink, linkIdOfHost } = await import("./actions");
 

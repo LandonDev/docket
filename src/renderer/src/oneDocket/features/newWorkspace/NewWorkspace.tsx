@@ -8,7 +8,7 @@ import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
 import { Input } from "../../../components/ui/input";
 import { registry, useEnvironmentStatuses, type EnvironmentStatus } from "../../../lib/connection";
 import { dialogErrorWords } from "../../../lib/dialogErrorWords";
-import { capsMay } from "../../../lib/linkMay";
+import { capsMay } from "../../../lib/linkMayCore";
 import { useWorkHosts } from "../../../lib/workSwitch";
 import { createWorkWorkspace } from "../../../work/shell/actions";
 import type { WorkspaceActions } from "../../navigation/workspaceRail";

@@ -3,7 +3,7 @@ import type { SectorAccount } from "@shared/work/sectors";
 import type { SectorKey, WorkDesktop, WorkspaceWorkSettings } from "@shared/work";
 import type { LifeosStatus } from "@shared/contract-work-lifeos";
 import { LOCAL_ENVIRONMENT_ID, registry } from "../../lib/connection";
-import { linkMay } from "../../lib/linkMay";
+import { linkMay } from "../../lib/linkMayCore";
 import type { Environment } from "../../lib/connection/types";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { workspaceStore } from "../../lib/tcserver/workspaces";

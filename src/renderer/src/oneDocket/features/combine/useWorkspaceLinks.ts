@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { WorkspaceLink } from "@shared/contract-work-links";
 import { isConnectionFailure, registry, useEnvironments } from "../../../lib/connection";
-import { useLinksMay } from "../../../lib/linkMay";
+import { useLinksMay } from "../../../lib/linkMayCore";
 import { loadToast } from "../../../components/ui/toaster";
 import { dialogErrorWords } from "../../../lib/dialogErrorWords";
 import {

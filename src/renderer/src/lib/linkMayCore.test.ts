@@ -33,6 +33,12 @@ describe("linkMayCore", () => {
     expect(wrong).toEqual([]);
   });
 
+  it("refuses sector access on device keys even with approve, while a client may read but not edit", () => {
+    expect(capsAllow(["device", "approve"], "work.lifeos.sectors")).toBe(false);
+    expect(capsAllow(["approve"], "work.lifeos.sectors")).toBe(true);
+    expect(capsAllow(["approve"], "work.lifeos.sectors.apply")).toBe(false);
+  });
+
   it("asks accessCeiling's question as the host does", () => {
     for (const caps of SETS) expect(capsAllowFullAccess(caps), caps.join(",")).toBe(accessCeiling(caps) === undefined);
   });

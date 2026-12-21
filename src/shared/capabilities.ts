@@ -83,7 +83,7 @@ export const CONTRACT_VERSION = 1
  *  `watch.own`: the giver judges an `own` computer's window itself (`viewerEnv`, giverDevices.ts `watchOpen`), so the box
  *  asks it for that cell of the watch rule; a giver without it is never asked (video/published.ts `turnedOn`). */
 export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'rulesSync.recipes', 'rulesSync.playbook', 'playbook.suggestions', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', CROSS_HOST_PRESS, 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', PROJECT_THREAD_FEATURE, PROJECT_MOVE_FEATURE, 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'eta.jobs', 'reviewPins', 'reviews', 'reviews.view', 'reviews.history', 'away.history', 'watch.own', 'limits.fableReturn', 'resources.made', 'askList'] as const
-export const SECTOR_DIRECTORY_FEATURE = 'lifeos.sectors.v1'
+export { SECTOR_DIRECTORY_FEATURE } from './sectorFeature'
 export type HostFeature = (typeof HOST_FEATURES)[number]
 /** The host knows the `persistent` effort. */
 export const PERSISTENT_FEATURE: HostFeature = 'effort.persistent'

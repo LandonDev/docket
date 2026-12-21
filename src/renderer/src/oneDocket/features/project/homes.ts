@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { headlessOf } from "@shared/linkHomes";
 import type { Copy, Home, HomeList } from "@shared/contract-work-home";
 import { registry, useEnvironmentStatuses } from "../../../lib/connection";
-import { capsMay } from "../../../lib/linkMay";
+import { capsMay } from "../../../lib/linkMayCore";
 import type { JobGroup, WorkspaceIdentity } from "../../identity";
 import type { WorkspaceLinks } from "../combine";
 

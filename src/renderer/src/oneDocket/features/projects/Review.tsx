@@ -1,4 +1,4 @@
-import { useLinkMay } from "../../../lib/linkMay";
+import { useLinkMay } from "../../../lib/linkMayCore";
 import type { JobGroup, WorkspaceIdentity } from "../../identity";
 import { ReviewProjects } from "./ReviewProjects";
 import { useProjects } from "./store";

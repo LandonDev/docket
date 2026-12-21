@@ -11,7 +11,7 @@ import { applied, bandOf, filer, startOf } from "../projects/filing";
 import { useSyncExternalStore } from "react";
 import { listed, subscribe as onProjects } from "../projects/store";
 import { readOneKind } from "./oneKind";
-import { rememberOrigin } from "./start";
+import { rememberOrigin } from "./draftOrigin";
 
 // New thread in a flipped workspace (docs/agents/one-docket.md): one door, no kind asked. A thread in a
 // project starts in the project's repo, or with none for a project that has no repo; any other starts at the

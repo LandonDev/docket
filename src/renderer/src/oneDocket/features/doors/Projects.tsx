@@ -2,7 +2,7 @@ import { useState } from "react";
 import { tidy, type MenuRow } from "../../../chrome/menuRows";
 import { archiveDormantThreads } from "../../../lib/archiveDormantThreads";
 import { registry } from "../../../lib/connection";
-import { linkMay } from "../../../lib/linkMay";
+import { linkMay } from "../../../lib/linkMayCore";
 import { archiveLinked, projectHomeNow } from "../../../lib/projectHome";
 import { loadLastSeen, seenFloor } from "../../../lib/sessionSeen";
 import { sessionStore } from "../../../lib/tcserver/store";

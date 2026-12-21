@@ -9,25 +9,13 @@ import { sessionStore } from "../../../lib/tcserver/store";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { registerWorkspacePolicy, type WorkspacePolicy } from "../../../lib/workspacePolicy";
 import type { FramePorts } from "../../ports";
-import { ownerTab, type JobKey, type WorkspaceKey } from "../../identity";
+import { ownerTab, type WorkspaceKey } from "../../identity";
 import { subscribe as subscribeProjects } from "../projects/store";
+import { forgetOrigin, pinned, rememberOrigin } from "./draftOrigin";
 import { projectOf } from "./door";
 import { readOneKind, subscribeOneKind } from "./oneKind";
 import { makeWorktree, worktreePicks } from "./worktree";
 import type { Session } from "../../../lib/session";
-
-// Keep an unsent draft attached to the job that opened it, even if a
-// second job shares this repo or the tabs move before the first send.
-const drafts = new Map<string, JobKey>();
-const prefix = "docket.project.origin.";
-export function rememberOrigin(id: string, key: JobKey) {
-  if (drafts.has(id)) return;
-  drafts.set(id, key);
-  try { sessionStorage.setItem(prefix + id, key); } catch { /* The in-memory pin still applies. */ }
-}
-function pinned(id: string) {
-  try { return drafts.get(id) ?? sessionStorage.getItem(prefix + id); } catch { return drafts.get(id); }
-}
 
 type Context = Pick<FramePorts, "identity" | "workspaceLinks"> & Partial<Pick<FramePorts, "activity">>;
 /** Where a draft's thread will run: the repo copy whose branches and worktrees its control reads (worktree.ts). */
@@ -220,8 +208,7 @@ export function useProjectPolicy(ports: FramePorts) {
     const prior = previous.current;
     previous.current = key;
     if (id && sessionStore.metaOf(id)) {
-      drafts.delete(id);
-      try { sessionStorage.removeItem(prefix + id); } catch { /* Storage may be unavailable. */ }
+      forgetOrigin(id);
     } else if (id && target && !pinned(id) && identity.groupFor(target)?.kind === "code") {
       const owners = identity.tabsFor(target);
       const job = (owners.find(t => t.key === prior) ?? owners[0])?.job;

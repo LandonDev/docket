@@ -7,7 +7,7 @@ import { useRowAction } from "../useRowAction";
 import { useRowKeys } from "../useRowKeys";
 import { OVERFLOW_FADE_Y_EDGE, useOverflowEdges } from "../../../hooks/useOverflowEdges";
 import { registry } from "../../../lib/connection";
-import { linkMay } from "../../../lib/linkMay";
+import { linkMay } from "../../../lib/linkMayCore";
 import { cn } from "../../../lib/cn";
 import { Region } from "../../../components/bones";
 import { useWorkOn } from "../../../lib/workSwitch";

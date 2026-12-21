@@ -19,6 +19,7 @@ const NEEDS = {
   "batch.setRules": "operate",
   "batch.stopStep": "operate",
   "build.run": "operate",
+  "build.set": "admin",
   "computer.drive": "operate",
   "computer.stop": "operate",
   "devServer.start": "operate",
@@ -27,13 +28,24 @@ const NEEDS = {
   "git.commitStaged": "operate",
   "git.stageFile": "operate",
   "git.stash": "operate",
+  "host.drainNow": "admin",
   "looks.build": "operate",
   "looks.note": "operate",
   "macBridge.thread.set": "approve",
+  "plans.set": "admin",
+  "playbook.set": "admin",
+  "project.archive": "operate",
+  "project.create": "operate",
+  "project.delete": "operate",
+  "project.setAccounts": "admin",
+  "project.setPreamble": "admin",
+  "project.setStartOn": "admin",
   "projectPlan.tick": "operate",
   "resources.remove": "operate",
+  "runPlan.start": "approve",
   "running.stop": "operate",
   "review.override": "approve",
+  "review.set": "admin",
   "session.answer": "operate",
   "session.approve": "approve",
   "session.archive": "operate",
@@ -59,9 +71,22 @@ const NEEDS = {
   "session.start": "operate",
   "session.stopTask": "operate",
   "session.tune": "operate",
+  "turnpass.set": "admin",
   "video.open": "approve",
+  "work.addons.list": "admin",
+  "work.home.release": "admin",
+  "work.lifeos.jwt": "approve",
+  "work.lifeos.sectors": "approve",
+  "work.lifeos.sectors.apply": "admin",
+  "work.links.set": "admin",
+  "work.projects.apply": "admin",
+  "work.projects.propose": "approve",
+  "work.projects.setSteps": "admin",
   "work.winvm.settings": "admin",
   "work.winvm.wake": "operate",
+  "work.workspace.set": "admin",
+  "workspace.create": "operate",
+  "workspace.rename": "operate",
 } as const satisfies Record<string, Capability>;
 
 export type CoreMethod = keyof typeof NEEDS;
@@ -79,6 +104,8 @@ export function capsAllow(caps: readonly Capability[], method: CoreMethod, param
     if (OWN_DENIED.has(method)) return false;
     return need === "admin" ? OWN_ALLOWED.has(method) : caps.includes(need);
   }
+  // DEVICE_REFUSED blocks these reads even with approve. The sector write already needs admin.
+  if ((method === "work.lifeos.jwt" || method === "work.lifeos.sectors") && caps.includes("device")) return false;
   return allowsNeed(caps, need);
 }
 

@@ -2,10 +2,19 @@
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ReviewRoundView as ReviewRound, ReviewView as Review } from '@shared/contract-reviewView'
+import { registry } from '../../../lib/connection/registry'
+import { FakeTransport, HELLO } from '../../../lib/connection/testing'
 import { reviewPort } from '../../../lib/threads/reviewPort'
 import { sectionsFor, type PanelFacts } from '../../../lib/rightPanel'
 import { ReviewBody } from './ReviewSection'
-import { keptReviews } from './store'
+import { REVIEW_STATES } from '@shared/contract-reviews'
+import { reviewLive as sharedReviewLive } from '@shared/reviewWords'
+import { bindReviews } from './bind'
+import { keptReviews, reviewLive } from './store'
+
+it.each(REVIEW_STATES)('agrees with the shared review words for %s', (state) => {
+  expect(reviewLive({ state })).toBe(sharedReviewLive({ state }))
+})
 
 afterEach(() => {
   cleanup()
@@ -17,6 +26,30 @@ const round = (n: number, over: Partial<ReviewRound> = {}): ReviewRound => ({
 })
 const review = (over: Partial<Review>): Review => ({
   id: 'r', sessionId: 's', source: 'rounds', recipe: 'council', by: 'thread', state: 'reading', round: 2, seats: [], verdict: null, findings: null, since: 0, rounds: [], ...over
+})
+
+it('watches summaries at bind and asks for the rounds only when the section mounts', async () => {
+  const link = registry.add({ id: 'box', name: 'Box', routes: [], credentialRef: null }, { paused: true })
+  const host = new FakeTransport('ws://test', 'local')
+  host.answerHello({ ...HELLO, features: ['reviews', 'reviews.view'] })
+  link.setSession(host.asTransport())
+  const release = bindReviews()
+  try {
+    const { Section, live } = reviewPort.adds!
+    expect(host.pendingMethods()).toEqual(['reviews.list'])
+    const list = host.requests.shift()!
+    expect(list.params).toEqual({ scope: 'all', watch: true })
+    list.resolve({ reviews: [review({})] })
+    await vi.waitFor(() => expect(live('box', 's')?.round).toBe(2))
+    expect(host.pendingMethods()).toEqual([])
+    render(<Section environmentId="box" sessionId="s" />)
+    await vi.waitFor(() => expect(host.pendingMethods()).toEqual(['reviews.view']))
+    await act(async () => host.requests.shift()!.resolve(review({ rounds: [round(1), round(2)] })))
+    expect(await screen.findByText('Earlier rounds')).toBeTruthy()
+  } finally {
+    release()
+    registry.remove('box')
+  }
 })
 
 it('shows the round now large, each reviewer with the score it needs, and the earlier rounds alone below', () => {

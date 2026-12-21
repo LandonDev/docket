@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { SECTOR_DIRECTORY_FEATURE } from "@shared/capabilities";
+import { SECTOR_DIRECTORY_FEATURE } from "@shared/sectorFeature";
 import {
   accountOf,
   editSchema,
@@ -15,7 +15,7 @@ import {
   type SectorSnapshot,
 } from "@shared/work/sectors";
 import { registry, useEnvironmentStatus } from "../../../lib/connection";
-import { capsMay } from "../../../lib/linkMay";
+import { capsMay } from "../../../lib/linkMayCore";
 
 type State = "loading" | "legacy" | "ready" | "offline" | "denied" | "invalid";
 type View = { state: State; data?: SectorSnapshot };

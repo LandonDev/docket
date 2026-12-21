@@ -4,7 +4,7 @@ import { makeFunctionReference } from "convex/server";
 import { errorText, type SectorKey } from "@shared/work";
 import type { LifeosJwtAnswer, LifeosStateName, LifeosStatus } from "@shared/contract-work-lifeos";
 import { registry } from "../../lib/connection";
-import { linkMay } from "../../lib/linkMay";
+import { linkMay } from "../../lib/linkMayCore";
 import { forgetAsks, joinAsk } from "../../lib/joinAsk";
 import { connectingWords, lifeosDownWords } from "./lifeosWords";
 import { workSwitch } from "../../lib/workSwitch";

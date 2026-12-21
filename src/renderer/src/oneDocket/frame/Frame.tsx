@@ -34,7 +34,7 @@ import { batchHome, housedIds, railMasters, threadRow } from "../../lib/workspac
 import { choose, stillChosen, workViewNow } from "../../lib/workSwitch";
 import { workPlaceRows } from "../../lib/workPlaces";
 import { TypeGlyph } from "../../surfaces/threads/TypeGlyph";
-import { workViewRows } from "../../work/views/registry";
+import { workViewRowMeta } from "../../work/views/meta";
 import type { ActivitySnapshot } from "../features/activity/activity";
 import { ownWork } from "@shared/mastersRules";
 import { needCleared } from "@shared/needEnds";
@@ -650,7 +650,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     const items: MenuRow[] = [];
     if (current && allowedPage(current, "tasks")) {
       items.push({ kind: "label", label: current.name });
-      for (const view of workViewRows()) items.push({ kind: "item", id: "view:" + view.id, label: view.label, icon: view.icon });
+      for (const view of workViewRowMeta()) items.push({ kind: "item", id: "view:" + view.id, label: view.label, icon: view.icon });
       items.push({ kind: "item", id: "loose", label: "Workspace chats" });
     } else if (current) items.push({ kind: "item", id: "loose", label: "Workspace chats" });
     if (workHosts.size) {

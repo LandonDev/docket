@@ -4,12 +4,20 @@
  * rows, the board's strip and the panel's section read it through the port (lib/threads/reviewPort.ts). A host
  * without the `reviews` feature is asked nothing and its threads say what they said before.
  */
-import { ReviewsListSchema, type ReviewSummary, type ReviewsListParams } from "@shared/contract-reviews";
-import { ReviewViewSchema, type ReviewView } from "@shared/contract-reviewView";
-import { reviewLive } from "@shared/reviewWords";
+import type { ReviewSummary, ReviewsListParams } from "@shared/contract-reviews";
+import type { ReviewView } from "@shared/contract-reviewView";
+import { defineChunk } from "../../../lib/lazyChunk";
 import type { EnvLink } from "../../../lib/connection/link";
 import { registry } from "../../../lib/connection/registry";
 import type { ServerPush } from "../../../lib/tcserver/types";
+
+// Start each schema with its first request. Concurrent reads share the import and a failed load can retry.
+const listContract = defineChunk("reviewsList", () => import("@shared/contract-reviews"));
+const viewContract = defineChunk("reviewView", () => import("@shared/contract-reviewView"));
+
+/** The boot store needs only this part of reviewWords. The test compares every review state. */
+export const reviewLive = ({ state }: Pick<ReviewSummary, "state">): boolean =>
+  state === "reading" || state === "fixing" || state === "waiting";
 
 type Host = { link: EnvLink; host: string; reviews: readonly ReviewSummary[]; revision: number; dispose: () => void };
 
@@ -50,8 +58,12 @@ function connectHost(link: EnvLink, publish: () => void): Host {
     watching = true;
     try {
       const params: ReviewsListParams = { scope: "all", watch: true };
-      const answer = ReviewsListSchema.parse(await link.request("reviews.list", params, { retry: false }));
+      const [reply, { ReviewsListSchema }] = await Promise.all([
+        link.request("reviews.list", params, { retry: false }),
+        listContract.load(),
+      ]);
       if (current !== generation) return;
+      const answer = ReviewsListSchema.parse(reply);
       state.host = hello.environmentId;
       const { reviews, moved } = keptReviews(state.reviews, answer.reviews);
       if (!moved) return;
@@ -102,7 +114,11 @@ function connectHost(link: EnvLink, publish: () => void): Host {
 export async function readThreadReview(environmentId: string, sessionId: string): Promise<ReviewView | null> {
   const link = registry.link(environmentId);
   if (!link?.connected || !link.transport?.hello?.features?.includes("reviews.view")) return null;
-  return ReviewViewSchema.nullable().parse(await link.request("reviews.view", { sessionId }, { retry: false }));
+  const [reply, { ReviewViewSchema }] = await Promise.all([
+    link.request("reviews.view", { sessionId }, { retry: false }),
+    viewContract.load(),
+  ]);
+  return ReviewViewSchema.nullable().parse(reply);
 }
 
 export function createReviewsStore() {

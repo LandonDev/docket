@@ -17,7 +17,7 @@ import { Dialog } from "../../../components/ui/dialog";
 import { cn } from "../../../lib/cn";
 import { registry } from "../../../lib/connection";
 import { dialogErrorWords } from "../../../lib/dialogErrorWords";
-import { draftPlacePort, type DraftPlaceSeatProps } from "../../../lib/draftPlacePort";
+import type { DraftPlaceSeatProps } from "../../../lib/draftPlacePort";
 import { prettyCwd } from "../../../lib/paths";
 import { normalizeProjectPath } from "../../../lib/recents";
 import { useSessionChrome, useSessionMeta } from "../../../lib/tcserver/store";
@@ -25,7 +25,7 @@ import type { ProjectMeta, WorkspaceMeta } from "../../../lib/tcserver/types";
 import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
 import { onWorkspacePolicy, workspacePolicy } from "../../../lib/workspacePolicy";
 import { runsOn } from "./start";
-import { opens, repoKey, useWorktreePick, workInFolder, workInNew, workInWorktree, worktreeRepo, worktreesOf, type NewWorktree } from "./worktree";
+import { opens, repoKey, useWorktreePick, workInFolder, workInNew, workInWorktree, worktreesOf, type NewWorktree } from "./worktree";
 
 /** Worktrees listed in the menu itself; the rest sit under More worktrees. */
 const SHOWN = 6;
@@ -350,14 +350,4 @@ function StartField({ value, onChange, branches }: { value: string; onChange: (r
       />
     </Field>
   );
-}
-
-/** One Docket's seat in the draft row, bound at load (root/OneApp.tsx): the classic app never reads it. */
-export function bindWorktreeSeat(): () => void {
-  draftPlacePort.Seat = WorktreeSeat;
-  draftPlacePort.folderOf = (sessionId) => worktreeRepo(sessionId)?.path;
-  return () => {
-    draftPlacePort.Seat = null;
-    draftPlacePort.folderOf = null;
-  };
 }

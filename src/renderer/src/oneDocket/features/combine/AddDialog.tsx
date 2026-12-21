@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
 import { FolderPlus } from "../../../chrome/icons";
-import { NewWorkspaceDialog } from "../../../chrome/ProjectDialogs";
-import { RemoteFolderDialog } from "../../../chrome/RemoteFolderDialog";
 import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
 import { Bones } from "../../../components/bones";
 import { TruncateTip } from "../../../components/tip";
@@ -11,12 +9,16 @@ import { Checkbox } from "../../../components/ui/checkbox";
 import { RadioChoice, RadioGroup } from "../../../components/ui/radio-group";
 import { registry } from "../../../lib/connection";
 import { folderPickOn } from "../../../lib/fs";
-import { useLinkMay } from "../../../lib/linkMay";
+import { useLinkMay } from "../../../lib/linkMayCore";
 import { isWebMode } from "../../../lib/nativeWeb";
 import { sameProjectPath } from "../../../lib/recents";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
+import { dialogsChunk } from "../../../surfaces/chunks";
 import type { CodeKey, JobGroup, JobKey, WorkspaceGroup } from "../../identity";
 import { linkError, type Pair, type WorkspaceLinks } from "./useWorkspaceLinks";
+
+const NewWorkspaceDialog = dialogsChunk.surface("NewWorkspaceDialog");
+const RemoteFolderDialog = dialogsChunk.surface("RemoteFolderDialog");
 
 export type OnRepoAdded = (project: JobKey, repo: CodeKey) => void;
 

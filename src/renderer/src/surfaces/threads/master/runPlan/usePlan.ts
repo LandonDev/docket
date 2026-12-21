@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { registry } from "../../../../lib/connection";
-import { useLinkMay } from "../../../../lib/linkMay";
+import { useLinkMay } from "../../../../lib/linkMayCore";
 import { failureReason } from "../../../../lib/threadActionFailure";
 import type { Press } from "./planModel";
 import { PLAN_MOVED, RUN_PLAN_GET, RUN_PLAN_HOLD, RUN_PLAN_RELEASE, RUN_PLAN_START, type PlanAnswer, type PlanPush } from "./planWire";

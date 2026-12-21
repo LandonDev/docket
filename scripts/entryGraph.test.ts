@@ -111,3 +111,30 @@ describe('keptImports', () => {
     expect(kept(`export const load = () => import('./lazy')`)).toEqual([])
   })
 })
+
+it("keeps One Docket's optional surfaces and schemas out of its static imports", () => {
+  const graph = entryGraph(resolve(__dirname, '..'), 'src/renderer/src/oneDocket/root/OneApp.tsx')
+  const renderer = 'src/renderer/src/'
+  const features = renderer + 'oneDocket/features/'
+  expect(graph.has(renderer + 'lib/linkMayCore.ts')).toBe(true)
+  const lazy = [
+    ...['browser/BrowserSeat', 'browser/Bar', 'master/MasterPage', 'project/WorktreeControl', 'reviews/ReviewSection',
+      'running/RunningSection', 'running/ComputerRunning', 'running/rows',
+      'newWorkspace/NewWorkspace', 'newWorkspace/SectorPicker', 'workspaceMenu/WorkspaceDialog', 'combine/AddDialog'].map(name => features + name + '.tsx'),
+    features + 'project/worktree.ts',
+    renderer + 'surfaces/threads/master/runPlan/MasterPlan.tsx',
+    renderer + 'surfaces/computers/hostLoads.tsx',
+    renderer + 'surfaces/settings/parts/SettingRow.tsx',
+    renderer + 'work/views/registry.ts',
+    renderer + 'work/shell/lifeos.ts',
+    renderer + 'chrome/Modal.tsx',
+    renderer + 'chrome/CustomizeGroupDialog.tsx',
+    renderer + 'chrome/ConfirmDialog.tsx',
+    renderer + 'lib/linkMay.ts',
+    'node_modules/@base-ui/react/select',
+    'node_modules/@base-ui/react/dialog',
+    ...['capabilities', 'contract-work', 'contract-reviews', 'contract-reviewView', 'contract-computer', 'hostLoad', 'reviewWords']
+      .map(name => 'src/shared/' + name + '.ts')
+  ]
+  expect(lazy.filter(id => graph.has(id)).map(id => chainTo(graph, id))).toEqual([])
+})

@@ -5,7 +5,7 @@ import { dialogErrorWords } from "../../../lib/dialogErrorWords";
 import { workspaceByPath, workspaceStore } from "../../../lib/tcserver/workspaces";
 import { choose, stillChosen, workStartPort } from "../../../lib/workSwitch";
 import type { JobGroup, WorkspaceIdentity } from "../../identity";
-import { rememberOrigin } from "../project/start";
+import { rememberOrigin } from "../project/draftOrigin";
 import { startOf } from "./filing";
 
 /**

@@ -7,7 +7,7 @@ import { Bones } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { Item, ItemContent } from "../../../components/ui/item";
 import { dialogErrorWords } from "../../../lib/dialogErrorWords";
-import { useLinkMay } from "../../../lib/linkMay";
+import { useLinkMay } from "../../../lib/linkMayCore";
 import { stepLine, stepsValid, type ShellDraft } from "../../../surfaces/threads/master/rulesEdit";
 import { StepList } from "../../../surfaces/threads/master/StepList";
 import type { JobGroup } from "../../identity";

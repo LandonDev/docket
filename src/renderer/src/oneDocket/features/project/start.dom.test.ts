@@ -6,7 +6,8 @@ import { newThreadContext } from "../../../lib/projectHostChoice";
 import { everyTypeAt, registerWorkspacePolicy } from "../../../lib/workspacePolicy";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import type { WorkspaceMeta, ProjectMeta } from "../../../lib/tcserver/types";
-import { projectPolicy, rememberOrigin } from "./start";
+import { projectPolicy } from "./start";
+import { rememberOrigin } from "./draftOrigin";
 
 const repo = { id: "site", environmentId: "local", name: "Site", path: "/site", linkId: "wl_site" };
 const job = { id: "lab", environmentId: "box", name: "Lab", path: "/lab", kind: "work", sector: "lab" };

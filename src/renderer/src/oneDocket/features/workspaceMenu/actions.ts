@@ -5,7 +5,7 @@ import { pickScheme, schemeRows } from "../../../chrome/schemeRows";
 import { awayRows, pickAwayRow } from "../../../chrome/awayRows";
 import { registry } from "../../../lib/connection";
 import { revealPath } from "../../../lib/fs";
-import { linkMay } from "../../../lib/linkMay";
+import { linkMay } from "../../../lib/linkMayCore";
 import { threadsToMarkRead } from "../../../lib/markRead";
 import { housedIds } from "../../../lib/workspaceSessions";
 import { isWebMode } from "../../../lib/nativeWeb";

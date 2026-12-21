@@ -24,7 +24,7 @@ vi.mock("../../../lib/connection", () => ({
   useEnvironments: () => h.envs,
   useEnvironmentStatuses: () => new Map(h.envs.map((env) => [env.id, { transport: h.open.has(env.id) ? "open" : "closed", lastHello: null }])),
 }));
-vi.mock("../../../lib/linkMay", () => ({ capsMay: () => h.may }));
+vi.mock("../../../lib/linkMayCore", () => ({ capsMay: () => h.may }));
 vi.mock("../../../surfaces/settings/parts/hostRpc", () => ({
   hostLink: (env: string) => {
     if (!h.links.has(env)) h.links.set(env, { environmentId: env, connected: true, onOpen: () => () => {} });

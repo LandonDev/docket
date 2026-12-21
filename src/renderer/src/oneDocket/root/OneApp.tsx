@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { defineChunk } from "../../lib/lazyChunk";
 import { leaveParked } from "../../lib/parked";
 import { openWorkView } from "../../lib/workSwitch";
 import { AppShell, ShellBody, type ShellParts } from "../../shell/AppShell";
@@ -10,18 +11,18 @@ import { boardLayoutNow, subscribeBoard } from "../features/resources/board/stor
 import { bindNeedLine } from "../features/clearNeed";
 import { bindReviews } from "../features/reviews/bind";
 import { bindMasterPage, bindRunPlan, bindSideFace } from "../features/master/faces";
-import { MasterPlanSlot } from "../../surfaces/threads/master/runPlan/MasterPlan";
-import { MasterPage } from "../features/master/MasterPage";
 import { resourcesFace } from "../features/resources/face";
 import { sisterFace } from "../features/sister";
 import { nameCleanUp } from "../../lib/threadMenu";
 import { bindBrowserPane } from "../features/browser";
-import { bindWorktreeSeat } from "../features/project/WorktreeControl";
+import { bindWorktreeSeat } from "../features/project/bindWorktreeSeat";
 import { GoActions } from "../features/justGo";
 import { bindActivityCommand } from "../features/doors/activityCommand";
 import { bindRunning } from "../features/running/bind";
 import Frame from "../frame/Frame";
 
+const MasterPage = defineChunk("masterPage", () => import("../features/master/MasterPage")).surface("MasterPage");
+const MasterPlanSlot = defineChunk("masterPlan", () => import("../../surfaces/threads/master/runPlan/MasterPlan")).surface("MasterPlanSlot");
 const SettingsNav = settingsChunk.surface("SettingsNav");
 
 function SettingsColumn() {

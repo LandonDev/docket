@@ -25,7 +25,8 @@ import { templatesView } from "../templates/view";
  * the thread strip. One closed list; each pillar fills its own `view.ts`
  * (milestones 23 and 25, and the rest after them) and edits nothing here.
  */
-export type WorkViewId = "mail" | "messages" | "tasks" | "projects" | "agenda" | "prep" | "scheduling" | "people" | "money" | "files" | "forms" | "templates" | "plays" | "routines";
+import { TEMPLATES_ROW, type WorkViewId } from "./meta";
+export { TEMPLATES_ROW, type WorkViewId };
 
 export interface WorkViewProps {
   env: string;
@@ -90,14 +91,6 @@ export const WORK_VIEWS: Record<WorkViewId, WorkViewDef> = {
   plays: playsView,
   routines: routinesView,
 };
-
-/**
- * Whether the Templates row stands in the column (docs/agents/work-templates.md
- * "The row"). On since Files' new view landed: a made file opens in a Files tab
- * there. Set false and the shelf is reached from Files' New alone (the owner's
- * ruling 1 in the templates plan: the row is one line to drop).
- */
-export const TEMPLATES_ROW = true;
 
 /** The views in their rows' order. */
 export const workViewList = (): WorkViewDef[] => Object.values(WORK_VIEWS).sort((a, b) => a.order - b.order);

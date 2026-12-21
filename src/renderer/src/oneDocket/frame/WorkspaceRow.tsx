@@ -7,19 +7,21 @@ import { WorkspaceGlyph } from "../../chrome/WorkspaceGlyph";
 import { Tip, useTruncated } from "../../components/tip";
 import { Button, buttonVariants } from "../../components/ui/button";
 import { bareKey } from "../../lib/keys";
+import { defineChunk } from "../../lib/lazyChunk";
 import { TabName } from "../../work/canvas/TabName";
 import { workspaceLayout, type LayoutSnapshot } from "../features/layout";
 import type { FramePorts } from "../ports";
 import { useSortable } from "../../hooks/useSortable";
 import { moveItem } from "../../lib/reorder";
-import { NewWorkspace } from "../features/newWorkspace/NewWorkspace";
 import { hasWorkspaceActions, runWorkspaceAction, workspaceMenu, type Intent } from "../features/workspaceMenu/actions";
-import { WorkspaceDialog } from "../features/workspaceMenu/WorkspaceDialog";
 import { projectRows, useProjectSheet } from "../features/doors/Projects";
-import { AddToJobItem } from "../features/combine";
 import type { CodeKey, JobKey } from "../identity";
 import { RunningMark, runningLabel } from "../RunningMark";
 import { reorderSlots, type Row } from "./rows";
+
+const NewWorkspace = defineChunk("newWorkspace", () => import("../features/newWorkspace/NewWorkspace")).surface("NewWorkspace");
+const WorkspaceDialog = defineChunk("workspaceDialog", () => import("../features/workspaceMenu/WorkspaceDialog")).surface("WorkspaceDialog");
+const AddToJobItem = defineChunk("combine", () => import("../features/combine")).surface("AddToJobItem");
 
 function glyph(row: Row, size: string) {
   return <WorkspaceGlyph {...tabAppearance(row.key, row.glyph, row.look).glyph} projectKey={row.key} workspaceId={row.repoId} className={size} />;

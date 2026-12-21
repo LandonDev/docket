@@ -625,6 +625,11 @@ function Picker({ data = input, pick, choosing }: { data?: GroupInput; pick?: Wo
     ? <AddDialog model={model} from={model.identity.tabs.find(tab => tab.job)!.job!} onAdded={go} onClose={() => {}} choosing />
     : <CodeSection model={model} onAdded={go} jobKey="job:campus" />;
 }
+// Wait for the same dialogs chunk the shell uses, including a cold import when this test runs alone.
+async function openFolderDialog() {
+  click("New code folder…");
+  await act(() => vi.dynamicImportSettled());
+}
 const fresh = { id: "new", environmentId: "box", name: "Tools", linkId: "wl_tools", path: "/srv/tools", git: false, createdAt: 3 };
 const picks = (path: string) => vi.fn<NonNullable<WorkspaceLinks["pickFolder"]>>((_env, onPick) => onPick(path, "box"));
 
@@ -635,9 +640,9 @@ it("makes a workspace of a new folder, ticks it and links it only at Add", async
   const view = render(<Picker pick={pick} />);
   await reply(box, []);
   click("Add code…");
-  click("New code folder…");
+  await openFolderDialog();
   expect(pick).toHaveBeenCalledExactlyOnceWith(undefined, expect.any(Function), "Add code to Campus");
-  expect(screen.getByRole("dialog", { name: "Add tools" })).toBeTruthy();
+  expect(await screen.findByRole("dialog", { name: "Add tools" })).toBeTruthy();
   click("Add workspace");
   await waitFor(() => expect(createWorkspace).toHaveBeenCalledExactlyOnceWith("box", fresh.path));
   view.rerender(<Picker pick={pick} data={{ ...input, workspaces: [...input.workspaces, fresh] }} />);
@@ -666,13 +671,13 @@ it("names every new folder a refused Add left unlinked", async () => {
   const view = render(<Picker pick={pick} />);
   await reply(box, []);
   click("Add code…");
-  click("New code folder…");
+  await openFolderDialog();
   click("Add workspace");
   view.rerender(<Picker pick={pick} data={{ ...input, workspaces: [...input.workspaces, fresh] }} />);
   await waitFor(() => expect(screen.getByRole("checkbox", { name: "Tools" }).getAttribute("aria-checked")).toBe("true"));
   await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1));
   path = docs.path;
-  click("New code folder…");
+  await openFolderDialog();
   click("Add workspace");
   view.rerender(<Picker pick={pick} data={{ ...input, workspaces: [...input.workspaces, fresh, docs] }} />);
   await waitFor(() => expect(screen.getByRole("checkbox", { name: "Docs" }).getAttribute("aria-checked")).toBe("true"));
@@ -735,8 +740,8 @@ it("closes only the Add workspace dialog on Escape and returns focus to Add code
   click("Add code…");
   fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
   button("New code folder…").focus();
-  click("New code folder…");
-  const inner = screen.getByRole("dialog", { name: "Add tools" });
+  await openFolderDialog();
+  const inner = await screen.findByRole("dialog", { name: "Add tools" });
   await waitFor(() => expect(inner.contains(document.activeElement)).toBe(true));
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add tools" })).toBeNull());
@@ -752,7 +757,7 @@ it("shows the new folder's row as a bone until Docket lists it", async () => {
   const view = render(<Picker pick={picks(fresh.path)} />);
   await reply(box, []);
   click("Add code…");
-  click("New code folder…");
+  await openFolderDialog();
   click("Add workspace");
   const busy = () => document.querySelector('[role="dialog"] [data-region][aria-busy="true"]');
   await waitFor(() => expect(busy()).not.toBeNull());
@@ -773,10 +778,10 @@ it("browses the host's folders inside Add code at /ui and keeps what was ticked"
   await reply(box, []);
   click("Add code…");
   fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
-  click("New code folder…");
+  await openFolderDialog();
   expect(pick).not.toHaveBeenCalled();
   const outer = screen.getByText("Add code to Campus").closest<HTMLElement>('[role="dialog"]')!;
-  const browse = screen.getByRole("dialog", { name: "Add code to Campus on box" });
+  const browse = await screen.findByRole("dialog", { name: "Add code to Campus on box" });
   await waitFor(() => expect(browse.contains(document.activeElement)).toBe(true));
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add code to Campus on box" })).toBeNull());
