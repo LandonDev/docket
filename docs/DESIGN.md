@@ -7151,7 +7151,11 @@ ghost controls in 12px muted text; past 30% full the word Compact leads
 the right-hand controls (docs/LAYOUT.md "Composer (all thread types)"). The row is always there, so nothing moves on
 focus, and at a narrow width it gives way in order (the meter's percent,
 then the model's effort, then the mode's label, then Compact's word (under
-16rem), then the model's name, leaving their glyphs). The row has no control for the kind of message: a
+16rem), then the model's name, leaving their glyphs). The sister's row is the one
+exception: her pane is often 400px wide and the mode's seat holds fixed words
+("Answers only"), so those give way first (under 25rem while Compact is in the row)
+and her meter's percent stays down to 18rem; words that never change go before a
+number he reads and a word that says what a press does. The row has no control for the kind of message: a
 toggle named Ask stood there for a day (2026-12-06) and was removed. A
 lesson it left: a ghost control's pressed look must differ from its hover
 look by more than a fill a few levels apart, or a press under the pointer

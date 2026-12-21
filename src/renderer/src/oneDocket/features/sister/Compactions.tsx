@@ -14,12 +14,14 @@ import { CompactionCard } from "../../../surfaces/CompactionCard";
  * those that began once the answer had ended, under the answer's own actions.
  */
 export function Compactions({ exchange, during = false }: { exchange: SisterExchange; during?: boolean }) {
+  // The rows the section was drawn with stand still; one that comes after, running or already ended, is an arrival.
+  const [drawnWith] = useState(() => new Set(exchange.compactions?.map((c) => c.id)));
   const rows = exchange.compactions?.filter((c) => duringAnswer(c, exchange) === during);
   if (!rows?.length) return null;
   return (
     <div className="flex min-w-0 flex-col" data-compactions={during ? "during" : "after"}>
       {rows.map((c) => (
-        <Row key={c.id} compaction={c} />
+        <Row key={c.id} compaction={c} arrival={!drawnWith.has(c.id)} />
       ))}
     </div>
   );
@@ -28,8 +30,8 @@ export function Compactions({ exchange, during = false }: { exchange: SisterExch
 /** It began before her answer ended (or she is still on it). */
 const duringAnswer = (c: SisterCompaction, exchange: SisterExchange): boolean => exchange.endedAt === null || c.startedAt < exchange.endedAt;
 
-function Row({ compaction: c }: { compaction: SisterCompaction }) {
-  const [arrived] = useState(c.phase === "start");
+function Row({ compaction: c, arrival }: { compaction: SisterCompaction; arrival: boolean }) {
+  const [arrived] = useState(arrival || c.phase === "start");
   return (
     <div className={arrived ? "step-land" : undefined} data-compaction={c.phase}>
       <CompactionCard block={blockOf(c)} />

@@ -168,7 +168,7 @@ row (`CompactionCard`) where it happened (features/sister/Compactions.tsx, mount
 ended last in the section, under that answer's own actions. Her meter's push rides her own lane in the push
 coalescer, as `sister.runs` does (wire.ts). While she compacts her field reads "Ask next", Send is Stop and
 Start over waits, as while she answers; with `/compact` in her field the button is named for what Enter does
-("Compact", "Queue compact"). In her narrow
+("Compact", "Queue compact"; "Compact queued" or "Compacting context" when one already waits or runs). In her narrow
 pane (400px beside the master's log) the percent stays beside the ring (`ContextMeter`'s `roomy`: it gives way
 under 18rem, not a thread row's 25rem), and "Answers only" gives way to its lock under 25rem while Compact is in
 the row (`ComposerBarWords`), so Compact's words fit and her model's name is not cut.

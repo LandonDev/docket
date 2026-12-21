@@ -27,6 +27,7 @@ import { glideToFoot, glideToRow, gliding, PARK, stopGlide } from "./footGlide";
 import { adoptSent, clearSent, dropSent, hostRowOf, newSent, pageExchanges, putSent, rowKeys, SENT_ID, sentPageOf, settleSent, stopSent, stopWanted, unstopSent, watchSent } from "./sent";
 import { SisterHost } from "./MadeResource";
 import { COMPACT_COMMAND, isCompactCommand } from "@shared/compactCommand";
+import { COMPACTING_WORDS } from "@shared/statusWords";
 import { COMPACT_WORDS } from "../../../lib/contextUsage";
 import { compactHer, SisterOptions } from "./SisterOptions";
 import { isLive } from "./WorkHistory";
@@ -669,7 +670,14 @@ function Field({
     else ask(question);
   };
   // The button says what Enter does: with /compact in the field, the Compact her meter offers, in its words.
-  const sendName = isCompactCommand(text.trim()) ? COMPACT_WORDS[view.meter?.compact === "queue" || view.meter?.compact === "queued" ? "queue" : "now"].label : busy || holding ? "Ask next" : "Ask";
+  // One that already runs or waits is that one (a press adds none): the button says so.
+  const sendName = !isCompactCommand(text.trim())
+    ? busy || holding
+      ? "Ask next"
+      : "Ask"
+    : view.meter?.compacting
+      ? COMPACTING_WORDS
+      : COMPACT_WORDS[view.meter?.compact ?? "now"].label;
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();

@@ -30,7 +30,8 @@ import { ArrowUp, AtSign, CornerDownRight, ListPlus, PanelLeft, Paperclip, Pause
  * label (under 20rem, down to its icon), then the model's name (under 9rem,
  * down to its harness icon), then Compact's word, down to its glyph (under 16rem). Every
  * control fits a 220px box. A session with no mode to pick (the sister) puts
- * fixed words in the mode's seat (`mode`), which give way as the label does. The `+` menu
+ * fixed words in the mode's seat (`mode`), which give way as the label does, and first of all (under 25rem) while
+ * Compact is in the row, her meter's percent staying down to 18rem (docs/DESIGN.md names the exception). The `+` menu
  * and Send sit in the box, on the field's bottom line. The Composer's one
  * TooltipProvider spans the box and this row.
  */

@@ -73,6 +73,9 @@ it("says compacting while it runs, why when it failed, and nothing for an answer
   expect(document.querySelector("[data-compaction='done']")).toBe(row);
   r.rerender(<Compactions exchange={ex()} />);
   expect(document.querySelector("[data-compactions]")).toBeNull();
+  // One that reaches a drawn section already ended (it ran while another face was in front) is an arrival too.
+  r.rerender(<Compactions exchange={ex({ compactions: [{ ...done, id: 12 }] })} />);
+  expect(document.querySelector("[data-compaction='done']")!.className).toContain("step-land");
   cleanup();
   render(<Compactions exchange={ex({ compactions: [{ id: 9, phase: "failed", startedAt: NOW - 3_000, endedAt: NOW, error: "The model is at its limit." }] })} />);
   const failed = document.querySelector("[data-compaction='failed']")!;
@@ -191,6 +194,17 @@ it("with /compact in her field the button says what Enter does, in the meter's w
   draw();
   fireEvent.change(screen.getByLabelText("Ask the sister"), { target: { value: "/compact" } });
   expect(screen.getAllByRole("button", { name: "Queue compact" }).some((b) => !b.hasAttribute("data-compact-now"))).toBe(true);
+  cleanup();
+  // One that already waits or runs is that one: the button says so and names no press that would add another.
+  h.view = base([ex(), ex({ id: 2, state: "reading", answer: "", endedAt: null, firstWordAt: null, askedAt: NOW - 5_000 })], { ...METER, compact: "queued" });
+  draw();
+  fireEvent.change(screen.getByLabelText("Ask the sister"), { target: { value: "/compact" } });
+  expect(screen.getAllByRole("button", { name: "Compact queued" }).some((b) => !b.hasAttribute("data-compact-now"))).toBe(true);
+  cleanup();
+  h.view = base([ex()], { ...METER, compact: null, compacting: true });
+  draw();
+  fireEvent.change(screen.getByLabelText("Ask the sister"), { target: { value: "/compact" } });
+  expect(screen.getByRole("button", { name: "Compacting context" })).toBeTruthy();
 });
 
 it("while she compacts she is at work: a question waits as Next, Stop ends it, and Start over waits", () => {
