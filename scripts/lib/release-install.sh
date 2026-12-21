@@ -1,10 +1,10 @@
 # Sourced by release-publish.sh; uses its begin/end phase helpers.
 
 # electron_ready DIR: Electron's own files are in DIR (node_modules/electron): path.txt names a file that is there,
-# and dist/version is the version the package says.
+# and dist/version is the version the package says (with or without a leading v, as install.js reads it).
 electron_ready() {
   [ -f "$1/path.txt" ] && [ -e "$1/dist/$(cat "$1/path.txt")" ] &&
-    [ "$(cat "$1/dist/version" 2>/dev/null)" = "$(sed -n 's/^  "version": "\(.*\)",\{0,1\}$/\1/p' "$1/package.json" | head -1)" ]
+    [ "$(sed 's/^v//' "$1/dist/version" 2>/dev/null)" = "$(sed -n 's/^  "version": "\(.*\)",\{0,1\}$/\1/p' "$1/package.json" | head -1)" ]
 }
 
 # What a fresh tree lacks after `bun install`: Electron's own files (bun runs no postinstall, so

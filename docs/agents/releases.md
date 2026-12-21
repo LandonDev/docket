@@ -417,7 +417,8 @@ and failed. Now:
   first is asked in line once. A question that fails is `false`: a Mac whose identities cannot be listed is never
   chosen;
 - the Mac asks afresh before each publish (`canSignLater` again) and refuses at once, before any git, in words the
-  box reads (`noSigningIdentity`, shared/contract-publish.ts). The box then marks that Mac as unable
+  box reads (`noSigningIdentity`, shared/contract-publish.ts). It tells its own watch (`SigningWatch.said`), so a
+  read that failed only that once does not keep the Mac out: the next look that finds the identity registers again. The box then marks that Mac as unable
   (peerCalls.ts `cannotSign`) and throws `MacCannotSign`; the step logs it and chooses again: another Mac that can
   publish, or the wait for one. The same Mac saying so twice in one run is a failure.
 

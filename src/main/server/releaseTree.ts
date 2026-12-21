@@ -63,8 +63,9 @@ export const TREE_MIN_FREE_BYTES = 15 * 1024 ** 3
 /** The names a tree may have: what `sweep` removes, and nothing else in the root. */
 const TREE_NAME = /^(?:publish|windows|night)-1\.0\.\d+$/
 
-/** How long a tree that gives way has to be gone before the one asking is refused. */
-export const TREE_YIELD_MS = 60_000
+/** How long a tree that gives way has to be gone before the one asking is refused: its run gets ten seconds to end
+ *  (nightProofs.ts), and its packages and build, gigabytes, are then removed. Five minutes is many times that. */
+export const TREE_YIELD_MS = 5 * 60_000
 
 const GB = 1024 ** 3
 const gb = (bytes: number): string => `${(bytes / GB).toFixed(1)} GB`

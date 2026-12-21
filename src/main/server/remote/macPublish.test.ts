@@ -49,6 +49,7 @@ function setup(
     }),
     stop: vi.fn(() => log.setStatus({ ...log.status, phase: 'done', exit: 143 }))
   }
+  const cannotSign = vi.fn()
   const replies: { method: string; params: unknown }[] = []
   const request = vi.fn(async (method: string, body?: unknown) => {
     replies.push({ method, params: body })
@@ -59,10 +60,11 @@ function setup(
     environments: () => [{ id: BOX, name: 'Box' }],
     link: () => request,
     canSign: async () => state.canSign ?? true,
+    cannotSign,
     publisher: publisher as unknown as Publisher
   })
   const finish = (exit: number) => log.setStatus({ ...log.status, phase: 'done', exit })
-  return { mac, publisher, log, finish, replies, request }
+  return { mac, publisher, log, finish, replies, request, cannotSign }
 }
 
 describe('MacPublish', () => {
@@ -97,7 +99,7 @@ describe('MacPublish', () => {
   })
 
   it('a Mac whose Keychain holds no signing identity refuses at once, before any git, in words the box reads', async () => {
-    const { mac, publisher } = setup({ canSign: false })
+    const { mac, publisher, cannotSign } = setup({ canSign: false })
     const refusal = await mac.handle('publish.start', params, context()).then(
       () => '',
       (err: Error) => err.message
@@ -105,6 +107,8 @@ describe('MacPublish', () => {
     expect(refusal).toBe(noSigningIdentity('Mac Mini'))
     expect(refusal).toContain('security find-identity -v -p codesigning')
     expect(readNoSigningIdentity(refusal)).toBe(true)
+    // The watch is told, so this Mac registers again once its Keychain lists an identity.
+    expect(cannotSign).toHaveBeenCalledOnce()
     expect(readNoSigningIdentity('a publish is already running')).toBe(false)
     expect(publisher.git).not.toHaveBeenCalled()
     expect(publisher.publish).not.toHaveBeenCalled()
@@ -360,6 +364,12 @@ describe('canSign', () => {
       expect(changes).toEqual([true])
       // What a registration says from then on: the watch's latest answer, asked of nothing in line.
       expect(watch.known()).toBe(true)
+      // A publish here was refused for want of an identity (one failed read), and the box struck this Mac from the
+      // choice: the next look, finding the identity, says so again, though the watch's own answer never changed.
+      watch.said(false)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(changes).toEqual([true, true])
+      changes.pop()
       await vi.advanceTimersByTimeAsync(5_000)
       expect(changes).toEqual([true])
       can = false

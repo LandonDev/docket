@@ -2182,6 +2182,7 @@ export async function startServer(
       const link = peers.get(id)
       return link?.connected ? (method, params, opts) => link.request(method, params, opts) : null
     },
+    cannotSign: () => signingWatch.said(false),
     publisher: hostJobs.publish
   })
   // What a publish left on the disk when the app quit under it goes at the next start (gigabytes each).

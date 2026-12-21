@@ -396,6 +396,10 @@ esac`
     expect(readFileSync(join(r.main, 'node_modules/electron/dist/electron'), 'utf8')).toBe("the checkout's binary")
     // Ready already: a second run says and does nothing.
     expect(r.run()).toBe('')
+    // A version file with a leading v (as some Electron builds write it) is the same version: nothing is removed.
+    writeFileSync(join(r.tree, 'node_modules/electron/dist/version'), 'v39.8.10')
+    expect(r.run()).toBe('')
+    expect(readFileSync(join(r.tree, 'node_modules/electron/dist/electron'), 'utf8')).toBe('installed')
     const script = readFileSync(lib, 'utf8')
     expect(script).not.toMatch(/\bcp -R/)
     expect(script).not.toContain('git-common-dir')

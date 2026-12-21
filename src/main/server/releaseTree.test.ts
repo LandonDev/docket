@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { ReleaseTrees, TREE_MIN_FREE_BYTES, freeBytesAt } from './releaseTree'
+import { ReleaseTrees, TREE_MIN_FREE_BYTES, TREE_YIELD_MS, freeBytesAt } from './releaseTree'
 
 const SHA = 'c0ffee0000000000000000000000000000000000'
 const GB = 1024 ** 3
@@ -98,6 +98,8 @@ describe("a release's clean tree", () => {
     expect(publish.dir).toBe('/data/publish/publish-1.0.544')
     expect(r.removed).toContain('/data/publish/night-1.0.543')
     await publish.drop()
+    // Its run has ten seconds to end and gigabytes to remove: the wait is minutes, so a publish is not refused for it.
+    expect(TREE_YIELD_MS).toBeGreaterThanOrEqual(5 * 60_000)
     // One that does not go in time is not removed from under its run: the asker is refused.
     const slow = new ReleaseTrees({ root: '/data/publish', git: async (args) => (args[0] === 'rev-parse' ? `${SHA}\n` : ''), remove: async () => {}, list: async () => [], freeBytes: async () => 100 * GB, yieldMs: 10 })
     await slow.make({ repo: '/repo', sha: SHA, name: 'night-1.0.543', yields: () => {} })

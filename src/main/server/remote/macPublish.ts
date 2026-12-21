@@ -29,6 +29,8 @@ export interface MacPublishDeps {
   git?: (args: string[], cwd: string) => Promise<string>
   /** Whether this Mac can sign, asked now (`canSignLater`); a test's answer */
   canSign?: () => Promise<boolean | undefined> | boolean | undefined
+  /** This Mac just refused a publish for want of a signing identity (`SigningWatch.said`) */
+  cannotSign?: () => void
   log?: (line: string) => void
 }
 
@@ -97,7 +99,12 @@ export class MacPublish {
       if (!hasReleaseCheckout(cwd))
         throw new Error(`On ${this.deps.hostName()}, ${cwd} is not a checkout of temp-code.`)
       // Asked now, of the Keychain, without holding the process: what this Mac said when it linked may be old.
-      if ((await (this.deps.canSign ?? canSignLater)()) === false) throw new Error(noSigningIdentity(this.deps.hostName()))
+      if ((await (this.deps.canSign ?? canSignLater)()) === false) {
+        // The box strikes this Mac from the choice on that answer: the watch takes it as said, so the next look
+        // that finds an identity registers again (a read that failed only this once does not keep the Mac out).
+        this.deps.cannotSign?.()
+        throw new Error(noSigningIdentity(this.deps.hostName()))
+      }
       if (!isBranchName(args.branch)) throw new Error(`"${args.branch}" is not a branch name`)
       const git = (argv: string[]): Promise<string> =>
         this.deps.git ? this.deps.git(argv, cwd) : publisher.git(argv, cwd)
@@ -274,6 +281,12 @@ export class SigningWatch {
   /** The latest answer; undefined before the first one, and off a Mac. */
   known(): boolean | undefined {
     return this.last
+  }
+
+  /** An answer given outside the watch's own looks (a publish refused for want of an identity): the next look is
+   *  compared with it, so a Mac the box struck from the choice registers again once its Keychain lists one. */
+  said(can: boolean): void {
+    if (this.timer) this.last = can
   }
 }
 
