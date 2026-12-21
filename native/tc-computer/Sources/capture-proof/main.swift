@@ -15,6 +15,13 @@ func argument(_ name: String) -> String? {
     arguments.firstIndex(of: name).flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
 }
 
+if arguments.contains("--video-ramp") {
+    let edge = argument("--edge").flatMap(Int.init) ?? 2_560
+    let maxBitrate = argument("--max-bitrate").flatMap(Int.init)
+    let code = VideoRampBench.run(maxEdge: edge, maxBitrate: maxBitrate)
+    exit(code)
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 

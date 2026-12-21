@@ -82,11 +82,17 @@ enum VideoTarget: Sendable {
 }
 
 /// A picture the capture took: ScreenCaptureKit's buffer, when it showed, and when our callback ran.
-struct VideoPicture: @unchecked Sendable {
-    let buffer: CVPixelBuffer
+public struct VideoPicture: @unchecked Sendable {
+    public let buffer: CVPixelBuffer
     /// the frame's display time on the monotonic clock, µs
-    let captureMicros: UInt64
-    let enteredMicros: UInt64
+    public let captureMicros: UInt64
+    public let enteredMicros: UInt64
+
+    public init(buffer: CVPixelBuffer, captureMicros: UInt64, enteredMicros: UInt64) {
+        self.buffer = buffer
+        self.captureMicros = captureMicros
+        self.enteredMicros = enteredMicros
+    }
 }
 
 /// One window's (or display's) capture for every video stream of it. Samples, encoders and the closed check all
@@ -327,17 +333,17 @@ final class WindowVideoCapture: NSObject, WindowVideo, SCStreamOutput, SCStreamD
 }
 
 /// One stream's encoder: a VTCompressionSession of its picture's size, H.264, on the capture's queue.
-final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
-    let spec: VideoEncoderSpec
-    let rate: VideoRate
+public final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
+    public let spec: VideoEncoderSpec
+    public let rate: VideoRate
     private let output: any VideoOutput
     private let queue: DispatchQueue
     /// the capture's last picture, read on the queue
     private let last: () -> VideoPicture?
     /// the picture's size when the encoder joined: `capture.video.start`'s answer
-    private(set) var startSize: PixelSize
+    public private(set) var startSize: PixelSize
     // on the queue
-    private(set) var size: PixelSize
+    public private(set) var size: PixelSize
     private var session: VTCompressionSession?
     /// every frame submitted and not yet settled with the stream: each is settled exactly once
     private var owed: [UInt64: Bool] = [:]
@@ -351,7 +357,7 @@ final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
     private var closed = false
 
     /// Every call but the four of `VideoEncoder` runs on `queue`, the capture's.
-    init(spec: VideoEncoderSpec, rate: VideoRate? = nil, output: any VideoOutput, queue: DispatchQueue, last: @escaping () -> VideoPicture?) {
+    public init(spec: VideoEncoderSpec, rate: VideoRate? = nil, output: any VideoOutput, queue: DispatchQueue, last: @escaping () -> VideoPicture?) {
         self.spec = spec
         self.rate = rate ?? .standard(spec.mode)
         self.output = output
@@ -364,7 +370,7 @@ final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
 
     // MARK: VideoEncoder
 
-    func setBitrate(_ bitsPerSecond: Int) {
+    public func setBitrate(_ bitsPerSecond: Int) {
         queue.async { [self] in
             guard spec.mode == .budget, bitsPerSecond != bitrate, let session else { return }
             bitrate = bitsPerSecond
@@ -372,7 +378,7 @@ final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
         }
     }
 
-    func encodeLast() {
+    public func encodeLast() {
         queue.async { [self] in
             guard !closed, let picture = last() else { return }
             // a frame of now to the flow: the old picture's time would read as queue
@@ -381,14 +387,14 @@ final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
         }
     }
 
-    func keyframe() {
+    public func keyframe() {
         queue.async { [self] in keyNext = true }
     }
 
     // MARK: On the queue
 
     /// Makes the session of `size`: a new generation, whose first frame is a keyframe.
-    func open(size: PixelSize) throws {
+    public func open(size: PixelSize) throws {
         close(keepOpen: true)
         let lowLatency = rate.lowLatency
         var made: VTCompressionSession?
@@ -451,7 +457,7 @@ final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
         }
     }
 
-    func close(keepOpen: Bool = false) {
+    public func close(keepOpen: Bool = false) {
         if let session {
             // the frames inside come out first; whatever is still owed to the stream is settled as dropped
             VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
@@ -467,7 +473,7 @@ final class VideoEncoderSession: VideoEncoder, @unchecked Sendable {
     }
 
     /// One picture, if the stream admits it: scaled to the session's size when it is not, then encoded.
-    func offer(_ picture: VideoPicture, again: Bool) {
+    public func offer(_ picture: VideoPicture, again: Bool) {
         guard !closed, let session, output.admit(captureMicros: picture.captureMicros, again: again) else { return }
         guard let buffer = sized(picture.buffer, session: session) else {
             output.dropped()

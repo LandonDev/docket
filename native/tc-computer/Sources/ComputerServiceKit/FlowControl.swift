@@ -24,6 +24,11 @@ public struct FlowControl: Sendable {
     public static let bitrateSmoothingUs: UInt64 = 500_000
     public static let sampleIntervalUs: UInt64 = 10_000
     public static let idleSampleIntervalUs: UInt64 = 100_000
+    public static let fastProbeIntervalUs: UInt64 = 250_000
+    public static let fastProbeMaxWireQueueUs: UInt64 = 5_000
+    public static let fastProbeMaxWireSpreadUs: UInt64 = 10_000
+    public static let fastProbeSpreadWindowUs: UInt64 = 1_000_000
+    public static let fastProbeRecoveryClears = 2
 
     public struct TransportSample: Sendable {
         public var minRttUs: UInt64 = 0, rttUs: UInt64 = 0, deliveryRateBps: UInt64 = 0
@@ -70,6 +75,9 @@ public struct FlowControl: Sendable {
     var depth = WindowExtreme(), network = WindowExtreme(), peak = WindowExtreme(smallest: false), held = WindowExtreme(smallest: false)
     /// Age of the oldest unacknowledged frame, sampled on service ticks; lets a stall be seen while no acknowledgements arrive.
     var waiting = WindowExtreme()
+    /// Wire-only send-to-ack round trip (excluding encoder time and reported viewer wait) for clean-link fast ramp.
+    var minWireRtt = WindowExtreme(), peakWireRtt = WindowExtreme(smallest: false)
+    var wireRttUs: Double = 0
     public internal(set) var transport = TransportSample()
     public internal(set) var transportAvailable = false
     public internal(set) var deliveryRateBps: UInt64 = 0
@@ -96,6 +104,11 @@ public struct FlowControl: Sendable {
     public internal(set) var ackRttUs: Double = 0
     public internal(set) var window = 1
     var sampleStartUs: UInt64 = 0, sampleBytes: UInt64 = 0, sampleAcks: UInt64 = 0, previousSentUs: UInt64 = 0
+    /// Demand sample for upward probing: unlike the goodput sample, survives frame gaps caused by encoder low-latency drops.
+    var probeStartUs: UInt64 = 0, probeBytes: UInt64 = 0, probeAcks: UInt64 = 0, probeDrops: UInt64 = 0
+    var droppedSinceSent = false
+    var sawCongestion = false
+    var cleanProbes = 0
     var lastDecreaseUs: UInt64 = 0, lastIncreaseUs: UInt64 = 0
     /// Rate measured over the last busy sample; reported by /metrics, and caps a cut.
     public internal(set) var goodputBps: Double = 0
@@ -184,6 +197,27 @@ public struct FlowControl: Sendable {
     /// Bitrate decisions without TCP statistics: the standing network queue against the same limit as the pause.
     public func networkPressure(_ now: UInt64) -> Pressure { levelOf(standingNetworkQueueUs(now)) }
 
+    /// Smoothed wire-only RTT above the 10 s minimum wire RTT; returns `.max` before enough samples arrive.
+    public func wireQueueUs() -> UInt64 {
+        guard !minWireRtt.isEmpty, acknowledged > 0 else { return .max }
+        let base = Double(minWireRtt.overall(0))
+        return wireRttUs > base ? UInt64(wireRttUs - base) : 0
+    }
+
+    /// Recent 1 s peak wire-only RTT above the 10 s minimum wire RTT; catches serialization bursts on constrained links.
+    public func wireSpreadUs(_ now: UInt64) -> UInt64 {
+        guard !minWireRtt.isEmpty, acknowledged >= 4 else { return .max }
+        let base = minWireRtt.overall(0)
+        let hi = peakWireRtt.over(now, Self.fastProbeSpreadWindowUs, base)
+        return hi > base ? hi - base : 0
+    }
+
+    /// Records a frame dropped by a low-latency rate-controlled encoder: the gap is bitrate demand, not idleness.
+    public mutating func encoderDropped() {
+        probeDrops += 1
+        droppedSinceSent = true
+    }
+
     public func frameLimit() -> Int {
         let count = (Self.timeoutUs * UInt64(frameRate) + 999_999) / 1_000_000
         return Int(min(max(count, 2), UInt64(Self.maxFrames)))
@@ -251,17 +285,30 @@ public struct FlowControl: Sendable {
     @discardableResult
     public mutating func ack(_ seq: UInt32, _ now: UInt64, _ viewerWaitUs: UInt64 = 0) -> Bool {
         guard let frame = frames.first, frame.sent, frame.sequence == seq else { return false }
-        let rtt = Double(now - min(now, frame.sentUs))
+        let rawRtt = now - min(now, frame.sentUs)
+        let rtt = Double(rawRtt)
         ackRttUs = acknowledged != 0 ? ackRttUs * 0.875 + rtt * 0.125 : rtt
+        let wireWait = viewerWaitUs <= rawRtt ? viewerWaitUs : 0
+        let wireRtt = rawRtt - wireWait
+        wireRttUs = acknowledged != 0 ? wireRttUs * 0.875 + Double(wireRtt) * 0.125 : Double(wireRtt)
+        minWireRtt.push(now, wireRtt, Self.baseWindowUs)
+        peakWireRtt.push(now, wireRtt, Self.fastProbeSpreadWindowUs)
         recordDepth(frame.capturedUs, now, viewerWaitUs)
         // Sample continuous demand only: idle gaps and tiny updates are not capacity evidence.
         if !transportAvailable {
-            if previousSentUs != 0 && frame.sentUs &- previousSentUs > 3 * frameIntervalUs() {
+            let gap = previousSentUs != 0 && frame.sentUs &- previousSentUs > 3 * frameIntervalUs()
+            if gap {
                 sampleStartUs = 0; sampleBytes = 0; sampleAcks = 0
+                if !droppedSinceSent {
+                    probeStartUs = 0; probeBytes = 0; probeAcks = 0; probeDrops = 0
+                }
             }
+            droppedSinceSent = false
             if sampleStartUs == 0 { sampleStartUs = frame.sentUs }
+            if probeStartUs == 0 { probeStartUs = frame.sentUs }
             previousSentUs = frame.sentUs
             sampleBytes += UInt64(frame.bytes); sampleAcks += 1
+            probeBytes += UInt64(frame.bytes); probeAcks += 1
         }
         bytes -= frame.bytes; frames.removeFirst(); acknowledged += 1; lastProgressUs = now
         update(now)
@@ -307,6 +354,7 @@ public struct FlowControl: Sendable {
         transport = TransportSample(); transportAvailable = false; deliveryRateBps = 0; lastTransportUpdateUs = 0
         deliverySamples.removeAll()
         sampleStartUs = 0; sampleBytes = 0; sampleAcks = 0; previousSentUs = 0
+        probeStartUs = 0; probeBytes = 0; probeAcks = 0; probeDrops = 0; droppedSinceSent = false
         goodputBps = 0
         updateWindow()
     }
@@ -350,16 +398,39 @@ public struct FlowControl: Sendable {
         let busy = sampleStartUs != 0 && sampleAcks >= 8 && sampleBytes >= 65_536
         let interval = sampleStartUs != 0 ? now - min(now, sampleStartUs) : 0
         if busy && interval >= 500_000 { goodputBps = Double(sampleBytes) * 8_000_000.0 / Double(interval) }
+        let probeInterval = probeStartUs != 0 ? now - min(now, probeStartUs) : 0
         let state = networkPressure(now)
+        if state >= .building { cleanProbes = 0 }
+        let decCooldownOk = !sawCongestion || now &- lastDecreaseUs >= 2_000_000
+        let wireClean = state == .clear && standingNetworkQueueUs(now) == 0
+            && wireQueueUs() <= Self.fastProbeMaxWireQueueUs
+            && wireSpreadUs(now) <= Self.fastProbeMaxWireSpreadUs
+        let fastAllowed = wireClean && (!sawCongestion || cleanProbes >= Self.fastProbeRecoveryClears)
+        let demandFast = probeStartUs != 0 && ((probeAcks >= 4 && probeBytes >= 16_384) || (probeDrops > 0 && probeAcks >= 4))
+        let demandSlow = probeStartUs != 0 && ((probeAcks >= 8 && probeBytes >= 65_536) || (probeDrops > 0 && probeAcks >= 8))
+
         if frames.count >= 2 && UInt64(bytes) >= min(targetBitrate / 80, 65_536) && state >= .congested && now &- lastDecreaseUs >= 500_000 {
             var next = targetBitrate * 3 / 4
             if busy && interval >= 500_000 { next = min(next, UInt64(goodputBps * 0.9)) }
             targetBitrate = max(minBitrate, next); lastDecreaseUs = now
             lastIncreaseUs = now
-        } else if busy && interval >= 1_000_000 && state == .clear && now &- lastIncreaseUs >= 1_000_000 && now &- lastDecreaseUs >= 2_000_000 {
-            // CRF can emit far below its cap; prompt ACKs of sustained demand permit a probe.
+            sawCongestion = true
+            cleanProbes = 0
+        } else if fastAllowed && demandFast && probeInterval >= Self.fastProbeIntervalUs
+            && (lastIncreaseUs == 0 || now &- lastIncreaseUs >= Self.fastProbeIntervalUs) && decCooldownOk {
+            // Uncongested low-queue wire: ramp swiftly (+25% per 250 ms) to reach the link's carrying capacity.
+            targetBitrate = min(maxBitrate, targetBitrate + targetBitrate / 4)
+            lastIncreaseUs = now
+            probeStartUs = now; probeBytes = 0; probeAcks = 0; probeDrops = 0
+        } else if demandSlow && probeInterval >= 1_000_000 && state == .clear
+            && (lastIncreaseUs == 0 || now &- lastIncreaseUs >= 1_000_000) && decCooldownOk {
+            // Conservative +10%/s probe near capacity or on links with serialization spread.
             targetBitrate = min(maxBitrate, targetBitrate + targetBitrate / 10)
             lastIncreaseUs = now
+            if wireClean { cleanProbes += 1 }
+            probeStartUs = now; probeBytes = 0; probeAcks = 0; probeDrops = 0
+        } else if probeInterval >= 1_000_000 {
+            probeStartUs = now; probeBytes = 0; probeAcks = 0; probeDrops = 0
         }
         if interval >= 1_000_000 { sampleStartUs = now; sampleBytes = 0; sampleAcks = 0 }
     }

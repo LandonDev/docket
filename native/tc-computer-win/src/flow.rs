@@ -132,6 +132,10 @@ pub struct FlowControl {
     held: WindowExtreme,
     /// Age of the oldest unacknowledged frame, sampled on service ticks; lets a stall be seen while no acknowledgements arrive.
     waiting: WindowExtreme,
+    /// Wire-only send-to-ack round trip (excluding encoder time and reported viewer wait) for clean-link fast ramp.
+    min_wire_rtt: WindowExtreme,
+    peak_wire_rtt: WindowExtreme,
+    wire_rtt_us: f64,
     pub transport: TransportSample,
     pub transport_available: bool,
     pub delivery_rate_bps: u64,
@@ -156,6 +160,14 @@ pub struct FlowControl {
     sample_bytes: u64,
     sample_acks: u64,
     previous_sent_us: u64,
+    /// Demand sample for upward probing: unlike the goodput sample, survives frame gaps caused by encoder low-latency drops.
+    probe_start_us: u64,
+    probe_bytes: u64,
+    probe_acks: u64,
+    probe_drops: u64,
+    dropped_since_sent: bool,
+    saw_congestion: bool,
+    clean_probes: u32,
     last_decrease_us: u64,
     last_increase_us: u64,
     /// Rate measured over the last busy sample; reported by /metrics, and caps a cut.
@@ -171,6 +183,9 @@ impl Default for FlowControl {
             peak: WindowExtreme::largest(),
             held: WindowExtreme::largest(),
             waiting: WindowExtreme::smallest(),
+            min_wire_rtt: WindowExtreme::smallest(),
+            peak_wire_rtt: WindowExtreme::largest(),
+            wire_rtt_us: 0.0,
             transport: TransportSample::default(),
             transport_available: false,
             delivery_rate_bps: 0,
@@ -193,6 +208,13 @@ impl Default for FlowControl {
             sample_bytes: 0,
             sample_acks: 0,
             previous_sent_us: 0,
+            probe_start_us: 0,
+            probe_bytes: 0,
+            probe_acks: 0,
+            probe_drops: 0,
+            dropped_since_sent: false,
+            saw_congestion: false,
+            clean_probes: 0,
             last_decrease_us: 0,
             last_increase_us: 0,
             goodput_bps: 0.0,
@@ -212,6 +234,11 @@ impl FlowControl {
     pub const BITRATE_SMOOTHING_US: u64 = 500_000;
     pub const SAMPLE_INTERVAL_US: u64 = 10_000;
     pub const IDLE_SAMPLE_INTERVAL_US: u64 = 100_000;
+    pub const FAST_PROBE_INTERVAL_US: u64 = 250_000;
+    pub const FAST_PROBE_MAX_WIRE_QUEUE_US: u64 = 5_000;
+    pub const FAST_PROBE_MAX_WIRE_SPREAD_US: u64 = 10_000;
+    pub const FAST_PROBE_SPREAD_WINDOW_US: u64 = 1_000_000;
+    pub const FAST_PROBE_RECOVERY_CLEARS: u32 = 2;
 
     /// Applies the configured bitrate limits and starts at the configured initial rate.
     pub fn configure(&mut self, minimum: u64, initial: u64, maximum: u64, fps: u32) {
@@ -446,22 +473,41 @@ impl FlowControl {
             Some(f) if f.sent && f.sequence == seq => *f,
             _ => return false,
         };
-        let rtt = (now - now.min(frame.sent_us)) as f64;
+        let raw_rtt = now - now.min(frame.sent_us);
+        let rtt = raw_rtt as f64;
         self.ack_rtt_us = if self.acknowledged != 0 { self.ack_rtt_us * 0.875 + rtt * 0.125 } else { rtt };
+        let wire_wait = if viewer_wait_us <= raw_rtt { viewer_wait_us } else { 0 };
+        let wire_rtt = raw_rtt - wire_wait;
+        self.wire_rtt_us = if self.acknowledged != 0 { self.wire_rtt_us * 0.875 + wire_rtt as f64 * 0.125 } else { wire_rtt as f64 };
+        self.min_wire_rtt.push(now, wire_rtt, Self::BASE_WINDOW_US);
+        self.peak_wire_rtt.push(now, wire_rtt, Self::FAST_PROBE_SPREAD_WINDOW_US);
         self.record_depth(frame.captured_us, now, viewer_wait_us);
         // Sample continuous demand only: idle gaps and tiny updates are not capacity evidence.
         if !self.transport_available {
-            if self.previous_sent_us != 0 && frame.sent_us.wrapping_sub(self.previous_sent_us) > 3 * self.frame_interval_us() {
+            let gap = self.previous_sent_us != 0 && frame.sent_us.wrapping_sub(self.previous_sent_us) > 3 * self.frame_interval_us();
+            if gap {
                 self.sample_start_us = 0;
                 self.sample_bytes = 0;
                 self.sample_acks = 0;
+                if !self.dropped_since_sent {
+                    self.probe_start_us = 0;
+                    self.probe_bytes = 0;
+                    self.probe_acks = 0;
+                    self.probe_drops = 0;
+                }
             }
+            self.dropped_since_sent = false;
             if self.sample_start_us == 0 {
                 self.sample_start_us = frame.sent_us;
+            }
+            if self.probe_start_us == 0 {
+                self.probe_start_us = frame.sent_us;
             }
             self.previous_sent_us = frame.sent_us;
             self.sample_bytes += frame.bytes as u64;
             self.sample_acks += 1;
+            self.probe_bytes += frame.bytes as u64;
+            self.probe_acks += 1;
         }
         self.bytes -= frame.bytes;
         self.frames.pop_front();
@@ -524,6 +570,11 @@ impl FlowControl {
         self.sample_bytes = 0;
         self.sample_acks = 0;
         self.previous_sent_us = 0;
+        self.probe_start_us = 0;
+        self.probe_bytes = 0;
+        self.probe_acks = 0;
+        self.probe_drops = 0;
+        self.dropped_since_sent = false;
         self.goodput_bps = 0.0;
         self.update_window();
     }
@@ -574,6 +625,31 @@ impl FlowControl {
         self.target_bitrate = self.target_bitrate.max(probe);
     }
 
+    /// Smoothed wire-only RTT above the 10 s minimum wire RTT; returns `u64::MAX` before samples arrive.
+    pub fn wire_queue_us(&self) -> u64 {
+        if self.min_wire_rtt.is_empty() || self.acknowledged == 0 {
+            return u64::MAX;
+        }
+        let base = self.min_wire_rtt.overall(0) as f64;
+        if self.wire_rtt_us > base { (self.wire_rtt_us - base) as u64 } else { 0 }
+    }
+
+    /// Recent 1 s peak wire-only RTT above the 10 s minimum wire RTT; catches serialization bursts on constrained links.
+    pub fn wire_spread_us(&self, now: u64) -> u64 {
+        if self.min_wire_rtt.is_empty() || self.acknowledged < 4 {
+            return u64::MAX;
+        }
+        let base = self.min_wire_rtt.overall(0);
+        let hi = self.peak_wire_rtt.over(now, Self::FAST_PROBE_SPREAD_WINDOW_US, base, 0);
+        hi.saturating_sub(base)
+    }
+
+    /// Records a frame dropped by a low-latency rate-controlled encoder: the gap is bitrate demand, not idleness.
+    pub fn encoder_dropped(&mut self) {
+        self.probe_drops += 1;
+        self.dropped_since_sent = true;
+    }
+
     fn bitrate_without_transport(&mut self, now: u64) {
         if !self.frames.is_empty() {
             let age = self.oldest_age(now);
@@ -588,7 +664,20 @@ impl FlowControl {
         if busy && interval >= 500_000 {
             self.goodput_bps = self.sample_bytes as f64 * 8_000_000.0 / interval as f64;
         }
+        let probe_interval = if self.probe_start_us != 0 { now - now.min(self.probe_start_us) } else { 0 };
         let state = self.network_pressure(now);
+        if state >= Pressure::Building {
+            self.clean_probes = 0;
+        }
+        let dec_cooldown_ok = !self.saw_congestion || now.wrapping_sub(self.last_decrease_us) >= 2_000_000;
+        let wire_clean = state == Pressure::Clear
+            && self.standing_network_queue_us(now) == 0
+            && self.wire_queue_us() <= Self::FAST_PROBE_MAX_WIRE_QUEUE_US
+            && self.wire_spread_us(now) <= Self::FAST_PROBE_MAX_WIRE_SPREAD_US;
+        let fast_allowed = wire_clean && (!self.saw_congestion || self.clean_probes >= Self::FAST_PROBE_RECOVERY_CLEARS);
+        let demand_fast = self.probe_start_us != 0 && ((self.probe_acks >= 4 && self.probe_bytes >= 16_384) || (self.probe_drops > 0 && self.probe_acks >= 4));
+        let demand_slow = self.probe_start_us != 0 && ((self.probe_acks >= 8 && self.probe_bytes >= 65_536) || (self.probe_drops > 0 && self.probe_acks >= 8));
+
         if self.frames.len() >= 2
             && self.bytes as u64 >= (self.target_bitrate / 80).min(65_536)
             && state >= Pressure::Congested
@@ -601,15 +690,42 @@ impl FlowControl {
             self.target_bitrate = self.min_bitrate.max(next);
             self.last_decrease_us = now;
             self.last_increase_us = now;
-        } else if busy
-            && interval >= 1_000_000
-            && state == Pressure::Clear
-            && now.wrapping_sub(self.last_increase_us) >= 1_000_000
-            && now.wrapping_sub(self.last_decrease_us) >= 2_000_000
+            self.saw_congestion = true;
+            self.clean_probes = 0;
+        } else if fast_allowed
+            && demand_fast
+            && probe_interval >= Self::FAST_PROBE_INTERVAL_US
+            && (self.last_increase_us == 0 || now.wrapping_sub(self.last_increase_us) >= Self::FAST_PROBE_INTERVAL_US)
+            && dec_cooldown_ok
         {
-            // CRF can emit far below its cap; prompt ACKs of sustained demand permit a probe.
+            // Uncongested low-queue wire: ramp swiftly (+25% per 250 ms) to reach the link's carrying capacity.
+            self.target_bitrate = self.max_bitrate.min(self.target_bitrate + self.target_bitrate / 4);
+            self.last_increase_us = now;
+            self.probe_start_us = now;
+            self.probe_bytes = 0;
+            self.probe_acks = 0;
+            self.probe_drops = 0;
+        } else if demand_slow
+            && probe_interval >= 1_000_000
+            && state == Pressure::Clear
+            && (self.last_increase_us == 0 || now.wrapping_sub(self.last_increase_us) >= 1_000_000)
+            && dec_cooldown_ok
+        {
+            // Conservative +10%/s probe near capacity or on links with serialization spread.
             self.target_bitrate = self.max_bitrate.min(self.target_bitrate + self.target_bitrate / 10);
             self.last_increase_us = now;
+            if wire_clean {
+                self.clean_probes += 1;
+            }
+            self.probe_start_us = now;
+            self.probe_bytes = 0;
+            self.probe_acks = 0;
+            self.probe_drops = 0;
+        } else if probe_interval >= 1_000_000 {
+            self.probe_start_us = now;
+            self.probe_bytes = 0;
+            self.probe_acks = 0;
+            self.probe_drops = 0;
         }
         if interval >= 1_000_000 {
             self.sample_start_us = now;
@@ -854,7 +970,56 @@ mod tests {
             assert!(recovery.sent(seq, now));
             assert!(recovery.ack(seq, now + 5000, 0));
         }
-        assert!(recovery.target_bitrate > 8_000_000 && recovery.target_bitrate <= 10_648_000);
+        // Uncongested low-queue wire (5 ms constant RTT) ramps swiftly past 20M within 3 s.
+        assert!(recovery.target_bitrate >= 20_000_000 && recovery.target_bitrate <= recovery.max_bitrate);
+    }
+
+    #[test]
+    fn fast_ramp_climbs_clean_links_and_stays_conservative_with_wire_spread_or_congestion() {
+        // 1. Clean low-delay link climbs from 8M past 20M within 1.5 s (even with low-latency encoder drops).
+        let mut clean = configured(1_000_000, 8_000_000, 40_000_000, 120);
+        for seq in 1..=120u32 {
+            let now = 10_000_000 + u64::from(seq) * 12_500;
+            if seq % 3 == 0 {
+                clean.encoder_dropped();
+            }
+            assert!(clean.enqueue(seq, 18_000, now, now));
+            assert!(clean.sent(seq, now));
+            assert!(clean.ack(seq, now + 3_000, 0));
+        }
+        assert!(clean.target_bitrate >= 20_000_000);
+
+        // 2. Link with serialization spread (>10 ms wire RTT variance) stays on conservative +10%/s probing.
+        let mut constrained = F::default();
+        for seq in 1..=180u32 {
+            let now = 10_000_000 + u64::from(seq) * 16_667;
+            let rtt = if seq % 20 == 1 { 95_000 } else { 55_000 };
+            assert!(constrained.enqueue(seq, 20_000, now, now));
+            assert!(constrained.sent(seq, now));
+            assert!(constrained.ack(seq, now + rtt, 0));
+        }
+        assert!(constrained.target_bitrate > 8_000_000 && constrained.target_bitrate <= 10_648_000);
+
+        // 3. After a congestion cut, fast ramp waits for 2 s cooldown + 2 clean conservative probes, then recovers swiftly.
+        let mut squeeze = configured(1_000_000, 8_000_000, 40_000_000, 60);
+        assert!(squeeze.enqueue(1, 100_000, 10_000_000, 10_000_000) && squeeze.sent(1, 10_000_000));
+        assert!(squeeze.enqueue(2, 100_000, 10_016_667, 10_016_667) && squeeze.sent(2, 10_016_667));
+        squeeze.update(10_500_000);
+        assert_eq!(squeeze.target_bitrate, 6_000_000);
+        assert!(squeeze.ack(1, 10_510_000, 0) && squeeze.ack(2, 10_520_000, 0));
+        let mut seq = 3u32;
+        for i in 0..90u64 {
+            let now = 10_600_000 + i * 16_667;
+            assert!(squeeze.enqueue(seq, 15_000, now, now) && squeeze.sent(seq, now) && squeeze.ack(seq, now + 5_000, 0));
+            seq += 1;
+        }
+        assert_eq!(squeeze.target_bitrate, 6_000_000);
+        for i in 0..360u64 {
+            let now = 12_100_000 + i * 16_667;
+            assert!(squeeze.enqueue(seq, 15_000, now, now) && squeeze.sent(seq, now) && squeeze.ack(seq, now + 5_000, 0));
+            seq += 1;
+        }
+        assert!(squeeze.target_bitrate >= 20_000_000);
     }
 
     #[test]

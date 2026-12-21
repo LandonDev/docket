@@ -106,7 +106,59 @@ import Testing
             check(recovery.sent(seq, now))
             check(recovery.ack(seq, now + 5_000))
         }
-        check(recovery.targetBitrate > 8_000_000 && recovery.targetBitrate <= 10_648_000)
+        // Uncongested low-queue wire (5 ms constant RTT) ramps swiftly to ceiling within 3 s.
+        check(recovery.targetBitrate >= 20_000_000 && recovery.targetBitrate <= recovery.maxBitrate)
+    }
+
+    @Test func fastRampClimbsCleanLinksAndStaysConservativeWithWireSpreadOrCongestion() {
+        // 1. Clean low-delay link climbs from 8M past 20M within 1.5 s (even with low-latency encoder drops).
+        var clean = Flow()
+        clean.configure(1_000_000, 8_000_000, 40_000_000, fps: 120)
+        for seq in UInt32(1)...120 {
+            let now = 10_000_000 + UInt64(seq) * 12_500 // 80 fps (some drops between frames)
+            if seq % 3 == 0 { clean.encoderDropped() }
+            check(clean.enqueue(seq, 18_000, now, now))
+            check(clean.sent(seq, now))
+            check(clean.ack(seq, now + 3_000))
+        }
+        check(clean.targetBitrate >= 20_000_000)
+
+        // 2. Link with serialization spread (>10 ms wire RTT variance, e.g. 8M link keyframe/P-frame burst)
+        // stays strictly on conservative +10%/s probing (<= 8M * 1.1^3 = 10.648M over 3 s).
+        var constrained = Flow()
+        for seq in UInt32(1)...180 {
+            let now = 10_000_000 + UInt64(seq) * 16_667
+            let rtt: UInt64 = (seq % 20 == 1) ? 95_000 : 55_000
+            check(constrained.enqueue(seq, 20_000, now, now))
+            check(constrained.sent(seq, now))
+            check(constrained.ack(seq, now + rtt))
+        }
+        check(constrained.targetBitrate > 8_000_000 && constrained.targetBitrate <= 10_648_000)
+
+        // 3. After a congestion cut, fast ramp is blocked until 2 s cooldown + 2 clean conservative probes pass,
+        // then recovers swiftly back past 20M once the wire is genuinely clear again.
+        var squeeze = Flow()
+        squeeze.configure(1_000_000, 8_000_000, 40_000_000, fps: 60)
+        check(squeeze.enqueue(1, 100_000, 10_000_000, 10_000_000) && squeeze.sent(1, 10_000_000))
+        check(squeeze.enqueue(2, 100_000, 10_016_667, 10_016_667) && squeeze.sent(2, 10_016_667))
+        squeeze.update(10_500_000) // congested cut: 8M -> 6M
+        check(squeeze.targetBitrate == 6_000_000)
+        check(squeeze.ack(1, 10_510_000) && squeeze.ack(2, 10_520_000))
+        var seq: UInt32 = 3
+        // 1.5 s after cut: still inside 2 s cooldown, must not rise
+        for i in 0..<90 {
+            let now = 10_600_000 + UInt64(i) * 16_667
+            check(squeeze.enqueue(seq, 15_000, now, now) && squeeze.sent(seq, now) && squeeze.ack(seq, now + 5_000))
+            seq += 1
+        }
+        check(squeeze.targetBitrate == 6_000_000)
+        // Next 6 s on clean wire: 2 clean +10% probes unlock fast ramp and recover past 20M
+        for i in 0..<360 {
+            let now = 12_100_000 + UInt64(i) * 16_667
+            check(squeeze.enqueue(seq, 15_000, now, now) && squeeze.sent(seq, now) && squeeze.ack(seq, now + 5_000))
+            seq += 1
+        }
+        check(squeeze.targetBitrate >= 20_000_000)
     }
 
     /// ACKs arrive after 55ms while capture continues, matching an uncongested 50ms path.
