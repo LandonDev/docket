@@ -31,6 +31,7 @@ import { Notices } from "./Notices";
 import { StatusLine } from "../footer/StatusLine";
 import { navigationRows, withClear } from "./ThreadActions";
 import { doorKey } from "./shortcut";
+import { asWebPage } from "../../../test/webMode";
 
 const toast = vi.hoisted(() => vi.fn());
 const warm = vi.hoisted(() => vi.fn());
@@ -180,6 +181,37 @@ it("puts the existing Away switch and usage per provider on the status line", as
   expect(screen.queryByRole("button", { name: /Claude usage/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Usage" }));
   expect((await screen.findByRole("dialog", { name: "Usage" })).textContent).toContain("Claude");
+});
+
+it("opens Settings at AI accounts from the Usage view's foot and closes the view", async () => {
+  vi.spyOn(registry, "primary").mockReturnValue({ environmentId: "local" } as never);
+  const openSettings = vi.spyOn(shell, "openSettings").mockImplementation(() => {});
+  await Promise.all([menuChunk.load(), tooltipChunk.load()]);
+  warmTooltips();
+  warmMenus();
+  const snapshot = emptyAccounts();
+  snapshot.providers.claude.profiles = [{ name: "personal", email: "", createdAt: 1, active: true }];
+  vi.spyOn(accounts, "useAccounts").mockReturnValue({ snapshot, loaded: true } as never);
+  render(<StatusLine ports={ports} />);
+  fireEvent.click(screen.getByRole("button", { name: "Usage" }));
+  const view = await screen.findByRole("dialog", { name: "Usage" });
+  const manage = screen.getByRole("button", { name: "Manage accounts" });
+  // The way out is the view's last word, after every meter.
+  expect(view.lastElementChild!.contains(manage)).toBe(true);
+  fireEvent.click(manage);
+  expect(openSettings).toHaveBeenCalledExactlyOnceWith("accounts");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Usage" })).toBeNull());
+  cleanup();
+  // The web page draws no AI accounts page, so its Usage view has no way there.
+  const restore = asWebPage();
+  try {
+    render(<StatusLine ports={ports} />);
+    fireEvent.click(screen.getByRole("button", { name: "Usage" }));
+    await screen.findByRole("dialog", { name: "Usage" });
+    expect(screen.queryByRole("button", { name: "Manage accounts" })).toBeNull();
+  } finally {
+    restore();
+  }
 });
 
 it("draws a line for each model a thread runs now, on any computer, names no account in it, and opens Usage on a press", async () => {

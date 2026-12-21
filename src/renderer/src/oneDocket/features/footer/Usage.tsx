@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { ACCOUNT_PROVIDERS, type AccountProvider, type AccountsSnapshot } from "@server/shared/accounts";
 import { meterFor, type UsageMeter } from "@server/shared/usageMeter";
 import { MeterDetails } from "../../../chrome/UsageMeter";
@@ -6,9 +6,11 @@ import { Button } from "../../../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../components/ui/lazy-menus";
 import { registry } from "../../../lib/connection";
 import { useLimitShown } from "../../../lib/limitShown";
+import { desktopOnly } from "../../../lib/nativeWeb";
 import { sessionStore, useSessionMeta } from "../../../lib/tcserver/store";
 import { useSlowClock } from "../../../lib/turnClock";
 import { accountsStore, useAccounts } from "../../../stores/accounts";
+import { shell } from "../../../stores/shell";
 import { LINE_COLUMNS, ModelLine, RunningUsage, useRunningLines } from "../doors/RunningUsage";
 import { foldLines, type RunningLine } from "../doors/usageLines";
 
@@ -38,6 +40,7 @@ export function LineUsage({ sessionId }: { sessionId?: string }) {
   const now = useSlowClock(true);
   const lines = useRunningLines(now);
   const every = useSyncExternalStore(accountsStore.subscribe, accountsStore.all, accountsStore.all);
+  const [open, setOpen] = useState(false);
   // The computer in front reads first. When it reports no account and the lines came from another, the view is that
   // one's, newest first: a press on a line never opens nothing.
   let meters = metersOf(snapshot, now);
@@ -50,17 +53,20 @@ export function LineUsage({ sessionId }: { sessionId?: string }) {
   }
   if (lines.length === 0 && meters.length === 0) return null;
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={lines.length > 0 ? <RunningUsage lines={lines} now={now} /> : <Button variant="ghost" size="xs" className="shrink-0 px-2 font-normal text-muted-foreground">Usage</Button>}
       />
-      <UsageView lines={lines} meters={meters} now={now} />
+      <UsageView lines={lines} meters={meters} now={now} onAccounts={desktopOnly(() => { setOpen(false); shell.openSettings("accounts"); })} />
     </Popover>
   );
 }
 
-/** The Usage view a press on the line opens: the folded lines first, then every account's meters. */
-export function UsageView({ lines, meters, now }: { lines: readonly RunningLine[]; meters: ReturnType<typeof metersOf>; now: number }) {
+/**
+ * The Usage view a press on the line opens: the folded lines first, then every account's meters, and at its foot the
+ * way to Settings › AI accounts. With no `onAccounts` (the web, where that page is not drawn) the foot is not drawn.
+ */
+export function UsageView({ lines, meters, now, onAccounts }: { lines: readonly RunningLine[]; meters: ReturnType<typeof metersOf>; now: number; onAccounts?: () => void }) {
   const { folded } = foldLines(lines);
   return (
     <PopoverContent side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-72 gap-0 overflow-x-hidden overflow-y-auto px-3 py-0">
@@ -77,6 +83,12 @@ export function UsageView({ lines, meters, now }: { lines: readonly RunningLine[
           <Meter {...row} />
         </div>
       ))}
+      {/* The last block's hairline parts the foot; its ghost's word stands on the view's text edge. */}
+      {onAccounts && (
+        <div className="py-2">
+          <Button variant="ghost" size="xs" className="-mx-2 font-normal text-muted-foreground" onClick={onAccounts}>Manage accounts</Button>
+        </div>
+      )}
     </PopoverContent>
   );
 }

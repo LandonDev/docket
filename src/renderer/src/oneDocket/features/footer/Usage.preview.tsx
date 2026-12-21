@@ -30,7 +30,7 @@ export function UsagePreview({ spent = false }: { spent?: boolean }) {
       <footer className="one-status justify-end">
         <Popover>
           <PopoverTrigger render={<RunningUsage lines={lines} now={previewClock} />} />
-          <UsageView lines={lines} meters={metersOf(shape, previewClock)} now={previewClock} />
+          <UsageView lines={lines} meters={metersOf(shape, previewClock)} now={previewClock} onAccounts={() => {}} />
         </Popover>
       </footer>
     </div>
