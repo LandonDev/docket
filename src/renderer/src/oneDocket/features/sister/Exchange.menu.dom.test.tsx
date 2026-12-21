@@ -110,6 +110,13 @@ it("a page of hers opened whole takes a selection too: its dialog is drawn outsi
   const whole = [...dialog.querySelectorAll("p")].find((p) => p.textContent === "Thirty-one landed.")!;
   expect(whole.closest(".select-text")).not.toBeNull();
   expect(dialog.contains(whole.closest(".select-text"))).toBe(true);
+  // A right-click in the dialog is the dialog's own: one menu, drawn inside it, that copies the page and leaves it open.
+  await rightClick(whole);
+  expect(rows()).toEqual(["Copy message"]);
+  expect(screen.getAllByRole("menu")).toHaveLength(1);
+  await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Copy message" })));
+  expect(h.copied).toEqual(["## The week so far\n\nThirty-one landed."]);
+  expect(screen.getByRole("dialog")).toBeTruthy();
 });
 
 it("a thread's link in her words opens the thread", () => {

@@ -278,17 +278,22 @@ while the pane is folded on a wide window, where no tab shows), bound into the m
   same (`pageMarkdown`), never its JSON; her ```tell fence is left out, as the page leaves it out. Words selected
   inside one settled answer offer the transcript's **Add to chat** (`useTranscriptSelection`,
   `TranscriptSelectionMenu`), which puts them in her field as a quote after what he typed (`addToField`, field.ts;
-  Escape drops the selection). A thread's link in her words opens the thread (`SelectSessionContext` to
+  Escape drops the selection; a quote past her limit is cut there and says "Quote cut at 8,000 characters"). A thread's link in her words opens the thread (`SelectSessionContext` to
   `workOpenPort`, as a thread her history names does). Code blocks keep their Copy and tables scroll in their own
   box: both are `AgentMarkdown`'s. A page of hers opened whole takes a selection too (its dialog is drawn outside her
-  scroller, so its body carries `select-text` itself).
+  scroller, so its body carries `select-text` itself) and has a menu of its own inside the dialog, Copy message for
+  the page, so a right-click there never reaches the answer's menu behind it.
 - **What her field takes** (field.ts `fieldPaste`): words, pasted as any field takes them. `sister.open` carries words
   alone, `SISTER_QUESTION_MAX` of them, so a file or a picture cannot reach her: pasted with no words it is refused,
-  pasted with words the words go in, and either way a toast says "The sister takes words only". A paste the field's
-  limit cut says so ("Pasted text cut at 8,000 characters"). Nothing of his is dropped unseen.
+  pasted with words the words go in, and either way a toast says "The sister takes words only". Words copied from a
+  document with a picture of themselves beside them (Excel, Word and Keynote put plain words, HTML and an image on
+  the clipboard) are words alone: nothing is left behind and nothing is said. A paste the field's limit cut says so
+  ("Pasted text cut at 8,000 characters"). Nothing of his is dropped unseen.
 - **Left as they are, by her wall**: a web link, a picture and a file's path in her words are still no links and
   fetch nothing ("No web picture and no link out", above). A link's address is on the page as code and copies.
-  The transcript has no find of its own, so her page has none.
+  The transcript has no find of its own, so her page has none. A right-click on selected words offers Copy
+  message for the whole answer, as in a thread's transcript: the menu is the shared `MessageMenu`, and a row that
+  copies a selection would be a new row in every transcript (⌘C copies the selection).
 
 **Tell the master** (tell.ts): one press drafts an instruction in the master's own field, for him to read, edit and
 send. The draft: "From the sister, asked “<question>” at <time>:", the first paragraph of her answer as a quote (cut

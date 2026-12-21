@@ -623,7 +623,7 @@ function Field({
   useEffect(
     () =>
       fieldTaker(masterId, (words) => {
-        setText((had) => quoted(had, words));
+        setText(quoted(fieldRef.current?.value ?? "", words));
         fieldRef.current?.focus();
       }),
     [masterId],

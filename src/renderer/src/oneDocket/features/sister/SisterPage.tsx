@@ -5,7 +5,10 @@ import { ModalBody, ModalPanel } from "../../../chrome/Modal";
 import { Dialog } from "../../../components/ui/dialog";
 import { OVERFLOW_FADE_Y_EDGE, useOverflowEdges } from "../../../hooks/useOverflowEdges";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table";
+import { copyText } from "../../../lib/clipboard";
 import { cn } from "../../../lib/cn";
+import { MessageMenu } from "../../../surfaces/transcript/MessageMenu";
+import { pageMarkdown } from "./copy";
 import { cellWords as show, type PageCell, type SisterPage, type SisterPagePart } from "./page";
 
 /**
@@ -22,6 +25,9 @@ export const pageKitPort = {
     kit = next;
   },
 };
+
+/** Her page is no message of a thread: its menu is Copy message alone (surfaces/transcript/MessageMenu.tsx). */
+const NO_SOURCE = () => null;
 
 export const PAGE_CAP = 360;
 
@@ -95,10 +101,14 @@ export function SisterPageBlock({ page }: { page: SisterPage }) {
       </div>
       <Dialog open={whole} onOpenChange={setWhole}>
         <ModalPanel title={page.title} size="lg">
-          {/* Whole, it reads and copies as it does in the page's flow: a dialog is drawn outside her scroller. */}
-          <ModalBody className="select-text">
-            <Body page={page} />
-          </ModalBody>
+          {/* Whole, it reads and copies as it does in the page's flow: a dialog is drawn outside her scroller. Its
+              right-click is its own, inside the dialog (Copy message takes the page), so it never reaches the
+              answer's menu behind the dialog, where a press would count as one outside it. */}
+          <MessageMenu source={NO_SOURCE} onCopy={() => void copyText(pageMarkdown(page)).catch(() => {})}>
+            <ModalBody className="select-text">
+              <Body page={page} />
+            </ModalBody>
+          </MessageMenu>
         </ModalPanel>
       </Dialog>
     </figure>
