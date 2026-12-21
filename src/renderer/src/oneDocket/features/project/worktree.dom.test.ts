@@ -174,6 +174,7 @@ describe("a worktree that was not made", () => {
     ["a branch open in a worktree Docket does not know", "fatal: 'a b' is already used by worktree at '/x'", /“a b” is open in another worktree on the box/],
     ["a folder with no repo", "worktree projects need a git workspace", /this folder is not a git repository/],
     ["a computer that does not take the request from afar", "forbidden: project.create does not relay to another host", /the box takes no new worktree from this computer yet/],
+    ["a far computer on an older build", "forbidden: project.create is not carried by a relayed lane", /the box takes no new worktree from this computer yet/],
     ["a key that may not", "forbidden: project.create needs operate", /This computer's key may not do that on the box/],
     ["a link that dropped", "socket closed", /The box is not connected/],
   ];

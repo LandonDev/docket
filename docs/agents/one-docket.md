@@ -298,6 +298,64 @@ no project.
 New thread at the head of the side column starts in the tab; the
 draft's own row picks the repo. No code project is a choice.
 
+### A thread's own worktree
+
+A repo draft works in the repo's own folder unless he says otherwise.
+Where the classic draft row picks the branch, One Docket's names where
+the thread will work (`WorktreeSeat`, features/project/WorktreeControl.tsx,
+seated through lib/draftPlacePort.ts, which the classic app leaves
+empty). Its menu, **Work in**, lists:
+
+- the repo's folder, with the branch it is on: the default, no press;
+- each worktree he made before, by its branch: the repo copy's unarchived
+  worktree projects on the computer the thread will run on (`worktreesOf`,
+  `runsOn`). A pick files the draft in that project at once
+  (`workInWorktree` over `fileWorkDraft`), as a Classic window files a
+  thread in a worktree project;
+- **New worktree…**, a dialog with the old New project dialog's two
+  fields (chrome/BranchFields.tsx): the branch, named for him when left
+  empty, and for a new branch what it forks from (current HEAD, a local
+  or a remote branch). A name that already has a folder picks that
+  folder: a worktree he has, or the repo's own. The branch list is read
+  from that computer (`project.branches`).
+
+The dialog makes nothing. The pick rides the draft by its id
+(`worktreePicks`, features/project/worktree.ts, kept in localStorage)
+and names a branch and a ref, never a folder or a computer, so `place`
+and the computer picker move the draft and lose nothing. At the first
+send `projectPolicy.prepare` chooses the checkout as before and then
+makes the worktree on that computer (`makeWorktree`): `project.create`
+in worktree mode, the draft filed in the new project, then the thread's
+own create. So the thread is a worktree project's thread, and a Classic
+window and the phone list it as any other. `project.create` crosses the
+relay for this (`RELAY_METHODS`), so the worktree can be made on a
+computer the window reaches through the box; a managed computer still
+refuses it. The host refuses a branch or ref that starts with `-`
+(git.ts `addProjectWorktree`).
+
+A worktree that could not be made stops the send with his words
+(`worktreeFailure`: a start that is no branch there, a name git refuses,
+a folder with no repo, a computer out of reach or one that takes no
+such request yet). The draft, its text and its pick stay. A worktree
+made before a failed create stays too: the draft is then filed in it,
+and the next send starts there.
+
+A worktree with no branch of his is named from the thread's name, else
+his message's first words (`autoName`); the host makes `tc/<name>`.
+While a draft is in a worktree the row's folder control still names the
+repo (`draftPlacePort.folderOf`). Once the thread has started, its
+branch is the Changes head's, as for any thread.
+
+Not here: a master keeps the classic branch picker and stays in the
+repo's folder, since its batch lands on that folder's branch and New
+master from this… has its own New folder. A job's own draft names no
+repo and has no control; a job's repo draft has it, and its worktree is
+made on the job's home computer. Where that computer has no copy of the
+repo yet, the lists come from the copy the draft is on and the names
+are checked at the send. The draft row no longer switches the repo
+folder's branch in place in One Docket; the Changes head still does,
+and the classic app is unchanged.
+
 In a workspace whose project list he has applied
 ([below](#a-workspace-read-by-project)) a project's new thread is filed
 in the project's own row (`beginInProject`, features/projects/begin.ts,

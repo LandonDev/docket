@@ -1333,7 +1333,28 @@ Work draft, a draft with no project and a thread that exists keep the plain
 type select (the type's glyph and name in the row's 24px box, the
 select's 28px `sm` stepped down). The project picker
 (chrome/CwdPicker.tsx) names the folder in the row's 12px sans, "Home" for
-the home folder, its path in the tooltip alone. Last in the row, on a
+the home folder, its path in the tooltip alone. In One Docket a repo
+draft's branch control says where the thread will work
+(oneDocket/features/project/WorktreeControl.tsx, seated through
+lib/draftPlacePort.ts; the classic row keeps its branch picker): the same
+24px ghost control in the same place, the branch glyph and the branch in
+12px mono, its folder's path in the tooltip; holding a new worktree it
+reads the folder-plus glyph and the branch, or "New branch" in sans when
+the name is left to Docket. Under 24rem the word goes and the glyph stays.
+Its menu (288px, as the project picker's) is one radio group, "Work in":
+the repo's folder by its name with its branch at the row's end, a new
+worktree's pick with "On send" there, then his worktrees by branch,
+newest first, a project's own name under the branch where it differs, six
+in the menu and the rest under More worktrees (the one he is in always in
+the menu); under a hairline, New worktree… ("Change the new worktree…"
+while he holds one). That opens the form dialog (448px): Branch (mono,
+"Branch (automatic)", up to four matching branches offered under it, a
+line under the field when the name already has a folder or a branch) and
+Start from (Current HEAD, then Local and Remote; gone when the branch
+exists; its bones while the list loads), then Cancel and Use. A list that
+could not be read says so in the dialog's red line and the form still
+takes a name. A draft in a worktree keeps the repo's name in the project
+picker. A master's draft keeps the classic branch picker. Last in the row, on a
 draft of any type, "Name this thread" (chrome/DraftTitleField.tsx): one
 line of at most 80 characters in the row's 12px, muted with the row's
 hover fill and no border at rest, the field's ring on focus, the typed name

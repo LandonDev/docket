@@ -147,7 +147,8 @@ export function worktreeFailure(err: unknown, pick: NewWorktree, host: string): 
   if (/need a git workspace|not a git repository/i.test(raw)) {
     return "The worktree was not made: this folder is not a git repository.";
   }
-  if (/does not relay to another host/i.test(raw)) {
+  // The box's gate, or the far computer's own, on a build older than this request's place on the relay.
+  if (/does not relay to another host|is not carried by a relayed lane/i.test(raw)) {
     return `The worktree was not made: ${on} takes no new worktree from this computer yet. Update Docket there.`;
   }
   const why = dialogErrorWords(err, host);

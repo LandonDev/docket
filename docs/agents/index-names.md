@@ -505,6 +505,11 @@ SplitShell `chatToggle={false}`.
   `sealRepoText`, `REPO_INSTRUCTION_FILES`, `REPO_INSTRUCTION_MAX`; budget `oneKind.standing`.
 - sessions.ts `kindLive`, `kindLiveNow`, `registry.oneKindNow`; db.ts `oneKindJobOf`; settings.ts `setOneKind`;
   preamble.ts `linkPreambleHead` `fromThread`.
+- A thread's own worktree (`docs/agents/one-docket.md`): oneDocket/features/project/worktree.ts (`worktreePicks`,
+  `makeWorktree`, `worktreesOf`, `opens`, `autoName`, `worktreeFailure`, `workInFolder`, `workInWorktree`, `workInNew`),
+  WorktreeControl.tsx (`WorktreeSeat`, `NewWorktreeDialog`, `bindWorktreeSeat`), start.ts `runsOn`, `prepare`;
+  lib/draftPlacePort.ts; chrome/BranchFields.tsx; Composer.tsx `DraftRow`; contract-relay.ts `project.create`;
+  git.ts `addProjectWorktree`.
 - The new shape in view (`docs/agents/one-docket.md`): oneDocket/features/project/oneKind.ts (`readOneKind`,
   `putOneKind`, `useOneKind`), door.ts (`oneDoor`, `startThread`, `projectOf`, `flippedJob`, `startable`),
   ProjectSheet.tsx; Sidebar.tsx `shapeRows` (`one:new`, `one:settings`); projects/store.ts `setSteps`;

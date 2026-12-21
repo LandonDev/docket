@@ -3489,7 +3489,9 @@ the same query). Nothing on the phone has to know the hop.
 - **What crosses.** `RELAY_METHODS` in `src/shared/contract-relay.ts`: every
   read and steering method the phone speaks (threads, projects, files, notes,
   queues, attachments, batches, plans, reviews, resources, GitHub, devices)
-  and the project settings its sheet edits, the Mac's own harness and
+  and the project settings its sheet edits, `project.create` for a new
+  thread's own worktree on the computer it will run on (docs/agents/one-docket.md
+  "A thread's own worktree"), the Mac's own harness and
   memory sync status, and every Work method a key can hold (`WORK_RELAY`,
   src/shared/contract-work.ts: a Work workspace may live on the Mac, and the
   switch is written to each host); the box's own deploy methods and its view of the Mac
