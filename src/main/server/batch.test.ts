@@ -10271,6 +10271,38 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
     b.dispose()
   })
 
+  it("a landing under boot's hold on a batch whose publish was lost opens a new cycle at the look, as one right after boot does", async () => {
+    const w = world()
+    w.store.setSetting(
+      'batch:m',
+      JSON.stringify({
+        masterId: 'm',
+        rules: { land: 'as-they-finish', steps: [S.land, S.gate, S.release, S.publish], then: 'notify' },
+        version: '1.0.9',
+        released: 'c0ffee0000000000000000000000000000000000',
+        armed: false,
+        ranChildren: ['b', 'a'],
+        phase: { at: 'steps', run: 'r1', next: 3, said: {}, gated: true },
+        steps: [
+          { id: 'gate', status: 'passed', detail: 'passed', at: 1, log: [] },
+          { id: 'release', status: 'passed', detail: 'release-9 tagged', at: 1, log: [] },
+          { id: 'publish', status: 'running', detail: 'v1.0.9 on the Mac', at: 1, log: [] }
+        ],
+        landed: ['a']
+      })
+    )
+    w.set('b', { status: 'idle' })
+    const b = w.make({ publishPollMs: 5, feedRereadMs: 60_000, releaseState: fakeFeed({ feed: '1.0.8' }).releaseState })
+    b.holdForBoot()
+    b.landed(w.landed('b'))
+    await flush()
+    await b.resumeAfterBoot()
+    // The end runs again from its gate, on the head that has the landing.
+    await until(() => w.runs.some((r) => r.step === 'gate'))
+    await until(() => w.publish.calls.length === 1)
+    b.dispose()
+  })
+
   it("boot's hold has a limit: a boot resume that never ends is looked past once, and the host's late call looks at nothing twice", async () => {
     const w = world()
     const b = w.make()

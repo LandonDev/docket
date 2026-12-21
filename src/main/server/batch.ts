@@ -1079,6 +1079,9 @@ export class Batches {
       if (!row || this.gating.has(id)) continue
       this.reopen(row)
       this.save(row)
+      // A lost publish's batch waited for his rules call; the landing opened a new cycle, as one right after boot
+      // does, and its review runs below.
+      publishTold.delete(id)
     }
     this.reopenAtBoot.clear()
     // The reviews that came while boot held every batch run now; one whose guard a run above holds waits for it to
