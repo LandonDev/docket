@@ -122,7 +122,7 @@ export interface ScreenVideoDeps extends ComputerVideoDeps {
 /** The waits before a failed start's second and third try. */
 const START_WAITS_MS = [300, 700]
 /** No try begins later than this after the ask: the box waits 5 s for the whole answer (video/published.ts). */
-const START_TRIES_MS = 3_000
+const START_TRIES_MS = 2_000
 
 export class ScreenVideo implements VideoSource {
   private readonly feeds = new Set<ServiceVideoFeed>()

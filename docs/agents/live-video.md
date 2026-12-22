@@ -1002,7 +1002,7 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
 - **A capture that fails.** macOS can refuse a screen once and take the next
   (ScreenCaptureKit's 4097, seen on the mini just after its service started),
   so `ScreenVideo.open` tries a failed `capture.screen.start` up to three
-  times, none begun later than 3 s after the ask; a missing grant is not
+  times, none begun later than 2 s after the ask; a missing grant is not
   tried again. One that still fails is thrown as `refused: The screen capture
   did not start` (`SCREEN_FAILED`), never answered `unsupported`: an older
   window and the phone read it as stopped, with Retry, and this one says it
