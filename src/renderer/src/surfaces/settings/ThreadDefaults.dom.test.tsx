@@ -1297,12 +1297,20 @@ describe("Computers: the order and the release Mac", () => {
   it("a second change made while the first still saves is laid on it: Releases run on does not turn Balance back on", async () => {
     state.computers = TWO;
     state.hostSettings = { order: ["env_box"], releaseMac: null };
+    // The first write stays out until the test lets it go: the second is made while it is in flight.
+    let release!: () => void;
+    state.hostsSet.mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)));
     render(<ThreadDefaultsPage />);
     const balance = await screen.findByRole("switch", { name: "Balance across my computers" });
     await act(async () => {
       fireEvent.click(balance);
     });
+    expect(state.hostsSet).toHaveBeenCalledTimes(1);
     await pick("Releases run on", "Mac mini");
+    expect(state.hostsSet).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      release();
+    });
     await flush();
     // Balance went by its own switch alone; the release Mac's write leaves it out, so the host keeps it off.
     expect(state.hostsSet.mock.calls.map((c) => c[0])).toEqual([
