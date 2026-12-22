@@ -82,7 +82,7 @@ import { headItem, runPhrase } from '@shared/runWords'
 import type { ThreadOutcome } from '@shared/work/threadRecord'
 import type { WorkingOn } from '@shared/work/working'
 import { blockedDetail, blockedWords } from '@shared/batchWords'
-import { accountSetupFix, classifyFailure, type GatewayRefusal, NO_META_KEY_MESSAGE, stopLimitOf } from './failureKind'
+import { accountSetupFix, classifyFailure, type GatewayRefusal, NO_META_KEY_MESSAGE, stopLimitOf, UNKNOWN_CAUSE } from './failureKind'
 import { hisZone } from './zone'
 import { LimitResumer, RESUME_TICK_MS, type ResumerHost } from './limitResume'
 import { clockWords } from '@shared/etaWords'
@@ -266,6 +266,7 @@ import type { Fact } from '@shared/playbook/facts'
 import { floorOf, type Floor, type PlaybookPage } from '@shared/playbook/page'
 import { carriesJob, fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
+import { JOB_SIGN_IN, JobNotReady } from './work/home/jobWait'
 import { LINE_PREFIX, type KeptLine } from './fleet/keptJobs'
 import { batchMayHold, checkLinked, earlierStarts, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, repoNotice, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
@@ -541,6 +542,8 @@ const KIND_TEXT_RETRY_MS = 10 * 60_000
 /** How long a running thread may stand with no harness behind it before it reads stopped. */
 export const HARNESS_GONE_GRACE_MS = 20_000
 const HARNESS_GONE_SWEEP_MS = 5_000
+/** A resume its job's home did not answer is tried again after this. */
+const JOB_AGAIN_MS = 30_000
 
 /** What an event says the thread is doing, for the tab strip — text plus
  *  the kind that tints the spinner (investigate/edit/think).
@@ -1768,6 +1771,7 @@ export class SessionRegistry {
       parked: (id) => this.parked.has(id),
       // A queued thread of a tree he paused is no candidate until his Resume of the tree: the pause read where it decides.
       heldBack: (id) => this.restartRefusal(id) !== null,
+      jobWait: (id) => this.jobWait(id)?.line ?? null,
       // A thread another host started here waits in line at that host's cap on this one (crossHostThreads.ts `callerCap`).
       callerCap: (id) => this.callerCap?.(id) ?? null,
       memoryLow: () => this.admission?.memoryLow() ?? false,
@@ -2076,7 +2080,7 @@ export class SessionRegistry {
   /** A boot-resume thread past the cap: queued with its nudge, started by the
    *  scheduler as a slot frees (startQueued → resumeStopped). Its ledger row
    *  stays, so another restart before then resumes it all the same. */
-  queueResume(sessionId: string, restartedAt: number): void {
+  queueResume(sessionId: string, restartedAt?: number): void {
     this.resumePending.delete(sessionId)
     const meta = this.store.getSession(sessionId)
     if (!meta || meta.archived || meta.status === 'paused') return
@@ -2105,6 +2109,9 @@ export class SessionRegistry {
     const refused = this.restartRefusal(sessionId)
     if (refused) throw new Error(refused)
     if (this.kickoffs.has(sessionId)) return false
+    // Its job's home cannot be asked yet: Start now says so, and the row stays in line.
+    const wait = this.jobWait(sessionId)
+    if (wait) throw wait
     this.assertNotMoving(sessionId)
     // What the scheduler owes this thread, from its one record (`owed_starts`), never from the queue or the transcript.
     const owed = this.store.owedStart(sessionId)
@@ -2837,6 +2844,11 @@ export class SessionRegistry {
     // master among them) is the limit resumer's: its cap and its clock decide, and it gets one nudge, not two.
     if (opts.restartedAt !== undefined && this.resumer.rowOf(sessionId) && this.storedContinuableError(sessionId)) return false
     this.assertNotMoving(sessionId)
+    // Its job's home cannot be asked yet: owed in the scheduler's line, never failed.
+    if (this.jobWait(sessionId)) {
+      this.queueResume(sessionId, opts.restartedAt)
+      return false
+    }
     await this.dropHandle(sessionId)
     this.harnessGoneSince.delete(sessionId)
     if (!still()) return false
@@ -2870,7 +2882,8 @@ export class SessionRegistry {
     if (anchored) this.notifyMeta(anchored)
     try {
       void this.armBaseline(sessionId)
-      const handle = await this.handleFor(sessionId)
+      this.resuming.add(sessionId)
+      const handle = await this.handleFor(sessionId).finally(() => this.resuming.delete(sessionId))
       // His Pause while it booted: the row is paused with its record, and nothing goes.
       if (!still()) return false
       this.lastActivity.set(sessionId, Date.now())
@@ -2897,7 +2910,13 @@ export class SessionRegistry {
       if (this.closed) return false
       if (error instanceof BootStopped || error instanceof SendStoodDown) return false
       // A refusal after his newer Stop, Pause or word is no longer this attempt's to write.
-      if (error instanceof SendRefused && !still()) return false
+      if ((error instanceof SendRefused || error instanceof JobNotReady) && !still()) return false
+      if (error instanceof JobNotReady) {
+        // It dropped after the look above, or the home is a computer that is not up: back in line, asked again in a while.
+        this.jobHolds.set(sessionId, { until: Date.now() + JOB_AGAIN_MS, wait: error })
+        this.queueResume(sessionId, opts.restartedAt)
+        return false
+      }
       const current = this.store.getSession(sessionId)
       if (current && current.status !== 'paused') {
         // A setup its driver refused says why; a failed boot already has the one row `handleFor` wrote.
@@ -2912,7 +2931,66 @@ export class SessionRegistry {
       detail: parked && !lost ? (opts.calledOff ? 'Resumed: the update was called off' : 'Resumed after the update') : when ? `Resumed after the host restarted at ${when}` : 'Resumed on a fresh harness'
     })
     this.lastActivity.set(sessionId, Date.now())
+    if (this.revived.delete(sessionId)) this.saidRevived(sessionId)
     return true
+  }
+
+  /** Set by Work (work/home/calls.ts): what this computer waits for before a job's home can be asked, null for nothing. */
+  jobWaits?: () => JobNotReady | null
+  /** Threads whose job's home did not answer their last resume, until they are tried again. */
+  private readonly jobHolds = new Map<string, { until: number; wait: JobNotReady }>()
+  /** Boots of `resumeStopped`: one its job's home cannot answer goes back in line, with no error row. */
+  private readonly resuming = new Set<string>()
+
+  /**
+   * What a thread that carries a job waits for before it can start (work/home/jobWait.ts), null for nothing and for any
+   * other thread. Every start asks this one question (the scheduler's `admit` and pass, the boot resume, Start now), so
+   * "LifeOS is not up yet" and "signed out" hold the turn with their words and never fail it.
+   */
+  jobWait(sessionId: string): JobNotReady | null {
+    const meta = this.row(sessionId)
+    if (!meta || !projectThread(meta)) return null
+    const held = this.jobHolds.get(sessionId)
+    if (held && held.until > Date.now()) return held.wait
+    this.jobHolds.delete(sessionId)
+    return this.jobWaits?.() ?? null
+  }
+
+  /** Threads `reviveBootFailures` put back, until their turn goes on. */
+  private readonly revived = new Set<string>()
+
+  /**
+   * Builds before 2026-12-22 failed a job's thread whose turn a restart had cut when LifeOS was not connected in the
+   * first second of the boot. At boot, before the resume: a thread whose log ends in exactly those rows (`starting` with
+   * no message of anyone's before it, that error with no cause named, `error`) is owed its turn again. Any later row, a
+   * Stop, another error or a turn someone's message opened leaves it alone.
+   */
+  reviveBootFailures(): string[] {
+    const owed = new Set(this.store.listResumeAfterBoot().map((r) => r.sessionId))
+    const rows: ResumeAfterBootRow[] = []
+    for (const s of this.store.listSessions({ archived: false })) {
+      if (s.status !== 'error' || owed.has(s.id) || !projectThread(s) || this.stopMarked(s.id)) continue
+      const tail = this.store.lastEvents(s.id, 5)
+      const settled = (r?: EventRow): boolean => r?.event.type === 'status' && r.event.status === 'error'
+      if (!settled(tail.at(-1))) continue
+      while (settled(tail.at(-1))) tail.pop()
+      const [before, started, failed] = tail.slice(-3)
+      if (failed?.event.type !== 'error' || failed.event.message !== JOB_SIGN_IN || failed.event.stopped || failed.event.failure?.cause !== UNKNOWN_CAUSE) continue
+      if (started!.event.type !== 'status' || started!.event.status !== 'starting' || before!.event.type === 'user-text') continue
+      rows.push({ sessionId: s.id, recordedAt: started!.ts, lastUserSeq: this.store.lastUserTurnSeq(s.id), shutdownAt: started!.ts })
+      this.revived.add(s.id)
+    }
+    this.store.recordResumeAfterBoot(rows)
+    return rows.map((r) => r.sessionId)
+  }
+
+  /** A revived thread goes on: its line, its failure settled, and a word to the thread that heard it fail. */
+  private saidRevived(sessionId: string): void {
+    this.append(sessionId, { type: 'notice', kind: 'harness', message: 'Docket restarted while this thread worked; it carries on now' })
+    if (this.storedContinuableError(sessionId)) this.append(sessionId, { type: 'errors-cleared' })
+    const meta = this.row(sessionId)
+    for (const id of new Set([meta?.parentId, meta?.masterId]))
+      if (id && this.row(id)) this.holdNotice(id, `"${meta!.title}" (${sessionId}) failed when Docket restarted; it carries on now.`)
   }
 
   /** Every few seconds: a running (or starting) thread with no live harness
@@ -10188,7 +10266,8 @@ export class SessionRegistry {
         }
         // A failed boot for a nudge alone leaves the row as it was; one his word waits on (`lent`, the row starting for
         // it) says why, as any boot does.
-        if (this.closed || err instanceof BootStopped || (override && this.row(sessionId)?.model !== override.model)) throw err
+        // So does a resume its job's home cannot answer yet: it goes back in line (`resumeStopped`).
+        if (this.closed || err instanceof BootStopped || (err instanceof JobNotReady && this.resuming.has(sessionId)) || (override && this.row(sessionId)?.model !== override.model)) throw err
         this.append(sessionId, {
           type: 'error',
           message: err instanceof Error ? err.message : String(err)

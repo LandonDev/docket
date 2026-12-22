@@ -9209,6 +9209,12 @@ export async function startServer(
   // Servers and gateway up: the threads cut by the last shutdown resume now.
   // Queued threads (scheduler.ts) start only once that resume is done, so a
   // restart never starts a queued batch on top of the resumed turns.
+  try {
+    const revived = registry.reviveBootFailures()
+    if (revived.length) console.log(`[resume] ${revived.length} thread(s) an earlier boot failed before LifeOS was up go on: ${revived.join(', ')}`)
+  } catch (error) {
+    console.error('[resume] looking for threads an earlier boot failed:', error)
+  }
   const bootResume = bootResumer.run().catch((error) => console.error('[resume] boot resume failed:', error))
   // The limit resumer starts once the boot resumer has claimed its threads (`run` fills `resumePending` before its
   // first wait), so a thread both could bring back has one owner. Proof seams (scripts/e2e-limit-resume.ts): how

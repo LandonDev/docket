@@ -20,6 +20,7 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
   const registry = deps.registry
   const repos = new JobRepos(work, deps, service)
   registry.projectSites = repos
+  registry.jobWaits = () => service.waits()
   // MoveImports resolves this module before accepting the rows. Older hosts
   // refuse the unknown module even if the connection changes after the probe.
   registerMoveModule(deps.db, { id: 'project', land: () => {} })

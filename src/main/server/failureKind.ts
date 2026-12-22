@@ -9,6 +9,7 @@ import { AGY_FRESH_SESSION, AGY_MODEL_REFUSED, AGY_NO_CAPACITY, AGY_PROTOCOL_UNK
 import type { NetworkInfo } from './gatewayCore'
 import { CODEX_DIRECT_401, CODEX_NO_ACCOUNT, CODEX_SIGN_IN_REFUSED } from './drivers/codexSignIn'
 import { resetNamed, windowByReset } from './limitReset'
+import { JOB_SIGN_IN } from './work/home/jobWait'
 
 /**
  * Why a turn failed, decided here in main and never re-derived in a
@@ -227,6 +228,7 @@ export function failureKindOf(ctx: FailureContext): FailureKind {
   if (ctx.account && ctx.accountKnown === false) return 'account_unknown'
   // Codex with no sign-in of its own and none Docket could give it (codexSignIn.ts): no session lapsed, none was there.
   if (codexUnsigned(ctx)) return 'oauth_expired'
+  if (JOB_AWAY.test(text)) return 'network'
   if (ALIAX_NO_ACCOUNT.test(text)) return 'account_unknown'
   if (ALIAX_NO_SIGN_IN.test(text)) return 'oauth_expired'
   // Codex's check of the account, ahead of every limit and sign-in rule: a refusal the gateway kept for the thread
@@ -314,6 +316,8 @@ function retryAfterOf(message: string): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+/** The job of a thread could not be asked (work/home/jobWait.ts `JobNotReady`): a wait, so the cut-turn resume takes it up. */
+const JOB_AWAY = /LifeOS is not connected on this computer yet|The box is offline\. It must confirm this job|Cannot reach this job on /
 /** The cause of a failure no rule names: the harness's words are raw text, never the card's. */
 export const UNKNOWN_CAUSE = 'The harness stopped on an error it did not explain.'
 
@@ -459,6 +463,7 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
             : 'The provider refused the model, or the catalog here does not offer it.'
       }
     case 'network': {
+      if (JOB_AWAY.test(ctx.message)) return { summary: 'This thread’s job could not be reached', cause: oneLine(ctx.message) }
       if (ctx.gateway?.code === 'credential_timeout' || /credential_timeout/i.test(ctx.message)) {
         return { summary: 'The gateway could not get a credential in time', cause: 'The host did not answer the credential request within its deadline.' }
       }
@@ -514,6 +519,7 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
         const { summary, cause } = fallbackFailure()
         return { summary, cause }
       }
+      if (ctx.message.includes(JOB_SIGN_IN)) return { summary: 'Not signed in to LifeOS', cause: JOB_SIGN_IN }
       return { summary: 'The turn failed', cause: UNKNOWN_CAUSE }
     }
   }

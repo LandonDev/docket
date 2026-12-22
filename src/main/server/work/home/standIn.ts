@@ -23,11 +23,15 @@ import type { WorkCtx } from '../modules'
 import { WORK_OFF, workFoldersRoot } from '../scope'
 import type { WorkHomes } from './index'
 import { sameJob } from './rule'
+import { JobNotReady, lifeosWait } from './jobWait'
 
 type Answer = { servers?: import('../outbox/workspaceServers').ServerAccess[]; claim: Home; settings?: WorkspaceWorkSettings; links?: WorkspaceLink[]; rules?: string[]; projects?: ProjectList }
 const denied = 'Only your own computers can run this job.'
 const wrong = 'This job belongs to another LifeOS account or sector.'
-const unavailable = (name: string) => new Error(`Cannot reach this job on ${name}. Check that Work is on there and try again.`)
+const unavailable = (name: string) => new JobNotReady(`Cannot reach this job on ${name}. Check that Work is on there and try again.`, `Waiting for ${name}`)
+const BOX_OFFLINE = 'The box is offline. It must confirm this job first.'
+/** How long a start waits for LifeOS and the box, once per outage: a boot connects within seconds. */
+export const JOB_WAIT_MS = 45_000
 
 const services = new WeakMap<WorkCtx, StandIns>()
 export function standIns(ctx: WorkCtx): StandIns {
@@ -134,7 +138,24 @@ export class StandIns {
   private ready(): void {
     if (!this.route.ownHost?.()) throw new Error(denied)
     if (!this.ctx.enabled()) throw new Error(WORK_OFF)
-    if (!this.ctx.lifeos.connected()) throw new Error('Sign in to LifeOS on this computer to run this job.')
+    const wait = lifeosWait(this.ctx.lifeos)
+    if (wait) throw wait
+  }
+
+  private downAt: number | null = null
+  /** The one question before a job's home is asked: what this computer waits for (LifeOS, then the box), null when it can
+   *  ask. Null too where waiting ends nothing (Work off, a given computer): the ask itself refuses. */
+  waits(): JobNotReady | null {
+    const wait = !this.route.ownHost?.() || !this.ctx.enabled() ? null
+      : lifeosWait(this.ctx.lifeos) ?? (this.route.box || this.route.link?.()?.connected ? null : new JobNotReady(BOX_OFFLINE, 'Waiting for the box'))
+    this.downAt = wait ? this.downAt ?? Date.now() : null
+    return wait
+  }
+
+  /** Waits out a boot before an ask. A sign-out, or an outage older than JOB_WAIT_MS, goes on at once to the ask's own error. */
+  private async up(): Promise<void> {
+    for (let wait = this.waits(); wait && !wait.signedOut && Date.now() - this.downAt! < JOB_WAIT_MS; wait = this.waits())
+      await new Promise(resolve => setTimeout(resolve, 250))
   }
 
   checkLocal(row: WorkspaceMeta): Job {
@@ -156,6 +177,7 @@ export class StandIns {
   }
 
   async checkStart(row: WorkspaceMeta): Promise<void> {
+    await this.up()
     const job = this.checkLocal(row)
     if (this.route.box || this.route.link?.()?.connected) await this.locate(job)
     const current = this.row(job.sector)
@@ -208,9 +230,12 @@ export class StandIns {
   private async ask(request: StandInRequest, timeoutMs = 14000): Promise<Answer> {
     if (this.route.box) return this.atBox(request)
     const link = this.route.link?.()
-    if (!link?.connected) throw new Error('The box is offline. It must confirm this job first.')
+    if (!link?.connected) throw new JobNotReady(BOX_OFFLINE, 'Waiting for the box')
     const answer = await link.request<Answer>('work.standIn.ensure', request, { timeoutMs }).catch(err => {
       if (/unknown method/i.test(String(err))) throw new Error('Update the box before running this job on another computer.')
+      // The box answers in words alone: one that names a home out of reach, or a link that dropped, is a wait here too.
+      if (!link.connected) throw new JobNotReady(BOX_OFFLINE, 'Waiting for the box')
+      if (/cannot reach this job on /i.test(String(err))) throw new JobNotReady(err instanceof Error ? err.message : String(err), 'Waiting for the job’s home')
       throw err
     })
     if (!link.connected || link !== this.route.link?.() || !answer.claim.home || !sameJob(request.job, answer.claim))
@@ -267,6 +292,7 @@ export class StandIns {
 
   /** A private checkout needs the live home even on a computer with its own job row. */
   async repoLinks(row: WorkspaceMeta): Promise<WorkspaceLink[]> {
+    await this.up()
     const job = this.checkLocal(row)
     const { claim, links } = await this.ask({ job, read: 'links' })
     const now = this.row(job.sector)
@@ -291,6 +317,7 @@ export class StandIns {
   /** Resolve the job id from the home’s own links. A list of homes only
    * narrows the search. A cached link on the code computer grants nothing. */
   async projectJob(from: LinkSide, matches: (link: WorkspaceLink) => boolean): Promise<WorkspaceMeta> {
+    await this.up()
     this.ready()
     if (from.host === this.ctx.host) {
       const row = this.deps.registry.listWorkspaces().find(w => w.kind === 'work' && w.id === from.workspaceId)
@@ -323,6 +350,7 @@ export class StandIns {
       if (from && (this.route.box ? !this.route.ownedPeer?.(from) : this.route.link?.()?.id !== from)) throw new Error(denied)
       this.ready()
     }
+    await this.up()
     check()
     const existing = () => {
       const row = this.row(job.sector)

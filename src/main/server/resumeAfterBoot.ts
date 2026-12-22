@@ -25,7 +25,9 @@ import type { bootStamps } from './stalls'
  * cap (admission.ts) holds here too: once the host is full, the rest are
  * left `queued` with their nudge stored and the scheduler starts them oldest
  * first as slots free (`queueResume`); their ledger rows stay, so another
- * restart meanwhile brings them back the same way.
+ * restart meanwhile brings them back the same way. A thread that carries a
+ * job waits in the same line until the job's home can be asked: LifeOS and
+ * the link to the box come up seconds after this runs (`jobWait`).
  *
  * At boot no window is connected, so the order above is by depth and age
  * alone. When a window says which thread it shows (`session.focus`, `prefer`)
@@ -58,7 +60,7 @@ export interface BootResumeNotice {
 export interface BootResumerDeps {
   store: Pick<Store, 'listResumeAfterBoot' | 'clearResumeAfterBoot' | 'getSession'>
   registry: Pick<SessionRegistry, 'resumeStopped' | 'resumePending'> &
-    Partial<Pick<SessionRegistry, 'bootResumeRoom' | 'queueResume' | 'limitOwned' | 'bootLimitStop' | 'restartRefusal' | 'deferToOwedStart'>>
+    Partial<Pick<SessionRegistry, 'bootResumeRoom' | 'queueResume' | 'jobWait' | 'limitOwned' | 'bootLimitStop' | 'restartRefusal' | 'deferToOwedStart'>>
   /** How many harnesses boot at once. */
   width?: number
   /** The pause a worker takes between two of its threads. */
@@ -193,7 +195,8 @@ export class BootResumer {
         const room = registry.bootResumeRoom?.([item.id, ...queue.slice(this.next).map((q) => q.id)]) ?? Number.POSITIVE_INFINITY
         // A thread of a tree he paused is owed as the boot resume it is: queued with its nudge and its record kept,
         // across any number of restarts, until his Resume of the tree.
-        const held = (registry.restartRefusal?.(item.id) ?? null) !== null
+        // One that carries a job waits the same way until LifeOS is up: a boot is not a sign-out (work/home/jobWait.ts).
+        const held = (registry.restartRefusal?.(item.id) ?? null) !== null || (registry.jobWait?.(item.id) ?? null) !== null
         if ((room <= 0 || held) && registry.queueResume) {
           registry.queueResume(item.id, item.restartedAt)
           result.queued.push(item.id)
@@ -203,6 +206,11 @@ export class BootResumer {
           // A resumed thread writes its own fresh row (it is mid-turn again);
           // a skipped or failed one settled its row through its status.
           const resumed = await registry.resumeStopped(item.id, { restartedAt: item.restartedAt })
+          // Its job's home went out of reach as it booted: owed still, in the line with its ledger row.
+          if (!resumed && store.getSession(item.id)?.status === 'queued') {
+            result.queued.push(item.id)
+            continue
+          }
           ;(resumed ? result.resumed : result.skipped).push(item.id)
           if (resumed && stampBoot) {
             lastResumedAt = process.uptime() * 1000

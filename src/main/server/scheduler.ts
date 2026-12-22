@@ -92,6 +92,9 @@ export interface SchedulerRegistry {
   reclaimIdle?(n: number): { freed: number; nextAt: number | null }
   /** A queued thread held back by the host for now (any thread of a tree he paused): no candidate. */
   heldBack?(sessionId: string): boolean
+  /** What a thread that carries a job waits for before its job's home can be asked ("Waiting for LifeOS"), null for
+   *  nothing (work/home/jobWait.ts): it is queued with those words and starts by itself once that is over. */
+  jobWait?(sessionId: string): string | null
   /** The cap a thread another host started here counts against (crossHostThreads.ts `callerCap`): at most `max` of
    *  the threads of `key` (that host) hold a slot at once; its first start waits in line past that. Null: no such cap. */
   callerCap?(sessionId: string): CallerCap | null
@@ -112,6 +115,9 @@ export const PASS_GAP_MS = 250
 
 /** Focused threads a send may start past the cap at once. */
 export const FOCUSED_OVER_CAP = 2
+
+/** How soon a row held for its job's home is looked at again. */
+export const JOB_LOOK_MS = 2_000
 
 /** A queued row's place in line is pushed at most this often: every start moves every row behind it. */
 export const LINE_GAP_MS = 15_000
@@ -137,6 +143,8 @@ export class ThreadScheduler {
   private reclaimTimer: ReturnType<typeof setTimeout> | null = null
   /** A start left its row queued: the next look waits for this timer, never a pass at once. */
   private retryTimer: ReturnType<typeof setTimeout> | null = null
+  /** A row waits for its job's home: nothing here changes when that is up, so a pass asks again. */
+  private jobTimer: ReturnType<typeof setTimeout> | null = null
   /** The order threads were queued in, for threads created in the same millisecond. */
   private readonly order = new Map<string, number>()
   private orderSeq = 0
@@ -257,7 +265,7 @@ export class ThreadScheduler {
    */
   hasRoom(opts: { ignoreCap?: boolean } = {}): boolean {
     if (this.held || this.closedLine || this.reg.memoryLow?.()) return false
-    if (this.reg.queued().length > 0) return false
+    if (this.reg.queued().some((s) => !this.reg.jobWait?.(s.id))) return false
     return opts.ignoreCap ? true : this.slots() < this.cap()
   }
 
@@ -331,6 +339,11 @@ export class ThreadScheduler {
       return 'queue'
     }
     if (opts.harness) return 'start'
+    // A job whose home cannot be asked yet: the message is kept and goes by itself.
+    if (this.reg.jobWait?.(session.id)) {
+      this.noteQueued(session.id)
+      return 'queue'
+    }
     // A model-test thread never takes a slot real work waits for (modelTests/runner.ts).
     if (this.reg.trialHold?.(session.id)) {
       this.noteQueued(session.id)
@@ -576,6 +589,12 @@ export class ThreadScheduler {
         lines.set(s.id, this.closedLine)
         continue
       }
+      const job = this.reg.jobWait?.(s.id)
+      if (job) {
+        lines.set(s.id, queuedLine(job))
+        this.lookAgain()
+        continue
+      }
       // A model-test thread waits while real work does, and the real rows behind it go on (modelTests/runner.ts).
       if (this.reg.trialHold?.(s.id)) {
         lines.set(s.id, SLOT_WAIT)
@@ -679,6 +698,15 @@ export class ThreadScheduler {
     }
   }
 
+  private lookAgain(): void {
+    if (this.jobTimer || this.disposed) return
+    this.jobTimer = setTimeout(() => {
+      this.jobTimer = null
+      this.schedule()
+    }, JOB_LOOK_MS)
+    this.jobTimer.unref?.()
+  }
+
   /** A pass when the first of these rows reaches the floor, unless one is already set for sooner. */
   private armFloor(held: readonly string[]): void {
     let next = Infinity
@@ -702,6 +730,8 @@ export class ThreadScheduler {
     if (!after.met) return waitingLine(after)
     if (this.held) return QUEUED
     if (this.closedLine) return this.closedLine
+    const job = this.reg.jobWait?.(session.id)
+    if (job) return queuedLine(job)
     return capLine(this.slots(), this.cap(), this.reg.memoryLow?.() ?? false)
   }
 
@@ -728,6 +758,8 @@ export class ThreadScheduler {
     this.placesTimer = null
     if (this.reclaimTimer) clearTimeout(this.reclaimTimer)
     this.reclaimTimer = null
+    if (this.jobTimer) clearTimeout(this.jobTimer)
+    this.jobTimer = null
     if (this.retryTimer) clearTimeout(this.retryTimer)
     this.retryTimer = null
   }
