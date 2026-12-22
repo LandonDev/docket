@@ -4298,17 +4298,27 @@ wrote (about 100 stored rows and 48 metas a second), eight sockets, and a
 window that asks `away.get` every 250 ms. It waits for boot's mirror sweep
 to end, then measures; give it 70 s or more so a run record falls inside.
 Under bun, so the times are not Electron's: read the two columns against
-each other. Through the box's queue, at load 13 to 20 from other threads'
-work, 70 s each:
+each other. Through the box's queue, at load 18 to 20 from other threads'
+work, 130 s each (two run records for each master inside):
 
 | | before | after |
 | --- | --- | --- |
-| loop's worst stall | 2,045 ms | 245 ms |
-| `away.get` round trip, 50th / 99th / worst | 1.5 / 218 / 1,838 ms | 1.3 / 167 / 301 ms |
-| time under the run record | 3,267 ms | 90 ms |
-| time in `decorate` (seeding included) | 19,978 ms | 10,617 ms |
-| `sessions` frames a second, a listening socket | 9.3 | 9.5 |
-| metas made a second | 48.2 | 48.2 |
+| loop's worst stall | 348 ms | 186 ms |
+| loop's mean stall | 2.5 ms | 1.2 ms |
+| seconds with a stall of 100 ms or more | 13 | 5 |
+| `away.get` round trip, 50th / 99th / worst | 0.9 / 91 / 253 ms | 0.7 / 63 / 71 ms |
+| time under the run record | 3,502 ms | 72 ms |
+| time in `decorate` (seeding and the sweep included) | 44.7 s | 32.8 s |
+| `sessions` frames a second, a listening socket | 9.7 | 10.0 |
+| metas made a second | 50.2 | 51.7 |
+
+The proof's batches are half the size of his (105 threads and 1,260
+timeline lines each, against 210 and 4,000), with no far threads and no
+runs on disk, so its record costs a third of a second where the box's cost
+13 s at rest and up to 32 s that night. An earlier pair, measured while
+boot's mirror sweep still ran, shows what a record does to a loop that has
+other work: worst stall 2,045 ms before and 245 ms after, worst ping 1,838
+ms and 301 ms.
 
 The frames did not change because they were never the fault: a socket
 already got at most ten `sessions` frames a second. The stall log's
