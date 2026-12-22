@@ -32,7 +32,7 @@ it("Claude's servers give the words, and the data's own in words", async () => {
 it('the bridge of Codex, Muse and Antigravity passes the words alone, from a Work tool and an add-on', async () => {
   const said = { ...answer, isError: true }
   const send = async (method: string) => (method === 'app.workTools' ? { tools: [{ name: 'ask', inputSchema: { type: 'object' } }] } : said)
-  const bridge = bridgeFor({ TEMP_CODE_SCOPE: 'work', TEMP_CODE_WORK_TOKEN: 't', TEMP_CODE_SESSION: 's', TEMP_CODE_ADDONS: '1' }, send, () => {})
+  const bridge = bridgeFor({ TEMP_CODE_SCOPE: 'work', TEMP_CODE_WORK_TOKEN: 't', TEMP_CODE_SESSION: 's', TEMP_CODE_ADDONS: '1' }, send)
   for (const name of ['ask', 'addon_call'])
     expect((await bridge.reply({ id: 1, method: 'tools/call', params: { name, arguments: {} } })).result, name).toEqual({ content: answer.content, isError: true })
 })
@@ -42,8 +42,8 @@ const DOORS: Record<string, RegExp> = {
   'scripts/app-mcp-bridge.mjs': /answer\(\{ result: shownResult\(await callTool\(/,
   'src/main/server/claudeSdk.ts': /forModel\(await t\.handler\(/,
   'src/main/server/addons/exposure.ts': /return forModel\(await this\.deps\.call\(/,
-  // merge_branch alone is added to a live server here, and it answers in words.
-  'src/main/server/apptools.ts': /registerTool\(MERGE_BRANCH_TOOL_NAME/,
+  // What lands and reviews a branch (`repoTools`) alone is added to a live server here, and each answers in words.
+  'src/main/server/apptools.ts': /of repoTools\(opened\)\) \{[^}]*registerTool\(def\.name/,
   // Docket for another program: its text is the same data whole.
   'src/main/server/remote/mcp.ts': /content: \[\{ type: 'text', text: JSON\.stringify\(result, null, 2\) \}\],\s*structuredContent: result/,
   // His own servers, relayed as they answer.
