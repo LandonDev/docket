@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -239,6 +239,10 @@ describe('a page named by path, for a thread held inside a fence', () => {
       expect(answer).toBe(`refused: ${path} could not be read; a page's file must be in this thread's own folder or its attachments.`)
       expect(answer).not.toContain('SECRET')
     }
+    // A repo the thread opened is its checkout: the page it built there reads, and the rest stays shut (row 43).
+    const opened = fencedPageReach({ folder: job, own: [mine], checkouts: [other] })
+    expect(await opened(realpathSync(join(other, 'page.html')))).toBe(true)
+    expect(await opened(realpathSync(join(theirs, 'page.html')))).toBe(false)
     // The same files for a thread with no fence, which reads the host's files itself.
     expect(await preview({ path: join(other, 'page.html') }).then((r) => r.consoleMessages[0]!.text)).toContain('another job')
   })

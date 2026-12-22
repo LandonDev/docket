@@ -3984,8 +3984,8 @@ export async function startServer(
     membership: (starter) => batchMembershipOf(starter),
     // A build of a prototype another host owns is that host's too: its master's batch there counts it.
     onBuilt: (proto, built) => crossHostThreads.carryOwner(proto.id, built.id),
-    // A pin's picture may come from the worktrees the ledger recorded it making, and from every folder its attachments sit in.
-    ownWorktrees: (sessionId) => resources.list(sessionId).filter((row) => row.kind === 'worktree').map((row) => row.identifier),
+    // A pin's picture may come from the worktrees the ledger recorded it making, the repos open to it, and every folder its attachments sit in.
+    ownWorktrees: (sessionId) => [...resources.list(sessionId).filter((row) => row.kind === 'worktree').map((row) => row.identifier), ...registry.reposOpen(sessionId).map((repo) => repo.cwd)],
     attachmentDirs: (session) => attachmentDirsOf(session),
     // Its preview is the dev servers its own shell calls opened: any other task it watches is work (shared/looks.ts).
     previews: (sessionId) => previewCallsOf(resources.list(sessionId)),
@@ -4017,6 +4017,7 @@ export async function startServer(
             attachments: (id) => attachmentDirsOf(id),
             looks: (id) => threadLooks.get(id),
             ownFile: (id, path) => threadLooks.ownFile(callerOf(registry, id), path),
+            checkouts: (id) => registry.reposOpen(id).map((repo) => repo.cwd),
             work: async () => (work ?? (await workUp)).ctx
           }
         )

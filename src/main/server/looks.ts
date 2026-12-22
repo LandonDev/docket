@@ -195,7 +195,7 @@ export interface LooksDeps {
   membership?(starter: SessionMeta): { masterId: string } | {}
   /** The implementer row of the recipe the prototype's master holds (masterRules.ts `pickFor`); none outside a batch or where the master names none. */
   implementer?(proto: SessionMeta): RolePick | undefined
-  /** The worktrees the host recorded the thread making (its ledger's `worktree` rows): a pin's picture may come from them. */
+  /** The worktrees the host recorded the thread making (its ledger's `worktree` rows) and the repos open to it: a pin's picture may come from them. */
   ownWorktrees?(sessionId: string): string[]
   /** Every folder the thread's attachments may sit in (attachmentDir.ts `attachmentDirsOf`: where they land now, and
    *  the fallback a draft's uploads took before its project was known); absent, `attachmentDir` alone. */
@@ -571,7 +571,7 @@ export class Looks {
       const mine = await real(dir)
       if (mine && within(path, mine)) return true
     }
-    // A worktree the host recorded it making: its ledger, never a branch the pin names.
+    // A worktree the host recorded it making, or a repo it opened: the host's own record, never a branch the pin names.
     for (const tree of this.deps.ownWorktrees?.(session.id) ?? []) {
       const at = await real(tree)
       if (at && within(path, at)) return true

@@ -91,7 +91,7 @@ export function repoNotice(repo: SessionRepo, work: boolean, helper = false): st
   return [
     branch ? `Use the private worktree at ${repo.cwd} on ${branch}. Leave the main checkout alone.`
       : `Read ${repo.workspaceId} at ${repo.cwd}. This detached copy cannot land.${helper ? '' : ' Open in write mode for a separate branch.'}`,
-    ...(!branch ? [] : helper ? ['The thread you help opened it and lands it. Commit there and never call merge_branch.']
+    ...(!branch ? [] : helper ? ['The thread you help opened it and lands it. Others may work there too: commit only your own files, and never call merge_branch.']
       : [`Call merge_branch with repo "${repo.workspaceId}" to land into ${repo.target} at full access under the project's checks.`]),
     ...(repo.projectId ? [`Its journal is ${join(repo.base, '.temp-code', 'PROJECT.md')}.${helper ? '' : ' repo_open again reads its house rules.'}`] : []),
     work ? 'From now on, every send by this thread or its children waits for the owner’s approval.' : REPO_SEND_RULE,

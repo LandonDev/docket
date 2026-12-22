@@ -30,7 +30,7 @@ vi.mock('node:fs/promises', async (original) => {
   return { ...fs, open: vi.fn(fs.open), rename: vi.fn(fs.rename) }
 })
 
-let rig: Rig, host: ResourceHost, threads: SessionMeta[], looks: ThreadLooks, pages: string, attachments: string
+let rig: Rig, host: ResourceHost, threads: SessionMeta[], looks: ThreadLooks, pages: string, attachments: string, checkouts: string[]
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 function thread(id: string, over: Partial<SessionMeta> = {}) {
   return {
@@ -64,6 +64,7 @@ function house(i = 1) {
 const page = (id: string, p = 'p') => write(join(pages, id, p + '.html'), '<h1>Hello</h1>')
 const list = () => host.list({ scope: { workspace: WS } })
 beforeEach(() => {
+  checkouts = []
   rig = makeRig()
   rig.db.exec(`ALTER TABLE workspaces ADD COLUMN link_id TEXT;
   ALTER TABLE workspaces ADD COLUMN home TEXT;
@@ -89,7 +90,8 @@ beforeEach(() => {
     attachments: (id) => [join(attachments, id)],
     pagesRoot: () => pages,
     pageTitles: async () => new Map(),
-    ownFile: async (id, path) => path.startsWith(threads.find((s) => s.id === id)!.cwd + '/'),
+    ownFile: async (id, path) => [threads.find((s) => s.id === id)!.cwd, ...checkouts].some((dir) => path.startsWith(dir + '/')),
+    checkouts: (id) => (id === 'child' ? checkouts : []),
     work: async () => rig.ctx
   })
 })
@@ -113,6 +115,14 @@ it('keeps master, child, nested master, project, linked repo and workspace in th
   expect(house(5)).toMatchObject({ job: WS, code: true, projectRef: 'code:wl_a:repo' })
   threads[0].title = 'Renamed'
   expect(house().folder).toBe(h.folder)
+})
+it("files a picture from the repo a job's thread opened, and from no other checkout (row 43)", async () => {
+  const shot = write(join(rig.outside, 'shot.png'), png)
+  const put = (i: number) => host.tool(threads[i], { tool: 'resource_file', args: { path: shot, title: 'Shot' } })
+  await expect(put(1)).rejects.toThrow('outside this thread')
+  checkouts = [rig.outside, join(rig.base, 'removed')]
+  await expect(put(1)).resolves.toHaveProperty('id')
+  await expect(put(2)).rejects.toThrow('outside this thread')
 })
 it('splits repeated pictures once and reseals untrusted markup at open', () => {
   const src = 'data:image/png;base64,' + png.toString('base64')

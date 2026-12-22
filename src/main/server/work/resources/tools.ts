@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
-import { realpathSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { RESOURCE_FILES_MAX, type ResourceCall } from '@shared/contract-resources-made'
 import { PICTURE_BYTES_MAX, type PictureOp } from '@shared/contract-resources-pictures'
 import type { SessionMeta } from '@shared/events'
@@ -17,7 +17,8 @@ import { madeFor, type Store, type RecordOf } from './store'
 import type { FolderWatch } from './watch'
 import { editSet, isSet, outlineOf, readSetFile } from './pictures'
 
-export type ToolInputs = Inputs & { ownFile(id: string, path: string): Promise<boolean> }
+/** `checkouts`: the repos open to the thread (shared/openedRepos.ts), which lie outside its job's folder. */
+export type ToolInputs = Inputs & { ownFile(id: string, path: string): Promise<boolean>; checkouts?(id: string): string[] }
 export function toolHouse(store: Store, inputs: Inputs, s: SessionMeta, checkout = false) {
   const all = threadMap(inputs)
   const caller = all.get(s.id)
@@ -36,6 +37,7 @@ async function source(store: Store, inputs: ToolInputs, s: SessionMeta, h: House
     if (proof) return h.code && !!h.projectId && within(real, join(proofRoot(), s.id))
     const base = h.fallback ? join(h.root, '.temp-code', 'resources') : join(h.root, 'Resources')
     if (within(real, base) && dirname(real) !== h.folder) return false
+    if (inputs.checkouts?.(s.id).some((dir) => existsSync(dir) && within(real, realpathSync(dir)))) return inputs.ownFile(s.id, real)
     if (!h.code && !within(real, h.root)) return false
     if (!h.code && realpathSync(s.cwd) !== h.root && !within(realpathSync(s.cwd), h.root)) return false
     return inputs.ownFile(s.id, real)

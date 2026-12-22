@@ -450,11 +450,12 @@ const real = (path: string) => realpath(path).catch(() => null)
 /**
  * What a fenced thread may name as a page's file: one in its own attachments, or in its folder, though never in
  * another thread's attachments there. Each root is resolved, so a link in or out of a root is judged where it
- * leads. `own` are the thread's attachment folders (attachmentDirsOf), `folder` its cwd.
+ * leads. `own` are the thread's attachment folders (attachmentDirsOf), `folder` its cwd, `checkouts` the repos open
+ * to it (shared/openedRepos.ts), each a worktree no other thread works in.
  */
-export function fencedPageReach(reach: { readonly folder?: string | null; readonly own: readonly string[] }): (realPath: string) => Promise<boolean> {
+export function fencedPageReach(reach: { readonly folder?: string | null; readonly own: readonly string[]; readonly checkouts?: readonly string[] }): (realPath: string) => Promise<boolean> {
   return async (path) => {
-    for (const dir of reach.own) {
+    for (const dir of [...reach.own, ...(reach.checkouts ?? [])]) {
       const mine = await real(dir)
       if (mine && within(path, mine)) return true
     }
