@@ -641,6 +641,23 @@ export class HarnessSync {
         if (await this.pull(environmentId, link, state, byPath, manifest.claudeJson, await this.claudeAt(home), true)) manifest = await this.walk(home)
       }
       const claudeAt = await this.claudeAt(home)
+      // A link that came back, or the box's nudge, with the set as the last whole round on this link left it: the box
+      // holds every file of it, so nothing is listed or committed again and only what another computer wrote since is
+      // taken. A reconnect used to cost the box a whole manifest (2,000 files checked) and a commit for nothing, and a
+      // box whose loop stalls drops its links, so each stall bought more of them. A file changed on the box itself is
+      // put back by the next whole round (a change here, the 15 minutes, his press).
+      if ((why === 'link-up' || why === 'nudge') && state.epoch !== null && this.lastDigest.get(environmentId) === digest) {
+        const epoch = state.epoch
+        const byPath = new Map(manifest.entries.map((e) => [e.relPath, e]))
+        const pulled = await this.pull(environmentId, link, state, byPath, manifest.claudeJson, claudeAt, false)
+        // Another ledger answered (the box's was made again): it holds nothing of this computer's, and the round goes on whole.
+        if (state.epoch === epoch) {
+          this.lastDigest.set(environmentId, pulled ? '' : digest)
+          this.record(environmentId, { syncedAt: this.now(), error: null })
+          return
+        }
+        if (pulled) manifest = await this.walk(home)
+      }
       // Each entry with the box's version it was last in step with, and whether it is unchanged since.
       const entries = manifest.entries.map((e): HarnessEntry => {
         const led = state.files[e.relPath]

@@ -544,6 +544,60 @@ describe('mac → box', () => {
     expect(sender.status().environments[0].error).toBeNull()
   })
 
+  it('a link that came back, or a nudge, with the set as the last round left it lists nothing again and only pulls', async () => {
+    put(mac, '.claude/commands/a.md', 'a')
+    const p = pair()
+    // The first round of this run is whole, whatever started it.
+    await p.sender.syncWith('env_box', 'link-up')
+    expect(p.methods()).toContain('harness.manifest')
+    expect(read(box, '.claude/commands/a.md')).toBe('a')
+    const since = (n: number): string[] => p.methods().slice(n)
+    let n = p.sent.length
+    await p.sender.syncWith('env_box', 'link-up')
+    await p.sender.syncWith('env_box', 'nudge')
+    expect(since(n)).toEqual(['harness.pull', 'harness.pull'])
+    expect(p.sender.status().environments[0].error).toBeNull()
+    // A file changed here: the next link-up is whole again, and the box takes it.
+    put(mac, '.claude/commands/a.md', 'a2')
+    n = p.sent.length
+    await p.sender.syncWith('env_box', 'link-up')
+    expect(since(n)).toEqual(['harness.manifest', 'harness.file', 'harness.commit', 'harness.pull'])
+    expect(read(box, '.claude/commands/a.md')).toBe('a2')
+    // The 15 minutes and his press are always whole: they put back what changed on the box itself.
+    put(box, '.claude/commands/a.md', 'edited on the box')
+    n = p.sent.length
+    await p.sender.syncWith('env_box', 'link-up')
+    expect(since(n)).toEqual(['harness.pull'])
+    await p.sender.syncWith('env_box', 'periodic')
+    expect(read(box, '.claude/commands/a.md')).toBe('a2')
+  })
+
+  it('a round that failed, and a box whose ledger was made again, are not skipped', async () => {
+    put(mac, '.claude/commands/a.md', 'a')
+    const p = pair()
+    await p.sender.syncWith('env_box', 'link-up')
+    // The commit fails once: nothing says the box holds the set, so the next link-up lists it whole.
+    put(mac, '.claude/commands/b.md', 'b')
+    const request = p.link.request
+    p.link.request = (async (method: string, params?: unknown) => {
+      if (method === 'harness.commit') throw new Error('the socket closed')
+      return request(method, params)
+    }) as typeof request
+    await p.sender.syncWith('env_box', 'link-up')
+    expect(p.sender.status().environments[0].error).toMatch(/the socket closed/)
+    p.link.request = request
+    let n = p.sent.length
+    await p.sender.syncWith('env_box', 'link-up')
+    expect(p.methods().slice(n)).toContain('harness.manifest')
+    expect(read(box, '.claude/commands/b.md')).toBe('b')
+    // The box's ledger is gone and made again: the pull answers under another epoch and the whole set is listed.
+    rmSync(join(root, 'box-data', 'harness-sync', 'ledger.json'))
+    n = p.sent.length
+    await p.sender.syncWith('env_box', 'link-up')
+    expect(p.methods().slice(n)).toEqual(expect.arrayContaining(['harness.pull', 'harness.manifest', 'harness.commit']))
+    expect(p.sender.status().environments[0].error).toBeNull()
+  })
+
   it('a watch event with nothing new sends nothing; sending off sends nothing at all', async () => {
     put(mac, '.claude/commands/a.md', 'a')
     const p = pair()

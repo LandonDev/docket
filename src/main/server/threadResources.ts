@@ -119,6 +119,18 @@ export class ThreadResources {
     this.changed(sessionId)
   }
 
+  /**
+   * The live rows as last read, held until a write here: the ports poll, the load panel and every window's link-up
+   * ask `listAll`, and the table changes only when a thread makes or removes something. Every write to the table
+   * goes through `write`, which drops them; a read that throws holds nothing.
+   */
+  private liveRows: Row[] | null = null
+
+  private write(sql: string, ...values: (string | number | null)[]): { changes: number | bigint } {
+    this.liveRows = null
+    return this.deps.db.prepare(sql).run(...values)
+  }
+
   private out(rows: Row[]): ThreadResource[] {
     const d = this.decorate
     return d ? rows.map((r) => d(toResource(r))) : rows.map(toResource)
@@ -143,9 +155,9 @@ export class ThreadResources {
 
   /** Every live row on this ledger, any thread (a device list joins on it). */
   listAll(filter: { kind?: ThreadResourceKind; environmentId?: string } = {}): ThreadResource[] {
-    const rows = this.deps.db
+    const rows = (this.liveRows ??= this.deps.db
       .prepare(`SELECT * FROM thread_resources WHERE removed_at IS NULL ORDER BY created_at DESC, id DESC`)
-      .all() as unknown as Row[]
+      .all() as unknown as Row[])
     return this.out(
       rows.filter((r) => (!filter.kind || r.kind === filter.kind) && (!filter.environmentId || r.environment_id === filter.environmentId))
     )
@@ -184,24 +196,22 @@ export class ThreadResources {
     let promotedAny = false
     for (const c of detected.created) {
       const id = `r${randomBytes(9).toString('base64url')}`
-      const r = this.deps.db
-        .prepare(
-          `INSERT OR IGNORE INTO thread_resources (id, session_id, environment_id, kind, identifier, label, branch, created_at, pid, call_id, what, call_sure)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(id, owner, environmentId, c.kind, c.identifier, c.label, c.branch, this.now(), c.pid ?? null, c.callId ?? null, c.what ?? null, c.callSure ? 1 : null)
+      const r = this.write(
+        `INSERT OR IGNORE INTO thread_resources (id, session_id, environment_id, kind, identifier, label, branch, created_at, pid, call_id, what, call_sure)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id, owner, environmentId, c.kind, c.identifier, c.label, c.branch, this.now(), c.pid ?? null, c.callId ?? null, c.what ?? null, c.callSure ? 1 : null
+      )
       if (r.changes > 0) {
         made.push(this.get(id) as ThreadResource)
         this.log(`thread=${owner}${owner !== sessionId ? ` (via ${sessionId})` : ''} ${c.kind} ${c.identifier} on ${environmentId}`)
       } else if (c.kind === 'port' && c.callSure && c.callId) {
         // Proof for a port this thread already holds under a guess (the poll found the listener before its call
         // printed the address): the row takes the call the proof names, sure from here on. The same listener only.
-        const promoted = this.deps.db
-          .prepare(
-            `UPDATE thread_resources SET call_id = ?, call_sure = 1
-             WHERE environment_id = ? AND kind = 'port' AND identifier = ? AND removed_at IS NULL AND session_id = ? AND call_sure IS NULL AND (? IS NULL OR pid IS NULL OR pid = ?)`
-          )
-          .run(c.callId, environmentId, c.identifier, owner, c.pid ?? null, c.pid ?? null)
+        const promoted = this.write(
+          `UPDATE thread_resources SET call_id = ?, call_sure = 1
+             WHERE environment_id = ? AND kind = 'port' AND identifier = ? AND removed_at IS NULL AND session_id = ? AND call_sure IS NULL AND (? IS NULL OR pid IS NULL OR pid = ?)`,
+          c.callId, environmentId, c.identifier, owner, c.pid ?? null, c.pid ?? null
+        )
         if (promoted.changes > 0) {
           promotedAny = true
           this.log(`thread=${owner} port ${c.identifier} on ${environmentId}: its call is ${c.callId}, proven`)
@@ -246,7 +256,7 @@ export class ThreadResources {
 
   /** A port's listener changed hands (a watcher restarted the server): the row follows the new pid. */
   setPid(id: string, pid: number): void {
-    this.deps.db.prepare(`UPDATE thread_resources SET pid = ? WHERE id = ? AND removed_at IS NULL`).run(pid, id)
+    this.write(`UPDATE thread_resources SET pid = ? WHERE id = ? AND removed_at IS NULL`, pid, id)
     const row = this.get(id)
     if (row) this.changed(row.sessionId)
   }
@@ -262,7 +272,7 @@ export class ThreadResources {
         )
         .all(environmentId, r.kind, r.identifier, r.identifier) as unknown as Row[]
       for (const row of rows) {
-        this.deps.db.prepare(`UPDATE thread_resources SET removed_at = ?, note = ? WHERE id = ?`).run(this.now(), note, row.id)
+        this.write(`UPDATE thread_resources SET removed_at = ?, note = ? WHERE id = ?`, this.now(), note, row.id)
         owners.add(row.session_id)
         n++
       }
@@ -430,7 +440,7 @@ export class ThreadResources {
     if ('removedAt' in patch) sets.push('removed_at = ?'), values.push(patch.removedAt ?? null)
     if ('note' in patch) sets.push('note = ?'), values.push(patch.note ?? null)
     if (!sets.length) return
-    this.deps.db.prepare(`UPDATE thread_resources SET ${sets.join(', ')} WHERE id = ?`).run(...values, id)
+    this.write(`UPDATE thread_resources SET ${sets.join(', ')} WHERE id = ?`, ...values, id)
     const row = this.get(id)
     if (row) this.changed(row.sessionId)
   }

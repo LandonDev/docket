@@ -1296,7 +1296,15 @@ skipped and counted.
 When: on link-up, about two seconds after a change under the set (a watch on
 each rule root), on the box's nudge (`harness.nudge`, pushed to every other
 computer that sends after a change lands) and every 15 minutes. A round sends
-then takes:
+then takes. A link-up or a nudge that finds the set as the last whole round on
+that link left it (the same digest, kept in memory, and the box's ledger of
+the same epoch) sends no manifest and no commit: it only takes (`harness.pull`).
+The box holds every file of that set already, and a reconnect used to cost it
+a manifest of some 2,000 files and a commit for nothing (66 and 35 slow ones in
+two hours on 2026-12-21, while its stalls dropped the links that then came
+back). A round that failed, a first round of a run, a change here, the 15
+minutes and his press are whole; a file edited on the box itself is put back
+by the next whole round.
 
 - **Sending.** The computer sends a manifest (path, size, sha256, mode,
   mtime), each entry with the box's hash it was last in step with (`base`)

@@ -1039,6 +1039,8 @@ export function shellReadUrls(command: string): string[] {
 
 /** How often `workspace.list` reads the checkouts' git configs again (`listWorkspacesFresh`). */
 export const REPOS_FRESH_MS = 30_000
+/** The longest a `workspace.list` waits for that read before it answers the rows it has. */
+export const REPOS_WAIT_MS = 250
 
 /** `owner/name` of a checkout's github.com origin, or null (no spawn). */
 async function githubRepoOf(path: string): Promise<string | null> {
@@ -4613,14 +4615,23 @@ export class SessionRegistry {
    * changed. The inbox refresh alone used to read them, and a host that runs no inbox (the box) kept the repo it saw at
    * create: null for a checkout whose origin came later, so Clone all had nothing to clone it from.
    */
-  async listWorkspacesFresh(now = Date.now()): Promise<WorkspaceMeta[]> {
+  async listWorkspacesFresh(now = Date.now(), waitMs = REPOS_WAIT_MS): Promise<WorkspaceMeta[]> {
     if (now - this.reposReadAt >= REPOS_FRESH_MS) {
       this.reposReadAt = now
       this.reposReading ??= this.refreshWorkspaceRepos()
-        .catch(() => undefined)
+        // A read that failed is asked again by the next ask, not in 30 s.
+        .catch(() => void (this.reposReadAt = -Infinity))
         .finally(() => (this.reposReading = null))
     }
-    if (this.reposReading) await this.reposReading
+    // The ask waits for the read a short while only: it is the window's probe of the link (supervisor.ts
+    // PROBE_METHOD), and on a host whose loop or disk is held the file reads took seconds (2026-12-21: 20 s, past
+    // the probe's 8 s, so the window dropped a live link). Past the wait it answers the rows it has; the read goes
+    // on, and a repo that changed reaches every window and peer as the catalog's push.
+    if (this.reposReading) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([this.reposReading, new Promise<void>((resolve) => (timer = setTimeout(resolve, waitMs)))])
+      clearTimeout(timer)
+    }
     return this.store.listWorkspaces()
   }
   private reposReadAt = -Infinity
@@ -4632,13 +4643,13 @@ export class SessionRegistry {
    *  refresh and `workspace.list` (`listWorkspacesFresh`) call this. */
   async refreshWorkspaceRepos(): Promise<WorkspaceMeta[]> {
     let changed = false
-    for (const ws of this.store.listWorkspaces()) {
-      if (!ws.git) continue
+    const git = this.store.listWorkspaces().filter((ws) => ws.git)
+    // Every config's time at once: one after another, each read waited a turn of a busy loop.
+    const mtimes = await Promise.all(git.map((ws) => ((ws.githubRepoCheckedAt ?? null) === null ? null : gitConfigMtime(ws.path))))
+    for (const [i, ws] of git.entries()) {
       const checkedAt = ws.githubRepoCheckedAt ?? null
-      if (checkedAt !== null) {
-        const mtime = await gitConfigMtime(ws.path)
-        if (mtime !== null && mtime <= checkedAt) continue
-      }
+      const mtime = mtimes[i] ?? null
+      if (checkedAt !== null && mtime !== null && mtime <= checkedAt) continue
       const repo = await githubRepoOf(ws.path)
       this.store.setWorkspaceGithubRepo(ws.id, repo, Date.now())
       if (repo !== (ws.githubRepo ?? null)) changed = true

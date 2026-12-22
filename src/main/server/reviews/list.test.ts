@@ -91,6 +91,24 @@ describe('listReviews', () => {
     expect(fires).toBe(2)
     off()
   })
+
+  it('watchReviews says each change at once to `moved`, before the wait, and not a tick that moves nothing', () => {
+    const db = new DatabaseSync(':memory:')
+    let onMetaCb!: (m: SessionMeta) => void
+    let onNotesCb!: () => void
+    let moved = 0
+    let sent = 0
+    const off = watchReviews(db, { onMeta: (cb) => ((onMetaCb = cb), () => {}), onNotes: (cb) => ((onNotesCb = cb), () => {}) }, () => void sent++, 60_000, () => void moved++)
+    const base = { id: 's1', status: 'running', archived: false, treeHasLiveWork: false } as SessionMeta
+    onMetaCb(base)
+    onMetaCb({ ...base, activity: 'Step 2' })
+    expect(moved).toBe(1)
+    onNotesCb()
+    onMetaCb({ ...base, status: 'idle' })
+    expect(moved).toBe(3)
+    expect(sent).toBe(0)
+    off()
+  })
 })
 
 describe('joinRounds', () => {

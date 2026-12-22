@@ -169,6 +169,7 @@ import { antigravityHost } from '@shared/antigravity'
 import { modelApproved } from '@shared/rulesValues'
 import { branchOf, buildMergeBundle, defaultBranchOf, dropTree, treeAt, treesDirOf, worktreeOf } from './mergeBranch'
 import { joinRounds, reviewView, watchReviews, type ReviewsDeps } from './reviews/list'
+import { ReviewsLists, tellingWrites, type ReviewsWatcher } from './reviews/listCache'
 import { createPageTitles } from './resources/pageTitles'
 import { claudeConfigDir, codexHomeDir, registerMoveModule, tableMoveModule } from './sessionMove'
 import { AskBook, askLanded, askReleased, ASKS_REFUSED, askWindowRefusal, keepAskPicture, noteAsks, pressAsk, setAskTools, type AskCaller } from './askList'
@@ -4659,7 +4660,13 @@ export async function startServer(
     })
   )
   // The reviews this host keeps and the engine that runs them (docs/agents/reviews.md).
-  const reviewStore = createReviewStore(db)
+  // `reviews.list` from what the host holds: one read shared by every window between two changes (reviews/listCache.ts).
+  const reviewsLists: ReviewsLists = new ReviewsLists({
+    read: (params) => joinRounds(reviewsDeps, reviewsEngine.list(params), params),
+    // A review read from the recorded rounds moves with a round, a master's read or a thread's status.
+    listen: (moved, tell) => watchReviews(db, { onMeta: (listener) => registry.onMeta(listener), onNotes: (listener) => registry.notes.onChange(() => listener()) }, tell, 1_000, moved)
+  })
+  const reviewStore = tellingWrites(createReviewStore(db), () => reviewsLists.wrote())
   // While the engine reviews a thread, the forecast's guesser stands down for it (eta/rounds.ts, reviews/seats.ts).
   setOpenReviewCheck((id) => reviewStore.openFor(id) !== null)
   // Each master's run record (.tcrun), written by the host from what it holds: at most once a minute while its batch
@@ -4704,7 +4711,6 @@ export async function startServer(
       }
     )
   )
-  const reviewsWatchers = new Set<(p: { ids: string[]; sessionId?: string; masterId?: string }) => void>()
   // A seat a proof forces limited: an isolated instance alone, and only when the proof says so.
   const forcedLimited = process.env.TEMP_CODE_USER_DATA && process.env.TEMP_CODE_REVIEW_PROOF === '1' ? forcedLimitedFrom(process.env.TEMP_CODE_REVIEW_FORCE_LIMITED) : undefined
   const accountOf = (p: string): AccountProvider | null => ((ACCOUNT_PROVIDERS as string[]).includes(p) ? (p as AccountProvider) : null)
@@ -4740,7 +4746,7 @@ export async function startServer(
         const meta = review && registry.get(review.sessionId)
         if (review && meta) recordRound(db, (rounds) => recordKept(rounds, meta, review))
       }
-      for (const w of reviewsWatchers) w(p)
+      reviewsLists.changed(p)
       // A review's round moves its batch's record too, on the record's own minute.
       const masterId = p.masterId
       if (masterId && runRecords) void runRecords.then((runs) => runs.touched(masterId), () => {})
@@ -5928,7 +5934,7 @@ export async function startServer(
     if (bootResumer.notice) sendFrame({ push: 'boot-resume', ...bootResumer.notice })
     const offBootResume = bootResumer.onDone((notice) => sendFrame({ push: 'boot-resume', ...notice }))
     let offReviewPins: (() => void) | undefined
-    let offReviews: (() => void) | undefined
+    let reviewsWatcher: ReviewsWatcher | undefined
     let offAsks: (() => void) | undefined
     let offBoards: (() => void) | undefined
     let offPictures: (() => void) | undefined
@@ -7114,20 +7120,13 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: reviewPins.set(req.params) })
             break
           case 'reviews.list': {
-            if (req.params.watch && !offReviews) {
-              const watch = (p: { ids: string[]; sessionId?: string; masterId?: string }): void => emitPush({ push: 'reviews-changed', ...p })
-              reviewsWatchers.add(watch)
-              // A review read from the recorded rounds moves with a round, a master's read or a thread's status.
-              const offRounds = watchReviews(db, { onMeta: (listener) => registry.onMeta(listener), onNotes: (listener) => registry.notes.onChange(() => listener()) }, () => watch({ ids: [] }))
-              offReviews = () => {
-                reviewsWatchers.delete(watch)
-                offRounds()
-              }
-            } else if (req.params.watch === false) {
-              offReviews?.()
-              offReviews = undefined
+            // Answered from what the host holds, and this socket is told only when its own answer moved (reviews/listCache.ts).
+            if (req.params.watch && !reviewsWatcher) reviewsWatcher = reviewsLists.watch((p) => emitPush({ push: 'reviews-changed', ...p }))
+            else if (req.params.watch === false && reviewsWatcher) {
+              reviewsLists.unwatch(reviewsWatcher)
+              reviewsWatcher = undefined
             }
-            sendFrame({ id: req.id, ok: true, result: { reviews: joinRounds(reviewsDeps, reviewsEngine.list(req.params), req.params) } })
+            sendFrame({ id: req.id, ok: true, result: { reviews: reviewsLists.list(req.params, reviewsWatcher) } })
             break
           }
           case 'reviews.get':
@@ -9082,7 +9081,7 @@ export async function startServer(
       offRemoved()
       offMoved()
       offReviewPins?.()
-      offReviews?.()
+      if (reviewsWatcher) reviewsLists.unwatch(reviewsWatcher)
       offAsks?.()
       offBoards?.()
       offPictures?.()
@@ -9563,6 +9562,7 @@ export async function startServer(
       reviewsEngine.dispose()
       setReviews(null)
       setOpenReviewCheck(null)
+      reviewsLists.close()
       reviewStore.dispose()
       await registry.close()
       offCheckpointEdits()

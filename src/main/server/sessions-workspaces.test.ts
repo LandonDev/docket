@@ -114,6 +114,31 @@ it('workspace.list answers the repo an origin added after the workspace was open
   expect((await registry.listWorkspacesFresh(1_000_000 + REPOS_FRESH_MS))[0].githubRepo).toBe('LandonDev/SchedUni')
 })
 
+it('workspace.list waits a short while only for the repos’ read, shares one read among its askers, and asks a failed one again', async () => {
+  await registry.createWorkspace(await checkout('held', 'git@github.com:o/held.git'))
+  let done: () => void = () => {}
+  const read = vi.spyOn(registry, 'refreshWorkspaceRepos').mockImplementation(() => new Promise((resolve) => (done = () => resolve([]))))
+  // The read hangs (a held loop, a slow disk): both askers get the rows the host has, past the wait, from one read.
+  const [a, b] = await Promise.all([registry.listWorkspacesFresh(2_000_000, 10), registry.listWorkspacesFresh(2_000_000, 10)])
+  expect(a.map((w) => w.githubRepo)).toEqual(['o/held'])
+  expect(b).toEqual(a)
+  expect(read).toHaveBeenCalledTimes(1)
+  // Still reading: a later ask starts no second read.
+  await registry.listWorkspacesFresh(2_000_000 + REPOS_FRESH_MS, 10)
+  expect(read).toHaveBeenCalledTimes(1)
+  done()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  // A read that fails is asked again at the next ask, not 30 s on.
+  read.mockImplementationOnce(() => Promise.reject(new Error('EIO')))
+  await registry.listWorkspacesFresh(3_000_000, 10)
+  read.mockRestore()
+  expect((await registry.listWorkspacesFresh(3_000_001))[0].githubRepo).toBe('o/held')
+  const again = vi.spyOn(registry, 'refreshWorkspaceRepos')
+  await registry.listWorkspacesFresh(3_000_002)
+  expect(again).not.toHaveBeenCalled()
+  again.mockRestore()
+})
+
 it('deleting a workspace leaves the others’ repos intact', async () => {
   const a = await registry.createWorkspace(await checkout('a', 'git@github.com:o/a.git'))
   await registry.createWorkspace(await checkout('b', 'git@github.com:o/b.git'))

@@ -96,6 +96,32 @@ describe('ThreadResources ledger', () => {
     ledger.observeMacRun('root', MAC, { command: 'git worktree add ../b -b b' }, { exitCode: 128, signal: null, stdout: '', stderr: "Preparing worktree (new branch 'b')\nfatal: x", truncated: false, timedOut: false, durationMs: 1 }, '/Users/mac')
     expect(ledger.list('root')).toHaveLength(2)
   })
+  it('holds the live rows between two writes: listAll reads the table once, each write drops them, a failed read holds nothing', () => {
+    const made = (identifier: string) => ({ created: [{ kind: 'worktree' as const, identifier, label: identifier, branch: null }], removed: [] })
+    ledger.record('root', ME, made('/a'))
+    const prepare = vi.spyOn(db, 'prepare')
+    const reads = () => prepare.mock.calls.filter(([sql]) => /FROM thread_resources WHERE removed_at IS NULL ORDER BY/.test(String(sql))).length
+    // The first read throws: the next ask reads again and is right.
+    prepare.mockImplementationOnce(() => {
+      throw new Error('database is locked')
+    })
+    expect(() => ledger.listAll()).toThrow('database is locked')
+    expect(ledger.listAll().map((r) => r.identifier)).toEqual(['/a'])
+    // Two askers, a filter, the ports poll: one read between them, and each gets rows of its own.
+    expect(ledger.listAll()).not.toBe(ledger.listAll())
+    expect(ledger.listAll({ kind: 'port', environmentId: ME })).toEqual([])
+    expect(reads()).toBe(2)
+    // Every kind of write drops what was held: a record, a pid, a removal, a stamp.
+    ledger.record('root', ME, made('/b'))
+    expect(ledger.listAll().map((r) => r.identifier).sort()).toEqual(['/a', '/b'])
+    ledger.record('root', ME, { created: [{ kind: 'port' as const, identifier: '5173', label: 'dev', branch: null, pid: 7 }], removed: [] })
+    ledger.setPid(ledger.listAll({ kind: 'port' })[0]!.id, 42)
+    expect(ledger.listAll({ kind: 'port' })[0]).toMatchObject({ identifier: '5173', pid: 42 })
+    ledger.ended(ME, 'worktree', '/a', 'gone')
+    expect(ledger.listAll().map((r) => r.identifier).sort()).toEqual(['/b', '5173'].sort())
+    expect(reads()).toBe(6)
+    prepare.mockRestore()
+  })
   it('keeps one live row per resource on a host (the first owner), and lets a re-creation after removal be a new row', () => {
     const made = { created: [{ kind: 'worktree' as const, identifier: '/w', label: 'w', branch: 'w' }], removed: [] }
     expect(ledger.record('root', ME, made)).toHaveLength(1)

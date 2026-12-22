@@ -28,7 +28,11 @@
   once, reading again behind it (src/main/server/heldAnswer.ts; a first ask
   waits 250 ms at most, then answers empty, and a thread's review strip
   hears `checkpoint-changed` when the read lands). In bulk they waited 108 s
-  and 104 s at load 30 on 2026-11-23 (docs/box.md "Answers under load"). Two
+  and 104 s at load 30 on 2026-11-23 (docs/box.md "Answers under load").
+  `resources.listAll` is normal too, though `resources.*` is bulk (lane.ts `HELD_METHODS`): every window asks it at
+  link-up, and the ledger answers from the live rows it keeps in memory until a write to the table
+  (threadResources.ts `liveRows`, dropped by `write`, which every insert and update goes through). In bulk it waited
+  up to 20 s behind a sync on 2026-12-21 for a read of under a millisecond. Two
   of them answer from a host cache, since the panels ask on every mount,
   focus and branch change: `github.prStatus` for 60 s per checkout and
   branch (concurrent asks share one gh child; the host's own PR and

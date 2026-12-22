@@ -80,7 +80,23 @@ each thread's newest review read from its rounds where none is kept, live first:
 scope's over 7 (`all` is the whole host, `open` the live ones). `reviews.view {sessionId}` (src/shared/contract-reviewView.ts)
 answers one thread's review with its rounds for its panel: a kept review mapped by `viewOf`, else its rounds. `watch` pushes `reviews-changed`
 (no payload) at most once a second when a round is written, a master's readers move, a status line or a thread's
-state changes. The host feature words are `reviews` and `reviews.view`; the relay passes both reads as `link`.
+state changes, and only to a socket whose own answer moved. The host feature words are `reviews` and `reviews.view`;
+the relay passes both reads as `link`.
+
+**What a read costs** (src/main/server/reviews/listCache.ts, `ReviewsLists`). A window watches
+`reviews.list {scope: 'all'}` and reads again on each push. The push used to go on any thread's status change, to
+every watching socket, so with 50 threads at work each window asked once a second and got the same answer nearly
+every time: 566 asks of 500 to 750 ms in the stall log's two hours of 2026-12-21. Now the host holds one answer for
+each set of params (scope, id, open, limit) until something that can move it happens: a round, a master's read, a
+note, a thread's status, archive or tree work (`watchReviews`' `moved`), or a write to a kept review (`tellingWrites`
+wraps every write of the store, `REVIEW_WRITES`; the engine's `changed` too). Every window that asks between two
+changes shares one read. After a burst the host reads each watcher's answer once, compares it as text with the one
+that socket last got, and tells only the sockets whose answer differs; what a socket "got" moves only when it asks,
+so a window whose read failed is told again at the next burst. A read that throws holds nothing. An answer is held
+60 s at most (`REVIEWS_HOLD_MS`): a list of many threads reads the last seven days, so a review leaves it as the
+clock passes with no write to say so. On a seeded store (23,000 threads, 600 with rounds in the week) a read is
+17.7 ms without the forecast's part, and a held ask is under a microsecond. The window still reads on a push and on
+`resync`; it has no poll.
 
 ### The words
 

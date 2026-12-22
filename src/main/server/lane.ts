@@ -17,7 +17,8 @@ import { currentLag } from './stalls'
  *   - `normal`: everything else, among it the two a window asks on connect
  *     and focus that answer from what the host holds (heldAnswer.ts): a
  *     thread's checkpoint state and the command list. In bulk they waited
- *     up to BULK_MAX_WAIT_MS for nothing (2026-11-23: 108 s and 104 s).
+ *     up to BULK_MAX_WAIT_MS for nothing (2026-11-23: 108 s and 104 s). The
+ *     ledger of thread resources (`resources.listAll`) is held too.
  * Interactive and normal run at once. Bulk runs at most BULK_RUNNING at a
  * time per host and only while the loop keeps up (`currentLag().meanMs`
  * under BULK_LAG_MS); otherwise it waits in a FIFO, and a duplicate of a
@@ -82,6 +83,12 @@ const BULK_METHODS: ReadonlySet<string> = new Set([
   'accounts.sync'
 ])
 const BULK_PREFIXES = ['github.', 'resources.']
+/**
+ * Named by a bulk prefix and answered from what the host holds: `resources.listAll` reads the live rows the
+ * ledger keeps in memory until a write (threadResources.ts), and every window asks it at link-up. In bulk it
+ * waited seconds behind a sync for nothing (2026-12-21: up to 20 s).
+ */
+const HELD_METHODS: ReadonlySet<string> = new Set(['resources.listAll'])
 
 /** Subscriptions kept per socket: a duplicate from another socket must run for that socket. */
 const PER_SOCKET: ReadonlySet<string> = new Set(['fs.watch'])
@@ -97,7 +104,7 @@ function namedSession(req: ClientRequest): string | null {
 }
 
 function isBulkMethod(method: string): boolean {
-  return BULK_METHODS.has(method) || BULK_PREFIXES.some((prefix) => method.startsWith(prefix))
+  return BULK_METHODS.has(method) || (!HELD_METHODS.has(method) && BULK_PREFIXES.some((prefix) => method.startsWith(prefix)))
 }
 
 export function laneOf(req: ClientRequest, interactive: InteractiveSet): Lane {

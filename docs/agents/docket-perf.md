@@ -208,6 +208,17 @@ What a host does with no one asking: syncs, pushes, git polls and the answers a 
 - **A host's live threads from the rows.** The cap a far host's threads count against (crossHostThreads.ts
   `liveIdsOf`, on each scheduler pass and each facts snapshot) reads the index's rows (`listRaw`), never `list`,
   which decorates every thread (about 50 ms on the box).
+- **Reads the windows and the other computers repeat** (2026-12-22, from the box's stall log of 2026-12-21).
+  `reviews.list`: one held answer for every window between two changes and a push only to a socket whose answer
+  moved (docs/agents/reviews.md "What a read costs"); before, each window read once a second while threads worked,
+  17.7 ms a read on the seeded store before the forecast's part. `resources.listAll`: answered from the ledger's
+  held rows in the normal lane (docs/agents/interactive-lane.md); the table read was 0.47 ms and its wait in the
+  bulk lane up to 20 s. `harness.manifest` and `harness.commit`: a link-up or nudge with nothing changed only
+  pulls (docs/box.md "Harness config"); on a 2,000-file set the box spent 32 ms on the manifest and 3 ms on the
+  commit, now nothing, and the pull's 3 ms stays. `workspace.list`: waits 250 ms at most for the repos' read
+  (docs/agents/one-project-across-hosts.md). `resources.made.list` is as it was: its answer moves with writes in
+  five files of work/resources, the marks, the threads and the folders on disk, and no one hook says so yet; it
+  walks each house's folder and parses every resource row at each ask.
 - **The relay writes and parses less.** A computer's presence each minute that moves nothing but `lastSeenAt`
   writes `relay.hosts` with the next change, at close, or ten minutes on (relay.ts `SEEN_PERSIST_MS`). A host
   whose carrier's hello lists `relay.rawFrames` (HOST_FEATURES) sends each lane's frames as the text its attach

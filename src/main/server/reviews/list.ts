@@ -4,7 +4,8 @@
  * review winning by thread, and `reviewView` answers `reviews.view` from a kept review when the thread has one
  * (`viewOf`), else from its rounds.
  *
- * It reads and never writes. `watchReviews` says when a window should read again, at most once a second.
+ * It reads and never writes. `watchReviews` says when a window should read again, at most once a second; the host
+ * holds each answer between two such changes (listCache.ts).
  */
 import type { DatabaseSync } from 'node:sqlite'
 import type { EtaStage } from '@shared/contract-eta'
@@ -181,15 +182,20 @@ export function reviewView(deps: ReviewsDeps, sessionId: string, kept?: { newest
   return found && 'rounds' in found ? found : null
 }
 
-/** Tell `send` when some thread's review may have moved: a round written, a master's read, a thread's status. */
+/**
+ * Tell `send` when some thread's review may have moved: a round written, a master's read, a thread's status.
+ * `moved` hears each such change at once, before the wait: a held answer is dropped there (listCache.ts).
+ */
 export function watchReviews(
   db: DatabaseSync,
   sources: { onMeta: (listener: (meta: SessionMeta) => void) => () => void; onNotes: (listener: () => void) => () => void },
   send: () => void,
-  wait = 1_000
+  wait = 1_000,
+  moved?: () => void
 ): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null
   const soon = () => {
+    moved?.()
     timer ??= setTimeout(() => {
       timer = null
       send()

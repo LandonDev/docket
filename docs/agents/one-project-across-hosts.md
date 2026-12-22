@@ -220,7 +220,13 @@ names the far child).
   where its workspace names no repo; with only those left there is no Clone.
   The repo comes from each checkout's git config as it is now:
   `workspace.list` and `checkouts.list` read the configs that changed again,
-  at most every 30 s (`listWorkspacesFresh`, sessions.ts). Until 2026-12-17
+  at most every 30 s (`listWorkspacesFresh`, sessions.ts). The ask waits 250 ms
+  at most for that read (`REPOS_WAIT_MS`), then answers the rows the host has,
+  and a repo that changed follows as the catalog's push: `workspace.list` is
+  also the window's probe of a link (supervisor.ts `PROBE_METHOD`, 8 s), and on
+  2026-12-21 the read took 20 s on a held box, so a live link was dropped. The
+  configs' times are read all at once, and a read that failed is asked again
+  by the next ask. Until 2026-12-17
   only the GitHub inbox's refresh read them, which the box never ran, so a
   workspace opened before its origin was set kept no repo (SchedUni,
   SeeTheReaction and UnifyLeagues-v2 on the box). With no repo, Clone takes
