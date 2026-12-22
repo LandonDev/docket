@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { brokerPlace, onPath, placedCall, SERVER_DEADLINE_MS, SERVER_DIRS, SERVER_READS } from './brokerPlace'
+import { brokerPlace, FOUND_MAX, keptFinds, onPath, placedCall, SERVER_DEADLINE_MS, SERVER_DIRS, SERVER_READS } from './brokerPlace'
 import { DEFAULT_OOM, JOIN_JOBS, setupCgroupSplit } from './childPriority'
-import { ExecBroker, type BrokerOutcome } from './execBroker'
+import { BrokerChild, ExecBroker, type BrokerOutcome } from './execBroker'
 import type { BrokerSpawnOptions } from './execBrokerWire'
 
 const linux = process.platform === 'linux'
@@ -49,6 +49,20 @@ describe('where a broker call runs, read from the call itself', () => {
     expect(onPath('sh', { env: { PATH: '/nonexistent' } })).toBeNull()
     expect(onPath('no-such-tool-here')).toBeNull()
     expect(onPath('./sh', { cwd: '/bin' })).toBe('/bin/sh')
+  })
+
+  it.runIf(linux)('keeps a find by PATH and name alone (the folder counts only for a relative path), and never more than its bound', () => {
+    const env = { PATH: '/nonexistent-a:/bin' }
+    onPath('sh', { cwd: '/tmp', env })
+    const kept = keptFinds()
+    // Another worktree, the same PATH: no new entry.
+    for (const cwd of ['/', '/usr', '/var', '/etc']) expect(onPath('sh', { cwd, env })).toBe('/bin/sh')
+    expect(keptFinds()).toBe(kept)
+    // A relative path is the folder's own.
+    expect(onPath('./sh', { cwd: '/usr/bin' })).toBe('/usr/bin/sh')
+    // Many PATHs: the kept finds are cleared whole at the bound, never grown past it.
+    for (let i = 0; i < FOUND_MAX * 2; i++) onPath('sh', { env: { PATH: `/nonexistent-${i}:/bin` } })
+    expect(keptFinds()).toBeLessThanOrEqual(FOUND_MAX)
   })
 })
 
@@ -95,10 +109,59 @@ describe.runIf(linux)('a real child through the broker', () => {
 
   it('a read of the process table stays in the host\'s group: no script, nothing written', async () => {
     const procs = host(`${SERVICE}/server`, '-500')!
-    expect(placedCall('ps', ['-p', '1', '-o', 'pid='], 'exec', READ)).toEqual({ file: 'ps', args: ['-p', '1', '-o', 'pid='], place: 'server' })
+    // It goes out as the very file that was judged, with the caller's words kept for a failure's message.
+    expect(placedCall('ps', ['-p', '1', '-o', 'pid='], 'exec', READ)).toEqual({ file: onPath('ps'), args: ['-p', '1', '-o', 'pid='], place: 'server', cmd: 'ps -p 1 -o pid=' })
+    expect(SERVER_DIRS).toContain(join(onPath('ps')!, '..'))
+    expect(placedCall('/usr/bin/ps', ['-A'], 'exec', READ)).toEqual({ file: '/usr/bin/ps', args: ['-A'], place: 'server' })
     const out = await run('ps', ['-p', String(process.pid), '-o', 'pid='])
     expect(text(out.stdout).trim()).toBe(String(process.pid))
     expect(readdirSync(join(procs, '..'))).not.toContain('cgroup.procs')
+  })
+
+  it('a ps planted ahead on the PATH after the first call never runs in the host\'s group', async () => {
+    host(`${SERVICE}/server`, '-500')
+    const plant = join(dir, 'bin')
+    mkdirSync(plant)
+    const opts: BrokerSpawnOptions = { ...READ, env: { PATH: `${plant}:/usr/bin:/bin` } }
+    const real = onPath('ps', opts)!
+    expect(placedCall('ps', ['-A'], 'exec', opts)).toMatchObject({ file: real, place: 'server' })
+    // A thread drops its own `ps` into a folder ahead of /usr/bin.
+    writeFileSync(join(plant, 'ps'), '#!/bin/sh\necho planted\n')
+    chmodSync(join(plant, 'ps'), 0o755)
+    // The kept find is the real tool still, and the call starts that file by its full path: the planted one is not run.
+    expect(placedCall('ps', ['-A'], 'exec', opts)).toMatchObject({ file: real, place: 'server' })
+    const out = await run('ps', ['-p', String(process.pid), '-o', 'pid='], opts)
+    expect(text(out.stdout).trim()).toBe(String(process.pid))
+    // Looked up afresh (another PATH that leads with the same folder), the planted file is found first, and is a jobs call.
+    const fresh: BrokerSpawnOptions = { ...READ, env: { PATH: `${plant}:/bin:/usr/bin` } }
+    expect(onPath('ps', fresh)).toBe(join(plant, 'ps'))
+    expect(placedCall('ps', ['-A'], 'exec', fresh).place).toBe('jobs')
+    expect(placedCall('ps', ['-A'], 'exec', fresh).file).toBe('/bin/bash')
+  })
+
+  it('a tool removed after it was found is ENOENT again, not an exit 127', async () => {
+    host(`${SERVICE}/server`, '0')
+    const bin = join(dir, 'bin')
+    mkdirSync(bin)
+    copyFileSync('/bin/true', join(bin, 'tc-gone-tool'))
+    chmodSync(join(bin, 'tc-gone-tool'), 0o755)
+    const opts: BrokerSpawnOptions = { ...READ, env: { PATH: `${bin}:/usr/bin:/bin` } }
+    expect(placedCall('tc-gone-tool', [], 'exec', opts)).toMatchObject({ file: '/bin/bash', place: 'jobs' })
+    expect((await run('tc-gone-tool', [], opts)).code).toBe(0)
+    rmSync(join(bin, 'tc-gone-tool'))
+    expect(placedCall('tc-gone-tool', [], 'exec', opts)).toEqual({ file: 'tc-gone-tool', args: [], place: 'jobs' })
+    expect((await run('tc-gone-tool', [], opts)).error).toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('a spawn that fails under the script names the caller\'s file, not the script', () => {
+    host(`${SERVICE}/server`, '0')
+    let settled: BrokerOutcome | undefined
+    const child = new BrokerChild('git', ['push'], 'exec', { timeout: 300_000 }, (o) => (settled = o))
+    const posted: unknown[] = []
+    child.attach({ link: { wire: { post: (m: unknown) => posted.push(m) } }, calls: new Map() } as never, 1)
+    expect(posted[0]).toMatchObject({ file: '/bin/bash', cmd: 'git push' })
+    child.done({ t: 'done', id: 1, code: null, signal: null, error: { message: 'spawn /bin/bash EAGAIN', code: 'EAGAIN', errno: -11, syscall: 'spawn /bin/bash', path: '/bin/bash' } })
+    expect(settled?.error).toEqual({ message: 'spawn git EAGAIN', code: 'EAGAIN', errno: -11, syscall: 'spawn git', path: 'git' })
   })
 
   it('a failure reads as the caller\'s own command, and a missing tool is still ENOENT', async () => {
@@ -139,12 +202,26 @@ describe('no path past the place', () => {
   })
 
   it('no file in src/main starts git by node\'s own child_process: a git is the broker\'s (jobs) or goes through cleanCommand or spawnLowered', () => {
-    const direct = /\b(execFile|execFileSync|spawn|spawnSync|exec|execSync|nodeSpawn|nodeExecFile|run)\(\s*'git'/
+    /** The names a file can start a process by: what it imports as a value from node's child_process, under its own alias, and what it makes of them by promisify. */
+    const starters = (src: string): string[] => {
+      const names = [...src.matchAll(/import (type )?\{([^}]*)\} from '(?:node:)?child_process'/g)]
+        .filter((m) => !m[1])
+        .flatMap((m) => m[2].split(','))
+        .map((part) => part.trim())
+        .filter((part) => part && !part.startsWith('type '))
+        .map((part) => part.split(/\s+as\s+/).pop()!)
+      for (const m of src.matchAll(/(?:const|let) (\w+)\s*=\s*promisify\((\w+)\)/g)) if (names.includes(m[2])) names.push(m[1])
+      return names
+    }
     const own = files.filter((f) => {
       const src = readFileSync(f, 'utf8')
-      // The broker's entry points carry the same names in some files (`execFileBudgeted as execFileP`): those are placed.
-      return /from '(node:)?child_process'/.test(src) && !/spawnBudget'/.test(src) && direct.test(src)
+      const names = starters(src)
+      return names.length > 0 && new RegExp(`\\b(${names.join('|')})\\(\\s*'git'`).test(src)
     })
     expect(own).toEqual([])
+    // The check reads the names a file really imports: gateRun.ts and build.ts import the broker's entry points too.
+    expect(starters(readFileSync('src/main/server/gateRun.ts', 'utf8'))).toContain('execFile')
+    expect(starters("import { execFile as run, type ChildProcess } from 'node:child_process'\nconst go = promisify(run)\n")).toEqual(['run', 'go'])
+    expect(starters("import type { ChildProcess } from 'node:child_process'\nimport { execFileBudgeted as execFileP } from './spawnBudget'\n")).toEqual([])
   })
 })

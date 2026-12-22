@@ -5418,9 +5418,14 @@ caller names a place, so none can name the wrong one.
   `lsof` (`SERVER_READS`); the file a spawn would start is in /usr/bin,
   /bin, /usr/sbin or /sbin (`SERVER_DIRS`: not a script of that name
   earlier on a PATH a thread can write); it is buffered; and its deadline
-  is 60 s or less (`SERVER_DEADLINE_MS`, the broker's own default).
+  is 60 s or less (`SERVER_DEADLINE_MS`, the broker's own default). The
+  call then starts that very file by its full path, never the bare name, so
+  a file of the same name placed ahead on the PATH since is not the one
+  run.
 - A tool that is not there starts as it came, so the caller still gets
-  ENOENT; a failure's words name the caller's command, not the script.
+  ENOENT, and one removed after it was found is looked up afresh; a
+  failure's words, a failed spawn's too, name the caller's command, not the
+  script.
 
 Every caller of the broker (`execFileBudgeted`, `execFileChildBudgeted`,
 `spawnBudgeted`, `execFileOffBudget`, readiness.ts `brokerRun`), read
@@ -5470,6 +5475,25 @@ scripts/box/apply.sh --from 40 --through 40   # the slice last: its throttle goe
 ssh box 'bash /opt/box-baseline/90-verify.sh' # as root: host in server, jobs throttled and capped
 ```
 
+Run `box-update` straight after stage 85, in the same sitting. Between the
+two, any restart of the unit (a crash, `Restart=always`) starts the OLD
+build under the NEW unit, and so does a `box-update` that fails after its
+flip: its `rollback()` links the old build again and restarts the same
+unit. A build from before this change is wrong under the new unit in two
+ways. Only this change's code hands a child the default OOM score back, so
+every job would run at the host's -500 and the kernel could no longer tell
+a job from the host. And the older split code comes on under the
+delegation with its own numbers: a 76 GiB throttle on the jobs and no
+`memory.max`. So if `box-update` rolls back, or you must stop after stage
+85, reapply the previous stage 85 (from the commit before this change) and
+restart the unit before you leave the box:
+
+```bash
+git worktree add /tmp/before-host-share <the commit before this change>
+/tmp/before-host-share/scripts/box/apply.sh --from 85 --through 85
+ssh box sudo systemctl restart temp-code.service   # ends running turns; they resume at boot
+```
+
 Stage 85 goes before stage 40, never after. Stage 40 takes the slice's
 throttle away at once. If the unit has not restarted under stage 85 by
 then, nothing throttles before the slice's cap, and the unit still has the
@@ -5483,7 +5507,11 @@ Until root does this the host does nothing new: the unit is not delegated,
 `setupCgroupSplit` returns before it writes, and children start as before.
 
 **To undo.** Reapply stage 85 from the commit before this change and
-restart the unit: it is one group again and the host writes nothing. Do
+restart the unit: it is one group again and the host writes nothing. The
+unit and the build go back together: a build from before this change must
+not be left running under the new unit (above: its jobs would keep the
+host's -500 and its older split would come on), so when `box-update` goes
+back to such a build, stage 85 goes back with it. Do
 NOT reapply the old stage 40. Its file says `MemoryHigh=80G`,
 `MemoryMax=88G`, `TasksMax=6000`; the box ran at 90G, 100G and 16000 only
 through `set-property` drop-ins, and the new stage 40 removed them. The old
@@ -5520,8 +5548,11 @@ load. Watch `stalls.log` and `jobs/memory.events` after the first update.
 sessions (`user.slice`) held 29 GiB on 2026-12-22 and 68 GiB at their peak,
 under no cap, so the machine can still run out. Then the kernel picks by
 score across the machine and the host, at -500, goes last. A thread runs as
-the agents user and could write the delegated groups' files itself; this is
-a fence against load, not against a thread. And a block of the host's loop
+the agents user and could write the delegated groups' files itself. It
+could also lower its own OOM score back to -500: the kernel keeps the
+unit's value as the floor for every process the unit starts, so a child's
+reset to 0 is a default it may undo, not a wall. This is a fence against
+load, not against a thread. And a block of the host's loop
 in its own JavaScript is not memory throttling: the split does not touch
 it.
 

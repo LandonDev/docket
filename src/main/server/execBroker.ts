@@ -73,6 +73,8 @@ export class BrokerChild extends EventEmitter {
   private id = 0
   private link: LinkState | null = null
   private pendingKill: NodeJS.Signals | null = null
+  /** The file the call went out as, where a script or a found path stands before the caller's own (brokerPlace.ts). */
+  private sentAs: string | null = null
   private readonly pendingStdin: (Uint8Array | null)[] = []
 
   constructor(
@@ -124,6 +126,7 @@ export class BrokerChild extends EventEmitter {
     link.calls.set(id, this)
     // Where the child runs is read from the call itself (brokerPlace.ts): jobs unless it is a bounded read of the process table.
     const c = placedCall(this.file, this.args, this.mode, this.opts)
+    this.sentAs = c.file === this.file ? null : c.file
     link.link.wire.post({ t: this.mode, id, file: c.file, args: c.args, opts: c.place ? { ...this.opts, place: c.place } : this.opts, ...(c.cmd ? { cmd: c.cmd } : {}) })
     for (const chunk of this.pendingStdin.splice(0)) link.link.wire.post({ t: 'stdin', id, chunk })
     if (this.pendingKill) link.link.wire.post({ t: 'kill', id, signal: this.pendingKill })
@@ -141,8 +144,12 @@ export class BrokerChild extends EventEmitter {
   }
 
   /** @internal */
-  done(outcome: BrokerOutcome): void {
+  done(given: BrokerOutcome): void {
     if (this.exited) return
+    // A spawn that failed names the caller's own file, not the script or the found path the call went out as.
+    const e = given.error
+    const outcome: BrokerOutcome =
+      e?.syscall && this.sentAs ? { ...given, error: { ...e, path: this.file, syscall: `spawn ${this.file}`, message: e.message.split(this.sentAs).join(this.file) } } : given
     this.exitCode = outcome.code
     this.signalCode = outcome.signal
     this.link?.calls.delete(this.id)

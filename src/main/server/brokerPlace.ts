@@ -1,5 +1,5 @@
 import { accessSync, constants } from 'node:fs'
-import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, resolve } from 'node:path'
 import { jobsCommand, placing } from './childPriority'
 import type { BrokerPlace, BrokerSpawnOptions } from './execBrokerWire'
 
@@ -23,27 +23,47 @@ export const SERVER_DIRS: readonly string[] = ['/usr/bin', '/bin', '/usr/sbin', 
 /** The broker's own default deadline for a buffered call (spawnBudget.ts). */
 export const SERVER_DEADLINE_MS = 60_000
 
+/** Finds kept by PATH and name (and by cwd only for a relative path); cleared whole past `FOUND_MAX`. */
 const found = new Map<string, string>()
+export const FOUND_MAX = 256
+/** How many finds are kept (a test reads it). */
+export const keptFinds = (): number => found.size
 
-/** The file a spawn of `file` would start, looked up as execvp does (the call's PATH, an empty entry the cwd); null when there is none. */
+const runs = (p: string): boolean => {
+  try {
+    accessSync(p, constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The file a spawn of `file` would start, looked up as execvp does (the call's PATH, an empty entry the cwd); null
+ * when there is none. A kept find is checked again before it is used, so a tool removed since is looked up afresh.
+ * A find can go stale the other way (a file of the same name placed earlier on the PATH since): a `server` read
+ * starts the very file found here, never the bare name (`placedCall`), and a `jobs` call runs in jobs either way.
+ */
 export function onPath(file: string, opts: Pick<BrokerSpawnOptions, 'cwd' | 'env'> = {}): string | null {
   const cwd = opts.cwd ?? process.cwd()
+  if (isAbsolute(file)) return runs(file) ? file : null
   const path = (opts.env ? opts.env['PATH'] : process.env['PATH']) ?? '/usr/bin:/bin'
-  const key = `${cwd}\0${path}\0${file}`
+  const relative = file.includes('/')
+  // A bare name is found along PATH whatever the folder; only an entry that is empty or relative makes the cwd count.
+  const cwdCounts = relative || path.split(delimiter).some((dir) => !isAbsolute(dir))
+  const key = `${cwdCounts ? cwd : ''}\0${relative ? '' : path}\0${file}`
   const known = found.get(key)
-  if (known) return known
-  const runs = (p: string): boolean => {
-    try {
-      accessSync(p, constants.X_OK)
-      return true
-    } catch {
-      return false
-    }
+  if (known !== undefined) {
+    if (runs(known)) return known
+    found.delete(key)
   }
-  const candidates = file.includes('/') ? [isAbsolute(file) ? file : resolve(cwd, file)] : path.split(delimiter).map((dir) => join(dir || cwd, file))
+  const candidates = relative ? [resolve(cwd, file)] : path.split(delimiter).map((dir) => resolve(cwd, dir, file))
   const hit = candidates.find(runs) ?? null
   // Only a find is kept: a tool installed later is found at its next call.
-  if (hit) found.set(key, hit)
+  if (hit) {
+    if (found.size >= FOUND_MAX) found.clear()
+    found.set(key, hit)
+  }
   return hit
 }
 
@@ -64,13 +84,19 @@ export interface PlacedCall {
 
 /**
  * A broker call as it goes out. On a host that places its children, a `jobs` call starts under the self-placing
- * script; a `server` call and a call whose file is not there start as they came (so a missing tool is still ENOENT).
+ * script, a `server` read starts the file it was judged by, and a call whose file is not there starts as it came
+ * (so a missing tool is still ENOENT).
  */
 export function placedCall(file: string, args: readonly string[], mode: 'exec' | 'spawn', opts: BrokerSpawnOptions): PlacedCall {
   if (!placing()) return { file, args: [...args] }
   const at = onPath(file, opts)
   const place = brokerPlace(mode, opts, at)
-  if (place === 'server' || at === null) return { file, args: [...args], place }
+  // A missing tool goes out as it came: the spawn fails with ENOENT, as it always did.
+  if (at === null) return { file, args: [...args], place }
+  const cmd = [file, ...args].join(' ')
+  // A `server` read starts the very file that was judged, never the bare name: a second walk of PATH by the spawn
+  // could find another file (one planted ahead of /usr/bin since), and that one would run in the host's group.
+  if (place === 'server') return { file: at, args: [...args], place, ...(at === file ? {} : { cmd }) }
   const c = jobsCommand(file, args)
-  return { file: c.file, args: c.args, place, cmd: [file, ...args].join(' ') }
+  return { file: c.file, args: c.args, place, cmd }
 }
