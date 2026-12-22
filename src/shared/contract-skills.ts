@@ -101,10 +101,12 @@ export const SkillWriteArgsSchema = z.object({
   /** ["all"] or any of the CLIs; `harnessesFrom` turns it into the row's value */
   harnesses: z.array(z.enum(['all', ...SKILL_VIEWS])).min(1).max(5).optional(),
   scope: ToolScopeSchema.optional(),
+  /** a workspace joined to the thread's own, by name or id */
+  workspace: z.string().max(200).optional(),
   files: z.array(z.object({ path: z.string().max(1_024), text: z.string(), executable: z.boolean().optional() })).max(SKILL_MAX_FILES).optional(),
   dir: z.string().optional()
 })
-export const SkillRemoveArgsSchema = z.object({ name: z.string(), scope: ToolScopeSchema.optional() })
+export const SkillRemoveArgsSchema = z.object({ name: z.string(), scope: ToolScopeSchema.optional(), workspace: z.string().max(200).optional() })
 
 /** To every client socket whenever a skill changes. */
 export type SkillsPush = { push: 'skills'; skills: SkillMeta[] }

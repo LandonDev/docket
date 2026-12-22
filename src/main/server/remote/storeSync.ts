@@ -14,7 +14,8 @@ import { POLICY_WRITES, followRefusal, type SyncPolicyValue } from '@shared/sync
  * The add-on registry and the skills store live on the box, the settings
  * home RulesSync names (`settingsHomeOf`: the copy on the headless host,
  * never a desktop's while the box holds one), one copy of each shared scope: the global rows and each
- * workspace both hosts hold (paired by the workspace's `linkId`). This runs
+ * workspace both hosts hold (paired by the workspace's `linkId`), and for
+ * the skills each job this host stands in for (paired by its sector). This runs
  * on the host holding the admin peer link (the Mac), for both tables:
  *
  *  - follows: on link-up, on the home's `addons`, `skills` or `workspaces`
@@ -54,7 +55,7 @@ export interface StoreSyncDeps {
   /** This computer is managed (devices/managedFence.ts): it follows nothing; its window reads the box. */
   fenced?: () => boolean
   /** RulesSync: the home, the shared scopes, and its pull (which records the peer's workspaces). */
-  home: { homeOf(): string; sharedScopes(peerId: string): Scope[]; syncWith(peerId: string, workspaces?: WorkspaceSnapshot): Promise<void> }
+  home: { homeOf(): string; sharedScopes(peerId: string): Scope[]; jobScopes?(peerId: string): Scope[]; syncWith(peerId: string, workspaces?: WorkspaceSnapshot): Promise<void> }
   addons: AddonStore
   skills: SkillStore
   store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
@@ -255,6 +256,12 @@ export class StoreSync {
     }
   }
 
+  /** A table's scopes with a home. A job's skills are its home's one copy, which a stand-in here follows; its add-ons go by the job's own servers page. */
+  private scopesOf(id: string, table: 'addons' | 'skills'): Scope[] {
+    const shared = this.deps.home.sharedScopes(id)
+    return table === 'skills' ? [...shared, ...(this.deps.home.jobScopes?.(id) ?? [])] : shared
+  }
+
   private policy(): SyncPolicyValue {
     return this.deps.policy?.() ?? 'edit'
   }
@@ -284,7 +291,7 @@ export class StoreSync {
   /** One table against the home: seed what is new to it, then write its rows here and drop what it no longer lists.
    *  False when a write here cut it short. */
   private async follow<R extends { id: string; name: string; workspaceId: string | null }>(link: Link, table: Table<R>): Promise<boolean> {
-    const scopes = this.deps.home.sharedScopes(link.id)
+    const scopes = this.scopesOf(link.id, table.name)
     const byPeer = new Map(scopes.map((s) => [s.peer, s]))
     const before = this.writes
     let theirs = table.parseList(await link.request(table.list, {}))
@@ -349,12 +356,12 @@ export class StoreSync {
   }
 
   /** The home and the scope a write to `workspaceId` goes to, or null when it is this host's own. */
-  private route(workspaceId: string | null): { link: Link; scope: Scope } | null {
+  private route(workspaceId: string | null, table: 'addons' | 'skills'): { link: Link; scope: Scope } | null {
     const home = this.deps.home.homeOf()
     if (home === this.deps.environmentId) return null
     const link = this.deps.peers.get(home)
     if (!link) return null
-    const scope = this.deps.home.sharedScopes(home).find((s) => s.local === workspaceId)
+    const scope = this.scopesOf(home, table).find((s) => s.local === workspaceId)
     return scope ? { link, scope } : null
   }
 
@@ -365,7 +372,7 @@ export class StoreSync {
    * refusal when the home is offline; nothing is written then.
    */
   async forward(method: StoreWrite, params: unknown, workspaceId: string | null): Promise<boolean> {
-    const route = this.route(workspaceId)
+    const route = this.route(workspaceId, method.startsWith('addons.') ? 'addons' : 'skills')
     if (!route) return false
     const { link, scope } = route
     const table = method.startsWith('addons.') ? this.tables[0] : this.tables[1]
@@ -387,8 +394,8 @@ export class StoreSync {
   }
 
   /** Where a scope's one copy lives when another host holds it: that host's name and whether it answers now. Null when this host's copy is the one. */
-  homeFor(workspaceId: string | null): StoreHome {
-    const route = this.route(workspaceId)
+  homeFor(workspaceId: string | null, table: 'addons' | 'skills' = 'addons'): StoreHome {
+    const route = this.route(workspaceId, table)
     return route ? { name: route.link.env.name, online: route.link.connected } : null
   }
 }

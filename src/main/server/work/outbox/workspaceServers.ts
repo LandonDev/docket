@@ -1,3 +1,4 @@
+import { shelfChanged } from '../shelf'
 import type { AddonRow } from '@shared/contract-addons'
 import type { ToolProposal, WorkspaceServer } from '@shared/contract-work-outbox'
 import type { WorkspaceMeta } from '@shared/domain'
@@ -320,6 +321,7 @@ export class WorkspaceServers {
     const next = WorkspaceWorkSettingsSchema.parse({ ...this.settings(job), ...patch })
     if (!this.deps.store.setWorkspaceWorkSettings(job.id, JSON.stringify(next))) throw new Error(denied)
     serverSettingsChanged(job.id)
+    if (patch.fenceServers !== undefined) shelfChanged()
   }
 
   /** The workspace's live threads read their servers again: an add-on's tools reach a Claude thread live, a mounted server reaches none until its CLI starts again. */

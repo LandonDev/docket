@@ -301,7 +301,7 @@ Read the file a task touches before changing that subject.
   on the box, grants in aliax-core; any thread sets one up (src/main/server/addons/).
   docs/agents/add-ons.md (`docs/agents/add-ons.md`)
 - **Skills** — one store, materialized per host and provider
-  (src/main/server/skills/); Codex and Muse get a pointer to a skill named in a
+  (src/main/server/skills/), shared by a job and its repos as their memory is (src/main/server/work/shelf.ts); Codex and Muse get a pointer to a skill named in a
   message, never its body (slash.ts). docs/agents/skills.md (`docs/agents/skills.md`)
 - **Computer use** — the `tc-computer` Swift service (on Windows the Rust `tc-computer.exe`: UI Automation, posted messages and SendInput, PrintWindow capture; native/tc-computer-win, §29; the rig proofs `e2e-computer-win.ts` and `TC_WIN_RIG=1` winRig.hold.test.ts), the `computer_*` tools,
   confirmations, the session tier and the Mac bridge gate (src/main/server/computer/,

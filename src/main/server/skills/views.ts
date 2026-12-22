@@ -17,31 +17,36 @@ export interface ViewPlan {
   /** viewDirName(workspaceId): 'global' or 'ws-<workspaceId>' */
   view: string
   workspaceId: string | null
-  /** enabled, run by the provider, a workspace row shadowing the global one of its name; sorted by name */
+  /** enabled, run by the provider, a workspace row shadowing one joined to it and either the global one of its name; sorted by name */
   skills: SkillMeta[]
   viewDigest: string
 }
 
-const viewOf = (rows: readonly SkillMeta[], provider: SkillViewer, workspaceId: string | null): ViewPlan => {
-  const skills = visibleSkills(rows, workspaceId, provider)
+/** The workspaces whose skills a workspace's threads have beside its own: a job's repos, a repo's jobs (work/shelf.ts). */
+export type JoinedTo = (workspaceId: string) => readonly string[]
+const NONE: JoinedTo = () => []
+
+const viewOf = (rows: readonly SkillMeta[], provider: SkillViewer, workspaceId: string | null, joined: readonly string[] = []): ViewPlan => {
+  const skills = visibleSkills(rows, workspaceId, provider, joined)
   return { provider, view: viewDirName(workspaceId), workspaceId, skills, viewDigest: viewDigest(skills) }
 }
 
-/** The view a `provider` thread in `workspaceId` reads: the workspace's own when its skills differ from the global view's, else the global view. */
-export function planView(rows: readonly SkillMeta[], provider: SkillViewer, workspaceId: string | null): ViewPlan {
+/** The view a `provider` thread in `workspaceId` reads: the workspace's own when its skills, with those joined to it, differ from the global view's, else the global view. */
+export function planView(rows: readonly SkillMeta[], provider: SkillViewer, workspaceId: string | null, joinedTo: JoinedTo = NONE): ViewPlan {
   const global = viewOf(rows, provider, null)
   if (workspaceId === null) return global
-  const own = viewOf(rows, provider, workspaceId)
+  const own = viewOf(rows, provider, workspaceId, joinedTo(workspaceId))
   return own.viewDigest === global.viewDigest ? global : own
 }
 
 /** Every view to write: each provider's global view, empty or not, and each workspace's that differs from it. */
-export function planViews(rows: readonly SkillMeta[], workspaceIds: readonly string[]): ViewPlan[] {
+export function planViews(rows: readonly SkillMeta[], workspaceIds: readonly string[], joinedTo: JoinedTo = NONE): ViewPlan[] {
   const out: ViewPlan[] = []
+  const joins = new Map(workspaceIds.map((id) => [id, joinedTo(id)]))
   for (const provider of SKILL_VIEWS) {
     out.push(viewOf(rows, provider, null))
     for (const id of [...new Set(workspaceIds)].sort()) {
-      const view = planView(rows, provider, id)
+      const view = planView(rows, provider, id, (ws) => joins.get(ws) ?? [])
       if (view.workspaceId !== null) out.push(view)
     }
   }

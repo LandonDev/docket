@@ -210,7 +210,7 @@ a pillar knows (a guest link, a shared LifeOS document) is not guessed yet.
 | add-ons | its own Work workspace's rows (only managed LifeOS after a fold) and every global row he did not switch off for the workspace (with the workspace fenced: the rows marked for Work, `addons.for_work`, and the ones he granted it); a child never sees more than its parent. On a host where Work's rule did not come up, a Work row reads none (`WORK_UNSCOPED`) | `workspaceIdOf`, `visibleAddons`, addons/scope.ts |
 | `addon_add`, `addon_remove` | its own workspace's scope only: `scope: 'global'` is refused, and a call with no scope is held to the workspace | `appToolsMcp`, apptools.ts |
 | `doc_find`, `doc_read`, `doc_write`, `doc_suggest`, `doc_comment` | a workspace's thread reaches its own sector's LifeOS documents and its own folder; a Work Chat every Work workspace on the host; a thread with no Work home, or of a workspace with no sector, no LifeOS document (and `doc_find` refuses an orphan) | `sectorsOf`, `orphaned`, work/docs/tools.ts; [work-docs.md](work-docs.md) "The tools" |
-| `skill_write`, `skill_remove` | its own Work workspace's scope only; a Work Chat not at all. A skill for every workspace would be read by code threads, which hold the owner's servers: the fence, crossed by a file | `workSkillRefusal`, apptools.ts, asked inside `skillWrite` and `skillRemove` (skills/tools.ts `scopeRefusal`), so every caller meets it: a Claude tool and the bridge's `app.skill*` alike, before any lookup or card |
+| `skill_write`, `skill_remove` | its own job and the repos linked to it, from the job's folder and from a repo alike ([skills.md](skills.md) "A job and its repos"); a Work Chat not at all. A skill for every workspace would be read by code threads, which hold the owner's servers: the fence, crossed by a file | `workSkillRefusal`, apptools.ts, asked inside `skillWrite` and `skillRemove` (skills/tools.ts `scopeRefusal`), so every caller meets it: a Claude tool and the bridge's `app.skill*` alike, before any lookup or card |
 
 A Work subagent's record of what it works on ([work-subagent-file.md](work-subagent-file.md)) loosens nothing here:
 it is kept only for a Work subagent whose every parent row is on this host, its session row carries refs and kinds
@@ -759,6 +759,29 @@ session opens is there for it).
   is only what no fenced thread reads, and a job root's `settings.json` is
   rewritten only when his own listed keys changed, which a running CLI
   reads as it reads any change to a settings file.
+
+## Memory
+
+A job and each of its repos keep their notes in a folder of their own, the one Claude Code picks for the folder the
+thread works in (`<Claude dir>/projects/<folder>/memory`, MEMORY.md and a file a note). A thread of either reads all of
+them (work/shelf.ts `memoryOf`; the links, his two settings and Purdue as for skills,
+[skills.md](skills.md) "A job and its repos"). Nothing is copied or merged.
+
+- **What it is told** (`memoryWords`, drivers/threadNotes.ts), in the standing words a compaction leaves alone: each
+  linked pile by name and folder. An index of 4 KB or less is said whole, 8 KB in all; a longer one is named by its
+  path, to read before work on it. And where to save: a fact about one of them in its folder, never in two places.
+  Claude Code loads the thread's own pile itself; Codex, Muse Code and Antigravity load none, so they are told of it too.
+  Muse has no standing place: its first message carries the words, and the first after each compaction. A Codex thread
+  outside the fence is told nothing where his own config.toml sets `developer_instructions`.
+- **Leave to use them**: Claude Code reads and writes the linked folders unasked, as it does its own.
+- **On another computer** a stand-in's folder has a name no other computer knows. Claude Code is told to keep the
+  thread's notes in the folder memory sync gives the job's own pile there (`autoMemoryDirectory`,
+  `MemorySync.folderHere`), so a job has one pile on every computer. What an older thread left in the stand-in's own
+  folder is named beside it. Until the home's folder is known the default stands, and a thread that started before the job's links reached that
+  computer hears of the repos at its CLI's next start.
+- **Purdue**: a thread working for it in a shared repo keeps Purdue's pile, never the repo's; with none it can name, no
+  memory at all (`autoMemoryEnabled: false`).
+- A mail chat, a reviewer, a review seat, a model-test attempt and the sister are told of no pile but their own.
 
 ## The preamble
 

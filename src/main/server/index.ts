@@ -37,6 +37,8 @@ import { Admission, swapBytes } from './admission'
 import { AwayService } from './away'
 import { placesOf, soleKeyOf, storeWorkspaceKeys } from './workspaceKeys'
 import { allLinks } from './work/links/rows'
+import { configureJobShelf, JobShelf } from './work/shelf'
+import { workEnabled } from './work/scope'
 import { closeWarmPools, retireWarm, retireWarmPools, setWarmMemoryFloor, warmStatuses } from './drivers/warm'
 import { observeHooks } from './gatewayObserve'
 import { HeadroomStore } from './headroom'
@@ -474,7 +476,7 @@ import { workProjectRefusal, type WorkProjectFacts } from './workProjectGate'
 import type { Caller as WorkCaller } from './work/modules'
 import { SkillMaterializer, configureMaterializedSkills } from './skills/materialize'
 import { SkillPointers, configureSkillPointers } from './skills/pointers'
-import { configureClaudeSkillRoots, personClaudeJson } from './skills/claudeRoots'
+import { configureClaudeSkillRoots, personClaudeDir, personClaudeJson } from './skills/claudeRoots'
 import { UserServerRules, configureUserServers } from './userServers'
 import { hostLoadSampler } from './load/host'
 import type { RunningBook } from './running/book'
@@ -1677,6 +1679,20 @@ export async function startServer(
   const storeSync = new StoreSync({ environmentId, home: rulesSync, addons: addonStore, skills: skillStore, store, peers, fenced, policy: policyOf('shared') })
   storeSync.start()
   const stores = storeRpc({ addons: addonStore, skills: skillStore, sync: storeSync, onAddonRemoved: (id) => addonGrantsRef?.onAddonRemoved(id) })
+  // A job and its repos share a shelf (work/shelf.ts): each one's threads have the skills and read the memory of both.
+  const jobShelf = new JobShelf({
+    facts: () => ({ ...scopeFactsOf(registry), links: () => allLinks(db), host: environmentId }),
+    enabled: () => workEnabled(store),
+    store,
+    workspaceOf: (s) => workspaceOfThread(s, registry.listWorkspaces(), registry.listProjects()),
+    projects: () => registry.listProjects(),
+    memoryRoot: () => join(personClaudeDir(), 'projects'),
+    homeFolder: (standIn) => {
+      const job = rulesSync.homeJob(standIn)
+      return job ? memorySync.folderHere(standIn.home!, job.path) : null
+    }
+  })
+  configureJobShelf(jobShelf)
   // The skills each CLI gets, written out under <userData>/harness on every
   // host (skills/materialize.ts), their path text localized through memory
   // sync's map of the peer's home; the drivers point a CLI at the generation.
@@ -1689,6 +1705,8 @@ export async function startServer(
     textMap: () =>
       skillTextMap({ platform: hostPlatform(), base: harnessSync.pathMap(), peers: memorySync.peerHomes(), translate: (h, w) => memorySync.translationFor(h, w) }),
     onTextMap: (fn) => memorySync.onPeerHome(fn),
+    joinedTo: jobShelf.joinedIds,
+    onJoined: (fn) => jobShelf.onChange(fn),
     // Claude and Muse reach a generation through the scope pointers, which gc spares; a live codex app-server holds one by path.
     inUse: () => codexLiveRoots()
   })
@@ -1707,8 +1725,7 @@ export async function startServer(
   // Every CLI reads the store's skills for its thread's scope, and only those
   // (skills/claudeRoots.ts, codexSkills.ts, museConfigDirs.ts): the scope is
   // the thread's own workspace, the rule the skill tools use for their caller.
-  const skillScopeOf = (s: { workspaceId: string | null; projectId: string | null; cwd: string }): string | null =>
-    workspaceOfThread(s, registry.listWorkspaces(), registry.listProjects())
+  const skillScopeOf = jobShelf.scopeOf
   configureClaudeSkillRoots({ scopeOf: skillScopeOf, pointers: skillScopePointers, root: join(options.dataDir ?? dirname(dbPath), 'harness') })
   configureCodexSkills({ scopeOf: skillScopeOf, pointers: skillScopePointers })
   configureMuseSkills({ scopeOf: skillScopeOf, pointers: skillScopePointers })
@@ -1730,7 +1747,7 @@ export async function startServer(
     headless: !!build.headless,
     onPath: onAgentPath,
     workspaces: () => registry.listWorkspaces().filter((w) => w.kind !== 'work').map((w) => ({ id: w.id, name: w.name })),
-    workspaceOf: skillScopeOf
+    workspaceOf: (s) => workspaceOfThread(s, registry.listWorkspaces(), registry.listProjects())
   })
   configureUserServers(userServers)
   // The slash menu lists what the CLIs run: the store's skills, never the home folders'.
@@ -1749,14 +1766,13 @@ export async function startServer(
     environmentId,
     rootOf: (s) => registry.get(registry.rootSessionOf(s.id)) ?? s,
     workspaceOf: (s) => {
-      const all = registry.listWorkspaces()
-      const id = workspaceOfThread(s, all, registry.listProjects())
-      const ws = id ? all.find((w) => w.id === id) : undefined
+      const ws = jobShelf.reachOf(s)[0]
       return ws ? { id: ws.id, name: ws.name } : null
     },
+    joinedTo: (s) => jobShelf.reachOf(s).slice(1).map((w) => ({ id: w.id, name: w.name })),
     requestApproval: (sessionId, req) => registry.requestApproval(sessionId, req),
-    // A Work thread writes and removes skills in its own workspace only, whichever harness asks (apptools.ts).
-    scopeRefusal: workSkillRefusal,
+    // A thread of a job writes and removes skills for its job and that job's repos only, whichever harness asks (apptools.ts).
+    scopeRefusal: (caller, workspaceId) => workSkillRefusal(caller, workspaceId, jobShelf.reachOf(caller).map((w) => w.id)),
     skills: skillStore,
     write: storeWrite,
     remove: (id, expectUpdatedAt) =>

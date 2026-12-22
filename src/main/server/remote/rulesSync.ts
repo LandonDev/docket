@@ -59,6 +59,8 @@ interface PeerRecord {
   /** headlessOf the peer's last hello; absent from a record older than the field */
   headless?: boolean | null
   workspaces: { id: string; linkId: string }[]
+  /** the jobs it is the home of, by sector: a stand-in here is paired with one (`jobScopes`). Absent from a record older than the field. */
+  jobs?: { id: string; sector: string; path: string }[]
   features?: readonly string[]
 }
 
@@ -505,6 +507,7 @@ export class RulesSync {
       platform: build?.platform ?? previous?.platform ?? null,
       headless: headlessOf(build) ?? previous?.headless ?? null,
       workspaces: workspaces.filter((w) => w.linkId).map((w) => ({ id: w.id, linkId: w.linkId! })),
+      jobs: workspaces.flatMap((w) => (w.kind === 'work' && !w.home && w.sector ? [{ id: w.id, sector: w.sector, path: w.path }] : [])),
       features: this.featuresOf(link)
     })
   }
@@ -536,6 +539,20 @@ export class RulesSync {
       if (peer) out.push({ key: ws.linkId!, local: ws.id, peer })
     }
     return out
+  }
+
+  /** The job on its home a stand-in here stands for: its workspace id and folder there; null until that computer has said. */
+  homeJob(standIn: WorkspaceMeta): { id: string; path: string } | null {
+    if (standIn.kind !== 'work' || !standIn.home || !standIn.sector) return null
+    return this.record(standIn.home)?.jobs?.find((job) => job.sector === standIn.sector) ?? null
+  }
+
+  /** The skills' scopes beside `sharedScopes` (storeSync.ts): each stand-in here of a job `id` is the home of, whose one copy of its skills is there. */
+  jobScopes(id: string): Scope[] {
+    return this.deps.registry.listWorkspaces().flatMap((ws) => {
+      const job = ws.home === id ? this.homeJob(ws) : null
+      return job ? [{ key: `job:${ws.sector}`, local: ws.id, peer: job.id }] : []
+    })
   }
 
   /**

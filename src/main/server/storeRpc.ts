@@ -29,7 +29,7 @@ export interface StoreRpcDeps {
   addons: AddonStore
   skills: SkillStore
   /** Null on a host with no peer links to follow: every write lands here. */
-  sync: { forward(method: StoreWrite, params: unknown, workspaceId: string | null): Promise<boolean>; homeFor(workspaceId: string | null): StoreHome } | null
+  sync: { forward(method: StoreWrite, params: unknown, workspaceId: string | null): Promise<boolean>; homeFor(workspaceId: string | null, table?: 'addons' | 'skills'): StoreHome } | null
   /** An add-on removed here (not by a follow): the home deletes its grant profile (the add-on OAuth build wires it). */
   onAddonRemoved?: (id: string) => void
 }
@@ -84,7 +84,7 @@ export function storeRpc(deps: StoreRpcDeps) {
   const { addons, skills, sync } = deps
   const forward = (method: StoreWrite, params: unknown, workspaceId: string | null): Promise<boolean> =>
     sync ? sync.forward(method, params, workspaceId) : Promise.resolve(false)
-  const home = (workspaceId: string | null | undefined): StoreHome => sync?.homeFor(workspaceId ?? null) ?? null
+  const home = (workspaceId: string | null | undefined, table: 'addons' | 'skills' = 'addons'): StoreHome => sync?.homeFor(workspaceId ?? null, table) ?? null
 
   /** The writers a write carries: the request's own for an admin caller, else the caller as a person. */
   const stamp = <T extends { addedBy?: Writer; writtenBy?: Writer }>(input: T, principal: Principal): { input: T; writer: Writer } => {
@@ -94,8 +94,8 @@ export function storeRpc(deps: StoreRpcDeps) {
   }
 
   /** A write routes by the scope it lands in, so a row may not move between the box's copy and this host's own: the follow would undo it. */
-  const sameHome = (from: { workspaceId: string | null } | null, to: string | null, name: string): void => {
-    if (!from || from.workspaceId === to || (home(from.workspaceId)?.name ?? null) === (home(to)?.name ?? null)) return
+  const sameHome = (from: { workspaceId: string | null } | null, to: string | null, name: string, table: 'addons' | 'skills' = 'addons'): void => {
+    if (!from || from.workspaceId === to || (home(from.workspaceId, table)?.name ?? null) === (home(to, table)?.name ?? null)) return
     throw new Error(`refused: ${name} cannot move between the box's copy and this host's own; remove it and add it again`)
   }
 
@@ -117,7 +117,7 @@ export function storeRpc(deps: StoreRpcDeps) {
   async function setSkill(raw: SkillInput, principal: Principal, expectUpdatedAt: number | undefined): Promise<{ skill: SkillMeta }> {
     const problem = skillProblem(raw.name, raw.files.map((f) => ({ path: f.path, bytes: fileBytes(f) })))
     if (problem) throw new Error(`refused: ${problem}`)
-    sameHome(raw.id ? skills.meta(raw.id) : null, raw.workspaceId, raw.name)
+    sameHome(raw.id ? skills.meta(raw.id) : null, raw.workspaceId, raw.name, 'skills')
     const { input, writer } = stamp(raw, principal)
     const expect = expectUpdatedAt === undefined ? {} : { expectUpdatedAt }
     if (await forward('skills.set', { skill: input, ...expect }, input.workspaceId)) {
@@ -148,7 +148,7 @@ export function storeRpc(deps: StoreRpcDeps) {
         return { tools: cached?.tools ?? [], fetchedAt: cached?.fetchedAt ?? null } satisfies AddonToolsAnswer
       }
       case 'skills.list':
-        return { skills: skills.list(), home: home(req.params?.workspaceId) } satisfies SkillsList
+        return { skills: skills.list(), home: home(req.params?.workspaceId, 'skills') } satisfies SkillsList
       case 'skills.get': {
         const skill = skills.get(req.params.id)
         if (!skill) throw new Error(`unknown skill: ${req.params.id}`)

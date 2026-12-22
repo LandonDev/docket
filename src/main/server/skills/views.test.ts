@@ -26,6 +26,27 @@ const row = (over: Partial<SkillMeta> & { name: string }): SkillMeta => ({
 })
 
 describe('planViews', () => {
+  it('a job and its repo get each other\'s skills, the nearer over the farther of one name', () => {
+    const joinedTo = (id: string): string[] => ({ job: ['repo', 'two'], repo: ['job'], two: ['job'] })[id] ?? []
+    const rows = [
+      row({ name: 'tidy' }),
+      row({ name: 'release', workspaceId: 'job' }),
+      row({ name: 'tidy', workspaceId: 'repo' }),
+      row({ name: 'build', workspaceId: 'repo' }),
+      row({ name: 'build', workspaceId: 'two' }),
+      // Switched off, or not for this app, in the repo: it hides nothing from the job.
+      row({ name: 'release', workspaceId: 'two', enabled: false }),
+      row({ name: 'tidy', workspaceId: 'two', harnesses: ['codex'] })
+    ]
+    const of = (id: string): string[] => planView(rows, 'claude', id, joinedTo).skills.map((s) => `${s.name}@${s.workspaceId ?? 'all'}`)
+    expect(of('job')).toEqual(['build@repo', 'release@job', 'tidy@repo'])
+    expect(of('repo')).toEqual(['build@repo', 'release@job', 'tidy@repo'])
+    // The second repo reads the job's and its own, never the first repo's; its own row hides the farther ones of its name, as ever.
+    expect(of('two')).toEqual(['build@two'])
+    expect(of('alone')).toEqual(['tidy@all'])
+    expect(planViews(rows, ['job', 'repo'], joinedTo).filter((v) => v.provider === 'claude').map((v) => v.view)).toEqual(['global', 'ws-job', 'ws-repo'])
+  })
+
   it('gives every provider a global view, empty or not', () => {
     const views = planViews([], ['w1'])
     expect(views.map((v) => `${v.provider}/${v.view}`)).toEqual(['claude/global', 'codex/global', 'muse/global', 'antigravity/global'])

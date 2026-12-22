@@ -57,6 +57,7 @@ import { confirmFarDesktop, mayUseFarDesktop } from '../work/scope'
 import { fencedSession, projectThread } from '@shared/work/ids'
 import { oneKindInstructionsOf, oneKindOf, plainJobNameOf } from '../work/oneKind'
 import { plainJobStandingRule, WORK_STANDING_RULE } from '../work/preamble'
+import { claudeNotesOf, withThreadNotes } from './threadNotes'
 import { harnessDeniedOf, narrowedToolRefusal } from '../work/narrowing'
 import { isReviewSeat } from '../reviews/seats'
 import { expandSlashRefs } from '../slash'
@@ -2534,6 +2535,8 @@ export const claudeDriver: HarnessDriver = {
     }
     // His own plain thread in a repo that has a job's things holds the rule on whose word counts (work/preamble.ts).
     withPlainJobRule(options, session)
+    // The notes of its job and that job's repos beside its own (work/shelf.ts). Before the fence, so the standing rule stays last.
+    withThreadNotes(options, claudeNotesOf(session))
     // His own servers a job's thread is handed (openServers.ts), under his switches for the job: none for a
     // narrowed thread, a model-test attempt, a reviewer or the sister, and never under a name one of the app's own bears.
     const mayOpen = fencedSession(session) && !isFenced(session.id) && !isReviewSeat(session.id) && !sisterHooks.current?.masterOf(session.id)

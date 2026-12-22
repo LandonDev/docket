@@ -1,4 +1,5 @@
 import { projectsPart } from './projects/host'
+import { shelfChanged } from './shelf'
 import { toolNotice } from './toolNotice'
 import { heardOff, mustPressOneKind, ONE_KIND_ASK_MS, ONE_KIND_HEARD_OFF_KEY, ONE_KIND_WITHHELD, ONE_KIND_WITHHELD_WORDS, oneKindOn, PLAIN_AFTER_LINK_MS } from './oneKind'
 import { maskDeep, maskGuestAddresses } from '@shared/work/guestChip'
@@ -780,7 +781,9 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   }
   recordPlain()
   let plainSoon: ReturnType<typeof setTimeout> | null = null
+  settings.onChange(() => shelfChanged())
   const offPlain = onLinksChange(() => {
+    shelfChanged()
     if (plainSoon) clearTimeout(plainSoon)
     plainSoon = setTimeout(() => {
       plainSoon = null
@@ -840,7 +843,10 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
           if (oneKind !== undefined) {
             const before = oneKindOn(settings.workspace(workspaceId))
             settings.setOneKind(workspaceId, oneKind)
-            if (before !== oneKind) deps.registry.kindChanged?.(workspaceId)
+            if (before !== oneKind) {
+              deps.registry.kindChanged?.(workspaceId)
+              shelfChanged()
+            }
           }
           if (keepThreads !== undefined) settings.setKeepThreads(workspaceId, keepThreads)
           return handled(settings.workspace(workspaceId))

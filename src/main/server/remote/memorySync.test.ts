@@ -713,6 +713,17 @@ describe('the peers\' homes', () => {
     const again = new MemorySync({ environmentId: 'env_box', store: boxStore, peers: { get: () => undefined, all: () => [] }, dataDir: join(root, 'box-data'), pathMap: () => ({ roots: {}, prefixes: {} }) })
     expect(again.peerHomes()).toEqual(receiver.peerHomes())
   })
+
+  it('names the folder here that another computer\'s memory of a folder lands in, once that computer\'s home is known', async () => {
+    const { sender } = pair()
+    expect(sender.folderHere('env_box', join(work, 'Work', 'Unify 8'))).toBeNull()
+    await sender.syncWith('env_box')
+    const there = join(work, 'Work', 'Unify 8')
+    const here = join(mac, 'IdeaProjects', 'Work', 'Unify 8')
+    const lands = sender.folderHere('env_box', there)
+    expect([encodeProjectDir(here), encodeProjectDir(there)]).toContain(lands)
+    expect(lands).not.toBeNull()
+  })
 })
 
 describe('a managed computer (devices/managedFence.ts)', () => {

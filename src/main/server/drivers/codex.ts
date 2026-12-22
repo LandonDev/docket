@@ -30,6 +30,7 @@ import { homedir } from 'node:os'
 import { fencedSession } from '@shared/work/ids'
 import { harnessRoot } from '../skills/claudeRoots'
 import { plainJobStandingRule, WORK_STANDING_RULE } from '../work/preamble'
+import { notesWordsOf } from './threadNotes'
 import { plainJobNameOf } from '../work/oneKind'
 import { harnessDeniedOf } from '../work/narrowing'
 import { isReviewSeat, REVIEW_SEAT_NO_DOOR } from '../reviews/seats'
@@ -1757,6 +1758,10 @@ export const codexDriver: HarnessDriver = {
         // His own servers this thread is not to start (userServers.ts), turned off in the thread's config, which is
         // read over his config.toml. A fenced thread's home holds none of his.
         const held = work || seat || trial ? [] : userServersHeldBack('codex', session)
+        const rule = work
+          ? codexWorkInstructions(narrow || trial || session.agentType === 'reviewer' || ownRulesAtStart(session) ? null : personCodexAgents())
+          : plainJob && !seat && !trial ? plainJobStandingRule(plainJob) : null
+        const standing = [rule, work || !hisDeveloperInstructions() ? notesWordsOf(session) : null].filter((part): part is string => !!part).join('\n\n')
         const threadParams = {
           cwd: session.cwd,
           model: session.model,
@@ -1767,7 +1772,8 @@ export const codexDriver: HarnessDriver = {
           // A Work thread's standing rule, where a compaction does not reach (work/preamble.ts).
           // A job's thread has his own AGENTS.md text with it (`personCodexAgents`); a narrowed thread the rule alone.
           // His own plain thread in a repo that has a job's things holds its own, shorter rule (`plainJobStandingRule`).
-          ...(work ? { developerInstructions: codexWorkInstructions(narrow || trial || session.agentType === 'reviewer' || ownRulesAtStart(session) ? null : personCodexAgents()) } : plainJob && !seat && !trial ? { developerInstructions: plainJobStandingRule(plainJob) } : {}),
+          // Beside either, the notes of the thread's job and that job's repos (threadNotes.ts).
+          ...(standing ? { developerInstructions: standing } : {}),
           config: {
             // The structured-question tool (request_user_input) is
             // feature-gated off by default — without it the model dumps

@@ -1,3 +1,4 @@
+import { shelfHeard } from '../shelf'
 import { outboxHostOf } from '../outbox/ctx'
 import { registerMoveModule } from '../../sessionMove'
 import { StandInGuidance } from './guidance'
@@ -45,6 +46,7 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
   // Every answer the home gives is this stand-in's last word on one kind of thread (ctx.ts `oneKindHeard`).
   const answered = (row: WorkspaceMeta, settings: Parameters<typeof withSettings>[1]) => {
     registry.oneKindHeard?.(row.id, oneKindOn(settings))
+    shelfHeard(row.id, settings)
     return settings
   }
   const settings = async <T>(row: WorkspaceMeta, run: () => T) =>

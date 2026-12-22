@@ -7026,7 +7026,7 @@ on 2026-11-09 and reported by every run of it until a host fix lands.
   bridge through index.ts's `app.skill*` cases): `skill_list` (the
   workspace's rows, disabled ones too, `here` when this thread's CLI gets
   it), `skill_write` (files or a folder, never both; scope defaults to the
-  thread's workspace; the root thread is the writer) and `skill_remove`. A
+  thread's workspace, `workspace` names a job or repo linked to it; the root thread is the writer) and `skill_remove`. A
   change to a skill a person or an import wrote last asks on the schema's
   card plus a `changes` line (`skillChanges`), on the call's own row for
   Claude (its tool_use id) and on an id no row has for a bridge call; a

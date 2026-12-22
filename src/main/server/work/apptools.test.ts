@@ -239,6 +239,10 @@ describe("skills through the bridge (index.ts's app.skill* calls skills/tools.ts
     expect(await skillRemove(deps, work, { name: 'x' })).toMatch(/^refused: no skill x in ws/)
     expect(await skillRemove(deps, code, { name: 'x', scope: 'global' })).toMatch(/^refused: no skill x in every workspace/)
     expect(asked[0]).toBe(`lookup ${purdueId}`)
+    // and a repo joined to its job
+    expect(workSkillRefusal(work, 'repo')).toBe(WORK_SKILL_REFUSAL)
+    expect(workSkillRefusal(work, 'repo', [purdueId, 'repo'])).toBeNull()
+    expect(workSkillRefusal(chat, 'repo')).toBe(WORK_SKILL_REFUSAL)
   })
 })
 

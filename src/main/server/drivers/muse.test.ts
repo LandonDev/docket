@@ -365,6 +365,28 @@ describe('the muse driver over the fake host', () => {
     expect(of(t.events, 'compaction').map((c) => c.phase)).toEqual(['start', 'done'])
   })
 
+  it('tells a thread what its job and that job’s repos remember with its first message, and again after a compaction', async () => {
+    const { configureJobShelf } = await import('../work/shelf')
+    const own = { name: 'Site', job: false, dir: '/nowhere/site/memory' }
+    configureJobShelf({ memoryOf: () => ({ own, beside: [{ name: 'Cosmic', job: true, dir: '/nowhere/cosmic/memory' }], place: null }) } as never)
+    try {
+      const t = ctxFor({ id: 'n-notes' } as Partial<SessionMeta>)
+      const h = await museDriver.start(t.ctx)
+      handles.push(h)
+      for (const [i, text] of ['one', 'two', 'compact', 'after', 'later'].entries()) {
+        await h.send(text)
+        await waitFor(() => settled(t.events) === i + 1, `the turn of ${text}`)
+      }
+      const heard = of(t.events, 'assistant-text').filter((e) => !(e as { partial?: boolean }).partial).map((e) => e.text).join('\n')
+      expect(heard).toContain('- Site (repo, this thread’s own): /nowhere/site/memory (no notes yet)\n- Cosmic (job): /nowhere/cosmic/memory (no notes yet)')
+      expect(heard.split('Memory: a job and each repo')).toHaveLength(3)
+      expect(heard).toContain('echo: two')
+      expect(heard).toContain('echo: later')
+    } finally {
+      configureJobShelf(null)
+    }
+  })
+
   it.skipIf(process.platform !== 'linux')('tells a thread inside the fence its standing rule again with the first message after a compaction or a resume, once, and a code thread never', async () => {
     const { WORK_STANDING_RULE } = await import('../work/preamble')
     const { museWithStandingRule } = await import('./muse')

@@ -766,3 +766,21 @@ describe('his playbook page', () => {
     expect(w.mac.getPlaybook(null)).toBeNull()
   })
 })
+
+describe('the jobs of the home', () => {
+  it('pairs a stand-in here with its job there by the sector, for the skills alone', async () => {
+    const w = world()
+    // The rows as workspace.list gives them: a job kept on the box, and this Mac's stand-in of it.
+    const job = { id: 'job-box', name: 'Cosmic', path: '/box/Work/Cosmic', git: false, createdAt: 1, kind: 'work', sector: 'cosmic' }
+    const standIn = { ...job, id: 'job-mac', path: '/mac/Work/cosmic-x1', home: BOX }
+    const [theirs, mine] = [w.box.listWorkspaces.bind(w.box), w.mac.listWorkspaces.bind(w.mac)]
+    vi.spyOn(w.box, 'listWorkspaces').mockImplementation(() => [...theirs(), job] as never)
+    vi.spyOn(w.mac, 'listWorkspaces').mockImplementation(() => [...mine(), standIn] as never)
+    expect(w.sync.homeJob(standIn as never)).toBeNull()
+    await w.sync.syncWith(BOX)
+    expect(w.sync.homeJob(standIn as never)).toEqual({ id: 'job-box', sector: 'cosmic', path: '/box/Work/Cosmic' })
+    expect(w.sync.jobScopes(BOX)).toEqual([{ key: 'job:cosmic', local: 'job-mac', peer: 'job-box' }])
+    expect(w.sync.sharedScopes(BOX).some((s) => s.local === 'job-mac')).toBe(false)
+    expect(w.sync.homeJob({ ...standIn, sector: 'life' } as never)).toBeNull()
+  })
+})

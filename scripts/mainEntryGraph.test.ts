@@ -35,6 +35,8 @@ const HOST_READS_OF_WORK = [
   'src/main/server/work/scope.ts',
   // A thread's undecorated row: one function over a type-only registry.
   'src/main/server/work/sessionRow.ts',
+  // What a job and its repos share: the link rows and his two settings read for the skills' views and a thread's memory.
+  'src/main/server/work/shelf.ts',
   'src/main/server/work/toolInput.ts'
 ]
 

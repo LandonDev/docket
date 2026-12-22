@@ -371,7 +371,8 @@ thread inside the fence asks it:
   Docket hands them over (openServers.ts; to Muse and Antigravity as addresses it passes on, drivers/harness/ownServers.ts), the Work skill root, the
   standing rule where compaction does not reach), held to those four harnesses at create, model change and boot;
 - add-ons: the managed `lifeos` row of its repo (its job for a project thread) and the global rows its job has: every one
-  but those he switched off there, or only the granted ones when the job is fenced (`LINKED_SCOPE`, addons/scope.ts); `addon_add`, `addon_remove`, `skill_write`, `skill_remove` refused;
+  but those he switched off there, or only the granted ones when the job is fenced (`LINKED_SCOPE`, addons/scope.ts); `addon_add` and `addon_remove` refused;
+- skills and memory: its repo's and its job's ([skills.md](skills.md) "A job and its repos", [work-scope.md](work-scope.md) "Memory"); it saves a skill for either, never for every workspace;
 - his computers as any thread reaches them (the `mac_*` tools, computer use, a helper there), by the job's own switches,
   "Computer use on <computer>": a limit of his, off until he sets it, asked at each call, on the computer's own
   screen too ([work-scope.md](work-scope.md) "What a Work thread

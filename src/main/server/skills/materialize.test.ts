@@ -101,6 +101,31 @@ describe('a generation', () => {
     expect(logs.some((l) => /^claude\/global → global@[0-9a-f]{12} \(1 written, 1 linked\)$/.test(l))).toBe(true)
   })
 
+  it('writes a workspace the skills of those joined to it, follows a link that moves, and settles with a listener that asks for every view', async () => {
+    workspaces = [{ id: 'job', path: '/j' }, { id: 'repo', path: '/r' }]
+    put('for-job', { workspaceId: 'job' })
+    put('for-repo', { workspaceId: 'repo' })
+    let linked = true
+    let moved = (): void => {}
+    const m = make({ joinedTo: (id) => (linked ? [id === 'job' ? 'repo' : 'job'] : []), onJoined: (fn) => ((moved = fn), () => {}) })
+    // As the pointers do (pointers.ts `refresh`): every word of a write-out reads every view again.
+    let rounds = 0
+    m.onPublished(() => {
+      if (++rounds > 50) throw new Error('the write-out never ends')
+      for (const id of [null, 'job', 'repo']) m.dirFor('claude', id)
+    })
+    m.start()
+    expect(await m.whenSettled()).toBe(true)
+    expect(readdirSync(join(view('claude', 'ws-job'), 'skills'))).toEqual(['for-job', 'for-repo'])
+    expect(readdirSync(join(view('claude', 'ws-repo'), 'skills'))).toEqual(['for-job', 'for-repo'])
+    linked = false
+    moved()
+    expect(await m.whenSettled()).toBe(true)
+    expect(readdirSync(join(view('claude', 'ws-job'), 'skills'))).toEqual(['for-job'])
+    expect(readdirSync(join(m.dirFor('claude', 'repo'), 'skills'))).toEqual(['for-repo'])
+    expect(rounds).toBeLessThan(20)
+  })
+
   it('an unchanged view writes nothing', async () => {
     put('alpha')
     const m = await started()

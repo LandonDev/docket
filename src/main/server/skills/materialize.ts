@@ -23,7 +23,7 @@ import type { SkillStore, StoredFile } from '../skillStore'
 import { untilLoopIdle } from '../stalls'
 import { JUNCTIONS, linkDir, readDirLink, swapDirLink } from './links'
 import { localizeSkillFile, textKey, type TextContext } from './skillText'
-import { planView, planViews, type ViewPlan } from './views'
+import { planView, planViews, type JoinedTo, type ViewPlan } from './views'
 
 /**
  * The skills each CLI gets, written out on every host (CLAUDE.md "Skills: one store,
@@ -89,6 +89,9 @@ export interface MaterializerDeps {
   textMap: () => HistoryMapping
   /** memory sync's onPeerHome: the map moved */
   onTextMap?: (fn: () => void) => () => void
+  /** The workspaces whose skills a workspace's threads have beside its own (work/shelf.ts), and when that moved. */
+  joinedTo?: JoinedTo
+  onJoined?: (fn: () => void) => () => void
   /** Generation paths a live CLI points at; filled by the drivers thread. */
   inUse?: () => ReadonlySet<string>
   /** Files beside skills/ that a provider's pointer needs (a plugin manifest); filled per the spike. */
@@ -161,6 +164,7 @@ export class SkillMaterializer {
     void this.removeLeftovers().catch((err) => this.log(`start failed: ${err instanceof Error ? err.message : String(err)}`))
     this.offs.push(this.deps.skills.onChange(() => this.markDirty()))
     if (this.deps.onTextMap) this.offs.push(this.deps.onTextMap(() => this.markDirty()))
+    if (this.deps.onJoined) this.offs.push(this.deps.onJoined(() => this.markDirty()))
     this.markDirty()
     void this.gc()
     this.gcTimer = setInterval(() => void this.gc(), GC_EVERY_MS)
@@ -246,14 +250,20 @@ export class SkillMaterializer {
 
   // ── what a driver reads ────────────────────────────────────────────────
 
+  /** The view as the store and the links stand now: every plan of one view is made here. */
+  private planOf(provider: SkillViewer, workspaceId: string | null): ViewPlan {
+    return planView(this.deps.skills.list(), provider, workspaceId, this.deps.joinedTo)
+  }
+
   /** The current generation of the view a `provider` thread in `workspaceId` reads, built now (with no yield) when a change is still pending. */
   dirFor(provider: SkillViewer, workspaceId: string | null): string {
-    const plan = planView(this.deps.skills.list(), provider, workspaceId)
+    const plan = this.planOf(provider, workspaceId)
     const name = this.nameFor(plan)
     const dir = join(this.providerDir(provider), name)
     if (this.currentOf(provider, plan.view) === name && existsSync(dir)) return dir
     const result = drive(this.build(plan))
-    this.publish()
+    // Nothing written, nothing to say: a listener reads this again (pointers.ts `refresh`), so a word each time would never end.
+    if (result.built || result.swapped) this.publish()
     if (result.stale) {
       // Only a store whose files disagree with their row gets here: the view as it stands is the best answer.
       const current = this.currentOf(provider, plan.view)
@@ -267,7 +277,8 @@ export class SkillMaterializer {
   private async runOnce(): Promise<void> {
     const plans = planViews(
       this.deps.skills.list(),
-      this.deps.workspaces().map((w) => w.id)
+      this.deps.workspaces().map((w) => w.id),
+      this.deps.joinedTo
     )
     const between = this.deps.between ?? defaultBetween
     for (const plan of plans) {
@@ -283,7 +294,8 @@ export class SkillMaterializer {
     const planned = new Set(
       planViews(
         this.deps.skills.list(),
-        this.deps.workspaces().map((w) => w.id)
+        this.deps.workspaces().map((w) => w.id),
+        this.deps.joinedTo
       ).map((p) => `${p.provider}/${p.view}`)
     )
     for (const provider of SKILL_VIEWS) {
@@ -429,7 +441,7 @@ export class SkillMaterializer {
 
   /** Point `<view>` at `name` when a fresh plan of the view still wants it; the previous generation is superseded from now. */
   private swapIfWanted(plan: ViewPlan, name: string): boolean {
-    const now = planView(this.deps.skills.list(), plan.provider, plan.workspaceId)
+    const now = this.planOf(plan.provider, plan.workspaceId)
     if (now.view !== plan.view || this.nameFor(now) !== name) return false
     const providerDir = this.providerDir(plan.provider)
     const link = join(providerDir, plan.view)

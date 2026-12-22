@@ -13,6 +13,20 @@ and .temp-code/plan-JBpcLz-eGMhp.md (the drivers).
   skill whole, written in one transaction; `skills.set` and `skills.remove`
   carry `expectUpdatedAt`. One copy, on the box, through `StoreSync` as
   for add-ons.
+- **A job and its repos** (src/main/server/work/shelf.ts, `JobShelf`). A
+  workspace's threads have its own skills, those of every workspace he
+  linked it to, and the global ones; of one name the nearer wins, its own
+  first, then the first linked. So a job's thread has the skills of each of
+  its repos, a repo's thread those of each of its jobs, and never those of
+  a second repo of the job (`shelfRows`, shared/skills.ts). It is read from the link rows: nothing
+  is copied, and his press on a link moves the views at once (`shelfChanged`).
+  "Keep work and code apart" or "Fence this workspace’s threads" on for a
+  job takes it out, both ways. Purdue starts fenced, so none of its skills
+  reach another job's thread and none reach it; a thread working for it in a
+  repo goes by Purdue's own skills, not the repo's (`scopeOf`). On another
+  computer a stand-in follows its job's skills from the job's home
+  (`RulesSync.jobScopes`, storeSync.ts), saves one there, and goes by the
+  home's last word on his two settings (`shelfHeard`).
 - **Where it is written** (src/main/server/skills/). views.ts: each
   provider (claude, codex, muse) has a `global` view, and a workspace has
   a `ws-<id>` view only when what its threads get differs. agy has a
@@ -50,7 +64,10 @@ and .temp-code/plan-JBpcLz-eGMhp.md (the drivers).
   `skill_remove`, deferred on Claude and listed by the bridge on every
   codex and Muse thread. A change to a skill a person or an import wrote
   last asks a card (Away allows it); a denial writes nothing; a skill that moved
-  since it was read is refused; the answer waits for the write-out.
+  since it was read is refused; the answer waits for the write-out. A skill
+  goes to the thread's own workspace unless `workspace` names one linked to
+  it. A thread of a job, in the job or in one of its repos, saves for that
+  job and those repos only, never for every workspace (`workSkillRefusal`).
 - **What each CLI reads.** Claude: `CLAUDE_CONFIG_DIR` is an owned dir per
   scope, `<userData>/harness/claude-config/<scope>/` (skills/claudeRoots.ts),
   its `skills/` one link per store skill through the scope pointer by its

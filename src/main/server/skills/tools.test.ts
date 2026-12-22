@@ -265,3 +265,35 @@ describe('keepExecBits', () => {
     ])
   })
 })
+
+describe('a job and its repos', () => {
+  // The thread is in w1 (temp-code); the job Cosmic is joined to it (work/shelf.ts).
+  const joined = (): SkillToolDeps => deps({ joinedTo: () => [{ id: 'job', name: 'Cosmic' }] })
+  const files = [{ path: 'SKILL.md', text: md('tidy') }]
+
+  it('writes for its own workspace by default, for the joined one when named, and for no other', async () => {
+    expect(await skillWrite(joined(), root, { name: 'tidy', files })).toMatch(/ in temp-code; /)
+    expect(await skillWrite(joined(), root, { name: 'tidy', files, workspace: 'cosmic' })).toMatch(/^wrote tidy v1 .* in Cosmic; /)
+    expect(skills.list().map((s) => s.workspaceId).sort()).toEqual(['job', 'w1'])
+    expect(await skillWrite(joined(), root, { name: 'tidy', files, workspace: 'Purdue' })).toBe(
+      'refused: Purdue is not a workspace this thread may save a skill for; it may for temp-code and Cosmic. Only he links a job and a repo, in Project settings.'
+    )
+    expect(await skillWrite(joined(), root, { name: 'tidy', files, workspace: 'Cosmic', scope: 'global' })).toMatch(/^refused: /)
+  })
+
+  it('lists the joined workspace\'s skills with whose they are, its own over one of the same name', async () => {
+    personWrites('tidy', 'mine')
+    personWrites('tidy', 'theirs', 'job')
+    personWrites('release', '', 'job')
+    personWrites('hidden', '', 'job', { enabled: false })
+    personWrites('everywhere', '', null)
+    const rows = JSON.parse(await skillList(joined(), root)) as { name: string; workspace?: string }[]
+    expect(rows.map((r) => [r.name, r.workspace])).toEqual([['everywhere', undefined], ['release', 'Cosmic'], ['tidy', 'temp-code']])
+  })
+
+  it('names the joined workspace that holds a skill it was asked to remove', async () => {
+    personWrites('release', '', 'job')
+    expect(await skillRemove(joined(), root, { name: 'release' })).toBe('refused: no skill release in temp-code; there is one in Cosmic: pass workspace "Cosmic"')
+    expect(await skillRemove(joined(), root, { name: 'release', workspace: 'Cosmic' })).toBe('removed release from Cosmic')
+  })
+})

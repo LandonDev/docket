@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 import { nanoid } from 'nanoid'
-import { andList, visibleRows, writerWords, type Writer } from '@shared/addons'
+import { andList, writerWords, type Writer } from '@shared/addons'
 import type { SkillFile, SkillInput, SkillMeta } from '@shared/contract-skills'
 import type { SessionMeta } from '@shared/events'
 import {
@@ -11,6 +11,7 @@ import {
   harnessWords,
   harnessesFrom,
   runsOn,
+  shelfRows,
   sizeWords,
   skillChangeCard,
   skillDigest,
@@ -38,6 +39,8 @@ export interface SkillToolDeps {
   rootOf: (session: SessionMeta) => SessionMeta
   /** the thread's workspace (its project's, else the one holding its folder) */
   workspaceOf: (session: SessionMeta) => { id: string; name: string } | null
+  /** the workspaces joined to that one: the job's repos, or the repo's jobs (work/shelf.ts) */
+  joinedTo?: (session: SessionMeta) => { id: string; name: string }[]
   requestApproval: (sessionId: string, req: ApprovalRequest) => Promise<boolean>
   skills: Pick<SkillStore, 'list' | 'byName' | 'files'>
   /** skills.set through storeRpc (to the home when another host holds it); a string is a refusal */
@@ -45,7 +48,7 @@ export interface SkillToolDeps {
   remove: (id: string, expectUpdatedAt: number) => Promise<{ removed: boolean } | string>
   /** the materializer's whenSettled */
   settle: () => Promise<boolean>
-  /** the caller's own limit on where it writes and removes, asked by both before anything else (Work's: its own workspace only, apptools.ts workSkillRefusal); a string is a refusal */
+  /** the caller's own limit on where it writes and removes, asked by both before anything else (Work's: its job and the repos linked to it, apptools.ts workSkillRefusal); a string is a refusal */
   scopeRefusal: (caller: SessionMeta, workspaceId: string | null) => string | null
 }
 
@@ -58,12 +61,16 @@ export interface SkillWriteArgs {
   name: string
   harnesses?: readonly string[]
   scope?: 'workspace' | 'global'
+  /** a workspace joined to the thread's own, by name or id */
+  workspace?: string
   files?: { path: string; text: string; executable?: boolean }[]
   dir?: string
 }
 export interface SkillRemoveArgs {
   name: string
   scope?: 'workspace' | 'global'
+  /** a workspace joined to the thread's own, by name or id */
+  workspace?: string
 }
 
 const MOVED = / changed since it was read$/
@@ -72,13 +79,18 @@ const STILL_WRITING = 'this host is still writing it out'
 
 type Scope = { workspaceId: string | null; workspaceName: string | null }
 
-/** Where a write or removal lands: the thread's workspace by default, else every workspace; a refusal string when it cannot. */
-function scopeFor(deps: SkillToolDeps, caller: SessionMeta, scope: 'workspace' | 'global' | undefined): Scope | string {
+/** Where a write or removal lands: the thread's workspace by default, one joined to it when named, else every workspace; a refusal string when it cannot. */
+function scopeFor(deps: SkillToolDeps, caller: SessionMeta, scope: 'workspace' | 'global' | undefined, named?: string): Scope | string {
   const ws = deps.workspaceOf(caller)
-  const want = scope ?? (ws ? 'workspace' : 'global')
-  if (want === 'global') return { workspaceId: null, workspaceName: null }
+  const want = scope ?? (ws || named ? 'workspace' : 'global')
+  if (want === 'global') return named ? 'refused: pass workspace with scope "workspace", not "global"' : { workspaceId: null, workspaceName: null }
   if (!ws) return 'refused: this thread is in no workspace; pass scope "global"'
-  return { workspaceId: ws.id, workspaceName: ws.name }
+  if (!named) return { workspaceId: ws.id, workspaceName: ws.name }
+  const reach = [ws, ...(deps.joinedTo?.(caller) ?? [])]
+  const same = (name: string): boolean => name.toLowerCase() === named.trim().toLowerCase()
+  const at = reach.find((w) => w.id === named) ?? reach.find((w) => same(w.name))
+  if (!at) return `refused: ${named} is not a workspace this thread may save a skill for; it may for ${andList(reach.map((w) => w.name))}. Only he links a job and a repo, in Project settings.`
+  return { workspaceId: at.id, workspaceName: at.name }
 }
 
 const inWords = (s: Scope): string => (s.workspaceName === null ? 'every workspace' : s.workspaceName)
@@ -114,15 +126,18 @@ export function skillChanges(before: readonly StoredFile[], after: readonly Stor
   return more > 0 ? `${parts.join(', ')}, and ${more} more` : parts.join(', ')
 }
 
-/** skill_list: the skills a thread in the caller's workspace sees, every CLI's, disabled ones included. */
+/** skill_list: the skills a thread in the caller's workspace sees, those of the workspaces joined to it among them, every CLI's, its own workspace's disabled ones included. */
 export async function skillList(deps: SkillToolDeps, caller: SessionMeta): Promise<string> {
   const ws = deps.workspaceOf(caller)
   const own = (SKILL_VIEWS as readonly string[]).includes(caller.provider) ? (caller.provider as SkillViewer) : null
-  const rows = visibleRows(deps.skills.list(), ws?.id ?? null).map((s) => ({
+  const joined = deps.joinedTo?.(caller) ?? []
+  const nameOf = new Map([...joined, ...(ws ? [ws] : [])].map((w) => [w.id, w.name]))
+  const rows = shelfRows(deps.skills.list(), ws?.id ?? null, joined.map((w) => w.id)).map((s) => ({
     name: s.name,
     description: s.description,
     harnesses: appsNamed(s).length === SKILL_VIEWS.length ? 'all' : appsNamed(s),
     scope: s.workspaceId === null ? 'global' : 'workspace',
+    ...(s.workspaceId === null ? {} : { workspace: nameOf.get(s.workspaceId) }),
     version: s.version,
     enabled: s.enabled,
     writtenBy: writerWords(s.writtenBy),
@@ -140,7 +155,7 @@ export function keepExecBits(next: StoredFile[], before: readonly StoredFile[]):
 /** skill_write: one skill whole, from text files or a folder on this host. */
 export async function skillWrite(deps: SkillToolDeps, caller: SessionMeta, args: SkillWriteArgs, call: SkillCall = {}): Promise<string> {
   if ((args.files === undefined) === (args.dir === undefined)) return args.files ? 'refused: pass files or dir, not both' : 'refused: pass files or dir'
-  const scope = scopeFor(deps, caller, args.scope)
+  const scope = scopeFor(deps, caller, args.scope, args.workspace)
   if (typeof scope === 'string') return scope
   const fenced = deps.scopeRefusal(caller, scope.workspaceId)
   if (fenced) return fenced
@@ -186,7 +201,7 @@ export async function skillWrite(deps: SkillToolDeps, caller: SessionMeta, args:
 
 /** skill_remove: a skill by name, in the caller's workspace or every workspace. */
 export async function skillRemove(deps: SkillToolDeps, caller: SessionMeta, args: SkillRemoveArgs, call: SkillCall = {}): Promise<string> {
-  const scope = scopeFor(deps, caller, args.scope)
+  const scope = scopeFor(deps, caller, args.scope, args.workspace)
   if (typeof scope === 'string') return scope
   const fenced = deps.scopeRefusal(caller, scope.workspaceId)
   if (fenced) return fenced
@@ -198,6 +213,8 @@ export async function skillRemove(deps: SkillToolDeps, caller: SessionMeta, args
       const ws = deps.workspaceOf(caller)
       if (ws && deps.skills.byName(ws.id, args.name)) hint = `; there is one in ${ws.name}: pass scope "workspace"`
     }
+    const lent = args.workspace === undefined ? deps.joinedTo?.(caller).find((w) => deps.skills.byName(w.id, args.name)) : undefined
+    if (lent) hint = `; there is one in ${lent.name}: pass workspace "${lent.name}"`
     return `refused: no skill ${args.name} in ${inWords(scope)}${hint}`
   }
   if (skillWriteAsks(existing)) {

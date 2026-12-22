@@ -2276,25 +2276,27 @@ export function workAddonArgs<A extends { scope?: 'workspace' | 'global'; moveTo
 }
 
 export const WORK_ADDON_REFUSAL = "refused: a job's thread adds and removes add-ons for its own workspace only, never for every workspace."
-/** A marked code thread (docs/agents/workspace-links.md) changes no add-on and no skill: either would reach his own threads. */
+/** A marked code thread (docs/agents/workspace-links.md) changes no add-on: one would reach his own threads. */
 export const MARKED_ADDON_REFUSAL = 'refused: this thread adds and removes no add-ons. Which servers it loads is set in Project settings, Servers.'
-export const MARKED_SKILL_REFUSAL = "refused: a thread a job's thread started writes and removes no skills; a skill is read by his own threads."
-export const WORK_SKILL_REFUSAL = "refused: a job's thread writes and removes skills for its own workspace only, never for every workspace: a skill there is read by threads outside the job too."
+export const MARKED_SKILL_REFUSAL = "refused: this thread writes and removes skills for its repo and its job only, never for every workspace: a skill there is read by threads outside both."
+export const WORK_SKILL_REFUSAL = "refused: a job's thread writes and removes skills for its own workspace and the repos linked to it only, never for every workspace: a skill there is read by threads outside the job too."
 
 /**
- * A skill is instructions other threads read. One a Work thread wrote for
- * every workspace would be read by code threads, which hold the person's own
- * MCP servers and sending keys: the fence, crossed by a file. So a Work
- * thread writes and removes skills in its own Work workspace's scope only,
- * and a Work Chat, which has none, not at all. skills/tools.ts asks it inside
+ * A skill is instructions other threads read. One a thread of a job wrote for
+ * every workspace would be read by threads outside the job: the fence, crossed
+ * by a file. So a thread of a job, in the job's folder or in a repo of it,
+ * writes and removes skills for its job and that job's repos only (`reach`:
+ * its own workspace and the ones joined to it, work/shelf.ts), and a Work
+ * Chat, which has no job, not at all. skills/tools.ts asks it inside
  * skillWrite and skillRemove (`scopeRefusal`), so it holds for whichever
  * caller reaches them: a Claude tool here, the bridge's app.skill* in index.ts.
  */
-export function workSkillRefusal(caller: SessionMeta, scopeWorkspaceId: string | null): string | null {
-  if (fencedSession(caller) && sessionScopeOf(caller) !== 'work') return MARKED_SKILL_REFUSAL
+export function workSkillRefusal(caller: SessionMeta, scopeWorkspaceId: string | null, reach: readonly string[] = []): string | null {
+  const reached = scopeWorkspaceId !== null && reach.includes(scopeWorkspaceId)
+  if (fencedSession(caller) && sessionScopeOf(caller) !== 'work') return reached ? null : MARKED_SKILL_REFUSAL
   if (!registry || sessionScopeOf(caller) !== 'work') return null
   const home = workHomeOfSession(scopeFactsOf(registry), caller)
-  return typeof home !== 'string' && scopeWorkspaceId === home.id ? null : WORK_SKILL_REFUSAL
+  return typeof home !== 'string' && (scopeWorkspaceId === home.id || reached) ? null : WORK_SKILL_REFUSAL
 }
 
 export const SKILL_WRITE_SHAPE = {
@@ -2306,6 +2308,7 @@ export const SKILL_WRITE_SHAPE = {
     .optional()
     .describe(SKILL_WRITE_PARAMS.harnesses),
   scope: z.enum(['workspace', 'global']).optional().describe(SKILL_WRITE_PARAMS.scope),
+  workspace: z.string().max(200).optional().describe(SKILL_WRITE_PARAMS.workspace),
   files: z
     .array(z.object({ path: z.string().max(1_024), text: z.string(), executable: z.boolean().optional() }))
     .max(SKILL_MAX_FILES)
@@ -2316,7 +2319,8 @@ export const SKILL_WRITE_SHAPE = {
 
 export const SKILL_REMOVE_SHAPE = {
   name: z.string().describe(SKILL_REMOVE_PARAMS.name),
-  scope: z.enum(['workspace', 'global']).optional().describe(SKILL_REMOVE_PARAMS.scope)
+  scope: z.enum(['workspace', 'global']).optional().describe(SKILL_REMOVE_PARAMS.scope),
+  workspace: z.string().max(200).optional().describe(SKILL_REMOVE_PARAMS.workspace)
 }
 
 const SKILLS_NOT_READY = 'error: the skills store is not ready on this host'

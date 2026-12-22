@@ -23,6 +23,7 @@ import { fencedSession } from '@shared/work/ids'
 import { bridgeMcpConfig } from '../apptools'
 import { httpAppTools } from './harness/httpAppTools'
 import { harnessDeniedOf } from '../work/narrowing'
+import { notesWordsOf } from './threadNotes'
 import { WORK_STANDING_RULE } from '../work/preamble'
 import { expandSlashRefs } from '../slash'
 import { museConfigDirFor, museDirKind, museSkillsFor, museWorkDirs, museWorkRefusal, recaptureMuseDir, userMuseConfigDir, type MuseWorkDirs } from '../museConfigDirs'
@@ -122,6 +123,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   /** The rule is owed: a compaction ended since it was last said (see `onItem`), or this start resumes a thread that may
    *  have compacted before it. The next message that Muse takes carries it. */
   let ruleOwed = work && !!session.nativeId
+  /** The notes of the thread's job and that job's repos (threadNotes.ts), owed to its first message and again after a compaction: read when they are said. */
+  let notesOwed = !session.nativeId
   const workRefusal = work ? museWorkRefusal() : null
   if (workRefusal) throw new Error(workRefusal)
   const narrowRefusal = work ? museNarrowRefusal(harnessDeniedOf(session.id)) : null
@@ -320,6 +323,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
         // the first message after each compaction, which may have taken the first message's, and after a resume
         // (`ruleOwed`, work/preamble.ts).
         if (work) ruleOwed = true
+        notesOwed = true
         emit({
           type: 'compaction',
           phase: item.outcome === 'failed' ? 'failed' : 'done',
@@ -597,7 +601,10 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       // The standing rule, owed since a compaction or a resume (`ruleOwed`): ahead of this message, and paid once Muse took it.
       const owed = ruleOwed
       const said = opts.literal ? text : await expandSlashRefs('muse', session.cwd, text)
-      const input = await turnInput(owed ? museWithStandingRule(said) : said, attachments)
+      // Never ahead of a command, which Muse reads by its first character: the next message carries them.
+      const notes = notesOwed && !opts.literal && !said.startsWith('/') ? notesWordsOf(session) : null
+      const noted = notes ? `<thread-instructions>\n${notes}\n</thread-instructions>\n\n${said}` : said
+      const input = await turnInput(owed ? museWithStandingRule(noted) : noted, attachments)
       // A host send asks once more at the point of handing off: his Stop during the skill lookup wins, and nothing is opened.
       if (opts.still && !opts.still()) throw new SendStoodDown()
       const effort = reasoningEffortOf(session.reasoning)
@@ -607,6 +614,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
         try {
           await command('turn/steer', { sessionId: nativeId, expectedTurnId: currentTurnId, input, ...(effort ? { reasoningEffort: effort } : {}) }, commandId)
           if (owed) ruleOwed = false
+          if (notes) notesOwed = false
         } catch (err) {
           steers.delete(commandId)
           // A board order is handed over again only on Muse's own refusal (an MSP error): a connection that closed under
@@ -627,6 +635,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
         const ack = (await command('turn/start', { sessionId: nativeId, input, ifBusy: 'queue', ...(effort ? { reasoningEffort: effort } : {}) })) as unknown as TurnStartResult
         currentTurnId = ack.turnId
         if (owed) ruleOwed = false
+        if (notes) notesOwed = false
         ctx.mark?.('delivered')
       } catch (err) {
         settle()

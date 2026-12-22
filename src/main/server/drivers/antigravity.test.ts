@@ -141,6 +141,11 @@ describe('the antigravity driver over the fake agy', () => {
     expect(antigravitySystemPrompt({ ...t.ctx.session, scope: 'work' })).toBe(WORK_STANDING_RULE)
     expect(antigravitySystemPrompt({ ...t.ctx.session, linkFrom: { host: 'h', workspaceId: 'w', by: 'thread' } } as never)).toBe(WORK_STANDING_RULE)
     expect(antigravitySystemPrompt({ ...t.ctx.session, threadType: 'implementation', scope: 'work' })?.endsWith(WORK_STANDING_RULE)).toBe(true)
+    // What its job and that job's repos remember goes ahead of the rule (threadNotes.ts).
+    const { configureJobShelf } = await import('../work/shelf')
+    configureJobShelf({ memoryOf: () => ({ own: { name: 'Site', job: false, dir: '/nowhere/site/memory' }, beside: [], place: null }) } as never)
+    expect(antigravitySystemPrompt({ ...t.ctx.session, scope: 'work' })).toMatch(/^Memory: [\s\S]*Site \(repo, this thread’s own\)/)
+    configureJobShelf(null)
     expect(t.nativeIds).toEqual([SID])
     expect(h.alive?.()).toBe(true)
     expect(typeof h.pid?.()).toBe('number')

@@ -569,6 +569,7 @@ export const TOOLS = [
           description: 'Which CLIs get it: claude, codex, muse, antigravity (never alone), or ["all"] (default).'
         },
         scope: { type: 'string', enum: ['workspace', 'global'], description: 'workspace (default): threads in this thread\'s workspace. global: every thread.' },
+        workspace: { type: 'string', maxLength: 200, description: 'With scope workspace: the linked job or repo it is for, by name, when not this thread\'s own.' },
         files: {
           type: 'array',
           maxItems: 512,
@@ -591,7 +592,8 @@ export const TOOLS = [
       type: 'object',
       properties: {
         name: { type: 'string', description: 'The skill\'s name.' },
-        scope: { type: 'string', enum: ['workspace', 'global'], description: 'workspace (default): the one in this thread\'s workspace. global: the one every thread sees.' }
+        scope: { type: 'string', enum: ['workspace', 'global'], description: 'workspace (default): the one in this thread\'s workspace. global: the one every thread sees.' },
+        workspace: { type: 'string', maxLength: 200, description: 'With scope workspace: the linked job or repo it is in, by name, when not this thread\'s own.' }
       },
       required: ['name']
     }

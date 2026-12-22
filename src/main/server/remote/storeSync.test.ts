@@ -348,3 +348,35 @@ describe('forward', () => {
     expect(mac.addons.list()).toHaveLength(1)
   })
 })
+
+describe('a job this computer stands in for', () => {
+  beforeEach(() => {
+    sync.close()
+    sync = new StoreSync({
+      environmentId: MAC,
+      home: { homeOf: () => home, sharedScopes: () => scopes, jobScopes: () => [{ key: 'job:cosmic', local: 'stand-in', peer: 'job-box' }], syncWith: async () => {} },
+      addons: mac.addons,
+      skills: mac.skills,
+      store: { getSetting: (k) => mac.settings.get(k) ?? null, setSetting: (k, v) => (v === null ? mac.settings.delete(k) : mac.settings.set(k, v)) },
+      peers: { get: (id: string) => (id === BOX ? link : undefined), all: () => [link] } as never,
+      log: (line) => logs.push(line)
+    })
+  })
+
+  it('has the skills its home keeps for the job, and none of the job\'s add-ons', async () => {
+    const s = box.skills.set(skill({ workspaceId: 'job-box' }), you)
+    box.addons.set(addon({ workspaceId: 'job-box' }), you)
+    await sync.syncWith(BOX)
+    expect(mac.skills.get(s.id)?.workspaceId).toBe('stand-in')
+    expect(mac.addons.list()).toEqual([])
+  })
+
+  it('sends a skill saved for the job there to the home, and writes the add-ons of a stand-in nowhere', async () => {
+    expect(await sync.forward('skills.set', { skill: skill({ workspaceId: 'stand-in' }) }, 'stand-in')).toBe(true)
+    expect(box.skills.list().map((s) => s.workspaceId)).toEqual(['job-box'])
+    expect(mac.skills.list().map((s) => s.workspaceId)).toEqual(['stand-in'])
+    expect(await sync.forward('addons.set', { addon: addon({ workspaceId: 'stand-in' }) }, 'stand-in')).toBe(false)
+    expect(sync.homeFor('stand-in', 'skills')).toEqual({ name: 'box', online: true })
+    expect(sync.homeFor('stand-in')).toBeNull()
+  })
+})

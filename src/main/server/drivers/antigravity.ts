@@ -15,6 +15,7 @@ import { expandSlashRefs } from '../slash'
 import { systemPromptMechanics } from '../threads'
 import { harnessDeniedOf } from '../work/narrowing'
 import { WORK_STANDING_RULE } from '../work/preamble'
+import { notesWordsOf } from './threadNotes'
 import { harnessEnv, resolveAgyBinary, threadCaps } from './binaries'
 import { AgySessionLost, startAgyEngine, type AgyEngine, type AgyTurnEnd } from './harness/antigravityEngine'
 import { sessionLogPath } from './harness/antigravityOutcome'
@@ -88,7 +89,8 @@ export const antigravityDriver: HarnessDriver = { id: 'antigravity', start }
 export function antigravitySystemPrompt(session: SessionMeta): string | null {
   // A thread inside the fence holds its standing rule here too, where a compaction does not reach (work/preamble.ts),
   // as Claude's system prompt and Codex's developer instructions do.
-  const words = [systemPromptMechanics(session), fencedSession(session) ? WORK_STANDING_RULE : null].filter((part): part is string => !!part)
+  // The notes of its job and that job's repos go between (threadNotes.ts): agy loads no project memory of its own.
+  const words = [systemPromptMechanics(session), notesWordsOf(session), fencedSession(session) ? WORK_STANDING_RULE : null].filter((part): part is string => !!part)
   return words.length ? words.join('\n\n') : null
 }
 

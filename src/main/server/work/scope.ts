@@ -872,9 +872,24 @@ export function plainRepoOf(facts: ScopeFacts, session: Pick<SessionMeta, 'scope
 /** A link row's job as this computer holds it: its own row, or its stand-in of a job another computer keeps, with the
  *  sector the link was made for, and not withheld (Purdue). Null while this computer has neither (`farJobRowOf`). */
 function jobOfRow(facts: ScopeFacts, row: WorkspaceLink): WorkspaceMeta | null {
+  const job = jobNamedBy(facts, row)
+  return job && !ONE_KIND_WITHHELD.includes(job.sector!) ? job : null
+}
+/** The same, a withheld job too. */
+function jobNamedBy(facts: ScopeFacts, row: WorkspaceLink): WorkspaceMeta | null {
   const job = row.workHost === hostOf(facts) ? facts.workspaces().find((w) => w.id === row.workWorkspaceId) : standInOf(facts, row)
-  if (!job?.sector || workspaceKindOf(job) !== 'work' || job.sector !== row.workSector) return null
-  return ONE_KIND_WITHHELD.includes(job.sector) ? null : job
+  return job?.sector && workspaceKindOf(job) === 'work' && job.sector === row.workSector ? job : null
+}
+
+/** Every job of this computer, its own or a stand-in, that he linked a repo to, in the order he linked them: a withheld
+ *  one too, whose own setting the caller asks (shelf.ts). A sector he made that LifeOS names another account's is left out. */
+export function jobsLinkedTo(facts: ScopeFacts, code: WorkspaceMeta): WorkspaceMeta[] {
+  return jobRowsOfRepo(facts, code).flatMap((row) => {
+    const job = jobNamedBy(facts, row)
+    if (!job) return []
+    const grant = builtInSector(job.sector!) || !row.sectorOwner ? undefined : linkSource.grant?.(job.id, job.sector!)
+    return grant && grant !== row.sectorOwner ? [] : [job]
+  })
 }
 
 /** The row of a repo's one job where another computer keeps that job and it is not withheld: the job a plain thread here

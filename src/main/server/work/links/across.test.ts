@@ -488,7 +488,11 @@ describe('the fence a marked code thread runs inside', () => {
       expect(workBridgeRefusal(method, { sessionId: m.id }, (id) => registry.get(id))).toBeNull()
     expect(workBridgeRefusal('app.batchGate', { sessionId: m.id }, (id) => registry.get(id))).toMatch(/^refused: app\.batchGate is for a master he started/)
     expect(workAddonArgs(m, { scope: 'workspace' as const })).toBe(MARKED_ADDON_REFUSAL)
-    expect(workSkillRefusal(m, workspace.id)).toBe(MARKED_SKILL_REFUSAL)
+    // It saves a skill for its repo and its job (the host says which those are), never for every workspace or another.
+    expect(workSkillRefusal(m, workspace.id, [workspace.id, 'job'])).toBeNull()
+    expect(workSkillRefusal(m, 'job', [workspace.id, 'job'])).toBeNull()
+    expect(workSkillRefusal(m, null, [workspace.id, 'job'])).toBe(MARKED_SKILL_REFUSAL)
+    expect(workSkillRefusal(m, 'elsewhere', [workspace.id, 'job'])).toBe(MARKED_SKILL_REFUSAL)
     expect(mayUseFarDesktop(m, 'mac')).toBe(false)
     // For Away it follows the job the repo is linked to, as his own thread in that repo does (Away by workspace)
     expect(registry.awayKey(m.id)).toBe('job:purdue')

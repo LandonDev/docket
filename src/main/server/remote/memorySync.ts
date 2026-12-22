@@ -28,9 +28,12 @@ import { decodeText, type Manifest } from './harnessSet'
 import { localWalker, readBounded, readWalked, workerWalker, type MemoryWalker, type Walked } from './memoryWalk'
 import { exists, hostPressure, once, PRESSURE_MARK, realSpellingOf, slicer, type Probe } from './offLoop'
 import { decide, pruneTombstones, unionIndex, type Decision, type LedgerRow } from './memoryMerge'
+import { pathKey } from '../pathMap'
 import {
   MEMORY_INDEX,
+  PROJECTS_DIR,
   conflictName,
+  encodeProjectDir,
   memoryRoot,
   memoryTranslatable,
   parseConflictName,
@@ -692,6 +695,14 @@ export class MemorySync {
       { home: senderHome, ...(senderWorkRoot ? { workRoot: senderWorkRoot } : {}) },
       { home: this.home(), ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}) }
     )
+  }
+
+  /** The name, among this computer's `projects/` folders, that a folder of another computer's memory lands under; null while its home is not known. */
+  folderHere(environmentId: string, path: string): string | null {
+    const sender = this.homes.of(environmentId)
+    if (!sender) return null
+    const map = memoryTranslation(this.deps.pathMap(), sender, { home: this.home(), ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}) })
+    return map.path(`${PROJECTS_DIR}/${encodeProjectDir(pathKey(path))}/memory/MEMORY.md`).split('/').at(-3) ?? null
   }
 
   /** The destination of a relPath here, or why it may not land. */

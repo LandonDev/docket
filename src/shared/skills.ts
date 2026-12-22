@@ -187,13 +187,29 @@ export const decodeApps = (column: string): { harnesses: SkillHarnesses; antigra
 /** The CLIs a row names, in order. */
 export const appsNamed = (skill: Pick<SkillMeta, 'harnesses' | 'antigravity'>): SkillViewer[] => SKILL_VIEWS.filter((v) => runsOn(skill, v))
 
-/** The enabled skills a `harness` thread in `workspaceId` gets: the global ones plus its workspace's, a workspace skill shadowing a global one of the same name. */
+type Scoped = { name: string; workspaceId: string | null; enabled: boolean }
+/**
+ * The rows a thread in `workspaceId` sees: the global ones, those of the workspaces joined to its own (a job's repos, a
+ * repo's jobs: main work/shelf.ts), and its own, the nearer shadowing the farther of the same name; of two joined ones
+ * the first. A joined workspace lends only what `lends` says it has on: its switched-off row hides nothing here.
+ * Sorted by name.
+ */
+export function shelfRows<T extends Scoped>(rows: readonly T[], workspaceId: string | null, joined: readonly string[] = [], lends: (row: T) => boolean = (row) => row.enabled): T[] {
+  const lent = [...joined].reverse().flatMap((id) => rows.filter((row) => row.workspaceId === id && lends(row)))
+  if (!lent.length) return visibleRows(rows, workspaceId)
+  const byName = new Map(visibleRows(rows, null).map((row) => [row.name, row]))
+  for (const row of [...lent, ...rows.filter((row) => workspaceId !== null && row.workspaceId === workspaceId)]) byName.set(row.name, row)
+  return [...byName.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+}
+
+/** The enabled skills a `harness` thread in `workspaceId` gets (`shelfRows`). */
 export function visibleSkills<T extends Pick<SkillMeta, 'name' | 'workspaceId' | 'enabled' | 'harnesses' | 'antigravity'>>(
   skills: readonly T[],
   workspaceId: string | null,
-  harness: SkillViewer
+  harness: SkillViewer,
+  joined: readonly string[] = []
 ): T[] {
-  return visibleRows(skills, workspaceId).filter((s) => s.enabled && runsOn(s, harness))
+  return shelfRows(skills, workspaceId, joined, (s) => s.enabled && runsOn(s, harness)).filter((s) => s.enabled && runsOn(s, harness))
 }
 
 /** The digest of one view (what a CLI gets): sorted `<name>\0<digest>\n` lines. */
@@ -260,6 +276,7 @@ export const SKILL_WRITE_PARAMS = {
   name: 'Lowercase letters, digits and dashes, at most 64 characters; SKILL.md\'s `name` must match.',
   harnesses: 'Which CLIs get it: claude, codex, muse, antigravity (never alone), or ["all"] (default).',
   scope: 'workspace (default): threads in this thread\'s workspace. global: every thread.',
+  workspace: 'With scope workspace: the linked job or repo it is for, by name, when not this thread\'s own.',
   files: 'The skill\'s text files, each { path, text, executable? }.',
   dir: 'Instead of files: a folder on this host holding the whole skill.'
 } as const
@@ -268,5 +285,6 @@ export const SKILL_REMOVE_TOOL = 'skill_remove'
 export const SKILL_REMOVE_DESCRIPTION = 'Remove a skill by name. Removing one a person wrote or imported asks them first.'
 export const SKILL_REMOVE_PARAMS = {
   name: 'The skill\'s name.',
-  scope: 'workspace (default): the one in this thread\'s workspace. global: the one every thread sees.'
+  scope: 'workspace (default): the one in this thread\'s workspace. global: the one every thread sees.',
+  workspace: 'With scope workspace: the linked job or repo it is in, by name, when not this thread\'s own.'
 } as const
