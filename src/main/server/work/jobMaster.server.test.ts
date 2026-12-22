@@ -49,10 +49,11 @@ beforeAll(async () => {
   writeFileSync(join(root, 'out', 'renderer', 'index.html'), '<!doctype html>')
   // The stdio bridge's script, where the app's own folder holds it.
   symlinkSync(join(import.meta.dirname, '..', '..', '..', '..', 'scripts'), join(root, 'scripts'))
-  // No LifeOS sign-in on this copy: the one word of it a job's start asks for.
+  // No LifeOS sign-in on this copy: the words of it a job's start asks for, here and once the host is up (`jobWaits`).
   vi.spyOn(StandIns.prototype as unknown as { ready(): void }, 'ready').mockImplementation(() => {})
   const { startServer } = await import('../index')
   server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, appPath: root, windowSecret: SECRET, operator: () => false })
+  server.registry.jobWaits = () => null
   window = await openClient(localUrl(server), 20_000, { hello: true })
   window.say(windowText(SECRET))
 }, 120_000)
