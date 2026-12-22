@@ -356,7 +356,7 @@ one day). `TodayView.tsx` draws it; `TodayRow.tsx` is the one row grid.
 | A host did not answer in time | a line in the section it feeds, on the rows' grid, with Retry |
 | LifeOS refused one read | "LifeOS could not read tasks" in that section, with Retry |
 | No host can reach LifeOS | one line in place of the LifeOS sections |
-| No Work workspace has a sector | "No jobs yet", with Add workspace (`openAddWorkspace`, today/open.ts: the rail's Add Work workspace menu, or the dialog of a layout that has no rail, through `workAddPort` in lib/workSwitch.ts) |
+| No Work workspace has a sector | "No jobs yet", with Add workspace (`openAddWorkspace`, today/open.ts: the rail's Add Work workspace menu, or the dialog of a layout that has no rail, through `workAddPort` in lib/workAddPort.ts) |
 | Work is off on every host | no rail row, no menu row, the key does nothing |
 
 Folds: Waiting on you 5, Due 7, Waiting on others 5.

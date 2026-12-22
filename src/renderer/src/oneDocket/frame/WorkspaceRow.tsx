@@ -8,7 +8,7 @@ import { Tip, useTruncated } from "../../components/tip";
 import { Button, buttonVariants } from "../../components/ui/button";
 import { bareKey } from "../../lib/keys";
 import { defineChunk, preloadWhenIdle } from "../../lib/lazyChunk";
-import { workAddPort } from "../../lib/workSwitch";
+import { workAddPort } from "../../lib/workAddPort";
 import { TabName } from "../../work/canvas/TabName";
 import { workspaceLayout, type LayoutSnapshot } from "../features/layout";
 import type { FramePorts } from "../ports";
@@ -361,12 +361,7 @@ export function WorkspaceRow({
   const [intent, setIntent] = useState<Intent | null>(null);
   // A page that offers Add workspace (Today with no jobs) opens this row's New workspace: no rail stands here to press.
   const offersNew = !!railActions?.onOpenProject;
-  useEffect(() => {
-    if (!offersNew) return;
-    const open = () => setCreating(true);
-    workAddPort.set(open);
-    return () => { if (workAddPort.get() === open) workAddPort.set(null); };
-  }, [offersNew]);
+  useEffect(() => offersNew ? workAddPort.claim(() => setCreating(true)) : undefined, [offersNew]);
   // The tab's projects (Settings, Preamble, folders, earlier projects) under Manage, read as its menu opens.
   const sheet = useProjectSheet(railActions);
   const manage = useRef<ReturnType<typeof projectRows> | null>(null);

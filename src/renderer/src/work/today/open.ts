@@ -1,5 +1,6 @@
 import { normalizeProjectPath } from "../../lib/recents";
-import { openWorkView, workAddPort, workEnterPort, type WorkEntry, type OpenWorkView } from "../../lib/workSwitch";
+import { workAddPort } from "../../lib/workAddPort";
+import { openWorkView, workEnterPort, type WorkEntry, type OpenWorkView } from "../../lib/workSwitch";
 import { project } from "../../stores/project";
 import { shell, shellStore } from "../../stores/shell";
 import type { TodayWorkspace } from "./types";

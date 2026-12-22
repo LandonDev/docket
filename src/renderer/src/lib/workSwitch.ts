@@ -341,10 +341,6 @@ export type WorkEntry = { workspaceId: string; environmentId?: string; sector?: 
 type EnterPort = (path: string, after?: () => void, owner?: WorkEntry) => void;
 export const workEnterPort = registration<EnterPort>();
 
-/** How a page of Work's adds a workspace where the rail and its + menu are not mounted: the layout's own new-workspace
- *  dialog. Null while the rail stands (work/today/open.ts `openAddWorkspace`). */
-export const workAddPort = registration<() => void>();
-
 /**
  * How a chat docked beside a file gets what only App has (App registers it; work/files/dockThread.ts): `draft` answers a
  * new thread's draft in the workspace, seeded as New thread seeds one, with `id` when one is given (the dock's draft
