@@ -5,11 +5,12 @@ import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vite
 import type { SessionMeta } from '@shared/events'
 import { WORK_SETTING_KEY } from '@shared/work'
 import { configureAddonScope, visibleAddons, WORK_UNSCOPED, workspaceIdOf } from '../addons/scope'
-import { appToolsMcp, bridgeMcpConfig, workBridgeRefusal, setAppAddons, setAppBridge, setAppSkillTools, setAppToolsRegistry, WORK_ADDON_REFUSAL, WORK_SKILL_REFUSAL, workAddonArgs, workSkillRefusal } from '../apptools'
+import { appToolsMcp, bridgeMcpConfig, NO_REPO_OPEN, setAppWork, withWorkTools, workBridgeRefusal, setAppAddons, setAppBridge, setAppSkillTools, setAppToolsRegistry, WORK_ADDON_REFUSAL, WORK_SKILL_REFUSAL, workAddonArgs, workSkillRefusal } from '../apptools'
 import { skillRemove, skillWrite } from '../skills/tools'
 import { openDb, Store } from '../db'
 import { cancelMirrors } from '../mirror'
 import { setCrossHostAgents, setOrchestrationRegistry } from '../orchestration'
+import { setReviews } from '../reviews/engine'
 import { SessionRegistry } from '../sessions'
 import { loadClaudeSdk } from '../claudeSdk'
 
@@ -126,11 +127,15 @@ describe('the tools a Work thread is listed', () => {
 
   it("the app refuses a Work thread's code-tool calls whichever harness asks, and a code thread's pass on", () => {
     const get = (id: string): SessionMeta | null => registry.get(id)
-    for (const method of ['app.mergeBranch', 'app.reportFindings', 'app.batchGate', 'app.batchRules']) {
-      expect(workBridgeRefusal(method, { sessionId: work.id }, get)).toBe(`refused: ${method} is not a tool of a job's thread`)
-      expect(workBridgeRefusal(method, { sessionId: chat.id }, get)).toBe(`refused: ${method} is not a tool of a job's thread`)
-      expect(workBridgeRefusal(method, { sessionId: code.id }, get)).toBeNull()
+    const build = { ...work, id: 'build', threadType: 'implementation' as const }
+    const asked = (method: string, id: string): string | null => workBridgeRefusal(method, { sessionId: id }, (at) => (at === build.id ? build : get(at)))
+    for (const method of ['app.reportFindings', 'app.batchGate', 'app.batchRules']) {
+      expect(asked(method, build.id)).toBe(`refused: ${method} is not a tool of a job's thread`)
+      // A chat that may pin itself is listed the batch's: batch.ts answers it.
+      for (const id of [work.id, chat.id]) expect(asked(method, id)).toBe(method === 'app.reportFindings' ? `refused: ${method} is not a tool of a job's thread` : null)
+      expect(asked(method, code.id)).toBeNull()
     }
+    expect([work.id, chat.id, build.id, code.id].map((id) => asked('app.mergeBranch', id))).toEqual([NO_REPO_OPEN, NO_REPO_OPEN, NO_REPO_OPEN, null])
     // the rest of a Work thread's tools, plan_complete among them (a Work plan starts its build), and an unknown caller (refused later by its handler), pass on
     expect(workBridgeRefusal('app.adoptThread', { sessionId: work.id }, get)).toBeNull()
     expect(workBridgeRefusal('app.planComplete', { sessionId: work.id }, get)).toBeNull()
@@ -247,30 +252,135 @@ describe("skills through the bridge (index.ts's app.skill* calls skills/tools.ts
 })
 
 
-it('refreshes the bridge after repo_open, keeps it on resume and gives only the reviewer report_findings', async () => {
+const REPO = { linkId: 'l', sector: 'purdue', workspaceId: 'w-site', projectId: null, cwd: '/wt', base: '/base', target: 'main' } as SessionMeta['openedRepo']
+
+describe('a job thread is listed what it may call, and may call what it is listed', () => {
+  type Listed = { bridge: string[]; claude: string[]; passed: string[]; refused: string[] }
+  /** One row's list on the bridge and on Claude Code, and what became of a call to each code tool. */
+  async function ask(row: SessionMeta, opens: boolean): Promise<Listed> {
+    const { bridgeFor, METHOD_FOR, WORK_HIDDEN } = await import(join(import.meta.dirname, '../../../../scripts/app-mcp-bridge.mjs'))
+    const get = (id: string): SessionMeta | null => (id === row.id ? row : registry.get(id))
+    setAppToolsRegistry(new Proxy(registry, { get: (at, key) => (key === 'get' ? get : typeof at[key as never] === 'function' ? (at[key as never] as () => unknown).bind(at) : at[key as never]) }))
+    setAppBridge({ port: 1, scriptPath: '/b.mjs', command: 'node', env: {} })
+    setAppWork({ tools: { of: () => ({}), tokenFor: () => 'work', listing: () => [] } } as never)
+    setReviews({ isSeat: () => false } as never)
+    try {
+      const reached: string[] = []
+      const bridge = bridgeFor((bridgeMcpConfig(row.id) as { env: Record<string, string> }).env, async (method: string) => {
+        if (method === 'app.workTools') return { tools: opens ? [{ name: 'repo_open', inputSchema: { type: 'object' } }] : [] }
+        reached.push(method)
+        const refused = workBridgeRefusal(method, { sessionId: row.id }, get)
+        // With no repo open yet, a thread offered one is told to open it.
+        if (refused && refused !== NO_REPO_OPEN) throw Error(refused)
+        return refused ?? 'ran'
+      })
+      const names = (await bridge.reply({ id: 1, method: 'tools/list' })).result.tools.map((t: { name: string }) => t.name)
+      const code = (list: string[]): string[] => list.filter((n) => WORK_HIDDEN.has(n)).sort()
+      const out: Listed = { bridge: code(names), claude: code(Object.keys(toolsOf(row))), passed: [], refused: [] }
+      for (const name of [...WORK_HIDDEN].sort()) {
+        const before = reached.length
+        const { result } = await bridge.reply({ id: 2, method: 'tools/call', params: { name, arguments: {} } })
+        // A refusal is the bridge's own (the app never asked) or the app's.
+        ;(result.isError ? out.refused : out.passed).push(name)
+        if (!result.isError) expect(reached.slice(before), name).toEqual([METHOD_FOR[name]])
+      }
+      return out
+    } finally {
+      setReviews(null)
+      setAppWork(null)
+      setAppToolsRegistry(registry)
+    }
+  }
+  const LANDS = ['merge_branch', 'review_read', 'review_request']
+  const WHOLE = ['batch_gate', 'batch_rules', 'deploy_watch', 'move_thread']
+  const kinds: [string, () => SessionMeta, string[], string[]][] = [
+    ['a chat of his', () => work, WHOLE, LANDS],
+    ['a build', () => ({ ...work, threadType: 'implementation' }), [], LANDS],
+    ['a master he started', () => ({ ...work, isMaster: true }), [...WHOLE, 'review_read', 'review_request'], ['merge_branch']],
+    ['a master a thread started', () => ({ ...work, isMaster: true, startedBy: code.id }), ['batch_rules', 'review_read', 'review_request'], ['merge_branch']],
+    ['a reviewer', () => ({ ...work, threadType: 'implementation', agentType: 'reviewer', parentId: code.id }), [], []]
+  ]
+  it.each(kinds)('%s', async (_, row, always, withRepo) => {
+    const both = [...always, ...withRepo].sort()
+    for (const [opened, opens] of [[false, false], [false, true], [true, true], [true, false]]) {
+      const seen = await ask({ ...row(), id: 'asks', ...(opened ? { openedRepo: REPO } : {}) }, opens)
+      const reports = row().agentType === 'reviewer' ? ['report_findings'] : []
+      const want = row().agentType === 'reviewer' ? reports : opened || opens ? both : [...always].sort()
+      expect({ opened, opens, listed: seen.bridge }).toEqual({ opened, opens, listed: want })
+      expect(seen.passed).toEqual(seen.bridge)
+      // Claude Code takes the change in the turn that opens the repo, so it is listed no more before.
+      if (!reports.length) expect(seen.claude).toEqual(opened ? both : [...always].sort())
+    }
+  })
+
+  it('a thread in a repo of the job keeps the same rule', async () => {
+    const row = { ...code, id: 'asks', projectId: null, linkFrom: { host: 'h', workspaceId: purdueId, by: 'thread' } } as unknown as SessionMeta
+    for (const isMaster of [false, true]) {
+      const seen = await ask({ ...row, isMaster } as SessionMeta, false)
+      expect(seen.passed).toEqual(seen.bridge)
+      expect(seen.bridge).toEqual(expect.arrayContaining(LANDS))
+      expect(seen.bridge.includes('move_thread')).toBe(isMaster)
+    }
+  })
+
+  it('a mail chat is brought nothing by repo_open', async () => {
+    const { bridgeFor } = await import(join(import.meta.dirname, '../../../../scripts/app-mcp-bridge.mjs'))
+    const send = async () => ({ tools: [{ name: 'repo_open', inputSchema: { type: 'object' } }] })
+    const names = async (narrowed: string): Promise<string[]> => (await bridgeFor({ TEMP_CODE_SCOPE: 'work', TEMP_CODE_WORK_TOKEN: 't', TEMP_CODE_REVIEWS: 'repo', TEMP_CODE_NARROWED: narrowed }, send).reply({ id: 1, method: 'tools/list' })).result.tools.map((t: { name: string }) => t.name)
+    expect(await names('')).toEqual(expect.arrayContaining(LANDS))
+    for (const name of LANDS) expect(await names('1')).not.toContain(name)
+  })
+
+  it('Claude Code gets them in the turn that opens the repo to change, and nothing from one it only reads', async () => {
+    setReviews({ isSeat: () => false } as never)
+    let mode = 'read'
+    setAppWork({ tools: {
+      of: () => ({}), tokenFor: () => 'work',
+      listing: () => [{ name: 'repo_open', description: 'x', inputSchema: { type: 'object', properties: {} }, readOnly: false }],
+      call: async () => {
+        store.openJobRepo(work.id, { ...REPO!, mode, branch: mode === 'read' ? null : `tc/link-${work.id}` } as never)
+        return { content: [{ type: 'text', text: 'Opened.' }] }
+      }
+    } } as never)
+    try {
+      const options = withWorkTools({ mcpServers: { app: appToolsMcp(work) } } as never, work) as unknown as { mcpServers: Record<string, { instance: { _registeredTools: Record<string, { handler: Handler; _meta?: Record<string, unknown> }> } }> }
+      const app = options.mcpServers.app.instance._registeredTools
+      const open = (): Promise<unknown> => options.mcpServers.work.instance._registeredTools.repo_open.handler({}, {})
+      const has = (): string[] => LANDS.filter((n) => n in app)
+      expect(has()).toEqual([])
+      await open()
+      expect(registry.get(work.id)?.openedRepos?.[0].mode).toBe('read')
+      expect(has()).toEqual([])
+      mode = 'write'
+      await open()
+      expect(has()).toEqual(LANDS)
+      // Loaded, as in a thread born in the repo; review_read is found by search there too.
+      expect(LANDS.map((n) => app[n]._meta?.['anthropic/alwaysLoad'])).toEqual([true, false, true])
+      await open()
+    } finally {
+      setReviews(null)
+      setAppWork(null)
+    }
+  })
+})
+
+it('the bridge lists merge_branch wherever a repo can be opened, keeps it on resume and gives only the reviewer report_findings', async () => {
   const { bridgeFor } = await import(join(import.meta.dirname, '../../../../scripts/app-mcp-bridge.mjs'))
   const env = { TEMP_CODE_SCOPE: 'work', TEMP_CODE_WORK_TOKEN: 'token', TEMP_CODE_SESSION: work.id }
-  const notify = vi.fn()
-  let approved = false
   const send = vi.fn(async (method: string) => {
     if (method === 'app.workTools') return { tools: [{ name: 'repo_open', inputSchema: { type: 'object' } }] }
-    if (method === 'app.workCall') return approved ? { content: [{ type: 'text', text: 'Opened.' }] } : { content: [], isError: true }
+    if (method === 'app.workCall') return { content: [{ type: 'text', text: 'Opened.' }] }
     if (method === 'app.mergeBranch') return 'HELD'
     throw Error(method)
   })
-  const bridge = bridgeFor(env, send, notify)
+  const bridge = bridgeFor(env, send)
   const list = async (b = bridge) => (await b.reply({ id: 1, method: 'tools/list' })).result.tools.map((t: { name: string }) => t.name)
   const call = async (name: string) => (await bridge.reply({ id: 2, method: 'tools/call', params: { name, arguments: {} } })).result
-  expect(await list()).not.toContain('merge_branch')
-  expect(await call('merge_branch')).toMatchObject({ isError: true })
-  await call('repo_open')
-  expect(await list()).not.toContain('merge_branch')
-  approved = true
-  await call('repo_open')
-  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ method: 'notifications/tools/list_changed' }))
   expect(await list()).toContain('merge_branch')
   expect(await call('merge_branch')).toMatchObject({ content: [{ text: 'HELD' }] })
-  expect(await list(bridgeFor({ ...env, TEMP_CODE_REPO_OPEN: '1' }, send))).toContain('merge_branch')
+  const none = async (method: string) => (method === 'app.workTools' ? { tools: [] } : send(method))
+  expect(await list(bridgeFor(env, none))).not.toContain('merge_branch')
+  expect(await list(bridgeFor({ ...env, TEMP_CODE_REPO_OPEN: '1' }, none))).toContain('merge_branch')
   expect(await list()).not.toContain('batch_gate')
   const reviewer = await list(bridgeFor({ ...env, TEMP_CODE_WORK_TOKEN: '', TEMP_CODE_REVIEWER: '1' }, send))
   expect(reviewer).toContain('report_findings')

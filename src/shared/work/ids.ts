@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { opensRepo, type LandFacts } from '../openedRepos'
 import { carriesJob, projectPressRequired, projectThread, sessionScopeOf, type SessionScope } from './sessionScope'
 
 /**
@@ -214,14 +215,15 @@ export const statusOnlyReport = (child: { id: string; status: string; name?: str
 
 /**
  * Whether the code tools are kept from a thread (docs/agents/workspace-links.md "What a marked thread keeps"):
- * Work keeps its scope after repo_open. It gains only merge_branch on that private checkout.
+ * Work keeps its scope after repo_open. A repo opened to change, not only to read, brings merge_branch on that private
+ * checkout, and the reviews (apptools.ts `repoTools`).
  * Its reviewer may report findings. A marked code thread keeps the code tools inside its fence.
  */
 export const codeToolsHidden = (
-  session: { scope?: SessionScope | null; openedRepo?: unknown; agentType?: string | null; linkFrom?: { by: string; projectSector?: string } | null },
+  session: LandFacts & { scope?: SessionScope | null; agentType?: string | null; linkFrom?: { by: string; projectSector?: string } | null },
   method?: string
 ): boolean => (sessionScopeOf(session) === 'work' || (session.agentType === 'reviewer' && projectThread(session))) &&
-  !(method === 'app.mergeBranch' && session.openedRepo && session.agentType !== 'reviewer') &&
+  !(method === 'app.mergeBranch' && opensRepo(session) && session.agentType !== 'reviewer') &&
   !(method === 'app.reportFindings' && session.agentType === 'reviewer')
 
 /**

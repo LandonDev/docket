@@ -814,7 +814,7 @@ export class MergeReviews {
     if ((repoThread(session) || args.repo !== undefined) && session.agentType === 'reviewer')
       return Promise.resolve('refused: a project reviewer reports findings and cannot land a branch.')
     if (session.scope === 'work' && (!session.openedRepo || session.agentType === 'reviewer'))
-      return Promise.resolve('refused: open a linked repo in this thread first.')
+      return Promise.resolve('refused: open a linked repo in this thread with repo_open first.')
     // A prototype shows looks and never lands, nor does a subagent under it, here or spawned here from another host (landsNothing.ts).
     if (landsNothing(session, { get: (id) => this.deps.registry.get(id), getSetting: (key) => this.deps.store.getSetting(key) })) return Promise.resolve(PROTOTYPE_NO_MERGE)
     const flying = this.flights.get(session.id)

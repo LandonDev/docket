@@ -32,7 +32,7 @@ import {
   type Reasoning
 } from '@shared/catalog'
 import type { SessionMeta } from '@shared/events'
-import { reposOpenTo } from '@shared/openedRepos'
+import { opensRepo, reposOpenTo } from '@shared/openedRepos'
 import { ROLE_LABEL, RULE_ROLES, fillFromRecipe, pickWords, roleOfStart, type RolePick, type RuleRole } from '@shared/standingRules'
 import { WORK_TOOL_SERVER, workToolId } from '@shared/work/tools'
 import { ProposalArgs } from '@shared/linkProposal'
@@ -317,7 +317,7 @@ export function withWorkTools(options: Options, session: SessionMeta): Options {
   const onApp = browserHooks.box?.offered(session.id)
   const tools = (mount?.listing(session) ?? []).filter((t) => !onApp || !BROWSER_TOOL_NAMES.some((n) => n === t.name))
   if (!mount || tools.length === 0) return options
-  let listed = session.scope !== 'work' || !!session.openedRepo
+  const listed = new Set(repoTools(session).map((t) => t.name))
   const server = createSdkMcpServer({
     name: WORK_TOOL_SERVER,
     version: '0.1.0',
@@ -332,15 +332,15 @@ export function withWorkTools(options: Options, session: SessionMeta): Options {
           const signal = (extra as { signal?: AbortSignal } | undefined)?.signal ?? new AbortController().signal
           try {
             const result = await mount.call(live, t.name, args, signal)
-            if (t.name === 'repo_open' && !listed && !result.isError && registry?.get(session.id)?.openedRepo) {
-              const app = options.mcpServers?.app
-              if (app?.type === 'sdk') {
-                app.instance.registerTool(MERGE_BRANCH_TOOL_NAME, {
-                  description: MERGE_BRANCH_TOOL_DESCRIPTION, inputSchema: MERGE_BRANCH_SHAPE
-                }, (params, extra) => mergeTool(session, params, extra.signal))
-                listed = true
+            const opened = t.name === 'repo_open' && !result.isError ? registry?.get(session.id) : null
+            const app = options.mcpServers?.app
+            // Claude Code takes a changed list in the turn: a repo opened to change brings what a thread born in it has.
+            if (opened && app?.type === 'sdk')
+              for (const def of repoTools(opened)) {
+                if (listed.has(def.name)) continue
+                app.instance.registerTool(def.name, { description: def.description, inputSchema: def.inputSchema, _meta: { 'anthropic/alwaysLoad': true, ...def._meta } }, def.handler)
+                listed.add(def.name)
               }
-            }
             return result
           } catch (err) {
             return { content: [{ type: 'text' as const, text: `error: ${err instanceof Error ? err.message : String(err)}` }], isError: true }
@@ -482,13 +482,16 @@ export function computerMechanicsFor(session: SessionMeta, host: ComputerHost | 
 /** The code tools' methods: merge, a merge review's findings, a batch's gate and landing rules. A Work thread is listed none of them, by any harness, but a Work master its `batch_rules`. A Work plan completes as a code plan does (`plan_complete` is not among them). */
 export const WORK_HIDDEN_METHODS: ReadonlySet<string> = new Set(['app.linksPropose', 'app.mergeBranch', 'app.reportFindings', 'app.batchGate', 'app.deployWatch', 'app.batchRules', 'app.moveThread', 'app.reviewRequest', 'app.reviewRead'])
 
+/** merge_branch from a thread in a job that has no repo open to change. */
+export const NO_REPO_OPEN = 'refused: this thread has no repo open to change, so there is no branch to land. Open one with repo_open first.'
+
 /** What a job's master has only where he started it (`workBridgeRefusal`, `batchToolsFor`). */
 const WHOLE_MASTER_METHODS: ReadonlySet<string> = new Set(['app.batchGate', 'app.deployWatch', 'app.moveThread'])
 
 /**
  * Why a Work thread's app.* call is refused, or null: the code tools are not a Work thread's, whichever harness asks
- * (the bridge lists them none). A Work master keeps `batch_rules`, for the batch of code threads it started across a
- * link (its steps are his alone). A marked code thread lands its own branch and plans
+ * unless it is listed them (work/apptools.test.ts holds the lists and this check together): a Work master keeps
+ * `batch_rules`, for the batch of code threads it started across a link (its steps are his alone). A marked code thread lands its own branch and plans
  * (`codeToolsHidden`, docs/agents/workspace-links.md).
  */
 export function workBridgeRefusal(method: string, params: unknown, get: (sessionId: string) => Pick<SessionMeta, 'scope' | 'isMaster' | 'parentId' | 'linkFrom' | 'openedRepo'> & Partial<Pick<SessionMeta, 'agentType'>> | null | undefined): string | null {
@@ -497,14 +500,18 @@ export function workBridgeRefusal(method: string, params: unknown, get: (session
   const caller = typeof sessionId === 'string' ? get(sessionId) : undefined
   if (method === 'app.linksPropose') return canPropose(caller) ? null : refusesProposal
   if (!caller || !fencedSession(caller)) return null
+  // A chat that may pin itself is listed the batch's tools too: batch.ts tells it that it is no master yet.
+  const batch = caller.isMaster ? !caller.parentId : mayPin({ ...caller, id: sessionId as string } as SessionMeta)
   // The gate early, the box's deploy and a move are a job's master's as any master's where he started it (work/scope.ts
   // `wholeMaster`); batch.ts asks the same again.
-  if (WHOLE_MASTER_METHODS.has(method) && (!codeToolsHidden(caller) || (caller.isMaster && !caller.parentId)))
+  if (WHOLE_MASTER_METHODS.has(method) && (!codeToolsHidden(caller) || batch))
     return wholeMaster(get as Parameters<typeof wholeMaster>[0], { ...caller, id: sessionId as string }) ? null : `refused: ${method} is for a master he started, or one a master of his started; a thread of the job started this one`
   // Council reads a job's branch inside the job's fence (reviews/engine.ts).
   if ((method === 'app.reviewRequest' || method === 'app.reviewRead') && caller.agentType !== 'reviewer') return null
   if (!codeToolsHidden(caller, method)) return null
-  if (method === 'app.batchRules' && caller.isMaster && !caller.parentId) return null
+  if (method === 'app.batchRules' && batch) return null
+  // Listed from the start to a thread that may open a repo (the bridge's `listNow`): it hears what is missing.
+  if (method === 'app.mergeBranch' && caller.agentType !== 'reviewer') return NO_REPO_OPEN
   return `refused: ${method} is not a tool of a job's thread`
 }
 
@@ -512,14 +519,16 @@ export function workBridgeRefusal(method: string, params: unknown, get: (session
  * What the bridge is told of a fenced thread (scripts/app-mcp-bridge.mjs `listedTools`): a Work thread its scope (with
  * `TEMP_CODE_MASTER`, a Work master is listed its batch's rules); a marked code thread that it is one. `whole`: a master
  * he started, or a chat of his that may pin itself, which is listed the early gate, the deploy watch and the move.
+ * `TEMP_CODE_REVIEWS=repo`: the reviews come with a repo it may open. `TEMP_CODE_NARROWED`: a mail chat, which opens none.
  */
 export function workScopeEnv(session: (Pick<SessionMeta, 'scope' | 'linkFrom' | 'openedRepo'> & Partial<Pick<SessionMeta, 'id' | 'isMaster' | 'parentId' | 'agentType'>>) | null | undefined, whole = false): Record<string, string> {
   if (!session || !fencedSession(session)) return {}
   return {
     TEMP_CODE_SCOPE: codeToolsHidden(session) ? 'work' : 'marked',
-    ...(session.openedRepo ? { TEMP_CODE_REPO_OPEN: '1' } : {}),
+    ...(opensRepo(session) ? { TEMP_CODE_REPO_OPEN: '1' } : {}),
     ...(whole ? { TEMP_CODE_WHOLE_MASTER: '1' } : {}),
-    ...(session.id && offersReviewTools(session as SessionMeta) ? { TEMP_CODE_REVIEWS: '1' } : {})
+    ...(session.id && mayAskReviews(session as SessionMeta) ? { TEMP_CODE_REVIEWS: offersReviewTools(session as SessionMeta) ? '1' : 'repo' } : {}),
+    ...(session.id && harnessDeniedOf(session.id).length ? { TEMP_CODE_NARROWED: '1' } : {})
   }
 }
 
@@ -2451,10 +2460,12 @@ function reviewSeatMcp(session: SessionMeta): McpSdkServerConfigWithInstance {
 
 /** Whether a thread is offered review_request and review_read: one with a branch to review, or a batch whose threads
  *  have them, that is no reviewer of either kind. A job's thread with no repo open has neither. */
-export function offersReviewTools(session: Pick<SessionMeta, 'id' | 'agentType' | 'scope' | 'openedRepo' | 'isMaster' | 'parentId'>): boolean {
-  if (!reviews() || session.agentType === 'reviewer' || isReviewSeat(session.id)) return false
-  return sessionScopeOf(session) !== 'work' || !!session.openedRepo || (!!session.isMaster && !session.parentId)
+export function offersReviewTools(session: Pick<SessionMeta, 'id' | 'agentType' | 'scope' | 'openedRepo' | 'isMaster' | 'parentId'> & Pick<Partial<SessionMeta>, 'openedRepos'>): boolean {
+  return mayAskReviews(session) && (sessionScopeOf(session) !== 'work' || opensRepo(session) || (!!session.isMaster && !session.parentId))
 }
+/** Reviews run here and the thread is no reviewer of either kind: it is offered them once it has a branch. */
+const mayAskReviews = (session: Pick<SessionMeta, 'id' | 'agentType'>): boolean =>
+  !!reviews() && session.agentType !== 'reviewer' && !isReviewSeat(session.id)
 
 export const REPORT_FINDINGS_SHAPE = {
   findings: z
@@ -2510,12 +2521,35 @@ async function mergeTool(session: SessionMeta, args: { repo?: string; branch?: s
   return text(reviews ? await reviews.mergeBranch(live, args, signal) : 'refused: merge reviews are not available here')
 }
 
+/**
+ * What lands and reviews a branch, as a thread has it: merge_branch, and review_request and review_read (the host's
+ * reviews of this thread's branch, reviews/engine.ts; the call waits for the round). A thread in a job has them once it
+ * opened a repo to change, and Claude Code gets them in that turn (`withWorkTools`).
+ */
+function repoTools(session: SessionMeta) {
+  return [
+    ...(codeToolsHidden(session, 'app.mergeBranch')
+      ? []
+      : [tool(MERGE_BRANCH_TOOL_NAME, MERGE_BRANCH_TOOL_DESCRIPTION, MERGE_BRANCH_SHAPE,
+          (args, x) => mergeTool(session, args, (x as { signal?: AbortSignal } | undefined)?.signal))]),
+    ...(offersReviewTools(session)
+      ? [
+          tool(REVIEW_REQUEST_TOOL, REVIEW_REQUEST_DESCRIPTION, REVIEW_REQUEST_SHAPE, async (args, x) => {
+            const r = reviews()
+            return text(r ? await r.request(liveCaller(session), args, (x as { signal?: AbortSignal } | undefined)?.signal) : 'refused: reviews are not available here')
+          }),
+          deferredTool(tool(REVIEW_READ_TOOL, REVIEW_READ_DESCRIPTION, REVIEW_READ_SHAPE, async (args) => text(reviews()?.read(liveCaller(session), args) ?? 'refused: reviews are not available here')))
+        ]
+      : [])
+  ]
+}
+
 export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstance {
   if (isReviewSeat(session.id)) return reviewSeatMcp(session)
   // cite_source exists only inside a research tree (the handle reboots on
   // a retype, so the check at boot is current); elsewhere it would only refuse.
   const research = registry?.researchRootOf(session.id) !== null
-  // Opening a linked repo adds only merge_branch. The Work scope stays fixed.
+  // Opening a linked repo adds what lands and reviews its branch (`repoTools`). The Work scope stays fixed.
   // A marked code thread keeps them, inside the rest of the fence: it lands its own branch (docs/agents/workspace-links.md).
   const master = isMaster(session)
   const batchTools = batchToolsFor({ master, fenced: fencedSession(session), whole: isWhole(session), mayPin: mayPin(session) })
@@ -2709,20 +2743,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
       (master || mayPin(session) ? <T,>(def: T): T => def : deferredTool)(
         tool(NOTE_ASKS_TOOL_NAME, NOTE_ASKS_DESCRIPTION, NOTE_ASKS_SHAPE, async (args) => text((await askTools()?.note(liveCaller(session), args)) ?? 'app registry not ready'))
       ),
-      ...(codeToolsHidden(session, 'app.mergeBranch')
-        ? []
-        : [tool(MERGE_BRANCH_TOOL_NAME, MERGE_BRANCH_TOOL_DESCRIPTION, MERGE_BRANCH_SHAPE,
-            (args, x) => mergeTool(session, args, (x as { signal?: AbortSignal } | undefined)?.signal))]),
-      // review_request and review_read: the host's reviews of this thread's branch (reviews/engine.ts). The call waits for the round.
-      ...(offersReviewTools(session)
-        ? [
-            tool(REVIEW_REQUEST_TOOL, REVIEW_REQUEST_DESCRIPTION, REVIEW_REQUEST_SHAPE, async (args, x) => {
-              const r = reviews()
-              return text(r ? await r.request(liveCaller(session), args, (x as { signal?: AbortSignal } | undefined)?.signal) : 'refused: reviews are not available here')
-            }),
-            deferredTool(tool(REVIEW_READ_TOOL, REVIEW_READ_DESCRIPTION, REVIEW_READ_SHAPE, async (args) => text(reviews()?.read(liveCaller(session), args) ?? 'refused: reviews are not available here')))
-          ]
-        : []),
+      ...repoTools(session),
       // batch_rules, batch_gate, deploy_watch, adopt_thread, archive_threads and needs_you
       // on a master thread (batch.ts): what the app does when the batch is done,
       // the gate and release run early, a deploy's end reported, an existing thread brought into the

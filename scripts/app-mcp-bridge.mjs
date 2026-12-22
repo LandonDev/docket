@@ -36,7 +36,10 @@
  *                      'marked' for a job's thread in one of its repos
  *   TEMP_CODE_WHOLE_MASTER '1' for a job's master he started (or a chat of his that may pin
  *                      itself): batch_gate, deploy_watch and move_thread are listed
- *   TEMP_CODE_REVIEWS  '1' for a job's thread that is offered review_request
+ *   TEMP_CODE_REVIEWS  '1' for a job's thread that is offered review_request; 'repo' for one that is
+ *                      while it is offered repo_open (`listNow`)
+ *   TEMP_CODE_REPO_OPEN '1' for a job's thread that opened a repo: merge_branch is listed
+ *   TEMP_CODE_NARROWED '1' for a mail chat: repo_open brings it nothing
  *   TEMP_CODE_MASTER   '1' for a master: the batch's tools, needs_you, plan_threads and playbook are listed
  *   TEMP_CODE_MAY_PIN  '1' for a chat that may pin itself by starting a thread (a code chat, a Work chat): the
  *                      batch's tools are listed (BATCH_TOOLS)
@@ -1076,17 +1079,28 @@ export const ADDON_CALL_TOOLS = [
 /** The code tools a Work thread is not listed (apptools.ts WORK_HIDDEN_METHODS on the app's side). */
 export const WORK_HIDDEN = new Set(['merge_branch', 'report_findings', 'batch_gate', 'deploy_watch', 'batch_rules', 'move_thread', 'review_request', 'review_read'])
 
-/** What a job's thread is listed all the same: a master he started, its batch's early gate, deploy watch and move
- *  (apptools.ts batchToolsFor); one with a branch or a batch, the reviews (offersReviewTools). */
+/** What a job's thread is listed only where he started it as a master (apptools.ts batchToolsFor). */
 const WHOLE_MASTER_TOOLS = new Set(['batch_gate', 'deploy_watch', 'move_thread'])
-const jobKeeps = (name, { whole, reviews }) => (whole && WHOLE_MASTER_TOOLS.has(name)) || (reviews && (name === 'review_request' || name === 'review_read'))
 
-/** Whether a Work thread is not listed a tool: the code tools, but for a Work master, and a Work chat that may pin itself, its batch's rules. */
-const workHides = (name, { master, mayPin, reviewer, opened }) => WORK_HIDDEN.has(name) &&
-  !((master || mayPin) && name === 'batch_rules') && !(reviewer && name === 'report_findings') &&
-  !(opened && !reviewer && name === 'merge_branch')
-/** What a job's thread in a repo is not listed of a code thread's tools but where `jobKeeps` says (apptools.ts workBridgeRefusal). */
-const MARKED_HIDDEN = new Set(['batch_gate', 'deploy_watch', 'move_thread', 'review_request', 'review_read'])
+/**
+ * The one rule for what is kept from a job's thread, in the job (`work`) or in a repo of it (`marked`): the list leaves
+ * these out (`listFor`), and a call is refused by asking that same list (`notListed`). What each flag says is the app's
+ * (apptools.ts workScopeEnv), whose own check of each call agrees (work/apptools.test.ts holds the two together).
+ */
+function withheld(name, { work, marked, master, mayPin, reviewer, opened, whole, reviews }) {
+  if (!work && !marked) return false
+  // No job's thread is started again from the box's copy yet (startAgain.ts).
+  if (name === 'restart_elsewhere') return true
+  if (WHOLE_MASTER_TOOLS.has(name)) return !whole
+  if (REVIEW_ASK.has(name)) return !reviews
+  if (marked || !WORK_HIDDEN.has(name)) return false
+  if (name === 'batch_rules') return !master && !mayPin
+  if (name === 'report_findings') return !reviewer
+  return !opened || reviewer
+}
+
+/** Whether a call names a code tool this job's thread is not listed: the list itself answers. */
+const notListed = (name, list) => (list.work || list.marked) && WORK_HIDDEN.has(name) && !listFor(list).some((t) => t.name === name)
 
 /**
  * A batch's tools (apptools.ts batchToolsFor): listed to a master (TEMP_CODE_MASTER) and to a chat that may pin
@@ -1431,10 +1445,10 @@ const REVIEW_ASK = new Set(['review_request', 'review_read'])
  * the add-on finder only with add-ons in scope, the Mac's only while its bridge is on, no code tool for a Work thread.
  * Every variant is held to the bridge budgets (promptBudget.test.ts).
  */
-export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE, prototype = PROTOTYPE, mayPin = MAY_PIN, reviewer = REVIEWER, ask = ASK, propose = true, seat = REVIEW_SEAT, trial = TRIAL, whole = false, reviews = false) {
+export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE, prototype = PROTOTYPE, mayPin = MAY_PIN, reviewer = REVIEWER, ask = ASK, propose = true, seat = REVIEW_SEAT, trial = TRIAL, whole = false, reviews = false, opened = false) {
   // A review seat reads and reports: nothing else is listed to it, and the app refuses it every other call (apptools.ts).
   if (seat) return REVIEW_SEAT_TOOLS
-  return listFor({ tools: TOOLS, macTools: MAC_TOOLS, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, propose, trial, whole, reviews })
+  return listFor({ tools: TOOLS, macTools: MAC_TOOLS, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, opened, propose, trial, whole, reviews })
 }
 
 /** listedTools over a thread's own tool table and Mac tools (bridgeFor). */
@@ -1465,11 +1479,7 @@ function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, 
     }
   }
   if (trial) return tools.filter((t) => TRIAL_TOOLS.has(t.name))
-  if (!marked && !work) return tools
-  // No job's thread is started again from the box's copy yet (startAgain.ts).
-  const job = tools.filter((t) => t.name !== 'restart_elsewhere')
-  if (marked) return job.filter((t) => !MARKED_HIDDEN.has(t.name) || jobKeeps(t.name, { whole, reviews }))
-  return job.filter((t) => !workHides(t.name, { master, mayPin, reviewer, opened }) || jobKeeps(t.name, { whole, reviews }))
+  return tools.filter((t) => !withheld(t.name, { work, marked, master, mayPin, reviewer, opened, whole, reviews }))
 }
 
 /** One Work tool as MCP lists it: the app's name, words and input schema, and its read-only word as an annotation. */
@@ -1659,7 +1669,7 @@ function toolsOf(providers) {
  * token last (callParams). `close` cancels the calls still running, as the
  * app does when a bridge's own socket closes.
  */
-export function bridgeFor(env, send, notify) {
+export function bridgeFor(env, send) {
   const session = env.TEMP_CODE_SESSION
   const appToken = env.TEMP_CODE_APP_TOKEN
   const macToken = env.TEMP_CODE_MAC_TOKEN
@@ -1752,9 +1762,19 @@ export function bridgeFor(env, send, notify) {
     return workToolsReady
   }
 
+  /**
+   * What this thread is listed and may call. A thread in a job that is offered repo_open has what lands and reviews a
+   * repo's branch from the start: Codex, Muse and agy read a list once, so a tool that came with the opened repo would
+   * miss the turn that needs it. With no repo open yet the app answers a call with what to open first.
+   */
+  async function listNow() {
+    if (!list.work || list.reviewer || env.TEMP_CODE_NARROWED === '1' || !(await workTools()).some((t) => t.name === 'repo_open')) return list
+    return { ...list, opened: true, reviews: list.reviews || env.TEMP_CODE_REVIEWS === 'repo' }
+  }
+
   async function callTool(name, args, id) {
     if (list.seat && name !== 'report_review') return { content: [{ type: 'text', text: `refused: ${name} is not available to a reviewer` }], isError: true }
-    const refused = (list.work && workHides(name, list) ? `refused: ${name} is not a tool of a job's thread` : null) ?? argumentRefusal(name, args, name === 'app_start_thread' ? listFor(list) : ALL_LISTED)
+    const refused = (WORK_HIDDEN.has(name) && notListed(name, await listNow()) ? `refused: ${name} is not a tool of a job's thread` : null) ?? argumentRefusal(name, args, name === 'app_start_thread' ? listFor(list) : ALL_LISTED)
     if (refused) return { content: [{ type: 'text', text: refused }], isError: true }
     if (name === 'update_plan') return { content: [{ type: 'text', text: 'task list updated' }] }
     // A question holds until he answers (no client deadline); a cancelled call withdraws its card (app.askCancel).
@@ -1797,12 +1817,7 @@ export function bridgeFor(env, send, notify) {
     if (workToken && (await workTools()).some((t) => t.name === name)) {
       workCalls.add(id)
       try {
-        const result = mcpResult(await appRequest('app.workCall', { call: id, tool: name, args: args ?? {}, token: workToken }, 0))
-        if (name === 'repo_open' && !result.isError && !list.opened) {
-          list.opened = true
-          notify?.({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
-        }
-        return result
+        return mcpResult(await appRequest('app.workCall', { call: id, tool: name, args: args ?? {}, token: workToken }, 0))
       } finally {
         workCalls.delete(id)
       }
@@ -1849,7 +1864,7 @@ export function bridgeFor(env, send, notify) {
         return answer({
           result: {
             protocolVersion: params?.protocolVersion ?? '2025-03-26',
-            capabilities: { tools: list.work && notify ? { listChanged: true } : {} },
+            capabilities: { tools: {} },
             serverInfo: { name: 'temp-code-app', version: '0.1.0' }
           }
         })
@@ -1861,7 +1876,7 @@ export function bridgeFor(env, send, notify) {
         // the box engine's tools where the box offers them; else the app's pages here or on his Mac, never a name Work lists
         const box = await boxBrowserTools()
         const browser = box.length ? box : (await browserTools()).filter((t) => !work.some((w) => w.name === t.name))
-        return answer({ result: { tools: [...listFor(list), ...(await computerTools()), ...browser, ...work] } })
+        return answer({ result: { tools: [...listFor(await listNow()), ...(await computerTools()), ...browser, ...work] } })
       }
       if (method === 'tools/call') return answer({ result: shownResult(await callTool(params?.name, params?.arguments, id)) })
       return answer({ error: { code: -32601, message: `method not found: ${method}` } })
@@ -1908,7 +1923,7 @@ if (runsAsBridge(import.meta.url, process.argv[1])) {
     console.error('app-mcp-bridge: TEMP_CODE_PORT, TEMP_CODE_SESSION and TEMP_CODE_APP_TOKEN are required')
     process.exit(1)
   }
-  const { reply } = bridgeFor(process.env, wsRequest, process.env.TEMP_CODE_MCP_HTTP === '1' ? undefined : out)
+  const { reply } = bridgeFor(process.env, wsRequest)
   const lines = createInterface({ input: process.stdin })
   if (process.env.TEMP_CODE_MCP_HTTP === '1') {
     // The driver holds stdin open for the thread's life: its end is the thread's.
