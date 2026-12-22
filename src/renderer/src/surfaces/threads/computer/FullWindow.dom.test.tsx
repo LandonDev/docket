@@ -91,6 +91,12 @@ const flush = () => act(async () => {});
 const view = (over: Partial<Parameters<typeof FullWindowView>[0]> = {}) => <FullWindowView tile={tile()} stream={streamOf({ status: "starting" })} room={{ width: 900, height: 700 }} name="Live view" onExit={noop} onOpenSession={noop} {...over} />;
 
 describe("the full window's body", () => {
+  it("says a screen's capture failed beside its Retry", () => {
+    render(view({ stream: streamOf({ status: "ended", reason: "refused", refused: "failed" }) }));
+    expect(screen.getByText("The screen capture did not start")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Retry" })).not.toBeNull();
+  });
+
   it("draws the picture on its way as the bone made for matte, which shows on black in light too", () => {
     const v = render(view());
     const bone = v.container.querySelector<HTMLElement>('[data-face="live"] [data-bone]')!;
