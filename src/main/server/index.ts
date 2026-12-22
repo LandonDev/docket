@@ -177,7 +177,7 @@ import { CHATS_KEY, WORK_CHATS_KEY } from '@shared/workspaceKey'
 import { AskListSync } from './remote/askListSync'
 import { reviewHistory } from './reviews/history'
 import { recordKept } from './reviews/toRounds'
-import { setOpenReviewCheck } from './reviews/seats'
+import { engineReviewing, setOpenReviewCheck } from './reviews/seats'
 import { recordRound } from './eta/rounds'
 import { REVIEW_HISTORY_LIMIT } from '@shared/contract-reviewHistory'
 import { limitMoveModule } from './limitMove'
@@ -421,7 +421,8 @@ import {
   playbookFor,
   prototypeLooksLines,
   rulesFor,
-  suppressSettleReports
+  suppressSettleReports,
+  farCatalogView,
 } from './orchestration'
 import { PeerCatalogs } from './peerCatalogs'
 import {
@@ -4563,7 +4564,13 @@ export async function startServer(
     environmentId,
     on: () => balanceOn(registry.getHostSettings()),
     fleet: () => crossHostAgents.fleet(),
-    reachable: (host) => hostLinks.refusal(host) === null,
+    // A move that names its folder goes straight to the other end: one reached only through the box is no target.
+    reachable: (host) => ['registered', 'link'].includes(hostLinks.via(host) ?? '') && hostLinks.refusal(host) === null,
+    serves: (host, threadId) => {
+      const thread = registry.get(threadId)
+      const info = thread?.model ? farCatalogView(host)?.info(thread.provider, thread.model) : undefined
+      return !!info && (!thread?.reasoning || !info.reasoning.length || info.reasoning.includes(thread.reasoning))
+    },
     masters: () => registry.list().filter((s) => s.isMaster && !s.parentId && !s.archived && !fencedSession(s) && !protectedBatchThread(s)),
     members: (masterId) =>
       batchRuns.members(masterId).map((m) => ({
@@ -4573,7 +4580,10 @@ export async function startServer(
         title: m.title,
         status: m.status,
         // Idle is not rest while a helper works under it, its landing runs or is held, or its start is still out.
-        busy: m.local ? (m.local.background?.agents.length ?? 0) > 0 || !!m.local.landing || batchRuns.settledMember(masterId, m.id) : !!m.remote?.pending || !!m.remote?.placing || batchRuns.settledMember(masterId, m.id),
+        // Nor while a review of it is open (its seats run beside it on this computer and report to it here).
+        busy: m.local
+          ? (m.local.background?.agents.length ?? 0) > 0 || !!m.local.landing || engineReviewing(m.local.id) || batchRuns.settledMember(masterId, m.id)
+          : !!m.remote?.pending || !!m.remote?.placing || batchRuns.settledMember(masterId, m.id),
         // Its own worktree by this computer's ledger; null for a far thread and for one that holds a server, an
         // instance, a simulator or a computer session, or whose work is in the shared checkout.
         cwd: m.local

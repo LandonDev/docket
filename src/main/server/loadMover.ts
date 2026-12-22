@@ -80,7 +80,14 @@ export interface Move {
  * between the lines, so it goes back where it came from only when that computer has room again and its new one is
  * tight, and then no sooner than `MOVE_EVERY_MS` after.
  */
-export function movesFor(threads: readonly MoverThread[], hosts: readonly MoverHost[], order: readonly string[], now: number): Move[] {
+export function movesFor(
+  threads: readonly MoverThread[],
+  hosts: readonly MoverHost[],
+  order: readonly string[],
+  now: number,
+  /** Whether a computer serves the thread as it runs (its provider, model and effort): a target must. */
+  serves: (thread: MoverThread, host: MoverHost) => boolean = () => true
+): Move[] {
   const place = new Map(order.map((id, i) => [id, i]))
   const ranked = [...hosts].sort((a, b) => (place.get(a.id) ?? Infinity) - (place.get(b.id) ?? Infinity) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
   const slots = new Map(hosts.map((h) => [h.id, h.free]))
@@ -93,8 +100,9 @@ export function movesFor(threads: readonly MoverThread[], hosts: readonly MoverH
       if (thread.host !== from.id || !thread.atRest || !thread.movable) continue
       if (thread.movedAt !== null && now - thread.movedAt < MOVE_EVERY_MS) continue
       if (thread.notBefore != null && now < thread.notBefore) continue
-      const to = ranked.find((h) => h.id !== from.id && h.fits && h.room && !h.tight && !h.tightNow && (slots.get(h.id) ?? 0) > 0 && (arrived.get(h.id) ?? 0) < MOVES_PER_PASS)
-      if (!to) break
+      const to = ranked.find((h) => h.id !== from.id && h.fits && h.room && !h.tight && !h.tightNow && (slots.get(h.id) ?? 0) > 0 && (arrived.get(h.id) ?? 0) < MOVES_PER_PASS && serves(thread, h))
+      // No computer for this thread (none serves its model): the next thread may still have one.
+      if (!to) continue
       slots.set(to.id, (slots.get(to.id) ?? 0) - 1)
       arrived.set(to.id, (arrived.get(to.id) ?? 0) + 1)
       out.push({ thread, from, to })
@@ -147,6 +155,8 @@ export function workFolderOf(
   if (live.some((r) => r.kind !== 'worktree')) return null
   if (live.some((r) => r.environmentId !== self)) return null
   if (live.length > 1) return null
+  // Its own folder somewhere that is neither the shared checkout nor its one worktree: its work is in two places.
+  if (live.length === 1 && session.cwd !== projectCwd && session.cwd !== live[0].identifier) return null
   const folder = live.length === 1 ? live[0].identifier : session.cwd !== projectCwd ? session.cwd : null
   return folder && folder.startsWith('/') && exists(folder) ? folder : null
 }
@@ -162,6 +172,9 @@ export interface LoadMoverDeps {
   /** The masters of this computer whose batches are open. */
   masters: () => SessionMeta[]
   members: (masterId: string) => MoverMember[]
+  /** Whether a computer serves a thread as it runs now (its catalog holds the thread's provider, model and effort):
+   *  a thread is never moved where its model does not run. */
+  serves: (host: string, threadId: string) => boolean
   /** The link id of the master's project, or null when it is not linked (then nothing moves). */
   projectOf: (master: SessionMeta) => string | null
   /** Whether the app may place a thread (marked at its start, crossHostAgents.ts `movable`). */
@@ -258,7 +271,8 @@ export class LoadMover {
     for (const id of tightNow) if (!this.tightSince.has(id)) this.tightSince.set(id, now)
     const still = new Set([...tightNow].filter((id) => now - this.tightSince.get(id)! >= STILL_TIGHT_MS))
     // Only this computer's own threads are moved: what a thread holds, and which folder its work is in, is read in
-    // this computer's ledger. A thread on another computer is that computer's mover's, where its master is.
+    // this computer's ledger. A thread on another computer never moves by this mover; it moves only where its own
+    // master runs on that same computer.
     if (!still.has(self)) return
     const order = table.order.length ? table.order : defaultOrder(table.hosts)
     // Every batch here at once: two masters share one computer's slots and one minute's count.
@@ -285,7 +299,7 @@ export class LoadMover {
     // One project's threads at a time: a target must hold that project.
     for (const project of new Set(threads.map((t) => t.project))) {
       const hosts = table.hosts.map((h) => this.hostOf(h, self, project, still, tightNow, now))
-      for (const move of movesFor(threads.filter((t) => t.project === project), hosts, order, now)) {
+      for (const move of movesFor(threads.filter((t) => t.project === project), hosts, order, now, (t, h) => this.deps.serves(h.id, t.id))) {
         if (this.disposed) return
         const thread = move.thread as (typeof threads)[number]
         const done = await this.deps.move(thread.masterId, thread.id, move.to.id, thread.cwd)

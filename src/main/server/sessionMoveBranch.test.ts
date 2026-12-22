@@ -158,6 +158,32 @@ describe('writePatch', () => {
   })
 })
 
+describe("prepareBranch on a thread's own worktree (the app's move for load names it)", () => {
+  it("carries the worktree's branch and its uncommitted changes, and nothing of the shared checkout it was cut from", async () => {
+    const mac = repo('mac')
+    const base = git(mac, 'rev-parse', 'HEAD')
+    // The shared checkout holds someone else's work in progress and a local commit nobody pushed.
+    put(join(mac, 'src', 'theirs.ts'), 'export const theirs = 1\n')
+    // The thread's own worktree: a commit on its branch and a change not yet committed.
+    const wt = join(mac, '.claude', 'worktrees', 'fix-parser')
+    git(mac, 'worktree', 'add', '-q', '-b', 'fix-parser', wt)
+    put(join(wt, 'src', 'parser.ts'), 'export const parser = 1\n')
+    git(wt, 'add', '.')
+    git(wt, 'commit', '-q', '-m', 'the parser')
+    const head = git(wt, 'rev-parse', 'HEAD')
+    put(join(wt, 'src', 'parser.ts'), 'export const parser = 2\n')
+    const p = await prepareBranch(wt, join(T, 'staging'))
+    expect(p!.descriptor).toMatchObject({ branch: 'fix-parser', head, worktree: true })
+    expect(p!.descriptor.dirty).toEqual(['src/parser.ts'])
+    // Named by its recorded folder instead, the same move would carry the shared checkout: its branch, and their file.
+    const shared = await prepareBranch(mac, join(T, 'staging-shared'))
+    expect(shared!.descriptor.head).toBe(base)
+    expect(shared!.descriptor.branch).not.toBe('fix-parser')
+    expect(shared!.descriptor.dirty).toContain('src/theirs.ts')
+    expect(p!.descriptor.dirty).not.toContain('src/theirs.ts')
+  })
+})
+
 describe('prepareBranch: push, else bundle', () => {
   it('pushes to origin when there is one and says so', async () => {
     const mac = repo('mac')

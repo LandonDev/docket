@@ -1176,19 +1176,22 @@ is moved to one of his computers with room, by the app, and its master's model i
   minute (`MOVES_PER_PASS`, `MOVE_WINDOW_MS`: the time a load average takes to move); each to the first computer
   in his order (the default order where he set none) that is his own, reachable, holds the project, is not tight
   at this read, has room by the table's second column (`hasRoom`: memory under 75%, a load under 1 a core, cores
-  under 70% busy, the loop under 100 ms behind), has a slot left after the moves already chosen and has taken
-  fewer than two within the minute. A computer that says no numbers is never a target.
+  under 70% busy, the loop under 100 ms behind), has a slot left after the moves already chosen, has taken
+  fewer than two within the minute, and serves the thread as it runs (its catalog holds the thread's provider,
+  model and effort: a Gemini thread never goes where Gemini is not). A computer that says no numbers is never a
+  target, nor one reached only through the box (a move that names its folder goes straight to the other end).
 - **Whose threads.** Only the threads on the mover's own computer: what a thread holds and which folder its work
   is in are read in this computer's resources ledger. A thread on another tight computer is moved by that
   computer's own mover, where its master is; one whose master is elsewhere stays (a limit, named under Not built).
-- **At rest** is `idle` with no helper at work under it, no landing under way or held, and no start still out. A
+- **At rest** is `idle` with no helper at work under it, no landing under way or held, no review of it open (its
+  seats run beside it on this computer and report to it here), and no start still out. A
   running thread never moves; nor one that asks him something, is paused, stopped, errored or done.
 - **What it carries** (`workFolderOf`). A build thread starts in the project's shared checkout and makes a worktree
   of its own; a move by default carries the folder a thread started in. So the app's move names the folder: the
   thread's one live worktree on this computer (`session.move`'s `cwd`, honoured only for a move this computer
   itself asks of a thread it holds, straight to the other end), which lands as a worktree there with its branch
   and uncommitted changes. A thread with no worktree of its own whose folder is the shared checkout stays, and so
-  does one with several: nothing of the shared checkout, his or a sibling's, is ever pushed or patched across.
+  does one with several, or one whose own folder is a third place: nothing of the shared checkout, his or a sibling's, is ever pushed or patched across.
 - **What it holds.** A thread with a live dev server on a port, an isolated instance, a simulator or a computer
   session in the ledger, on this computer or on his Mac through the bridge, stays: those would be left behind.
 - **Which threads.** Only one the app could have placed: marked at its start (`markMovable`, by the same

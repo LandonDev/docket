@@ -76,6 +76,13 @@ describe('movesFor', () => {
     expect(movesFor(both, NIGHT, ORDER, 1).map((m) => m.thread.id)).toEqual(['a', 'b'])
   })
 
+  it('a target must serve the thread: one that does not is passed for the next, and a thread with none does not stop the rest', () => {
+    const two = [thread('gemini'), thread('claude')]
+    const serves = (t: MoverThread, h: MoverHost): boolean => t.id !== 'gemini' || h.id === BOOK
+    expect(movesFor(two, NIGHT, ORDER, 1, serves).map((m) => [m.thread.id, m.to.id])).toEqual([['gemini', BOOK], ['claude', MINI]])
+    expect(movesFor(two, NIGHT, ORDER, 1, (t) => t.id !== 'gemini').map((m) => m.thread.id)).toEqual(['claude'])
+  })
+
   it('his order decides the target, and without one the names do', () => {
     expect(movesFor([thread('a')], NIGHT, [BOX, BOOK, MINI], 1)[0].to.id).toBe(BOOK)
     expect(movesFor([thread('a')], NIGHT, [], 1)[0].to.id).toBe(MINI)
@@ -92,6 +99,11 @@ describe('workFolderOf', () => {
     expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', WT)], BOX, all)).toBe(WT)
     // A worktree it removed no longer counts.
     expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', `${WT}-old`, { removedAt: 5 }), row('worktree', WT)], BOX, all)).toBe(WT)
+  })
+
+  it('its own folder somewhere that is neither the shared checkout nor its one worktree: its work is in two places, and it stays', () => {
+    expect(workFolderOf({ cwd: `${PROJECT}/.claude/worktrees/other` }, PROJECT, [row('worktree', WT)], BOX, all)).toBeNull()
+    expect(workFolderOf({ cwd: WT }, PROJECT, [row('worktree', WT)], BOX, all)).toBe(WT)
   })
 
   it('with no worktree of its own its work is in the shared checkout: it stays, unless its own folder is another', () => {
@@ -143,7 +155,7 @@ function entry(id: string, o: { used?: number; lagMs?: number; tight?: boolean; 
   } as HostEntry
 }
 
-function engine(o: { hosts: () => HostEntry[]; members: MoverMember[]; on?: boolean; movable?: (id: string) => boolean; refuse?: string; project?: string | null; reachable?: (id: string) => boolean; unadopted?: boolean }) {
+function engine(o: { hosts: () => HostEntry[]; members: MoverMember[]; on?: boolean; movable?: (id: string) => boolean; refuse?: string; project?: string | null; reachable?: (id: string) => boolean; unadopted?: boolean; serves?: (host: string, threadId: string) => boolean }) {
   const settings = new Map<string, string>()
   const moves: { id: string; to: string; cwd?: string }[] = []
   const told: string[] = []
@@ -156,6 +168,7 @@ function engine(o: { hosts: () => HostEntry[]; members: MoverMember[]; on?: bool
     on: () => o.on ?? true,
     fleet: async (): Promise<HostsAnswer> => ({ hosts: o.hosts(), order: [] }),
     reachable: o.reachable ?? (() => true),
+    serves: o.serves ?? (() => true),
     masters: () => [master],
     members: () => o.members,
     projectOf: () => (o.project === undefined ? P : o.project),
@@ -235,6 +248,16 @@ describe('LoadMover', () => {
     const w = engine({ hosts, members: [member('far', { id: `${MINI}:far`, environmentId: MINI, cwd: null })] })
     await w.settle()
     expect(w.moves).toEqual([])
+  })
+
+  it('never to a computer that does not serve its model: it goes to the next that does, or stays, and the thread after it still moves', async () => {
+    // The mini serves no Gemini; the MacBook does. A Claude thread beside it goes to the mini as usual.
+    const w = engine({ hosts: tightBox, members: [member('gemini'), member('claude')], serves: (host, id) => id !== 'gemini' || host === BOOK })
+    await w.settle()
+    expect(w.moves.map((m) => [m.id, m.to])).toEqual([['gemini', BOOK], ['claude', MINI]])
+    const nowhere = engine({ hosts: tightBox, members: [member('gemini'), member('claude')], serves: (_host, id) => id !== 'gemini' })
+    await nowhere.settle()
+    expect(nowhere.moves.map((m) => [m.id, m.to])).toEqual([['claude', MINI]])
   })
 
   it('with Balance off, with no linked project, or with no computer that has room, nothing moves', async () => {
