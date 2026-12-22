@@ -3535,7 +3535,7 @@ export async function startServer(
     if (m.archived) browserHooks.closeThread?.(m.id)
   })
   screenDriveRef = screenDrive
-  const screenVideo = computer ? new ScreenVideo({ service: computer.service, sessions: computer.sessions, remote: videoRemote, envId: environmentId, drive: screenDrive }) : null
+  const screenVideo = computer ? new ScreenVideo({ service: computer.service, sessions: computer.sessions, remote: videoRemote, envId: environmentId, drive: screenDrive, log: (line) => console.log(`[computer] ${line}`) }) : null
   const videoPublisher = new VideoPublisher({
     remote: videoRemote,
     watch: watchHere,

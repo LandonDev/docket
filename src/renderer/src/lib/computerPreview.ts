@@ -5,7 +5,7 @@ import {
   type ComputerPreviewEndReason,
   type ComputerPreviewStart,
 } from "@server/shared/contract-computer";
-import type { VideoRefusal } from "@server/shared/contract-video";
+import type { ScreenRefusal } from "@server/shared/video/screen";
 import type { ServerPush } from "@server/shared/contract";
 import { registry } from "./connection/registry";
 import type { ComputerEntry } from "./computerSessions";
@@ -29,7 +29,7 @@ export type PreviewState =
   | { status: "live"; app: string; window: string | null; width: number; height: number; /** a frame is on the canvas */ drawn: boolean }
   | { status: "ended"; reason: ComputerPreviewEndReason }
   /** a whole screen's `video.open` was refused (lib/video/streams.ts): `refused` says why (`screenRefusedWords`) */
-  | { status: "ended"; reason: "refused"; refused: VideoRefusal }
+  | { status: "ended"; reason: "refused"; refused: ScreenRefusal }
   | { status: "failed"; message: string };
 
 /** A grown box asks again for frames this much larger than the edge in use, once the resize has been quiet this long. */

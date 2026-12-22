@@ -1,10 +1,10 @@
 import type { ServerPush } from "@server/shared/contract";
 import type { CursorShape, InputEvent } from "@server/shared/video/nsl1";
-import { VIDEO_MIN_EDGE, VIDEO_RETRIES, type VideoCloseFace, type VideoCopyAnswer, type VideoRefusal, type VideoOpenAnswer, type VideoSizeAnswer, type VideoSizeParams } from "@server/shared/contract-video";
+import { VIDEO_MIN_EDGE, VIDEO_RETRIES, type VideoCloseFace, type VideoCopyAnswer, type VideoOpenAnswer, type VideoSizeAnswer, type VideoSizeParams } from "@server/shared/contract-video";
 import { SIZE_REST_MS, sizeAskDue } from "@server/shared/video/guestSize";
 import { registry } from "../connection/registry";
 import { SCREEN_DRIVE_ENDED, screenAskEdge, setScreenDriving, setScreenRefused } from "../screens";
-import { screenEnvOf } from "@server/shared/video/screen";
+import { SCREEN_FAILED, screenEnvOf, type ScreenRefusal } from "@server/shared/video/screen";
 import type { GuestSizeAsk } from "../guestSize";
 import { afterClose, RETRY_DELAYS_MS, streamUrl, type FromWorker, type StreamReading, type ToWorker } from "./messages";
 import { REGROW, SHRINK, SHRINK_QUIET_MS } from "./support";
@@ -31,7 +31,7 @@ export type StreamView =
   /** no video: what stands in its place */
   | { status: "over"; face: Exclude<VideoCloseFace, "again">; retry?: true }
   /** a whole screen the computer would not show: it has no 4 fps picture to give way to, so its reason is kept to say */
-  | { status: "over"; face: "refused"; reason: VideoRefusal };
+  | { status: "over"; face: "refused"; reason: ScreenRefusal };
 
 export interface StreamWant {
   /** the long edge, in frame pixels, this place can show */
@@ -167,7 +167,7 @@ const sameSize = (a: GuestSizeAsk, b: GuestSizeAsk): boolean => sameSetting(a, b
 
 const keyOf = (host: string, key: string): string => `${host}\n${key}`;
 
-function refusalText(reason: VideoRefusal): string {
+function refusalText(reason: ScreenRefusal): string {
   switch (reason) {
     case "permission":
       return "Screen Recording is off on that computer.";
@@ -705,6 +705,8 @@ export class VideoStreams {
         if (want.drive && (explicitRefusal || screenEnvOf(entry.key))) {
           entry.driveError = explicitRefusal ? msg.replace(/^(forbidden|refused):\s*/i, "").trim() || "The computer refused the stream." : "The computer did not answer.";
         }
+        // the computer tried to capture its screen and could not: said as that, with Retry
+        if (screenEnvOf(entry.key) && msg === `refused: ${SCREEN_FAILED}`) return this.set(entry, { status: "over", face: "refused", reason: "failed" });
         // a host that does not know the call, or a socket that dropped: the picture says which
         this.set(entry, { status: "over", face: "picture" });
       });

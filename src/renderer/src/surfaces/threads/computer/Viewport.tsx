@@ -73,6 +73,10 @@ export const ENDED_WORDS: Record<EndReason, string> = {
  */
 export const RETRY_ENDS: ReadonlySet<EndReason> = new Set(["restarted", "error", "minimized"]);
 
+/** Whether Retry can help a picture that is over: of a screen's refusals, only a capture that did not start. */
+export const mayRetry = (state: PreviewState): boolean =>
+  state.status === "failed" || (state.status === "ended" && (RETRY_ENDS.has(state.reason) || (state.reason === "refused" && state.refused === "failed")));
+
 /** Why a step kept no picture, where that is worth a line: nothing for a switch that was off, a call with no read, or a capture that failed. */
 export const NO_PICTURE_WORDS: Partial<Record<HistoryPictureNone, string>> = {
   permission: "Screen Recording was off",

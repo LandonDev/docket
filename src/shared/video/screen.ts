@@ -24,6 +24,15 @@ export const SCREEN_SHARP_EDGE = 2_560
 /** The edge a screen's stream is asked at, never past Sharper's. */
 export const screenEdge = (asked: number): number => Math.min(asked, SCREEN_SHARP_EDGE)
 
+/**
+ * What a computer says when it tried to capture its screen and could not: sent as `refused: …`, not as one of the
+ * wire's reasons, so an older window or phone reads it as a stream that stopped, with its Retry.
+ */
+export const SCREEN_FAILED = 'The screen capture did not start'
+
+/** Why a whole screen is not shown: the wire's reasons, and `failed` for a capture that did not start (`SCREEN_FAILED`). */
+export type ScreenRefusal = VideoRefusal | 'failed'
+
 /** Why a Take over of a whole screen is refused, in words the picture shows (the watched computer says them). */
 export const screenDriveRefusal = {
   locked: (name: string): string => `${name} is locked. Its screen can't be unlocked from the picture.`,
@@ -50,10 +59,12 @@ export function screenDriveLine(reason: string): string {
  * Why a whole screen shows no picture when the computer said no to `video.open`: the plate's title and its one line,
  * what to do there. A screen has no 4 fps picture to give way to, so the refusal is said.
  */
-export function screenRefusedWords(reason: VideoRefusal, name: string): { title: string; line?: string } {
+export function screenRefusedWords(reason: ScreenRefusal, name: string): { title: string; line?: string } {
   switch (reason) {
     case 'unsupported':
       return { title: `${name} can't show its screen`, line: `Update ${APP_NAME} there` }
+    case 'failed':
+      return { title: `${name} can't show its screen`, line: SCREEN_FAILED }
     case 'permission':
       return { title: `Screen Recording is off on ${name}`, line: `Turn it on for ${OS_APP_NAME} in System Settings there` }
     case 'off':

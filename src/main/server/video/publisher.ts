@@ -9,7 +9,7 @@ import { mayWatchShown, watchSwitchOf, type PublishViewer } from '@shared/video/
 import type { ComputerKind } from '@shared/computerKind'
 import { servePeerCall, type LinkRequest } from '../remote/peerCalls'
 import type { VideoFeed } from './feed'
-import type { VideoSource } from './rpc'
+import type { VideoOpening, VideoSource } from './rpc'
 
 /**
  * The machine's end of the publish leg (docs/agents/live-video.md "From his
@@ -135,14 +135,16 @@ export class VideoPublisher {
     // the viewer is his, on a device that host answers for: the question here is only whether this machine publishes
     const screen = screenEnvOf(args.key) !== null
     if (screen) this.screensOpening++
-    let opening
+    let opening: VideoOpening | null = null
     try {
       opening = await this.deps.source.open({ thread: args.key, maxEdge: args.maxEdge, take: false, drive: screen && args.drive === true, principal: LOCAL_PRINCIPAL, local: false, published: true, ...(owner ? { owner: true } : {}) })
     } finally {
-      if (screen) this.screensOpening--
+      if (screen) {
+        this.screensOpening--
+        // a drive stream that failed to open was the one meant to keep his Take over: the grace starts again from here
+        if (!opening?.ok) this.handBackSoon()
+      }
     }
-    // a drive stream that failed to open was the one meant to keep his Take over: the grace starts again from here
-    if (screen && (!opening || !opening.ok)) this.handBackSoon()
     if (!opening) return { ok: false, reason: 'unsupported' }
     if (!opening.ok) return opening
     // he may have turned it off while the window's stream was starting

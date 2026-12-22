@@ -171,7 +171,7 @@ export const barStates: { name: string; props: ComputersPageProps }[] = [
 /** Mac mini's state, for its faces: `hostState`'s fold with the link given. */
 const miniIn = (link: HostLink) => ({ ...hostState({ id: "env_mini", name: "Mac mini" }), link });
 const nineFourteen = new Date(2026, 11, 17, 9, 14).getTime();
-const refusedFace = (refused: "unsupported" | "permission" | "off"): PlateProps =>
+const refusedFace = (refused: "unsupported" | "failed" | "permission" | "off"): PlateProps =>
   stoppedPlate({ status: "ended", reason: "refused", refused }, null, noop, { name: "Mac mini", onUpdates: noop });
 const lost = lostPlate("Mac mini", 1);
 
@@ -186,6 +186,7 @@ export const screenFaces: { name: string; plate: PlateProps }[] = [
   { name: "Locked", plate: { title: SCREEN_LOCKED } },
   { name: "Its link dropped", plate: { title: lost.title, detail: lost.detail, spin: lost.spin } },
   { name: "An old Docket there", plate: refusedFace("unsupported") },
+  { name: "Its capture failed", plate: refusedFace("failed") },
   { name: "No Screen Recording grant", plate: refusedFace("permission") },
   { name: "Its watch switch off", plate: refusedFace("off") },
   { name: "Stopped there", plate: stoppedPlate({ status: "ended", reason: "closed" }, null, noop, { name: "Mac mini" }) },

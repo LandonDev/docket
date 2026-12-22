@@ -17,7 +17,7 @@ import { FullScreenHint } from "./FullScreenHint";
 import { openPopOut } from "../../../lib/popOut";
 import { useVmStates, vmPlate, type VmState } from "../../../lib/winvmWake";
 import { useVmStill } from "../../../work/winvm/vmPresses";
-import { DRIVEN, DRIVEN_CLASS, ENDED_WORDS, PIXELATED, Plate, RETRY_ENDS, ViewportLine, liveFace, streamSize, useDrivingInput, useLiveStream, type LiveStream } from "./Viewport";
+import { DRIVEN, DRIVEN_CLASS, ENDED_WORDS, PIXELATED, Plate, mayRetry, ViewportLine, liveFace, streamSize, useDrivingInput, useLiveStream, type LiveStream } from "./Viewport";
 import { PARKED } from "../../../lib/parked";
 
 /**
@@ -128,7 +128,7 @@ export function FullWindowView({ tile, stream, room, name, kind, boxRef, measure
           <div data-face="none" className="flex items-center justify-center bg-card px-3 text-center" style={{ aspectRatio: aspect }}>
             <ViewportLine
               words={!tile ? "Nothing is driving this now" : state.status === "ended" ? ENDED_WORDS[state.reason] : ENDED_WORDS.error}
-              onRetry={tile && (state.status === "failed" || (state.status === "ended" && RETRY_ENDS.has(state.reason))) ? stream.retry : undefined}
+              onRetry={tile && mayRetry(state) ? stream.retry : undefined}
             />
           </div>
         )}

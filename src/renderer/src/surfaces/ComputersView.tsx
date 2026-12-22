@@ -40,7 +40,7 @@ import { useVmStill } from "../work/winvm/vmPresses";
 import { hostName } from "../lib/threadResources";
 import { EmptyState } from "./SurfaceSkeleton";
 import { ComputerBar, OpenSettingsButton, ViewButton, WakeButton, vmScreenSeam, type BarReading } from "./threads/computer/ComputerBar";
-import { ENDED_WORDS, PIXELATED, Plate, RETRY_ENDS, Viewport, ViewportLine, liveFace, streamSize, useDrivingInput, useLiveStream, type PlateProps } from "./threads/computer/Viewport";
+import { ENDED_WORDS, PIXELATED, Plate, mayRetry, Viewport, ViewportLine, liveFace, streamSize, useDrivingInput, useLiveStream, type PlateProps } from "./threads/computer/Viewport";
 import type { PreviewState } from "../lib/computerPreview";
 
 /**
@@ -233,16 +233,16 @@ function RetryButton({ onRetry, held = null }: { onRetry: () => void; held?: str
  * whole screen, by its name; `onUpdates` opens Updates, the one press of a computer whose Docket is too old to show it.
  */
 export function stoppedPlate(state: Extract<PreviewState, { status: "ended" | "failed" }>, still: string | null | undefined, retry: (() => void) | undefined, screen?: { name: string; onUpdates?: () => void }): PlateProps {
-  // a whole screen the computer would not show says why, and what to do there; Retry cannot change its answer
+  const again = retry && mayRetry(state) ? <RetryButton onRetry={retry} /> : undefined;
+  // a whole screen the computer would not show says why, and what to do there; Retry can change only a capture that failed
   if (state.status === "ended" && state.reason === "refused") {
     const words = screen ? screenRefusedWords(state.refused, screen.name) : { title: ENDED_WORDS.refused };
     const update = screen?.onUpdates && state.refused === "unsupported" ? <UpdatesButton onPress={screen.onUpdates} /> : undefined;
-    return { title: words.title, detail: words.line, still, action: update };
+    return { title: words.title, detail: words.line, still, action: update ?? again };
   }
   // a whole screen that stopped (his Stop on that computer, its stream gone): nothing there forbids it, so Retry asks again
   if (screen) return { title: PICTURE_STOPPED, still, action: retry ? <RetryButton onRetry={retry} /> : undefined };
-  const again = state.status === "failed" || RETRY_ENDS.has(state.reason);
-  return { title: state.status === "ended" ? ENDED_WORDS[state.reason] : ENDED_WORDS.error, still, action: again && retry ? <RetryButton onRetry={retry} /> : undefined };
+  return { title: state.status === "ended" ? ENDED_WORDS[state.reason] : ENDED_WORDS.error, still, action: again };
 }
 
 /** Updates, where a computer's Docket is brought up to date: the one press of a screen too old to show itself. */

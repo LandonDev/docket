@@ -1,9 +1,11 @@
 import { VIDEO_FPS } from '@shared/contract-video'
 import type { VideoDriveAnswer, VideoDriveArgs } from '@shared/contract-videopublish'
-import { screenDriveRefusal, screenEdge, screenKey } from '@shared/video/screen'
+import { SCREEN_FAILED, screenDriveRefusal, screenEdge, screenKey } from '@shared/video/screen'
 import type { PublishViewer } from '@shared/video/watchRule'
 import { HERE_IDLE_MS } from '@shared/hostFacts'
 import type { VideoAsk, VideoOpening, VideoSource } from '../video/rpc'
+import { RPC_ERROR } from '@shared/computer/protocol'
+import { ComputerRpcError, type ComputerConnection } from './connection'
 import { ServiceVideoFeed, type ComputerVideoDeps } from './videoFeed'
 
 /**
@@ -20,6 +22,10 @@ import { ServiceVideoFeed, type ComputerVideoDeps } from './videoFeed'
  * As the Windows VM's Take over does (work/winvm/drive.ts), his takes the screen from the threads: it stops every
  * computer session here, refuses their calls while it holds (`refusal`, run.ts `configureScreenDriven`), and at Hand
  * back tells each thread it turned away that the screen is free.
+ *
+ * macOS can refuse a capture once and take the next (ScreenCaptureKit's 4097, just after the service starts), so a
+ * start that fails is tried again here. One that still fails is thrown as `refused: …`, never answered `unsupported`:
+ * that word tells him to update a computer which may be up to date.
  */
 
 export interface ScreenDriveDeps {
@@ -113,6 +119,11 @@ export interface ScreenVideoDeps extends ComputerVideoDeps {
   drive: ScreenDrive
 }
 
+/** The waits before a failed start's second and third try. */
+const START_WAITS_MS = [300, 700]
+/** No try begins later than this after the ask: the box waits 5 s for the whole answer (video/published.ts). */
+const START_TRIES_MS = 3_000
+
 export class ScreenVideo implements VideoSource {
   private readonly feeds = new Set<ServiceVideoFeed>()
 
@@ -128,24 +139,37 @@ export class ScreenVideo implements VideoSource {
     if (ask.thread !== key) return null
     // his own desktop has the real screen; a far viewer reaches it only through the host that publishes it
     if (!ask.published) return { ok: false, reason: 'unsupported' }
-    let conn
-    try {
-      conn = await this.deps.service.connection()
-    } catch {
-      return { ok: false, reason: 'unsupported' }
+    const from = Date.now()
+    for (let tries = 1; ; tries++) {
+      let conn: ComputerConnection | null = null
+      let feed: ServiceVideoFeed | null = null
+      try {
+        conn = await this.deps.service.connection()
+        if (!conn.video || !conn.features.has('screen')) return { ok: false, reason: 'unsupported' }
+        const input = ask.drive && this.deps.drive.driving()
+        const opened: ServiceVideoFeed = new ServiceVideoFeed(this.deps, conn, key, { maxEdge: screenEdge(ask.maxEdge), mode: 'budget' }, { input, driving: () => this.deps.drive.driving(), gone: () => void this.feeds.delete(opened) })
+        feed = opened
+        const started = await opened.begin(null)
+        this.feeds.add(opened)
+        return { ok: true, feed: opened, width: started.width, height: started.height, fps: VIDEO_FPS, scope: input ? 'drive' : 'watch', tag: key }
+      } catch (error) {
+        feed?.close()
+        const { message } = error as Error
+        const rpc = error instanceof ComputerRpcError ? error : null
+        const permission = rpc?.data?.kind === 'permission_missing'
+        const unsupported = rpc?.code === RPC_ERROR.methodNotFound || (!feed && this.deps.service.state().state === 'unavailable')
+        const wait = START_WAITS_MS[tries - 1]
+        // a service that would not start has its own backoff; only a start it was asked for is tried again
+        if (feed && !permission && !unsupported && rpc?.data?.kind !== 'cancelled' && wait !== undefined && Date.now() - from + wait < START_TRIES_MS) {
+          // the service says so itself: it cannot send video again until it is restarted
+          if (/bytes pipe/i.test(message)) conn?.kill()
+          await new Promise((r) => setTimeout(r, wait))
+          continue
+        }
+        this.deps.log?.(`video: this screen did not open after ${tries} ${tries === 1 ? 'try' : 'tries'} (${message})`)
+        if (permission || unsupported) return { ok: false, reason: permission ? 'permission' : 'unsupported' }
+        throw new Error(`refused: ${SCREEN_FAILED}`)
+      }
     }
-    if (!conn.video || !conn.features.has('screen')) return { ok: false, reason: 'unsupported' }
-    const input = ask.drive && this.deps.drive.driving()
-    const feed: ServiceVideoFeed = new ServiceVideoFeed(this.deps, conn, key, { maxEdge: screenEdge(ask.maxEdge), mode: 'budget' }, { input, driving: () => this.deps.drive.driving(), gone: () => void this.feeds.delete(feed) })
-    let started
-    try {
-      started = await feed.begin(null)
-    } catch (error) {
-      feed.close()
-      this.deps.log?.(`Screen video: ${(error as Error).message}`)
-      return { ok: false, reason: (error as { data?: { kind?: string } }).data?.kind === 'permission_missing' ? 'permission' : 'unsupported' }
-    }
-    this.feeds.add(feed)
-    return { ok: true, feed, width: started.width, height: started.height, fps: VIDEO_FPS, scope: input ? 'drive' : 'watch', tag: key }
   }
 }

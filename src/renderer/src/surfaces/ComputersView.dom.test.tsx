@@ -742,6 +742,16 @@ describe("every face of a whole screen (the plan's table, one case a row)", () =
     expect(shellStore.getState().computersView).toBe("updates");
   });
 
+  it("a capture that failed: the screen's own title, why, and Retry as the one press", () => {
+    h.refused = "failed";
+    staged();
+    expect(within(plate()!).getByRole("status").textContent).toBe("Mac mini can't show its screen");
+    expect(within(plate()!).getByText("The screen capture did not start")).not.toBeNull();
+    expect(within(plate()!).getAllByRole("button").map((b) => b.textContent)).toEqual(["Retry"]);
+    fireEvent.click(within(plate()!).getByRole("button", { name: "Retry" }));
+    expect(h.retried).toBe(1);
+  });
+
   it("its watch switch off, or the giver not turned on: who forbids it and where to change it, no press", () => {
     for (const reason of ["off", "refused"]) {
       h.refused = reason;

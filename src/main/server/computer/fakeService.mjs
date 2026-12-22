@@ -115,6 +115,7 @@ const slowShots = new Map()
 const permissions = { accessibility: true, screenRecording: process.env.FAKE_SCREEN_RECORDING !== '0' }
 const streams = new Map()
 const lastClicks = new Map()
+let screenStarts = 0
 let escapeUntil = 0
 let escapeTimer
 function stopStream(id) {
@@ -769,6 +770,8 @@ function handle({ id, method, params = {} }) {
     case 'capture.screen.start': {
       if (!videoPipe || !hostFeatures.has('screen')) return reply(id, { code: -32601, message: 'The method is unknown.' }, true)
       if (!permissions.screenRecording) return refuse(id, shotFailure())
+      // the first so many starts are refused, as ScreenCaptureKit's 4097 is; FAKE_SCREEN_FAILURE is the words
+      if (++screenStarts <= Number(process.env.FAKE_SCREEN_FAILS ?? 0)) return refuse(id, failure('capture_failed', process.env.FAKE_SCREEN_FAILURE ?? 'ScreenCaptureKit refused the capture of display 1: error 4097'))
       const scale = Math.min(1, params.maxEdge / 3840)
       const video = { id: ++nextVideo, session: null, screen: true, input: params.input === true, generation: nextVideo, width: Math.round(3840 * scale), height: Math.round(2160 * scale), mode: params.mode, bitrate: params.bitrate ?? null, sequence: 0, unacked: 0, acked: 0, acks: 0 }
       videos.set(video.id, video)

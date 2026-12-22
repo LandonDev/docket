@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerPush } from "@server/shared/contract";
 import { VIDEO_CLOSE, VIDEO_RETRIES, type VideoOpenAnswer, type VideoSizeAnswer } from "@server/shared/contract-video";
+import { SCREEN_FAILED } from "@server/shared/video/screen";
 import { SIZE_REST_MS } from "@server/shared/video/guestSize";
 import { afterClose, RETRY_DELAYS_MS, streamUrl, type FromWorker, type ToWorker } from "./messages";
 import { LINGER_MS, VideoStreams, lingerOf, type StreamLink, type WorkerLike } from "./streams";
@@ -572,6 +573,16 @@ describe("the window's streams", () => {
     expect(refused.opens()).toEqual([{ threadId: "screen:env_mini", computer: "screen:env_mini", maxEdge: 1280, accepts: ["pong"] }]);
     expect(a.view()).toEqual({ status: "over", face: "refused", reason: "permission" });
     expect(refused.posted).toEqual([]);
+    // its capture failed: said as that, and his Retry opens a fresh stream
+    const failed = rig([new Error(`refused: ${SCREEN_FAILED}`)]);
+    const f = failed.streams.acquire("env_mini", "screen:env_mini", { edge: 1280, take: false });
+    await settle();
+    expect(f.view()).toEqual({ status: "over", face: "refused", reason: "failed" });
+    expect(failed.opens()).toHaveLength(1);
+    f.retry();
+    await settle();
+    expect(failed.opens()).toHaveLength(2);
+    expect(f.view().status).toBe("opening");
     // a host that does not know the call: stopped, with Retry
     const old = rig([new Error("unknown method video.open")]);
     const b = old.streams.acquire("env_mini", "screen:env_mini", { edge: 1280, take: false });

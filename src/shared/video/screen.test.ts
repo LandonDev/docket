@@ -26,6 +26,12 @@ describe('screenRefusedWords', () => {
     expect(screenRefusedWords('refused', 'Mac mini')).toEqual(kept)
   })
 
+  it('says a capture that failed as that, never as an old Docket', () => {
+    expect(screenRefusedWords('failed', 'Mac mini')).toEqual({ title: "Mac mini can't show its screen", line: 'The screen capture did not start' })
+    // the wire's reasons are what an older window and phone parse: this one never joins them
+    expect(VIDEO_REFUSALS).not.toContain('failed')
+  })
+
   it('has a title for every refusal, so no screen is ever left without words', () => {
     for (const reason of VIDEO_REFUSALS) expect(screenRefusedWords(reason, 'Gaming PC').title).toContain('Gaming PC')
   })

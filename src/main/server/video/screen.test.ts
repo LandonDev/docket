@@ -5,10 +5,10 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import type { Principal } from '@shared/capabilities'
-import { VIDEO_CLOSE, type VideoOpenAnswer } from '@shared/contract-video'
+import { VIDEO_CLOSE, VIDEO_REFUSALS, type VideoOpenAnswer } from '@shared/contract-video'
 import { VIDEO_PUBLISH_PATH, type VideoPublishArgs } from '@shared/contract-videopublish'
 import { encodeAck, encodeInput, parseFrame, parseInput, type Frame } from '@shared/video/nsl1'
-import { screenDriveRefusal } from '@shared/video/screen'
+import { SCREEN_FAILED, screenDriveRefusal } from '@shared/video/screen'
 import { computerHarness } from '../computer/runHarness'
 import { ScreenDrive, ScreenVideo, screenDrivenLine, screenFreeNotice } from '../computer/screenVideo'
 import { configureScreenDriven, ownerDrivesLine } from '../computer/run'
@@ -46,16 +46,17 @@ afterEach(async () => {
 const KEY = 'screen:mac-env'
 
 /** `giver`: the Mac is the giver, `watch.own` in its presence when `feature`, with the own computers he turned on there. */
-async function hosts(opts: { giver?: { feature: boolean; open: Set<string> }; viewer?: 'giver' | 'own' } = {}) {
+async function hosts(opts: { giver?: { feature: boolean; open: Set<string> }; viewer?: 'giver' | 'own'; env?: Record<string, string> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'tc-screen-'))
   const inputLog = join(dir, 'inputs.log')
   // ── the Mac: its screen, its judge of a Take over, and the publisher ──
-  const h = computerHarness({ env: { FAKE_VIDEO_FPS: '100', FAKE_VIDEO_INPUT_LOG: inputLog } })
+  const h = computerHarness({ env: { FAKE_VIDEO_FPS: '100', FAKE_VIDEO_INPUT_LOG: inputLog, ...opts.env } })
+  const logged: string[] = []
   const mac = { remote: true, locked: false, idleS: 600 as number | null, allow: false, port: 0 }
   const giver = opts.giver
   const watch = giver ? (viewer: 'giver' | 'phone' | 'own', viewerEnv?: string) => judgeWatch(viewer, viewerEnv, { kind: 'giver', switchValue: mac.remote ? null : '0', watchOpen: (env) => giver.open.has(env) }) : () => mac.remote
   const drive = new ScreenDrive({ name: () => 'Mac mini', locked: () => mac.locked, idleS: () => mac.idleS, allowWhileHere: () => mac.allow, watch })
-  const screen = new ScreenVideo({ service: h.service, sessions: h.sessions, remote: () => mac.remote, envId: 'mac-env', drive })
+  const screen = new ScreenVideo({ service: h.service, sessions: h.sessions, remote: () => mac.remote, envId: 'mac-env', drive, log: (line) => logged.push(line) })
   const publisher = new VideoPublisher({
     remote: () => mac.remote,
     watch,
@@ -75,7 +76,8 @@ async function hosts(opts: { giver?: { feature: boolean; open: Set<string> }; vi
     auth,
     call: async (_mac, args) => {
       calls.push(args)
-      return publisher.publish('box-env', args)
+      // a throw crosses the link as the peer's own refusal, as `servePeerCall` sends it
+      return publisher.publish('box-env', args).catch((error: Error) => Promise.reject(new PeerRefusal(error.message)))
     },
     macOf: () => null,
     kindOf: () => (giver ? 'giver' : 'own'),
@@ -136,7 +138,7 @@ async function hosts(opts: { giver?: { feature: boolean; open: Set<string> }; vi
     }
   }
   const starts = () => h.requests().filter((r) => r.method === 'capture.screen.start')
-  return { mac, drive, publisher, relay, calls, drives, open, takeOver, handBack, watch: watchStream, inputs, starts }
+  return { mac, drive, publisher, relay, calls, drives, open, takeOver, handBack, watch: watchStream, inputs, starts, logged, service: h.service }
 }
 
 describe('a whole screen across a link', () => {
@@ -222,6 +224,57 @@ describe('a whole screen across a link', () => {
     r.mac.remote = true
     const again = await r.open({ drive: true })
     expect(again.ok && r.relay.list().at(-1)!.scope).toBe('watch')
+  })
+})
+
+describe('a screen whose capture fails to start', () => {
+  it('is tried again: one failure is never seen', async () => {
+    const r = await hosts({ env: { FAKE_SCREEN_FAILS: '1' } })
+    const answer = await r.open()
+    if (!answer.ok) throw new Error(`refused: ${answer.reason}`)
+    expect(r.calls).toHaveLength(1)
+    expect(r.starts()).toHaveLength(2)
+    expect(r.publisher.watchers()).toHaveLength(1)
+    expect(r.logged).toEqual([])
+    const viewer = r.watch(answer)
+    await until(() => viewer.frames.length >= 3)
+  })
+
+  it('answers after the third with its own words, logged once with the service’s, and a later ask starts clean', async () => {
+    const r = await hosts({ env: { FAKE_SCREEN_FAILS: '3' } })
+    const from = Date.now()
+    await expect(r.open()).rejects.toThrow(new RegExp(`^refused: ${SCREEN_FAILED}$`))
+    expect(Date.now() - from).toBeLessThan(3_000)
+    // the box asked once: no link retry on top of the computer's own
+    expect(r.calls).toHaveLength(1)
+    expect(r.starts()).toHaveLength(3)
+    expect(r.publisher.watchers()).toEqual([])
+    expect(r.logged).toEqual([expect.stringMatching(/^video: this screen did not open after 3 tries \(.*error 4097.*\)$/)])
+    expect((await r.open()).ok).toBe(true)
+  })
+
+  it('starts the service again when it says its bytes pipe is closed', async () => {
+    const r = await hosts({ env: { FAKE_SCREEN_FAILS: '1', FAKE_SCREEN_FAILURE: 'The bytes pipe for video is closed; restart the service.' } })
+    const first = await r.service.connection()
+    // the process that takes its place has a pipe that works
+    ;(r.service as unknown as { opts: { env: Record<string, string> } }).opts.env.FAKE_SCREEN_FAILS = '0'
+    expect((await r.open()).ok).toBe(true)
+    expect(first.alive).toBe(false)
+    expect(r.starts()).toHaveLength(2)
+  })
+
+  it('asks once for a missing grant, and says that', async () => {
+    const r = await hosts({ env: { FAKE_SCREEN_RECORDING: '0' } })
+    const answer = await r.open()
+    expect(answer).toEqual({ ok: false, reason: 'permission' })
+    expect(VIDEO_REFUSALS).toContain('permission')
+    expect(r.starts()).toHaveLength(1)
+  })
+
+  it('still says a computer that cannot send its screen is one to update', async () => {
+    const r = await hosts({ env: { FAKE_NO_SCREEN: '1' } })
+    expect(await r.open()).toEqual({ ok: false, reason: 'unsupported' })
+    expect(r.starts()).toEqual([])
   })
 })
 
@@ -402,12 +455,13 @@ describe('a Take over while its drive stream is still opening', () => {
     const feed = { start: () => undefined, close: () => undefined, ack: () => undefined, input: () => undefined }
     const opened = { ok: true as const, feed, width: 1920, height: 1200, fps: 30, scope: 'drive' as const }
     let finish: (answer: typeof opened | null) => void = () => undefined
+    let fail: (error: Error) => void = () => undefined
     let opens = 0
-    const source = { open: () => (++opens === 1 ? Promise.resolve(opened) : new Promise<typeof opened | null>((r) => (finish = r))) }
+    const source = { open: () => (++opens === 1 ? Promise.resolve(opened) : new Promise<typeof opened | null>((r, no) => ((finish = r), (fail = no)))) }
     const socket = { on: () => undefined, send: () => undefined, close: () => undefined }
     const publisher = new VideoPublisher({ remote: () => true, watch: () => true, source: source as never, drive, urlOf: () => 'ws://127.0.0.1:1/ws', link: () => null, dial: () => socket as never })
     const ask = (publish: string): VideoPublishArgs => ({ key: KEY, publish, ticket: 't', maxEdge: 1920, viewer: 'own', drive: true })
-    return { drive, publisher, ask, finish: (answer: typeof opened | null) => finish(answer), opened }
+    return { drive, publisher, ask, finish: (answer: typeof opened | null) => finish(answer), fail: (error: Error) => fail(error), opened }
   }
 
   it('keeps it however long the capture takes to start, and lets it go once that stream fails', async () => {
@@ -423,6 +477,24 @@ describe('a Take over while its drive stream is still opening', () => {
       expect(s.drive.driving()).toBe(true)
       s.finish(null)
       await second
+      expect(s.drive.driving()).toBe(true)
+      vi.advanceTimersByTime(SCREEN_DRIVE_GRACE_MS)
+      expect(s.drive.driving()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('lets it go after the grace when that stream’s capture fails', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const s = swap()
+      s.drive.drive({ key: KEY, driver: 'owner', viewer: 'own', viewerName: 'MacBook Pro' })
+      await s.publisher.publish('box-env', s.ask('p1'))
+      ;[...(s.publisher as unknown as { live: Set<{ stop: () => void }> }).live][0]!.stop()
+      const second = s.publisher.publish('box-env', s.ask('p2'))
+      s.fail(new Error(`refused: ${SCREEN_FAILED}`))
+      await expect(second).rejects.toThrow(SCREEN_FAILED)
       expect(s.drive.driving()).toBe(true)
       vi.advanceTimersByTime(SCREEN_DRIVE_GRACE_MS)
       expect(s.drive.driving()).toBe(false)
