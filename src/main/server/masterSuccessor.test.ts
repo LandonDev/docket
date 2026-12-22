@@ -32,6 +32,7 @@ function world(over: { open?: boolean; status?: SessionMeta['status']; mode?: 'w
   const deps: SuccessorDeps = {
     getSession: (id) => sessions.get(id) ?? null,
     getProject: (id) => projects.get(id) ?? null,
+    sameJob: (a, b) => !!a.linkFrom && a.linkFrom.workspaceId === b.linkFrom?.workspaceId,
     listProjects: () => [...projects.values()],
     createProject: async (workspaceId, name, mode) => {
       const p = { id: `p-${name}`, workspaceId, name, mode, branch: null, cwd: `/wt/${name}`, archived: false, createdAt: 2 } as ProjectMeta
@@ -185,6 +186,19 @@ describe('successorCreate and successorAtFirst', () => {
     const w = world()
     w.sessions.set('m39', { ...w.sessions.get('m39')!, linkFrom: { by: 'thread' } } as unknown as SessionMeta)
     await expect(successorCreate(w.deps, { fromId: 'm39' }, {})).rejects.toThrow(/started by a job's thread/)
+    // One that carries its job is followed by one that carries it: his press names the job, a thread's start brings its own mark.
+    const mark = { by: 'thread' as const, host: 'h', workspaceId: 'job', projectSector: 'cosmic' }
+    w.sessions.set('m39', { ...w.sessions.get('m39')!, linkFrom: mark } as unknown as SessionMeta)
+    expect((await successorCreate(w.deps, { fromId: 'm39' }, {})).raw).toMatchObject({ scope: 'work', fromJob: { host: 'h', workspaceId: 'job' }, master: true })
+    w.sessions.set('own', { id: 'own', linkFrom: mark } as unknown as SessionMeta)
+    expect((await successorCreate(w.deps, { fromId: 'm39' }, { startedBy: 'own' })).raw).not.toHaveProperty('fromJob')
+    // A thread outside the job, or of another, starts none: the notes it would carry are the job's.
+    w.sessions.set('plain', { id: 'plain' } as unknown as SessionMeta)
+    w.sessions.set('other', { id: 'other', linkFrom: { ...mark, workspaceId: 'other' } } as unknown as SessionMeta)
+    for (const startedBy of ['plain', 'other', 'nobody']) await expect(successorCreate(w.deps, { fromId: 'm39' }, { startedBy })).rejects.toThrow(/carries a job; a thread of that job starts its successor/)
+    // His limit on the run plan goes with it, carried rules or none.
+    w.sessions.set('m39', { ...w.sessions.get('m39')!, threadRules: { standing: { lines: ['x'], askPlan: true } } } as unknown as SessionMeta)
+    expect((await successorCreate(w.deps, { fromId: 'm39', rules: false }, {})).raw.threadRules).toEqual({ standing: { askPlan: true } })
     // One he opened from a job himself is his own, and follows as any.
     w.sessions.set('m39', { ...w.sessions.get('m39')!, linkFrom: { by: 'owner' } } as unknown as SessionMeta)
     await expect(successorCreate(w.deps, { fromId: 'm39' }, {})).resolves.toBeTruthy()

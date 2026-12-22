@@ -99,7 +99,8 @@ export const StandingRulesSchema = z.object({
   review: ReviewRuleSchema.optional(),
   tests: z.enum(['touched', 'suite']).optional(),
   ask: z.enum(['never', 'interview']).optional(),
-  lines: StandingLinesSchema.optional()
+  lines: StandingLinesSchema.optional(),
+  askPlan: z.boolean().optional()
 })
 
 /** The rules a thread obeys, whole (standingRules.ts EffectiveRules): what one host tells another of a master it holds. */
@@ -110,7 +111,8 @@ export const EffectiveRulesSchema = z.object({
   ask: z.enum(['never', 'interview']),
   lines: StandingLinesSchema,
   /** His playbook's batch lines (playbook/page.ts); absent from a host older than the page. */
-  his: z.array(z.string().max(STANDING_LINE_CHARS)).max(64).optional()
+  his: z.array(z.string().max(STANDING_LINE_CHARS)).max(64).optional(),
+  askPlan: z.boolean().optional()
 })
 
 /** `batch_rules`' standing fields (standingRules.ts StandingPatch): a field sets, null puts it back. */

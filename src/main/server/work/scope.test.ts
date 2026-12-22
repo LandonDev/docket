@@ -6,6 +6,12 @@ import type { SessionMeta } from '@shared/events'
 import { setAntigravityHost } from '@shared/antigravity'
 import { WORK_HOME } from '@shared/work'
 import {
+  asksForPlan,
+  hostOf,
+  planBegins,
+  sameJob,
+  startedByHim,
+  wholeMaster,
   mentionReachOf,
   sameScope,
   stampScope,
@@ -227,10 +233,45 @@ describe('the fence between threads', () => {
     expect(sameScope(facts, by('orphan'), by('orphan'))).toBe(false)
   })
 
+  it('the very same job: two Work threads of one, a Work thread and a repo thread of one, two Work Chats; never two jobs, a job and a chat, or a plain thread', () => {
+    const work = by('work-purdue')
+    const inRepo = (workspaceId: string, projectSector: string): SessionMeta => ({ ...by('code'), id: `repo-${workspaceId}`, linkFrom: { by: 'thread', host: hostOf(facts), workspaceId, projectSector } }) as SessionMeta
+    const [purdue, other] = [inRepo(work.workspaceId!, 'purdue'), inRepo('elsewhere', 'cosmic')]
+    for (const [a, b] of [[work, work], [work, purdue], [purdue, purdue], [by('work-chat'), by('work-chat-2')]]) expect(sameJob(facts, a, b)).toBe(true)
+    for (const [a, b] of [[work, by('work-cosmic')], [work, other], [purdue, other], [work, by('work-chat')], [purdue, by('work-chat')], [work, by('code')], [by('code'), by('code')], [by('orphan'), by('orphan')]]) {
+      expect(sameJob(facts, a, b)).toBe(false)
+      expect(sameJob(facts, b, a)).toBe(false)
+    }
+  })
+
   it('a code thread reaches every code thread, and a Work thread only across a link', () => {
     expect(withinFence(facts, by('code'), by('code'))).toBe(true)
     expect(withinFence(facts, by('code'), by('work-purdue'))).toBe(false)
     expect(withinFence(facts, by('work-purdue'), by('code'))).toBe(false)
+  })
+})
+
+describe('whose press a master goes back to', () => {
+  const rows = (...list: Partial<SessionMeta>[]) => (id: string) => (list.find((r) => r.id === id) as SessionMeta | undefined) ?? null
+  it('a master he started, and one a master of his started; never a helper\'s, a routine\'s, another computer\'s or a line that breaks', () => {
+    const get = rows({ id: 'his', isMaster: true }, { id: 'sub', startedBy: 'his' }, { id: 'subsub', startedBy: 'sub' }, { id: 'helper' }, { id: 'of-helper', startedBy: 'helper' }, { id: 'run', routineRunId: 'r' }, { id: 'far', farStarter: 'clean' }, { id: 'lost', startedBy: 'gone' }, { id: 'child', parentId: 'his' }, { id: 'x', isMaster: true, startedBy: 'y' }, { id: 'y', isMaster: true, startedBy: 'x' })
+    expect(['his', 'sub'].every((id) => startedByHim(get, id))).toBe(true)
+    expect(['subsub', 'of-helper', 'run', 'far', 'lost', 'child', 'x', 'nobody'].some((id) => startedByHim(get, id))).toBe(false)
+    expect(wholeMaster(get, { id: 'of-helper' })).toBe(true)
+    expect(wholeMaster(get, { id: 'of-helper', scope: 'work' })).toBe(false)
+    expect(planBegins(get, () => true, 'his')).toBe('now')
+    expect([planBegins(get, () => true, 'sub'), planBegins(get, () => false, 'sub')]).toEqual(['now', 'starter'])
+    expect(planBegins(get, () => true, 'of-helper')).toBe('ask')
+    // Every batch above it has begun, not its starter's alone.
+    const line = rows({ id: 'top', isMaster: true }, { id: 'mid', isMaster: true, startedBy: 'top' }, { id: 'low', isMaster: true, startedBy: 'mid' })
+    expect(planBegins(line, (id) => id !== 'top', 'low')).toBe('starter')
+    expect(planBegins(line, () => true, 'low')).toBe('now')
+  })
+
+  it('his limit on the run plan follows the line of starters, and his nearest word stands', () => {
+    const asks = (on: boolean) => ({ threadRules: { standing: { askPlan: on } } })
+    const get = rows({ id: 'top', ...asks(true) }, { id: 'mid', startedBy: 'top' }, { id: 'low', startedBy: 'mid' }, { id: 'lifted', startedBy: 'top', ...asks(false) }, { id: 'plain' })
+    expect(['top', 'mid', 'low', 'lifted', 'plain'].map((id) => asksForPlan(get, id))).toEqual([true, true, true, false, false])
   })
 })
 

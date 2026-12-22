@@ -18,7 +18,7 @@ const flush = async (n = 8): Promise<void> => {
   for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r))
 }
 
-function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDeps>; recipe?: Recipe; recipes?: Recipe[]; runRecipe?: ReviewsDeps['runRecipe']; head?: () => string; files?: string[] }) {
+function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDeps>; recipe?: Recipe; recipes?: Recipe[]; runRecipe?: ReviewsDeps['runRecipe']; head?: () => string; files?: string[]; /** a child takes its parent's scope and mark, as the registry's create does */ inherit?: true; branchOf?: string }) {
   const db = new DatabaseSync(':memory:')
   const store = createReviewStore(db)
   const metas = new Map<string, SessionMeta>()
@@ -61,7 +61,8 @@ function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDep
       // The registry's own rule (sessions.ts create): an id is taken once.
       if (metas.has(String(params.id))) throw new Error(`session id already taken: ${String(params.id)}`)
       created.push(params)
-      const meta = { ...params, status: 'idle', cwd: '/tree' } as unknown as SessionMeta
+      const up = opts.inherit ? metas.get(String(params.parentId)) : undefined
+      const meta = { ...params, status: 'idle', cwd: '/tree', ...(up?.scope ? { scope: up.scope } : {}), ...(up?.linkFrom ? { linkFrom: up.linkFrom } : {}) } as unknown as SessionMeta
       metas.set(String(params.id), meta)
       return meta
     },
@@ -95,13 +96,14 @@ function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDep
   engine = new Reviews({
     store,
     registry,
+    sameJob: (a, b) => (a.linkFrom?.workspaceId ?? a.workspaceId) === (b.linkFrom?.workspaceId ?? b.workspaceId),
     canRun,
     treesRoot: '/trees',
     recipes: () => opts.recipes ?? [opts.recipe ?? COUNCIL],
     runRecipe: opts.runRecipe,
     now: () => clock,
     git: {
-      branchOf: async () => 'feature',
+      branchOf: async () => opts.branchOf ?? 'feature',
       defaultBranchOf: async () => 'master',
       worktreeOf: async () => null,
       buildMergeBundle: async () => bundle(),
@@ -458,11 +460,96 @@ describe('a seat\'s session id', () => {
   })
 })
 
+describe('a job\'s thread', () => {
+  const JOB = { host: 'h', workspaceId: 'job', by: 'thread' as const, projectSector: 'cosmic' }
+  const marked = (r: ReturnType<typeof rig>, id: string, patch: Partial<SessionMeta> = {}): SessionMeta => {
+    r.metas.set(id, { ...r.thread, id, linkFrom: JOB, masterId: null, ...patch } as SessionMeta)
+    return r.metas.get(id)!
+  }
+
+  it('has its review: the seats that can be held inside the fence read, the rest are named, and each seat is made inside the job', async () => {
+    const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'pass' }, inherit: true })
+    const t = marked(r, 'J')
+    expect(await r.engine.request(t, {})).toMatch(/pass/i)
+    const review = r.store.newestFor('J')!
+    expect(review.state).toBe('passed')
+    const seats = review.rounds[0].seats
+    expect(seats.filter((s) => s.state === 'scored').map((s) => s.provider).sort()).toEqual(['claude', 'codex'])
+    for (const s of seats.filter((x) => x.fence !== 'fenced')) expect(s).toMatchObject({ state: 'skipped', why: 'not-fenced' })
+    expect(r.created.length).toBe(2)
+  })
+
+  it('a seat that did not come out inside the fence is told nothing', async () => {
+    const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'pass' } })
+    await r.engine.request(marked(r, 'J'), {})
+    const review = r.store.newestFor('J')!
+    expect(review.rounds[0].seats.filter((s) => s.fence === 'fenced').every((s) => s.state === 'failed' && /inside the job's fence/.test(s.said ?? ''))).toBe(true)
+    expect(r.sent).toEqual([])
+  })
+
+  it('is reviewed for its master, by its id or by its own branch; a master outside the job asks for and reads none of it', async () => {
+    const r = rig({ acts: { [OPUS]: 'report', [ASTRA]: 'report' }, inherit: true, branchOf: 'tc/link-J-1' })
+    const master = marked(r, 'JM', { isMaster: true })
+    marked(r, 'J-1', { masterId: 'JM' })
+    await r.engine.request(master, { branch: 'tc/link-J-1' })
+    expect(r.store.newestFor('J-1')).toMatchObject({ sessionId: 'J-1', masterId: 'JM', askedBy: 'master' })
+    const review = r.store.newestFor('J-1')!.id
+    expect(r.engine.read(master, { id: 'M1', review })).toMatch(/^M1/)
+    const plain = { ...r.thread, id: 'PM', isMaster: true } as SessionMeta
+    r.metas.set('PM', plain)
+    r.set('J-1', { masterId: 'PM' })
+    expect(await r.engine.request(plain, { thread: 'J-1' })).toMatch(/a review of it is read inside that job/)
+    // The review names the job's master; another job's master with its id reads nothing either.
+    marked(r, 'JM', { isMaster: true, linkFrom: { ...JOB, workspaceId: 'other' } })
+    expect(r.engine.read(r.metas.get('JM')!, { id: 'M1', review })).toMatch(/^refused/)
+    // Nor a Work thread of another job in its place; one of the same job does.
+    marked(r, 'JM', { isMaster: true, scope: 'work', linkFrom: undefined, workspaceId: 'other' })
+    expect(r.engine.read(r.metas.get('JM')!, { id: 'M1', review })).toMatch(/^refused/)
+    marked(r, 'JM', { isMaster: true, scope: 'work', linkFrom: undefined, workspaceId: 'job' })
+    expect(r.engine.read(r.metas.get('JM')!, { id: 'M1', review })).toMatch(/^M1/)
+  })
+
+  it('with no repo open has no branch to review; with one open it is reviewed there', async () => {
+    const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'pass' }, inherit: true })
+    const w = marked(r, 'W1', { scope: 'work', linkFrom: undefined })
+    expect(await r.engine.request(w, {})).toMatch(/^refused: this thread has no repo open/)
+    const open = marked(r, 'W2', { scope: 'work', linkFrom: undefined, openedRepo: { linkId: 'l', sector: 'cosmic', workspaceId: 'c', projectId: null, cwd: '/wt', base: '/base', target: 'main' } as SessionMeta['openedRepo'] })
+    await r.engine.request(open, {})
+    expect(r.store.newestFor('W2')!.subject).toMatchObject({ repo: '/base' })
+  })
+
+  it('reviews the repo whose branch it names, of those a thread opened to change; with none named, a repo thread its own', async () => {
+    const at = (id: string, mode: 'read' | 'write') => ({ linkId: id, sector: 'cosmic', workspaceId: id, projectId: null, cwd: `/wt-${id}`, base: `/base-${id}`, target: 'main', mode, branch: mode === 'write' ? `tc/link-W-${id}` : null })
+    const openedRepos = [at('a', 'write'), at('b', 'write'), at('c', 'read')] as SessionMeta['openedRepos']
+    const [openedRepo] = openedRepos!
+    for (const [patch, branch, repo] of [
+      [{ scope: 'work', linkFrom: undefined }, undefined, '/base-a'],
+      [{ scope: 'work', linkFrom: undefined }, 'tc/link-W-b', '/base-b'],
+      [{}, 'tc/link-W-b', '/base-b']
+    ] as const) {
+      const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'pass' }, inherit: true, branchOf: branch ?? 'tc/link-W-a' })
+      await r.engine.request(marked(r, 'W', { ...patch, openedRepo, openedRepos }), branch ? { branch } : {})
+      expect(r.store.newestFor('W')!.subject).toMatchObject({ repo })
+    }
+    // A review of one repo still open is not joined, nor gone on with, by a call that names the other's branch.
+    const two = rig({ acts: { [OPUS]: 'report', [ASTRA]: 'report' }, inherit: true, branchOf: 'tc/link-W-a' })
+    const w = marked(two, 'W', { scope: 'work', linkFrom: undefined, openedRepo, openedRepos })
+    await two.engine.request(w, {})
+    const first = two.store.newestFor('W')!
+    expect(first.state).toBe('fixing')
+    expect(await two.engine.request(w, { branch: 'tc/link-W-b' })).toMatch(/^refused: this thread's review of .* is still open/)
+    expect(two.store.newestFor('W')).toMatchObject({ id: first.id, state: 'fixing' })
+    const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'pass' }, inherit: true })
+    const own = marked(r, 'W', { openedRepo, openedRepos })
+    await r.engine.request(own, {})
+    expect(r.store.newestFor('W')!.subject).not.toMatchObject({ repo: '/base-a' })
+  })
+})
+
 describe('the engine\'s rules', () => {
-  it('refuses a Work or project thread\'s review in this build', () => {
-    expect(requestRefusal({ agentType: 'implementer', scope: 'work' } as SessionMeta, false)).toMatch(/Work or project thread/)
-    expect(requestRefusal({ agentType: 'implementer', linkFrom: { by: 'thread' } } as SessionMeta, false)).toMatch(/Work or project thread/)
+  it('refuses a reviewer alone', () => {
     expect(requestRefusal({ agentType: 'implementer' } as SessionMeta, true)).toMatch(/a reviewer does not ask/)
+    expect(requestRefusal({ agentType: 'reviewer' } as SessionMeta, false)).toMatch(/a reviewer does not ask/)
     expect(requestRefusal({ agentType: 'implementer' } as SessionMeta, false)).toBeNull()
   })
 

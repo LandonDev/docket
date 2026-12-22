@@ -350,6 +350,8 @@ export interface CrossHostAgentsDeps {
    * spawns nothing on another host.
    */
   workHomeOf?: (session: SessionMeta) => WorkHome | 'orphan'
+  /** The job a thread carries, as another host matches it (work/scope.ts `wireJobOf`); null with none. */
+  jobOf?: (session: SessionMeta) => { sector: string; sectorOwner?: string } | null
   /** A thread's own workspace here (work/scope.ts workspaceOfSession), named on every call it makes: the thread's host
    *  grants a read against it. Unset or null: none named, so a fenced source gives its state alone. */
   workspaceOf?: (session: SessionMeta) => { id: string; linkId: string | null } | null
@@ -1310,10 +1312,12 @@ export class CrossHostAgents {
    * back per id with the host's reason; a host out of reach is one too.
    */
   async adopt(master: SessionMeta, encodedIds: readonly string[]): Promise<{ adopted: string[]; refused: { sessionId: string; why: string }[] }> {
-    // A Work master takes no thread from another host: this host cannot see its scope, and a code thread in its batch is one it may instruct.
-    // Nor does a marked master: a thread there it could steer would be one its fence never saw (docs/agents/workspace-links.md).
-    if (isWork(this.fresh(master)) || isMarked(this.fresh(master)))
-      return { adopted: [], refused: [...new Set(encodedIds)].map((sessionId) => ({ sessionId, why: 'a Work master takes no thread from another host into its batch' })) }
+    // A master that carries a job names it: the thread's own host checks the thread is of that job (thread.adopt), since
+    // a thread outside it would be one the master may instruct past its fence (docs/agents/workspace-links.md).
+    const fenced = isWork(this.fresh(master)) || isMarked(this.fresh(master))
+    const job = fenced ? (this.deps.jobOf?.(this.fresh(master)) ?? null) : null
+    if (fenced && !job)
+      return { adopted: [], refused: [...new Set(encodedIds)].map((sessionId) => ({ sessionId, why: 'this master carries no job another computer could check a thread against' })) }
     const adopted: string[] = []
     const refused: { sessionId: string; why: string }[] = []
     const rules = this.deps.rulesOf?.(master.id)
@@ -1334,7 +1338,7 @@ export class CrossHostAgents {
         const r = await this.deps.links.call<ThreadAdoptResult>(
           decoded.environmentId,
           'thread.adopt',
-          { caller: this.callerOf(master), args: { sessionId: decoded.sessionId, masterId: master.id, ...(rules ? { rules, rulesAt } : {}) } },
+          { caller: this.callerOf(master), args: { sessionId: decoded.sessionId, masterId: master.id, ...(job ? { job } : {}), ...(rules ? { rules, rulesAt } : {}) } },
           CROSS_HOST_CALL_MS
         )
         if (rules) this.rulesSent.set(`${master.id}|${decoded.environmentId}`, JSON.stringify(rules))
@@ -1350,7 +1354,7 @@ export class CrossHostAgents {
           agentType: r.agentType,
           threadType: r.threadType,
           masterId: master.id,
-          // A host adopts no Work thread into a batch on another (thread.adopt): code, as its answer says when it says.
+          // Of the master's own job where it carries one (`job`), else code, as its answer says when it says.
           work: r.scope === 'work',
           ...(r.opensRepo ? { opensRepo: true } : {}),
           ...(r.fenced !== undefined ? { fenced: r.fenced } : {}),

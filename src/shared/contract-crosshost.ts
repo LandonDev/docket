@@ -430,6 +430,8 @@ export const ThreadAdoptArgsSchema = z.object({
   sessionId: z.string().min(1).max(200),
   /** The master on the caller's host. */
   masterId: z.string().min(1).max(200),
+  /** The job a job's master carries: the host adopts a thread of that very job into its batch, and no other. */
+  job: z.object({ sector: z.string().min(1).max(64), sectorOwner: z.string().min(1).max(200).optional() }).optional(),
   /** That master's standing rules (standingRules.ts): the adopted thread hears them at its next turn. */
   rules: EffectiveRulesSchema.optional(),
   /** When the caller read `rules` (as `thread.start`'s `rulesAt`): an older word than the one kept changes nothing. */

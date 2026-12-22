@@ -407,7 +407,9 @@ his Work master could start code work but not run it as he runs code (.temp-code
 - `report_findings`, for the reviewer `merge_branch` starts: that reviewer is its own subagent, so marked too.
 - `plan_complete` on a planning thread: its build starts marked and in the same batch (planFlow.ts), with no press
   of his.
-- As a master, `batch_rules` ("A batch that came from a job" below). Never `batch_gate` or `deploy_watch`.
+- As a master, `batch_rules`, and where he started it `batch_gate`, `deploy_watch` and `move_thread`
+  (docs/agents/master-threads.md "A master that carries a job").
+- `review_request` and `review_read` (docs/agents/reviews.md): its reviewers run inside the job's fence.
 
 `merge_branch` from a marked thread holds these rules (mergeReview.ts `mergeBranchNow`, `markedBar`,
 `land`, `landHeld`, `override`; the words are links/rule.ts):
@@ -478,26 +480,16 @@ thread, and a master of the kind holds every fenced thread of its own job ("One 
   host files a marked thread under a master of his there (`startLinkedCode`). A batch thread on another host starts
   threads only on its own host: a start back across the link to its master's host is refused at the starter and at
   the receiver before anything runs (docs/agents/master-threads.md).
-- **A Work master's tools:** `batch_rules`, `adopt_thread`, `archive_threads`, `needs_you`. No `batch_gate` and no
-  `deploy_watch`, for it or for a marked code master (`Batches.refusal`, `deployWatchTool`; the bridge lists them to
-  neither, told `TEMP_CODE_SCOPE=work` or `marked`). Both are told so after the master's block of their prompt and of the pin notice (`JOB_MASTER_NOTE`,
-  orchestration.ts `mechanicsFor`, `masterPinNotice`), which was written for a code master.
-- **A Work master's list is the land step alone** (`JOB_BATCH_RULES`, `jobBatchProblem`, src/shared/contract-batch.ts),
-  as they finish: each code thread lands on its own host through its own `merge_branch`, and the master's host
-  merges and fetches nothing (batch.ts `finish`). It sets what follows (`then`) and the summary. A gate, release,
-  publish, deploy or shell step is refused, by the tool and by `batch.setRules` alike: a Work master has no code
-  checkout for one to run in. A row kept from before, holding the code default (land, gate, release), is put right
-  once (`jobRow`).
-- **A marked code master** has its project's checkout, so every step can run there, but only he writes the list
-  (`batch.setRules`, from the board). Its `batch_rules` tool sets how the batch lands, what follows and the
-  summary, and may rename a step; it adds, changes, drops and reorders none (`sameStep` compares id, kind, `run`,
-  `cwd` and `when`, in order). Why: a step is a command the app runs with no approval, this master's words came
-  from a job, and a step he put first (a gate before a deploy) guards the ones after it. Its default is the land
-  step alone too. It has no `batch_gate`: its steps run at the batch's end, never early on its word with release
-  notes it wrote.
+- **Its tools and its steps** are docs/agents/master-threads.md "A master that carries a job": the steps are his alone,
+  and a master he started has the early gate, the deploy watch and the move. It is told so after the master's block of
+  its prompt and of the pin notice (`JOB_MASTER_NOTE`, and `NARROW_MASTER_NOTE` for one a thread started). Why the steps
+  stay his: a step is a command the app runs with no approval, this master's words came from a job, and a step he put
+  first (a gate before a deploy) guards the ones after it. `sameStep` compares id, kind, `run`, `cwd` and `when`, in
+  order; the thread may rename a step. A row kept from before, holding the code default (land, gate, release), is put
+  right once (`jobRow`).
 - **Pushing to staging** is the land step: the project's branch is what `merge_branch` fast-forwards and pushes
-  (baseheroui's project is on `staging`). A deploy command after it is a step he adds on a marked code master's
-  board, or a code thread's own task.
+  (baseheroui's project is on `staging`). A deploy command after it is a step he adds on the project or on the
+  master's board, or a code thread's own task.
 - The board draws it as any batch (`batch.get`): a child on another host under `<host>:<id>`, its landing counted
   when that host reports it (`crossHost.landing`).
 
@@ -946,7 +938,7 @@ it wrote; a Work master holds and steers none of his own code threads.
 | "Merge anyway" merged the name with no check | it reads the branch again and merges the checked commit |
 | `branch` could name any local branch, or the project branch itself | its own `tc/link-<id>` alone |
 | The gate ran the branch's script with no approval, below full access too | landing is refused below full access |
-| A marked master could drop or reorder his steps, and run the gate and release early with its own notes | it changes no step and has no `batch_gate` |
+| A marked master could drop or reorder his steps, and run the gate and release early with its own notes | it changes no step, its own notes never reach a release, and `batch_gate` runs his steps early only for a master he started |
 | A far host's batch id could name a master of this host | dropped when it names a thread here |
 
 ## Proofs
@@ -1071,8 +1063,8 @@ stamp. One part is fixed at a harness's spawn: a Claude project thread's repo fi
    thread of its own job (`fencedJobOf`: a Work thread's home, a marked thread's link): Work threads, project and
    marked threads in any repo on the job's shelf, sub-masters. A project thread on either side counts only while its
    repo is still linked to the job (`projectJob`). Never a free thread, his own thread from a job, a Work Chat,
-   another job's thread or a Purdue thread. With the kind off masters hold by the older rule. Its steps stay
-   `jobBatchProblem`'s (the land step alone for a Work master) until A6 puts ship steps on the project.
+   another job's thread or a Purdue thread. With the kind off masters hold by the older rule. Its steps are his alone
+   (`jobBatchProblem`; master-threads.md "A master that carries a job").
 3. **The repo's instruction files.** A Claude project thread of the kind reads its repo's `CLAUDE.md` and
    `.claude/CLAUDE.md` (drivers/claude.ts `withRepoInstructions`, work/oneKind.ts `repoInstructionsAt`), on its
    system prompt before the standing rule. The host reads them once, at the thread's birth or at its first spawn after

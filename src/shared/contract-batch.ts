@@ -114,9 +114,9 @@ export const DEFAULT_BATCH_RULES: BatchRules = {
 }
 
 /**
- * The rules of a batch that came from a job (docs/agents/workspace-links.md "A batch that came from a job"): a Work
- * master's, whose code threads it started across a link, and a marked code master's. Its threads land, each through
- * its own merge_branch, and the list is the land step alone until he writes more.
+ * The rules a job's batch starts with (docs/agents/master-threads.md "A master that carries a job"): its threads land,
+ * each through its own merge_branch, and the list is the land step alone until he writes more, on the board or on the
+ * project.
  */
 export const JOB_BATCH_RULES: BatchRules = { land: 'as-they-finish', steps: [DEFAULT_BATCH_STEPS[0]], then: 'notify' }
 
@@ -126,29 +126,18 @@ export type RulesBy = 'thread' | 'person'
 const sameStep = (a: BatchStepSpec, b: BatchStepSpec): boolean => a.id === b.id && a.kind === b.kind && (a.run ?? '') === (b.run ?? '') && (a.cwd ?? '') === (b.cwd ?? '') && (a.when ?? 'all-done') === (b.when ?? 'all-done')
 
 /**
- * Why the rules of such a batch are refused, or null.
- *
- * - A Work master has no code checkout: its batch lands as they finish, each code thread on its own host, and its
- *   list is the land step alone, whoever asks.
- * - A marked code master has its project's checkout, so every kind of step can run there. A step is a command the
- *   app runs with no approval, and this master's words came from a job: only he writes the list (the board). The
- *   thread sets how the batch lands, what follows and its summary, and may rename a step; it adds, changes, drops
- *   and reorders none, since a step he put first (a gate before a deploy) guards the ones after it.
+ * Why the rules of a job's batch are refused, or null. A step is a command the app runs with no approval, and a job's
+ * master reads words from outside: only he writes the list, on the board, whoever started the master. The thread sets
+ * how the batch lands, what follows and its summary, and may rename a step; it adds, changes, drops and reorders
+ * none, since a step he put first (a gate before a deploy) guards the ones after it.
  */
-export function jobBatchProblem(master: 'work' | 'marked', next: Pick<BatchRules, 'land' | 'steps'>, had: readonly BatchStepSpec[], by: RulesBy): string | null {
-  if (master === 'work') {
-    if (next.land !== 'as-they-finish') return "a Work master's batch lands as they finish: each code thread lands its own branch, on its own host, through merge_branch"
-    const other = next.steps.find((s) => s.kind !== 'land')
-    return other
-      ? `a Work master's batch has the land step alone, and "${other.id}" is a ${other.kind} step, which runs in a code project's checkout. For such steps start a master in the linked code workspace (app_start_thread with workspaceId and master: true); he adds its steps from its board`
-      : null
-  }
+export function jobBatchProblem(next: Pick<BatchRules, 'steps'>, had: readonly BatchStepSpec[], by: RulesBy): string | null {
   if (by === 'person') return null
   const after = (steps: readonly BatchStepSpec[]): BatchStepSpec[] => steps.filter((s) => s.kind !== 'land')
   const [now, was] = [after(next.steps), after(had)]
   if (now.length === was.length && now.every((s, i) => sameStep(s, was[i]))) return null
   const added = now.find((s) => !was.some((h) => sameStep(h, s)))
-  return `${added ? `"${added.id}" is a ${added.kind} step, which the app runs with no approval. ` : ''}In a batch a job's thread started, only he writes the steps, from the board: this thread adds, changes, drops and reorders none. It sets how the batch lands, what follows and its summary; leave \`steps\` out, and ask him for a step`
+  return `${added ? `"${added.id}" is a ${added.kind} step, which the app runs with no approval. ` : ''}In a job's batch only he writes the steps, from the board: this thread adds, changes, drops and reorders none. It sets how the batch lands, what follows and its summary; leave \`steps\` out, and ask him for a step`
 }
 
 /**

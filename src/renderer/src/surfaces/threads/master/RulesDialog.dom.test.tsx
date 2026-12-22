@@ -399,14 +399,23 @@ describe("RulesDialog: the master's standing rules", () => {
     expect(s.saved).toEqual([{ review: { opus: 9, sol: 8, rounds: 0 } }]);
   });
 
-  it("a Work master sets no reviews or tests, and its pickers offer Work's providers alone", () => {
+  it("a job's master sets its reviews and tests as any does, and its pickers offer Work's providers alone", () => {
     const effective = effectiveStanding([{ recipe: { research: OPUS } }]);
     render(<RulesDialog standing={standing({ work: true, effective }).props} onClose={() => {}} />);
-    expect(screen.queryByText("Review rounds")).toBeNull();
-    expect(screen.queryByText("Tests")).toBeNull();
-    expect(screen.getByText("Questions to you")).toBeTruthy();
-    expect(screen.getByText("Model for each role")).toBeTruthy();
+    for (const label of ["Review rounds", "Pass scores", "Tests", "Questions to you", "Model for each role"]) expect(screen.getByText(label)).toBeTruthy();
     expect(role("research").querySelector("[data-picker]")!.getAttribute("data-providers")).toBe("claude,codex,muse,antigravity");
+  });
+
+  it("whether a run plan asks him first is one row, off by default, where the host keeps it", async () => {
+    const s = standing();
+    const { unmount } = render(<RulesDialog standing={s.props} onClose={() => {}} />);
+    expect(screen.queryByText("Run plan")).toBeNull();
+    unmount();
+    render(<RulesDialog standing={{ ...s.props, plans: true }} onClose={() => {}} />);
+    expect(screen.getByRole("button", { name: "Starts by itself", pressed: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Asks you first" }));
+    await save();
+    expect(s.saved).toEqual([{ askPlan: true }]);
   });
 
   it("opened ahead of the steps, the standing rules save alone and the steps take their place when they land", async () => {

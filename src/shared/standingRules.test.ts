@@ -35,6 +35,24 @@ describe('the defaults', () => {
   })
 })
 
+describe('his limit on the run plan', () => {
+  it('follows down the chain, is his edit alone, and no field of the master\'s tool names it', () => {
+    expect(effectiveStanding([{ askPlan: true }, HIS]).askPlan).toBe(true)
+    expect(effectiveStanding([{ askPlan: true }, { askPlan: false }])).toEqual(DEFAULT_STANDING)
+    const on = effectiveStanding([{ askPlan: true }])
+    expect(sameStanding(DEFAULT_STANDING, on)).toBe(false)
+    expect(ownAfterEdit(null, DEFAULT_STANDING, DEFAULT_STANDING, on)).toEqual({ askPlan: true })
+    expect(ownAfterEdit({ askPlan: true }, DEFAULT_STANDING, on, DEFAULT_STANDING)).toEqual({ askPlan: false })
+    expect(ownAfterEdit({ askPlan: true }, DEFAULT_STANDING, on, { ...on, tests: 'suite' })).toEqual({ askPlan: true, tests: 'suite' })
+    expect(StandingPatchSchema.parse({ askPlan: false })).toEqual({})
+    expect(patchStanding({ askPlan: true }, { tests: 'suite' })).toEqual({ askPlan: true, tests: 'suite' })
+    expect(StandingRulesSchema.parse({ askPlan: true })).toEqual({ askPlan: true })
+    // The batch's threads are told nothing of it: it binds the master's plan, not them.
+    expect(changeLine(DEFAULT_STANDING, on)).toBe('')
+    expect(standingLine(on)).toContain('a run plan waits for his Start')
+  })
+})
+
 describe('overlay: a master over what stands above it', () => {
   it('a field a master sets wins; the rest follows', () => {
     const eff = overlayStanding(DEFAULT_STANDING, HIS)

@@ -324,6 +324,7 @@ import { markOwnWindow, needClearRefusal } from './needClear'
 import { doctorDoor, localRefusal, markOwnerKey, operatorState, OWNER_PRESSES, ownerPressRefusal, pressesAsHim, watchDoor, type OperatorDoor } from './localCaller'
 import { randomUUID } from 'node:crypto'
 import { hisPress } from './hisPress'
+import { asksForPlan, planBegins, sameJob, wireJobOf } from './orchestration'
 import { RunPlans, RunPlanStore, setRunPlans } from './runPlan'
 import { readBriefFile } from './runPlan/tool'
 import { GO_QUEUE_MS, GO_WORDS_REFUSAL, goRides, goWords, type PlanThread, type RunFact } from '@shared/runPlan'
@@ -3780,6 +3781,7 @@ export async function startServer(
       const w = workspaceOfSession(scopeFactsOf(registry), session)
       return w ? { id: w.id, linkId: w.linkId ?? null } : null
     },
+    jobOf: (session) => wireJobOf(scopeFactsOf(registry), session),
     rulesOf: (masterId) => registry.masterRules.effectiveOf(masterId),
     rulesUnder: (parent) => registry.masterRules.rulesFor({ id: '', parentId: parent.id, masterId: null, isMaster: false })
   })
@@ -4232,6 +4234,8 @@ export async function startServer(
       return { at: far.pending || far.placing || far.status === 'queued' ? 'queued' : rest ? 'rest' : 'running', lands, landed: !!far.landedSha, ...(stale ? { stale } : {}) }
     },
     ended: (masterId) => registry.get(masterId)?.archived !== false,
+    // A master he started begins its plan when it files it, unless he asked to be asked (standingRules.ts `askPlan`).
+    begins: (masterId) => (registry.masterRules.effectiveOf(masterId).askPlan || asksForPlan((id) => registry.get(id), masterId) ? 'ask' : planBegins((id) => registry.get(id), (id) => runPlans.begun(id), masterId)),
     masterHere: (masterId) => {
       const m = registry.get(masterId)
       return !!m?.isMaster && !m.archived
@@ -4731,6 +4735,7 @@ export async function startServer(
   const reviewsEngine = new Reviews({
     store: reviewStore,
     registry,
+    sameJob: (a, b) => sameJob(scopeFactsOf(registry), a, b),
     git: {
       branchOf, defaultBranchOf, worktreeOf, buildMergeBundle, treesDirOf, treeAt, dropTree,
       // A seat has no shell: what git would show it waits in its checkout.
@@ -7832,6 +7837,11 @@ export async function startServer(
             })
             break
           case 'session.create': {
+            // His limit on a run plan is his press at a thread's birth too, as it is below (`session.setThreadRules`).
+            if (req.params.threadRules?.standing?.askPlan !== undefined) {
+              const press = hisPress(principal, { peer: peerCalls.environmentOf(connection) !== null, operator: localAt.operator }, 'Whether a run plan waits for him')
+              if ('refused' in press) throw new Error(press.refused)
+            }
             if (workAdmissionFor(req.params, id => registry.rowOf(id)))
               (work ?? (await workUp)).admitSession(req.params, workCaller(acting()))
             // A key that may not approve may not hold full access, asked or by default (capabilities.ts requiredCapability).
@@ -8054,6 +8064,12 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: null })
             break
           case 'session.setThreadRules': {
+            // His limit on a run plan is set and lifted by his own press alone, as Start is (hisPress.ts).
+            const limit = req.params.threadRules?.standing?.askPlan
+            if (limit !== undefined && limit !== registry.get(req.params.sessionId)?.threadRules?.standing?.askPlan) {
+              const press = hisPress(principal, { peer: peerCalls.environmentOf(connection) !== null, operator: localAt.operator }, 'Whether a run plan waits for him')
+              if ('refused' in press) throw new Error(press.refused)
+            }
             await registry.setThreadRules(req.params.sessionId, req.params.threadRules)
             // A recipe or a review bar may have moved under a run plan: each plan is looked at now (runner.ts `sync`).
             for (const id of runPlans.store.masters()) void runPlans.runner.tick(id)

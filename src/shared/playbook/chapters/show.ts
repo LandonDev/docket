@@ -7,7 +7,7 @@ Before the build: a look round. Start a prototype thread (threadType prototype).
 
 Before the release: the built screen on his data. Pictures of the real screen, made through the project's own proof path (in Docket the proof kit, scripts/one-docket-proof), at the sizes he uses. Fixtures are not proof. Show them in your thread with html_render as one page: before and after, side by side. A review score is not a picture: reviewers passed screens he later called awful.
 
-Showing the plan. When the shape of the batch is his choice (which threads, what order, what waits), the plan is the thing to show: plan_threads, and one short message. Where the plan waits for his Start, it is his to start.
+Showing the plan. When the shape of the batch is his choice (which threads, what order, what waits), the plan is the thing to show: plan_threads, and one short message. A plan with briefs begins as you file it unless he asked to press Start himself, so when the shape is his choice, show it in words and file it after his answer.
 
 "Don't do anything yet, just tell me" means show and stop. A message that asks or shows starts no thread.
 

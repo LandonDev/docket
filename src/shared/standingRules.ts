@@ -61,6 +61,9 @@ export interface StandingRules {
   ask?: AskSetting
   /** his standing lines, as written; set, the list replaces the inherited one */
   lines?: string[]
+  /** His limit on the batch's run plan (docs/agents/run-plan.md "Beginning"): it waits for his Start. Written by his
+   *  press alone (`session.setThreadRules`); no field of `batch_rules` names it. */
+  askPlan?: boolean
 }
 
 /** The rules a thread obeys: the defaults with every master up its chain laid on. */
@@ -75,6 +78,8 @@ export interface EffectiveRules {
    * never replaced by a master's `lines`. Absent in a word from a host older than the page.
    */
   his?: string[]
+  /** a run plan waits for his Start; absent: it begins when its master files it */
+  askPlan?: boolean
 }
 
 /** What `batch_rules` takes: a field sets, null puts it back to what the master above (or the default) says. */
@@ -131,6 +136,7 @@ export function cleanStanding(raw: StandingRules | null | undefined): StandingRu
   if (raw.tests) out.tests = raw.tests
   if (raw.ask) out.ask = raw.ask
   if (raw.lines) out.lines = trimLines(raw.lines)
+  if (raw.askPlan !== undefined) out.askPlan = raw.askPlan
   return Object.keys(out).length ? out : null
 }
 
@@ -144,7 +150,8 @@ export function overlayStanding(base: EffectiveRules, own: StandingRules | null 
     ask: own.ask ?? base.ask,
     lines: own.lines ?? base.lines,
     // His lines stand under every master: a master's own list never drops them.
-    his: base.his ?? []
+    his: base.his ?? [],
+    ...((own.askPlan ?? base.askPlan) ? { askPlan: true } : {})
   }
 }
 
@@ -162,7 +169,7 @@ const sameReview = (a: ReviewRule, b: ReviewRule): boolean =>
 const sameLines = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((l, i) => l === b[i])
 
 export function sameStanding(a: EffectiveRules, b: EffectiveRules): boolean {
-  return sameRecipe(a.recipe, b.recipe) && sameReview(a.review, b.review) && a.tests === b.tests && a.ask === b.ask && sameLines(a.lines, b.lines) && sameLines(a.his ?? [], b.his ?? [])
+  return sameRecipe(a.recipe, b.recipe) && sameReview(a.review, b.review) && a.tests === b.tests && a.ask === b.ask && sameLines(a.lines, b.lines) && sameLines(a.his ?? [], b.his ?? []) && !!a.askPlan === !!b.askPlan
 }
 
 /**
@@ -206,6 +213,7 @@ export function ownAfterEdit(own: StandingRules | null | undefined, inherited: E
     if (sameLines(lines, inherited.lines)) delete next.lines
     else next.lines = lines
   }
+  if (!!edited.askPlan !== !!opened.askPlan) next.askPlan = !!edited.askPlan
   return cleanStanding(next)
 }
 
@@ -427,6 +435,7 @@ export function standingLine(rules: EffectiveRules): string {
     rules.review.rounds === 0 ? 'no reviews' : `review ${rules.review.recipe ? `${rules.review.recipe}, ` : ''}Opus ${score(rules.review.opus)} and Sol ${score(rules.review.sol)}, ${rounds(rules.review.rounds)}`,
     rules.tests === 'suite' ? 'the whole suite' : 'touched tests',
     rules.ask === 'interview' ? 'may ask' : 'asks nothing',
+    ...(rules.askPlan ? ['a run plan waits for his Start'] : []),
     ...(rules.lines.length ? [`${rules.lines.length} line${rules.lines.length === 1 ? '' : 's'}`] : [])
   ].join(' · ')
 }

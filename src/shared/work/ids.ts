@@ -168,11 +168,11 @@ export { carriesJob, projectThread }
 // A failed Work startup must leave ordinary code creates alone. The router and
 // Work both check the stored mark before treating a parent or starter as a project.
 export function workAdmissionFor(
-  params: { scope?: SessionScope; fromJob?: unknown; about?: unknown; parentId?: string | null; startedBy?: string | null },
+  params: { scope?: SessionScope; fromJob?: unknown; about?: unknown; parentId?: string | null; startedBy?: string | null; successor?: { fromId: string } | null },
   get: (id: string) => Parameters<typeof projectThread>[0] | null
 ): 'project' | 'work' | null {
   if (params.scope === 'work' && params.fromJob) return 'project'
-  for (const id of [params.parentId, params.startedBy]) {
+  for (const id of [params.parentId, params.startedBy, params.successor?.fromId]) {
     const row = id && get(id)
     if (row && projectThread(row)) return 'project'
   }

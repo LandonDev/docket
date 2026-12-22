@@ -59,6 +59,7 @@ export type StandingForm = {
   rounds: number;
   tests: EffectiveRules["tests"];
   ask: EffectiveRules["ask"];
+  askPlan: boolean;
   lines: string;
 };
 
@@ -70,6 +71,7 @@ export function formOf(rules: EffectiveRules): StandingForm {
     rounds: rules.review.rounds,
     tests: rules.tests,
     ask: rules.ask,
+    askPlan: !!rules.askPlan,
     lines: rules.lines.join("\n"),
   };
 }
@@ -117,6 +119,7 @@ export function rulesOfForm(form: StandingForm, was: EffectiveRules = DEFAULT_ST
     review: { opus, sol, rounds: form.rounds },
     tests: form.tests,
     ask: form.ask,
+    ...(form.askPlan ? { askPlan: true } : {}),
     lines: linesOf(form.lines),
     // His playbook page is not the form's: it goes back as it came, or an unchanged form would read as changed.
     ...(was.his ? { his: was.his } : {}),

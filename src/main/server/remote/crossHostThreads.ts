@@ -115,7 +115,7 @@ import { servePeerCall, type LinkRequest } from './peerCalls'
 import { materialLineOf } from '@shared/forward'
 import { builtInSector } from '@shared/work/sectors'
 import { LINE_PREFIX, type KeptLine } from '../fleet/keptJobs'
-import { writerNeedsPress, workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, checkLinked, opensNow, readAnswer, readRefusal, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach, type Reader } from '../work/scope'
+import { writerNeedsPress, workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, checkLinked, opensNow, readAnswer, readRefusal, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, wireJobOf, type Reach, type Reader } from '../work/scope'
 import { briefAllowed, LOST_JOB, taskChip, notItsProjectWords, notLinkedWords, unaskedWords, type LinkSide } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 
@@ -1184,6 +1184,11 @@ export class CrossHostThreads {
         const a = ThreadAdoptArgsSchema.parse(args)
         const meta = this.deps.registry.get(a.sessionId)
         const owner = this.ownerOf(a.sessionId)
+        // A job's master adopts a thread of its own job here: one of his own computers asks, for a caller inside the
+        // fence, and this host's own row says the thread's job. Never a withheld job's (ONE_KIND_WITHHELD).
+        const its = a.job && meta ? wireJobOf(scopeFactsOf(this.linkFacts()), meta) : null
+        const sameJob = !!a.job && !!its && !!caller.fenced && its.sector === a.job.sector && (its.sectorOwner ?? null) === (a.job.sectorOwner ?? null) &&
+          !ONE_KIND_WITHHELD.includes(its.sector) && !!this.deps.registry.projectMovePeer?.(caller.environmentId)?.allowed
         const why = !meta
           ? 'unknown thread'
           : meta.parentId
@@ -1196,9 +1201,11 @@ export class CrossHostThreads {
                 ? 'an archive of it is still finishing on its host; ask again once it has'
               : meta.archived
                 ? 'it is archived'
-                : sessionScopeOf(meta) === 'work'
-                  ? 'it is a Work thread, and a batch on another host takes none'
-                : protectedBatchThread(meta)
+                : a.job && !sameJob
+                  ? "it is not a thread of that master's job, as this computer knows it"
+                : !sameJob && sessionScopeOf(meta) === 'work'
+                  ? "it is a job's thread, and a master outside that job takes none"
+                : !sameJob && protectedBatchThread(meta)
                   ? 'a master on another computer cannot adopt a protected thread'
                 : meta.masterId && meta.masterId !== a.masterId
                   ? `it is in the batch of ${meta.masterId}`
@@ -1208,7 +1215,7 @@ export class CrossHostThreads {
         if (why) throw new Error(why)
         if (!this.deps.registry.setBatchMembership) throw new Error('this host cannot adopt threads over the link')
         if (a.rules) this.deps.registry.masterRules?.setMirror(a.masterId, a.rules, a.rulesAt)
-        if (meta!.masterId !== a.masterId) this.deps.registry.setBatchMembership(a.sessionId, a.masterId)
+        if (meta!.masterId !== a.masterId) this.deps.registry.setBatchMembership(a.sessionId, a.masterId, sameJob ? { sameJob } : undefined)
         this.remember(caller, a.sessionId)
         this.lastStatus.set(a.sessionId, meta!.status)
         line(`adopted ${a.sessionId} into the batch of ${a.masterId}`)

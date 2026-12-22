@@ -608,6 +608,25 @@ export function earlierStarts(facts: ScopeFacts, master: SessionMeta, sessions: 
   )
 }
 
+/** The job a thread carries, as another host matches it: its sector, and whose for one he made. Null with no job, or a
+ *  mark that names none (a thread from before the job came with it). */
+export function wireJobOf(facts: ScopeFacts, session: SessionMeta): { sector: string; sectorOwner?: string } | null {
+  const home = jobOf(facts, session)
+  const { sector, sectorOwner } = home && typeof home !== 'string' ? workHomeOf(home) : { sector: null, sectorOwner: undefined }
+  if (!sector || (!builtInSector(sector) && !sectorOwner)) return null
+  return { sector, ...(sectorOwner ? { sectorOwner } : {}) }
+}
+
+/** Whether two threads inside the fence carry the very same job, or are both Work Chats, in none (`oneJob` tells two
+ *  marked threads apart, and no more: the rest of its line is the fence's). */
+export function sameJob(facts: ScopeFacts, a: SessionMeta, b: SessionMeta): boolean {
+  if (!fencedSession(a) || !fencedSession(b)) return false
+  const [x, y] = [jobOfThread(facts, a).job, jobOfThread(facts, b).job]
+  if (x && y) return sameKeptJob(x, y)
+  const chat = (s: SessionMeta): boolean => sessionScopeOf(s) === 'work' && workHomeOfSession(facts, s) === 'chat'
+  return !x && !y && chat(a) && chat(b)
+}
+
 /** Why a Work thread may not reach `other`, in the words a model reads. */
 export const OUTSIDE_FENCE = "is outside this thread's workspace; a job's thread reaches only the threads of its own workspace and of the code workspaces linked to it"
 /** Why a code thread may not reach a Work thread: no link joins their workspaces. */
@@ -1507,6 +1526,57 @@ export function routineRunUp(get: (sessionId: string) => ProvenanceRow | null | 
   }
   return null
 }
+
+/**
+ * Whether he started this thread himself, or a master he started did (docs/agents/master-threads.md "A master that
+ * carries a job"): a root thread with no starter, no routine's run and no other computer's start behind it, or one
+ * whose starter is a master of that kind. Any other thread was started on a thread's word. A line this host cannot
+ * follow to its end is not his.
+ */
+export function startedByHim(get: (id: string) => (ProvenanceRow & Pick<SessionMeta, 'isMaster'>) | null | undefined, id: string): boolean {
+  let at = get(id)
+  for (let hops = 0; at && hops <= 32; hops++) {
+    if (at.parentId || at.routineRunId || at.farStarter) return false
+    if (!at.startedBy) return true
+    at = get(at.startedBy)
+    if (!at?.isMaster) return false
+  }
+  return false
+}
+
+/**
+ * How a master's run plan begins where he has not asked to press Start himself (docs/agents/run-plan.md "Beginning"):
+ * `now` for a master he started, and for one a master of his started once every batch above it has begun; `starter` until
+ * then; `ask` for any other, whose line does not go back to his press: it waits for his Start. `begun` says whether a
+ * master's own plan has begun, or that it keeps none.
+ */
+export function planBegins(get: Parameters<typeof startedByHim>[0], begun: (masterId: string) => boolean, id: string): 'now' | 'starter' | 'ask' {
+  if (!startedByHim(get, id)) return 'ask'
+  for (let up = get(id)?.startedBy; up; up = get(up)?.startedBy) if (!begun(up)) return 'starter'
+  return 'now'
+}
+
+/**
+ * His limit on a master's run plan as its line has it (`StandingRules.askPlan`): the nearest word he set on the master
+ * or on one above it by starter, so a master started outside its starter's batch is not past the limit he set there.
+ */
+export function asksForPlan(get: (id: string) => Pick<SessionMeta, 'startedBy' | 'threadRules'> | null | undefined, id: string): boolean {
+  let at = get(id)
+  for (let hops = 0; at && hops <= 32; hops++) {
+    const said = at.threadRules?.standing?.askPlan
+    if (said !== undefined) return said
+    at = at.startedBy ? get(at.startedBy) : null
+  }
+  return false
+}
+
+/**
+ * Whether a master runs its batch as any master does: every master outside the fence, and a job's master he started
+ * (`startedByHim`). A job's master that a thread started has no early gate, no deploy watch and no move: those would
+ * run at a thread's word. Its steps are his alone either way (contract-batch.ts `jobBatchProblem`).
+ */
+export const wholeMaster = (get: Parameters<typeof startedByHim>[0], master: Pick<SessionMeta, 'id' | 'scope' | 'linkFrom'>): boolean =>
+  !fencedSession(master) || startedByHim(get, master.id)
 
 /**
  * Whether the owner asked this thread for its job (docs/agents/work-outbox.md "Only what leaves him"): he wrote in

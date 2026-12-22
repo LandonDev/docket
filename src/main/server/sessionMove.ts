@@ -33,6 +33,8 @@ import {
   type SessionMoveRowState
 } from '@shared/contract-session-move'
 import { projectPressRequired, projectThread } from '@shared/work/ids'
+import { ONE_KIND_WITHHELD } from '@shared/work/scope'
+import type { ByTool } from '@shared/contract-session-move'
 import type { WorkHome } from '@shared/contract-crosshost'
 import type { EnsureLinkedArgs, ProjectLinkFacts } from '@shared/projectLinks'
 import type { EnsureLinkedResult } from '@shared/wireSchemas'
@@ -730,9 +732,29 @@ export const privateProject = (row: Row) => !!row.opened_repo || projectThread({
 export const protectedMove = (row: Row) => !!row.opened_repo || !!row.project_press ||
   row.far_starter === 'project' || projectPressRequired({ linkFrom: markOf(row) })
 
-export function checkToolMove(rows: readonly Row[]): void {
-  if (rows.some(row => protectedMove(row) || markOf(row)?.by === 'thread'))
-    throw new MoveRefused('Only the person can move a protected thread from a window.')
+/**
+ * What a master's `move_thread` may move. As `true`, no protected thread. As `job` (a job's master he started), a
+ * thread that carries a job and its helpers, by each row's own word: never one whose mark names no job, one in no job,
+ * or one of a job that keeps its threads on their computer. `sectorOf` reads a Work row's job on the computer that holds
+ * it; without it (rows another computer sent, which it judged) a Work row's job is not asked again.
+ */
+export function checkToolMove(rows: readonly Row[], byTool: ByTool, sectorOf?: (row: Row) => string | null): void {
+  const held = (row: Row): boolean => {
+    const mark = markOf(row)
+    if (byTool === true) return protectedMove(row) || mark?.by === 'thread'
+    if (row.scope !== 'work' && !projectThread({ linkFrom: mark })) return true
+    const sector = row.scope === 'work' ? (sectorOf ? sectorOf(row) : undefined) : (mark.projectSector as string)
+    return sector === null || (!!sector && ONE_KIND_WITHHELD.includes(sector))
+  }
+  if (rows.some(held)) throw new MoveRefused('Only the person can move a protected thread from a window.')
+}
+
+/** The sector of the job a Work row's workspace is, on the computer that holds the row; null outside every job. */
+export function rowSector(db: DatabaseSync, row: Row): string | null {
+  const project = row.project_id ? (db.prepare('SELECT workspace_id FROM projects WHERE id = ?').get(row.project_id) as { workspace_id: string } | undefined) : undefined
+  const id = project?.workspace_id ?? row.workspace_id
+  const w = id ? (db.prepare('SELECT kind, sector FROM workspaces WHERE id = ?').get(id) as { kind: string | null; sector: string | null } | undefined) : undefined
+  return w?.kind === 'work' ? w.sector : null
 }
 
 /** Older hosts discard the pinned job and the press requirement on delegated Work. */

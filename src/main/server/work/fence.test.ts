@@ -361,7 +361,7 @@ describe('Claude: the driver\'s spawn', () => {
       // own shipped words (shared/playbook/chapters, a job's set for a Work master). It takes a chapter's name alone: no
       // path, no file, no sector, nothing sent, so it moves none of the fence. work/apptools.test.ts holds the same seven.
       expect(toolsOf(chat, 'app').filter((tool) => !app.includes(tool)), threadType).toEqual([
-        'adopt_thread', 'archive_threads', 'batch_rules', 'needs_you', 'plan_threads', 'playbook', 'restart_elsewhere'
+        'adopt_thread', 'archive_threads', 'batch_rules', 'needs_you', 'plan_threads', 'playbook'
       ])
     }
   })

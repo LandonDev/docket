@@ -52,6 +52,7 @@ function setup(
     projectLink?: (projectId: string) => ProjectLinkFacts | null
     workHomeOf?: ConstructorParameters<typeof CrossHostAgents>[0]['workHomeOf']
     rulesOf?: ConstructorParameters<typeof CrossHostAgents>[0]['rulesOf']
+    jobOf?: ConstructorParameters<typeof CrossHostAgents>[0]['jobOf']
     /** The Mac says it asks the reach rule (CROSS_HOST_REACH): absent from an older Mac. */
     reach?: boolean
     /** What `mac` means (remote/macChoice.ts), given the registry; unset, every host is a Mac. */
@@ -140,6 +141,7 @@ function setup(
     ...(opts.projectLink ? { projectLink: opts.projectLink } : {}),
     ...(opts.workHomeOf ? { workHomeOf: opts.workHomeOf } : {}),
     ...(opts.rulesOf ? { rulesOf: opts.rulesOf } : {}),
+    ...(opts.jobOf ? { jobOf: opts.jobOf } : {}),
     batchChanged: (id) => changed.push(id),
     log: () => {}
   })
@@ -1178,6 +1180,17 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     const refused = setup({ linked: { [BOX2]: linkedBox({ refuseAdopt: 'it is a subagent' }).request }, parent: master })
     expect((await refused.agents.adopt(master, [encodeAgentId(BOX2, 'sub')])).refused).toEqual([{ sessionId: encodeAgentId(BOX2, 'sub'), why: 'it is a subagent' }])
   })
+  it('a job\'s master names its job, which the thread\'s own host checks; one that carries none asks for nothing', async () => {
+    const job = { ...master, linkFrom: { by: 'thread', host: 'h', workspaceId: 'job', projectSector: 'cosmic' } } as typeof master
+    const box = linkedBox()
+    const { agents } = setup({ linked: { [BOX2]: box.request }, parent: job, jobOf: () => ({ sector: 'cosmic' }) })
+    expect((await agents.adopt(job, [encodeAgentId(BOX2, 'loose')])).adopted).toEqual([encodeAgentId(BOX2, 'loose')])
+    expect(box.seen[0]).toMatchObject({ method: 'thread.adopt', params: { caller: { fenced: true }, args: { sessionId: 'loose', job: { sector: 'cosmic' } } } })
+    const none = linkedBox()
+    const old = setup({ linked: { [BOX2]: none.request }, parent: job })
+    expect((await old.agents.adopt(job, [encodeAgentId(BOX2, 'loose')])).refused[0].why).toMatch(/carries no job another computer could check/)
+    expect(none.seen).toEqual([])
+  })
   it('takes the press rule from the running computer and never clears it on a later batch read', async () => {
     const box = linkedBox()
     const { agents } = setup({ linked: { [BOX2]: box.request }, parent: master })
@@ -1668,8 +1681,8 @@ describe("CrossHostAgents: a Work thread's calls to another host (the rule is in
     expect(await agents.adopt(work, [encodeAgentId(MAC, 'a'), encodeAgentId(MAC, 'a'), encodeAgentId(MAC, 'b')])).toEqual({
       adopted: [],
       refused: [
-        { sessionId: encodeAgentId(MAC, 'a'), why: 'a Work master takes no thread from another host into its batch' },
-        { sessionId: encodeAgentId(MAC, 'b'), why: 'a Work master takes no thread from another host into its batch' }
+        { sessionId: encodeAgentId(MAC, 'a'), why: 'this master carries no job another computer could check a thread against' },
+        { sessionId: encodeAgentId(MAC, 'b'), why: 'this master carries no job another computer could check a thread against' }
       ]
     })
     expect(seen).toEqual([])

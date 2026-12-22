@@ -201,6 +201,8 @@ export interface RunPlan {
   ifLimited?: RolePick
   end?: PlanEnd
   go?: PlanGo
+  /** filed where a plan begins by itself (`beginItself`): what is added or changed is let go the same way. Absent on a plan that waits for his Start, one filed before plans began by themselves among them. */
+  itself?: true
   /** the rev of his last change, and the rev the master last read: the master cannot write over an edit it has not read */
   hisRev?: number
   masterSaw?: number
@@ -385,8 +387,9 @@ export function liveCount(plan: RunPlan, facts: PlanFacts): number {
  * under `landed` each one that lands has landed. A thread he never approved and that has not begun is not counted. The first round's rule is met by nothing: it begins with Start. A round before
  * that is not released, or holds a thread that has not begun, holds this one. `holding` names what does.
  */
-/** A thread that holds the round after it until it has run: begun, or approved by him once and not dropped by him. */
-export const holdsRound = (t: PlanThread): boolean => begun(t) || (!!t.approved && t.dropped?.by !== 'him')
+/** A thread that holds the round after it until it has run: begun, or approved once and not dropped by him. One the
+ *  host let go (`beginItself`) holds nothing once its master dropped it: he never approved it. */
+export const holdsRound = (t: PlanThread): boolean => begun(t) || (!!t.approved && (!t.dropped || (t.dropped.by !== 'him' && t.approved.by === 'him')))
 
 /** The round a thread holds for: the round he approved it in (`approved.round`), else the round it sits in. */
 export const heldRound = (t: PlanThread): string => t.approved?.round ?? t.round
@@ -671,7 +674,8 @@ export function applyOps(plan: RunPlan, ops: readonly PlanOp[], by: Who, at: num
     next.threads = next.threads.map((x) => (x.id === t.id ? t : x))
     touched.add(t.id)
   }
-  const anyApproved = (): boolean => next.threads.some((t) => !t.dropped && (!!t.approved || begun(t)))
+  // What he pressed Start on is his; what the host let go by itself stays the master's to change until it begins.
+  const anyApproved = (): boolean => next.threads.some((t) => !t.dropped && t.approved?.by === 'him')
   /** A thread out of the list and back in: at the end of its round, or before `before`. */
   const place = (t: PlanThread, before?: string): void => {
     const rest = next.threads.filter((x) => x.id !== t.id)
@@ -725,7 +729,7 @@ export function applyOps(plan: RunPlan, ops: readonly PlanOp[], by: Who, at: num
       case 'move': {
         const t = free(thread(op.id))
         // A thread he approved stays where he approved it: a master moving it could empty a round and free the next.
-        if (by === 'master' && t.approved) refuse(`he has approved "${t.title}": where it runs is his to change now, on the card.`)
+        if (by === 'master' && t.approved?.by === 'him') refuse(`he has approved "${t.title}": where it runs is his to change now, on the card.`)
         const into = op.round ? round(op.round) : round(t.round)
         const movedTo = { ...t, round: into.id }
         place(t.round === into.id ? movedTo : markChanged(t, movedTo, ['round'], by, at), op.before)
@@ -805,6 +809,18 @@ export function approve(plan: RunPlan, scope: StartScope, hash: (thread: PlanThr
   const pressed = scope === 'all' ? first : 'round' in scope ? scope.round : undefined
   const rounds = plan.rounds.map((r) => (r.id === pressed && !r.releasedAt && (r.id === first || r.begins === 'press') ? { ...r, releasedAt: at, releasedBy: by === 'host' ? ('host' as const) : ('him' as const) } : r))
   return { plan: { ...plan, rounds, threads }, approved }
+}
+
+/**
+ * A plan that begins by itself (docs/agents/run-plan.md "Beginning"): the host approves each thread not begun as it
+ * stands, those added or changed since among them, and the rounds, waits and bounds then run as after his Start. One he
+ * pressed Start on and its master changed since waits for his next press. A start that failed (`held`) is left for its
+ * master's fix or his press, never tried again in a loop.
+ */
+export function beginItself(plan: RunPlan, hash: (thread: PlanThread) => string, at: number): { plan: RunPlan; approved: string[] } {
+  const items = plan.threads.filter((t) => !t.dropped && !begun(t) && !t.held && t.approved?.by !== 'him' && (t.approved?.hash !== hash(t) || !!t.changed)).map((t) => t.id)
+  if (!items.length) return { plan, approved: [] }
+  return approve(plan, { items }, hash, at, 'host', 'itself')
 }
 
 /** His press on a later round, past its rule. Approves nothing: only what he approved in it starts. */

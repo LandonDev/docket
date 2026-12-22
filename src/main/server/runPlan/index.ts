@@ -49,6 +49,12 @@ export class RunPlans {
     return this.store.brief(masterId, itemId)
   }
 
+  /** Whether a master's batch has begun, for a master it started: a thread of its plan let go or started, or no plan at all. */
+  begun(masterId: string): boolean {
+    const plan = this.store.has(masterId) ? this.store.get(masterId) : null
+    return !plan?.threads.length || plan.threads.some((t) => !!t.approved || begun(t))
+  }
+
   /** `plan_threads` in its run plan form, as the master. */
   propose(caller: ToolCaller, args: PlanThreadsArgs): string {
     const out = proposePlan(
@@ -58,6 +64,7 @@ export class RunPlans {
         check: this.deps.check,
         readFile: this.deps.readFile,
         hash: (plan, t) => this.runner.facts(plan.masterId, plan).hash(t),
+        ...(this.deps.begins ? { begins: (id: string) => this.deps.begins!(id) } : {}),
         started: (id) => void this.runner.tick(id),
         view: (plan) => this.runner.view(plan)
       },

@@ -3,7 +3,7 @@
 docs/master-threads.md is the long account (why, the wire, the proofs);
 this is the short one.
 - **The run plan.** `plan_threads` with briefs, rounds or changes is the
-  master's run plan, kept by its host; it waits for his Start, then the host
+  master's run plan, kept by its host; it begins as the master files it, then the host
   starts each thread itself (docs/agents/run-plan.md). Titles alone stay the
   board's list of what is coming. Once turned on (`setPlanFirst`, off in
   this build), a master that keeps a run plan is refused its own
@@ -84,7 +84,8 @@ this is the short one.
   `refused` when the chat has no batch thread), so the new thread carries its id:
   a root chat with no master of its own that is a code chat with a project
   or a Work chat (in a job, with a project or none, or in Work Chats). A
-  marked code chat never pins itself. A chat in a batch keeps handing its
+  chat of a job in one of its repos does too where he started it himself;
+  one a thread of the job started works in that job's batch. A chat in a batch keeps handing its
   starts to that batch; one asked for `master: true` hands the batch to the
   new master and stays a chat; a start across a workspace link pins nothing.
   The turn hears `<master-pinned>` (`masterPinNotice { self }`) with the
@@ -93,12 +94,11 @@ this is the short one.
   `masterToolsDeferred`), each still checking the pin at the call. A code
   chat lists `batch_rules`, `batch_gate`, `deploy_watch`, `adopt_thread`,
   `archive_threads`, `restart_elsewhere`, `move_thread` and `needs_you`; a
-  Work chat lists `batch_rules`, `adopt_thread`, `archive_threads`,
-  `restart_elsewhere` and `needs_you`. The bridge lists the same but
+  chat that carries a job lists all but `restart_elsewhere`. The bridge lists the same but
   `needs_you`, a master's there. A chat he unpinned lists none
   (`mayPinItself`, sessions.ts; no `TEMP_CODE_MAY_PIN` on its bridge). A Work chat that pins itself is a Work
-  master as he makes one: the same fence, the tools below and no more, the
-  land step alone (see "A Work chat's earlier starts"). A handle that sat through a pin or an unpin mid-turn is put
+  master as he makes one: the same fence, and the land step until he writes
+  more (see "A Work chat's earlier starts"). A handle that sat through a pin or an unpin mid-turn is put
   down at its next turn start (`pinMoved`), never while its own background
   tasks live, so that turn's harness is a master's. "Remove as master"
   stays his and is remembered (`master-declined:<id>` in settings): that
@@ -139,14 +139,16 @@ this is the short one.
   thread menu offers Make master on a Work chat or research thread, with a
   project or none (lib/threadMenu.ts); a pinned Work thread of any type
   keeps Remove as master. Tests: work/chatMaster.test.ts.
-- **What a Work master adopts.** Its model's `adopt_thread` takes only a
-  thread that master started (`Batches.adoptTool`: `startedBy`), so a
-  thread he started by hand in the job, a thread on another host and an
-  unknown id are refused. He adds any thread of the job himself: the
-  board's Add existing thread and the thread menu's row both call
-  `batch.adopt`, which keeps the job's whole reach (`batchMayHold`). A
-  Work master with no project is offered its job's Work threads with no
-  project on its host (`adoptCandidates`, master/boardActions.ts).
+- **What a job's master adopts.** A master he started takes any thread of
+  its own job with `adopt_thread`, here (`setBatchMembership` asks
+  `batchMayHold`) or on another of his computers, where the call names the
+  job's sector and that host checks its own row of the thread
+  (`thread.adopt` `job`, work/scope.ts `wireJobOf`; never a withheld
+  job's). One a thread of the job started takes only its own starts
+  (`Batches.adoptTool`); he adds the rest from the board, whose
+  `batch.adopt` keeps the job's whole reach. A Work master with no project
+  is offered its job's Work threads with no project on its host
+  (`adoptCandidates`, master/boardActions.ts).
 - **The master edits until a thread is live.** The claude driver no
   longer denies a master Edit, MultiEdit, Write and NotebookEdit at its
   spawn. A PreToolUse hook asks at each of those calls
@@ -188,12 +190,9 @@ this is the short one.
   thread of the starter, and so a master may start masters, as he can nest
   them by hand; a plain thread's master is in no batch, unless that thread
   is itself in one. Depth and count are bound by the running cap and the
-  queue alone. It gets no more tools than a master he pins: a Work master
-  has `batch_rules` and no `batch_gate` or `merge_branch`
-  (`codeToolsHidden`), its list the land step alone; a marked code master
-  has `batch_rules` and `merge_branch` but no `batch_gate`, and only the
-  person writes its steps (`jobBatchProblem`, workspace-links.md "A batch
-  that came from a job"); a marked master's batch holds only marked threads
+  queue alone. It gets no more tools than a master he pins; one that
+  carries a job has the early gate, the deploy watch and the move where his
+  press stands behind it ("A master that carries a job" below); a marked master's batch holds only marked threads
   (`batchMayHold`). No tool lets a thread pin or unpin an existing thread;
   `session.setMaster` stays his. Proof: `bun run script:e2e-master-start`
   (a Work thread asked in words starts a master, which starts one thread and
@@ -245,7 +244,12 @@ this is the short one.
   message, which creates the successor at once (docs/agents/ios-client.md).
   The draft is its own (`#successor:<old id>` on the project's key, the old
   master's host). The new one joins no starter's batch; a master a job
-  started, or one of the other scope, is refused. Tests: masterSuccessor.test.ts, .registry.test.ts,
+  started before the job came with it, or one of the other scope, is
+  refused. A master that carries its job in a repo is followed by one of
+  the same kind: his press names the job (`successorCreate`, admitted as
+  any thread of the job in a repo is, `workAdmissionFor`), and of threads
+  only one of that job may start it (`successorStarterRefusal`: the notes
+  it carries are the job's). Tests: masterSuccessor.test.ts, .registry.test.ts,
   NewMasterDialog.dom.test.tsx.
 - **A batch's threads know their batch** (2026-12-19). A root thread with a
   master opens its first message with `<batch-context>`
@@ -1111,9 +1115,16 @@ this is the short one.
     the master above, stay. A Work master and a marked one hold the rules
     too and set them in words with `batch_rules` (listed to both,
     `batchToolsFor`); its steps are checked against the job's rule
-    (`jobBatchProblem`): a Work master's batch keeps the land step alone, and
-    a marked master changes no step, only how the batch lands, what follows
-    and its summary.
+    (`jobBatchProblem`): the master changes no step, only how the batch
+    lands, what follows and its summary. The dialog shows a job's master the
+    review bar and the tests as any other's; a Work thread is told them once
+    it has a repo open (`masterRules.ts` `isWork`).
+  - **Whether a run plan asks him first** is one row there, "Run plan":
+    Starts by itself, or Asks you first (`StandingRules.askPlan`, off by
+    default; docs/agents/run-plan.md "Beginning"). His press alone writes
+    it: `batch_rules` has no such field, `session.setThreadRules` asks
+    `hisPress` when it moves, and a save that does not name it (an older
+    window) leaves it.
   - **The ask setting decides whether a thread's question is a card.**
     `registry.masterRules.askOf(session)` answers `never`, `interview`, or
     null outside every batch, and the registry reads it at each question
@@ -2360,8 +2371,8 @@ guard held, or one of its steps running) keeps the list it began with; its shell
 The first time his steps take a row, the list it held is kept as `priorSteps`, never run. `shipStepsProblem` (src/shared/contract-batch.ts) refuses any list that
 is not his, step by step with `sameStep`: a thread's `batch_rules` and his own `batch.setRules` on the board alike (he
 changes them on the project). A master still sets how the batch lands, what follows, the summary and a step's display
-name. This holds for every master whose project has steps, Classic or marked. A Work master has no checkout of its
-own, so its own list stays the land step alone.
+name. This holds for every master whose project has steps, Classic or marked, and for a Work master through the repo
+its batch landed in (`homeOf`, "A master that carries a job").
 
 ### Every other project the batch landed in
 
@@ -2406,8 +2417,38 @@ and `batch_gate`'s gate and release failures.
 `batch_gate {project: "<name>"}` runs another landed project's gate, then its release, from its own steps, in its
 own checkout, now (`projectGate`). The thread's `notes` are dropped: the release's notes are the app's. Naming the
 master's own project, or a master whose project has steps, runs the batch's own gate and release with the app's
-notes. A master whose batch came from a job (a Work master, a marked code master) is refused twice: the bridge
-(`workBridgeRefusal`) and the engine (`gate`, `fencedSession`), whatever it names.
+notes. A job's master that a thread started is refused twice, whatever it names: the bridge (`workBridgeRefusal`) and
+the engine (`Batches.narrow`).
+
+### A master that carries a job
+
+His words, 2026-12-22: "The whole point is that they are just threads and they can do code and work things". A master
+of a job (a Work thread, or a thread of the job in one of its repos) runs its batch as any master does, with one wall
+kept: **a step is his**. The app runs a step with no approval, and this master reads mail and files strangers wrote.
+
+- **His steps alone** (`jobBatchProblem`): he writes them on the project (`work.projects.setSteps`) or on the batch
+  (`batch.setRules`), whoever started the master. Its `batch_rules` sets how the batch lands (all at once too), what
+  follows and the summary. The list starts as the land step (`JOB_BATCH_RULES`). A step's own release notes are the
+  app's: `batch_gate` drops the ones the master writes.
+- **Whose master it is** (work/scope.ts `startedByHim`, `wholeMaster`): a root thread with no starter, no routine run
+  and no other computer's start behind it, or one whose starter is itself a master he started. Such a master has
+  `batch_gate`, `deploy_watch` and `move_thread`. One a helper, a routine or a thread this host cannot name started
+  has none of the three (`NARROW_MASTER_NOTE` tells it); its steps run when its threads are done. The bridge hears it as
+  `TEMP_CODE_WHOLE_MASTER`.
+- **The checkout its steps run in** (`Batches.homeOf`, `stepsIn`): its project's; a master in the job's own folder has
+  the one repo its batch landed in, landings of a master under it among them, by `landedIn` (every repo each thread landed in), a far landing's repository matched to this host's copy (`copyOf`).
+  That project's ship steps are then the batch's (`bindShip`); once the batch lands in a second repo the list goes back
+  to what it held (`shipOf`), and each project runs its own (`otherShips`). A gate, release, publish, deploy or
+  folder-less command on the batch's own list then fails in words and runs nowhere.
+- **Hold all, land once** holds the threads on this computer. One on another computer lands there: a master in no repo
+  has no checkout to merge its branch in.
+- **Moves.** `move_thread` sends `byTool: 'job'`, which an older computer refuses; `true` still moves no protected
+  thread (`checkToolMove`). As `job` it moves only rows that carry a job, read on the computer that holds them: never one
+  from before the job came with it, one in no job, or one of a withheld job (Purdue), which the batch could not take
+  back. Both ends ask the job's home, as for his own move, and the thread rejoins the batch by `thread.adopt`.
+- **Not yet: `restart_elsewhere`** and `startAgainAfter`. The box keeps no copy of a job's thread (wipRefs.ts), a start
+  from it makes a plain thread, and a job's thread lands only from its own `tc/link-<id>` branch. No job's master is
+  listed the tool, and the rule is refused in words.
 
 ### Open
 

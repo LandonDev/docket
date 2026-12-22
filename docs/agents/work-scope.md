@@ -125,13 +125,14 @@ off; nothing new of Work is made. A code create gets `null` from
   no project needed) or started by a thread with `app_start_thread { master: true }`
   (master-threads.md). A Work chat at the root also pins itself at its first
   `app_start_thread` (`chatPinsItself`), in a job or in Work Chats: the fence it
-  was born with, a Work master's tools and the land step alone. A Work chat
+  was born with, a job's master's tools, and the land step until he writes more. A Work chat
   pinned by that start or by his Make master takes in the Work threads of its
   own job that it started before (`earlierStarts`, work/scope.ts;
   master-threads.md "A Work chat's earlier starts"; work/chatMaster.test.ts).
   The menu offers Make master thread on a Work chat or research thread
-  alone. A Work master's model adopts only a thread it started
-  (`adoptTool`, batch.ts); he adds any other of the job from the board.
+  alone. A job's master he started adopts any thread of its job; one a thread
+  started adopts only its own starts, and he adds any other from the board
+  (`adoptTool`, batch.ts; master-threads.md "A master that carries a job").
   Orchestration is retired everywhere; `create` and `retype` refuse it.
   **The type moves nothing of the fence.** `scopeAtBirth` settles the scope, the workspace and the link from the
   workspace, the parent and the starter, and reads the type last, as a membership check. A window, stale or not
@@ -202,7 +203,7 @@ a pillar knows (a guest link, a shared LifeOS document) is not guessed yet.
 | a message he sends on (Send to thread…, Report to Docket…) | the quoted words cross the fence either way, by his press alone (the host refuses any caller but the owner); the reference to the thread rides only where the receiver may already read it, and a Work thread's words go under the material line to every receiver, kept through each further send. A press opens no read | `forwardMessage`, src/main/server/forward.ts; [send-to-thread.md](send-to-thread.md) |
 | `send_to_agent`, `wait_for_agent`, `check_agent`, `answer_agent`, `interrupt_agent` | never a thread outside its scope, however it came to hang under it; across a link it checks and waits on a linked code workspace's threads and sends to and interrupts only the marked ones of its own link | `supervisedBy`, orchestration.ts; `acrossLink`, work/scope.ts |
 | a batch | a master of the one kind (on unless he turned it off) takes every fenced thread of its own job: Work, project and marked threads. Where the kind is off or withheld, one scope: a Work master takes only Work threads of its workspace and the marked code threads of its own link; a Work thread joins no other batch but a linked code workspace's code master's, and none on another host; a pin brings in only what `batchMayHold` allows, checked at the pick, the engine's door and the write | `assertBatchScope`, sessions.ts (`batchMayHold`, work/scope.ts); `thread.adopt`, crossHostThreads.ts |
-| `merge_branch`, `report_findings`, `batch_gate`, `deploy_watch`, `batch_rules` | Work hides and refuses these tools by default. A successful `repo_open` adds only `merge_branch`. Its diff reviewer gets `report_findings` and no Work tools. A Work master gets `batch_rules` with the land step alone. Work plans keep `plan_complete`. | `codeToolsHidden`, `appToolsMcp`, `workBridgeRefusal`, `workScopeEnv`, scripts/app-mcp-bridge.mjs, `jobBatchProblem` |
+| `merge_branch`, `report_findings`, `batch_gate`, `deploy_watch`, `batch_rules` | Work hides and refuses these tools by default. A successful `repo_open` adds `merge_branch` and `review_request`. Its diff reviewer gets `report_findings` and no Work tools. A Work master he started gets a batch's tools, its steps his alone (master-threads.md "A master that carries a job"). `review_request` comes with an open repo or the pin. Work plans keep `plan_complete`. | `codeToolsHidden`, `appToolsMcp`, `workBridgeRefusal`, `workScopeEnv`, scripts/app-mcp-bridge.mjs, `jobBatchProblem` |
 | the Mac bridge's tools, computer use carried to a Mac | every computer of his, unless he turned one off for the job (`mayUseDesktop`, "Computer use on <computer>"): a job with no list stored has no limit (`WorkSettingsStore`, `unlimitedDesktops`), and a stored list, an empty one too, stands. A list is stored only once he turns a computer off: a new job stores none, and naming every computer sets no limit. A thread in one of the job's repos follows the same switches. A Work Chat never. Checked when the tools are mounted and again at every call, so taking a Mac off the list stops a running thread | `mayUseFarDesktop`, work/scope.ts; the hook in drivers/claude.ts; every `mac.*` call at dispatch in macTools.ts (`MAC_NOT_FOR_WORKSPACE`), whichever harness makes it |
 | `windows_apps`, `windows_observe`, `windows_act`, `windows_batch`, `windows_result` (the Windows VM) | only a thread of a workspace whose Work settings turn on "Windows VM" (a job's Computers its threads may use) (`windowsVm`, on for a new Work workspace), on the host that keeps the VM, once it is set up; a Work Chat never. Checked when the tools are listed and again at every call, so turning the setting off stops a running thread. One thread uses the VM at a time | `vmOffered`, work/winvm/tools.ts; the lease, work/winvm/lease.ts; [work-winvm.md](work-winvm.md) "The service on the box" |
 | add-ons | its own Work workspace's rows (only managed LifeOS after a fold) and every global row he did not switch off for the workspace (with the workspace fenced: the rows marked for Work, `addons.for_work`, and the ones he granted it); a child never sees more than its parent. On a host where Work's rule did not come up, a Work row reads none (`WORK_UNSCOPED`) | `workspaceIdOf`, `visibleAddons`, addons/scope.ts |
@@ -263,7 +264,8 @@ all other peer files.
   and whether or not Work's mount came up: a Work thread starts a far thread
   only as a Work start, spawns there only as a Work spawn (none when this
   host cannot name its workspace, `workHomeOf` unset, or it has none here),
-  and a Work master adopts none from there.
+  and a job's master adopts from there only a thread of its own job, as that
+  computer's row has it (`thread.adopt` `job`).
 - **A move** goes through `SessionRegistry.freezeForMove`. Before a row
   leaves, `work/peer.ts` asks the destination to prepare the job with a
   probe. Without Work or an answer the thread stays. The manifest names

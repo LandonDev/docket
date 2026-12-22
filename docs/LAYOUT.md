@@ -3546,8 +3546,9 @@ switch in the head; the diagram below still shows that head.)
   `FieldRow`s: Review rounds (None, 1 to 5, and a larger number the master
   set), Pass scores (Opus and Sol, two 48px fields that rest while rounds
   is None; a score that is no number from 0 to 10 marks its field and
-  holds Save), Tests (Touched / Whole suite), Questions to you (Never /
-  Allowed); a Work master has no reviews or tests, and its pickers offer
+  holds Save), Tests (Touched / Whole suite), Run plan (Starts by itself /
+  Asks you first, on a host that keeps it), Questions to you (Never /
+  Allowed); the pickers of a job's master that runs in no repo offer
   Work's providers alone. Then Standing lines, a textarea, "One per line";
   past the 24 lines or 500 characters a line the host keeps, the field
   says which and holds Save. It opens on the rules the threads obey now (a

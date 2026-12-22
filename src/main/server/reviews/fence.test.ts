@@ -48,7 +48,7 @@ describe('a review seat is fenced on every harness', () => {
     expect(bridgeCallRefusal('app.reportReview', { sessionId: 'thread-a', appToken: other }, undefined, () => [])).toBeNull()
   })
 
-  it('the bridge lists a seat report_review alone, and the review tools to no Work thread and no reviewer', () => {
+  it('the bridge lists a seat report_review alone, the review tools to no reviewer, and to a job\'s thread where the app offers them', () => {
     expect(bridge.listedTools('mac', true, false, true, true, false, true, true, false, true, true, true).map((t) => t.name)).toEqual(['report_review'])
     const plain = bridge.listedTools(null, false, false, false, false, false, false, false, false, false, true, false).map((t) => t.name)
     expect(plain).toEqual(expect.arrayContaining(['review_request', 'review_read']))
@@ -60,7 +60,10 @@ describe('a review seat is fenced on every harness', () => {
     const marked = bridge.listedTools(null, false, false, false, false, true, false, false, false, false, true, false).map((t) => t.name)
     expect(marked).not.toContain('review_request')
     expect(bridge.WORK_HIDDEN.has('review_request')).toBe(true)
-    expect(workBridgeRefusal('app.reviewRequest', { sessionId: 'w' }, () => ({ scope: 'work', isMaster: false, parentId: null }))).toBe("refused: app.reviewRequest is not a tool of a job's thread")
+    const offered = (job: boolean): string[] => bridge.listedTools(null, false, job, false, false, !job, false, false, false, false, true, false, false, false, true).map((t) => t.name)
+    for (const job of [true, false]) expect(offered(job)).toEqual(expect.arrayContaining(['review_request', 'review_read']))
+    expect(workBridgeRefusal('app.reviewRequest', { sessionId: 'w' }, () => ({ scope: 'work', isMaster: false, parentId: null }))).toBeNull()
+    expect(workBridgeRefusal('app.reviewRequest', { sessionId: 'w' }, () => ({ scope: 'work', isMaster: false, parentId: 'p', agentType: 'reviewer' }))).toMatch(/^refused:/)
     // The call waits for the round: the app answers it, with no client deadline.
     expect(bridge.clientTimeoutMs('review_request')).toBe(0)
   })

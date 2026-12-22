@@ -64,8 +64,10 @@ export type StandingProps = {
   effective: EffectiveRules;
   /** The master's host and own model: the pickers' catalog, and a row's first value. */
   master: Pick<SessionMeta, "environmentId" | "provider" | "model" | "reasoning" | "context1m">;
-  /** A Work master: its threads have no reviews or tests to set, and run on Work's providers alone. */
+  /** A job's master that runs in no repo: its threads run on Work's providers alone. */
   work?: boolean;
+  /** The host keeps whether a run plan waits for his Start. */
+  plans?: boolean;
   /** The rules as edited, and as the form opened on them: the caller writes the fields that differ. */
   onSave: (edited: EffectiveRules, opened: EffectiveRules) => Promise<void>;
 };
@@ -289,30 +291,39 @@ function ThreadsFields({ form, setForm, standing }: { form: StandingForm; setFor
       </section>
 
       <div className="flex flex-col">
-        {standing.work ? null : (
-          <>
-            <FieldRow label="Review rounds">
-              <ChoiceToggle label="Review rounds" value={String(form.rounds)} options={roundChoices(form.rounds)} onChange={(v) => set("rounds", Number(v))} />
-            </FieldRow>
-            <FieldRow label="Pass scores">
-              <span role="group" className="flex items-center gap-3">
-                <Score name="Opus" value={form.opus} disabled={!reviews} onChange={(v) => set("opus", v)} />
-                <Score name="Sol" value={form.sol} disabled={!reviews} onChange={(v) => set("sol", v)} />
-              </span>
-            </FieldRow>
-            <FieldRow label="Tests">
-              <ChoiceToggle
-                label="Tests"
-                value={form.tests}
-                options={[
-                  { value: "touched", label: "Touched" },
-                  { value: "suite", label: "Whole suite" },
-                ]}
-                onChange={(v) => set("tests", v)}
-              />
-            </FieldRow>
-          </>
-        )}
+        <FieldRow label="Review rounds">
+          <ChoiceToggle label="Review rounds" value={String(form.rounds)} options={roundChoices(form.rounds)} onChange={(v) => set("rounds", Number(v))} />
+        </FieldRow>
+        <FieldRow label="Pass scores">
+          <span role="group" className="flex items-center gap-3">
+            <Score name="Opus" value={form.opus} disabled={!reviews} onChange={(v) => set("opus", v)} />
+            <Score name="Sol" value={form.sol} disabled={!reviews} onChange={(v) => set("sol", v)} />
+          </span>
+        </FieldRow>
+        <FieldRow label="Tests">
+          <ChoiceToggle
+            label="Tests"
+            value={form.tests}
+            options={[
+              { value: "touched", label: "Touched" },
+              { value: "suite", label: "Whole suite" },
+            ]}
+            onChange={(v) => set("tests", v)}
+          />
+        </FieldRow>
+        {standing.plans ? (
+          <FieldRow label="Run plan">
+            <ChoiceToggle
+              label="Run plan"
+              value={form.askPlan ? "asks" : "starts"}
+              options={[
+                { value: "starts", label: "Starts by itself" },
+                { value: "asks", label: "Asks you first" },
+              ]}
+              onChange={(v) => set("askPlan", v === "asks")}
+            />
+          </FieldRow>
+        ) : null}
         <FieldRow label="Questions to you">
           <ChoiceToggle
             label="Questions to you"

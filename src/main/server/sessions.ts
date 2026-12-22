@@ -269,7 +269,7 @@ import { carriesJob, fencedSession, projectPressRequired, projectThread, session
 import { LOST_JOB, notLinkedWords, unaskedWords } from './work/links/rule'
 import { JOB_SIGN_IN, JobNotReady } from './work/home/jobWait'
 import { LINE_PREFIX, type KeptLine } from './fleet/keptJobs'
-import { batchMayHold, checkLinked, earlierStarts, factsOnce, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sameJobThreads, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, plainJobOf, plainRepoOf, recordedJobStands, repoJobOf, standingJobsOf, workspaceOfSession, workspacesLinked, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
+import { batchMayHold, checkLinked, earlierStarts, factsOnce, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sameJobThreads, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, plainJobOf, plainRepoOf, recordedJobStands, repoJobOf, standingJobsOf, workspaceOfSession, workspacesLinked, sameJob, wholeMaster, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, repoNotice, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -4987,7 +4987,7 @@ export class SessionRegistry {
       this.whisper(
         sessionId,
         // The batch tools are behind tool search only on a harness that listed them deferred: a chat that could pin itself (`listed`, apptools.ts batchToolsFor).
-        masterPinNotice(master, { self: opts.self, ...(thread.provider === 'claude' && opts.listed ? { deferred: batchToolsFor({ master: false, fenced: fencedSession(thread), mayPin: true }) } : {}), mechanics: masterMechanicsFor(thread) })
+        masterPinNotice(master, { self: opts.self, ...(thread.provider === 'claude' && opts.listed ? { deferred: batchToolsFor({ master: false, fenced: fencedSession(thread), whole: wholeMaster((id) => this.store.getSession(id), thread), mayPin: true }) } : {}), mechanics: masterMechanicsFor(thread) })
       )
   }
 
@@ -5073,11 +5073,12 @@ export class SessionRegistry {
    *  masterId, and its startedBy when it had none. `earlier` is the join for work done before the pin (batch.ts
    *  `joinEarlier`): the thread did nothing now and its master hears nothing of it, so its row keeps its own time
    *  (its unread mark, its place by last activity, its age) and the row is marked as never reported. */
-  setBatchMembership(sessionId: string, masterId: string, opts?: { earlier?: boolean }): void {
+  setBatchMembership(sessionId: string, masterId: string, opts?: { earlier?: boolean; sameJob?: boolean }): void {
     const thread = this.store.getSession(sessionId)
     if (!thread) throw new Error(`unknown session: ${sessionId}`)
     if (this.store.sisterOf(sessionId) || this.store.sisterOf(masterId)) throw new Error(SISTER_REFUSED)
-    this.assertBatchScope(thread, masterId)
+    // `sameJob`: another of his computers adopts a thread of its master's own job, checked by the call (crossHostThreads.ts thread.adopt).
+    if (!(opts?.sameJob && !this.store.getSession(masterId))) this.assertBatchScope(thread, masterId)
     const next = this.store.updateSession(sessionId, { masterId, ...(thread.startedBy ? {} : { startedBy: masterId }) }, { keepTime: !!opts?.earlier })
     // Settled when it joined: nobody told the master its result. One still at work ends in front of the master.
     if (opts?.earlier && (thread.status === 'idle' || thread.status === 'done')) this.setUnreported(sessionId, true)
@@ -7387,6 +7388,7 @@ export class SessionRegistry {
     return {
       getSession: (id) => this.store.getSession(id),
       getProject: (id) => this.store.getProject(id),
+      sameJob: (a, b) => sameJob(this.scopeFacts(), a, b),
       listProjects: () => this.store.listProjects(),
       createProject: (workspaceId, name, mode) => this.createProject(workspaceId, name, mode),
       batchRules: (id) => {
@@ -8975,7 +8977,10 @@ export class SessionRegistry {
     // dialog and an older client write the tune alone, and must not clear
     // them. An empty `standing` clears. Read after the wait above, so a save
     // of the rules that landed meanwhile is the one kept.
-    const standing = threadRules?.standing ?? this.store.getSession(sessionId)?.threadRules?.standing
+    const had = this.store.getSession(sessionId)?.threadRules?.standing
+    const named = threadRules?.standing
+    // His limit on the run plan stays unless the save names it: a window older than the field knows nothing of it.
+    const standing = named ? (named.askPlan === undefined && had?.askPlan !== undefined ? { ...named, askPlan: had.askPlan } : named) : had
     const next = tidyThreadRules(standing ? { ...(threadRules ?? {}), standing } : threadRules)
     const was = before ? this.masterRules.effectiveOf(sessionId) : null
     this.writeThreadRules(sessionId, next)

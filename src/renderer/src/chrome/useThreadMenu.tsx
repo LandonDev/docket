@@ -160,7 +160,7 @@ export function useThreadMenu(handlers: ThreadMenuHandlers = {}): ThreadMenuApi 
         projectId: t.projectId ?? null,
         parentId: t.parentId ?? null,
         master: masterIds.has(id),
-        jobStarted: metaOf(id)?.linkFrom?.by === "thread",
+        jobStarted: metaOf(id)?.linkFrom?.by === "thread" && metaOf(id)?.linkFrom?.projectSector === undefined,
         resources: own ? resources.length : 0,
         removable: own ? resources.filter(isRemovable).length : 0,
         goal,

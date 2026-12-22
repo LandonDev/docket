@@ -117,12 +117,13 @@ leaves a chat a chat). `chatPinsItself` (orchestration.ts) is the
 rule: a root chat that is no master and in no batch, and is a code chat
 with a project or a Work chat. A Work chat joined the rule on 2026-12-19:
 on his data one Work chat had started 57 root threads that no master held.
-It is a Work master as he makes one, under its birth fence, with a Work
-master's batch tools and the land step alone, so its pin runs nothing in a
-repo; with a project or none, in a job or in Work Chats. At its pin it
+It is a Work master as he makes one, under its birth fence, with a job's
+master's batch tools and the land step until he writes more, so its pin runs
+nothing in a repo; with a project or none, in a job or in Work Chats. At its pin it
 takes in the Work threads of its own job that it started before
 (docs/agents/master-threads.md "A Work chat's earlier starts"). Left
-out: a marked code thread (its steps are his to write); a chat that is
+out: a chat of a job in one of its repos that a thread, a routine or another
+computer started (one he started pins itself); a chat that is
 itself a batch thread (the batch follows the starter, so its starts stay
 in the batch above it); a code chat with no project (a batch runs its
 steps on one); a chat asked to
@@ -137,8 +138,9 @@ itself lists its batch tools deferred behind tool search
 (`batchToolsFor`; names in its prompt, no descriptions). A code chat
 lists `batch_rules`, `batch_gate`, `deploy_watch`, `adopt_thread`,
 `archive_threads`, `restart_elsewhere`, `move_thread` and `needs_you`. A
-Work chat lists `batch_rules`, `adopt_thread`, `archive_threads`,
-`restart_elsewhere` and `needs_you`: no gate, no deploy watch, no move.
+Work chat he started lists all but `restart_elsewhere`; one a thread
+started lists `batch_rules`, `adopt_thread`, `archive_threads` and
+`needs_you` (docs/agents/master-threads.md "A master that carries a job").
 A chat he unpinned (`master-declined:<id>`) lists none (`mayPinItself`):
 every call would refuse. The notice
 tells a Claude chat how to load them, and each call checks the pin as
@@ -224,11 +226,9 @@ host for a master, since `thread.start` carries no pin: `MASTER_HERE_ONLY`),
 the types the start allows (he pins any root thread by hand), the batch by
 the starter (`batchMembershipOf`: a master's master is its batch thread, a
 plain thread's in no batch unless that thread is in one), the tools by the
-row (`codeToolsHidden` keeps `batch_gate` and `merge_branch` from a Work
-master, which has `batch_rules` for a list of the land step alone; a
-marked code master has `batch_rules` and `merge_branch`, no `batch_gate`,
-and only the person writes its steps: agents/workspace-links.md "A batch
-that came from a job"), the scope of the batch (`batchMayHold`). A master may start masters because he can nest them by
+row (a master that carries a job has `batch_rules`, and `batch_gate`,
+`deploy_watch` and `move_thread` where he started it; only the person
+writes its steps: agents/master-threads.md "A master that carries a job"), the scope of the batch (`batchMayHold`). A master may start masters because he can nest them by
 hand; the running cap and the queue bound how many run, and one started
 by a master is a sub-master ("Sub-masters" above). On another host it is
 still refused (`MASTER_HERE_ONLY`), and the tool's `master` text says
@@ -2057,12 +2057,10 @@ None of the proofs that boot harnesses are in the release gate.
 
 ## Not yet
 
-- A Work master's batch (agents/workspace-links.md "A batch that came from
-  a job") is the land step alone: it has no code checkout, so a deploy to
-  staging after the landings is a step the person adds on a marked code
-  master's board, or a code thread's task. A list of its own with shell
-  steps (each in a linked code workspace's folder) waits for his word and
-  for a steps editor that takes a folder.
+- A job's master that runs in no repo runs its steps in the one its batch
+  landed in. A batch in two repos has no checkout for a step of its own:
+  each project runs its own ship steps. `restart_elsewhere` is not a job's
+  master's yet (agents/master-threads.md "A master that carries a job").
 - A master starts only on its own host (`MASTER_HERE_ONLY`), so a Work
   master on the box cannot start a marked code master on the Mac; it
   starts plain batch threads there, and a code master in the box's copy of
