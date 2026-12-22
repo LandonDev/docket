@@ -9831,7 +9831,15 @@ export class SessionRegistry {
     if (this.closed) return false
     // Its job's home cannot be asked yet: the continue waits in line and goes by itself, unless he stopped it meanwhile.
     if (this.jobWait(sessionId)) {
-      if (!model && (!still || still(sessionId))) this.queueResume(sessionId)
+      if (!model && (!still || still(sessionId))) {
+        // A Continue taken: what a nudge that went in settles is settled now (below).
+        this.permitAfterStop(sessionId)
+        this.stopWatching.delete(sessionId)
+        this.releaseCapHold(sessionId)
+        this.erroredTurns.delete(sessionId)
+        this.limited.delete(sessionId)
+        this.queueResume(sessionId)
+      }
       return false
     }
     const handoff = switched.handoff || this.lostNativeHandoff(this.store.getSession(sessionId) ?? meta)
