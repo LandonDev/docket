@@ -310,7 +310,7 @@ import { setSearchDenied } from './search'
 import { CheckpointStore, inHeadMany, listTracked } from './checkpoint'
 import { handleCheckpoint } from './checkpointRpc'
 import { CheckpointTurns } from './checkpointTurns'
-import { checkpointRow, checkpointThread, RepoCheckpoints } from './checkpointRepos'
+import { checkpointRow, checkpointThread, IN_TURN, RepoCheckpoints } from './checkpointRepos'
 import { startLoopWatch, watchdogFor } from './loopWatch'
 import { watchStats } from './treewatch'
 import { watchFailures } from './watchGuard'
@@ -938,6 +938,8 @@ export async function startServer(
   })
   // The repos a thread opened keep theirs beside it (checkpointRepos.ts).
   const repoCheckpoints = new RepoCheckpoints(checkpointTurns, checkpoints, (id) => store.getSession(id))
+  // Read before the registry puts a cut turn's row back to rest.
+  void repoCheckpoints.cut([...new Set([...store.listResumeAfterBoot().map((r) => r.sessionId), ...store.listSessions().filter((s) => IN_TURN.has(s.status)).map((s) => s.id)])])
   const registry = new SessionRegistry(store)
   const awayHistory = createAwayHistory(db, reader, environmentId, store, registry)
   const reviewPins = createReviewPins(db, environmentId, store, registry)

@@ -29,15 +29,15 @@ export function checkpointRow(id: string, get: (sessionId: string) => Row | null
   return keptOf(row).find((repo) => repo.id === id) ?? null
 }
 
-/** The statuses a turn runs through. */
-const IN_TURN: ReadonlySet<string> = new Set(['starting', 'running', 'waiting', 'queued'])
+/** The statuses a turn runs through. A queued one has not begun: what he changes meanwhile is his. */
+export const IN_TURN: ReadonlySet<string> = new Set(['starting', 'running', 'waiting'])
 const NOTHING: CheckpointStatus = { files: [] }
 const merged = (all: readonly CheckpointStatus[]): CheckpointStatus => ({ files: all.flatMap((s) => s.files) })
 
 export class RepoCheckpoints {
   constructor(
-    private readonly turns: Pick<CheckpointTurns, 'ensure' | 'liveEdit' | 'observe' | 'status' | 'undo' | 'keep'>,
-    private readonly store: Pick<CheckpointStore, 'discard' | 'record'>,
+    private readonly turns: Pick<CheckpointTurns, 'ensure' | 'claim' | 'liveEdit' | 'observe' | 'status' | 'undo' | 'keep'>,
+    private readonly store: Pick<CheckpointStore, 'discard'>,
     private readonly get: (sessionId: string) => Row | null | undefined
   ) {}
 
@@ -59,37 +59,34 @@ export class RepoCheckpoints {
     return ids
   }
 
-  /** Threads whose turn this host saw begin and not end, and those it saw end with none begun since. */
+  /** Threads in a turn now. */
   private readonly live = new Set<string>()
-  private readonly rested = new Set<string>()
-
-  /** Whether what is dirty in the thread's repos can only be his: nobody that writes there is in a turn. A thread this
-   *  host has seen no turn of (a restart cut it) is not known to rest. */
-  private atRest(sessionId: string): boolean {
-    if (!this.rested.has(sessionId)) return false
-    for (const id of this.live) if (this.above(id).includes(sessionId)) return false
-    return true
-  }
 
   /**
-   * No live watcher runs in an opened repo, so a shell's or Codex's writes there are known only at a settle. A message
-   * into a live turn would take them for his baseline: they are claimed first, and the baseline finds nothing new.
+   * No live watcher reads an opened repo, so what a shell or Codex writes there is seen only when it is looked at. Two
+   * looks tell his changes from theirs: as a turn begins with nobody at work in the repo, what is dirty there is his;
+   * as any turn that reaches it ends, what is dirty and not his is the thread's. Nothing is taken for his between.
    */
-  async ensure(sessionId: string, cwd: string): Promise<void> {
-    const rest = this.atRest(sessionId)
-    this.rested.delete(sessionId)
+  private begin(sessionId: string): Promise<unknown> {
+    const openers = this.live.has(sessionId) ? [] : this.above(sessionId).filter((id) => !this.atWork(id))
     this.live.add(sessionId)
-    await Promise.all([
-      this.turns.ensure(sessionId, cwd),
-      ...this.kept(sessionId).map(async (r) => {
-        if (!rest) await this.store.record(r.id, r.cwd, [], { sync: true }).catch(() => null)
-        await this.turns.ensure(r.id, r.cwd)
-      })
-    ])
+    return Promise.all(openers.flatMap((id) => this.kept(id)).map((r) => this.turns.ensure(r.id, r.cwd)))
   }
 
-  private ended(event: EventRow['event']): boolean {
-    return event.type === 'turn-complete' || (event.type === 'status' && !IN_TURN.has(event.status))
+  /** Whether the thread or a helper below it is in a turn. */
+  private atWork(sessionId: string): boolean {
+    for (const id of this.live) if (this.above(id).includes(sessionId)) return true
+    return false
+  }
+
+  /** Threads a restart cut in a turn: what stands in their repos is theirs, before anything else is read there. */
+  async cut(sessionIds: readonly string[]): Promise<void> {
+    const ids = new Set(sessionIds.flatMap((id) => this.reached(id)).map((r) => r.id))
+    await Promise.all([...ids].map((id) => this.turns.claim(id)))
+  }
+
+  async ensure(sessionId: string, cwd: string): Promise<void> {
+    await Promise.all([this.turns.ensure(sessionId, cwd), this.begin(sessionId)])
   }
 
   /** A checkout opened mid-turn: nothing in it is the thread's yet. */
@@ -101,21 +98,23 @@ export class RepoCheckpoints {
     return this.turns.liveEdit(push)
   }
 
-  /** Each checkout's own checkpoint takes the paths under it, and settles with the turn. */
+  /** A turn's edges, and the paths its write tools name: those are the thread's at once, even over a file he had changed. */
   async observe(row: EventRow): Promise<void> {
-    const { type } = row.event
-    if (this.ended(row.event)) {
-      this.live.delete(row.sessionId)
-      this.rested.add(row.sessionId)
-    }
-    const repos = type === 'tool-call' || type === 'turn-complete' || type === 'status' ? this.reached(row.sessionId) : []
-    await Promise.all([this.turns.observe(row), ...repos.map((r) => this.turns.observe({ ...row, sessionId: r.id }))])
+    const { event, sessionId } = row
+    if (event.type === 'status' && IN_TURN.has(event.status)) return void (await this.begin(sessionId))
+    const over = event.type === 'turn-complete' || event.type === 'status'
+    const repos = over || event.type === 'tool-call' ? this.reached(sessionId) : []
+    // Marked and queued in this one step: the next turn's first look stands behind this turn's last.
+    const ended = over && this.live.delete(sessionId)
+    await Promise.all([
+      this.turns.observe(row),
+      ...repos.flatMap((r) => [this.turns.observe({ ...row, sessionId: r.id }), ...(ended ? [this.turns.claim(r.id)] : [])])
+    ])
   }
 
   /** The thread is swept into the archive: its checkpoint goes, and each repo's. */
   async discard(sessionId: string): Promise<void> {
     this.live.delete(sessionId)
-    this.rested.delete(sessionId)
     await Promise.all([sessionId, ...this.kept(sessionId).map((r) => r.id)].map((id) => this.store.discard(id)))
   }
 
@@ -146,6 +145,8 @@ export class RepoCheckpoints {
     if (file == null) {
       const done: CheckpointStatus[] = []
       for (const t of targets) done.push(await this.turns[verb](t.id))
+      // Undo all and Keep all drop the checkpoints: with a helper still at work, what it writes from here counts anew.
+      if (repos && this.atWork(sessionId)) await Promise.all(this.kept(sessionId).map((r) => this.turns.ensure(r.id, r.cwd)))
       return merged(done)
     }
     if (targets.length === 1 && !isAbsolute(file)) return this.turns[verb](targets[0]!.id, file)

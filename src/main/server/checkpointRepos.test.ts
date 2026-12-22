@@ -87,37 +87,78 @@ it("keeps a helper's edits in the repo its thread opened, across that thread's n
   expect(readFileSync(join(one.cwd, 'a.ts'), 'utf8')).toBe('one\n')
 })
 
-it('claims what a shell or Codex wrote before a message into the live turn, and takes his own edits as his between turns', async () => {
+const shown = async (r = repos) => (await r.status('s1', true)).files.map((f) => f.relative).sort()
+const send = (by = 's1') => repos.ensure(by, row.cwd)
+const status = (value: string, by?: string) => observe({ type: 'status', status: value }, by)
+
+it("tells his changes from a shell's or Codex's, whatever begins and ends a turn there", async () => {
   const one = repo('one')
+  const put = (name: string) => writeFileSync(join(one.cwd, name), `${name}\n`)
+  await status('starting')
+  await send()
   row.openedRepos = [one]
   await repos.opened('s1', one.linkId, one.cwd)
-  await repos.ensure('s1', row.cwd)
-  // No tool names these: a formatter's write in his thread, then one by a helper still at work.
-  writeFileSync(join(one.cwd, 'a.ts'), 'by shell\n')
-  await repos.ensure('s1', row.cwd)
-  await observe({ type: 'turn-complete' })
-  await repos.ensure('h1', helper.cwd)
-  writeFileSync(join(one.cwd, 'b.ts'), 'by a helper\n')
-  await repos.ensure('s1', row.cwd)
-  await observe({ type: 'turn-complete' }, 'h1')
-  await observe({ type: 'turn-complete' })
-  expect((await repos.status('s1', true)).files.map((f) => f.relative).sort()).toEqual(['a.ts', 'b.ts'])
-  // At rest, a file he makes there is his: the next send keeps it out of Undo.
-  writeFileSync(join(one.cwd, 'his.ts'), 'mine\n')
-  await repos.ensure('s1', row.cwd)
-  await observe({ type: 'turn-complete' })
+  // A message into the live turn after a write no tool names.
+  put('steered.ts')
+  await send()
+  // A helper that outlives the turn, and ends with nobody else at work.
+  await status('running', 'h1')
+  await status('idle')
+  put('helper.ts')
+  await status('idle', 'h1')
+  // Between turns, his. A queued send has not begun.
+  put('his.ts')
+  await status('queued')
+  put('his-too.ts')
+  await status('starting')
+  await send()
+  await status('idle')
+  // A turn the harness starts by itself, with no send.
+  await status('running')
+  put('woken.ts')
+  await send()
+  await status('idle')
+  await vi.waitFor(async () => expect(await shown()).toEqual(['helper.ts', 'steered.ts', 'woken.ts']))
   await repos.undo('s1', null, true)
-  expect(readFileSync(join(one.cwd, 'a.ts'), 'utf8')).toBe('one\n')
-  expect(existsSync(join(one.cwd, 'b.ts'))).toBe(false)
-  expect(readFileSync(join(one.cwd, 'his.ts'), 'utf8')).toBe('mine\n')
-  // A host that restarted mid-turn has seen no end of it: what stands there is the thread's.
-  await repos.ensure('s1', row.cwd)
-  writeFileSync(join(one.cwd, 'a.ts'), 'before the restart\n')
-  const again = new RepoCheckpoints(turns, new CheckpointStore(join(root, 'checkpoints')), (id) => (id === 's1' ? row : null))
-  await again.ensure('s1', row.cwd)
-  await again.observe({ sessionId: 's1', seq: 2, ts: 2, event: { type: 'turn-complete' } } as unknown as EventRow)
-  // The host answers what it last read at once and reads again behind it (heldAnswer.ts).
-  await vi.waitFor(async () => expect((await again.status('s1', true)).files.map((f) => f.relative)).toEqual(['a.ts']))
+  expect(readdirSync(one.cwd).filter((n) => n.endsWith('.ts')).sort()).toEqual(['a.ts', 'his-too.ts', 'his.ts'])
+})
+
+it('takes a turn that begins at the heels of another for a new one', async () => {
+  const one = repo('one')
+  row.openedRepos = [one]
+  await send()
+  writeFileSync(join(one.cwd, 'first.ts'), '1\n')
+  // None awaited: the settle's git reads are still out as the next turn starts.
+  const all = [observe({ type: 'turn-complete' }), status('idle'), status('starting'), send()]
+  await Promise.all(all)
+  writeFileSync(join(one.cwd, 'second.ts'), '2\n')
+  await status('idle')
+  await vi.waitFor(async () => expect(await shown()).toEqual(['first.ts', 'second.ts']))
+})
+
+it('keeps his changes his across a restart, and gives a turn the restart cut what it left', async () => {
+  const [one, two] = [repo('one'), repo('two')]
+  row.openedRepos = [one]
+  await send()
+  await status('idle')
+  const restart = (rowNow: SessionMeta) => new RepoCheckpoints(turns, new CheckpointStore(join(root, 'checkpoints')), (id) => (id === 's1' ? rowNow : null))
+  // At rest when the host went down: a file he makes after it is his.
+  writeFileSync(join(one.cwd, 'his.ts'), 'mine\n')
+  repos = restart(row)
+  await repos.cut([])
+  await send()
+  await status('idle')
+  expect(await shown()).toEqual([])
+  // Cut in a turn.
+  row.openedRepos = [one, two]
+  await repos.opened('s1', two.linkId, two.cwd)
+  await send()
+  writeFileSync(join(two.cwd, 'cut.ts'), 'theirs\n')
+  repos = restart(row)
+  await repos.cut(['s1'])
+  await send()
+  await status('idle')
+  await vi.waitFor(async () => expect(await shown()).toEqual(['cut.ts']))
 })
 
 it('never guesses which repo a name means, and answers an older window for the thread’s own checkout alone', async () => {
