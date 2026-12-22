@@ -150,12 +150,15 @@ export type PlanChange = z.infer<typeof PlanChangeSchema>
 export const RunPlanResultSchema = z.object({
   plan: RunPlanSchema.nullable(),
   view: PlanViewSchema.nullable(),
-  changes: z.array(PlanChangeSchema)
+  changes: z.array(PlanChangeSchema),
+  /** how a plan of this master begins now, with one filed or none: by itself, once the batch above it has, or by his Start */
+  begins: z.enum(['now', 'starter', 'ask']).optional()
 })
 export interface RunPlanResult {
   plan: RunPlan | null
   view: PlanView | null
   changes: PlanChange[]
+  begins?: 'now' | 'starter' | 'ask'
 }
 
 /** `runPlan.brief`: the host's copy of one thread's brief, the text a start sends. Null when the plan holds no such thread. */

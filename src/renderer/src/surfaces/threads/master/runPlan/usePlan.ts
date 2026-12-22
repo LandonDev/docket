@@ -152,7 +152,7 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
   const may = useMayPress(environmentId);
 
   const take = useCallback((next: PlanAnswer, plans: LinkPlans | null) => {
-    const normalized: PlanAnswer = { plan: next.plan ?? null, view: next.view ?? null, warnings: next.warnings, finish: next.finish };
+    const normalized: PlanAnswer = { plan: next.plan ?? null, view: next.view ?? null, begins: next.begins, warnings: next.warnings, finish: next.finish };
     if (normalized.plan) shown.set(masterId, { rev: normalized.plan.rev, waits: (normalized.view?.toApprove ?? 0) > 0 });
     else shown.delete(masterId);
     if (plans) keep(plans, masterId, normalized);

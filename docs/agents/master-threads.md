@@ -2476,8 +2476,8 @@ callers), `localCaller.test.ts` (the door).
 
 Slice P2 of plans/r7-run-plan.md, look A ("Table of rounds") of
 reports/r7-run-plan-card-looks.md. A master proposes a run plan with
-`plan_threads`; the card shows it on the master's page and carries the one
-press that starts it. The host keeps the plan and decides what starts
+`plan_threads`; the card shows it on the master's page and carries the
+press that starts it where it waits for him. The host keeps the plan and decides what starts
 (docs/agents/run-plan.md); the card reads and presses, nothing more.
 
 - **Where.** A shared part of the master's page, so Classic and One Docket
@@ -2495,6 +2495,9 @@ press that starts it. The host keeps the plan and decides what starts
   lays what it knows of the batch: the recipe and review bar of the
   master's standing rules (`effectiveOf`), the end steps, the computers'
   names (planModel.ts, pure, under test).
+- **A plan that begins by itself** (run-plan.md "Beginning") arrives started and folded; Start is drawn only where
+  it waits for him. One that waits for the batch above its master stands folded too: round one reads "When the batch
+  above begins" (the answer's `begins`).
 - **How it reads.** Columns Thread, Model, Review, Computer. A heading per
   round, with its count and when it starts: With Start, When round N is
   done, On your word; a plan of one round has no heading. A round of more

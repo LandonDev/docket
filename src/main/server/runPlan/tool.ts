@@ -290,8 +290,8 @@ export function proposePlan(deps: ToolDeps, caller: ToolCaller, args: PlanThread
         const why = deps.check(caller, t)
         if (why) throw new PlanRefused(`"${t.title}": ${why.replace(/^refused:\s*/, '')}`)
       }
-      const { itself: _itself, ...filed } = next
-      return begins === 'ask' ? filed : { ...filed, itself: true }
+      // How it begins is asked at every look (`begins`): the mark says only that it was filed since plans begin by themselves.
+      return deps.begins ? { ...next, itself: true } : next
     })
     // A go he gave with his message before this proposal: his press, made early, spent here. Only an armed one: a go
     // that came into the turn this call is part of stays unarmed, since this proposal may predate his words.

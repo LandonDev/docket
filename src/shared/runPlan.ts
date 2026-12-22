@@ -446,6 +446,9 @@ export interface WaitLine {
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 const andJoin = (parts: string[]): string => (parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`)
 
+/** Whether a plan starts what is in it with no press of his: only what he pressed Start on himself still waits for him. */
+const startsItself = (plan: RunPlan, facts: PlanFacts): boolean => !!plan.itself && !!facts.begins && facts.begins !== 'ask'
+
 /**
  * The one line saying what waits for him, or null when nothing does. A start the host could not make comes first;
  * then, before his first Start, the plan itself; after it, the threads the master added or changed since he
@@ -457,7 +460,7 @@ export function waitLineOf(plan: RunPlan, facts: PlanFacts): WaitLine | null {
   const stuck = threads.filter((t) => !!t.held)
   if (stuck.length) return { title: stuck.length === 1 ? 'Look at the run plan: a thread could not start' : `Look at the run plan: ${stuck.length} threads could not start`, detail: stuck[0].held!.why.slice(0, 80) }
   const started = plan.threads.some((t) => !!t.approved || begun(t))
-  const itself = !!plan.itself && !!facts.begins && facts.begins !== 'ask'
+  const itself = startsItself(plan, facts)
   if (!started) return threads.length && !itself ? { title: `The run plan waits for your Start: ${count(threads.length, 'thread', 'threads')}` } : null
   const added = itself ? [] : threads.filter((t) => !t.approved)
   const changed = threads.filter((t) => t.approved && !approvedNow(t, facts) && !(itself && t.approved.by !== 'him'))
@@ -917,7 +920,9 @@ export function viewOf(plan: RunPlan, facts: PlanFacts, pickOf: (thread: PlanThr
     const notes = begun(t) || t.dropped ? [] : waysNotes(pick, t.pick ? pickOf({ ...t, pick: undefined }) : null, !!t.pick, review, bar, t.threadType === 'implementation')
     return { id: t.id, state, pick, ownPick: !!t.pick, review, ...(waits ? { waits } : {}), ...(run ? { sessionId: run.sessionId, host: run.host } : {}), ...(notes.length ? { notes } : {}) }
   })
-  const waiting = (roundId: string): number => plan.threads.filter((t, at) => t.round === roundId && (threads[at].state === 'proposed' || threads[at].state === 'changed')).length
+  const itself = startsItself(plan, facts)
+  const waiting = (roundId: string): number =>
+    plan.threads.filter((t, at) => t.round === roundId && (threads[at].state === 'proposed' || threads[at].state === 'changed') && (!itself || t.approved?.by === 'him')).length
   const rounds = plan.rounds.map((r, at): RoundView => {
     const rule = roundRule(plan, r.id, facts)
     const state = r.releasedAt ? 'released' : r.holdAt ? 'paused' : at > 0 && r.begins === 'press' ? 'press' : rule.met ? 'ready' : 'held'

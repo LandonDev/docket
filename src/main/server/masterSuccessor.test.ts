@@ -199,6 +199,10 @@ describe('successorCreate and successorAtFirst', () => {
     // His limit on the run plan goes with it, carried rules or none.
     w.sessions.set('m39', { ...w.sessions.get('m39')!, threadRules: { standing: { lines: ['x'], askPlan: true } } } as unknown as SessionMeta)
     expect((await successorCreate(w.deps, { fromId: 'm39', rules: false }, {})).raw.threadRules).toEqual({ standing: { askPlan: true } })
+    // That he let it start by itself is not a follower's a thread starts.
+    w.sessions.set('m39', { ...w.sessions.get('m39')!, threadRules: { standing: { lines: ['x'], askPlan: false } } } as unknown as SessionMeta)
+    expect((await successorCreate(w.deps, { fromId: 'm39' }, { startedBy: 'own' })).raw.threadRules).toEqual({ standing: { lines: ['x'] } })
+    expect((await successorCreate(w.deps, { fromId: 'm39' }, {})).raw.threadRules).toEqual({ standing: { lines: ['x'], askPlan: false } })
     // One he opened from a job himself is his own, and follows as any.
     w.sessions.set('m39', { ...w.sessions.get('m39')!, linkFrom: { by: 'owner' } } as unknown as SessionMeta)
     await expect(successorCreate(w.deps, { fromId: 'm39' }, {})).resolves.toBeTruthy()

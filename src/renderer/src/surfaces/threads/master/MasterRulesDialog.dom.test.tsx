@@ -144,6 +144,34 @@ describe("MasterRulesDialog", () => {
     expect(closed).toHaveBeenCalled();
   });
 
+  it("the run plan's row says what the host answers for this master, and his pick is written on it", async () => {
+    h.features = ["rules.standing", "rules.askPlan"];
+    h.metas.set("m", meta("m"));
+    let answer: (state: unknown) => void = () => {};
+    h.request.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(<MasterRulesDialog masterId="m" rules={LAND} onSaveRules={async () => {}} onClose={() => {}} />);
+    expect(h.request).toHaveBeenCalledWith("runPlan.get", { masterId: "m" });
+    // Neither is claimed while it is read.
+    const at = (name: string) => screen.getByRole("button", { name });
+    for (const name of ["Starts by itself", "Asks you first"]) expect(at(name).getAttribute("aria-pressed")).toBe("false");
+    // A helper started it: no rule is set, and its plan waits for him all the same.
+    await act(async () => answer({ plan: null, view: null, changes: [], begins: "ask" }));
+    expect(at("Asks you first").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(at("Starts by itself"));
+    await save();
+    expect(h.setThreadRules).toHaveBeenCalledWith("m", { standing: { askPlan: false } });
+  });
+
+  it("the run plan's row unread leaves a save of the rest alone", async () => {
+    h.features = ["rules.standing", "rules.askPlan"];
+    h.metas.set("m", meta("m"));
+    h.request.mockReturnValue(new Promise(() => {}));
+    render(<MasterRulesDialog masterId="m" rules={LAND} onSaveRules={async () => {}} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Allowed" }));
+    await save();
+    expect(h.setThreadRules).toHaveBeenCalledWith("m", { standing: { ask: "interview" } });
+  });
+
   it("a job's master that runs in no repo has the reviews and tests rows too: its threads work in the job's repos", () => {
     h.metas.set("m", meta("m", { scope: "work" }));
     render(<MasterRulesDialog masterId="m" rules={LAND} onSaveRules={async () => {}} onClose={() => {}} />);

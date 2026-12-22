@@ -241,7 +241,7 @@ const NO_PRESS: CardPresses = { pressing: null, refused: null, press: () => unde
 
 /**
  * The card on a master's page: nothing while no plan is proposed. Open while something waits for his press, and
- * folded to its line once nothing does; his own fold and unfold win until the next thing waits. `expected` draws
+ * folded to its line once nothing does (it started, or begins once the batch above has); his own fold and unfold win until the next thing waits. `expected` draws
  * the card's bones while the first read is out, for a page that knows a plan is there (a press on "Proposed a plan");
  * elsewhere the card simply arrives, since most masters have none.
  */
@@ -254,7 +254,7 @@ export function RunPlanCard({ store, facts, held, expected, className }: { store
   const seen = `${view?.rev ?? ""}|${view?.press?.label ?? ""}`;
   const [mine, setMine] = useState<{ open: boolean; seen: string } | null>(null);
   // His fold holds while what waits stays the same; a new thing to press opens the card again.
-  const open = mine && mine.seen === seen ? mine.open : waits || !view?.started;
+  const open = mine && mine.seen === seen ? mine.open : waits || !(view?.started || view?.above);
   const presses: CardPresses = { pressing: store.pressing, refused: store.refused, press: store.press, held: held ?? (store.may ? null : "Start from your own computer") };
   if (!view) {
     // A plan known to be there that could not be read says so once, with the way to ask again.

@@ -36,10 +36,11 @@ export const roundWord = (index: number): string => `Round ${index + 1}`;
 
 /**
  * When a round that has not started will: the first with Start, a later one when the round before is done (it has
- * landed, or is at rest: the host's rule, one word here) or on his word.
+ * landed, or is at rest: the host's rule, one word here) or on his word. `above`: the plan begins by itself once the
+ * batch above its master has.
  */
-export function startsWords(begins: RoundBegins, index: number): string {
-  if (index === 0) return "With Start";
+export function startsWords(begins: RoundBegins, index: number, above = false): string {
+  if (index === 0) return above ? "When the batch above begins" : "With Start";
   return begins === "press" ? "On your word" : `When round ${index} is done`;
 }
 

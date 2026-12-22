@@ -120,6 +120,8 @@ export type PlanView = {
   roundOnly: Press | null;
   /** Something of the plan has started. */
   started: boolean;
+  /** It begins by itself once the batch above its master has: nothing waits for him. */
+  above: boolean;
   /** Every started round's states as one count, for the folded line. */
   tally: Tally | null;
   /** "21 of 86 done", once something started: the folded line's, since the open card says it per round. */
@@ -334,7 +336,7 @@ function pressesOf(host: HostView, rounds: readonly RoundView[], planStarted: bo
 /** A thread that waits for his press: one he has not approved, or one the master changed since. */
 const waitsForHim = (row: Pick<ThreadRow, "state">): boolean => row.state === "proposed" || row.state === "changed";
 
-function roundView(round: PlanRound, index: number, rows: readonly ThreadRow[], host: HostRound | undefined, facts: PlanFacts, planStarted: boolean): RoundView {
+function roundView(round: PlanRound, index: number, rows: readonly ThreadRow[], host: HostRound | undefined, facts: PlanFacts, planStarted: boolean, above: boolean): RoundView {
   const started = host?.state === "released";
   const paused = host?.state === "paused";
   // A later round of a started plan is his to begin now or to hold; the first begins with Start, and one that waits on
@@ -351,7 +353,7 @@ function roundView(round: PlanRound, index: number, rows: readonly ThreadRow[], 
     note: round.note?.trim() || null,
     count: count(rows.length, "thread", "threads"),
     kinds: kindsOf(rows),
-    starts: paused ? "On hold" : startsWords(round.begins, index),
+    starts: paused ? "On hold" : startsWords(round.begins, index, above),
     started,
     tally: started ? tallyOf(rows, facts.stateOf) : null,
     rows: rowsOf(round.id, planStarted ? rows.filter((row) => !waitsForHim(row)) : rows),
@@ -372,6 +374,7 @@ export function planView(answer: PlanAnswer | null | undefined, facts: PlanFacts
   const hostThread = new Map(host.threads.map((thread) => [thread.id, thread]));
   const hostRound = new Map(host.rounds.map((round) => [round.id, round]));
   const planStarted = host.rounds.some((round) => round.state === "released");
+  const above = !!plan.itself && answer.begins === "starter" && !planStarted;
   const rounds = plan.rounds.map((round, index) => {
     const own = threads.filter((thread) => thread.round === round.id);
     return roundView(
@@ -381,6 +384,7 @@ export function planView(answer: PlanAnswer | null | undefined, facts: PlanFacts
       hostRound.get(round.id),
       facts,
       planStarted,
+      above,
     );
   });
   const startedRounds = rounds.filter((round) => round.started);
@@ -391,13 +395,15 @@ export function planView(answer: PlanAnswer | null | undefined, facts: PlanFacts
     rev: plan.rev,
     facts: tally
       ? [`${roundWord(startedRounds.length - 1)} of ${rounds.length}`, ...(answer.finish ? [answer.finish] : [])]
-      : [total, ...(rounds.length > 1 ? [count(rounds.length, "round", "rounds")] : []), ...(answer.finish ? [`done ${answer.finish}`] : [])],
+      : [total, ...(rounds.length > 1 ? [count(rounds.length, "round", "rounds")] : above ? ["starts when the batch above begins"] : []), ...(answer.finish ? [`done ${answer.finish}`] : [])],
     headed: rounds.length > 1,
     rounds,
     end: steps.map((name, i) => (i === 0 ? name : inSentence(name))),
     warnings: answer.warnings ?? [],
-    ...pressesOf(host, rounds, planStarted),
+    // Before the batch above begins there is nothing to press: not Start, and not a later round on his word.
+    ...(above ? { press: null, roundOnly: null } : pressesOf(host, rounds, planStarted)),
     started: startedRounds.length > 0,
+    above,
     tally,
     done: tally ? `${tally.done} of ${threads.length} done` : null,
     note: plan.note?.trim() || null,

@@ -21,7 +21,7 @@ vi.mock("../components/ui/toaster", async (original) => ({
 }));
 
 vi.mock("../lib/tcserver/store", () => ({
-  sessionStore: { get: (id: string) => sessions.get(id), metaOf: () => null, subscribe: () => () => {}, isDraft: () => false },
+  sessionStore: { get: (id: string) => sessions.get(id), metaOf: (id: string) => sessions.get(id)?.meta ?? null, subscribe: () => () => {}, isDraft: () => false },
 }));
 vi.mock("../lib/tcserver/workspaces", () => ({ useProjects: () => [{ id: "p1", environmentId: "local", cwd: "/p", name: "P" }], useWorkspaces: () => [] }));
 vi.mock("../lib/devServers", () => ({ useDevServable: () => dev.servable, useDevRunning: () => false }));
@@ -115,6 +115,25 @@ describe("one thread menu on every surface", () => {
     const chip = labels(await screen.findByRole("menu", { name: "Chip" }));
     expect(chip).toEqual(rail);
     expect(rail).toEqual(expect.arrayContaining(["Rename", "Pause", "Stop", "Delete…"]));
+  });
+
+  it("offers New master from this… on a job's master in a repo, where its computer can follow one, never on one whose mark names no job", async () => {
+    const { registry } = await import("../lib/connection/registry");
+    const offered = async (projectSector: string | undefined, features: string[]) => {
+      vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "open", lastHello: { features, caps: [] } } as never);
+      const linkFrom = { by: "thread", host: "h", workspaceId: "job", ...(projectSector ? { projectSector } : {}) };
+      thread("t1", { meta: { id: "t1", environmentId: "local", linkFrom } });
+      masters.add("t1");
+      const { unmount } = render(<Surfaces />);
+      fireEvent.click(screen.getByRole("button", { name: "More" }));
+      const rows = labels(await screen.findByRole("menu", { name: "Chip" }));
+      unmount();
+      return rows.includes("New master from this…");
+    };
+    expect(await offered("cosmic", ["threads.adoptJob"])).toBe(true);
+    expect(await offered("cosmic", ["threads.projectMove"])).toBe(false);
+    expect(await offered(undefined, ["threads.adoptJob"])).toBe(false);
+    vi.restoreAllMocks();
   });
 
   // D5: the thread's host away holds every verb that goes to it, its state the reason; the window's own rows stay.

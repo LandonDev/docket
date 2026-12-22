@@ -42,7 +42,7 @@ export class RunPlans {
     // What he reads is what the rev names: a recipe that moved under the plan moves the rev before the answer.
     if (this.store.has(masterId)) this.runner.sync(masterId)
     const plan = this.store.get(masterId)
-    return { plan, view: plan ? this.runner.view(plan) : null, changes: plan ? this.store.changes(masterId, since ?? 0) : [] }
+    return { plan, view: plan ? this.runner.view(plan) : null, changes: plan ? this.store.changes(masterId, since ?? 0) : [], ...(this.deps.begins ? { begins: this.deps.begins(masterId) } : {}) }
   }
 
   brief(masterId: string, itemId: string): RunPlanBrief {

@@ -17,14 +17,15 @@ automatically". So a plan begins as it is filed, for every master alike, with a 
 |---|---|
 | he started it | begins as it files it |
 | a master he started started it | begins once every batch above it has begun (a thread of that master's plan let go or started, or no plan at all) |
-| anything else started it: a helper, a routine, a thread this host cannot name | waits for his Start |
+| anything else started it: a helper, a routine, a thread this host cannot name | waits for his Start, until he sets that very master to "Starts by itself" |
 | his limit is on, "Run plan: Asks you first" | waits for his Start or his "just go"; Away presses neither |
 
 - **The rule** is `planBegins` (work/scope.ts), by the line a job's master is judged by (`startedByHim`), under
   `askPlan` in the batch's standing rules, which follows down the chain of masters and the line of starters
   (`asksForPlan`). It is asked at the filing and at every look, so the limit turned on later stops what has not been let
   go. Only his press writes it: at `session.setThreadRules`, at a thread's birth (`session.create`), and a master that
-  follows another keeps it.
+  follows another keeps it. The dialog draws what the host answers (`runPlan.get` `begins`), never the rule alone; a
+  plan that waited begins when he saves "Starts by itself".
 - **What it does** (`beginItself`, src/shared/runPlan.ts): the host approves each thread not begun as it stands
   (`approved.by: 'host'`, via `itself`), additions and changes among them, but never one he pressed Start on himself: a
   change of the master's to that one waits for his next Start. Rounds, `after`, `atOnce`, the running cap

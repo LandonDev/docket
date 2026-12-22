@@ -6,7 +6,7 @@ import { TooltipProvider } from "../../../../components/ui/tooltip";
 import { waysNotes } from "@server/shared/runPlan";
 import type { RolePick } from "@server/shared/standingRules";
 import type { PlanReview } from "./planWire";
-import { ASTRA, FABLE, OPUS, answerOf, fixtureFacts, largePlan, liveStates, planThread, smallPlan } from "./planFixture";
+import { ASTRA, FABLE, OPUS, answerOf, fixtureFacts, largePlan, liveStates, oneRoundPlan, planThread, smallPlan } from "./planFixture";
 import { SendButton } from "../../../../chrome/ComposerBar";
 import { planView, readAlone, type PlanView } from "./planModel";
 import { PlanCard, PlanLine, RunPlanCard, type CardPresses } from "./RunPlanCard";
@@ -26,6 +26,13 @@ function Moment({ label, children }: { label: string; children: React.ReactNode 
 }
 
 const small = planView(answerOf(smallPlan()), fixtureFacts())!;
+/** One that begins once the batch above its master has: nothing of it waits for him. */
+const aboveAnswer = (plan: ReturnType<typeof smallPlan>) => {
+  const filed = { ...plan, itself: true as const };
+  const read = readAlone(filed, {});
+  return planView(answerOf(filed, { begins: "starter", view: { ...read, toApprove: 0, rounds: read.rounds.map((r) => ({ ...r, toApprove: 0 })) } }), fixtureFacts())!;
+};
+const above = aboveAnswer(smallPlan());
 const large = planView(answerOf(largePlan(), { finish: "about 11:40 PM" }), fixtureFacts())!;
 const warned = planView(
   answerOf(largePlan(), {
@@ -211,6 +218,19 @@ export function RunPlanFailedRead() {
         <Moment label="Try again pressed: the line stays until the answer replaces it">
           <RunPlanCard store={unread(true)} facts={fixtureFacts()} held={null} expected />
         </Moment>
+      </div>
+    </TooltipProvider>
+  );
+}
+
+/** A plan that begins once the batch above its master has: folded as it stands, and opened. */
+export function RunPlanAbove() {
+  return (
+    <TooltipProvider>
+      <div className="flex w-full max-w-[768px] flex-col gap-8 p-6">
+        <PlanLine view={above} presses={idle} onOpen={() => undefined} />
+        <PlanCard view={above} presses={idle} onFold={fold} />
+        <PlanCard view={aboveAnswer(oneRoundPlan())} presses={idle} onFold={fold} />
       </div>
     </TooltipProvider>
   );

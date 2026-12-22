@@ -411,7 +411,7 @@ describe("RulesDialog: the master's standing rules", () => {
     const { unmount } = render(<RulesDialog standing={s.props} onClose={() => {}} />);
     expect(screen.queryByText("Run plan")).toBeNull();
     unmount();
-    render(<RulesDialog standing={{ ...s.props, plans: true }} onClose={() => {}} />);
+    render(<RulesDialog standing={{ ...s.props, plans: "starts" }} onClose={() => {}} />);
     expect(screen.getByRole("button", { name: "Starts by itself", pressed: true })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Asks you first" }));
     await save();

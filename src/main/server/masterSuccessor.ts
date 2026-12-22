@@ -22,7 +22,7 @@ import { SUCCESSOR_FOLDER_MAX, type CreateSessionInput, type SuccessorPick, type
 import { SUCCESSOR_HEADING } from '@shared/preamble'
 import { journalFollows, mirrorRelPath } from './mirror'
 import { fencedSession, projectThread } from '@shared/work/ids'
-import { effectiveStanding, standingLine, type EffectiveRules } from '@shared/standingRules'
+import { effectiveStanding, standingLine, type EffectiveRules, type StandingRules } from '@shared/standingRules'
 
 /** Where a successor's block waits for its first message (sessions.ts firstStamp). */
 export const SUCCESSOR_PREFIX = 'successor:'
@@ -125,7 +125,9 @@ export async function successorCreate(
   const project = folder ? await folderProject(deps, old!, folder) : old
   const had = from!.threadRules?.standing
   // His limit on the run plan goes with it whatever he carries: a master that follows another is not past it.
-  const standing = pick.rules !== false ? had : had?.askPlan !== undefined ? { askPlan: had.askPlan } : undefined
+  const standing: StandingRules | undefined = pick.rules !== false ? (had && { ...had }) : had?.askPlan !== undefined ? { askPlan: had.askPlan } : undefined
+  // That he let this one start by itself is his word for this one: a follower a thread starts does not take it.
+  if (raw.startedBy && standing?.askPlan === false) delete standing.askPlan
   // It takes the old one's place: in the batch above when that one was a sub-master, else in none, whoever starts it.
   const { successor: _pick, masterId: _master, after: _after, ...rest } = raw
   const made: CreateSessionInput = {
