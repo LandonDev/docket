@@ -567,7 +567,8 @@ export class LifeosHeldItems implements LifeosHeld {
     if (!payload.success) return null
     const words = mailWords(payload.data)
     const session = row.origin?.threadId ? this.deps.session(row.origin.threadId) : null
-    const scope = session ? this.deps.ctx.scopeOf(session.id) : null
+    // (a thread of a repo with several jobs: the job of the mail's own sector)
+    const scope = session ? this.deps.ctx.scopeOf(session.id, { sector: row.sector }) : null
     const at = row.editedAt ?? row._creationTime
     return {
       ref: { at: 'lifeos', table: 'outbox', id: row._id },
@@ -602,7 +603,7 @@ export class LifeosHeldItems implements LifeosHeld {
     const origin = (row.origin ?? {}) as { threadId?: string; workspaceId?: string; routineRunId?: string }
     if (!id) return null
     const session = origin.threadId ? this.deps.session(origin.threadId) : null
-    const scope = session ? this.deps.ctx.scopeOf(session.id) : null
+    const scope = session ? this.deps.ctx.scopeOf(session.id, { sector: typeof row.sector === 'string' ? row.sector : null }) : null
     const text = (key: string): string | null => (typeof row[key] === 'string' && (row[key] as string).trim() ? (row[key] as string).trim() : null)
     const at = typeof row.editedAt === 'number' ? row.editedAt : typeof row._creationTime === 'number' ? row._creationTime : 0
     const failed = row.status === 'failed'

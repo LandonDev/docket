@@ -35,8 +35,6 @@ export function mustPressOneKind(by: Caller): void {
 
 /** The jobs a stand-in heard his off for, by their ids on this computer: a host setting, kept across its restarts. */
 export const ONE_KIND_HEARD_OFF_KEY = 'work.oneKind.heardOff'
-/** The repos the host's log named as linked to more than one job (their plain threads carry none): a host setting, so each is said once. */
-export const PLAIN_TWO_JOBS_SAID_KEY = 'work.plainJob.twoJobsSaid'
 /** How long after a link changes the plain backfill runs: several links set in one press are one pass. */
 export const PLAIN_AFTER_LINK_MS = 1_500
 /** The stored list, read: anything but an array of ids is none. */

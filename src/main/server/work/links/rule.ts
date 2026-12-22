@@ -71,6 +71,8 @@ export const noJobWords = (who: string, why: string): string =>
 /** The same for his own plain thread in a repo of a job another computer keeps (home/plainHere.ts), which mends itself. */
 export const jobLaterWords = (job: string | null, who: string, why: string): string =>
   `this repo is ${job ? `linked to ${job}` : 'linked to a job'}, but the job's tools do not work in this thread yet: ${who} could not ask the computer that keeps the job (${why}). They come at a later turn, once it can.`
+/** "Cosmic", "Cosmic and Unify", "Cosmic, Unify and Purdue". */
+export const listed = (names: readonly string[]): string => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
 /** A fault as those words carry it: one short line. */
 export const whyOf = (err: unknown): string => (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim().slice(0, 160) || 'no answer'
 /** A start named a project the code workspace does not hold on the host it runs on: the refusal names the ones it does, so the next call is right. */

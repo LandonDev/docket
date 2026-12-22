@@ -380,7 +380,7 @@ async function saveAsExcel(ctx: WorkCtx, item: CanvasItem, copy: string, from: I
   if (!existsSync(copy)) throw new Error('Open the sheet first.')
   const shared = sharedOf(ctx, item.source)
   const inApp = from.path.startsWith(ctx.dataDir + sep)
-  const dir = shared || inApp ? ownFolder(ctx, item.sessionId) : dirname(from.path)
+  const dir = shared || inApp ? ownFolder(ctx, item.sessionId, item.workspaceId) : dirname(from.path)
   const stem = splitName(basename(from.path)).stem.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').trim().slice(0, 120) || 'Sheet'
   const path = await writeFresh(dir, `${stem}.xlsx`, copy)
   const source: CanvasSource = { at: 'file', host: ctx.host, path }
@@ -405,8 +405,8 @@ async function writeFresh(dir: string, name: string, from: string): Promise<stri
 
 export const NO_FOLDER = 'Others can open this file, and there is no folder of your own here to write a copy into. Copy the file in Files first.'
 /** His own folder for what he takes out of a place others can open: the workspace's, of the Files pane or the thread the item is in. */
-function ownFolder(ctx: WorkCtx, owner: string): string {
-  const ws = filesPaneWorkspace(owner) ?? ctx.scopeOf(owner)?.workspaceId ?? null
+function ownFolder(ctx: WorkCtx, owner: string, job: string | null): string {
+  const ws = filesPaneWorkspace(owner) ?? ctx.scopeOf(owner, { workspaceId: job })?.workspaceId ?? null
   const folder = ws ? (workspaceHere(ctx.db, ws)?.path ?? null) : null
   if (!folder || sharedOf(ctx, { at: 'file', host: ctx.host, path: join(folder, 'x') })) throw new Error(NO_FOLDER)
   return folder

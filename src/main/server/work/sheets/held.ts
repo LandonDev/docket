@@ -305,7 +305,7 @@ export async function viewOf(s: Sheets, item: CanvasItem): Promise<SheetView> {
   await ensureImported(s.ctx, held)
   const key = storeKey(held)
   // A Files tab's owner is no thread and has no scope: what others can open is read from the source itself.
-  const scope = s.ctx.scopeOf(item.sessionId)
+  const scope = s.ctx.scopeOf(item.sessionId, { workspaceId: item.workspaceId })
   const shared = sharedOf(s.ctx, item.source) || (scope?.shared(item.source) ?? false) || guestLinkedFile(s.ctx.db, item.source)
   const base = { itemId: item.id, sessionId: item.sessionId, mode: s.suggestions.mode(key), ...(offersGoogle(s.ctx, held, item.source) ? { canUpload: true as const } : {}) }
   // Our old charts (`work_sheets_charts`, plain bars kept beside a sheet before it kept charts of its own) as the charts they

@@ -1,7 +1,7 @@
 import { workspaceKindOf } from '@shared/work'
 import type { CtxPart } from '../ctx'
 import { WORK_MODULES } from '../modules'
-import { plainJobNow, projectJob, scopeFactsOf } from '../scope'
+import { plainJobNow, plainJobsOf, projectJob, scopeFactsOf } from '../scope'
 import { rowOf } from '../sessionRow'
 import { registerCanvasMove } from './move'
 import { CanvasStore, setCanvasStore } from './store'
@@ -23,7 +23,9 @@ export const canvasPart: CtxPart<'canvas'> = (ctx, deps) => {
       const row = rowOf(deps.registry, id)
       // a job's thread in a repo, or his own plain thread there that has the job's things (work/scope.ts `plainJobNow`)
       const facts = scopeFactsOf(deps.registry)
-      return (row && (projectJob(facts, row) ?? plainJobNow(facts, row))?.id) ?? null
+      const job = row && (projectJob(facts, row) ?? plainJobNow(facts, row))
+      // (of a repo with several jobs, outside an act for one of them: a thing he opens beside the thread, filed under none)
+      return job ? job.id : row && plainJobsOf(facts, row).length ? 'none' : null
     },
     workWorkspace: (id) => deps.registry.listWorkspaces().some((w) => w.id === id && workspaceKindOf(w) === 'work'),
     push: (p, to) => ctx.push(p, to),

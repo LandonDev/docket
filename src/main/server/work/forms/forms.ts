@@ -274,7 +274,7 @@ export function settled(ctx: Ctx, item: HeldItem): void {
 /** The sheet answers go to: a LifeOS sheet in the workspace's sector when this host serves them, else a .tcsheet beside the form. */
 async function makeSheet(ctx: Ctx, row: FormRow): Promise<{ source: NonNullable<FormRow['sheet']>; ref: NonNullable<FormRow['sheetRef']> }> {
   const title = `${row.body.title}, responses`
-  const sector = ctx.scopeOf(ctx.canvas.paneOf(row.sessionId))?.sector
+  const sector = ctx.scopeOf(ctx.canvas.paneOf(row.sessionId), { workspaceId: ctx.canvas.get(row.itemId)?.workspaceId })?.sector
   if (sector && ctx.lifeos.connected()) {
     try {
       const got = (await ctx.service.internal('/internal/sheet/create', { title, at: { lifeos: { sector } } })) as { sheet: { lifeos: string } }

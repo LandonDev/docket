@@ -7,7 +7,8 @@ import { z } from 'zod'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
 import type { WorkspaceLink } from '@shared/contract-work-links'
-import { isFarJob } from '../scope'
+import { actingJob, asJob, isFarJob, plainJobsOf, scopeFactsOf } from '../scope'
+import { withJob } from '../links/several'
 import { UNANSWERED_WORKSPACE_WORK_SETTINGS } from '@shared/work'
 import { withSettings } from './settings'
 import type { Work, WorkDeps } from '../ctx'
@@ -38,9 +39,15 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
   registry.checkOpenedRepo = session => repos.check(session)
   const rowOf = (id?: string | null) => id ? registry.listWorkspaces().find(w => w.id === id && w.kind === 'work' && w.home) : undefined
   const forThread = (id: string) => rowOf(work.ctx.scopeOf(id)?.workspaceId)
-  const guidance = new StandInGuidance(deps, service, forThread, async (id, asked) => {
+  /** The jobs a thread carries that another computer keeps: its one, or each of a plain thread's several. */
+  const farJobs = (id: string): WorkspaceMeta[] => {
+    const row = registry.rowOf(id)
+    const several = row && !actingJob(id) ? plainJobsOf(scopeFactsOf(registry), row) : []
+    return several.length > 1 ? several.filter(job => job.home) : [forThread(id) ?? []].flat()
+  }
+  const guidance = new StandInGuidance(deps, service, farJobs, async (id, job, asked) => {
     const thread = registry.rowOf(id)
-    return !!thread && repos.stands(thread, asked)
+    return !!thread && asJob([id], job, () => repos.stands(thread, asked))
   })
   registry.jobGuidance = guidance
   // Every answer the home gives is this stand-in's last word on one kind of thread (ctx.ts `oneKindHeard`).
@@ -103,6 +110,16 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
   const { of, call } = tools
   tools.of = session => {
     const mounted = of(session)
+    if (mounted?.several) {
+      // repo_open and repo_list are a job's too: each call opens a repo of the job it names.
+      const { jobs, ids } = mounted.several
+      const opens = jobs.flatMap(choice => {
+        const tool = choice.job && asJob(ids, choice.job, () => repos.tool(session.id))
+        return tool ? [{ choice, tool }] : []
+      })
+      const offered = opens.map(o => o.choice)
+      if (opens.length) mounted.tools.push(withJob(opens[0]!.tool, offered), withJob(repos.listTool(session.id), offered))
+    }
     if (mounted && mounted.scope.workspaceId) {
       const open = repos.tool(session.id)
       if (open) {
@@ -131,7 +148,8 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
     })
     return mounted
   }
-  tools.call = async (session, name, args, signal) => {
+  // The job a call is for is settled first (ctx.ts `inJob`): what follows asks that job's home, and no other.
+  tools.call = (session, name, given, signal) => tools.inJob(session, name, given, async args => {
     const run = async () => {
       const live = registry.rowOf(session.id)
       if (!live) throw new Error('Cannot verify this thread for a Work call.')
@@ -158,7 +176,7 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
         throw new Error(`${err instanceof Error ? err.message : String(err)} ${missing.message}`)
       }
     })
-  }
+  })
   return { ...work, close() {
     guidance.close()
     if (registry.jobGuidance === guidance) registry.jobGuidance = undefined
@@ -186,12 +204,13 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
       if (row) return settings(row, run)
     }
     if (req.method === 'app.workTools' && tools.checkToken(req.params.sessionId, req.params.token)) {
-      const row = forThread(req.params.sessionId)
-      if (row) {
-        // A home outage must not prevent the thread listing its other tools.
-        const answer = await service.read(row, 'settings').catch(() => null)
-        if (answer) return withSettings(row.id, answer.settings!, run)
+      // A home outage must not prevent the thread listing its other tools.
+      const answers = await Promise.all(farJobs(req.params.sessionId).map(async row => ({ row, answer: await service.read(row, 'settings').catch(() => null) })))
+      const listed = (left: typeof answers): ReturnType<typeof run> => {
+        const [next, ...rest] = left
+        return !next ? run() : next.answer ? withSettings(next.row.id, next.answer.settings!, () => listed(rest)) : listed(rest)
       }
+      if (answers.length) return listed(answers)
     }
     return run()
   } }

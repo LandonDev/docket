@@ -1,5 +1,5 @@
 import { projectThread } from '@shared/work/ids'
-import { visibleRows } from '@shared/addons'
+import { exposedNames, visibleRows } from '@shared/addons'
 import { TRIAL_SCOPE, trialAddons, trialScopeOf } from '../modelTests/fence'
 import type { AddonRow, AddonStatus, AddonTool } from '@shared/contract-addons'
 import type { ProjectMeta } from '@shared/domain'
@@ -35,6 +35,8 @@ export interface AddonWorkScope {
   scopeOf(session: SessionMeta): string | null
   /** Whether a scope key is a Work workspace or `WORK_HOME`. */
   isWork(workspaceId: string): boolean
+  /** A job's name, by its id here. */
+  nameOf?(jobId: string): string | undefined
   /** Whether a global row is marked for Work. */
   forWork(addonId: string): boolean
   granted?(workspaceId: string, row: AddonRow): boolean
@@ -43,9 +45,11 @@ export interface AddonWorkScope {
   safe?(row: AddonRow): boolean
   /** Whether a row is a workspace's managed LifeOS row (its role mark): what a marked code thread sees of its workspace. */
   lifeosRow?(addonId: string): boolean
-  /** The workspace whose managed LifeOS row a repo's own plain threads use here in place of the repo's: this computer's
-   *  stand-in of the repo's one job (work/scope.ts `repoLifeosOf`); null: the repo's own. */
-  lifeosOf?(workspaceId: string): string | null
+  /** The jobs whose managed LifeOS rows a repo's plain threads use here where the repo's own has no key: each job of the
+   *  repo this computer has (work/scope.ts `repoLifeosOf`). */
+  lifeosOf?(workspaceId: string): readonly string[]
+  /** The jobs whose things a plain thread in a repo has now, by id and name (work/scope.ts `plainJobsOf`). */
+  jobsOf?(session: SessionMeta): readonly { id: string; name: string }[]
   /** The id of the job a code thread a job's thread started belongs to, where this computer can name it (work/scope.ts `markedJob`); null: none. */
   markedJob?(session: SessionMeta): string | null
 }
@@ -115,20 +119,51 @@ export function workspaceIdOf(sessions: ScopeSessions, session: SessionMeta): st
 }
 
 /**
+ * A plain repo thread's scope once it has its repo's jobs' things (docs/agents/workspace-links.md "A plain thread has
+ * its job's things"): what its repo sees, and beside it each job's own rows, whose calls are held as in the job's own
+ * threads (work/outbox/catch.ts `ownedByJob`). The key is this prefix, the repo's id, then each job's id and name.
+ */
+export const REPO_SCOPE = '~repo:'
+const repoScopeOf = (scope: string): { repo: string; jobs: { id: string; name: string }[] } => JSON.parse(scope.slice(REPO_SCOPE.length))
+/** The scope a thread lists and calls add-ons in: `workspaceIdOf`, with its jobs beside a plain repo thread's repo. What a thread adds or changes goes by `workspaceIdOf`: a plain thread's own repo. */
+export function addonScopeOf(sessions: ScopeSessions, session: SessionMeta): string | null {
+  const own = workspaceIdOf(sessions, session)
+  if (own === null || own.startsWith('~') || session.scope === 'work' || session.linkFrom?.by === 'thread') return own
+  const jobs = work?.jobsOf?.(session) ?? []
+  return jobs.length ? `${REPO_SCOPE}${JSON.stringify({ repo: own, jobs })}` : own
+}
+/** The repo of a `REPO_SCOPE`; any other scope as it is. */
+export const repoOfScope = (scope: string | null): string | null => (scope?.startsWith(REPO_SCOPE) ? repoScopeOf(scope).repo : scope)
+
+/** A row beside others under a name none of them has: its own where that is free, else with its job's ("tracker-cosmic"). */
+function named(row: AddonRow, job: string, taken: Set<string>, always = false): AddonRow {
+  const tail = job.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 12) || 'job'
+  let name = always || taken.has(row.name) ? `${row.name}-${tail}` : row.name
+  for (let n = 2; taken.has(name); n++) name = `${row.name}-${tail}-${n}`
+  taken.add(name)
+  return name === row.name ? row : { ...row, name }
+}
+const byName = (a: AddonRow, b: AddonRow): number => (a.name < b.name ? -1 : 1)
+
+/**
  * A repo's LifeOS key is minted on the computer that keeps the repo's add-ons, and a key never leaves it for another of
  * his computers but the one that gave them (remote/accountSync.ts `pullFor`): on any other the repo's row stands with
- * no value (`needs-grant`), and a plain thread read no mail. Where this computer stands in for the repo's one job it
- * holds a key of its own for that job, of the same sector: that row takes the place of the one with no value, or of
- * none. A row that works here, or one he pointed elsewhere, stays.
+ * no value (`needs-grant`), and a plain thread read no mail. Where this computer has a job of the repo, itself or by a
+ * stand-in, it holds a key of its own for that job, of the job's sector: that row takes the place of the one with no
+ * value, or of none. Of several jobs each key is listed under its job's name, since each reads its own job alone. A row
+ * that works here holds every sector of the repo's jobs, and stays, as one he pointed elsewhere does.
  */
-function withStandInKey(store: ScopeStore, all: AddonRow[], rows: AddonRow[], workspaceId: string | null): AddonRow[] {
-  const job = workspaceId === null ? null : (work?.lifeosOf?.(workspaceId) ?? null)
-  const key = job ? all.find((row) => row.workspaceId === job && row.enabled && !!work?.lifeosRow?.(row.id)) : undefined
+function withJobKeys(store: ScopeStore, all: AddonRow[], rows: AddonRow[], workspaceId: string | null, nameOf: (jobId: string) => string): AddonRow[] {
+  const jobs = workspaceId === null ? [] : (work?.lifeosOf?.(workspaceId) ?? [])
+  const keys = jobs.flatMap((job) => all.find((row) => row.workspaceId === job && row.enabled && !!work?.lifeosRow?.(row.id)) ?? [])
+  const key = keys[0]
   if (!key) return rows
-  const named = rows.find((row) => row.name === key.name)
+  const own = rows.find((row) => row.name === key.name)
   const urlOf = (row: AddonRow): string | null => (row.spec.transport === 'http' ? row.spec.url : null)
-  if (named && (named.workspaceId !== workspaceId || urlOf(named) !== urlOf(key) || store.status()[named.id]?.state !== 'needs-grant')) return rows
-  return [...rows.filter((row) => row !== named), key].sort((a, b) => (a.name < b.name ? -1 : 1))
+  if (own && (own.workspaceId !== workspaceId || urlOf(own) !== urlOf(key) || store.status()[own.id]?.state !== 'needs-grant')) return rows
+  const rest = rows.filter((row) => row !== own)
+  const taken = new Set(rest.map((row) => row.name))
+  return [...rest, ...(keys.length > 1 ? keys.map((row) => named(row, nameOf(row.workspaceId!), taken, true)) : keys)].sort(byName)
 }
 
 /** The visible rows, disabled ones included (a disabled workspace row still shadows its global namesake). In a Work scope a global row shows only when it is marked for Work; in the closed scope nothing shows. */
@@ -137,6 +172,16 @@ export const visibleAddons = (store: ScopeStore, workspaceId: string | null): Ad
   if (workspaceId?.startsWith(TRIAL_SCOPE)) {
     const named = trialAddons(workspaceId)
     return store.list().filter((row) => named.includes(row.id))
+  }
+  if (workspaceId?.startsWith(REPO_SCOPE)) {
+    const { repo, jobs } = repoScopeOf(workspaceId)
+    const rows = visibleAddons(store, repo)
+    const taken = new Set(rows.map((row) => row.name))
+    // Each job's own rows as its threads see them, less its LifeOS row: the repo's, or `withJobKeys`, reads that job.
+    const theirs = jobs.flatMap((job) => visibleAddons(store, job.id).filter((row) => row.workspaceId === job.id && !work?.lifeosRow?.(row.id)).map((row) => ({ row, job: job.name })))
+    // Two jobs with an add-on of one name: each says its job, so neither reads as the one meant.
+    const own = theirs.map(({ row, job }) => named(row, job, taken, theirs.some((other) => other.row !== row && other.row.name === row.name)))
+    return own.length ? [...rows, ...own].sort(byName) : rows
   }
   const marks = work
   // Ignore a folded copy's old rows before they can shadow a global Work add-on.
@@ -159,7 +204,7 @@ export const visibleAddons = (store: ScopeStore, workspaceId: string | null): Ad
         (!!mine && row.workspaceId === job && !marks.lifeosRow?.(row.id)))))
   }
   const all = store.list()
-  const rows = withStandInKey(store, all, visibleRows(all, workspaceId), workspaceId)
+  const rows = withJobKeys(store, all, visibleRows(all, workspaceId), workspaceId, (id) => marks?.nameOf?.(id) ?? 'job')
   return workspaceId !== null && marks?.isWork(workspaceId) ? rows.filter(row =>
     marks.safe?.(row) !== false && (row.workspaceId !== null || (marks.forWork(row.id) && !marks.off?.(workspaceId, row)) || marks.granted?.(workspaceId, row))) : rows
 }
@@ -178,7 +223,10 @@ export function visibleTools(store: ScopeStore, workspaceId: string | null): Vis
   const out: VisibleTool[] = []
   for (const row of visibleAddons(store, workspaceId)) {
     if (!row.enabled || status[row.id]?.state !== 'ready') continue
-    for (const tool of store.tools(row.id)?.tools ?? []) out.push({ row, tool })
+    const tools = store.tools(row.id)?.tools ?? []
+    // A row listed under another name than its own (`named`) has its tools under that name.
+    const renamed = store.list().find((r) => r.id === row.id)?.name !== row.name ? exposedNames(row.name, tools) : null
+    for (const tool of tools) out.push({ row, tool: renamed ? { ...tool, exposed: renamed.get(tool.name)! } : tool })
   }
   return out
 }

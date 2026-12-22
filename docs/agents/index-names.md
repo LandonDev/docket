@@ -526,8 +526,8 @@ SplitShell `chatToggle={false}`.
 - drivers/claude.ts `withRepoInstructions`; work/oneKind.ts `repoInstructions`, `REPO_INSTRUCTION_FILES`,
   `REPO_INSTRUCTION_MAX`; budget `oneKind.standing`.
 - A plain thread on a second computer (workspace-links.md): work/home/plainHere.ts `mountPlainHere`; sessions.ts
-  `plainJobHere`, `askPlainHome`, `plainJobAtSpawn`, `plainBlockOf`; work/scope.ts `farJobRowOf`, `repoLifeosOf`;
-  addons/scope.ts `withStandInKey`; work/links/rule.ts `jobLaterWords`; projectLinks.ts `jobHome`
+  `plainJobHere`, `askPlainHome`, `plainJobsAtSpawn`, `plainBlockOf`; work/scope.ts `farJobRowsOf`, `repoLifeosOf`;
+  addons/scope.ts `withJobKeys`, `addonScopeOf`, `REPO_SCOPE`; work/links/rule.ts `jobLaterWords`; projectLinks.ts `jobHome`
 - A job's LifeOS on a computer with no key of its own (work-lifeos.md): work/lifeos/far.ts `FarLifeos`, `serveLifeos`;
   work/files/jobLink.ts `JOB_LIFEOS`, `LifeosAway`; addons/addonHost.ts `setCarrier`, `carries`, `carriedTools`;
   work/lifeos/keys.ts `carry`, `ENROLLED_CARRIED`; work/outbox/ctx.ts `farLifeos`; work/outbox/catch.ts `stampOrigin`
@@ -538,7 +538,8 @@ SplitShell `chatToggle={false}`.
   sessions.ts `plainRearm`, `plainTold`, `plainNameOf`, `carriedJobId`, `workPreambleOf`; work/canvas/ctx.ts `repoJob`.
 - A plain thread carries its job (workspace-links.md): `session_job` (db.ts `markJobs`, `jobOfSession`,
   `plainThreads`); work/scope.ts `plainJobOf`,
-  `repoJobOf`, `plainRepoOf`, `jobRowsOfRepo`, `standingJobsOf`, `recordedJobStands`, `carriedJob`, `ScopeFacts.carried`;
-  sessions.ts `recordPlainJob`, `plainJobFor`, `plainJobNow`, `carriedJobId`, `logTwoJobs`, `backfillPlainJobs`; work/oneKind.ts
-  `PLAIN_TWO_JOBS_SAID_KEY`, `PLAIN_AFTER_LINK_MS`; work/ctx.ts `recordPlain`; the kit's `PLAIN_ROW`, `PLAIN_COUNTS`
+  `repoJobOf`, `plainRepoOf`, `jobRowsOfRepo`, `standingJobsOf`, `recordStands`, `plainJobsOf`, `EVERY_JOB`, `asJob`,
+  `carriesAnyJob`, `ScopeFacts.carried`, `ScopeFacts.given`; work/links/several.ts; work/ctx.ts `severalMount`, `inJob`;
+  sessions.ts `recordPlainJob`, `plainJobFor`, `plainJobNow`, `carriedJobId`, `backfillPlainJobs`; work/oneKind.ts
+  `PLAIN_AFTER_LINK_MS`; work/ctx.ts `recordPlain`; the kit's `PLAIN_ROW`, `PLAIN_COUNTS`
   (scripts/one-docket-proof/drive.mjs).

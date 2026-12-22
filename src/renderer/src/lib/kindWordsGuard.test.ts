@@ -35,7 +35,6 @@ const ALLOWED: readonly Exception[] = [
   { file: "src/main/server/work/lifeos/ctx.ts", text: "Work Chats", why: "the stored name of a key already minted in LifeOS" },
   { file: "src/main/server/work/ctx.ts", text: "work: one kind of thread:", why: "a line of the host's own log" },
   { file: "src/main/server/sessions.ts", text: "[sessions] one kind of thread:", why: "a line of the host's own log" },
-  { file: "src/main/server/sessions.ts", text: ": linked to more than one job; its plain threads carry none", why: "a line of the host's own log" },
   { file: "src/main/server/work/ctx.ts", text: "work: a plain thread carries its job:", why: "a line of the host's own log" },
 ];
 

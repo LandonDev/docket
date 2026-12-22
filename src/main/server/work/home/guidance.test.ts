@@ -21,9 +21,9 @@ function rig() {
   const guidance = new StandInGuidance(
     { homeRoute: { link: () => ({ id: 'box' }) }, store: { getSession: () => ({ status: 'running' }) }, registry: { whisperLive: whisper }, log: () => {} } as unknown as WorkDeps,
     { read: async () => ({ rules: [...state.rules] }) } as unknown as StandIns,
-    () => job,
+    () => [job],
     // As JobRepos.stands asks: once a job in one pass.
-    async (_id, asked: AskedLinks = new Map()) => {
+    async (_id, _job, asked: AskedLinks = new Map()) => {
       const answer = asked.get(job.id) ?? (links() as never)
       asked.set(job.id, answer)
       return (await answer).length > 0

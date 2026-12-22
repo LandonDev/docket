@@ -4,6 +4,7 @@ import type { MailWaiting } from '@shared/contract-work-mail'
 import { errorText, workText, type SectorKey } from '@shared/work'
 import { WORK_MODULES, type Caller, type WorkCtx, type WorkTool } from '../modules'
 import { hisZone } from '../clock'
+import { asJob } from '../scope'
 
 /**
  * Waiting on (docs/agents/work-mail.md "Waiting on"): mail he sent that no
@@ -206,16 +207,16 @@ export async function reportDrops(ctx: WorkCtx, drops: readonly DropRow[], told:
     try {
       // Another host's drop is that host's to tell and to acknowledge.
       if (drop.origin?.host !== ctx.host) continue
-      const scope = sessionId ? ctx.scopeOf(sessionId) : null
+      const scope = sessionId ? ctx.scopeOf(sessionId, { sector: drop.sector }) : null
       // Told once, even when the acknowledgement fails and LifeOS answers the drop again; and only to a
       // thread of the mail's own sector now, since the mail may have moved since the nudge was drafted.
       if (sessionId && scope && scope.sector === drop.sector && !reported.get(drop._id)) {
-        ctx.results.add({
+        asJob([sessionId], scope.workspaceId, () => ctx.results.add({
           sessionId,
           kind: 'mail.nudge.dropped',
           summary: `Dropped the unsent nudge “${drop.subject || '(no subject)'}”: ${drop.repliedBy} replied`,
           ref: { at: 'lifeos', table: 'mailThreads', id: drop.threadId }
-        })
+        }))
         // Marked once the Result is written: a failed write is tried again, never lost.
         mark.run(drop._id, Date.now())
       }

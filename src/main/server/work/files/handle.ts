@@ -59,6 +59,7 @@ import { withPresent } from './present'
 import { waitingFiles, withWaiting } from './waiting'
 import { readOnlyOf } from './readOnly'
 import { noteRequest } from '../../stalls'
+import { asJob } from '../scope'
 
 /**
  * The files pillar's wire (`work.files.*`, docs/agents/work-files.md "The wire"). Every method names its
@@ -648,10 +649,12 @@ export const noThreadViewer = (name: string): string => `${name} has no viewer b
  * thread's for that file, so a second open is the same copy. The pane keeps one item a source (canvas/store.ts
  * `open`), so what it held before opens again as that item. Nothing is said to the thread, and no turn starts.
  */
-async function toThread(ctx: WorkCtx, by: Caller, p: ToThreadAsk, method: string, signal?: AbortSignal): Promise<{ item: CanvasItem }> {
+const toThread = (ctx: WorkCtx, by: Caller, p: ToThreadAsk, method: string, signal?: AbortSignal): Promise<{ item: CanvasItem }> =>
+  asJob([p.sessionId, ctx.canvas.paneOf(p.sessionId)], p.workspaceId, () => seatBeside(ctx, by, p, method, signal))
+async function seatBeside(ctx: WorkCtx, by: Caller, p: ToThreadAsk, method: string, signal?: AbortSignal): Promise<{ item: CanvasItem }> {
   const workspace = ownRows(ctx, by, p.workspaceId)
   const pane = ctx.canvas.paneOf(p.sessionId)
-  if (ctx.scopeOf(pane)?.workspaceId !== workspace.id) throw new Error(NOT_THIS_JOB)
+  if (ctx.scopeOf(pane, { workspaceId: workspace.id })?.workspaceId !== workspace.id) throw new Error(NOT_THIS_JOB)
   const seat = await threadSeat(ctx, by, { ...p, sessionId: pane }, method, signal)
   const item = ctx.canvas.open(pane, seat.kind, seat.source, seat.name)
   if (seat.google) googleSeated(ctx, seat.google, item.id)

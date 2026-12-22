@@ -604,7 +604,7 @@ export class OutboxRequests {
   /** The asking thread is still here, unarchived, in the request's job, and each named item is still of that job. */
   private placed(row: Row, refs: readonly HeldRef[]): boolean {
     if (!this.deps.alive(row.session_id)) return false
-    const job = this.deps.ctx.scopeOf(row.session_id)
+    const job = this.deps.ctx.scopeOf(row.session_id, { workspaceId: row.workspace_id })
     if (!job || (job.workspaceId ?? null) !== row.workspace_id || (job.sector ?? null) !== row.sector) return false
     return refs.every((ref) => {
       const item = this.itemOf(ref)
@@ -621,7 +621,7 @@ export class OutboxRequests {
   private itemPlaced(row: Row, item: { workspaceId: string | null; sector: string | null; sessionId: string | null }): boolean {
     if ((item.workspaceId ?? null) !== row.workspace_id || (item.sector ?? null) !== row.sector) return false
     if (!item.sessionId) return true
-    const now = this.deps.ctx.scopeOf(item.sessionId)
+    const now = this.deps.ctx.scopeOf(item.sessionId, { workspaceId: row.workspace_id })
     return !!now && (now.workspaceId ?? null) === row.workspace_id && (now.sector ?? null) === row.sector
   }
 

@@ -18,6 +18,7 @@ import { MEDIA_EXTS, MEETING_FORMAT, TRANSCRIPT_EXTS, type PipelineEvent, type R
 import { fetchedPath } from '../canvas/fetch'
 import { audioPathOf, emptyDoc, meetingOf, MeetingStore, type MeetingDoc, type MeetingRow, type StoredNotes } from './store'
 import { Voices } from './voices'
+import { asJob } from '../scope'
 
 /**
  * What a meeting does (docs/agents/work-meetings.md): made from a file,
@@ -439,7 +440,7 @@ export class Meetings {
       else {
         this.filing.add(key)
         try {
-          patch = { state: 'filed', lifeosTaskId: await fileTask(ctx, row.sessionId, action, row) }
+          patch = { state: 'filed', lifeosTaskId: await asJob([row.sessionId], ctx.canvas.get(itemId)?.workspaceId, () => fileTask(ctx, row.sessionId, action, row)) }
         } catch (err) {
           failed.push({ id, error: errorText(err) })
           continue

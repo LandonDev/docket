@@ -1,7 +1,7 @@
 import { withAudioKind } from '@shared/contract-attachments'
 import { isReviewSeat } from './reviews/seats'
 import { beforeHereFor, currentLedger, factsOfWorkspace } from './playbook/ledger'
-import { heardOff, ONE_KIND_ASK_MS, ONE_KIND_WITHHELD, PLAIN_TWO_JOBS_SAID_KEY, repoInstructionsAt, setOneKindSource } from './work/oneKind'
+import { ONE_KIND_ASK_MS, ONE_KIND_WITHHELD, repoInstructionsAt, setOneKindSource } from './work/oneKind'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { WORK_PROVIDERS } from '@shared/work/providers'
 import type { EventsPage } from '@shared/wire'
@@ -268,11 +268,11 @@ import { floorOf, type Floor, type PlaybookPage } from '@shared/playbook/page'
 import { signInCame, startedUnsigned } from './addons/ownSignIn'
 import { ownServersStale } from './openServers'
 import { carriesJob, fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
-import { jobLaterWords, LOST_JOB, noJobWords, notLinkedWords, unaskedWords, whyOf } from './work/links/rule'
+import { jobLaterWords, listed, LOST_JOB, noJobWords, notLinkedWords, unaskedWords, whyOf } from './work/links/rule'
 import { JOB_SIGN_IN, JobNotReady } from './work/home/jobWait'
 import type { PlainBlock, PlainFar } from './work/home/plainHere'
 import { LINE_PREFIX, type KeptLine } from './fleet/keptJobs'
-import { batchMayHold, checkLinked, earlierStarts, factsOnce, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sameJobThreads, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, jobRowsOfRepo, plainJobNow, plainJobOf, plainRepoOf, recordedJobStands, repoJobOf, standingJobsOf, workspaceOfSession, workspacesLinked, sameJob, wholeMaster, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
+import { batchMayHold, checkLinked, earlierStarts, factsOnce, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sameJobThreads, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, EVERY_JOB, jobRowsOfRepo, plainJobOf, plainJobsOf, plainRepoOf, recordStands, repoJobOf, standingJobsOf, workspaceOfSession, workspacesLinked, sameJob, wholeMaster, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, repoNotice, linkPreambleHead, plainJobHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -1131,8 +1131,12 @@ function keepsWiderWindow(provider: ProviderId, model: string): boolean {
   return !modelInfo(provider, model) || offersWiderWindow(provider, model)
 }
 
-/** What a plain thread is recorded with: a job, `'two'` (its repo has two and it carries neither), none, or `'reviewed'` (a reviewer or a thread under one). */
-type PlainPick = WorkspaceMeta | 'two' | 'reviewed' | null
+/** What a plain thread is recorded with: a job, `'every'` (its repo's jobs, two or more), none, or `'reviewed'` (a reviewer or a thread under one). */
+type PlainPick = WorkspaceMeta | 'every' | 'reviewed' | null
+/** The jobs by name, as a thread is told of them ("Cosmic and Unify"); null for none. */
+const namesOf = (jobs: readonly WorkspaceMeta[]): string | null => (jobs.length ? listed(jobs.map((job) => job.name)) : null)
+/** A pick as the store keeps it (`session_job`); null: nothing to keep. */
+const recordOf = (pick: PlainPick): string | null => (!pick || pick === 'reviewed' ? null : pick === 'every' ? EVERY_JOB : pick.id)
 
 export class SessionRegistry {
   resourceHost?:()=>Promise<import('./work/resources/host').ResourceHost>
@@ -4878,7 +4882,8 @@ export class SessionRegistry {
       this.notifyCatalog('projects')
     }
     const jobs = jobRowsOfRepo(this.scopeFacts(), ws)
-    const jobHome = jobs.length === 1 && !ONE_KIND_WITHHELD.includes(jobs[0]!.workSector ?? '') ? jobs[0]!.workHost : null
+    // Of several jobs, the first another computer may have to ask for: it only words a job that could not be asked.
+    const jobHome = jobs.find((row) => !ONE_KIND_WITHHELD.includes(row.workSector ?? ''))?.workHost ?? null
     return {
       linkId,
       workspaceLinkId,
@@ -5717,27 +5722,25 @@ export class SessionRegistry {
    * by the backfill and on arrival. The record is the host's alone and changes nothing of the thread's row: its scope,
    * mark and fence are as before. What reads it gives the thread its job's things (work/scope.ts `plainJobNow`). A record that stands is kept (the job the thread was born in); one
    * whose link he removed gives way to the repo's job now. Never a thread under a reviewer (it reads text that is
-   * not his) or a master's sister (a side session, not a thread of his in the repo). Where the repo has two jobs
-   * the thread carries neither.
+   * not his) or a master's sister (a side session, not a thread of his in the repo). Where the repo has several
+   * jobs the record says so (`EVERY_JOB`), and each act of the thread names its job.
    */
   private recordPlainJob(meta: SessionMeta): boolean {
     if (!this.oneKindAt || this.store.sisterOf(meta.id)) return false
     const facts = this.scopeFacts()
     const recorded = this.store.jobOfSession(meta.id)
-    if (recorded && recordedJobStands(facts, meta, recorded)) return false
-    const job = this.plainJobFor(meta, facts)
-    if (job === 'two') this.logTwoJobs(workspaceOfSession(facts, meta))
-    if (!job || job === 'two' || job === 'reviewed') return false
-    this.store.markJobs([{ sessionId: meta.id, workspaceId: job.id }])
+    if (recorded && recordStands(facts, meta, recorded)) return false
+    const job = recordOf(this.plainJobFor(meta, facts))
+    if (!job) return false
+    this.store.markJobs([{ sessionId: meta.id, workspaceId: job }])
     return true
   }
 
   /**
    * What a plain thread is recorded with now. A thread another thread made (a helper by `parentId`, a thread it
    * started by `startedBy`: a planner's build, a master's lanes) follows that thread while both are plain threads of
-   * one repo: its job, its `'two'` or its none, so a thread and what it makes never hold different jobs (his own
-   * thread from a job in a repo with two carries that job, and so do they; once he removes that link none takes
-   * the repo's other job). Any other thread: the repo's pick (`plainJobOf`). `'reviewed'`: a reviewer or a
+   * one repo: its job, its `'every'` or its none, so a thread and what it makes never hold different records (once
+   * he removes the link of his own thread from a job, none of them takes the repo's other job). Any other thread: the repo's pick (`plainJobOf`). `'reviewed'`: a reviewer or a
    * thread under one, however far up; never recorded. `memo` holds the answers of one pass.
    */
   private plainJobFor(meta: SessionMeta, facts: ScopeFacts, memo = new Map<string, PlainPick>(), hops = 0): PlainPick {
@@ -5751,7 +5754,7 @@ export class SessionRegistry {
       const up = parent ? this.plainPickNow(parent, facts, memo, hops + 1) : null
       const repo = plainRepoOf(facts, meta)
       if (up === 'reviewed') pick = 'reviewed'
-      else if (parent && repo && plainRepoOf(facts, parent)?.id === repo.id) pick = up && up !== 'two' ? recordedJobStands(facts, meta, up.id) : up
+      else if (parent && repo && plainRepoOf(facts, parent)?.id === repo.id) pick = up
       else pick = plainJobOf(facts, meta)
     }
     memo.set(meta.id, pick)
@@ -5773,6 +5776,11 @@ export class SessionRegistry {
   plainBlockOf(sessionId: string): PlainBlock | null {
     return this.plainBlocks.get(sessionId) ?? null
   }
+  /** Whether the thread was told it has no job's tools yet. Of several jobs, one that could not be asked is said by its name and takes nothing from the others. */
+  private plainBlocked(sessionId: string): boolean {
+    const block = this.plainBlocks.get(sessionId)
+    return !!block && !block.some
+  }
 
   /** The home answered for a repo's job: each thread there that was told its job's tools do not work yet has them, and
    *  reads what they are ahead of its next message (its first says so itself, `workPreambleOf`). */
@@ -5784,9 +5792,11 @@ export class SessionRegistry {
   }
 
   private endPlainBlock(meta: SessionMeta): void {
-    const job = plainJobNow(this.scopeFacts(), meta)
-    if (!job || !this.plainBlocks.delete(meta.id)) return
-    if (this.store.hasUserText(meta.id)) this.holdNotice(meta.id, `The job's tools work in this thread now.\n\n${plainJobHead({ job: job.name, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING) })}`)
+    const jobs = plainJobsOf(this.scopeFacts(), meta)
+    // Of several jobs, each one it could not ask has to have come.
+    const waits = this.plainBlocks.get(meta.id)?.sectors ?? []
+    if (!jobs.length || waits.some((sector) => !jobs.some((job) => job.sector === sector)) || !this.plainBlocks.delete(meta.id)) return
+    if (this.store.hasUserText(meta.id)) this.holdNotice(meta.id, `The job's tools work in this thread now.\n\n${plainJobHead({ jobs: jobs.map((job) => job.name), owner: this.store.getSetting(WORK_OWNER_NAME_SETTING) })}`)
     else this.dropNotices(meta.id, (text) => text.startsWith(PLAIN_BLOCK_LEAD))
   }
 
@@ -5800,35 +5810,25 @@ export class SessionRegistry {
     this.holdNotice(id, `${PLAIN_BLOCK_LEAD}${jobLaterWords(block.job, 'this computer', block.why)} If the task needs the job's files, documents, mail or Outbox before then, say so in your reply; do not go another way to them.`)
   }
 
-  /** At a spawn: the plain thread's job from its home, recorded, and that job where this computer only stands in for it. */
-  private async plainJobAtSpawn(meta: SessionMeta): Promise<WorkspaceMeta | null> {
+  /** At a spawn: the plain thread's jobs from their homes, recorded, and those this computer only stands in for. */
+  private async plainJobsAtSpawn(meta: SessionMeta): Promise<WorkspaceMeta[]> {
     // One told that its job's home could not be asked has the home asked again, though this computer stands in for the job.
     const block = await this.askPlainHome(meta, this.plainBlocks.has(meta.id) ? { jobHome: null, again: true } : undefined)
-    if (this.closed || !this.store.getSession(meta.id)) return null
+    if (this.closed || !this.store.getSession(meta.id)) return []
     this.recordPlainJob(meta)
     this.sayPlainBlock(meta.id, block)
-    const job = plainJobNow(this.scopeFacts(), meta)
+    const jobs = plainJobsOf(this.scopeFacts(), meta)
     // The job came: a start's own block (a home only its starter's computer could name, Work off here) ends with it alone.
-    if (job && !block) this.endPlainBlock(meta)
-    this.plainTold.set(meta.id, job?.name ?? null)
-    return job?.home ? job : null
+    if (jobs.length && !block) this.endPlainBlock(meta)
+    this.plainTold.set(meta.id, namesOf(jobs))
+    return jobs.filter((job) => job.home)
   }
 
-  /** The job a thread carries by its record while that stands, else what it would be recorded with. */
+  /** What a thread is recorded with while that stands, else what it would be recorded with. */
   private plainPickNow(meta: SessionMeta, facts: ScopeFacts, memo: Map<string, PlainPick>, hops: number): PlainPick {
     const recorded = this.store.jobOfSession(meta.id)
-    return (recorded ? recordedJobStands(facts, meta, recorded) : null) ?? this.plainJobFor(meta, facts, memo, hops)
-  }
-
-  /** Said once for a repo, in the host's log: he linked it to two jobs or more, so its plain threads carry none and
-   *  have no job's tools, only their reads of each linked job. No line in a thread yet: a choice of his for the
-   *  repo's job, and the line that tells him, are open (docs/agents/workspace-links.md "What is left"). */
-  private logTwoJobs(code: WorkspaceMeta | null): void {
-    if (!code) return
-    const said = heardOff(this.store.getSetting(PLAIN_TWO_JOBS_SAID_KEY))
-    if (said.includes(code.id)) return
-    this.store.setSetting(PLAIN_TWO_JOBS_SAID_KEY, JSON.stringify([...said, code.id]))
-    console.log(`[sessions] ${code.id}: linked to more than one job; its plain threads carry none (a thread started from a job carries that job)`)
+    if (!recorded || !recordStands(facts, meta, recorded)) return this.plainJobFor(meta, facts, memo, hops)
+    return recorded === EVERY_JOB ? 'every' : (facts.workspaces().find((w) => w.id === recorded) ?? null)
   }
 
   /**
@@ -5836,56 +5836,41 @@ export class SessionRegistry {
    * whose link he removed (asked of the link rows alone, so a boot before LifeOS connects reads no link as gone).
    * Run when Work mounts, after the kind's own backfill, and after a link changes (work/ctx.ts); a second run records
    * nothing. One read of the rows, the links and the workspaces, one write: his box holds some 22,000 such threads.
-   * A thread is read in full only where it may take a job now. Not one whose record stands (one lookup), not a repo
-   * with no job this computer records (left out of the read), and in a repo with two jobs only a thread with his own
-   * mark or with a maker there that may carry one. What a later run still reads and never records: a helper under a
+   * A thread is read in full only where it may take a record now. Not one whose record stands (one lookup), and not a
+   * repo with no job this computer records (left out of the read). What a later run still reads and never records: a helper under a
    * reviewer, and his own thread from a job whose link he removed, with what it made.
    */
   backfillPlainJobs(): number {
     if (!this.oneKindAt) return 0
     const facts = factsOnce(this.scopeFacts())
-    // per repo: its pick for a thread with no mark, and the jobs a record there may name and stand (`standingJobsOf`,
+    // per repo that has a job for a thread with no mark: the jobs a record there may name and stand (`standingJobsOf`,
     // the same test a birth asks)
-    const repos = new Map<string, { pick: WorkspaceMeta | 'two'; standing: Map<string, WorkspaceMeta> }>()
+    const repos = new Map<string, Map<string, WorkspaceMeta>>()
     for (const w of facts.workspaces()) {
       if (workspaceKindOf(w) === 'work') continue
-      const pick = repoJobOf(facts, w)
-      if (!pick) continue
-      repos.set(w.id, { pick, standing: standingJobsOf(facts, w) })
-      if (pick === 'two') this.logTwoJobs(w)
+      if (repoJobOf(facts, w)) repos.set(w.id, standingJobsOf(facts, w))
     }
     const threads = this.store.plainThreads([...repos.keys()])
-    const byId = new Map(threads.map((t) => [t.id, t]))
-    const stands = (t: (typeof threads)[number]): boolean => !!t.job && !!repos.get(t.workspaceId)?.standing.has(t.job)
-    const may = new Map<string, boolean>()
-    const mayCarry = (t: (typeof threads)[number], hops = 0): boolean => {
-      if (stands(t) || t.owner) return true
-      const known = may.get(t.id)
-      if (known !== undefined) return known
-      const up = t.parentId && hops < 32 ? byId.get(t.parentId) : undefined
-      const answer = !!up && up.workspaceId === t.workspaceId && mayCarry(up, hops + 1)
-      may.set(t.id, answer)
-      return answer
-    }
+    const stands = (t: (typeof threads)[number]): boolean => t.job === EVERY_JOB || (!!t.job && !!repos.get(t.workspaceId)?.has(t.job))
     const memo = new Map<string, PlainPick>()
     const rows: { sessionId: string; workspaceId: string }[] = []
     for (const t of threads) {
-      if (stands(t) || (repos.get(t.workspaceId)?.pick === 'two' && !mayCarry(t))) continue
+      if (stands(t)) continue
       const meta = this.store.getSession(t.id)
-      const job = meta ? this.plainJobFor(meta, facts, memo) : null
-      if (job && job !== 'two' && job !== 'reviewed' && job.id !== t.job) rows.push({ sessionId: t.id, workspaceId: job.id })
+      const job = meta ? recordOf(this.plainJobFor(meta, facts, memo)) : null
+      if (job && job !== t.job) rows.push({ sessionId: t.id, workspaceId: job })
     }
     this.store.markJobs(rows)
     return rows.length
   }
 
-  /** The job's name each live plain repo thread's harness was given at its spawn, or null for none (`plainRearm`):
+  /** The names of the jobs each live plain repo thread's harness was given at its spawn, or null for none (`plainRearm`):
    *  written where every harness is spawned, whichever driver builds it, beside `spawnedWith`. */
   private plainTold = new Map<string, string | null>()
 
-  /** The name of the job whose things a plain repo thread has now (work/scope.ts `plainJobNow`), or null. */
+  /** The names of the jobs whose things a plain repo thread has now (work/scope.ts `plainJobsOf`), or null. */
   private plainNameOf(row: SessionMeta | null | undefined): string | null {
-    return (row && sessionScopeOf(row) !== 'work' ? plainJobNow(this.scopeFacts(), row)?.name : null) ?? null
+    return row && sessionScopeOf(row) !== 'work' ? namesOf(plainJobsOf(this.scopeFacts(), row)) : null
   }
 
   /**
@@ -5908,13 +5893,13 @@ export class SessionRegistry {
     }
   }
 
-  /** The job recorded for a plain repo thread, for `scopeFactsOf` and so for `carriedJob` wherever it is asked: none
-   *  while he keeps that job's work and code apart ("Keep work and code apart" is read each time). */
+  /** What is recorded for a plain repo thread (a job's id here, or `EVERY_JOB`), for `scopeFactsOf` and so for
+   *  `plainJobsOf` wherever it is asked. His "Keep work and code apart" is asked per job, each time (`ScopeFacts.given`). */
   carriedJobId(sessionId: string): string | null {
     // Never a review seat or a model-test attempt: they keep their short lists, whatever a backfill recorded.
     if (isReviewSeat(sessionId) || isTrial(sessionId) || this.store.sisterOf(sessionId)) return null
     const job = this.store.jobOfSession(sessionId)
-    if (!job || !this.oneKindNow?.(job)) return null
+    if (!job || !this.oneKindNow) return null
     // Nor with Work off, nor on a harness Work offers no tools (Cursor, Grok and the rest): such a thread has none of
     // the job's things, so it must not be told it has (its first message, the rule in its prompt), nor carry the job.
     if (!workEnabled(this.store)) return null
@@ -5972,7 +5957,8 @@ export class SessionRegistry {
       project: (id) => this.store.getProject(id),
       session: (id) => this.store.getSession(id),
       oneKind: (id) => this.kindLive(id),
-      carried: (id) => this.carriedJobId(id)
+      carried: (id) => this.carriedJobId(id),
+      given: (id) => !!this.oneKindNow?.(id)
     }
   }
 
@@ -7302,8 +7288,8 @@ export class SessionRegistry {
       let prompt = out
       // His own plain thread hears them where the job's home answers, and nothing of a home that does not: its turn is
       // the repo's work, and the job's tools refuse by themselves until that home is back.
-      const plain = !carriesJob(meta) && !!plainJobNow(this.scopeFacts(), meta)?.home
-      if ((plain ? !this.plainBlocks.has(sessionId) && !this.jobWaits?.() : carriesJob(meta)) && !command && this.jobGuidance) {
+      const plain = !carriesJob(meta) && plainJobsOf(this.scopeFacts(), meta).some((job) => job.home)
+      if ((plain ? !this.plainBlocked(sessionId) && !this.jobWaits?.() : carriesJob(meta)) && !command && this.jobGuidance) {
         prompt = await this.jobGuidance.prepare(sessionId, out, first, plain)
         if (this.closed) return 'failed'
         if (retryStill && !retryStill()) return stoodDown()
@@ -7546,11 +7532,11 @@ export class SessionRegistry {
       return [head, ...(projectThread(meta) ? this.workPartsOf(meta) : [])].join('\n\n')
     }
     if (sessionScopeOf(meta) !== 'work') {
-      // His own plain thread in a repo he linked to one job has that job's things (work/scope.ts `plainJobNow`): it is
-      // told so, whose word counts, and the job's house rules and tool lines, as a thread of the job is.
+      // His own plain thread in a repo he linked to a job, or to several, has their things (work/scope.ts `plainJobsOf`):
+      // it is told so, whose word counts, and each job's house rules and tool lines, as a thread of the job is.
       // One whose job's home could not be asked is told that instead (`sayPlainBlock`), and this once it answers.
-      const job = this.plainBlocks.has(meta.id) ? null : plainJobNow(this.scopeFacts(), meta)
-      return job ? [plainJobHead({ job: job.name, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING) }), ...this.workPartsOf(meta)].join('\n\n') : null
+      const jobs = plainJobsOf(this.scopeFacts(), meta)
+      return jobs.length && !this.plainBlocked(meta.id) ? [plainJobHead({ jobs: jobs.map((job) => job.name), owner: this.store.getSetting(WORK_OWNER_NAME_SETTING) }), ...this.workPartsOf(meta)].join('\n\n') : null
     }
     // A thread with no Work home (work/scope.ts) is told it is outside every workspace: it has no job's accounts.
     const home = workHomeOfSession(this.scopeFacts(), meta)
@@ -10630,13 +10616,17 @@ export class SessionRegistry {
           : projectThread(meta) ? await this.projectSites?.confirm(meta) : null
         // His own thread in a repo has its work to do whether or not the job's home answers: it waits for that home
         // `ONE_KIND_ASK_MS` at most, and for no list of repos (repo_open is offered to it by this computer's links).
-        const plain = !job && this.plainJobHere && !fencedSession(meta) ? await this.plainJobAtSpawn(meta) : null
-        if (plain && this.withJobSettings) {
-          return this.withJobSettings(plain, () => {
+        const plain = !job && this.plainJobHere && !fencedSession(meta) ? await this.plainJobsAtSpawn(meta) : []
+        const { withJobSettings } = this
+        if (plain.length && withJobSettings) {
+          // Each job's settings from its own home, one inside the other: an answer is read by its job's id alone.
+          const under = async (left: readonly WorkspaceMeta[]): Promise<DriverHandle> => {
+            if (left.length) return withJobSettings(left[0]!, () => under(left.slice(1)), ONE_KIND_ASK_MS)
             this.kindReboot.delete(sessionId)
             if (this.closed) throw new BootStopped()
             return start()
-          }, ONE_KIND_ASK_MS)
+          }
+          return under(plain)
         }
         if (!job || typeof job === 'string' || !job.home || !this.withJobSettings) {
           await kindText()

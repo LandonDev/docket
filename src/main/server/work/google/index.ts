@@ -112,7 +112,14 @@ export const google: WorkModule = {
           if (!opened.item) throw new Error(`${f.name} is open in a thread already: it is shown there.`)
           return handled({ itemId: opened.item.id, ...(opened.tabId ? { tabId: opened.tabId } : {}) })
         }
-        if (!ctx.scopeOf(req.params.sessionId)) throw new Error('Google files open in a thread of a job.')
+        // (a thread of a repo with several jobs has no one scope here: the canvas says whether it carries any)
+        if (!ctx.scopeOf(req.params.sessionId)) {
+          try {
+            ctx.canvas.check(req.params.sessionId)
+          } catch {
+            throw new Error('Google files open in a thread of a job.')
+          }
+        }
         const f = await googleOf(ctx).api(req.params.account).file(req.params.fileId)
         const kind = KIND_OF[f.mimeType]
         if (!kind) throw new Error(`${f.name} is not a Doc, a Sheet or a Slides deck.`)

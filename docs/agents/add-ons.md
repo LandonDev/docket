@@ -82,7 +82,9 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
 - **The gate.** Every call from every harness passes `AddonHost.call`,
   which asks the hold's gate first (`setGate`, `AddonGate`): Claude's
   exposed tools and the bridge's `addon_call` both hand it the calling
-  thread. A code thread's call runs as before. A Work thread's call runs
+  thread. A code thread's call runs as before, but for an add-on a job
+  owns, which a plain thread of that job's repo has: that is judged as a
+  Work thread's call is. A Work thread's call runs
   when the owner set that tool to Runs, or, with no rule of his, when its
   server lists it as read-only; else it is held for his press or refused,
   and nothing reaches the server. A server's hints are kept beside the
@@ -391,10 +393,11 @@ goes when the link does. It loads on the job's home alone: a workspace's
 row is that computer's, so a thread of the job on another computer (a
 stand-in, a far start) has none of it, and a job folded on a computer
 keeps its retired rows out of every thread there. To have a server on
-every computer, add it for every workspace. It does not reach a thread that carries no job: a
-plain repo thread's add-on calls run with no hold, so the job's rules
-would be skipped. With one kind of thread on, a thread started in a linked
-repo carries its job.
+every computer, add it for every workspace. A plain thread in a repo linked
+to the job has it too, beside its own add-ons (`addonScopeOf`), and there
+its calls are held by the job's rules, for his press alone; one whose name
+the thread already has comes under its job's name (`tracker-cosmic`). It
+does not reach a thread that carries no job.
 
 A global add-on he marked for every job (`addons.for_work`) has the same
 switch: off for one workspace stands over the mark, fenced or not. The

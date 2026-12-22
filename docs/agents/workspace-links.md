@@ -627,7 +627,8 @@ Listing, reading and searching threads is wider: "Who reads what".
 
 A code thread of a linked workspace on Claude Code, Codex or Muse is listed `LINK_READ_TOOLS` (links/reach.ts), an
 explicit list, each taking `job` (needed with two jobs or more), run under that job's scope, its answer opening with
-the material line. A job on another host answers through the links ask (`op: 'call'`, `linkCall`): the caller's host
+the material line. That is what a thread has of a job whose things it is not given; a plain thread of a repo with
+several jobs has those reads beside its jobs' tools ([a repo with two jobs](#a-repo-with-two-jobs)). A job on another host answers through the links ask (`op: 'call'`, `linkCall`): the caller's host
 is the peer the call came from, never an argument, the job one this host's own rows link to that host's workspace,
 the tool on the list; no bridge policy applies. The read runs as the job (`linkToolCtx`): a pillar's check of its
 caller finds the job's scope, and its own cross-host calls go as the job's Files pane, so it reaches the job's files
@@ -1148,41 +1149,34 @@ It stays that. The host now records which job it carries, in `session_job` (db.t
 a table only the host reads. Nothing of it is on the wire, and the row's `scope` and `linkFrom` are untouched.
 
 The record is the pick, made once and kept. What reads it is [below](#a-plain-thread-has-its-jobs-things): a plain
-thread in a repo with one job has that job's tools. `carriedJob` (work/scope.ts) is the record read live;
-`scopeFactsOf` supplies it, so the question answers wherever it is asked.
+thread in a repo with a job has that job's tools, and in a repo with several, each job's. `plainJobsOf`
+(work/scope.ts) is the record read live; `scopeFactsOf` supplies it, so the question answers wherever it is asked.
 
 ### Which job (`plainJobOf`, work/scope.ts)
 
 - The repo's link rows name one job, and this computer has it: that job. It has a job it keeps, and one another
   computer keeps once it stands in for it ([on a second computer](#on-a-second-computer)).
-- Two jobs or more: never both, and no guess. A repo names no job of its own today (its sector cannot be set once
-  it has a link, work/lifeos `SECTOR_FROM_LINKS`, and a sector left on its row from before decides nothing). The
-  thread carries none. Every row that names the repo counts (`jobRowsOfRepo`): this computer's own, and its copies
-  of rows another computer's job made (`replaceCopies`). Purdue counts too: a repo linked to Purdue and one other job
-  is two.
-- His own thread from a job (`linkFrom.by: 'owner'`, what One Docket sends from a job's tab) carries that job while
-  its link stands, and no other job in its place. That is how a thread in a repo with two jobs carries one.
-- A thread another thread made carries what that thread carries, while both are plain threads of one repo: its
-  job, or none (sessions.ts `plainJobFor`). That is a helper (`parentId`) and a thread it started (`startedBy`: a
-  planner's build, a master's lanes). So a thread and what it makes never hold different jobs. His own thread from
-  Unify in a repo with two jobs carries Unify, and so does every helper and lane under it; a thread born in Cosmic
-  keeps Cosmic after a second job is linked, and so does what it makes later; once he removes the link his thread
-  named, neither it nor anything it then makes takes the repo's other job.
+- Two jobs or more: the record says so (`EVERY_JOB`), and the thread has each one's things ([a repo with two
+  jobs](#a-repo-with-two-jobs)). A repo names no job of its own (its sector cannot be set once it has a link,
+  work/lifeos `SECTOR_FROM_LINKS`, and a sector left on its row from before decides nothing). Every row that names the
+  repo counts (`jobRowsOfRepo`): this computer's own, and its copies of rows another computer's job made
+  (`replaceCopies`).
+- His own thread from a job (`linkFrom.by: 'owner'`, what One Docket sends from a job's tab) is recorded with that job
+  while its link stands, and with no other in its place.
+- A thread another thread made is recorded as that thread is, while both are plain threads of one repo (sessions.ts
+  `plainJobFor`). That is a helper (`parentId`) and a thread it started (`startedBy`: a planner's build, a master's
+  lanes). So once he removes the link his thread from a job named, neither it nor anything it then makes takes the
+  repo's other job.
 - Never: Purdue (`ONE_KIND_WITHHELD`), a reviewer or a thread under one (they read text that is not his), a master's
   sister (a side session, not a thread of his in the repo), a Work thread, a thread a job's thread marked (its scope
   or its mark names its job already), a repo with no job.
 
-A repo with two jobs is named once in the host's log (`logTwoJobs`; `PLAIN_TWO_JOBS_SAID_KEY` keeps the list).
-Nothing is written in a thread: a plain thread there reads each linked job as before
-([Read reach](#read-reach)), so nothing is lost yet. The build that hands a job's things to a plain thread is the
-one to tell him in his window, and to give him a way to name the repo's job.
-
 **Rows for the pick, the live link for the use.** How many jobs a repo has, which one, and whether a record's link
-was removed are read from the link rows alone (`plainJobOf`, `recordedJobStands`): the row, the job's own row here,
+was removed are read from the link rows alone (`plainJobOf`, `recordStands`): the row, the job's own row here,
 and the sector the link was made for. `linkedJob` asks more, the LifeOS owner of a sector he made, and that answer
 is absent until LifeOS connects, a moment after every boot. Read through it, "cannot ask yet" looked like "no link":
-a boot would have recorded a repo's other job, or written over a good record. `carriedJob`, the question a later
-build asks before it hands anything out, does ask `linkedJob`, each time.
+a boot would have recorded a repo's other job, or written over a good record. `plainJobsOf`, the
+question asked before anything is handed out, does ask `linkedJob`, each time.
 
 A job another computer keeps is recorded by this computer's stand-in of it, never by the copy of the link alone: until
 its home has answered, the thread carries none ([on a second computer](#on-a-second-computer)).
@@ -1195,9 +1189,8 @@ its home has answered, the thread carries none ([on a second computer](#on-a-sec
   link changes on this computer (`onLinksChange`, `PLAIN_AFTER_LINK_MS`), so a repo he links reaches the threads it
   already holds with no restart. One read of the plain threads of linked repos with the job recorded for each
   (`Store.plainThreads`), one write (`Store.markJobs`). A thread is read in full only where it can take a job now:
-  not one whose record stands (one lookup), not a repo with no job this computer records (Purdue's alone, another
-  computer's alone: left out of the read), and in a repo with two jobs only a thread with his own mark or with a
-  maker there that may carry one. Rows of threads that moved away are left out. A second run records nothing and
+  not one whose record stands (one lookup), and not a repo with no job this computer records (Purdue's alone, another
+  computer's alone: left out of the read). Rows of threads that moved away are left out. A second run records nothing and
   writes nothing in any thread; what it still reads in full, and never records, is a helper under a reviewer and
   his own thread from a job whose link he removed, with what that thread made.
 - On arrival from another computer (`arrived`).
@@ -1205,21 +1198,21 @@ its home has answered, the thread carries none ([on a second computer](#on-a-sec
 ### What the record means
 
 The record is the job a thread was born in, as `linkFrom` is for a thread a job started. It stands while he still
-links the thread's repo to that job (`recordedJobStands`). A second job he links to the repo later changes nothing
-for a thread recorded before; a thread born after carries none.
+links the thread's repo to that job (`recordStands`); `EVERY_JOB` stands while the repo has any. While it stands the
+thread has every job of its repo: one linked later is beside the first at its next turn.
 
-A link he removed is no job at the next ask (`carriedJob`). The record itself waits: the next backfill or arrival
+A link he removed is no job at the next ask (`plainJobsOf`). The record itself waits: the next backfill or arrival
 replaces a record that no longer stands with the repo's job now, where the repo has one. So after he moves a repo
 from one job to another, its threads, old and new, carry the new job.
 
-`carriedJob` also answers none while he keeps that job's work and code apart (`oneKind: false`); the record waits
-for the day he lifts that.
+`plainJobsOf` also leaves out a job whose work and code he keeps apart (`oneKind: false`, `ScopeFacts.given`), and only
+that one; the record waits for the day he lifts that.
 
 ### Tests and proof
 
 work/home/plainHere.test.ts, on two real registries and Work mounts: a second computer. work/plainJob.test.ts, on a
 real registry and the Work mount: each way in, each thread that takes none, his own
-thread from a job, two jobs (and a second job linked later), a job of another computer, a job with a sector he made
+thread from a job, two jobs (and a second linked and unlinked later), a job of another computer, a job with a sector he made
 while LifeOS cannot be asked, a helper under each of those, a master's sister, Purdue, what the backfill reads, its second
 run, an arrival, his limit, a removed link and the next job, a link made while threads exist; and that the thread's
 scope, mark, fence, kind and rows are as before. On a copy of his data: `proof onekind`
@@ -1227,18 +1220,36 @@ scope, mark, fence, kind and rows are as before. On a copy of his data: `proof o
 
 ## A plain thread has its job's things
 
-His own plain thread in a repo he linked to one job gets what a thread of that job has, and loses nothing it had.
+His own plain thread in a repo he linked to a job gets what a thread of that job has, and loses nothing it had.
 "Put this in the job's doc" works from a thread he started in Classic or on the phone.
 
-**The one question** is `plainJobNow(facts, session)` (work/scope.ts): the job the thread carries (`carriedJob`:
-its record, the live link, his limit "Keep work and code apart", never Purdue) while that job is the only one his
-rows link the repo to. `jobOf` answers it for a plain thread, so everything that asks `ctx.scopeOf` follows: the
-tools' scope, the Outbox, the canvas, files, a wake after his press. It is read at every ask. A link he removes is
-no tool at the next call.
+**The one question** is `plainJobNow(facts, session)` (work/scope.ts): the job the thread has now, by its record, the
+live link and his limit "Keep work and code apart", never Purdue. `jobOf` answers it for a plain thread, so everything
+that asks `ctx.scopeOf` follows: the tools' scope, the Outbox, the canvas, files, a wake after his press. It is read at
+every ask. A link he removes is no tool at the next call.
 
-**A second job on the repo is nothing new.** A thread there keeps what it had, the read of each linked job
-(`linkMount`), since one tool list cannot be the whole of one job and the reads of another. That holds for a
-thread born in the first job too.
+### A repo with two jobs
+
+His rule, by the master of 2026-12-22: a thread there gets both jobs' tools, every act names its job, and nothing
+guesses. `plainJobsOf` is the list. Purdue is never on it, nor a job he keeps apart: of those the thread keeps its
+reads.
+
+- **Each tool is listed once and takes `job`** (`severalMount`, work/ctx.ts; `withJob`, links/several.ts), with the
+  jobs it is offered for. A tool offered for one job alone needs none.
+- **A call is settled for one job before anything else** (`inJob`, `pickChoice`): the job it names; else the job of the
+  things it names, an item of the thread's canvas or a path in a job's folder (`jobsNamed`); else the answer is the
+  jobs to choose from and nothing runs. Things of another job, or of two, refuse the call.
+- **While it runs the thread has that one job** (`asJob`, scope.ts, held for the call's own async line): `plainJobNow`
+  answers it for the thread and the root whose pane it shares, so the tool, its pillar, the home asked and what it
+  holds see a thread of one job. A press carries a held act out inside the job it was held under (outbox.ts `run`),
+  and an Undo inside the job of its Result.
+- **Outside an act `ctx.scopeOf` is null** for such a thread, and a caller with a row that says whose it is passes it:
+  `ctx.scopeOf(id, { workspaceId })` or `{ sector }` (a LifeOS draft's sector, an Outbox row's job). Ask
+  `carriesAnyJob` for "does it have a job at all". A thing he opens beside the thread himself is filed under no job.
+- **Add-ons and LifeOS's own tools take no `job`**: an add-on a job owns is that job's, and LifeOS's tools take a
+  sector or a row of one. A draft waits under the job of its sector.
+- **It is told**: `plainJobHead` names the jobs and says one call is for one job (`WHICH_JOB`); each job's house rules
+  come under its name (`jobsPreambles`, preamble.ts).
 
 ### What it gets
 
@@ -1248,6 +1259,10 @@ thread born in the first job too.
 - **Its reach for `@` and the job's mail tools** is the job's sector (`mentionReachOf`).
 - **The job's house rules and tool lines** in a new thread's first message, under a short head (`plainJobHead`,
   work/preamble.ts; sessions.ts `workPreambleOf`), and the Microsoft sign-in line (`firstNotice`).
+- **The job's own add-ons**: the rows a job owns, beside the repo's and his global ones, on Claude's lane and the
+  bridge's (`addonScopeOf`, `REPO_SCOPE`, addons/scope.ts). A name already taken gets the job's behind it
+  (`tracker-cosmic`). Not listed twice: the job's LifeOS row, since the repo's own reads every job of the repo. The
+  thread does not change them; `addon_add` still writes to its repo.
 - **The rule on whose word counts**, where a compaction does not reach: `plainJobStandingRule(job)`, in Claude's
   system prompt (`withPlainJobRule`, drivers/claude.ts) and Codex's developer instructions. Not on Codex where his
   own config.toml sets `developer_instructions` (`hisDeveloperInstructions`, drivers/codex.ts): the start's
@@ -1264,6 +1279,10 @@ thread born in the first job too.
 
 - Every act the tools make for the job goes through `ctx.held.create` inside the tool, whoever calls: a send, a
   post, a share, a booking, an edit to a file others can open. It waits in the job's Outbox.
+- A call of an add-on a job owns is judged by the job's rules, as in the job's own thread (`ownedByJob`,
+  work/outbox/catch.ts): Runs, Held or Off, and with no rule only a tool its server lists as read-only runs. The repo's
+  link is asked at the call, of the job's home where another computer keeps it, and again at his press. The repo's own
+  add-ons, his global ones and his servers run as they did.
 - **Only his press on the item releases it.** One rule, `pressOnlyLine` (work/scope.ts), asked by the Outbox
   (`needsProjectPress`, work/outbox/ctx.ts) and by the LifeOS-held mail and calendar items (lifeosHeld.ts): a
   project line or an unproven one (`projectPressUp`), or a line on this computer with a thread that is no Work
@@ -1288,17 +1307,14 @@ thread born in the first job too.
   macTools.ts, index.ts) do more than hold a send: they refuse apps and pages, drop his confirm, and judge Away as
   for a job's thread. On a plain thread they would take away what it has today. A hold on a plain thread's screen
   sends is a switch of his to add, off by default.
-- **The job's own add-ons** (rows a job owns). A plain thread's add-on calls run with no hold (work/outbox/catch.ts
-  `workCaller`), so the job's Held rules would be skipped. Its own add-ons and his servers are as they were.
 - **Nothing in the window.** The thread's row, its Results tab and the `@` picker still read the row's own mark
   (`carriesJob`, src/shared/work/sessionScope.ts), which a plain thread does not have. What it holds shows in the
   job's Outbox, and what it makes in the job's files.
 
 ### What is left
 
-- A repo with two jobs has fewer tools than a repo with one, and the only sign is a host log line (`logTwoJobs`).
-  Open: a choice of his for the repo's job, and the line that tells him in his window.
-- The screen families, the job's own add-ons and the window, each as said above.
+- The screen families and the window, each as said above.
+- A thing he opens beside a thread of two jobs himself (a Google file) is filed under no job, so a call must name one.
 - A Work thread a plain thread starts on another computer is press-only there (`farStarter: 'project'`), and that
   stamp also reads as an unknown routine (`routineRunUp`): Purdue's form and poll answers are refused in it, and
   what it holds is recorded under an unknown run. Keeping "press" and "no routine" apart is the far host's trust of
@@ -1310,8 +1326,8 @@ The link rows live on the job's home. Another computer of his has a copy of them
 stand-in of the job once something there needed one. So a plain thread there has its job's things only after its home
 says so (work/home/plainHere.ts, `registry.plainJobHere`):
 
-- **Which job.** The repo's one job by this computer's copies of the rows (`farJobRowOf`, scope.ts), under the rules
-  above: two jobs give none, Purdue none. A start another computer sent (`plainFar`) first pulls every reachable
+- **Which jobs.** Each job of the repo by this computer's copies of the rows (`farJobRowsOf`, scope.ts), Purdue never.
+  Each home is asked for its own; one that cannot be asked is said by its name and takes nothing from the others. A start another computer sent (`plainFar`) first pulls every reachable
   computer's rows, 2 seconds at most, since a repo copied here a moment ago has none yet.
 - **The home's word.** `JobRepos.birth` asks the job's home, through the box, whether the repo is linked now, and
   makes the stand-in. The stand-in's id is what the thread is recorded with. Then his "Keep work and code apart" for
@@ -1321,7 +1337,7 @@ says so (work/home/plainHere.ts, `registry.plainJobHere`):
 - **A start from the repo itself.** A thread he started in the repo's workspace, in no project, sends the project at
   the repo's folder with its far start or helper (`repoProjectOf`, sessions.ts); with none sent, the thread landed in
   the other computer's work root, in no repo.
-- **At a spawn** (`plainJobAtSpawn`, sessions.ts) the same is asked, so a thread from before takes its job at its next
+- **At a spawn** (`plainJobsAtSpawn`, sessions.ts) the same is asked, so a thread from before takes its job at its next
   start. The job's settings are asked for 3 seconds at most and its house rules for 3 at each message, and neither
   holds a thread whose link to the box is down: its work in the repo needs nothing of the job.
 - **At each call** of a Work tool the home is asked again whether the repo is still the job's (`JobRepos.confirm`) and
@@ -1340,7 +1356,8 @@ says so (work/home/plainHere.ts, `registry.plainJobHere`):
 - **LifeOS.** The repo's LifeOS key is minted on the computer that keeps its add-ons, and stays there: a computer
   bound by a setup link is handed no add-on key (remote/accountSync.ts `pullFor`), so the repo's row there read
   `needs-grant` for ever. The thread uses this computer's own key for the job, held by the stand-in, in place of a row
-  with no value (`withStandInKey`, addons/scope.ts). Each call with that key asks the job's home whether the repo is
+  with no value (`withJobKeys`, addons/scope.ts); of several jobs each key is listed under its job's name
+  (`lifeos-cosmic`), since each reads its own job alone. Each call with that key asks the job's home whether the repo is
   still the job's (`JobRepos.confirmKey`, outbox/ctx.ts `authorize`). A computer whose LifeOS sign-in came by a setup
   link may mint no key at all: there the job's home answers each LifeOS call under its own key, for a repo its own rows
   link to the job ([work-lifeos.md](work-lifeos.md#a-computer-with-no-key-of-its-own-farts)).
@@ -1350,7 +1367,7 @@ What it holds waits in that computer's Outbox for his press alone, as every hold
 ### What it keeps
 
 No fence. His servers, settings, skills, hooks, memory and CLAUDE.md; its shell; its batch, reviews, gate and moves;
-its add-on scope (addons/scope.ts asks the job only for a Work thread and a project thread); its attachments folder
+its own add-ons (`workspaceIdOf` is still its repo's scope); its attachments folder
 (index.ts `repoJob` reads the row's mark). Never given: a reviewer, a review seat, a model-test attempt, a master's
 sister, a harness Work offers no tools (`WORK_PROVIDERS`), and every thread while Work is off: `carriedJobId`
 (sessions.ts) answers none for each, so none is told it has a job's tools.
@@ -1359,6 +1376,7 @@ sister, a harness Work offers no tools (`WORK_PROVIDERS`), and every thread whil
 
 work/plainJobTools.test.ts (the real mount, Outbox and canvas): each family listed under the job, nothing lost, the
 withheld families; a send and a booking held, press-only under Away; his switch lets the job's own thread's send go
-and neither of the plain thread's; two jobs, Purdue, no record, a reviewer, a removed link; the canvas. In
+and neither of the plain thread's; Purdue, no record, a reviewer, a removed link; the canvas;
+a repo of two jobs (each act's job, the hold under it, what is refused); a job's own add-ons on both lanes. In
 work/plainJob.test.ts (a real registry): the job for every asker, the first message, the rule in the prompt, the
 exclusions, his limit, and a thread at work when he links its repo.

@@ -24,7 +24,7 @@ interface LinkRow {
  * `workspaceOfSession` reads it.
  */
 function worksIn(ctx: WorkCtx, threadId: string, sector: string): boolean {
-  const scope = ctx.scopeOf(threadId)
+  const scope = ctx.scopeOf(threadId, { sector })
   if (scope) return scope.sector === sector
   const code = ctx.db
     .prepare(

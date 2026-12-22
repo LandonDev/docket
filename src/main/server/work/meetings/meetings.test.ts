@@ -18,6 +18,7 @@ import type { PipelineEvent, RawTranscript } from './raw'
 // Milestone 6 builds the scope, milestone 7 LifeOS, milestone 15's runner the jobs: here each is the test's.
 let sector: SectorKey | null = 'purdue'
 vi.mock('../scope', () => ({
+  asJob: (_ids: string[], _job: string | null, run: () => unknown) => run(),
   scopePart: () => ({
     scopeOf: (id: string): WorkScope => ({ sessionId: id, workspaceId: 'w1', sector, host: 'env_test', away: false, routineRunId: null, shared: () => false }),
     createWorkspace: async () => {

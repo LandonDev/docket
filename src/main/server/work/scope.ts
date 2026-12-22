@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { antigravityOfferedHere } from '@shared/antigravity'
 import { CATALOG, type ProviderId } from '@shared/catalog'
 import type { ProjectMeta, ThreadType, WorkspaceMeta } from '@shared/domain'
@@ -46,8 +47,29 @@ export interface ScopeFacts {
   host?: string
   /** whether a thread is the one kind now: its job's stamp (db.ts `session_one_kind`) and his switch not off (sessions.ts `kindLive`); absent: none is */
   oneKind?(sessionId: string): boolean
-  /** the job recorded for a plain repo thread (db.ts `session_job`), by its id here; absent or null: none */
+  /** what is recorded for a plain repo thread (db.ts `session_job`): a job by its id here, or `EVERY_JOB`; absent or null: it carries none */
   carried?(sessionId: string): string | null
+  /** whether a job gives its things to the plain threads of its repos (his "Keep work and code apart" is off); absent: it does */
+  given?(jobId: string): boolean
+}
+
+/** The record of a plain thread born in a repo with two jobs or more: the jobs his rows link the repo to, whichever they are now. */
+export const EVERY_JOB = '*'
+
+/** Which job a caller means, where a row it holds says so: a job's id here, or its LifeOS sector. Read only for a plain thread, and strictly: a job it does not have is none. */
+export interface JobHint { workspaceId?: string | null; sector?: string | null }
+
+/**
+ * The job one act is for, where a plain thread's repo has several (docs/agents/workspace-links.md "A repo with two
+ * jobs"): set round one tool call (ctx.ts `inJob`), one held act as it is carried out, one row a pillar files for a
+ * thread. While it runs, `ids` (the thread and the root whose pane it shares) carry that one job and no other.
+ */
+const acting = new AsyncLocalStorage<{ ids: readonly string[]; job: string }>()
+export const asJob = <T>(ids: readonly string[], job: string | null | undefined, run: () => T): T => (job ? acting.run({ ids, job }, run) : run())
+/** The job a thread's act under way is for; null outside one. */
+export const actingJob = (sessionId: string): string | null => {
+  const act = acting.getStore()
+  return act?.ids.includes(sessionId) ? act.job : null
 }
 
 /** Where `scopeFactsOf` reads the links: set once at boot by `scopePart`; a test sets its own. */
@@ -226,9 +248,9 @@ export function workspaceOfSession(facts: ScopeFacts, session: Pick<SessionMeta,
  * was stamped at create, so nothing here walks to a parent: a child carries
  * its parent's workspace itself.
  */
-export function workScopeOf(facts: ScopeFacts, session: SessionMeta | null | undefined, here: { host: string; away(session: SessionMeta): boolean }): WorkScope | null {
+export function workScopeOf(facts: ScopeFacts, session: SessionMeta | null | undefined, here: { host: string; away(session: SessionMeta): boolean }, of?: JobHint): WorkScope | null {
   if (!session || session.agentType === 'reviewer') return null
-  const home = jobOf(facts, session)
+  const home = jobOf(facts, session, of)
   if (!home) return null
   const workspace = typeof home === 'string' ? null : home
   return {
@@ -665,11 +687,12 @@ export const OUTSIDE_FENCE = "is outside this thread's workspace; a job's thread
 export const OUTSIDE_LINKS = "is in a job this thread's workspace is not linked to; he links them in the job's settings"
 
 /** The rows the rule reads, from a registry. */
-export const scopeFactsOf = (registry: { listWorkspaces(): WorkspaceMeta[]; getProject(id: string): ProjectMeta | null; get(id: string): SessionMeta | null | undefined; carriedJobId?(id: string): string | null }): ScopeFacts => ({
+export const scopeFactsOf = (registry: { listWorkspaces(): WorkspaceMeta[]; getProject(id: string): ProjectMeta | null; get(id: string): SessionMeta | null | undefined; carriedJobId?(id: string): string | null; oneKindNow?(jobId: string): boolean }): ScopeFacts => ({
   workspaces: () => registry.listWorkspaces(),
   project: (id) => registry.getProject(id),
   session: (id) => registry.get(id) ?? null,
   carried: (id) => registry.carriedJobId?.(id) ?? null,
+  given: (id) => registry.oneKindNow?.(id) ?? true,
   links: () => linkSource.rows(),
   host: linkSource.host
 })
@@ -706,27 +729,46 @@ export function workHomeOfSession(facts: ScopeFacts, session: Pick<SessionMeta, 
 /**
  * Which job a thread carries, read now: a Work thread's home (`chat` for a Work Chat, `orphan` for one whose
  * workspace is no job), the job of a project thread while his link to its repo stands, or the job of his own plain
- * thread in a repo he linked to that one job (`plainJobNow`). Null for a thread that carries none and for a
- * reviewer, so a removed link cuts the job at the next ask. A job's tools, files, wakes, rules,
+ * thread in a repo he linked to it (`plainJobNow`; of several, the one its act is for or `of` names, else null).
+ * Null for a thread that carries none and for a reviewer, so a removed link cuts the job at the next ask. A job's tools, files, wakes, rules,
  * search and Results ask this, never the scope alone. A stand-in of another computer's job keeps no links: what hands
  * the job to a thread there asks its home as well (`confirmJob`). Who reads a thread's words is another question, with
  * or without a link: `jobOfThread`.
  */
-export function jobOf(facts: ScopeFacts, session: SessionMeta): WorkspaceMeta | 'chat' | 'orphan' | null {
+export function jobOf(facts: ScopeFacts, session: SessionMeta, of?: JobHint): WorkspaceMeta | 'chat' | 'orphan' | null {
   if (session.agentType === 'reviewer') return null
-  return sessionScopeOf(session) === 'work' ? workHomeOfSession(facts, session) : (projectJob(facts, session) ?? plainJobNow(facts, session))
+  return sessionScopeOf(session) === 'work' ? workHomeOfSession(facts, session) : (projectJob(facts, session) ?? plainJobNow(facts, session, of))
+}
+
+/** Whether a thread carries a job at all: `jobOf`, or a plain thread of a repo with several, whichever its act is for. */
+export const carriesAnyJob = (facts: ScopeFacts, session: SessionMeta): boolean => !!jobOf(facts, session) || plainJobsOf(facts, session).length > 0
+
+/**
+ * The jobs whose things a plain repo thread has now (docs/agents/workspace-links.md "A plain thread has its job's
+ * things"), by name: every job his rows link its repo to that this computer has, itself or by a stand-in, whose link is
+ * live (`linkedJob`: for a sector he made, its LifeOS owner asked now), whose work and code he does not keep apart, and
+ * that is not withheld (Purdue). None for a thread with no record that stands (`recordStands`).
+ */
+export function plainJobsOf(facts: ScopeFacts, session: SessionMeta): WorkspaceMeta[] {
+  const recorded = facts.carried?.(session.id)
+  const code = recorded ? plainRepoOf(facts, session) : null
+  if (!recorded || !code || !recordStands(facts, session, recorded)) return []
+  return [...standingJobsOf(facts, code).values()]
+    .filter((job) => facts.given?.(job.id) !== false && linkLive(facts, job, code))
+    .sort((a, b) => (a.name === b.name ? (a.id < b.id ? -1 : 1) : a.name < b.name ? -1 : 1))
 }
 
 /**
- * The job whose things a plain repo thread has now (docs/agents/workspace-links.md "A plain thread has its job's
- * things"): the job it carries (`carriedJob`: its record, the live link, his limit) while that job is the only one
- * his rows link its repo to; on a computer that only stands in for the job, that stand-in. Where the repo has a second job the thread keeps what it had, the read of each linked
- * job (`linkMount`), and gains nothing: one tool list cannot be the whole of one job and the reads of another.
+ * The one job a plain repo thread has now: the one `of` names, else the one its act is for (`asJob`), else its repo's
+ * one job. Null where the job named is none of its jobs (he unlinked it, or set it apart, since), however many are
+ * left, and for a thread of several where neither says: no caller guesses, and no act passes to another job.
  */
-export function plainJobNow(facts: ScopeFacts, session: SessionMeta): WorkspaceMeta | null {
-  const job = carriedJob(facts, session)
-  const code = job ? plainRepoOf(facts, session) : null
-  return job && code && jobRowsOfRepo(facts, code).length === 1 ? job : null
+export function plainJobNow(facts: ScopeFacts, session: SessionMeta, of?: JobHint): WorkspaceMeta | null {
+  const jobs = plainJobsOf(facts, session)
+  if (of?.workspaceId || of?.sector) return jobs.find((job) => (of.workspaceId ? job.id === of.workspaceId : job.sector === of.sector)) ?? null
+  const act = actingJob(session.id)
+  if (act) return jobs.find((job) => job.id === act) ?? null
+  return jobs.length === 1 ? jobs[0]! : null
 }
 
 /**
@@ -742,9 +784,9 @@ export async function confirmJob(registry: Parameters<typeof scopeFactsOf>[0] & 
 }
 
 /** The add-on scope key of a thread: its Work workspace, `WORK_HOME` for a Work Chat, `WORK_ORPHAN` for one with no Work home; null for a code thread (addons/scope.ts). */
-export function workAddonScope(facts: ScopeFacts, session: SessionMeta): string | null {
+export function workAddonScope(facts: ScopeFacts, session: SessionMeta, of?: JobHint): string | null {
   if (session.agentType === 'reviewer') return null
-  const home = jobOf(facts, session)
+  const home = jobOf(facts, session, of)
   if (!home) return null
   return home === 'chat' ? WORK_HOME : home === 'orphan' ? WORK_ORPHAN : home.id
 }
@@ -870,7 +912,7 @@ export function plainRepoOf(facts: ScopeFacts, session: Pick<SessionMeta, 'scope
 }
 
 /** A link row's job as this computer holds it: its own row, or its stand-in of a job another computer keeps, with the
- *  sector the link was made for, and not withheld (Purdue). Null while this computer has neither (`farJobRowOf`). */
+ *  sector the link was made for, and not withheld (Purdue). Null while this computer has neither (`farJobRowsOf`). */
 function jobOfRow(facts: ScopeFacts, row: WorkspaceLink): WorkspaceMeta | null {
   const job = jobNamedBy(facts, row)
   return job && !ONE_KIND_WITHHELD.includes(job.sector!) ? job : null
@@ -892,41 +934,37 @@ export function jobsLinkedTo(facts: ScopeFacts, code: WorkspaceMeta): WorkspaceM
   })
 }
 
-/** The row of a repo's one job where another computer keeps that job and it is not withheld: the job a plain thread here
- *  has only once its home says so (home/plainHere.ts). Null for any other repo. */
-export function farJobRowOf(facts: ScopeFacts, code: WorkspaceMeta): WorkspaceLink | null {
-  const rows = jobRowsOfRepo(facts, code)
-  const row = rows.length === 1 ? rows[0]! : null
-  return row && row.workHost !== hostOf(facts) && row.workSector && !ONE_KIND_WITHHELD.includes(row.workSector) ? row : null
-}
+/** The rows of a repo's jobs that another computer keeps and that are not withheld: jobs a plain thread here has only
+ *  once each one's home says so (home/plainHere.ts). */
+export const farJobRowsOf = (facts: ScopeFacts, code: WorkspaceMeta): WorkspaceLink[] =>
+  jobRowsOfRepo(facts, code).filter((row) => row.workHost !== hostOf(facts) && !!row.workSector && !ONE_KIND_WITHHELD.includes(row.workSector))
 
 /** A repo's job for a thread with no mark of its own: its one job where this computer has it, itself or by a stand-in,
- *  `'two'` where its rows name two or more, null where it has none or its one job is not here to record (Purdue, a job
+ *  `'every'` where its rows name two or more, null where it has none or its one job is not here to record (Purdue, a job
  *  whose home has not been asked yet). */
-export function repoJobOf(facts: ScopeFacts, code: WorkspaceMeta): WorkspaceMeta | 'two' | null {
+export function repoJobOf(facts: ScopeFacts, code: WorkspaceMeta): WorkspaceMeta | 'every' | null {
   const rows = jobRowsOfRepo(facts, code)
-  return !rows.length ? null : rows.length === 1 ? jobOfRow(facts, rows[0]!) : 'two'
+  return !rows.length ? null : rows.length === 1 ? jobOfRow(facts, rows[0]!) : 'every'
 }
 
-/** This computer's stand-in of a repo's one job, whose LifeOS key serves the repo's plain threads here (addons/scope.ts
- *  `withStandInKey`); null for any other workspace, a repo with its job here among them. */
-export function repoLifeosOf(facts: ScopeFacts, workspaceId: string): string | null {
+/** The jobs of a repo this computer has, whose own LifeOS keys serve the repo's plain threads where the repo's key has
+ *  no value here (addons/scope.ts `withJobKeys`); none for any other workspace. */
+export function repoLifeosOf(facts: ScopeFacts, workspaceId: string): string[] {
   const code = facts.workspaces().find((w) => w.id === workspaceId)
-  const row = code && workspaceKindOf(code) !== 'work' ? farJobRowOf(facts, code) : null
-  return (row && standInOf(facts, row)?.id) ?? null
+  return code && workspaceKindOf(code) !== 'work' ? [...standingJobsOf(facts, code).keys()] : []
 }
 
 /**
  * The job a plain repo thread is recorded with (docs/agents/workspace-links.md "A plain thread carries its job"): his
  * own unfenced thread in a repo he linked to a job. The repo's one job, where this computer has it (`jobOfRow`). Where
- * its rows name two jobs or more, on this computer or another, `'two'`: never the union, and no guess (a repo names
- * no job of its own today). His own thread from a job (`by: 'owner'`) carries that job while its link stands, and no
- * other. Null for a thread that is not plain, a repo with no job, a job this computer has no row of, and a withheld job
- * (Purdue). Read from the link rows: what hands out the job's things asks the live link as well (`carriedJob`). A
+ * its rows name two jobs or more, on this computer or another, `'every'`: each act of the thread then names its job. His
+ * own thread from a job (`by: 'owner'`) is recorded with that job while its link stands, and with no other in its
+ * place. Null for a thread that is not plain, a repo with no job, a job this computer has no row of, and a withheld job
+ * (Purdue). Read from the link rows: what hands out the job's things asks the live link as well (`plainJobsOf`). A
  * helper, or a thread another thread started, takes the job of the thread that made it before this is asked
  * (sessions.ts `plainJobFor`).
  */
-export function plainJobOf(facts: ScopeFacts, session: Pick<SessionMeta, 'scope' | 'linkFrom' | 'agentType' | 'projectId' | 'workspaceId'>): WorkspaceMeta | 'two' | null {
+export function plainJobOf(facts: ScopeFacts, session: Pick<SessionMeta, 'scope' | 'linkFrom' | 'agentType' | 'projectId' | 'workspaceId'>): WorkspaceMeta | 'every' | null {
   const code = plainRepoOf(facts, session)
   if (!code) return null
   // His own thread from a job names its job: that one while its link stands, and no other job in its place.
@@ -948,29 +986,18 @@ export function standingJobsOf(facts: ScopeFacts, code: WorkspaceMeta): Map<stri
 }
 
 /** A record stands while a row of his still links the thread's repo to that job, this computer has the job and it is not
- *  withheld, and the thread is plain. Asked of the rows alone, as `plainJobOf` is. */
-export function recordedJobStands(facts: ScopeFacts, session: SessionMeta, recorded: string): WorkspaceMeta | null {
+ *  withheld, and the thread is plain; `EVERY_JOB` while the repo has any job. Asked of the rows alone, as `plainJobOf` is. */
+export function recordStands(facts: ScopeFacts, session: SessionMeta, recorded: string): boolean {
   const code = plainRepoOf(facts, session)
-  return code ? (standingJobsOf(facts, code).get(recorded) ?? null) : null
+  return !!code && (recorded === EVERY_JOB ? jobRowsOfRepo(facts, code).length > 0 : standingJobsOf(facts, code).has(recorded))
 }
 
-/**
- * The job a plain repo thread carries now, for what will hand it the job's things: the one recorded for it
- * (`ScopeFacts.carried`, db.ts `session_job`; none while he keeps that job's work and code apart) while that job's
- * link to its repo stands and is live (`linkedJob`: for a sector he made, its LifeOS owner asked now, so none while
- * LifeOS cannot say). The record is the job the thread was born in: a second job he links to the repo later changes
- * nothing for it. `plainJobNow` reads it to give the thread its job's things (docs/agents/workspace-links.md "A plain
- * thread has its job's things"). `scopeFactsOf` supplies the record. A stand-in's link is read from this computer's
- * copy of it, which can lag his unlink: each call asks the home as well (home/calls.ts `tools.call`).
- */
-export function carriedJob(facts: ScopeFacts, session: SessionMeta): WorkspaceMeta | null {
-  const recorded = facts.carried?.(session.id)
-  const job = recorded ? recordedJobStands(facts, session, recorded) : null
-  const code = job ? plainRepoOf(facts, session) : null
-  if (!job || !code) return null
-  if (!job.home) return linkedJob(facts, { host: hostOf(facts), workspaceId: job.id }, code)
+/** Whether the link of a repo to a job this computer has is live now. A stand-in's is read from this computer's copy of
+ *  it, which can lag his unlink: each call asks the home as well (home/calls.ts `tools.call`). */
+function linkLive(facts: ScopeFacts, job: WorkspaceMeta, code: WorkspaceMeta): boolean {
+  if (!job.home) return !!linkedJob(facts, { host: hostOf(facts), workspaceId: job.id }, code)
   const link = linksOf(facts).find((r) => r.workHost === job.home && r.workSector === job.sector && codeSideIs(r, sideOf(facts, code)))
-  return link && ownerHolds(link, job) ? job : null
+  return !!link && ownerHolds(link, job)
 }
 
 /**
@@ -1396,7 +1423,9 @@ export const scopePart: ScopePart = (ctx, deps, homes, servers) => {
       return !!job && !!servers()?.off(job, row)
     },
     markedJob: (session) => (ctx.enabled() ? (markedJob(facts, session)?.id ?? null) : null),
-    lifeosOf: (id) => (ctx.enabled() ? repoLifeosOf(facts, id) : null),
+    nameOf: (id) => facts.workspaces().find((w) => w.id === id)?.name,
+    lifeosOf: (id) => (ctx.enabled() ? repoLifeosOf(facts, id) : []),
+    jobsOf: (session) => (ctx.enabled() ? plainJobsOf(facts, session).map((job) => ({ id: job.id, name: job.name })) : []),
     safe: row => servers()?.safe(row) ?? false,
     forWork: (addonId) => deps.addons?.workMarks(addonId)?.forWork ?? false,
     lifeosRow: (addonId) => deps.addons?.workMarks(addonId)?.role === 'lifeos'
@@ -1480,9 +1509,9 @@ export const scopePart: ScopePart = (ctx, deps, homes, servers) => {
       .catch((err) => ctx.log(`thread ${session.id}: its ${about.kind} was not linked: ${err instanceof Error ? err.message : String(err)}`))
   })
   return {
-    scopeOf: (sessionId) => {
+    scopeOf: (sessionId, of) => {
       // Rows read undecorated: a Work root's decoration reads the Outbox, which asks this (`rowOf`).
-      const scope = workScopeOf(facts, rowOf(deps.registry, sessionId), here)
+      const scope = workScopeOf(facts, rowOf(deps.registry, sessionId), here, of)
       if (scope?.sector && !builtInSector(scope.sector) &&
         (!scope.workspaceId || !ctx.lifeos.sectorGrant?.(scope.workspaceId, scope.sector))) {
         return { ...scope, sector: null, routineRun: routineRunUp((id) => rowOf(deps.registry, id), sessionId) }

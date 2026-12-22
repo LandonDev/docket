@@ -559,7 +559,7 @@ async function writeSheetOut(s: Sheets, item: CanvasItem, format: 'xlsx' | 'csv'
   // beside the file (a library would sync it to the team) and never among what the app keeps for him.
   const shared = sharedOf(s.ctx, item.source)
   const own = (): string => {
-    const dir = shared ? ownFolderOf(s.ctx, item.sessionId) : canvasItemDir(s.ctx.dataDir, item.sessionId, item.id)
+    const dir = shared ? ownFolderOf(s.ctx, item.sessionId, item.workspaceId) : canvasItemDir(s.ctx.dataDir, item.sessionId, item.id)
     mkdirSync(dir, { recursive: true })
     return dir
   }
@@ -608,8 +608,8 @@ async function writeSheetOut(s: Sheets, item: CanvasItem, format: 'xlsx' | 'csv'
  * His own folder for a copy he takes of a sheet others can open: the workspace's, of the Files pane or the thread the
  * item is in. Refused in words where there is none, or where that folder is itself one others can open.
  */
-function ownFolderOf(ctx: WorkCtx, owner: string): string {
-  const ws = filesPaneWorkspace(owner) ?? ctx.scopeOf(owner)?.workspaceId ?? null
+function ownFolderOf(ctx: WorkCtx, owner: string, job: string | null): string {
+  const ws = filesPaneWorkspace(owner) ?? ctx.scopeOf(owner, { workspaceId: job })?.workspaceId ?? null
   const folder = ws ? (workspaceHere(ctx.db, ws)?.path ?? null) : null
   if (!folder || sharedOf(ctx, { at: 'file', host: ctx.host, path: join(folder, 'x') })) throw new Error('Others can open this sheet, and there is no folder of your own here to write a copy into. Copy the file in Files first.')
   return folder

@@ -83,7 +83,7 @@ export function inertWork(why: string): Work {
       return refuse()
     },
     pushes: { onPush: () => () => {} },
-    tools: { of: () => null, listing: () => [], call: refuse, noticeFor: () => null, tokenFor: () => '', checkToken: () => false },
+    tools: { of: () => null, listing: () => [], call: refuse, inJob: refuse, noticeFor: () => null, tokenFor: () => '', checkToken: () => false },
     close() {}
   }
 }

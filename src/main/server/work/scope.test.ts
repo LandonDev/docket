@@ -339,7 +339,7 @@ describe('the rule is the host\'s own, not a pillar', () => {
     [...readFileSync(resolve(import.meta.dirname, file), 'utf8').matchAll(/^import (type )?[^\n]*? from '([^']+)'/gm)].filter((m) => !m[1]).map((m) => m[2])
   it('scope.ts and preamble.ts load only node, the shared types, four host files, the link rows and the row read', () => {
     // links/rule.ts is pure, and links/rows.ts (the read of the link rows apart from their writers in store.ts) imports only types and never throws (docs/agents/workspace-links.md).
-    expect(eager('scope.ts').sort()).toEqual(['../addons/scope', '../fleet/keptJobs', '../openServers', '../workRoot', './links/rows', './links/rule', './sessionRow', '@shared/antigravity', '@shared/catalog', '@shared/work', '@shared/work/msforms', '@shared/work/providers', 'node:fs', 'node:path'])
+    expect(eager('scope.ts').sort()).toEqual(['../addons/scope', '../fleet/keptJobs', '../openServers', '../workRoot', './links/rows', './links/rule', './sessionRow', '@shared/antigravity', '@shared/catalog', '@shared/work', '@shared/work/msforms', '@shared/work/providers', 'node:async_hooks', 'node:fs', 'node:path'])
     expect(eager('sessionRow.ts')).toEqual([])
     // His own servers in a job's threads: the host's file, which the drivers load too. It reads his config when asked and loads nothing of Work.
     expect(eager('../openServers.ts').sort()).toEqual(['./userServers', '@shared/userServers', '@shared/work/ids', '@shared/work/oneKind'])
@@ -347,7 +347,7 @@ describe('the rule is the host\'s own, not a pillar', () => {
     expect(eager('links/rule.ts')).toEqual([])
     expect(eager('links/rows.ts')).toEqual([])
     expect(eager('../fleet/keptJobs.ts')).toEqual(['@shared/work/scope'])
-    expect(eager('preamble.ts')).toEqual([])
+    expect(eager('preamble.ts')).toEqual(['./links/rule'])
   })
   it('the app tools reach it through orchestration.ts and load nothing else under work/', () => {
     const apptools = readFileSync(resolve(import.meta.dirname, '..', 'apptools.ts'), 'utf8')

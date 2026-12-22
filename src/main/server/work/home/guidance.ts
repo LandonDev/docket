@@ -6,7 +6,10 @@ import type { AskedLinks } from '../repoOpen'
 import { WORK_TASK_HEADING } from '../preamble'
 import type { StandIns } from './standIn'
 
-type Watching = { id: string; digest: string; pending?: boolean }
+/** `jobs`: the ids of the jobs whose rules it was given, one or several (a plain thread of a repo with several). */
+type Watching = { jobs: string; digest: string; pending?: boolean }
+const jobsOf = (rows: readonly WorkspaceMeta[]): string => rows.map(r => r.id).join('\n')
+type Part = { row: WorkspaceMeta; text: string | null; stands: boolean | undefined }
 const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 
 /** Only a fingerprint survives delivery. A running turn can take a change
@@ -19,7 +22,7 @@ export class StandInGuidance {
   private closed = false
 
   /** `stands`: whether the job still holds the thread, asked of its home for a thread in a repo (repoOpen.ts `stands`): a stand-in keeps no links. */
-  constructor(private deps: WorkDeps, private service: StandIns, private rowOf: (id: string) => WorkspaceMeta | undefined, private stands: (id: string, asked?: AskedLinks) => Promise<boolean>) {}
+  constructor(private deps: WorkDeps, private service: StandIns, private rowsOf: (id: string) => WorkspaceMeta[], private stands: (id: string, job: string, asked?: AskedLinks) => Promise<boolean>) {}
 
   close(): void {
     this.closed = true
@@ -44,32 +47,41 @@ export class StandInGuidance {
   }
 
   /** The rules for one thread; null once his link to its repo is gone. */
-  private async readFor(sessionId: string, row: WorkspaceMeta): Promise<string | null> {
+  private async readFor(sessionId: string, rows: readonly WorkspaceMeta[], asked?: AskedLinks): Promise<Part[]> {
     // Asked together: the wait before his message is one round trip, and rules read for a cut thread are dropped.
-    const [stands, rules] = await Promise.all([this.stands(sessionId).catch(() => undefined), this.read(row)])
-    return stands ? rules : stands === false ? null : this.unavailable(row)
+    return Promise.all(rows.map(async row => {
+      const [stands, rules] = await Promise.all([this.stands(sessionId, row.id, asked).catch(() => undefined), this.read(row)])
+      return { row, text: stands ? rules : stands === false ? null : this.unavailable(row), stands }
+    }))
+  }
+  /** What a thread is told of its jobs' rules; null once no job of them holds it. `quiet`: rules that could not be read are left out. */
+  private said(parts: readonly Part[], quiet = false): string | null {
+    const live = parts.filter(p => p.text !== null)
+    return live.length ? live.filter(p => !quiet || p.text !== this.unavailable(p.row)).map(p => p.text).join('\n\n') : null
   }
 
   /** `quiet`: a plain repo thread's (sessions.ts): rules that could not be read are left out, not said. */
   async prepare(sessionId: string, text: string, first: boolean, quiet = false): Promise<string> {
-    const row = this.rowOf(sessionId)
-    if (!row?.home || this.closed) return text
-    const reply = this.readFor(sessionId, row)
+    const rows = this.rowsOf(sessionId).filter(r => r.home)
+    if (!rows.length || this.closed) return text
+    const reply = this.readFor(sessionId, rows)
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), 3000) })
     const result = await Promise.race([reply, timeout]).finally(() => clearTimeout(timer))
-    if (this.closed || this.rowOf(sessionId)?.id !== row.id) return text
-    if (result === null) {
+    if (this.closed || jobsOf(this.rowsOf(sessionId).filter(r => r.home)) !== jobsOf(rows)) return text
+    const parts = result ?? rows.map(row => ({ row, text: this.unavailable(row), stands: undefined }))
+    const whole = this.said(parts)
+    if (whole === null) {
       this.watching.delete(sessionId)
       return text
     }
-    const part = result ?? this.unavailable(row)
-    const seen = { id: row.id, digest: digest(part) }
+    const seen = { jobs: jobsOf(rows), digest: digest(whole) }
     this.watching.set(sessionId, seen)
     // A slow reply may belong to an earlier turn or precede an edit. Use it
     // to trigger a fresh read, never to overwrite newer guidance.
     if (result === undefined) void reply.then(late => {
-      if (this.watching.get(sessionId) === seen && (late === null || digest(late) !== seen.digest)) this.refresh()
+      const now = this.said(late)
+      if (this.watching.get(sessionId) === seen && (now === null || digest(now) !== seen.digest)) this.refresh()
     })
     // Desktop homes have no direct push to another desktop. Check only
     // while a turn is running, once per job even with several readers.
@@ -77,7 +89,8 @@ export class StandInGuidance {
       this.timer = setInterval(() => { if (!this.refreshing) this.refresh() }, 15_000)
       this.timer.unref()
     }
-    if (quiet && part === this.unavailable(row)) return text
+    const part = this.said(parts, quiet)
+    if (!part) return text
     const at = first ? text.indexOf('\n\n' + WORK_TASK_HEADING + '\n\n') : -1
     if (at >= 0) return text.slice(0, at) + '\n\n' + part + text.slice(at)
     return this.update(part) + '\n\n' + text
@@ -107,21 +120,26 @@ export class StandInGuidance {
     const checking: Promise<void>[] = []
     const asked: AskedLinks = new Map()
     for (const [session, seen] of this.watching) {
-      const row = this.rowOf(session)
+      const rows = this.rowsOf(session).filter(r => r.home)
       if (this.deps.store.getSession(session)?.status === 'starting' || seen.pending) continue
-      if (!row || row.id !== seen.id || !running(session)) {
+      if (!rows.length || jobsOf(rows) !== seen.jobs || !running(session)) {
         this.watching.delete(session)
         continue
       }
-      const reply = reads.get(row.id) ?? this.read(row)
-      reads.set(row.id, reply)
-      // A home that does not say leaves this pass out; one that says the link is gone ends the watch.
-      checking.push(Promise.all([reply, this.stands(session, asked).catch(() => undefined)]).then(([part, stands]) => {
-        if (stands === false && this.watching.get(session) === seen) this.watching.delete(session)
-        if (!stands) return
+      const replies = rows.map(row => {
+        const reply = reads.get(row.id) ?? this.read(row)
+        reads.set(row.id, reply)
+        return Promise.all([reply, this.stands(session, row.id, asked).catch(() => undefined)])
+          .then(([text, stands]): Part => ({ row, text: stands === false ? null : text, stands }))
+      })
+      // A home that does not say leaves this pass out; once every link is gone the watch ends.
+      checking.push(Promise.all(replies).then(parts => {
+        const part = this.said(parts)
+        if (part === null && this.watching.get(session) === seen) this.watching.delete(session)
+        if (part === null || parts.some(p => p.stands === undefined)) return
         const next = digest(part)
         if (this.closed || this.again || next === seen.digest || this.watching.get(session) !== seen ||
-            !running(session) || this.rowOf(session)?.id !== seen.id) return
+            !running(session) || jobsOf(this.rowsOf(session).filter(r => r.home)) !== seen.jobs) return
         // A provider may wait for its next tool result. Other threads
         // must still receive their changes in the meantime.
         seen.pending = true

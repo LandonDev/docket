@@ -357,7 +357,7 @@ export const fileActKind: ActKindDef<z.infer<typeof JobAct>, never> = {
     const item = act.item
     if (!item.sessionId || item.workspaceId !== p.workspaceId) throw new ActStale(STALE.moved)
     // A history import or a thread moved to another workspace leaves this act behind: it is stale, not carried.
-    const scope = act.scopeOf(item.sessionId)
+    const scope = act.scopeOf(item.sessionId, { workspaceId: item.workspaceId })
     if (!scope || scope.workspaceId !== p.workspaceId) throw new ActStale(STALE.moved)
     if (changeDigest({ workspaceId: p.workspaceId, verb: p.verb, refs: p.request.refs, to: p.request.to, name: p.request.name, kind: p.request.kind, form: p.request.form }) !== p.digest) throw new ActStale(STALE.digest)
     // The folder's own computer, where a copy between two computers lands (files/carry.ts).

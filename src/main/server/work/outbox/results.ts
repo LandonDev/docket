@@ -4,6 +4,7 @@ import type { OutboxItem, WorkResult } from '@shared/contract-work-outbox'
 import { NOT_UNDONE, type UndoSpec } from '@shared/work'
 import { WORK_MODULES, type ActKindDef, type WorkCtx } from '../modules'
 import type { CtxPart } from '../ctx'
+import { asJob } from '../scope'
 
 /**
  * `ctx.results`: what a thread changed that lasts (`work_results`), with
@@ -211,7 +212,7 @@ export class Results {
       this.db.prepare(`UPDATE ${RESULTS_TABLE} SET undo = ? WHERE id = ? AND undoing_at IS NOT NULL`).run(JSON.stringify({ ...spec, args: rest }), id)
     }
     try {
-      const { kept, again, unchecked, rest, moved } = await this.runBack(result.sessionId, spec, signal, progress)
+      const { kept, again, unchecked, rest, moved } = await asJob([result.sessionId, this.rootOf(result.sessionId)], result.workspaceId, () => this.runBack(result.sessionId, spec, signal, progress))
       if (moved) went = true
       // An Undo of many that left some as they are says which, on the row he pressed. One the disk refused for now (a
       // name taken since) keeps the row's Undo for it: pressed again it puts back the rest, and the row never joins a

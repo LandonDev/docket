@@ -152,7 +152,7 @@ export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean): Prom
   const active = flights.get(ctx.db) ?? new Map<string, Promise<Sent>>()
   flights.set(ctx.db, active)
   const run = async (): Promise<Sent> => {
-    const scope = ctx.scopeOf(row.thread)
+    const scope = ctx.scopeOf(row.thread, { workspaceId: row.workspace })
     if (!scope || scope.workspaceId !== row.workspace) throw new Error(missing)
     verify(ctx, row.disk)
     const { data } = await readWhole(row.disk, COPY_ACROSS_MAX)

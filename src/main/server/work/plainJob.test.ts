@@ -17,8 +17,8 @@ import { SessionRegistry } from '../sessions'
 import { startWork, type Work } from './ctx'
 import { addLink, allLinks, dropLink, ensureLinksRows } from './links/store'
 import { oneKindOf, PLAIN_AFTER_LINK_MS, plainJobNameOf } from './oneKind'
-import { plainJobStandingRule } from './preamble'
-import { carriedJob, jobOf, plainJobOf, scopeFactsOf, type ScopeFacts } from './scope'
+import { plainJobStandingRule, WHICH_JOB } from './preamble'
+import { EVERY_JOB, jobOf, plainJobOf, plainJobsOf, scopeFactsOf, type ScopeFacts } from './scope'
 
 /**
  * A plain thread carries its job (docs/agents/workspace-links.md): his own unfenced thread in a repo he linked to a
@@ -87,7 +87,8 @@ const repo = async (name: string): Promise<{ id: string; projectId: string }> =>
 const link = (jobId: string, sector: string, codeId: string, workHost = HOST) =>
   addLink(db, { workHost, workWorkspaceId: jobId, workName: sector, workSector: sector, codeHost: HOST, codeWorkspaceId: codeId, codeLinkId: null, codeName: 'repo' })
 const facts = (): ScopeFacts => (registry as unknown as { scopeFacts(): ScopeFacts }).scopeFacts()
-const carried = (id: string): string | null => carriedJob(facts(), registry.get(id)!)?.id ?? null
+/** The job a thread has the things of, every one of several by name. */
+const carried = (id: string): string | null => plainJobsOf(facts(), registry.get(id)!).map((j) => j.id).join('+') || null
 /** Every row a thread holds: the record writes none. */
 const rows = (id: string): number => store.lastEvents(id, 20).length
 
@@ -112,7 +113,7 @@ describe('a plain thread carries its job', () => {
     }
     expect(registry.get(onCursor.id)?.provider).toBe('cursor')
     // the question as every other part of the host builds it (`scopeFactsOf`), not only the registry's own facts
-    expect(carriedJob(scopeFactsOf(registry), registry.get(mine.id)!)?.id).toBe(cosmic)
+    expect(plainJobsOf(scopeFactsOf(registry), registry.get(mine.id)!).map((j) => j.id)).toEqual([cosmic])
   })
 
   it('none where the repo has no job here, and none for a thread that carries its job another way or reads text that is not his', async () => {
@@ -132,10 +133,10 @@ describe('a plain thread carries its job', () => {
     // and a recorded thread that is later marked by a job's thread (an opened repo) is plain no more: its record answers none
     expect(carried(mine.id)).toBe(cosmic)
     const markedNow = { ...registry.get(mine.id)!, linkFrom: { host: HOST, workspaceId: cosmic, by: 'thread' as const } }
-    expect(carriedJob(facts(), markedNow)).toBeNull()
+    expect(plainJobsOf(facts(), markedNow)).toEqual([])
   })
 
-  it('his own thread from a job names its job, also where the repo has two', async () => {
+  it('his own thread from a job is recorded with that job, and in a repo of two has both while its link stands', async () => {
     const cosmic = await job('cosmic')
     const unify = await job('unify')
     const site = await repo('site')
@@ -143,7 +144,7 @@ describe('a plain thread carries its job', () => {
     link(unify, 'unify', site.id)
     const own = await registry.create({ threadType: 'chat', projectId: site.projectId, fromJob: { host: HOST, workspaceId: unify } })
     expect(registry.get(own.id)?.linkFrom).toMatchObject({ by: 'owner', workspaceId: unify })
-    expect([store.jobOfSession(own.id), carried(own.id)]).toEqual([unify, unify])
+    expect([store.jobOfSession(own.id), carried(own.id)]).toEqual([unify, `${cosmic}+${unify}`])
     // and once he removes that link it carries none: never the repo's other job in its place
     dropLink(db, allLinks(db).find((l) => l.workWorkspaceId === unify)!)
     expect(carried(own.id)).toBeNull()
@@ -152,7 +153,7 @@ describe('a plain thread carries its job', () => {
     expect(registry.backfillPlainJobs()).toBe(0)
   })
 
-  it('two jobs on one repo: never both, and no guess. The thread carries neither, nothing is written in it, and the host logs the repo once', async () => {
+  it('two jobs on one repo: both, in the record as the repo\'s jobs; never a withheld one, and nothing is written in the thread', async () => {
     const cosmic = await job('cosmic')
     const unify = await job('unify')
     const purdue = await job('purdue')
@@ -160,30 +161,23 @@ describe('a plain thread carries its job', () => {
     const mixed = await repo('mixed')
     link(cosmic, 'cosmic', shared.id)
     link(unify, 'unify', shared.id)
-    // a withheld job counts as a job of the repo: the thread is not handed the other one
     link(cosmic, 'cosmic', mixed.id)
     link(purdue, 'purdue', mixed.id)
-    // a sector left on the repo's row from before its links decides nothing (the app reads a linked repo's job from its links)
-    registry.setWorkspaceSector(shared.id, 'unify')
-    const said = vi.spyOn(console, 'log').mockImplementation(() => {})
     const b = await registry.create({ threadType: 'chat', projectId: shared.projectId })
-    const c = await registry.create({ threadType: 'chat', projectId: shared.projectId })
     const started = await registry.create({ threadType: 'implementation', projectId: shared.projectId, startedBy: b.id })
     const d = await registry.create({ threadType: 'chat', projectId: mixed.projectId })
-    expect([b, c, started, d].map((s) => [store.jobOfSession(s.id), carried(s.id)])).toEqual([[null, null], [null, null], [null, null], [null, null]])
-    expect(plainJobOf(facts(), registry.get(b.id)!)).toBe('two')
-    expect(plainJobOf(facts(), registry.get(d.id)!)).toBe('two')
-    expect([b, c, started, d].map((s) => rows(s.id))).toEqual([0, 0, 0, 0])
-    // the backfill and a later birth say it no second time
+    expect([b, started, d].map((s) => [store.jobOfSession(s.id), carried(s.id)])).toEqual([[EVERY_JOB, `${cosmic}+${unify}`], [EVERY_JOB, `${cosmic}+${unify}`], [EVERY_JOB, cosmic]])
+    expect([b, d].map((s) => plainJobOf(facts(), registry.get(s.id)!))).toEqual(['every', 'every'])
+    // no one job of the two is the thread's: whoever asks for "the" job outside an act hears none
+    expect([jobOf(facts(), registry.get(b.id)!), jobOf(facts(), registry.get(d.id)!)].map((j) => (typeof j === 'object' && j ? j.id : j))).toEqual([null, cosmic])
+    expect([b, started, d].map((s) => rows(s.id))).toEqual([0, 0, 0])
     expect(registry.backfillPlainJobs()).toBe(0)
-    await registry.create({ threadType: 'chat', projectId: shared.projectId })
-    const lines = said.mock.calls.map((c) => String(c[0])).filter((l) => /linked to more than one job/.test(l))
-    said.mockRestore()
-    expect(lines).toHaveLength(2)
-    expect(lines.some((l) => l.includes(shared.id)) && lines.some((l) => l.includes(mixed.id))).toBe(true)
+    // his "Keep work and code apart" is each job's own
+    await work.handle({ id: '1', method: 'work.workspace.set', params: { workspaceId: cosmic, patch: { oneKind: false } } } as ClientRequest, LOCAL_PRINCIPAL)
+    expect([b, d].map((s) => carried(s.id))).toEqual([unify, null])
   })
 
-  it('the job a thread was born in stays its job when he links the repo to a second one; a thread born after carries neither', async () => {
+  it('a thread born in one job has the second too once he links it, and the first alone again once he unlinks it', async () => {
     const cosmic = await job('cosmic')
     const unify = await job('unify')
     const site = await repo('site')
@@ -192,10 +186,12 @@ describe('a plain thread carries its job', () => {
     link(unify, 'unify', site.id)
     const later = await registry.create({ threadType: 'chat', projectId: site.projectId })
     expect(registry.backfillPlainJobs()).toBe(0)
-    expect([carried(first.id), carried(later.id), store.jobOfSession(later.id)]).toEqual([cosmic, null, null])
+    expect([first, later].map((s) => [store.jobOfSession(s.id), carried(s.id)])).toEqual([[cosmic, `${cosmic}+${unify}`], [EVERY_JOB, `${cosmic}+${unify}`]])
+    dropLink(db, allLinks(db).find((l) => l.workWorkspaceId === unify)!)
+    expect([first, later].map((s) => carried(s.id))).toEqual([cosmic, cosmic])
   })
 
-  it('a job of another computer counts as a job of the repo: with one here it is two, alone it is not recorded here', async () => {
+  it('a job of another computer counts as a job of the repo: with one here the thread has that one, alone it is not recorded here', async () => {
     const cosmic = await job('cosmic')
     const both = await repo('both')
     const far = await repo('far')
@@ -205,9 +201,9 @@ describe('a plain thread carries its job', () => {
     link('job-on-the-mac', 'unify', far.id, 'env_mac')
     const a = await registry.create({ threadType: 'chat', projectId: both.projectId })
     const b = await registry.create({ threadType: 'chat', projectId: far.projectId })
-    expect([plainJobOf(facts(), registry.get(a.id)!), plainJobOf(facts(), registry.get(b.id)!)]).toEqual(['two', null])
+    expect([plainJobOf(facts(), registry.get(a.id)!), plainJobOf(facts(), registry.get(b.id)!)]).toEqual(['every', null])
     expect(registry.backfillPlainJobs()).toBe(0)
-    expect([a, b].map((s) => store.jobOfSession(s.id))).toEqual([null, null])
+    expect([a, b].map((s) => [store.jobOfSession(s.id), carried(s.id)])).toEqual([[EVERY_JOB, cosmic], [null, null]])
   })
 
   it('a job with a sector he made, while LifeOS cannot say whose it is: counted from its link row, never read as no link', async () => {
@@ -219,11 +215,11 @@ describe('a plain thread carries its job', () => {
     const grown = await repo('grown')
     const custom = (codeId: string) =>
       addLink(db, { workHost: HOST, workWorkspaceId: studio, workName: 'Studio', workSector: 'studio-he-made', codeHost: HOST, codeWorkspaceId: codeId, codeLinkId: null, codeName: 'repo', sectorOwner: 'account-1' })
-    // two jobs, one of them his own sector: two at birth and at every boot, never "one job" because the other cannot be asked
+    // two jobs, one of them his own sector: it has the one that can be asked, and the other once LifeOS says whose it is
     link(cosmic, 'cosmic', shared.id)
     custom(shared.id)
     const a = await registry.create({ threadType: 'chat', projectId: shared.projectId })
-    expect(plainJobOf(facts(), registry.get(a.id)!)).toBe('two')
+    expect([plainJobOf(facts(), registry.get(a.id)!), carried(a.id)]).toEqual(['every', cosmic])
     // only that job: recorded from the row, and handed out only once the live link can be asked
     custom(own.id)
     const b = await registry.create({ threadType: 'chat', projectId: own.projectId })
@@ -235,47 +231,34 @@ describe('a plain thread carries its job', () => {
     work.close()
     work = mount()
     expect(registry.backfillPlainJobs()).toBe(0)
-    expect([a, b, c].map((s) => store.jobOfSession(s.id))).toEqual([null, studio, studio])
+    expect([a, b, c].map((s) => store.jobOfSession(s.id))).toEqual([EVERY_JOB, studio, studio])
   })
 
-  it('a helper carries the job of the thread that made it, never another: in a repo with two jobs, after a second link, and once his link is gone', async () => {
+  it('a helper and a started thread are recorded as the thread that made them: with his own thread from a job, and with none once he removes that link', async () => {
     const cosmic = await job('cosmic')
     const unify = await job('unify')
     const shared = await repo('shared')
-    const grown = await repo('grown')
     link(cosmic, 'cosmic', shared.id)
     link(unify, 'unify', shared.id)
-    // 1. his own thread from Unify in a repo with two jobs carries Unify, and so do its helper and that helper's helper
     const own = await registry.create({ threadType: 'chat', projectId: shared.projectId, fromJob: { host: HOST, workspaceId: unify } })
     const helper = await registry.create({ parentId: own.id, cwd: own.cwd })
     const deeper = await registry.create({ parentId: helper.id, cwd: own.cwd })
     // and a thread it starts in the repo (a planner's build, a master's lane), with the helper that thread spawns
     const lane = await registry.create({ threadType: 'implementation', projectId: shared.projectId, startedBy: own.id })
     const laneHelper = await registry.create({ parentId: lane.id, cwd: lane.cwd })
-    expect([own, helper, deeper, lane, laneHelper].map((s) => carried(s.id))).toEqual([unify, unify, unify, unify, unify])
-    expect(registry.get(lane.id)?.linkFrom ?? null).toBeNull()
-    // a thread of his in the same repo with no job named still carries neither, and neither does its helper
-    const plain = await registry.create({ threadType: 'chat', projectId: shared.projectId })
-    const plainHelper = await registry.create({ parentId: plain.id, cwd: plain.cwd })
-    expect([plain, plainHelper].map((s) => store.jobOfSession(s.id))).toEqual([null, null])
-    // 2. born in Cosmic, a second job linked later: the thread keeps Cosmic, and a helper it starts afterwards carries Cosmic too
-    link(cosmic, 'cosmic', grown.id)
-    const first = await registry.create({ threadType: 'chat', projectId: grown.projectId })
-    link(unify, 'unify', grown.id)
-    const late = await registry.create({ parentId: first.id, cwd: first.cwd })
-    expect([carried(first.id), carried(late.id)]).toEqual([cosmic, cosmic])
-    // 3. he removes Unify's link from the first repo: his thread carries none, and a helper it starts is not handed Cosmic in its place
-    dropLink(db, allLinks(db).find((l) => l.workWorkspaceId === unify && l.codeWorkspaceId === shared.id)!)
+    const line = [own, helper, deeper, lane, laneHelper]
+    expect(line.map((s) => [store.jobOfSession(s.id), carried(s.id)])).toEqual(line.map(() => [unify, `${cosmic}+${unify}`]))
+    // he removes the link his thread came from: it carries none, and neither it nor what it makes takes the other job in its place
+    dropLink(db, allLinks(db).find((l) => l.workWorkspaceId === unify)!)
     const after = await registry.create({ parentId: own.id, cwd: own.cwd })
-    const laneAfter = await registry.create({ threadType: 'implementation', projectId: shared.projectId, startedBy: own.id })
-    expect([carried(own.id), carried(helper.id), carried(lane.id), store.jobOfSession(after.id), store.jobOfSession(laneAfter.id)]).toEqual([null, null, null, null, null])
-    // the backfill agrees with the births, from nothing: the same records again, and none for the threads that had none
+    expect([...line, after].map((s) => carried(s.id))).toEqual([...line, after].map(() => null))
+    // the backfill agrees with the births, from nothing
     db.exec('DELETE FROM session_job')
     registry.backfillPlainJobs()
-    expect([own, helper, deeper, after, lane, laneHelper, laneAfter].map((s) => store.jobOfSession(s.id))).toEqual([null, null, null, null, null, null, null])
-    expect([first, late].map((s) => store.jobOfSession(s.id))).toEqual([null, null])
-    // (the repo with two jobs now names none for a thread with no record: `first` was born when it had one, and that birth is gone with the record)
-    expect([plain, plainHelper].map((s) => store.jobOfSession(s.id))).toEqual([cosmic, cosmic])
+    expect([...line, after].map((s) => store.jobOfSession(s.id))).toEqual([...line, after].map(() => null))
+    // (a thread of his in the same repo that came from no job has the repo's one job now)
+    const plain = await registry.create({ threadType: 'chat', projectId: shared.projectId })
+    expect(carried(plain.id)).toBe(cosmic)
   })
 
   it('the backfill reads in full only a thread that can take a job now', async () => {
@@ -292,17 +275,18 @@ describe('a plain thread carries its job', () => {
     link('job-on-the-mac', 'unify', farOnly.id, 'env_mac')
     link(cosmic, 'cosmic', one.id)
     const hopeless: { id: string; cwd: string }[] = []
-    for (const r of [shared, withheld, farOnly]) hopeless.push(await registry.create({ threadType: 'chat', projectId: r.projectId }))
+    for (const r of [withheld, farOnly]) hopeless.push(await registry.create({ threadType: 'chat', projectId: r.projectId }))
     const child = await registry.create({ parentId: hopeless[0]!.id, cwd: hopeless[0]!.cwd })
+    const both = await registry.create({ threadType: 'chat', projectId: shared.projectId })
     const own = await registry.create({ threadType: 'chat', projectId: shared.projectId, fromJob: { host: HOST, workspaceId: unify } })
     const recorded = await registry.create({ threadType: 'chat', projectId: one.projectId })
     db.exec('DELETE FROM session_job')
     const read = vi.spyOn(store, 'getSession')
-    expect(registry.backfillPlainJobs()).toBe(2)
+    expect(registry.backfillPlainJobs()).toBe(3)
     const asked = new Set(read.mock.calls.map((c) => c[0]))
     read.mockClear()
-    // read: his own thread from a job (two jobs, his mark) and the thread of the repo with one job. Never the others.
-    expect([own.id, recorded.id].every((id) => asked.has(id))).toBe(true)
+    // read: the threads of the repos with a job to record. Never the others.
+    expect([both.id, own.id, recorded.id].every((id) => asked.has(id))).toBe(true)
     expect([...hopeless.map((s) => s.id), child.id].some((id) => asked.has(id))).toBe(false)
     // and a second run reads none at all
     expect(registry.backfillPlainJobs()).toBe(0)
@@ -374,7 +358,7 @@ describe('the threads from before, and the ones that arrive', () => {
     link(cosmic, 'cosmic', site.id)
     const s = await registry.create({ threadType: 'chat', projectId: site.projectId })
     await work.handle({ id: '1', method: 'work.workspace.set', params: { workspaceId: cosmic, patch: { oneKind: false } } } as ClientRequest, LOCAL_PRINCIPAL)
-    expect([store.jobOfSession(s.id), carried(s.id), carriedJob(scopeFactsOf(registry), registry.get(s.id)!)]).toEqual([cosmic, null, null])
+    expect([store.jobOfSession(s.id), carried(s.id), plainJobsOf(scopeFactsOf(registry), registry.get(s.id)!)]).toEqual([cosmic, null, []])
     // and a thread born while he keeps them apart is recorded all the same
     const later = await registry.create({ threadType: 'chat', projectId: site.projectId })
     expect([store.jobOfSession(later.id), carried(later.id)]).toEqual([cosmic, null])
@@ -444,26 +428,19 @@ describe("a plain thread has its job's things", () => {
     expect((withPlainJobRule({ systemPrompt: { type: 'preset', preset: 'claude_code', append: 'Mine.' } }, registry.get(s.id)!).systemPrompt as { append: string }).append).toBe(`Mine.\n\n${plainJobStandingRule('cosmic')}`)
   })
 
-  it('none of it where the rule says none: two jobs, Purdue, an unlinked repo, his limit, a removed link', async () => {
+  it('none of it where the rule says none: Purdue, an unlinked repo, his limit, a removed link', async () => {
     const cosmic = await job('cosmic')
-    const unify = await job('unify')
     const purdue = await job('purdue')
     const site = await repo('site')
-    const shared = await repo('shared')
     const school = await repo('school')
     const loose = await repo('loose')
     link(cosmic, 'cosmic', site.id)
-    link(cosmic, 'cosmic', shared.id)
     link(purdue, 'purdue', school.id)
     const has = await registry.create({ threadType: 'chat', projectId: site.projectId })
-    const born = await registry.create({ threadType: 'chat', projectId: shared.projectId })
-    link(unify, 'unify', shared.id)
-    const none = [born, await registry.create({ threadType: 'chat', projectId: shared.projectId }), await registry.create({ threadType: 'chat', projectId: school.projectId }), await registry.create({ threadType: 'chat', projectId: loose.projectId })]
+    const none = [await registry.create({ threadType: 'chat', projectId: school.projectId }), await registry.create({ threadType: 'chat', projectId: loose.projectId })]
     const nothing = (id: string): void => {
       expect([plainJobNameOf(id), work.ctx.scopeOf(id), preamble(id), rule(id), jobOf(scopeFactsOf(registry), registry.get(id)!)], id).toEqual([null, null, null, undefined, null])
     }
-    // (the thread born in Cosmic still carries it by its record, and has nothing new while the repo has two jobs)
-    expect(carried(born.id)).toBe(cosmic)
     for (const t of none) nothing(t.id)
     expect(plainJobNameOf(has.id)).toBe('cosmic')
     // his limit for the job
@@ -474,6 +451,27 @@ describe("a plain thread has its job's things", () => {
     // a removed link: at the next ask
     dropLink(db, allLinks(db).find((l) => l.workWorkspaceId === cosmic && l.codeWorkspaceId === site.id)!)
     nothing(has.id)
+  })
+
+  it('of two jobs it is told of both, that each call names one, and hears afresh when a second comes or goes', async () => {
+    const cosmic = await job('cosmic')
+    const unify = await job('unify')
+    const site = await repo('site')
+    link(cosmic, 'cosmic', site.id)
+    const s = await registry.create({ threadType: 'chat', projectId: site.projectId })
+    await registry.send(s.id, 'first')
+    await vi.waitFor(() => expect(harness.started).toEqual([s.id]))
+    link(unify, 'unify', site.id)
+    expect([plainJobNameOf(s.id), rule(s.id)]).toEqual(['cosmic and unify', plainJobStandingRule('cosmic and unify')])
+    expect(preamble(s.id)).toMatch(/^This thread has the tools of cosmic and unify beside/)
+    expect(preamble(s.id)).toContain(WHICH_JOB)
+    registry.plainRearm()
+    expect((registry as unknown as { kindReboot: Set<string> }).kindReboot.has(s.id)).toBe(true)
+    // and no one asks for "its" job and hears a guess
+    expect(work.ctx.scopeOf(s.id)).toBeNull()
+    expect(work.ctx.scopeOf(s.id, { workspaceId: unify })).toMatchObject({ workspaceId: unify, sector: 'unify' })
+    expect(work.ctx.scopeOf(s.id, { sector: 'cosmic' })).toMatchObject({ workspaceId: cosmic })
+    expect(work.ctx.scopeOf(s.id, { sector: 'purdue' })).toBeNull()
   })
 
   it('a thread with no job tools is never told it has them: a harness Work does not offer, and every thread while Work is off', async () => {

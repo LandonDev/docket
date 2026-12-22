@@ -68,8 +68,9 @@ import { resultsPart } from './outbox/results'
 import { peerPart } from './peer'
 import { mirrorsPart, openMirror } from './projects/mirrors'
 import { ensureWorkTables } from './schema'
-import { jobOf, knownDesktops, plainJobNow, scopeFactsOf, scopePart, sharedBySource, nameDesktops, unlimitedDesktops, workspaceOfSession } from './scope'
+import { actingJob, asJob, carriesAnyJob, knownDesktops, plainJobNow, plainJobsOf, scopeFactsOf, scopePart, sharedBySource, nameDesktops, unlimitedDesktops, workspaceOfSession } from './scope'
 import { LINK_READ_TOOLS, linkJobsOf, linkToolCtx, linkTools, type LinkJob } from './links/reach'
+import { jobsNamed, pickChoice, withJob, type JobChoice } from './links/several'
 import { allLinks, onLinksChange } from './links/store'
 import { setLinkRunner } from './links/host'
 import { serveLinkAsk } from './links/index'
@@ -281,10 +282,19 @@ function failing(why: string): never {
   return new Proxy(fail, { get: () => fail }) as never
 }
 
+/** One thread's tools. `several`: its repo has several jobs, so each call names its own; `scope` is then no job's, and `ids` are the thread and the root whose pane it shares. */
+export interface MountedTools { scope: WorkScope; tools: WorkTool[]; several?: { jobs: JobChoice[]; ids: string[] } }
+
 /** A thread's Work tools as one mount serves them to Claude (apptools.ts `withWorkTools`) and to the bridge (`app.workTools`, `app.workCall`). */
 export interface WorkToolMount {
   /** The thread's Work tools and scope, or null while Work is off or the thread has no grant. */
-  of(session: Pick<SessionMeta, 'id' | 'scope'>): { scope: WorkScope; tools: WorkTool[] } | null
+  of(session: Pick<SessionMeta, 'id' | 'scope'>): MountedTools | null
+  /**
+   * Runs one call as the job it is for, where the thread's repo has several (links/several.ts): `run` gets the
+   * arguments without `job`, and while it runs the thread carries that one job. A call that does not say which is
+   * answered with the jobs to choose from, and nothing runs. Any other thread's call runs as it is.
+   */
+  inJob(session: Pick<SessionMeta, 'id' | 'scope'>, name: string, args: unknown, run: (args: unknown) => Promise<WorkToolResult>): Promise<WorkToolResult>
   /** Check the live narrowing rule before lending a root's read access to a reviewer. */
   refusal?(sessionId: string, name: string): string | null
   /** The same tools as the bridge lists them. */
@@ -512,13 +522,18 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
    * A code thread of a linked workspace reads its jobs (docs/agents/workspace-links.md "See all"): `LINK_READ_TOOLS`
    * alone, on a harness Work offers, each under its job's scope, here or on the job's host.
    */
-  const linkMount = (row: SessionMeta): { scope: WorkScope; tools: WorkTool[] } | null => {
-    const sessionId = row.id
+  const linkMount = (row: SessionMeta): MountedTools | null => {
+    const code = codeSideOf(row)
+    const jobs = code ? linkJobsOf(allLinks(deps.db), code) : []
+    return code && jobs.length ? linkReads(row, code, jobs) : null
+  }
+  /** The repo of a thread outside every job, as a link names it. */
+  const codeSideOf = (row: SessionMeta) => {
     const workspace = workspaceOfSession(scopeFactsOf(deps.registry), row)
-    if (!workspace || workspace.kind === 'work') return null
-    const code = { host: deps.environmentId, workspaceId: workspace.id, linkId: workspace.linkId ?? null }
-    const jobs = linkJobsOf(allLinks(deps.db), code)
-    if (!jobs.length) return null
+    return !workspace || workspace.kind === 'work' ? null : { host: deps.environmentId, workspaceId: workspace.id, linkId: workspace.linkId ?? null }
+  }
+  const linkReads = (row: SessionMeta, code: { workspaceId: string; linkId: string | null }, jobs: LinkJob[]): MountedTools => {
+    const sessionId = row.id
     const base = linkScopeFor(sessionId, jobs.find((j) => j.host === deps.environmentId) ?? jobs[0]!)
     const far = async (job: LinkJob, tool: string, args: Record<string, unknown>, signal: AbortSignal): Promise<WorkToolResult> => {
       const read = hostReadOf(ctx)
@@ -533,6 +548,43 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     }
     return { scope: base, tools: linkTools(moduleTools(base).tools, jobs, { here: deps.environmentId, scopeFor: (job) => linkScopeFor(sessionId, job), far }) }
   }
+  /**
+   * His own plain thread in a repo with several jobs (docs/agents/workspace-links.md "A repo with two jobs"): each
+   * job's tools once, taking `job`, and beside them the reads of a linked job whose things it does not have (Purdue,
+   * a job he keeps apart, one whose home has not answered). Null for any other thread, and inside one act of this one,
+   * which has the tools of its one job alone.
+   */
+  const severalMount = (row: SessionMeta): MountedTools | null => {
+    if (actingJob(row.id)) return null
+    const given = plainJobsOf(scopeFactsOf(deps.registry), row).flatMap((job) => {
+      const scope = ctx.scopeOf(row.id, { workspaceId: job.id })
+      return scope?.sector ? [{ job, scope }] : []
+    })
+    const code = given.length ? codeSideOf(row) : null
+    if (!code) return null
+    const rows = linkJobsOf(allLinks(deps.db), code)
+    const rowOfJob = (job: WorkspaceMeta): LinkJob | undefined => rows.find((r) => (job.home ? r.host === job.home && r.sector === job.sector : r.host === deps.environmentId && r.workspaceId === job.id))
+    const own = new Set(given.map(({ job }) => rowOfJob(job)))
+    const others = rows.filter((r) => !own.has(r))
+    if (given.length + others.length < 2) return null
+    const read = others.length ? linkReads(row, code, others).tools : []
+    const lists = [
+      ...given.map(({ job, scope }) => {
+        const { tools: list, seen } = moduleTools(scope, true)
+        const home = rowOfJob(job)?.workspaceId
+        return { choice: { name: job.name, ids: [job.id, ...(home && home !== job.id ? [home] : [])], job: job.id } as JobChoice, tools: seen.has(healthTool.name) ? list : [...list, healthTool] }
+      }),
+      ...others.map((job) => ({ choice: { name: job.name, ids: [job.workspaceId] } as JobChoice, tools: read }))
+    ]
+    const names = [...new Set(lists.flatMap((l) => l.tools.map((t) => t.name)))]
+    const list = names.map((name) => {
+      const offering = lists.filter((l) => l.tools.some((t) => t.name === name))
+      return withJob(offering[0]!.tools.find((t) => t.name === name)!, offering.map((l) => l.choice), read.find((t) => t.name === name)?.run)
+    })
+    return { scope: { ...given[0]!.scope, workspaceId: null, sector: null }, tools: list, several: { jobs: lists.map((l) => l.choice), ids: idsOf(row.id) } }
+  }
+  /** A thread and the root whose pane it shares: what one act of it is for one job (scope.ts `asJob`). */
+  const idsOf = (sessionId: string): string[] => [...new Set([sessionId, ctx.canvas.paneOf(sessionId)])]
   // Another host's links asks: its pull, a job host's word of a change, a linked read (links/index.ts serveLinkAsk).
   deps.crossHostThreads?.serveLinks((from, ask) => serveLinkAsk(ctx, from, ask, period.signal))
   // A linked code thread's read of a job here, from its own host (work.links.call, links/index.ts).
@@ -554,12 +606,15 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
       // Always read the stored mark. After unlink, never fall back to reads of the repo's other jobs.
       const row = rowOf(deps.registry, session.id)
       if (row?.agentType === 'reviewer') return null
-      // His own plain thread in a repo he linked to one job has that job's things (work/scope.ts `plainJobNow`), read
-      // at every ask: a link he removed, a second job, his limit or Purdue leave it the reads it had (`linkMount`).
+      // His own plain thread in a repo he linked to a job has that job's things (work/scope.ts `plainJobsOf`), and in a
+      // repo with several each job's (`severalMount`), read at every ask: a link he removed, his limit or Purdue leave
+      // it the reads it had (`linkMount`).
       let plain = false
       if (session.scope !== 'work') {
         if (!row || !WORK_PROVIDERS.includes(row.provider)) return null
         if (!projectThread(row)) {
+          const several = severalMount(row)
+          if (several) return several
           plain = plainJobNow(scopeFactsOf(deps.registry), row) !== null
           if (!plain) return linkMount(row)
         }
@@ -584,52 +639,52 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
         readOnly: tool.readOnly
       }))
     },
-    async call(session, asked, args, signal) {
-      const name = Object.keys(WORK_BROWSER_NAMES).find((own) => WORK_BROWSER_NAMES[own] === asked) ?? asked
+    async inJob(session, name, args, run) {
       const mounted = tools.of(session)
-      const tool = mounted?.tools.find((t) => t.name === name)
-      if (!mounted || !tool) {
-        // A revoked link can leave a running bridge with a token but no tools.
-        if (session.scope !== 'work' && !mounted) throw new Error(`unknown tool: ${name}`)
-        const words = !settings.enabled() ? WORK_OFF_WORDS : unknownToolWords(name, mounted?.tools.map((t) => t.name) ?? [])
-        return { content: [{ type: 'text', text: words }], isError: true }
+      const several = mounted?.several
+      const offered = several && mounted.tools.find((t) => t.name === name)?.jobs
+      const { job: named, ...rest } = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>
+      if (!several) {
+        // A thread of one job may still name it: it had two when its harness read its tools, or its head said so. The
+        // job it names has to be the one it has: a call for a job he unlinked never runs for the other.
+        const row = named === undefined || session.scope === 'work' || actingJob(session.id) ? null : rowOf(deps.registry, session.id)
+        const only = row ? plainJobNow(scopeFactsOf(deps.registry), row) : null
+        const tool = only && mounted?.tools.find((t) => t.name === name)
+        if (!only || !tool || 'job' in (inputShapeOf(tool.input) ?? {})) return run(args)
+        const choice: JobChoice = { name: only.name, ids: [only.id], job: only.id }
+        const picked = pickChoice(name, [choice], [choice], named, new Set())
+        return typeof picked === 'string' ? { content: [{ type: 'text', text: picked }], isError: true } : run(rest)
       }
-      // A pillar may narrow one thread (a mail chat): asked before the arguments are read, whichever harness called.
-      const refusal = refusalFor(session.id, name)
-      if (refusal) return { content: [{ type: 'text', text: refusal }], isError: true }
-      const parsed = tool.input.safeParse(args ?? {})
-      if (!parsed.success) return { content: [{ type: 'text', text: zoneWords(Date.now())(inputProblemWords(name, tool.input, args ?? {}, parsed.error.issues)) }], isError: true }
-      // The caller's signal (the harness's cancel, the bridge's socket) or Work turning off, whichever comes first.
-      // What the call did to its thing, as the tool says it once true (work/working.ts): kept for a Work subagent alone.
-      // A report never fails the call it is about.
-      // The files the call wrote: a job's working copy among them is sent home before the thread is answered.
-      const wrote = new Set<string>()
-      const touch: ToolCtx['touch'] = (thing, where) => {
-        if (thing.effect === 'write' && thing.source.at === 'file') wrote.add(thing.source.path)
-        try {
-          ctx.working.touch(session.id, thing, where)
-        } catch (err) {
-          ctx.log(`working: ${name} did not report: ${err instanceof Error ? err.message : String(err)}`)
-        }
-      }
-      const toolCtx: ToolCtx = { ...ctx, scope: mounted.scope, sessionId: session.id, signal: AbortSignal.any([signal, period.signal]), touch }
-      // A guest link's address never reaches a thread, whatever a tool read (a sent mail, a pasted note): its chip does.
-      // What the call waits for shows on the thread's row while it runs (waiting.ts); the registry holds the line.
-      const row = { hold: (line: string | null) => deps.registry.setToolHold?.(session.id, line, 'work') }
-      const since = Date.now()
-      try {
-        return maskDeep(await inToolCall({ key: session.id, row, long: () => longLine(name, timeIn(hisZone(ctx), since)) }, async () => homeToo(ctx, await tool.run(parsed.data, toolCtx), wrote)))
-      } catch (err) {
-        throw err instanceof Error ? Object.assign(err, { message: maskGuestAddresses(err.message) }) : new Error(maskGuestAddresses(String(err)))
-      }
+      if (!offered) return run(args)
+      const folders = deps.registry.listWorkspaces().flatMap((w) => (w.path && several.jobs.some((j) => j.job === w.id) ? [w] : []))
+      const told = jobsNamed(rest, {
+        item: (id) => {
+          try {
+            const job = ctx.canvas.get(id)?.workspaceId
+            return job && several.jobs.some((j) => j.job === job) ? job : null
+          } catch {
+            // no canvas on this host, so no item of one
+            return null
+          }
+        },
+        folder: (path) => folders.find((w) => insideRoots(path, [w.path]))?.id ?? null
+      })
+      const picked = pickChoice(name, offered, several.jobs, named, told)
+      if (typeof picked === 'string') return { content: [{ type: 'text', text: picked }], isError: true }
+      return picked.job ? asJob(several.ids, picked.job, () => run(rest)) : run({ ...rest, job: picked.ids[0] })
     },
+    call: (session, name, args, signal) => tools.inJob(session, name, args, (own) => callOne(session, name, own, signal)),
     async firstNotice(session) {
       const mounted = tools.of(session)
       const row = rowOf(deps.registry, session.id)
-      if (!mounted || !row || !(carriesJob(row) || plainJobNow(scopeFactsOf(deps.registry), row))) return null
+      if (!mounted || !row || !(carriesJob(row) || carriesAnyJob(scopeFactsOf(deps.registry), row))) return null
       // Only the pillars that hold a carrier's sign-in are asked, so the line comes in well under the first message's wait.
       // What is ready by SIGN_IN_WAIT_MS goes: a slow pillar's check never drops a fast one's answer.
       const rows = healthKept && Date.now() - healthKept.at < HEALTH_KEEP_MS ? healthKept.report.rows : await rowsReadyBy(ctx, sound.filter((m) => SIGN_IN_PILLARS.has(m.id)), period.signal)
+      if (mounted.several) {
+        const sectors = plainJobsOf(scopeFactsOf(deps.registry), row).map((job) => job.sector ?? null)
+        return [...new Set(sectors.flatMap((sector) => signInAsk(rows, sector) ?? []))].join('\n') || null
+      }
       return signInAsk(rows, mounted.scope.workspaceId ? mounted.scope.sector : 'all')
     },
     noticeFor(session, ranBefore) {
@@ -647,6 +702,46 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
       const want = Buffer.from(tokenFor(sessionId))
       const got = Buffer.from(token)
       return want.length === got.length && timingSafeEqual(want, got)
+    }
+  }
+  /** One call, for the one job the thread carries now (`inJob`). */
+  const callOne = async (session: Pick<SessionMeta, 'id' | 'scope'>, asked: string, args: unknown, signal: AbortSignal): Promise<WorkToolResult> => {
+    const name = Object.keys(WORK_BROWSER_NAMES).find((own) => WORK_BROWSER_NAMES[own] === asked) ?? asked
+    const mounted = tools.of(session)
+    const tool = mounted?.tools.find((t) => t.name === name)
+    if (!mounted || !tool) {
+      // A revoked link can leave a running bridge with a token but no tools.
+      if (session.scope !== 'work' && !mounted) throw new Error(`unknown tool: ${name}`)
+      const words = !settings.enabled() ? WORK_OFF_WORDS : unknownToolWords(name, mounted?.tools.map((t) => t.name) ?? [])
+      return { content: [{ type: 'text', text: words }], isError: true }
+    }
+    // A pillar may narrow one thread (a mail chat): asked before the arguments are read, whichever harness called.
+    const refusal = refusalFor(session.id, name)
+    if (refusal) return { content: [{ type: 'text', text: refusal }], isError: true }
+    const parsed = tool.input.safeParse(args ?? {})
+    if (!parsed.success) return { content: [{ type: 'text', text: zoneWords(Date.now())(inputProblemWords(name, tool.input, args ?? {}, parsed.error.issues)) }], isError: true }
+    // The caller's signal (the harness's cancel, the bridge's socket) or Work turning off, whichever comes first.
+    // What the call did to its thing, as the tool says it once true (work/working.ts): kept for a Work subagent alone.
+    // A report never fails the call it is about.
+    // The files the call wrote: a job's working copy among them is sent home before the thread is answered.
+    const wrote = new Set<string>()
+    const touch: ToolCtx['touch'] = (thing, where) => {
+      if (thing.effect === 'write' && thing.source.at === 'file') wrote.add(thing.source.path)
+      try {
+        ctx.working.touch(session.id, thing, where)
+      } catch (err) {
+        ctx.log(`working: ${name} did not report: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+    const toolCtx: ToolCtx = { ...ctx, scope: mounted.scope, sessionId: session.id, signal: AbortSignal.any([signal, period.signal]), touch }
+    // A guest link's address never reaches a thread, whatever a tool read (a sent mail, a pasted note): its chip does.
+    // What the call waits for shows on the thread's row while it runs (waiting.ts); the registry holds the line.
+    const row = { hold: (line: string | null) => deps.registry.setToolHold?.(session.id, line, 'work') }
+    const since = Date.now()
+    try {
+      return maskDeep(await inToolCall({ key: session.id, row, long: () => longLine(name, timeIn(hisZone(ctx), since)) }, async () => homeToo(ctx, await tool.run(parsed.data, toolCtx), wrote)))
+    } catch (err) {
+      throw err instanceof Error ? Object.assign(err, { message: maskGuestAddresses(err.message) }) : new Error(maskGuestAddresses(String(err)))
     }
   }
   const knownWorkspace = (id: string): WorkspaceMeta => {
@@ -909,7 +1004,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
         case 'work.watch': {
           if (!settings.enabled()) throw new Error('Work is off on this host')
           const session = deps.registry.get(req.params.sessionId)
-          if (!session || !jobOf(scopeFactsOf(deps.registry), session)) throw new Error(`this thread carries no job: ${req.params.sessionId}`)
+          if (!session || !carriesAnyJob(scopeFactsOf(deps.registry), session)) throw new Error(`this thread carries no job: ${req.params.sessionId}`)
           const hub = watchHubOf(ctx)
           if (!hub || !socket?.send) throw new Error('work.watch is asked over a socket')
           const pane = ctx.canvas.paneOf(session.id)
@@ -920,7 +1015,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
         case 'work.watch.seat': {
           if (!settings.enabled()) throw new Error('Work is off on this host')
           const session = deps.registry.get(req.params.sessionId)
-          if (!session || !jobOf(scopeFactsOf(deps.registry), session)) throw new Error(`this thread carries no job: ${req.params.sessionId}`)
+          if (!session || !carriesAnyJob(scopeFactsOf(deps.registry), session)) throw new Error(`this thread carries no job: ${req.params.sessionId}`)
           return handled(await seatThing(session.id, req.params.ref, callerOf(principal), req.params.fresh === true))
         }
         case 'app.workTools':

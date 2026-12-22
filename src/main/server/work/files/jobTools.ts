@@ -50,7 +50,7 @@ export function jobResult(ctx: ToolCtx, home: string, reply: JobReply): WorkTool
 
 export async function pressJobChange(ctx: ActCtx, op: string, home: string) {
   const sessionId = ctx.item.sessionId
-  const scope = sessionId && ctx.scopeOf(sessionId)
+  const scope = sessionId && ctx.scopeOf(sessionId, { workspaceId: ctx.item.workspaceId })
   if (ctx.decidedBy !== 'owner' || !scope || !scope.workspaceId || jobHome(ctx, scope.workspaceId) !== home ||
       scope.workspaceId !== ctx.item.workspaceId) throw new Error('This change no longer belongs to the same job.')
   const tool: ToolCtx = { ...ctx, scope, sessionId: scope.sessionId, signal: AbortSignal.timeout(30_000) }

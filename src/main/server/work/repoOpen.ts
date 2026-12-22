@@ -11,7 +11,7 @@ import type { Work, WorkDeps } from './ctx'
 import type { WorkTool } from './modules'
 import type { StandIns } from './home/standIn'
 import { allLinks } from './links/rows'
-import { plainJobNow, plainRepoOf, repoLifeosOf, scopeFactsOf } from './scope'
+import { asJob, plainJobNow, plainJobsOf, plainRepoOf, repoLifeosOf, scopeFactsOf } from './scope'
 import { codeSideIs, linkBranch, notItsProjectWords, notLinkedWords } from './links/rule'
 import { REPO_SEND_RULE, repoNotice } from './preamble'
 
@@ -76,13 +76,13 @@ export class JobRepos {
     return job
   }
 
-  /** Throws unless the home says the repo of a plain thread is still its job's: for the job's LifeOS key this computer
-   *  holds, which the thread uses whether or not he keeps work and code apart, as it uses the repo's at home
-   *  (addons/scope.ts `withStandInKey`). */
-  async confirmKey(session: SessionMeta): Promise<void> {
+  /** Throws unless the home says the repo of a plain thread is still the job's: for the LifeOS key of that job
+   *  (`jobId`, its id here) this computer holds, which the thread uses whether or not he keeps work and code apart, as it uses the repo's at home
+   *  (addons/scope.ts `withJobKeys`). */
+  async confirmKey(session: SessionMeta, jobId: string): Promise<void> {
     const facts = scopeFactsOf(this.deps.registry)
     const code = plainRepoOf(facts, session)
-    const id = code && repoLifeosOf(facts, code.id)
+    const id = code && repoLifeosOf(facts, code.id).find(j => j === jobId)
     const job = id && this.deps.registry.listWorkspaces().find(w => w.id === id)
     if (!code || !job || !(await this.homes.repoLinks(job)).some(l => this.matches(l, code))) throw new Error(changed)
   }
@@ -99,6 +99,13 @@ export class JobRepos {
     asked.set(job.id, links)
     if (!(await links).some(l => this.matches(l, code))) return null
     return job
+  }
+
+  /** Runs `run` for the job a repo was opened for, where the thread's own repo has several (scope.ts `asJob`). */
+  private forJobOf<T>(id: string, sector: string, run: () => T): T {
+    const row = this.deps.registry.rowOf(id)
+    const jobs = row ? plainJobsOf(scopeFactsOf(this.deps.registry), row) : []
+    return asJob([id], jobs.length > 1 ? jobs.find(j => j.sector === sector)?.id : null, run)
   }
 
   async departure(id: string) {
@@ -177,8 +184,11 @@ export class JobRepos {
     const workspaceId = row.projectId ? registry.getProject(row.projectId)?.workspaceId : row.workspaceId
     const code = registry.listWorkspaces().find(w => w.id === workspaceId && w.kind !== 'work')
     if (!code) return
-    const links = allLinks(this.deps.db).filter(l => this.matches(l, code) &&
-      (!row.linkFrom || (l.workWorkspaceId === row.linkFrom.workspaceId && l.workHost === row.linkFrom.host)))
+    // The job the thread has now: its one, or of several the one this act is for.
+    const job = plainJobNow(scopeFactsOf(registry), row)
+    const links = allLinks(this.deps.db).filter(l => this.matches(l, code) && (
+      job ? (job.home ? l.workHost === job.home && l.workSector === job.sector : l.workHost === this.deps.environmentId && l.workWorkspaceId === job.id)
+        : !row.linkFrom || (l.workWorkspaceId === row.linkFrom.workspaceId && l.workHost === row.linkFrom.host)))
     if (links.length !== 1) return
     const link = links[0]
     return { code, link, from: { host: link.workHost, workspaceId: link.workWorkspaceId } }
@@ -233,7 +243,9 @@ export class JobRepos {
     if (!job?.sector) throw new Error(changed)
     const links = await this.homes.repoLinks(job)
     const row = registry.rowOf(id)
-    if (!allowed() || !row || (row.openedRepo && row.openedRepo.sector !== job.sector)) throw new Error(changed)
+    // A thread of one job opens no other job's repo. One whose own repo has several opens each for the job it names.
+    const crosses = row?.openedRepo && row.openedRepo.sector !== job.sector && plainJobsOf(scopeFactsOf(registry), row).length < 2
+    if (!allowed() || !row || crosses) throw new Error(changed)
     if (source) {
       const now = this.source(id)
       if (!now || now.link.id !== source.link.id || !links.some(l => l.id === source.link.id &&
@@ -279,7 +291,10 @@ export class JobRepos {
     return ranked.sort((a, b) => b.at - a.at || a.p.createdAt - b.p.createdAt || (a.key < b.key ? -1 : 1))[0].p.id
   }
 
-  private async verify(id: string, repo: SessionRepo) {
+  private verify(id: string, repo: SessionRepo): Promise<void> {
+    return this.forJobOf(id, repo.sector, () => this.verifyNow(id, repo))
+  }
+  private async verifyNow(id: string, repo: SessionRepo): Promise<void> {
     if (repo.mode === 'write') {
       const branch = repo.branch
       if (!branch || (branch !== linkBranch(id) && branch !== linkBranch(id, repo.linkId))) throw new Error(changed)

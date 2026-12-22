@@ -9,6 +9,7 @@ import type { StandInRequest } from '@shared/contract-work-home'
 import { fencedSession, WORK_SETTING_KEY } from '@shared/work'
 import { AddonStore } from '../../addonStore'
 import { visibleAddons } from '../../addons/scope'
+import { ensureCanvasTables } from '../canvas/store'
 import { openDb, Store } from '../../db'
 import type { DriverCtx, DriverHandle } from '../../drivers/types'
 import { SessionRegistry } from '../../sessions'
@@ -22,7 +23,7 @@ import { FakeOffice } from '../office/fake'
 import { outbox } from '../outbox'
 import { outboxHostOf } from '../outbox/ctx'
 import { hostReadOf, setHostRead } from '../peer'
-import { jobOf, plainJobNow, scopeFactsOf } from '../scope'
+import { EVERY_JOB, jobOf, plainJobNow, plainJobsOf, scopeFactsOf } from '../scope'
 import { mountStandInCalls } from './calls'
 import type { HomeRoute } from './index'
 import { PLAIN_RETRY_MS } from './plainHere'
@@ -72,6 +73,7 @@ function host(environmentId: string, route: HomeRoute) {
   const registry = new SessionRegistry(store)
   const addons = new AddonStore(db)
   const deps: WorkDeps = { db, store, addons, registry, environmentId, dataDir: root, homeRoute: route, log: () => {} }
+  ensureCanvasTables(db)
   const work = mountStandInCalls(startWork(deps, [links, outbox, office, {
     id: 'files', ensure() {}, tools: () => ['files_list', 'files_make'].map((name) => ({
       name, description: 'A tool of the job', input: z.object({}), readOnly: name === 'files_list',
@@ -205,14 +207,12 @@ describe('a plain thread on a second computer', () => {
     expect(mac.registry.listWorkspaces().filter((w) => w.kind === 'work')).toHaveLength(1)
   })
 
-  it('takes no job where the repo has two, where the one is Purdue, or where it has none; and says nothing', async () => {
+  it('takes no job where the one is Purdue, or where it has none; and says nothing', async () => {
     const purdue = await makeJob('purdue')
-    const names = ['two', 'fenced', 'none']
+    const names = ['fenced', 'none']
     const there = await Promise.all(names.map((n) => repo(box, n)))
     const here = await Promise.all(names.map((n) => repo(mac, n)))
-    link(cosmic, 'cosmic', there[0]!.id, 'two')
-    link(purdue, 'purdue', there[0]!.id, 'two')
-    link(purdue, 'purdue', there[1]!.id, 'fenced')
+    link(purdue, 'purdue', there[0]!.id, 'fenced')
     for (const at of here) {
       const t = await farStart(at.projectId)
       expect([carried(t.id), mac.store.jobOfSession(t.id), mac.registry.plainBlockOf(t.id)]).toEqual([null, null, null])
@@ -221,17 +221,43 @@ describe('a plain thread on a second computer', () => {
     expect(mac.registry.listWorkspaces().filter((w) => w.kind === 'work')).toEqual([])
   })
 
-  it('a second job linked since takes the first from it at the next call', async () => {
+  it('a repo of two jobs has both there: each home-kept job is asked, each call goes to the job it names, and each send waits under it', async () => {
+    const [there, here] = [await repo(box, 'site'), await repo(mac, 'site')]
+    const unify = await makeJob('unify')
+    link(cosmic, 'cosmic', there.id, 'site')
+    link(unify, 'unify', there.id, 'site')
+    const t = await farStart(here.projectId)
+    const jobs = plainJobsOf(scopeFactsOf(mac.registry), row(t.id))
+    expect(jobs.map((j) => [j.sector, j.home])).toEqual([['cosmic', 'box'], ['unify', 'box']])
+    expect([mac.store.jobOfSession(t.id), mac.registry.plainBlockOf(t.id)]).toEqual([EVERY_JOB, null])
+    expect(tools(t.id)).toEqual(expect.arrayContaining(['files_make', 'outbox_request', 'repo_open']))
+    const make = (args: object) => mac.work.tools.call(row(t.id), 'files_make', args, signal)
+    expect(await make({})).toMatchObject({ isError: true, content: [{ text: 'name the job: pass job as one of "cosmic", "unify"' }] })
+    for (const [n, job] of jobs.entries()) expect((await make({ job: job.name })).content).toEqual([{ type: 'text', text: `files_make in ${job.sector} as ${jobs[n]!.id}` }])
+    for (const job of jobs) await mac.work.tools.call(row(t.id), 'office_mail_send', { job: job.name, to: ['no-recipient@example.invalid'], subject: 'Test', html: '<p>x</p>' }, signal)
+    expect(outboxHostOf(mac.work.ctx)!.outbox.list({ show: 'waiting', limit: 10 }).items.map((i) => [i.sector, i.workspaceId, i.pressOnly]).sort()).toEqual(jobs.map((j) => [j.sector, j.id, true]))
+    // his "Keep work and code apart" for one, at its home, is heard at the call and takes that one alone
+    await box.work.handle({ id: '1', method: 'work.workspace.set', params: { workspaceId: unify, patch: { oneKind: false } } } as never, { kind: 'local' })
+    // (heard inside this very call, which then runs for no job: never for the one that is left)
+    const first = await make({ job: 'unify' })
+    expect([first.isError, JSON.stringify(first.content)]).toEqual([true, expect.not.stringContaining('files_make in')])
+    expect((await make({ job: 'unify' })).content[0]).toMatchObject({ text: expect.stringMatching(/^refused: this thread only reads unify/) })
+    expect((await make({ job: 'cosmic' })).isError).toBeUndefined()
+  })
+
+  it('a second job linked since comes beside the first, and goes at the next call once he unlinks it', async () => {
     const [there, here] = [await repo(box, 'site'), await repo(mac, 'site')]
     link(cosmic, 'cosmic', there.id, 'site')
     const t = await farStart(here.projectId)
     // his press at the box names the box's copy of the repo; this computer holds another, and hears it all the same
     const press = (job: string, linked: boolean) => setLink(box.work.ctx, { workWorkspaceId: job, code: { host: 'box', workspaceId: there.id }, linked }, him)
+    const have = (): string[] => plainJobsOf(scopeFactsOf(mac.registry), row(t.id)).map((j) => j.sector!)
     const unify = await makeJob('unify')
     await press(unify, true)
-    await vi.waitFor(() => expect(tools(t.id)).not.toContain('files_make'))
+    await vi.waitFor(() => expect(have()).toEqual(['cosmic', 'unify']), { timeout: 5_000 })
     await press(unify, false)
-    await vi.waitFor(() => expect(tools(t.id)).toContain('files_make'))
+    await vi.waitFor(() => expect(have()).toEqual(['cosmic']))
+    expect((await call(t.id, 'files_make')).isError).toBeUndefined()
   })
 
   it('his work in the repo never waits long for the job: a link that is down holds nothing, a home that hangs three seconds', async () => {
@@ -258,7 +284,8 @@ describe('a plain thread on a second computer', () => {
     const [there, here] = [await repo(box, 'site'), await repo(mac, 'site')]
     const l = link(cosmic, 'cosmic', there.id, 'site')
     const t = await farStart(here.projectId)
-    const confirm = () => mac.registry.projectSites!.confirmKey(row(t.id))
+    const key = carried(t.id)!.id
+    const confirm = () => mac.registry.projectSites!.confirmKey(row(t.id), key)
     box.work.settings.setOneKind(cosmic, false)
     await call(t.id, 'files_make').catch(() => {})
     await expect(confirm()).resolves.toBeUndefined()

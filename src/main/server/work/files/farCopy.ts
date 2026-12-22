@@ -123,7 +123,7 @@ function follow(ctx: WorkCtx, row: Draft): OpenCopy {
   const check = async () => {
     if (!present() || !active.has(disk) || realpathSync(disk) !== disk) throw new Error('Open the file again.')
     if (row.dirty) throw new Error('This working copy has unsaved changes. Use Save again.')
-    const scope = ctx.scopeOf(row.thread)
+    const scope = ctx.scopeOf(row.thread, { workspaceId: row.workspace })
     if (!scope) throw new Error('Open the file again.')
     const live: ToolCtx = { ...ctx, scope, sessionId: row.thread, signal: AbortSignal.timeout(30_000) }
     const { result } = await live.peer(row.home).call('files', JOB_FILES, { tool: 'version', path: row.path }) as JobReply

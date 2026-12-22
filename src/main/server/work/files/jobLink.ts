@@ -12,7 +12,7 @@ import { sameJob } from '../home/rule'
 import { standIns } from '../home/standIn'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { WorkCtx } from '../modules'
-import { plainJobNow, scopeFactsOf, workspaceOfSession } from '../scope'
+import { asJob, plainJobNow, scopeFactsOf, workspaceOfSession } from '../scope'
 
 export const JOB_FILES = 'jobFolder'
 export const TAKE_JOB_FILES = 'takeJobFolder'
@@ -115,7 +115,7 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
     // A project, or his own plain thread there, runs in the code checkout. The home must confirm the
     // grant again when it takes the ticket, before it sees the request.
     const row = sessionScopeOf(thread) === 'work' ? workspaceOfSession(facts, thread)
-      : projectThread(thread) ? await deps.registry.projectSites?.confirm(thread) : plain ? (await deps.registry.projectSites?.confirm(thread)) ?? plainJobNow(facts, thread) : null
+      : projectThread(thread) ? await deps.registry.projectSites?.confirm(thread) : plain ? await asJob([thread.id], scope.workspaceId, async () => (await deps.registry.projectSites?.confirm(thread)) ?? plainJobNow(facts, thread)) : null
     if (signal?.aborted || !row || row.kind !== 'work' || row.id !== scope.workspaceId || (!docs && row.home !== home) ||
         !row.sector || row.sector !== scope.sector) throw new Error(no)
     const e = { source: ctx.host, session: thread.id, workspace: row.id, home: row.home ?? ctx.host, job: standIns(ctx).checkLocal(row), request }

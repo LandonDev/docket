@@ -20,6 +20,7 @@ vi.mock('../scope', () => ({
   scopeFactsOf: () => ({}),
   projectJob: () => null,
   plainJobNow: () => null,
+  plainJobsOf: () => [],
   scopePart: () => ({
     scopeOf: (id: string): WorkScope => ({ sessionId: id, workspaceId: 'w1', sector: null, host: 'env_test', away: false, routineRunId: null, shared: () => false }),
     createWorkspace: async () => {

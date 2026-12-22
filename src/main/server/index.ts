@@ -132,7 +132,7 @@ import { storePushes, storeRpc } from './storeRpc'
 import { AddonHost } from './addons/addonHost'
 import { AddonExposure } from './addons/exposure'
 import { configureOwnSignIn } from './addons/ownSignIn'
-import { hasAddons, visibleAddons, workspaceIdOf } from './addons/scope'
+import { hasAddons, visibleAddons, addonScopeOf } from './addons/scope'
 import { watchScopeFlips } from './addons/scopeFlip'
 import {
   appAddonAdd,
@@ -418,7 +418,7 @@ import {
   setPeerCatalogs,
   farWorkHomeOf,
   readsNow,
-  jobOf,
+  carriesAnyJob,
   jobOfThread,
   narrowedAbove,
   confirmFarDesktop,
@@ -5381,7 +5381,7 @@ export async function startServer(
     host: addonHost,
     workspaceOf: (id) => {
       const s = registry.get(id)
-      return s ? workspaceIdOf(registry, s) : null
+      return s ? addonScopeOf(registry, s) : null
     },
     call: (addonId, tool, args, opts) => addonHost.call(addonId, tool, args, opts)
   })
@@ -5409,7 +5409,7 @@ export async function startServer(
     edit: (caller, args) => appAddonEdit(addonToolDeps, caller, args),
     hasAddons: (sessionId) => {
       const s = registry.get(sessionId)
-      return !!s && hasAddons(addonStore, workspaceIdOf(registry, s))
+      return !!s && hasAddons(addonStore, addonScopeOf(registry, s))
     }
   })
   // The notifier is built late in boot; Work's parts read it through this once it is.
@@ -5541,7 +5541,7 @@ export async function startServer(
   registry.setFirstNotice(async (id) => {
     const session = registry.get(id)
     // (a thread of a job, a job's thread in a repo, or his own plain thread there that has the job's things: `jobOf`)
-    if (!session || !(carriesJob(session) || jobOf(scopeFactsOf(registry), session))) return null
+    if (!session || !(carriesJob(session) || carriesAnyJob(scopeFactsOf(registry), session))) return null
     const mounted = work ?? (await workUp)
     return mounted.tools.firstNotice ? mounted.tools.firstNotice(session) : null
   })

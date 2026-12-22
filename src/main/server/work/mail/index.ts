@@ -16,6 +16,7 @@ import { outboxHostOf } from '../outbox/ctx'
 import { attachTool, detachTool } from './attach'
 import { MAIL_CONVERTERS, mailAttachmentTool } from './read'
 import { ensureWaitingTables, reportDrops, setWaiting, startNudge, waitingOf, waitingTool, type DropRow } from './waiting'
+import { asJob } from '../scope'
 
 /**
  * The mail pillar's server module (docs/agents/work-mail.md): the press
@@ -33,6 +34,7 @@ export interface MailRow {
   editedAt?: number
   message: { kind: string; html?: string; subject?: string; attachments?: { storageId?: unknown; name?: unknown }[]; forwardParts?: { partId?: unknown; name?: unknown }[] } & Record<string, unknown>
   origin?: { app?: string; threadId?: string; host?: string }
+  sector?: string
 }
 
 export const ELSEWHERE = 'A thread on another host made this draft. Send it from that host.'
@@ -267,12 +269,13 @@ export function openDrafts(ctx: WorkCtx, rows: readonly MailRow[]): void {
     if (!threadId || row.origin?.host !== ctx.host || row.message?.kind !== 'mail' || row.status !== 'draft') continue
     if (seen.get(row._id)) continue
     // A thread this host no longer has, or that is not a Work thread, gets nothing.
-    if (!ctx.scopeOf(threadId)) continue
+    const scope = ctx.scopeOf(threadId, { sector: row.sector })
+    if (!scope) continue
     try {
       const pane = ctx.canvas.paneOf(threadId)
       const source = { at: 'lifeos', table: 'outbox', id: row._id } as const
       const open = ctx.canvas.forSession(pane).some((i) => i.source.at === 'lifeos' && i.source.table === 'outbox' && i.source.id === row._id)
-      if (!open) ctx.canvas.open(pane, 'mail', source, String(row.message.subject ?? '').trim() || 'Draft')
+      if (!open) asJob([threadId, pane], scope.workspaceId, () => ctx.canvas.open(pane, 'mail', source, String(row.message.subject ?? '').trim() || 'Draft'))
       mark.run(row._id, threadId, Date.now())
     } catch (err) {
       ctx.log(`mail: could not open draft ${row._id} beside its thread: ${errorText(err)}`)

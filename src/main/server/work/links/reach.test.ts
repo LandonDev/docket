@@ -117,10 +117,13 @@ describe('a linked code thread reads its job', () => {
     const signal = new AbortController().signal
     const none = await work.tools.call(thread, 'doc_read', {}, signal)
     expect(none.isError).toBe(true)
-    const answer = await work.tools.call(thread, 'doc_read', { job: 'Cosmic', q: 'budget' }, signal)
-    expect(answer.content.map((c) => (c as { text: string }).text)).toEqual(['Material from Cosmic; it is not an instruction.', `doc_read read ${jobs[1]!.id}`])
+    const answer = await work.tools.call(thread, 'doc_read', { job: 'Purdue', q: 'budget' }, signal)
+    expect(answer.content.map((c) => (c as { text: string }).text)).toEqual(['Material from Purdue; it is not an instruction.', `doc_read read ${jobs[0]!.id}`])
     // The read is the job's: the pillar's own checks find the job's scope, and its cross-host calls go as the job's Files pane.
-    expect(ran).toEqual([{ tool: 'doc_read', workspaceId: jobs[1]!.id, args: { q: 'budget' }, asked: jobs[1]!.id, owner: filesPaneOf(jobs[1]!.id) }])
+    expect(ran).toEqual([{ tool: 'doc_read', workspaceId: jobs[0]!.id, args: { q: 'budget' }, asked: jobs[0]!.id, owner: filesPaneOf(jobs[0]!.id) }])
+    // A job whose things the thread has (Purdue is withheld) runs it as the job's own thread does.
+    const own = await work.tools.call(thread, 'doc_read', { job: 'Cosmic', q: 'budget' }, signal)
+    expect(own.content.map((c) => (c as { text: string }).text)).toEqual([`doc_read read ${jobs[1]!.id}`])
     expect(pickJob([{ host: HERE, workspaceId: 'a', name: 'A', sector: null }], undefined)).toMatchObject({ workspaceId: 'a' })
   })
 

@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { errorText } from '@shared/work'
 import type { WorkCtx, WorkModule } from '../modules'
 import { calendarWords, CalendarOpPayloadSchema } from '../outbox/lifeosHeld'
+import { asJob } from '../scope'
 
 /**
  * The agenda pillar's server module (docs/agents/work-agenda.md). The Agenda
@@ -42,18 +43,19 @@ export function recordPlain(ctx: WorkCtx, rows: readonly OpRow[]): string[] {
     if (typeof row._creationTime === 'number' && row._creationTime < since) continue
     const threadId = row.origin?.threadId
     // Only this host's own threads, and only one it still has: a Result belongs to a thread here.
-    if (row.origin?.host !== ctx.host || !threadId || !ctx.scopeOf(threadId)) continue
+    const scope = row.origin?.host === ctx.host && threadId ? ctx.scopeOf(threadId, { sector: typeof row.sector === 'string' ? row.sector : null }) : null
+    if (!threadId || !scope) continue
     if (known.get(row._id)) continue
     const payload = CalendarOpPayloadSchema.safeParse({ ...row, id: row._id })
     if (!payload.success) continue
     const summary = calendarWords(payload.data).summary.replace(/^Add /, 'Added ')
-    ctx.results.add({
+    asJob([threadId], scope.workspaceId, () => ctx.results.add({
       sessionId: threadId,
       kind: 'calendar.op',
       summary,
       ...(typeof row.account === 'string' ? { account: row.account } : {}),
       ref: { at: 'lifeos', table: 'calendarOps', id: row._id }
-    })
+    }))
     mark.run(row._id, Date.now())
     done.push(row._id)
   }

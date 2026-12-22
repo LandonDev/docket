@@ -1,5 +1,5 @@
 import type { SessionMeta } from '@shared/events'
-import { hasAddons, workspaceIdOf, type ScopeSessions, type ScopeStore } from './scope'
+import { addonScopeOf, hasAddons, type ScopeSessions, type ScopeStore } from './scope'
 
 /**
  * The bridge lists addon_find and addon_call only when the thread's scope
@@ -19,7 +19,7 @@ export interface ScopeFlipDeps {
 }
 
 export function watchScopeFlips(deps: ScopeFlipDeps): () => void {
-  const scopeOf = (s: SessionMeta): string | null => workspaceIdOf(deps.sessions, s)
+  const scopeOf = (s: SessionMeta): string | null => addonScopeOf(deps.sessions, s)
   // The rows as they stood before each change: what every handle spawned since the last one saw.
   let before = deps.store.list()
   return deps.store.onChange(() => {

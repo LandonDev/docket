@@ -702,8 +702,8 @@ export class HeldStore {
   }
 
   /** Every scheduled LifeOS mail not yet marked, whole, with no cap: what the drain checks for a thread that is gone. */
-  unmarkedLifeosSchedules(): { id: string; sessionId: string | null }[] {
-    return (this.db.prepare(`SELECT id, session_id FROM ${HELD_TABLE} WHERE state = 'scheduled' AND run_key LIKE 'lifeos:%' AND cancel_wanted = 0`).all() as { id: string; session_id: string | null }[]).map((r) => ({ id: r.id, sessionId: r.session_id }))
+  unmarkedLifeosSchedules(): { id: string; sessionId: string | null; workspaceId: string | null }[] {
+    return (this.db.prepare(`SELECT id, session_id, workspace_id FROM ${HELD_TABLE} WHERE state = 'scheduled' AND run_key LIKE 'lifeos:%' AND cancel_wanted = 0`).all() as { id: string; session_id: string | null; workspace_id: string | null }[]).map((r) => ({ id: r.id, sessionId: r.session_id, workspaceId: r.workspace_id }))
   }
 
   /** Mark one scheduled LifeOS mail to be taken back (its thread or workspace is gone, found at the drain). */

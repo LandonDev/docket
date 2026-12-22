@@ -55,7 +55,8 @@ import { errorText, PILLAR_IDS } from '@shared/work/ids'
  */
 
 /** A tool as a module registers it: `run(args, ctx: ToolCtx)`. */
-export type WorkTool = WorkToolOf<ToolCtx>
+/** `jobs`: in the list of a plain thread whose repo has several jobs, the ones this tool is offered for (links/several.ts). */
+export type WorkTool = WorkToolOf<ToolCtx> & { jobs?: readonly import('./links/several').JobChoice[] }
 /** An act kind as a module registers it: `execute(p, ctx: ActCtx)`. */
 export type ActKindDef<P = unknown, M = unknown> = ActKindDefOf<P, M, ActCtx>
 
@@ -99,7 +100,8 @@ export interface WorkModule {
   /** The kinds of thing Work search finds in this pillar (work-search.md "How a pillar registers"): each searches only within the ask's reach. A pillar with `mentions` and no `search` is found through them. */
   search?: SearchSource[]
   /** Joined, in module order, after the preamble's fixed head. */
-  preamble?(scope: WorkScope): string | null
+  /** `plain`: the words are for his own plain thread in a repo that has the job's things (docs/agents/workspace-links.md). */
+  preamble?(scope: WorkScope, o?: { plain?: boolean }): string | null
   /**
    * The pillar's say on one tool call of a thread, before it runs: words the model reads in place of the call's
    * answer, or null. Asked of every module by both funnels every call passes (narrowing.ts `callRefusalOf`): the
@@ -259,8 +261,8 @@ export interface WorkCtx {
    * by id answers a remote key only what this admits.
    */
   reaches(by: Caller, path: string): boolean
-  /** milestone 6; null for a code thread */
-  scopeOf(sessionId: string): WorkScope | null
+  /** milestone 6; null for a code thread. A plain thread of a repo with several jobs has the one its act is for, or the one `of` names (scope.ts `plainJobNow`); null where neither says. */
+  scopeOf(sessionId: string, of?: import('./scope').JobHint): WorkScope | null
   /** F-mentions, in work/scope.ts: what `@` may offer the thread, or a draft by where it will be made; null: nothing */
   mentionReach(sessionId: string, draft?: { projectId?: string | null; workspaceId?: string | null; work?: boolean }): MentionReach | null
   settings: {

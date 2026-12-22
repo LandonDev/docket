@@ -10,6 +10,7 @@ import { canonical } from '../../addonStore'
 import { hisZone } from '../clock'
 import { EARN_DAYS, earn, earnedOf, sameWords, wireOffer, wordsOf, type EarnedStore, type StoredOffer } from './earned'
 import { effectOf } from './effects'
+import { asJob } from '../scope'
 import type { SentFact } from './confirmed'
 import { ActNotSent, ActStale, type ActKinds, PRESS_AFTER_ALL } from './kinds'
 import { itemOfRow, lifeosRunKey, MISSED, MISSED_MS, PRESSABLE, refOfRow, type HeldRow, type HeldStore, type Via } from './store'
@@ -84,7 +85,8 @@ export interface OutboxDeps {
   store: HeldStore
   kinds: ActKinds
   /** A thread's grant scope: its Work workspace's id, `"~work"` for a Work Chat; null when it has none (a code thread, a Work thread with no Work home, a deleted thread). */
-  scopeKeyOf(sessionId: string): string | null
+  /** `workspaceId`: the job the row names, for a thread whose repo has several (scope.ts `plainJobNow`) */
+  scopeKeyOf(sessionId: string, workspaceId?: string | null): string | null
   /** Project threads and their delegates need the owner's press, even in a job with automatic approval. */
   needsProjectPress?(sessionId: string): boolean
   /** The routine a run belongs to, or null when no such run is known (the routines pillar keeps them). */
@@ -788,7 +790,7 @@ export class Outbox {
   async drainCancels(): Promise<void> {
     try {
       // A stop between a removal and its hook leaves a schedule unmarked whose thread or workspace is gone: found here.
-      for (const row of this.store.unmarkedLifeosSchedules()) if (!row.sessionId || !this.deps.scopeKeyOf(row.sessionId)) this.store.markCancel(row.id)
+      for (const row of this.store.unmarkedLifeosSchedules()) if (!row.sessionId || !this.deps.scopeKeyOf(row.sessionId, row.workspaceId)) this.store.markCancel(row.id)
       for (const row of this.store.cancelsWanted()) await this.cancelOne(row, 'The thread that made this was deleted.')
     } catch (err) {
       this.deps.ctx.log(`outbox: the cancels still wanted were not asked: ${errorText(err)}`)
@@ -874,7 +876,7 @@ export class Outbox {
       }
     })()
     if (by !== null && now >= by) return this.store.unschedule(row.id, TIME_PASSED, row.scheduleGen) ?? row
-    if (row.sessionId && row.workspaceId && !this.deps.scopeKeyOf(row.sessionId)) return this.store.unschedule(row.id, SCOPE_GONE, row.scheduleGen) ?? row
+    if (row.sessionId && row.workspaceId && !this.deps.scopeKeyOf(row.sessionId, row.workspaceId)) return this.store.unschedule(row.id, SCOPE_GONE, row.scheduleGen) ?? row
     const claimed = this.store.claimScheduled(row.id, row.scheduleGen)
     if (!claimed) return this.store.get(row.id)!
     return this.run(claimed, def)
@@ -969,7 +971,7 @@ export class Outbox {
     const item = row ? itemOfRow(row) : from.at === 'lifeos' ? await this.readLifeos(from) : null
     if (!item) throw new Error(NO_SUCH_ITEM)
     this.store.requireHome(item.workspaceId)
-    if (item.sessionId) this.store.requireHome(this.deps.scopeKeyOf(item.sessionId))
+    if (item.sessionId) this.store.requireHome(this.deps.scopeKeyOf(item.sessionId, item.workspaceId))
     if (item.state === 'discarded' || item.state === 'stale') throw new Error('refused: a grant is made from an item that waits or went, not from one that was dropped')
     const def = this.def(item.kind)
     if (!def.matcher || !def.matches) throw new Error(`refused: ${item.kind} is always held; no grant can be made for it`)
@@ -978,7 +980,7 @@ export class Outbox {
     const seal = this.seals.get(item.kind)
     const parsed = seal ? def.matcher.parse(seal(def.matcher.parse(matcher) as never, payload as never)) : def.matcher.parse(matcher)
     if (!def.matches(parsed, payload)) throw new Error('refused: a grant must fit the item it is made from')
-    const scope = item.sessionId ? this.deps.scopeKeyOf(item.sessionId) : null
+    const scope = item.sessionId ? this.deps.scopeKeyOf(item.sessionId, item.workspaceId) : null
     if (!scope) throw new Error('refused: this item belongs to no job, so no grant can be made from it')
     // A routine's act gives a grant for that routine alone, whatever was asked: no agent's run widens into every thread.
     const routineId = item.routineRunId ? this.deps.routineOf(item.routineRunId) : null
@@ -1065,7 +1067,7 @@ export class Outbox {
     // Sent by the press that earned it: a retry after a failure, edited or not, is another decision.
     if (o.run.some((r) => { const row = this.store.byRunKey(r.runKey); return row?.state !== 'sent' || row.decidedAt !== r.at })) return false
     const row = this.store.byRef(o.from)
-    if (!row?.sessionId || row.state !== 'sent' || row.workspaceId !== o.workspaceId || this.deps.scopeKeyOf(row.sessionId) !== o.workspaceId) return false
+    if (!row?.sessionId || row.state !== 'sent' || row.workspaceId !== o.workspaceId || this.deps.scopeKeyOf(row.sessionId, o.workspaceId) !== o.workspaceId) return false
     const routineId = row.routineRunId ? this.deps.routineOf(row.routineRunId) : null
     if ((row.routineRunId && !routineId) || routineId !== o.routineId) return false
     const def = this.deps.kinds.get(row.kind)
@@ -1389,7 +1391,8 @@ export class Outbox {
       const payload = def.payload.parse(row.payload)
       const ctx: ActCtx = { ...this.deps.ctx, item: itemOfRow(row), decidedBy, attempt: row.attempts, progress: (p) => this.progressed(row.id, p) }
       started = true
-      result = await def.execute(payload, ctx)
+      // Carried out for the job it was held under, where its thread's repo has several (scope.ts `asJob`).
+      result = await asJob(row.sessionId ? [row.sessionId, this.deps.rootOf(row.sessionId)] : [], row.workspaceId, () => def.execute(payload, ctx))
       end = this.store.settle(row.id, 'sent', { result: keepable(result) })
     } catch (err) {
       // Unless the kind says nothing went, a failed send may have gone (a timeout, a lost answer). A LifeOS row is the

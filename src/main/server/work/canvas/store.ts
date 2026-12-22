@@ -61,7 +61,7 @@ export interface CanvasStoreDeps {
   dataDir: string
   /** The thread's row (the session registry's `get`). */
   session(id: string): Pick<SessionMeta, 'id' | 'workspaceId' | 'scope' | 'parentId' | 'linkFrom'> & Partial<Pick<SessionMeta, 'agentType'>> | null
-  /** The job a thread in a repo carries now, by its workspace's id (work/scope.ts `jobOf`); absent, none does. */
+  /** The job a thread in a repo carries now, by its workspace's id (work/scope.ts `jobOf`), `'none'` where it has several and no act of it is for one; absent, none does. */
   repoJob?(id: string): string | null
   /** Whether this host has a Work workspace by this id: a pane owner (the Mail view's `mailPaneOf`, the Files place's `filesPaneOf`) owns items only for one. */
   workWorkspace?(id: string): boolean
@@ -214,7 +214,7 @@ export class CanvasStore {
     if (sessionScopeOf(session) === 'work' && session.agentType !== 'reviewer') return session
     const job = this.deps.repoJob?.(sessionId)
     if (!job) throw new Error(`this thread carries no job: ${sessionId}`)
-    return { id: sessionId, workspaceId: job }
+    return { id: sessionId, workspaceId: job === 'none' ? null : job }
   }
 
   /** Throws what `open` would for one more item of this owner, for a caller that makes the thing before it opens it. */

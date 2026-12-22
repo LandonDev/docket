@@ -25,7 +25,8 @@ import { autoLine, grantedLine, heldLine, REFUSED_NO_HOLD, REFUSED_OFF } from '.
  * bridge's `addon_call` both pass, so no harness reaches a downstream
  * server around it.
  *
- *  - A code thread's call runs, as before Work.
+ *  - A code thread's call runs, as before Work, but for an add-on a job owns, which a plain thread in that job's repo
+ *    has beside its own (addons/scope.ts `REPO_SCOPE`): that is held as in the job's own threads.
  *  - A Work thread's call runs only when the owner set that tool to Runs.
  *    Set to Off it is refused. Anything else, a tool nobody reviewed
  *    included, is held: the row is written, the model is told so in the
@@ -100,7 +101,7 @@ export interface CatchDeps {
   /** whether a scope key is a Work workspace's or Work Chats' */
   isWorkScope(workspaceId: string): boolean
   /** where a thread's LifeOS drafts say they came from: the host's own stamp */
-  originOf(sessionId: string): LifeosOrigin | null
+  originOf(sessionId: string, of?: { workspaceId?: string | null; sector?: string | null }): LifeosOrigin | null
   modules(): readonly WorkModule[]
   /** what a module's `callRefusal` is asked with */
   ctx: WorkCtx
@@ -148,6 +149,8 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
     }
     return false
   }
+  /** Whether a job owns the row: its calls are held whoever makes them, his own plain thread in the job's repo too. */
+  const ownedByJob = (row: AddonRow): boolean => row.workspaceId !== null && deps.isWorkScope(row.workspaceId)
   /** Whether a Work thread could reach the row at all: only then does the host's own call need the owner's Runs. */
   const worksRow = (row: AddonRow): boolean => (row.workspaceId === null ? (deps.addons.workMarks(row.id)?.forWork ?? false) : deps.isWorkScope(row.workspaceId))
 
@@ -177,7 +180,7 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
     // The host's own call for Work (a watch) on a row no Work thread reaches now, a global add-on no longer For Work:
     // outside Work's scope no rule of his stands, and with nobody to hold it for it is refused.
     if (host && call.work && !worksRow(call.row)) return { verdict: 'hold', why: 'rule', lifeos: false }
-    if (!call.work && (host ? !worksRow(call.row) : !workCaller(call))) return run
+    if (!call.work && (host ? !worksRow(call.row) : !workCaller(call) && !ownedByJob(call.row))) return run
     const rule = call.own && call.homeUnset ? null : (call.homeRule ?? effectiveRule(deps.store, deps.addons, call.row, call.tool))
     // With no rule of his, a tool its server lists as read-only (neither destructive nor open-world) runs; any other is held.
     // His own server on this add-on's sign-in runs as his own servers do: with no rule of his only a send waits.
@@ -203,7 +206,8 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
     return { verdict, why, lifeos: false }
   }
 
-  const stamped = (call: GatedCall): Record<string, unknown> => stampOrigin(deps.addons, call, () => (call.sessionId ? deps.originOf(call.sessionId) : null))
+  // (of a repo with several jobs, the origin is the job of the sector the call names)
+  const stamped = (call: GatedCall): Record<string, unknown> => stampOrigin(deps.addons, call, () => (call.sessionId ? deps.originOf(call.sessionId, { sector: typeof call.args.sector === 'string' ? call.args.sector : null }) : null))
 
   const held = async (call: GatedCall, why: HeldWhy): Promise<GateAnswer> => {
     // Nobody to hold it for: the host's own call (a watch) may use only a tool set to Runs.

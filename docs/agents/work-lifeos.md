@@ -123,7 +123,7 @@ A session made by a setup link (`enrolled` in LifeOS) may mint no key:
 keys"), and no pass asks again until the host holds another session. A job it
 stands in for reads `elsewhere` instead: next section.
 A linked repo's key stays on the computer that keeps the repo's add-ons. On another computer of his its plain threads
-use that computer's row for the job (`withStandInKey`, addons/scope.ts;
+use that computer's row for each job of the repo (`withJobKeys`, addons/scope.ts;
 [workspace-links.md](workspace-links.md#on-a-second-computer)): its own key, or
 the job's home where it has none.
 `work.lifeos.status` lists each scope's key state (`ready`, `waiting`,

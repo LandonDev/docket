@@ -31,7 +31,7 @@ import type { ApprovalRequest } from '../drivers/types'
 import type { StoreRequest } from '../storeRpc'
 import { GRANT_REFUSED_LINE, type AddonCallResult } from './addonWire'
 import { errorResult } from './addonWire'
-import { hasAddons, visibleAddons, visibleTools, workspaceIdOf } from './scope'
+import { addonScopeOf, repoOfScope, hasAddons, visibleAddons, visibleTools, workspaceIdOf } from './scope'
 import type { AddonSignInRoute } from './signInPeer'
 
 /**
@@ -100,7 +100,8 @@ const isLifeosRow = (deps: AddonToolDeps, row: AddonRow | null): boolean => !!ro
 export const LIFEOS_ROW_THREAD_REFUSAL = "refused: that add-on is the app's own LifeOS connection; a thread cannot change or remove it"
 
 export function appAddonList(deps: AddonToolDeps, caller: SessionMeta, lane: Lane): string {
-  const workspaceId = workspaceIdOf(deps.sessions, caller)
+  const workspaceId = addonScopeOf(deps.sessions, caller)
+  const repo = repoOfScope(workspaceId)
   const rows = visibleAddons(deps.store, workspaceId).map((row) => {
     const status = stateOf(deps, row)
     return {
@@ -110,7 +111,8 @@ export function appAddonList(deps: AddonToolDeps, caller: SessionMeta, lane: Lan
       state: row.enabled ? (status?.state ?? 'starting') : 'off',
       tools: status?.tools ?? 0,
       ...(status?.detail ? { detail: status.detail } : {}),
-      ...actionable(deps, row, status)
+      // (a job's own add-on is changed by a thread of that job, not by a repo's)
+      ...(repo !== workspaceId && row.workspaceId !== null && row.workspaceId !== repo ? {} : actionable(deps, row, status))
     }
   })
   return `${JSON.stringify({ addons: rows })}\n${lane === 'claude' ? ADDON_LIST_CLAUDE_TAIL : ADDON_LIST_BRIDGE_TAIL}`
@@ -296,14 +298,15 @@ export async function appAddonRemove(deps: AddonToolDeps, caller: SessionMeta, a
 const words = (text: string): string[] => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
 
 export function appAddonFind(deps: AddonToolDeps, caller: SessionMeta, args: { query?: string; addon?: string }): string {
-  const workspaceId = workspaceIdOf(deps.sessions, caller)
+  const workspaceId = addonScopeOf(deps.sessions, caller)
   if (!args.query?.trim()) {
     const rows = visibleAddons(deps.store, workspaceId).filter((r) => !args.addon || r.name === args.addon)
+    const visible = visibleTools(deps.store, workspaceId)
     return JSON.stringify(
       rows.map((row) => ({
         addon: row.name,
         state: row.enabled ? (stateOf(deps, row)?.state ?? 'starting') : 'off',
-        tools: stateOf(deps, row)?.state === 'ready' ? (deps.store.tools(row.id)?.tools ?? []).map((t) => t.exposed) : []
+        tools: visible.filter((v) => v.row.id === row.id).map((v) => v.tool.exposed)
       }))
     )
   }
@@ -329,7 +332,7 @@ export async function appAddonCall(
   args: { tool: string; arguments?: Record<string, unknown> },
   signal?: AbortSignal
 ): Promise<AddonCallResult> {
-  const workspaceId = workspaceIdOf(deps.sessions, caller)
+  const workspaceId = addonScopeOf(deps.sessions, caller)
   const hit = visibleTools(deps.store, workspaceId).find(({ tool }) => tool.exposed === args.tool)
   if (!hit) {
     const row = visibleAddons(deps.store, workspaceId).find((r) => args.tool.startsWith(`${r.name}__`))
@@ -341,8 +344,9 @@ export async function appAddonCall(
   // A marked code thread's call is held to the same rule (fencedSession, docs/agents/workspace-links.md).
   const work = fencedSession(caller)
   const by = { sessionId: caller.id, work }
-  // A Work thread's call the catch will hold or refuse asks no card first: the hold is the stronger ask, and one ask is enough.
-  const verdict = work ? (deps.host.verdict?.(hit.row.id, hit.tool.name, by) ?? 'run') : 'run'
+  // A call the catch will hold or refuse (a Work thread's, or a plain one's of an add-on a job owns) asks no card first: the hold is the stronger ask, and one ask is enough.
+  const ofJob = hit.row.workspaceId !== null && hit.row.workspaceId !== repoOfScope(workspaceId)
+  const verdict = work || ofJob ? (deps.host.verdict?.(hit.row.id, hit.tool.name, by) ?? 'run') : 'run'
   // In a Work thread a tool runs because the owner set it to Runs, never because its own server calls it read-only: only safe asks there.
   const asks = verdict === 'run' && (caller.permission === 'safe' || (!work && caller.permission === 'edits' && !hit.tool.readOnly))
   if (asks && !(await deps.sessions.requestApproval(caller.id, { toolName: hit.tool.exposed, title: `Use ${hit.tool.name} from ${hit.row.name}`, input })))

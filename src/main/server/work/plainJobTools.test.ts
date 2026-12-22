@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import type { WorkspaceMeta } from '@shared/domain'
 import { fencedSession } from '@shared/work'
+import { addonScopeOf, visibleAddons, visibleTools } from '../addons/scope'
 import { ensureCanvasTables } from './canvas/store'
 import { browser } from './browser'
 import { docs } from './docs'
@@ -15,7 +16,7 @@ import { office, setCarrier } from './office'
 import { FakeOffice } from './office/fake'
 import { outbox } from './outbox'
 import { makeRig } from './outbox/rig'
-import { jobOf, plainJobNow, pressOnlyLine, repoTextUp, scopeFactsOf } from './scope'
+import { EVERY_JOB, jobOf, plainJobNow, pressOnlyLine, repoTextUp, scopeFactsOf } from './scope'
 
 vi.mock('../drivers/title', () => ({ generateTitle: async () => null }))
 vi.mock('../drivers', () => ({ BUILT_IN_DRIVERS: {} }))
@@ -100,7 +101,7 @@ describe("a plain thread in a repo he linked to one job has that job's tools", (
     }
   })
 
-  it('nothing new where the rule says none: two jobs on the repo, Purdue, no record, a reviewer, a harness Work does not offer', async () => {
+  it('nothing new where the rule says none: Purdue, no record, a reviewer, a harness Work does not offer', async () => {
     const { rig, plain, names, close } = await rigged()
     try {
       const facts = scopeFactsOf(rig.deps.registry)
@@ -110,10 +111,6 @@ describe("a plain thread in a repo he linked to one job has that job's tools", (
         expect(names(t), t.id).not.toContain('outbox_request')
         expect(names(t), t.id).not.toContain('files_make')
       }
-      // born in Cosmic, then he linked a second job: it keeps the reads of both and gains nothing
-      const shared = plain('p-shared', 'ws-shared', 'ws-cosmic')
-      none(shared)
-      expect(names(shared)).toContain('files_list')
       none(plain('p-school', 'ws-school', 'ws-purdue'))
       none(plain('p-unrecorded', 'ws-site', null))
       none(plain('p-loose', 'ws-loose', 'ws-cosmic'))
@@ -263,7 +260,7 @@ describe('every act it makes for the job is held', () => {
       const line = await rig.work.tools.firstNotice!(plain('p1', 'ws-site', 'ws-cosmic'))
       expect(line).toMatch(/Outlook on the web/)
       expect(await rig.work.tools.firstNotice!(plain('p-none', 'ws-site', null))).toBeNull()
-      expect(await rig.work.tools.firstNotice!(plain('p-shared', 'ws-shared', 'ws-cosmic'))).toBeNull()
+      expect(await rig.work.tools.firstNotice!(plain('p-shared', 'ws-shared', EVERY_JOB))).toMatch(/Outlook on the web/)
     } finally {
       office.health = real
       await close()
@@ -283,5 +280,223 @@ describe('every act it makes for the job is held', () => {
     } finally {
       await close()
     }
+  })
+})
+
+describe('a repo he linked to two jobs', () => {
+  const text = (r: { content: { type: string; text?: string }[] }): string => r.content.map((c) => c.text ?? '').join('\n')
+  const mailTo = (job?: string) => ({ ...(job ? { job } : {}), to: ['no-recipient@example.invalid'], subject: `For ${job}`, html: '<p>Hold this</p>' })
+
+  it("has both jobs' tools, each taking the job; one that names none is answered with the jobs, and nothing runs", async () => {
+    const { rig, plain, names, close } = await rigged()
+    try {
+      const t = plain('p-shared', 'ws-shared', EVERY_JOB)
+      for (const tool of ['files_make', 'doc_create', 'doc_write', 'mail_attach', 'office_mail_send', 'outbox_request', 'outbox_list']) expect(names(t), tool).toContain(tool)
+      expect(new Set(names(t)).size).toBe(names(t).length)
+      expect(names(t).filter((name) => /^(windows_|browser_|box_browser_)/.test(name))).toEqual([])
+      const send = rig.work.tools.listing(t).find((tool) => tool.name === 'office_mail_send')!
+      expect(send.inputSchema).toMatchObject({ properties: { job: { description: expect.stringContaining('"ws-cosmic", "ws-unify"') } }, required: expect.arrayContaining(['job']) })
+      const none = await rig.work.tools.call(t, 'office_mail_send', mailTo(), signal())
+      expect([none.isError, text(none)]).toEqual([true, 'name the job: pass job as one of "ws-cosmic", "ws-unify"'])
+      const wrong = await rig.work.tools.call(t, 'office_mail_send', mailTo('ws-purdue'), signal())
+      expect([wrong.isError, text(wrong)]).toEqual([true, 'no linked job "ws-purdue"; this repo is linked to "ws-cosmic", "ws-unify"'])
+      expect(await rig.waiting()).toEqual([])
+    } finally {
+      await close()
+    }
+  })
+
+  it('holds each send under the job it names, for his press alone, and each act sees that job\'s held items and no other\'s', async () => {
+    const { rig, outlook, plain, close } = await rigged()
+    try {
+      const t = plain('p-shared', 'ws-shared', EVERY_JOB)
+      rig.away.enabled = true
+      await rig.rpc('work.outbox.setAuto', { workspaceId: 'ws-unify', on: true, shown: [] })
+      for (const job of ['ws-cosmic', 'ws-unify']) expect(text(await rig.work.tools.call(t, 'office_mail_send', mailTo(job), signal()))).toMatch(/^Held/)
+      const items = await rig.waiting()
+      expect(items.map((i) => [i.workspaceId, i.sector, i.pressOnly, i.summary.includes(i.workspaceId!)]).sort()).toEqual([['ws-cosmic', 'cosmic', true, true], ['ws-unify', 'unify', true, true]])
+      expect(outlook.sent).toEqual([])
+      const seen = async (job: string): Promise<string> => text(await rig.work.tools.call(t, 'outbox_list', { job }, signal()))
+      expect(await seen('ws-cosmic')).toContain('For ws-cosmic')
+      expect(await seen('ws-cosmic')).not.toContain('For ws-unify')
+      // his press on one sends that one, for its job
+      const unify = items.find((i) => i.workspaceId === 'ws-unify')!
+      await rig.rpc('work.outbox.send', { ref: unify.ref })
+      await vi.waitFor(() => expect(outlook.sent.map((m) => m.subject)).toEqual(['For ws-unify']))
+      expect((await rig.waiting()).map((i) => i.workspaceId)).toEqual(['ws-cosmic'])
+    } finally {
+      await close()
+    }
+  })
+
+  it('never mixes: a thing says whose it is where no job is named, and a call that names another job\'s thing is refused', async () => {
+    const { rig, plain, close } = await rigged()
+    try {
+      const t = plain('p-shared', 'ws-shared', EVERY_JOB)
+      const { ctx, tools } = rig.work
+      const ran: unknown[] = []
+      const run = (args: unknown) => (ran.push([args, ctx.scopeOf(t.id)?.workspaceId]), Promise.resolve({ content: [] }))
+      const item = await tools.inJob(t, 'doc_create', { job: 'ws-unify', title: 'x' }, async () => {
+        const made = ctx.canvas.open(t.id, 'document', { at: 'lifeos', table: 'docs', id: 'd1' }, 'Plan')
+        return { content: [{ type: 'text', text: made.id }] }
+      }).then(text)
+      expect(ctx.canvas.get(item)?.workspaceId).toBe('ws-unify')
+      await tools.inJob(t, 'doc_write', { item }, run)
+      await tools.inJob(t, 'doc_write', { file: `${rig.workspaces.get('ws-cosmic')!.path}/Plan.tcdoc` }, run)
+      expect(ran).toEqual([[{ item }, 'ws-unify'], [{ file: `${rig.workspaces.get('ws-cosmic')!.path}/Plan.tcdoc` }, 'ws-cosmic']])
+      const crossed = await tools.inJob(t, 'doc_write', { item, job: 'ws-cosmic' }, run)
+      expect([crossed.isError, text(crossed)]).toEqual([true, 'refused: that names a thing of ws-unify, and this call is for ws-cosmic. One call is for one job.'])
+      const both = await tools.inJob(t, 'doc_write', { item, file: `${rig.workspaces.get('ws-cosmic')!.path}/Plan.tcdoc` }, run)
+      expect(text(both)).toMatch(/^refused: that names things of ws-(cosmic and ws-unify|unify and ws-cosmic)\./)
+      expect(ran).toHaveLength(2)
+      // a job that goes while its act runs leaves that act with none, not with the other
+      await tools.inJob(t, 'doc_write', { job: 'ws-unify' }, async () => {
+        dropLink(rig.work.ctx.db, pair('ws-unify', 'ws-shared', 'unify'))
+        expect([ctx.scopeOf(t.id), ctx.scopeOf(t.id, { sector: 'unify' }), ctx.scopeOf(t.id, { sector: 'cosmic' })?.workspaceId]).toEqual([null, null, 'ws-cosmic'])
+        return { content: [] }
+      })
+      addLink(rig.work.ctx.db, pair('ws-unify', 'ws-shared', 'unify'))
+      // outside an act the thread stands for no one job, and a thing he opens beside it is filed under none
+      expect([ctx.scopeOf(t.id), ctx.canvas.open(t.id, 'document', { at: 'lifeos', table: 'docs', id: 'd2' }, 'His').workspaceId]).toEqual([null, null])
+    } finally {
+      await close()
+    }
+  })
+
+  it('a withheld job is read and never one of them: Purdue beside Cosmic gives Cosmic\'s tools with no job to name', async () => {
+    const { rig, db, plain, names, close } = await rigged()
+    try {
+      addLink(db, pair('ws-purdue', 'ws-site', 'purdue'))
+      const t = plain('p1', 'ws-site', 'ws-cosmic')
+      expect(text(await rig.work.tools.call(t, 'office_mail_send', mailTo(), signal()))).toMatch(/^Held/)
+      expect((await rig.waiting()).map((i) => i.workspaceId)).toEqual(['ws-cosmic'])
+      const refused = await rig.work.tools.call(t, 'office_mail_send', mailTo('ws-purdue'), signal())
+      expect(text(refused)).toMatch(/^refused: this thread only reads ws-purdue/)
+      // its reads of both stay as they were: they name the job
+      expect(text(await rig.work.tools.call(t, 'files_list', {}, signal()))).toBe('name the job: pass job as one of "ws-cosmic", "ws-purdue"')
+      expect(names(t)).toContain('files_make')
+    } finally {
+      await close()
+    }
+  })
+
+  it('"Keep work and code apart" of one job takes that job\'s tools and leaves its reads and the other\'s tools', async () => {
+    const { rig, plain, close } = await rigged()
+    try {
+      const t = plain('p-shared', 'ws-shared', EVERY_JOB)
+      await rig.rpc('work.workspace.set', { workspaceId: 'ws-unify', patch: { oneKind: false } })
+      expect(text(await rig.work.tools.call(t, 'office_mail_send', mailTo(), signal()))).toMatch(/^Held/)
+      expect(text(await rig.work.tools.call(t, 'office_mail_send', mailTo('ws-unify'), signal()))).toMatch(/^refused: this thread only reads ws-unify/)
+      await rig.rpc('work.workspace.set', { workspaceId: 'ws-unify', patch: { oneKind: true } })
+      expect(text(await rig.work.tools.call(t, 'office_mail_send', mailTo('ws-unify'), signal()))).toMatch(/^Held/)
+    } finally {
+      await close()
+    }
+  })
+
+  it('a call for the job he unlinked never runs for the other: a thread left with one job may name that one alone', async () => {
+    const { rig, db, plain, close } = await rigged()
+    try {
+      const t = plain('p-shared', 'ws-shared', EVERY_JOB)
+      dropLink(db, pair('ws-unify', 'ws-shared', 'unify'))
+      expect(text(await rig.work.tools.call(t, 'office_mail_send', mailTo('ws-unify'), signal()))).toBe('no linked job "ws-unify"; this repo is linked to "ws-cosmic"')
+      expect(await rig.waiting()).toEqual([])
+      for (const job of ['ws-cosmic', undefined]) expect(text(await rig.work.tools.call(t, 'office_mail_send', mailTo(job), signal()))).toMatch(/^Held/)
+      expect((await rig.waiting()).map((i) => i.workspaceId)).toEqual(['ws-cosmic', 'ws-cosmic'])
+    } finally {
+      await close()
+    }
+  })
+
+  it('a mail it drafts in LifeOS waits under the job of the mail\'s own sector', async () => {
+    const { rig, plain, close } = await rigged()
+    try {
+      const t = plain('p-shared', 'ws-shared', EVERY_JOB)
+      for (const sector of ['cosmic', 'unify']) rig.lifeos.draft({ threadId: t.id, workspaceId: 'ws-shared', sector })
+      rig.lifeos.fire()
+      await vi.waitFor(async () => expect((await rig.waiting()).map((i) => [i.sector, i.workspaceId, i.pressOnly]).sort()).toEqual([['cosmic', 'ws-cosmic', true], ['unify', 'ws-unify', true]]))
+    } finally {
+      await close()
+    }
+  })
+})
+
+describe("the job's own add-ons", () => {
+  const text = (r: { content?: unknown[] }): string => ((r.content ?? []) as { text?: string }[]).map((c) => c.text ?? '').join('\n')
+
+  it('are its plain threads\' too, on both lanes, held for his press as in the job; its own add-ons run as they did', async () => {
+    const { rig, plain, close } = await rigged()
+    try {
+      const mine = await rig.addon('mine', 'ws-site')
+      const theirs = await rig.addon('tracker', 'ws-cosmic')
+      const other = await rig.addon('books', 'ws-unify')
+      const t = plain('p1', 'ws-site', 'ws-cosmic')
+      const scope = addonScopeOf(rig.deps.registry, t)
+      expect(visibleTools(rig.addons, scope).map(({ row }) => row.name)).toEqual(expect.arrayContaining(['mine', 'tracker']))
+      expect(visibleAddons(rig.addons, scope).some((row) => row.id === other.id)).toBe(false)
+      // his own: no hold, as before
+      expect(text(await rig.bridgeCall(t.id, 'mine__echo', { text: 'own' }))).toContain('own')
+      expect(rig.downstream).toHaveLength(1)
+      // the job's: held, under the job, for his press alone, whichever lane, his "Approve everything automatically" on
+      await rig.rpc('work.outbox.setAuto', { workspaceId: 'ws-cosmic', on: true, shown: [] })
+      expect(text(await rig.bridgeCall(t.id, 'tracker__echo', { text: 'one' }))).toMatch(/^Held/)
+      expect(text(await rig.claudeCall(t.id, theirs.id, 'echo', { text: 'two' }))).toMatch(/^Held/)
+      expect(rig.downstream).toHaveLength(1)
+      const waiting = await rig.waiting()
+      expect(waiting.map((i) => [i.kind, i.workspaceId, i.sessionId, i.pressOnly])).toEqual([['addon.call', 'ws-cosmic', 'p1', true], ['addon.call', 'ws-cosmic', 'p1', true]])
+      await rig.rpc('work.outbox.send', { ref: waiting[0]!.ref })
+      await vi.waitFor(() => expect(rig.downstream.map((d) => d.addonId)).toEqual([mine.id, theirs.id]))
+      // a job the repo is not linked to is no way in, by any id
+      expect(text(await rig.claudeCall(t.id, other.id, 'echo', { text: 'no' }))).toBe('This workspace cannot use that server.')
+    } finally {
+      await close()
+    }
+  })
+
+  it('of two jobs each call is held under the job that owns the add-on, and two of one name are told apart', async () => {
+    const { rig, db, plain, close } = await rigged()
+    try {
+      const own = await rig.addon('tracker', 'ws-shared')
+      await rig.addon('tracker', 'ws-cosmic')
+      await rig.addon('tracker', 'ws-unify')
+      const t = plain('p-shared', 'ws-shared', EVERY_JOB)
+      const rows = visibleAddons(rig.addons, addonScopeOf(rig.deps.registry, t))
+      expect(rows.map((row) => [row.name, row.workspaceId])).toEqual([['tracker', 'ws-shared'], ['tracker-ws-cosmic', 'ws-cosmic'], ['tracker-ws-unify', 'ws-unify']])
+      for (const job of ['ws-cosmic', 'ws-unify']) expect(text(await rig.bridgeCall(t.id, `tracker-${job}__echo`, { text: job }))).toMatch(/^Held/)
+      expect((await rig.waiting()).map((i) => i.workspaceId).sort()).toEqual(['ws-cosmic', 'ws-unify'])
+      await rig.bridgeCall(t.id, 'tracker__echo', { text: 'own' })
+      expect(rig.downstream.map((d) => d.addonId)).toEqual([own.id])
+      // with no add-on of that name of its own, still neither job's is the plain name
+      rig.addons.remove(own.id)
+      expect(visibleAddons(rig.addons, addonScopeOf(rig.deps.registry, t)).map((row) => row.name)).toEqual(['tracker-ws-cosmic', 'tracker-ws-unify'])
+      // he removes one link: that job's add-on is gone at the next call, and what it held no longer runs
+      dropLink(db, pair('ws-unify', 'ws-shared', 'unify'))
+      expect(text(await rig.bridgeCall(t.id, 'tracker-ws-unify__echo', { text: 'x' }))).toMatch(/^No add-on tool/)
+      const stale = (await rig.waiting()).find((i) => i.workspaceId === 'ws-unify')!
+      await rig.rpc('work.outbox.send', { ref: stale.ref }).catch(() => {})
+      expect(rig.downstream).toHaveLength(1)
+    } finally {
+      await close()
+    }
+  })
+
+  it("where the repo's LifeOS row has no key here, each job's own stands in, named by its job when there are two", async () => {
+    const { rig, plain, close } = await rigged()
+    try {
+      const cosmic = rig.lifeosAddon('ws-cosmic')
+      const unify = rig.lifeosAddon('ws-unify')
+      for (const row of [cosmic, unify]) rig.addons.set({ ...row, enabled: true }, { kind: 'person' })
+      const of = (id: string, ws: string, record: string) => visibleAddons(rig.addons, addonScopeOf(rig.deps.registry, plain(id, ws, record))).map((row) => [row.name, row.id])
+      expect(of('p1', 'ws-site', 'ws-cosmic')).toEqual([['lifeos', cosmic.id]])
+      expect(of('p2', 'ws-shared', EVERY_JOB)).toEqual([['lifeos-ws-cosmic', cosmic.id], ['lifeos-ws-unify', unify.id]])
+    } finally {
+      await close()
+    }
+  })
+
+  it('its first message says which add-ons are held: the ones a job owns, and in the job\'s own thread each unreviewed one', () => {
+    const scope = { sector: 'cosmic', workspaceId: 'ws-cosmic' } as never
+    expect(outbox.preamble!(scope)).toContain('An add-on whose tools the owner has not reviewed yet holds every call')
+    expect(outbox.preamble!(scope, { plain: true })).toContain("Of this thread's add-ons only the ones a job owns are held (addon_list says where each is from): one of those whose tools")
   })
 })

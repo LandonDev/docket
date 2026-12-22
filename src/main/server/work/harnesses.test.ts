@@ -49,6 +49,7 @@ const mount: WorkToolMount = {
     ran.push({ session: session.id, name, args })
     return { content: [{ type: 'text', text: `found for ${(args as { query: string }).query}` }] }
   },
+  inJob: (_session, _name, args, run) => run(args),
   tokenFor: (id) => `token-of-${id}`,
   checkToken: (id, token) => token === `token-of-${id}`
 }
