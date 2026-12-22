@@ -723,6 +723,8 @@ it('gives a thread that opened a repo its house rules, journal and past threads,
     expect(first).toContain('never call merge_branch')
     expect(registry.reposOpen(helper.id).map((r) => r.cwd)).toEqual([cwd])
     expect(first).toContain('Run the gate on Site build.')
+    expect(first).toContain('rebases and lands it: skip those steps')
+    expect(first).not.toContain('checkout of your own')
     await registry.send(helper.id, 'Go on.')
     const second = String(sent.mock.calls.at(-1)?.[0])
     expect(second).toContain(cwd)

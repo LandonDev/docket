@@ -3323,11 +3323,11 @@ export class SessionRegistry {
     return [this.repoRulesOf(meta, repo), this.contextOf(meta, project, this.store.sessionsOfProject(project.id), true)].filter(Boolean).join('\n\n')
   }
 
-  private repoRulesOf(meta: SessionMeta, repo: SessionRepo): string | null {
+  private repoRulesOf(meta: SessionMeta, repo: SessionRepo, helper = false): string | null {
     const rules = repo.projectId
       ? houseRules({ store: this.store, projectId: repo.projectId, title: meta.title, workspaceProjectRules: (row) => this.workspaceProject?.(row, meta)?.rules })
       : null
-    return rules && `## House rules of this repo\n\nYou already have a checkout of your own: skip a step that makes one.\n\n${rules}`
+    return rules && `## House rules of this repo\n\n${helper ? 'The thread that opened this checkout rebases and lands it: skip those steps, and any that makes a worktree.' : 'You already have a checkout of your own: skip a step that makes one.'}\n\n${rules}`
   }
 
   /** The `<project-context>` block of a project as this thread may read it. */
@@ -6759,7 +6759,7 @@ export class SessionRegistry {
         const own = openedReposOf(meta).length
         const notices = repos.map((repo, i) => {
           const helper = i >= own
-          const rules = helper && first && opts?.preamble !== false ? this.repoRulesOf(meta, repo) : null
+          const rules = helper && first && opts?.preamble !== false ? this.repoRulesOf(meta, repo, true) : null
           return [repoNotice(repo, meta.scope === 'work', helper), ...(rules ? [rules] : [])].join('\n\n')
         })
         prompt = `${notices.join('\n')}\n\n${prompt}`
