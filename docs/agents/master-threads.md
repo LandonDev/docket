@@ -2083,7 +2083,10 @@ The app spreads a batch over his computers by load; the master no longer does it
 for a need. A build thread the master or a thread of its batch starts with no computer named goes to the first of
 his computers, in his order, that holds the project, serves the model and is not tight; the start's answer says
 where and why (`placed`), `check_agent` says it again, and a start made by a batch thread is one line to its
-master's model. His switch "Balance across my computers" turns it off. The rule, the measure and what still checks such a
+master's model. A thread of the batch at rest on a computer that stays tight is moved by the app to one with room,
+never mid-turn and never one that was sent somewhere by name or need, and the master's model reads "Moved … to …:
+… was at 96% memory" at its next turn (several-computers.md "Moving for load"). His switch "Balance across my
+computers" turns both off. The rule, the measure and what still checks such a
 start: several-computers.md "Placement by load", host-load.md "Tight, measured". The playbook's words are its
 `computers` chapter (src/shared/playbook/chapters/computers.ts).
 

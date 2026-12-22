@@ -1163,15 +1163,46 @@ Tests: `placement.test.ts` ("a batch start placed by load": the night of 2026-12
 kinds), `crossHostAgents.test.ts` ("placement by load"), `placeBatchStart.test.ts` (which starts, the switch, the
 master's line), `rulesSync.test.ts` (the switch kept), `ThreadDefaults.dom.test.tsx`. 
 
-**The second lane, not built here.** The master's brief of 2026-12-21 split the work in its own words: "If the
-whole would take more than about four hours, land placement by load (points 1, 3's line and 5) first and the mover
-second, as two branches." This is the first. The second (`r11-load-balance-mover`) holds: a resting thread moved
-off a tight computer to one with room (`hasRoom`, once per thread per 15 minutes, never back unless the two swap
-states), a thread's next turn held on a tight box while another is open, the brief's rule for a new heavy child on a
-tight computer (weighed there against "work with nowhere else to go runs": a helper may never be held on load
-alone), a start refused after its computer had answered `starting` started again elsewhere, and the board's line for
-where a batch's threads run and which computer is tight. Until it lands, threads started while the box had room
-stay on it.
+### Moving for load
+
+The second lane of the same brief ("Running work, not only starts"): a batch thread at rest on a tight computer
+is moved to one of his computers with room, by the app, and its master's model is told in one line
+(src/main/server/loadMover.ts).
+
+- **The rule** (`movesFor`, pure). For each computer that is still tight (tight by its own word at this pass and
+  the one before): its threads at rest that the app may place and has not moved in the last 15 minutes
+  (`MOVE_EVERY_MS`), two at most a pass (`MOVES_PER_PASS`), each to the first computer in his order (the default
+  order where he set none) that is his own, reachable, holds the project, is not tight, has room by the table's
+  second column (`hasRoom`: memory under 75%, a load under 1 a core, cores under 70% busy, the loop under 100 ms
+  behind) and has a slot left after the moves already chosen. A computer that says no numbers is never a target.
+- **At rest** is `idle` with no helper at work under it, no landing under way or held, and no start still out. A
+  running thread never moves; nor one that asks him something, is paused, stopped, errored or done.
+- **Which threads.** Only one the app could have placed: marked at its start (`markMovable`, by the same
+  `balanceEligible` rule `placeBatchStart` reads) whether it was placed elsewhere or stayed. A thread started on a
+  named computer, with a need, with `here`, for computer use, from a plan, a job's or a marked one carries no mark
+  and never moves for load. The mark follows a moved thread to its new id.
+- **No flap.** One move a thread per quarter hour; a target must have room, a band well under tight, so a thread
+  goes back where it came from only when that computer has room again and its new one is tight, and no sooner
+  than a quarter hour after. A move an end refuses is not asked again for a quarter hour.
+- **The move itself** is `move_thread`'s (`Batches.moveForLoad`, the same `moveMember` the tool calls): a member of
+  the batch, at rest by the batch's own word, never a review seat or a protected thread, and both ends judge it as
+  they judge his (`mayAct`'s `move` row, the far computer's own terms). Nothing is stopped, paused or signalled.
+- **When.** On the batch's own minute watch, and two seconds after a batch thread comes to rest or this
+  computer's load facts move (`soon`); passes never overlap. Off with his switch "Balance across my computers".
+- **What is said.** "Moved "Fix the parser" to Mac mini: tempcode-box was at 96% memory." to the master's model at
+  its next turn (`whisper`; no row in its transcript: the thread stands on its board under its new computer).
+- **A next turn on a tight computer** is not held in a queue of its own: a thread that rests there while another
+  computer has room is moved within moments, before its next turn in nearly every case, and one that starts in
+  that gap runs where it is; with nowhere to go it always runs.
+
+Tests: `loadMover.test.ts` (the rule as a table: a resting thread moves once, a running or unmarked one never, no
+flap, two a pass; the engine over fake computers), `batch.test.ts` ("the app's own move for load"),
+`placeBatchStart.test.ts` ("marks a start the app may place").
+
+**Not built.** The board's line for where a batch's threads run and which computer is tight (the board is one
+surface shared with Classic, and its wait kinds are the phone's contract); a new helper held while its computer is
+tight by the table (it reads its parent's worktree and has nowhere else to go; the running cap still holds it on
+memory); a start refused after its computer answered `starting` started again elsewhere.
 
 `list_hosts` (orchestrator tool and the bridge's, `app.listHosts`) gives a thread the same rows: name, id, platform,
 kind, online, whether placement may pick it (the asker's own row too, for `any`), its place in his order, what it has, whether he is at it, load and

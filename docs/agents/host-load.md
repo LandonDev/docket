@@ -317,11 +317,12 @@ The loop's measure is a median on purpose: one long pause in a quiet
 quarter minute reads as nothing, and a loop behind in most seconds reads as
 behind. `room` (`hasRoom`) is lower than `tight`: a computer takes work
 moved off another only with room to spare, so two computers near the line
-never pass a thread back and forth. Nothing reads `room` yet: the mover is
-the next lane.
+never pass a thread back and forth. The mover reads it
+(several-computers.md "Moving for load").
 
 Who reads it: placement (`isOpen` reads `load.tight`; several-computers.md
-"Placement by load"), `list_hosts` (`load.why`, "at 97% memory and 700 ms
+"Placement by load"), the mover (loadMover.ts: tight two passes in a row to
+leave, `hasRoom` to arrive), `list_hosts` (`load.why`, "at 97% memory and 700 ms
 behind", `pressureWords` over `numbersOf`). The measure moves no admission:
 the running cap still holds new starts on memory alone ("Waiting for
 memory").
