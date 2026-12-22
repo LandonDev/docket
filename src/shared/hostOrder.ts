@@ -34,13 +34,21 @@ export function readMarks(raw: unknown): Record<string, HostMark> {
 
 /** The setting that keeps the marks on each computer, a JSON record by environment id (the home's copy taken). */
 export const HOSTS_MARKS_KEY = 'hosts.marks'
+/** The setting that keeps "Balance across my computers": absent is on, `off` is off. */
+export const HOSTS_BALANCE_KEY = 'hosts.balance'
+/** Whether a batch's starts are placed by load: on unless he turned it off. */
+export const balanceOn = (settings: Pick<HostSettings, 'balance'> | null | undefined): boolean => settings?.balance !== false
 
 export const HostSettingsSchema = z.object({
   order: z.array(z.string()).default([]),
   releaseMac: z.string().nullable().default(null),
   /** His mark for each computer, by environment id; a computer with none takes the default. Absent from a set an
    *  older Docket or the order's own editor sends: the marks kept stay (`setHostSettings`); `{}` clears them. */
-  marks: z.record(z.string(), HostMarkSchema).optional()
+  marks: z.record(z.string(), HostMarkSchema).optional(),
+  /** "Balance across my computers": a batch's threads start on the first of his computers with room, in his order
+   *  (docs/agents/several-computers.md "Placement by load"). On unless he turned it off; absent from a set an
+   *  older Docket or the order's own editor sends, which keeps what is stored. */
+  balance: z.boolean().optional()
 })
 export type HostSettings = z.infer<typeof HostSettingsSchema>
 export const NO_HOST_SETTINGS: HostSettings = { order: [], releaseMac: null, marks: {} }

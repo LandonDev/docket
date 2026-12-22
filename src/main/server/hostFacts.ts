@@ -3,7 +3,7 @@ import type { AdmissionState } from '@shared/contract-admission'
 import type { CheckoutsFact } from '@shared/checkouts'
 import type { SyncStatus } from '@shared/syncStatus'
 import { factsMoved, HERE_IDLE_MS, partMoved, QUICK_FACTS_MS, SLOW_FACTS_MS, type HasFact, type HostFacts } from '@shared/hostFacts'
-import { pressureOf, wireTight, type Pressure } from '@shared/hostPressure'
+import { pressureOf, wireTight, type Pressure, type PressureFact } from '@shared/hostPressure'
 import { drainPart, type DrainFact } from '@shared/updateDrain'
 
 /**
@@ -44,7 +44,7 @@ export interface HostFactsDeps {
   /** Swap in use and the whole, in bytes; null where the machine does not say (admission.ts `swapBytes`). */
   swap?: () => { used: number; total: number } | null
   /** A proof's seam (`TEMP_CODE_TEST_PRESSURE`): this computer says these numbers in place of its own. */
-  override?: () => Partial<Pick<NonNullable<HostFacts['load']>, 'memUsed' | 'memTotal' | 'load1' | 'lagMs'>> | null
+  override?: () => { memUsed?: number; memTotal?: number; load1?: number; lagMs?: number } | null
   now?: () => number
 }
 
@@ -204,7 +204,7 @@ export class HostFactsCollector {
   }
 
   /** A read that did not move its part keeps the old one, stamp and all: a stamp is when the part last moved. */
-  private set<K extends 'load' | 'threads' | 'here' | 'has' | 'docket' | 'sync' | 'checkouts' | 'apps' | 'drain'>(name: K, now: NonNullable<HostFacts[K]>): void {
+  private set<K extends 'load' | 'pressure' | 'threads' | 'here' | 'has' | 'docket' | 'sync' | 'checkouts' | 'apps' | 'drain'>(name: K, now: NonNullable<HostFacts[K]>): void {
     const had = this.facts[name]
     if (!had || partMoved(name, had, now)) this.facts[name] = now
   }
@@ -221,21 +221,21 @@ export class HostFactsCollector {
     const memTotal = a.memory.budgetMB * 2 ** 20
     const swap = this.deps.swap?.() ?? null
     const load1 = this.deps.load1 ? this.deps.load1() : undefined
-    const numbers = {
-      cores,
-      cpu: cpu === null ? null : Math.round(cpu * 10) / 10,
-      memUsed: Math.max(0, memTotal - a.memory.freeMB * 2 ** 20),
-      memTotal,
+    const load = { cores, cpu: cpu === null ? null : Math.round(cpu * 10) / 10, memUsed: Math.max(0, memTotal - a.memory.freeMB * 2 ** 20), memTotal }
+    const beside = {
       ...(load1 === undefined ? {} : { load1: load1 === null ? null : Math.round(load1 * 10) / 10 }),
       ...(this.deps.lagMs ? { lagMs: Math.round(this.deps.lagMs()) } : {}),
-      ...(swap ? { swapUsed: swap.used, swapTotal: swap.total } : {}),
-      ...(this.deps.override?.() ?? {})
+      ...(swap ? { swapUsed: swap.used, swapTotal: swap.total } : {})
     }
-    // The table (shared/hostPressure.ts): what is short by this read's numbers.
+    const { memUsed, memTotal: total, ...seamed } = this.deps.override?.() ?? {}
+    const numbers = { ...load, ...beside, ...seamed, ...(memUsed === undefined ? {} : { memUsed, memTotal: total ?? memTotal }) }
+    // The table (shared/hostPressure.ts): what is short by this read's numbers, said once two reads agree.
     const read = pressureOf(numbers)
     if (this.tight === null || read.join() === this.tightRead) this.tight = read
     this.tightRead = read.join()
-    this.set('load', { at, ...numbers, tight: wireTight(this.tight), pressure: this.tight })
+    this.set('load', { at, cores, cpu: numbers.cpu, memUsed: numbers.memUsed, memTotal: numbers.memTotal, tight: wireTight(this.tight) })
+    const said: PressureFact = { at, what: this.tight, ...beside, ...seamed }
+    this.set('pressure', said as NonNullable<HostFacts['pressure']>)
     this.set('threads', { at, running: a.running, waiting: a.queued, cap: a.cap, free: Math.max(0, a.cap - a.running) })
     const idle = this.deps.idleS?.() ?? null
     if (idle !== null) this.set('here', { at, here: !this.deps.away?.() && idle * 1000 < HERE_IDLE_MS })

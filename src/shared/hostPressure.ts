@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { LOAD_TIGHT, MEMORY_TIGHT } from './hostLoad'
 
 /**
@@ -39,6 +40,45 @@ export interface PressureFacts {
   lagMs?: number
   swapUsed?: number
   swapTotal?: number
+}
+
+/**
+ * The part of a computer's facts that says what is short in the table's words and the numbers `load` does not hold
+ * (docs/agents/host-load.md "Host facts"). A part of its own, kept by a Docket that does not know it, so the load
+ * part and the phone's contract stand as they were. Read every 15 s with the load, said when it moved (`pressureMoved`).
+ */
+export const PressureFactSchema = z.object({
+  at: z.number(),
+  /** What is short (`Pressure`), an open list: a newer Docket's word is kept and read as tight. */
+  what: z.array(z.string()),
+  /** The one-minute load average; null on Windows. */
+  load1: z.number().nullable().optional(),
+  /** Docket's own loop: the middle of its last 15 one-second worst delays, in ms (stalls.ts `sustainedLagMs`). */
+  lagMs: z.number().optional(),
+  /** Swap in use and the whole, in bytes, where the machine says them (Linux). */
+  swapUsed: z.number().optional(),
+  swapTotal: z.number().optional()
+})
+export type PressureFact = z.infer<typeof PressureFactSchema>
+
+const lagBand = (ms: number): number => (ms >= PRESSURE.lagMs.tight ? 2 : ms > PRESSURE.lagMs.room ? 1 : 0)
+
+/** The part moves when what is short changes, the load by a quarter of itself (at least 1), the loop when it crosses
+ *  a line of the table or by a quarter second, the swap by a tenth of it. Smaller drift is not said. */
+export function pressureMoved(a: PressureFact, b: PressureFact): boolean {
+  if ((a.what ?? []).join() !== (b.what ?? []).join()) return true
+  if ((a.load1 == null) !== (b.load1 == null) || Math.abs((a.load1 ?? 0) - (b.load1 ?? 0)) >= Math.max(1, (a.load1 ?? 0) / 4)) return true
+  if (lagBand(a.lagMs ?? 0) !== lagBand(b.lagMs ?? 0) || Math.abs((a.lagMs ?? 0) - (b.lagMs ?? 0)) >= 250) return true
+  return a.swapTotal !== b.swapTotal || Math.abs((a.swapUsed ?? 0) - (b.swapUsed ?? 0)) > (b.swapTotal ?? 0) / 10
+}
+
+/** A computer's numbers for the table and its words, out of its facts: the load part and the pressure part. Null with no load said. */
+export function numbersOf(facts: { load?: (PressureFacts & { tight: readonly string[] }) | undefined; pressure?: unknown }): (PressureFacts & { tight: readonly string[]; pressure?: readonly string[] }) | null {
+  if (!facts.load) return null
+  const read = PressureFactSchema.safeParse(facts.pressure)
+  if (!read.success) return facts.load
+  const { what, load1, lagMs, swapUsed, swapTotal } = read.data
+  return { ...facts.load, pressure: what, ...(load1 === undefined ? {} : { load1 }), ...(lagMs === undefined ? {} : { lagMs }), ...(swapUsed === undefined ? {} : { swapUsed }), ...(swapTotal === undefined ? {} : { swapTotal }) }
 }
 
 const share = (used: number, total: number): number => (total > 0 ? used / total : 0)
@@ -94,7 +134,8 @@ function wordsOf(what: string, f: PressureFacts): string {
 
 /**
  * Why a computer is tight, for a sentence that names it: "at 96% memory and 700 ms behind". `said` is what the
- * computer itself said (`load.pressure`, else `load.tight`); empty answers null.
+ * computer itself said (its `pressure` part's words, else `load.tight`); empty answers null. Take the numbers from
+ * `numbersOf`.
  */
 export function pressureWords(f: PressureFacts & { tight?: readonly string[]; pressure?: readonly string[] }): string | null {
   const said = f.pressure?.length ? f.pressure : (f.tight ?? [])

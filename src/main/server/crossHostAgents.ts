@@ -64,7 +64,7 @@ import { BRIEF_MAX, BRIEF_PREFIX } from './startAgain'
 import { PeerOfflineError, PeerRefusal, servePeerCall, type LinkRequest } from './remote/peerCalls'
 import { ANY_MAC, type MacChoice } from './remote/macChoice'
 import { isOpen, hasWork, listHosts, meets, needsAnyComputer, normalizedNeeds, pickHost, PLATFORM_NEEDS, type ListedHost } from './placement'
-import type { HostsAnswer } from '@shared/hostFacts'
+import type { HostEntry, HostsAnswer } from '@shared/hostFacts'
 import { projectPressUp, routineMayRun, routineRunUp, writerNeedsPress, WorkRefused } from './work/scope'
 
 /**
@@ -271,6 +271,9 @@ export interface RemoteLanding {
  */
 const isWork = (session: SessionMeta): boolean => sessionScopeOf(session) === 'work'
 const isMarked = (session: SessionMeta): boolean => !isWork(session) && session.linkFrom?.by === 'thread'
+
+/** How long one answer of the box's `hosts.facts` stands for placement by load: under the quick facts' 15 s read. */
+export const FLEET_ASK_MS = 10_000
 
 export interface CrossHostAgentsDeps {
   /** This host's own environment id. */
@@ -500,6 +503,53 @@ export class CrossHostAgents {
     const place = pickHost(need, preferred, [], self).host ?? pickHost(need, pool, table.order, self).host
     if (!place) throw new Error('No computer has Work on with LifeOS signed in and meets these needs.')
     return place === self ? undefined : place
+  }
+
+  /** The box's answer to `hosts.facts`, kept as long as a computer's quick facts stand (their 15 s read). */
+  private fleetAsked: { box: string; at: number; answer: Promise<HostsAnswer | null> } | null = null
+
+  /**
+   * Every computer of his this host can place on, with its facts and his order. The box's own table holds them all; a
+   * desktop's lists only the peers registered to it, so it asks the one box it links to and keeps its own row. One
+   * ask stands for `FLEET_ASK_MS`, so a batch that starts ten threads asks a busy box once.
+   */
+  private async fleetTable(): Promise<HostsAnswer | null> {
+    const local = this.deps.hosts?.()
+    if (!local) return null
+    const self = this.deps.environmentId
+    const linked = this.deps.links.reachable().filter((r) => r.via === 'link')
+    const box = linked.length === 1 ? linked[0].id : null
+    const request = box ? this.deps.link?.(box) : null
+    if (!box || !request) return local
+    if (!this.fleetAsked || this.fleetAsked.box !== box || this.now() - this.fleetAsked.at > FLEET_ASK_MS)
+      this.fleetAsked = { box, at: this.now(), answer: (request('hosts.facts', {}, { timeoutMs: 2500 }) as Promise<HostsAnswer>).then((a) => (a && Array.isArray(a.hosts) ? a : null), () => null) }
+    const answer = await this.fleetAsked.answer
+    if (!answer || !answer.hosts.some((h) => h.own && h.environmentId === box)) return local
+    return {
+      order: answer.order,
+      // The box's own row is his computer too (its kind is its own to say nowhere): placeable, and no longer `own` here.
+      hosts: [...local.hosts.filter((h) => h.environmentId === self), ...answer.hosts.filter((h) => h.environmentId !== self).map(({ own, ...h }) => (own ? { ...h, kind: 'own' as const } : h))]
+    }
+  }
+
+  /**
+   * Placement by load (docs/agents/several-computers.md "Placement by load"): where a batch start that names no
+   * computer goes. Among this computer and those of his reachable from here that hold the project (its link id in
+   * their `checkouts` fact) and serve the model, the first in his order that is open (`pickHost` with `balance`).
+   * Null when it stays here with nothing to say: no table, no other computer fits, or none is open. The far
+   * computer still checks the start itself (crossHostThreads.ts), as it does one sent by name.
+   */
+  async placeBalanced(start: { project: string | null; serves: (host: string) => boolean }): Promise<{ host: string; why: string; here?: true } | null> {
+    const table = await this.fleetTable()
+    if (!table || !start.project) return null
+    const self = this.deps.environmentId
+    const reach = new Set(this.deps.links.reachable().map((r) => r.id))
+    const holds = (h: HostEntry): boolean => !!h.facts.checkouts?.rows.some((r) => r.project === start.project && !r.notGit)
+    const rows = table.hosts.filter((h) => h.environmentId === self || (reach.has(h.environmentId) && !this.deps.links.refusal(h.environmentId) && holds(h) && start.serves(h.environmentId)))
+    if (rows.length < 2) return null
+    const placed = pickHost({ asker: true, balance: true }, rows, table.order, self)
+    if (!placed.host) return null
+    return { host: placed.host, why: placed.why, ...(placed.host === self ? { here: true as const } : {}) }
   }
 
   /** `any`: placement among every computer of his reachable from here and this one (lane G6). */

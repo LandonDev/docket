@@ -52,7 +52,8 @@ describe('HostFactsCollector', () => {
     expect(facts.snapshot()).toEqual({
       has: { at: 1_000, display: true, computer: false, work: false },
       docket: { at: 1_000, version: '1.0.9', sha: 'abc' },
-      load: { at: 1_000, cores: 2, cpu: null, memUsed: 8_192 * 2 ** 20, memTotal: 16_384 * 2 ** 20, tight: [], pressure: [] },
+      load: { at: 1_000, cores: 2, cpu: null, memUsed: 8_192 * 2 ** 20, memTotal: 16_384 * 2 ** 20, tight: [] },
+      pressure: { at: 1_000, what: [] },
       threads: { at: 1_000, running: 3, waiting: 2, cap: 8, free: 5 }
     })
     expect(told()).toBe(0)
@@ -90,7 +91,7 @@ describe('HostFactsCollector', () => {
     let lagMs = 8
     let load1: number | null = 0.4
     const { facts, set, told, later } = make({ lagMs: () => lagMs, load1: () => load1, swap: () => ({ used: 12 * 2 ** 30, total: 12 * 2 ** 30 }) })
-    expect(facts.snapshot().load).toMatchObject({ load1: 0.4, lagMs: 8, swapTotal: 12 * 2 ** 30, tight: [], pressure: [] })
+    expect(facts.snapshot()).toMatchObject({ load: { tight: [] }, pressure: { load1: 0.4, lagMs: 8, swapTotal: 12 * 2 ** 30, what: [] } })
     // The loop 700 ms behind in most seconds, a queue of 4 a core, memory at 97%.
     lagMs = 700
     load1 = 8
@@ -100,7 +101,7 @@ describe('HostFactsCollector', () => {
     expect(facts.snapshot().load?.tight).toEqual([]) // one read is not yet the computer's word
     later()
     facts.tick()
-    expect(facts.snapshot().load).toMatchObject({ lagMs: 700, load1: 8, tight: ['cpu', 'memory'], pressure: ['memory', 'lag', 'load'] })
+    expect(facts.snapshot()).toMatchObject({ load: { tight: ['cpu', 'memory'] }, pressure: { lagMs: 700, load1: 8, what: ['memory', 'lag', 'load'] } })
     expect(told()).toBeGreaterThan(0)
     // The loop alone, with memory back: tight still, as the CPU's word on the wire.
     load1 = 0.4
@@ -109,14 +110,14 @@ describe('HostFactsCollector', () => {
     facts.tick()
     later()
     facts.tick()
-    expect(facts.snapshot().load).toMatchObject({ tight: ['cpu'], pressure: ['lag'] })
+    expect(facts.snapshot()).toMatchObject({ load: { tight: ['cpu'] }, pressure: { what: ['lag'] } })
   })
 
   it('an older computer that reads no load average, loop or swap says none of them', () => {
     const { facts } = make()
-    const load = facts.snapshot().load!
-    expect('load1' in load || 'lagMs' in load || 'swapUsed' in load).toBe(false)
-    expect(load.pressure).toEqual([])
+    const { load, pressure } = facts.snapshot()
+    expect(Object.keys(load!).sort()).toEqual(['at', 'cores', 'cpu', 'memTotal', 'memUsed', 'tight'])
+    expect(pressure).toEqual({ at: 1_000, what: [] })
   })
 
   it("a proof's seam says a file's numbers in place of the computer's own, and nothing with no file named", () => {
@@ -125,14 +126,14 @@ describe('HostFactsCollector', () => {
     const { facts, later } = make({ override: pressureSeam('/tmp/p.json', () => text) })
     later()
     facts.tick()
-    expect(facts.snapshot().load).toMatchObject({ lagMs: 700, tight: ['cpu', 'memory'], pressure: ['memory', 'lag'] })
+    expect(facts.snapshot()).toMatchObject({ load: { memUsed: Math.round(0.96 * 16_384 * 2 ** 20), tight: ['cpu', 'memory'] }, pressure: { lagMs: 700, what: ['memory', 'lag'] } })
     // The file gone or unreadable: the computer's own numbers again.
     text = 'not json'
     later()
     facts.tick()
     later()
     facts.tick()
-    expect(facts.snapshot().load).toMatchObject({ tight: [], pressure: [] })
+    expect(facts.snapshot()).toMatchObject({ load: { tight: [] }, pressure: { what: [] } })
   })
 
   it('does not flap a computer that sits at the line', () => {

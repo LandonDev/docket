@@ -187,7 +187,7 @@ import { masterEditNotice, patchStanding, sameStanding, type AskSetting, type Ef
 import { DEFAULT_THREAD_DEFAULTS, newThreadPermission, parseDefaults, type StartOn, type ThreadDefaults } from '@shared/defaults'
 import type { DesignSystem } from '@shared/designSystem'
 import type { PlanSettings } from '@shared/plans'
-import { HOSTS_MARKS_KEY, HostSettingsSchema, readMarks, type HostSettings } from '@shared/hostOrder'
+import { HOSTS_BALANCE_KEY, HOSTS_MARKS_KEY, HostSettingsSchema, readMarks, type HostSettings } from '@shared/hostOrder'
 import { parseBook, type ReviewBook } from '@shared/reviewBook'
 import { REVIEW_BOOK_KEY } from './reviews/recipes'
 import {
@@ -5176,7 +5176,8 @@ export class SessionRegistry {
     const order = this.store.getSetting('hosts.order')
     const releaseMac = this.store.getSetting('hosts.releaseMac')
     const marks = this.store.getSetting(HOSTS_MARKS_KEY)
-    if (order === null && releaseMac === null && marks === null) return null
+    const balance = this.store.getSetting(HOSTS_BALANCE_KEY)
+    if (order === null && releaseMac === null && marks === null && balance === null) return null
     const json = (raw: string | null, empty: unknown): unknown => {
       try {
         return JSON.parse(raw ?? '')
@@ -5185,7 +5186,7 @@ export class SessionRegistry {
       }
     }
     const read = HostSettingsSchema.safeParse({ order: json(order, []), releaseMac })
-    return { ...(read.success ? read.data : { order: [], releaseMac }), marks: readMarks(json(marks, {})) }
+    return { ...(read.success ? read.data : { order: [], releaseMac }), marks: readMarks(json(marks, {})), ...(balance === 'off' ? { balance: false } : {}) }
   }
 
   setHostSettings(settings: HostSettings | null): void {
@@ -5199,15 +5200,19 @@ export class SessionRegistry {
         : Object.keys(settings.marks).length
           ? JSON.stringify(settings.marks)
           : null
+    // "Balance across my computers" is kept the same way: a set that does not say it leaves it as stored.
+    const balance = !settings ? null : settings.balance === undefined ? this.store.getSetting(HOSTS_BALANCE_KEY) : settings.balance ? null : 'off'
     if (
       this.store.getSetting('hosts.order') === order &&
       this.store.getSetting('hosts.releaseMac') === releaseMac &&
-      this.store.getSetting(HOSTS_MARKS_KEY) === marks
+      this.store.getSetting(HOSTS_MARKS_KEY) === marks &&
+      this.store.getSetting(HOSTS_BALANCE_KEY) === balance
     )
       return
     this.store.setSetting('hosts.order', order)
     this.store.setSetting('hosts.releaseMac', releaseMac)
     this.store.setSetting(HOSTS_MARKS_KEY, marks)
+    this.store.setSetting(HOSTS_BALANCE_KEY, balance)
     this.notifyCatalog('workspaces')
   }
 
