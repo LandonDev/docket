@@ -144,17 +144,18 @@ export class StandIns {
 
   private downAt: number | null = null
   /** The one question before a job's home is asked: what this computer waits for (LifeOS, then the box), null when it can
-   *  ask. Null too where waiting ends nothing (Work off, a given computer): the ask itself refuses. */
-  waits(): JobNotReady | null {
+   *  ask. Null too where waiting ends nothing (Work off, a given computer): the ask itself refuses. `box` false: a check
+   *  that goes on with the box offline. */
+  waits(box = true): JobNotReady | null {
     const wait = !this.route.ownHost?.() || !this.ctx.enabled() ? null
-      : lifeosWait(this.ctx.lifeos) ?? (this.route.box || this.route.link?.()?.connected ? null : new JobNotReady(BOX_OFFLINE, 'Waiting for the box'))
+      : lifeosWait(this.ctx.lifeos) ?? (!box || this.route.box || this.route.link?.()?.connected ? null : new JobNotReady(BOX_OFFLINE, 'Waiting for the box'))
     this.downAt = wait ? this.downAt ?? Date.now() : null
     return wait
   }
 
   /** Waits out a boot before an ask. A sign-out, or an outage older than JOB_WAIT_MS, goes on at once to the ask's own error. */
-  private async up(): Promise<void> {
-    for (let wait = this.waits(); wait && !wait.signedOut && Date.now() - this.downAt! < JOB_WAIT_MS; wait = this.waits())
+  private async up(box = true): Promise<void> {
+    for (let wait = this.waits(box); wait && !wait.signedOut && Date.now() - this.downAt! < JOB_WAIT_MS; wait = this.waits(box))
       await new Promise(resolve => setTimeout(resolve, 250))
   }
 
@@ -177,7 +178,7 @@ export class StandIns {
   }
 
   async checkStart(row: WorkspaceMeta): Promise<void> {
-    await this.up()
+    await this.up(false)
     const job = this.checkLocal(row)
     if (this.route.box || this.route.link?.()?.connected) await this.locate(job)
     const current = this.row(job.sector)

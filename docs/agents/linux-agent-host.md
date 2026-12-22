@@ -572,6 +572,22 @@
   stretch, and one resumed from the host's `stopped` row (the harness gone
   under it) carries its span on, so the line and the strip agree
   (`resumeTurnClock`, the block's `stoppedTs`). The boot reset idles only waiting and watching rows now.
+  A thread in a repo that carries a job asks the job's home before its harness
+  boots (`projectSites.confirm`), and the home needs LifeOS, which connects
+  seconds after the resume runs. So every start of such a thread first asks one
+  question, `registry.jobWait` (work/home/jobWait.ts, `StandIns.waits`): while
+  LifeOS or the link to the box is not up, a resume and a message alike stay
+  `queued` ("Waiting for LifeOS") with their record kept, and the scheduler
+  looks again every 2 s and starts them. A real sign-out (`signed-out`,
+  `pairing`, `refused`) holds the same way with "Sign in to LifeOS on this
+  computer to run this job."; a removed link or another account's job still
+  fails. A home that does not answer as the harness boots puts the resume back
+  in line for 30 s. An ask with no thread to queue yet (a birth, a start into a
+  linked repo, a tool call) waits up to 45 s, once per outage (`StandIns.up`).
+  New code that needs a job's home throws `JobNotReady`, never a plain error.
+  Until 2026-12-22 these threads ended in an error instead;
+  `reviveBootFailures` puts the ones whose log ends in exactly those rows back
+  before the boot resume, says so on the thread and tells its parent or master.
   A thread that was watching its own commands when the host went down
   joins the boot resume too (`resetStaleStatuses` reads the labels of its
   newest `background-tasks` row, keeps them in `lostWatches` and writes

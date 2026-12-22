@@ -233,10 +233,10 @@ it('revives the threads an earlier boot failed this way, tells their master, and
     expect(status(id)).toBe('error')
     expect(sends.get(id)).toBeUndefined()
   }
-  // The master hears of its thread at its next message.
+  // The master hears of its thread once, in its own resume or at its next message.
   registry.append(master, { type: 'status', status: 'idle' })
   await registry.send(master, 'How is it?')
-  expect(sends.get(master)!.at(-1)).toContain(`"The child" (${child}) failed when Docket restarted; it carries on now.`)
+  expect(sends.get(master)!.join('\n').split(`"The child" (${child}) failed when Docket restarted; it carries on now.`)).toHaveLength(2)
   // Once: nothing is left to revive.
   registry.append(child, { type: 'status', status: 'idle' })
   expect(registry.reviveBootFailures()).toEqual([])
