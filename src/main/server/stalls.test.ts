@@ -39,6 +39,9 @@ import {
   setRunningCount,
   setStallLog,
   setLagForTests,
+  noteLoopMax,
+  sustainedLagMs,
+  SUSTAINED_SAMPLES,
   startStallMonitor,
   STALL_MS,
   timed,
@@ -368,5 +371,22 @@ describe('stall recorder', () => {
     setStallLog(null)
     recordSlowRequest('session.list', 900)
     expect(existsSync(join(dir, 'stalls.log'))).toBe(false)
+  })
+})
+
+describe('sustainedLagMs', () => {
+  it('is the middle of the last 15 one-second worst delays: one long pause is nothing, a loop behind in most seconds is', () => {
+    const stop = startStallMonitor()
+    stop() // empties the ring
+    expect(sustainedLagMs()).toBe(0)
+    for (let i = 0; i < SUSTAINED_SAMPLES; i++) noteLoopMax(i === 3 ? 900 : 6)
+    expect(sustainedLagMs()).toBe(6)
+    // The night of 2026-12-21: 500 to 1,000 ms in every second.
+    for (let i = 0; i < SUSTAINED_SAMPLES; i++) noteLoopMax(500 + (i % 6) * 100)
+    expect(sustainedLagMs()).toBeGreaterThanOrEqual(500)
+    // Quiet again within the quarter minute.
+    for (let i = 0; i < SUSTAINED_SAMPLES; i++) noteLoopMax(5)
+    expect(sustainedLagMs()).toBe(5)
+    stop()
   })
 })

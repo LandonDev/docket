@@ -54,6 +54,28 @@ export function currentLag(): LoopLag {
   return { ...(testLag ?? lag) }
 }
 
+/** How many one-second worst delays `sustainedLagMs` reads: the facts' own pace (15 s). */
+export const SUSTAINED_SAMPLES = 15
+const worst: number[] = []
+
+/** One second's worst delay into the ring (the sampler's own call; a test's too). */
+export function noteLoopMax(maxMs: number): void {
+  worst.push(maxMs)
+  if (worst.length > SUSTAINED_SAMPLES) worst.shift()
+}
+
+/**
+ * The loop's lag as a computer says it in its load fact (shared/hostPressure.ts): the middle of the last 15
+ * one-second worst delays. One long pause in a quiet quarter minute reads as nothing; a loop behind in most seconds
+ * reads as behind. 0 until the sampler has run.
+ */
+export function sustainedLagMs(): number {
+  if (testLag) return testLag.maxMs
+  if (!worst.length) return 0
+  const sorted = [...worst].sort((a, b) => a - b)
+  return sorted[Math.floor(sorted.length / 2)]!
+}
+
 export function setLagForTests(sample: LoopLag | null): void {
   testLag = sample
 }
@@ -404,6 +426,7 @@ export function startStallMonitor(): () => void {
       maxMs: histogram.max / 1e6,
       ewmaMs: lag.ewmaMs + EWMA_ALPHA * (meanMs - lag.ewmaMs)
     }
+    noteLoopMax(histogram.max / 1e6)
     const line = loopLine({ max: histogram.max, mean: histogram.mean })
     histogram.reset()
     if (line) write(line)
@@ -424,6 +447,7 @@ export function startStallMonitor(): () => void {
     clearInterval(timer)
     histogram.disable()
     lag = { meanMs: 0, maxMs: 0, ewmaMs: 0 }
+    worst.length = 0
   }
 }
 

@@ -191,6 +191,14 @@ export function memAvailableBytes(io: Pick<AdmissionIo, 'readFile'>): number | n
   return m ? Number(m[1]) * 1024 : null
 }
 
+/** Linux swap in use and the whole, in bytes; null with no swap or no reading. */
+export function swapBytes(io: Pick<AdmissionIo, 'readFile'>): { used: number; total: number } | null {
+  const text = io.readFile('/proc/meminfo') ?? ''
+  const total = Number(/^SwapTotal:\s+(\d+)\s*kB/m.exec(text)?.[1] ?? 0) * 1024
+  const free = Number(/^SwapFree:\s+(\d+)\s*kB/m.exec(text)?.[1] ?? 0) * 1024
+  return total > 0 ? { used: Math.max(0, total - free), total } : null
+}
+
 /** Reads for the Linux tree walk: async, so a hundred harness trees never hold the loop (one smaps_rollup read
  *  took about 17 ms on the loaded box). */
 export type TreeRead = (path: string) => Promise<string | null> | string | null

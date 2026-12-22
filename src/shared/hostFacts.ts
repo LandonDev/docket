@@ -3,6 +3,7 @@ import type { HostPresence } from './contract-relay'
 import type { HostMark } from './hostOrder'
 import { CheckoutsFactSchema } from './checkouts'
 import { sameBesidesStamp } from './hostFactsMerge'
+import { PRESSURE } from './hostPressure'
 
 // What each computer says about itself beside its presence (docs/agents/host-load.md "Host facts"): an open record of
 // named parts, each stamped by the host's clock when it was read. A host sends a part only when it moved
@@ -21,8 +22,18 @@ export const LoadFactSchema = z.object({
   /** Bytes in use and the whole, against the host's limit where it has one. */
   memUsed: z.number(),
   memTotal: z.number(),
-  /** What is short now: CPU (busy past `TIGHT_CPU` of its cores) or memory (free below the admission floor). */
-  tight: z.array(z.enum(['cpu', 'memory']))
+  /** What is short now, in the two words every Docket reads: memory (and swap), or the CPU (cores busy, the load a
+   *  core, the loop behind). The table is shared/hostPressure.ts `PRESSURE`. */
+  tight: z.array(z.enum(['cpu', 'memory'])),
+  /** The same in the table's own words (`Pressure`), an open list. Absent from an older Docket: `tight` stands. */
+  pressure: z.array(z.string()).optional(),
+  /** The one-minute load average; null on Windows, absent from an older Docket. */
+  load1: z.number().nullable().optional(),
+  /** Docket's own loop: the middle of its last 15 one-second worst delays, in ms (stalls.ts `sustainedLagMs`). */
+  lagMs: z.number().optional(),
+  /** Swap in use and the whole, in bytes, where the machine says them (Linux). */
+  swapUsed: z.number().optional(),
+  swapTotal: z.number().optional()
 })
 export type LoadFact = z.infer<typeof LoadFactSchema>
 
@@ -112,8 +123,8 @@ export const QUICK_FACTS_MS = 15_000
 export const SLOW_FACTS_MS = 10 * 60_000
 /** He is at a computer touched within this long (the 120 s idle rule). */
 export const HERE_IDLE_MS = 120_000
-/** CPU is tight past this share of the cores. */
-export const TIGHT_CPU = 0.9
+/** CPU is tight past this share of the cores (the table's line). */
+export const TIGHT_CPU = PRESSURE.cpu.tight
 
 /** A load moves when what is tight or the cores change, CPU by a tenth of the cores (at least one core), or memory by
  *  a twentieth of the whole. Smaller drift is noise nobody acts on. */
@@ -121,7 +132,14 @@ function loadMoved(a: LoadFact, b: LoadFact): boolean {
   if (a.cores !== b.cores || a.tight.join() !== b.tight.join()) return true
   if ((a.cpu === null) !== (b.cpu === null)) return true
   if (a.cpu !== null && b.cpu !== null && Math.abs(a.cpu - b.cpu) >= Math.max(1, b.cores / 10)) return true
-  return a.memTotal !== b.memTotal || Math.abs(a.memUsed - b.memUsed) >= b.memTotal / 20
+  if (a.memTotal !== b.memTotal || Math.abs(a.memUsed - b.memUsed) >= b.memTotal / 20) return true
+  if ((a.pressure ?? []).join() !== (b.pressure ?? []).join()) return true
+  // The numbers behind the words: the load by a quarter of the cores, the loop when it crosses a line of the table
+  // or by a quarter second, the swap by a tenth of it.
+  if (Math.abs((a.load1 ?? 0) - (b.load1 ?? 0)) >= Math.max(1, b.cores / 4)) return true
+  const band = (ms: number): number => (ms >= PRESSURE.lagMs.tight ? 2 : ms > PRESSURE.lagMs.room ? 1 : 0)
+  if (band(a.lagMs ?? 0) !== band(b.lagMs ?? 0) || Math.abs((a.lagMs ?? 0) - (b.lagMs ?? 0)) >= 250) return true
+  return a.swapTotal !== b.swapTotal || Math.abs((a.swapUsed ?? 0) - (b.swapUsed ?? 0)) >= (b.swapTotal ?? 0) / 10 + 1
 }
 
 // The pure helpers a window's first paint reads live in a leaf with no zod (hostFactsMerge.ts).
