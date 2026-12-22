@@ -38,6 +38,7 @@ import { canPropose, proposalWords, refusesProposal, resolveProposal } from './l
 import { codeToolsHidden, FENCED_TITLE, fencedSession, projectThread, protectedBatchThread, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
 import { balanceOn } from '@shared/hostOrder'
 import { isTrial } from './modelTests/fence'
+import { CROSS_HOST_MAX_PER_THREAD } from './crossHostAgents'
 import { ThreadTypeSchema, type ThreadType, type WorkspaceMeta } from '@shared/domain'
 import type { WorkToolMount } from './work/ctx'
 import { claudeInputOf } from './work/toolInput'
@@ -928,6 +929,8 @@ function remoteLines(rows: ThreadEventsResult['rows']): { lines: string[]; writt
 export interface StartThreadArgs {
   /** Pinned to this computer (`environmentId: "here"`, its own id, a run plan thread set to here): never placed by load. Set by the host, not a tool field. */
   here?: true
+  /** Placement by load chose `environmentId` for this start, and why: set by the host on its own second pass, never a tool field. */
+  placedBy?: string
   linkedTask?: LinkedTask
   threadType: ThreadType
   provider: ProviderId
@@ -1177,16 +1180,32 @@ async function startThreadAs(
   // `mac` and `needs` are placed once, here: the catalog check and the start read the host it picked.
   // A batch start that names no computer is placed by load first (placeBatchStart); one that names a computer or a
   // need passes through it untouched.
+  // A start pinned here (a run plan thread set to this computer) with needs: this computer must have them, and
+  // they are then met, so they never send the start elsewhere.
+  if (wanted.here && wanted.needs?.length) {
+    const lacks = crossHost?.lacksHere?.(wanted.needs)
+    if (lacks) return `refused: ${lacks}, and the start is set to this computer: name a computer that has it. Nothing was started.`
+    const { needs: _met, ...pinned } = wanted
+    wanted = pinned
+  }
   const balanced = binding ? null : await placeBatchStart(reg, caller, wanted)
-  const at = balanced ?? placeStart(crossHost, caller.id, wanted.environmentId, wanted.needs)
+  if (balanced?.environmentId) {
+    // The app chose that computer, not the caller: a start it refuses (its cap, its fence, a model it dropped since
+    // its catalog came, a link that fell) is no refusal of the call. The start runs here, as if never placed.
+    const there = await startThreadAs(reg, caller, { ...wanted, environmentId: balanced.environmentId, placedBy: balanced.placed }, binding)
+    if (typeof there !== 'string') return there
+    console.log(`[placement] a start placed on ${balanced.environmentId} was not taken there (${there.replace(/\s+/g, ' ').slice(0, 200)}); starting it here`)
+    return startThreadAs(reg, caller, { ...wanted, here: true }, binding)
+  }
+  const at = wanted.placedBy ? { environmentId: wanted.environmentId, placed: wanted.placedBy } : placeStart(crossHost, caller.id, wanted.environmentId, wanted.needs)
   if (typeof at === 'string') return at
-  const { needs: _needs, environmentId: _env, ...rest } = wanted
+  const { needs: _needs, environmentId: _env, placedBy: _placedBy, ...rest } = wanted
   const asked: StartThreadArgs = { ...rest, ...(at.environmentId ? { environmentId: at.environmentId } : {}) }
   const placed = (started: StartedThread | string): StartedThread | string => {
     if (typeof started === 'string' || !at.placed) return started
     // The master hears of a start its batch's thread made that the app placed elsewhere: one line (its own start
     // says the same in its answer).
-    if (balanced?.environmentId) {
+    if (wanted.placedBy) {
       crossHost?.notePlaced?.(caller.id, started.threadId, at.placed)
       toldPlaced(reg, caller, started, at.placed)
     }
@@ -1228,7 +1247,7 @@ export async function placeBatchStart(
   caller: SessionMeta,
   wanted: StartThreadArgs
 ): Promise<{ environmentId: string | undefined; placed?: string } | null> {
-  if (!crossHost?.placeBalanced || wanted.here || wanted.environmentId?.trim() || wanted.needs?.length) return null
+  if (!crossHost?.placeBalanced || wanted.here || wanted.placedBy || wanted.environmentId?.trim() || wanted.needs?.length) return null
   if (wanted.threadType !== 'implementation' || wanted.workspaceId || wanted.from || wanted.master || wanted.after || wanted.planPath || wanted.seedThreadIds?.length) return null
   if (!balanceOn(reg.getHostSettings?.())) return null
   const callerNow = reg.get(caller.id) ?? caller
@@ -1240,6 +1259,9 @@ export async function placeBatchStart(
   if (!membership || membership.owner) return null
   const project = (wanted.projectId ? reg.getProject(wanted.projectId) : callerNow.projectId ? reg.getProject(callerNow.projectId) : null) ?? null
   if (!project?.linkId) return null
+  // A starter that already holds as many threads on other computers as one thread may: its next start stays here,
+  // where no such count applies, and is never refused for a count he did not ask it to run into.
+  if ((crossHost.children?.(callerNow.id).length ?? 0) >= CROSS_HOST_MAX_PER_THREAD) return null
   // The start as it runs here, the master's recipe laid on it: another computer takes it only as this same start
   // (provider, model, effort and window). One this computer cannot run is refused or pointed elsewhere as before.
   const here = hostCatalogView(caller.id, undefined)

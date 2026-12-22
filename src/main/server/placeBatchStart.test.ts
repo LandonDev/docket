@@ -235,6 +235,38 @@ describe('app_start_thread, placed by load', () => {
     }
   })
 
+  it('a start the app placed is never refused for the placing: a starter at its count of far threads, or a computer that will not take it, starts it here', async () => {
+    // 64 threads on other computers already: the next unnamed start stays here, and nothing is asked.
+    const full = world()
+    Object.assign(full.far, { children: () => Array.from({ length: 64 }, (_, i) => ({ sessionId: `c${i}` })) })
+    expect(await placeBatchStart(full.reg, master, build)).toBeNull()
+    expect(await appStartThread(full.reg, master, build)).toMatchObject({ threadId: 'here-1' })
+    expect(full.far.placeBalanced).not.toHaveBeenCalled()
+    // The computer picked refuses the start (its cap, its fence, a link that fell): the call is not refused.
+    const refuses = world()
+    refuses.far.startThread = async () => {
+      throw new Error('Mac mini takes no more threads from this computer')
+    }
+    const answer = await appStartThread(refuses.reg, member, build)
+    expect(answer).toMatchObject({ threadId: 'here-1' })
+    expect((answer as { placed?: string }).placed).toBeUndefined()
+    expect(refuses.created).toHaveLength(1)
+    // Nothing was placed, so the master is told of no placement.
+    expect(refuses.notices).toEqual([])
+    expect(refuses.whispers).toEqual([])
+    // A start he sent there by name is still refused in words, as before.
+    expect(await appStartThread(refuses.reg, member, { ...build, environmentId: MINI })).toBe('refused: Mac mini takes no more threads from this computer')
+  })
+
+  it('a start set to this computer with a need keeps both: refused when this computer lacks the need, here when it has it', async () => {
+    const w = world()
+    Object.assign(w.far, { lacksHere: (needs: readonly string[]) => (needs.includes('xcode') ? 'this computer does not have xcode' : null) })
+    expect(await appStartThread(w.reg, master, { ...build, here: true, needs: ['xcode'] })).toBe('refused: this computer does not have xcode, and the start is set to this computer: name a computer that has it. Nothing was started.')
+    expect(await appStartThread(w.reg, master, { ...build, here: true, needs: ['screen'] })).toMatchObject({ threadId: 'here-1' })
+    expect(w.started).toEqual([])
+    expect(w.far.placeBalanced).not.toHaveBeenCalled()
+  })
+
   it('with Balance off the same start runs here', async () => {
     const w = world({ settings: { order: [], releaseMac: null, balance: false } })
     const answer = await appStartThread(w.reg, master, build)

@@ -1130,7 +1130,10 @@ build thread that names no computer and no need is placed by the app, not by the
   turn does not land on one stale "free". None open: no pick, and the start stays where it was asked, where the
   running cap may hold it.
 - **What still checks it.** The far computer judges the start exactly as one sent by name: its link and kind
-  (`mayAct`), its fence, its project by the link, its cap. A start the pick sent wrong is refused there and said.
+  (`mayAct`), its fence, its project by the link, its cap. A start the pick sent wrong is refused there, and
+  because the app chose that computer and the caller did not, the refusal is not the call's: the start then runs
+  here, as if never placed (a line in the host's log says why). A starter that already holds its 64 threads on other
+  computers (`CROSS_HOST_MAX_PER_THREAD`) is not placed at all. A start sent there by name is still refused in words.
 - **What is said.** The answer's `placed` ("Mac mini: tempcode-box is at 97% memory and 700 ms behind"), kept on
   the far record (`notePlaced`) so `check_agent` says it again; a start a batch thread made is one notice in its
   master's transcript and the same line to the master's model at its next turn (`whisper`, which starts no turn),
