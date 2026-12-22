@@ -913,7 +913,8 @@ fence:
 - `app_list_threads {query}` searches the threads the caller may read, here and through the box on the others, one hit a
   thread. Those whose title answers come first, from every computer: the title itself, then its start, then every
   word asked in any order (`titleRanker`, fleet/find.ts); then those whose words do, by each computer's index, with a
-  snippet. Titles and words have 20 places each a computer, so a common word in titles hides nothing that was said.
+  snippet. Titles and words have 20 places each for this computer and 20 each for the others together (each sends as
+  many, and the box lays them together), so a common word in titles hides nothing that was said.
 - `app_read_thread` takes a `<host>:<id>` of any of his computers, not only one the thread started.
 
 The ask is `thread.fleet` (`op` list, search or read; src/shared/contract-crosshost.ts). A computer sends it up its link

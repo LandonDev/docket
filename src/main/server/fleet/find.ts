@@ -31,17 +31,20 @@ export function titlesFirst<T extends { title: string }>(query: string, hits: re
   return hits.map((h) => [rank(h.title), h] as const).sort(([a], [b]) => a - b).map(([, h]) => h)
 }
 
-/** One answer's hits: FLEET_HITS_MAX by title and as many by words, so a common word in titles never hides what was said. */
-export function cappedHits<T extends { title: string }>(query: string, hits: readonly T[]): T[] {
+/** One answer's hits: the FLEET_HITS_MAX titles that answer best, then as many more whose words were found (they have a
+ *  snippet), whatever their titles, in the order of `said`: a common word in titles never hides what was said. */
+export function cappedHits<T extends { title: string; snippet: string }>(query: string, hits: readonly T[], said: readonly T[] = hits): T[] {
   const rank = titleRanker(query)
-  const ordered = titlesFirst(query, hits)
-  const at = ordered.findIndex((h) => rank(h.title) === 3)
-  const titles = at < 0 ? ordered : ordered.slice(0, at)
-  return [...titles.slice(0, FLEET_HITS_MAX), ...ordered.slice(titles.length, titles.length + FLEET_HITS_MAX)]
+  const titles = titlesFirst(query, hits.filter((h) => rank(h.title) < 3)).slice(0, FLEET_HITS_MAX)
+  const taken = new Set(titles)
+  return [...titles, ...said.filter((h) => h.snippet && !taken.has(h)).slice(0, FLEET_HITS_MAX)]
 }
 
-/** One computer's hits of `query` over the threads a reader may read, newest first: those whose title answers, then those whose
- *  words do. A thread found by its title alone has no snippet, and its last change for a time. */
+/** The rows a computer asks its index for: every title place may be a thread the index finds too, and the words keep theirs. */
+export const INDEX_ROWS = FLEET_HITS_MAX * 2
+
+/** One computer's hits of `query` over the threads a reader may read, given newest first, one a thread, with the first
+ *  row the index found in it. A thread found by its title alone has no snippet, and its last change for a time. */
 export function hitsOf<S extends { id: string; title: string; updatedAt: number }>(
   query: string,
   threads: readonly S[],
@@ -49,11 +52,13 @@ export function hitsOf<S extends { id: string; title: string; updatedAt: number 
 ): { thread: S; title: string; snippet: string; ts: number }[] {
   const rank = titleRanker(query)
   const byId = new Map(threads.map((s) => [s.id, s]))
-  const said = new Map(found.map((h) => [h.sessionId, h]))
-  const named = threads.filter((s) => rank(s.title) < 3)
-  const names = new Set(named.map((s) => s.id))
-  const rest = found.flatMap((h) => (names.has(h.sessionId) ? [] : (byId.get(h.sessionId) ?? [])))
-  return cappedHits(query, [...named, ...rest].map((s) => ({ thread: s, title: s.title, snippet: said.get(s.id)?.snippet ?? '', ts: said.get(s.id)?.ts ?? s.updatedAt })))
+  const said = new Map<string, { thread: S; title: string; snippet: string; ts: number }>()
+  for (const { sessionId, snippet, ts } of found) {
+    const thread = byId.get(sessionId)
+    if (thread && !said.has(sessionId)) said.set(sessionId, { thread, title: thread.title, snippet, ts })
+  }
+  const named = threads.filter((s) => rank(s.title) < 3).map((s) => said.get(s.id) ?? { thread: s, title: s.title, snippet: '', ts: s.updatedAt })
+  return cappedHits(query, named, [...said.values()])
 }
 
 /** Threads at work or waiting on him or their turn first, each part newest first. */
@@ -66,4 +71,3 @@ export function olderNote(count: number, atLeast = false): string[] {
   if (!count && !atLeast) return []
   return [`${!count ? 'Some' : atLeast ? `At least ${count}` : count} older thread${count === 1 ? '' : 's'} not listed: search with query, by title or words.`]
 }
-

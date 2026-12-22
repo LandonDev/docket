@@ -20,17 +20,21 @@ it('puts titles first, best answer first, and keeps the order given inside each 
   expect(titlesFirst('maps', hits).map((h) => h.title)).toEqual(['Maps', 'maps old', 'maps new', 'plan b for maps', 'said one', 'said two'])
 })
 
-it('a common word in titles never hides what was said', () => {
-  const hits = [...Array.from({ length: 30 }, (_, i) => ({ title: `Said ${i}` })), ...Array.from({ length: 30 }, (_, i) => ({ title: `Proof ${i}` }))]
-  const out = cappedHits('proof', hits)
+it('a common word in titles never hides what was said, in a thread so titled or not', () => {
+  const threads = [...Array.from({ length: 30 }, (_, i) => ({ id: `p${i}`, title: `Proof ${i}`, updatedAt: 100 - i })), ...Array.from({ length: 30 }, (_, i) => ({ id: `s${i}`, title: `Said ${i}`, updatedAt: 50 - i }))]
+  // The index finds the words in the oldest titled thread, in two that hold a title place already, and in the others.
+  const found = [{ sessionId: 'p29', snippet: 'proof', ts: 1 }, ...['p0', 'p1', ...Array.from({ length: 30 }, (_, i) => `s${i}`)].map((sessionId) => ({ sessionId, snippet: 'a proof', ts: 2 }))]
+  const out = hitsOf('proof', threads, found)
   expect(out).toHaveLength(FLEET_HITS_MAX * 2)
-  expect(out[0]!.title).toBe('Proof 0')
-  expect(out[FLEET_HITS_MAX]!.title).toBe('Said 0')
+  expect(out.slice(0, FLEET_HITS_MAX).map((h) => h.thread.id)).toEqual(threads.slice(0, FLEET_HITS_MAX).map((t) => t.id))
+  expect(out.slice(FLEET_HITS_MAX, FLEET_HITS_MAX + 3).map((h) => h.thread.id)).toEqual(['p29', 's0', 's1'])
+  // The box lays the computers' answers together by the same rule.
+  expect(cappedHits('proof', [...out, ...out.map((h) => ({ ...h }))])).toHaveLength(FLEET_HITS_MAX * 2)
 })
 
-it('one hit a thread: a title hit keeps the row its words found, one with none has its last change for a time', () => {
+it('one hit a thread: a title hit keeps the first row the index found in it, one with none has its last change for a time', () => {
   const threads = [{ id: 'a', title: 'Invoice', updatedAt: 9 }, { id: 'b', title: 'Invoice', updatedAt: 8 }, { id: 'c', title: 'Other', updatedAt: 7 }]
-  const found = [{ sessionId: 'c', snippet: 'the invoice', ts: 3 }, { sessionId: 'b', snippet: 'an invoice', ts: 2 }, { sessionId: 'not-read', snippet: 'invoice', ts: 1 }]
+  const found = [{ sessionId: 'c', snippet: 'the invoice', ts: 3 }, { sessionId: 'b', snippet: 'an invoice', ts: 2 }, { sessionId: 'not-read', snippet: 'invoice', ts: 1 }, { sessionId: 'c', snippet: 'its notes: invoice', ts: 6 }]
   expect(hitsOf('invoice', threads, found).map(({ thread, snippet, ts }) => [thread.id, snippet, ts])).toEqual([['a', '', 9], ['b', 'an invoice', 2], ['c', 'the invoice', 3]])
 })
 

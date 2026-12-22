@@ -201,7 +201,7 @@ import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { ThreadForwardRelay } from './remote/threadForward'
 import { BridgeForwardRelay, BridgeReach } from './remote/bridgeForward'
 import { BRIDGE_FORWARD_FEATURE, FORWARD_FEATURE, forwardTerms } from '@shared/forwarding'
-import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, FLEET_HITS_MAX, MAC_HOST_ALIAS, TRIAL_OFFER, type CrossHostCaller, type FleetAnswer, type TrialArgs } from '@shared/contract-crosshost'
+import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, MAC_HOST_ALIAS, TRIAL_OFFER, type CrossHostCaller, type FleetAnswer, type TrialArgs } from '@shared/contract-crosshost'
 import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, holdsBridgeCap, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
@@ -260,6 +260,7 @@ import { MacPortForwards, forwardSettingKey } from './remote/macPorts'
 import { PortSource } from './remote/portSource'
 import { WipMirror, WipRefs } from './remote/wipRefs'
 import { StartAgain, isRetired, retire, setStartAgain, startFromWip, type StartFromWipDeps } from './startAgain'
+import { INDEX_ROWS } from './fleet/find'
 import { FleetThreads, boundBoxOf, type FleetPeer } from './fleet/threads'
 import { keptLineOf, KeptJobs, LINE_PREFIX, setReadGate } from './fleet/keptJobs'
 import { BranchClaimer, FleetClaims } from './fleet/claims'
@@ -2111,7 +2112,7 @@ export async function startServer(
     pull: () => crossHostThreads.fleetPull(),
     projectLinkId: (id) => (id ? (registry.getProject(id)?.linkId ?? null) : null),
     search: async (query, sessionIds) =>
-      (await store.searchEvents({ query, sessionIds, perThread: true, limit: FLEET_HITS_MAX })).hits.map((h) => ({ sessionId: h.sessionId, snippet: h.snippet, ts: h.ts })),
+      (await store.searchEvents({ query, sessionIds, perThread: true, limit: INDEX_ROWS })).hits.map((h) => ({ sessionId: h.sessionId, snippet: h.snippet, ts: h.ts })),
     digest: (meta, seq) => ({ digest: registry.sisterOf(meta.id) ? '' : seq === undefined ? cappedThreadDigest(registry, meta) : threadDigestAround(registry, meta, seq, INLINE_DIGEST_MAX_CHARS) }),
     keptJob: (from, job) => keptJobs.answer(from, job),
     selfTarget: () => (isHeadless() ? 'box' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver'),
