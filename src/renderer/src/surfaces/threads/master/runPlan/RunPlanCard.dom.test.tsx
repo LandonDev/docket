@@ -50,7 +50,7 @@ vi.mock("../../../../components/ui/collapsible", async (importOriginal) => {
 import { TooltipProvider } from "../../../../components/ui/tooltip";
 import { answerOf, fixtureFacts, largePlan, oneRoundPlan, smallPlan } from "./planFixture";
 import { readAlone } from "./planModel";
-import { RunPlanCard } from "./RunPlanCard";
+import { PlanLine, RunPlanCard } from "./RunPlanCard";
 import { MasterPlanSlot, PlanSlotContext } from "./MasterPlan";
 import { MOVED_WORDS, RUN_PLAN_GET_TIMEOUT_MS, hasKnownPlan, resetPlanCache, shownPlan, useKnownPlan, usePlan } from "./usePlan";
 import type { SessionMeta } from "../../../../lib/tcserver/types";
@@ -638,6 +638,14 @@ describe("the run plan card", () => {
     expect(shownPlan("m1")?.rev).toBe(5);
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     expect(h.request).toHaveBeenLastCalledWith("runPlan.start", { masterId: "m2", rev: 9, scope: "all" });
+  });
+
+  it("folded, a plan that waits for the batch above says so, and offers no press", () => {
+    const view = planView(answerOf({ ...smallPlan(), itself: true }, { begins: "starter" }), fixtureFacts())!;
+    render(<TooltipProvider><PlanLine view={view} presses={{ pressing: null, refused: null, press: () => undefined, held: null }} onOpen={() => undefined} /></TooltipProvider>);
+    expect(screen.getByText("Starts with the batch above")).toBeTruthy();
+    expect(screen.getByText("3 threads, 2 rounds")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Start/ })).toBeNull();
   });
 
   it("makes no runPlan.get request when masterId is empty", async () => {

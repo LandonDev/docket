@@ -10,6 +10,7 @@ import { sessionStore } from "../../../lib/tcserver/store";
 import { useMetaById } from "../../../lib/threads/agents";
 import { isWorkThread } from "../../../lib/workRow";
 import { RulesDialog, type RulesTab } from "./RulesDialog";
+import { rereadPlan } from "./runPlan/usePlan";
 import { effectiveOf, inheritedBy } from "./standingEdit";
 import { setBatchRules, type Rules } from "./useMasterModel";
 
@@ -94,6 +95,8 @@ export function MasterRulesDialog({
     const live = sessionStore.metaOf(masterId) ?? master;
     const { standing: own, ...tune } = live.threadRules ?? {};
     await setThreadRules(masterId, { ...tune, standing: ownAfterEdit(own, inheritedBy(live, metaOf), opened, edited) ?? {} });
+    // How the plan begins may have moved with no write to the plan, so no push says so: the open card reads it again.
+    if (!!edited.askPlan !== !!opened.askPlan) rereadPlan(masterId);
   };
   return (
     <RulesDialog
