@@ -64,7 +64,7 @@ let swept: Promise<void> | undefined
 /** What a host that stopped in the middle of a copy left: its worktree goes without, and the thread installs. */
 async function sweep(): Promise<void> {
   for (const name of await readdir(partsDir()).catch(() => [])) {
-    if (!alive(parseInt(name))) await rm(join(partsDir(), name), { recursive: true, force: true })
+    if (!alive(parseInt(name))) await rm(join(partsDir(), name), { recursive: true, force: true }).catch((err: unknown) => console.warn(`[packages] ${name} stays: ${String(err)}`))
   }
 }
 const alive = (pid: number): boolean => {
