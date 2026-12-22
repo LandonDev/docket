@@ -2,7 +2,8 @@ import os from 'node:os'
 import type { AdmissionState } from '@shared/contract-admission'
 import type { CheckoutsFact } from '@shared/checkouts'
 import type { SyncStatus } from '@shared/syncStatus'
-import { factsMoved, HERE_IDLE_MS, partMoved, QUICK_FACTS_MS, SLOW_FACTS_MS, TIGHT_CPU, type HasFact, type HostFacts } from '@shared/hostFacts'
+import { factsMoved, HERE_IDLE_MS, partMoved, QUICK_FACTS_MS, SLOW_FACTS_MS, type HasFact, type HostFacts } from '@shared/hostFacts'
+import { pressureOf, wireTight, type Pressure } from '@shared/hostPressure'
 import { drainPart, type DrainFact } from '@shared/updateDrain'
 
 /**
@@ -36,6 +37,14 @@ export interface HostFactsDeps {
   /** Every 40th quick read (ten minutes): the slow parts' own rounds (checkouts.ts), on this pace and no timer of theirs. */
   slow?: () => void
   cpus?: () => Pick<os.CpuInfo, 'times'>[]
+  /** The one-minute load average, null where the platform has none (Windows). */
+  load1?: () => number | null
+  /** Docket's own loop, sustained (stalls.ts `sustainedLagMs`). */
+  lagMs?: () => number
+  /** Swap in use and the whole, in bytes; null where the machine does not say (admission.ts `swapBytes`). */
+  swap?: () => { used: number; total: number } | null
+  /** A proof's seam (`TEMP_CODE_TEST_PRESSURE`): this computer says these numbers in place of its own. */
+  override?: () => Partial<Pick<NonNullable<HostFacts['load']>, 'memUsed' | 'memTotal' | 'load1' | 'lagMs'>> | null
   now?: () => number
 }
 
@@ -60,7 +69,7 @@ export class HostFactsCollector {
   private lastCpu: CpuTotals | null = null
   /** What is tight, as said, and as the last read found it: a change is said once two reads in a row agree, so a
    *  computer that sits at the line does not send it every 15 s. */
-  private tight: ('cpu' | 'memory')[] | null = null
+  private tight: Pressure[] | null = null
   private tightRead = ''
   private work = false
   private quickReads = 0
@@ -210,14 +219,23 @@ export class HostFactsCollector {
     const cores = cpus.length
     const cpu = last && totals.all > last.all ? ((totals.busy - last.busy) / (totals.all - last.all)) * cores : null
     const memTotal = a.memory.budgetMB * 2 ** 20
-    const memUsed = Math.max(0, memTotal - a.memory.freeMB * 2 ** 20)
-    const read: ('cpu' | 'memory')[] = []
-    if (cpu !== null && cpu > cores * TIGHT_CPU) read.push('cpu')
-    if (a.memory.freeMB < a.memory.floorMB) read.push('memory')
+    const swap = this.deps.swap?.() ?? null
+    const load1 = this.deps.load1 ? this.deps.load1() : undefined
+    const numbers = {
+      cores,
+      cpu: cpu === null ? null : Math.round(cpu * 10) / 10,
+      memUsed: Math.max(0, memTotal - a.memory.freeMB * 2 ** 20),
+      memTotal,
+      ...(load1 === undefined ? {} : { load1: load1 === null ? null : Math.round(load1 * 10) / 10 }),
+      ...(this.deps.lagMs ? { lagMs: Math.round(this.deps.lagMs()) } : {}),
+      ...(swap ? { swapUsed: swap.used, swapTotal: swap.total } : {}),
+      ...(this.deps.override?.() ?? {})
+    }
+    // The table (shared/hostPressure.ts): what is short by this read's numbers.
+    const read = pressureOf(numbers)
     if (this.tight === null || read.join() === this.tightRead) this.tight = read
     this.tightRead = read.join()
-    const tight = this.tight
-    this.set('load', { at, cores, cpu: cpu === null ? null : Math.round(cpu * 10) / 10, memUsed, memTotal, tight })
+    this.set('load', { at, ...numbers, tight: wireTight(this.tight), pressure: this.tight })
     this.set('threads', { at, running: a.running, waiting: a.queued, cap: a.cap, free: Math.max(0, a.cap - a.running) })
     const idle = this.deps.idleS?.() ?? null
     if (idle !== null) this.set('here', { at, here: !this.deps.away?.() && idle * 1000 < HERE_IDLE_MS })
@@ -241,5 +259,29 @@ export class HostFactsCollector {
     this.readDocket()
     this.readCheckouts()
     this.readApps()
+  }
+}
+
+/**
+ * A proof's seam: with `TEMP_CODE_TEST_PRESSURE_FILE` naming a JSON file, this computer says that file's numbers in
+ * place of its own at each read (`{"memShare": 0.96, "lagMs": 700, "load1": 60}`), so two instances on one machine
+ * can stand for a tight computer and a free one (docs/agents/host-load.md "Tight, measured"). Unset, as in every
+ * installed Docket, it reads nothing. It moves the fact a computer says of itself, never its admission.
+ */
+export function pressureSeam(file: string | undefined, read: (path: string) => string | null): HostFactsDeps['override'] {
+  if (!file) return undefined
+  return () => {
+    try {
+      const raw = JSON.parse(read(file) ?? 'null') as { memShare?: unknown; lagMs?: unknown; load1?: unknown; memTotal?: unknown } | null
+      if (!raw || typeof raw !== 'object') return null
+      const total = typeof raw.memTotal === 'number' ? raw.memTotal : os.totalmem()
+      return {
+        ...(typeof raw.memShare === 'number' ? { memUsed: Math.round(raw.memShare * total), memTotal: total } : {}),
+        ...(typeof raw.lagMs === 'number' ? { lagMs: raw.lagMs } : {}),
+        ...(typeof raw.load1 === 'number' ? { load1: raw.load1 } : {})
+      }
+    } catch {
+      return null
+    }
   }
 }

@@ -33,7 +33,7 @@ import { waitsFor } from './eta/waits'
 import { ACCOUNT_PROVIDERS, pickedProviderOf, isRoutedProvider, PROVIDER_OF, SERVICE_OF, type AccountProvider } from '@shared/accounts'
 import { gateway as runningGateway, startGateway, type Gateway, type SpawnGatewayChild } from './gateway'
 import { BootResumer } from './resumeAfterBoot'
-import { Admission } from './admission'
+import { Admission, swapBytes } from './admission'
 import { AwayService } from './away'
 import { placesOf, soleKeyOf, storeWorkspaceKeys } from './workspaceKeys'
 import { allLinks } from './work/links/rows'
@@ -377,6 +377,7 @@ import {
   bootStamps,
   setStallLog,
   startStallMonitor,
+  sustainedLagMs,
   recordEtaLine,
   recordLoopBlock,
   timed,
@@ -586,7 +587,7 @@ import type { ResumeAsk } from '@shared/resumeAsk'
 import { PARTS_HELLO, readAck } from '@shared/answerParts'
 import { readOwner, readWindow } from '@shared/windowProof'
 import { FocusSet } from './focus'
-import { HostFactsCollector } from './hostFacts'
+import { HostFactsCollector, pressureSeam } from './hostFacts'
 import { HOSTS_ORDER_KEY, HostsTable } from './remote/hostsTable'
 import { SyncBook } from './remote/syncBook'
 import { SyncPolicyBook, SyncPolicyHere, callerOf as policyCallerOf, forwardRefusal } from './remote/syncPolicy'
@@ -1174,6 +1175,13 @@ export async function startServer(
   // An update draining here before its restart (updateDrain.ts, made below once the engines it asks exist).
   let drainFact: DrainFact | null = null
   let logDrain: LogDrain | null = null
+  const readText = (path: string): string | null => {
+    try {
+      return readFileSync(path, 'utf8')
+    } catch {
+      return null
+    }
+  }
   const hostFacts = new HostFactsCollector({
     drain: () => drainFact,
     admission: () => admission.state(),
@@ -1191,7 +1199,12 @@ export async function startServer(
     sync: () => syncBookRef?.records() ?? [],
     checkouts: () => checkoutsRef?.snapshot() ?? null,
     apps: doctorVersions,
-    slow: () => void checkoutsRef?.round()
+    slow: () => void checkoutsRef?.round(),
+    // What the pressure table reads beside CPU and memory (shared/hostPressure.ts).
+    load1: () => (build.platform === 'win32' ? null : (loadavg()[0] ?? null)),
+    lagMs: sustainedLagMs,
+    swap: () => (build.platform === 'linux' ? swapBytes({ readFile: readText }) : null),
+    override: pressureSeam(process.env.TEMP_CODE_TEST_PRESSURE_FILE, readText)
   })
   onAppVersions(() => hostFacts.appsMoved())
   const relayServer = new RelayServer({
