@@ -80,6 +80,9 @@ describe('donor git methods', () => {
     await write('file.txt', 'disk\n')
     expect(await git.gitFileDiff(cwd, 'file.txt')).toMatchObject({ original: 'index\n', current: 'disk\n', binary: false, tooLarge: false })
     expect((await git.gitFileDiff(cwd, 'file.txt', 'HEAD')).original).toContain('first\n')
+    // Any ref, for a branch's diff against where it left its target; never a flag or a path.
+    expect((await git.gitFileDiff(cwd, 'file.txt', 'HEAD~0')).original).toContain('first\n')
+    for (const ref of ['--output=x', 'HEAD:a', 'a b', '']) await expect(git.gitFileDiff(cwd, 'file.txt', ref)).rejects.toThrow('Invalid ref')
     await mkdir(join(cwd, 'nested'))
     await write('nested/a.txt', 'index nested\n')
     await git.gitStageFile(cwd, 'nested/a.txt')

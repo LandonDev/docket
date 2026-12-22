@@ -357,12 +357,18 @@ export async function gitDiffIndex(cwd: string): Promise<GitDiffIndex> {
   const head = info.head && info.head !== '(detached)' ? info.head : await branch(cwd)
   return { branch: head, files: out, additions: out.reduce((n, f) => n + f.additions, 0), deletions: out.reduce((n, f) => n + f.deletions, 0), remote, upstream, defaultBranch: defaultName, ...counts, aheadOfDefault }
 }
-export async function gitFileDiff(cwd: string, relative: string, base: 'index' | 'HEAD' = 'index'): Promise<GitFileDiff> {
+/** A ref a caller named, never a flag nor a path. */
+export function gitRef(ref: string): string {
+  if (!ref || ref.startsWith('-') || ref.includes(':') || /\s/.test(ref)) throw new Error('Invalid ref')
+  return ref
+}
+export async function gitFileDiff(cwd: string, relative: string, base = 'index'): Promise<GitFileDiff> {
   relative = repoPath(relative)
+  gitRef(base)
   await requireRepo(cwd)
   const path = join(rootPath(cwd), relative)
   const prefix = (await value(cwd, ['rev-parse', '--show-prefix'])) ?? ''
-  const spec = `${base === 'HEAD' ? 'HEAD' : ''}:${prefix}${relative}`
+  const spec = `${base === 'index' ? '' : base}:${prefix}${relative}`
   const size = await value(cwd, ['cat-file', '-s', spec])
   const inIndex = size !== null
   const originalTooLarge = Number(size) > MAX_TEXT_BYTES
@@ -384,7 +390,7 @@ export async function gitFileDiff(cwd: string, relative: string, base: 'index' |
  */
 export async function gitFileMedia(cwd: string, relative: string, base = 'index'): Promise<GitFileMedia> {
   relative = repoPath(relative)
-  if (base.startsWith('-') || base.includes(':') || /\s/.test(base)) throw new Error('Invalid ref')
+  gitRef(base)
   await requireRepo(cwd)
   const path = join(rootPath(cwd), relative)
   const prefix = (await value(cwd, ['rev-parse', '--show-prefix'])) ?? ''

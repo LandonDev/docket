@@ -167,7 +167,7 @@ import { SendRefused, SendStoodDown, SteerUncertain } from './drivers/types'
 import type { Store } from './db'
 import { foldWorkspaces, stripWorkspaceTrailingSlashes, workspacePathKey } from './workspaceFold'
 import { checkpointCwd } from './checkpoint'
-import type { CheckpointTurns } from './checkpointTurns'
+import type { RepoCheckpoints } from './checkpointRepos'
 import {
   addProjectWorktree,
   currentBranch,
@@ -1563,7 +1563,7 @@ export class SessionRegistry {
 
   /** Undo checkpoints; armed at every harness send so the baseline is
    *  snapshotted before the provider can write. Set by the server. */
-  checkpoints: Pick<CheckpointTurns, 'ensure'> | null = null
+  checkpoints: (Pick<RepoCheckpoints, 'ensure'> & Partial<Pick<RepoCheckpoints, 'opened'>>) | null = null
   /** The baseline snapshot in flight per session (armBaseline). A send
    *  never waits on it; the harness's first write does (awaitBaseline). */
   private baselines = new Map<string, Promise<void>>()

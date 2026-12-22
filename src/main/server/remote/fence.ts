@@ -220,6 +220,7 @@ export const FENCED_PARAMS: { [M in ClientRequest['method']]?: Picker<M> } = {
   'git.checkout': cwd,
   'git.clone': (p) => [p.parent],
   'git.commitStaged': cwd,
+  'git.compare': cwd,
   'git.createBranch': cwd,
   'git.diffIndex': cwd,
   'git.diffStats': cwd,

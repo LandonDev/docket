@@ -198,6 +198,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'fs.statFiles': 'read',
   'fs.digest': 'read',
   'git.branches': 'read',
+  'git.compare': 'read',
   'git.diffIndex': 'read',
   'git.diffStats': 'read',
   'git.fileDiff': 'read',

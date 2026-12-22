@@ -342,6 +342,7 @@ export class JobRepos {
       mode, branch: mode === 'read' ? null : assigned }
     // Record the stricter policy before yielding, even after cancellation.
     store.openJobRepo(id, repo)
+    if (mode === 'write') void registry.checkpoints?.opened?.(id, link.id, cwd).catch(() => {})
     await this.verify(id, repo)
     signal.throwIfAborted()
     return repo
