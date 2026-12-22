@@ -227,9 +227,9 @@ export class JobRepos {
       description: `Open a repo from ${list} by workspaceId. Read gives a detached copy of origin HEAD. Write (default) gives a private branch for merge_branch. An optional local projectId picks the target. The house rules it returns are the owner’s: follow them there. ${work ? 'Sends will wait for approval.' : REPO_SEND_RULE}`,
       run: async (args, ctx) => {
         const repo = await this.open(id, input.parse(args), ctx.signal)
-        // The same call again reads the brief again: a compaction may have dropped it.
-        return { content: [{ type: 'text', text: [repoNotice(repo, work), this.deps.registry.repoBriefOf(id, repo)].filter(Boolean).join('\n\n') }],
-          structuredContent: { repo: repo.workspaceId, projectId: repo.projectId, cwd: repo.cwd, mode: repo.mode, branch: repo.branch, target: repo.target } }
+        // The same call again reads the brief again: a compaction may have dropped it. Text alone: Claude Code and
+        // Codex show the model a result's `structuredContent` in place of its text, and the brief would reach no one.
+        return { content: [{ type: 'text', text: [repoNotice(repo, work), this.deps.registry.repoBriefOf(id, repo)].filter(Boolean).join('\n\n') }] }
       }
     }
   }

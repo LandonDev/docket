@@ -124,6 +124,8 @@ it.each(['given', 'managed', 'admin', null] as const)('the box refuses a %s bind
   await expect(peer.service.ensure(job, 'box')).rejects.toThrow('only your own')
   expect(peer.store.listWorkspaces()).toEqual([])
 })
+const textIn = (result: { content: readonly unknown[] }): string => (result.content[0] as { text: string }).text
+
 it('requires a direct registered owner socket and checks it again after the reply', async () => {
   const req = { job, read: 'claim' as const }
   await expect(box.service.receive(req, LOCAL_PRINCIPAL, 'peer')).rejects.toThrow()
@@ -621,13 +623,14 @@ it('opens two live shelf entries, reads origin HEAD and promotes only the reques
     expect(again).toEqual(read)
     const first = peer.store.getSession(thread.id)!.openedRepo!
     const detached = peer.store.getSession(thread.id)!.openedRepos![1]
-    expect(read.structuredContent).toMatchObject({ mode: 'read', branch: null, repo: second.id, projectId: home.id })
+    expect(detached).toMatchObject({ mode: 'read', branch: null, workspaceId: second.id, projectId: home.id })
+    expect(textIn(read)).toContain(`Read ${second.id} at ${detached.cwd}.`)
     expect(localGit(detached.cwd, 'rev-parse', 'HEAD')).toBe(localGit(tree, 'rev-parse', 'HEAD'))
     expect(localGit(detached.cwd, 'branch', '--show-current')).toBe('')
     expect(localGit(repo, 'branch', '--list')).toBe(branches)
     await expect(invoke('write', firstProject.id)).rejects.toThrow(/changed/)
     const write = await invoke('write')
-    expect(write.structuredContent).toMatchObject({ branch: `tc/link-${thread.id}-${grant.id}`, mode: 'write' })
+    expect(textIn(write)).toContain(` on tc/link-${thread.id}-${grant.id}.`)
     const row = peer.store.getSession(thread.id)!
     expect(row.openedRepo).toEqual(first)
     expect(row.openedRepos?.map(r => r.workspaceId)).toEqual([ws.id, second.id])
@@ -654,8 +657,10 @@ it('a repo-side thread can open a sibling only through the live link from its ow
     const run = (name: string, args: Record<string, unknown>) => peer.work.tools.call(session, name, args, new AbortController().signal)
     expect((await run('repo_list', {})).structuredContent).toMatchObject({ repos: expect.arrayContaining([expect.objectContaining({ workspaceId: second.id })]) })
     const opened = await run('repo_open', { workspaceId: second.id, projectId: project.id })
-    expect(opened.structuredContent).toMatchObject({ projectId: project.id, repo: second.id })
     const now = peer.store.getSession(session.id)!
+    expect(now.openedRepo).toMatchObject({ projectId: project.id, workspaceId: second.id })
+    // The harnesses show a model a result's structuredContent in place of its text: the brief must be all there is.
+    expect(opened.structuredContent).toBeUndefined()
     await peer.registry.checkOpenedRepo!(now)
     dropLink(box.db, link)
     await expect(peer.registry.checkOpenedRepo!(now)).rejects.toThrow(/changed/)
@@ -683,7 +688,7 @@ it('an unmarked repo thread needs a unique source job and cannot cross into the 
     expect(list()).toContain('repo_open')
     const open = () => box.work.tools.call(thread, 'repo_open', { workspaceId: target.ws.id }, new AbortController().signal)
     const result = await open()
-    expect(result.structuredContent).toMatchObject({ repo: target.ws.id })
+    expect(textIn(result)).toContain(`with repo "${target.ws.id}"`)
     const warning = 'Only Docket’s send tools wait for the owner’s approval. Sends through raw servers or the shell do not.'
     expect(box.work.tools.listing(thread).find(t => t.name === 'repo_open')?.description).toContain(warning)
     expect(result.content[0]).toMatchObject({ text: expect.stringContaining(warning) })
@@ -860,7 +865,7 @@ it('the Claude SDK adds only merge_branch to the live app server after a success
     expect(tools.merge_branch).toBeUndefined()
     await expect(work.repo_open.handler({ workspaceId: 'outside' }, {})).resolves.toMatchObject({ isError: true })
     expect(tools.merge_branch).toBeUndefined()
-    await expect(work.repo_open.handler({ workspaceId: ws.id }, {})).resolves.toMatchObject({ structuredContent: { target: 'master' } })
+    await expect(work.repo_open.handler({ workspaceId: ws.id }, {})).resolves.toMatchObject({ content: [{ text: expect.stringContaining('to land into master') }] })
     expect(tools.merge_branch).toBeDefined()
     expect(tools.restart_elsewhere).toBeUndefined()
     const resumed = appToolsMcp(peer.registry.get(thread.id)!) as unknown as Server
@@ -892,10 +897,10 @@ it('checks the other job by name, fetches by the home’s link and keeps both ch
       workHost: 'box', workWorkspaceId: owner.id, workSector: 'purdue', workName: owner.name,
       codeHost: 'box', codeWorkspaceId: 'remote', codeName: 'Copy', codeLinkId: 'wl_FzZZZCKUcKhm'
     })
-    expect(await call('remote')).toMatchObject({ structuredContent: { target: 'main' } })
+    expect(textIn(await call('remote'))).toContain('to land into main')
     expect(fetchRepo).toHaveBeenCalledWith('box', link.codeLinkId)
     expect(peer.store.getSession(thread.id)?.openedRepo?.linkId).toBe(link.id)
-    await expect(call()).resolves.toMatchObject({ structuredContent: { target: 'master' } })
+    expect(textIn(await call())).toContain('to land into master')
     const row = peer.store.getSession(thread.id)!
     expect(row.openedRepo?.linkId).toBe(link.id)
     expect(row.openedRepos).toHaveLength(2)
