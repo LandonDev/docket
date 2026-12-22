@@ -1113,7 +1113,8 @@ build thread that names no computer and no need is placed by the app, not by the
   itself pins a start to this computer whatever the load (`pinsHere`, `pinnedHere`: read once at the top of
   `app_start_thread`, so a linked task's start and a run plan thread set to this computer keep it too, and by
   `placeStart` for `spawn_agent`). A pin with a need this computer lacks is refused in words, never dropped. Never a job's thread, a marked or protected one, a model test's, or one a far master
-  owns: those start as before. A plan, a report and a look stay with their master, which reads their file here. A
+  owns: those start as before. A plan, a report and a look stay with their master, which reads their file here, and so does a
+  computer-use thread (`role: "computer"`), which works the screen of the computer its starter is on. A
   helper (`spawn_agent` with nothing named) stays with its parent, whose worktree it reads; on a host short of
   memory the running cap holds it ("Waiting for memory").
 - **Among which computers.** `CrossHostAgents.placeBalanced`: this computer, and each of his own reachable from here
@@ -1130,11 +1131,16 @@ build thread that names no computer and no need is placed by the app, not by the
   `PICKED_KEPT_MS`; the stamp is that computer's clock and is compared only with itself), so a burst of starts in one
   turn does not land on one stale "free". None open: no pick, and the start stays where it was asked, where the
   running cap may hold it; its answer's `placed` says why it was not spread ("this computer: no computer of his is
-  open: tempcode-box is at 97% memory; Mac mini has no free slot").
+  open: tempcode-box is at 97% memory; Mac mini has no free slot"). The same is said when no other computer of his
+  can take the start and this one is itself tight or full. A helper is the one start never held for load beyond the
+  running cap's memory floor: it reads its parent's worktree, so it has nowhere else to go, and the rule of this
+  whole design is that work with nowhere else to go runs.
 - **What still checks it.** The far computer judges the start exactly as one sent by name: its link and kind
   (`mayAct`), its fence, its project by the link, its cap. A start the pick sent wrong is refused there, and
-  because the app chose that computer and the caller did not, the refusal is not the call's: the start then runs
-  here, as if never placed (a line in the host's log says why). A starter that already holds its 64 threads on other
+  because the app chose that computer and the caller did not, the refusal is not the call's: the next open
+  computer is asked once (never the one that refused), and then the start runs here, its answer's `placed` naming
+  who did not take it ("this computer: Mac mini did not take the start"; the host's log keeps the refusal). A
+  thread taken out of the batch while its answer was on the way stays out. A starter that already holds its 64 threads on other
   computers (`CROSS_HOST_MAX_PER_THREAD`) is not placed at all. A start sent there by name is still refused in words.
 - **What is said.** The answer's `placed` ("Mac mini: tempcode-box is at 97% memory and 700 ms behind"), kept on
   the far record (`notePlaced`) so `check_agent` says it again; a start a batch thread made is one notice in its

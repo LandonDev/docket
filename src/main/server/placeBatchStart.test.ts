@@ -136,7 +136,9 @@ describe('placeBatchStart', () => {
       { workspaceId: 'ws-2' },
       { threadType: 'planning' },
       { threadType: 'research' },
-      { threadType: 'chat' }
+      { threadType: 'chat' },
+      // Computer use works the screen of the computer its starter is on.
+      { role: 'computer' as never }
     ]
     for (const over of stays) expect(await placeBatchStart(w.reg, master, { ...build, ...over }), JSON.stringify(over)).toBeNull()
     expect(w.far.placeBalanced).not.toHaveBeenCalled()
@@ -259,9 +261,13 @@ describe('app_start_thread, placed by load', () => {
       throw new Error('Mac mini takes no more threads from this computer')
     }
     const answer = await appStartThread(refuses.reg, member, build)
-    expect(answer).toMatchObject({ threadId: 'here-1' })
-    expect((answer as { placed?: string }).placed).toBeUndefined()
+    expect(answer).toMatchObject({ threadId: 'here-1', placed: 'this computer: Mac mini did not take the start' })
     expect(refuses.created).toHaveLength(1)
+    // The next open computer was asked once, never the one that refused: it was asked whether it serves, and did not.
+    expect(refuses.asked).toEqual([
+      { project: 'link-docket', served: true },
+      { project: 'link-docket', served: false }
+    ])
     // Nothing was placed, so the master is told of no placement.
     expect(refuses.notices).toEqual([])
     expect(refuses.whispers).toEqual([])
