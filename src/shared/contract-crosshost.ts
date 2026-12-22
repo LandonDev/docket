@@ -1036,8 +1036,8 @@ export type CrossHostStatus = z.infer<typeof CrossHostStatusSchema>
  *  sender cuts (`landingSubjects`). */
 export const LANDING_SUBJECT_MAX = 500
 export const LANDING_SUBJECTS_MAX = 200
-/** A landing's subjects as its owner takes them: the newest, each one line cut at a word. */
-export const landingSubjects = (subjects: readonly string[]): string[] => subjects.slice(-LANDING_SUBJECTS_MAX).map((subject) => fitLine(subject, LANDING_SUBJECT_MAX))
+/** A landing's subjects as its owner takes them: the newest (`git log` lists them first), each one line cut at a word. */
+export const landingSubjects = (subjects: readonly string[]): string[] => subjects.slice(0, LANDING_SUBJECTS_MAX).map((subject) => fitLine(subject, LANDING_SUBJECT_MAX))
 
 /**
  * A batch thread this host runs for another is landing (merge_branch on

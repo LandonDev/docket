@@ -364,7 +364,7 @@ export interface Landed {
   branch: string
   target: string
   sha: string
-  /** the branch's commit subjects, oldest first */
+  /** the branch's commit subjects, newest first (`subjectsOf`) */
   subjects: string[]
   /** when the call that began the landing was made (its flight's start; his merge past a held review: the held run's call): it is that turn's landing, whenever it answers (eta/host.ts `landed`) */
   askedAt?: number

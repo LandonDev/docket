@@ -191,7 +191,7 @@ const ask = (environmentId: string | undefined, method: string, params: unknown)
 };
 
 /** Said beside an Undo that brings back less than the press cleared. */
-const UNDO_THREADS = "Undo leaves what a master raised cleared";
+const UNDO_THREADS = "Undo does not bring back the master's items";
 
 /** What one press did: the parts of the needs it cleared, and the first refusal, if a computer refused one. */
 type Pressed = { cleared: NeedTarget[]; refused?: unknown };
@@ -253,11 +253,11 @@ export function clearNeeds(targets: readonly NeedTarget[], quiet = false): void 
     const toast = await loadToast();
     const undo = cleared.some(ofThread) ? { action: { label: "Undo", onClick: () => void bringBack(cleared) } } : {};
     const mixed = cleared.some(ofThread) && cleared.some((target) => target.items?.length);
-    const rest = (total(cleared) === total(targets) && keptWords(targets)) || (mixed && UNDO_THREADS);
-    if (refused === undefined) return void toast(clearedWords(targets, cleared), { ...(rest ? { description: rest } : {}), ...undo });
-    const description = failureReason(refused);
-    if (total(cleared) === 0) return void toast.error("Could not clear Needs you", { description });
-    toast.error(clearedWords(targets, cleared), { description, ...undo });
+    const why = refused !== undefined ? failureReason(refused) : total(cleared) === total(targets) ? keptWords(targets) : null;
+    const description = [why, mixed && UNDO_THREADS].filter(Boolean).join(". ");
+    const under = { ...(description ? { description } : {}), ...undo };
+    if (refused === undefined) toast(clearedWords(targets, cleared), under);
+    else toast.error(total(cleared) === 0 ? "Could not clear Needs you" : clearedWords(targets, cleared), under);
   });
 }
 

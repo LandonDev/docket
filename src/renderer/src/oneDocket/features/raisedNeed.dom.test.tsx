@@ -229,7 +229,7 @@ it("one mark over several needs clears the threads' own and the items, each its 
   ]);
   // Undo brings the thread's own need back and no item, and the toast says so before he presses it.
   const [words, { action, description }] = toast.mock.calls[0]!;
-  expect([words, description]).toEqual(["Needs you cleared", "Undo leaves what a master raised cleared"]);
+  expect([words, description]).toEqual(["Needs you cleared", "Undo does not bring back the master's items"]);
   request.mockClear();
   action.onClick();
   await waitFor(() => expect(sent()).toHaveLength(1));
@@ -243,6 +243,28 @@ it("beside a failed step the item goes, and the X stays off with what puts the r
   await waitFor(() => expect(clear()!.getAttribute("aria-description")).toBe(CLEAR_FAILED));
   expect(sent()).toHaveLength(1);
   await waitFor(() => expect(toast).toHaveBeenCalledWith("Needs you cleared, but 1 stays", { description: CLEAR_FAILED }));
+});
+
+it("a mixed press refused in part says the host's words, then what Undo leaves", async () => {
+  metas = [LEAD, meta("ask", { title: "Ask", masterId: "lead", status: "waiting" })];
+  const second = { ...item, id: item.id + "d" };
+  brief = { ...brief, needs: [item, second], failedStep: { name: "Gate", at: NOW } } as typeof brief;
+  request.mockImplementation((_id, _method, params: { id?: string }) => (params.id === second.id ? Promise.reject(new Error("the batch is moving")) : Promise.resolve({})));
+  render(<Live draw={() => <Tile item={root()} {...still} />} />);
+  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you on 1 thread and 2 items for Lead" }));
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith("Needs you cleared, but 1 on Box stays", { description: "The batch is moving. Undo does not bring back the master's items", action: expect.anything() }),
+  );
+});
+
+it("a mixed press beside a failed step says what is left, then what Undo leaves", async () => {
+  metas = [LEAD, meta("ask", { title: "Ask", masterId: "lead", status: "waiting" })];
+  brief = { ...brief, failedStep: { name: "Gate", at: NOW } } as typeof brief;
+  render(<Live draw={() => <Tile item={root()} {...still} />} />);
+  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you on 1 thread and 1 item for Lead" }));
+  await waitFor(() =>
+    expect(toast).toHaveBeenCalledWith("Needs you cleared, but 1 stays", { description: `${CLEAR_FAILED}. Undo does not bring back the master's items`, action: expect.anything() }),
+  );
 });
 
 it("a batch thread this window has no row for is out of its reach, and the X says so", () => {
