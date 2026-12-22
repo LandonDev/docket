@@ -123,7 +123,7 @@ describe('HostFactsCollector', () => {
       lagMs = lag
       later()
       facts.tick()
-      said.push(((facts.snapshot().pressure as { what: string[] }).what ?? []).join('+'))
+      said.push(((facts.snapshot().pressure as unknown as { what: string[] }).what ?? []).join('+'))
     }
     expect(said).toEqual(['', 'memory', 'memory', 'memory', 'memory', 'memory'])
     expect(facts.snapshot().load?.tight).toEqual(['memory'])
