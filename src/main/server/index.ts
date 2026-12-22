@@ -937,7 +937,7 @@ export async function startServer(
     }
   })
   // The repos a thread opened keep theirs beside it (checkpointRepos.ts).
-  const repoCheckpoints = new RepoCheckpoints(checkpointTurns, (id) => store.getSession(id))
+  const repoCheckpoints = new RepoCheckpoints(checkpointTurns, checkpoints, (id) => store.getSession(id))
   const registry = new SessionRegistry(store)
   const awayHistory = createAwayHistory(db, reader, environmentId, store, registry)
   const reviewPins = createReviewPins(db, environmentId, store, registry)
@@ -5211,7 +5211,7 @@ export async function startServer(
         list: () => registry.listRaw({ archived: undefined }),
         queueList: (id) => registry.queueList(id),
         setArchived: (id, archived) => registry.setArchived(id, archived),
-        checkpoints
+        checkpoints: repoCheckpoints
       })
       bootMark('archive-sweep done', `${ids.length} archived`)
       await coldMover.kick()

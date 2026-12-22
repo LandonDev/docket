@@ -641,6 +641,12 @@ export async function compare(dir: string, target?: string): Promise<CompareResu
   return value
 }
 
+/** Against a branch as origin has it where this clone knows it, else the local one: what a private checkout was cut from and lands on (orchestration.ts `linkWorktreeFor`), whatever his own checkout's branch is behind by. */
+export async function compareWithRemote(dir: string, branch: string): Promise<CompareResult | null> {
+  const remote = `origin/${branch}`
+  return compare(dir, (await refExists(dir, `refs/remotes/${remote}`)) ? remote : branch)
+}
+
 async function compareNow(dir: string, t: string): Promise<CompareResult> {
   let mergeBase: string
   try {

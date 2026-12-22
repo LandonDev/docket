@@ -133,6 +133,7 @@ type Backed = (args: Args) => Promise<unknown>;
 
 const arg = <T>(args: Args, key: string): T => (args ?? {})[key] as T;
 const thread = (args: Args) => ({ sessionId: arg<string>(args, "sessionId") });
+const checkpoint = (args: Args) => ({ ...thread(args), ...(arg<boolean | undefined>(args, "repos") ? { repos: true } : {}) });
 
 // ── Server dispatch ────────────────────────────────────────────────────────
 
@@ -283,11 +284,11 @@ const serverBacked: Record<ServerCommand, ServerBacked> = {
     rpc(env, "projectLogo.remove", { projectPath: arg<string>(args, "project") }),
 
   // Checkpoints (M9) and Linear (M11): params shaped here, not passed through.
-  session_checkpoint_status: (env, args) => rpc(env, "checkpoint.status", thread(args)),
+  session_checkpoint_status: (env, args) => rpc(env, "checkpoint.status", checkpoint(args)),
   session_checkpoint_undo: (env, args) =>
-    rpc(env, "checkpoint.undo", { ...thread(args), relative: arg<string | null>(args, "relative") ?? null }),
+    rpc(env, "checkpoint.undo", { ...checkpoint(args), relative: arg<string | null>(args, "relative") ?? null }),
   session_checkpoint_keep: (env, args) =>
-    rpc(env, "checkpoint.keep", { ...thread(args), relative: arg<string | null>(args, "relative") ?? null }),
+    rpc(env, "checkpoint.keep", { ...checkpoint(args), relative: arg<string | null>(args, "relative") ?? null }),
   // Linear (M11): server-owned token, GraphQL in the server.
   linear_status: (env) => rpc(env, "linear.status"),
   linear_set_token: (env, args) => rpc(env, "linear.setToken", { token: arg<string>(args, "token") }),

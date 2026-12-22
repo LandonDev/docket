@@ -799,13 +799,15 @@ does, so it draws what it always drew.
   (`RepoHead`). More than one repo makes the name a menu, and the pick stays
   with the thread. A code thread’s own checkout stands first in it.
 - **Changes** lists the edits, then what the private branch has against the
-  branch it lands on (`git.compare`), so work the thread committed shows
+  branch it lands on as origin has it (`git.compare`), so work the thread committed shows
   before it lands. He can stage, commit and discard. Nothing there pushes,
   pulls, opens a pull request or switches the branch: `merge_branch` lands
   it. A copy opened to read draws no control that writes.
 - **Undo and Keep** stand over the composer for the repos’ files. The host
-  keeps one checkpoint per opened repo (`checkpointRepos.ts`). A job’s own
-  files still go back through their History.
+  keeps one checkpoint per opened repo (`checkpointRepos.ts`), a helper’s edits
+  in it too. The window asks for them with `repos`; without it the host
+  answers for the thread’s own checkout alone, as before. A job’s own files
+  still go back through their History.
 - **An edit’s row** opens the editor in place for a repo’s file. A job’s file
   keeps the job’s row.
 - **Terminal** opens in the repo when it is on this computer. **Dev server**

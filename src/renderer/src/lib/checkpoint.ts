@@ -1,5 +1,6 @@
 import { registry } from "./connection";
 import { invokeOn } from "./native";
+import { hasOpenedRepo } from "./openedRepos";
 
 export type CheckpointFile = {
   path: string;
@@ -40,7 +41,7 @@ export function subscribeCheckpointChanged(listener: (sessionId: string) => void
 }
 
 export function sessionCheckpointStatus(environmentId: string, sessionId: string): Promise<CheckpointStatus> {
-  return invokeOn<CheckpointStatus>(environmentId, "session_checkpoint_status", { sessionId });
+  return invokeOn<CheckpointStatus>(environmentId, "session_checkpoint_status", { sessionId, repos: hasOpenedRepo(sessionId) });
 }
 
 export function undoSessionChanges(
@@ -50,6 +51,7 @@ export function undoSessionChanges(
 ): Promise<CheckpointStatus> {
   return invokeOn<CheckpointStatus>(environmentId, "session_checkpoint_undo", {
     sessionId,
+    repos: hasOpenedRepo(sessionId),
     relative: relative ?? null,
   });
 }
@@ -61,6 +63,7 @@ export function keepSessionChanges(
 ): Promise<CheckpointStatus> {
   return invokeOn<CheckpointStatus>(environmentId, "session_checkpoint_keep", {
     sessionId,
+    repos: hasOpenedRepo(sessionId),
     relative: relative ?? null,
   });
 }
