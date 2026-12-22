@@ -63,7 +63,7 @@ import { ARCHIVE_THREADS_TOOL_NAME } from '@shared/gate'
 import { BRIEF_MAX, BRIEF_PREFIX } from './startAgain'
 import { PeerOfflineError, PeerRefusal, servePeerCall, type LinkRequest } from './remote/peerCalls'
 import { ANY_MAC, type MacChoice } from './remote/macChoice'
-import { isOpen, hasWork, listHosts, meets, needsAnyComputer, normalizedNeeds, pickHost, PLATFORM_NEEDS, type ListedHost } from './placement'
+import { isOpen, hasWork, listHosts, meets, needsAnyComputer, normalizedNeeds, pickHost, placeable, PLATFORM_NEEDS, type ListedHost } from './placement'
 import type { HostEntry, HostsAnswer } from '@shared/hostFacts'
 import { projectPressUp, routineMayRun, routineRunUp, writerNeedsPress, WorkRefused } from './work/scope'
 
@@ -566,33 +566,39 @@ export class CrossHostAgents {
    * Placement by load (docs/agents/several-computers.md "Placement by load"): where a batch start that names no
    * computer goes. Among this computer and those of his reachable from here that hold the project (its link id in
    * their `checkouts` fact) and serve the model, the first in his order that is open (`pickHost` with `balance`).
-   * Null when it stays here with nothing to say: no table, no other computer fits, or none is open. The far
-   * computer still checks the start itself (crossHostThreads.ts), as it does one sent by name.
+   * Null when it stays here with nothing to say: no table, or no other computer fits. `stays`: others fit and none is
+   * open, so it stays here and `why` says what is short on each. The far computer still checks the start itself
+   * (crossHostThreads.ts), as it does one sent by name.
    */
-  async placeBalanced(start: { project: string | null; serves: (host: string) => boolean }): Promise<{ host: string; why: string; here?: true } | null> {
+  async placeBalanced(start: { project: string | null; serves: (host: string) => boolean }): Promise<{ host: string; why: string; here?: true; stays?: true } | null> {
     const table = await this.fleetTable()
     if (!table || !start.project) return null
     const self = this.deps.environmentId
     const reach = new Set(this.deps.links.reachable().map((r) => r.id))
     const holds = (h: HostEntry): boolean => !!h.facts.checkouts?.rows.some((r) => r.project === start.project && !r.notGit)
-    const rows = table.hosts.filter((h) => h.environmentId === self || (reach.has(h.environmentId) && !this.deps.links.refusal(h.environmentId) && holds(h) && start.serves(h.environmentId)))
+    // Only his own computers are ever rows here (`placeable`), before anything is asked of them: a given or managed
+    // one is not counted, named or offered.
+    const rows = table.hosts.filter((h) => h.environmentId === self || (placeable(h.kind) && reach.has(h.environmentId) && !this.deps.links.refusal(h.environmentId) && holds(h) && start.serves(h.environmentId)))
     if (rows.length < 2) return null
-    // A burst of starts: each pick since a computer last said its threads counts against its free slots, so ten
-    // starts in one turn do not all read the same stale "free" and land on one computer.
+    // A burst of starts: each pick counts against a computer's free slots while its threads fact still carries the
+    // stamp it had at the pick (it has not said its threads again), a minute at most. The stamp is that computer's
+    // own clock and is only ever compared with itself; the minute is this computer's.
     const now = this.now()
     const counted = rows.map((h) => {
       const t = h.facts.threads
-      const since = t ? (this.picked.get(h.environmentId) ?? []).filter((at) => at > t.at && now - at < PICKED_KEPT_MS).length : 0
+      const since = t ? (this.picked.get(h.environmentId) ?? []).filter((p) => p.stamp === t.at && now - p.at < PICKED_KEPT_MS).length : 0
       return since && t ? { ...h, facts: { ...h.facts, threads: { ...t, free: Math.max(0, t.free - since) } } } : h
     })
     const placed = pickHost({ asker: true, balance: true }, counted, table.order, self)
-    if (!placed.host) return null
-    this.picked.set(placed.host, [...(this.picked.get(placed.host) ?? []).filter((at) => now - at < PICKED_KEPT_MS), now])
+    // None open: the start stays with its starter, and its answer says why it was not spread.
+    if (!placed.host) return { host: self, why: `this computer: ${placed.why}`, here: true, stays: true }
+    const stamp = rows.find((h) => h.environmentId === placed.host)?.facts.threads?.at ?? 0
+    this.picked.set(placed.host, [...(this.picked.get(placed.host) ?? []).filter((p) => now - p.at < PICKED_KEPT_MS), { at: now, stamp }])
     return { host: placed.host, why: placed.why, ...(placed.host === self ? { here: true as const } : {}) }
   }
 
-  /** When placement by load last picked each computer, kept until its `threads` fact is newer (or `PICKED_KEPT_MS`). */
-  private readonly picked = new Map<string, number[]>()
+  /** Each pick of a computer by placement by load: when (this clock), and the stamp its `threads` fact had then. */
+  private readonly picked = new Map<string, { at: number; stamp: number }[]>()
 
   /** `any`: placement among every computer of his reachable from here and this one (lane G6). */
   private pickAny(needs: readonly string[]): { host: string; why: string; here?: true } {

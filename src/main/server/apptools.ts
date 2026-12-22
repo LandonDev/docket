@@ -1202,7 +1202,11 @@ async function startThreadAs(
     console.log(`[placement] a start placed on ${balanced.environmentId} was not taken there (${there.replace(/\s+/g, ' ').slice(0, 200)}); starting it here`)
     return startThreadAs(reg, caller, { ...wanted, here: true }, binding)
   }
-  const at = wanted.placedBy ? { environmentId: wanted.environmentId, placed: wanted.placedBy } : placeStart(crossHost, caller.id, wanted.environmentId, wanted.needs)
+  const at = wanted.placedBy
+    ? { environmentId: wanted.environmentId, placed: wanted.placedBy }
+    : balanced?.placed
+      ? { environmentId: undefined, placed: balanced.placed }
+      : placeStart(crossHost, caller.id, wanted.environmentId, wanted.needs)
   if (typeof at === 'string') return at
   const { needs: _needs, environmentId: _env, placedBy: _placedBy, ...rest } = wanted
   const asked: StartThreadArgs = { ...rest, ...(at.environmentId ? { environmentId: at.environmentId } : {}) }
@@ -1282,7 +1286,9 @@ export async function placeBatchStart(
     return typeof there !== 'string' && there.provider === asHere.provider && there.model === asHere.model && there.reasoning === asHere.reasoning && !!filled.context1m === !!filledHere.context1m
   }
   const picked = await crossHost.placeBalanced({ project: project.linkId, serves }).catch(() => null)
-  if (!picked || picked.here) return null
+  if (!picked) return null
+  // Every computer that fits is tight or full: it starts here, and the answer says why it was not spread.
+  if (picked.here) return picked.stays ? { environmentId: undefined, placed: picked.why } : null
   return { environmentId: picked.host, placed: picked.why }
 }
 

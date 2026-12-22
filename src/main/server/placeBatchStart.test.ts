@@ -55,7 +55,7 @@ function world(o: { settings?: HostSettings | null; linkId?: string | null; serv
     placeBalanced: vi.fn(async (start: { project: string | null; serves: (host: string) => boolean }) => {
       asked.push({ project: start.project, served: start.serves(MINI) })
       const pick = o.pick === undefined ? { host: MINI, why: WHY } : o.pick
-      return pick && start.serves(pick.host) ? pick : null
+      return pick && (pick.here || start.serves(pick.host)) ? pick : null
     }),
     startThread: async (_caller: SessionMeta, host: string, args: Record<string, unknown>) => {
       started.push({ host, ...args })
@@ -97,6 +97,17 @@ describe('placeBatchStart', () => {
   it('this computer picked, or no pick: the start goes on as it always did', async () => {
     expect(await placeBatchStart(world({ pick: { host: 'env_self', why: 'The box: first in the order of computers', here: true } }).reg, master, build)).toBeNull()
     expect(await placeBatchStart(world({ pick: null }).reg, master, build)).toBeNull()
+  })
+
+  it('every computer that fits tight or full: the start runs here and its answer says why it was not spread', async () => {
+    const why = 'this computer: no computer of his is open: The box is at 97% memory; Mac mini has no free slot'
+    const w = world({ pick: { host: SELF, why, here: true, stays: true } as never })
+    expect(await placeBatchStart(w.reg, master, build)).toEqual({ environmentId: undefined, placed: why })
+    const answer = await appStartThread(w.reg, member, build)
+    expect(answer).toMatchObject({ threadId: 'here-1', placed: why })
+    expect(w.started).toEqual([])
+    // It started here: nothing was placed elsewhere, so the master gets no placement line.
+    expect(w.notices).toEqual([])
   })
 
   it('"Balance across my computers" off pins the start to its starter\'s computer, and nothing is asked', async () => {

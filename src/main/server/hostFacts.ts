@@ -43,7 +43,7 @@ export interface HostFactsDeps {
   lagMs?: () => number
   /** Swap in use and the whole, in bytes; null where the machine does not say (admission.ts `swapBytes`). */
   swap?: () => { used: number; total: number } | null
-  /** A proof's seam (`TEMP_CODE_TEST_PRESSURE`): this computer says these numbers in place of its own. */
+  /** A proof's seam (`TEMP_CODE_TEST_PRESSURE_FILE`, `pressureSeam`): this computer says these numbers in place of its own. */
   override?: () => { memUsed?: number; memTotal?: number; load1?: number; lagMs?: number } | null
   now?: () => number
 }
