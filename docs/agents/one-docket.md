@@ -492,7 +492,7 @@ live in `features/workspaceMenu`. The New workspace dialog lives in
 | Doors | Classic action | Tab or dialog |
 | --- | --- | --- |
 | 1 | Add workspace | New… → Code folder → Choose folder… uses `onOpenProject`. |
-| 2 | Work + | New… → Project uses `SectorPicker`, allows no sector, and opens the result of `createWorkWorkspace` through `onSelectProject`. Today’s Add workspace, shown while no job exists, opens the same dialog (`workAddPort`, which `WorkspaceRow` holds). |
+| 2 | Work + | New… → Project uses `SectorPicker`, allows no sector, and opens the result of `createWorkWorkspace` through `onSelectProject`. Today’s Add workspace, shown while no job exists, opens the same dialog on Project (`workAddPort`, which `WorkspaceRow` holds). |
 | 14, 15 | Rename and Customize | Sector jobs take their names from LifeOS. Other names use workspace.rename, which writes linked names at home. Customize saves colour and mascot by workspace key for the owner. |
 | 16, 17 | Pin, Unpin and manual order | Move → Move to start puts a tab first. Drag or move it back to unpin. The synced order replaces the rail’s local pinned group. |
 | 18 | Reveal | Only a local code copy has a folder the desktop can reveal. A browser has no local file manager. |

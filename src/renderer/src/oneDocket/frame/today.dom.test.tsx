@@ -265,15 +265,26 @@ it("unfolds a section, and asks a host again on Retry", async () => {
   await waitFor(() => expect(askedOf("work.money.owed").length).toBeGreaterThan(before));
 });
 
-it.each([["signed-out", "Sign in"], ["off", "Open Settings"]] as const)("offers the press for a LifeOS that is %s", async (state, name) => {
+it("opens New workspace on Project where the key may make none, and says so", async () => {
+  vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", { ...online, lastHello: { ...online.lastHello!, key: { id: "k" }, caps: ["read"] } }]]) as never);
+  open([repo]);
+  fireEvent.click(await screen.findByRole("button", { name: "Add workspace" }, { timeout: 5000 }));
+  const dialog = await screen.findByRole("dialog", { name: "New workspace" });
+  await waitFor(() => expect(dialog.textContent).toContain("permission to create a project"));
+});
+
+it.each([["signed-out", "Sign in"], ["pairing", "Show the code"], ["off", "Open Settings"], ["unreachable", "Retry"]] as const)("offers the press for a LifeOS that is %s", async (state, name) => {
   setLifeosStatus("box", { lifeos: { state }, keys: [] } as never);
   setLifeosSession({ environmentId: "box", sector: null, client: null, state });
   const settings = vi.fn();
   window.addEventListener(OPEN_SETTINGS_EVENT, settings);
   open();
-  fireEvent.click(await screen.findByRole("button", { name }, { timeout: 5000 }));
+  const press = await waitFor(() => within(document.querySelector<HTMLElement>("[data-today-lifeos]")!).getByRole("button", { name }), { timeout: 5000 });
+  const before = askedOf("work.lifeos.status").length;
+  fireEvent.click(press);
   // AppShell hears the event in either layout (shell/AppShell.tsx `onSettings`).
   if (state === "off") expect(settings).toHaveBeenCalledOnce();
+  else if (state === "unreachable") await waitFor(() => expect(askedOf("work.lifeos.status").length).toBeGreaterThan(before));
   else expect(await screen.findByRole("dialog", {}, { timeout: 5000 })).toBeTruthy();
   window.removeEventListener(OPEN_SETTINGS_EVENT, settings);
 });

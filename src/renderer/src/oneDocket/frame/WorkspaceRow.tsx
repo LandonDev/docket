@@ -357,11 +357,12 @@ export function WorkspaceRow({
   const select = useCallback((row: Row) => actions.current.onSelect(row), []);
   const chats = useCallback(() => actions.current.onChats(), []);
   const railActions = ports.rail;
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<"any" | "job" | null>(null);
   const [intent, setIntent] = useState<Intent | null>(null);
-  // A page that offers Add workspace (Today with no jobs) opens this row's New workspace: no rail stands here to press.
+  // A page that offers Add workspace (Today with no jobs) opens this row's New workspace on
+  // a project, the one kind that page can show: no rail stands here to press.
   const offersNew = !!railActions?.onOpenProject;
-  useEffect(() => offersNew ? workAddPort.claim(() => setCreating(true)) : undefined, [offersNew]);
+  useEffect(() => offersNew ? workAddPort.claim(() => setCreating("job")) : undefined, [offersNew]);
   // The tab's projects (Settings, Preamble, folders, earlier projects) under Manage, read as its menu opens.
   const sheet = useProjectSheet(railActions);
   const manage = useRef<ReturnType<typeof projectRows> | null>(null);
@@ -494,7 +495,7 @@ export function WorkspaceRow({
       : <RowsMenu {...props} />;
   }
   function pick(key: string) {
-    if (key === "new-workspace") return setCreating(true);
+    if (key === "new-workspace") return setCreating("any");
     const show = hidden.find(row => key === "show:" + row.key);
     if (show && !readOnly) return workspaceLayout.show(show.key);
     const row = source.find((row) => row.key === key);
@@ -565,14 +566,15 @@ export function WorkspaceRow({
             />
           )}
           {count === 0 && railActions?.onOpenProject && (
-            <Button size="sm" variant="ghost" className="one-more text-muted-foreground" onClick={() => setCreating(true)}>New…</Button>
+            <Button size="sm" variant="ghost" className="one-more text-muted-foreground" onClick={() => setCreating("any")}>New…</Button>
           )}
           {!all.length && !railActions?.onOpenProject && empty}
         </div>
       </nav>
       {menu && canManage(menu.row) && menuFor(menu)}
       {creating && railActions && (
-        <NewWorkspace rail={railActions} identity={ports.workspaceLinks.identity} close={() => setCreating(false)}
+        <NewWorkspace rail={railActions} identity={ports.workspaceLinks.identity} close={() => setCreating(null)}
+          start={creating === "job" ? "job" : undefined}
           links={ports.workspaceLinks} addCode={key => {
             const tab = ports.workspaceLinks.identity.tabs.find(tab => tab.key === key);
             if (tab?.job) setIntent({ action: "add-code", group: tab.job, tab, choosing: true });

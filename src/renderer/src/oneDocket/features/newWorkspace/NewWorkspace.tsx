@@ -29,9 +29,11 @@ type Props = {
   rail: WorkspaceActions; identity: WorkspaceIdentity; close(): void;
   /** With both, a code folder may name a project: its Add code dialog opens on the folder dialog. */
   links?: WorkspaceLinks; addCode?(job: JobKey): void;
+  /** The kind it opens on; by itself, a project where one can be made, else a code folder. */
+  start?: Kind;
 };
 
-export function NewWorkspace({ rail, identity, close, links, addCode }: Props) {
+export function NewWorkspace({ rail, identity, close, links, addCode, start }: Props) {
   const hosts = useWorkHosts();
   const statuses = useEnvironmentStatuses();
   const home = creationHome(registry.primaryEnvironmentId, hosts, statuses);
@@ -43,7 +45,7 @@ export function NewWorkspace({ rail, identity, close, links, addCode }: Props) {
     ? links.identity.tabs.flatMap(tab => tab.job && links.state(tab.job) === "ready" ? [tab.job] : [])
     : [];
   return (
-    <WorkspaceDialog home={home} start={allowed ? "job" : "code"} pending={pending} close={close} jobs={jobs}
+    <WorkspaceDialog home={home} start={start ?? (allowed ? "job" : "code")} pending={pending} close={close} jobs={jobs}
       chooseFolder={job => job && addCode ? addCode(job) : rail.onOpenProject?.(undefined, "Add workspace")}>
       {home && allowed && (
         <ProjectForm key={home} home={home} identity={identity} rail={rail} close={close}
