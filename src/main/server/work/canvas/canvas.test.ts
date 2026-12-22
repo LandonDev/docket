@@ -158,6 +158,8 @@ describe('the store', () => {
   it('refuses a code thread and a thread that does not exist', () => {
     thread('c1', 'code')
     expect(() => store().open('c1', { kind: 'pdf', source: file('/a.pdf'), title: 'A' })).toThrow('this thread carries no job: c1')
+    thread('rev', 'work', { agentType: 'reviewer' })
+    expect(() => store().open('rev', { kind: 'pdf', source: file('/a.pdf'), title: 'A' })).toThrow('carries no job')
     expect(() => store().open('ghost', { kind: 'pdf', source: file('/a.pdf'), title: 'A' })).toThrow('unknown thread: ghost')
     expect(() => store().close('nope')).toThrow('no canvas item nope')
     expect(() => store().reorder('ghost', [])).toThrow('unknown thread: ghost')

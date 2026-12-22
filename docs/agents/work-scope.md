@@ -163,7 +163,7 @@ off; nothing new of Work is made. A code create gets `null` from
 **Which job a thread carries.** `jobOf(facts, session)` (work/scope.ts) is
 the one answer: a Work thread's home, or the job of a
 [project thread](workspace-links.md#project-threads) while his link to its
-repo stands. Null for any other, and from the next ask after he removes the
+repo stands. Null for any other, for a reviewer, and from the next ask after he removes the
 link. The job's files (canvas/store.ts), a watch's or a press's wake
 (work/threads.ts `resume`), the job's things on his other computers
 (work/peer.ts), its search and its digest ask it; `scopeOf` and the add-on

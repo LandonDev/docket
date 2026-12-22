@@ -21,7 +21,7 @@ let store: Store
 const metas = new Map<string, SessionMeta>()
 const projects: Record<string, string> = { 'proj-lan': PURDUE }
 
-function thread(id: string, o: { title: string; scope?: 'work'; workspaceId?: string | null; projectId?: string; parentId?: string; archived?: boolean; at?: number; linkFrom?: SessionMeta['linkFrom'] }): void {
+function thread(id: string, o: { title: string; scope?: 'work'; workspaceId?: string | null; projectId?: string; parentId?: string; archived?: boolean; at?: number; linkFrom?: SessionMeta['linkFrom']; agentType?: SessionMeta['agentType'] }): void {
   const meta = {
     id,
     parentId: o.parentId ?? null,
@@ -32,7 +32,7 @@ function thread(id: string, o: { title: string; scope?: 'work'; workspaceId?: st
     provider: 'claude',
     model: 'm',
     reasoning: 'medium',
-    agentType: 'orchestrator',
+    agentType: o.agentType ?? 'orchestrator',
     title: o.title,
     cwd: root,
     status: 'idle',
@@ -186,6 +186,12 @@ describe('the words said in a thread', () => {
     cutLinks = true
     expect(await threadTitles.search(ask('seat map'), {} as never)).toEqual([])
     expect(await threadWords.search(ask('seat map', everywhere, 10), {} as never)).toEqual([])
+  })
+  it("never answer a reviewer's thread, by title or by words", async () => {
+    thread('t-review', { title: 'Budget review pass', scope: 'work', workspaceId: PURDUE, at: 80, agentType: 'reviewer' })
+    say('t-review', 'The parking line is wrong.')
+    expect((await threadTitles.search(ask('review pass', onlyPurdue), {} as never)).map((h) => h.key)).toEqual([])
+    expect(await threadWords.search(ask('parking', onlyPurdue, 10), {} as never)).toEqual([])
   })
   it('stay inside one job, with no Work Chat', async () => {
     const hits = await threadWords.search(ask('pizza', onlyPurdue, 10), {} as never)
