@@ -49,7 +49,7 @@ vi.mock("../../../../components/ui/collapsible", async (importOriginal) => {
 
 import { TooltipProvider } from "../../../../components/ui/tooltip";
 import { answerOf, fixtureFacts, largePlan, oneRoundPlan, smallPlan } from "./planFixture";
-import { readAlone } from "./planModel";
+import { planView, readAlone } from "./planModel";
 import { PlanLine, RunPlanCard } from "./RunPlanCard";
 import { MasterPlanSlot, PlanSlotContext } from "./MasterPlan";
 import { MOVED_WORDS, RUN_PLAN_GET_TIMEOUT_MS, hasKnownPlan, resetPlanCache, shownPlan, useKnownPlan, usePlan } from "./usePlan";
