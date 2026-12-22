@@ -118,8 +118,15 @@ export const ARCHIVED_STARTER_PREFIX = 'crossHost.archivedStarter.'
  *  dropped, where one from a thread not yet taken in is asked again (crossHost.status). */
 export const LEFT_PREFIX = 'crossHost.left.'
 const LEFT_MAX = 500
-/** Threads one thread may have on other hosts (started and spawned together). */
+/** Threads one thread may hold on other hosts at a time (started and spawned together): `holds`, never how many it
+ *  ever started. */
 export const CROSS_HOST_MAX_PER_THREAD = 64
+/** The records of far threads a thread no longer holds (`<sessionId>`: newest last, capped): they left its batch, were
+ *  archived or deleted there. Read by id alone (a check, a transcript, a run plan's wait for what landed). */
+export const PAST_PREFIX = 'crossHost.past.'
+const PAST_MAX = 256
+/** How long each host has to say what it still holds before a start at the cap is refused. */
+const ROOM_ASK_MS = 5_000
 
 /** The last state this host saw of a thread on another, kept with the id. */
 export interface RemoteChildRecord {
@@ -215,6 +222,10 @@ export interface RemoteChildRecord {
    *  commit, so an older one arriving after a newer is counted once and never takes the newer's place (`counted`). */
   landedShas?: string[]
 }
+
+/** Whether the thread of a record still counts against the cap: every one its starter may message, wait for or hear
+ *  from, a finished one too. One he archived there by hand does not; its record stays for his restore. */
+const holds = (r: Pick<RemoteChildRecord, 'byHand'>): boolean => !r.byHand
 
 /** How many counted landing commits a record keeps. */
 const COUNTED_MAX = 32
@@ -679,8 +690,12 @@ export class CrossHostAgents {
   // ── the records ────────────────────────────────────────────────────
 
   children(sessionId: string): RemoteChildRecord[] {
+    return this.records(CHILDREN_PREFIX, sessionId)
+  }
+
+  private records(prefix: string, sessionId: string): RemoteChildRecord[] {
     try {
-      const raw = this.deps.store.getSetting(`${CHILDREN_PREFIX}${sessionId}`)
+      const raw = this.deps.store.getSetting(`${prefix}${sessionId}`)
       const parsed = raw ? (JSON.parse(raw) as unknown) : []
       return Array.isArray(parsed) ? (parsed as RemoteChildRecord[]).filter((r) => r && typeof r.sessionId === 'string') : []
     } catch {
@@ -688,8 +703,63 @@ export class CrossHostAgents {
     }
   }
 
+  /** A record that is held is never dropped here, however many there are (the cap refuses the next start instead). Of
+   *  those he archived by hand the newest stay. */
   private saveChildren(sessionId: string, list: RemoteChildRecord[]): void {
-    this.deps.store.setSetting(`${CHILDREN_PREFIX}${sessionId}`, list.length ? JSON.stringify(list.slice(-CROSS_HOST_MAX_PER_THREAD)) : null)
+    const over = list.filter((r) => !holds(r)).slice(0, -CROSS_HOST_MAX_PER_THREAD)
+    if (over.length) this.keepPast(sessionId, over)
+    const kept = over.length ? list.filter((r) => !over.includes(r)) : list
+    this.deps.store.setSetting(`${CHILDREN_PREFIX}${sessionId}`, kept.length ? JSON.stringify(kept) : null)
+  }
+
+  private keepPast(sessionId: string, gone: readonly RemoteChildRecord[]): void {
+    const kept = this.records(PAST_PREFIX, sessionId).filter((p) => !gone.some((r) => r.environmentId === p.environmentId && r.sessionId === p.sessionId))
+    this.deps.store.setSetting(`${PAST_PREFIX}${sessionId}`, JSON.stringify([...kept, ...gone].slice(-PAST_MAX)))
+  }
+
+  /** Far threads a thread no longer holds: out of its records, and kept among its past ones. */
+  private retire(parentId: string, which: (r: RemoteChildRecord) => boolean): void {
+    const list = this.children(parentId)
+    const gone = list.filter(which)
+    if (!gone.length) return
+    this.keepPast(parentId, gone.map(({ masterId: _left, ...rest }) => rest))
+    this.saveChildren(parentId, list.filter((r) => !gone.includes(r)))
+  }
+
+  /** The record of a far thread `parentId` started, held or past, by the thread's own id. */
+  recordOf(parentId: string, sessionId: string): RemoteChildRecord | undefined {
+    const mine = (r: RemoteChildRecord): boolean => r.sessionId === sessionId
+    return this.children(parentId).find(mine) ?? this.records(PAST_PREFIX, parentId).findLast(mine)
+  }
+
+  /** How many threads this one holds on other hosts now. The records of threads that left its batch go first: an older
+   *  build kept them, and a master that ran for days was full of them. */
+  held(sessionId: string): number {
+    if (this.children(sessionId).some((r) => !r.masterId && r.kind === 'started')) {
+      const session = this.deps.sessions.get(sessionId)
+      const masterId = session && batchMembershipFrom(session, (id) => this.deps.sessions.get(id) ?? null)?.masterId
+      const left = new Set([sessionId, ...(masterId ? [masterId] : [])].flatMap((id) => this.leftBatch(id)))
+      this.retire(sessionId, (r) => !r.masterId && left.has(encodeAgentId(r.environmentId, r.sessionId)))
+    }
+    return this.children(sessionId).filter(holds).length
+  }
+
+  /** Whether a thread may start `n` more on other hosts. At the cap their hosts are asked first: one archived or
+   *  deleted there since the last read holds no room. */
+  async hasRoom(session: SessionMeta, n = 1): Promise<boolean> {
+    const fits = (): boolean => this.held(session.id) + n <= CROSS_HOST_MAX_PER_THREAD
+    if (fits()) return true
+    await this.list(session, ROOM_ASK_MS)
+    return fits()
+  }
+
+  /** Why a start on another host is refused at the cap, and what makes room. */
+  private fullWords(session: SessionMeta): string {
+    return `this thread holds ${this.held(session.id)} threads on other computers, and ${CROSS_HOST_MAX_PER_THREAD} is the most it may. ${
+      isMasterMeta(session)
+        ? `Archive finished ones to make room: ${ARCHIVE_THREADS_TOOL_NAME} with their ids (list_agents shows them).`
+        : 'Archiving finished ones makes room: the master of their batch can, or the person on the computer they run on.'
+    }`
   }
 
   /** A start the app placed by load: why it is where it is, kept on its record for `check_agent`. */
@@ -854,6 +924,14 @@ export class CrossHostAgents {
     return rec ? { ...rec, owner: p!.parentId } : null
   }
 
+  /** `childOf` for a read by id: a thread this one started that has left it is still read, never written to. */
+  private readableOf(parent: SessionMeta, agentId: string): (RemoteChildRecord & { owner: string }) | null {
+    const held = this.childOf(parent, agentId)
+    if (held || !this.isRemote(agentId)) return held
+    const past = this.records(PAST_PREFIX, parent.id).findLast((r) => encodeAgentId(r.environmentId, r.sessionId) === agentId)
+    return past ? { ...past, owner: parent.id } : null
+  }
+
   /** What a parent lists and supervises on other hosts: its own children,
    *  and for a master its batch's far threads too, each with its holder. */
   private supervised(parent: SessionMeta): (RemoteChildRecord & { owner: string })[] {
@@ -871,12 +949,12 @@ export class CrossHostAgents {
   /** The id `app_read_thread` takes for a thread on another host, when `parent` started it there or holds it in its batch; null otherwise (the test `events` puts to an `app_read_thread`; forward.ts: a message sent on carries a reference only to a thread its receiver reads). */
   refFor(parent: SessionMeta, environmentId: string, sessionId: string): string | null {
     const agentId = encodeAgentId(environmentId, sessionId)
-    return this.childOf(parent, agentId) ? agentId : null
+    return this.readableOf(parent, agentId) ? agentId : null
   }
 
   /** Whether `parent` started or holds the far thread `agentId` (its rows then come by `events`). */
   supervises(parent: SessionMeta, agentId: string): boolean {
-    return this.childOf(this.fresh(parent), agentId) !== null
+    return this.readableOf(this.fresh(parent), agentId) !== null
   }
 
   /** True when the id names a thread on another host (whether or not this parent owns it). */
@@ -901,8 +979,11 @@ export class CrossHostAgents {
   }
 
   private index(masterId: string, p: BatchPointer): void {
-    const list = this.pointers(masterId).filter((x) => !(x.environmentId === p.environmentId && x.sessionId === p.sessionId))
-    this.deps.store.setSetting(`${BATCH_PREFIX}${masterId}`, JSON.stringify([...list, p].slice(-CROSS_HOST_MAX_PER_THREAD * 4)))
+    let list = this.pointers(masterId).filter((x) => !(x.environmentId === p.environmentId && x.sessionId === p.sessionId))
+    // A long list loses the pointers whose record is gone, never one of a thread still in the batch.
+    if (list.length >= CROSS_HOST_MAX_PER_THREAD * 4)
+      list = list.filter((x) => this.children(x.parentId).some((r) => r.environmentId === x.environmentId && r.sessionId === x.sessionId && r.masterId === masterId))
+    this.deps.store.setSetting(`${BATCH_PREFIX}${masterId}`, JSON.stringify([...list, p]))
   }
 
   /** A far thread of a master's batch moved off its host (move_thread, lane N5): its record and pointer go here. */
@@ -1114,6 +1195,29 @@ export class CrossHostAgents {
     return { succeeded, failed, away, ...(unknown.length ? { unknown } : {}) }
   }
 
+  /**
+   * Named far threads a master holds outside its batch (the subagents it spawned there), archived on their hosts and
+   * let go of here. An id it does not hold so is in neither list.
+   */
+  async archiveHeld(masterId: string, ids: readonly string[]): Promise<{ succeeded: string[]; failed: { sessionId: string; error: string }[] }> {
+    const succeeded: string[] = []
+    const failed: { sessionId: string; error: string }[] = []
+    const session = this.deps.sessions.get(masterId)
+    if (!session) return { succeeded, failed }
+    for (const rec of this.children(masterId)) {
+      const id = encodeAgentId(rec.environmentId, rec.sessionId)
+      if (rec.masterId || !ids.includes(id)) continue
+      try {
+        await this.call(rec.environmentId, session, 'thread.archive', { sessionId: rec.sessionId })
+        this.retire(masterId, (r) => r.environmentId === rec.environmentId && r.sessionId === rec.sessionId)
+        succeeded.push(id)
+      } catch (err) {
+        failed.push({ sessionId: id, error: this.offlineText(err, rec) })
+      }
+    }
+    return { succeeded, failed }
+  }
+
   private owed(): OwedArchive[] {
     try {
       const v = JSON.parse(this.deps.store.getSetting(OWED_ARCHIVES) ?? '[]') as unknown
@@ -1280,7 +1384,6 @@ export class CrossHostAgents {
     }
   }
 
-  /** Archived children leave the batch index (their records stay with their parent, marked done). */
   /** Batch starts this process has sent and not yet heard back on, by id. */
   private readonly startsOut = new Set<string>()
 
@@ -1397,6 +1500,8 @@ export class CrossHostAgents {
     return this.deps.links.offers(host, what)
   }
 
+  /** Far threads that left the batch (archived, gone from their host, started again elsewhere): out of its index and of
+   *  their starter's records, which count against its cap. */
   private forgetFromBatch(masterId: string, encodedIds: readonly string[]): void {
     const all = this.pointers(masterId)
     const gone = all.filter((p) => encodedIds.includes(encodeAgentId(p.environmentId, p.sessionId)))
@@ -1411,7 +1516,7 @@ export class CrossHostAgents {
       // this batch is kept, off the board, so such a build joins the batch as one from a live prototype does.
       if (this.children(p.parentId).find((r) => r.environmentId === p.environmentId && r.sessionId === p.sessionId)?.threadType === 'prototype')
         this.deps.store.setSetting(`${ARCHIVED_STARTER_PREFIX}${p.environmentId}.${p.sessionId}`, JSON.stringify({ masterId, parentId: p.parentId }))
-      this.dropMaster(p.parentId, p.environmentId, p.sessionId)
+      this.retire(p.parentId, (r) => r.environmentId === p.environmentId && r.sessionId === p.sessionId)
     }
     this.deps.batchChanged?.(masterId)
   }
@@ -1444,15 +1549,6 @@ export class CrossHostAgents {
     } catch {
       return null
     }
-  }
-
-  private dropMaster(parentId: string, envId: string, sessionId: string): void {
-    const list = this.children(parentId)
-    const i = list.findIndex((r) => r.environmentId === envId && r.sessionId === sessionId)
-    if (i < 0) return
-    const { masterId: _gone, ...rest } = list[i]
-    list[i] = rest
-    this.saveChildren(parentId, list)
   }
 
   // ── the calls ──────────────────────────────────────────────────────
@@ -1548,7 +1644,7 @@ export class CrossHostAgents {
     environmentId: string | null | undefined,
     args: StartOnHostArgs
   ): Promise<{ threadId: string; title: string; host: string; cwd: string; projectId: string | null; cwdNote?: string; pending?: string }> {
-    const session = this.fresh(caller)
+    let session = this.fresh(caller)
     // A model-test attempt starts no thread on another computer (modelTests/fence.ts): its mark lives on this host.
     if (isTrial(session.id)) throw new Error(TRIAL_STAYS_HERE)
     // A Work thread starts a thread there only as a Work start, which a host from before Work refuses (contract-crosshost.ts).
@@ -1559,8 +1655,10 @@ export class CrossHostAgents {
     // A marked code thread starts nothing on another host but a Work thread of a linked job (docs/agents/workspace-links.md).
     if (isMarked(session) && args.link?.kind !== 'work') throw new WorkRefused("a thread a job's thread started starts threads on another host only in a linked job")
     const host = this.resolveHost(session.id, environmentId)
-    if (this.children(session.id).length >= CROSS_HOST_MAX_PER_THREAD)
-      throw new Error(`this thread already has ${CROSS_HOST_MAX_PER_THREAD} threads on other hosts`)
+    if (this.held(session.id) >= CROSS_HOST_MAX_PER_THREAD) {
+      if (!(await this.hasRoom(session))) throw new Error(this.fullWords(session))
+      session = this.fresh(caller)
+    }
     // The batch follows the starter here as on this host (orchestration.ts batchMembershipFrom), read from this host's rows.
     const from = batchMembershipFrom(session, (id) => this.deps.sessions.get(id) ?? null)
     // A far batch thread starts threads only on its own host: never on its master's host, nor on a third. Refused
@@ -1699,8 +1797,7 @@ export class CrossHostAgents {
     if (home === undefined) throw new WorkRefused('this host cannot name a Work thread\'s workspace to another host, so its subagents run here')
     if (home === 'orphan') throw new WorkRefused('this Work thread has no Work workspace on this host, so it spawns nothing on another host')
     const host = this.resolveHost(session.id, environmentId)
-    if (this.children(session.id).length + specs.length > CROSS_HOST_MAX_PER_THREAD)
-      throw new Error(`this thread may have at most ${CROSS_HOST_MAX_PER_THREAD} threads on other hosts`)
+    if (!(await this.hasRoom(session, specs.length))) throw new Error(this.fullWords(session))
     const started: { agentId: string; title: string; cwd: string; host: string; cwdNote?: string }[] = []
     // A Work child lands in that host's workspace for the job, never in a code project.
     const project = home ? null : this.projectFacts(session.projectId)
@@ -1786,7 +1883,7 @@ export class CrossHostAgents {
    *  can count the settles it read. */
   async check(caller: SessionMeta, agentId: string, read?: (status: SessionStatus, at: number | undefined, settleSeq?: number) => void): Promise<string> {
     const session = this.fresh(caller)
-    const rec = this.childOf(session, agentId)
+    const rec = this.readableOf(session, agentId)
     if (!rec) return this.notChild(agentId)
     try {
       const r = await this.call<ThreadCheckResult>(rec.environmentId, session, 'thread.check', { sessionId: rec.sessionId })
@@ -1829,7 +1926,7 @@ export class CrossHostAgents {
 
   async events(caller: SessionMeta, agentId: string, afterSeq = 0, limit?: number): Promise<ThreadEventsResult | string> {
     const session = this.fresh(caller)
-    const rec = this.childOf(session, agentId)
+    const rec = this.readableOf(session, agentId)
     if (!rec) return this.notChild(agentId)
     try {
       const r = await this.call<ThreadEventsResult>(rec.environmentId, session, 'thread.events', { sessionId: rec.sessionId, afterSeq, ...(limit ? { limit } : {}) })
@@ -1978,8 +2075,9 @@ export class CrossHostAgents {
   }
 
   /** What list_agents adds for a thread: live state when the host answers, the last seen state with linkDown when not. */
-  async list(caller: SessionMeta): Promise<Record<string, unknown>[]> {
+  async list(caller: SessionMeta, deadlineMs = CROSS_HOST_CALL_MS): Promise<Record<string, unknown>[]> {
     const session = this.fresh(caller)
+    this.held(session.id)
     const recs = this.supervised(session)
     if (!recs.length) return []
     const byHost = new Map<string, (RemoteChildRecord & { owner: string })[]>()
@@ -1988,7 +2086,7 @@ export class CrossHostAgents {
     for (const [host, list] of byHost) {
       let live: Map<string, CrossHostThreadState> | null = null
       try {
-        const states = await this.call<CrossHostThreadState[]>(host, session, 'thread.list', { sessionIds: list.map((r) => r.sessionId) })
+        const states = await this.call<CrossHostThreadState[]>(host, session, 'thread.list', { sessionIds: list.map((r) => r.sessionId) }, deadlineMs)
         live = new Map(states.map((s) => [s.sessionId, s]))
         for (const s of states) {
           const rec = list.find((r) => r.sessionId === s.sessionId)
@@ -1999,7 +2097,12 @@ export class CrossHostAgents {
       } catch {
         live = null
       }
+      // Outside any batch nothing else looks: one its host no longer has, or that a batch archived there, is let go of.
+      // A batch's own is the batch's to take out (`refreshBatch`).
+      const gone = live && list.filter((r) => !r.masterId && (!live.has(r.sessionId) || live.get(r.sessionId)!.archivedByBatch))
+      if (gone?.length) this.retire(session.id, (r) => !r.masterId && gone.some((g) => g.environmentId === r.environmentId && g.sessionId === r.sessionId))
       for (const r of list) {
+        if (gone?.includes(r)) continue
         const s = live?.get(r.sessionId)
         out.push({
           agentId: encodeAgentId(host, r.sessionId),

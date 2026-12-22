@@ -1143,7 +1143,13 @@ build thread that names no computer and no need is placed by the app, not by the
   thread taken out of the batch while its answer was on the way stays out. All this holds for a refusal at the call:
   a computer that answered `starting` and refuses later reports that to the starter as any far start does, and the
   thread is not started again elsewhere by itself. A starter that already holds its 64 threads on other
-  computers (`CROSS_HOST_MAX_PER_THREAD`) is not placed at all. A start sent there by name is still refused in words.
+  computers (`CROSS_HOST_MAX_PER_THREAD`) is not placed at all. A start sent there by name is refused, and told how
+  many it holds and that archiving finished ones makes room.
+- **What the 64 count.** What a thread holds now (`held`), never what it ever started: every far thread it may still
+  message, a finished one and a subagent too. One that left its batch goes to `crossHost.past.<id>`, read by id alone
+  (`recordOf`: a run plan's wait for what landed); one he archived there by hand keeps its record and does not count.
+  At the cap the hosts are asked first (`hasRoom`), so one archived or deleted there frees its place. A held record is
+  never cut to keep a list short. `archive_threads` takes a master's far subagents by id too (`archiveHeld`).
 - **What is said.** The answer's `placed` ("Mac mini: tempcode-box is at 97% memory and 700 ms behind"), kept on
   the far record (`notePlaced`) so `check_agent` says it again; a start a batch thread made is one line to the
   master's model at its next turn (`whisper`, which starts no turn), "Asked for" in place of "Started" while its

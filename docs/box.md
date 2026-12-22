@@ -3347,7 +3347,9 @@ asker, and its reports reach the asker through the box by the same relay.
 
 What a thread started, spawned or adopted elsewhere is kept on the asking
 side in `crossHost.children.<sessionId>` with the last state seen, so
-`list_agents` still names it, marked `linkDown`, while the host is away.
+`list_agents` still names it, marked `linkDown`, while the host is away. One
+that left its batch moves to `crossHost.past.<sessionId>` and no longer counts
+against the 64 a thread may hold on other computers.
 `TEMP_CODE_WORK_ROOT` sets an isolated instance's work root (the proof's two
 hosts). Proof: `bun run script:e2e-cross-host-threads`
 (scripts/e2e-cross-host-threads.ts): two headless instances paired over the

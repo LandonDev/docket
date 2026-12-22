@@ -39,7 +39,7 @@ import { codeToolsHidden, FENCED_TITLE, fencedSession, projectThread, protectedB
 import { balanceOn } from '@shared/hostOrder'
 import { isTrial } from './modelTests/fence'
 import { plainWords } from './placement'
-import { CROSS_HOST_MAX_PER_THREAD, TAKEN_OUT_WORDS } from './crossHostAgents'
+import { TAKEN_OUT_WORDS } from './crossHostAgents'
 import { ThreadTypeSchema, type ThreadType, type WorkspaceMeta } from '@shared/domain'
 import type { WorkToolMount } from './work/ctx'
 import { claudeInputOf } from './work/toolInput'
@@ -1301,9 +1301,9 @@ export async function placeBatchStart(
   const linkId = balanceEligible(reg, caller, wanted)
   if (!linkId || !crossHost?.placeBalanced) return null
   const callerNow = reg.get(caller.id) ?? caller
-  // A starter that already holds as many threads on other computers as one thread may: its next start stays here,
+  // A starter that holds as many threads on other computers now as one thread may: its next start stays here,
   // where no such count applies, and is never refused for a count he did not ask it to run into.
-  if ((crossHost.children?.(callerNow.id).length ?? 0) >= CROSS_HOST_MAX_PER_THREAD) return null
+  if ((await crossHost.hasRoom?.(callerNow)) === false) return null
   // The start as it runs here, the master's recipe laid on it: another computer takes it only as this same start
   // (provider, model, effort and window). One this computer cannot run is refused or pointed elsewhere as before.
   const here = hostCatalogView(caller.id, undefined)

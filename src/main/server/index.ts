@@ -3990,6 +3990,7 @@ export async function startServer(
       refresh: (masterId) => crossHostAgents.refreshBatch(masterId),
       peek: (masterId, ids) => crossHostAgents.peekBatch(masterId, ids),
       act: (masterId, action, ids, opts) => crossHostAgents.batchAction(masterId, action, ids, opts),
+      archiveHeld: (masterId, ids) => crossHostAgents.archiveHeld(masterId, ids),
       adopt: (master, ids) => crossHostAgents.adopt(master, ids),
       movedAway: (masterId, envId, sessionId) => crossHostAgents.movedAway(masterId, envId, sessionId),
       hostName: hostNameOf,
@@ -4216,7 +4217,7 @@ export async function startServer(
         const at: RunFact['at'] = local.status === 'queued' ? 'queued' : registry.scheduler.afterState({ after: local.id }).met ? 'rest' : 'running'
         return { at, lands: owes !== null, landed: (owes ?? 0) > 0 }
       }
-      const far = crossHostAgents.children(masterId).find((r) => r.sessionId === run.sessionId)
+      const far = crossHostAgents.recordOf(masterId, run.sessionId)
       // A thread of this host with no row is deleted: gone. One started on another computer with no record here is
       // not known gone (this host's record may lag a boot or a prune): it never frees a wait.
       if (!far) return run.host === 'here' ? { at: 'gone' } : undefined
@@ -4233,7 +4234,7 @@ export async function startServer(
     names: (t) => !t.workspaceId && !t.linkedTask,
     startedAs: (masterId, sessionId) => {
       if (registry.get(sessionId) && registry.hasUserText(sessionId)) return { host: 'here' }
-      const far = crossHostAgents.children(masterId).find((r) => r.sessionId === sessionId)
+      const far = crossHostAgents.recordOf(masterId, sessionId)
       return far ? { host: far.environmentId } : null
     },
     start: (masterId, t, brief, sessionId, pick) => startPlanned(registry, masterId, t, pick ?? runPlanPickOf(masterId, t), brief, sessionId),

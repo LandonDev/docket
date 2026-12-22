@@ -208,7 +208,7 @@ another computer all apply. Past the running cap a thread is made queued, as tod
 
 A round with no thread he approved never begins by its rule. A thread he never approved and that has not begun
 holds no round: an addition that waits for his press stalls nothing after it. A far thread's state is its record
-in `crossHost.children(masterId)`; while its computer is out of reach the last state heard stands (`stale` in its
+in `crossHost.recordOf` (held, or past once it is archived); while its computer is out of reach the last state heard stands (`stale` in its
 fact). A thread of this host with no row is deleted, and counts as at rest. A thread started on another computer
 with no record here is not known gone, and never frees a wait. `atOnce` bounds the plan's threads live at once.
 

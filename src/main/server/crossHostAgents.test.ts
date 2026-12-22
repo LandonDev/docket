@@ -6,7 +6,7 @@ import type { MacBridgePush } from '@shared/contract-macbridge'
 import { CROSS_HOST_OFFER, CROSS_HOST_REACH, encodeAgentId, type CrossHostCallParams } from '@shared/contract-crosshost'
 import type { SessionMeta } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
-import { PICKED_KEPT_MS, CHILDREN_PREFIX, CrossHostAgents, placingWords, type RemoteLanding } from './crossHostAgents'
+import { BATCH_PREFIX, CROSS_HOST_MAX_PER_THREAD, LEFT_PREFIX, PAST_PREFIX, PICKED_KEPT_MS, CHILDREN_PREFIX, CrossHostAgents, type RemoteChildRecord, placingWords, type RemoteLanding } from './crossHostAgents'
 import { CODE_REPLY_IS_MATERIAL, INTERRUPT_WORDS, placeStart, setBatchOwnerLookup } from './orchestration'
 import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { BatchTimeline } from './batchTimeline'
@@ -1139,8 +1139,10 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     expect(box.seen.at(-1)?.method).toBe('thread.resume')
     expect(await agents.batchAction('master-1', 'archive')).toEqual({ succeeded: [encodeAgentId(BOX2, 'box1')], failed: [], away: [] })
     expect(agents.batchChildren('master-1')).toEqual([])
-    expect(agents.children('master-1')[0]).toMatchObject({ sessionId: 'box1', status: 'done' })
-    expect(agents.children('master-1')[0].masterId).toBeUndefined()
+    // It holds no place among the master's far threads; a read by its id, and a run plan's wait, still find it.
+    expect(agents.children('master-1')).toEqual([])
+    expect(agents.recordOf('master-1', 'box1')).toMatchObject({ sessionId: 'box1', status: 'done' })
+    expect(agents.recordOf('master-1', 'box1')!.masterId).toBeUndefined()
   })
   it('adopt takes a `<env>:<id>` root on its host into the batch, records it, and answers refusals per id', async () => {
     const box = linkedBox()
@@ -1982,5 +1984,140 @@ describe('CrossHostAgents: a batch thread moved off its host (move_thread, lane 
     expect(agents.batchChildren('master-1').map((c) => c.sessionId)).toEqual([second])
     agents.movedAway('master-1', BOX2, second)
     expect(agents.batchChildren('master-1')).toEqual([])
+  })
+})
+
+describe('the cap on threads held on other hosts', () => {
+  const rec = (sessionId: string, over: Partial<RemoteChildRecord> = {}): RemoteChildRecord => ({ environmentId: BOX2, sessionId, title: sessionId, kind: 'started', status: 'idle', cwd: '/x', provider: 'claude', model: 'm', agentType: 'implementer', threadType: 'implementation', work: false, fenced: false, seenAt: 1, ...over })
+  const many = (n: number, name: string, over: Partial<RemoteChildRecord> = {}): RemoteChildRecord[] => Array.from({ length: n }, (_, i) => rec(`${name}${i}`, over))
+  const go = { threadType: 'chat' as const, provider: 'claude' as const, firstMessage: 'go', cwd: '/x' }
+  const spec = { provider: 'claude' as const, model: 'm', reasoning: 'high' as const, context1m: false, agentType: 'explorer' as const, task: 't', useWorktree: false, preamble: true }
+  /** A master with these records, its batch's own pointed at, `left` of them recorded as out of its batch; its host has them all. */
+  const full = (records: RemoteChildRecord[], left: RemoteChildRecord[] = []) => {
+    const settings = new Map<string, string>([
+      [`${CHILDREN_PREFIX}master-1`, JSON.stringify(records)],
+      [`${BATCH_PREFIX}master-1`, JSON.stringify(records.filter((r) => r.masterId).map((r) => ({ parentId: 'master-1', environmentId: r.environmentId, sessionId: r.sessionId })))],
+      [`${LEFT_PREFIX}master-1`, JSON.stringify(left.map((r) => encodeAgentId(r.environmentId, r.sessionId)))]
+    ])
+    const box = linkedBox()
+    for (const r of records) box.states.set(r.sessionId, { status: r.status, title: r.title })
+    const linked: Record<string, LinkRequest | null> = { [BOX2]: box.request }
+    return { ...setup({ linked, parent: master, settings }), box, linked }
+  }
+  const asked = (box: ReturnType<typeof linkedBox>, method: string) => box.seen.filter((c) => c.method === method)
+
+  it('64 records an older build kept, 50 of them of threads that left the batch: the next start goes, and the list is cleaned', async () => {
+    const left = many(50, 'old')
+    const { agents, box, settings } = full([...left, ...many(14, 'live', { masterId: 'master-1' })], left)
+    await agents.startThread(master, 'box', go)
+    expect(asked(box, 'thread.start')).toHaveLength(1)
+    // Known from this host's own record: no host was asked.
+    expect(asked(box, 'thread.list')).toHaveLength(0)
+    expect(agents.children('master-1').map((r) => r.sessionId)).toEqual([...many(14, 'live').map((r) => r.sessionId), 'box1'])
+    expect(JSON.parse(settings.get(`${PAST_PREFIX}master-1`)!)).toHaveLength(50)
+    expect(agents.batchChildren('master-1')).toHaveLength(15)
+  })
+
+  it('a host that comes up on an over-full list cleans it at the first count, and list_agents does too', async () => {
+    const left = many(60, 'old', { status: 'running' })
+    const a = full([...left, ...many(4, 'live', { masterId: 'master-1' })], left)
+    expect(a.agents.held('master-1')).toBe(4)
+    expect(a.agents.children('master-1')).toHaveLength(4)
+    const b = full([...left, ...many(4, 'live', { masterId: 'master-1' })], left)
+    expect(await b.agents.list(master)).toHaveLength(4)
+  })
+
+  it("a thread of the batch frees its own list by its master's record of who left", async () => {
+    const child = { ...parent, id: 'plan-child', masterId: 'master-1', parentId: null } as unknown as SessionMeta
+    const old = many(64, 'old')
+    const settings = new Map([[`${CHILDREN_PREFIX}plan-child`, JSON.stringify(old)], [`${LEFT_PREFIX}master-1`, JSON.stringify(old.map((r) => encodeAgentId(BOX2, r.sessionId)))]])
+    const { agents } = setup({ parent: child, settings })
+    expect(agents.held('plan-child')).toBe(0)
+  })
+
+  it('64 held, finished ones too: a start and a spawn are refused, saying how many and what makes room, and nothing is dropped', async () => {
+    const { agents, box } = full([...many(40, 'live', { masterId: 'master-1' }), ...many(24, 'sub', { kind: 'spawned' })])
+    const words = 'this thread holds 64 threads on other computers, and 64 is the most it may. Archive finished ones to make room: archive_threads with their ids (list_agents shows them).'
+    await expect(agents.startThread(master, 'box', go)).rejects.toThrow(words)
+    await expect(agents.spawn(master, 'box', [spec])).rejects.toThrow(words)
+    expect(await agents.hasRoom(master)).toBe(false)
+    expect(asked(box, 'thread.start')).toHaveLength(0)
+    expect(agents.children('master-1')).toHaveLength(64)
+  })
+
+  it('63 held: one more goes, two at once are refused; one that is no master hears who can archive', async () => {
+    const { agents } = full(many(63, 'live', { masterId: 'master-1' }))
+    expect(await agents.hasRoom(master)).toBe(true)
+    expect(await agents.hasRoom(master, 2)).toBe(false)
+    const plain = linkedBox()
+    const subs = many(64, 'sub', { kind: 'spawned' })
+    for (const r of subs) plain.states.set(r.sessionId, { status: 'idle', title: '' })
+    const b = setup({ linked: { [BOX2]: plain.request }, settings: new Map([[`${CHILDREN_PREFIX}box-thread`, JSON.stringify(subs)]]) })
+    await expect(b.agents.startThread(parent, 'box', go)).rejects.toThrow('the master of their batch can, or the person on the computer they run on')
+  })
+
+  it('at the cap the hosts are asked first: one he archived there by hand keeps its record and holds no room, one deleted there or archived by a batch is let go of', async () => {
+    const { agents, box } = full([...many(61, 'live', { masterId: 'master-1' }), ...['hand', 'gone', 'batch'].map((id) => rec(id, { kind: 'spawned' }))])
+    box.states.set('hand', { status: 'idle', title: 'hand', archivedByHand: true } as never)
+    box.states.set('batch', { status: 'idle', title: 'batch', archivedByBatch: true } as never)
+    box.states.delete('gone')
+    await agents.startThread(master, 'box', go)
+    expect(asked(box, 'thread.start')).toHaveLength(1)
+    const now = agents.children('master-1').map((r) => r.sessionId)
+    expect(now).toContain('hand')
+    expect(now).not.toContain('gone')
+    expect(now).not.toContain('batch')
+    expect(agents.held('master-1')).toBe(62)
+  })
+
+  it('a host out of reach frees nothing: what it holds still counts', async () => {
+    const a = full(many(64, 'sub', { kind: 'spawned' }))
+    a.linked[BOX2] = null
+    expect(await a.agents.hasRoom(master)).toBe(false)
+    expect(a.agents.children('master-1')).toHaveLength(64)
+  })
+
+  it('a live thread is never dropped to keep the list short: adoptions past the cap keep every record and every pointer', async () => {
+    const { agents } = full(many(CROSS_HOST_MAX_PER_THREAD * 4, 'live', { masterId: 'master-1' }))
+    await agents.adopt(master, [encodeAgentId(BOX2, 'loose')])
+    expect(agents.children('master-1')).toHaveLength(CROSS_HOST_MAX_PER_THREAD * 4 + 1)
+    expect(agents.batchChildren('master-1')).toHaveLength(CROSS_HOST_MAX_PER_THREAD * 4 + 1)
+  })
+
+  it('a long batch index loses the pointers whose record is gone, not a live one', async () => {
+    const a = full(many(3, 'live', { masterId: 'master-1' }))
+    const key = `${BATCH_PREFIX}master-1`
+    const stale = Array.from({ length: 300 }, (_, i) => ({ parentId: 'master-1', environmentId: BOX2, sessionId: `stale${i}` }))
+    a.settings.set(key, JSON.stringify([...(JSON.parse(a.settings.get(key)!) as unknown[]), ...stale]))
+    await a.agents.adopt(master, [encodeAgentId(BOX2, 'loose')])
+    expect((JSON.parse(a.settings.get(key)!) as { sessionId: string }[]).map((p) => p.sessionId)).toEqual(['live0', 'live1', 'live2', 'loose'])
+  })
+
+  it('a prototype archived out of the batch holds no room, and a build of its later pick still joins the batch', async () => {
+    const { agents } = full([rec('proto', { masterId: 'master-1', threadType: 'prototype' })])
+    await agents.batchAction('master-1', 'archive')
+    expect(agents.held('master-1')).toBe(0)
+    expect(agents.child(BOX2, { from: BOX2, starterId: 'proto', masterId: 'master-1', sessionId: 'build', title: 'Build', status: 'running', cwd: '/x', provider: 'claude', model: 'm', agentType: 'implementer', threadType: 'implementation' } as never)).toEqual({ ok: true, known: true })
+    expect(agents.batchChildren('master-1').map((r) => r.sessionId)).toEqual(['build'])
+  })
+
+  it('a thread that left is read by its id and takes no message; one that landed still says so to a run plan', async () => {
+    const { agents } = full([rec('done', { masterId: 'master-1', landedSha: 'abc' })])
+    const id = encodeAgentId(BOX2, 'done')
+    await agents.batchAction('master-1', 'archive')
+    expect(agents.supervises(master, id)).toBe(true)
+    expect(await agents.send(master, id, 'more')).toContain('refused')
+    expect(agents.recordOf('master-1', 'done')).toMatchObject({ landedSha: 'abc', status: 'done' })
+  })
+
+  it('a subagent it spawned there is archived by name and frees its place; an id it does not hold is in neither list', async () => {
+    const { agents, box, linked } = full(many(64, 'sub', { kind: 'spawned' }))
+    const id = encodeAgentId(BOX2, 'sub0')
+    linked[BOX2] = null
+    expect((await agents.archiveHeld('master-1', [id])).failed).toEqual([{ sessionId: id, error: expect.stringContaining('is down') }])
+    linked[BOX2] = box.request
+    expect(await agents.archiveHeld('master-1', [id, encodeAgentId(BOX2, 'other')])).toEqual({ succeeded: [id], failed: [] })
+    expect(asked(box, 'thread.archive').map((c) => c.params.args)).toEqual([{ sessionId: 'sub0' }])
+    expect(await agents.hasRoom(master)).toBe(true)
   })
 })

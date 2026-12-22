@@ -5285,6 +5285,15 @@ describe('Batches: a far thread still landing (R1-O4), and a host gone for good 
     await until(() => w.runs.length === 2)
     expect(b.get('m').blocked).toBeNull()
   })
+
+  it('archive_threads takes a subagent the master spawned on another computer; one it does not hold is refused', async () => {
+    const w = world({ children: [meta('m')] })
+    const held = vi.fn(async (_m: string, ids: readonly string[]) => ({ succeeded: ids.filter((id) => id === `${MACID}:sub`), failed: [] }))
+    const b = w.make({ remote: Object.assign(fakeRemote([]), { archiveHeld: held }) })
+    const said = await b.archiveTool(w.sessions.get('m')!, { threadIds: [`${MACID}:sub`, `${MACID}:other`, 'here'] })
+    expect(held).toHaveBeenCalledWith('m', [`${MACID}:sub`, `${MACID}:other`])
+    expect(said).toBe(`Archived 1: "${MACID}:sub". Refused: ${MACID}:other (not a thread of your batch on that host), here (no such thread here).`)
+  })
 })
 
 describe('Batches: the landing half\'s seams (R1-S3 withdraw, R1-S9 close, R1-O12 rebased) and a far thread that resumes itself', () => {

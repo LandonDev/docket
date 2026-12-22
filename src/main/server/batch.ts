@@ -284,6 +284,9 @@ export interface RemoteBatchLike {
     ids?: readonly string[],
     opts?: { atRest?: boolean }
   ): Promise<{ succeeded: string[]; failed: { sessionId: string; error: string }[]; away?: string[]; unknown?: string[] }>
+  /** named far threads the master holds outside its batch (the subagents it spawned there), archived on their hosts:
+   *  they count against its cap of threads on other computers. An id it does not hold so is in neither list */
+  archiveHeld?(masterId: string, ids: readonly string[]): Promise<{ succeeded: string[]; failed: { sessionId: string; error: string }[] }>
   /** roots of other hosts, as `<envId>:<sessionId>`, into the batch */
   adopt(master: SessionMeta, ids: readonly string[]): Promise<{ adopted: string[]; refused: { sessionId: string; why: string }[] }>
   /** a far thread of the batch moved off its host (move_thread): its record there goes, so the batch reads it where it went */
@@ -1757,11 +1760,17 @@ export class Batches {
     else {
       const local: string[] = []
       const far: string[] = []
+      const others: string[] = []
       for (const id of named) {
         const m = members.find((x) => x.id === id)
         if (m) (m.remote ? far : local).push(id)
-        else refused.push(`${id} (${this.notMember(id)})`)
+        else others.push(id)
       }
+      // Not of the batch: a subagent it spawned on another computer is its own to archive; anything else is refused.
+      const elsewhere = others.filter(isRemoteAgentId)
+      const own = (elsewhere.length && (await this.deps.remote?.archiveHeld?.(master.id, elsewhere))) || { succeeded: [], failed: [] }
+      const ownIds = [...own.succeeded, ...own.failed.map((f) => f.sessionId)]
+      for (const id of others) if (!ownIds.includes(id)) refused.push(`${id} (${this.notMember(id)})`)
       if (local.length && this.deps.registry.batch) result = await this.deps.registry.batch('archive', local)
       if (far.length && this.deps.remote) {
         const r = await this.deps.remote.act(master.id, 'archive', far)
@@ -1769,6 +1778,7 @@ export class Batches {
         unknown = r.unknown ?? []
         result = { attempted: [...result.attempted, ...far], succeeded: [...result.succeeded, ...r.succeeded], failed: [...result.failed, ...r.failed] }
       }
+      result = { attempted: [...result.attempted, ...ownIds], succeeded: [...result.succeeded, ...own.succeeded], failed: [...result.failed, ...own.failed] }
       this.schedule(master.id)
       this.leave(this.row(master.id), [...result.succeeded, ...away, ...unknown])
     }
