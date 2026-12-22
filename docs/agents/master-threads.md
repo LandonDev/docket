@@ -482,7 +482,9 @@ this is the short one.
   held with `{ branch, host }` under all-at-once after a push to origin,
   else merged and pushed there and reported); the owner's land step fetches
   origin and fast-forwards the project checkout before the gate and release,
-  and merges a held far branch from origin. A far landing says where it actually
+  and merges a held far branch from origin. The sender cuts its commit
+  subjects to the schema's limit (`landingSubjects`): the owner refuses the
+  whole call past it, and that landing would never be counted. A far landing says where it actually
   lands: its host adds the repository its thread's checkout reads
   (`crossHost.landing { repo }`), started or adopted alike, and keeps it
   with the receipt at landing (`keepLanded`), so a read that recovers a lost
@@ -1325,8 +1327,9 @@ this is the short one.
   "Clearing a Needs you"). The line takes the record through
   lib/threads/needLinePort.ts, which Classic leaves empty. A master's
   own failed turn is cleared with its thread's record (`needsOf`'s
-  `cleared.failure`); its raised items and failed steps keep the board's
-  Dismiss (`batch.clearNeed`).
+  `cleared.failure`); a raised item is dropped by `batch.clearNeed`, which
+  the same Clear and the board's Dismiss send; a failed step keeps its
+  seen mark.
 - **A message to a live thread goes straight in.** To a watching master it
   starts a turn at once (the idle path). To any thread mid-turn and not
   paused, `queueAdd` whispers it into the live turn as a `<user-steer>`
@@ -1669,7 +1672,8 @@ this is the short one.
   onto `BatchState.needs` with a phone notice unless he has the master open (the notice names the item, `Notice.need` → `tc.need`, and its tap opens the phone's board at that row); the bridge lists it to a
   master alone (`MASTER_TOOLS`, `TEMP_CODE_MASTER`; the batch's other tools to a master and a chat that may pin
   itself, `BATCH_TOOLS`, docs/agents/app-bridge.md); he clears one with
-  `batch.clearNeed { masterId, id }` (operate, the board's Dismiss).
+  `batch.clearNeed { masterId, id }` (operate: the board's Dismiss, and
+  One Docket's Clear).
   The master owns each item. Give `needs_you` a cheap, read-only shell
   `check` when possible. Clear an item as soon as it is met or stops
   mattering. Close all items by the end of the batch.

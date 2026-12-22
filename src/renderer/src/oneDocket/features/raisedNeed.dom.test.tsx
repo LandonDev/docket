@@ -167,6 +167,20 @@ it.each(PLACES)("on %s an X that would clear nothing is off with words, and a pr
   expect(openThread).not.toHaveBeenCalled();
 });
 
+// His case of 2026-12-22 as the side column drew it: with nothing of its own to clear, the master's X stood for its
+// batch's stopped thread, on a computer this window does not reach, so it was off and a press on it said nothing.
+it("the side column's X on a master is the master's item, whatever its batch's threads need elsewhere", async () => {
+  metas = [LEAD, meta("halted", { title: "Halted", masterId: "lead", status: "stopped", environmentId: MAC })];
+  vi.spyOn(registry, "holds").mockImplementation((id) => id === BOX);
+  PLACES[0]![1]();
+  expect(clear()!.hasAttribute("aria-disabled")).toBe(false);
+  fireEvent.click(clear()!);
+  await waitFor(() => expect(clear()).toBeNull());
+  expect(sent()).toEqual([[BOX, "batch.clearNeed", { masterId: "lead", id: item.id }, { retry: false }]]);
+  // The stopped thread keeps its own row and its own X.
+  expect(screen.getByRole("button", { name: "Clear Needs you for Halted" }).getAttribute("aria-disabled")).toBe("true");
+});
+
 it("shows an item raised again, and never the one he cleared, whatever the host's word lags", async () => {
   render(<Live draw={() => <Tile item={root()} {...still} />} />);
   fireEvent.click(clear()!);

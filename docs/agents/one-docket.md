@@ -1132,17 +1132,21 @@ line names and no more: the sends it counts, the agents that ask, the
 thread’s own question, failure or stop. A stopped thread has one Clear
 beside Resume. The cross’s tooltip and name say what a press clears, so
 it reads as neither Close nor Archive: “Clear Needs you”, counted where
-the mark stands for more than one thread (“on 3 threads”, “on 1 of 3
-threads” where this window reaches only some; `clearWords`). Where this
-window may not clear, the control is still
+the mark stands for more than one need (“on 3 threads”, “on 1 of 3
+threads” where this window reaches only some, “on 2 items” for what a
+master raised, “on 3 needs” for both; `clearWords`). Where a press would
+clear nothing, the control is still
 drawn and is off, and its tooltip says why (`clearBlock`): “This window
 does not reach that thread’s computer”, “Clear it from a computer that
-manages the box”, or the link’s own words while a computer is away;
+manages the box”, the link’s own words while a computer is away, or
+“Nothing here to clear” where the mark stands for nothing Clear puts
+away (a failed step, a sign-in card);
 the menu’s row is disabled with the same words. Off, it is
 `aria-disabled` and not `disabled`: Tab still stops on it, the tooltip
 opens on focus, and the reason is its description, so he can read it
-without a pointer; a press on it does nothing and does not open the
-row. It follows the links, each computer’s state and the session
+without a pointer; a press on it clears nothing, does not open the row,
+and says the reason in a toast, since the press closes the tooltip. No
+press of Clear is silent: a refused one says the host’s words. It follows the links, each computer’s state and the session
 store, so it turns on when a thread’s computer becomes known. In the side column that is
 every row with the mark: a master among its place’s masters, a folded
 master for the threads it hides, and a row of a tab of one place, which
@@ -1224,7 +1228,20 @@ failed one Failed, a stopped one Stopped. The tab’s count, the
 side column and Overview’s counts drop with it. A master’s own failed
 turn is its thread’s need: the same record clears it, here and in the
 brief (`ClearedOfMaster.failure`, `needsOf`), until the status moves. A
-master’s raised items and failed steps keep the board’s own Dismiss.
+master’s failed step keeps its seen mark: he sees it on the board.
+
+**An item a master raised** (`needs_you`) is cleared by the same control:
+`NeedTarget.items` holds its id and when it was raised, and the press sends
+`batch.clearNeed { masterId, id }` to the master’s own computer, which
+drops it from the batch for every window (`operate`; a master that
+carries a job is no different). The item leaves this window at the press,
+from every row, count and the master’s board (`features/raised.ts`,
+`ClearedOfMaster.item`; the board’s Dismiss goes the same way through
+`needLinePort.adds.raised`), and comes back with the host’s words if it is
+refused. The same thing raised again shows. The host keeps no copy to
+bring back, so the toast of a press that cleared an item has no Undo. A
+master’s X in the side column stands for the master’s own needs and never
+for what another thread of its batch needs: that thread’s row has its own.
 
 One limit. The phone and Classic receive the record and do not read it
 yet.
