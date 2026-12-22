@@ -2443,8 +2443,9 @@ export class Batches {
 
   private reset(row: StoredBatch, id: string): void {
     this.newRun(row, id)
-    const i = row.steps.findIndex((s) => s.id === id)
-    if (i >= 0) row.steps[i] = emptyStep(row.steps[i])
+    const list = id.startsWith(SHIP_STEP) ? (row.shipSteps ?? []) : row.steps
+    const i = list.findIndex((s) => s.id === id)
+    if (i >= 0) list[i] = emptyStep(list[i])
     this.logSent.delete(`${row.masterId}\0${id}`)
   }
 

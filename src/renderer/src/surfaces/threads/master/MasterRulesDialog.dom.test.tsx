@@ -144,10 +144,10 @@ describe("MasterRulesDialog", () => {
     expect(closed).toHaveBeenCalled();
   });
 
-  it("a Work master's dialog has no reviews or tests", () => {
+  it("a job's master that runs in no repo has the reviews and tests rows too: its threads work in the job's repos", () => {
     h.metas.set("m", meta("m", { scope: "work" }));
     render(<MasterRulesDialog masterId="m" rules={LAND} onSaveRules={async () => {}} onClose={() => {}} />);
-    expect(screen.queryByText("Review rounds")).toBeNull();
+    for (const row of ["Review rounds", "Pass scores", "Tests"]) expect(screen.getByText(row)).toBeTruthy();
     expect(screen.getByText("Questions to you")).toBeTruthy();
   });
 });
