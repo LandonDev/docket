@@ -5,7 +5,7 @@ import type { SessionMeta } from '@shared/events'
 import type { HostSettings } from '@shared/hostOrder'
 import { CATALOG } from '@shared/catalog'
 import type { RolePick } from '@shared/standingRules'
-import { appStartThread, placeBatchStart, setAppCrossHost, type StartThreadArgs } from './apptools'
+import { appStartThread, placeBatchStart, planStartCheck, setAppCrossHost, type StartThreadArgs } from './apptools'
 import { HOST_PARAM_DESCRIPTION, pinnedHere, placeStart, setCrossHostAgents, setPeerCatalogs } from './orchestration'
 import type { SessionRegistry } from './sessions'
 
@@ -256,6 +256,13 @@ describe('app_start_thread, placed by load', () => {
     expect(refuses.whispers).toEqual([])
     // A start he sent there by name is still refused in words, as before.
     expect(await appStartThread(refuses.reg, member, { ...build, environmentId: MINI })).toBe('refused: Mac mini takes no more threads from this computer')
+    // Taken out of the batch while its answer was on the way: his word stands, and it is not started here either.
+    const out = world()
+    out.far.startThread = async () => {
+      throw new Error('it was taken out of the batch before Mac mini answered its start; that host sends it no brief')
+    }
+    expect(await appStartThread(out.reg, member, build)).toMatch(/^refused: it was taken out of the batch before Mac mini answered/)
+    expect(out.created).toEqual([])
   })
 
   it('a start set to this computer with a need keeps both: refused when this computer lacks the need, here when it has it', async () => {
@@ -265,6 +272,14 @@ describe('app_start_thread, placed by load', () => {
     expect(await appStartThread(w.reg, master, { ...build, here: true, needs: ['screen'] })).toMatchObject({ threadId: 'here-1' })
     expect(w.started).toEqual([])
     expect(w.far.placeBalanced).not.toHaveBeenCalled()
+  })
+
+  it('a plan thread set to this computer with a need it lacks is refused when the plan is proposed', () => {
+    const w = world()
+    Object.assign(w.far, { lacksHere: (needs: readonly string[]) => (needs.includes('xcode') ? 'this computer does not have xcode' : null) })
+    const thread = { id: 't1', title: 'Build', threadType: 'implementation', computer: 'here', needs: ['xcode'], runs: [] } as never
+    expect(planStartCheck(master, thread, null)).toBe('refused: this computer does not have xcode, and the thread is set to this computer: name a computer that has it.')
+    expect(planStartCheck(master, { ...(thread as object), needs: ['screen'] } as never, null)).toBeNull()
   })
 
   it('with Balance off the same start runs here', async () => {
