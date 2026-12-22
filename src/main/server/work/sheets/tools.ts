@@ -88,10 +88,10 @@ async function targetOf(ctx: ToolCtx, a: { item?: string; file?: string }, chang
     const { namedFile, refuseOutside } = await import('../files/named')
     const { path, where: said } = await namedFile(ctx, a.file)
     where = said
-    if (change) refuseOutside(ctx, path, true)
     held = heldOfPath(path, ctx.dataDir)
     source = { at: 'file', host: ctx.host, path }
     refuseLocked(ctx, held, change)
+    if (change) refuseOutside(ctx, path, true)
     // Read by its path, with no tab: this thread holds what is kept of it (a shared workbook's copies go with the thread).
     if (held.at === 'package') (await sheetsOf(ctx)).packages.hold(held.path, '', ctx.sessionId)
   }

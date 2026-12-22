@@ -104,6 +104,25 @@ describe('a name files_list answers', () => {
   })
 })
 
+describe('a drive path', () => {
+  it("is the Windows VM's on this host, and this computer's own on Windows, where it passes the same checks", async () => {
+    const tool = canvasTools.find((t) => t.name === 'canvas_open')!
+    const open = async () => {
+      const got = await tool.run(tool.input.parse({ kind: 'document', title: 'It', source: { at: 'file', host: 'env_pc', path: 'C:\\Work\\Plan.tcdoc' } }), as())
+      return (got.content[0] as { text: string }).text
+    }
+    const was = process.platform
+    try {
+      Object.defineProperty(process, 'platform', { value: 'linux' })
+      expect(await open()).toMatch(/^Opened It/)
+      Object.defineProperty(process, 'platform', { value: 'win32' })
+      expect(await open()).toContain('a name on another computer')
+    } finally {
+      Object.defineProperty(process, 'platform', { value: was })
+    }
+  })
+})
+
 describe('where a thread may write by path', () => {
   const said = (path: string, named = true, ctx = as()): string | null => {
     try {
@@ -118,6 +137,9 @@ describe('where a thread may write by path', () => {
     expect(said(join(rig.folder, 'Run of show.tcdoc'))).toBeNull()
     expect(said(join(rig.outside, 'secret.txt'))).toBeNull()
     for (const named of [true, false]) expect(said(join(appRoot(), 'Plan.tcdoc'), named)).toBe(DOCKETS_OWN)
+    // A name with no folder is read there too, so it is refused; a file in the Windows VM is on no disk of this host.
+    expect(said('Plan.tcdoc', false)).toBe(DOCKETS_OWN)
+    if (process.platform !== 'win32') expect(said('Z:\\OneDrive\\Show.pptx', false)).toBeNull()
     // A job whose folder holds the program's does not open it.
     rig.db.prepare('UPDATE workspaces SET path = ? WHERE id = ?').run(join(appRoot(), '..'), WS)
     expect(said(join(appRoot(), 'Plan.tcdoc'))).toBe(DOCKETS_OWN)
@@ -192,6 +214,11 @@ describe('canvas_open', () => {
     expect((await open('pdf', theirs)).error).toBe(false)
     expect(() => refuseOutside(as(), theirs, true)).toThrow(ANOTHER_JOBS)
     expect((await open('document', theirs)).text).toBe(ANOTHER_JOBS)
+    // Nor does the same deck named for PowerPoint.
+    const deck = put(rig.otherFolder, 'Deck.pptx')
+    const office = (path: string) => tool.run(tool.input.parse({ kind: 'slides', title: 'It', source: { at: 'microsoft', host: rig.ctx.host, app: 'powerpoint', name: 'Deck.pptx', ref: { kind: 'path', path } } }), as())
+    expect(((await office(deck)).content[0] as { text: string }).text).toBe(ANOTHER_JOBS)
+    expect((await office(put(rig.folder, 'Mine.pptx'))).isError).toBeFalsy()
     // Not there yet is no way in either.
     expect((await open('sheet', join(rig.otherFolder, 'Later.xlsx'))).text).toBe(ANOTHER_JOBS)
     rmSync(theirs)

@@ -1,6 +1,6 @@
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
-import { CANVAS_KINDS, CanvasKindSchema, CanvasSourceSchema, workText, type CanvasItem, type CanvasKind, type CanvasSource, type WorkToolResult } from '@shared/work'
+import { canvasSourcePath, CANVAS_KINDS, CanvasKindSchema, CanvasSourceSchema, workText, type CanvasItem, type CanvasKind, type CanvasSource, type WorkToolResult } from '@shared/work'
 import type { ToolCtx, WorkTool } from '../modules'
 import { isGuestPath } from '../office/vm/files'
 import { itemTouch } from '../working'
@@ -26,16 +26,25 @@ export const MADE_WITH: Partial<Record<CanvasKind, string>> = { document: 'doc_c
 const MADE_BLANK = /\.tc(doc|sheet)$/i
 const FAR_NAME = 'That is a name on another computer: open it with files_open, by its `place`, `path` and `host`.'
 
-/** The source a thread opens, with a file on this computer by its full path: a bare name is looked up in the job's places, and nothing is opened outside what the thread may write. */
+/**
+ * The source a thread opens, with a file on this computer by its full path: a bare name is looked up in the job's
+ * places, and nothing is opened to write outside what the thread may write. A file named for an Office app
+ * (`microsoft`, by path) is held to the same: the deck tools write it where it lies.
+ */
 async function sourceNamed(ctx: ToolCtx, kind: CanvasKind, source: CanvasSource): Promise<CanvasSource> {
-  if (source.at !== 'file' || isGuestPath(source.path)) return source
+  const words = canvasSourcePath(source)
+  // A drive path is the Windows VM's here, and this computer's own on Windows.
+  if (words === null || (isGuestPath(words) && process.platform !== 'win32')) return source
   const { pathNamed, refuseOutside, WRITTEN_KINDS } = await import('../files/named')
-  if (!isAbsolute(source.path)) {
-    if (source.host !== ctx.host && source.host.startsWith('env_')) throw new Error(FAR_NAME)
-    source = { at: 'file', host: ctx.host, path: await pathNamed(ctx, source.path) }
-  } else if (source.host === ctx.host && MADE_BLANK.test(source.path)) await pathNamed(ctx, source.path)
+  let path = words
+  if (!isAbsolute(words)) {
+    const host = (source as { host: string }).host
+    if (host !== ctx.host && host.startsWith('env_')) throw new Error(FAR_NAME)
+    path = await pathNamed(ctx, words)
+    source = source.at === 'microsoft' ? { ...source, host: ctx.host, ref: { kind: 'path', path } } : { at: 'file', host: ctx.host, path }
+  } else if (source.at === 'file' && source.host === ctx.host && MADE_BLANK.test(words)) await pathNamed(ctx, words)
   // Asked of a path with no file yet too: the item would be written once there is one.
-  if (WRITTEN_KINDS.has(kind)) refuseOutside(ctx, source.path, true)
+  if (WRITTEN_KINDS.has(kind)) refuseOutside(ctx, path, true)
   return source
 }
 

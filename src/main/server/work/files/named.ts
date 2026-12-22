@@ -5,6 +5,7 @@ import { jobName } from '../../jobAuthority'
 import { appRoot } from '../../appRoot'
 import type { ToolCtx } from '../modules'
 import { driveOf, probeDrive } from '../office/files/reach'
+import { isGuestPath } from '../office/vm/files'
 import { canonicalPath } from '../service/ctx'
 import { JOB_PLACE, type JobReply } from './jobFolder'
 import { JOB_FILES } from './jobLink'
@@ -150,6 +151,8 @@ export const WRITTEN_KINDS: ReadonlySet<CanvasKind> = new Set(['document', 'shee
  * them by the tools' own rules.
  */
 export function refuseOutside(ctx: ToolCtx, path: string, named: boolean): void {
+  // A file in the Windows VM is not on this disk; its own tools hold it.
+  if (isGuestPath(path) && process.platform !== 'win32') return
   const at = canonicalPath(path)
   const inside = (dir: string): boolean => within(at, canonicalPath(dir))
   const workspaceId = ctx.scope.workspaceId

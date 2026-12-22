@@ -4,7 +4,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute } from 'node:path'
 import { z } from 'zod'
 import { NewSlideSchema, SlideOpSchema, type NewDeck, type SlideOp } from '@shared/contract-work-slides'
-import { agentPrincipal, workText, type CanvasItem, type WorkToolResult } from '@shared/work'
+import { agentPrincipal, canvasSourcePath, workText, type CanvasItem, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
 import { sharedOf } from '../files/policy'
 import type { ToolCtx, WorkTool } from '../modules'
@@ -298,7 +298,8 @@ export const slidesTools: WorkTool[] = [
       if (a.ops.some((op) => op.op === 'builds' && op.replace)) return fail('A builds edit cannot take a slide\'s other animations out: leave out `replace`; the person removes them in the Animate tab.')
       try {
         const it = deckItem(ctx, a.item)
-        if (it.source.at === 'file') (await import('../files/named')).refuseOutside(ctx, it.source.path, false)
+        const at = canvasSourcePath(it.source)
+        if (at !== null) (await import('../files/named')).refuseOutside(ctx, at, false)
         // An imported format or a Google deck is read only here: the person makes a copy to edit.
         const readOnly = readOnlyWhy(it)
         if (readOnly) return fail(readOnly)
