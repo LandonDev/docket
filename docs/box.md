@@ -3370,7 +3370,10 @@ both directions since a Mac path never matches the box side and the other
 way round (`hostPathFor`: the inverse, `/srv/agents/work/temp-code` →
 `~/IdeaProjects/temp-code`, then the forward map, then `<caller work root>/
 <name>` → `<own work root>/<name>`), taking the first that exists; when
-nothing is there the thread starts in this host's work root and the result
+nothing is there, a thread.start from a repo is refused ("<host> has no copy of
+that repo (…)", projectLinks.ts `noCopyWords`, the words a thread of a job
+hears), while a thread.spawn, which may need the computer and not the repo, and
+a start from no repo run in this host's work root and the result
 carries `cwdNote`. A thread.start is a root thread with its type and title,
 under the project at that cwd, with the caller as `startedBy` and the
 caller's batch (`masterId`) when it rides along; a thread.spawn is a child
@@ -7252,9 +7255,10 @@ for its copy, in this order:
 The thread lands in that project with its cwd. When nothing is made (no
 repo known, no GitHub sign-in there: "no GitHub sign-in on this computer:
 run gh auth login there, then try again", a clone that failed, a given or
-managed computer), the start falls back to the path logic of "Threads
-across hosts": the work root, `projectId` null, and the note, the clone's
-words first. A given or managed computer (`givenHost`, devices/hostRules.ts)
+managed computer) and the caller's path maps to no checkout either, the start
+is refused with those words and nothing is made: a thread never runs outside
+every repo unsaid. A subagent still runs in the work root, `projectId` null, and
+its note has the clone's words first. A given or managed computer (`givenHost`, devices/hostRules.ts)
 clones only on its own window's word: from another computer the clone is
 refused ("refused: this computer clones a checkout only when asked on it").
 Admission runs first, so a refused start (a cap of 0) makes no copy.

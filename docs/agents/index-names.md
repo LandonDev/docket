@@ -528,7 +528,9 @@ SplitShell `chatToggle={false}`.
 - A plain thread on a second computer (workspace-links.md): work/home/plainHere.ts `mountPlainHere`; sessions.ts
   `plainJobHere`, `askPlainHome`, `plainJobsAtSpawn`, `plainBlockOf`; work/scope.ts `farJobRowsOf`, `repoLifeosOf`;
   addons/scope.ts `withJobKeys`, `addonScopeOf`, `REPO_SCOPE`; work/links/rule.ts `jobLaterWords`; projectLinks.ts `jobHome`
-- A job's LifeOS on a computer with no key of its own (work-lifeos.md): work/lifeos/far.ts `FarLifeos`, `serveLifeos`;
+- A job that comes late to a thread a job's thread started (workspace-links.md): work/home/lateJob.ts `mountLateJobs`; sessions.ts
+  `keepLateJob`, `giveLateJob`, `lateJobOf`; db.ts `setLinkFrom`
+- A job's LifeOS on a computer with no key of its own (work-lifeos.md): work/lifeos/far.ts `FarLifeos`, `serveLifeos`, `waitingAtHome`;
   work/files/jobLink.ts `JOB_LIFEOS`, `LifeosAway`; addons/addonHost.ts `setCarrier`, `carries`, `carriedTools`;
   work/lifeos/keys.ts `carry`, `ENROLLED_CARRIED`; work/outbox/ctx.ts `farLifeos`; work/outbox/catch.ts `stampOrigin`
 - A plain thread has its job's things (workspace-links.md): work/scope.ts `plainJobNow`, `jobOf`, `mentionReachOf`;

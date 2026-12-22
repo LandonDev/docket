@@ -156,9 +156,10 @@ that keeps the job (its home) runs each call under the key it holds.
   files and documents.
 - **A draft** carries the home as its `origin.host` and `<computer>:<thread>`
   as its thread, so it is held in the home's Outbox and goes on his press
-  alone. The answer says where it waits. `outbox_list` and `outbox_request` on
-  the thread's computer do not reach it, and it does not open beside the
-  thread.
+  alone. The answer says where it waits. `outbox_list` on the thread's computer
+  asks the home over the same ticket (`waitingAtHome`, op `waiting`) and lists
+  it (work-outbox.md "The tools"); `outbox_request` there does not reach it,
+  and it does not open beside the thread.
 - **Out of reach**, the tool says so in one line, and whether the change may
   have been made. An older home asks to be updated.
 - **Not carried:** chats across jobs, which have no job to ask, and a repo's

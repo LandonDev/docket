@@ -1087,11 +1087,16 @@ stamp. One part is fixed at a harness's spawn: a Claude project thread's repo fi
    (what a project thread's birth asks, `projectSites.confirm`: LifeOS signed out here, the job's home out of reach),
    the start is the older marked thread (sessions.ts `kindStartBlock`), and the starter stays the kind. The fall is
    said, never silent: the host logs it with the reason, and the starter's answer carries a `job` line saying the new
-   thread has the repo's tools but not the job's, and why (`kindNoteOf`, read by `appStartThread`). A start or a helper
+   thread has the repo's tools but not the job's yet, and why (`kindNoteOf`, read by `appStartThread`). A start or a helper
    on another computer that cannot run the job says the same, naming that computer (crossHostThreads.ts `jobBlock`,
    `ThreadStartResult.job`); a batch's start is answered before it is placed, so its starter is told by the next read of
    that thread (`CrossHostThreadState.job`, once). The marked thread
-   stays marked; a thread started once the cause is put right has both. Its first message opens by saying a thread started it and that its task is material, not his words
+   gets its job later, as a plain thread does: why, and the job's sector, are kept on disk (`lateJobOf`, setting
+   `job.late.<id>`), and the job is asked for again after 30 seconds, then ever less often up to 10 minutes, and at the
+   start of each of its turns (work/home/lateJob.ts `mountLateJobs`), by what a start asks now: the home's word on the
+   link and his "Keep work and code apart". Confirmed, its mark takes the job's sector (`giveLateJob`), so it is a
+   project thread from there on; its harness starts afresh at its next turn, and it hears once that the job's tools
+   work now. What it started or spawned meanwhile waits the same way. Its first message opens by saying a thread started it and that its task is material, not his words
    (work/preamble.ts `linkPreambleHead`, `fromThread`); a project thread his own press makes does not.
 2. **A master holds any mix of its own job.** `batchMayHold` (scope.ts): a master of the kind holds every fenced
    thread of its own job (`fencedJobOf`: a Work thread's home, a marked thread's link): Work threads, project and
@@ -1365,7 +1370,7 @@ says so (work/home/plainHere.ts, `registry.plainJobHere`):
   again every 30 seconds; once the home answers, the repo's threads take the job, a live harness starts afresh at its
   next turn, and the ones that were told hear that the tools work now (`plainJobCame`). Where no row of the repo has
   reached this computer, the start's `jobHome` (projectLinks.ts, an environment id) lets it say that a job was missed.
-  It is used for those words alone.
+  It is used for those words alone. A thread a job's thread started waits and hears the same way ("What the kind adds", 1).
 - **LifeOS.** The repo's LifeOS key is minted on the computer that keeps its add-ons, and stays there: a computer
   bound by a setup link is handed no add-on key (remote/accountSync.ts `pullFor`), so the repo's row there read
   `needs-grant` for ever. The thread uses this computer's own key for the job, held by the stand-in, in place of a row

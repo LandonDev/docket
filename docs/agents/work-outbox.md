@@ -596,6 +596,12 @@ change to a file others can open". `outbox_list` also gives each of the thread's
 its `why`, the words his Outbox shows ("Not sent. …", "It may or may not
 have gone; …", "Out of date. …"), so a thread reports facts and never
 guesses; another thread's item keeps its reason to him (`seenBy`'s rule).
+Where another computer keeps the job, it asks that home too, 10 seconds at
+most (lifeos/far.ts `waitingAtHome`): what waits there for the thread is listed
+with the home's name in its ref (`mail:<id> on <computer>`), and a home that
+does not say, or whose LifeOS has not answered it, is told in one line, never
+as nothing waiting. Such a ref is refused by `outbox_request`: he presses it
+there.
 `outbox_request({items: [{ref, do, at?}]})` asks; it answers
 "Asked: request R lists N items (…). It waits for the owner's press on the
 card in this thread; nothing has been sent." with `structuredContent:
