@@ -29,12 +29,12 @@ it("names a repo's own instruction files as the thread's harness would load them
   try {
     expect(repoFilesNotice(cwd, 'claude')).toBeNull()
     writeFileSync(join(cwd, 'CLAUDE.md'), 'secret words')
-    expect(repoFilesNotice(cwd, 'codex')).toContain(`read ${join(cwd, 'CLAUDE.md')}, and`)
+    expect(repoFilesNotice(cwd, 'codex')).toContain(`:\n- ${join(cwd, 'CLAUDE.md')}\nA thread`)
     mkdirSync(join(cwd, '.claude'))
     writeFileSync(join(cwd, '.claude', 'CLAUDE.md'), 'more')
     writeFileSync(join(cwd, 'AGENTS.md'), 'for the others')
-    expect(repoFilesNotice(cwd, 'claude')).toContain(`read ${join(cwd, 'CLAUDE.md')} and ${join(cwd, '.claude/CLAUDE.md')}, and`)
-    for (const other of ['codex', 'muse', 'antigravity']) expect(repoFilesNotice(cwd, other)).toContain(`read ${join(cwd, 'AGENTS.md')}, and`)
+    expect(repoFilesNotice(cwd, 'claude')).toContain(`:\n- ${join(cwd, 'CLAUDE.md')}\n- ${join(cwd, '.claude/CLAUDE.md')}\nA thread`)
+    for (const other of ['codex', 'muse', 'antigravity']) expect(repoFilesNotice(cwd, other)).toContain(`:\n- ${join(cwd, 'AGENTS.md')}\nA thread`)
     expect(repoFilesNotice(cwd, 'claude')).not.toContain('secret words')
   } finally {
     rmSync(cwd, { recursive: true, force: true })

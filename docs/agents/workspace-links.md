@@ -129,14 +129,24 @@ checkouts of the thread it helps, and a reviewer in none
   says so of its own thread (`CrossHostThreadState.opensRepo`). An older
   host says nothing, and that thread counts as landing nothing, as before.
 - **What it is told.** The answer to `repo_open` carries what a thread
-  started in that project reads first: the house rules, the journal and the
-  past threads (`repoBriefOf`, sessions.ts). The same call again reads them
-  again, after a compaction for one. Each later message names the checkout and
-  the journal (`repoNotice`). A repo with no project has none of them.
-- **The journal.** `projectContext` names the project’s `.temp-code` folder
-  whole, so a thread in a private worktree reads and writes the journal its
-  project’s other threads read. A fenced thread is told to put nothing of the
-  job’s mail, files or people there.
+  started in that project has from its first message: the repo’s instruction
+  files by path, the house rules, the journal and the past threads
+  (`repoBriefOf`, sessions.ts). Claude Code is pointed at CLAUDE.md, the other
+  harnesses at AGENTS.md, and at the other kind where a repo has only that
+  (`repoFilesNotice`, work/preamble.ts). A job with rules of its own (Purdue)
+  is not pointed at them. The same call again reads it all again, after a
+  compaction for one. Each later message names the checkout and the journal
+  (`repoNotice`). A repo with no project has its files alone.
+- **It answers text alone.** Claude Code and Codex show a model a result’s
+  `structuredContent` in place of its text. Until release 559 `repo_open` sent
+  both, and no model read the brief.
+- **The journal.** `projectContext` names the project’s journal, thread index
+  and transcripts whole, and so does `app_list_threads`: a thread in a private
+  worktree, which has no `.temp-code`, reads and writes the ones its project’s
+  other threads do. A fenced thread is told to put nothing of the job’s mail,
+  files or people there. A linked project’s journal is
+  [one on every computer](one-project-across-hosts.md); its threads on other
+  computers are in no file here, and the block says which call lists them.
 - **A helper** reads each checkout with its first message and the house rules
   once. It commits there and never lands: the thread that opened the repo
   does. A helper on another computer gets no checkout.

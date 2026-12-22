@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { basename } from 'node:path'
+import { basename, join } from 'node:path'
 import { BoardEditInput, ResourceCall, ResourceInput } from '@shared/contract-resources-made'
 import { LinkedTaskSchema, type LinkedTask, type LinkedTaskReceipt, type WorkspaceLink } from '@shared/contract-work-links'
 import { sisterMethodRefusal } from '@shared/sister'
@@ -700,7 +700,8 @@ const threadRow = (s: SessionMeta, reader: SessionMeta, facts: ReturnType<typeof
     status: s.status,
     model: `${s.provider} · ${s.model}`,
     ...(s.planPath && files ? { planPath: s.planPath } : {}),
-    ...(files ? { transcript: mirrorRelPath(s) } : {}),
+    // Whole: a thread in a private worktree has no .temp-code of its own.
+    ...(files ? { transcript: join((s.projectId ? facts.project(s.projectId)?.cwd : null) ?? s.cwd, mirrorRelPath(s)) } : {}),
     updated: new Date(s.updatedAt).toISOString(),
     ...(typeof reach === 'object' ? { material: materialLineOf(reach.job) } : {})
   }

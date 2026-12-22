@@ -727,14 +727,14 @@ it('gives a thread that opened a repo its house rules, journal and past threads,
     expect(text).toContain(past.title)
     expect(text).toContain(join(tree, '.temp-code', 'PROJECT.md'))
     // The repo's own instruction files, by path in the thread's checkout: never their text.
-    expect(text).not.toContain('Before you work in this repo, read')
+    expect(text).not.toContain('Before you work in this repo')
     writeFileSync(join(registry.rowOf(thread.id)!.openedRepos![0]!.cwd, 'CLAUDE.md'), 'The word is kestrel.')
     // A job with rules of its own is given nothing of a repo's tier.
     configureOpenServers({ jobOf: () => ({ id: 'job', sector: 'purdue' }), settings: () => ({}) } as never)
     expect(await said()).not.toContain('Before you work in this repo')
     configureOpenServers({ jobOf: () => ({ id: 'job', sector: 'cosmic' }), settings: () => ({}) } as never)
     const withFile = (await said()).replaceAll('\\"', '"')
-    expect(withFile).toContain(`Before you work in this repo, read ${join(registry.rowOf(thread.id)!.openedRepos![0]!.cwd, 'CLAUDE.md')}, and`)
+    expect(withFile).toContain(`- ${join(registry.rowOf(thread.id)!.openedRepos![0]!.cwd, 'CLAUDE.md')}`)
     expect(withFile).not.toContain('kestrel')
     // A compaction may drop it: the same call reads it again, and every later message says so without the text.
     expect(await said()).toContain('Run the gate on Site build.')
@@ -751,7 +751,7 @@ it('gives a thread that opened a repo its house rules, journal and past threads,
     expect(registry.reposOpen(helper.id).map((r) => r.cwd)).toEqual([cwd])
     expect(first).toContain('Run the gate on Site build.')
     expect(first).toContain('rebases and lands it: skip those steps')
-    expect(first).toContain(`read ${join(cwd, 'CLAUDE.md')}`)
+    expect(first).toContain(`- ${join(cwd, 'CLAUDE.md')}\n`)
     expect(first).not.toContain('checkout of your own')
     await registry.send(helper.id, 'Go on.')
     const second = String(sent.mock.calls.at(-1)?.[0])

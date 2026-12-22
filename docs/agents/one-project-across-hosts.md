@@ -186,6 +186,17 @@ names the far child).
   the same `.temp-code/refs/<id>.md`, or leaves one line `thread "<title>"
   on <host> is unreachable (<why>)`. The right panel's Agents rows already span hosts
   (the store is global; a far child keeps its parent's bare id).
+- **The journal.** A linked project has one journal, though each checkout keeps
+  its own `.temp-code/PROJECT.md` as a plain file. The lines one computer lacks
+  cross inside the memory exchange (src/main/server/remote/journalSync.ts,
+  mirror.ts `takeJournalEntries`), so they follow memory’s switch, sync option,
+  computers and moments (docs/box.md "Memory: synced both ways"): within about
+  30 seconds of a thread settling, else every 5 minutes. A line is new when neither the
+  log nor `PROJECT-archive.md` has it word for word. Lines are only added: one
+  he takes out by hand can come back from another computer. A journal offers
+  its newest 400 lines (96 KB) when it changed, and an older line goes in by its
+  day. A Work job’s projects have no `linkId` and send nothing. A computer on an
+  older build ignores the field. Test: `remote/journalSync.test.ts`.
 - **Checkouts on each computer** (plan two, lane L4). Checkouts are a synced
   kind. Every computer that keeps them (the giver, an own computer, the box;
   never a given or managed one, `keepsCheckouts`) reads each linked project's

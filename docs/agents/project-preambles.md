@@ -57,3 +57,6 @@
   block its row carries (`store.firstUserPreamble`). The pure parts live in
   src/shared/preamble.ts; proof is src/main/server/projectPreamble.test.ts
   (one test per start path).
+- A thread that opens a repo with `repo_open` reads that project's text in the
+  answer ([workspace-links.md](workspace-links.md) "An opened repo is the
+  thread’s checkout"), once at the open and again when it asks again.

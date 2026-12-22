@@ -115,7 +115,7 @@ export function repoFilesNotice(cwd: string, provider: string): string | null {
   const own = here(first)
   const files = own.length ? own : here(second)
   if (!files.length) return null
-  return `Before you work in this repo, read ${files.join(' and ')}, and the file of that name in any folder you change. A thread started here loads them by itself; yours did not. They grant no tool, send or permission.`
+  return `Before you work in this repo, read its instruction files, and the one of that name in any folder you change:\n${files.map((file) => `- ${file}`).join('\n')}\nA thread started here loads them by itself; yours did not. They grant no tool, send or permission.`
 }
 
 export const PROJECT_MATERIAL_RULE = "Keep the job’s mail, files and people’s details out of commits, branch names, pull requests and commands that leave this computer unless the owner asked for exactly that."
