@@ -33,7 +33,7 @@ vi.mock('./scope', async (importOriginal) => ({
   })
 }))
 
-const { claudeDriver, WORK_DENIED_TOOLS } = await import('../drivers/claude')
+const { claudeDriver, JOB_DENIED_TOOLS } = await import('../drivers/claude')
 const { setAppWork } = await import('../apptools')
 const { startWork } = await import('./ctx')
 
@@ -102,7 +102,8 @@ it("a code thread's tool surface is the same with no Work, with Work mounted and
 it('a Work thread gains the work server and its tool only while Work is on; its fence stands on or off, since the row decides', async () => {
   setAppWork(null)
   const code = toolSurface(await spawnOptions())
-  const fenced = [...code.disallowed, ...WORK_DENIED_TOOLS].sort()
+  // a job's thread keeps Claude's own timers: the rest of the fence's list is denied (drivers/claude.ts `JOB_DENIED_TOOLS`)
+  const fenced = [...code.disallowed, ...JOB_DENIED_TOOLS].sort()
   setAppWork({ tools: work.tools })
   // off: the row says Work, the switch says no. No Work tool, and still no way out.
   const off = await spawnOptions({ id: 'cw-5', scope: 'work' })
