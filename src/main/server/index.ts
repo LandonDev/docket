@@ -131,6 +131,7 @@ import { SkillStore } from './skillStore'
 import { storePushes, storeRpc } from './storeRpc'
 import { AddonHost } from './addons/addonHost'
 import { AddonExposure } from './addons/exposure'
+import { configureOwnSignIn } from './addons/ownSignIn'
 import { hasAddons, visibleAddons, workspaceIdOf } from './addons/scope'
 import { watchScopeFlips } from './addons/scopeFlip'
 import {
@@ -5384,6 +5385,18 @@ export async function startServer(
     },
     call: (addonId, tool, args, opts) => addonHost.call(addonId, tool, args, opts)
   })
+  // The sign-ins Docket holds, for his own servers in Muse Code and Antigravity threads (addons/ownSignIn.ts).
+  configureOwnSignIn({
+    store: addonStore,
+    sessions: registry,
+    read: (id) => vaultGrantSource.readSync(id),
+    refresh: (id) => addonGrants.refresh(id),
+    reask: (id) => addonHost.reask(id),
+    verdict: async (id, tool, args, sessionId) => {
+      const s = registry.get(sessionId)
+      return { verdict: await addonHost.ownVerdict(id, tool, args, { sessionId, work: !s || fencedSession(s) }) }
+    }
+  })
   // A scope gaining its first add-on or losing its last reboots its codex and Muse harnesses at their next turn (addons/scopeFlip.ts).
   const stopScopeFlips = watchScopeFlips({ store: addonStore, sessions: registry, rebootAtNextTurn: (id) => registry.rebootAtNextTurn(id) })
   setAppAddons({
@@ -9547,6 +9560,7 @@ export async function startServer(
       await gateway.stop()
       addonGrantHook.current = null
       addonGrantsHook.current = null
+      configureOwnSignIn(null)
       addonGrants.close()
       setAppAddons(null)
       setAppWork(null)

@@ -191,6 +191,14 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       return { app: 'tempcode', threadId: root.id, host: ctx.host, ...(workspaceId ? { workspaceId } : {}), ...(routineRunOf(sessionId) ? { routineRunId: routineRunOf(sessionId)! } : {}) }
     }
     const gate = makeAddonGate({ outbox, store, addons, sessions: deps.registry, mcpUrl, isWorkScope, originOf: origin, modules: () => WORK_MODULES, ctx, log: ctx.log })
+    // A linked scope names the workspace whose LifeOS row it reads and, for a code thread a job's thread started,
+    // that thread's own job (addons/scope.ts `LINKED_JOB`). A repo may be linked to several jobs: the grant, the
+    // home asked and the tool's rule are this thread's own job's, never another's.
+    const jobIn = (scope: string | null) => {
+      const named = scope?.startsWith(LINKED_SCOPE) ? linkedScopeOf(scope) : null
+      const id = named ? named.workspace : scope
+      return { named, job: (named?.job ? jobById(facts, named.job) : null) ?? facts.workspaces().find(w => w.id === id && w.kind === 'work') }
+    }
     const authorize = async (sessionId: string, addon: AddonRow, tool: string, work: boolean) => {
       const session = rowOf(deps.registry, sessionId)
       if (!session) throw new Error('Cannot verify this thread for an add-on call.')
@@ -206,12 +214,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       }
       if (!work && !fencedSession(session) && !(scope && (isWorkScope(scope) || scope.startsWith(LINKED_SCOPE)))) return
       if (session.agentType === 'reviewer') throw new Error('Reviewers cannot use workspace grants.')
-      // A linked scope names the workspace whose LifeOS row it reads and, for a code thread a job's thread started,
-      // that thread's own job (addons/scope.ts `LINKED_JOB`). A repo may be linked to several jobs: the grant, the
-      // home asked and the tool's rule are this thread's own job's, never another's.
-      const named = scope?.startsWith(LINKED_SCOPE) ? linkedScopeOf(scope) : null
-      const id = named ? named.workspace : scope
-      const job = (named?.job ? jobById(facts, named.job) : null) ?? facts.workspaces().find(w => w.id === id && w.kind === 'work')
+      const { named, job } = jobIn(scope)
       const granted = addon.workspaceId === null && !addons.workMarks(addon.id)?.forWork
       if (session.linkFrom?.projectSector && !carried) {
         if (!deps.registry.projectSites) throw new Error('Cannot verify this project with its home.')
@@ -220,7 +223,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       // A started thread's job that lives elsewhere says, now, whether the repo is still linked to it (the mark outlives
       // an unlink), for the rows only that job gives it. The repo's own LifeOS row and a row marked for Work pass as before.
       if (granted && named?.job && job?.home && !(await deps.registry.confirmMarked?.(session, job))) throw new Error('This workspace cannot use that server.')
-      const homeRule = granted && job ? await servers.check(job, addon, tool) : undefined
+      const told = granted && job ? await servers.check(job, addon, tool) : undefined
       // A row marked for every job needs no grant, but he may have switched it off for this workspace at its home since
       // the thread started: a job that lives elsewhere is asked now (a silent home changes nothing: `refresh`).
       if (!granted && addon.workspaceId === null && job?.home) await servers.refresh(job)
@@ -233,7 +236,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       // A job's own row called across the link (a project thread, a code thread the job started) waits for his press
       // alone when held, as a granted global row does: no earned grant or automatic approval releases it there.
       const across = !!named && addon.workspaceId !== null && addons.workMarks(addon.id)?.role !== 'lifeos'
-      return { work: true, workspaceGrant: granted || across, homeRule }
+      return { work: true, workspaceGrant: granted || across, homeRule: told?.rule, homeUnset: told?.unset }
     }
     const door = deps.addonHost.setGate({ ...gate, async decide(call) {
       if (!call.sessionId) return gate.decide(call)
@@ -244,6 +247,14 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       } catch (err) {
         return { run: false, result: errorResult(errorText(err)) }
       }
+    }, async own(call) {
+      const session = call.sessionId ? rowOf(deps.registry, call.sessionId) : null
+      if (!session) throw new Error('Cannot verify this thread for an add-on call.')
+      return gate.peek({ ...call, ...(await authorize(session.id, call.row, call.tool, call.work)), own: true })
+    }, async reask(sessionId) {
+      const session = rowOf(deps.registry, sessionId)
+      const { job } = jobIn(session ? workspaceIdOf(deps.registry, session) : null)
+      if (job?.home) await servers.refresh(job)
     } })
     farLifeos = (row, tool, args, origin, signal) => door.ungated(row.id, tool, stampOrigin(addons, { row, tool, args }, () => origin), { signal })
     // What a Work subagent's LifeOS write made, read from LifeOS's own answer, kept by the subagent (work/working.ts).

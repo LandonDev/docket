@@ -322,8 +322,29 @@ file (`enabled_tools`, `disabled_tools`), an entry that names a variable
 that is not set, and for a plain Muse thread a name his Muse settings or
 the folder's `.mcp.json` has already (Muse refuses a session that names one
 twice; if it refuses all the same, the thread starts without his servers).
-A server that wants a browser sign-in is there with no tools: a sign-in
-kept by Claude Code or Codex is not carried over.
+
+A server that wants a browser sign-in is sent the one Docket holds
+(addons/ownSignIn.ts): the grant of the add-on he signed in to in Settings →
+Add-ons at the same address, read from this computer's vault for each
+message. It goes to that address alone, never past a redirect, and never over
+a key his own entry has. A sign-in Claude Code, Codex, Muse or agy keeps for
+itself is never read. The add-on must be one the thread may use: one he
+switched off, or another workspace's, lends nothing. Where several add-ons
+have the address (two Slack workspaces), the one that bears the server's name
+counts, else none. After a 401 Docket refreshes the grant once
+(`AddonGrants.refresh`, so a copy asks the computer that keeps it) and sends
+the message again. With no sign-in to send, the server lists one tool,
+`sign_in_needed`, whose description is the line: which server waits and where
+he signs in. The thread's program starts again at the turn after he has
+(`signInCame`, asked in `rebootIfStale`). His switches and his hold stand as for
+any server of his; on a call that goes out on an add-on's sign-in his rules for
+that add-on's tools stand too (`AddonHost.ownVerdict`): in a job's thread Off
+refuses, Held asks him, and with no rule a send asks him and any other call runs.
+A job kept on another computer answers with its own rules, each marked
+where it is only suggested (`unset`). That home's list also carries a digest
+with no token in it (`copy`): his other computer holds the access copy alone,
+or a sign-in he made there (a computer set up from another keeps its own), and
+by the whole digest no signed-in add-on was ever its threads'.
 
 Three switches are his alone, each by `work.addons.set` on the job's home
 (admin, `mustBePerson`, never a thread): a server off for this workspace
@@ -387,8 +408,11 @@ while the home is silent does not turn one back on either.
 
 The page calls them "Your MCP servers", as Settings does. It says under
 the list that they load with the thread's access ("but not in Codex" while
-his hold is on) and that Muse Code and Antigravity can't use some, such
-as one with a browser sign-in. The workspace's two switches are the sheet's own
+his hold is on), that Muse Code and Antigravity take sign-ins from Settings →
+Add-ons, and that they can't use some servers. A row names every program that
+waits for his sign-in ("Needs sign-in in Codex, Muse Code and Antigravity"),
+for those two from the server's last word to a thread (`relayWaits`), until
+he has signed in. The workspace's two switches are the sheet's own
 switch row (JobSwitches.tsx `Row`, settings map `job.holdOwnSends` and
 `job.fenceServers`), each with a line for what holds now. A stdio server
 his per-computer rule keeps from the workspace reads "Not set to start
@@ -400,7 +424,7 @@ whichever computer he looks from. A server only one app's config
 names loads in no thread of the other, and its row says so ("Not in Claude
 Code threads"), but in a fenced workspace. While his hold is on, one Codex's
 file alone names reads "In no thread while sends are held", and no row
-speaks of Codex: the line under the list has.
+speaks of Codex, not even of a server that failed there: the line under the list has.
 
 The Outbox handles `work.addons.list`, `work.addons.grant`,
 `work.addons.revoke`, `work.addons.set` and `work.addons.propose` on the

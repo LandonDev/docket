@@ -144,6 +144,20 @@ describe('an add-on tool he has not ruled on', () => {
     for (const name of ['create_issue', 'search', 'wipe', 'gone']) expect(peek(name), name).toBe('hold')
   })
 
+  it('lets his own server on its sign-in run as his own servers do, but for a send and a rule he set', () => {
+    const own = (name: string, more: object = {}) => gate.peek({ row, tool: name, sessionId: 't1', work: true, own: true, ...more })
+    for (const name of ['list_issues', 'create_issue', 'gone']) expect(own(name), name).toBe('run')
+    for (const name of ['send_note', 'messages.send', 'shareFile']) expect(own(name), name).toBe('hold')
+    rules = { create_issue: 'held', list_issues: 'off', send_note: 'runs' }
+    expect(['create_issue', 'list_issues'].map((name) => own(name))).toEqual(['hold', 'refuse'])
+    rules = {}
+    // the job's home on another computer: a rule of his there stands, one it only suggests does not
+    expect(own('create_issue', { homeRule: 'held', homeUnset: true })).toBe('run')
+    expect(own('send_note', { homeRule: 'runs', homeUnset: true })).toBe('hold')
+    expect(own('create_issue', { homeRule: 'held' })).toBe('hold')
+    expect(gate.peek({ row, tool: 'create_issue', sessionId: 't1', work: true, homeRule: 'held', homeUnset: true })).toBe('hold')
+  })
+
   it('keeps a rule he set over what the server says', () => {
     rules = { list_issues: 'held', create_issue: 'runs' }
     expect(peek('list_issues')).toBe('hold')

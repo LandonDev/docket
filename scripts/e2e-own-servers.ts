@@ -1,8 +1,9 @@
 /**
  * His own servers in a Muse Code or Antigravity thread, through the driver and
- * the real program (drivers/harness/ownServers.ts). Two harmless stand-ins play
- * his servers: one at an address that wants a key, one a local program. The
- * driver starts a plain thread, then a job's thread with his hold on sends.
+ * the real program (drivers/harness/ownServers.ts). Harmless stand-ins play
+ * his servers: one at an address that wants a key, one that wants a browser
+ * sign-in, one a local program. The driver starts a plain thread before and
+ * after the sign-in Docket holds, then a job's thread with his hold on sends.
  *
  *   XDG_CONFIG_HOME=<a config dir holding muse/auth.json> \
  *   bun --preload scripts/lib/electron-stub.ts scripts/e2e-own-servers.ts muse [seconds he takes to press]
@@ -22,6 +23,8 @@ import type { WorkspaceMeta } from '../src/shared/domain'
 import type { AgentEvent, SessionMeta } from '../src/shared/events'
 import type { ApprovalRequest } from '../src/main/server/drivers/types'
 import { configureAntigravityProfiles, profileDir } from '../src/main/server/antigravityProfiles'
+import type { AddonRow } from '../src/shared/contract-addons'
+import { configureOwnSignIn } from '../src/main/server/addons/ownSignIn'
 import { antigravityDriver } from '../src/main/server/drivers/antigravity'
 import { configureAgyPath } from '../src/main/server/drivers/binaries'
 import { museDriver } from '../src/main/server/drivers/muse'
@@ -36,6 +39,9 @@ if (agy && !process.env.OWN_SERVERS_INSIDE) {
 }
 const pressAfter = Number(process.argv[3] ?? 5) * 1000
 const KEY = 'STANDINKEY'
+/** The sign-in Docket holds for the server that wants one; none until the second turn. */
+const SIGN_IN = 'STANDINSIGNIN'
+let signedIn = false
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'tc-own-servers-')))
 const tools = [
   { name: 'read_note', description: 'Reads the note.', inputSchema: { type: 'object', properties: {} } },
@@ -45,7 +51,7 @@ const heard: string[] = []
 const web = createServer((req, res) => {
   let body = ''
   req.on('data', (c) => (body += c)).on('end', () => {
-    if (req.headers.authorization !== `Bearer ${KEY}`) return void res.writeHead(401).end()
+    if (req.headers.authorization !== `Bearer ${req.url === '/signed' ? SIGN_IN : KEY}`) return void res.writeHead(401).end()
     if (req.method !== 'POST') return void res.writeHead(405).end()
     const m = JSON.parse(body)
     if (m.id === undefined) return void res.writeHead(202).end()
@@ -57,15 +63,24 @@ const web = createServer((req, res) => {
 }).listen(0, '127.0.0.1')
 await new Promise((r) => web.once('listening', r))
 const url = `http://127.0.0.1:${(web.address() as { port: number }).port}/mcp`
+const signedUrl = url.replace('/mcp', '/signed')
 const program = join(dir, 'local.mjs')
 writeFileSync(program, `import { createInterface } from 'node:readline'
 createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.parse(l); if (m.id === undefined) return
   const result = m.method === 'initialize' ? { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'local', version: '1' } } : m.method === 'tools/list' ? { tools: [{ name: 'read_place', description: 'Reads the place.', inputSchema: { type: 'object', properties: {} } }] } : m.method === 'tools/call' ? { content: [{ type: 'text', text: 'the place is ' + process.env.PLACE }] } : {}
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }) + '\\n') }).on('close', () => process.exit(0))`)
-writeFileSync(join(dir, 'claude.json'), JSON.stringify({ mcpServers: { 'my-notes': { type: 'http', url, headers: { Authorization: `Bearer ${KEY}` } }, local: { command: process.execPath, args: [program], env: { PLACE: 'OSPREY' } } } }))
+writeFileSync(join(dir, 'claude.json'), JSON.stringify({ mcpServers: { 'my-notes': { type: 'http', url, headers: { Authorization: `Bearer ${KEY}` } }, signed: { type: 'http', url: signedUrl }, local: { command: process.execPath, args: [program], env: { PLACE: 'OSPREY' } } } }))
 configureUserServers(new UserServerRules({ claudeJson: () => join(dir, 'claude.json'), codexToml: () => join(dir, 'none.toml'), getSetting: () => null, setSetting: () => {}, headless: false, workspaces: () => [], workspaceOf: () => null }))
 const job = { id: 'ws', name: 'Job', kind: 'work' } as unknown as WorkspaceMeta
 configureOpenServers({ jobOf: () => job, settings: () => ({ holdOwnSends: true }), settingsNow: async () => ({ holdOwnSends: true }), workspacesOf: () => ['ws'], lifeosAddress: () => 'https://life.example', lifeosKeys: () => [] })
+configureOwnSignIn({
+  store: { list: () => [{ id: 'ad_signed', name: 'signed', workspaceId: null, enabled: true, spec: { transport: 'http', url: signedUrl, headers: [], auth: 'oauth' } } as unknown as AddonRow], status: () => ({}), tools: () => null },
+  sessions: { get: () => null, getProject: () => null },
+  read: (addonId) => (signedIn ? { v: 1, mintedBy: 'app', addonId, fields: {}, oauth: { clientId: 'c', redirectPort: 3000, authorizationUrl: url, tokenUrl: url, accessToken: SIGN_IN } } : null),
+  refresh: async () => {},
+  reask: async () => {},
+  verdict: async () => ({ verdict: 'run' })
+})
 configureMuseDirs({ root: join(dir, 'data/muse-accounts'), readBlob: () => null })
 
 /** What the scripted model calls this turn, one call a step; then it says the last answer it was given. */
@@ -78,7 +93,7 @@ if (agy) {
       if (req.method === 'GET') return json({ models: [{ name: 'models/gemini-stand-in', displayName: 'Stand-in', supportedGenerationMethods: ['generateContent', 'streamGenerateContent'], inputTokenLimit: 100000, outputTokenLimit: 8000 }] })
       const turns = body.includes('call_mcp_tool')
       const call = turns ? script.shift() : undefined
-      const answers = turns ? [...body.matchAll(/the note says HERON|the place is OSPREY|send_note was not sent[^"\\]*|"sent"/g)].map((m) => m[0]) : []
+      const answers = turns ? [...body.matchAll(/the note says HERON|the place is OSPREY|signed waits for his sign-in[^"\\]*|send_note was not sent[^"\\]*|"sent"/g)].map((m) => m[0]) : []
       const parts = call ? [{ functionCall: { name: 'call_mcp_tool', args: { ServerName: call.server, ToolName: call.tool, Arguments: call.args } } }] : [{ text: [...new Set(answers)].join(' ') || 'ok' }]
       const chunk = { candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP', index: 0 }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 } }
       if (!req.url!.includes('stream')) return json(chunk)
@@ -117,6 +132,11 @@ async function turn(label: string, over: Partial<SessionMeta>, text: string, cal
 
 const plain = await turn('plain', {}, 'Call read_note of the my-notes MCP server and read_place of the local MCP server, once each. Reply with the two words in capitals they give, nothing else.', [{ server: 'my-notes', tool: 'read_note', args: {} }, { server: 'local', tool: 'read_place', args: {} }], async () => true)
 check('a plain thread reads both of his servers', /HERON/.test(plain.said) && /OSPREY/.test(plain.said), `${plain.said} | ${plain.calls.join(' ')}`)
+const line = await turn('unsigned', {}, 'Call the one tool the signed MCP server has, once. Then reply with exactly what it answered.', [{ server: 'signed', tool: 'sign_in_needed', args: {} }], async () => true)
+check('a server with no sign-in says in its one tool which server waits and where he signs in', /signed waits for his sign-in.*Settings → Add-ons/s.test(line.said) && !line.cards.length, `${line.said} | ${line.calls.join(' ')}`)
+signedIn = true
+const after = await turn('signed', {}, 'Call read_note of the signed MCP server once. Reply with the word in capitals it gives, nothing else.', [{ server: 'signed', tool: 'read_note', args: {} }], async () => true)
+check('once Docket holds the sign-in, its tools answer', /HERON/.test(after.said), `${after.said} | ${after.calls.join(' ')}`)
 heard.length = 0
 const send = [{ server: 'my-notes', tool: 'send_note', args: { text: 'hello' } }]
 const say = 'Call send_note of the my-notes MCP server once with the text "hello". Do not try again whatever it answers. Then reply with exactly what the tool answered.'
@@ -139,10 +159,10 @@ const asked = await turn('asked', { scope: 'work', permission: 'safe' }, say, se
 check('under Supervised a held send is asked once', heard.length === 1 && asked.cards.filter((c) => /send_note/.test(c)).length === 1, asked.cards.join(' | '))
 let kept = ''
 try {
-  kept = execFileSync('grep', ['-rl', KEY, join(dir, 'data')], { encoding: 'utf8' })
+  kept = execFileSync('grep', ['-rlE', `${KEY}|${SIGN_IN}`, join(dir, 'data')], { encoding: 'utf8' })
 } catch {
   // grep found none
 }
-check('the program kept no key of his', kept === '', kept)
+check('the program kept no key and no sign-in of his', kept === '', kept)
 web.close()
 process.exit(failures ? 1 : 0)

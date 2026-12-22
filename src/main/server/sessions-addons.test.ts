@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '@shared/events'
 import { AddonStore } from './addonStore'
+import { configureOwnSignIn, ownSignIn, waitsForSignIn } from './addons/ownSignIn'
 import { watchScopeFlips } from './addons/scopeFlip'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
@@ -60,6 +61,32 @@ async function atRest(provider: 'claude' | 'codex' | 'muse', model: string): Pro
   return session.id
 }
 const spawnsOf = (id: string) => spawned.filter((s) => s === id).length
+
+it('starts a thread again at its next turn once a server it started without has a sign-in', async () => {
+  const url = 'https://notes.example/mcp'
+  let access: string | undefined
+  configureOwnSignIn({
+    store: { list: () => [{ id: 'ad_n', name: 'notes', workspaceId: null, enabled: true, spec: { transport: 'http', url, headers: [], auth: 'oauth' } } as never], status: () => ({}), tools: () => null },
+    sessions: registry,
+    read: (addonId) => ({ v: 1, mintedBy: 'app', addonId, fields: {}, oauth: { clientId: 'c', redirectPort: 3000, authorizationUrl: url, tokenUrl: url, accessToken: access } }),
+    refresh: async () => {},
+    reask: async () => {},
+    verdict: async () => ({ verdict: 'run' })
+  })
+  try {
+    const id = await atRest('muse', 'muse-ember-1.0')
+    const session = registry.get(id)!
+    waitsForSignIn({}, session, 'notes', url, await ownSignIn(session, 'notes', url))
+    await registry.send(id, 'not signed in yet')
+    emits.get(id)!({ type: 'status', status: 'idle' })
+    expect(spawnsOf(id)).toBe(1)
+    access = 'now'
+    await registry.send(id, 'signed in')
+    expect([disposed, spawnsOf(id)]).toEqual([[id], 2])
+  } finally {
+    configureOwnSignIn(null)
+  }
+})
 
 it('rebootAtNextTurn puts a live handle down at the next turn start, never mid-turn', async () => {
   const id = await atRest('codex', 'gpt-6.1-sol')

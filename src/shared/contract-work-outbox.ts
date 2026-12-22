@@ -166,6 +166,8 @@ export interface OwnServer {
   signIn: 'all' | 'claude' | 'codex' | 'codex-here' | null
   /** Its last word to a thread, in an app that names it, was that it failed to start. */
   failed?: boolean
+  /** Why it has no tools in a Muse Code or Antigravity thread: no sign-in in Settings → Add-ons, or that add-on is off here. An older home does not say. */
+  relay?: 'sign-in' | 'off' | null
 }
 export interface ToolProposal {
   tool: string

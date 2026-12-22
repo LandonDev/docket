@@ -187,7 +187,7 @@ it("lists his own servers beside the add-ons, on unless he switched one off, and
   ]);
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   // which threads load his own servers, and how they run, is said once under the list; a server's row speaks only of what stands in its way
-  expect(screen.getAllByText("Your MCP servers load with the thread’s access. Muse Code and Antigravity can’t use some, such as one with a browser sign-in.")).toHaveLength(1);
+  expect(screen.getAllByText("Your MCP servers load with the thread’s access. Muse Code and Antigravity take sign-ins from Settings → Add-ons and can’t use some servers.")).toHaveLength(1);
   expect(screen.queryByText(/Runs with/)).toBeNull();
   // each of the workspace's two switches says what holds now, in the sheet's own row
   expect(screen.getByText("Sends go out like any other call")).toBeTruthy();
@@ -217,6 +217,25 @@ it("lists his own servers beside the add-ons, on unless he switched one off, and
   fireEvent.click(toggle);
   await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
   expect(request).toHaveBeenCalledWith("work.addons.set", { workspaceId: "ws", own: { name: "cosmic-admin", on: false } }, { retry: false });
+});
+
+it("names the programs that wait for his sign-in in one line, and an add-on that is off for them", async () => {
+  const at = { apps: ["claude", "codex"], on: true, held: null, signIn: null };
+  const own = [
+    { ...at, name: "one", relay: "sign-in" },
+    { ...at, name: "two", signIn: "claude", relay: "sign-in" },
+    { ...at, name: "three", signIn: "all", relay: "sign-in" },
+    { ...at, name: "four", relay: "off" },
+    { ...at, name: "five", relay: null },
+  ];
+  mount(vi.fn().mockResolvedValue({ servers: [], own, fenced: false, hold: false }) as never);
+  const line = async (title: string) => (await screen.findByRole("switch", { name: "Allow " + title })).getAttribute("aria-describedby");
+  const said = async (title: string) => document.getElementById((await line(title)) ?? "")?.textContent ?? null;
+  expect(await said("One")).toBe("Needs sign-in in Muse Code and Antigravity");
+  expect(await said("Two")).toBe("Needs sign-in in Claude Code, Muse Code and Antigravity");
+  expect(await said("Three")).toBe("Needs sign-in");
+  expect(await said("Four")).toBe("Not in Muse Code or Antigravity while its add-on is off");
+  expect(await line("Five")).toBeNull();
 });
 
 it("fences the workspace with one switch, off until he turns it on, and reads the list again", async () => {

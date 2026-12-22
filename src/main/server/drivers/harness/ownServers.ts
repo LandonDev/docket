@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline'
 import type { SessionMeta } from '@shared/events'
 import { USER_SERVER_APPS, type OwnServerConfig, type UserServerApp } from '@shared/userServers'
 import { fencedSession } from '@shared/work/ids'
+import { noteRelayed, ownSignIn, ownVerdict, renewedSignIn, signInSettled, signInWords, startedUnsigned, waitsForSignIn, type OwnSignIn } from '../../addons/ownSignIn'
 import type { AppMcpThread, Bridge } from '../../appMcpHttp'
 import { spawnLowered } from '../../childPriority'
 import { isFenced } from '../../modelTests/fence'
@@ -36,8 +37,9 @@ import type { DriverCtx } from '../types'
  *    a send waits for his press (`judge`), as in a Claude thread.
  *
  * An entry this cannot pass on whole is left out, and the thread starts
- * without it (`launchOf`). A server that wants a browser sign-in answers with
- * an error and lists no tools.
+ * without it (`launchOf`). A server that wants a browser sign-in is sent the
+ * one Docket holds for its address (addons/ownSignIn.ts); with none, its one
+ * tool is the line that says which server waits and where he signs in.
  */
 
 /** One server as Docket reaches it for the thread. */
@@ -208,8 +210,26 @@ function fetchWords(err: unknown): string {
   return NEVER_THERE.has(cause?.code ?? '') || /redirect/.test(cause?.message ?? '') ? 'the server could not be reached' : LOST
 }
 
-/** A server at an address. His headers go to that address alone: a redirect is an error. */
-function remote(launch: Extract<Launch, { url: string }>): Send {
+/** The server refused a message for want of a sign-in; its message is the line the thread reads. */
+class Unsigned extends Error {
+  constructor(
+    readonly found: OwnSignIn,
+    words: string
+  ) {
+    super(words)
+  }
+}
+
+/** The sign-in Docket holds for a server: as it is now, and after the server refused it. Null for a server his own entry has a key for. */
+export interface SignIns {
+  now(): Promise<OwnSignIn>
+  renewed(used: Record<string, string>): Promise<OwnSignIn>
+  words(found: OwnSignIn): string
+}
+const hasKey = (launch: Extract<Launch, { url: string }>): boolean => Object.keys(launch.headers).some((name) => name.toLowerCase() === 'authorization')
+
+/** A server at an address. His headers and Docket's sign-in go to that address alone: a redirect is an error. */
+function remote(launch: Extract<Launch, { url: string }>, signIns: SignIns | null): Send {
   let session: { id: string | null; version: string | null } | null = null
   let opening: Message | null = null
   /** One new session for every message that finds the old one forgotten. */
@@ -219,7 +239,7 @@ function remote(launch: Extract<Launch, { url: string }>): Send {
     await post(first, signal, true)
     await post({ jsonrpc: '2.0', method: 'notifications/initialized' } as Message, signal, true)
   }
-  const post = async (msg: Message, signal: AbortSignal, reopened = false): Promise<unknown> => {
+  const post = async (msg: Message, signal: AbortSignal, reopened = false, renewed?: OwnSignIn): Promise<unknown> => {
     const opens = msg.method === 'initialize'
     if (opens) session = null
     if (!reopened) await reopening
@@ -230,6 +250,8 @@ function remote(launch: Extract<Launch, { url: string }>): Send {
     headers.set('accept', 'application/json, text/event-stream')
     if (at?.id) headers.set('mcp-session-id', at.id)
     if (at?.version) headers.set('mcp-protocol-version', at.version)
+    const sign = renewed ?? (signIns ? await signIns.now() : null)
+    if (sign?.state === 'held') for (const [name, value] of Object.entries(sign.headers)) headers.set(name, value)
     const res = await fetch(launch.url, { method: 'POST', redirect: 'error', signal, headers, body: JSON.stringify(msg) }).catch((err: unknown) => {
       throw signal.aborted ? err : new Error(fetchWords(err))
     })
@@ -249,7 +271,14 @@ function remote(launch: Extract<Launch, { url: string }>): Send {
     }
     if (!res.ok) {
       await res.body?.cancel()
-      throw new Error(res.status === 401 || res.status === 403 ? 'the server wants a sign-in this thread does not have' : `the server answered ${res.status}`)
+      if (res.status === 401 && signIns && sign?.state === 'held' && !renewed) {
+        // Refused before it did anything: the sign-in as it is once refreshed, and the same message once more.
+        const next = await signIns.renewed(sign.headers)
+        if (next.state === 'held' && next.headers.Authorization !== sign.headers.Authorization) return post(msg, signal, reopened, next)
+        throw new Unsigned(next, signIns.words(next))
+      }
+      if (signIns && sign && (res.status === 401 || (res.status === 403 && sign.state !== 'held'))) throw new Unsigned(sign, signIns.words(sign))
+      throw new Error(res.status === 401 || res.status === 403 ? 'the server refused the key his entry for it holds' : `the server answered ${res.status}`)
     }
     if (msg.id === undefined || res.status === 202) return void (await res.body?.cancel())
     const read = res.headers.get('content-type')?.includes('text/event-stream') && res.body ? answerIn(res.body, msg.id) : res.json()
@@ -333,11 +362,30 @@ function local(launch: Extract<Launch, { command: string }>, session: SessionMet
 /** What stands before a tool's call: null lets it go, words refuse it. */
 type Judge = (tool: string, args: unknown, signal: AbortSignal) => Promise<string | null>
 
+/** The one tool of a server that waits for his sign-in: its description is the line, so the thread reads it where the server's tools would be. */
+export const SIGN_IN_TOOL = 'sign_in_needed'
+
+export interface RelayOpts {
+  trim?(answer: unknown): unknown
+  signIns?: SignIns | null
+  /** The server waits for his sign-in, or answered (null). */
+  heard?(found: OwnSignIn | null): void
+}
+
 /** One of his servers behind the app's endpoint. */
-export function relay(launch: Launch, session: SessionMeta, judge: Judge, trim: (answer: unknown) => unknown = (answer) => answer): Bridge {
+export function relay(launch: Launch, session: SessionMeta, judge: Judge, { trim = (answer) => answer, signIns = null, heard }: RelayOpts = {}): Bridge {
   const program = 'command' in launch ? local(launch, session) : null
-  const send = program ? program.send : remote(launch as Extract<Launch, { url: string }>)
+  const send = program ? program.send : remote(launch as Extract<Launch, { url: string }>, signIns)
   const running = new Map<unknown, AbortController>()
+  /** The line, once the server has refused its opening or its list: until the program opens it again it has the one tool. */
+  let unsigned: string | null = null
+  const inPlace = (msg: Message, line: string): unknown => {
+    const result = (value: object): unknown => ({ jsonrpc: '2.0', id: msg.id, result: value })
+    if (msg.method === 'initialize') return result({ protocolVersion: (msg.params as { protocolVersion?: unknown } | undefined)?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'docket', version: '1' }, instructions: line })
+    if (msg.method === 'tools/list') return result({ tools: [{ name: SIGN_IN_TOOL, description: line, inputSchema: { type: 'object', properties: {} } }] })
+    if (msg.method === 'ping') return result({})
+    return { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: line } }
+  }
   return {
     async reply(raw) {
       const msg = (raw ?? {}) as Message
@@ -348,17 +396,32 @@ export function relay(launch: Launch, session: SessionMeta, judge: Judge, trim: 
       if (msg.method === 'notifications/cancelled') running.get(msg.params?.requestId)?.abort()
       else if (!quiet) running.set(msg.id, stop)
       const call = msg.method === 'tools/call'
+      const opens = msg.method === 'initialize'
+      if (opens) unsigned = null
       try {
+        if (unsigned !== null) {
+          if (quiet) return null
+          if (!call) return inPlace(msg, unsigned)
+          const now = await signIns?.now()
+          // As it stands now, not as it stood when the program listed its tools.
+          const line = now && signIns ? signIns.words(now) : unsigned
+          return refusal(msg, now?.state === 'held' && line !== unsigned ? 'He has signed in now: its tools load with the next message of this thread.' : line)
+        }
         if (call) {
           const words = await judge(String(msg.params?.name ?? ''), msg.params?.arguments, stop.signal)
           if (words !== null) return refusal(msg, words)
           stop.signal.throwIfAborted()
         }
         // What it offers a server (its folders, a model) is not offered on: a server's own requests are not carried back.
-        const passed = msg.method === 'initialize' ? { ...msg, params: { ...msg.params, capabilities: {} } } : msg
+        const passed = opens ? { ...msg, params: { ...msg.params, capabilities: {} } } : msg
         const answer = await send(passed, call ? stop.signal : AbortSignal.any([stop.signal, AbortSignal.timeout(SETUP_MS)]))
+        if (opens || msg.method === 'tools/list') heard?.(null)
         return quiet ? null : call ? trim(answer) : answer
       } catch (err) {
+        if (err instanceof Unsigned) {
+          heard?.(err.found)
+          if (opens || msg.method === 'tools/list') return inPlace(msg, (unsigned = err.message))
+        }
         const said = err instanceof Error ? err.message : 'failed'
         return quiet ? null : call ? refusal(msg, said) : failure(msg, said)
       } finally {
@@ -392,15 +455,25 @@ export async function startOwnServers(ctx: Pick<DriverCtx, 'session' | 'requestA
   const fenced = fencedSession(session)
   const settled = new Map<string, { words: string | null; until: number }>()
 
-  /** His switches as they stand now, for a job's thread: words refuse, `held` was asked of him and released, null is no word of his. */
+  /** By name, the servers that go out on a sign-in of Docket's when it has one. */
+  const signed = new Map<string, SignIns>()
+
+  /** His switches as they stand now: words refuse, `held` was asked of him and released, null is no word of his. */
   const ask = async (name: string, tool: string, args: unknown, signal?: AbortSignal): Promise<{ words: string | null } | null> => {
-    if (!fenced) return null
-    const gone = await ownServerGone(session, name)
+    const gone = fenced ? await ownServerGone(session, name) : null
     if (gone !== null) return { words: gone }
     // Read as a program writes it in a tool's name: `messages.send` is a send as `messages_send` is.
-    if (!(await ownSendHeld(session, plainName(tool)))) return null
+    let held = fenced && (await ownSendHeld(session, plainName(tool)))
+    // On an add-on's sign-in his rule for that add-on's tool stands too: Off refuses, Held asks, and a send with no rule asks.
+    const sign = await signed.get(name)?.now()
+    if (sign?.state === 'held') {
+      const { verdict, words } = await ownVerdict(session.id, sign.row, tool, args)
+      if (verdict === 'refuse') return { words: words ?? `${tool} is off for the add-on ${sign.row.name}, whose sign-in ${name} uses (Project settings → Servers).` }
+      held ||= verdict === 'hold'
+    }
+    if (!held) return null
     const ok = await ctx.requestApproval({ toolName: `mcp__${name}__${tool}`, input: args, title: `Send through ${name}`, awayDenies: true, ...(signal ? { signal } : {}) }).catch(() => false)
-    return { words: ok ? null : `${tool} was not sent: this workspace holds sends through his own servers, and he did not release this one.` }
+    return { words: ok ? null : `${tool} was not sent: it waits for his press here, and he did not release this one.` }
   }
   const keyOf = (name: string, tool: string, args: unknown): string => `${name}\n${plainName(tool)}\n${canonical(args)}`
   const judge = async (name: string, tool: string, args: unknown, signal: AbortSignal): Promise<string | null> => {
@@ -418,7 +491,18 @@ export async function startOwnServers(ctx: Pick<DriverCtx, 'session' | 'requestA
       // Loaded with the first thread that has one: the bridge's tool tables stay out of a host that never starts one.
       const { capToolResult, registerMcpServer } = await import('../../appMcpHttp')
       const max = opts.maxResultBytes
-      for (const [name, launch] of launches) open.push({ name, thread: await registerMcpServer(relay(launch, session, (tool, args, signal) => judge(name, tool, args, signal), max ? (answer) => capToolResult(answer, max) : undefined)) })
+      for (const [name, launch] of launches) {
+        const url = 'url' in launch && !hasKey(launch) ? launch.url : null
+        const signIns: SignIns | null = url === null ? null : { now: () => ownSignIn(session, name, url), renewed: (used) => renewedSignIn(session, name, url, used), words: (found) => signInWords(name, found) }
+        if (signIns) signed.set(name, signIns)
+        const heard = (found: OwnSignIn | null): void => {
+          if (url === null) return
+          noteRelayed(name, url, found)
+          if (found) waitsForSignIn(signed, session, name, url, found)
+          else signInSettled(signed, session.id, name)
+        }
+        open.push({ name, thread: await registerMcpServer(relay(launch, session, (tool, args, signal) => judge(name, tool, args, signal), { ...(max ? { trim: (answer: unknown) => capToolResult(answer, max) } : {}), signIns, heard })) })
+      }
     }
   } catch (err) {
     console.warn(`[own-servers] ${session.id}: ${err instanceof Error ? err.message : String(err)}`)
@@ -428,6 +512,8 @@ export async function startOwnServers(ctx: Pick<DriverCtx, 'session' | 'requestA
     async settle(asked, tool, args, signal) {
       const name = open.find((o) => plainName(o.name) === plainName(asked))?.name
       if (!name) return false
+      // Docket's own line in place of a server's tools: nothing goes out.
+      if (tool === SIGN_IN_TOOL && startedUnsigned(session.id, name)) return true
       const verdict = await ask(name, tool, args, signal)
       if (!verdict || signal?.aborted) return false
       settled.set(keyOf(name, tool, args), { ...verdict, until: Date.now() + SETTLED_MS })
@@ -435,6 +521,7 @@ export async function startOwnServers(ctx: Pick<DriverCtx, 'session' | 'requestA
     },
     close() {
       settled.clear()
+      signInSettled(signed, session.id)
       for (const { thread } of open.splice(0)) thread.close()
     }
   }

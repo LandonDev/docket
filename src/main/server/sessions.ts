@@ -265,6 +265,7 @@ import { MasterRules } from './masterRules'
 import { PlaybookPages } from './playbook/pages'
 import type { Fact } from '@shared/playbook/facts'
 import { floorOf, type Floor, type PlaybookPage } from '@shared/playbook/page'
+import { signInCame, startedUnsigned } from './addons/ownSignIn'
 import { ownServersStale } from './openServers'
 import { carriesJob, fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { jobLaterWords, LOST_JOB, noJobWords, notLinkedWords, unaskedWords, whyOf } from './work/links/rule'
@@ -10366,14 +10367,17 @@ export class SessionRegistry {
     // started, and only the job's home restarts its own threads at his press (openServers.ts `ownServersStale`). Asked
     // here, so every way a turn starts asks it: his message, a report, a turn pass, a resume.
     const live = this.store.getSession(sessionId)
-    if (live && fencedSession(live) && (live.provider === 'claude' || live.provider === 'codex' || live.provider === 'muse' || live.provider === 'antigravity') && this.handles.has(sessionId) && !this.pendingReboot.has(sessionId)) {
+    const asksHome = !!live && fencedSession(live) && (live.provider === 'claude' || live.provider === 'codex' || live.provider === 'muse' || live.provider === 'antigravity')
+    // Or a server of his had no tools when the program started, for want of a sign-in Docket may have now.
+    const unsigned = startedUnsigned(sessionId)
+    if (live && (asksHome || unsigned) && this.handles.has(sessionId) && !this.pendingReboot.has(sessionId)) {
       const open = (): boolean => {
         const at = this.store.getSession(sessionId)?.status
         return at === 'running' || at === 'starting' || at === 'waiting'
       }
       const was = open()
       // Muse Code's and Antigravity's lists are asked as Claude Code's: their hold, like its, is judged at each call.
-      if (await ownServersStale(live.provider === 'codex' ? 'codex' : 'claude', live)) this.rebootAtNextTurn(sessionId)
+      if ((asksHome && (await ownServersStale(live.provider === 'codex' ? 'codex' : 'claude', live))) || (unsigned && (await signInCame(sessionId)))) this.rebootAtNextTurn(sessionId)
       if (this.closed) return
       // The ask may have waited on the home: a turn that opened meanwhile keeps its CLI, and the mark stands for the next.
       if (!was && open()) return

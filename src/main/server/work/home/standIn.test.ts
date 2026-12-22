@@ -1267,23 +1267,23 @@ it('checks a matching server and its home rule anew on each stand-in call', asyn
   const settings = outboxHostOf(box.work.ctx)!.servers
   const client = outboxHostOf(peer.work.ctx)!.servers
   settings.change(owner.id, server.id, true, local)
-  expect(await client.check(jobHere, server, 'read')).toBe('runs')
+  expect(await client.check(jobHere, server, 'read')).toEqual({ rule: 'runs', unset: true })
   expect(client.visible(jobHere, server)).toBe(true)
   await box.work.handle({ id: 'set', method: 'work.outbox.setRules', params: { addonId: server.id, rules: { read: 'off' } } }, LOCAL_PRINCIPAL)
-  expect(await client.check(jobHere, server, 'read')).toBe('off')
+  expect(await client.check(jobHere, server, 'read')).toEqual({ rule: 'off', unset: false })
   ask.mockRejectedValueOnce(new Error('home offline'))
   await expect(client.check(jobHere, server, 'read')).rejects.toThrow()
   expect(client.visible(jobHere, server)).toBe(false)
   peer.addons.setTools(server.id, [{ ...tool, description: 'Changed' }])
   await expect(client.check(jobHere, server, 'read')).rejects.toThrow()
   box.addons.setTools(server.id, [{ ...tool, description: 'Changed' }])
-  expect(await client.check(jobHere, server, 'read')).toBe('off')
+  expect(await client.check(jobHere, server, 'read')).toEqual({ rule: 'off', unset: false })
   for (const role of ['managed', 'given'] as const) {
     kind = role
     await expect(client.check(jobHere, server, 'read')).rejects.toThrow()
   }
   kind = 'own'
-  expect(await client.check(jobHere, server, 'read')).toBe('off')
+  expect(await client.check(jobHere, server, 'read')).toEqual({ rule: 'off', unset: false })
   settings.change(owner.id, server.id, false, local)
   await expect(client.check(jobHere, server, 'read')).rejects.toThrow()
   expect(client.visible(jobHere, server)).toBe(false)
@@ -1506,6 +1506,25 @@ it('a code thread a job on another computer started here reads that job\'s home 
   } finally {
     configureUserServers(null)
   }
+})
+
+it('a stand-in has an add-on he signed in to, by the access copy or by a sign-in of its own, and not one with another key', async () => {
+  const { visibleAddons } = await import('../../addons/scope')
+  const owner = box.store.listWorkspaces()[0]!
+  box.store.setWorkspaceWorkSettings(owner.id, JSON.stringify({ fenceServers: false }))
+  const row = await peer.service.ensure(job, 'box')
+  const here = peer.addons.set({ name: 'notes', workspaceId: null, spec: { transport: 'http', url: 'https://notes.example/mcp', headers: [], auth: 'oauth' } }, { kind: 'person' })
+  box.addons.put(here)
+  const servers = outboxHostOf(peer.work.ctx)!.servers
+  const held = new Map<unknown, { fields: Record<string, string>; oauth?: { accessToken: string; refreshToken?: string } }>([[box, { fields: {}, oauth: { accessToken: 'a1', refreshToken: 'r1' } }], [peer, { fields: {}, oauth: { accessToken: 'a1' } }]])
+  for (const host of [box, peer]) vi.spyOn(outboxHostOf(host.work.ctx)!.servers as unknown as { blob(id: string): unknown }, 'blob').mockImplementation(() => held.get(host))
+  const listed = () => visibleAddons(peer.addons, row.id).map((r) => r.id)
+  await servers.refresh(row)
+  expect(listed()).toEqual([here.id])
+  held.set(peer, { fields: {}, oauth: { accessToken: 'its own', refreshToken: 'r2' } })
+  expect(listed()).toEqual([here.id])
+  held.set(peer, { fields: { 'X-Key': 'other' } })
+  expect(listed()).toEqual([])
 })
 
 it('a stand-in follows what he switched off at the home for an add-on marked for every job, and a silent home turns nothing back on', async () => {

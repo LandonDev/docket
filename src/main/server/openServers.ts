@@ -343,14 +343,23 @@ export interface OwnServerRow {
   held: 'settings' | 'missing' | null
   /** Where its last word to a thread was that he has not signed in: in every app that names it, or in one of them; `codex-here`: only in this kind of thread on Codex, whose home holds none of his sign-ins. Null: nowhere known. */
   signIn: 'all' | UserServerApp | 'codex-here' | null
-  /** Its last word to a thread, in an app that names it, was that it failed to start. */
+  /** Its last word to a thread, in an app whose threads have it, was that it failed to start. */
   failed: boolean
+  /** Why it has no tools in a Muse Code or Antigravity thread: he has not signed in to it in Settings → Add-ons (`sign-in`), or that add-on is off for the workspace (`off`). Null: nothing known. */
+  relay: 'sign-in' | 'off' | null
+}
+
+/** How a server stands with Muse Code and Antigravity threads (addons/ownSignIn.ts sets it: this file loads nothing of the add-ons). */
+let relayWaits: (scope: string, name: string) => OwnServerRow['relay'] = () => null
+export function setRelayWaits(next: typeof relayWaits): void {
+  relayWaits = next
 }
 
 /** His servers on this computer for a job's page, by name, LifeOS left out. */
 export function ownServerRows(job: WorkspaceMeta): OwnServerRow[] {
   if (!deps) return []
-  const off = new Set(deps.settings(job.id).serversOff ?? [])
+  const { serversOff, holdOwnSends } = deps.settings(job.id)
+  const off = new Set(serversOff ?? [])
   const address = deps.lifeosAddress()
   const keys = deps.lifeosKeys()
   const ids = deps.workspacesOf(job)
@@ -372,8 +381,10 @@ export function ownServerRows(job: WorkspaceMeta): OwnServerRow[] {
       const asks = row.apps.filter((app) => seen.get(name)?.[app] === 'sign-in')
       const here = row.apps.includes('codex') && seen.get(name)?.['codex-here'] === 'sign-in'
       const signIn = asks.length ? (asks.length === row.apps.length ? ('all' as const) : asks[0]) : here ? ('codex-here' as const) : null
-      const failed = row.apps.some((app) => seen.get(name)?.[app] === 'failed') || (row.apps.includes('codex') && seen.get(name)?.['codex-here'] === 'failed')
-      return { name, apps: row.apps, failed, on: !off.has(OWN_SERVER + name), held: row.held < row.apps.length ? null : row.missing === row.apps.length ? ('missing' as const) : ('settings' as const), signIn }
+      // Under his hold no Codex thread is handed it: how it fared there says nothing.
+      const seats: Seat[] = row.apps.flatMap((app): Seat[] => (app === 'claude' ? ['claude'] : holdOwnSends ? [] : ['codex', 'codex-here']))
+      const failed = seats.some((seat) => seen.get(name)?.[seat] === 'failed')
+      return { name, apps: row.apps, failed, relay: relayWaits(job.id, name), on: !off.has(OWN_SERVER + name), held: row.held < row.apps.length ? null : row.missing === row.apps.length ? ('missing' as const) : ('settings' as const), signIn }
     })
     .sort((a, b) => a.name.localeCompare(b.name))
 }

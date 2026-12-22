@@ -10,6 +10,7 @@ import { canonical, specDigest } from '../../addonStore'
 import type { AddonGate, GateAnswer, GatedCall } from '../../addons/addonHost'
 import type { AddonCallResult } from '../../addons/addonWire'
 import { errorResult } from '../../addons/downstream'
+import { sendNamed } from '../../openServers'
 import type { ActKindDef, WorkCtx, WorkModule } from '../modules'
 import { callRefusalOf } from '../narrowing'
 import { ActNotSent, ActStale } from './kinds'
@@ -177,9 +178,10 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
     // outside Work's scope no rule of his stands, and with nobody to hold it for it is refused.
     if (host && call.work && !worksRow(call.row)) return { verdict: 'hold', why: 'rule', lifeos: false }
     if (!call.work && (host ? !worksRow(call.row) : !workCaller(call))) return run
-    const rule = call.homeRule ?? effectiveRule(deps.store, deps.addons, call.row, call.tool)
+    const rule = call.own && call.homeUnset ? null : (call.homeRule ?? effectiveRule(deps.store, deps.addons, call.row, call.tool))
     // With no rule of his, a tool its server lists as read-only (neither destructive nor open-world) runs; any other is held.
-    const unruled = (): Verdict => (readOnlyListed(call.row, call.tool) ? 'run' : 'hold')
+    // His own server on this add-on's sign-in runs as his own servers do: with no rule of his only a send waits.
+    const unruled = (): Verdict => ((call.own ? !sendNamed(call.tool.replace(/[^A-Za-z0-9_]/g, '_')) : readOnlyListed(call.row, call.tool)) ? 'run' : 'hold')
     let verdict: Verdict = !rule ? unruled() : rule === 'runs' ? 'run' : rule === 'off' ? 'refuse' : 'hold'
     let why: HeldWhy = rule ? 'rule' : 'unreviewed'
     // A pillar's say on an add-on's tool only ever tightens: it can hold or refuse what he let run, never run what he holds.
@@ -236,7 +238,7 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
   }
 
   return {
-    peek: (call) => judge(call, undefined).verdict,
+    peek: ({ args, ...call }) => judge(call, args).verdict,
     async decide(call) {
       const judged = judge(call, call.args)
       if (judged.verdict === 'run') return judged.lifeos ? { run: true, args: stamped(call) } : { run: true }

@@ -170,7 +170,7 @@ describe('what a thread is handed', () => {
     configureOpenServers(deps())
     noteOwnServers('claude', [{ name: 'docs', status: 'needs-auth' }, { name: 'app', status: 'needs-auth' }, { name: 'local', status: 'connected' }, 'junk'])
     // each row says which apps name it: a thread of another app has no such server
-    expect(ownServerRows(job)).toEqual([{ name: 'docs', apps: ['claude'], failed: false, on: true, held: null, signIn: 'all' }, { name: 'local', apps: ['claude'], failed: false, on: true, held: 'settings', signIn: null }])
+    expect(ownServerRows(job)).toEqual([{ name: 'docs', apps: ['claude'], failed: false, relay: null, on: true, held: null, signIn: 'all' }, { name: 'local', apps: ['claude'], failed: false, relay: null, on: true, held: 'settings', signIn: null }])
     // one that failed to start says so, until it next answers
     noteOwnServers('claude', [{ name: 'local', status: 'failed' }])
     expect(ownServerRows(job)[1]).toMatchObject({ name: 'local', failed: true })
@@ -182,6 +182,18 @@ describe('what a thread is handed', () => {
     expect(ownServerRows(job)[0]).toMatchObject({ name: 'docs', apps: ['claude', 'codex'], signIn: 'codex' })
     noteOwnServers('codex', [{ name: 'docs', status: 'connected' }])
     expect(ownServerRows(job)[0]).toMatchObject({ name: 'docs', signIn: null })
+    // one that failed in Codex alone says so, but not while his hold keeps it from every Codex thread
+    for (const fenced of [false, true]) {
+      noteOwnServers('codex', [{ name: 'docs', status: 'failed' }], fenced)
+      expect(ownServerRows(job)[0]).toMatchObject({ name: 'docs', failed: true })
+      configureOpenServers(deps({ settings: () => ({ holdOwnSends: true }) }))
+      expect(ownServerRows(job)[0]).toMatchObject({ name: 'docs', failed: false })
+      noteOwnServers('claude', [{ name: 'docs', status: 'failed' }])
+      expect(ownServerRows(job)[0]).toMatchObject({ name: 'docs', failed: true })
+      noteOwnServers('claude', [{ name: 'docs', status: 'connected' }])
+      configureOpenServers(deps())
+      noteOwnServers('codex', [{ name: 'docs', status: 'connected' }], fenced)
+    }
     // a workspace's Codex thread runs under a home with none of his sign-ins: its ask is kept apart, and never reads as "he must sign in"
     noteOwnServers('codex', [{ name: 'docs', status: 'needs-auth' }], true)
     expect(ownServerRows(job)[0]).toMatchObject({ name: 'docs', signIn: 'codex-here' })

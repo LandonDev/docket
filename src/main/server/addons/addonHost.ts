@@ -89,6 +89,10 @@ export interface AddonCallOpts {
 export interface GatedCall {
   workspaceGrant?: boolean
   homeRule?: 'runs' | 'held' | 'off'
+  /** `homeRule` is only what the tool's hints suggest, none of his. */
+  homeUnset?: boolean
+  /** Made by one of his own servers on this add-on's sign-in (ownSignIn.ts), not by the add-on. */
+  own?: boolean
   row: AddonRow
   tool: string
   args: Record<string, unknown>
@@ -108,7 +112,11 @@ export type GateAnswer = { run: true; args?: Record<string, unknown> } | { run: 
  */
 export interface AddonGate {
   decide(call: GatedCall): GateAnswer | Promise<GateAnswer>
-  peek(call: Omit<GatedCall, 'args'>): 'run' | 'hold' | 'refuse'
+  peek(call: Omit<GatedCall, 'args'> & { args?: GatedCall['args'] }): 'run' | 'hold' | 'refuse'
+  /** What stands before a call one of his own servers makes on this add-on's sign-in; throws the words that refuse it. */
+  own?(call: GatedCall): Promise<'run' | 'hold' | 'refuse'>
+  /** Ask the home of a thread's job again which add-ons its threads have, when it lives on another computer. */
+  reask?(sessionId: string): Promise<void>
 }
 
 /**
@@ -217,6 +225,19 @@ export class AddonHost {
     if (!row) return 'run'
     if (!this.gate) return by.work ? 'refuse' : 'run'
     return this.gate.peek({ row, tool, sessionId: by.sessionId ?? null, work: by.work === true })
+  }
+
+  /** `verdict` for a call one of his own servers makes on this add-on's sign-in: Docket sends it itself (drivers/harness/ownServers.ts). */
+  async ownVerdict(addonId: string, tool: string, args: Record<string, unknown>, by: { sessionId: string; work: boolean }): Promise<'run' | 'hold' | 'refuse'> {
+    const row = this.options.store.get(addonId)
+    if (!row || !row.enabled || this.options.store.previousAddon(row)) return 'refuse'
+    if (!this.gate?.own) return by.work ? 'refuse' : 'run'
+    return this.gate.own({ row, tool, args, ...by })
+  }
+
+  /** The add-ons a job's home gives this thread, asked again: nothing to ask where the job lives here. */
+  async reask(sessionId: string): Promise<void> {
+    await this.gate?.reask?.(sessionId)
   }
 
   /**

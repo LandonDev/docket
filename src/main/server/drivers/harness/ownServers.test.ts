@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkspaceMeta } from '@shared/domain'
+import type { AddonRow } from '@shared/contract-addons'
 import type { SessionMeta } from '@shared/events'
 import type { ApprovalRequest } from '../types'
 
@@ -13,7 +14,9 @@ const narrowed = { denied: [] as string[] }
 vi.mock('../../work/narrowing', async (actual) => ({ ...(await actual<Record<string, unknown>>()), harnessDeniedOf: () => narrowed.denied }))
 const { declaredUpTo, launchOf, museSettingsServers, startOwnServers } = await import('./ownServers')
 const { appMcpHttpState } = await import('../../appMcpHttp')
-const { configureOpenServers } = await import('../../openServers')
+const { configureOpenServers, serverSettingsChanged } = await import('../../openServers')
+const { configureOwnSignIn, relayWaits, signInCame, startedUnsigned } = await import('../../addons/ownSignIn')
+const { configureAddonScope } = await import('../../addons/scope')
 const { configureUserServers, UserServerRules } = await import('../../userServers')
 type OwnServers = Awaited<ReturnType<typeof startOwnServers>>
 type Settings = { fenceServers?: boolean; serversOff?: string[]; holdOwnSends?: boolean }
@@ -228,8 +231,10 @@ describe('a server at an address', () => {
     expect((await call(own, 'notes', 'read_note')).body.result).toMatchObject({ isError: true, content: [{ text: 'the server answered 404' }] })
     expect(heard.length).toBeLessThan(5)
     first = () => ({ status: 401 })
-    expect((await say(own, 'notes', 'tools/list')).body.error?.message).toBe('the server wants a sign-in this thread does not have')
-    expect((await call(own, 'notes', 'read_note')).body.result).toMatchObject({ isError: true })
+    expect((await call(own, 'notes', 'read_note')).body.result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('waits for his sign-in') }] })
+    // a key of his own that the server refuses is no sign-in to make
+    his({ notes: { type: 'http', url, headers: { authorization: 'Bearer HIS' } } })
+    expect((await say(await start(), 'notes', 'tools/list')).body.error?.message).toBe('the server refused the key his entry for it holds')
     // his headers never follow a redirect to another place
     const before = heard.length
     first = () => ({ status: 307, headers: { location: `${url}?elsewhere` } })
@@ -285,6 +290,156 @@ describe('a server at an address', () => {
     his({ notes: { type: 'http', url } })
     const own = await start({}, never, { maxResultBytes: 40 })
     expect((await call(own, 'notes', 'read_note')).body.result?.content?.[0]?.text).toMatch(/^x{40}\n\n\[Cut at/)
+  })
+})
+
+describe('a server that wants a browser sign-in', () => {
+  const LINE = /^notes waits for his sign-in, so it has no tools in this thread\. .*Settings → Add-ons/
+  type Grant = { access?: string; refresh?: string }
+  /** The add-ons on this computer, each with the sign-in Docket holds for it; the stand-in takes `good` alone. */
+  let grants: Record<string, Grant>
+  let rows: AddonRow[]
+  let good: string
+  let renews: () => void
+  let refreshed: number
+  let verdicts: Record<string, 'run' | 'hold' | 'refuse'>
+  const addon = (id: string, name: string, over: Partial<AddonRow> = {}): AddonRow => ({ id, name, workspaceId: null, enabled: true, spec: { transport: 'http', url, headers: [], auth: 'oauth' }, ...over }) as AddonRow
+  const listed = async (own: OwnServers): Promise<{ name: string; description?: string }[]> => {
+    await say(own, 'notes', 'initialize', { protocolVersion: '2025-06-18' })
+    return (await say(own, 'notes', 'tools/list')).body.result?.tools as never
+  }
+  const sentAs = (): unknown[] => [...new Set(heard.map((h) => h.headers.authorization))]
+
+  beforeEach(() => {
+    grants = {}
+    rows = [addon('ad_notes', 'notes')]
+    good = 'one'
+    refreshed = 0
+    renews = () => {}
+    verdicts = {}
+    his({ notes: { type: 'http', url } })
+    first = () => (heard.at(-1)!.headers.authorization === `Bearer ${good}` ? null : { status: 401 })
+    configureOwnSignIn({
+      store: { list: () => rows, status: () => ({}), tools: () => null },
+      sessions: { get: () => null, getProject: () => null },
+      read: (addonId) => (grants[addonId] ? { v: 1, mintedBy: 'app', addonId, fields: {}, oauth: { clientId: 'c', redirectPort: 3000, authorizationUrl: url, tokenUrl: url, accessToken: grants[addonId].access } } : null),
+      refresh: async () => void (refreshed++, renews()),
+      reask: async () => {},
+      verdict: async (_id, tool) => ({ verdict: verdicts[tool] ?? 'run' })
+    })
+  })
+  afterEach(() => configureOwnSignIn(null))
+
+  it('is sent the one Docket holds for its address, and none that belongs to another place', async () => {
+    grants.ad_notes = { access: 'one' }
+    const own = await start()
+    expect((await listed(own)).map((t) => t.name)).toEqual(['send_note'])
+    expect((await call(own, 'notes', 'read_note')).body.result?.isError).toBeUndefined()
+    expect(sentAs()).toEqual(['Bearer one'])
+    expect(JSON.stringify(own.entries)).not.toContain('one"')
+    // his own entry's key is his choice: the sign-in never goes over it
+    his({ notes: { type: 'http', url, headers: { Authorization: 'Bearer HIS' } } })
+    heard = []
+    await say(await start(), 'notes', 'tools/list')
+    expect(sentAs()).toEqual(['Bearer HIS'])
+    // another path of the same host, and another workspace's add-on, lend nothing
+    his({ notes: { type: 'http', url } })
+    for (const row of [addon('ad_notes', 'notes', { spec: { transport: 'http', url: `${url}/other`, headers: [], auth: 'oauth' } as never }), addon('ad_notes', 'notes', { workspaceId: 'elsewhere' })]) {
+      rows = [row]
+      heard = []
+      expect((await listed(await start()))[0]!.description).toMatch(LINE)
+      expect(sentAs()).toEqual([undefined])
+    }
+  })
+
+  it('says in one line which server waits and where he signs in, in place of an empty list, and never calls it', async () => {
+    const own = await start()
+    const tools = await listed(own)
+    expect(tools).toHaveLength(1)
+    expect(tools[0]).toMatchObject({ name: 'sign_in_needed', description: expect.stringMatching(LINE) })
+    expect((await call(own, 'notes', 'sign_in_needed')).body.result).toMatchObject({ isError: true, content: [{ text: tools[0]!.description }] })
+    expect(await own.settle('notes', 'sign_in_needed', {})).toBe(true)
+    expect(heard.map((h) => h.method)).toEqual(['initialize'])
+    expect(relayWaits('ws', 'notes')).toBe('sign-in')
+    // several accounts at one address: none is guessed
+    rows = [addon('ad_a', 'team-a'), addon('ad_b', 'team-b')]
+    grants = { ad_a: { access: 'one' }, ad_b: { access: 'one' } }
+    heard = []
+    expect((await listed(await start()))[0]!.description).toMatch(/several sign-ins/)
+    expect(sentAs()).toEqual([undefined])
+    // its add-on switched off: the sign-in is not used
+    rows = [addon('ad_a', 'notes', { enabled: false })]
+    expect((await listed(await start()))[0]!.description).toMatch(/off here/)
+    expect(relayWaits('ws', 'notes')).toBe('off')
+  })
+
+  it('starts the thread again once he has signed in, and only then', async () => {
+    const own = await start()
+    await listed(own)
+    expect([startedUnsigned('t1'), await signInCame('t1')]).toEqual([true, false])
+    grants.ad_notes = { access: 'one' }
+    expect(await signInCame('t1')).toBe(true)
+    expect(relayWaits('ws', 'notes')).toBeNull()
+    expect((await call(own, 'notes', 'sign_in_needed')).body.result?.content?.[0]?.text).toMatch(/signed in now/)
+    // the next start has its tools, and the old one's late end leaves nothing behind
+    const next = await start()
+    expect((await listed(next)).map((t) => t.name)).toEqual(['send_note'])
+    own.close()
+    expect(startedUnsigned('t1')).toBe(false)
+    // a sign-in the server refuses for good never restarts it over and over
+    good = 'other'
+    expect((await listed(await start()))[0]!.description).toMatch(/refused the sign-in Docket holds/)
+    expect([await signInCame('t1'), relayWaits('ws', 'notes')]).toEqual([false, 'sign-in'])
+  })
+
+  it('takes the refreshed sign-in after a refusal, once for calls refused together', async () => {
+    grants.ad_notes = { access: 'one' }
+    const own = await start()
+    await listed(own)
+    good = 'two'
+    renews = () => (grants.ad_notes = { access: 'two' })
+    heard = []
+    const all = await Promise.all([1, 2, 3].map(() => call(own, 'notes', 'read_note')))
+    expect(all.every((a) => !a.body.result?.isError)).toBe(true)
+    expect(refreshed).toBe(1)
+    expect(heard.length).toBeLessThanOrEqual(6)
+    // refused for good: said once in the call's answer, asked no more than twice
+    good = 'three'
+    renews = () => {}
+    heard = []
+    expect((await call(own, 'notes', 'read_note')).body.result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('refused the sign-in') }] })
+    expect(heard).toHaveLength(1)
+  })
+
+  it("keeps his switches and his hold, and his rules for the add-on whose sign-in it uses", async () => {
+    let settings: Settings = {}
+    ofJob(() => settings)
+    grants.ad_notes = { access: 'one' }
+    configureAddonScope({ scopeOf: () => 'ws', isWork: () => true, forWork: () => true })
+    const cards: string[] = []
+    const own = await start({ scope: 'work' }, async (req) => (cards.push(req.toolName), false))
+    await listed(own)
+    const calls = (): number => heard.filter((h) => h.method === 'tools/call').length
+    await call(own, 'notes', 'read_note')
+    expect([calls(), cards.length]).toEqual([1, 0])
+    verdicts = { drop_note: 'refuse', mark_note: 'hold' }
+    expect((await call(own, 'notes', 'drop_note')).body.result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('is off') }] })
+    expect((await call(own, 'notes', 'mark_note')).body.result).toMatchObject({ isError: true })
+    expect([calls(), cards]).toEqual([1, ['mcp__notes__mark_note']])
+    settings = { holdOwnSends: true }
+    await call(own, 'notes', 'send_note')
+    expect([calls(), cards.length]).toEqual([1, 2])
+    settings = { serversOff: ['own:notes'] }
+    serverSettingsChanged('ws')
+    expect((await call(own, 'notes', 'read_note')).body.result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('switched off') }] })
+    expect(calls()).toBe(1)
+    configureAddonScope(null)
+    // fenced (Purdue from the start), and a mail chat: no server at all, signed in or not
+    ofJob(() => ({}), 'purdue')
+    expect((await start({ scope: 'work' })).entries).toEqual([])
+    ofJob(() => ({}))
+    narrowed.denied = ['Bash']
+    expect((await start({ scope: 'work' })).entries).toEqual([])
   })
 })
 

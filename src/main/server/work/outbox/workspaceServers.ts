@@ -19,7 +19,10 @@ type Job = WorkspaceMeta & { sector: string }
 export type ServerAccess = {
   id: string
   spec: string
-  tools: { name: string; digest: string; rule: 'runs' | 'held' | 'off' }[]
+  /** The same server with no sign-in in the digest: what another of his computers, which holds its own copy or its own sign-in, compares. */
+  copy?: string
+  /** `unset`: the rule is only what the tool's hints suggest, none of his. An older home does not say. */
+  tools: { name: string; digest: string; rule: 'runs' | 'held' | 'off'; unset?: true }[]
 }
 
 const denied = 'Manage servers on the home of this workspace from one of your own computers.'
@@ -110,6 +113,19 @@ export class WorkspaceServers {
       accessToken ?? null, refreshToken ?? null, clientSecret ?? null]))
   }
 
+  /**
+   * The add-on with its values and no token: a sign-in never reads alike on two computers. One holds the refresh token
+   * and the other an access copy (accountSync.ts `stripRefresh`), or he signed in on each.
+   */
+  private copyBinding(row: AddonRow): string {
+    return sha256Hex(canonical(['copy', row.id, specDigest(row.spec), this.blob(row.id)?.fields ?? {}]))
+  }
+
+  /** Whether what a job's home listed is this computer's add-on, with the same values. */
+  private same(server: ServerAccess, row: AddonRow): boolean {
+    return server.id === row.id && (server.spec === this.binding(row) || (server.copy !== undefined && server.copy === this.copyBinding(row)))
+  }
+
   secretChanged(id: string): void {
     this.blobs.delete(id)
     const { db, addons } = this.deps
@@ -170,7 +186,7 @@ export class WorkspaceServers {
     return (
       !!this.deps.homeRoute?.ownHost?.() &&
       this.eligible(row) &&
-      !!this.advertised.get(job.id)?.some((s) => s.id === row.id && s.spec === this.binding(row))
+      !!this.advertised.get(job.id)?.some((s) => this.same(s, row))
     )
   }
 
@@ -191,18 +207,19 @@ export class WorkspaceServers {
     return rows.servers
   }
 
-  async check(job: WorkspaceMeta, row: AddonRow, tool: string) {
+  /** The rule a far home gives one tool, and whether it is only suggested there; undefined on the home itself, whose own rules stand. Throws where the workspace has no such server or tool. */
+  async check(job: WorkspaceMeta, row: AddonRow, tool: string): Promise<{ rule: 'runs' | 'held' | 'off'; unset: boolean } | undefined> {
     const refused = new Error('This workspace no longer has access to that server or tool.')
     if (!job.home) {
       if (!this.granted(job, row)) throw refused
       return
     }
     const servers = await this.refresh(job)
-    const server = servers.find((s) => s.id === row.id && s.spec === this.binding(row))
+    const server = servers.find((s) => this.same(s, row))
     const local = this.deps.addons?.tools(row.id)?.tools.find((t) => t.name === tool)
-    const rule = server?.tools.find((t) => t.name === tool && local && t.digest === toolDigest(local))?.rule
-    if (!rule || !this.visible(job, row)) throw refused
-    return rule
+    const told = server?.tools.find((t) => t.name === tool && local && t.digest === toolDigest(local))
+    if (!told?.rule || !this.visible(job, row)) throw refused
+    return { rule: told.rule, unset: told.unset === true }
   }
 
   private eligible(row: AddonRow): boolean {
@@ -349,11 +366,11 @@ export class WorkspaceServers {
         return {
           id: row.id,
           spec: this.binding(row),
-          tools: card.tools.map((t, i) => ({
-            name: t.tool,
-            digest: toolDigest(tools[i]),
-            rule: t.rule ?? (t.changed ? effectiveRule(this.store, addons, row, t.tool) : null) ?? t.suggested
-          }))
+          copy: this.copyBinding(row),
+          tools: card.tools.map((t, i) => {
+            const his = t.rule ?? (t.changed ? effectiveRule(this.store, addons, row, t.tool) : null)
+            return { name: t.tool, digest: toolDigest(tools[i]), rule: his ?? t.suggested, ...(his ? {} : { unset: true as const }) }
+          })
         }
       })
   }

@@ -139,10 +139,10 @@ function ServerList({ environmentId, workspaceId, sector, name }: Home & { secto
                   ),
                 )}
               </ul>
-              {/* Not in a fenced workspace: none of them load there, and their switches say so. With his hold on, a Codex thread loads none either: it cannot ask him. What the host cannot pass on to Muse Code and Antigravity: drivers/harness/ownServers.ts. */}
+              {/* Not in a fenced workspace: none of them load there, and their switches say so. With his hold on, a Codex thread loads none either: it cannot ask him. Muse Code and Antigravity get his servers from the host, with the sign-ins he made in Docket (addons/ownSignIn.ts); what it cannot pass on: drivers/harness/ownServers.ts. */}
               {!listed.fenced && listed.rows.some((row) => row.own) && (
                 <p className="pt-2 text-xs text-muted-foreground">
-                  Your MCP servers load with the thread’s access{listed.hold && ", but not in Codex"}. Muse Code and Antigravity can’t use some, such as one with a browser sign-in.
+                  Your MCP servers load with the thread’s access{listed.hold && ", but not in Codex"}. Muse Code and Antigravity take sign-ins from Settings → Add-ons and can’t use some servers.
                 </p>
               )}
             </>
@@ -298,6 +298,13 @@ function OwnServerRow({
   const alone = !fenced && row.apps?.length === 1 ? row.apps[0] : null;
   // His hold keeps every server from Codex: how it stands there says nothing then.
   const signIn = hold && (row.signIn === "codex" || row.signIn === "codex-here") ? null : row.signIn;
+  // How it stands with Muse Code and Antigravity: a fenced workspace's threads there have none of his servers.
+  const relay = fenced ? null : row.relay;
+  // Every program that waits for his sign-in, in one line.
+  const unsigned = [
+    ...(signIn === "claude" ? ["Claude Code"] : signIn === "codex" ? ["Codex"] : []),
+    ...(relay === "sign-in" ? ["Muse Code", "Antigravity"] : []),
+  ];
   // A line only for what stands in its way: how his own servers run is said once, at the switch that changes it.
   const state = row.held
     ? row.held === "missing"
@@ -310,15 +317,17 @@ function OwnServerRow({
       ? "In no thread while sends are held"
       : signIn === "all"
         ? "Needs sign-in"
-        : signIn === "codex-here"
-          ? "Signed out in Codex threads here"
-          : signIn
-            ? "Needs sign-in in " + (signIn === "codex" ? "Codex" : "Claude Code")
+        : unsigned.length
+          ? "Needs sign-in in " + new Intl.ListFormat("en-GB").format(unsigned)
+          : signIn === "codex-here"
+            ? "Signed out in Codex threads here"
             : row.failed
               ? "Not responding"
-              : alone && !hold
-                ? "Not in " + (alone === "codex" ? "Claude Code" : "Codex") + " threads"
-                : null;
+              : relay === "off"
+                ? "Not in Muse Code or Antigravity while its add-on is off"
+                : alone && !hold
+                  ? "Not in " + (alone === "codex" ? "Claude Code" : "Codex") + " threads"
+                  : null;
   // An add-on of the same name sits beside it in the list: this row says which of the two it is.
   const detail = namesake ? ["Your MCP server", state].filter(Boolean).join(" · ") : state;
   async function change(next: boolean) {
