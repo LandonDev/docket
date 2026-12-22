@@ -90,7 +90,7 @@ export function inWords<A extends ToolAnswer>(answer: A): A {
 }
 
 /** The answer as a harness is given it: words that say everything, and no data beside them to be shown in their place. */
-export function forModel<A extends ToolAnswer>(answer: A): Omit<A, 'structuredContent'> {
+export function forModel<A extends ToolAnswer>(answer: A): A {
   const { structuredContent: _data, ...shown } = inWords(answer)
-  return shown
+  return shown as A
 }

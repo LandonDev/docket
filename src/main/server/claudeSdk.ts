@@ -39,7 +39,7 @@ export function claudeSdk(): ClaudeSdk {
 export const createSdkMcpServer: ClaudeSdk['createSdkMcpServer'] = (options) =>
   claudeSdk().createSdkMcpServer({
     ...options,
-    ...(options.tools ? { tools: options.tools.map((t) => ({ ...t, handler: async (args: never, extra: unknown) => forModel(await t.handler(args, extra)) })) } : {})
+    ...(options.tools ? { tools: options.tools.map((t): typeof t => ({ ...t, handler: async (args, extra) => forModel(await t.handler(args, extra)) })) } : {})
   })
 
 /** The SDK's `tool`, which builds a plain definition and loads nothing (claudeSdk.test.ts holds it to the SDK's own). */
