@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import type { ProjectMeta } from '@shared/domain'
 import type { BatchState, BatchStepSpec, ProjectShip } from '@shared/contract-batch'
 import type { SessionMeta } from '@shared/events'
-import { Batches, STEP_OUTPUT_MAX, spawnShellStep, stepOutput, type BatchesDeps } from './batch'
+import { Batches, STEP_OUTPUT_MAX, spawnShellStep, stepOutput, type BatchesDeps, type StoredBatch } from './batch'
 import { workBridgeRefusal } from './apptools'
 import type { GateRunOptions, GateRunResult } from './gateRun'
 import { GateQueue } from './gateQueue'
@@ -432,7 +432,15 @@ describe('after the security review', () => {
     await until(() => w.shells.length === 2)
     expect(w.shells).toEqual([{ run: 'echo game', cwd: p1 }, { run: 'echo site', cwd: p2 }])
     await until(() => !JSON.parse(w.settings.get('batch:m')!).landingDebts)
-    b.landed(w.landed('b'))
+    // A restart in the middle of one: the run that began is said lost; one still queued is owed and shown so.
+    const saved = JSON.parse(w.settings.get('batch:m')!) as StoredBatch
+    const site = saved.shipSteps!.find((s) => s.name.startsWith('Site'))!
+    Object.assign(site, { status: 'running', detail: 'running' })
+    w.settings.set('batch:m', JSON.stringify(saved))
+    const again = w.make()
+    await again.resumeAfterBoot()
+    expect(again.get('m').steps.find((s) => s.name.startsWith('Site'))).toMatchObject({ status: 'failed', detail: 'the host restarted during the step' })
+    again.landed(w.landed('b'))
     await until(() => w.shells.length === 3)
     expect(w.shells[2]).toEqual({ run: 'echo site', cwd: p2 })
   })
