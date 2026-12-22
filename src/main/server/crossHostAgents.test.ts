@@ -393,6 +393,112 @@ describe('CrossHostAgents: placement (E2)', () => {
   }
   const four: Record<string, Row> = { [MAC]: { kind: 'giver' }, [MAC2]: { kind: 'own' }, [MINI]: { kind: 'own' }, [PC]: { kind: 'own', platform: 'win32' } }
 
+  describe('placement by load (a batch start that names no computer)', () => {
+    const GIB = 2 ** 30
+    const P = 'link-docket'
+    type Load = { used?: number; lagMs?: number; what?: string[] }
+    /** A row with its load, what is short there and the linked projects it holds. */
+    const loaded = (id: string, r: Row, load: Load = {}, holds: string[] = [P]): HostEntry => {
+      const e = entry(id, r)
+      const what = load.what ?? []
+      e.facts = {
+        ...e.facts,
+        load: { at: 1, cores: 10, cpu: 1, memUsed: (load.used ?? 0.3) * 32 * GIB, memTotal: 32 * GIB, tight: what.length ? ['memory'] : [] },
+        pressure: { at: 1, what, load1: 1, lagMs: load.lagMs ?? 6 },
+        checkouts: { at: 1, rows: holds.map((project) => ({ project, name: 'docket', branch: 'master', ahead: 0, behind: 0, uncommitted: 0, fetchedAt: 1 })) }
+      }
+      return e
+    }
+    const NIGHT: Load = { used: 0.97, lagMs: 700, what: ['memory', 'lag'] }
+    /** The box (this host) and the Macs registered to it. */
+    function balanced(rows: HostEntry[], order: string[] = []) {
+      const hosts = (): HostsAnswer => ({ hosts: rows, order })
+      const made = setup({ hosts, macs: (calls) => macChoice({ calls, giverKey: () => GIVER_KEY, order: () => order }) })
+      made.calls.drop(1)
+      mac(made.calls, MAC, async () => ({}), 1, true, { platform: 'darwin', keyId: GIVER_KEY })
+      mac(made.calls, MINI, async () => ({}), 3, true, { platform: 'darwin' })
+      return made
+    }
+    const box = (load: Load = {}): HostEntry => ({ ...loaded(BOX, { has: { display: false, computer: false }, platform: 'linux', free: 20 }, load), own: true })
+    const mini = (load: Load = {}, holds?: string[]): HostEntry => loaded(MINI, { kind: 'own', here: false }, load, holds)
+    const book = (load: Load = {}): HostEntry => loaded(MAC, { kind: 'giver', here: true }, load)
+    const all = (): boolean => true
+
+    it('the box with room keeps the start: nothing is placed elsewhere', async () => {
+      const { agents } = balanced([box(), mini(), book()])
+      expect(await agents.placeBalanced({ project: P, serves: all })).toEqual({ host: BOX, why: 'The box: first in the order of computers', here: true })
+    })
+
+    it('the night of 2026-12-21: the box at 97% memory and 700 ms behind, the mini idle, places on the mini', async () => {
+      const { agents } = balanced([box(NIGHT), mini(), book()])
+      expect(await agents.placeBalanced({ project: P, serves: all })).toEqual({ host: MINI, why: 'Mac mini: The box is at 97% memory and 700 ms behind' })
+    })
+
+    it('his order is used as he set it', async () => {
+      const { agents } = balanced([box(), mini(), book()], [MAC, MINI, BOX])
+      expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(MAC)
+    })
+
+    it('never a computer without the project, one that does not serve the model, or one out of reach', async () => {
+      // The mini holds another project: the MacBook, though he is at it, is the next that fits.
+      const lacks = balanced([box(NIGHT), mini({}, ['link-other']), book()])
+      expect((await lacks.agents.placeBalanced({ project: P, serves: all }))?.host).toBe(MAC)
+      const noModel = balanced([box(NIGHT), mini(), book()])
+      expect((await noModel.agents.placeBalanced({ project: P, serves: (host) => host !== MINI }))?.host).toBe(MAC)
+      // A row the box keeps for a computer that is not registered now is not placed on.
+      const gone = balanced([box(NIGHT), mini(), book(), loaded(MAC2, { kind: 'own', here: false })], [MAC2])
+      expect((await gone.agents.placeBalanced({ project: P, serves: all }))?.host).toBe(MINI)
+    })
+
+    it('stays where it was asked when no other computer fits, when none is open, or with no linked project', async () => {
+      const alone = balanced([box(NIGHT)])
+      expect(await alone.agents.placeBalanced({ project: P, serves: all })).toBeNull()
+      const tight = balanced([box(NIGHT), mini({ used: 0.95, what: ['memory'] }), book({ lagMs: 300, what: ['lag'] })])
+      expect(await tight.agents.placeBalanced({ project: P, serves: all })).toBeNull()
+      const unlinked = balanced([box(NIGHT), mini(), book()])
+      expect(await unlinked.agents.placeBalanced({ project: null, serves: all })).toBeNull()
+    })
+
+    it("a desktop asks the one box it links to for the fleet, once for a batch's starts, and keeps to itself when the box does not answer", async () => {
+      // This host stands for a Mac here: its own table holds its own row alone, and it links to the box (BOX2).
+      const me = { ...loaded(BOX, { here: true }), own: true as const }
+      const theBox = { ...loaded(BOX2, { has: { display: false, computer: false }, platform: 'linux', free: 20 }), name: 'The box', own: true as const }
+      let asks = 0
+      let answer: HostsAnswer | null = { hosts: [theBox, { ...me, own: undefined } as HostEntry], order: [] }
+      const request = (async (method: string) => {
+        expect(method).toBe('hosts.facts')
+        asks++
+        if (!answer) throw new Error('timed out')
+        return answer
+      }) as unknown as LinkRequest
+      const { agents } = setup({ linked: { [BOX2]: request }, hosts: () => ({ hosts: [me], order: [] }) })
+      expect(await agents.placeBalanced({ project: P, serves: all })).toEqual({ host: BOX2, why: 'The box: first in the order of computers' })
+      await agents.placeBalanced({ project: P, serves: all })
+      expect(asks).toBe(1)
+      // A box too busy to answer in time: the start stays on this Mac.
+      answer = null
+      const quiet = setup({ linked: { [BOX2]: request }, hosts: () => ({ hosts: [me], order: [] }) })
+      expect(await quiet.agents.placeBalanced({ project: P, serves: all })).toBeNull()
+    })
+
+    it('check_agent says why a thread the app placed is where it is', async () => {
+      const { agents } = setup()
+      const started = await agents.startThread(parent, MAC, { threadType: 'implementation', provider: 'claude', firstMessage: 'go', cwd: '/x', projectId: null })
+      expect(JSON.parse(await agents.check(parent, started.threadId)).placed).toBeUndefined()
+      agents.notePlaced(parent.id, started.threadId, 'Mac mini: The box is at 97% memory and 700 ms behind')
+      expect(JSON.parse(await agents.check(parent, started.threadId)).placed).toBe('Mac mini: The box is at 97% memory and 700 ms behind')
+      // An id that is no child of this thread changes nothing.
+      agents.notePlaced(parent.id, `${MAC}:nobody`, 'x')
+      expect(agents.children(parent.id).filter((r) => r.placed)).toHaveLength(1)
+    })
+
+    it('never a given or managed computer, however free', async () => {
+      const rows = [box(NIGHT), loaded(MINI, { kind: 'given', here: false }), loaded(MAC, { kind: 'managed', here: false })]
+      const { agents } = balanced(rows)
+      expect(await agents.placeBalanced({ project: P, serves: all })).toBeNull()
+    })
+  })
+
   it('`mac` takes the first of his order with a free slot, and says why', () => {
     const { agents } = fleet({ ...four, [MINI]: { kind: 'own', free: 0 } }, { order: [MINI, MAC2, MAC] })
     expect(agents.place('box-thread', 'mac')).toEqual({ host: MAC2, why: 'MacBook Pro 16: Mac mini has no free slot' })

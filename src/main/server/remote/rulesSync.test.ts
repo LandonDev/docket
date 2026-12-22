@@ -5,7 +5,7 @@ import { PeerCatalogs } from '../peerCatalogs'
 import { HOST_FEATURES } from '@shared/capabilities'
 import { DEFAULT_PLAN_SETTINGS } from '@shared/plans'
 import { DEFAULT_REVIEW_SETTINGS } from '@shared/review'
-import { NO_HOST_SETTINGS } from '@shared/hostOrder'
+import { balanceOn, NO_HOST_SETTINGS } from '@shared/hostOrder'
 import { SEED_BOOK, withDefault } from '@shared/reviewBook'
 import { DEFAULT_RULES, type OrchestrationRules } from '@shared/rules'
 import { RULES_STATUS_KEY, RulesSync, SEEDED_KEY, refusal } from './rulesSync'
@@ -624,6 +624,18 @@ describe("his computers' marks in the hosts set", () => {
     try {
       registry.setHostSettings({ order: [], releaseMac: null, marks: { env_mini: { color: 3, symbol: 'cat' } } })
       expect(registry.getHostSettings()).toEqual({ order: [], releaseMac: null, marks: { env_mini: { color: 3, symbol: 'cat' } } })
+      // "Balance across my computers": on while nothing is stored, kept off once he turns it off, and left as stored
+      // by a set that says nothing of it (an older Docket, the order's own editor).
+      expect(balanceOn(registry.getHostSettings())).toBe(true)
+      registry.setHostSettings({ order: ['env_mini'], releaseMac: null, balance: false })
+      expect(registry.getHostSettings()).toMatchObject({ order: ['env_mini'], balance: false })
+      registry.setHostSettings({ order: ['env_box', 'env_mini'], releaseMac: null })
+      expect(registry.getHostSettings()).toMatchObject({ order: ['env_box', 'env_mini'], balance: false })
+      expect(balanceOn(registry.getHostSettings())).toBe(false)
+      registry.setHostSettings({ order: ['env_box', 'env_mini'], releaseMac: null, balance: true })
+      expect(registry.getHostSettings()?.balance).toBeUndefined()
+      expect(balanceOn(registry.getHostSettings())).toBe(true)
+      registry.setHostSettings({ order: [], releaseMac: null, marks: { env_mini: { color: 3, symbol: 'cat' } } })
       // The order's editor, or an older Docket, sends no marks: his marks stay.
       registry.setHostSettings({ order: ['env_box', 'env_mini'], releaseMac: 'env_mini' })
       expect(registry.getHostSettings()?.marks).toEqual({ env_mini: { color: 3, symbol: 'cat' } })
