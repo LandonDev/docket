@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { balanceOn, inOrder, type HostSettings, type HostsState } from "@shared/hostOrder";
 import { PlanSettingsEditor } from "../../chrome/PlanSettingsFields";
 import { ThreadDefaultsEditor } from "../../chrome/ThreadDefaultsDialog";
@@ -69,15 +69,24 @@ function ComputersSection() {
   const balanced = useSaved();
   const [ordering, setOrdering] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
+  // The set as this section last wrote it: a second change made while the first still saves is laid on it, never on
+  // what the page drew before the first.
+  const newest = useRef<HostSettings | null>(null);
   const state = read.value;
   if (!state || state.computers.length < 2) return null;
   const blocked = homeNote(state.home).blocked;
-  const computers = inOrder(state.settings.order, state.computers);
+  // With no order of his own, the order the app uses (the box, then a computer he is not at), so the row and
+  // Balance never disagree.
+  const computers = inOrder(state.settings.order.length ? state.settings.order : (state.defaultOrder ?? []), state.computers);
   const nameFor = (id: string): string => nameOf(id, state.computers.find((c) => c.id === id)?.name).name;
-  // The marks are not this section's: a set without them keeps them where they are kept (MarkRow writes them).
-  const write = async ({ marks: _marks, ...settings }: HostSettings): Promise<void> => {
-    await link.request("hosts.set", { settings });
-    read.set({ ...state, settings: { ...state.settings, ...settings }, overridden: true });
+  // The marks are not this section's, and Balance is sent only by its own switch: a set without either keeps what
+  // the host stores (MarkRow writes the marks).
+  const write = async (change: Partial<Pick<HostSettings, "order" | "releaseMac" | "balance">>): Promise<void> => {
+    const { marks: _marks, balance: _balance, ...kept } = newest.current ?? state.settings;
+    const next = { ...(newest.current ?? state.settings), ...change };
+    newest.current = next;
+    await link.request("hosts.set", { settings: { ...kept, ...change } });
+    read.set({ ...state, settings: newest.current, overridden: true });
   };
   const macs = computers.filter((c) => c.platform === "darwin");
   const releaseMac = state.settings.releaseMac;
@@ -94,13 +103,13 @@ function ComputersSection() {
         onOpen={may && !blocked ? () => setOrdering(true) : undefined}
         openLabel="Change the order of computers"
       />
-      <SettingRow id="defaults.balance" saved={may ? balanced : undefined} description="A batch's threads start on the first computer with room.">
+      <SettingRow id="defaults.balance" saved={may ? balanced : undefined} description="A batch's builds start on the first computer with room.">
         {may ? (
           <SettingSwitch
             label="Balance across my computers"
             on={balanceOn(state.settings)}
             disabled={blocked}
-            onChange={(on) => balanced.run(() => write({ ...state.settings, balance: on }))}
+            onChange={(on) => balanced.run(() => write({ balance: on }))}
           />
         ) : (
           <ValueWords>{balanceOn(state.settings) ? "On" : "Off"}</ValueWords>
@@ -116,7 +125,7 @@ function ComputersSection() {
               disabled={blocked}
               onChange={(value) => {
                 setChosen(value);
-                void saved.run(() => write({ ...state.settings, releaseMac: value || null })).then(() => setChosen(null));
+                void saved.run(() => write({ releaseMac: value || null })).then(() => setChosen(null));
               }}
             />
           ) : (
@@ -125,7 +134,7 @@ function ComputersSection() {
         </SettingRow>
       ) : null}
       {ordering ? (
-        <ComputerOrderDialog computers={computers} onClose={() => setOrdering(false)} onSave={(order) => write({ ...state.settings, order })} />
+        <ComputerOrderDialog computers={computers} onClose={() => setOrdering(false)} onSave={(order) => write({ order })} />
       ) : null}
     </SettingSection>
   );

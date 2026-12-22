@@ -588,6 +588,7 @@ import { PARTS_HELLO, readAck } from '@shared/answerParts'
 import { readOwner, readWindow } from '@shared/windowProof'
 import { FocusSet } from './focus'
 import { HostFactsCollector, pressureSeam } from './hostFacts'
+import { defaultOrder } from './placement'
 import { HOSTS_ORDER_KEY, HostsTable } from './remote/hostsTable'
 import { SyncBook } from './remote/syncBook'
 import { SyncPolicyBook, SyncPolicyHere, callerOf as policyCallerOf, forwardRefusal } from './remote/syncPolicy'
@@ -3736,6 +3737,7 @@ export async function startServer(
     })
   // A follower's last answer from the home, shown while the home is away.
   let homeComputers: OrderComputer[] = []
+  let homeDefaultOrder: string[] = []
   const crossHostAgents = new CrossHostAgents({
     environmentId,
     headless: () => isHeadless(),
@@ -7527,7 +7529,10 @@ export async function startServer(
             // Only the home (the box) knows the other computers: a follower asks it, and keeps the answer.
             const link = rulesSync.homeLink(req.method)
             const asked = link ? await link.request<HostsState>('hosts.get', {}).catch(() => null) : null
-            if (asked) homeComputers = asked.computers
+            if (asked) {
+              homeComputers = asked.computers
+              homeDefaultOrder = asked.defaultOrder ?? []
+            }
             const scoped = registry.getHostSettings()
             const home = rulesSync.homeFor(null, req.method)
             sendFrame({
@@ -7537,6 +7542,8 @@ export async function startServer(
                 settings: scoped ?? NO_HOST_SETTINGS,
                 overridden: scoped !== null,
                 computers: home ? homeComputers : computersHere(),
+                // The order the app uses while he has set none, so the row never shows another one.
+                defaultOrder: home ? homeDefaultOrder : defaultOrder(hostsTable.answer().hosts),
                 ...(home ? { home } : {})
               } satisfies HostsState
             })

@@ -1307,16 +1307,15 @@ export async function placeBatchStart(
 }
 
 /**
- * One line to the master when a thread of its batch started one the app placed on another computer for load: a
- * notice in its transcript for him, and the same line to its model at its next turn (`whisper`: it starts no turn).
- * A start its computer has not taken yet is said as asked for, never as started.
+ * One line to the master's model when a thread of its batch started one the app placed on another computer for
+ * load, given at its next turn (`whisper`: it starts no turn). No row is added to the master's transcript: the
+ * thread stands on its board under its computer, and a line there would say it twice. A start its computer has not
+ * taken yet is said as asked for, never as started.
  */
 function toldPlaced(reg: SessionRegistry, caller: SessionMeta, started: StartedThread, why: string): void {
   const membership = batchMembershipFrom(reg.get(caller.id) ?? caller, (id) => reg.get(id) ?? null)
   if (!membership || membership.masterId === caller.id) return
-  const line = `${started.pending || started.starting ? 'Asked for' : 'Started'} "${started.title}" on ${why}.`
-  reg.append(membership.masterId, { type: 'notice', kind: 'batch', message: line })
-  reg.whisper?.(membership.masterId, line)
+  reg.whisper?.(membership.masterId, `${started.pending || started.starting ? 'Asked for' : 'Started'} "${started.title}" on ${why}.`)
 }
 
 /** A start held to his playbook's lowest effort (shared/playbook/floor.ts): raised, never refused, and told so. */

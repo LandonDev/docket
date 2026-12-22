@@ -1,6 +1,9 @@
 import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
 import { threadStateOf } from "../../../../components/ui/status";
 import type { BatchStepSpec } from "@server/shared/contract-batch";
+import { balanceOn, type HostsState } from "@shared/hostOrder";
+import { registry } from "../../../../lib/connection";
+import { useHostRead } from "../../../../lib/connection/hostRead";
 import { useEnvironments } from "../../../../lib/connection/status";
 import { hostKind } from "../../../../lib/hostPlatform";
 import { sessionStore } from "../../../../lib/tcserver/store";
@@ -18,10 +21,18 @@ import { usePlan } from "./usePlan";
  * (`MasterPlanSlot`); Classic, at the head of the master's transcript, on the transcript's column (`withPlanHead`).
  */
 
-/** A plan thread's computer as a row names it: the master's own when it names none, Docket's pick for "any". */
-export function computerNamer(masterHost: string, environments: readonly { id: string; name: string; platform?: string }[]): (computer: string | undefined) => Computer {
-  return (computer) => {
-    if (computer === "any") return { key: "any", name: "Docket picks", glyph: null };
+/**
+ * A plan thread's computer as a row names it: the master's own when it names none, Docket's pick for "any", and
+ * Docket's pick too for a build the app places by load (`placed`, planModel.ts `placedByLoad`) while his setting
+ * "Balance across my computers" is on (`balance`).
+ */
+export function computerNamer(
+  masterHost: string,
+  environments: readonly { id: string; name: string; platform?: string }[],
+  balance = false,
+): (computer: string | undefined, placed?: boolean) => Computer {
+  return (computer, placed) => {
+    if (computer === "any" || (balance && placed && !computer)) return { key: "any", name: "Docket picks", glyph: null };
     if (computer === "mac") return { key: "mac", name: "A Mac", glyph: "mac" };
     // `here` is the master's own computer, as naming none is.
     const id = !computer || computer === "here" || computer === "box" ? (computer === "box" ? (environments.find((e) => hostKind(e.platform) === "server")?.id ?? masterHost) : masterHost) : computer;
@@ -35,6 +46,11 @@ export function MasterPlan({ master, masterHost, steps, held, expected }: { mast
   const masterId = master?.id ?? "";
   const store = usePlan(masterId, masterHost);
   const environments = useEnvironments();
+  // His setting on the master's computer: a build with nothing named is Docket's to place only while it is on.
+  // Until it is read the card names the master's computer, as it did.
+  const link = masterHost ? registry.link(masterHost) : null;
+  const hosts = useHostRead(link, () => link!.request<HostsState>("hosts.get", {}), masterHost);
+  const balance = !!hosts.value && balanceOn(hosts.value.settings);
   // The plan's started threads as this window's rows have them: a thread that failed counts as failed, one that asks
   // as needing him, though the host's word for both is that they are not at rest. Redrawn when one of them moves.
   const sessions = useMemo(() => (store.answer?.plan?.threads ?? []).flatMap((t) => t.runs.slice(-1).map((run) => run.sessionId)), [store.answer]);
@@ -46,8 +62,8 @@ export function MasterPlan({ master, masterHost, steps, held, expected }: { mast
       const status = statusOf.get(sessionId);
       return status ? liveOf(threadStateOf(status as SessionStatus, { settled: true })) : null;
     };
-    return { recipe: rules?.recipe ?? {}, review: rules?.review ?? null, steps, computerOf: computerNamer(masterHost, environments), stateOf };
-  }, [master, steps, masterHost, environments, sessions, states]);
+    return { recipe: rules?.recipe ?? {}, review: rules?.review ?? null, steps, computerOf: computerNamer(masterHost, environments, balance), stateOf };
+  }, [master, steps, masterHost, environments, sessions, states, balance]);
   if (!master) return null;
   return <RunPlanCard store={store} facts={facts} held={held} expected={expected} />;
 }
