@@ -5,14 +5,14 @@ import type { OutboxItem } from '@shared/contract-work-outbox'
 import { errorText, needsHim, WORK_HOME, workspaceKindOf, type ActKind, type HeldItem, type LifeosOrigin } from '@shared/work'
 import { errorResult } from '../../addons/downstream'
 import { fencedSession } from '@shared/work/ids'
-import { LINKED_SCOPE, visibleAddons, workspaceIdOf, WORK_UNSCOPED } from '../../addons/scope'
+import { LINKED_SCOPE, linkedScopeOf, visibleAddons, workspaceIdOf, WORK_UNSCOPED } from '../../addons/scope'
 import { configureLifeosRow, specDigest } from '../../addonStore'
 import { configureComputerHold, heldComputer, HELD_STALE, type HeldComputerCall } from '../../computer/run'
 import type { ComputerToolOutcome } from '../../computer/result'
 import type { CtxPart } from '../ctx'
 import { lifeosAddress, lifeosSeamsFor } from '../lifeos/ctx'
 import { WORK_MODULES, type ActKindDef, type WorkCtx } from '../modules'
-import { scopeFactsOf, workAddonScope, WORK_ORPHAN } from '../scope'
+import { jobById, scopeFactsOf, workAddonScope, WORK_ORPHAN } from '../scope'
 import { rowOf } from '../sessionRow'
 import { addonCallKind, makeAddonGate, sealAddonMatcher } from './catch'
 import { registerHeldKinds } from './move'
@@ -188,14 +188,24 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       if (scope === WORK_UNSCOPED) throw new Error('Cannot verify this workspace.')
       if (!work && !fencedSession(session) && !(scope && (isWorkScope(scope) || scope.startsWith(LINKED_SCOPE)))) return
       if (session.agentType === 'reviewer') throw new Error('Reviewers cannot use workspace grants.')
-      const id = scope?.startsWith(LINKED_SCOPE) ? scope.slice(LINKED_SCOPE.length) : scope
-      const job = facts.workspaces().find(w => w.id === id && w.kind === 'work')
+      // A linked scope names the workspace whose LifeOS row it reads and, for a code thread a job's thread started,
+      // that thread's own job (addons/scope.ts `LINKED_JOB`). A repo may be linked to several jobs: the grant, the
+      // home asked and the tool's rule are this thread's own job's, never another's.
+      const named = scope?.startsWith(LINKED_SCOPE) ? linkedScopeOf(scope) : null
+      const id = named ? named.workspace : scope
+      const job = (named?.job ? jobById(facts, named.job) : null) ?? facts.workspaces().find(w => w.id === id && w.kind === 'work')
       const granted = addon.workspaceId === null && !addons.workMarks(addon.id)?.forWork
       if (session.linkFrom?.projectSector) {
         if (!deps.registry.projectSites) throw new Error('Cannot verify this project with its home.')
         await deps.registry.projectSites.confirm(session)
       }
+      // A started thread's job that lives elsewhere says, now, whether the repo is still linked to it (the mark outlives
+      // an unlink), for the rows only that job gives it. The repo's own LifeOS row and a row marked for Work pass as before.
+      if (granted && named?.job && job?.home && !(await deps.registry.confirmMarked?.(session, job))) throw new Error('This workspace cannot use that server.')
       const homeRule = granted && job ? await servers.check(job, addon, tool) : undefined
+      // A row marked for every job needs no grant, but he may have switched it off for this workspace at its home since
+      // the thread started: a job that lives elsewhere is asked now (a silent home changes nothing: `refresh`).
+      if (!granted && addon.workspaceId === null && job?.home) await servers.refresh(job)
       const current = addons.get(addon.id)
       const live = rowOf(deps.registry, sessionId)
       if (!scope || !current || !live || workspaceIdOf(deps.registry, live) !== scope || !deps.addons ||

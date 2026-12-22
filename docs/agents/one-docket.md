@@ -252,7 +252,9 @@ with `by: 'thread'` and `projectSector`. Each Work call checks that job
 again. Removing the grant cuts access. The thread keeps its birth fence.
 
 The thread gets that job’s Work tools and the private checkout. It keeps
-the Work provider and MCP restrictions. Each held act needs the owner’s
+the Work provider fence, and loads the workspace's servers: his add-ons
+and his own servers, each on unless he switched it off there
+([Workspace servers](add-ons.md#workspace-servers)). Each held act needs the owner’s
 press, even when the job allows automatic approval. `projectPress` carries
 that rule into Work descendants. It grants no tools. `merge_branch` checks
 the thread’s branch and requires review for each new diff. The

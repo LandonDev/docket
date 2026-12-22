@@ -244,22 +244,120 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
 
 ## Workspace servers
 
-In One Docket open Pages → Project settings → Servers. The switch grants
-a global add-on to this job. Open the server to see or change its tools.
-The owner can also review suggestions from the last 60 days. Save rules
-changes the tools on this home for every Work workspace that uses the
-server. A disabled server must first be enabled in Add-ons. LifeOS uses
-the workspace’s managed sector key and has no switch here.
+One toolset: every thread of a workspace can use the same servers, with
+no grant press. In One Docket open Pages → Project settings → Servers.
+The list holds his global add-ons and his own servers (the ones his
+agent apps' config names on the job's home: `mcpServers` of
+`.claude.json`, `[mcp_servers.*]` of `~/.codex/config.toml`). Each has a
+switch for this workspace, on unless he turned it off. Open an add-on to
+see or change its tools. The owner can also review suggestions from the
+last 60 days. Save rules changes the tools on this home for every
+workspace that uses the server. A disabled add-on must first be enabled in
+Add-ons. LifeOS uses the workspace’s managed sector key and has no switch
+here; his own LifeOS server (by name, address or key) is never handed to a
+job's thread.
+
+**His own servers** (src/main/server/openServers.ts). A thread inside
+the fence still reads none of his config. Docket hands its CLI the entries
+whole: Claude Code in `options.mcpServers` under `strictMcpConfig`, where
+the fence's hook names them beside the app's servers; Codex in the
+thread's own `mcp_servers`, from a Work home that still holds none, where
+the driver stops a thread whose app-server names any server it was not
+handed. An entry holds his keys: it goes to the thread's CLI and to no
+row, log, window or model (Claude Code takes it on its command line, as a
+code thread's CLI reads the same file). The page reads names alone. A call
+through one of his servers runs under the thread's access, as in any
+thread of his; an add-on's call keeps the rule he set
+([the approval path](work-outbox.md#add-on-tools-the-rule-he-sets)), and a
+tool with no rule keeps its class there (reads run, the rest are held).
+A stdio server follows his per-computer rule (Settings → Threads,
+`threads.userServers`): it starts when the rule names the job, the
+thread's repo or a repo linked to the job. A server that wants a sign-in
+says so in its row ("Needs sign-in", from the CLI's own last word, kept per
+app: "Needs sign-in in Codex" when Claude Code is signed in) and to the
+thread that loads it. Claude Code's Work root links his credentials
+file, so a sign-in the CLI keeps there carries into a job's thread.
+Codex's Work home drops its credentials file at every start, so a server
+he signed in to through Codex asks again in a job's Codex thread; one that
+carries its key in its entry does not. That ask is kept apart from his own
+Codex's and the row then reads "Signed out in Codex threads here", never
+"Needs sign-in": signing in again would not reach that home. His tokens
+are not copied there: a copy that refreshes would sign his own Codex out.
+
+No thread gets them that he narrowed or that reads for someone else: a
+thread a pillar narrows (a mail chat, `harnessDeniedOf`), a reviewer, the
+sister, a fenced model-test attempt, a Work Chat (it has no workspace) and
+a thread whose job this computer cannot name. A code thread a job's thread
+started is named by its mark (work/scope.ts `markedJob`): this computer's
+own job while the link to its repo stands; its stand-in of the job; or,
+for a mark of another computer (a start across a link), the job this
+computer's copy of the link names, by its stand-in here or by the link
+alone (`FarJob`). For a job that lives elsewhere the thread's start asks
+the home whether the repo is still linked and for its settings
+(work/home/calls.ts `withMarkedJob`, home/standIn.ts `linkRead`), and an
+add-on call asks again; no answer, or no such link, reads as fenced. Only
+a mark this computer holds no copy of the link for names no job; a call to
+one of his servers then says so. A repo may be linked to several jobs: the
+thread's add-on scope carries its own job (addons/scope.ts `LINKED_JOB`),
+so its list, the home asked and a tool's rule are that job's and never
+another's. Muse and Antigravity threads
+of a job keep the older fence for now (the app's bridge and the add-ons):
+their own configs are separate files.
+
+Three switches are his alone, each by `work.addons.set` on the job's home
+(admin, `mustBePerson`, never a thread): a server off for this workspace
+(`serversOff` in the workspace's Work settings: `own:<name>`, or an
+add-on's id); **Hold sends from my own servers** (`holdOwnSends`, off by
+default: a call named as a send through one of his servers waits for his
+press in a Claude thread, Away denies it, and a Codex thread is handed
+none of his servers while it is on. The hook asks the job at each call,
+its home from a stand-in, so the switch takes hold with no restart; a home
+that does not answer holds); and **Fence this workspace’s
+threads** (`fenceServers`, off by default: its threads load only the
+add-ons he granted it, as every workspace did before). A change restarts
+the home's live threads of the workspace at their next turn. On every
+computer the fence's hook also asks the job at each call of one of his
+servers (`ownServerGone`, the home's answer kept 15 s), so a server he
+switched off, or a fence he turned on, refuses at once in a Claude thread
+that still mounts it. A thread whose job lives on another computer is also
+asked at each turn's start whether what decided its servers has changed at
+the home (`ownServersStale`: the fence, his own servers switched off, and
+for Codex his hold; asked inside `rebootIfStale`, so by his message, a
+report, a turn pass and a resume alike); a stale CLI is put down before
+the turn and starts again on what stands, so a Codex thread there, which
+has no hook, takes his switch at its next turn. For a started thread the
+same checks ask the home whether its repo is still linked, and read closed
+once it is not: a call of his server is refused and the next turn restarts
+the CLI once, on the fence its start then records. A stand-in reads these from the job's home at
+each start; a home that does not answer reads as fenced.
+
+A global add-on he marked for every job (`addons.for_work`) has the same
+switch: off for one workspace stands over the mark while that workspace is
+not fenced. Fenced, the mark alone decides and the row has no switch. The
+mark does not sync, so the home tells a stand-in, beside its list, which
+add-ons he switched off for the workspace (`offFor`); one named there is
+off on the stand-in whatever its own mark says. The stand-in asks again
+before a call of such a row, and a home that does not answer leaves the
+last list standing: silence turns nothing back on. The list is kept in
+this computer's settings (`work.servers.toldOff`, ids alone), so a restart
+while the home is silent does not turn one back on either.
+
+The page says under the list that his own servers load in Claude Code and
+Codex threads with the thread's access, and the hold's line that Codex
+threads load none of them while it is on. A server only one app's config
+names loads in that app's threads alone, and its row says so ("Codex
+threads only").
 
 The Outbox handles `work.addons.list`, `work.addons.grant`,
-`work.addons.revoke` and `work.addons.propose` on the job’s home.
-All four require admin and `mustBePerson`. The host checks the sector,
-workspace ID, server spec and credential binding. Changing a saved
-key or rotating an OAuth token voids the grant. The host rejects a
+`work.addons.revoke`, `work.addons.set` and `work.addons.propose` on the
+job’s home. All five require admin and `mustBePerson`. An add-on's switch
+writes two records: the off mark that stands while the workspace is not
+fenced, and the grant that stands while it is. For a grant the host checks
+the sector, workspace ID, server spec and credential binding. Changing a
+saved key or rotating an OAuth token voids the grant. The host rejects a
 LifeOS token even through a named proxy when it recognizes the token
 or finds it among the known LifeOS keys. A switch never changes `addons.for_work`.
-A server already available to every job or owned by the workspace shows
-its scope in place of an editable grant. A workspace row still shadows
+A server owned by the workspace shows its scope in place of a switch. A workspace row still shadows
 a global namesake. Remove the name clash before granting the global row.
 
 Stand-ins use the authenticated job-home route. A stand-in needs the

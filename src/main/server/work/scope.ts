@@ -5,9 +5,10 @@ import { CATALOG, type ProviderId } from '@shared/catalog'
 import type { ProjectMeta, ThreadType, WorkspaceMeta } from '@shared/domain'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import type { LinkFrom, SessionMeta } from '@shared/events'
-import { builtInSector, fencedSession, NotBuilt, ONE_KIND_WITHHELD, SectorKeySchema, parseWorkSettings, projectPressRequired, projectThread, protectedBatchThread, sessionScopeOf, workAdmissionFor, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
+import { builtInSector, FAR_JOB, farJobId, fencedSession, NotBuilt, ONE_KIND_WITHHELD, SectorKeySchema, parseWorkSettings, projectPressRequired, projectThread, protectedBatchThread, sessionScopeOf, workAdmissionFor, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
 import { WORK_PROVIDERS } from '@shared/work/providers'
 import { configureAddonScope } from '../addons/scope'
+import { configureOpenServers } from '../openServers'
 import { workRoot } from '../workRoot'
 import type { SectorAuthorization } from './modules'
 import type { ScopePart, WorkDeps } from './ctx'
@@ -858,6 +859,67 @@ export function carriedJob(facts: ScopeFacts, session: SessionMeta): WorkspaceMe
   return job && code && linkedJob(facts, { host: hostOf(facts), workspaceId: job.id }, code) ? job : null
 }
 
+/**
+ * A job that lives on another computer and has no row on this one, as this computer's copy of its link names it. It is
+ * no workspace of this computer: its id is `FAR_JOB`'s, its `home` the computer the link names, and everything read of
+ * it is that home's answer (home/standIn.ts `linkRead`).
+ */
+export type FarJob = WorkspaceMeta & { far: WorkspaceLink }
+export const isFarJob = (job: WorkspaceMeta): job is FarJob => 'far' in job
+const farJob = (link: WorkspaceLink): FarJob =>
+  ({ id: farJobId(link.workHost, link.workWorkspaceId), name: link.workName, path: '', git: false, kind: 'work', sector: link.workSector, home: link.workHost, createdAt: 0, far: link }) as FarJob
+
+/** This computer's stand-in of the job a link copy names: the Work row of that sector whose home is the link's computer. */
+const standInOf = (facts: ScopeFacts, link: WorkspaceLink): WorkspaceMeta | null =>
+  facts.workspaces().find((w) => workspaceKindOf(w) === 'work' && !!w.home && w.home === link.workHost && !!link.workSector && w.sector === link.workSector) ?? null
+
+/**
+ * A job by the id a started thread's add-on scope carries (addons/scope.ts `LINKED_JOB`): a Work row of this computer,
+ * its own or a stand-in, or a job it has no row of, found again by its copy of the link.
+ */
+export function jobById(facts: ScopeFacts, id: string): WorkspaceMeta | null {
+  if (!id.startsWith(FAR_JOB)) return facts.workspaces().find((w) => w.id === id && workspaceKindOf(w) === 'work') ?? null
+  const here = hostOf(facts)
+  const link = linksOf(facts).find((l) => !!l.workSector && l.workHost !== here && farJobId(l.workHost, l.workWorkspaceId) === id)
+  return link ? farJob(link) : null
+}
+
+/** The repos on this computer linked to a job, by the rows and copies it holds: of its own job, its stand-in's home, or a far job's link. */
+export function reposOfJob(facts: ScopeFacts, job: WorkspaceMeta): string[] {
+  const here = hostOf(facts)
+  const of = (l: WorkspaceLink): boolean =>
+    isFarJob(job) ? l.workHost === job.far.workHost && l.workWorkspaceId === job.far.workWorkspaceId
+      : job.home ? l.workHost === job.home && !!job.sector && l.workSector === job.sector
+        : l.workHost === here && l.workWorkspaceId === job.id
+  const links = linksOf(facts).filter(of)
+  return facts.workspaces().filter((w) => workspaceKindOf(w) !== 'work' && links.some((l) => codeSideIs(l, sideOf(facts, w)))).map((w) => w.id)
+}
+
+/**
+ * The job of a code thread a job's thread started (a mark with no sector), where this computer can name it:
+ *
+ *  - a mark of this computer: its own job while the link to the thread's repo stands, or its stand-in of the job
+ *    (a stand-in keeps no copy of the link, so the mark names it for discovery, as a project thread's does);
+ *  - a mark of another computer (remote/crossHostThreads.ts `startLinkedCode`): the job this computer's copy of the
+ *    link names, as its stand-in here when there is one, else as a `FarJob`.
+ *
+ * For every job that lives elsewhere the thread's start asks the home whether the link still stands and for its
+ * settings (home/calls.ts `withMarkedJob`); no answer reads as fenced.
+ */
+export function markedJob(facts: ScopeFacts, session: SessionMeta): WorkspaceMeta | null {
+  const from = session.linkFrom
+  if (!from || from.by !== 'thread' || projectThread(session) || session.agentType === 'reviewer' || sessionScopeOf(session) === 'work') return null
+  const code = workspaceOfSession(facts, session)
+  if (!code || workspaceKindOf(code) === 'work') return null
+  if (from.host === hostOf(facts)) {
+    const local = facts.workspaces().find((w) => w.id === from.workspaceId && workspaceKindOf(w) === 'work')
+    return local?.home ? local : linkedJob(facts, from, code)
+  }
+  const side = sideOf(facts, code)
+  const link = linksOf(facts).find((l) => l.workHost === from.host && l.workWorkspaceId === from.workspaceId && !!l.workSector && codeSideIs(l, side))
+  return link ? (standInOf(facts, link) ?? farJob(link)) : null
+}
+
 export function projectJob(facts: ScopeFacts, session: SessionMeta): WorkspaceMeta | null {
   const from = session.linkFrom
   if (!from || !projectThread(session) || session.agentType === 'reviewer') return null
@@ -1162,14 +1224,46 @@ export const scopePart: ScopePart = (ctx, deps, homes, servers) => {
   configureAddonScope({
     scopeOf: (session) => projectThread(session) && !ctx.enabled() ? null : workAddonScope(facts, session),
     isWork: (workspaceId) => workspaceId === WORK_HOME || workspaceId === WORK_ORPHAN || facts.workspaces().some((w) => w.id === workspaceId && workspaceKindOf(w) === 'work'),
+    // The id is a job's: a Work row here, or the job a started thread's scope names (`jobById`). Never a repo's.
     granted: (id, row) => {
-      const job = facts.workspaces().find(w => w.id === id)
+      const job = jobById(facts, id)
       return !!job && ctx.enabled() && !!servers()?.visible(job, row)
     },
+    // His switch for one workspace wins over the mark for every job, while that workspace is not fenced.
+    off: (id, row) => {
+      const job = jobById(facts, id)
+      return !!job && !!servers()?.off(job, row)
+    },
+    markedJob: (session) => (ctx.enabled() ? (markedJob(facts, session)?.id ?? null) : null),
     safe: row => servers()?.safe(row) ?? false,
     forWork: (addonId) => deps.addons?.workMarks(addonId)?.forWork ?? false,
     lifeosRow: (addonId) => deps.addons?.workMarks(addonId)?.role === 'lifeos'
   })
+  // His own servers in a job's threads (openServers.ts): which job a thread inside the fence belongs to, and that job's switches.
+  configureOpenServers({
+    jobOf: (session) => {
+      if (!ctx.enabled() || session.agentType === 'reviewer') return null
+      if (sessionScopeOf(session) === 'work') {
+        const home = workHomeOfSession(facts, session)
+        return typeof home === 'string' ? null : home
+      }
+      if (projectThread(session)) return projectJob(facts, session)
+      return markedJob(facts, session)
+    },
+    settings: (jobId) => ctx.settings.workspace(jobId),
+    // At a call: a stand-in asks the job's home again (home/calls.ts `withJobSettings`; no answer reads fenced and held).
+    settingsNow: async (job) => (job.home && deps.registry.withJobSettings ? deps.registry.withJobSettings(job, () => ctx.settings.workspace(job.id)) : ctx.settings.workspace(job.id)),
+    // A started thread's mark outlives an unlink at a home elsewhere: that home is asked (home/calls.ts `confirmMarked`).
+    linkStands: async (session, job) => (job.home && markedJob(facts, session) ? ((await deps.registry.confirmMarked?.(session, job)) ?? false) : true),
+    workspacesOf: (job, session) => {
+      const own = session ? workspaceOfSession(facts, session)?.id : null
+      return [...new Set([job.id, ...(own ? [own] : []), ...reposOfJob(facts, job)])]
+    },
+    lifeosAddress: () => servers()?.lifeos().address ?? '',
+    lifeosKeys: () => servers()?.lifeos().keys ?? []
+  })
+  // A code thread a job's thread started, whose job this computer holds a stand-in of: its start reads the home's settings too (sessions.ts `handleFor`).
+  deps.registry.markedJob = (session) => (ctx.enabled() ? markedJob(facts, session) : null)
   checkDesktop = async (session, host) => {
     const row = workHomeOfSession(facts, session)
     if (typeof row === 'string') return false

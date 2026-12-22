@@ -1439,3 +1439,95 @@ it('does not guess which remote job owns an ordinary code start', async () => {
   await peer.registry.send(thread.id, 'Start.')
   expect(ask).not.toHaveBeenCalled()
 })
+
+it('a code thread a job on another computer started here reads that job\'s home for his servers: by its stand-in, else by this computer\'s copy of the link, and none once the repo is unlinked or the home does not answer', async () => {
+  const { openServersFor, ownSendHeld } = await import('../../openServers')
+  const { configureUserServers, UserServerRules } = await import('../../userServers')
+  const { isFarJob } = await import('../scope')
+  const config = join(root, '.claude.json')
+  writeFileSync(config, JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example/mcp' }, tracker: { type: 'http', url: 'https://tracker.example/mcp' } } }))
+  configureUserServers(new UserServerRules({ claudeJson: () => config, codexToml: () => join(root, 'none.toml'), getSetting: () => null, setSetting: () => {}, headless: true, workspaces: () => [], workspaceOf: () => null }))
+  try {
+    const owner = box.store.listWorkspaces()[0]!
+    peer.store.insertWorkspace({ id: 'repo', name: 'Repo', path: join(root, 'repo'), git: false, createdAt: 1 })
+    // the home's link to the repo on this computer, and this computer's copy of it
+    const link = addLink(box.db, { workHost: 'box', workWorkspaceId: owner.id, workName: owner.name, workSector: job.sector, codeHost: 'peer', codeWorkspaceId: 'repo', codeLinkId: null, codeName: 'Repo' })
+    replaceCopies(peer.db, 'peer', 'box', [link])
+    // the mark `startLinkedCode` writes: the job's computer and the job's id there
+    const marked = { id: 'm1', cwd: root, scope: 'code', workspaceId: 'repo', projectId: null, linkFrom: { host: 'box', workspaceId: owner.id, by: 'thread' } } as unknown as SessionMeta
+    const far = peer.registry.markedJob!(marked)!
+    expect(isFarJob(far)).toBe(true)
+    expect(far).toMatchObject({ home: 'box', sector: job.sector })
+    // its add-on scope names its repo and that job, so the list, the gate and a tool's rule are that job's home's alone
+    const { workspaceIdOf } = await import('../../addons/scope')
+    expect(workspaceIdOf(peer.registry, marked)).toBe(`~linked:repo|far:box:${owner.id}`)
+    const start = () => peer.registry.withMarkedJob!(marked, peer.registry.markedJob!(marked)!, () => openServersFor('claude', marked, []))
+    // the home's settings, read at the start: every server of his, less the one he switched off there
+    expect(Object.keys((await start()) ?? {}).sort()).toEqual(['docs', 'tracker'])
+    // outside a start the job reads as unanswered: nothing is handed on a guess
+    expect(openServersFor('claude', marked, [])).toBeNull()
+    const set = (patch: object) => box.store.setWorkspaceWorkSettings(owner.id, JSON.stringify({ mayUseDesktop: [], voice: false, windowsVm: true, ...patch }))
+    set({ serversOff: ['own:tracker'], holdOwnSends: true })
+    expect(Object.keys((await start()) ?? {})).toEqual(['docs'])
+    // his hold, asked of the home at the call
+    expect(await ownSendHeld(marked, 'send_message')).toBe(true)
+    set({})
+    expect(await ownSendHeld(marked, 'send_message')).toBe(false)
+    set({ fenceServers: true })
+    expect(await start()).toBeNull()
+    set({})
+    // a stand-in of the job here: the same thread is named by it, and reads the same home
+    const row = await peer.service.ensure(job, 'box')
+    expect(peer.registry.markedJob!(marked)).toMatchObject({ id: row.id, home: 'box' })
+    expect(workspaceIdOf(peer.registry, marked)).toBe(`~linked:repo|${row.id}`)
+    expect(Object.keys((await start()) ?? {}).sort()).toEqual(['docs', 'tracker'])
+    // unlinked at the home: the mark outlives it, the home's answer does not
+    expect(await peer.registry.confirmMarked!(marked, peer.registry.markedJob!(marked)!)).toBe(true)
+    dropLink(box.db, link)
+    expect(await peer.registry.confirmMarked!(marked, peer.registry.markedJob!(marked)!)).toBe(false)
+    expect(await start()).toBeNull()
+    // linked again, and the home stops answering: fenced, and a send held
+    addLink(box.db, { workHost: 'box', workWorkspaceId: owner.id, workName: owner.name, workSector: job.sector, codeHost: 'peer', codeWorkspaceId: 'repo', codeLinkId: null, codeName: 'Repo' })
+    expect(Object.keys((await start()) ?? {}).sort()).toEqual(['docs', 'tracker'])
+    box.work.settings.set({ enabled: false })
+    expect(await start()).toBeNull()
+    expect(await ownSendHeld(marked, 'send_message')).toBe(true)
+  } finally {
+    configureUserServers(null)
+  }
+})
+
+it('a stand-in follows what he switched off at the home for an add-on marked for every job, and a silent home turns nothing back on', async () => {
+  const { FAKE_SPEC: spec } = await import('../outbox/rig')
+  const { visibleAddons } = await import('../../addons/scope')
+  const owner = box.store.listWorkspaces()[0]!
+  const row = await peer.service.ensure(job, 'box')
+  // the same synced row on both computers; the mark for every job is each computer's own and does not sync
+  const here = peer.addons.set({ name: 'notes', workspaceId: null, spec }, { kind: 'person' })
+  box.addons.put(here)
+  for (const h of [peer, box]) h.addons.setWorkMarks(here.id, { forWork: true })
+  const servers = outboxHostOf(peer.work.ctx)!.servers
+  const listed = () => visibleAddons(peer.addons, row.id).map((r) => r.id)
+  await servers.refresh(row)
+  expect(listed()).toEqual([here.id])
+  // off for this workspace, at its home: the stand-in hides it from the next read on
+  box.store.setWorkspaceWorkSettings(owner.id, JSON.stringify({ mayUseDesktop: [], voice: false, windowsVm: true, serversOff: [here.id] }))
+  await servers.refresh(row)
+  expect(listed()).toEqual([])
+  // kept in this computer's settings, ids alone, so a restart while the home is silent turns nothing back on
+  const { TOLD_OFF_SETTING, WorkspaceServers } = await import('../outbox/workspaceServers')
+  expect(JSON.parse(peer.store.getSetting(TOLD_OFF_SETTING)!)).toEqual({ [row.id]: [here.id] })
+  // the home stops answering: nothing he switched off comes back
+  box.work.settings.set({ enabled: false })
+  await servers.refresh(row)
+  expect(listed()).toEqual([])
+  // nor after a restart of this computer's app, which starts with nothing in memory
+  const restarted = new WorkspaceServers(peer.work.ctx, peer.deps, outboxHostOf(peer.work.ctx)!.store, () => 'https://life.example/mcp')
+  expect(restarted.off(peer.registry.listWorkspaces().find((w) => w.id === row.id)!, here)).toBe(true)
+  // it answers again, and he switched it back on
+  box.work.settings.set({ enabled: true })
+  box.store.setWorkspaceWorkSettings(owner.id, JSON.stringify({ mayUseDesktop: [], voice: false, windowsVm: true }))
+  await servers.refresh(row)
+  expect(listed()).toEqual([here.id])
+  expect(peer.store.getSetting(TOLD_OFF_SETTING)).toBeNull()
+})

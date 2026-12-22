@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { claudeUserServers, codexUserServers, defaultUserServerRule, heldBack, isAbsoluteCommand, isPathCommand, parseUserServerRules, startsIn, type UserServerRule } from './userServers'
+import { claudeOwnServers, codexOwnServers, ownServerStrings, claudeUserServers, codexUserServers, defaultUserServerRule, heldBack, isAbsoluteCommand, isPathCommand, parseUserServerRules, startsIn, type UserServerRule } from './userServers'
 
 const CLAUDE = JSON.stringify({
   oauthAccount: { emailAddress: 'x' },
@@ -162,5 +162,77 @@ describe('his own MCP servers', () => {
     expect(heldBack(odd, { rules: rules(), headless: false, workspaceId: 'w1', missing: () => false })).toEqual([])
     expect(heldBack(odd, { rules: rules(), headless: true, workspaceId: 'w1', missing: () => false })).toEqual(['__proto__', 'constructor', 'toString'])
     expect(heldBack(odd, { rules: parseUserServerRules('{"constructor":"all"}'), headless: true, workspaceId: 'w1', missing: () => false })).toEqual(['__proto__', 'toString'])
+  })
+})
+
+describe('his servers, whole', () => {
+  it('reads every server a Claude CLI can mount from its entry: stdio, http and sse, and nothing malformed', () => {
+    const servers = claudeOwnServers(CLAUDE)
+    expect([...servers.keys()]).toEqual(['heroui', 'convex', 'node_repl', 'kobra', 'old'])
+    expect(servers.get('kobra')).toEqual({ type: 'http', url: 'https://kobra.example/api/mcp' })
+    expect(servers.get('convex')).toEqual({ command: 'npx', args: ['-y', 'convex@latest', 'mcp', 'start'] })
+    expect(claudeOwnServers('{broken').size).toBe(0)
+    expect(claudeOwnServers(JSON.stringify({ mcpServers: { a: { type: 'http' }, b: { type: 'stdio', url: 'https://x' }, c: [], constructor: { command: 'x' } } })).size).toBe(1)
+  })
+
+  it('reads a config.toml server whole with its sub-tables, and leaves out one it cannot read whole', () => {
+    const servers = codexOwnServers([
+      'model = "gpt"',
+      '[mcp_servers.docs]',
+      'url = "https://docs.example/mcp" # the docs',
+      'startup_timeout_sec = 20',
+      '[mcp_servers.docs.http_headers]',
+      '"X-Toolsets" = "a,b"',
+      "Authorization = 'Bearer k'",
+      '[mcp_servers.docs.tools.status]',
+      'approval_mode = "approve"',
+      '[mcp_servers."node repl"]',
+      'command = "/bin/node_repl"',
+      'args = [',
+      '  "--flag", # why',
+      '  "a]b",',
+      ']',
+      'env = { KEY = "v", "OTHER-ONE" = "w" }',
+      'env.DOTTED = "d"',
+      '[mcp_servers.off]',
+      'command = "x"',
+      'enabled = false',
+      '[mcp_servers.multiline]',
+      'command = "x"',
+      'note = """',
+      '[mcp_servers.fake]',
+      'command = "never"',
+      '"""',
+      '[mcp_servers.dated]',
+      'command = "x"',
+      'since = 2026-01-01',
+      '[mcp_servers.bare]',
+      'startup_timeout_sec = 5',
+      '[other]',
+      'command = "not a server"'
+    ].join('\n'))
+    expect([...servers.keys()]).toEqual(['docs', 'node repl'])
+    expect(servers.get('docs')).toEqual({ url: 'https://docs.example/mcp', startup_timeout_sec: 20, http_headers: { 'X-Toolsets': 'a,b', Authorization: 'Bearer k' }, tools: { status: { approval_mode: 'approve' } } })
+    expect(servers.get('node repl')).toEqual({ command: '/bin/node_repl', args: ['--flag', 'a]b'], env: { KEY: 'v', 'OTHER-ONE': 'w', DOTTED: 'd' } })
+    expect(codexOwnServers(CODEX).has('heroui')).toBe(true)
+  })
+
+  it('never walks or writes a key of Object.prototype, and reads a table named like one', () => {
+    const servers = codexOwnServers([
+      '[mcp_servers.bad.__proto__]', 'polluted = true',
+      '[mcp_servers.worse]', 'command = "x"', 'env.__proto__.polluted = true',
+      '[mcp_servers.inline]', 'command = "x"', 'env = { __proto__ = { polluted = true } }',
+      '[mcp_servers.fine]', 'command = "x"',
+      '[mcp_servers.fine.env]', 'constructor = "a"', 'toString = "b"',
+      '[mcp_servers.fine.tools.hasOwnProperty]', 'approval_mode = "approve"'
+    ].join('\n'))
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+    expect([...servers.keys()]).toEqual(['fine'])
+    expect(servers.get('fine')).toEqual({ command: 'x', env: { constructor: 'a', toString: 'b' }, tools: { hasOwnProperty: { approval_mode: 'approve' } } })
+    expect(Object.hasOwn(servers.get('fine')!.env as object, 'constructor')).toBe(true)
+  })
+
+  it('finds every string of an entry, where a key or an address would be', () => {
+    expect(ownServerStrings({ url: 'u', headers: { A: 'b' }, args: ['c', 1, { d: 'e' }], n: 2 }).sort()).toEqual(['b', 'c', 'e', 'u'])
   })
 })

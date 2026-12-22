@@ -38,9 +38,13 @@ export interface AddonWorkScope {
   /** Whether a global row is marked for Work. */
   forWork(addonId: string): boolean
   granted?(workspaceId: string, row: AddonRow): boolean
+  /** Whether he switched a row off for this workspace's threads, which stands over `forWork` while the workspace is not fenced. */
+  off?(workspaceId: string, row: AddonRow): boolean
   safe?(row: AddonRow): boolean
   /** Whether a row is a workspace's managed LifeOS row (its role mark): what a marked code thread sees of its workspace. */
   lifeosRow?(addonId: string): boolean
+  /** The id of the job a code thread a job's thread started belongs to, where this computer can name it (work/scope.ts `markedJob`); null: none. */
+  markedJob?(session: SessionMeta): string | null
 }
 let work: AddonWorkScope | null = null
 /** Set once at boot by Work's scope part. Unset (Work's mount did not come up, a test), a code thread reads by the code rule and a Work thread reads nothing. */
@@ -58,9 +62,19 @@ export const WORK_UNSCOPED = '~work-unscoped'
 
 /**
  * A marked code thread's scope (docs/agents/workspace-links.md): its code workspace's managed LifeOS row and the
- * global rows marked for Work, nothing else. The key is this prefix and the workspace's id.
+ * global rows its job has. The key is this prefix and the workspace's id: the job's own for a project thread; for a
+ * code thread a job's thread started, its repo's, then `LINKED_JOB` and the id of that thread's own job where this
+ * computer can name it. A repo may be linked to several jobs: the thread reads its own job's rows and rules, never
+ * another's. With no job named it reads the rows marked for Work alone.
  */
 export const LINKED_SCOPE = '~linked:'
+export const LINKED_JOB = '|'
+/** A linked scope's two ids: the workspace whose managed LifeOS row it reads, and the job whose rows it has. */
+export const linkedScopeOf = (scope: string): { workspace: string; job: string | null } => {
+  const rest = scope.slice(LINKED_SCOPE.length)
+  const at = rest.indexOf(LINKED_JOB)
+  return at < 0 ? { workspace: rest, job: null } : { workspace: rest.slice(0, at), job: rest.slice(at + 1) || null }
+}
 
 /** A Work thread's scope key, by Work's rule when it is configured, else the closed scope; a marked code thread's linked scope; null for any other code thread. */
 const workScopeKey = (session: SessionMeta, sessions?: ScopeSessions): string | null => {
@@ -73,7 +87,9 @@ const workScopeKey = (session: SessionMeta, sessions?: ScopeSessions): string | 
   }
   if (session.linkFrom?.by !== 'thread') return null
   const own = (session.projectId ? sessions?.getProject(session.projectId)?.workspaceId : null) ?? session.workspaceId
-  return own ? `${LINKED_SCOPE}${own}` : WORK_UNSCOPED
+  if (!own) return WORK_UNSCOPED
+  const job = work?.markedJob?.(session)
+  return `${LINKED_SCOPE}${own}${job ? `${LINKED_JOB}${job}` : ''}`
 }
 
 /** The workspace a thread's add-ons come from: its root's project's, else the root's own. A Work thread, and any thread under one, answers its Work scope instead; a marked code thread its linked scope. */
@@ -106,13 +122,17 @@ export const visibleAddons = (store: ScopeStore, workspaceId: string | null): Ad
   // Ignore a folded copy's old rows before they can shadow a global Work add-on.
   const linked = workspaceId?.startsWith(LINKED_SCOPE)
   if (workspaceId && (linked || store.folded?.(workspaceId))) {
-    const code = linked ? workspaceId.slice(LINKED_SCOPE.length) : workspaceId
     if (!marks) return []
-    return store.list().filter((row) => (row.workspaceId === code && !!marks.lifeosRow?.(row.id)) || (row.workspaceId === null && marks.safe?.(row) !== false && (marks.forWork(row.id) || marks.granted?.(code, row))))
+    // A project thread's key names its job; a started thread's names its repo and, where it can be named, its own job.
+    const named = linked ? linkedScopeOf(workspaceId) : { workspace: workspaceId, job: null }
+    const code = named.workspace
+    const job = named.job ?? (linked && !marks.isWork(code) ? null : code)
+    return store.list().filter((row) => (row.workspaceId === code && !!marks.lifeosRow?.(row.id)) ||
+      (row.workspaceId === null && marks.safe?.(row) !== false && ((marks.forWork(row.id) && !(job && marks.off?.(job, row))) || (!!job && !!marks.granted?.(job, row)))))
   }
   const rows = visibleRows(store.list(), workspaceId)
   return workspaceId !== null && marks?.isWork(workspaceId) ? rows.filter(row =>
-    marks.safe?.(row) !== false && (row.workspaceId !== null || marks.forWork(row.id) || marks.granted?.(workspaceId, row))) : rows
+    marks.safe?.(row) !== false && (row.workspaceId !== null || (marks.forWork(row.id) && !marks.off?.(workspaceId, row)) || marks.granted?.(workspaceId, row))) : rows
 }
 
 /** Whether the scope holds an enabled add-on: the bridge lists addon_find and addon_call only then. */

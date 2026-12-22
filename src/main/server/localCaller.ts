@@ -82,7 +82,7 @@ const weak = (caps: readonly string[] | undefined): boolean => !!caps && caps.le
  * `thread.answer` over a computer's link.
  */
 export const OWNER_PRESSES: ReadonlySet<string> = new Set(['session.answer', 'batch.setRules', 'work.projects.setSteps', 'session.setThreadRules', 'computer.drive',
-  'work.addons.grant', 'work.addons.list', 'work.addons.propose', 'work.addons.revoke', 'work.outbox.setForWork', 'work.outbox.setRules'])
+  'work.addons.grant', 'work.addons.list', 'work.addons.propose', 'work.addons.revoke', 'work.addons.set', 'work.outbox.setForWork', 'work.outbox.setRules'])
 
 /**
  * And on an isolated copy alone, never on his data: `work.set`. The deploy trial's probe turns Work on in its

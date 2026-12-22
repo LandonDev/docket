@@ -264,6 +264,7 @@ import { MasterRules } from './masterRules'
 import { PlaybookPages } from './playbook/pages'
 import type { Fact } from '@shared/playbook/facts'
 import { floorOf, type Floor, type PlaybookPage } from '@shared/playbook/page'
+import { ownServersStale } from './openServers'
 import { carriesJob, fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
 import { JOB_SIGN_IN, JobNotReady } from './work/home/jobWait'
@@ -9184,6 +9185,12 @@ export class SessionRegistry {
   jobGuidance?: Pick<import('./work/home/guidance').StandInGuidance, 'prepare' | 'changed'>
   /** `run` is told when the home gave no answer (`missing`); the settings it reads then are the unanswered ones. */
   withJobSettings?: <T>(row: WorkspaceMeta, run: (missing?: Error) => T | Promise<T>) => Promise<T>
+  /** The job of a code thread a job's thread started, where this computer can name it (work/scope.ts `markedJob`); set by Work's scope part. */
+  markedJob?: (session: SessionMeta) => WorkspaceMeta | null
+  /** Such a thread's start, for a job that lives elsewhere: inside the home's settings while the home says its repo is still linked (work/home/calls.ts). */
+  withMarkedJob?: <T>(session: SessionMeta, job: WorkspaceMeta, run: () => T | Promise<T>) => Promise<T>
+  /** Whether the home of such a thread's job says its repo is still linked, now. */
+  confirmMarked?: (session: SessionMeta, job: WorkspaceMeta) => Promise<boolean>
   checkStandIn?: (row: WorkspaceMeta) => Promise<void>
   /** Whether one kind of thread is on for this job now, read at its home (work/oneKind.ts): on unless he turned it off,
    *  a silent home its last word. Absent (Work not mounted): no thread is the one kind. */
@@ -10168,6 +10175,21 @@ export class SessionRegistry {
    *  with it; the status is left to the turn starting. */
   private async rebootIfStale(sessionId: string, model?: string): Promise<void> {
     if (this.closed) return
+    // A thread whose job lives on another computer: his switches for its servers may have changed there since its CLI
+    // started, and only the job's home restarts its own threads at his press (openServers.ts `ownServersStale`). Asked
+    // here, so every way a turn starts asks it: his message, a report, a turn pass, a resume.
+    const live = this.store.getSession(sessionId)
+    if (live && fencedSession(live) && (live.provider === 'claude' || live.provider === 'codex') && this.handles.has(sessionId) && !this.pendingReboot.has(sessionId)) {
+      const open = (): boolean => {
+        const at = this.store.getSession(sessionId)?.status
+        return at === 'running' || at === 'starting' || at === 'waiting'
+      }
+      const was = open()
+      if (await ownServersStale(live.provider, live)) this.rebootAtNextTurn(sessionId)
+      if (this.closed) return
+      // The ask may have waited on the home: a turn that opened meanwhile keeps its CLI, and the mark stands for the next.
+      if (!was && open()) return
+    }
     if (!this.staleHandle(sessionId, model)) return
     this.pendingReboot.delete(sessionId)
     this.kindReboot.delete(sessionId)
@@ -10400,6 +10422,15 @@ export class SessionRegistry {
         const kindText = async (): Promise<void> => {
           await this.kindTextDue(meta).catch(() => {})
           if (this.closed) throw new BootStopped()
+        }
+        // A code thread a job's thread started reads its job's server settings at its start too (openServers.ts). A job
+        // that lives elsewhere is asked for them, and for whether the repo is still linked, before the driver starts.
+        const marked = meta.scope !== 'work' && !projectThread(meta) ? (this.markedJob?.(meta) ?? null) : null
+        if (marked?.home && this.withMarkedJob) {
+          return this.withMarkedJob(meta, marked, async () => {
+            await kindText()
+            return start()
+          })
         }
         const job = meta.scope === 'work' ? workHomeOfSession(this.scopeFacts(), meta)
           : projectThread(meta) ? await this.projectSites?.confirm(meta) : null

@@ -25,7 +25,7 @@ import type { WorkHomes } from './index'
 import { sameJob } from './rule'
 import { JobNotReady, lifeosWait } from './jobWait'
 
-type Answer = { servers?: import('../outbox/workspaceServers').ServerAccess[]; claim: Home; settings?: WorkspaceWorkSettings; links?: WorkspaceLink[]; rules?: string[]; projects?: ProjectList }
+type Answer = { servers?: import('../outbox/workspaceServers').ServerAccess[]; /** with `servers`: the add-ons he switched off for the workspace, by id */ off?: string[]; claim: Home; settings?: WorkspaceWorkSettings; links?: WorkspaceLink[]; rules?: string[]; projects?: ProjectList }
 const denied = 'Only your own computers can run this job.'
 const wrong = 'This job belongs to another LifeOS account or sector.'
 const unavailable = (name: string) => new JobNotReady(`Cannot reach this job on ${name}. Check that Work is on there and try again.`, `Waiting for ${name}`)
@@ -197,7 +197,7 @@ export class StandIns {
     const row = this.row(job.sector)
     if (!this.ctx.enabled() || !this.route.ownHost?.() || !row || row.home || read === 'claim' || read === 'locate') throw new Error(denied)
     if (!builtInSector(job.sector) && this.ctx.lifeos.sectorGrant?.(row.id, job.sector) !== job.sectorOwner) throw new Error(wrong)
-    if (read === 'servers') return { servers: outboxHostOf(this.ctx)?.servers.access(row) ?? [] }
+    if (read === 'servers') return { servers: outboxHostOf(this.ctx)?.servers.access(row) ?? [], off: outboxHostOf(this.ctx)?.servers.offFor(row) ?? [] }
     if (read === 'projects') {
       const data = inventory(this.ctx.db, { ...job, workspaceId: row.id, host: this.ctx.host })
       const projects = listOf(data)
@@ -291,6 +291,29 @@ export class StandIns {
     if (!work && !group.members.some(m => m.kind === 'code' && m.ref === row.linkId &&
         m.homeLinkId === space.linkId && list.repos.some(r => r.homeLinkId === m.homeLinkId))) return
     return projectRules(group.rules, [space.preamble ?? '', row.preamble ?? ''])
+  }
+
+  /**
+   * The home's answer about a job this computer holds no row of, asked by its copy of the link as `projectRulesFor`
+   * asks: the same account's sector, and an answer from the computer the link names. Throws for anything else.
+   */
+  async linkRead(source: WorkspaceLink, read: 'settings' | 'links' | 'servers', timeoutMs?: number): Promise<Answer> {
+    this.ready()
+    const { workSector: sector, sectorOwner } = source
+    if (!sector || source.workHost === this.ctx.host) throw new Error(wrong)
+    const sameAccount = (): boolean => {
+      if (builtInSector(sector)) return true
+      const account = lifeosHostOf(this.ctx)?.directory.account()
+      return !!account && sectorOwner === ownerTag(account)
+    }
+    if (!sameAccount()) throw new Error(wrong)
+    const job: Job = { sector, ...(builtInSector(sector) ? {} : { sectorOwner }) }
+    try {
+      const answer = await this.ask({ job, read }, timeoutMs)
+      this.ready()
+      if (!sameAccount() || answer.claim.home !== source.workHost || !answer[read]) throw new Error(wrong)
+      return answer
+    } catch { throw unavailable(jobName(this.ctx.db, source.workHost)) }
   }
 
   /** A private checkout needs the live home even on a computer with its own job row. */

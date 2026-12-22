@@ -115,6 +115,7 @@ export const OWN_DENIED: ReadonlySet<string> = new Set([
   'work.addons.grant',
   'work.addons.revoke',
   'work.addons.propose',
+  'work.addons.set',
   'work.outbox.setRules',
   'work.outbox.setForWork',
   'work.projects.create',

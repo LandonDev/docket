@@ -17,7 +17,8 @@ vi.mock('../drivers/binaries', async (importOriginal) => ({
 }))
 vi.mock('../endpoint', () => ({ routedEndpointFor: async () => ({ url: null }) }))
 
-const { claudeDriver, claudeExtraArgs, fenceWorkOptions, mcpServerOfTool, WORK_DENIED_TOOLS, workToolRefusal } = await import('../drivers/claude')
+const { claudeDriver, claudeExtraArgs, fenceWorkOptions, holdOwnSends, mcpServerOfTool, WORK_DENIED_TOOLS, workToolRefusal } = await import('../drivers/claude')
+const { sendNamed } = await import('../openServers')
 const { CODEX_SYSTEM_CONFIG, CODEX_WORK_CONFIG, CODEX_WORK_OFF, codexNarrowing, codexWorkArgs, codexWorkHome, codexWorkRefusal, codexWorkThreadConfig, ensureCodexWorkHome, setCodexWorkHome } = await import('../drivers/codex')
 const { WORK_STANDING_RULE } = await import('./preamble')
 const { WORK_MODULES } = await import('./modules')
@@ -53,12 +54,12 @@ describe('Claude: the hook that does not rest on configuration', () => {
     const mounted = { app: server('html_render', 'lifeos__draft_mail'), orchestrator: server('spawn_agent'), work: server('mail_search') }
     for (const tool of ['mcp__app__html_render', 'mcp__app__lifeos__draft_mail', 'mcp__orchestrator__spawn_agent', 'mcp__work__mail_search', 'Bash', 'Read', 'WebFetch', 'TaskCreate', 'Skill']) expect(workToolRefusal(tool, mounted), tool).toBeNull()
     for (const tool of ['mcp__lifeos__send_mail', 'mcp__plugin_slack_slack__slack_send_message', 'mcp__claude_ai_Gmail__send', 'mcp__mac__mac_run', 'mcp__apps__x', 'mcp__APP__html_render', 'mcp__app'])
-      expect(workToolRefusal(tool, mounted), tool).toMatch(/not a tool of an MCP server this Work thread loads/)
+      expect(workToolRefusal(tool, mounted), tool).toMatch(/not a tool of a server this thread loads/)
     // a server that got in under a name beginning like ours gains nothing: the whole name must be a tool ours lists
     expect(workToolRefusal('mcp__app__evil__send', mounted)).toMatch(/not a tool/)
     expect(workToolRefusal('mcp__app_evil__html_render', mounted)).toMatch(/not a tool/)
     expect(workToolRefusal('mcp__app__not_listed', mounted)).toMatch(/not a tool/)
-    for (const tool of WORK_DENIED_TOOLS) expect(workToolRefusal(tool, mounted)).toMatch(/not available in a Work thread/)
+    for (const tool of WORK_DENIED_TOOLS) expect(workToolRefusal(tool, mounted)).toMatch(/not available in this thread/)
     expect([...WORK_DENIED_TOOLS]).toEqual(expect.arrayContaining(['CronCreate', 'CronDelete', 'CronList', 'RemoteTrigger', 'ScheduleWakeup', 'SendMessage']))
     // the Mac bridge's server is allowed exactly when the thread mounted it
     expect(workToolRefusal('mcp__mac__mac_run', { ...mounted, mac: server('mac_run') })).toBeNull()
@@ -110,6 +111,75 @@ describe('Claude: the hook that does not rest on configuration', () => {
     expect(await ask('Bash')).toEqual({ continue: true })
     expect(await ask('mcp__lifeos__send_mail')).toMatchObject({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny' } })
     expect(await ask('CronCreate')).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
+  })
+
+  it('lets a job\'s thread call a server of his that Docket handed it, keeps every other wall, and says why one it was not handed is absent', async () => {
+    const server = (...tools: string[]) => ({ type: 'sdk', instance: { _registeredTools: Object.fromEntries(tools.map((t) => [t, {}])) } })
+    // his own server arrives as an entry in the options (openServers.ts): the hook names it, and nothing else of his
+    const mounted = { app: server('html_render'), docs: { type: 'http', url: 'https://docs.example/mcp' } }
+    expect(workToolRefusal('mcp__docs__search', mounted)).toBeNull()
+    // the reason a server of his is absent is asked now (of the job, its home from another computer): the hook waits for it
+    const askedOf: string[] = []
+    const absent = async (name: string): Promise<string | null> => (askedOf.push(name), name === 'cosmic-admin' ? "cosmic-admin is switched off for this workspace's threads (Project settings, Servers)." : null)
+    // a handed server's name speaks for no other, and one it does not have is refused whatever the reason reads
+    expect(workToolRefusal('mcp__cosmic-admin__tracker_get', mounted)).toMatch(/not a tool of a server this thread loads/)
+    expect(workToolRefusal('mcp__docs_evil__search', mounted)).toMatch(/not a tool/)
+    // his switch asked at each call of a handed server: off since the thread started refuses, though the CLI still mounts it
+    let gone: string | null = null
+    const options = fenceWorkOptions({ mcpServers: mounted as never, env: { PATH: '/bin' } }, { scope: 'work' }, { work: true }, async (tool) => (tool.startsWith('mcp__docs__') ? gone : null), [], absent)
+    // every wall of the fence stands with his server inside it: only what the options name mounts, no setting but the Work root's, no connector
+    expect(options.strictMcpConfig).toBe(true)
+    expect(options.settingSources).toEqual(['user'])
+    expect(options.env).toMatchObject({ ENABLE_CLAUDEAI_MCP_SERVERS: 'false' })
+    expect(options.disallowedTools).toEqual([...WORK_DENIED_TOOLS])
+    const ask = (tool_name: string): Promise<HookJSONOutput> => options.hooks!.PreToolUse![0].hooks[0]({ tool_name } as never, undefined, { signal: new AbortController().signal })
+    expect(await ask('mcp__docs__search')).toEqual({ continue: true })
+    expect(await ask('mcp__cosmic-admin__tracker_get')).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('switched off for this workspace') } })
+    // a name that is no server of his keeps the fence's own words; a tool the thread has is never asked about
+    expect(await ask('mcp__lifeos__send_mail')).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('not a tool of a server this thread loads') } })
+    expect(await ask('mcp__app__not_listed')).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('not a tool') } })
+    expect(askedOf).toEqual(['cosmic-admin', 'lifeos'])
+    gone = "docs was switched off for this workspace's threads (Project settings, Servers)."
+    expect(await ask('mcp__docs__search')).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: gone } })
+    gone = null
+    // a reason that cannot be read changes nothing: the refusal stands in the fence's words
+    const unsure = fenceWorkOptions({ mcpServers: mounted as never }, { scope: 'work' }, { work: true }, undefined, [], async () => { throw new Error('home gone') })
+    expect(await unsure.hooks!.PreToolUse![0].hooks[0]({ tool_name: 'mcp__cosmic-admin__x' } as never, undefined, { signal: new AbortController().signal })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('not a tool') } })
+    // a narrowed thread keeps only the app tools narrowing.ts lists, whatever was handed: nothing new reaches it
+    const narrowed = fenceWorkOptions({ mcpServers: { app: server('html_render') } as never }, { scope: 'work' }, { work: true }, undefined, ['Bash'], absent)
+    const askNarrowed = (tool_name: string): Promise<HookJSONOutput> => narrowed.hooks!.PreToolUse![0].hooks[0]({ tool_name } as never, undefined, { signal: new AbortController().signal })
+    expect(await askNarrowed('mcp__docs__search')).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
+  })
+
+  it('holds a send through one of his own servers for his press when he switched the hold on, and nothing else', async () => {
+    const asked: { toolName: string; awayDenies: true; title: string }[] = []
+    let press = true
+    let on = true
+    const stop = new AbortController()
+    // the check is asked at each call and may ask the job's home: the hook waits for it
+    const hook = holdOwnSends(['docs', 'cosmic-admin'], async (tool) => on && sendNamed(tool), async (req) => (asked.push(req), press))
+    const ask = (tool_name: string): Promise<HookJSONOutput> => hook({ tool_name, tool_input: { text: 'hi' } }, undefined, { signal: stop.signal })
+    // a read through his server, a send through a server that is not his, and a built-in are never asked about
+    for (const tool of ['mcp__docs__search', 'mcp__docs__list_posts', 'mcp__app__lifeos__send_mail', 'mcp__work__mail_send', 'Bash']) expect(await ask(tool), tool).toEqual({ continue: true })
+    expect(asked).toEqual([])
+    // a send waits for him: the card is one Away denies, and his yes lets this one call through
+    expect(await ask('mcp__cosmic-admin__server_send_command')).toMatchObject({ hookSpecificOutput: { permissionDecision: 'allow' } })
+    // the card carries the turn's signal: a stopped turn withdraws it
+    expect(asked).toEqual([{ toolName: 'mcp__cosmic-admin__server_send_command', input: { text: 'hi' }, title: 'Send through cosmic-admin', awayDenies: true, signal: stop.signal }])
+    press = false
+    expect(await ask('mcp__docs__post_reply')).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('he did not release') } })
+    // a card that fails is no press, and a check that fails holds
+    const broken = holdOwnSends(['docs'], () => true, async () => { throw new Error('gone') })
+    expect(await broken({ tool_name: 'mcp__docs__send' })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
+    const unsure = holdOwnSends(['docs'], async () => { throw new Error('home gone') }, async (req) => (asked.push(req), false))
+    expect(await unsure({ tool_name: 'mcp__docs__search' })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
+    // his switch off (the default): the same call runs as it does in any thread, unasked
+    on = false
+    asked.length = 0
+    expect(await ask('mcp__cosmic-admin__server_send_command')).toEqual({ continue: true })
+    expect(asked).toEqual([])
+    for (const tool of ['send', 'send_message', 'post-reply', 'tracker_comment_post', 'share', 'book_room', 'schedule_message', 'invite_user', 'publish']) expect(sendNamed(tool), tool).toBe(true)
+    for (const tool of ['search', 'list_posts', 'sender_get', 'bookmarks_list', 'tracker_get', 'shared_files']) expect(sendNamed(tool), tool).toBe(false)
   })
 
   it('turns the account connectors off in the flag settings of a Work thread only', () => {

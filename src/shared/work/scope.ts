@@ -62,6 +62,15 @@ export interface WorkspaceWorkSettings {
    * the repos he linked to it, read its threads. His press alone sets it (work/ctx.ts); absent, `keepsThreads` says.
    */
   keepThreads?: boolean
+  /**
+   * "Only this workspace's own servers": its threads load the servers Docket serves and the add-ons he granted it, and
+   * none of his own (docs/agents/add-ons.md "Workspace servers"). His press alone sets it; off when absent.
+   */
+  fenceServers?: boolean
+  /** His own servers, and the add-ons every workspace has, that he switched off for this workspace's threads: a server's name, an add-on's id. */
+  serversOff?: string[]
+  /** "Hold sends from my own servers": a send through one of his own servers waits for his press in this workspace's threads. His press alone sets it; off when absent. */
+  holdOwnSends?: boolean
 }
 export { ONE_KIND_WITHHELD, oneKindFor, oneKindOn } from './oneKind'
 /** Whether a job keeps its threads to itself: his choice, else on for a job with its own rules (Purdue) alone. */
@@ -74,8 +83,21 @@ export const WorkspaceWorkSettingsSchema = z.object({
   voice: z.boolean().default(false),
   windowsVm: z.boolean().default(true),
   oneKind: z.boolean().optional(),
-  keepThreads: z.boolean().optional()
+  keepThreads: z.boolean().optional(),
+  fenceServers: z.boolean().optional(),
+  serversOff: z.array(z.string().min(1).max(200)).max(500).optional(),
+  holdOwnSends: z.boolean().optional()
 })
+/**
+ * The id of a job that lives on another computer and has no row on this one: this prefix, that computer and the job's
+ * id there. A code thread a job's thread started here across a link carries such a job (main work/scope.ts
+ * `markedJob`); its settings are only ever the home's answer, never a row of this computer's.
+ */
+export const FAR_JOB = 'far:'
+export const farJobId = (host: string, workspaceId: string): string => `${FAR_JOB}${host}:${workspaceId}`
+
+/** What a job's settings read as when its home gave no answer: nothing of another computer, none of his own servers, and a send through one held. */
+export const UNANSWERED_WORKSPACE_WORK_SETTINGS: WorkspaceWorkSettings = Object.freeze({ mayUseDesktop: Object.freeze([]) as unknown as HostId[], voice: false, windowsVm: false, fenceServers: true, holdOwnSends: true })
 export const DEFAULT_WORKSPACE_WORK_SETTINGS: WorkspaceWorkSettings = Object.freeze({ mayUseDesktop: Object.freeze([]) as unknown as HostId[], voice: false, windowsVm: true })
 /** The defaults as a value of the caller's own: a fresh list each time, so one caller's change is never another's default. */
 const defaultWorkspaceWorkSettings = (): WorkspaceWorkSettings => ({ mayUseDesktop: [], voice: false, windowsVm: true })

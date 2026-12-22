@@ -112,3 +112,9 @@ it('a store that cannot say when the switch is written is read every time: nothi
   expect(plain.enabled()).toBe(true)
   expect(reads).toBe(2)
 })
+
+it('a job with no row on this computer reads as unanswered: fenced, and a send through his own server held', () => {
+  // its settings are only ever its home's answer inside a start (home/settings.ts); this store holds none of it
+  expect(settings.workspace('far:env_home:ws-there')).toMatchObject({ fenceServers: true, holdOwnSends: true, mayUseDesktop: [], windowsVm: false })
+  expect(() => settings.setWorkspace('far:env_home:ws-there', { voice: true })).toThrow()
+})

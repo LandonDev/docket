@@ -2057,7 +2057,7 @@ export function workAddonArgs<A extends { scope?: 'workspace' | 'global'; moveTo
 
 export const WORK_ADDON_REFUSAL = "refused: a job's thread adds and removes add-ons for its own workspace only, never for every workspace."
 /** A marked code thread (docs/agents/workspace-links.md) changes no add-on and no skill: either would reach his own threads. */
-export const MARKED_ADDON_REFUSAL = "refused: a thread a job's thread started adds and removes no add-ons; he does that in Settings."
+export const MARKED_ADDON_REFUSAL = 'refused: this thread adds and removes no add-ons. Which servers it loads is set in Project settings, Servers.'
 export const MARKED_SKILL_REFUSAL = "refused: a thread a job's thread started writes and removes no skills; a skill is read by his own threads."
 export const WORK_SKILL_REFUSAL = "refused: a job's thread writes and removes skills for its own workspace only, never for every workspace: a skill there is read by threads outside the job too."
 

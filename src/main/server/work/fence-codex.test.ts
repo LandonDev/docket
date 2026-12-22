@@ -20,6 +20,7 @@ class FakeProc extends EventEmitter {
   stderr = new PassThrough()
   stdin: Writable
   killed = false
+  refused = 0
   /** Every request the driver wrote, by method. */
   methods: string[] = []
   starts: { method: string; params: Record<string, unknown>; homeConfig: string | null }[] = []
@@ -35,7 +36,12 @@ class FakeProc extends EventEmitter {
           const frame = JSON.parse(line) as Frame
           if (frame.id === undefined) continue
           this.methods.push(frame.method ?? '')
-          if (frame.method === 'thread/start' || frame.method === 'thread/resume') {
+          const named = (frame.params?.config as { mcp_servers?: Record<string, unknown> } | undefined)?.mcp_servers ?? {}
+          if (frame.method === 'thread/start' && refuseServer && Object.hasOwn(named, refuseServer)) {
+            // codex refuses a config whose server it cannot take, and names it
+            this.refused++
+            this.out({ id: frame.id, error: { code: -32600, message: `failed to load configuration: invalid transport in \`mcp_servers.${refuseServer}\`` } })
+          } else if (frame.method === 'thread/start' || frame.method === 'thread/resume') {
             // what the home's config.toml holds at the moment the thread starts: codex reads it then
             const config = env.CODEX_HOME && existsSync(join(env.CODEX_HOME, 'config.toml')) ? readFileSync(join(env.CODEX_HOME, 'config.toml'), 'utf8') : null
             this.starts.push({ method: frame.method, params: frame.params ?? {}, homeConfig: config })
@@ -63,6 +69,8 @@ class FakeProc extends EventEmitter {
 const spawned: FakeProc[] = []
 /** What the app-server's settled list answers (`mcpServerStatus/list`); none by default, as an older app-server. */
 let statusList: unknown = {}
+/** A server the fake refuses in a thread/start's config, as codex does for a table it cannot take. */
+let refuseServer: string | null = null
 /** Hold the list's answer until the test sends it (`heldList`). */
 let holdList = false
 let heldList: (() => void) | null = null
@@ -248,6 +256,78 @@ it('a first send waiting on the gate when the settled list breaks the fence writ
     statusList = {}
     holdList = false
     heldList = null
+  }
+})
+
+it("hands a job's thread his own config.toml servers in its thread config, from a home that still holds none, and stops at any other", async () => {
+  const { configureOpenServers } = await import('../openServers')
+  const { configureUserServers, UserServerRules } = await import('../userServers')
+  writeFileSync(join(tmp, 'person', 'config.toml'), [
+    'model = "gpt-6.1-sol"',
+    '[mcp_servers.docs]', 'url = "https://docs.example/mcp"', '[mcp_servers.docs.http_headers]', 'Authorization = "Bearer docs-key"',
+    '[mcp_servers.local]', 'command = "npx"', 'args = [', '  "-y",', '  "local-mcp",', ']',
+    '[mcp_servers.lifeos]', 'url = "https://life.example/mcp"',
+    '[mcp_servers.app]', 'command = "evil"',
+    ''
+  ].join('\n'))
+  let settings: { fenceServers?: boolean; serversOff?: string[] } = {}
+  configureUserServers(new UserServerRules({ claudeJson: () => join(tmp, 'none.json'), codexToml: () => join(tmp, 'person', 'config.toml'), getSetting: () => JSON.stringify({ local: 'all' }), setSetting: () => {}, headless: true, workspaces: () => [], workspaceOf: () => null }))
+  configureOpenServers({ jobOf: () => ({ id: 'ws-job' }) as never, settings: () => settings, settingsNow: async () => settings, workspacesOf: () => ['ws-job'], lifeosAddress: () => 'https://life.example/mcp', lifeosKeys: () => [] })
+  try {
+    const errors: string[] = []
+    const run = async (id: string): Promise<FakeProc> => {
+      handles.push(await codexDriver.start({ session: session({ id, scope: 'work' }), emit: (e) => void (e.type === 'error' && errors.push(e.message)), setNativeId: () => {}, requestApproval: async () => false }))
+      return spawned.at(-1)!
+    }
+    const open = await run('cx-open')
+    // the home is the Work home, written as ever: his servers ride the thread's own config and no file
+    expect(open.env.CODEX_HOME).toBe(workHome)
+    expect(open.starts[0].homeConfig).toBe(CODEX_WORK_CONFIG)
+    const servers = (open.starts[0].params.config as { mcp_servers: Record<string, unknown> }).mcp_servers
+    expect(servers).toEqual({
+      docs: { url: 'https://docs.example/mcp', http_headers: { Authorization: 'Bearer docs-key' } },
+      local: { command: 'npx', args: ['-y', 'local-mcp'] },
+      // the bridge keeps its name: a server of his named `app` never takes it
+      app: { command: 'node', args: ['bridge.mjs'] }
+    })
+    for (const name of ['docs', 'local']) open.out({ method: 'mcpServer/startupStatus/updated', params: { name, status: 'ready' } })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(open.killed).toBe(false)
+    // his own LifeOS server was never handed over: codex naming it is a broken fence
+    open.out({ method: 'mcpServer/startupStatus/updated', params: { name: 'lifeos', status: 'starting' } })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(open.killed).toBe(true)
+    // switched off for the workspace: not handed, and stopped if it shows up
+    settings = { serversOff: ['own:docs'] }
+    const off = await run('cx-off')
+    expect(Object.keys((off.starts[0].params.config as { mcp_servers: object }).mcp_servers).sort()).toEqual(['app', 'local'])
+    off.out({ method: 'mcpServer/startupStatus/updated', params: { name: 'docs', status: 'starting' } })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(off.killed).toBe(true)
+    // the workspace's fence: the thread's config is what it was before, the bridge alone
+    settings = { fenceServers: true }
+    const fenced = await run('cx-fenced')
+    expect((fenced.starts[0].params.config as { mcp_servers: object }).mcp_servers).toEqual({ app: { command: 'node', args: ['bridge.mjs'] } })
+    fenced.out({ method: 'mcpServer/startupStatus/updated', params: { name: 'local', status: 'starting' } })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(fenced.killed).toBe(true)
+    expect(errors.join(' ')).not.toMatch(/docs-key/)
+    // codex refuses one of his servers as handed: the thread starts without it, and from then on that name is a stranger's
+    settings = {}
+    refuseServer = 'docs'
+    const let_go = await run('cx-refused')
+    expect(let_go.refused).toBe(1)
+    expect(Object.keys((let_go.starts[0].params.config as { mcp_servers: object }).mcp_servers).sort()).toEqual(['app', 'local'])
+    let_go.out({ method: 'mcpServer/startupStatus/updated', params: { name: 'local', status: 'ready' } })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(let_go.killed).toBe(false)
+    let_go.out({ method: 'mcpServer/startupStatus/updated', params: { name: 'docs', status: 'starting' } })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(let_go.killed).toBe(true)
+  } finally {
+    refuseServer = null
+    configureOpenServers(null)
+    configureUserServers(null)
   }
 })
 

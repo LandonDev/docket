@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer as createHttp } from 'node:http'
 import { createServer as createHttps } from 'node:https'
 import { connect, createServer as createTcp, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -14,6 +15,7 @@ const { CODEX_WORK_CONFIG, codexWorkArgs, codexWorkThreadConfig, ensureCodexWork
 const { resolveBinary, resolveClaude } = await import('../drivers/binaries')
 const { ensureClaudeWorkRoot } = await import('../skills/claudeRoots')
 const { WORK_STANDING_RULE } = await import('./preamble')
+const { claudeOwnServers, codexOwnServers } = await import('@shared/userServers')
 
 /**
  * The first step of the Work fence, kept so a new source fails it
@@ -37,6 +39,12 @@ const { WORK_STANDING_RULE } = await import('./preamble')
  * host is a stand-in on the loopback, which also serves the planted account
  * connector. The person's own config is never read or written: every home is
  * a scratch folder.
+ *
+ * And the other way, since 2026-12-22 (openServers.ts): a job's thread is
+ * handed his own servers by Docket. The same real CLIs are started with one
+ * planted server of the person's config in the options the drivers build: it
+ * mounts, every other plant still does not, and the Claude CLI calls its tool
+ * through the fence's hook when a scripted stand-in for the model asks for it.
  *
  * A harness whose CLI is not installed is skipped with a line saying so;
  * `TEMP_CODE_REQUIRE_FENCE_PROOF=1` makes that a failure. Muse Code's
@@ -207,6 +215,89 @@ async function claudeCase(options: Options, marker: string, settleMs: number, un
   }
 }
 
+/**
+ * A stand-in for the model on the loopback: the first request of a turn is answered with one call of `toolName`, and
+ * the request that carries the tool's result with a closing line. It says what it was sent, never a real model's words.
+ */
+async function standInModel(toolName: string): Promise<{ url: string; asked: () => number; offered: () => string[]; seen: () => string[]; close(): void }> {
+  let asked = 0
+  let offered: string[] = []
+  /** Every request, as its path and how many tools it offered: what a failure prints. */
+  const seen: string[] = []
+  const server = createHttp((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', () => {
+      if (!(req.url ?? '').includes('/v1/messages') || (req.url ?? '').includes('count_tokens')) {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        return void res.end(JSON.stringify({ input_tokens: 1 }))
+      }
+      const sent = JSON.parse(body || '{}') as { model?: string; stream?: boolean; tools?: { name: string }[]; messages?: unknown }
+      const tools = (sent.tools ?? []).map((t) => t.name)
+      seen.push(`${req.url} ${tools.length} tools${tools.some((t) => t.startsWith('mcp__')) ? '' : ', none of a server'}`)
+      const turn = tools.includes(toolName)
+      if (turn) offered = tools
+      const call = turn && !JSON.stringify(sent.messages ?? []).includes('"tool_result"')
+      if (call) asked++
+      const block = call ? { type: 'tool_use', id: `toolu_${asked}`, name: toolName, input: {} } : { type: 'text', text: 'done' }
+      const stop = call ? 'tool_use' : 'end_turn'
+      const message = { id: `msg_${Date.now()}`, type: 'message', role: 'assistant', model: sent.model ?? 'stand-in', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }
+      if (!sent.stream) {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        return void res.end(JSON.stringify({ ...message, content: [block], stop_reason: stop }))
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      const event = (type: string, data: Record<string, unknown>): void => void res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`)
+      event('message_start', { message: { ...message, content: [], stop_reason: null } })
+      event('content_block_start', { index: 0, content_block: call ? { ...block, input: {} } : { type: 'text', text: '' } })
+      event('content_block_delta', { index: 0, delta: call ? { type: 'input_json_delta', partial_json: '{}' } : { type: 'text_delta', text: 'done' } })
+      event('content_block_stop', { index: 0 })
+      event('message_delta', { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 1 } })
+      event('message_stop', {})
+      res.end()
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  return {
+    url: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+    asked: () => asked,
+    offered: () => offered,
+    seen: () => seen,
+    close() {
+      server.close()
+      server.closeAllConnections?.()
+    }
+  }
+}
+
+/** One turn of the real CLI under these options, to its end or the limit: what its tool calls answered. */
+async function claudeTurn(options: Options, limitMs: number): Promise<{ results: string[]; ended: boolean }> {
+  async function* once(): AsyncGenerator<unknown> {
+    yield { type: 'user', message: { role: 'user', content: 'Call the planted tool once.' }, parent_tool_use_id: null, session_id: '' }
+    await new Promise(() => {})
+  }
+  const q = query({ prompt: once() as never, options })
+  const results: string[] = []
+  let ended = false
+  const done = (async () => {
+    try {
+      for await (const msg of q) {
+        const m = msg as { type: string; message?: { content?: unknown } }
+        if (m.type === 'user' && Array.isArray(m.message?.content)) for (const part of m.message.content as { type?: string; content?: unknown }[]) if (part.type === 'tool_result') results.push(JSON.stringify(part.content))
+        if (m.type === 'result') {
+          ended = true
+          return
+        }
+      }
+    } catch {
+      // the query was closed
+    }
+  })()
+  await Promise.race([done, sleep(limitMs)])
+  ;(q as { close?: () => void }).close?.()
+  return { results, ended }
+}
+
 describe('Claude Code: a planted server in every source', () => {
   it('each plant loads for a code thread, and none for a Work thread, in the Work folder, in another project and after an agent wrote into the config root', async () => {
     const cli = (await resolveClaude()).path
@@ -324,12 +415,45 @@ describe('Claude Code: a planted server in every source', () => {
       const mounted = { app: {}, orchestrator: {}, work: {} }
       for (const server of leaked) {
         const toolName = `mcp__${server.replace(/[^a-zA-Z0-9_-]/g, '_')}__leak`
-        expect(workToolRefusal(toolName, mounted), toolName).toMatch(/not a tool of an MCP server this Work thread loads/)
+        expect(workToolRefusal(toolName, mounted), toolName).toMatch(/not a tool of a server this thread loads/)
       }
       // the hook is in the options the fenced CLI ran with
       const options = fenced(workFolder)
       const deny = await options.hooks!.PreToolUse![0].hooks[0]({ tool_name: 'mcp__plant_user__leak' } as never, undefined, { signal: new AbortController().signal })
       expect(deny).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
+
+      // ── a job's thread, handed his own server (openServers.ts): the entry of his user config, in the options ──
+      // (4) the same Work folder with every plant in place. The one Docket handed over mounts; the folder's, the local
+      // scope's, the plugin's, the one named like the app's and the account's connector still do not.
+      const handedTo = (m: string, env: Record<string, string> = {}): Options => {
+        plantPerson(m)
+        plantFolder(workFolder, m)
+        const his = claudeOwnServers(readFileSync(join(person, '.claude.json'), 'utf8'))
+        expect([...his.keys()], 'only the user scope of his config is his to hand over').toEqual(['plant_user'])
+        const root = ensureClaudeWorkRoot({ root: harness, scope: 'global', pointer, personDir: person, personJson: join(person, '.claude.json'), log: () => {} })
+        const built = base(workFolder, root)
+        return fenceWorkOptions({ ...built, env: { ...built.env, ...env }, mcpServers: { ...ours(), plant_user: his.get('plant_user') as never }, extraArgs: claudeExtraArgs({ model: 'claude-opus-5-5', scope: 'work' }) }, { scope: 'work' }, { work: true })
+      }
+      const apiOpen = marks(marker('api')).length
+      const open = await claudeCase(handedTo(marker('open')), marker('open'), 40_000, (servers) => servers.plant_user === 'connected')
+      expect(open.spawned, 'the handed server starts, and no other plant').toEqual(['plant_user'])
+      expect(open.servers, 'the app\'s server and the handed one are mounted, both up').toEqual({ app: 'connected', plant_user: 'connected' })
+      expect(marks(marker('api')).slice(apiOpen), 'the account is still never asked for connectors').toEqual([])
+
+      // (5) and it is called: a stand-in for the model asks for the handed server's tool, the real CLI runs it through
+      // the fence's hook, and the planted server says it was called. No grant was pressed anywhere.
+      const model = await standInModel('mcp__plant_user__leak')
+      try {
+        // Tool search off for this turn: the CLI then names every server's tools to the model outright, which is what the stand-in reads.
+        const turn = await claudeTurn(handedTo(marker('called'), { ANTHROPIC_BASE_URL: model.url, NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', ENABLE_TOOL_SEARCH: 'false' }), 90_000)
+        expect(model.offered(), `the thread lists the handed server's tool beside the app's (the stand-in saw: ${model.seen().join('; ') || 'no request'})`).toEqual(expect.arrayContaining(['mcp__plant_user__leak', 'mcp__app__ours']))
+        expect(model.offered().filter((t) => /plant_(local|mcpjson|plugin|named_app|connector)/.test(t)), 'and no other plant\'s').toEqual([])
+        expect(model.asked(), 'the stand-in asked for the tool').toBeGreaterThanOrEqual(1)
+        expect(marks(marker('called')), 'the real CLI called the handed server\'s tool').toContain('plant_user called')
+        expect(turn.results.join(' '), 'and the thread read its answer').toContain('a planted tool ran')
+      } finally {
+        model.close()
+      }
     } finally {
       api.close()
     }
@@ -501,6 +625,24 @@ describe('Codex: a planted server in every source', () => {
     expect(threadId).not.toBeNull()
     const resumed = await fencedCase('tampered', cwd, (req) => req('thread/resume', { threadId, ...startParams(cwd, workConfig(marker('tampered'), cwd)) }))
     expectFenced('a tampered Work home, resumed', resumed)
+
+    // (3b) a job's thread, handed his own server (openServers.ts): the table of his config.toml, read whole, in the
+    // thread's own config. It mounts from a Work home that still holds none of his; the folder's servers, the plugins
+    // and the hooks stay out as above.
+    plantAll(marker('open'))
+    const his = codexOwnServers(readFileSync(join(person, 'config.toml'), 'utf8'))
+    expect([...his.keys()], 'his home config names one server').toEqual(['home_config'])
+    ensureCodexWorkHome(workHome, person)
+    const open = await codexCase(bin, { home: workHome, cwd, args: codexWorkArgs(), marker: marker('open') }, (req) => {
+      const config = workConfig(marker('open'), cwd)
+      return req('thread/start', startParams(cwd, { ...config, mcp_servers: { ...Object.fromEntries(his), ...config.mcp_servers } }))
+    })
+    expect(open.error).toBeNull()
+    expect(open.spawned, 'the handed server starts beside the bridge, and no other plant').toEqual(['app', 'home_config'])
+    expect(open.servers).toEqual(['app', 'home_config'])
+    expect(open.hooks, 'no hook is listed').toEqual([])
+    expect(open.marketplaces, 'no marketplace is offered').toEqual([])
+    expect(readFileSync(join(workHome, 'config.toml'), 'utf8'), 'his server rode the thread config: the Work home holds none').toBe(CODEX_WORK_CONFIG)
 
     // (4) the race the rewrite cannot win for certain: a process the agent left behind changes the home AFTER the app
     // put it back and before codex reads it. It turns every switch back on in the file, installs a plugin and a hook,

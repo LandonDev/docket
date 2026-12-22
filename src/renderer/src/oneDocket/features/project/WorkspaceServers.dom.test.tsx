@@ -155,3 +155,76 @@ it("retries a failed list read and shows an empty answer", async () => {
   fireEvent.click(await screen.findByText("Retry"));
   await screen.findByText(/Add a server/);
 });
+
+it("lists his own servers beside the add-ons, on unless he switched one off, and sets one by its name", async () => {
+  const own = [
+    { name: "cosmic-admin", apps: ["claude", "codex"], on: true, held: null, signIn: null },
+    { name: "mobbin", on: true, held: null, signIn: "all" },
+    { name: "node_repl", on: true, held: "computer", signIn: null },
+    { name: "reui", on: true, held: null, signIn: "codex" },
+    { name: "zeta", apps: ["claude", "codex"], on: true, held: null, signIn: "codex-here" },
+    { name: "zulu", apps: ["codex"], on: true, held: null, signIn: null },
+  ];
+  const request = vi.fn(async (method: string, params: { own?: { name: string; on: boolean } }) => {
+    if (method === "work.addons.list") return { servers: [{ ...server, granted: true }], own, fenced: false };
+    if (method === "work.addons.set") return { own: own.map((s) => (s.name === params.own?.name ? { ...s, on: params.own.on } : s)), fenced: false };
+    throw new Error(method);
+  });
+  mount(request as never);
+  const toggle = await screen.findByRole("switch", { name: "Allow Cosmic Admin" });
+  // one list, by name: his servers and the add-on, each with its one line
+  expect(screen.getAllByRole("switch").map((s) => s.getAttribute("aria-label"))).toEqual([
+    "Allow Cosmic Admin", "Allow Mobbin", "Allow Node REPL", "Allow Notes", "Allow ReUI", "Allow Zeta", "Allow Zulu", "Hold sends from my own servers", "Fence this workspace’s threads",
+  ]);
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  // which threads load his own servers, and how they run, is said once under the list; a server's row speaks only of what stands in its way
+  expect(screen.getAllByText("My own servers load in Claude Code and Codex threads, with the thread’s access.")).toHaveLength(1);
+  expect(screen.queryByText(/Runs with/)).toBeNull();
+  // the hold's line says what it costs a Codex thread, which has no way to ask him at a call
+  expect(screen.getByText("While on, Codex threads load none of them")).toBeTruthy();
+  expect(screen.getByText("Needs sign-in")).toBeTruthy();
+  // signed in for one app and not the other: the row names the one that asks
+  expect(screen.getByText("Needs sign-in in Codex")).toBeTruthy();
+  // signed in, but a workspace's Codex threads run without his sign-ins: the row says that, not that he must sign in
+  expect(screen.getByText("Signed out in Codex threads here")).toBeTruthy();
+  // set up in one app alone: the row says whose threads have it, and a row both apps name (or an older home's, with no apps) says nothing
+  expect(screen.getAllByText("Codex threads only")).toHaveLength(1);
+  expect(screen.queryByText("Claude Code threads only")).toBeNull();
+  expect(screen.getByText("Not started on this computer")).toBeTruthy();
+  // his own server has no tools to class here: the row opens nothing
+  expect(screen.queryByRole("button", { name: /Cosmic Admin tools/ })).toBeNull();
+  fireEvent.click(toggle);
+  await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
+  expect(request).toHaveBeenCalledWith("work.addons.set", { workspaceId: "ws", own: { name: "cosmic-admin", on: false } }, { retry: false });
+});
+
+it("fences the workspace with one switch, off until he turns it on, and reads the list again", async () => {
+  let fenced = false;
+  let hold = false;
+  const own = [{ name: "docs", on: true, held: null, signIn: null }];
+  const request = vi.fn(async (method: string, params: { fence?: boolean; hold?: boolean }) => {
+    if (method === "work.addons.list") return { servers: [{ ...server, granted: !fenced }], own, fenced, hold };
+    if (method === "work.addons.set" && params.hold !== undefined) return { own, fenced, hold: (hold = params.hold) };
+    if (method === "work.addons.set") return { own, fenced: (fenced = params.fence === true), hold };
+    throw new Error(method);
+  });
+  mount(request as never);
+  const fence = await screen.findByRole("switch", { name: "Fence this workspace’s threads" });
+  expect(fence.getAttribute("aria-checked")).toBe("false");
+  // his hold on sends through his own servers: off until he turns it on, one press
+  const holdSwitch = screen.getByRole("switch", { name: "Hold sends from my own servers" });
+  expect(holdSwitch.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(holdSwitch);
+  await waitFor(() => expect(holdSwitch.getAttribute("aria-checked")).toBe("true"));
+  expect(request).toHaveBeenCalledWith("work.addons.set", { workspaceId: "ws", hold: true }, { retry: false });
+  fireEvent.click(fence);
+  await waitFor(() => expect(fence.getAttribute("aria-checked")).toBe("true"));
+  expect(request).toHaveBeenCalledWith("work.addons.set", { workspaceId: "ws", fence: true }, { retry: false });
+  // fenced: none of his own servers load, so the line that says where they load is gone
+  await waitFor(() => expect(screen.queryByText(/My own servers load/)).toBeNull());
+  // fenced: his own servers are off and held there, and the add-on shows what he granted
+  const docs = screen.getByRole("switch", { name: "Allow Docs" });
+  await waitFor(() => expect(docs.getAttribute("aria-checked")).toBe("false"));
+  expect(docs.hasAttribute("disabled") || docs.getAttribute("aria-disabled") === "true" || docs.hasAttribute("data-disabled")).toBe(true);
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Allow Notes" }).getAttribute("aria-checked")).toBe("false"));
+});

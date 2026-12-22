@@ -216,7 +216,14 @@ export const outbox: WorkModule = {
         return handled(box.dismissOffer(req.params.id))
       case 'work.addons.list':
         mustBePerson(by, 'admin')
-        return handled({ servers: host.servers.list(req.params.workspaceId, by) })
+        return handled({ servers: host.servers.list(req.params.workspaceId, by), ...host.servers.own(req.params.workspaceId, by) })
+      case 'work.addons.set': {
+        mustBePerson(by, 'admin')
+        const { workspaceId, own, fence, hold } = req.params
+        host.servers.set(workspaceId, { ...(own ? { own } : {}), ...(fence !== undefined ? { fence } : {}), ...(hold !== undefined ? { hold } : {}) }, by)
+        box.changed(null)
+        return handled(host.servers.own(workspaceId, by))
+      }
       case 'work.addons.propose':
         mustBePerson(by, 'admin')
         return handled({ proposals: await host.servers.propose(req.params.workspaceId, req.params.addonId, by, signal) })

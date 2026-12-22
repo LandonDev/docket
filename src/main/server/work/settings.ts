@@ -1,8 +1,10 @@
 import { jobName } from '../jobAuthority'
 import { settingsFor } from './home/settings'
 import {
+  FAR_JOB,
   parseWorkSettings,
   parseWorkspaceWorkSettings,
+  UNANSWERED_WORKSPACE_WORK_SETTINGS,
   WORK_SETTING_KEY,
   WorkspaceWorkSettingsSchema,
   type WorkSettings,
@@ -65,8 +67,9 @@ export class WorkSettingsStore {
 
   /** A workspace's Work settings; the defaults for one that stored none. */
   workspace(id: string): WorkspaceWorkSettings {
-    const standIn = this.store.listWorkspaces?.().find(w => w.id === id)?.home
-    const settings = standIn ? settingsFor(id) ?? { mayUseDesktop: [], voice: false, windowsVm: false }
+    // A job with no row here (`FAR_JOB`) reads as a stand-in does: the home's answer inside a start, else unanswered.
+    const standIn = id.startsWith(FAR_JOB) || this.store.listWorkspaces?.().find(w => w.id === id)?.home
+    const settings = standIn ? settingsFor(id) ?? { ...UNANSWERED_WORKSPACE_WORK_SETTINGS, mayUseDesktop: [] }
       : parseWorkspaceWorkSettings(this.store.getWorkspaceWorkSettings(id))
     return settings.mayUseDesktop.every(this.hostLive) ? settings : { ...settings, mayUseDesktop: settings.mayUseDesktop.filter(this.hostLive) }
   }
@@ -87,9 +90,10 @@ export class WorkSettingsStore {
   }
 
   /** Merges a patch into a workspace's Work settings. Throws for a workspace this host does not have. `oneKind` and
-   *  `keepThreads` are never taken here, from any module: only his press's road sets them (`setOneKind`, `setKeepThreads`, work/ctx.ts). */
+   *  `keepThreads` are never taken here, from any module: only his press's road sets them (`setOneKind`, `setKeepThreads`, work/ctx.ts).
+   *  Nor are the three server settings: the Servers page's road writes them after his press (outbox/workspaceServers.ts `write`). */
   setWorkspace(id: string, patch: Partial<WorkspaceWorkSettings>): void {
-    const { oneKind: _never, keepThreads: _nor, ...rest } = patch
+    const { oneKind: _never, keepThreads: _nor, fenceServers: _his, serversOff: _hisToo, holdOwnSends: _hisAlso, ...rest } = patch
     this.write(id, rest)
   }
 

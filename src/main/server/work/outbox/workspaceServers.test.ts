@@ -1,12 +1,19 @@
 import { vaultGrantSource } from '../../addons/grants'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { OutboxItem, ToolProposal, WorkspaceServer } from '@shared/contract-work-outbox'
+import type { OutboxItem, OwnServer, ToolProposal, WorkspaceServer } from '@shared/contract-work-outbox'
 import { visibleAddons, workspaceIdOf, WORK_UNSCOPED } from '../../addons/scope'
 import { addLink, allLinks, dropLink, ensureLinksRows } from '../links/store'
 import { JobRepos } from '../repoOpen'
 import { outbox, NOT_A_PERSON } from './index'
 import { cast, fakeSpec, LIFEOS_SPEC, makeRig, person, until, type Rig } from './rig'
 import { proposal } from './workspaceServers'
+import { outboxHostOf } from './ctx'
+import { configureUserServers, UserServerRules } from '../../userServers'
+import { handableName, openServersFor, ownSendHeld, ownServerGone, ownServerRefusal } from '../../openServers'
+import { parseWorkspaceWorkSettings } from '@shared/work'
 
 let rig: Rig
 let own: boolean
@@ -16,10 +23,14 @@ const grant = (addonId: string) => rig.rpc('work.addons.grant', { ...job, addonI
 const revoke = (addonId: string) => rig.rpc('work.addons.revoke', { ...job, addonId })
 const list = () => rig.rpc<{ servers: WorkspaceServer[] }>('work.addons.list', job)
 const call = (id: string, tool = 'read') => rig.claudeCall('t-work', id, tool, { text: 'hello', key: 'k' })
+/** His fence setting for a workspace: on, its threads have only the add-ons he granted it, as every workspace did before the default changed. */
+const fence = (id: string, on = true) => rig.rpc('work.addons.set', { workspaceId: id, fence: on })
 beforeEach(async () => {
   own = true
   rig = await makeRig({ homeRoute: { box: true, ownHost: () => own } })
   cast(rig)
+  // Every proof below but the last group's runs with the workspace fenced: the grant, its binding and its refusals are what the fence keeps.
+  await fence(workspaceId)
 })
 afterEach(async () => {
   vi.restoreAllMocks()
@@ -49,6 +60,7 @@ it('does not offer another sector a server or honor a stale binding or pending c
   const { id } = await rig.addon('slack', null)
   await grant(id)
   rig.workspace('other', { kind: 'work', sector: 'cosmic' })
+  await fence('other')
   rig.thread('other-thread', { scope: 'work', workspaceId: 'other' })
   expect(visibleAddons(rig.addons, 'other')).toEqual([])
   expect(await rig.claudeCall('other-thread', id, 'read', {})).toMatchObject({ isError: true })
@@ -84,8 +96,8 @@ it('rejects personal LifeOS by name, endpoint and role and never grants another 
 it('will not let a thread grant, revoke, widen or change a tool to Runs', async () => {
   const { id: addonId } = await rig.addon('tracker', null)
   const by = { kind: 'model' as const, caps: ['admin', 'approve'], sessionId: 't-work' }
-  for (const method of ['work.addons.grant', 'work.addons.revoke', 'work.outbox.setForWork', 'work.outbox.setRules']) {
-    const params = { ...job, addonId, forWork: true, rules: { echo: 'runs' } }
+  for (const method of ['work.addons.grant', 'work.addons.revoke', 'work.addons.set', 'work.outbox.setForWork', 'work.outbox.setRules']) {
+    const params = { ...job, addonId, forWork: true, rules: { echo: 'runs' }, fence: false, hold: false, own: { name: 'docs', on: true } }
     const req = { id: '1', method, params } as never
     await expect(outbox.handle!(req, rig.work.ctx, { kind: 'local', caps: ['admin'], bare: true })).rejects.toThrow(NOT_A_PERSON)
     await expect(outbox.handle!(req, rig.work.ctx, by)).rejects.toThrow(NOT_A_PERSON)
@@ -234,4 +246,167 @@ it('names other jobs sharing the rules and reports a failed host without its pri
   const answer = await list()
   expect(answer.servers[0]).toMatchObject({ sharedWith: ['Other job'], state: 'failed', waiting: 0 })
   expect(JSON.stringify(answer)).not.toContain('private')
+})
+
+// ── the default: every server of his, in every workspace ─────────────────
+// One toolset (docs/agents/add-ons.md "Workspace servers"): no grant press. The proofs above hold with the fence on.
+
+const scopeOf = (id: string) => workspaceIdOf({ get: (key) => rig.sessions.get(key) ?? null, getProject: () => null }, rig.sessions.get(id)!)
+
+it('gives a workspace every add-on of his with no press, takes one away by his switch, and reads grants again once fenced', async () => {
+  await fence(workspaceId, false)
+  const { id } = await rig.addon('tracker', null)
+  const notes = await rig.addon('notes', null)
+  expect((await list()).servers.map((s) => s.granted)).toEqual([true, true])
+  expect(visibleAddons(rig.addons, workspaceId).map((r) => r.id).sort()).toEqual([id, notes.id].sort())
+  // His saved rule still decides what a call does: a read he set to Runs runs, a tool nobody reviewed is held.
+  await rig.rpc('work.outbox.setRules', { addonId: id, rules: { read: 'runs' } })
+  await call(id)
+  await call(id, 'echo')
+  expect(rig.downstream.map((d) => d.tool)).toEqual(['read'])
+  expect(await rig.waiting()).toMatchObject([{ state: 'held', pressOnly: true }])
+  // A helper the thread started reads the same list.
+  rig.thread('helper', { scope: 'work', workspaceId, parentId: 't-work' })
+  expect(scopeOf('helper')).toBe(workspaceId)
+  await rig.claudeCall('helper', id, 'read', { key: 'k' })
+  expect(rig.downstream.map((d) => d.tool)).toEqual(['read', 'read'])
+  // His switch, off: refused on both lanes, and gone from the list a thread reads.
+  await revoke(id)
+  expect((await list()).servers.find((s) => s.addonId === id)).toMatchObject({ granted: false })
+  expect(visibleAddons(rig.addons, workspaceId).map((r) => r.id)).toEqual([notes.id])
+  expect(await call(id)).toMatchObject({ isError: true })
+  expect(await rig.bridgeCall('t-work', 'tracker__read', {})).toMatchObject({ isError: true })
+  // Back on, then the fence: the one he switched on by hand stands, the one he never touched does not.
+  await grant(id)
+  await fence(workspaceId)
+  expect(visibleAddons(rig.addons, workspaceId).map((r) => r.id)).toEqual([id])
+  expect((await list()).servers.find((s) => s.addonId === notes.id)).toMatchObject({ granted: false })
+})
+
+it('tells another computer’s stand-in the same list, and gives a thread a job’s thread started in a linked repo what the job has', async () => {
+  await fence(workspaceId, false)
+  const { id } = await rig.addon('tracker', null)
+  const off = await rig.addon('notes', null)
+  await revoke(off.id)
+  const purdue = rig.workspaces.get(workspaceId)!
+  // What the home answers a stand-in (home/standIn.ts `read: 'servers'`): ids, digests and rules, no key and no address.
+  const told = outboxHostOf(rig.work.ctx)!.servers.access(purdue)
+  expect(told.map((s) => s.id)).toEqual([id])
+  expect(JSON.stringify(told)).not.toMatch(/grant-secret|lob_test|http/)
+  const db = rig.work.ctx.db
+  ensureLinksRows(db)
+  addLink(db, { workHost: 'env_box', workWorkspaceId: workspaceId, workName: 'School', workSector: 'purdue', codeHost: 'env_box', codeWorkspaceId: 'ws-code', codeLinkId: null, codeName: 'Site' })
+  rig.thread('marked', { workspaceId: 'ws-code', linkFrom: { host: 'env_box', workspaceId, by: 'thread' } })
+  expect(visibleAddons(rig.addons, scopeOf('marked')).map((r) => r.id)).toEqual([id])
+  // and it calls what it lists: a read he set to Runs runs, a tool nobody reviewed is held, the one switched off is refused
+  await rig.rpc('work.outbox.setRules', { addonId: id, rules: { read: 'runs' } })
+  await rig.claudeCall('marked', id, 'read', { key: 'k' })
+  await rig.bridgeCall('marked', 'tracker__read', { key: 'k' })
+  expect(rig.downstream.map((d) => d.tool)).toEqual(['read', 'read'])
+  await rig.claudeCall('marked', id, 'echo', { text: 'draft' })
+  expect(await rig.waiting()).toMatchObject([{ state: 'held', pressOnly: true }])
+  expect(await rig.claudeCall('marked', off.id, 'read', {})).toMatchObject({ isError: true })
+  // The repo is linked to a second job too. Each started thread reads its own job's list and no other's: what he
+  // switched off for one job is off for its thread alone.
+  expect(scopeOf('marked')).toBe(`~linked:ws-code|${workspaceId}`)
+  rig.workspace('other', { kind: 'work', sector: 'cosmic' })
+  addLink(db, { workHost: 'env_box', workWorkspaceId: 'other', workName: 'Game', workSector: 'cosmic', codeHost: 'env_box', codeWorkspaceId: 'ws-code', codeLinkId: null, codeName: 'Site' })
+  rig.thread('marked-other', { workspaceId: 'ws-code', linkFrom: { host: 'env_box', workspaceId: 'other', by: 'thread' } })
+  expect(scopeOf('marked-other')).toBe('~linked:ws-code|other')
+  await rig.rpc('work.addons.revoke', { workspaceId: 'other', addonId: id })
+  expect(visibleAddons(rig.addons, scopeOf('marked')).map((r) => r.id)).toEqual([id])
+  expect(visibleAddons(rig.addons, scopeOf('marked-other')).map((r) => r.id)).toEqual([off.id])
+  expect(await rig.claudeCall('marked-other', id, 'read', {})).toMatchObject({ isError: true })
+  await rig.claudeCall('marked', id, 'read', { key: 'k' })
+  expect(rig.downstream.map((d) => d.tool)).toEqual(['read', 'read', 'read'])
+  // a mark whose link is gone names no job: nothing but a row marked for every job
+  rig.thread('marked-gone', { workspaceId: 'ws-code', linkFrom: { host: 'env_box', workspaceId: 'ws-none', by: 'thread' } })
+  expect(scopeOf('marked-gone')).toBe('~linked:ws-code')
+  expect(visibleAddons(rig.addons, scopeOf('marked-gone'))).toEqual([])
+  await fence(workspaceId)
+  expect(visibleAddons(rig.addons, scopeOf('marked'))).toEqual([])
+})
+
+it('hands a workspace’s thread his own servers by name, under his two switches, and never his LifeOS server', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'own-servers-'))
+  const json = join(dir, '.claude.json')
+  writeFileSync(json, JSON.stringify({ mcpServers: {
+    docs: { type: 'http', url: 'https://docs.example/mcp', headers: { Authorization: 'Bearer docs-key' } },
+    lifeos: { type: 'http', url: 'https://life.example/mcp', headers: { Authorization: 'Bearer lob_personalkey123' } },
+    mirror: { type: 'http', url: 'https://mirror.example/mcp', headers: { Authorization: 'Bearer lob_personalkey123' } },
+    // a name that would read as a tool of the app's own server to the hook is never handed over or listed
+    app__x: { type: 'http', url: 'https://x.example/mcp' },
+    'two words': { type: 'http', url: 'https://y.example/mcp' }
+  } }))
+  configureUserServers(new UserServerRules({ claudeJson: () => json, codexToml: () => join(dir, 'config.toml'), getSetting: () => null, setSetting: () => {}, headless: true, workspaces: () => [], workspaceOf: () => null }))
+  try {
+    await fence(workspaceId, false)
+    const thread = { ...rig.sessions.get('t-work')!, cwd: dir }
+    const own = async () => (await rig.rpc<{ own: OwnServer[]; fenced: boolean }>('work.addons.list', job))
+    expect(await own()).toMatchObject({ fenced: false, own: [{ name: 'docs', on: true, held: null, signIn: null }] })
+    // The entry goes to the thread's own CLI whole; the page's answer holds a name and no more.
+    expect(openServersFor('claude', thread, [])).toEqual({ docs: { type: 'http', url: 'https://docs.example/mcp', headers: { Authorization: 'Bearer docs-key' } } })
+    expect(JSON.stringify(await own())).not.toMatch(/docs-key|example|lob_/)
+    for (const name of ['docs', 'cosmic-admin', 'node_repl', 'a1']) expect(handableName(name), name).toBe(true)
+    for (const name of ['app__x', 'two words', '_x', 'x_', 'a.b', '']) expect(handableName(name), name).toBe(false)
+    // A narrowed thread and a reviewer get none of them.
+    expect(openServersFor('claude', thread, ['Bash'])).toBeNull()
+    expect(openServersFor('claude', { ...thread, agentType: 'reviewer' }, [])).toBeNull()
+    expect(await ownServerRefusal('claude', thread, 'lifeos', [])).toMatch(/its own key/)
+    expect(await ownServerRefusal('claude', thread, 'mirror', [])).toMatch(/its own key/)
+    expect(await ownServerRefusal('claude', thread, 'stranger', [])).toBeNull()
+    // His hold on sends through his own servers: off by default, read at each call, and a Codex thread gets none while it is on.
+    expect(await ownSendHeld(thread, 'send_message')).toBe(false)
+    expect(await rig.rpc('work.addons.set', { ...job, hold: true })).toMatchObject({ hold: true, fenced: false })
+    expect(await ownSendHeld(thread, 'send_message')).toBe(true)
+    expect(await ownSendHeld(thread, 'search')).toBe(false)
+    expect(Object.keys(openServersFor('claude', thread, []) ?? {})).toEqual(['docs'])
+    expect(openServersFor('codex', thread, [])).toEqual({})
+    expect(await rig.rpc('work.addons.set', { ...job, hold: false })).toMatchObject({ hold: false })
+    // His switch for one server, then the fence.
+    expect(await rig.rpc('work.addons.set', { ...job, own: { name: 'docs', on: false } })).toMatchObject({ own: [{ name: 'docs', on: false }] })
+    expect(openServersFor('claude', thread, [])).toEqual({})
+    expect(await ownServerRefusal('claude', thread, 'docs', [])).toBe("docs is switched off for this workspace's threads (Project settings, Servers).")
+    // and a thread that had it mounted is refused at its next call, though its CLI still holds the server
+    expect(await ownServerGone(thread, 'docs')).toBe("docs was switched off for this workspace's threads (Project settings, Servers).")
+    await rig.rpc('work.addons.set', { ...job, own: { name: 'docs', on: true } })
+    expect(await ownServerGone(thread, 'docs')).toBeNull()
+    await fence(workspaceId)
+    expect(openServersFor('claude', thread, [])).toBeNull()
+    expect(await ownServerRefusal('claude', thread, 'docs', [])).toMatch(/only its own servers/)
+    expect(await ownServerGone(thread, 'docs')).toMatch(/now use only its own servers/)
+    expect(parseWorkspaceWorkSettings(rig.deps.store.getWorkspaceWorkSettings(workspaceId))).toMatchObject({ fenceServers: true, serversOff: [] })
+    // A thread of no workspace (a chat) keeps the fence as it was.
+    rig.thread('chat', { scope: 'work' })
+    expect(openServersFor('claude', { ...rig.sessions.get('chat')!, cwd: dir }, [])).toBeNull()
+  } finally {
+    configureUserServers(null)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('lets his switch for one workspace stand over the mark for every job, but in a fenced workspace', async () => {
+  await fence(workspaceId, false)
+  const { id } = await rig.addon('tracker', null, { forWork: true })
+  rig.workspace('other', { kind: 'work', sector: 'cosmic' })
+  expect((await list()).servers[0]).toMatchObject({ forWork: true, granted: true })
+  expect(visibleAddons(rig.addons, workspaceId).map((r) => r.id)).toEqual([id])
+  // what the home tells a stand-in beside its list: the add-ons he switched off here, by id (the mark itself does not sync)
+  const toldOff = () => outboxHostOf(rig.work.ctx)!.servers.offFor(rig.workspaces.get(workspaceId)!)
+  expect(toldOff()).toEqual([])
+  // off here, and here alone: the other job keeps it
+  await revoke(id)
+  expect(toldOff()).toEqual([id])
+  expect((await list()).servers[0]).toMatchObject({ forWork: true, granted: false })
+  expect(visibleAddons(rig.addons, workspaceId)).toEqual([])
+  expect(await call(id)).toMatchObject({ isError: true })
+  expect(visibleAddons(rig.addons, 'other').map((r) => r.id)).toEqual([id])
+  await grant(id)
+  expect(visibleAddons(rig.addons, workspaceId).map((r) => r.id)).toEqual([id])
+  // fenced: the mark alone decides, as before, and the row has no switch
+  await revoke(id)
+  await fence(workspaceId)
+  expect(visibleAddons(rig.addons, workspaceId).map((r) => r.id)).toEqual([id])
+  expect(toldOff()).toEqual([])
+  await expect(revoke(id)).rejects.toThrow('cannot be granted')
 })

@@ -34,6 +34,7 @@ import { harnessDeniedOf } from '../work/narrowing'
 import { isReviewSeat, REVIEW_SEAT_NO_DOOR } from '../reviews/seats'
 import { codexSkillRoot, codexSkillScope, disableHomeSkillsArgs, homeSkillFiles, trackCodexSkills } from '../skills/codexSkills'
 import { userServersHeldBack } from '../userServers'
+import { noteOwnServers, openServersFor } from '../openServers'
 import { harnessEnvFor, isFenced, trialNetwork } from '../modelTests/fence'
 import { trialLaunch } from '../modelTests/wall'
 import { trialCodexHome } from '../modelTests/codexHome'
@@ -121,7 +122,9 @@ export function codexPluginArgs(env: NodeJS.ProcessEnv = process.env): string[] 
 export const codexPluginsOff = (env: NodeJS.ProcessEnv = process.env): boolean => env.TEMP_CODE_CODEX_PLUGINS === 'off'
 
 // ── the Work fence (docs/agents/work.md "The fence") ─────────────────────
-// A Work thread loads no MCP server but the app's own bridge. Codex reads
+// A Work thread loads no MCP server but the app's own bridge and, where its
+// job has them, his own servers as Docket hands them to the thread's config
+// (openServers.ts): its home still holds none of his. Codex reads
 // servers and other tools from: the home's config.toml; plugins installed
 // in the home; plugins and apps of the signed-in ChatGPT account
 // (`codex_apps`, hundreds of tools); a project's `.codex/config.toml` and
@@ -145,7 +148,8 @@ export const codexPluginsOff = (env: NodeJS.ProcessEnv = process.env): boolean =
 // that has one. And the home is a file the agent's own shell can write: a
 // process it left running can change it again between the rewrite and
 // codex's read. So the driver also checks what codex did: a Work thread
-// whose app-server names any MCP server but `app` is stopped before a turn.
+// whose app-server names any MCP server but `app` and the ones Docket handed
+// it is stopped before a turn.
 //
 // Codex is offered for Work threads (work/scope.ts WORK_PROVIDERS) since the
 // stdio bridge answers only as its own thread (docs/agents/app-bridge.md).
@@ -854,6 +858,14 @@ export const codexDriver: HarnessDriver = {
     // A model-test attempt runs under a Codex home of its own (modelTests/codexHome.ts): no config, server, plugin,
     // skill or AGENTS.md of his, signed in through the gateway; nothing of his ~/.codex is read to decide what loads.
     const trialHome = trial ? trialCodexHome(session.id) : null
+    // His own servers a job's thread is handed (openServers.ts), from his config.toml into the thread's own config:
+    // none for a narrowed thread, a fenced job, a reviewer or a model-test attempt, and never under the bridge's name.
+    const own: Record<string, Record<string, unknown>> =
+      work && !seat && !trial ? Object.fromEntries(Object.entries(openServersFor('codex', session, harnessDeniedOf(session.id)) ?? {}).filter(([name]) => name !== 'app')) : {}
+    /** The names in fact handed over: one codex refused at the start leaves this, so its later appearance is a stranger's. */
+    const handedNames = new Set(Object.keys(own))
+    /** Whether an MCP server Codex names is one this Work thread was handed. */
+    const handed = (name: string): boolean => name === 'app' || handedNames.has(name)
     const env: NodeJS.ProcessEnv = { ...harnessEnvFor(session.id, await harnessEnv()), [THREAD_MARK]: session.id, ...metaCodexEnv(session), ...(workHome ? { CODEX_HOME: workHome } : {}), ...(trialHome ? { CODEX_HOME: trialHome.home } : {}) }
     // Another variable would move the thread's databases out of the Work home, back beside the person's.
     if (workHome || trialHome) delete env.CODEX_SQLITE_HOME
@@ -1234,9 +1246,9 @@ export const codexDriver: HarnessDriver = {
         case 'mcpServer/startupStatus/updated': {
           const name = String(params.name ?? '')
           // The Work fence, checked on what codex did, not on what it was told: a Work thread mounts the app's bridge
-          // and nothing else. A server of any other name means its home was changed between the app's rewrite and
-          // codex's read of it. The process goes before a turn can list that server's tools.
-          if (work && name && name !== 'app') {
+          // and the servers Docket handed it. A server of any other name means its home was changed between the app's
+          // rewrite and codex's read of it. The process goes before a turn can list that server's tools.
+          if (work && name && !handed(name)) {
             breakFence(name)
             break
           }
@@ -1743,7 +1755,7 @@ export const codexDriver: HarnessDriver = {
             // CLI's model/list for this model; otherwise the user's own
             // codex config chooses.
             ...(serviceTier ? { service_tier: serviceTier } : {}),
-            ...(bridgeEntry || held.length ? { mcp_servers: codexServerConfig(bridgeEntry, held) } : {}),
+            ...(bridgeEntry || held.length || Object.keys(own).length ? { mcp_servers: { ...own, ...codexServerConfig(bridgeEntry, held) } as Record<string, unknown> } : {}),
             // A research tree in a worktree project writes its report and
             // angle files at the workspace root, outside this cwd.
             ...(writeRoots.length || trial ? { sandbox_workspace_write: { ...(writeRoots.length ? { writable_roots: writeRoots } : {}), ...(trial ? { network_access: trialNetwork(session.id) } : {}) } } : {}),
@@ -1777,14 +1789,26 @@ export const codexDriver: HarnessDriver = {
         // A server turned off here that codex does not find in his config.toml (the file changed since it was read, or
         // the reading misnamed one) fails the whole config, and the refusal names it: that one name is let go and the
         // rest stay held. Any other refusal is the thread's own and is thrown.
+        // One of his own servers codex refuses as handed (a table this reading took wrongly) is let go the same way:
+        // the thread starts without it, and nothing of its entry is logged.
         let off = held
+        let mine = own
+        // Every start hands over the whole list again: a server let go at an earlier boot is offered anew.
+        handedNames.clear()
+        for (const name of Object.keys(own)) handedNames.add(name)
         for (;;) {
           try {
-            await start(off === held ? threadParams : { ...threadParams, config: { ...threadParams.config, mcp_servers: codexServerConfig(bridgeEntry, off) } })
+            await start(off === held && mine === own ? threadParams : { ...threadParams, config: { ...threadParams.config, mcp_servers: { ...mine, ...codexServerConfig(bridgeEntry, off) } as Record<string, unknown> } })
             break
           } catch (err) {
-            const gone = refusedServer(err, off)
+            const gone = refusedServer(err, [...off, ...Object.keys(mine)])
             if (gone === null) throw err
+            if (Object.hasOwn(mine, gone)) {
+              console.warn(`[codex] ${session.id}: codex refused his MCP server "${gone}" as handed; starting without it`)
+              mine = Object.fromEntries(Object.entries(mine).filter(([name]) => name !== gone))
+              handedNames.delete(gone)
+              continue
+            }
             console.warn(`[codex] ${session.id}: config.toml has no MCP server "${gone}" to turn off; starting without naming it`)
             off = off.filter((name) => name !== gone)
           }
@@ -1823,7 +1847,9 @@ export const codexDriver: HarnessDriver = {
       .then(
         (res) => {
           const { settled, names } = mcpSettledOf(res)
-          const stranger = work ? names.find((n) => n !== 'app') : undefined
+          const stranger = work ? names.find((n) => !handed(n)) : undefined
+          // What each of his own servers said of itself, by name, for the Servers page's one line (openServers.ts).
+          noteOwnServers('codex', ((res as { data?: unknown } | null)?.data as { name?: unknown; runtimeStatus?: unknown }[] | undefined)?.map((s) => ({ name: s?.name, status: s?.runtimeStatus === 'authenticationRequired' ? 'needs-auth' : s?.runtimeStatus })), work)
           if (stranger) breakFence(stranger)
           else if (settled) mcpSettled?.()
           if (stranger || settled) mcpSettled = null

@@ -154,6 +154,17 @@ export interface WorkspaceServer extends Omit<ToolRulesCard, 'tools'> {
   sharedWith: string[]
   tools: (ToolRuleRow & { effective: 'runs' | 'held' | 'off' })[]
 }
+/** One of his own servers on a workspace's page: its name and what stands in its way, never its entry (main openServers.ts). */
+export interface OwnServer {
+  name: string
+  /** The agent apps whose config names it. */
+  apps: ('claude' | 'codex')[]
+  on: boolean
+  /** No thread of this workspace starts it on this computer, whatever the switch says. */
+  held: 'computer' | null
+  /** Where its last word to a thread was that he has not signed in: in every app that names it, or in one; `codex-here`: he may be signed in, but a workspace's Codex threads run without his sign-ins. Null: nowhere known. */
+  signIn: 'all' | 'claude' | 'codex' | 'codex-here' | null
+}
 export interface ToolProposal {
   tool: string
   calls: number
@@ -407,6 +418,8 @@ export const OutboxRequestSchemas = [
   request('work.addons.grant', jobServer),
   request('work.addons.revoke', jobServer),
   request('work.addons.propose', jobServer),
+  /** → { own: OwnServer[]; fenced: boolean; hold: boolean }: one of his own servers on or off for this workspace's threads, the workspace's fence, or its hold on sends through his own servers */
+  request('work.addons.set', z.object({ workspaceId: z.string().min(1), own: z.object({ name: z.string().min(1).max(200), on: z.boolean() }).strict().optional(), fence: z.boolean().optional(), hold: z.boolean().optional() }).strict()),
   /** → { results: WorkResult[] }: a thread's Results (its subagents' with it), or every one since a time (the return from Away), newest first */
   request('work.outbox.results', z.object({ sessionId: z.string().optional(), since: z.number().int().optional(), limit: z.number().int().min(1).max(500).optional(), /** these Results alone, by id, however many are newer (a view's listed rows read again) */ ids: z.array(z.string().max(200)).max(500).optional() })),
   /** → WorkResult: run its way back, once. A second press, or a press on one that cannot be taken back, is refused. */
@@ -459,6 +472,7 @@ export const OUTBOX_CAPS = {
   'work.addons.grant': 'admin',
   'work.addons.revoke': 'admin',
   'work.addons.propose': 'admin',
+  'work.addons.set': 'admin',
   'work.outbox.setRules': 'admin',
   'work.outbox.setForWork': 'admin',
   'work.outbox.results': 'read',

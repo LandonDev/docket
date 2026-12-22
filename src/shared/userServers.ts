@@ -201,3 +201,233 @@ export function heldBack(
   }
   return [...out].sort()
 }
+
+// ── his servers, whole ────────────────────────────────────────────────────
+// What a thread inside the Work fence is handed to mount one of his servers
+// (main openServers.ts): the entry as his app's config holds it. An
+// entry holds his keys: it goes to the thread's own CLI and nowhere else,
+// never to a log, a row, a window or a model.
+
+/** One server as its app's config names it: a stdio program or an address, with whatever else the app reads of it. */
+export type OwnServerConfig = Record<string, unknown>
+
+/** Every server of `mcpServers` in a ~/.claude.json a CLI can mount from the entry alone: stdio, http and sse. */
+export function claudeOwnServers(json: string): Map<string, OwnServerConfig> {
+  const out = new Map<string, OwnServerConfig>()
+  let servers: unknown
+  try {
+    servers = (JSON.parse(json) as { mcpServers?: unknown }).mcpServers
+  } catch {
+    return out
+  }
+  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return out
+  for (const [name, value] of Object.entries(servers as Record<string, unknown>)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+    const entry = value as { type?: unknown; command?: unknown; url?: unknown }
+    const stdio = typeof entry.command === 'string' && !!entry.command && (entry.type === undefined || entry.type === 'stdio')
+    const remote = typeof entry.url === 'string' && !!entry.url && (entry.type === 'http' || entry.type === 'sse')
+    if (stdio || remote) out.set(name, value as OwnServerConfig)
+  }
+  return out
+}
+
+/** Thrown inside the reading of one value: the server that holds it is left out, never guessed at. */
+class Unread extends Error {}
+
+/** One TOML value of the kinds a server's table holds: a string, a number, a boolean, an array, an inline table. */
+function tomlValue(text: string): unknown {
+  let i = 0
+  const space = (): void => {
+    for (;;) {
+      while (i < text.length && /\s/.test(text[i])) i++
+      if (text[i] !== '#') return
+      while (i < text.length && text[i] !== '\n') i++
+    }
+  }
+  const key = (): string => {
+    space()
+    if (text[i] === '"' || text[i] === "'") return String(value())
+    const m = text.slice(i).match(/^[A-Za-z0-9_-]+/)
+    if (!m) throw new Unread()
+    i += m[0].length
+    return m[0]
+  }
+  const value = (): unknown => {
+    space()
+    const c = text[i]
+    if (text.startsWith('"""', i) || text.startsWith("'''", i)) throw new Unread()
+    if (c === '"') {
+      let j = i + 1
+      while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1
+      if (j >= text.length) throw new Unread()
+      const raw = text.slice(i, j + 1)
+      i = j + 1
+      try {
+        // A basic string's escapes are JSON's, but for \U and \e, which no key or path of his uses.
+        return JSON.parse(raw.replace(/\t/g, '\\t')) as string
+      } catch {
+        throw new Unread()
+      }
+    }
+    if (c === "'") {
+      const end = text.indexOf("'", i + 1)
+      if (end < 0) throw new Unread()
+      const out = text.slice(i + 1, end)
+      i = end + 1
+      return out
+    }
+    if (c === '[') {
+      i++
+      const out: unknown[] = []
+      for (;;) {
+        space()
+        if (text[i] === ']') break
+        out.push(value())
+        space()
+        if (text[i] === ',') i++
+        else if (text[i] !== ']') throw new Unread()
+      }
+      i++
+      return out
+    }
+    if (c === '{') {
+      i++
+      const out: Record<string, unknown> = {}
+      for (;;) {
+        space()
+        if (text[i] === '}') break
+        const k = key()
+        if (k === '__proto__') throw new Unread()
+        space()
+        if (text[i++] !== '=') throw new Unread()
+        out[k] = value()
+        space()
+        if (text[i] === ',') i++
+        else if (text[i] !== '}') throw new Unread()
+      }
+      i++
+      return out
+    }
+    const word = text.slice(i).match(/^[A-Za-z0-9_+.:-]+/)
+    if (!word) throw new Unread()
+    i += word[0].length
+    if (word[0] === 'true') return true
+    if (word[0] === 'false') return false
+    const n = Number(word[0].replace(/_/g, ''))
+    if (!Number.isFinite(n)) throw new Unread()
+    return n
+  }
+  const out = value()
+  space()
+  if (i < text.length) throw new Unread()
+  return out
+}
+
+/** A table's own entry by a key of his file: never a member of Object.prototype, and `__proto__` is no key at all. */
+function own(table: Record<string, unknown>, key: string): unknown {
+  if (key === '__proto__') throw new Unread()
+  return Object.hasOwn(table, key) ? table[key] : undefined
+}
+
+/** The sub-table a dotted path names under `table`, made on the way; a path through a value that is no table is not read. */
+function tableAt(table: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  for (const k of keys) {
+    const next = own(table, k)
+    if (next === undefined) table = table[k] = {}
+    else if (next && typeof next === 'object' && !Array.isArray(next)) table = next as Record<string, unknown>
+    else throw new Unread()
+  }
+  return table
+}
+
+/** Whether a value's text still has an array or inline table open (quotes skipped): its next line belongs to it. */
+function tomlOpen(text: string): boolean {
+  let depth = 0
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === '#') {
+      while (i < text.length && text[i] !== '\n') i++
+    } else if (c === '"' || c === "'") {
+      let j = i + 1
+      while (j < text.length && text[j] !== c) j += c === '"' && text[j] === '\\' ? 2 : 1
+      i = j
+    } else if (c === '[' || c === '{') depth++
+    else if (c === ']' || c === '}') depth--
+  }
+  return depth > 0
+}
+
+/**
+ * Every server of a ~/.codex/config.toml, whole: each `[mcp_servers.<name>]` table with its sub-tables
+ * (`.env`, `.http_headers`, `.tools.<tool>`), as the object a thread's own config takes. One the file turns off
+ * (`enabled = false`) is not his to start, and one any line of which this reading cannot take (a multi-line string,
+ * a date) is left out whole: a server half read is never mounted.
+ */
+export function codexOwnServers(toml: string): Map<string, OwnServerConfig> {
+  const servers = new Map<string, OwnServerConfig>()
+  const unread = new Set<string>()
+  let at: { name: string; table: Record<string, unknown> } | null = null
+  let inside: string | null = null
+  const lines = toml.split(/\r?\n/)
+  for (let n = 0; n < lines.length; n++) {
+    const line = lines[n]
+    if (inside) {
+      inside = stringAfter(line, inside)
+      continue
+    }
+    inside = stringAfter(line, null)
+    if (inside) {
+      if (at) unread.add(at.name)
+      continue
+    }
+    const header = line.match(/^\s*\[\[?([^\]]+)\]\]?\s*(#.*)?$/)
+    if (header) {
+      at = null
+      const path = header[1].trim().match(/^mcp_servers\.(?:"([^"\\]+)"|'([^']+)'|([A-Za-z0-9_-]+))((?:\.(?:"[^"\\]+"|'[^']+'|[A-Za-z0-9_-]+))*)$/)
+      if (!path) continue
+      const name = path[1] ?? path[2] ?? path[3]
+      if (line.trim().startsWith('[[')) {
+        unread.add(name)
+        continue
+      }
+      let table = servers.get(name)
+      if (!table) servers.set(name, (table = {}))
+      try {
+        table = tableAt(table, (path[4].match(/"[^"\\]+"|'[^']+'|[A-Za-z0-9_-]+/g) ?? []).map((part) => (/^["']/.test(part) ? part.slice(1, -1) : part)))
+      } catch {
+        unread.add(name)
+      }
+      at = { name, table }
+      continue
+    }
+    if (!at || /^\s*(#.*)?$/.test(line)) continue
+    const pair = line.match(/^\s*((?:"[^"\\]+"|'[^']+'|[A-Za-z0-9_-]+)(?:\s*\.\s*(?:"[^"\\]+"|'[^']+'|[A-Za-z0-9_-]+))*)\s*=\s*(.*)$/)
+    if (!pair) {
+      unread.add(at.name)
+      continue
+    }
+    let text = pair[2]
+    while (tomlOpen(text) && n + 1 < lines.length) text += `\n${lines[++n]}`
+    try {
+      const keys = (pair[1].match(/"[^"\\]+"|'[^']+'|[A-Za-z0-9_-]+/g) ?? []).map((k) => (/^["']/.test(k) ? k.slice(1, -1) : k))
+      const last = keys[keys.length - 1]
+      if (last === '__proto__') throw new Unread()
+      tableAt(at.table, keys.slice(0, -1))[last] = tomlValue(text)
+    } catch {
+      unread.add(at.name)
+    }
+  }
+  for (const [name, table] of servers) {
+    const runs = (typeof own(table, 'command') === 'string' && !!table.command) || (typeof own(table, 'url') === 'string' && !!table.url)
+    if (unread.has(name) || !runs || own(table, 'enabled') === false) servers.delete(name)
+  }
+  return servers
+}
+
+/** Every string a server's entry holds, at any depth: where a key or an address would be. */
+export function ownServerStrings(config: unknown, out: string[] = []): string[] {
+  if (typeof config === 'string') out.push(config)
+  else if (Array.isArray(config)) for (const v of config) ownServerStrings(v, out)
+  else if (config && typeof config === 'object') for (const v of Object.values(config)) ownServerStrings(v, out)
+  return out
+}

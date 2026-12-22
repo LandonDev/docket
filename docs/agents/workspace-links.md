@@ -231,14 +231,18 @@ Work call. Turning Work off, unlinking or changing sector removes access.
 The fence stays. Linking a repo never changes a thread already in it.
 
 The project thread gets this job’s Work tools, its managed LifeOS key and
-global add-ons marked for Work. A repo key can span jobs, so it stays out.
+the workspace's servers: his global add-ons and his own servers, each on
+unless he switched it off for the job
+([Workspace servers](add-ons.md#workspace-servers)). A repo key can span
+jobs, so it stays out.
 It has the rest of the job too (work-scope.md "Which job a thread carries"):
 the job's files open beside it, its house rules and the lines about its tools
 follow its head, a watch it set wakes it, its Results and what waits show on
 it, and the job's search and digest list it. All of that but the record of
 what it did ends when he removes the link.
 **What the app enforces.** The thread keeps Work’s provider and MCP fence.
-His own servers and plugins stay out. Every held project act waits for his
+Plugins, the account's connectors and a folder's `.mcp.json` stay out, and
+his own LifeOS server. Every held project act waits for his
 press, even with an earned grant or automatic approval on for that job.
 A Work child and its descendants inherit that restriction through
 `projectPress`. This flag grants no tools and survives the starter’s deletion.
@@ -337,10 +341,11 @@ this host and `projectId` for the workspace alone. Use a new operation ID for ea
 `fencedSession` (src/shared/work/ids.ts) is true for a Work thread and a marked code thread. Every check that keeps a
 thread inside the fence asks it:
 
-- the harness fence on Claude Code, Codex, Muse and Antigravity (no MCP server but the app's own, the Work skill root, the
+- the harness fence on Claude Code, Codex, Muse and Antigravity (no MCP server but the app's own and, on Claude Code and
+  Codex, his own servers as Docket hands them over (openServers.ts), the Work skill root, the
   standing rule where compaction does not reach), held to those four harnesses at create, model change and boot;
-- add-ons: the managed `lifeos` row of its repo (its job for a project thread) and global rows marked for Work (`LINKED_SCOPE`,
-  addons/scope.ts); `addon_add`, `addon_remove`, `skill_write`, `skill_remove` refused;
+- add-ons: the managed `lifeos` row of its repo (its job for a project thread) and the global rows its job has: every one
+  but those he switched off there, or only the granted ones when the job is fenced (`LINKED_SCOPE`, addons/scope.ts); `addon_add`, `addon_remove`, `skill_write`, `skill_remove` refused;
 - no Mac bridge tools and no computer use, here or carried to a Mac;
 - Away takes it by its workspace: it follows the switch of the job its repo is linked to (the one it started from
   while that link stands, else the repo's oldest link's), for questions and approvals, as his own threads in that repo
@@ -426,8 +431,9 @@ his Work master could start code work but not run it as he runs code (.temp-code
   "Merge anyway" on a held review is his press on the review, never on this rule: it reads the branch again, and
   the thread's access and link live when its turn comes, before the rebase, and at the move and the push.
 
-Why the mark stays and the thread is not simply a plain code thread: a plain thread loads his MCP servers, and some
-of them send (LifeOS `send_mail`, Slack). No list of safe servers would stay true as he adds servers. Landing sends
+Why the mark stays and the thread is not simply a plain code thread: a plain thread loads his own LifeOS server, his
+plugins and his account's connectors, and some of them send (LifeOS `send_mail`, Slack). His other servers do reach a
+marked thread since 2026-12-22, by his word that a server he set up is approved everywhere (add-ons.md "Workspace servers"). Landing sends
 nothing of the job's: it puts code on the project branch, which the thread's own shell could already push.
 
 ## A batch that came from a job

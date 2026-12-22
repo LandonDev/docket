@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import type { ToolProposal, WorkspaceServer } from "@shared/contract-work-outbox";
+import type { OwnServer, ToolProposal, WorkspaceServer } from "@shared/contract-work-outbox";
 import type { ToolRule } from "@shared/addons";
 import { addonTitle } from "@shared/addonNames";
 import { ConfirmDialog, DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
@@ -18,6 +18,14 @@ import { useLinkMay } from "../../../lib/linkMayCore";
 import { PROJECT_SERVERS } from "../../../lib/settings/map";
 
 type Home = { environmentId: string; workspaceId: string };
+/** One list: an add-on with its tools' rules, or one of his own servers, which has none here. */
+type Row = { key: string; title: string; addon: WorkspaceServer; own?: undefined } | { key: string; title: string; own: OwnServer; addon?: undefined };
+type Listed = { rows: Row[]; fenced: boolean; hold: boolean };
+type OwnAnswer = { own: OwnServer[]; fenced: boolean; hold: boolean };
+const FENCE = "Fence this workspace’s threads";
+const HOLD = "Hold sends from my own servers";
+const byTitle = (a: Row, b: Row) => a.title.localeCompare(b.title);
+const ownRow = (own: OwnServer): Row => ({ key: "own:" + own.name, title: addonTitle(own.name), own });
 const labels = { runs: "Runs", held: "Held", off: "Off" };
 const options = Object.entries(labels).map(([value, label]) => ({ value, label }));
 
@@ -42,21 +50,25 @@ async function requestAccess(environmentId: string, workspaceId: string, addonId
 }
 
 function ServerList({ environmentId, workspaceId }: Home) {
-  const [servers, set] = useState<WorkspaceServer[]>();
+  const [listed, set] = useState<Listed>();
   const [error, fail] = useState(false);
   const [revision, reload] = useState(0);
-  const filter = useListFilter(servers ?? [], (row) => addonTitle(row.name) + " " + row.name);
+  const filter = useListFilter(listed?.rows ?? [], (row) => row.title + " " + (row.addon ? row.addon.name : row.own.name));
   const [editing, edit] = useState<WorkspaceServer>();
+  /** His own servers as the home answered a press: the add-ons stay as they are. */
+  const answered = (answer: OwnAnswer) =>
+    set((now) => now && { fenced: answer.fenced, hold: answer.hold === true, rows: [...now.rows.filter((r) => r.addon), ...answer.own.map(ownRow)].sort(byTitle) });
   useEffect(() => {
     let current = true;
     async function read() {
-      const result = await homeLink(environmentId).request<{ servers: WorkspaceServer[] }>(
+      const result = await homeLink(environmentId).request<{ servers: WorkspaceServer[] } & Partial<OwnAnswer>>(
         "work.addons.list",
         { workspaceId },
         { retry: false },
       );
       if (!Array.isArray(result?.servers)) throw new Error();
-      if (current) set(result.servers);
+      const addons = result.servers.map((addon): Row => ({ key: addon.addonId, title: addonTitle(addon.name), addon }));
+      if (current) set({ fenced: result.fenced === true, hold: result.hold === true, rows: [...addons, ...(result.own ?? []).map(ownRow)].sort(byTitle) });
     }
     fail(false);
     void read().catch(() => {
@@ -84,28 +96,74 @@ function ServerList({ environmentId, workspaceId }: Home) {
             Retry
           </Button>
         </div>
-      ) : !servers ? (
+      ) : !listed ? (
         <Bones label="Loading servers">
           <div className="py-2">Task tracker</div>
           <div className="py-2">Team chat</div>
         </Bones>
-      ) : servers.length === 0 ? (
-        <p className="text-muted-foreground">Add a server in Settings → Add-ons.</p>
       ) : (
         <>
-          <ListFilter filter={filter} label="Find a server" />
-          <ul className="divide-y divide-border">
-            {filter.shown.map((row) => (
-              <ServerRow
-                key={row.addonId}
-                row={row}
-                environmentId={environmentId}
-                workspaceId={workspaceId}
-                edit={() => edit(row)}
-                confirmed={(granted) => set((rows) => rows?.map((r) => (r.addonId === row.addonId ? { ...r, granted } : r)))}
-              />
-            ))}
-          </ul>
+          {listed.rows.length === 0 ? (
+            <p className="text-muted-foreground">Add a server in Settings → Add-ons.</p>
+          ) : (
+            <>
+              <ListFilter filter={filter} label="Find a server" />
+              <ul className="divide-y divide-border">
+                {filter.shown.map((row) =>
+                  row.addon ? (
+                    <ServerRow
+                      key={row.key}
+                      row={row.addon}
+                      fenced={listed.fenced}
+                      environmentId={environmentId}
+                      workspaceId={workspaceId}
+                      edit={() => edit(row.addon)}
+                      confirmed={(granted) =>
+                        set((now) => now && { ...now, rows: now.rows.map((r) => (r.key === row.key && r.addon ? { ...r, addon: { ...r.addon, granted } } : r)) })
+                      }
+                    />
+                  ) : (
+                    <OwnServerRow
+                      key={row.key}
+                      row={row.own}
+                      title={row.title}
+                      fenced={listed.fenced}
+                      environmentId={environmentId}
+                      workspaceId={workspaceId}
+                      answered={answered}
+                    />
+                  ),
+                )}
+              </ul>
+              {/* Not in a fenced workspace: none of them load there, and their switches say so. */}
+              {!listed.fenced && listed.rows.some((row) => row.own) && (
+                <p className="pt-2 text-xs text-muted-foreground">My own servers load in Claude Code and Codex threads, with the thread’s access.</p>
+              )}
+            </>
+          )}
+          <div className="mt-3">
+            <SettingRow
+              title={HOLD}
+              detail="While on, Codex threads load none of them"
+              on={!listed.fenced && listed.hold}
+              disabled={listed.fenced}
+              press={(next) => setServers(environmentId, workspaceId, { hold: next })}
+              took={(answer, next) => answer.hold === next}
+              answered={answered}
+            />
+            <SettingRow
+              title={FENCE}
+              detail="Only add-ons granted here load"
+              on={listed.fenced}
+              press={(next) => setServers(environmentId, workspaceId, { fence: next })}
+              took={(answer, next) => answer.fenced === next}
+              answered={(answer) => {
+                answered(answer);
+                // Which add-ons stand changes with the fence: read them again.
+                reload((n) => n + 1);
+              }}
+            />
+          </div>
         </>
       )}
       {editing && (
@@ -147,19 +205,22 @@ function details(row: WorkspaceServer) {
 
 function ServerRow({
   row,
+  fenced,
   environmentId,
   workspaceId,
   edit,
   confirmed,
 }: Home & {
   row: WorkspaceServer;
+  fenced: boolean;
   edit(): void;
   confirmed(granted: boolean): void;
 }) {
   const feedback = useSaved();
   const saving = feedback.state === "saving" || feedback.state === "slow";
   const [pending, setPending] = useState<boolean>();
-  const fixed = row.forWork || !!row.workspaceId;
+  // The workspace's own server is always its own. One marked for every job has a switch here too, but in a fenced workspace, where the mark alone decides.
+  const fixed = !!row.workspaceId || (row.forWork && fenced);
   const name = addonTitle(row.name);
   const detail = details(row);
   const detailId = useId();
@@ -189,6 +250,125 @@ function ServerRow({
         />
       </PageRow>
     </li>
+  );
+}
+
+/** One press on the page: one of his own servers for this workspace, or the workspace's fence. The home answers his servers as they now stand. */
+function setServers(environmentId: string, workspaceId: string, patch: { own: { name: string; on: boolean } } | { fence: boolean } | { hold: boolean }) {
+  return homeLink(environmentId).request<OwnAnswer>("work.addons.set", { workspaceId, ...patch }, { retry: false });
+}
+
+function OwnServerRow({
+  row,
+  title,
+  fenced,
+  environmentId,
+  workspaceId,
+  answered,
+}: Home & {
+  row: OwnServer;
+  title: string;
+  fenced: boolean;
+  answered(answer: OwnAnswer): void;
+}) {
+  const feedback = useSaved();
+  const saving = feedback.state === "saving" || feedback.state === "slow";
+  const [pending, setPending] = useState<boolean>();
+  const detailId = useId();
+  // A line only for what stands in its way: how his own servers run is said once, at the switch that changes it.
+  const detail = row.held
+    ? "Not started on this computer"
+    : row.signIn === "all"
+      ? "Needs sign-in"
+      : row.signIn === "codex-here"
+        ? "Signed out in Codex threads here"
+        : row.signIn
+          ? "Needs sign-in in " + (row.signIn === "codex" ? "Codex" : "Claude Code")
+          : // Set up in one app alone: a thread of the other has no such server.
+            row.apps?.length === 1
+            ? (row.apps[0] === "codex" ? "Codex" : "Claude Code") + " threads only"
+            : null;
+  async function change(next: boolean) {
+    if (saving) return;
+    setPending(next);
+    await feedback.run(async () => {
+      const answer = await setServers(environmentId, workspaceId, { own: { name: row.name, on: next } });
+      if (!Array.isArray(answer?.own)) return false;
+      answered(answer);
+      return answer.own.some((s) => s.name === row.name && s.on === next);
+    });
+    setPending(undefined);
+  }
+  return (
+    <li>
+      <PageRow
+        title={<span className="min-w-0 [overflow-wrap:anywhere]">{title}</span>}
+        description={detail ? <span id={detailId}>{detail}</span> : undefined}
+        error={feedback.error && <span role="alert">{feedback.error}</span>}
+      >
+        <SaveMark state={feedback.state} />
+        <Switch
+          aria-label={"Allow " + title}
+          aria-describedby={detail ? detailId : undefined}
+          checked={!fenced && (pending ?? row.on)}
+          disabled={fenced}
+          aria-busy={saving}
+          onCheckedChange={(next) => void change(next)}
+        />
+      </PageRow>
+    </li>
+  );
+}
+
+/** One of the workspace's own switches under the list: its name, at most one line, and the home's answer. */
+function SettingRow({
+  title,
+  detail,
+  on,
+  disabled = false,
+  press,
+  took,
+  answered,
+}: {
+  title: string;
+  detail?: string;
+  on: boolean;
+  disabled?: boolean;
+  press(next: boolean): Promise<OwnAnswer>;
+  took(answer: OwnAnswer, next: boolean): boolean;
+  answered(answer: OwnAnswer): void;
+}) {
+  const feedback = useSaved();
+  const saving = feedback.state === "saving" || feedback.state === "slow";
+  const [pending, setPending] = useState<boolean>();
+  const detailId = useId();
+  async function change(next: boolean) {
+    if (saving) return;
+    setPending(next);
+    await feedback.run(async () => {
+      const answer = await press(next);
+      if (!Array.isArray(answer?.own) || !took(answer, next)) return false;
+      answered(answer);
+      return true;
+    });
+    setPending(undefined);
+  }
+  return (
+    <PageRow
+      title={title}
+      description={detail ? <span id={detailId}>{detail}</span> : undefined}
+      error={feedback.error && <span role="alert">{feedback.error}</span>}
+    >
+      <SaveMark state={feedback.state} />
+      <Switch
+        aria-label={title}
+        aria-describedby={detail ? detailId : undefined}
+        checked={pending ?? on}
+        disabled={disabled}
+        aria-busy={saving}
+        onCheckedChange={(next) => void change(next)}
+      />
+    </PageRow>
   );
 }
 

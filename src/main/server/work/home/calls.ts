@@ -4,6 +4,10 @@ import { StandInGuidance } from './guidance'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { z } from 'zod'
 import type { WorkspaceMeta } from '@shared/domain'
+import type { SessionMeta } from '@shared/events'
+import type { WorkspaceLink } from '@shared/contract-work-links'
+import { isFarJob } from '../scope'
+import { UNANSWERED_WORKSPACE_WORK_SETTINGS } from '@shared/work'
 import { withSettings } from './settings'
 import type { Work, WorkDeps } from '../ctx'
 import { JobRepos } from '../repoOpen'
@@ -54,13 +58,38 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
   // A missing answer never grants use of another desktop or VM. Mask any
   // outer call's reply too, and never retry an action that already ran.
   const optionalSettings = async <T>(row: WorkspaceMeta, run: (missing?: Error) => T | Promise<T>) => {
-    const answer = await service.read(row, 'settings').catch((err: Error) => err)
+    // A job with no row here is asked by this computer's copy of its link (scope.ts `FarJob`).
+    const answer = await (isFarJob(row) ? service.linkRead(row.far, 'settings') : service.read(row, 'settings')).catch((err: Error) => err)
     return answer instanceof Error
-      ? withSettings(row.id, { mayUseDesktop: [], voice: false, windowsVm: false }, () => run(answer))
-      : withSettings(row.id, answered(row, answer.settings!), () => run())
+      ? withSettings(row.id, { ...UNANSWERED_WORKSPACE_WORK_SETTINGS, mayUseDesktop: [] }, () => run(answer))
+      // A job with no row here hears nothing for one kind of thread: that word is kept per row of this computer.
+      : withSettings(row.id, isFarJob(row) ? answer.settings! : answered(row, answer.settings!), () => run())
   }
   // `run` hears a missing answer too: one kind of thread reads a silent home as its last word (ctx.ts `oneKindAt`).
   registry.withJobSettings = (row, run) => optionalSettings(row, run)
+
+  // A code thread a job's thread started, whose job lives on another computer (scope.ts `markedJob`): a stand-in of
+  // the job here, or a job this computer has no row of. Its mark outlives an unlink, so the job's home is asked
+  // whether the repo is still linked, now. No answer, or no such link, reads as fenced: the start runs outside any settings.
+  const repoOf = (meta: SessionMeta): WorkspaceMeta | undefined => {
+    const id = (meta.projectId ? registry.getProject(meta.projectId)?.workspaceId : null) ?? meta.workspaceId
+    return id ? registry.listWorkspaces().find(w => w.id === id && w.kind !== 'work') : undefined
+  }
+  const linkStands = async (meta: SessionMeta, job: WorkspaceMeta): Promise<boolean> => {
+    const code = repoOf(meta)
+    if (!code || !job.home) return false
+    const live = await (isFarJob(job) ? service.linkRead(job.far, 'links').then(a => a.links ?? []) : service.repoLinks(job)).catch(() => [] as WorkspaceLink[])
+    return live.some(l => l.workHost === job.home && codeSideIs(l, { host: deps.environmentId, workspaceId: code.id, linkId: code.linkId ?? null }))
+  }
+  registry.confirmMarked = linkStands
+  registry.withMarkedJob = async (meta, job, run) => {
+    if (!await linkStands(meta, job)) return run()
+    return optionalSettings(job, async () => {
+      // What the home says this job has, before the thread lists its add-ons (addons/scope.ts `granted`).
+      await outboxHostOf(work.ctx)?.servers.refresh(job)
+      return run()
+    })
+  }
 
   // Work settings and tool calls enter here on every harness, including
   // Claude's in-process mount. The token and narrowing checks still run.

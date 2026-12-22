@@ -2,13 +2,17 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import {
+  claudeOwnServers,
   claudeUserServers,
+  codexOwnServers,
   codexUserServers,
   defaultUserServerRule,
   heldBack,
   isAbsoluteCommand,
   isPathCommand,
   parseUserServerRules,
+  startsIn,
+  type OwnServerConfig,
   type UserServer,
   type UserServerApp,
   type UserServerEntry,
@@ -22,8 +26,9 @@ import {
  * the names a thread's app is told not to start. The config files are his
  * and are only read: the Claude driver names the held servers in the
  * settings it passes (`deniedMcpServers`), the Codex driver turns each off in
- * the thread's own config. A Work thread never comes here: it loads no
- * server of his at all (drivers/claude.ts `fenceWorkOptions`).
+ * the thread's own config. A thread inside the Work fence is handed his
+ * servers whole (`whole`, openServers.ts), since its CLI reads none of
+ * his config itself.
  */
 
 /** The setting that holds the rules: JSON, a server's name to its rule. */
@@ -119,6 +124,41 @@ export class UserServerRules {
     return this.list()
   }
 
+  /** Each config file's servers whole, kept until the file changes like `entries`. They hold his keys: only a thread's own CLI is handed one. */
+  private readonly wholeRead = new Map<string, { stamp: string; servers: Map<string, OwnServerConfig> }>()
+
+  /** His servers as one app's config holds them, whole: stdio and remote ones. */
+  whole(app: UserServerApp): Map<string, OwnServerConfig> {
+    const path = app === 'claude' ? this.deps.claudeJson() : this.deps.codexToml()
+    try {
+      const stat = statSync(path)
+      const stamp = `${stat.ino}:${stat.ctimeMs}:${stat.mtimeMs}:${stat.size}`
+      const held = this.wholeRead.get(path)
+      if (held?.stamp === stamp) return held.servers
+      const text = readFileSync(path, 'utf8')
+      const servers = app === 'claude' ? claudeOwnServers(text) : codexOwnServers(text)
+      this.wholeRead.set(path, { stamp, servers })
+      return servers
+    } catch {
+      return new Map()
+    }
+  }
+
+  /**
+   * The stdio servers one app is not to start for a thread that counts as a thread of any of these workspaces (a
+   * job's thread: its job, its own repo, the repos linked to the job): each whose file this computer lacks, and each
+   * his rule starts in none of them. Its folder's .mcp.json speaks for nothing here: such a thread never reads it.
+   */
+  heldBackIn(app: UserServerApp, cwd: string, workspaceIds: readonly string[]): string[] {
+    const rules = this.rules()
+    const out: string[] = []
+    for (const entry of this.entries(app)) {
+      const rule = rules.get(entry.name) ?? defaultUserServerRule(this.deps.headless)
+      if (this.missing(entry.command, cwd || undefined) || !(startsIn(rule, null) || workspaceIds.some((id) => startsIn(rule, id)))) out.push(entry.name)
+    }
+    return out.sort()
+  }
+
   /** The servers one app is not to start for this thread, by name. */
   heldBack(app: UserServerApp, session: ThreadPlace): string[] {
     const entries = this.entries(app)
@@ -155,6 +195,20 @@ export function configureUserServers(next: UserServerRules | null): void {
 export function userServersHeldBack(app: UserServerApp, session: ThreadPlace): string[] {
   try {
     return configured?.heldBack(app, session) ?? []
+  } catch {
+    return []
+  }
+}
+
+/** His servers as one app's config holds them, whole; none when nothing is configured. */
+export function userServersWhole(app: UserServerApp): Map<string, OwnServerConfig> {
+  return configured?.whole(app) ?? new Map()
+}
+
+/** The stdio servers one app is not to start for a thread of any of these workspaces; none when nothing is configured. */
+export function userServersHeldBackIn(app: UserServerApp, cwd: string, workspaceIds: readonly string[]): string[] {
+  try {
+    return configured?.heldBackIn(app, cwd, workspaceIds) ?? []
   } catch {
     return []
   }

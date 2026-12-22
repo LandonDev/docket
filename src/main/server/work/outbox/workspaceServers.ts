@@ -1,6 +1,8 @@
 import type { AddonRow } from '@shared/contract-addons'
 import type { ToolProposal, WorkspaceServer } from '@shared/contract-work-outbox'
 import type { WorkspaceMeta } from '@shared/domain'
+import { parseWorkspaceWorkSettings, WorkspaceWorkSettingsSchema, type WorkspaceWorkSettings } from '@shared/work'
+import { OWN_SERVER, ownServerRows, serverSettingsChanged, type OwnServerRow } from '../../openServers'
 import { canonical, specDigest } from '../../addonStore'
 import { sha256Hex } from '@shared/sha256'
 import { vaultGrantSource } from '../../addons/grants'
@@ -20,6 +22,8 @@ export type ServerAccess = {
 }
 
 const denied = 'Manage servers on the home of this workspace from one of your own computers.'
+/** This computer's setting that keeps, per job that lives elsewhere, the add-ons its home last said he switched off: `{ <job id>: [<add-on id>] }`. */
+export const TOLD_OFF_SETTING = 'work.servers.toldOff'
 const unavailable = 'This server cannot be granted to a workspace.'
 
 /** An alias of the personal endpoint is still LifeOS. Only the host provisions sector keys. */
@@ -36,6 +40,30 @@ export function personalServer(row: AddonRow, address: string): boolean {
 export class WorkspaceServers {
   // Discovery only. Dispatch always reads the home again.
   private advertised = new Map<string, ServerAccess[]>()
+  /**
+   * Beside it: the add-ons each job's home last said he switched off for that workspace. Kept in this computer's
+   * settings too (`TOLD_OFF_SETTING`: ids alone), so a restart while the home is silent turns nothing back on.
+   */
+  private toldOffKept: Map<string, Set<string>> | null = null
+  private get toldOff(): Map<string, Set<string>> {
+    if (this.toldOffKept) return this.toldOffKept
+    const kept = new Map<string, Set<string>>()
+    try {
+      const raw = JSON.parse(this.deps.store.getSetting(TOLD_OFF_SETTING) ?? '{}') as Record<string, unknown>
+      for (const [job, ids] of Object.entries(raw)) if (Array.isArray(ids)) kept.set(job, new Set(ids.filter((id): id is string => typeof id === 'string')))
+    } catch {
+      // nothing kept that reads: the home's next answer writes it anew
+    }
+    return (this.toldOffKept = kept)
+  }
+  private keepToldOff(): void {
+    const kept = Object.fromEntries([...this.toldOff].filter(([, ids]) => ids.size).map(([job, ids]) => [job, [...ids].sort()]))
+    try {
+      this.deps.store.setSetting(TOLD_OFF_SETTING, Object.keys(kept).length ? JSON.stringify(kept) : null)
+    } catch {
+      // kept in memory still
+    }
+  }
 
   constructor(
     private ctx: WorkCtx,
@@ -110,6 +138,27 @@ export class WorkspaceServers {
       values(other.id).some(value => secrets.includes(value)))
   }
 
+  /** LifeOS's address and every LifeOS key this computer holds, for the one check that keeps his own LifeOS server out of a job's threads (openServers.ts). The keys go nowhere else. */
+  lifeos(): { address: string; keys: string[] } {
+    const addons = this.deps.addons
+    const keys = new Set<string>()
+    const token = lifeosHostOf(this.ctx)?.session.localProof()?.token
+    if (token) keys.add(token)
+    for (const row of addons?.list() ?? []) {
+      if (addons?.workMarks(row.id)?.role !== 'lifeos' && !personalServer(row, this.address())) continue
+      const blob = this.blob(row.id)
+      for (const value of [...Object.values(blob?.fields ?? {}), blob?.oauth?.accessToken, blob?.oauth?.refreshToken])
+        if (value) keys.add(value.trim().replace(/^Bearer\s+/i, ''))
+    }
+    keys.delete('')
+    return { address: this.address(), keys: [...keys] }
+  }
+
+  /** The job's settings as its own row holds them: a home reads no other. */
+  private settings(job: WorkspaceMeta): WorkspaceWorkSettings {
+    return parseWorkspaceWorkSettings(this.deps.store.getWorkspaceWorkSettings(job.id))
+  }
+
   visible(job: WorkspaceMeta, row: AddonRow): boolean {
     if (!job.home) return this.granted(job, row)
     return (
@@ -120,16 +169,20 @@ export class WorkspaceServers {
   }
 
   async refresh(job: WorkspaceMeta): Promise<ServerAccess[]> {
-    const rows = await standIns(this.ctx)
-      .read(job, 'servers')
+    // A job with no row here is asked by this computer's copy of its link (scope.ts `FarJob`).
+    const rows = await ('far' in job ? standIns(this.ctx).linkRead((job as WorkspaceMeta & { far: import('@shared/contract-work-links').WorkspaceLink }).far, 'servers') : standIns(this.ctx).read(job, 'servers'))
       .then(
-        (r) => r.servers ?? [],
-        () => []
+        (r) => ({ servers: r.servers ?? [], off: r.off ?? [] as string[] | null }),
+        // No answer: nothing is known to be granted, and what he switched off stays off (a silent home turns nothing back on).
+        () => ({ servers: [] as ServerAccess[], off: null })
       )
-    const previous = this.advertised.get(job.id)
-    this.advertised.set(job.id, rows)
-    if (JSON.stringify(previous ?? []) !== JSON.stringify(rows)) this.deps.addons?.scopeChanged()
-    return rows
+    const told = (): string[] => [...(this.toldOff.get(job.id) ?? [])].sort()
+    const previous = [this.advertised.get(job.id) ?? [], told()]
+    this.advertised.set(job.id, rows.servers)
+    if (rows.off) this.toldOff.set(job.id, new Set(rows.off))
+    if (JSON.stringify(previous[1]) !== JSON.stringify(told())) this.keepToldOff()
+    if (JSON.stringify(previous) !== JSON.stringify([rows.servers, told()])) this.deps.addons?.scopeChanged()
+    return rows.servers
   }
 
   async check(job: WorkspaceMeta, row: AddonRow, tool: string) {
@@ -152,6 +205,9 @@ export class WorkspaceServers {
 
   granted(job: WorkspaceMeta, row: AddonRow): boolean {
     if (!this.deps.homeRoute?.ownHost?.() || !job.sector || job.kind !== 'work' || job.home || !this.eligible(row)) return false
+    // Every workspace has an add-on of his unless he switched it off there. With the workspace's fence on, only one he granted it.
+    const settings = this.settings(job)
+    if (!settings.fenceServers) return !settings.serversOff?.includes(row.id)
     const grant = this.deps.db
       .prepare('SELECT spec_digest FROM work_addon_grants WHERE sector=? AND workspace_id=? AND addon_id=?')
       .get(job.sector, job.id, row.id) as { spec_digest: string } | undefined
@@ -159,6 +215,24 @@ export class WorkspaceServers {
     if (grant.spec_digest === this.binding(row)) return true
     this.secretChanged(row.id)
     return false
+  }
+
+  /**
+   * Whether a row is off for a workspace though it is marked for every job: he switched it off there and the workspace
+   * is not fenced. A job that lives elsewhere is judged by what its home last said he switched off (`offFor`); a home
+   * that said nothing of it (an older build, no answer yet) leaves this computer's own mark to decide, as before.
+   */
+  off(job: WorkspaceMeta, row: AddonRow): boolean {
+    if (job.kind !== 'work') return false
+    if (job.home) return !!this.toldOff.get(job.id)?.has(row.id)
+    return this.offFor(job).includes(row.id)
+  }
+
+  /** The add-ons he switched off for a workspace of this computer that is not fenced, by id: what a stand-in is told beside the list. */
+  offFor(job: WorkspaceMeta): string[] {
+    if (job.home || job.kind !== 'work') return []
+    const settings = this.settings(job)
+    return settings.fenceServers ? [] : (settings.serversOff ?? []).filter((id) => !id.startsWith(OWN_SERVER))
   }
 
   list(id: string, by: Caller): WorkspaceServer[] {
@@ -185,26 +259,71 @@ export class WorkspaceServers {
       })
   }
 
+  /** One switch, two records: the grant that stands while the workspace is fenced, and the off mark that stands while it is not. */
   change(id: string, addonId: string, grant: boolean, by: Caller): void {
     const job = this.job(id, by)
-    const { addons, db, registry } = this.deps
+    const { addons, db } = this.deps
     const row = addons?.get(addonId)
+    const off = new Set(this.settings(job).serversOff ?? [])
+    // A row marked for every job needs no grant: its switch here is the off mark alone, and with the workspace fenced it has none.
+    const forAll = !!row && !!addons?.workMarks(row.id)?.forWork
+    if (forAll && this.settings(job).fenceServers) throw new Error(unavailable)
     if (grant) {
-      if (!row || !this.eligible(row) || addons?.workMarks(row.id)?.forWork || addons?.byName(job.id, row.name)) throw new Error(unavailable)
-      db.prepare('INSERT OR REPLACE INTO work_addon_grants(sector,addon_id,granted_at,workspace_id,spec_digest) VALUES(?,?,?,?,?)').run(
+      if (!row || !this.eligible(row) || addons?.byName(job.id, row.name)) throw new Error(unavailable)
+      if (!forAll) db.prepare('INSERT OR REPLACE INTO work_addon_grants(sector,addon_id,granted_at,workspace_id,spec_digest) VALUES(?,?,?,?,?)').run(
         job.sector,
         addonId,
         Date.now(),
         id,
         this.binding(row)
       )
+      off.delete(addonId)
     } else {
       db.prepare('DELETE FROM work_addon_grants WHERE sector=? AND workspace_id=? AND addon_id=?').run(job.sector, id, addonId)
+      off.add(addonId)
     }
+    this.write(job, { serversOff: [...off].sort() })
+    this.reboot(id, false)
+  }
+
+  /** His own servers as this workspace's page lists them, and whether the workspace is fenced. Names alone. */
+  own(id: string, by: Caller): { own: OwnServerRow[]; fenced: boolean; hold: boolean } {
+    const job = this.job(id, by)
+    const settings = this.settings(job)
+    return { own: ownServerRows(job), fenced: settings.fenceServers === true, hold: settings.holdOwnSends === true }
+  }
+
+  /** His press on the page: one of his own servers on or off for this workspace, the workspace's fence, or its hold on sends through his own servers. */
+  set(id: string, patch: { own?: { name: string; on: boolean }; fence?: boolean; hold?: boolean }, by: Caller): void {
+    const job = this.job(id, by)
+    const next: Pick<WorkspaceWorkSettings, 'fenceServers' | 'serversOff' | 'holdOwnSends'> = {}
+    if (patch.hold !== undefined) next.holdOwnSends = patch.hold
+    if (patch.own) {
+      const off = new Set(this.settings(job).serversOff ?? [])
+      if (patch.own.on) off.delete(OWN_SERVER + patch.own.name)
+      else off.add(OWN_SERVER + patch.own.name)
+      next.serversOff = [...off].sort()
+    }
+    if (patch.fence !== undefined) next.fenceServers = patch.fence
+    this.write(job, next)
+    // A CLI mounts his servers when it starts: every thread of the workspace starts again at its next turn.
+    this.reboot(id, true)
+  }
+
+  private write(job: WorkspaceMeta, patch: Pick<WorkspaceWorkSettings, 'fenceServers' | 'serversOff' | 'holdOwnSends'>): void {
+    const next = WorkspaceWorkSettingsSchema.parse({ ...this.settings(job), ...patch })
+    if (!this.deps.store.setWorkspaceWorkSettings(job.id, JSON.stringify(next))) throw new Error(denied)
+    serverSettingsChanged(job.id)
+  }
+
+  /** The workspace's live threads read their servers again: an add-on's tools reach a Claude thread live, a mounted server reaches none until its CLI starts again. */
+  private reboot(id: string, mounts: boolean): void {
+    const { addons, registry } = this.deps
     addons?.scopeChanged()
     for (const key of registry.liveIds?.() ?? []) {
       const session = registry.get(key)
-      if (session && (session.workspaceId === id || session.linkFrom?.workspaceId === id) && session.provider !== 'claude')
+      const workspace = session && ((session.projectId ? registry.getProject(session.projectId)?.workspaceId : null) ?? session.workspaceId)
+      if (session && (workspace === id || session.linkFrom?.workspaceId === id) && (mounts || session.provider !== 'claude'))
         registry.rebootAtNextTurn(key)
     }
   }

@@ -4,9 +4,11 @@ A Work thread reads mail, pages and files that other people wrote, and it
 runs at his default access (full access, as he sets it; new-thread-access.md). So three things hold for it that do not
 hold for an ordinary code thread. Children inherit the fence.
 
-1. It loads no MCP server but the app's own. The owner's own servers, a
-   plugin's, an account's connectors and a config file in the folder are
-   kept out, per harness, at every source.
+1. It loads no MCP server Docket did not hand it: the app's own, and his
+   own servers under his switches for the job (add-ons.md "Workspace
+   servers"). A plugin's, an account's connectors, a config file in the
+   folder and his own LifeOS server are kept out, per harness, at every
+   source. A narrowed thread (a mail chat) gets the app's alone.
 2. It cannot start, spawn, adopt or move its way into an unfenced code
    thread on any host. A marked code thread keeps the fence.
 3. It is told, in fixed words, whose instructions count and that nothing is
@@ -55,7 +57,7 @@ Work to load. The project row keeps the mark and one job’s sector.
 `projectJob` identifies the pinned job for discovery. `JobRepos` asks the
 home for the current link on each Work tool call, add-on call and landing.
 Children keep the fence. A plan’s build must still match the job and link.
-The provider fence excludes Cursor, user MCP servers and plugins. Reviewers
+The provider fence excludes Cursor, plugins and connectors. Reviewers
 get no Work tools, token or LifeOS key. Held acts need his press regardless
 of grants or automatic approval. The rule follows starts, spawns,
 messages and answers through the app, including across computers.
@@ -203,7 +205,7 @@ a pillar knows (a guest link, a shared LifeOS document) is not guessed yet.
 | `merge_branch`, `report_findings`, `batch_gate`, `deploy_watch`, `batch_rules` | Work hides and refuses these tools by default. A successful `repo_open` adds only `merge_branch`. Its diff reviewer gets `report_findings` and no Work tools. A Work master gets `batch_rules` with the land step alone. Work plans keep `plan_complete`. | `codeToolsHidden`, `appToolsMcp`, `workBridgeRefusal`, `workScopeEnv`, scripts/app-mcp-bridge.mjs, `jobBatchProblem` |
 | the Mac bridge's tools, computer use carried to a Mac | only when the workspace's Work settings name that Mac (`mayUseDesktop`); a Work Chat never. Checked when the tools are mounted and again at every call, so taking a Mac off the list stops a running thread | `mayUseFarDesktop`, work/scope.ts; the hook in drivers/claude.ts; every `mac.*` call at dispatch in macTools.ts (`MAC_NOT_FOR_WORKSPACE`), whichever harness makes it |
 | `windows_apps`, `windows_observe`, `windows_act`, `windows_batch`, `windows_result` (the Windows VM) | only a thread of a workspace whose Work settings turn on "Windows VM" (a job's Computers its threads may use) (`windowsVm`, on for a new Work workspace), on the host that keeps the VM, once it is set up; a Work Chat never. Checked when the tools are listed and again at every call, so turning the setting off stops a running thread. One thread uses the VM at a time | `vmOffered`, work/winvm/tools.ts; the lease, work/winvm/lease.ts; [work-winvm.md](work-winvm.md) "The service on the box" |
-| add-ons | its own Work workspace's rows (only managed LifeOS after a fold) and the global rows marked for Work (`addons.for_work`); a child never sees more than its parent. On a host where Work's rule did not come up, a Work row reads none (`WORK_UNSCOPED`) | `workspaceIdOf`, `visibleAddons`, addons/scope.ts |
+| add-ons | its own Work workspace's rows (only managed LifeOS after a fold) and every global row he did not switch off for the workspace (with the workspace fenced: the rows marked for Work, `addons.for_work`, and the ones he granted it); a child never sees more than its parent. On a host where Work's rule did not come up, a Work row reads none (`WORK_UNSCOPED`) | `workspaceIdOf`, `visibleAddons`, addons/scope.ts |
 | `addon_add`, `addon_remove` | its own workspace's scope only: `scope: 'global'` is refused, and a call with no scope is held to the workspace | `appToolsMcp`, apptools.ts |
 | `doc_find`, `doc_read`, `doc_write`, `doc_suggest`, `doc_comment` | a workspace's thread reaches its own sector's LifeOS documents and its own folder; a Work Chat every Work workspace on the host; a thread with no Work home, or of a workspace with no sector, no LifeOS document (and `doc_find` refuses an orphan) | `sectorsOf`, `orphaned`, work/docs/tools.ts; [work-docs.md](work-docs.md) "The tools" |
 | `skill_write`, `skill_remove` | its own Work workspace's scope only; a Work Chat not at all. A skill for every workspace would be read by code threads, which hold the owner's servers: the fence, crossed by a file | `workSkillRefusal`, apptools.ts, asked inside `skillWrite` and `skillRemove` (skills/tools.ts `scopeRefusal`), so every caller meets it: a Claude tool and the bridge's `app.skill*` alike, before any lookup or card |
@@ -350,6 +352,13 @@ goes where it was made. `draftHost.test.ts` lists every `session.create` the
 window sends and how each picks its host.
 
 ## The fence: no MCP server but the app's
+
+Since 2026-12-22 the app also hands a job's thread his own servers, on
+Claude Code and Codex, as entries in the thread's own options
+(openServers.ts, add-ons.md "Workspace servers"). Every wall below
+stands as written: the CLI still reads no source of its own, and what
+mounts is what Docket named. With the workspace's fence switch on, and for
+every narrowed thread, the list is the app's servers alone, as before.
 
 A harness is offered for Work only when every way out of the fence is shut
 for it (`WORK_PROVIDERS`, work/scope.ts). Today that is **Claude Code,

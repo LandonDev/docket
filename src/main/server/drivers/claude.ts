@@ -68,6 +68,7 @@ import { gateway } from '../gateway'
 import { spawnOrAdoptClaude } from './claudeWarm'
 import { ROUTED_OAUTH, claudeSkillRootFor, claudeSkillsGeneration } from '../skills/claudeRoots'
 import { userServersHeldBack } from '../userServers'
+import { noteOwnServers, openServersFor, ownSendHeld, ownServerGone, ownServerRefusal } from '../openServers'
 import { claudeFastFor, noteClaudeInit } from './claudeTiers'
 import { guardInstanceEnv, unwrapBashCommand, wrapBashCommand } from '../processGuard'
 
@@ -665,7 +666,8 @@ export function claudeExtraArgs(
 }
 
 // ── the Work fence (docs/agents/work.md "The fence") ─────────────────────
-// A Work thread loads no MCP server TempCode does not serve itself. Claude
+// A Work thread loads no MCP server Docket did not hand it: the app's own, and
+// his own servers where its job has them (openServers.ts). Claude
 // Code reads servers from the person's .claude.json (user and local scope),
 // from plugins their settings.json enables, from the account's claude.ai
 // connectors, and from a .mcp.json in the cwd, which an agent can write.
@@ -703,7 +705,7 @@ function registeredTools(server: unknown): Set<string> | null {
  * never passes.
  */
 export function workToolRefusal(toolName: string, servers: Readonly<Record<string, unknown>>): string | null {
-  if (WORK_DENIED_TOOLS.includes(toolName)) return `${toolName} is not available in a Work thread.`
+  if (WORK_DENIED_TOOLS.includes(toolName)) return `${toolName} is not available in this thread.`
   if (!toolName.startsWith('mcp__')) return null
   for (const [name, server] of Object.entries(servers)) {
     const prefix = `mcp__${name}__`
@@ -711,16 +713,18 @@ export function workToolRefusal(toolName: string, servers: Readonly<Record<strin
     const listed = registeredTools(server)
     if (!listed || listed.has(toolName.slice(prefix.length))) return null
   }
-  return `${toolName} is not a tool of an MCP server this Work thread loads. Use the tools of ${Object.keys(servers).map((s) => `mcp__${s}__`).join(', ')} only.`
+  return `${toolName} is not a tool of a server this thread loads. Use the tools of ${Object.keys(servers).map((s) => `mcp__${s}__`).join(', ')} only.`
 }
 
 /**
  * The fence around a Work thread's CLI, applied last, when the thread's own
  * servers are all in `options.mcpServers`:
  *
- *  - `strictMcpConfig`: only those servers mount. It drops the person's
- *    .claude.json servers, a plugin's, the cwd's .mcp.json, and a connector
- *    the account lists.
+ *  - `strictMcpConfig`: only those servers mount. It drops whatever the CLI
+ *    would read for itself: a .claude.json's servers, a plugin's, the cwd's
+ *    .mcp.json, and a connector the account lists. His own servers reach a
+ *    job's thread only as entries Docket put in the options
+ *    (openServers.ts), so the hook below names them too.
  *  - `settingSources`: the user tier alone, and only under a Work root
  *    (skills/claudeRoots.ts), which holds the store's skills and none of the
  *    person's settings, plugins or servers. No project or local tier, so
@@ -747,7 +751,9 @@ export function fenceWorkOptions(
   /** Asked at each call: why the thread may not use another host's desktop right now (its workspace's setting may have changed since the spawn), or null. */
   farDesktop: (toolName: string) => string | null | Promise<string | null> = () => null,
   /** Built-ins a pillar denies this thread alone, read at the spawn (narrowing.ts `harnessDeniedOf`). */
-  denied: readonly string[] = []
+  denied: readonly string[] = [],
+  /** Why one of his own servers is not among this thread's, by its name, in his terms (a switch of his, never a grant to ask for); null for a name that is not his (openServers.ts `ownServerRefusal`). The refusal stands either way: these are its words. */
+  absent: (server: string) => string | null | Promise<string | null> = () => null
 ): Options {
   // A marked code thread is fenced as a Work thread is (fencedSession, docs/agents/workspace-links.md).
   if (!fencedSession(session)) return options
@@ -756,7 +762,13 @@ export function fenceWorkOptions(
   const deniedHere = (toolName: string): string | null => (denied.includes(toolName) ? `${toolName} is not available in this thread.` : denied.length ? narrowedToolRefusal(toolName) : null)
   const fence = async (hookInput: unknown): Promise<HookJSONOutput> => {
     const toolName = (hookInput as { tool_name?: unknown }).tool_name
-    const why = typeof toolName === 'string' ? (deniedHere(toolName) ?? workToolRefusal(toolName, servers) ?? await farDesktop(toolName)) : null
+    let why = typeof toolName === 'string' ? (deniedHere(toolName) ?? workToolRefusal(toolName, servers)) : null
+    if (typeof toolName === 'string' && why && !deniedHere(toolName)) {
+      // A tool of a server this thread does not have: if the server is one of his, the words say which switch of his keeps it out.
+      const server = mcpServerOfTool(toolName)
+      if (server && !Object.hasOwn(servers, server)) why = (await Promise.resolve(absent(server)).catch(() => null)) ?? why
+    }
+    if (typeof toolName === 'string') why ??= await farDesktop(toolName)
     if (!why) return { continue: true }
     return { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } }
   }
@@ -770,6 +782,35 @@ export function fenceWorkOptions(
   if (prompt && typeof prompt === 'object' && !Array.isArray(prompt) && 'preset' in prompt) options.systemPrompt = { ...prompt, append: prompt.append ? `${prompt.append}\n\n${WORK_STANDING_RULE}` : WORK_STANDING_RULE }
   else if (prompt === undefined) options.systemPrompt = { type: 'preset', preset: 'claude_code', append: WORK_STANDING_RULE }
   return options
+}
+
+/**
+ * His hold on sends through his own servers (openServers.ts `ownSendHeld`), as a PreToolUse hook placed after the
+ * fence: a call named as a send, through a server of his this thread was handed, waits for his press on a card that
+ * Away denies and Full access does not answer. Asked at each call, so his switch takes hold without a restart. Any
+ * other tool passes untouched.
+ */
+export function holdOwnSends(
+  handed: readonly string[],
+  held: (tool: string) => boolean | Promise<boolean>,
+  ask: (req: { toolName: string; input: unknown; title: string; awayDenies: true; signal?: AbortSignal }) => Promise<boolean>
+): (hookInput: unknown, toolUseId?: string, options?: { signal?: AbortSignal }) => Promise<HookJSONOutput> {
+  return async (hookInput, _toolUseId, options) => {
+    const { tool_name: toolName, tool_input: input } = hookInput as { tool_name?: unknown; tool_input?: unknown }
+    const server = typeof toolName === 'string' ? mcpServerOfTool(toolName) : null
+    if (typeof toolName !== 'string' || !server || !handed.includes(server)) return { continue: true }
+    const tool = toolName.slice(`mcp__${server}__`.length)
+    // A check that fails holds: the call waits for him rather than leave on a guess.
+    if (!(await Promise.resolve(held(tool)).catch(() => true))) return { continue: true }
+    // The card goes with the turn: a stopped turn withdraws it.
+    const ok = await ask({ toolName, input, title: `Send through ${server}`, awayDenies: true, ...(options?.signal ? { signal: options.signal } : {}) }).catch(() => false)
+    return {
+      continue: true,
+      hookSpecificOutput: ok
+        ? { hookEventName: 'PreToolUse', permissionDecision: 'allow' }
+        : { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `${toolName} was not sent: this workspace holds sends through his own servers, and he did not release this one.` }
+    }
+  }
 }
 
 /** What a review seat may call (reviews/engine.ts): reading inside its checkout, its own list, and its report.
@@ -1351,6 +1392,8 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
       if (msg.subtype === 'init') {
         ctx.setNativeId(msg.session_id)
         ctx.mark?.('init')
+        // What each of his own servers said of itself, by name, for the Servers page's one line (openServers.ts).
+        noteOwnServers('claude', (msg as { mcp_servers?: unknown }).mcp_servers)
         if (state.mcpStartedAt !== undefined) {
           ctx.mcpTiming?.({ ms: performance.now() - state.mcpStartedAt, source: 'claude-init' })
           state.mcpStartedAt = undefined
@@ -2389,8 +2432,21 @@ export const claudeDriver: HarnessDriver = {
     // A project thread born the one kind reads its repo's CLAUDE.md, which the fence's user-only tier never loads
     // (work/oneKind.ts). Before the fence, so the standing rule stays last.
     withRepoInstructions(options, session)
+    // His own servers a job's thread is handed (openServers.ts), under his switches for the job: none for a
+    // narrowed thread, a model-test attempt, a reviewer or the sister, and never under a name one of the app's own bears.
+    const narrowed = session.scope === 'work' ? harnessDeniedOf(session.id) : []
+    const mayOpen = fencedSession(session) && !isFenced(session.id) && !isReviewSeat(session.id) && !sisterHooks.current?.masterOf(session.id)
+    const handed = mayOpen ? openServersFor('claude', session, narrowed) : null
+    for (const [name, config] of Object.entries(handed ?? {})) {
+      if (!Object.hasOwn(options.mcpServers ?? {}, name)) options.mcpServers = { ...(options.mcpServers ?? {}), [name]: config as NonNullable<Options['mcpServers']>[string] }
+    }
+    /** The names of his servers this thread's CLI mounts. */
+    const mine = Object.keys(handed ?? {}).filter((name) => options.mcpServers?.[name] === handed![name])
     // The fence around a Work thread, last: every server it mounts is in the options by now.
     fenceWorkOptions(options, session, skillRoot, async (toolName) => {
+      // One of his own servers: his switch for the workspace is asked now, since the CLI keeps what it mounted (openServers.ts).
+      const server = mcpServerOfTool(toolName)
+      if (server && mine.includes(server)) return ownServerGone(session, server)
       // The Mac bridge's tools, and computer use when this host has none of its own and carries it to a Mac:
       // allowed only while the workspace may use that Mac, asked now and not only at the spawn.
       const far = toolName.startsWith('mcp__mac__') || (toolName.startsWith('mcp__app__computer') && !computerHooks.current?.available())
@@ -2400,7 +2456,9 @@ export const claudeDriver: HarnessDriver = {
         const allowed = mac ? await confirmFarDesktop(session, mac) : mayUseFarDesktop(session, null)
         return allowed ? null : `${toolName} is not available: this workspace may not use that Mac (its Work settings).`
       } catch (err) { return err instanceof Error ? err.message : 'Could not check this job’s Work settings.' }
-    }, session.scope === 'work' ? harnessDeniedOf(session.id) : [])
+    }, narrowed, (server) => (mayOpen ? ownServerRefusal('claude', session, server, narrowed) : null))
+    // His hold on sends through his own servers, after the fence: such a call waits for his press (openServers.ts).
+    if (mine.length) options.hooks = { ...(options.hooks ?? {}), PreToolUse: [...(options.hooks?.PreToolUse ?? []), { hooks: [holdOwnSends(mine, (tool) => ownSendHeld(session, tool), (req) => ctx.requestApproval(req))] }] }
     // A master's sister (docs/agents/sister.md): her options replace all of the above, last, so nothing added survives.
     const sisterMaster = sisterHooks.current?.masterOf(session.id) ?? null
     if (sisterMaster) releaseAppTools(options.mcpServers?.app)

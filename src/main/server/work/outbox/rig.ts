@@ -334,6 +334,10 @@ export async function makeRig(opts: { homeRoute?: WorkDeps['homeRoute']; modules
   })
   const sessions = new Map<string, SessionMeta>()
   const workspaces = new Map<string, WorkspaceMeta>(store.listWorkspaces().map((w) => [w.id, w]))
+  // The rig's workspaces live in this map, not in the store's table: their Work settings are kept beside them.
+  const workSettings = new Map<string, string | null>()
+  store.getWorkspaceWorkSettings = (id) => workSettings.get(id) ?? null
+  store.setWorkspaceWorkSettings = (id, json) => (workspaces.has(id) ? (workSettings.set(id, json), true) : false)
   const whispers: Rig['whispers'] = []
   const woke: Rig['woke'] = []
   const notices: Rig['notices'] = []
