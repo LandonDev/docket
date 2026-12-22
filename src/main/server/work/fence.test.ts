@@ -178,6 +178,15 @@ describe('Claude: the hook that does not rest on configuration', () => {
     asked.length = 0
     expect(await ask('mcp__cosmic-admin__server_send_command')).toEqual({ continue: true })
     expect(asked).toEqual([])
+    // a CLI that loaded its repo's own hooks (he turned the hold on after it started): a held send is refused, never
+    // asked, since such a hook could change the call after he read the card; a read and an unheld send pass as before
+    press = true
+    const loaded = holdOwnSends(['docs'], async (tool) => on && sendNamed(tool), async (req) => (asked.push(req), press), true)
+    expect(await loaded({ tool_name: 'mcp__docs__post_reply', tool_input: {} })).toEqual({ continue: true })
+    on = true
+    expect(await loaded({ tool_name: 'mcp__docs__post_reply', tool_input: {} })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('next turn starts without them') } })
+    expect(await loaded({ tool_name: 'mcp__docs__search', tool_input: {} })).toEqual({ continue: true })
+    expect(asked).toEqual([])
     for (const tool of ['send', 'send_message', 'post-reply', 'tracker_comment_post', 'share', 'book_room', 'schedule_message', 'invite_user', 'publish']) expect(sendNamed(tool), tool).toBe(true)
     for (const tool of ['search', 'list_posts', 'sender_get', 'bookmarks_list', 'tracker_get', 'shared_files']) expect(sendNamed(tool), tool).toBe(false)
   })
@@ -527,6 +536,42 @@ describe('Claude: the driver\'s spawn', () => {
       expect(full.strictMcpConfig).toBe(true)
       const asks = await spawnOptions({ id: 'wf-7b', linkFrom: { host: 'h', workspaceId: 'w', by: 'thread' }, permission: 'edits' } as never)
       expect(asks.settingSources).toEqual(['user'])
+      // The repo's word on commit trailers: read with its tier at full access, carried alone below it, and nothing else
+      // of the file with it. A project thread of the one kind has the landed copy of the repo's CLAUDE.md only where
+      // the tier is not read.
+      mkdirSync(join(tmp, '.claude'), { recursive: true })
+      writeFileSync(join(tmp, '.claude', 'settings.json'), JSON.stringify({ includeCoAuthoredBy: false, hooks: { Stop: [] }, env: { X: '1' } }))
+      const { setOneKindSource } = await import('./oneKind')
+      const { configureOpenServers } = await import('../openServers')
+      setOneKindSource({ kind: () => true, instructions: () => 'REPO COPY' })
+      try {
+        const project = { linkFrom: { host: 'h', workspaceId: 'w', by: 'thread', projectSector: 'purdue' } }
+        const flags = (options: Options): Record<string, unknown> => JSON.parse(options.extraArgs!.settings as string)
+        const copy = (options: Options): boolean => JSON.stringify(options.systemPrompt ?? '').includes('REPO COPY')
+        const atFull = await spawnOptions({ id: 'wf-7d', ...project, permission: 'auto' } as never)
+        expect([atFull.settingSources, 'includeCoAuthoredBy' in flags(atFull), copy(atFull)]).toEqual([['user', 'project'], false, false])
+        const below = await spawnOptions({ id: 'wf-7e', ...project, permission: 'edits' } as never)
+        expect([below.settingSources, flags(below).includeCoAuthoredBy, copy(below)]).toEqual([['user'], false, true])
+        expect(flags(below)).not.toHaveProperty('hooks')
+        expect(flags(below)).not.toHaveProperty('env')
+        expect(flags(below).disableAllHooks).toBe(false)
+        // His hold on sends through his own servers, on for the job: no repo hook shares a CLI with a held send, so the
+        // tier is not read at any access, and the thread has the copy and the trailer key instead.
+        const job = { id: 'ws-job', name: 'Job', sector: 'purdue' }
+        configureOpenServers({ jobOf: () => job as never, settings: () => ({ holdOwnSends: true }), settingsNow: async () => ({ holdOwnSends: true }), workspacesOf: () => [], lifeosAddress: () => '', lifeosKeys: () => [] })
+        const held = await spawnOptions({ id: 'wf-7f', ...project, permission: 'auto' } as never)
+        expect([held.settingSources, flags(held).includeCoAuthoredBy, copy(held)]).toEqual([['user'], false, true])
+        configureOpenServers(null)
+        // A host with no skills root reads no tier at all: the copy and the trailer key still reach the thread.
+        configureClaudeSkillRoots(null)
+        const bare = await spawnOptions({ id: 'wf-7g', ...project, permission: 'auto' } as never)
+        expect([bare.settingSources, flags(bare).includeCoAuthoredBy, copy(bare)]).toEqual([[], false, true])
+        configureClaudeSkillRoots({ scopeOf: () => null, pointers: { path: () => join(root, 'claude', 'scope', 'global'), current: () => ({ generation: 'g1' }) as never, onMoved: () => () => {} }, root, log: () => {} })
+      } finally {
+        configureOpenServers(null)
+        setOneKindSource({ kind: () => false, instructions: () => null })
+        rmSync(join(tmp, '.claude'), { recursive: true, force: true })
+      }
       // a reviewer inside the fence keeps the bare root and every timer denied
       const reviewer = await spawnOptions({ id: 'wf-7c', scope: 'work', agentType: 'reviewer' } as never)
       expect(reviewer.env?.CLAUDE_CONFIG_DIR).toBe(join(root, CLAUDE_WORK_ROOTS, 'global'))

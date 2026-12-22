@@ -68,7 +68,7 @@ import { gateway } from '../gateway'
 import { spawnOrAdoptClaude } from './claudeWarm'
 import { ROUTED_OAUTH, claudeSkillRootFor, claudeSkillsGeneration } from '../skills/claudeRoots'
 import { userServersHeldBack } from '../userServers'
-import { noteOwnServers, openServersFor, ownSendHeld, ownServerGone, ownServerRefusal } from '../openServers'
+import { noteOwnServers, openServersFor, ownHoldAtStart, ownSendHeld, ownServerGone, ownServerRefusal, startedWithRepoHooks } from '../openServers'
 import { claudeFastFor, noteClaudeInit } from './claudeTiers'
 import { guardInstanceEnv, unwrapBashCommand, wrapBashCommand } from '../processGuard'
 
@@ -694,6 +694,9 @@ export const JOB_DENIED_TOOLS: readonly string[] = WORK_DENIED_TOOLS.filter((too
  *    an agent can write one: so only for a thread in a repo's checkout at full access, where its own shell already
  *    runs any command unasked. Below full access the tier is not read and no hook of the repo runs. The folder's
  *    `.mcp.json`, a plugin's server and a connector stay cut as before (`strictMcpConfig`, the hook).
+ *    Never while his hold on sends through his own servers is on for the job (openServers.ts `ownHoldAtStart`): a
+ *    hook of the repo may change a call's input, so it could change a send after he read its card. A hold he turns on
+ *    while such a thread runs refuses its sends (`holdOwnSends`) until its next turn, which starts without the tier.
  */
 export interface JobThread {
   repoTier: boolean
@@ -844,12 +847,16 @@ export function fenceWorkOptions(
  * His hold on sends through his own servers (openServers.ts `ownSendHeld`), as a PreToolUse hook placed after the
  * fence: a call named as a send, through a server of his this thread was handed, waits for his press on a card that
  * Away denies and Full access does not answer. Asked at each call, so his switch takes hold without a restart. Any
- * other tool passes untouched.
+ * other tool passes untouched. `repoHooks`: this CLI loaded its repo's own hooks (`JobThread.repoTier`, which a start
+ * under the hold never is), one of which could change the call after he read the card: a held send is refused, not
+ * asked, and the thread's next turn starts without them (the job's home restarts its threads at his press; a far
+ * thread by openServers.ts `ownServersStale`).
  */
 export function holdOwnSends(
   handed: readonly string[],
   held: (tool: string) => boolean | Promise<boolean>,
-  ask: (req: { toolName: string; input: unknown; title: string; awayDenies: true; signal?: AbortSignal }) => Promise<boolean>
+  ask: (req: { toolName: string; input: unknown; title: string; awayDenies: true; signal?: AbortSignal }) => Promise<boolean>,
+  repoHooks = false
 ): (hookInput: unknown, toolUseId?: string, options?: { signal?: AbortSignal }) => Promise<HookJSONOutput> {
   return async (hookInput, _toolUseId, options) => {
     const { tool_name: toolName, tool_input: input } = hookInput as { tool_name?: unknown; tool_input?: unknown }
@@ -858,6 +865,8 @@ export function holdOwnSends(
     const tool = toolName.slice(`mcp__${server}__`.length)
     // A check that fails holds: the call waits for him rather than leave on a guess.
     if (!(await Promise.resolve(held(tool)).catch(() => true))) return { continue: true }
+    if (repoHooks)
+      return { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `${toolName} was not sent: this workspace now holds sends through his own servers for his press, and this thread started with its repo's own hooks loaded, which a held send does not pass through. Its next turn starts without them: send it again then.` } }
     // The card goes with the turn: a stopped turn withdraws it.
     const ok = await ask({ toolName, input, title: `Send through ${server}`, awayDenies: true, ...(options?.signal ? { signal: options.signal } : {}) }).catch(() => false)
     return {
@@ -2494,7 +2503,9 @@ export const claudeDriver: HarnessDriver = {
     // A project thread born the one kind reads its repo's CLAUDE.md, which the fence's user-only tier never loads
     // (work/oneKind.ts). Before the fence, so the standing rule stays last. A job's thread that reads the repo's own
     // tier (`jobThreadTier`) has the file itself, with its nested files: no copy beside it.
-    const repoTier = jobThread && jobThreadTier(session)
+    // Only where the tier will be read (a host with no skills root reads none), and never under his hold on sends.
+    const repoTier = jobThread && !!skillRoot?.work && jobThreadTier(session) && !ownHoldAtStart(session)
+    if (fencedSession(session)) startedWithRepoHooks(session, repoTier)
     if (!repoTier) withRepoInstructions(options, session)
     // Below full access the repo's tier is not read: its word on commit trailers is carried alone (`repoTrailerSettings`).
     if (jobThread && !repoTier && session.scope !== 'work' && options.extraArgs?.settings) {
@@ -2533,7 +2544,7 @@ export const claudeDriver: HarnessDriver = {
       } catch (err) { return err instanceof Error ? err.message : 'Could not check this job’s Work settings.' }
     }, narrowed, (server) => (mayOpen ? ownServerRefusal('claude', session, server, narrowed) : null), jobThread ? { repoTier } : null)
     // His hold on sends through his own servers, after the fence: such a call waits for his press (openServers.ts).
-    if (mine.length) options.hooks = { ...(options.hooks ?? {}), PreToolUse: [...(options.hooks?.PreToolUse ?? []), { hooks: [holdOwnSends(mine, (tool) => ownSendHeld(session, tool), (req) => ctx.requestApproval(req))] }] }
+    if (mine.length) options.hooks = { ...(options.hooks ?? {}), PreToolUse: [...(options.hooks?.PreToolUse ?? []), { hooks: [holdOwnSends(mine, (tool) => ownSendHeld(session, tool), (req) => ctx.requestApproval(req), repoTier)] }] }
     // A master's sister (docs/agents/sister.md): her options replace all of the above, last, so nothing added survives.
     const sisterMaster = sisterHooks.current?.masterOf(session.id) ?? null
     if (sisterMaster) releaseAppTools(options.mcpServers?.app)

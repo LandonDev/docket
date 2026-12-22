@@ -36,7 +36,16 @@ import { COPY_STAMPS, copiedNames, JUNCTIONS, linkTargetOf, swapDirLink, syncCop
  *     .credentials.json  → the person's (the sign-in of a thread no gateway routes)
  *     settings.json      the app's own file: account connectors off
  *
- * and nothing else of the person's: no .claude.json (their MCP servers), no
+ * A job's thread (not narrowed, no reviewer, seat, attempt or sister) runs
+ * under a third root, the Work root's entries and more:
+ *
+ *   <userData>/harness/claude-config-job/<scope>/
+ *     commands, agents, rules, output-styles, plans → the person's
+ *     settings.json      the app's own file: account connectors off, and the
+ *                        person's listed keys (`claudeJobSettings`)
+ *
+ * A Work root holds
+ * nothing else of the person's: no .claude.json (their MCP servers), no
  * settings.json (their plugins, hooks and env), no plugins/, agents/ or
  * commands/. The list is what is linked, so an entry the person's dir gains
  * later is not in a Work root until someone adds it here.

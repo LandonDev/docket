@@ -453,7 +453,14 @@ drivers/claude.ts), and has more of his setup than the bare fence gives:
   the thread's own shell already runs any command unasked, so a hook adds
   no reach. **Below full access the tier is not read and no hook of the
   repo runs**: that stays behind his approval, which today is the access
-  he gave the thread. There the repo's word on commit trailers is carried
+  he gave the thread. **Nor while his hold on sends through his own
+  servers is on for the job** (`ownHoldAtStart`): a repo's hook may change
+  a call's input, so it could change a send after he read its card. A
+  hold he turns on while such a thread runs refuses that thread's held
+  sends (`holdOwnSends`, `repoHooks`) until its next turn, which starts
+  without the tier (the home restarts its threads at his press; a thread
+  on another computer by `ownServersStale`). A host with no skills root
+  reads no tier at all. There the repo's word on commit trailers is carried
   alone (`repoTrailerSettings`: `includeCoAuthoredBy` and `attribution`
   from the folder's `.claude/settings.json`, into the flag settings), and
   a project thread of the one kind has the copy of the repo's CLAUDE.md
@@ -720,17 +727,31 @@ session opens is there for it).
   script, or a program the agent starts itself are outside it. The owner
   chose that (§6.8); the preamble is the rule in its place.
 - A file the agent writes into the owner's real `~/.claude` or `~/.codex`,
-  or into an agy profile's config, changes what a **code** thread loads. A Work thread's roots are the
-  app's own, put back at every start, so it does not widen a Work thread.
+  or into an agy profile's config, changes what a **code** thread loads. The
+  bare Work root is the app's own, put back at every start, so such a file
+  does not widen a narrowed thread, a reviewer or a seat. A **job's thread**
+  on Claude does read some of his real `~/.claude` since 2026-12-22 ("The
+  settings folder"): his `commands`, `agents`, `rules` and `output-styles`
+  are linked, and the `allow`, `deny` and `ask` rules of his `settings.json`
+  are copied at each spawn. So a shell that can write there can add a
+  command, or an `allow` rule that later job threads below full access run
+  unasked. A shell that can write there already owns what his code threads
+  load, hooks included; this is the shell again, with a longer reach than
+  before. A job's Codex thread reads his `AGENTS.md` text the same way.
 - A machine-wide policy file (`/etc/codex`, Claude's managed settings)
   outranks everything here. Codex is refused where one exists.
 - Skills, `CLAUDE.md` and `AGENTS.md` are instructions, not tools: the
-  store's skills and the owner's `CLAUDE.md` still load. The owner's
-  `CLAUDE.md` is linked, so a shell can write it; that is the shell again.
-- The Work roots are shared by the Work threads of one skills scope
-  (Claude) or of the host (Codex). Putting a root back at one thread's
-  start does not disturb another that is running: what is removed is only
-  what no fenced thread reads.
+  store's skills and the owner's `CLAUDE.md` still load, and for a job's
+  thread his commands, agents, rules files and output styles, and at full
+  access in a repo the repo's own `CLAUDE.md`, skills, commands and agents.
+  The owner's `CLAUDE.md` and those folders are linked, so a shell can
+  write them; that is the shell again.
+- The Work roots and the job roots are shared by the fenced threads of one
+  skills scope (Claude) or of the host (Codex). Putting a root back at one
+  thread's start does not disturb another that is running: what is removed
+  is only what no fenced thread reads, and a job root's `settings.json` is
+  rewritten only when his own listed keys changed, which a running CLI
+  reads as it reads any change to a settings file.
 
 ## The preamble
 

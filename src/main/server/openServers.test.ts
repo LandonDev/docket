@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
 import { UNANSWERED_WORKSPACE_WORK_SETTINGS } from '@shared/work'
-import { configureOpenServers, lifeosServer, noteOwnServers, openServersFor, ownSendHeld, ownServerGone, ownServerRefusal, ownServerRows, ownServersStale, sendNamed, SETTINGS_FRESH_MS, STALE_ASK_MS, type OpenServersDeps } from './openServers'
+import { configureOpenServers, lifeosServer, noteOwnServers, openServersFor, ownHoldAtStart, ownSendHeld, startedWithRepoHooks, ownServerGone, ownServerRefusal, ownServerRows, ownServersStale, sendNamed, SETTINGS_FRESH_MS, STALE_ASK_MS, type OpenServersDeps } from './openServers'
 import { configureUserServers, UserServerRules } from './userServers'
 import { isFarJob, jobById, markedJob, reposOfJob, type ScopeFacts } from './work/scope'
 import { LINKED_SCOPE, linkedScopeOf } from './addons/scope'
@@ -179,6 +179,12 @@ describe('a thread whose job lives on another computer, when his switches change
     vi.advanceTimersByTime(SETTINGS_FRESH_MS + 1)
     expect(await ownServersStale('claude', thread())).toBe(false)
     expect(await ownServersStale('codex', codex)).toBe(true)
+    // but a Claude thread that started with its repo's hooks loaded does: a held send never passes through them
+    expect(ownHoldAtStart(thread())).toBe(true)
+    startedWithRepoHooks(thread(), true)
+    expect(await ownServersStale('claude', thread())).toBe(true)
+    startedWithRepoHooks(thread(), false)
+    expect(await ownServersStale('claude', thread())).toBe(false)
     // fenced, or a home that stops answering (it reads fenced): stale, and the restart hands over nothing
     home = { fenceServers: true }
     vi.advanceTimersByTime(SETTINGS_FRESH_MS + 1)

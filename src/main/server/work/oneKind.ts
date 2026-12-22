@@ -102,8 +102,10 @@ const gitIn = (cwd: string, args: string[]): [string, string[]] => {
  * spawn after the backfill stamped it) from git's copy at
  * the commit the remote holds now (`ls-remote`, then a fetch of that very commit), never from a working tree or a
  * local branch pointer, which any thread's shell on this computer can move without a push. A file is taken only as a
- * plain blob (mode 100644): a link or a submodule standing at the name gives nothing. The fence's setting tier stays
- * user-only (drivers/claude.ts `fenceWorkOptions`): no `.claude/settings.json`, hooks, `.mcp.json` or plugins.
+ * plain blob (mode 100644): a link or a submodule standing at the name gives nothing. Below full access the fence's
+ * setting tier stays user-only (drivers/claude.ts `fenceWorkOptions`): no `.claude/settings.json` or hooks. At full
+ * access a job's thread reads the repo's own tier in place of this copy (docs/agents/work-scope.md "The settings
+ * folder"). The repo's `.mcp.json` and a plugin's server load at no access.
  *
  * Empty is an answer: there is no `origin`, the remote holds no such branch, or its commit holds no such file. Null
  * is no answer, and only that: the remote could not be asked or its commit could not be fetched in time, so the caller

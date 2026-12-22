@@ -154,7 +154,8 @@ export async function ownServersStale(app: UserServerApp, session: FencedThread)
     const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), STALE_ASK_MS)))
     try {
       const settings = await Promise.race([settingsFor(job, session), late])
-      return settings !== null && decidedBy(app, settings) !== was
+      // His hold, turned on since a thread started with its repo's hooks loaded: its next turn starts without them.
+      return settings !== null && (decidedBy(app, settings) !== was || (repoHooks.has(session.id) && settings.holdOwnSends === true))
     } finally {
       clearTimeout(timer)
     }
@@ -184,6 +185,29 @@ export async function ownSendHeld(session: FencedThread, tool: string): Promise<
   } catch {
     return true
   }
+}
+
+/**
+ * Whether his hold on sends is on for this thread's job as its CLI starts. A Claude thread under the hold reads no
+ * hook that is not Docket's (drivers/claude.ts `JobThread`): a repo's hook could change a send after he read its card.
+ * A thread with no job here has none of his servers and nothing to hold; a job that does not answer, and a fault, hold.
+ */
+export function ownHoldAtStart(session: FencedThread): boolean {
+  try {
+    const job = deps?.jobOf(session as SessionMeta)
+    return !!job && deps!.settings(job.id).holdOwnSends === true
+  } catch {
+    return true
+  }
+}
+/** The live threads whose CLI started with its repo's own hooks loaded (`startedWithRepoHooks`). */
+const repoHooks = new Set<string>()
+/** Said by the Claude driver at each start: whether this thread's CLI reads its repo's hooks. `ownServersStale` restarts one that does once his hold is on. */
+export function startedWithRepoHooks(session: Pick<FencedThread, 'id'>, loaded: boolean): void {
+  repoHooks.delete(session.id)
+  if (!loaded) return
+  repoHooks.add(session.id)
+  if (repoHooks.size > 4096) repoHooks.delete(repoHooks.values().next().value!)
 }
 
 // ── what his servers last said of themselves ─────────────────────────────
