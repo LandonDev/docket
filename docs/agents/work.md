@@ -1326,6 +1326,40 @@ the `z.object` check.
   itself. work/toolWords.test.ts walks every tool a workspace thread is
   listed and fails on a bare one.
 
+### What the model is shown of an answer
+
+An MCP answer can carry words (`content`) and data (`structuredContent`), and
+no harness shows both. Tried on 2026-12-22 with the real programs: Claude Code
+and Codex show the model the data and drop the words (Codex the pictures too;
+Claude Code shows the words of an answer marked as an error); Muse and
+Antigravity show the words and drop the data. So a held change in Files told Claude
+`{"held":12}` and not that it waits for his press, and `files_list` never told
+it there was a next page.
+
+Every harness is now given words alone, and the words say everything
+(src/shared/toolAnswer.ts). `inWords` looks for each value of the data in the
+words, and what is not there follows them as one line of JSON: a tool that
+says it all is sent as it was, and nothing goes twice. The rule sits at the
+doors, not in the tools:
+
+- the mount's `tools.call` puts a Work tool's data in words (`inWords`), and
+  keeps the data for the app's own callers;
+- Claude's in-process servers are all made by claudeSdk.ts
+  `createSdkMcpServer`, which gives each answer `forModel` (the words, no
+  data); an add-on's tools, listed on the live server later, and `addon_call`
+  call it themselves;
+- the bridge (Codex, Muse, Antigravity) takes the data off every answer
+  (`shownResult`).
+
+Write a tool's words so they say what the model needs; keep the data for host
+code that reads it, and leave it out when nothing does. A yes or no in the data
+is never taken as said, so it brings its whole key with it. The transcript's cards read
+the words' JSON (`mail_offer`, `outbox_request`), so those two answer in JSON.
+`toolAnswerGuard.test.ts` (in `GUARD_TESTS`) runs an answer through each door
+and fails on a door it does not know. Docket's MCP server for other programs
+(remote/mcp.ts) sends both, which are the same; his own servers pass as they
+answer.
+
 ### When a tool changes
 
 A thread answers from the tool descriptions and results already in its

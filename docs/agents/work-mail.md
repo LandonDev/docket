@@ -991,9 +991,9 @@ press. The host side (`src/main/server/work/mail/chat/`):
   transcript draws as that draft, `mailOfferOf`); each mail thread a
   card names must be in the thread's sector, read as the owner. It answers
   `structuredContent: {mailOffer}`, and the same card in its text part as
-  JSON `{mailOffer, message}` (Claude Code keeps only a result's text in the
-  transcript; `html_render` answers the same way), `message` being one plain
-  line for the model. It changes nothing.
+  JSON `{mailOffer, message}`, which is what every harness is given and the
+  transcript draws from (work.md "What the model is shown of an answer"),
+  `message` being one plain line for the model. It changes nothing.
 - **The proof**: `bun --preload scripts/lib/electron-stub.ts
   src/main/server/work/mail/chat/proof/narrowing.ts` (its last output is
   `narrowing.out.txt` beside it): a real database and every pillar; adopt

@@ -1534,7 +1534,7 @@ export const filesTools: WorkTool[] = [
         may: mayIn(place, host !== ctx.host)
       }))
       const rows = home ? [await jobPlace(ctx, home), ...local] : local
-      return { ...workText(JSON.stringify({ places: rows, ...(failed.length ? { failed } : {}) }, null, 1)), structuredContent: { places: rows } }
+      return { ...workText(JSON.stringify({ places: rows, ...(failed.length ? { failed } : {}) })), structuredContent: { places: rows } }
     }
   }),
   tool({
@@ -1547,7 +1547,7 @@ export const filesTools: WorkTool[] = [
       const page = await ask<FilesListing>(ctx, named.host, 'list', { workspaceId, at: a.path ? await refOf(ctx, workspaceId, named, a.path) : named.place.root, ...(a.cursor ? { cursor: a.cursor } : {}) })
       if (page.stale) return fail('The folder changed while it was read: list it again from the start.')
       const entries = page.entries.map((e) => line(named.place, e, hisZone(ctx), wordsOf(a.path)))
-      return { ...workText(JSON.stringify({ entries, ...(page.next ? { cursor: page.next } : {}) }, null, 1)), structuredContent: { entries } }
+      return { ...workText(JSON.stringify({ entries, ...(page.next ? { cursor: page.next } : {}) })), structuredContent: { entries } }
     }
   }),
   tool({
@@ -1571,7 +1571,7 @@ export const filesTools: WorkTool[] = [
       // The places the search could not reach are named, found or not: "nothing" there is not known (Sol R1-S17).
       const notSearched = missed.length ? `Not searched: ${[...new Set(missed)].join(', ')} in the Windows VM, which did not wake; search there again later.` : null
       const text = found.length
-        ? JSON.stringify({ found, ...(short ? { stopped: short } : {}), ...(notSearched ? { notSearched } : {}) }, null, 1)
+        ? JSON.stringify({ found, ...(short ? { stopped: short } : {}), ...(notSearched ? { notSearched } : {}) })
         : `Nothing named like "${a.query}"${short || notSearched ? ' so far' : ''}.${short ? ` ${short}` : ''}${notSearched ? ` ${notSearched}` : ''}`
       return { ...workText(text), structuredContent: { found, ...(short ? { stopped: short } : {}), ...(notSearched ? { notSearched } : {}) } }
     }
