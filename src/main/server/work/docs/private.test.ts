@@ -152,6 +152,7 @@ async function rig(o: { ownerSaid?: string[]; routineRunId?: string } = {}) {
     peer: { call: () => peerOf() },
     reaches: (by: Caller) => by.kind !== 'remote',
     canvas: {
+      check: () => {},
       paneOf: (id: string) => id,
       get: (id: string) => (id === 'i0' ? { id: 'i0', sessionId: 't1', kind: 'document', source: null } : null),
       replace: () => ({ id: 'i9' }),

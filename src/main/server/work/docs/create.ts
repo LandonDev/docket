@@ -17,6 +17,8 @@ import { revisionOf } from './revision'
  */
 export async function makeDoc(ctx: ToolCtx, a: { title: string; project?: string }): Promise<{ item: CanvasItem; where: string; revision: string }> {
   const pane = ctx.canvas.paneOf(ctx.sessionId)
+  // Asked before anything is made, so a refusal leaves no empty document behind.
+  ctx.canvas.check(pane)
   const sector = ctx.scope.sector
   let item: CanvasItem
   let where: string

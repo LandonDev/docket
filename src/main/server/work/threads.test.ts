@@ -176,7 +176,7 @@ describe('ctx.threads.resume', () => {
   it('refuses a thread that is not Work\'s, or not there', async () => {
     mkdirSync(join(root, 'repo'))
     const code = await registry.create({ threadType: 'chat', workspaceId: (await registry.createWorkspace(join(root, 'repo'))).id })
-    await expect(work.ctx.threads.resume(code.id, 'x')).rejects.toThrow(/is not a Work thread/)
+    await expect(work.ctx.threads.resume(code.id, 'x')).rejects.toThrow(/carries no job/)
     await expect(work.ctx.threads.resume('nope', 'x')).rejects.toThrow(/unknown thread/)
   })
 })

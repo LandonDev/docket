@@ -1,6 +1,7 @@
 # Work: the canvas pane and its items
 
-The canvas is the pane beside a Work thread that shows what the thread is
+The canvas is the pane beside a thread that carries a job (a Work thread, or
+a job's thread in a repo) that shows what the thread is
 working on: a mail, a document, a sheet, a PDF, slides, images and video, a
 live browser, an item's history, a meeting, a form, a dashboard. This file
 covers the frame every kind shares and how a kind plugs into it. The look
@@ -830,7 +831,7 @@ A row whose `kind` or `source` no longer parses is left out of every list and lo
 | `work.canvas.close {itemId}` | operate | the item leaves the tab row; its row and its folder stay |
 | `work.canvas.reorder {sessionId, order}` | operate | `{ items }`: the ids in `order` first, then the open items it left out, in their old order; ids that are not open items of the thread are ignored |
 
-- Only a Work thread has items: an open for a code thread throws `not a Work thread: <id>`, and one for a thread that does not exist `unknown thread: <id>`. A close, reorder or reopen of an item or thread that does not exist throws a plain sentence too.
+- Only a thread that carries a job has items, filed under that job: an open for any other, or after his link to the thread's repo is gone, throws `this thread carries no job: <id>`. A tool that makes a thing before it opens it asks `ctx.canvas.check` first, so a refusal leaves nothing behind. One for a thread that does not exist throws `unknown thread: <id>`. A close, reorder or reopen of an item or thread that does not exist throws a plain sentence too.
 - A thread holds at most 32 open items (`CANVAS_OPEN_MAX`); the 33rd open throws. Opening an item that is already open is no new tab.
 - An item whose source is `{ at: 'thread' }` owns `<userData>/canvas/<sessionId>/<itemId>/` (`canvasItemDir`), made with mode 0700 when it opens and kept when it closes. `canvasDirOf` is the thread's whole folder. Both refuse an id outside `[A-Za-z0-9_-]`.
 - Every method is carried on a relayed lane to the host the lane names (`CANVAS_RELAY` is empty: work.md "The relay"). The path fence reads the file a `source` names, so a remote key cannot open `/etc/passwd` as `{ at: 'file' }`.

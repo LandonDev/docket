@@ -4,14 +4,14 @@ import { ClientRequestSchema, type ClientRequest } from '@shared/contract'
 import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, workAskArgs, type CrossHostCaller, type ThreadWork, type WorkCallResult, type WorkProbeResult } from '@shared/contract-crosshost'
 import type { MacBridgePolicy } from '@shared/contract-macbridge'
 import type { SessionMeta } from '@shared/events'
-import { filesPaneWorkspace, isPillarId, NotBuilt, PILLAR_MILESTONE, projectPressRequired, sessionScopeOf, workspaceKindOf, type HostId, type PillarId, type WorkScope } from '@shared/work'
+import { filesPaneWorkspace, isPillarId, NotBuilt, PILLAR_MILESTONE, projectPressRequired, workspaceKindOf, type HostId, type PillarId, type WorkScope } from '@shared/work'
 import { HostLinks, type HostTransport } from '../remote/hostLinks'
 import type { LinkRequest } from '../remote/peerCalls'
 import { setMovingTo } from '../sessionMove'
 import { workRoot } from '../workRoot'
 import type { CtxPart } from './ctx'
 import { WORK_MODULES, type Caller, type WorkCtx, type WorkModule } from './modules'
-import { scopeFactsOf, WORK_OFF, workHomeOf, workHomeOfSession } from './scope'
+import { jobOf, scopeFactsOf, WORK_OFF, workHomeOf, workHomeOfSession } from './scope'
 import { withRequestMemo } from '../requestMemo'
 import { OpLost } from './files/write'
 import { VmUnreachable } from './office/vm/link'
@@ -224,7 +224,7 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
           const paneOk = pane !== null && pane === scope.workspaceId && facts.workspaces().some((w) => w.id === pane && workspaceKindOf(w) === 'work')
           const session = paneOk ? null : deps.registry.get(scope.sessionId)
           if (module === 'files' && verb === JOB_FILES && session) return folders.start(scope, host, args, signal)
-          if (!paneOk && (!session || sessionScopeOf(session) !== 'work')) throw new Error(`thread ${scope.sessionId} is not a Work thread`)
+          if (!paneOk && (!session || !jobOf(facts, session))) throw new Error(`thread ${scope.sessionId} carries no job`)
           // The workspace's own say: "May use this Mac".
           const allowed = scope.workspaceId ? ctx.settings.workspace(scope.workspaceId).mayUseDesktop : []
           if (!allowed.includes(host))

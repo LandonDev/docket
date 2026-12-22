@@ -45,9 +45,10 @@ vi.mock("./ChatView", () => ({ ChatView: () => <div data-chat /> }));
 // Whether the panel's chunk is still loading.
 const chunk = vi.hoisted(() => ({ loading: false }));
 // Which threads the store says are Work threads (`SessionMeta.scope`).
-const canvas = vi.hoisted(() => ({ asked: [] as string[], work: new Set<string>() }));
+const canvas = vi.hoisted(() => ({ asked: [] as string[], work: new Set<string>(), repo: new Set<string>() }));
 vi.mock("../../lib/tcserver/store", () => ({
-  useSessionMetaValue: (id: string, read: (meta: { scope?: string }) => unknown) => read({ scope: canvas.work.has(id) ? "work" : undefined }),
+  useSessionMetaValue: (id: string, read: (meta: { scope?: string; linkFrom?: object }) => unknown) =>
+    read({ scope: canvas.work.has(id) ? "work" : undefined, ...(canvas.repo.has(id) ? { linkFrom: { host: "h", workspaceId: "job", by: "thread", projectSector: "purdue" } } : {}) }),
 }));
 vi.mock("../../lib/masterThread", () => ({ isMasterThread: () => false }));
 // The store's sessions by id, as useSessionById reads them.
@@ -233,6 +234,13 @@ describe("a Work thread's canvas seat", () => {
     expect(seat?.getAttribute("data-session")).toBe("t1");
     expect(seat?.querySelector("[data-chat]")).not.toBeNull();
     canvas.work.clear();
+  });
+
+  it("wraps the view of a job's thread in a repo too, so the job's file it opened shows beside it", () => {
+    canvas.repo.add("t1");
+    const { container } = view();
+    expect(container.querySelector("[data-canvas-seat]")?.querySelector("[data-chat]")).not.toBeNull();
+    canvas.repo.clear();
   });
 
   it("holds the pane's quiet word in the chat's place while the host has no rows, inside the same seat", () => {

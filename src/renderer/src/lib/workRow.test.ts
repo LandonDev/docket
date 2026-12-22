@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isWorkSession, isWorkThread, isWorkWorkspace } from "./workRow";
+import { isJobThread, isWorkSession, isWorkThread, isWorkWorkspace } from "./workRow";
 
 describe("workRow", () => {
   const workspaces = [
@@ -16,6 +16,16 @@ describe("workRow", () => {
     expect(isWorkWorkspace({ kind: "work" })).toBe(true);
     expect(isWorkWorkspace({ kind: "code" })).toBe(false);
     expect(isWorkWorkspace(undefined)).toBe(false);
+  });
+
+  it("a job's thread in a repo carries the job, and is no Work row", () => {
+    const mark = { host: "h", workspaceId: "job", by: "thread" as const };
+    expect(isJobThread({ scope: "work" })).toBe(true);
+    expect(isJobThread({ linkFrom: { ...mark, projectSector: "purdue" } })).toBe(true);
+    expect(isWorkThread({ linkFrom: { ...mark, projectSector: "purdue" } } as never)).toBe(false);
+    expect(isJobThread({ linkFrom: mark })).toBe(false);
+    expect(isJobThread({ linkFrom: { ...mark, by: "owner" } })).toBe(false);
+    expect(isJobThread(null)).toBe(false);
   });
 
   it("a draft in a Work workspace is Work before the host stamps it; a code workspace's is not", () => {

@@ -28,6 +28,7 @@ import {
 import type { OpenFileFn } from "../lib/search";
 import type { Session } from "../lib/session";
 import { projectForCwd } from "../lib/tcserver/projects";
+import { useSessionMetaValue } from "../lib/tcserver/store";
 import type { ProjectMeta, WorkspaceMeta } from "../lib/tcserver/types";
 import { useProjects, useWorkspaces } from "../lib/tcserver/workspaces";
 import { useAgents } from "../lib/threads/agents";
@@ -38,7 +39,7 @@ import { useComputerSection } from "../lib/computerSection";
 import { ActivitySection } from "./threads/ActivitySection";
 import { computerChunk, workOutboxChunk } from "./chunks";
 import { resultsListed, useResults } from "../work/outbox/results";
-import { useWorkSession } from "../lib/workRow";
+import { isJobThread, useWorkSession } from "../lib/workRow";
 import { FleetList } from "./threads/fleet/FleetPanel";
 import { NotesBody } from "./threads/NotesPanel";
 import { SessionActionsContext } from "./threadChat";
@@ -331,11 +332,12 @@ function usePanelFacts(session: Session, state: PanelState, inPane: boolean): Pa
   const workspace = project?.cwd ? undefined : looseWorkspace(session, workspaces);
   const activity = useActivity(session.id).rows;
   const computer = useComputerSection(session.id);
-  // Only a Work thread has Results; a code thread never asks.
+  // Only a thread that carries a job has Results; any other never asks.
   // Listed while there is a row, and while the read failed, so its red line and Retry have a place to show.
   // A draft in a Work workspace is Work before the host stamps it.
   const work = useWorkSession(session);
-  const results = resultsListed(useResults(session.environmentId, session.id, work && !session.parentId));
+  const job = useSessionMetaValue(session.id, isJobThread) === true;
+  const results = resultsListed(useResults(session.environmentId, session.id, (work || job) && !session.parentId));
   // A layout that binds no reviews (the old app) never lists the section.
   const review = useHasReview(session.environmentId, session.id);
   // The rows the section draws: what just ended stays a few minutes, its output still there to read.

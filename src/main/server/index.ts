@@ -460,7 +460,7 @@ import { loadWork, type WorkLoader } from './work/load'
 /** Work as the loader started it (work/load.ts). */
 type MountedWork = ReturnType<WorkLoader['start']>
 import { isWorkMethod } from '@shared/work/wire'
-import { fencedSession, workAdmissionFor, wordsReach, workspaceKindOf } from '@shared/work/ids'
+import { carriesJob, fencedSession, workAdmissionFor, wordsReach, workspaceKindOf } from '@shared/work/ids'
 import { workProjectRefusal, type WorkProjectFacts } from './workProjectGate'
 import type { Caller as WorkCaller } from './work/modules'
 import { SkillMaterializer, configureMaterializedSkills } from './skills/materialize'
@@ -5365,10 +5365,10 @@ export async function startServer(
     const session = registry.get(id)
     return session && work ? work.tools.noticeFor(session, registry.hasCompletedTurn(id)) : null
   })
-  // A Work thread's first message names the Microsoft sign-ins that need him, so the job asks once, at the start (H6).
+  // The first message of a thread that carries a job names the Microsoft sign-ins that need him, so the job asks once, at the start (H6).
   registry.setFirstNotice(async (id) => {
     const session = registry.get(id)
-    if (!session || session.scope !== 'work') return null
+    if (!session || !carriesJob(session)) return null
     const mounted = work ?? (await workUp)
     return mounted.tools.firstNotice ? mounted.tools.firstNotice(session) : null
   })

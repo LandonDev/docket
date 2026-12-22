@@ -5,6 +5,7 @@ import type { WorkingWhere } from '@shared/contract-work-working'
 import type { SessionMeta } from '@shared/events'
 import { CanvasKindSchema, CanvasSourceSchema, canvasSourcePath, type CanvasItem, type CanvasKind, type CanvasSource } from '@shared/work/canvas'
 import { threadCanvasOf } from '@shared/work/files'
+import { carriesJob } from '@shared/work/sessionScope'
 import { WORKING_EFFECTS, WORKING_MAX, touched, workingKey, type WorkingEffect, type WorkingOn, type WorkingThing } from '@shared/work/working'
 import type { CtxPart, WorkPartDeps } from './ctx'
 import { WatchHub } from './watching'
@@ -203,10 +204,10 @@ export class WorkingKeeper {
     this.projected.clear()
   }
 
-  /** Whether the thread records: a Work subagent whose every parent row is on this host. */
+  /** Whether the thread records: a subagent that carries a job, whose every parent row is on this host. */
   records(sessionId: string): boolean {
     const session = this.deps.session(sessionId)
-    if (!session || session.scope !== 'work' || !session.parentId) return false
+    if (!session || !carriesJob(session) || !session.parentId) return false
     let id: string | null = session.parentId
     for (let hops = 0; id && hops < 32; hops++) {
       const parent = this.deps.session(id)

@@ -1,6 +1,6 @@
 import type { OutboxItem, OutboxRequest, WorkResult } from '@shared/contract-work-outbox'
 import type { SessionMeta } from '@shared/events'
-import { errorText, needsHim, WORK_HOME, type CanvasSource } from '@shared/work'
+import { carriesJob, errorText, needsHim, WORK_HOME, type CanvasSource } from '@shared/work'
 import {
   doneWords,
   failedWords,
@@ -467,7 +467,7 @@ export class ThreadRecords {
   }
 
   /**
-   * The whole record of a Work thread (a subagent's id answers its root's). The waits, the requests and the made
+   * The whole record of a thread that carries a job (a subagent's id answers its root's). The waits, the requests and the made
    * things are the keeper's own, dropped by the Outbox's and the Results' changes; the LifeOS half is the kept one
    * while it is young, else read now, for `WORKS_WAIT_MS` at most. `fresh`: the asker saw LifeOS move.
    */
@@ -476,7 +476,7 @@ export class ThreadRecords {
     const check = (): SessionMeta => {
       const root = this.registry.get(rootId)
       if (!root) throw new Error(`unknown thread: ${sessionId}`)
-      if (root.scope !== 'work') throw new Error(`thread ${sessionId} is not a Work thread`)
+      if (!carriesJob(root)) throw new Error(`thread ${sessionId} carries no job`)
       return root
     }
     check()

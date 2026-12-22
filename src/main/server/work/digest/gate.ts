@@ -7,13 +7,13 @@ import type { Caller, WorkCtx, WorkModule } from '../modules'
 import { ROUTINE_ASKS_WAIT } from './rule'
 
 /**
- * The thread notifier's gate (docs/agents/work-digest.md): a Work thread that
+ * The thread notifier's gate (docs/agents/work-digest.md): a job's thread that
  * started on its own, not on his press, does not ring his phone when it
  * ends, fails or goes quiet. Each becomes a tell, which waits for the day's
  * digest (group `results`), and the thread's row in the rail still says
  * what it always did.
  *
- * "On its own" is a root Work thread with a routine's run (`routineRunId`)
+ * "On its own" is a root thread of a job, in its folder or in a repo, with a routine's run (`routineRunId`)
  * that he did not start with Run now, or one a pillar marked with
  * `ctx.tell.quiet`. A question or an approval from it still reaches him at
  * once, with Allow and Deny, unless `ROUTINE_ASKS_WAIT` says otherwise; a
@@ -30,6 +30,8 @@ export interface GateDeps {
   enabled(): boolean
   /** a pillar marked the thread with `ctx.tell.quiet` */
   isQuiet(sessionId: string): boolean
+  /** whether the thread carries a job now (work/scope.ts `jobOf`) */
+  carriesJob(session: SessionMeta): boolean
   /** the job the thread is in; null: a Work Chat */
   workspaceOf(sessionId: string): string | null
   /** he typed in the thread himself: it is his own from then on */
@@ -48,8 +50,8 @@ export function makeGate(deps: GateDeps): NoticeGate {
     deps.tell({ kind, workspaceId: deps.workspaceOf(session.id), title: notice.title, detail: notice.body, key: `thread:${session.id}`, open: { thread: session.id } })
   return (notice, session) => {
     if (!deps.enabled()) return false
-    // Roots only, and only Work's: a code thread, or a subagent, is never the digest's.
-    if (session.scope !== 'work' || session.parentId) return false
+    // Roots only, and only a job's: a thread that carries none, or a subagent, is never the digest's.
+    if (session.parentId || !deps.carriesJob(session)) return false
     // A held act is told by the Outbox itself.
     if (notice.held) return false
     const quiet = deps.isQuiet(session.id)

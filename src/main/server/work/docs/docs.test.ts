@@ -113,6 +113,7 @@ async function rig(o: { ownerSaid?: string[]; shared?: boolean; routineRunId?: s
     // The thread's scope, as the tool's own (below): no batch row here, so a made document keeps the folder or LifeOS.
     scopeOf: () => ({ sector: o.sector ?? null, workspaceId: o.workspace ? 'ws1' : null }),
     canvas: {
+      check: () => {},
       get: (id: string) => items.get(id) ?? null,
       paneOf: (id: string) => o.pane ?? id,
       open: (sessionId: string, kind: string, source: unknown, title: string) => {

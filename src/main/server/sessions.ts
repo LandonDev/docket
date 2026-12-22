@@ -264,7 +264,7 @@ import { MasterRules } from './masterRules'
 import { PlaybookPages } from './playbook/pages'
 import type { Fact } from '@shared/playbook/facts'
 import { floorOf, type Floor, type PlaybookPage } from '@shared/playbook/page'
-import { fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
+import { carriesJob, fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
 import { LINE_PREFIX, type KeptLine } from './fleet/keptJobs'
 import { batchMayHold, checkLinked, earlierStarts, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
@@ -1073,7 +1073,7 @@ const PROVIDER_TICK_MS = 5_000
 /** What `session.list` narrows by: archived or not, one project, Work's threads alone (`scope: 'work'`, the Work column's archived list). */
 /** `sisters`: a master's sister is listed too (docs/agents/sister.md); without it no list holds her. `trials`: the
  *  host's own read of model-test attempts too (modelTests/); never a client's. */
-export type ListOptions = { archived?: boolean; projectId?: string; scope?: 'work'; sisters?: true; trials?: true; sort?: boolean }
+export type ListOptions = { archived?: boolean; projectId?: string; scope?: 'work'; /** the threads that carry a job, in its folder or in a repo (`carriesJob`): Work search's */ job?: true; sisters?: true; trials?: true; sort?: boolean }
 
 /** How long a thread's first message waits for Work's notice (a sign-in check reads kept state; 10 s at worst). */
 const FIRST_NOTICE_MS = 3_000
@@ -3105,7 +3105,7 @@ export class SessionRegistry {
       if (!opts.sisters && this.store.sisterOf(s.id)) continue
       // A model-test attempt is on no list of his (modelTests/fence.ts): the runner reads its own rows by id.
       if (!opts.trials && isTrial(s.id)) continue
-      if ((opts.archived === undefined || s.archived === opts.archived) && (opts.projectId === undefined || s.projectId === opts.projectId) && (opts.scope === undefined || s.scope === opts.scope)) rows.push(s)
+      if ((opts.archived === undefined || s.archived === opts.archived) && (opts.projectId === undefined || s.projectId === opts.projectId) && (opts.scope === undefined || s.scope === opts.scope) && (!opts.job || carriesJob(s))) rows.push(s)
     }
     if (opts.sort === false) return rows
     return rows.sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
@@ -6758,7 +6758,7 @@ export class SessionRegistry {
       // The home's rules belong only in this delivery. Neither the stored
       // preamble nor the watchdog's retry keeps them. A retry asks again.
       let prompt = out
-      if (meta.scope === 'work' && !command && this.jobGuidance) {
+      if (carriesJob(meta) && !command && this.jobGuidance) {
         prompt = await this.jobGuidance.prepare(sessionId, out, first)
         if (this.closed) return 'failed'
         if (retryStill && !retryStill()) return stoodDown()
@@ -6983,7 +6983,7 @@ export class SessionRegistry {
     }
   }
 
-  /** What the Work modules add to a Work thread's preamble, in module order; set by Work (work/threads.ts). Unset, the fixed head stands alone. */
+  /** What the Work modules add to the preamble of a thread that carries a job, in module order; set by Work (work/threads.ts). Unset, the fixed head stands alone. */
   remoteProjectRules?: (row: ProjectMeta, session: SessionMeta) => Promise<string | undefined> | undefined
   workspaceProject?: (row: ProjectMeta, session?: SessionMeta) => { fromJob?: { host: string; workspaceId: string }; rules: string } | undefined
   /** The ship steps of the workspace project a row files under, read on the job's home (work/projects/filing.ts `shipOf`). */
@@ -6995,7 +6995,9 @@ export class SessionRegistry {
     // A marked code thread opens with the link's head (work/preamble.ts linkPreambleHead), whatever else applies.
     if (marked(meta)) {
       const starter = [meta.startedBy, meta.parentId].map((id) => (id ? this.store.getSession(id) : null)).find((s) => !!s)
-      return linkPreambleHead({ ...(projectThread(meta) ? { projectFolder: meta.cwd } : {}), job: linkedWorkspaceName(this.scopeFacts(), meta.linkFrom!, 'work'), starter: starter?.title ?? null, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING), fromThread: !!(meta.startedBy || meta.parentId) })
+      const head = linkPreambleHead({ ...(projectThread(meta) ? { projectFolder: meta.cwd } : {}), job: linkedWorkspaceName(this.scopeFacts(), meta.linkFrom!, 'work'), starter: starter?.title ?? null, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING), fromThread: !!(meta.startedBy || meta.parentId) })
+      // The job's house rules and the lines about its tools, for the thread that holds those tools (none once its link is gone).
+      return [head, ...this.workPartsOf(meta)].join('\n\n')
     }
     if (sessionScopeOf(meta) !== 'work') return null
     // A thread with no Work home (work/scope.ts) is told it is outside every workspace: it has no job's accounts.
@@ -7007,15 +7009,19 @@ export class SessionRegistry {
         const s = id ? this.store.getSession(id) : null
         return !!s && sessionScopeOf(s) === 'work'
       })
-    let parts: string[] = []
-    try {
-      parts = this.workPreambleParts?.(meta) ?? []
-    } catch (err) {
-      console.error(`[work] ${meta.id}: the modules' preamble parts failed; the fixed head goes alone:`, err)
-    }
     // A code thread started it across a link: its first paragraph says so (docs/agents/workspace-links.md).
     const fromCode = meta.linkFrom?.by === 'thread' ? linkedWorkspaceName(this.scopeFacts(), meta.linkFrom, 'code') : null
-    return workPreamble({ workspace: workspace?.name ?? null, sector: workspace?.sector ?? null, child: from || !!fromCode, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING), folder: shellStartsElsewhere(meta.provider) ? meta.cwd : null, ...(fromCode ? { fromCode } : {}) }, parts)
+    return workPreamble({ workspace: workspace?.name ?? null, sector: workspace?.sector ?? null, child: from || !!fromCode, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING), folder: shellStartsElsewhere(meta.provider) ? meta.cwd : null, ...(fromCode ? { fromCode } : {}) }, this.workPartsOf(meta))
+  }
+
+  /** What the Work modules add to the preamble of a thread that carries a job (`workPreambleParts`); a fault leaves the head alone. */
+  private workPartsOf(meta: SessionMeta): string[] {
+    try {
+      return this.workPreambleParts?.(meta) ?? []
+    } catch (err) {
+      console.error(`[work] ${meta.id}: the modules' preamble parts failed; the fixed head goes alone:`, err)
+      return []
+    }
   }
 
   /** The person's message as its user row. `stamp` is undefined for a
@@ -13443,13 +13449,13 @@ export class SessionRegistry {
       treeFrozenActiveElapsed: tree.frozenActiveElapsed,
       ...(session.masterId && !session.parentId && this.isUnreported(session.id) ? { unreported: true } : {})
     }
-    if (session.scope !== 'work') return decorated
-    // A Work subagent's record, as ids and kinds (work/working.ts); absent when it keeps none.
+    if (!carriesJob(session)) return decorated
+    // A subagent's record, as ids and kinds (work/working.ts); absent when it keeps none.
     if (session.parentId) {
       const working = this.workingOf?.(session) ?? null
       return working ? { ...decorated, working } : decorated
     }
-    // A Work root's outcome line, read from what it is decorated with (work/threads/record.ts); a code thread's meta is as it was.
+    // The outcome line of a root that carries a job, read from what it is decorated with (work/threads/record.ts); any other meta is as it was.
     return this.workOutcomeOf ? { ...decorated, workOutcome: this.workOutcomeOf(decorated) } : decorated
   }
 

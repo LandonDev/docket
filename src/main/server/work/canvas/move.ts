@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { HostId } from '@shared/work'
 import { registerMoveModule, tableMoveModule } from '../../sessionMove'
+import { JOB_ROW_SQL } from '../../turnIndex'
 import type { WorkCtx } from '../modules'
 import { canvasDirOf, type CanvasStore } from './store'
 
@@ -52,7 +53,7 @@ export async function tellLifeosMoved(ctx: Pick<WorkCtx, 'db' | 'lifeos' | 'host
   if (failed.length) ctx.log(`canvas: LifeOS has not heard that ${failed.join(', ')} moved here (it is told again later): ${why}`)
 }
 
-/** Writes down that these Work threads landed here, then tells LifeOS. */
+/** Writes down that these threads of a job landed here, then tells LifeOS. */
 export function noteMoved(ctx: Pick<WorkCtx, 'db' | 'lifeos' | 'host' | 'log'>, workIds: readonly string[]): Promise<void> {
   const st = ctx.db.prepare(`INSERT OR REPLACE INTO work_canvas_moved (session_id, at) VALUES (?, ?)`)
   for (const id of workIds) st.run(id, Date.now())
@@ -74,11 +75,15 @@ export function registerCanvasMove(db: DatabaseSync, ctx: WorkCtx, store: () => 
     tableMoveModule('canvas', 'work_canvas_items', {
       dir: canvasDirOf,
       claimed(host, ids) {
+        // A job's thread in a repo lands in the repo's workspace; its items are the job's, as its landed mark names it here.
+        const underJob = host.db.prepare(`UPDATE work_canvas_items SET workspace_id = (SELECT json_extract(s.link_from, '$.workspaceId') FROM sessions s WHERE s.id = session_id)
+          WHERE session_id = ? AND EXISTS (SELECT 1 FROM sessions s WHERE s.id = session_id AND s.scope IS NOT 'work' AND ${JOB_ROW_SQL('s')})`)
+        for (const id of ids) underJob.run(id)
         const withRows = ids.filter((id) => store().rowsFor([id]).length > 0)
         for (const id of withRows) store().announce(id)
         // The row decides, read off the database: the registry hears of the landing only after this.
-        const scope = host.db.prepare(`SELECT scope FROM sessions WHERE id = ?`)
-        const workIds = ids.filter((id) => (scope.get(id) as { scope?: string } | undefined)?.scope === 'work')
+        const carries = host.db.prepare(`SELECT 1 FROM sessions s WHERE s.id = ? AND ${JOB_ROW_SQL('s')}`)
+        const workIds = ids.filter((id) => !!carries.get(id))
         void noteMoved(ctx, workIds)
       }
     })

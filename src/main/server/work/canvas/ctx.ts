@@ -1,6 +1,7 @@
 import { workspaceKindOf } from '@shared/work'
 import type { CtxPart } from '../ctx'
 import { WORK_MODULES } from '../modules'
+import { projectJob, scopeFactsOf } from '../scope'
 import { rowOf } from '../sessionRow'
 import { registerCanvasMove } from './move'
 import { CanvasStore, setCanvasStore } from './store'
@@ -18,6 +19,10 @@ export const canvasPart: CtxPart<'canvas'> = (ctx, deps) => {
     dataDir: deps.dataDir,
     // Undecorated: paneOf walks the parents inside Outbox reads, and a Work root's decoration reads the Outbox.
     session: (id) => rowOf(deps.registry, id),
+    repoJob: (id) => {
+      const row = rowOf(deps.registry, id)
+      return (row && projectJob(scopeFactsOf(deps.registry), row)?.id) ?? null
+    },
     workWorkspace: (id) => deps.registry.listWorkspaces().some((w) => w.id === id && workspaceKindOf(w) === 'work'),
     push: (p, to) => ctx.push(p, to),
     remoteReaches: (path) => {
@@ -44,6 +49,7 @@ export const canvasPart: CtxPart<'canvas'> = (ctx, deps) => {
   registerCanvasMove(deps.db, ctx, () => store)
   return {
     canvas: {
+      check: (sessionId) => store.check(sessionId),
       open: (sessionId, kind, source, title) => store.open(sessionId, { kind, source, title }),
       close: (itemId) => store.close(itemId),
       replace: (sessionId, oldItemId, kind, source, title) => store.replace(sessionId, oldItemId, { kind, source, title }),

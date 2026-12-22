@@ -467,8 +467,8 @@ rules; nothing about the wire is the phone's own.
 
 `work/digest/gate.ts` `makeGate`, handed to the notifier
 (`Notifier.setGate`) at the first look that finds it (the notifier is built
-late in boot) and taken away when Work goes off. For a root Work thread
-that started on its own, `finished`, `failed` and `stuck` are not sent:
+late in boot) and taken away when Work goes off. For a root thread of a job
+(in its folder or in a repo) that started on its own, `finished`, `failed` and `stuck` are not sent:
 each becomes a tell (`routines.done`, `routines.failed`, `routines.stuck`,
 key `thread:<id>`, `open: {thread}`, the title the thread's and the detail
 the notice's body), group `results`.
@@ -488,7 +488,7 @@ the notice's body), group `results`.
 - `needs_you` passes: a question or an approval reaches him at once with
   Allow and Deny (`ROUTINE_ASKS_WAIT` in rule.ts flips that). A held act's
   notice is the Outbox's own tell and passes.
-- A code thread, a subagent and a thread he started by hand are never
+- A thread that carries no job, a subagent and a thread he started by hand are never
   touched. When a run's cause cannot be learned the notice goes through.
   With Work off, or no gate set, the notifier is as it was.
 

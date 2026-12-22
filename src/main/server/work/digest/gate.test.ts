@@ -15,12 +15,14 @@ let told: Tell[]
 let logs: string[]
 let on: boolean
 let quiet: Set<string>
+const linked = new Set<string>()
 let pressed: Map<string, boolean | null | Error>
 let wrote: Set<string>
 
 const deps = (): GateDeps => ({
   enabled: () => on,
   isQuiet: (id) => quiet.has(id),
+  carriesJob: (s) => s.scope === 'work' || linked.has(s.id),
   workspaceOf: () => 'ws-cosmic',
   ownerWrote: (id) => wrote.has(id),
   pressed: async (runId) => {
@@ -54,6 +56,16 @@ describe("a routine's run that started on its own", () => {
       { kind: 'routines.failed', workspaceId: 'ws-cosmic', title: 'Morning summary', detail: 'Failed: the sign-in to the tracker lapsed', key: 'thread:t1', open: { thread: 't1' } },
       { kind: 'routines.stuck', workspaceId: 'ws-cosmic', title: 'Morning summary', detail: 'No output for 12m', key: 'thread:t1', open: { thread: 't1' } }
     ])
+  })
+  it("a routine's thread in a job's repo waits for the digest too, until its link is gone", async () => {
+    const gate = makeGate(deps())
+    const repo = thread({ scope: undefined })
+    linked.add('t1')
+    expect(await gate(notice('finished', 'Done in 12m'), repo)).toBe(true)
+    expect(told).toHaveLength(1)
+    linked.clear()
+    expect(gate(notice('finished', 'Done in 12m'), repo)).toBe(false)
+    expect(told).toHaveLength(1)
   })
   it('its question or approval still reaches him at once, with Allow and Deny', () => {
     expect(ROUTINE_ASKS_WAIT).toBe(false)

@@ -60,7 +60,9 @@ export interface CanvasStoreDeps {
   db: DatabaseSync
   dataDir: string
   /** The thread's row (the session registry's `get`). */
-  session(id: string): Pick<SessionMeta, 'id' | 'workspaceId' | 'scope' | 'parentId'> | null
+  session(id: string): Pick<SessionMeta, 'id' | 'workspaceId' | 'scope' | 'parentId' | 'linkFrom'> | null
+  /** The job a thread in a repo carries now, by its workspace's id (work/scope.ts `jobOf`); absent, none does. */
+  repoJob?(id: string): string | null
   /** Whether this host has a Work workspace by this id: a pane owner (the Mail view's `mailPaneOf`, the Files place's `filesPaneOf`) owns items only for one. */
   workWorkspace?(id: string): boolean
   /** Items were deleted outright (a Files tab closed, a workspace removed): every pillar drops the rows and files it kept for them. Each item is as it was just before it went. */
@@ -200,7 +202,7 @@ export class CanvasStore {
     return id
   }
 
-  /** The owner's row: a Work thread, or a Work workspace's pane (the Mail view's, for an attachment opened beside the mail; the Files place's, for a file open in a tab). */
+  /** The owner's row, under the job it carries: a Work thread, a job's thread in a repo while its link stands, or a Work workspace's pane (the Mail view's, for an attachment opened beside the mail; the Files place's, for a file open in a tab). */
   private workThread(sessionId: string): Pick<SessionMeta, 'id' | 'workspaceId'> {
     const pane = paneWorkspace(sessionId)
     if (pane !== null && !this.deps.session(sessionId)) {
@@ -209,8 +211,17 @@ export class CanvasStore {
     }
     const session = this.deps.session(sessionId)
     if (!session) throw new Error(`unknown thread: ${sessionId}`)
-    if (sessionScopeOf(session) !== 'work') throw new Error(`not a Work thread: ${sessionId}`)
-    return session
+    if (sessionScopeOf(session) === 'work') return session
+    const job = this.deps.repoJob?.(sessionId)
+    if (!job) throw new Error(`this thread carries no job: ${sessionId}`)
+    return { id: sessionId, workspaceId: job }
+  }
+
+  /** Throws what `open` would for one more item of this owner, for a caller that makes the thing before it opens it. */
+  check(sessionId: string): void {
+    this.workThread(sessionId)
+    const open = (this.db.prepare(`SELECT count(*) AS n FROM work_canvas_items WHERE session_id = ? AND state = 'open'`).get(sessionId) as { n: number }).n
+    if (open >= CANVAS_OPEN_MAX) throw new Error(filesPaneWorkspace(sessionId) !== null ? SEATS_FULL : `This thread already has ${CANVAS_OPEN_MAX} items open; close one first.`)
   }
 
   private nextPosition(sessionId: string): number {
@@ -279,10 +290,7 @@ export class CanvasStore {
       const row = this.db.prepare(`SELECT * FROM work_canvas_items WHERE session_id = ? AND kind = ? AND source = ? ORDER BY created_at LIMIT 1`).get(sessionId, o.kind!, sourceJson) as Row | undefined
       existing = row ? this.item(row) : null
     }
-    if (existing?.state !== 'open') {
-      const open = (this.db.prepare(`SELECT count(*) AS n FROM work_canvas_items WHERE session_id = ? AND state = 'open'`).get(sessionId) as { n: number }).n
-      if (open >= CANVAS_OPEN_MAX) throw new Error(filesPaneWorkspace(sessionId) !== null ? SEATS_FULL : `This thread already has ${CANVAS_OPEN_MAX} items open; close one first.`)
-    }
+    if (existing?.state !== 'open') this.check(sessionId)
     const now = Date.now()
     // An item already open keeps its place in the row: opening it again only shows it. A closed one comes back last.
     const position = existing?.state === 'open' ? existing.position : this.nextPosition(sessionId)

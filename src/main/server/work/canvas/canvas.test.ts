@@ -17,6 +17,8 @@ import { canvasItemDir, canvasStoreOf, CANVAS_OPEN_MAX } from './store'
 
 // Milestone 6 builds the scope; here a Work thread's scope is the test's.
 vi.mock('../scope', () => ({
+  scopeFactsOf: () => ({}),
+  projectJob: () => null,
   scopePart: () => ({
     scopeOf: (id: string): WorkScope => ({ sessionId: id, workspaceId: 'w1', sector: null, host: 'env_test', away: false, routineRunId: null, shared: () => false }),
     createWorkspace: async () => {
@@ -155,7 +157,7 @@ describe('the store', () => {
 
   it('refuses a code thread and a thread that does not exist', () => {
     thread('c1', 'code')
-    expect(() => store().open('c1', { kind: 'pdf', source: file('/a.pdf'), title: 'A' })).toThrow('not a Work thread: c1')
+    expect(() => store().open('c1', { kind: 'pdf', source: file('/a.pdf'), title: 'A' })).toThrow('this thread carries no job: c1')
     expect(() => store().open('ghost', { kind: 'pdf', source: file('/a.pdf'), title: 'A' })).toThrow('unknown thread: ghost')
     expect(() => store().close('nope')).toThrow('no canvas item nope')
     expect(() => store().reorder('ghost', [])).toThrow('unknown thread: ghost')

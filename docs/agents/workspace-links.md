@@ -231,6 +231,11 @@ The fence stays. Linking a repo never changes a thread already in it.
 
 The project thread gets this job’s Work tools, its managed LifeOS key and
 global add-ons marked for Work. A repo key can span jobs, so it stays out.
+It has the rest of the job too (work-scope.md "Which job a thread carries"):
+the job's files open beside it, its house rules and the lines about its tools
+follow its head, a watch it set wakes it, its Results and what waits show on
+it, and the job's search and digest list it. All of that but the record of
+what it did ends when he removes the link.
 **What the app enforces.** The thread keeps Work’s provider and MCP fence.
 His own servers and plugins stay out. Every held project act waits for his
 press, even with an earned grant or automatic approval on for that job.

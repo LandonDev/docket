@@ -327,7 +327,7 @@ describe('the keeper', () => {
     expect(r.workspaceId).toBe('w1')
     expect(r.waits.map((w) => w.kind)).toEqual(['request', 'held', 'held'])
     expect(r.made.map((m) => m.name)).toEqual(['Seat map.xlsx'])
-    await expect(records.record('code')).rejects.toThrow(/not a Work thread/)
+    await expect(records.record('code')).rejects.toThrow(/carries no job/)
     await expect(records.record('gone')).rejects.toThrow(/unknown thread/)
   })
 

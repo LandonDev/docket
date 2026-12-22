@@ -103,7 +103,7 @@ export type PanelFacts = {
   computer: boolean;
   /** A session this desktop can draw is live in the thread's tree. */
   computerLive: boolean;
-  /** A Work thread's Results (work/outbox): what its tree sent and wrote that lasts. 0 for a code thread. */
+  /** Results of a thread that carries a job (work/outbox): what its tree sent and wrote that lasts. 0 for any other. */
   results: number;
   /** A dev build, or the debug setting on: the Debug section is listed. */
   debug: boolean;

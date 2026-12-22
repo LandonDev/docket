@@ -224,7 +224,7 @@ export function workspaceOfSession(facts: ScopeFacts, session: Pick<SessionMeta,
  */
 export function workScopeOf(facts: ScopeFacts, session: SessionMeta | null | undefined, here: { host: string; away(session: SessionMeta): boolean }): WorkScope | null {
   if (!session || session.agentType === 'reviewer') return null
-  const home = sessionScopeOf(session) === 'work' ? workHomeOfSession(facts, session) : projectJob(facts, session)
+  const home = jobOf(facts, session)
   if (!home) return null
   const workspace = typeof home === 'string' ? null : home
   return {
@@ -627,11 +627,21 @@ export function workHomeOfSession(facts: ScopeFacts, session: Pick<SessionMeta, 
   return workspaceKindOf(workspace) === 'work' ? workspace : 'orphan'
 }
 
+/**
+ * Which job a thread carries, read now: a Work thread's home (`chat` for a Work Chat, `orphan` for one whose
+ * workspace is no job), or the job of a project thread while his link to its repo stands. Null for a thread that
+ * carries none, so a removed link cuts the job at the next ask. A job's tools, files, wakes, rules, search and
+ * Results ask this, never the scope alone.
+ */
+export function jobOf(facts: ScopeFacts, session: SessionMeta): WorkspaceMeta | 'chat' | 'orphan' | null {
+  return sessionScopeOf(session) === 'work' ? workHomeOfSession(facts, session) : projectJob(facts, session)
+}
+
 /** The add-on scope key of a thread: its Work workspace, `WORK_HOME` for a Work Chat, `WORK_ORPHAN` for one with no Work home; null for a code thread (addons/scope.ts). */
 export function workAddonScope(facts: ScopeFacts, session: SessionMeta): string | null {
   if (session.agentType === 'reviewer') return null
-  if (sessionScopeOf(session) !== 'work') return projectJob(facts, session)?.id ?? null
-  const home = workHomeOfSession(facts, session)
+  const home = jobOf(facts, session)
+  if (!home) return null
   return home === 'chat' ? WORK_HOME : home === 'orphan' ? WORK_ORPHAN : home.id
 }
 

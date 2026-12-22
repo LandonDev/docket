@@ -393,6 +393,7 @@ export const slidesTools: WorkTool[] = [
         let it: CanvasItem
         // In the pane he reads: a subagent's deck opens beside its root thread, where the deck tools look for it.
         const pane = ctx.canvas.paneOf(ctx.sessionId)
+        ctx.canvas.check(pane)
         if (a.save) {
           writeFileSync(a.save, bytes, { flag: 'wx' })
           it = ctx.canvas.open(pane, 'slides', { at: 'file', host: ctx.host, path: a.save }, a.title)

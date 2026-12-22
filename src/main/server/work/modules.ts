@@ -291,6 +291,8 @@ export interface WorkCtx {
   /** milestone 9 */
   canvas: {
     open(sessionId: string, kind: CanvasKind, source: CanvasSource, title: string): CanvasItem
+    /** throws what `open` would for one more item, asked before a tool makes the thing it will open: a refusal then leaves nothing behind */
+    check(sessionId: string): void
     close(itemId: string): void
     /** opens an item in `sessionId`'s pane in the place of `oldItemId` (closed when it is that pane's own): a Files tab that showed the old one follows to the new */
     replace(sessionId: string, oldItemId: string | null | undefined, kind: CanvasKind, source: CanvasSource, title: string): CanvasItem

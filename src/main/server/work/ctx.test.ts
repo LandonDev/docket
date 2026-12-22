@@ -81,7 +81,7 @@ describe('the context', () => {
     const { ctx } = work
     expect(ctx.canvas.forSession('s')).toEqual([])
     expect(() => ctx.canvas.open('s', 'pdf', { at: 'thread' }, 'A')).toThrow('unknown thread: s')
-    expect(() => ctx.canvas.open('t1', 'pdf', { at: 'thread' }, 'A')).toThrow('not a Work thread: t1')
+    expect(() => ctx.canvas.open('t1', 'pdf', { at: 'thread' }, 'A')).toThrow('this thread carries no job: t1')
     expect(() => ctx.canvas.close('i')).toThrow('no canvas item i')
   })
   it('has tell built (the digest): it does nothing while Work is off, and with Work on a tell is in the ledger the wire lists', async () => {

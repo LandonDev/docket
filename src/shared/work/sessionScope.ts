@@ -12,6 +12,14 @@ export const sessionScopeOf = (session: { scope?: SessionScope | null }): Sessio
 export const projectThread = (session: { linkFrom?: { by: string; projectSector?: string } | null }): boolean =>
   session.linkFrom?.by === 'thread' && session.linkFrom.projectSector !== undefined
 
+/**
+ * Whether a thread's row says it carries a job: a Work thread, or a job's thread in a repo. What lists or draws a
+ * thread asks this. What gives one a job's tools, files or words asks the host's `jobOf` (main/server/work/scope.ts),
+ * which reads the live link. Neither says a thread is a lesser one: only a narrowed thread is (work/narrowing.ts).
+ */
+export const carriesJob = (session: { scope?: SessionScope | null; linkFrom?: { by: string; projectSector?: string } | null }): boolean =>
+  session.scope === 'work' || projectThread(session)
+
 /** A delegated Work thread keeps its own scope. The flag only withholds automatic release. */
 export const projectPressRequired = (session: { openedRepo?: unknown; projectPress?: true; linkFrom?: { by: string; projectSector?: string; projectPress?: true } | null }): boolean =>
   !!session.openedRepo || !!session.projectPress || projectThread(session) || session.linkFrom?.projectPress === true

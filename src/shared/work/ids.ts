@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { projectPressRequired, projectThread, sessionScopeOf, type SessionScope } from './sessionScope'
+import { carriesJob, projectPressRequired, projectThread, sessionScopeOf, type SessionScope } from './sessionScope'
 
 /**
  * Work's names (docs/agents/work.md): hosts, sectors, pillars, who wrote
@@ -163,7 +163,7 @@ export { sessionScopeOf }
 export const fencedSession = (session: { scope?: SessionScope | null; linkFrom?: { by: string } | null }): boolean => session.scope === 'work' || session.linkFrom?.by === 'thread'
 
 // A project thread stays a marked code thread even on a host that predates projectSector.
-export { projectThread }
+export { carriesJob, projectThread }
 
 // A failed Work startup must leave ordinary code creates alone. The router and
 // Work both check the stored mark before treating a parent or starter as a project.

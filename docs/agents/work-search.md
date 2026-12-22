@@ -232,9 +232,11 @@ LifeOS as before until each list arrives again.
 **Threads** come through a host part (`search/host.ts`, called once from
 `buildWorkCtx` as `routines/host.ts` is, since a pillar never sees `deps`):
 the registry's rows for titles and the FTS5 index every host keeps for
-words. Both are held to rows stamped `scope: 'work'`, the words by the
-query itself (`Store.searchEvents` takes `scope`), so a code thread is never
-answered whatever it says. A thread in a project has no `workspace_id` on
+words. Both are held to rows that carry a job (`carriesJob`: a Work thread,
+or a job's thread in a repo), the words by the query itself
+(`Store.searchEvents` takes `scope`), so any other thread is never answered
+whatever it says. A repo thread is under the job its live link names
+(`projectJob`), and is not found once he removes the link. A thread in a project has no `workspace_id` on
 its row; its job is its project's. An archived thread is found too, by title
 and by its words: its hit's fact reads "Archived". Words read the live
 threads first, from the hot file alone, and then fill the room left with the
@@ -438,7 +440,7 @@ folders by the same link already.
 - A file's contents as he types (a LifeOS document's text is found; Files'
   own search of text and of every place runs only for "All files"). A file
   whose name Files has not listed yet, as he types.
-- Code threads, code files and notes: the app's Search on ⌘K.
+- Threads that carry no job, code files and notes: the app's Search on ⌘K.
 - A subagent's thread by its title (by its words it is found).
 
 ## Known faults

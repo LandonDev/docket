@@ -653,6 +653,8 @@ export async function createSheet(s: Sheets, sessionId: string, title: string, d
   const pane = ctx.canvas.paneOf(sessionId)
   const sector = sectorOf(ctx, pane)
   if (sector === undefined) throw new Error('Sheets are made in Work threads or the Files place.')
+  // Asked before anything is made, so a refusal leaves no empty sheet behind.
+  ctx.canvas.check(pane)
   if (sector && ctx.lifeos.connected() && !defaultPath?.()) {
     const got = await host(ctx, 'create', { title, at: { lifeos: { sector } } })
     if (!('lifeos' in got.sheet)) throw new Error('LifeOS did not make the sheet.')

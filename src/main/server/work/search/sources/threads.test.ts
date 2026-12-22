@@ -11,8 +11,8 @@ import { threadTitles, threadWords } from './threads'
 
 /**
  * Work threads, on a database made for the test: titles at once, words
- * through the host's own index, both held to rows stamped `scope: 'work'`.
- * A code thread that says the same words is never answered.
+ * through the host's own index, both held to rows that carry a job.
+ * Any other thread that says the same words is never answered.
  */
 
 let root: string
@@ -21,7 +21,7 @@ let store: Store
 const metas = new Map<string, SessionMeta>()
 const projects: Record<string, string> = { 'proj-lan': PURDUE }
 
-function thread(id: string, o: { title: string; scope?: 'work'; workspaceId?: string | null; projectId?: string; parentId?: string; archived?: boolean; at?: number }): void {
+function thread(id: string, o: { title: string; scope?: 'work'; workspaceId?: string | null; projectId?: string; parentId?: string; archived?: boolean; at?: number; linkFrom?: SessionMeta['linkFrom'] }): void {
   const meta = {
     id,
     parentId: o.parentId ?? null,
@@ -48,6 +48,7 @@ function thread(id: string, o: { title: string; scope?: 'work'; workspaceId?: st
     threadRules: null,
     nativeId: null,
     ...(o.scope ? { scope: o.scope } : {}),
+    ...(o.linkFrom ? { linkFrom: o.linkFrom } : {}),
     createdAt: o.at ?? 1,
     updatedAt: o.at ?? 1
   } as unknown as SessionMeta
@@ -57,12 +58,17 @@ function thread(id: string, o: { title: string; scope?: 'work'; workspaceId?: st
 const say = (id: string, text: string): void => void store.appendEvent(id, { type: 'assistant-text', text, delta: false })
 const ask = (text: string, reach: SearchReach = everywhere, limit = 4) => ({ text, reach, limit, by: window, signal: new AbortController().signal })
 
+/** The live link's answer: the job a repo thread's mark names, until he removes the link. */
+let cutLinks = false
+const repoJob = (s: SessionMeta): string | null => (!cutLinks && s.linkFrom?.projectSector ? s.linkFrom.workspaceId : null)
+
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'tc-search-threads-'))
   db = openDb(join(root, 'test.db'))
   store = new Store(db)
   metas.clear()
-  setSearchHost(makeSearchHost({ sessions: (archived) => [...metas.values()].filter((m) => m.archived === archived), session: (id) => metas.get(id) ?? null, workspaceOfProject: (id) => projects[id] ?? null, searchEvents: (o) => store.searchEvents(o) }))
+  cutLinks = false
+  setSearchHost(makeSearchHost({ sessions: (archived) => [...metas.values()].filter((m) => m.archived === archived), session: (id) => metas.get(id) ?? null, workspaceOfProject: (id) => projects[id] ?? null, repoJob, searchEvents: (o) => store.searchEvents(o) }))
   thread('t-purdue', { title: 'Budget review for the LAN', scope: 'work', workspaceId: PURDUE, at: 30 })
   thread('t-project', { title: 'Venue shortlist', scope: 'work', projectId: 'proj-lan', at: 20 })
   thread('t-cosmic', { title: 'Server budget', scope: 'work', workspaceId: COSMIC, at: 40 })
@@ -104,7 +110,7 @@ describe('titles', () => {
   })
   it('read the archived rows only when the live titles leave room', async () => {
     const asked: boolean[] = []
-    setSearchHost(makeSearchHost({ sessions: (archived) => (asked.push(archived), [...metas.values()].filter((m) => m.archived === archived)), session: (id) => metas.get(id) ?? null, workspaceOfProject: (id) => projects[id] ?? null, searchEvents: (o) => store.searchEvents(o) }))
+    setSearchHost(makeSearchHost({ sessions: (archived) => (asked.push(archived), [...metas.values()].filter((m) => m.archived === archived)), session: (id) => metas.get(id) ?? null, workspaceOfProject: (id) => projects[id] ?? null, repoJob, searchEvents: (o) => store.searchEvents(o) }))
     await threadTitles.search(ask('budget', everywhere, 2), {} as never)
     expect(asked).toEqual([false])
     await threadTitles.search(ask('budget', everywhere, 10), {} as never)
@@ -149,7 +155,7 @@ describe('the words said in a thread', () => {
       makeSearchHost({
         sessions: (archived) => [...metas.values()].filter((m) => m.archived === archived),
         session: (id) => metas.get(id) ?? null,
-        workspaceOfProject: (id) => projects[id] ?? null,
+        workspaceOfProject: (id) => projects[id] ?? null, repoJob,
         searchEvents: (o) => (asked.push({ ids: o.sessionIds, cold: !!o.archived, limit: o.limit }), store.searchEvents(o))
       })
     )
@@ -168,6 +174,18 @@ describe('the words said in a thread', () => {
     const hits = await threadWords.search(ask('pizza', everywhere, 3), {} as never)
     expect(hits).toHaveLength(4)
     expect(hits.every((h) => !(h.open as { archived?: boolean }).archived)).toBe(true)
+  })
+  it("answer a job's thread in a repo under that job alone, by title and by words, and not once its link is gone", async () => {
+    thread('t-repo', { title: 'Seat map budget', workspaceId: 'ws-code', linkFrom: { host: 'env_box', workspaceId: PURDUE, by: 'thread', projectSector: 'purdue' }, at: 70 })
+    say('t-repo', 'The pizza table moved to the seat map.')
+    expect((await threadTitles.search(ask('seat map', onlyPurdue), {} as never)).map((h) => [h.key, h.workspaceId])).toEqual([['thread:t-repo', PURDUE]])
+    expect((await threadWords.search(ask('seat map', onlyPurdue, 10), {} as never)).map((h) => h.key)).toEqual(['thread:t-repo'])
+    const cosmic: SearchReach = { workspaces: [everywhere.workspaces[1]], chats: false, sessionId: null }
+    expect(await threadTitles.search(ask('seat map', cosmic), {} as never)).toEqual([])
+    expect(await threadWords.search(ask('seat map', cosmic, 10), {} as never)).toEqual([])
+    cutLinks = true
+    expect(await threadTitles.search(ask('seat map'), {} as never)).toEqual([])
+    expect(await threadWords.search(ask('seat map', everywhere, 10), {} as never)).toEqual([])
   })
   it('stay inside one job, with no Work Chat', async () => {
     const hits = await threadWords.search(ask('pizza', onlyPurdue, 10), {} as never)

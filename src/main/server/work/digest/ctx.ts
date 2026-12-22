@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { DIGEST_FIELDS, type DigestDay, type DigestField, type DigestList, type DigestPush, type DigestSettings } from '@shared/contract-work-digest'
 import { writtenByOwner } from '@shared/events'
 import { errorText } from '@shared/work/ids'
+import { jobOf, scopeFactsOf } from '../scope'
 import { DEFAULT_AT, DEFAULT_LEVEL } from '@shared/work/digest'
 import { DETAIL_MAX, TELL_GROUPS, TELL_LEVELS, TITLE_MAX, tellLine, TellOpenSchema, type Tell, type TellGroup, type TellKind, type TellLevel, type TellRow } from '@shared/work/tell'
 import type { CtxPart } from '../ctx'
@@ -547,6 +548,7 @@ export const tellPart: CtxPart<'tell'> = (ctx, deps) => {
     const gate = makeGate({
       enabled: () => ctx.enabled(),
       isQuiet: (sessionId) => made.store.isQuiet(sessionId),
+      carriesJob: (session) => jobOf(scopeFactsOf(deps.registry), session) !== null,
       workspaceOf: (sessionId) => ctx.scopeOf(sessionId)?.workspaceId ?? null,
       pressed: runPressed(ctx, () => WORK_MODULES),
       // He wrote in the thread himself: it is his from then on (events.ts `writtenByOwner`).

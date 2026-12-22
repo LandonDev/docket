@@ -4,10 +4,10 @@ import { searchHost, type WorkThread } from '../host'
 import type { SearchSource } from '../source'
 
 /**
- * Work threads (docs/agents/work-search.md "Threads"): by title at once,
+ * A job's threads, in its folder and in its repos (docs/agents/work-search.md "Threads"): by title at once,
  * from the rows the host holds in memory, and by the words said in them
- * through the FTS5 index every host keeps, held to Work threads on the
- * host (`scope: 'work'`). A code thread is never answered, whatever it
+ * through the FTS5 index every host keeps, held to those threads on the
+ * host (`scope: 'work'`). A thread that carries no job is never answered, whatever it
  * says. The app's Search on ⌘K stays the app's: threads, code and notes of
  * every place.
  */
@@ -60,7 +60,7 @@ export const threadWords: SearchSource = {
       if (seen.has(row.sessionId)) continue
       seen.add(row.sessionId)
       const t = host.thread(row.sessionId)
-      // The host's query is held to Work threads; the row's own stamp is read again here all the same.
+      // The host's query is held to a job's threads; the thread's job is read again here all the same.
       if (!t || !inReach(ask.reach, t.workspaceId)) continue
       out.push(hitOf(t, { snippet: row.snippet, at: row.ts, open: { to: 'thread', sessionId: t.id, ...(row.seq > 0 ? { seq: row.seq } : {}) } }))
     }

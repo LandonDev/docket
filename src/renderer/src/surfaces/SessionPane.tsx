@@ -32,7 +32,7 @@ import { PaneHeader } from "./paneChrome";
 import { SurfaceSkeleton } from "./SurfaceSkeleton";
 import { ThreadView } from "./threads/ThreadView";
 import { useShownSubagent } from "../lib/shownSubagent";
-import { isWorkThread } from "../lib/workRow";
+import { isJobThread } from "../lib/workRow";
 import { ChatFooter, COLUMN_GUTTER_CLASS, columnClass } from "./threads/chatSlots";
 import { isMasterThread } from "../lib/masterThread";
 import { useOwnNeed } from "../lib/threads/agents";
@@ -138,7 +138,7 @@ export const SessionPane = memo(function SessionPane({
   // starts a new read, whose phase brings them back while it is out.
   const refused = loadPhase === "failed" && session.load?.retryAt === undefined;
   // A Work thread's canvas never waits on its rows: an item opened before the first message shows beside them.
-  const work = useSessionMetaValue(session.id, isWorkThread) === true;
+  const job = useSessionMetaValue(session.id, isJobThread) === true;
   // First rows later than half a second after the pane opened: one stall
   // line. A draft is not timed: its rows arrive when the person sends.
   useFirstPaintReport(session.id, session.environmentId, session.blocks.length > 0, !sessionStore.isDraft(session.id));
@@ -281,7 +281,7 @@ export const SessionPane = memo(function SessionPane({
             <ChatFooter slots={{ transcript: null, strip: null, composer: composerOf(), anchor }} />
           ) : null}
         </>
-      ) : quiet && !work ? (
+      ) : quiet && !job ? (
         quiet
       ) : (
         <ThreadView

@@ -65,13 +65,13 @@ import { resultsPart } from './outbox/results'
 import { peerPart } from './peer'
 import { mirrorsPart, openMirror } from './projects/mirrors'
 import { ensureWorkTables } from './schema'
-import { knownDesktops, scopeFactsOf, scopePart, sharedBySource, workspaceOfSession } from './scope'
+import { jobOf, knownDesktops, scopeFactsOf, scopePart, sharedBySource, workspaceOfSession } from './scope'
 import { LINK_READ_TOOLS, linkJobsOf, linkToolCtx, linkTools, type LinkJob } from './links/reach'
 import { allLinks } from './links/store'
 import { setLinkRunner } from './links/host'
 import { serveLinkAsk } from './links/index'
 import { hostReadOf } from './peer'
-import { projectThread } from '@shared/work/ids'
+import { carriesJob, projectThread } from '@shared/work/ids'
 import { rowOf } from './sessionRow'
 import { WORK_PROVIDERS } from '@shared/work/providers'
 import { routinesHostPart } from './routines/host'
@@ -582,7 +582,8 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     },
     async firstNotice(session) {
       const mounted = tools.of(session)
-      if (!mounted || session.scope !== 'work') return null
+      const row = rowOf(deps.registry, session.id)
+      if (!mounted || !row || !carriesJob(row)) return null
       // Only the pillars that hold a carrier's sign-in are asked, so the line comes in well under the first message's wait.
       // What is ready by SIGN_IN_WAIT_MS goes: a slow pillar's check never drops a fast one's answer.
       const rows = healthKept && Date.now() - healthKept.at < HEALTH_KEEP_MS ? healthKept.report.rows : await rowsReadyBy(ctx, sound.filter((m) => SIGN_IN_PILLARS.has(m.id)), period.signal)
@@ -822,7 +823,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
         case 'work.watch': {
           if (!settings.enabled()) throw new Error('Work is off on this host')
           const session = deps.registry.get(req.params.sessionId)
-          if (!session || session.scope !== 'work') throw new Error(`not a Work thread: ${req.params.sessionId}`)
+          if (!session || !jobOf(scopeFactsOf(deps.registry), session)) throw new Error(`this thread carries no job: ${req.params.sessionId}`)
           const hub = watchHubOf(ctx)
           if (!hub || !socket?.send) throw new Error('work.watch is asked over a socket')
           const pane = ctx.canvas.paneOf(session.id)
@@ -833,7 +834,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
         case 'work.watch.seat': {
           if (!settings.enabled()) throw new Error('Work is off on this host')
           const session = deps.registry.get(req.params.sessionId)
-          if (!session || session.scope !== 'work') throw new Error(`not a Work thread: ${req.params.sessionId}`)
+          if (!session || !jobOf(scopeFactsOf(deps.registry), session)) throw new Error(`this thread carries no job: ${req.params.sessionId}`)
           return handled(await seatThing(session.id, req.params.ref, callerOf(principal), req.params.fresh === true))
         }
         case 'app.workTools':

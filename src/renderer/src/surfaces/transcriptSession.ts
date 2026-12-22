@@ -1,7 +1,7 @@
 import { createContext, createElement, useContext } from "react";
 import { registry } from "../lib/connection";
 import { sessionStore } from "../lib/tcserver/store";
-import { useWorkSessionId } from "../lib/workRow";
+import { useJobSessionId } from "../lib/workRow";
 import { workHeadChunk } from "./chunks";
 import { LEAD_LOCAL_MS, LEAD_REMOTE_MS } from "./smoothText";
 
@@ -47,12 +47,12 @@ const Head = workHeadChunk.surface("WorkHead");
 
 /**
  * Where a thread's head goes: over its first message, in that message's own row, so it scrolls with the transcript
- * and the rows' layout measures it as part of the row. Only a Work thread has one (surfaces/transcript/WorkHead.tsx,
- * its own chunk); a code thread draws nothing here and loads nothing.
+ * and the rows' layout measures it as part of the row. Only a thread that carries a job has one (surfaces/transcript/WorkHead.tsx,
+ * its own chunk); any other draws nothing here and loads nothing.
  */
 export function ThreadHeadSlot({ blockId }: { blockId: string }) {
   const first = useContext(ThreadHeadContext) === blockId;
   const sessionId = useTranscriptSession();
-  const work = useWorkSessionId(first ? sessionId : null);
-  return work && sessionId ? createElement(Head, { sessionId }) : null;
+  const job = useJobSessionId(first ? sessionId : null);
+  return job && sessionId ? createElement(Head, { sessionId }) : null;
 }

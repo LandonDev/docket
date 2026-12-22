@@ -235,7 +235,7 @@ describe('work.watch through the router', () => {
     expect(on).toMatchObject({ result: { names: [{ by: 'kid', kind: 'sheet', title: 'Sheet' }] } })
     await expect(work.handle(req('work.watch', { sessionId: 'root', on: true }), LOCAL_PRINCIPAL)).rejects.toThrow('over a socket')
     sessions.set('code', { id: 'code', parentId: null, provider: 'claude' } as SessionMeta)
-    await expect(work.handle(req('work.watch', { sessionId: 'code', on: true }), LOCAL_PRINCIPAL, { send: () => {} })).rejects.toThrow('not a Work thread')
+    await expect(work.handle(req('work.watch', { sessionId: 'code', on: true }), LOCAL_PRINCIPAL, { send: () => {} })).rejects.toThrow('carries no job')
   })
 })
 

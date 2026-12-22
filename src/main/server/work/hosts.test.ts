@@ -1794,9 +1794,9 @@ describe('ctx.peer: a Work tool on one host calls the same module on another', (
     expect(await asPane(pane.scope)).toMatchObject({ on: MAC })
     expect(seen.at(-1)).toMatchObject({ host: MAC, method: 'work.office.rangeRead', by: { kind: 'remote', peer: BOX } })
     // A pane that names another workspace than its own, a pane of no Work workspace here, and a Mail pane are no caller.
-    await expect(asPane({ sessionId: filesPaneOf(workspaceId), workspaceId: 'another' })).rejects.toThrow(/is not a Work thread/)
-    await expect(asPane({ sessionId: filesPaneOf('nope'), workspaceId: 'nope' })).rejects.toThrow(/is not a Work thread/)
-    await expect(asPane({ sessionId: mailPaneOf(workspaceId), workspaceId })).rejects.toThrow(/is not a Work thread/)
+    await expect(asPane({ sessionId: filesPaneOf(workspaceId), workspaceId: 'another' })).rejects.toThrow(/carries no job/)
+    await expect(asPane({ sessionId: filesPaneOf('nope'), workspaceId: 'nope' })).rejects.toThrow(/carries no job/)
+    await expect(asPane({ sessionId: mailPaneOf(workspaceId), workspaceId })).rejects.toThrow(/carries no job/)
   })
 
   it('the real module list answers a method no pillar has built as not built', async () => {

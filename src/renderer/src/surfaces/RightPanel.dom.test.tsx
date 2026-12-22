@@ -65,6 +65,8 @@ vi.mock("../chrome/FileTree", () => ({
 
 import { rightPanel, useShownSection } from "../lib/rightPanel";
 import type { Session } from "../lib/session";
+import { sessionStore } from "../lib/tcserver/store";
+import { seedResults } from "../work/outbox/results";
 import { RightPanel } from "./RightPanel";
 import { SessionActionsContext, type SessionActions } from "./threadChat";
 
@@ -412,6 +414,17 @@ describe("RightPanel", () => {
     const r2 = render(<RightPanel session={inRepo} onOpenFile={noop} onOpenDiff={noop} />);
     expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label"))).toEqual(["Notes"]);
     r2.unmount();
+  });
+
+  it("a job's thread in a repo lists its Results beside the repo's own sections", () => {
+    sessionStore.adopt({ id: "repo1", parentId: null, environmentId: "local", status: "idle", archived: false, projectId: "p1", linkFrom: { host: "h", workspaceId: "job", by: "thread", projectSector: "purdue" } } as never);
+    seedResults("local", "repo1", [{ id: "r1", sessionId: "repo1", kind: "office.mail.send", summary: "Sent a mail", undoneAt: null, createdAt: 1 } as never]);
+    rightPanel.open("repo1");
+    const r = render(<RightPanel session={{ ...session, id: "repo1" } as unknown as Session} onOpenFile={noop} onOpenDiff={noop} />);
+    const tabs = screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label"));
+    expect(tabs).toContain("Results");
+    expect(tabs).toContain("Changes");
+    r.unmount();
   });
 
   it("a loose chat in a workspace that is no repository has notes alone", () => {

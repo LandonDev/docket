@@ -348,8 +348,10 @@ export class TurnIndex {
 /** A search held to the threads named: one JSON list of ids as its parameter (Work search's reach, applied before the cap). */
 export const THREADS_SQL = (column: string): string => `AND ${column} IN (SELECT value FROM json_each(?))`
 
-/** A search held to Work threads: the row's own stamp, never a workspace's kind. */
-export const WORK_ROWS_SQL = `AND s.scope = 'work'`
+/** Whether a `sessions` row says it carries a job (`carriesJob`, src/shared/work/sessionScope.ts): the row's own stamp, never a workspace's kind. */
+export const JOB_ROW_SQL = (alias: string): string => `(${alias}.scope = 'work' OR ${alias}.link_from LIKE '%"projectSector":%')`
+/** A search held to those threads. */
+export const WORK_ROWS_SQL = `AND ${JOB_ROW_SQL('s')}`
 
 function rowidOf(ordinal: number, seq: number): bigint {
   return (BigInt(ordinal) << ORDINAL_SHIFT) | BigInt(seq)
