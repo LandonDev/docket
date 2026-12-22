@@ -114,6 +114,11 @@ export const CLEAR_NOTHING = "Nothing here to clear";
 /** Said where the mark stands for a need Clear does not put away: what does. */
 export const CLEAR_FAILED = "Open it to see what failed";
 export const CLEAR_SIGN_IN = "Answer its sign-in card";
+/** What puts away the first need that Clear does not, or null when it clears all of them. */
+function keptWords(targets: readonly NeedTarget[]): string | null {
+  const kept = targets.find((target) => target.kept)?.kept;
+  return kept ? { failed: CLEAR_FAILED, signIn: CLEAR_SIGN_IN, far: CLEAR_NO_REACH }[kept] : null;
+}
 /** Said where this window links to none of the needs' computers. */
 export const CLEAR_NO_REACH = "This window does not reach that thread's computer";
 /** Said where this window's key may not clear on `host`: who can, by the act (lib/linkMayCore.ts). */
@@ -125,10 +130,7 @@ export const clearElsewhere = (host: string): string => `Clear it from a compute
  * Clear is drawn wherever a need is and is off with these words: never hidden (docs/agents/one-docket.md).
  */
 export function clearBlock(targets: readonly NeedTarget[], may: May = linkMay): string | null {
-  if (total(targets) === 0) {
-    const kept = targets.find((target) => target.kept)?.kept;
-    return kept ? { failed: CLEAR_FAILED, signIn: CLEAR_SIGN_IN, far: CLEAR_NO_REACH }[kept] : CLEAR_NOTHING;
-  }
+  if (total(targets) === 0) return keptWords(targets) ?? CLEAR_NOTHING;
   const mine = clearable(targets, may);
   if (mine) return hostsHeld(computersOf(mine));
   const linked = computersOf(targets).find((environmentId) => registry.holds(environmentId));
@@ -168,7 +170,9 @@ export function clearedWords(targets: readonly NeedTarget[], mine: readonly Need
   const cleared = new Map<string, number>();
   for (const target of mine) cleared.set(threadKey(target.ref), (cleared.get(threadKey(target.ref)) ?? 0) + sizeOf(target));
   const stay = targets.map((target) => ({ ref: target.ref, left: sizeOf(target) - (cleared.get(threadKey(target.ref)) ?? 0) })).filter(({ left }) => left > 0);
-  if (stay.length === 0) return "Needs you cleared";
+  // The row keeps its mark for a need Clear does not put away: the toast says so, over what does (`keptWords`).
+  const kept = targets.filter((target) => target.kept).length;
+  if (stay.length === 0) return kept ? `Needs you cleared, but ${kept} ${kept === 1 ? "stays" : "stay"}` : "Needs you cleared";
   const left = stay.reduce((sum, each) => sum + each.left, 0);
   const hosts = [...new Set(stay.map(({ ref }) => environmentOf(ref.sessionId)))];
   const name = hosts.length === 1 && hosts[0] ? registry.environment(hosts[0])?.name : undefined;
@@ -239,7 +243,8 @@ export function clearNeeds(targets: readonly NeedTarget[], quiet = false): void 
     if (quiet && refused === undefined) return;
     const toast = await loadToast();
     const undo = cleared.some((target) => target.items?.length) ? {} : { action: { label: "Undo", onClick: () => void bringBack(cleared) } };
-    if (refused === undefined) return void toast(clearedWords(targets, cleared), undo);
+    const rest = total(cleared) === total(targets) && keptWords(targets);
+    if (refused === undefined) return void toast(clearedWords(targets, cleared), { ...(rest ? { description: rest } : {}), ...undo });
     const description = failureReason(refused);
     if (total(cleared) === 0) return void toast.error("Could not clear Needs you", { description });
     toast.error(clearedWords(targets, cleared), { description, ...undo });
