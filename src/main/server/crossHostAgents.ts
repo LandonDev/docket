@@ -30,6 +30,7 @@ import {
   CROSS_HOST_MASTER_WORD_PROTOCOL,
   isCrossHostReportMethod,
   isRemoteAgentId,
+  THREAD_LIST_MAX,
   type CrossHostCaller,
   type CrossHostLanding,
   type CrossHostStatus,
@@ -221,6 +222,8 @@ export interface RemoteChildRecord {
   /** Every landing commit the engine here has counted for it, newest last (capped): a receipt is counted by its
    *  commit, so an older one arriving after a newer is counted once and never takes the newer's place (`counted`). */
   landedShas?: string[]
+  /** On a past record: the thread it was started again as (startAgain.ts), by its id in the batch (`nowAs`). */
+  again?: string
 }
 
 /** Whether the thread of a record still counts against the cap: every one its starter may message, wait for or hear
@@ -712,9 +715,12 @@ export class CrossHostAgents {
     this.deps.store.setSetting(`${CHILDREN_PREFIX}${sessionId}`, kept.length ? JSON.stringify(kept) : null)
   }
 
+  /** Kept as at rest, whatever was last heard: no report reaches a past record, so one kept as running would hold a run
+   *  plan's next round for good (`RunFact`: an archived thread is at rest). */
   private keepPast(sessionId: string, gone: readonly RemoteChildRecord[]): void {
     const kept = this.records(PAST_PREFIX, sessionId).filter((p) => !gone.some((r) => r.environmentId === p.environmentId && r.sessionId === p.sessionId))
-    this.deps.store.setSetting(`${PAST_PREFIX}${sessionId}`, JSON.stringify([...kept, ...gone].slice(-PAST_MAX)))
+    const rest = gone.map(({ masterId: _m, pending: _p, resend: _r, placing: _pl, landing: _l, resumes: _s, ...r }) => ({ ...r, status: 'done' as const }))
+    this.deps.store.setSetting(`${PAST_PREFIX}${sessionId}`, JSON.stringify([...kept, ...rest].slice(-PAST_MAX)))
   }
 
   /** Far threads a thread no longer holds: out of its records, and kept among its past ones. */
@@ -722,7 +728,7 @@ export class CrossHostAgents {
     const list = this.children(parentId)
     const gone = list.filter(which)
     if (!gone.length) return
-    this.keepPast(parentId, gone.map(({ masterId: _left, ...rest }) => rest))
+    this.keepPast(parentId, gone)
     this.saveChildren(parentId, list.filter((r) => !gone.includes(r)))
   }
 
@@ -730,6 +736,18 @@ export class CrossHostAgents {
   recordOf(parentId: string, sessionId: string): RemoteChildRecord | undefined {
     const mine = (r: RemoteChildRecord): boolean => r.sessionId === sessionId
     return this.children(parentId).find(mine) ?? this.records(PAST_PREFIX, parentId).findLast(mine)
+  }
+
+  /** The thread a far thread's work goes on in: itself, or the one it was started again as, here or elsewhere. */
+  nowAs(parentId: string, sessionId: string): string {
+    const again = this.recordOf(parentId, sessionId)?.again
+    return again ? this.nowAs(parentId, isRemoteAgentId(again) ? decodeAgentId(again)!.sessionId : again) : sessionId
+  }
+
+  /** Far threads that count toward his cap on a thread's subagents in total: those it holds, and every one it ever
+   *  spawned there, archived or not, as a local one counts. */
+  spawnedTotal(parentId: string): number {
+    return this.children(parentId).length + this.records(PAST_PREFIX, parentId).filter((r) => r.kind === 'spawned').length
   }
 
   /** How many threads this one holds on other hosts now. The records of threads that left its batch go first: an older
@@ -753,13 +771,24 @@ export class CrossHostAgents {
     return fits()
   }
 
-  /** Why a start on another host is refused at the cap, and what makes room. */
-  private fullWords(session: SessionMeta): string {
-    return `this thread holds ${this.held(session.id)} threads on other computers, and ${CROSS_HOST_MAX_PER_THREAD} is the most it may. ${
+  /** Refuses `n` more at the cap, saying what makes room. Waits only when the count here says there is none; the caller
+   *  reads its session after it. */
+  private async needRoom(caller: SessionMeta, n: number): Promise<void> {
+    const session = this.fresh(caller)
+    if (await this.hasRoom(session, n)) return
+    throw new Error(`this thread holds ${this.held(session.id)} threads on other computers, and ${CROSS_HOST_MAX_PER_THREAD} is the most it may. ${
       isMasterMeta(session)
         ? `Archive finished ones to make room: ${ARCHIVE_THREADS_TOOL_NAME} with their ids (list_agents shows them).`
         : 'Archiving finished ones makes room: the master of their batch can, or the person on the computer they run on.'
-    }`
+    }`)
+  }
+
+  /** `thread.list` for any number of threads of one host. */
+  private async statesOf(host: string, caller: CrossHostCaller, ids: readonly string[], deadlineMs = CROSS_HOST_CALL_MS): Promise<CrossHostThreadState[]> {
+    const out: CrossHostThreadState[] = []
+    for (let i = 0; i < ids.length; i += THREAD_LIST_MAX)
+      out.push(...(await this.deps.links.call<CrossHostThreadState[]>(host, 'thread.list', { caller, args: { sessionIds: ids.slice(i, i + THREAD_LIST_MAX) } }, deadlineMs)))
+    return out
   }
 
   /** A start the app placed by load: why it is where it is, kept on its record for `check_agent`. */
@@ -1033,12 +1062,7 @@ export class CrossHostAgents {
       try {
         // A task start checks the host and the current batch pointer before any retry.
         await this.resendStarts(masterId, host, list.filter((r) => !r.linkedTask))
-        const states = await this.deps.links.call<CrossHostThreadState[]>(
-          host,
-          'thread.list',
-          { caller: first.caller, args: { sessionIds: list.map((r) => r.sessionId) } },
-          CROSS_HOST_CALL_MS
-        )
+        const states = await this.statesOf(host, first.caller, list.map((r) => r.sessionId))
         for (const s of states) {
           const p = this.pointers(masterId).find((x) => x.environmentId === host && x.sessionId === s.sessionId)
           if (!p) continue
@@ -1090,7 +1114,7 @@ export class CrossHostAgents {
       const first = this.batchCaller(masterId, list[0])
       if (!first) continue
       try {
-        const states = await this.deps.links.call<CrossHostThreadState[]>(host, 'thread.list', { caller: first.caller, args: { sessionIds: list.map((r) => r.sessionId) } }, CROSS_HOST_CALL_MS)
+        const states = await this.statesOf(host, first.caller, list.map((r) => r.sessionId))
         for (const s of states) if (!s.refused) out.set(encodeAgentId(host, s.sessionId), s)
       } catch {
         // Out of reach: the cached state stands with the caller.
@@ -1490,8 +1514,15 @@ export class CrossHostAgents {
 
   /** A thread started again elsewhere (startAgain.ts): it leaves the batch here, owing its host no archive, so its
    *  notice and its patch stay on its host for him; the box tells that host it was replaced. */
-  forgetReplaced(masterId: string, encodedId: string): void {
+  forgetReplaced(masterId: string, encodedId: string, again: string): void {
+    const at = decodeAgentId(encodedId)
+    const parentId = this.pointers(masterId).find((p) => p.environmentId === at?.environmentId && p.sessionId === at.sessionId)?.parentId
     this.forgetFromBatch(masterId, [encodedId])
+    // What waits for its work (a run plan's next round) waits for the thread that goes on with it.
+    if (at && parentId) {
+      const past = this.records(PAST_PREFIX, parentId).map((r) => (r.environmentId === at.environmentId && r.sessionId === at.sessionId ? { ...r, again } : r))
+      this.deps.store.setSetting(`${PAST_PREFIX}${parentId}`, JSON.stringify(past))
+    }
     this.deps.store.setSetting(`${BRIEF_PREFIX}${encodedId}`, null)
   }
 
@@ -1644,9 +1675,10 @@ export class CrossHostAgents {
     environmentId: string | null | undefined,
     args: StartOnHostArgs
   ): Promise<{ threadId: string; title: string; host: string; cwd: string; projectId: string | null; cwdNote?: string; pending?: string }> {
-    let session = this.fresh(caller)
     // A model-test attempt starts no thread on another computer (modelTests/fence.ts): its mark lives on this host.
-    if (isTrial(session.id)) throw new Error(TRIAL_STAYS_HERE)
+    if (isTrial(caller.id)) throw new Error(TRIAL_STAYS_HERE)
+    if (this.held(caller.id) >= CROSS_HOST_MAX_PER_THREAD) await this.needRoom(caller, 1)
+    const session = this.fresh(caller)
     // A Work thread starts a thread there only as a Work start, which a host from before Work refuses (contract-crosshost.ts).
     // Or as a start across a workspace link, whose message rides `link` (docs/agents/workspace-links.md).
     const linkCode = args.link?.kind === 'code' || args.link?.kind === 'task'
@@ -1655,10 +1687,6 @@ export class CrossHostAgents {
     // A marked code thread starts nothing on another host but a Work thread of a linked job (docs/agents/workspace-links.md).
     if (isMarked(session) && args.link?.kind !== 'work') throw new WorkRefused("a thread a job's thread started starts threads on another host only in a linked job")
     const host = this.resolveHost(session.id, environmentId)
-    if (this.held(session.id) >= CROSS_HOST_MAX_PER_THREAD) {
-      if (!(await this.hasRoom(session))) throw new Error(this.fullWords(session))
-      session = this.fresh(caller)
-    }
     // The batch follows the starter here as on this host (orchestration.ts batchMembershipFrom), read from this host's rows.
     const from = batchMembershipFrom(session, (id) => this.deps.sessions.get(id) ?? null)
     // A far batch thread starts threads only on its own host: never on its master's host, nor on a third. Refused
@@ -1787,9 +1815,10 @@ export class CrossHostAgents {
     environmentId: string | null | undefined,
     specs: ResolvedSpawn[]
   ): Promise<{ agentId: string; title: string; cwd: string; host: string; cwdNote?: string }[]> {
-    const session = this.fresh(caller)
     // Nor does a model-test attempt's helper run there (orchestration.ts sends none; this is the door itself).
-    if (isTrial(session.id)) throw new Error(TRIAL_STAYS_HERE)
+    if (isTrial(caller.id)) throw new Error(TRIAL_STAYS_HERE)
+    if (this.held(caller.id) + specs.length > CROSS_HOST_MAX_PER_THREAD) await this.needRoom(caller, specs.length)
+    const session = this.fresh(caller)
     // A marked code thread's subagents run on this host, inside its fence (docs/agents/workspace-links.md).
     if (isMarked(session)) throw new WorkRefused("a thread a job's thread started runs its subagents on this host")
     // A Work thread's subagent there is a Work thread of that host's own workspace for the job, or the call is refused there.
@@ -1797,7 +1826,6 @@ export class CrossHostAgents {
     if (home === undefined) throw new WorkRefused('this host cannot name a Work thread\'s workspace to another host, so its subagents run here')
     if (home === 'orphan') throw new WorkRefused('this Work thread has no Work workspace on this host, so it spawns nothing on another host')
     const host = this.resolveHost(session.id, environmentId)
-    if (!(await this.hasRoom(session, specs.length))) throw new Error(this.fullWords(session))
     const started: { agentId: string; title: string; cwd: string; host: string; cwdNote?: string }[] = []
     // A Work child lands in that host's workspace for the job, never in a code project.
     const project = home ? null : this.projectFacts(session.projectId)
@@ -2086,7 +2114,7 @@ export class CrossHostAgents {
     for (const [host, list] of byHost) {
       let live: Map<string, CrossHostThreadState> | null = null
       try {
-        const states = await this.call<CrossHostThreadState[]>(host, session, 'thread.list', { sessionIds: list.map((r) => r.sessionId) }, deadlineMs)
+        const states = await this.statesOf(host, this.callerOf(session), list.map((r) => r.sessionId), deadlineMs)
         live = new Map(states.map((s) => [s.sessionId, s]))
         for (const s of states) {
           const rec = list.find((r) => r.sessionId === s.sessionId)

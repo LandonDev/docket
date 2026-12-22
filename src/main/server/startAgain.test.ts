@@ -229,6 +229,7 @@ describe('StartAgain, on the master', () => {
     const starts: { host: string; args: Record<string, unknown> }[] = []
     const heres: unknown[] = []
     const forgot: string[] = []
+    const goesOn: string[] = []
     const told: string[] = []
     const settings = new Map<string, string>([[`${BRIEF_PREFIX}mac:t1`, 'Build the parser.']])
     const hosts = (): HostsAnswer => ({
@@ -254,7 +255,7 @@ describe('StartAgain, on the master', () => {
           starts.push({ host, args: args as unknown as Record<string, unknown> })
           return { threadId: `${host}:${args.childId}`, host }
         },
-        forgetReplaced: (_m, id) => void forgot.push(id),
+        forgetReplaced: (_m, id, again) => void (forgot.push(id), goesOn.push(again)),
         offers: () => true,
         hostName: (id) => ({ mac: 'MacBook', pc: 'Gaming PC', box: 'The box' })[id] ?? null
       },
@@ -273,7 +274,7 @@ describe('StartAgain, on the master', () => {
       let n = 0
       deps.hosts = () => (++n > 1 ? ((up = true), read()) : read())
     }
-    return { engine: new StartAgain(deps), asks, starts, heres, forgot, told, setNow: (t: number) => (now = t), comeBack }
+    return { engine: new StartAgain(deps), asks, starts, heres, forgot, goesOn, told, setNow: (t: number) => (now = t), comeBack }
   }
 
   it('refuses protected members of saved batches and unconfirmed records before claiming a copy, by tool or rule', async () => {
@@ -312,6 +313,7 @@ describe('StartAgain, on the master', () => {
       startAgainBrief({ title: 'Parser', oldId: 'mac:t1', oldHost: 'MacBook', offline: '10 min', said: [{ text: 'Parser done' }, { text: 'Tests next' }], brief: 'Build the parser.' })
     )
     expect(f.forgot).toEqual(['mac:t1'])
+    expect(f.goesOn).toEqual([`pc:${claim.by.thread}`])
     expect(answer).toBe(`Started "Parser" again on Gaming PC as pc:${claim.by.thread} (Gaming PC is free), from the box's copy of its work. mac:t1 left your batch; when MacBook is back it stops, and what it had not sent is saved there as a patch.`)
   })
 

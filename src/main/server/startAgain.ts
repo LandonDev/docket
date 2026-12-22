@@ -228,8 +228,8 @@ export interface StartAgainDeps {
     batchChildren(masterId: string): RemoteChildRecord[]
     place(sessionId: string, environmentId?: string | null, needs?: readonly string[]): { host: string; why: string | null; here?: true }
     startThread(caller: SessionMeta, environmentId: string, args: StartOnHostArgs & { childId?: string }): Promise<{ threadId: string; host: string; pending?: string; starting?: string }>
-    /** The old thread leaves the batch here, owing its host nothing (crossHostAgents.ts `forgetReplaced`). */
-    forgetReplaced(masterId: string, encodedId: string): void
+    /** The old thread leaves the batch here, owing its host nothing; `again` goes on with its work (crossHostAgents.ts `forgetReplaced`). */
+    forgetReplaced(masterId: string, encodedId: string, again: string): void
     offers(host: string, what: string): boolean
     hostName?(id: string): string | null
   }
@@ -366,7 +366,7 @@ export class StartAgain {
       this.deps.log?.(`${threadId}: claimed for ${childId} on ${host}, and the start failed (${words})`)
       return `refused: the start on ${this.nameOf(host)} failed (${words.slice(0, 300)}). The box already counts ${threadId} replaced, so it stops when its computer is back: call ${RESTART_ELSEWHERE_TOOL_NAME} again naming another computer.`
     }
-    this.deps.crossHost.forgetReplaced(master.id, threadId)
+    this.deps.crossHost.forgetReplaced(master.id, threadId, started)
     this.deps.log?.(`${threadId} started again as ${started} on ${host}`)
     return `Started "${rec.title}" again on ${this.nameOf(host)} as ${started}${placed.why ? ` (${placed.why})` : ''}${floor?.note ? `, its ${floor.note}` : ''}, from the box's copy of its work. ${threadId} left your batch; when ${this.nameOf(rec.environmentId)} is back it stops, and what it had not sent is saved there as a patch.`
   }

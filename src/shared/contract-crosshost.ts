@@ -83,6 +83,8 @@ export const CROSS_HOST_WAIT_WINDOW_MS = 60_000
 export const CROSS_HOST_CALL_SLACK_MS = 30_000
 /** A plain call (start, send, list, events, check, interrupt, answer) gets this long. */
 export const CROSS_HOST_CALL_MS = 120_000
+/** Threads one `thread.list` may name; a caller with more asks again (crossHostAgents.ts `statesOf`). */
+export const THREAD_LIST_MAX = 200
 /** thread.events answers at most this many rows per call. */
 export const CROSS_HOST_EVENTS_MAX = 500
 /** A row's text (assistant text, tool input/result) is cut to this many characters on the wire. */
@@ -373,7 +375,7 @@ export const ThreadSendArgsSchema = z.object({
 })
 export const ThreadListArgsSchema = z.object({
   /** The threads to describe; absent: every thread this caller started or spawned here. */
-  sessionIds: z.array(z.string().min(1).max(200)).max(200).optional()
+  sessionIds: z.array(z.string().min(1).max(200)).max(THREAD_LIST_MAX).optional()
 })
 export const ThreadEventsArgsSchema = z.object({
   sessionId: z.string().min(1).max(200),

@@ -1329,7 +1329,7 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
   // Agents on other hosts count toward the caps like local ones.
   const remote = crossHost?.children(parent.id) ?? []
   const checked = resolveSpawnSpecs(parent, args, {
-    extraChildren: remote.length,
+    extraChildren: crossHost?.spawnedTotal(parent.id) ?? 0,
     extraLive: remote.filter((r) => r.status === 'running' || r.status === 'starting' || r.status === 'waiting').length
   })
   if (typeof checked === 'string') return checked

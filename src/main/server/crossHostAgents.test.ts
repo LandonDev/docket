@@ -3,7 +3,7 @@ import { NO_MERGE_PREFIX } from './landsNothing'
 import { describe, expect, it, vi } from 'vitest'
 import type { ServerFrame } from '@shared/contract'
 import type { MacBridgePush } from '@shared/contract-macbridge'
-import { CROSS_HOST_OFFER, CROSS_HOST_REACH, encodeAgentId, type CrossHostCallParams } from '@shared/contract-crosshost'
+import { CROSS_HOST_OFFER, CROSS_HOST_REACH, THREAD_LIST_MAX, encodeAgentId, type CrossHostCallParams } from '@shared/contract-crosshost'
 import type { SessionMeta } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
 import { BATCH_PREFIX, CROSS_HOST_MAX_PER_THREAD, LEFT_PREFIX, PAST_PREFIX, PICKED_KEPT_MS, CHILDREN_PREFIX, CrossHostAgents, type RemoteChildRecord, placingWords, type RemoteLanding } from './crossHostAgents'
@@ -916,6 +916,7 @@ function linkedBox(opts: { down?: () => boolean; refuseAdopt?: string; refuseRul
         return { sessionId: id, title: states.get(id)!.title, cwd: '/srv/agents/work/temp-code', projectId: 'bp1' }
       }
       case 'thread.list':
+        if ((a.sessionIds as string[]).length > THREAD_LIST_MAX) throw new Error('too many ids')
         // A thread the host no longer has (deleted there) is left out, as the real host does.
         return (a.sessionIds as string[]).filter((id) => states.has(id)).map((id) => ({ sessionId: id, ...states.get(id), provider: 'claude', model: 'm', agentType: 'implementer', threadType: 'implementation', cwd: '/x', idleForSeconds: 1, parentSessionId: null, ...(opts.protocol !== undefined ? { protocol: opts.protocol } : {}), ...(opts.kickoff?.() ? { kickoff: true } : {}) }))
       case 'thread.interrupt':
@@ -2082,6 +2083,51 @@ describe('the cap on threads held on other hosts', () => {
     await agents.adopt(master, [encodeAgentId(BOX2, 'loose')])
     expect(agents.children('master-1')).toHaveLength(CROSS_HOST_MAX_PER_THREAD * 4 + 1)
     expect(agents.batchChildren('master-1')).toHaveLength(CROSS_HOST_MAX_PER_THREAD * 4 + 1)
+    // One read may name 200 at most: more are asked in parts, so the host still answers.
+    expect((await agents.refreshBatch('master-1')).unreachable).toEqual([])
+    expect((await agents.list(master)).every((r) => !r.linkDown)).toBe(true)
+  })
+
+  it('a thread archived while its host is away is at rest among the past ones, though it was last heard running', async () => {
+    const { agents, linked } = full([rec('busy', { masterId: 'master-1', status: 'running', landing: true, resumes: true })])
+    linked[BOX2] = null
+    expect((await agents.batchAction('master-1', 'archive')).away).toHaveLength(1)
+    const past = agents.recordOf('master-1', 'busy')!
+    expect(past.status).toBe('done')
+    expect(past.landing ?? past.resumes ?? past.pending ?? past.placing).toBeUndefined()
+  })
+
+  it('a thread started again elsewhere is waited for as the one that goes on with its work, here or there, however often', () => {
+    const { agents } = full([rec('first', { masterId: 'master-1', status: 'running' }), rec('second', { masterId: 'master-1', status: 'running' })])
+    expect(agents.nowAs('master-1', 'first')).toBe('first')
+    agents.forgetReplaced('master-1', encodeAgentId(BOX2, 'first'), encodeAgentId(BOX2, 'second'))
+    expect(agents.nowAs('master-1', 'first')).toBe('second')
+    expect(agents.recordOf('master-1', agents.nowAs('master-1', 'first'))!.status).toBe('running')
+    agents.forgetReplaced('master-1', encodeAgentId(BOX2, 'second'), 'here-1')
+    expect(agents.nowAs('master-1', 'first')).toBe('here-1')
+  })
+
+  it('his cap on subagents in total still counts one archived; a thread that left the batch was never one', async () => {
+    const { agents } = full([rec('sub', { kind: 'spawned' }), rec('build', { masterId: 'master-1' })])
+    expect(agents.spawnedTotal('master-1')).toBe(2)
+    await agents.archiveHeld('master-1', [encodeAgentId(BOX2, 'sub')])
+    await agents.batchAction('master-1', 'archive')
+    expect(agents.held('master-1')).toBe(0)
+    expect(agents.spawnedTotal('master-1')).toBe(1)
+  })
+
+  it('a start and a spawn that waited for room go out as their caller is then, not as it was', async () => {
+    const box = linkedBox()
+    const row = { ...parent, permission: 'full' } as unknown as SessionMeta
+    const subs = many(64, 'sub', { kind: 'spawned' })
+    for (const r of subs.slice(2)) box.states.set(r.sessionId, { status: 'idle', title: '' })
+    const slow: LinkRequest = async (method, params, o) => {
+      if (method === 'thread.list') (row as { permission: string }).permission = 'safe'
+      return box.request(method, params, o)
+    }
+    const { agents } = setup({ linked: { [BOX2]: slow }, parent: row, settings: new Map([[`${CHILDREN_PREFIX}box-thread`, JSON.stringify(subs)]]) })
+    await agents.startThread({ ...row }, 'box', go)
+    expect(asked(box, 'thread.start')[0].params.caller).toMatchObject({ permission: 'safe' })
   })
 
   it('a long batch index loses the pointers whose record is gone, not a live one', async () => {

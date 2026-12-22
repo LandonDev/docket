@@ -1015,6 +1015,7 @@ function withMacCatalog(): { spawned: { host: string; resolved: Record<string, u
       throw new Error(`no host named ${env}`)
     },
     children: () => [],
+    spawnedTotal: () => 0,
     spawn: async (_parent: SessionMeta, host: string, resolved: Record<string, unknown>[]) => {
       spawned.push({ host, resolved })
       return resolved.map((r, i) => ({ agentId: `${MAC_ID}:c${i}`, title: String(r.title ?? 't'), cwd: '/Users/me/x', host: MAC_ID }))
