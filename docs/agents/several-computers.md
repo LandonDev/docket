@@ -742,8 +742,8 @@ a PC and any computer, the homes and work roots alone; to or from the box the sh
 crossHostThreads.ts; `callerHome` on `project.ensureLinked`), so a Mac whose user is not `landon` still finds its
 checkouts. A computer whose work root is its home (a PC set up from nothing) has one path for both. `translationBetween`
 reads it as the home, and harness sync and the skills store keep that: what they carry lives in the home. Memory sync
-alone reads it as the work root, where its projects are, with what lives in a home (`HOME_NAMES`) still under the home
-(`memoryTranslationBetween`), and sends a computer no file whose path does not come back from it as itself (docs/box.md
+alone reads it by the name that follows: a dot-name or a folder the system makes in every home is the home's, any other
+name a checkout under the work root (`memoryTranslation`, `livesInHome`), and sends a computer no file whose path does not come back from it as itself (docs/box.md
 "Two folders here that are one folder there": read as the home, the box kept every project's memory twice and sent
 half its files to the PC every round).
 Memory sync's walk of a host's files runs on a worker thread and a busy host turns an exchange away (docs/box.md "The

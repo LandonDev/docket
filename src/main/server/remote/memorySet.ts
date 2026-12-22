@@ -132,11 +132,16 @@ export function translateEncodedDir(encoded: string, mapping: HistoryMapping): s
   return encoded
 }
 
-/** A wire relPath as it lands here: a project memory path with its encoded dir translated; anything else as it is. */
-export function translateMemoryPath(relPath: string, mapping: HistoryMapping): string {
+/** A project memory path with its encoded dir put through `translate`; anything else as it is. */
+export function withEncodedDir(relPath: string, translate: (encoded: string) => string): string {
   const m = PROJECT_MEMORY.exec(relPath)
   if (!m) return relPath
-  return `${PROJECTS_DIR}/${translateEncodedDir(m[1], mapping)}/memory/${m[2]}`
+  return `${PROJECTS_DIR}/${translate(m[1])}/memory/${m[2]}`
+}
+
+/** A wire relPath as it lands here: a project memory path with its encoded dir translated; anything else as it is. */
+export function translateMemoryPath(relPath: string, mapping: HistoryMapping): string {
+  return withEncodedDir(relPath, (encoded) => translateEncodedDir(encoded, mapping))
 }
 
 /** `roots` and `prefixes` the other way round, for a receiver whose map was written for the sender's direction. */

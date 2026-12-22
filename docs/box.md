@@ -1525,7 +1525,10 @@ of 5,600 files on the box, a read and a digest for each whose hash is not
 kept) and the first read of `state.json` run in a worker thread
 (remote/memoryWalk.ts `workerWalker` over `out/main/memoryWalkWorker.js`, a
 main entry; `MemoryWalk` is the walk, the same code in a test's own
-thread and where the worker cannot start). On the host's loop each of those
+thread and where the worker cannot start: after a failure the walk runs in
+the host's own thread for 3 minutes, then a new worker is tried from the
+hash table that thread wrote, with the wait doubled at each failure in a row
+and no more tries after four, one log line a change). On the host's loop each of those
 11,000 file calls waited its turn behind every thread's events: a round that
 takes 0.3 s alone took 64 s at 50 threads on 2026-12-21 and held a bulk lane
 slot for it. The checks are unchanged: harnessSet's walk and its link rule,
@@ -1563,12 +1566,14 @@ to the driver's spelling and back). On 2026-12-22 the box read and sent
 its home, so the box's `-srv-agents-work-<project>` and
 `-srv-agents-home-<project>` both land there as `C--Users-<name>-<project>`,
 which the box read back as the home's. It had made the second set itself
-that way, and sent the first again each round. For memory such a computer's
-path now stands for the work root, where its projects are, and each of
-`HOME_NAMES` under it (`.claude`, `.codex`, `.config`, `Library` and the
-like) for the same name under this host's home (peerHomes.ts
-`memoryTranslationBetween`): a project folder and a project's path in a
-note land under the work root, a hook's or a config's path under the home.
+that way, and sent the first again each round. For memory the name after
+such a computer's path now decides (peerHomes.ts `memoryTranslation`,
+`livesInHome`): a name that starts with a dot (`.claude`, `.codex`, `.bun`,
+`.npmrc`, any tool's: `.github` alone is a checkout's name) and a folder the
+system makes in every home (`Desktop`, `Downloads`, `Library`, `AppData`
+and the like) land under this host's home, any other name is a checkout and
+lands under the work root, and so does the bare path. That goes for the
+encoded project folder and for the paths in a note's text.
 Harness sync and the skills store keep `translationBetween`, which reads
 that path as the home: what they carry lives in the home, and harness sync
 hashes its map, so a changed map would land every file that PC wrote again.
@@ -1621,7 +1626,8 @@ Proof: the memory step of `bun run script:e2e-harness-sync`.
 
 **Off the loop.** An exchange does no synchronous file work on the host's
 main thread: every check, landing, deletion and the state file go through
-`fs/promises`, a pass gives the loop a turn every 20 ms, and one pass asks
+`fs/promises`, a pass gives the loop a turn (every 8 ms in the receiver's
+passes, every 20 ms in the driver's), and one pass asks
 each directory once (`destination`'s probe). On 2026-12-07 at 23:46Z the box's
 loop stopped 27.5 s, in JavaScript and in disk waits, at a load of 100, while
 a `memory.exchange` from the Mac was in flight: it checked each of the Mac's

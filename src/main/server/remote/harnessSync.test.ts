@@ -1126,7 +1126,7 @@ describe('his computers through the box (C3)', () => {
 
   it('a PC whose work root is its home: its hook, config and ~/.claude.json paths land under each home, never under a work root', async () => {
     // Its one path stands for the home here. Memory sync reads the same path as the work root for its project
-    // folders (peerHomes.ts memoryTranslationBetween); that reading must never reach these files.
+    // folders (peerHomes.ts memoryTranslation); that reading must never reach these files.
     const f = fleet()
     const giver = f.computer('env_giver')
     const pc = f.computer('env_pc', { kind: 'own', pc: 'C:\\Users\\tc', flat: true })

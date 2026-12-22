@@ -1,6 +1,6 @@
 import type { BoundKind, HostKind } from '@shared/computerKind'
-import { invertMapping, mappingReadsForward } from './memorySet'
-import { pathKey, windowsPath, type HistoryMapping } from '../pathMap'
+import { encodeProjectDir, invertMapping, mappingReadsForward, translateMemoryPath, withEncodedDir } from './memorySet'
+import { pathKey, remapper, windowsPath, type HistoryMapping, type Remapper } from '../pathMap'
 
 /**
  * A home per computer (docs/agents/several-computers.md "A home per
@@ -176,35 +176,98 @@ export function translationBetween(
   return { roots: { ...mapped.roots }, prefixes }
 }
 
-/**
- * What lives in a home whatever else does: the harnesses' own folders and files, the app's, the per-user folders of
- * macOS and Windows. Under a home that is also the work root these still read as the home (`memoryTranslationBetween`).
- */
-export const HOME_NAMES: readonly string[] = ['.claude', '.claude.json', '.codex', '.config', '.agents', '.temp-code', '.docket', '.aliax', '.local', '.cache', '.ssh', 'Library', 'AppData']
+// ── memory: a home that is also the work root ────────────────────────────
 
 /**
- * The map memory sync reads a sender's paths by: `translationBetween`, but for a sender whose work root is its home
- * (a PC set up from nothing), between a PC or two Macs and another computer. Such a sender has one path for both.
- * `translationBetween` reads it as the home, which is right for what harness sync and the skills store carry (hook,
- * plugin and config paths, all in the home), and they keep that reading. Memory is kept by project: the folder
+ * A checkout whose name starts with a dot. `.github` is the one such name a repository is given by convention (an
+ * organisation's profile and defaults); every other dot-name at the top of a home is the home's.
+ */
+export const PROJECT_DOT_NAMES: readonly string[] = ['.github']
+
+/** The folders macOS and Windows make in every home. */
+export const HOME_FOLDERS: readonly string[] = ['Library', 'Applications', 'Desktop', 'Documents', 'Downloads', 'Movies', 'Music', 'Pictures', 'Public', 'AppData', 'OneDrive', 'Videos', 'Favorites', 'Links', 'Contacts', 'Searches']
+
+/**
+ * Whether a name at the top of a home that is also the work root is the home's own, not a checkout. The rule, not a
+ * list of tools: a name that starts with a dot is the home's (`.claude`, `.codex`, `.bun`, `.npmrc`, `.gitconfig`,
+ * `.zshrc`, `.cargo`, `.m2`, and whatever tool comes next: tools keep their settings and caches under dot-names in
+ * the home, and a checkout is named for its repository, which starts with a letter), but for `PROJECT_DOT_NAMES`;
+ * and so is a folder the system makes in every home (`HOME_FOLDERS`, any case: both systems ignore it). Any other
+ * name is a checkout.
+ */
+export function livesInHome(name: string): boolean {
+  const n = name.toLowerCase()
+  if (n.startsWith('.')) return !PROJECT_DOT_NAMES.includes(n)
+  return HOME_FOLDERS.some((folder) => folder.toLowerCase() === n)
+}
+
+/** The same question of an encoded project dir's part after the home (`-bun-cache`, `Desktop-site`, `shop`): a dot is
+ *  encoded `-`, as every character but a letter or a digit is, so a part that starts with `-` had a dot-name first. */
+function encodedLivesInHome(rest: string): boolean {
+  const starts = (name: string): boolean => rest === name || rest.startsWith(name + '-')
+  if (rest.startsWith('-')) return !PROJECT_DOT_NAMES.some((name) => starts(encodeProjectDir(name)))
+  const lower = rest.toLowerCase()
+  return HOME_FOLDERS.some((folder) => lower === folder.toLowerCase() || lower.startsWith(folder.toLowerCase() + '-'))
+}
+
+/** What memory sync reads a sender's paths by. */
+export interface MemoryTranslation {
+  /** A wire relPath as it lands here: a project memory path with its encoded dir translated; anything else as it is. */
+  path(relPath: string): string
+  /** A text file's paths as they land here. */
+  text(text: string): string
+}
+
+/** Stands for the one path between the two passes of a text. No file holds it. */
+const ONE_PATH = '/\u0001one-path\u0001'
+/** The mark with the first part of the path after it, up to a separator, a space or a quote. */
+const ONE_PATH_RE = /\/\u0001one-path\u0001(?:\/([^/\s"'`<>|*?:\\]+))?/g
+
+/**
+ * The translation memory sync reads a sender's paths by: `translationBetween`, but for a sender whose work root is
+ * its home (a PC set up from nothing), between a PC or two Macs and another computer. Such a sender has one path for
+ * both. `translationBetween` reads it as the home, which is right for what harness sync and the skills store carry
+ * (hook, plugin and config paths, all in the home), and they keep that reading. Memory is kept by project: the folder
  * `.claude/projects/<encoded cwd>/memory` names a checkout, and a note's paths are mostly a checkout's. Read as the
  * home, that PC's project folders landed beside the box's own under a second name, and the box sent the first set
- * back every round (2,767 files, 2026-12-22). So here the one path stands for the work root, where the projects
- * are, and each of `HOME_NAMES` under it for the same name under this host's home.
+ * back every round (2,767 files, 2026-12-22). So here the name after the one path decides (`livesInHome`): a
+ * checkout's lands under this host's work root, the home's own under this host's home; the bare path is the work root.
  */
-export function memoryTranslationBetween(
+export function memoryTranslation(
   base: HistoryMapping,
   sender: { home: string; workRoot?: string },
   here: { home: string; workRoot?: string }
-): HistoryMapping {
+): MemoryTranslation {
   const map = translationBetween(base, sender, here)
+  let plain: Remapper | null = null
+  const asMapped: MemoryTranslation = {
+    path: (relPath) => translateMemoryPath(relPath, map),
+    text: (text) => (plain ??= remapper(map)).text(text)
+  }
   const home = pathKey(here.home)
   const from = pathKey(sender.home)
-  if (!((MAC_HOME.test(from) && MAC_HOME.test(home)) || windowsPath(from) || windowsPath(home))) return map
-  if (!sender.workRoot || !here.workRoot || pathKey(sender.workRoot) !== from) return map
+  if (!((MAC_HOME.test(from) && MAC_HOME.test(home)) || windowsPath(from) || windowsPath(home))) return asMapped
+  if (!sender.workRoot || !here.workRoot || pathKey(sender.workRoot) !== from) return asMapped
   const work = pathKey(here.workRoot)
-  if (from === home || work === home || work === from) return map
-  const prefixes: Record<string, string> = { ...map.prefixes, [from]: work }
-  for (const name of HOME_NAMES) prefixes[`${from}/${name}`] = `${home}/${name}`
-  return { roots: map.roots, prefixes }
+  if (from === home || work === home || work === from) return asMapped
+  const encFrom = encodeProjectDir(from)
+  // A text in two passes: the map's own matcher finds the one path in any of its spellings and leaves a mark with the
+  // rest of the path after it, `/` between its parts; then the first part after each mark says which folder it is.
+  const marker = remapper({ roots: {}, prefixes: { [from]: ONE_PATH } })
+  return {
+    path: (relPath) =>
+      withEncodedDir(relPath, (encoded) => {
+        if (encoded === encFrom) return encodeProjectDir(work)
+        if (!encoded.startsWith(encFrom + '-')) return encoded
+        const rest = encoded.slice(encFrom.length + 1)
+        return `${encodeProjectDir(encodedLivesInHome(rest) ? home : work)}-${rest}`
+      }),
+    text: (text) =>
+      marker.text(text).replace(ONE_PATH_RE, (_mark, first?: string) => {
+        if (first === undefined) return work
+        // A path that ends a sentence carries its full stop or bracket: not part of the name.
+        const name = first.replace(/[.,;)\]}]+$/, '') || first
+        return `${livesInHome(name) ? home : work}/${first}`
+      })
+  }
 }

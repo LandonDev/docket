@@ -1,15 +1,15 @@
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { build as viteBuild } from 'vite'
 import type { MemoryEntry } from '@shared/contract-memory'
 import { MAIN_INPUTS } from '../../../../electron.vite.config'
 import { encodeProjectDir } from './memorySet'
 import { MEMORY_LAG_MAX_WAIT_MS, MEMORY_LATER, MemorySync, type MemorySyncDeps } from './memorySync'
-import { MemoryWalk, localWalker, serveMemoryWalk, workerWalker, type MemoryWalker } from './memoryWalk'
+import { MemoryWalk, WALK_WORKER_RETRY_MS, localWalker, serveMemoryWalk, workerWalker, type MemoryWalker } from './memoryWalk'
 
 /**
  * The memory sync's walk on its own thread, and what keeps an exchange off a busy host's loop (docs/box.md "Memory:
@@ -38,6 +38,13 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
 const cachePath = (): string => join(root, 'box-data', 'memory-sync', 'hash-cache.json')
+
+/** The worker's entry alone, built once, in the shape electron-vite gives the main bundle (CommonJS, `<entry>.js`). */
+const outDir = mkdtempSync(join(tmpdir(), 'tc-memwalk-out-'))
+afterAll(() => rmSync(outDir, { recursive: true, force: true }))
+let building: Promise<string> | null = null
+const builtWorker = (): Promise<string> =>
+  (building ??= viteBuild({ configFile: false, logLevel: 'warn', resolve: { alias: { '@shared': resolve('src/shared') } }, build: { ssr: true, outDir, emptyOutDir: true, rollupOptions: { external: (id) => !id.startsWith('.') && !id.startsWith('/') && !id.startsWith('@shared') && !id.includes('/src/'), input: { memoryWalkWorker: MAIN_INPUTS.memoryWalkWorker }, output: { format: 'cjs', entryFileNames: '[name].js' } } } }).then(() => join(outDir, 'memoryWalkWorker.js')))
 
 /** A walker that counts its walks. */
 const counting = (): MemoryWalker & { walks: number } => {
@@ -87,6 +94,18 @@ describe('the walk', () => {
     expect(walk.size).toBe(0)
   })
 
+  it('takes a drop before its first walk: the table read from disk does not bring the hash back', async () => {
+    const rel = mem('/srv/work/shop', 'one.md')
+    put(box, rel, 'one')
+    const first = new MemoryWalk(cachePath())
+    expect((await first.walk(box)).hashed).toBe(1)
+    await first.close()
+    const second = new MemoryWalk(cachePath())
+    second.drop(join(box, rel))
+    expect((await second.walk(box)).hashed).toBe(1)
+    expect((await second.walk(box)).hashed).toBe(0)
+  })
+
   it('on its thread says only `same` when a walk found what the last one found, and sends the walk again after a change', async () => {
     put(box, mem('/srv/work/shop', 'one.md'), 'one')
     const port = new EventEmitter() as EventEmitter & { postMessage(message: unknown): void }
@@ -123,20 +142,78 @@ describe('the walk', () => {
     expect((await walker.walk(box)).manifest.entries).toHaveLength(1)
     expect(await walker.readState(join(root, 'none.json'))).toBeNull()
     expect(log).toHaveLength(1)
-    expect(log[0]).toContain("the walk runs on the host's own thread from here on")
+    expect(log[0]).toMatch(/^the walk runs on the host's own thread \(.+\); a worker thread is tried again in 3 min$/)
+    await walker.close()
+  })
+
+  it('tries a new worker after the hold, which starts from the hash table this thread wrote', async () => {
+    for (let i = 0; i < 40; i++) put(box, mem('/srv/work/shop', `note-${i}.md`), `note ${i}`)
+    const built = await builtWorker()
+    // No worker file yet: the thread cannot start, as on a host out of memory or tasks.
+    const file = join(root, 'worker', 'memoryWalkWorker.js')
+    const log: string[] = []
+    let now = 1_000
+    const walker = workerWalker(cachePath(), file, (line) => log.push(line), { now: () => now })
+    try {
+      expect((await walker.walk(box)).hashed).toBe(40)
+      now += WALK_WORKER_RETRY_MS - 1
+      expect((await walker.walk(box)).hashed).toBe(0)
+      expect(log).toHaveLength(1)
+      // The pressure has passed and the hold is over: the next walk is a worker's, and it reads no file again.
+      cpSync(dirname(built), dirname(file), { recursive: true })
+      now += 1
+      const first = await walker.walk(box)
+      expect(first.hashed).toBe(0)
+      expect(first.manifest.entries).toHaveLength(40)
+      expect(log).toEqual([expect.stringContaining('a worker thread is tried again in 3 min'), 'the walk is back on its worker thread'])
+      // It is the worker that answers now: an unchanged walk is the manifest already held.
+      const second = await walker.walk(box)
+      expect(second.manifest).toBe(first.manifest)
+      walker.drop(join(box, mem('/srv/work/shop', 'note-1.md')))
+      expect((await walker.walk(box)).hashed).toBe(1)
+      expect(log).toHaveLength(2)
+    } finally {
+      await walker.close()
+    }
+  }, 120_000)
+
+  it('waits twice as long after each failure in a row, and after the last try stays in the host\'s own thread', async () => {
+    put(box, mem('/srv/work/shop', 'one.md'), 'one')
+    const log: string[] = []
+    let now = 0
+    const walker = workerWalker(cachePath(), join(root, 'no-such-worker.js'), (line) => log.push(line), { now: () => now, retryMs: 60_000, retries: 2 })
+    const walk = async (): Promise<number> => (await walker.walk(box)).manifest.entries.length
+    expect(await walk()).toBe(1)
+    expect(log).toEqual([expect.stringContaining('tried again in 1 min')])
+    now += 59_999
+    expect(await walk()).toBe(1)
+    expect(log).toHaveLength(1)
+    now += 1
+    expect(await walk()).toBe(1)
+    expect(log[1]).toContain('tried again in 2 min')
+    now += 60_000
+    expect(await walk()).toBe(1)
+    expect(log).toHaveLength(2)
+    now += 60_000
+    expect(await walk()).toBe(1)
+    expect(log[2]).toMatch(/^the walk's worker thread failed 3 times in a row \(.+\): the walk stays on the host's own thread until a restart$/)
+    // No more tries, however long it runs; each walk still answers.
+    for (let i = 0; i < 3; i++) {
+      now += 24 * 3_600_000
+      expect(await walk()).toBe(1)
+    }
+    expect(log).toHaveLength(3)
     await walker.close()
   })
 
   it('is an entry of the main bundle, and the built entry walks as a worker thread', async () => {
     expect(MAIN_INPUTS.memoryWalkWorker).toBe(resolve('src/main/server/remote/memoryWalkWorker.ts'))
     expect(readFileSync(resolve('src/main/server/remote/memorySync.ts'), 'utf8')).toContain("outFile('main', 'memoryWalkWorker.js')")
-    // The entry alone, in the shape electron-vite gives the main bundle (CommonJS, `<entry>.js`).
-    const dir = join(root, 'out')
-    await viteBuild({ configFile: false, logLevel: 'warn', resolve: { alias: { '@shared': resolve('src/shared') } }, build: { ssr: true, outDir: dir, emptyOutDir: true, rollupOptions: { external: (id) => !id.startsWith('.') && !id.startsWith('/') && !id.startsWith('@shared') && !id.includes('/src/'), input: { memoryWalkWorker: MAIN_INPUTS.memoryWalkWorker }, output: { format: 'cjs', entryFileNames: '[name].js' } } } })
-    expect(existsSync(join(dir, 'memoryWalkWorker.js'))).toBe(true)
+    const built = await builtWorker()
+    expect(existsSync(built)).toBe(true)
     for (let i = 0; i < 40; i++) put(box, mem('/srv/work/shop', `note-${i}.md`), `note ${i}`)
     const log: string[] = []
-    const walker = workerWalker(cachePath(), join(dir, 'memoryWalkWorker.js'), (line) => log.push(line))
+    const walker = workerWalker(cachePath(), built, (line) => log.push(line))
     try {
       const first = await walker.walk(box)
       expect(first.hashed).toBe(40)
@@ -286,10 +363,10 @@ describe('a computer whose work root is its home', () => {
     // The PC's own new note lands in the project under the work root. In its text a project's path lands under the
     // work root, and what lives in a home (a hook, a config) under the home.
     const mine = pcMem('pc-note.md')
-    const body = 'Build in C:\\Users\\tc\\shop\\src. The hook is C:\\Users\\tc\\.claude\\hooks\\x.sh, the config C:\\Users\\tc\\.codex\\config.toml.\n'
+    const body = 'Build in C:\\Users\\tc\\shop\\src. The hook is C:\\Users\\tc\\.claude\\hooks\\x.sh, the config C:\\Users\\tc\\.codex\\config.toml, bun C:\\Users\\tc\\.bun\\bin\\bun.\n'
     expect((await exchange(sync, [entry(pcMem('one.md'), 'one'), entry(mine, body)], 'env_pc', PC, PC)).pull).toEqual([mine])
     await finish(sync, {}, [{ relPath: mine, body }])
-    expect(readFileSync(join(box, mem(join(work, 'shop'), 'pc-note.md')), 'utf8')).toBe(`Build in ${work}/shop/src. The hook is ${box}/.claude/hooks/x.sh, the config ${box}/.codex/config.toml.\n`)
+    expect(readFileSync(join(box, mem(join(work, 'shop'), 'pc-note.md')), 'utf8')).toBe(`Build in ${work}/shop/src. The hook is ${box}/.claude/hooks/x.sh, the config ${box}/.codex/config.toml, bun ${box}/.bun/bin/bun.\n`)
     // The skills store's map reads this object's public map, which keeps the home reading (skills/skillText.ts).
     expect(sync.translationFor(PC, PC)).toEqual({ roots: {}, prefixes: { 'C:/Users/tc': box } })
   })

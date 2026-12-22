@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HOME_NAMES, PEER_HOMES_KEY, PeerHomes, macHomeOf, memoryTranslationBetween, rebaseMacHome, translationBetween } from './peerHomes'
+import { PEER_HOMES_KEY, PeerHomes, livesInHome, macHomeOf, memoryTranslation, rebaseMacHome, translationBetween } from './peerHomes'
 import { remapper } from '../pathMap'
 import { translateMemoryPath } from './memorySet'
 
@@ -72,25 +72,54 @@ describe('a home per computer', () => {
     expect(text('bash C:\\Users\\name\\.claude\\hooks\\x.sh')).toBe('bash /srv/agents/home/.claude/hooks/x.sh')
   })
 
-  it('reads it as the work root for memory, where the projects are, and what lives in a home as the home', () => {
+  it('says by a name at the top of such a home whether it is the home\'s own or a checkout: a rule, with two short lists', () => {
+    // Any dot-name is the home's, a tool nobody listed too; `.github` alone is a checkout's name.
+    for (const name of ['.claude', '.claude.json', '.codex', '.bun', '.npmrc', '.npm', '.gradle', '.m2', '.cargo', '.gitconfig', '.zshrc', '.a-tool-of-next-year']) expect(livesInHome(name), name).toBe(true)
+    expect(livesInHome('.github')).toBe(false)
+    // The folders the system makes in every home, in any case; any other name is a checkout.
+    for (const name of ['Desktop', 'Downloads', 'Documents', 'Library', 'AppData', 'desktop', 'APPDATA']) expect(livesInHome(name), name).toBe(true)
+    for (const name of ['shop', 'temp-code', 'tools', 'Desktops', 'IdeaProjects']) expect(livesInHome(name), name).toBe(false)
+  })
+
+  it('reads it for memory by that rule: a checkout under the work root, the home\'s own under the home', () => {
     const flat = { home: 'C:\\Users\\name', workRoot: 'C:\\Users\\name' }
     const box = { home: '/srv/agents/home', workRoot: '/srv/agents/work' }
-    const map = memoryTranslationBetween(MAP, flat, box)
-    expect(map.prefixes['C:/Users/name']).toBe('/srv/agents/work')
-    for (const name of HOME_NAMES) expect(map.prefixes[`C:/Users/name/${name}`]).toBe(`/srv/agents/home/${name}`)
-    const text = remapper(map).text
-    expect(text('Build in C:\\Users\\name\\shop\\src; the hook is C:\\Users\\name\\.claude\\hooks\\x.sh, config C:/Users/name/.codex/config.toml'))
+    const here = memoryTranslation(MAP, flat, box)
+    expect(here.text('Build in C:\\Users\\name\\shop\\src; the hook is C:\\Users\\name\\.claude\\hooks\\x.sh, config C:/Users/name/.codex/config.toml'))
       .toBe('Build in /srv/agents/work/shop/src; the hook is /srv/agents/home/.claude/hooks/x.sh, config /srv/agents/home/.codex/config.toml')
-    // The project folder pairs with the project under the work root, and comes back as itself; a folder for a cwd
-    // under ~/.claude stays the home's.
-    const back = memoryTranslationBetween(MAP, box, flat)
-    const there = translateMemoryPath('.claude/projects/-srv-agents-work-shop/memory/a.md', back)
-    expect(there).toBe('.claude/projects/C--Users-name-shop/memory/a.md')
-    expect(translateMemoryPath(there, map)).toBe('.claude/projects/-srv-agents-work-shop/memory/a.md')
-    expect(translateMemoryPath('.claude/projects/C--Users-name--claude-scratch/memory/a.md', map)).toBe('.claude/projects/-srv-agents-home--claude-scratch/memory/a.md')
+    // A name no list holds (the review's example: a box note's ~/.bun/bin, edited on the PC, must come back as the home's).
+    expect(here.text('PATH has C:\\Users\\name\\.bun\\bin and C:\\Users\\name\\.a-tool-of-next-year\\bin; see C:\\Users\\name\\.npmrc.'))
+      .toBe('PATH has /srv/agents/home/.bun/bin and /srv/agents/home/.a-tool-of-next-year/bin; see /srv/agents/home/.npmrc.')
+    expect(here.text('saved to C:\\Users\\name\\Downloads\\a.zip, shown on c:/users/name/desktop. Tools are in C:\\Users\\name\\tools\\bin (cd C:\\Users\\name).'))
+      .toBe('saved to /srv/agents/home/Downloads/a.zip, shown on /srv/agents/home/desktop. Tools are in /srv/agents/work/tools/bin (cd /srv/agents/work).')
+    // In JSON a PC's separators are written twice; `.github` is a checkout; a longer name is not the home's.
+    expect(here.text('{"cwd":"C:\\\\Users\\\\name\\\\.github\\\\workflows","other":"C:\\\\Users\\\\namesake\\\\x","cache":"C:\\\\Users\\\\name\\\\.cache\\\\x"}'))
+      .toBe('{"cwd":"/srv/agents/work/.github/workflows","other":"C:\\\\Users\\\\namesake\\\\x","cache":"/srv/agents/home/.cache/x"}')
+    // The project folder pairs with the project under the work root, and comes back as itself.
+    const there = memoryTranslation(MAP, box, flat)
+    const dir = (enc: string): string => `.claude/projects/${enc}/memory/a.md`
+    expect(there.path(dir('-srv-agents-work-shop'))).toBe(dir('C--Users-name-shop'))
+    expect(here.path(dir('C--Users-name-shop'))).toBe(dir('-srv-agents-work-shop'))
+    expect(here.path(dir('C--Users-name'))).toBe(dir('-srv-agents-work'))
+    // A cwd under a dot-name or a system folder of the home stays the home's, listed or not; `.github` is a checkout.
+    expect(here.path(dir('C--Users-name--claude-scratch'))).toBe(dir('-srv-agents-home--claude-scratch'))
+    expect(here.path(dir('C--Users-name--bun-install'))).toBe(dir('-srv-agents-home--bun-install'))
+    expect(here.path(dir('C--Users-name-Desktop-site'))).toBe(dir('-srv-agents-home-Desktop-site'))
+    expect(here.path(dir('C--Users-name--github'))).toBe(dir('-srv-agents-work--github'))
+    expect(here.path(dir('C--Users-other-shop'))).toBe(dir('C--Users-other-shop'))
+    expect(here.path('.claude/plans/p.md')).toBe('.claude/plans/p.md')
+    // Two Macs, the sender's work root its home: the same rule.
+    const macs = memoryTranslation(MAP, { home: '/Users/a', workRoot: '/Users/a' }, { home: '/Users/b', workRoot: '/Users/b/Code' })
+    expect(macs.text('cd /Users/a/shop; see /Users/a/.zshrc and /Users/a/Library/Logs')).toBe('cd /Users/b/Code/shop; see /Users/b/.zshrc and /Users/b/Library/Logs')
     // Every other pair reads as `translationBetween` does: a PC with a work root of its own, a Mac and the box, the box to that PC.
     const pc = { home: 'C:\\Users\\name', workRoot: 'C:\\Users\\name\\IdeaProjects' }
     const mac = { home: '/Users/landon', workRoot: '/Users/landon' }
-    for (const [from, to] of [[pc, box], [mac, box], [box, mac], [box, flat], [mac, { home: '/Users/landon', workRoot: '/Users/landon' }]] as const) expect(memoryTranslationBetween(MAP, from, to)).toEqual(translationBetween(MAP, from, to))
+    const sample = 'a C:\\Users\\name\\.bun\\bin b C:\\Users\\name\\IdeaProjects\\shop c /Users/landon/.bun d /Users/landon/IdeaProjects/temp-code/src e /srv/agents/work/shop f /srv/agents/home/.bun'
+    for (const [from, to] of [[pc, box], [mac, box], [box, mac], [box, flat], [mac, { home: '/Users/landon', workRoot: '/Users/landon' }]] as const) {
+      const plain = translationBetween(MAP, from, to)
+      const mine = memoryTranslation(MAP, from, to)
+      expect(mine.text(sample)).toBe(remapper(plain).text(sample))
+      for (const enc of ['C--Users-name-IdeaProjects-shop', '-Users-landon-IdeaProjects-temp-code', '-srv-agents-work-shop', '-srv-agents-home--bun']) expect(mine.path(dir(enc))).toBe(translateMemoryPath(dir(enc), plain))
+    }
   })
 })

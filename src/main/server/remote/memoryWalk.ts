@@ -115,7 +115,8 @@ export class MemoryWalk {
   /** A file this host wrote or removed, by its real path: its kept hash is no longer true. */
   drop(real: string): void {
     this.droppedInWalk?.add(real)
-    this.cache.delete(real)
+    // After the table is read from disk: a drop before the first walk would otherwise be undone by that read.
+    void this.cache.load().then(() => this.cache.delete(real))
   }
 
   /** One walk at a time. */
@@ -234,22 +235,61 @@ export function serveMemoryWalk(port: WalkPort, cachePath: string): void {
   })
 }
 
+/** How long the walk stays in the host's own thread after its worker failed, before a new worker is tried; doubled at each failure in a row. */
+export const WALK_WORKER_RETRY_MS = 3 * 60_000
+/** New workers tried after failures in a row; past it the walk stays in the host's own thread until a restart. */
+export const WALK_WORKER_RETRIES = 4
+/** A worker that ran this long before it failed counts as a first failure again. */
+export const WALK_WORKER_STEADY_MS = 10 * 60_000
+
 /**
- * The walk in a worker thread, started at the first ask. A worker that cannot start, fails or exits hands every
- * ask from then on to a walk in this thread: sync goes on, slower.
+ * The walk in a worker thread, started at the first ask. A worker that cannot start, fails or exits hands the asks
+ * to a walk in this thread: sync goes on, slower, on the host's loop. Not for good: a thread fails to start for lack
+ * of memory or tasks, most often on the loaded host this is for, and the load passes. After `WALK_WORKER_RETRY_MS`
+ * (3 min, then 6, 12, 24) the next walk writes this thread's hash table to disk and tries a new worker, which reads
+ * it; after `WALK_WORKER_RETRIES` failures in a row the walk stays here until a restart. One log line a change.
  */
-export function workerWalker(cachePath: string, workerFile: string, log: (line: string) => void = () => {}): MemoryWalker {
+export function workerWalker(
+  cachePath: string,
+  workerFile: string,
+  log: (line: string) => void = () => {},
+  opts: { now?: () => number; retryMs?: number; retries?: number; steadyMs?: number } = {}
+): MemoryWalker {
+  const now = opts.now ?? (() => performance.now())
+  const retryMs = opts.retryMs ?? WALK_WORKER_RETRY_MS
+  const retries = opts.retries ?? WALK_WORKER_RETRIES
+  const steadyMs = opts.steadyMs ?? WALK_WORKER_STEADY_MS
   let worker: Worker | null = null
   let local: MemoryWalker | null = null
   let closed = false
   let nextId = 1
+  /** Failures in a row, when the worker now running started, and when a new one may be tried (null: never). */
+  let failures = 0
+  let startedAt = 0
+  let retryAt: number | null = null
+  /** A new worker is being tried after a failure: said once it answers. */
+  let trying = false
+  /** The switch back to a worker under way, and the drops that came during it: the new worker is told them. */
+  let switching: Promise<void> | null = null
+  let late: string[] = []
   const waiting = new Map<number, { resolve: (answer: Answer) => void; reject: (err: Error) => void }>()
   /** The last full walk the worker sent: what `same` stands for. */
   let kept: { manifest: Manifest; walked: Map<string, Walked> } | null = null
 
   const fallBack = (why: string): MemoryWalker => {
     if (!local) {
-      if (!closed) log(`the walk runs on the host's own thread from here on (${why})`)
+      // A worker that ran well for a while and then failed starts the count again.
+      if (worker && now() - startedAt >= steadyMs) failures = 0
+      failures++
+      const hold = failures <= retries ? retryMs * 2 ** (failures - 1) : null
+      retryAt = hold === null ? null : now() + hold
+      trying = false
+      if (!closed)
+        log(
+          hold === null
+            ? `the walk's worker thread failed ${failures} times in a row (${why}): the walk stays on the host's own thread until a restart`
+            : `the walk runs on the host's own thread (${why}); a worker thread is tried again in ${Math.round(hold / 60_000)} min`
+        )
       local = localWalker(cachePath)
       const gone = worker
       worker = null
@@ -275,11 +315,27 @@ export function workerWalker(cachePath: string, workerFile: string, log: (line: 
       made.on('error', (err) => made === worker && fallBack(err.message))
       made.on('exit', (code) => made === worker && fallBack(`it exited with ${code}`))
       worker = made
+      startedAt = now()
     } catch (err) {
       fallBack((err as Error).message)
     }
     return worker
   }
+
+  /** The hold is over: this thread's hash table goes to disk, and a new worker starts from it. */
+  const tryWorkerAgain = (): Promise<void> =>
+    (switching ??= (async () => {
+      const old = local
+      late = []
+      await old?.close().catch(() => {})
+      local = null
+      retryAt = null
+      trying = true
+      const made = start()
+      for (const real of late) made?.postMessage({ op: 'drop', real } satisfies Ask)
+      late = []
+      switching = null
+    })())
 
   const ask = <T extends Answer>(message: Record<string, unknown>): Promise<T> =>
     new Promise<T>((resolve, reject) => {
@@ -290,6 +346,8 @@ export function workerWalker(cachePath: string, workerFile: string, log: (line: 
 
   return {
     async walk(home) {
+      if (local && !closed && retryAt !== null && now() >= retryAt) await tryWorkerAgain()
+      else if (switching) await switching
       if (!start()) return fallBack('no worker').walk(home)
       let answer: Extract<Answer, { op: 'walk' }>
       try {
@@ -299,6 +357,10 @@ export function workerWalker(cachePath: string, workerFile: string, log: (line: 
         if (local) return local.walk(home)
         throw err
       }
+      if (trying) {
+        trying = false
+        if (!closed) log('the walk is back on its worker thread')
+      }
       if (!answer.same || !kept) {
         if (!answer.manifest || !answer.walked) return fallBack('it answered `same` with no walk kept here').walk(home)
         kept = { manifest: answer.manifest, walked: new Map(answer.walked) }
@@ -306,11 +368,13 @@ export function workerWalker(cachePath: string, workerFile: string, log: (line: 
       return { manifest: kept.manifest, walked: kept.walked, hashMs: answer.hashMs, hashed: answer.hashed }
     },
     drop(real) {
+      if (switching) late.push(real)
       if (local) local.drop(real)
       else worker?.postMessage({ op: 'drop', real } satisfies Ask)
     },
     async readState(path) {
-      if (!start()) return fallBack('no worker').readState(path)
+      // The state is read once a start, and a busy start is when a worker is most likely to fail: read here then.
+      if (local || !start()) return readSplitState(path)
       try {
         return (await ask<Extract<Answer, { op: 'state' }>>({ op: 'state', path })).state
       } catch {
@@ -319,6 +383,7 @@ export function workerWalker(cachePath: string, workerFile: string, log: (line: 
     },
     async close() {
       closed = true
+      if (switching) await switching
       await local?.close()
       const gone = worker
       worker = null

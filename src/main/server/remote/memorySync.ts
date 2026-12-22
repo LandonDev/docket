@@ -21,7 +21,7 @@ import type { SessionMeta } from '@shared/events'
 import { KIND_RULES, type BoundKind, type HostKind } from '@shared/computerKind'
 import { shortEnvId } from '@shared/hostNames'
 import { LIVE_STATUSES } from '@shared/session-lifecycle'
-import { remapper, type HistoryMapping } from '../pathMap'
+import type { HistoryMapping } from '../pathMap'
 import { outFile } from '../appRoot'
 import { currentLag, noteRequest } from '../stalls'
 import { decodeText, type Manifest } from './harnessSet'
@@ -34,11 +34,10 @@ import {
   memoryRoot,
   memoryTranslatable,
   parseConflictName,
-  stripConflict,
-  translateMemoryPath
+  stripConflict
 } from './memorySet'
 import type { Peers } from './peers'
-import { PeerHomes, mappableHome, memoryTranslationBetween, pcSyncRefusal, syncKindHere, translationBetween, type PeerHome } from './peerHomes'
+import { PeerHomes, mappableHome, memoryTranslation, pcSyncRefusal, syncKindHere, translationBetween, type MemoryTranslation, type PeerHome } from './peerHomes'
 import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
 import type { SyncPolicyValue } from '@shared/syncPolicy'
 
@@ -133,7 +132,7 @@ interface Generation {
   id: string
   from: string
   fromName: string
-  mapping: HistoryMapping
+  mapping: MemoryTranslation
   landings: Map<string, Landing>
   /** What this host sent, by its own relPath, with the hash sent: the ledger row waits for the driver's landed hash. */
   pushed: Map<string, string>
@@ -653,10 +652,10 @@ export class MemorySync {
     for (const relPath of Object.keys(state.tombstones)) if (present.has(relPath)) delete state.tombstones[relPath]
   }
 
-  /** The map memory's own files and folder names land under: a home that is also the work root reads as the work
-   *  root, but for what lives in a home (peerHomes.ts memoryTranslationBetween). */
-  private memoryMapFor(senderHome: string, senderWorkRoot?: string): HistoryMapping {
-    return memoryTranslationBetween(
+  /** How memory's own files and folder names land here: under a home that is also the work root a checkout reads as
+   *  under the work root, and what lives in a home as under the home (peerHomes.ts memoryTranslation). */
+  private memoryMapFor(senderHome: string, senderWorkRoot?: string): MemoryTranslation {
+    return memoryTranslation(
       this.deps.pathMap(),
       { home: senderHome, ...(senderWorkRoot ? { workRoot: senderWorkRoot } : {}) },
       { home: this.home(), ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}) }
@@ -731,10 +730,10 @@ export class MemorySync {
   }
 
   /** The bytes as they land here: text files with the sender's paths translated. */
-  private translated(relPath: string, data: Buffer, mapping: HistoryMapping): Buffer {
+  private translated(relPath: string, data: Buffer, mapping: MemoryTranslation): Buffer {
     if (!memoryTranslatable(relPath)) return data
     const text = decodeText(data)
-    return text === null ? data : Buffer.from(remapper(mapping).text(text), 'utf8')
+    return text === null ? data : Buffer.from(mapping.text(text), 'utf8')
   }
 
   private async dropHash(path: string): Promise<void> {
@@ -878,7 +877,7 @@ export class MemorySync {
           await slice()
           const data = Buffer.from(file.dataBase64, 'base64')
           if (await this.hash(data) !== file.sha256) throw new Error(`${file.relPath} from ${link.env.name} does not match its hash`)
-          const localRel = translateMemoryPath(file.relPath, mapping)
+          const localRel = mapping.path(file.relPath)
           const out = this.translated(localRel, data, mapping)
           const sha = await this.hash(out)
           const dest = await this.destination(localRel)
@@ -993,8 +992,9 @@ export class MemorySync {
     await slice()
     this.notePeerHome(params.from, params.home, params.workRoot)
     const mapping = this.memoryMapFor(params.home, params.workRoot)
-    // The map the driver lands this host's files under, to tell a path that folds there (`foldsAt` below).
-    const toDriver = memoryTranslationBetween(
+    // How the driver lands this host's files, to tell a path that folds there (the `push` case below: a path that
+    // does not come back as itself is not sent).
+    const toDriver = memoryTranslation(
       this.deps.pathMap(),
       { home, ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}) },
       { home: params.home, ...(params.workRoot ? { workRoot: params.workRoot } : {}) }
@@ -1010,7 +1010,7 @@ export class MemorySync {
     const memo: Probe = new Map()
     for (const entry of params.entries) {
       await slice()
-      const localRel = translateMemoryPath(entry.relPath, mapping)
+      const localRel = mapping.path(entry.relPath)
       const dest = memoryRoot(entry.relPath) && memoryRoot(localRel) ? await this.destination(localRel, memo) : { refused: 'outside the memory set' }
       if ('refused' in dest || entry.size > MEMORY_MAX_WIRE_BYTES) {
         refused++
@@ -1021,7 +1021,7 @@ export class MemorySync {
     }
     for (const t of params.tombstones) {
       if (!memoryRoot(t.relPath)) continue
-      const localRel = translateMemoryPath(t.relPath, mapping)
+      const localRel = mapping.path(t.relPath)
       if (memoryRoot(localRel) && !theirs.has(localRel)) theirTombs.set(localRel, t.at)
     }
     await slice()
@@ -1072,7 +1072,7 @@ export class MemorySync {
           // A file whose path does not come back from the driver as itself: sent, it would land there on the path
           // of another file and come back as that file, a second copy here, to be sent again every round after.
           if (!remote) {
-            const back = translateMemoryPath(translateMemoryPath(localRel, toDriver), mapping)
+            const back = mapping.path(toDriver.path(localRel))
             if (back !== localRel) {
               folded++
               break
