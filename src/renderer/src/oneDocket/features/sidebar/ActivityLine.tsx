@@ -114,7 +114,7 @@ export const ActivityLine = memo(function ActivityLine({
   // A reading seat's minutes move on the minute clock, subscribed only while a seat reads.
   const minute = useMinuteClock(!!review?.seats.some((seat) => seat.state === "reading"));
   const reviewSaid = review && !offline ? reviewLine(review, { short: true, clock: (at) => dayTime(at), now: minute || undefined }) : null;
-  const status = wait || (state === "waiting" && (row.askNeed ?? row.heldNeed)) || (row.stalled ? "Stalled" : row.phase === "finishing" || row.forecast?.finishing ? "Finishing" : reviewSaid || (eta && stageWords(row.job?.now)) || null);
+  const status = wait || (state === "waiting" && (row.askNeed ?? row.raisedNeed ?? row.heldNeed)) || (row.stalled ? "Stalled" : row.phase === "finishing" || row.forecast?.finishing ? "Finishing" : reviewSaid || (eta && stageWords(row.job?.now)) || null);
   const detail = [row.latestStep, row.currentTask].find(
     (line) => line && line !== title && line !== section && line !== STATUS_WORD[state],
   );

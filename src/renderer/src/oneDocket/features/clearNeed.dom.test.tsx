@@ -302,6 +302,15 @@ it("says what stayed when one computer of two refuses, and Undo brings back only
   expect(request.mock.calls[0]).toEqual(["env_box", "session.clearNeed", { items: [{ sessionId: "a", own: "waiting", sends: ["mail:1", "mail:3"] }], undo: true }, { retry: false }]);
 });
 
+it("in words, its tip counts what a press takes and says nothing more where that is one need", async () => {
+  draw(<Row words />);
+  fireEvent.focus(button()!);
+  expect(await screen.findByText("Clear Needs you on 2 threads")).toBeTruthy();
+  cleanup();
+  draw(<ClearNeed words targets={[own]} title="Report" />);
+  expect(button()!.hasAttribute("data-tip-id")).toBe(false);
+});
+
 it("says beside a mark Clear does not put away what does", () => {
   expect(clearBlock([])).toBe(CLEAR_NOTHING);
   expect(clearBlock([{ ref: ref("a"), kept: "failed" }])).toBe(CLEAR_FAILED);

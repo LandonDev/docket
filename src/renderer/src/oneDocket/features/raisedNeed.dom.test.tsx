@@ -199,14 +199,12 @@ it("a master's X takes the question its batch waits on with its item, and a fold
   expect(sent().map(([, method, params]) => [method, params.items ?? params.id])).toEqual([["session.clearNeed", [thread("asks", "waiting"), thread("halted", "stopped")]], ["batch.clearNeed", item.id]]);
 });
 
-it("Overview names the item beside the master's own question, and says in the tip what a press takes", async () => {
+it("Overview names the item beside the master's own question, and counts what a press takes", () => {
   metas = [{ ...LEAD, status: "waiting" }];
   PLACES[2]![1]();
   expect(document.querySelector(".ov-need-words")!.textContent).toContain(item.title);
   const button = screen.getByRole("button", { name: "Clear Needs you on 1 thread and 1 item for Lead" });
   expect(button.textContent).toBe("Clear Needs you");
-  fireEvent.focus(button);
-  expect(await screen.findByText("Clear Needs you on 1 thread and 1 item")).toBeTruthy();
   cleanup();
   // A failed master says it failed; the item is counted.
   metas = [{ ...LEAD, status: "error" }];
@@ -283,6 +281,16 @@ it("a mixed press beside a failed step says what is left, then what Undo leaves"
   await waitFor(() =>
     expect(toast).toHaveBeenCalledWith("Needs you cleared, but 1 stays", { description: `${CLEAR_FAILED}. Undo does not bring back the master's items`, action: expect.anything() }),
   );
+});
+
+it("the side column names the item its X drops, after a question of the master's own agents", () => {
+  PLACES[0]![1]();
+  expect(clear()!.closest(".local-entry")!.querySelector(".local-need")!.textContent).toBe(item.title);
+  cleanup();
+  metas = [LEAD, meta("agent", { title: "Agent", parentId: "lead", status: "waiting" })];
+  made = null;
+  PLACES[0]![1]();
+  expect(document.querySelector(".local-need")!.textContent).toBe("An agent is waiting");
 });
 
 it("a batch thread this window has no row for is out of its reach, and the X says so", () => {
