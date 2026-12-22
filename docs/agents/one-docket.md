@@ -1140,7 +1140,7 @@ drawn and is off, and its tooltip says why (`clearBlock`): “This window
 does not reach that thread’s computer”, “Clear it from a computer that
 manages the box”, the link’s own words while a computer is away, or,
 where the mark stands for a need Clear does not put away
-(`NeedTarget.kept`), what does: “Open it to see what failed”, “Answer its
+(`NeedTarget.kept`), where to look: “Open it to see what failed”, “Answer its
 sign-in card”. A mark with no cause the window knows says “Nothing here
 to clear”;
 the menu’s row is disabled with the same words. Off, it is
@@ -1160,7 +1160,7 @@ for an item a master raised (below).
 Where this window could clear only part of a mark, the toast says what
 stayed and where (“Needs you cleared, but 1 on the box stays”,
 `clearedWords`); where the mark also holds a need Clear does not put away,
-it says “Needs you cleared, but 1 stays” over what does.
+it says “Needs you cleared, but 1 stays” over where to look.
 
 The record is the host’s, like the read mark, so it holds on every
 computer, after a reload and after a restart: `SessionMeta.clearedNeed`
@@ -1233,7 +1233,9 @@ failed one Failed, a stopped one Stopped. The tab’s count, the
 side column and Overview’s counts drop with it. A master’s own failed
 turn is its thread’s need: the same record clears it, here and in the
 brief (`ClearedOfMaster.failure`, `needsOf`), until the status moves. A
-master’s failed step keeps its seen mark: he sees it on the board.
+master’s failed step is no need Clear puts away: it ends when the step
+passes or its batch does, or by the seen mark that Classic’s Masters page
+and the menu bar write. One Docket writes none yet.
 
 **An item a master raised** (`needs_you`) is cleared by the same control:
 `NeedTarget.items` holds its id and when it was raised, and the press sends
