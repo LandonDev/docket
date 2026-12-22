@@ -206,7 +206,8 @@ a part it does not know, so later lanes add parts without a new message.
 
 | Part | What | Read |
 |---|---|---|
-| `load` | cores, CPU busy, memory used of the whole (the limit where there is one), what is tight | 15 s |
+| `load` | cores, CPU busy, memory used of the whole (the limit where there is one), what is tight in two words (`cpu`, `memory`) | 15 s |
+| `pressure` | what is short in the table's own words (`what`: memory, swap, lag, load, cpu), the one-minute load average, Docket's own loop lag, swap used and whole (Linux). A part of its own, so `load` and the phone's contract keep their shape; a Docket that does not know it keeps it and reads `load.tight` | 15 s |
 | `threads` | running, waiting, the cap, and `free`: as sent to a computer, the slots that computer may take here (the lower of its cross-host room and the cap's); on a computer's own row, the cap's alone | 15 s |
 | `here` | he is at it: awake, unlocked, touched in the last 2 minutes; absent on the box | 15 s |
 | `has` | a screen, the computer-use service with both grants, and `work` (Work on and LifeOS connected) | boot, a window forward, 10 min, and when grants or Work readiness change |
@@ -223,8 +224,10 @@ cheap system call (`os.cpus()`); no child process. A read that moved
 nothing says nothing and keeps the part as it was, stamp and all, so a
 part's stamp is when it last moved. `load` moves only past steps worth
 acting on (`loadMoved`: a tenth of the cores, at least one; a twentieth of
-the memory; what is tight); every other part moves on any change but its
-stamp. `sync` and `checkouts` carry stamps inside their lists too (a
+the memory; what is tight), and so does `pressure` (`pressureMoved`: what
+is short, the load by a quarter of itself, the loop across a line of the
+table or by a quarter second, the swap by a tenth); every other part moves
+on any change but its stamp. `sync` and `checkouts` carry stamps inside their lists too (a
 record's `at` and `tried`, a row's `fetchedAt`) that move at every round:
 a round that moved only those says nothing until they are ten minutes past
 the ones sent (`partMoved`, `INNER_STAMPS`), so "last synced" is never more
@@ -282,6 +285,49 @@ computers stand in his order (`inHisOrder`: those he placed first, the
 rest after, as they came), as the linked computer first by link id gives
 it (the box keeps his settings), else this one's own: the order does not
 hang on which link answered first.
+
+## Tight, measured
+
+Landon, 2026-12-21: "We need to build into masters to watch their
+performance on the machine and auto load balance". That night two batches
+ran on the box: its slice stood at 93 of 96 GiB with 12 GB of swap full,
+the load at 60 to 266 on 32 cores, and the host's loop stalled 500 to
+1,000 ms in every second for an hour, until the kernel ran out of memory.
+His Macs sat idle.
+
+One table says when a computer is tight (src/shared/hostPressure.ts
+`PRESSURE`, pure, tested in hostPressure.test.ts). The computer reads it
+of itself at each 15 s read (`pressureOf`), says a change once two reads in
+a row agree, and sends it in `load.tight` (two words every Docket reads)
+and in the `pressure` part (its own words and the numbers).
+
+| Measure | Tight at | Room below | That night |
+|---|---|---|---|
+| Memory in use, of the limit (the slice's `memory.high`/`max` on the box, else the machine; admission.ts) | 90% | 75% | 97% |
+| Swap in use, counted only with memory past 80% | 90% | | 100% |
+| One-minute load average a core | 1.5 | 1.0 | 1.9 to 8.3 |
+| Cores busy, of the cores | 90% | 70% | |
+| Docket's own loop: the middle of its last 15 one-second worst delays (stalls.ts `sustainedLagMs`) | 250 ms | 100 ms | 500 to 1,000 ms |
+
+The loop's measure is a median on purpose: one long pause in a quiet
+quarter minute reads as nothing, and a loop behind in most seconds reads as
+behind. `room` (`hasRoom`) is lower than `tight`: a computer takes work
+moved off another only with room to spare, so two computers near the line
+never pass a thread back and forth. Nothing reads `room` yet: the mover is
+the next lane.
+
+Who reads it: placement (`isOpen` reads `load.tight`; several-computers.md
+"Placement by load"), `list_hosts` (`load.why`, "at 97% memory and 700 ms
+behind", `pressureWords` over `numbersOf`). The measure moves no admission:
+the running cap still holds new starts on memory alone ("Waiting for
+memory").
+
+A proof makes one instance tight without loading the machine:
+`TEMP_CODE_TEST_PRESSURE_FILE=<file>` names a JSON file whose numbers the
+computer says in place of its own at each read (`{"memShare": 0.96,
+"lagMs": 700, "load1": 60}`; hostFacts.ts `pressureSeam`). Unset, as in
+every installed Docket, nothing is read. It changes what the computer says
+of itself, never what it admits.
 
 ## Proof
 

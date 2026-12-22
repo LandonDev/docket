@@ -2073,6 +2073,16 @@ in old batches. The host checks again before each upload in case a message
 marked the thread while Git ran. What rides, what stays
 behind and what it costs: docs/box.md "Work in progress on the box".
 
+## Where a batch's threads start
+
+The app spreads a batch over his computers by load; the master no longer does it by hand and names a computer only
+for a need. A build thread the master or a thread of its batch starts with no computer named goes to the first of
+his computers, in his order, that holds the project, serves the model and is not tight; the start's answer says
+where and why (`placed`), `check_agent` says it again, and a start made by a batch thread is one notice to its
+master. His switch "Balance across my computers" turns it off. The rule, the measure and what still checks such a
+start: several-computers.md "Placement by load", host-load.md "Tight, measured". The playbook's words are its
+`computers` chapter (src/shared/playbook/chapters/computers.ts).
+
 ## Start again on another computer
 
 A batch thread on another computer that has been offline ten minutes (the

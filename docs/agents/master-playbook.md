@@ -45,7 +45,7 @@ hand in its place.
 | `rounds` | before the first `plan_threads`: threads or subagents, how many, what waits, plan first or build |
 | `show` | before a build that changes what he sees: a look round, pictures on his data before a release |
 | `models` | before naming a model, and when one is limited |
-| `computers` | before work goes to a Mac or PC, and when one drops: `list_hosts`, `needs`, `restart_elsewhere` |
+| `computers` | before work goes to a Mac or PC, and when one drops: the app places build threads by load, `list_hosts`, `needs`, `restart_elsewhere` |
 | `reviews` | before ordering or judging a review |
 | `trouble` | a limit, an error, a stalled thread, a failed step: each `<batch-report>` and the next move |
 | `ending` | before `batch_rules`, and at the last landing: steps by kind of project, what done means |
