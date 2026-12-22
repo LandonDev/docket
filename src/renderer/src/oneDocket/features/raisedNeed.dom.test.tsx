@@ -217,6 +217,7 @@ it("beside a failed step the item goes, and the X stays off with what puts the r
   fireEvent.click(clear()!);
   await waitFor(() => expect(clear()!.getAttribute("aria-description")).toBe(CLEAR_FAILED));
   expect(sent()).toHaveLength(1);
+  await waitFor(() => expect(toast).toHaveBeenCalledWith("Needs you cleared, but 1 stays", { description: CLEAR_FAILED }));
 });
 
 it("a batch thread this window has no row for is out of its reach, and the X says so", () => {
