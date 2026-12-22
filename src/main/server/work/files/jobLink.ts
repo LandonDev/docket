@@ -111,7 +111,9 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
           return now
         }, JOB_DOCS)
       } catch (err) {
-        throw new DocsAway(err instanceof Error ? err.message : String(err), sent)
+        // The folder's own refusal says nothing of a document; what is told is that the box did not answer.
+        const why = err instanceof Error ? err.message : String(err)
+        throw new DocsAway(why === denied ? '' : why, sent)
       }
     },
     async start(scope: WorkScope, home: string, request: unknown, signal?: AbortSignal) {

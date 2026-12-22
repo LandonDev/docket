@@ -94,7 +94,7 @@ export async function askServer(ctx: ToolCtx, tool: Exclude<FarDocTool, 'doc_cre
   } catch (err) {
     if (!(err instanceof DocsAway)) throw err
     throw new Error(
-      `The computer that keeps LifeOS's documents did not answer. ${err.sent && tool !== 'doc_read' ? 'It may have made the change: read the document before you try again.' : tool === 'doc_read' ? 'Try again.' : 'Nothing changed. Try again.'} ${err.message}`
+      `The computer that keeps LifeOS's documents did not answer. ${err.sent && tool !== 'doc_read' ? 'It may have made the change: read the document before you try again.' : tool === 'doc_read' ? 'Try again.' : 'Nothing changed. Try again.'}${err.message && ` ${err.message}`}`
     )
   }
 }
@@ -112,7 +112,7 @@ export async function makeAtServer(ctx: ToolCtx, a: { title: string; markdown?: 
     throw new Error(
       err.sent
         ? `The computer that keeps LifeOS's documents did not answer in time. It may have made "${a.title}": look with doc_find before you make it again.`
-        : `The computer that keeps LifeOS's documents did not answer, so nothing was made. ${err.message}${makeInFolder(ctx)}`
+        : `The computer that keeps LifeOS's documents did not answer, so nothing was made.${err.message && ` ${err.message}`}${makeInFolder(ctx)}`
     )
   }
   const said = answer.result.content.find((c) => c.type === 'text')?.text ?? ''

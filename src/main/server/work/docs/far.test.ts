@@ -10,7 +10,7 @@ import { openDb, Store } from '../../db'
 import { SessionRegistry } from '../../sessions'
 import { canvas } from '../canvas'
 import { startWork, type WorkPartDeps } from '../ctx'
-import { jobCopyTiming, jobDocStored, sendWaitingCopies } from '../files/farCopy'
+import { homeToo, jobCopyTiming, jobDocStored, sendWaitingCopies } from '../files/farCopy'
 import { files } from '../files'
 import { JOB_DOCS, JOB_FILES, jobFileLink, TAKE_JOB_FILES } from '../files/jobLink'
 import { blankOf } from '../files/make'
@@ -194,6 +194,9 @@ describe("a job's document opened on another computer", () => {
     link = 'up'
     sendWaitingCopies(desk.ctx)
     await vi.waitFor(() => expect(atHome('Plan.tcdoc')).toContain('Kept until then.'))
+    // An answer with data says it there too: Claude reads the data and not the words.
+    const told = await homeToo(desk.ctx, { content: [], structuredContent: { slide: 2 } }, new Set([path]))
+    expect(told.structuredContent).toEqual({ slide: 2, job: 'The job’s file on Copy box has it.' })
     // The item stayed open, and is followed again: its next write goes home too.
     expect((await write({ item }, 'And on.')).text).toContain('Copy box has it.')
     expect(atHome('Plan.tcdoc')).toContain('And on.')
@@ -307,7 +310,7 @@ describe('a LifeOS document from a computer that does not serve them', () => {
 
   it('is refused to a computer that is not his, a job that moved, another account and another sector', async () => {
     kind = 'given'
-    expect((await call('doc_create', { title: 'Notes' })).text).toMatch(/nothing was made\..*one of your own computers/)
+    expect((await call('doc_create', { title: 'Notes' })).text).toMatch(/did not answer, so nothing was made\. files_make makes one/)
     kind = 'own'
     box.db.exec("UPDATE work_job_homes SET home='elsewhere' WHERE sector='purdue'")
     expect((await call('doc_create', { title: 'Notes' })).error).toBe(true)
