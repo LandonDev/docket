@@ -36,6 +36,7 @@ const state = vi.hoisted(() => ({
   computers: [] as { id: string; name: string; platform: string; online: boolean }[],
   hostSettings: { order: [] as string[], releaseMac: null as string | null },
   defaultOrder: undefined as string[] | undefined,
+  hostsHome: undefined as { name: string; online: boolean } | undefined,
   hostsSet: vi.fn(async (_settings: unknown) => null as unknown),
 }));
 vi.mock("../../lib/settings/computerName", async (original) => {
@@ -66,7 +67,7 @@ const link = vi.hoisted(() => ({
   // The order of computers (`hosts.get`, `hosts.set`); every other call is the stores' own, mocked below.
   request: async (method: string, params: { settings?: unknown }) =>
     method === "hosts.get"
-      ? { settings: state.hostSettings, overridden: false, computers: state.computers, defaultOrder: state.defaultOrder }
+      ? { settings: state.hostSettings, overridden: false, computers: state.computers, defaultOrder: state.defaultOrder, ...(state.hostsHome ? { home: state.hostsHome } : {}) }
       : method === "hosts.set"
         ? state.hostsSet(params.settings)
         : Promise.reject(new Error(`unexpected ${method}`)),
@@ -173,6 +174,7 @@ beforeEach(() => {
   state.plansFailed = false;
   state.may = true;
   state.defaultOrder = undefined;
+  state.hostsHome = undefined;
   state.globalPermission = "edits";
   state.unheard = [];
   state.waiting = [];
@@ -1308,6 +1310,35 @@ describe("Computers: the order and the release Mac", () => {
       { order: ["env_box"], releaseMac: "env_mini" },
     ]);
     expect(screen.getByRole("switch", { name: "Balance across my computers" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("holds the Balance switch while the box that keeps the set is out of reach", async () => {
+    state.computers = TWO;
+    state.hostSettings = { order: [], releaseMac: null };
+    state.hostsHome = { name: "The box", online: false };
+    render(<ThreadDefaultsPage />);
+    const balance = await screen.findByRole("switch", { name: "Balance across my computers" });
+    expect((balance as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("a change the host refuses is dropped alone: the next change to another row neither sends it nor shows it", async () => {
+    state.computers = TWO;
+    state.hostSettings = { order: ["env_box"], releaseMac: null };
+    state.hostsSet.mockImplementationOnce(async () => {
+      throw new Error("refused: needs admin");
+    });
+    render(<ThreadDefaultsPage />);
+    const balance = await screen.findByRole("switch", { name: "Balance across my computers" });
+    await act(async () => {
+      fireEvent.click(balance);
+    });
+    await flush();
+    // Refused: the switch is back on, as the host still holds it.
+    expect(screen.getByRole("switch", { name: "Balance across my computers" }).getAttribute("aria-checked")).toBe("true");
+    await pick("Releases run on", "Mac mini");
+    await flush();
+    expect(state.hostsSet.mock.calls.at(-1)![0]).toEqual({ order: ["env_box"], releaseMac: "env_mini" });
+    expect(screen.getByRole("switch", { name: "Balance across my computers" }).getAttribute("aria-checked")).toBe("true");
   });
 
   it("reads Balance as stored: off stays off", async () => {

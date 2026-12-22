@@ -69,9 +69,10 @@ function ComputersSection() {
   const balanced = useSaved();
   const [ordering, setOrdering] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
-  // The set as this section last wrote it: a second change made while the first still saves is laid on it, never on
-  // what the page drew before the first.
-  const newest = useRef<HostSettings | null>(null);
+  // Changes this section has sent and not yet heard of. A second change made while the first still saves is laid
+  // on the set the host confirmed plus these; one the host refuses is dropped from them and from nothing else.
+  const flights = useRef<Partial<Pick<HostSettings, "order" | "releaseMac" | "balance">>[]>([]);
+  const confirmed = useRef<HostSettings | null>(null);
   const state = read.value;
   if (!state || state.computers.length < 2) return null;
   const blocked = homeNote(state.home).blocked;
@@ -82,11 +83,18 @@ function ComputersSection() {
   // The marks are not this section's, and Balance is sent only by its own switch: a set without either keeps what
   // the host stores (MarkRow writes the marks).
   const write = async (change: Partial<Pick<HostSettings, "order" | "releaseMac" | "balance">>): Promise<void> => {
-    const { marks: _marks, balance: _balance, ...kept } = newest.current ?? state.settings;
-    const next = { ...(newest.current ?? state.settings), ...change };
-    newest.current = next;
-    await link.request("hosts.set", { settings: { ...kept, ...change } });
-    read.set({ ...state, settings: newest.current, overridden: true });
+    flights.current.push(change);
+    const held = confirmed.current ?? state.settings;
+    const { marks: _marks, balance: _balance, ...kept } = Object.assign({}, held, ...flights.current) as HostSettings;
+    try {
+      await link.request("hosts.set", { settings: { ...kept, ...("balance" in change ? { balance: change.balance } : {}) } });
+      confirmed.current = { ...(confirmed.current ?? state.settings), ...change };
+      read.set({ ...state, settings: confirmed.current, overridden: true });
+    } finally {
+      flights.current = flights.current.filter((c) => c !== change);
+      // With nothing in flight the page's own read is the set again.
+      if (!flights.current.length) confirmed.current = null;
+    }
   };
   const macs = computers.filter((c) => c.platform === "darwin");
   const releaseMac = state.settings.releaseMac;

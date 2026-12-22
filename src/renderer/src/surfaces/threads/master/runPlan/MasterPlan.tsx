@@ -50,7 +50,8 @@ export function MasterPlan({ master, masterHost, steps, held, expected }: { mast
   // Until it is read the card names the master's computer, as it did.
   const link = masterHost ? registry.link(masterHost) : null;
   const hosts = useHostRead(link, () => link!.request<HostsState>("hosts.get", {}), masterHost);
-  const balance = !!hosts.value && balanceOn(hosts.value.settings);
+  // With one computer there is nothing to pick between, and Settings shows no switch: the master's own is named.
+  const balance = !!hosts.value && hosts.value.computers.length > 1 && balanceOn(hosts.value.settings);
   // The plan's started threads as this window's rows have them: a thread that failed counts as failed, one that asks
   // as needing him, though the host's word for both is that they are not at rest. Redrawn when one of them moves.
   const sessions = useMemo(() => (store.answer?.plan?.threads ?? []).flatMap((t) => t.runs.slice(-1).map((run) => run.sessionId)), [store.answer]);
