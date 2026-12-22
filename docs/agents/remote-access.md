@@ -255,6 +255,28 @@
   waited; one met a 2.6 s block of the box's loop (the box's stalls.log at
   the same second), two fell in the Mac's dark wakes, and the rest were the
   cold HTTPS setup through the tunnel on Wi-Fi.
+- **A stalled host and these rules** (read 2026-12-22, after the box's loop
+  stopped 0.5 to 1 s nearly every second for two hours). A host stall of
+  5 s or less drops no open link and shows nothing; a dead link is still
+  found 20 s after its last frame. No deadline was changed. The shortest
+  rule a stalled host can trip is the probe on window focus:
+  `PROBE_TIMEOUT_MS`, 8 s with no byte in after `workspace.list`
+  (supervisor.ts). Next is the heartbeat: `away.get` after `HEARTBEAT_MS`
+  10 s of quiet, closed after two `HEARTBEAT_MISS_MS` 5 s checks with no
+  byte, so 10 s on a quiet link and 20 s from the last frame on a busy one.
+  At 5 s the probe has 3 s to spare and the heartbeat has counted one miss,
+  which alone does nothing. Both asks are answered in the normal lane, in
+  the loop turn that reads the frame: they wait for the loop and for nothing
+  else, never behind the bulk lane. Stalls back to back trip nothing, since
+  the loop turns between them and frames keep coming. The ticket deadlines
+  (6 s) and the dial give-ups (2.5 s, 5 s) run only once a link is already
+  down: they can lengthen a reconnect, not start one. The host's own ping of
+  a window (`PING_MS` 30 s) is answered by the window's browser, and the
+  peer link ends only after 45 to 60 s of silence. A relayed lane has no
+  heartbeat, so nearly every focus probes it through the box's loop: a box
+  stall of 8 s from a click closes every far computer's lane. What trips
+  these rules is a block of 8 s or more, and the cure for one is at the
+  block (docs/box.md "The host keeps its share" for memory throttling).
 - `/ui` serves the BUILT renderer (out/renderer, so `electron-vite build`
   first in a dev tree) behind the cookie, zstd or gzip with an ETag per
   coding and 304s (remote/ui.ts; docket-perf.md "The host's background work"); the bundle detects a missing

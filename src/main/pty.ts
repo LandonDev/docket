@@ -222,7 +222,7 @@ async function spawn(owner: number, args: SpawnArgs): Promise<string | null> {
   env.HOME = homedir()
   env.PWD = cwd
 
-  // The terminal runs below the server (childPriority.ts): node-pty takes no spawn function, so the prefix and the cgroup move are made here.
+  // The terminal runs below the server (childPriority.ts): node-pty takes no spawn function, so the prefix is made here; under it the shell joins the jobs cgroup by itself.
   const lowered = lowerCommand('terminal', shell, shellArgs)
   const pty = forkPty(lowered.file, lowered.args, {
     name: 'xterm-256color',
@@ -235,7 +235,7 @@ async function spawn(owner: number, args: SpawnArgs): Promise<string | null> {
     encoding: null
   })
 
-  placeLowered(pty.pid)
+  if (!lowered.placed) placeLowered(pty.pid)
 
   const session: Session = {
     id: args.id,

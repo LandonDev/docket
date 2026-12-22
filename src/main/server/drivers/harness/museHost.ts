@@ -135,9 +135,9 @@ export async function spawnMuseHost(opts: MuseHostOptions): Promise<MuseHost> {
     return e
   })
   exit.catch(() => undefined)
-  // The SDK spawned it, so it joins the jobs cgroup once its pid is known (before it starts any tool).
+  // Under the prefix it joined the jobs cgroup by itself; else the host places it once its pid is known.
   const pid = pidOf(spawned)
-  placeLowered(pid)
+  if (!serve.placed) placeLowered(pid)
   return {
     connection: spawned.connection,
     init: spawned.initializeResult,

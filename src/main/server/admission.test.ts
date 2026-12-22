@@ -313,6 +313,27 @@ describe('a macOS process tree (physical footprint via top, fallback via ps)', (
   })
 })
 
+describe('a host in its unit\'s server group', () => {
+  /** The box after the split: the slice has a cap and no throttle, the jobs group beside the host has both. */
+  const SPLIT_FILES: Record<string, string> = {
+    '/proc/self/cgroup': '0::/agents.slice/temp-code.service/server\n',
+    '/sys/fs/cgroup/agents.slice/temp-code.service/server/memory.high': 'max\n',
+    '/sys/fs/cgroup/agents.slice/temp-code.service/server/memory.max': 'max\n',
+    '/sys/fs/cgroup/agents.slice/temp-code.service/jobs/memory.high': `${84 * GiB}\n`,
+    '/sys/fs/cgroup/agents.slice/temp-code.service/jobs/memory.max': `${92 * GiB}\n`,
+    '/sys/fs/cgroup/agents.slice/temp-code.service/jobs/memory.current': `${80 * GiB}\n`,
+    '/sys/fs/cgroup/agents.slice/temp-code.service/jobs/memory.stat': `inactive_file ${1 * GiB}\n`,
+    '/sys/fs/cgroup/agents.slice/memory.high': 'max\n',
+    '/sys/fs/cgroup/agents.slice/memory.max': `${100 * GiB}\n`,
+    '/proc/meminfo': `MemTotal: ${128 * 1024 * 1024} kB\nMemAvailable: ${40 * 1024 * 1024} kB\n`
+  }
+
+  it('reads the limits and the room of the jobs group, where its threads run', () => {
+    expect(cgroupLimitBytes(fakeIo({ files: SPLIT_FILES }))).toBe(84 * GiB)
+    expect(cgroupRoomBytes(fakeIo({ files: SPLIT_FILES }))).toBe(5 * GiB)
+  })
+})
+
 describe('the cgroup room', () => {
   it('is the tightest limit less the working set (memory.current without inactive_file)', () => {
     const files = {

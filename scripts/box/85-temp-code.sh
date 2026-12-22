@@ -159,6 +159,17 @@ WorkingDirectory=/srv/agents/temp-code-builds/current
 EnvironmentFile=/etc/temp-code.env
 EnvironmentFile=-/etc/temp-code.secrets.env
 Environment=HOME=$AGENTS_HOME
+# The host above its jobs (docs/box.md "The host keeps its share"). Delegated,
+# the unit's processes start in the sub-group "server" and the agents user owns
+# the unit's tree; the host makes "jobs" beside it for all it starts and puts
+# the memory throttle and cap there (src/main/server/childPriority.ts). The
+# floor and the OOM score are the host's: its children take score 0 back, so
+# the kernel ends a job first. All of this counts from the unit's next start.
+Delegate=cpu memory pids io
+DelegateSubgroup=server
+OOMScoreAdjust=-500
+MemoryMin=2G
+MemoryLow=4G
 # No user session bus here on purpose: given one, Chromium registers itself
 # with the user's systemd and moves out of this unit's cgroup (into
 # app-org.chromium.Chromium-<pid>.scope), beyond systemctl's reach. The run

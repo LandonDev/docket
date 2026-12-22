@@ -145,7 +145,7 @@ export const ptySpawnerOf =
     })
     // Windows: the terminal's shell joins a Job Object of its own, ended when it exits, as a piped job's does
     // (procTree.ts adoptTree; nothing elsewhere, where the pty's session group serves).
-    placeLowered(p.pid)
+    if (!lowered.placed) placeLowered(p.pid)
     const exited = Object.assign(new EventEmitter(), { pid: p.pid })
     adopt(exited as unknown as ChildProcess)
     p.onExit(() => exited.emit('exit'))

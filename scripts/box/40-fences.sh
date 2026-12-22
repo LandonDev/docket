@@ -17,17 +17,32 @@ EOF
   ((FILE_CHANGED == 0)) || manager_changed=1
 done
 if getent group docker >/dev/null && id -nG agents | tr ' ' '\n' | grep -qx docker; then gpasswd -d agents docker; changed 'removed agents from docker'; fi
+# agents.slice holds the Docket host (temp-code.service) and all it starts. It has a cap and no
+# throttle (docs/box.md "The host keeps its share"): over MemoryHigh the kernel makes every task
+# under the slice that takes memory reclaim and sleep, the host along with its jobs. The throttle
+# sits on the jobs group the host makes inside its own unit (stage 85, childPriority.ts), 16 GiB
+# under this cap. MemoryMin and MemoryLow pass the host's floor down: a floor counts only where
+# each group above it has one too. The cap and TasksMax are the box's live numbers of 2026-12-22.
 put /etc/systemd/system/agents.slice <<'EOF'
 [Unit]
 Description=Agent workloads
 [Slice]
-MemoryHigh=80G
-MemoryMax=88G
-TasksMax=6000
+MemoryHigh=infinity
+MemoryMax=100G
+MemoryMin=2G
+MemoryLow=4G
+TasksMax=16000
 CPUWeight=100
 IOWeight=100
 EOF
 reload=$FILE_CHANGED
+# A `systemctl set-property` leaves a drop-in that outranks the file above (the box had three:
+# MemoryHigh 90 GiB, MemoryMax 100 GiB, TasksMax 16000). The file holds the numbers now.
+for dropin in /etc/systemd/system.control/agents.slice.d /run/systemd/system.control/agents.slice.d; do
+  for key in MemoryHigh MemoryMax MemoryMin MemoryLow TasksMax; do
+    if [[ -e $dropin/50-$key.conf ]]; then rm -f "$dropin/50-$key.conf"; reload=1; changed "removed $dropin/50-$key.conf"; fi
+  done
+done
 put /etc/systemd/system/prod.slice <<'EOF'
 [Unit]
 Description=Production workloads

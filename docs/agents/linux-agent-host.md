@@ -360,9 +360,11 @@
   I/O (`NICE_PRELUDE`), so
   tool builds never starve the server; every harness, MCP server, job, dev
   server, VM, resident tool, box browser and terminal starts under
-  `nice -n 10` and `ionice` too (src/main/server/childPriority.ts, an
-  opt-in jobs cgroup once root delegates the unit; docs/box.md "Child
-  priority"); every 10 s an orphan sweep (one read of /proc on Linux, one `ps`
+  `nice -n 10` and `ionice` too (src/main/server/childPriority.ts; docs/box.md
+  "Child priority"), and once root has applied stages 40 and 85 and the unit
+  has restarted, in a `jobs` cgroup of their own with the memory throttle
+  and cap on it, the host in `server` beside it with a floor and no throttle
+  (docs/box.md "The host keeps its share": until then nothing changes); every 10 s an orphan sweep (one read of /proc on Linux, one `ps`
   through the exec broker elsewhere, shared with a call end inside 2 s)
   kills a process of this user with no
   parent left that carries a thread's mark (`TEMP_CODE_THREAD`, `~t=`,

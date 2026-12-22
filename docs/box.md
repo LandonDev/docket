@@ -67,7 +67,7 @@ cgroup; services must use the correct slice explicitly.
 
 | Slice | Settings |
 | --- | --- |
-| `agents.slice` | MemoryHigh=80G, MemoryMax=88G, TasksMax=6000, CPUWeight=100, IOWeight=100 |
+| `agents.slice` | MemoryHigh=infinity, MemoryMax=100G, MemoryMin=2G, MemoryLow=4G, TasksMax=16000, CPUWeight=100, IOWeight=100 ("The host keeps its share") |
 | `prod.slice` | MemoryMin=24G, CPUWeight=400, IOWeight=400 |
 
 MemoryMin protects allocated memory under pressure; it does not preallocate
@@ -3995,8 +3995,8 @@ Mac timed out on six connects (its hello waits 4 s) and the box answered
   Now it and `commands.list` answer what the host last read at once and
   read again behind it (heldAnswer.ts, "The interactive lane").
 - **The server shared the CPU equally with what it starts.** Now its
-  children start at nice 10 ("Child priority" below); a root change for
-  two cgroups waits for the owner.
+  children start at nice 10 ("Child priority" below), and in a group of
+  their own once root applies the unit change ("The host keeps its share").
 
 `src/main/server/connectUnderLoad.server.test.ts` holds it in the suite:
 with every child budget held, a write stuck on a thread's checkpoint
@@ -4386,7 +4386,8 @@ waiting or running. The host's own jobs wait for a quiet loop. CLAUDE.md
 floor((budget − reserve) / per-process memory), and on macOS also capped at
 `cores * 5` (`DARWIN_THREADS_PER_CORE`, grounded in Mac mini 1–80 streaming and
 75-thread concurrent `vitest` CPU-burst benchmarks). The budget is the smaller of
-the cgroup's `memory.high` or `memory.max` and the machine's RAM. The
+the cgroup's `memory.high` or `memory.max` and the machine's RAM (a host in
+its unit's `server` group reads the `jobs` group beside it first). The
 reserve is the larger of 15% and 8 GiB on Linux and Windows, of 50% and 16 GiB on
 macOS. The per-process figure is each live harness's whole tree (the
 harness and every process under it, at most 256), sampled per provider; the cap
@@ -5168,26 +5169,157 @@ MCP servers run lowered), the pool's language servers (they answer the
 editor as he types) and tc-computer (tool calls and the picture he watches).
 Short helpers (version probes, `ps`, `git status`) are left alone.
 
-A new site calls `spawnLowered(kind)` (or `lowerCommand` and
-`placeLowered` where it cannot take a spawn function, as node-pty);
+A new site calls `spawnLowered(kind)` (or `lowerCommand` where it cannot
+take a spawn function, as node-pty, and `placeLowered` when the command
+answers `placed: false`);
 childPriority.test.ts lists every site and fails when one stops, and fails
 for a harness driver that starts a process without it.
 
-**The cgroup split, inert until root delegates.** With a root drop-in on
-the unit (`Delegate=cpu memory pids io`, `DelegateSubgroup=server`;
-.temp-code/plans/landed/F-box-slow/root-change.md) the server's tree sits in
-`temp-code.service/server` and the agents user owns the service's subtree.
-At boot (`setupCgroupSplit`, Linux only) the server reads /proc/self/cgroup;
-only when its path ends in `/server` and the parent's
-`cgroup.subtree_control` is writable does it enable `+cpu +memory +io`
-there (a controller the parent lacks is skipped), make `jobs` beside
-`server`, write `server/cpu.weight` 1000, `jobs/cpu.weight` 100,
-`server/memory.low` 4 GiB and `jobs/memory.high` 76 GiB, and move every
-lowered child into `jobs/cgroup.procs` right after it starts (what it forks
-later follows). The add-on host joins the same `jobs` for its MCP servers
-and writes nothing else. Every write is best effort: the first failure is
-logged once and children keep nice and ionice alone. Without the
-delegation (the box today, the Mac, Windows) nothing is written or made.
+The cgroup group the children run in, and the host's floor, are the next
+section.
+
+## The host keeps its share
+
+**Why.** On 2026-12-21, 10 PM to midnight Central, the box ran 49 to 64
+threads with typechecks, test runs and 3 GB Java builds. The host's loop
+stopped 0.5 to 1 s nearly every second, and at 11:45 PM the kernel ran out
+of memory and the host restarted. The host itself held 1.1 GB. It shared one
+group, `agents.slice/temp-code.service`, with every process it had started,
+under a slice with `MemoryHigh` 90 GiB. Over `memory.high` the kernel makes
+each task in the group that takes memory reclaim and then sleep, up to 2 s
+at each return to user space, and it checks every group from the task's own
+up to the root. So the host's main thread paid for its children's memory:
+the slice counted 1.38 billion `high` events and 65,625 s of memory stall.
+
+**The shape.** The unit is delegated and the throttle sits where the host
+is not:
+
+```
+agents.slice                 MemoryHigh=infinity  MemoryMax=100G  MemoryMin=2G  MemoryLow=4G
+└─ temp-code.service         Delegate=cpu memory pids io, DelegateSubgroup=server,
+   │                         OOMScoreAdjust=-500, MemoryMin=2G, MemoryLow=4G
+   ├─ server                 the host and its own helpers: cpu.weight 1000, io.weight 1000,
+   │                         memory.min 2 GiB, memory.low 4 GiB, no memory.high, no memory.max
+   └─ jobs                   all the host starts lowered: cpu.weight 100, io.weight 100,
+                             memory.high 84 GiB, memory.max 92 GiB, OOM score 0
+```
+
+Root writes the first two lines (scripts/box/40-fences.sh and
+85-temp-code.sh). systemd starts the unit's processes in `server` and hands
+the unit's tree to the agents user. The host makes `jobs` and writes both
+groups' numbers at boot (`setupCgroupSplit` in
+src/main/server/childPriority.ts).
+
+**Each number.**
+
+- `agents.slice` `MemoryHigh=infinity`: a throttle on any group above the
+  host throttles the host. The slice keeps `MemoryMax` 100 GiB, the cap it
+  had, which is what holds the agents' work to its part of the machine
+  (123 GiB, of which `prod.slice` is promised 24). `TasksMax` 16000 is the
+  live number too. Stage 40 removes the three `systemctl set-property`
+  drop-ins that held these, since a drop-in outranks the file.
+- `jobs` `memory.max`: the tightest `memory.max` above the unit less 8 GiB,
+  so 92 GiB. At this cap the kernel ends a process in `jobs`. It cannot pick
+  the host, which is not in the group.
+- `jobs` `memory.high`: 8 GiB lower again, 84 GiB. The slice ran with 8 to
+  10 GiB between its throttle and its cap; reclaim needs that room to work
+  before the cap ends something. The jobs alone reclaim and sleep here.
+- The 8 GiB kept from the jobs (`SPLIT.reserve`): the host's group at its
+  most (3.4 GB measured on 2026-11-23) and the slice's other units (the
+  agents user's manager and lifeos-worker, 2.4 GB on 2026-12-22), with room
+  over. Where the cap is under 64 GiB the reserve is an eighth of it. The
+  host reads the cap; no second copy of the slice's number lives in code.
+- `server` `memory.min` 2 GiB: never reclaimed. It covers the main
+  process's working set. `memory.low` 4 GiB: reclaimed only when nothing
+  else can be, for the helpers and the database's cache. A floor counts
+  against reclaim that starts higher up only where each group above has one
+  too, so the unit and the slice carry the same two numbers.
+- `cpu.weight` 1000 to 100: when the CPUs are all busy the host's group gets
+  ten parts in eleven, however many jobs run. `nice` could only weigh one
+  process against another. `io.weight` is written the same way where the
+  `io` controller is on; on the box's disks (scheduler `none`, no io.cost)
+  it changes nothing yet, and the children's `ionice` stands.
+- `OOMScoreAdjust=-500`: the kernel's score is a process's memory plus this
+  many thousandths of the memory in play, so the host is picked only once it
+  holds half of it. Not -1000: a host that leaks must still be endable. A
+  process inherits the score, so each lowered child writes 0 to its own
+  `oom_score_adj` before its command runs (raising is always allowed). The
+  host's own helpers (the exec broker, the gateway, the Work service, the
+  add-on host) keep -500.
+
+**Placing a child.** Under the split, the bash script a lowered child
+already starts under (the descriptor closer) first writes `0` to
+`jobs/cgroup.procs`, which moves the writer, then execs the command. So the
+command and all it forks are born in `jobs`, and the host's main thread does
+nothing. The host moving the child by pid after the spawn was the other
+way: on the box one such write held the host's thread 13 ms, and a child
+could fork before the move landed. The host still moves by pid (`placeLowered`) where no script
+runs first: an SDK's own spawn, a `shell: true` line, a gentle Formats
+tool. A write that fails is silent in the child and logged once in the
+host; the child then runs in `server` with `nice` and `ionice` alone.
+
+**Detection, never assumption.** The host reads /proc/self/cgroup. Only
+when its path ends in `/server` and the parent's `cgroup.subtree_control`
+is writable does it write anything. A controller the parent lacks is
+skipped along with its knobs. On a Mac, on Windows, in a dev run, in a
+`box-update` trial and under the old unit, nothing is made or written. The
+OOM score is read the same way from /proc/self/oom_score_adj: children
+reset theirs only when the host's is below 0.
+
+**What follows the split in the host.** Admission's memory budget and room
+read `jobs` first (`cgroupLimits` in admission.ts), since the threads it
+admits run there and the host's own group has no limit. The port ledger
+counts `jobs` as the app's own group, which marks no two processes as one
+server (`ownGroup` in threadPorts.ts). The process guard, `load.get` and
+readiness already read the unit above `server`.
+
+**Applying it: root, in two steps.** `box-update` runs no install stage. It
+runs as root and will not run a script from a checkout the agents user can
+write. So:
+
+```bash
+# on a Mac, from a checkout at this commit or later
+scripts/box/apply.sh --from 40 --through 40   # the slice: counts at once (daemon-reload)
+scripts/box/apply.sh --from 85 --through 85   # the unit: counts at the unit's next start
+ssh box sudo box-update master                # restarts the unit: the split is on
+ssh box 'bash /opt/box-baseline/90-verify.sh' # as root: host in server, jobs throttled and capped
+```
+
+Until root does this the host does nothing new: the unit is not delegated,
+`setupCgroupSplit` returns before it writes, and children start as before.
+Stage 40 alone already ends the throttling of the host, and until the
+restart the slice's 100 GiB cap is the one limit. Stage 85 alone changes
+nothing until the unit restarts. To undo: restore the two stages from the
+commit before, reapply them, and restart the unit.
+
+**Proof without root** (2026-12-22): `bun scripts/box/prove-host-share.ts`
+runs the app's own code in a transient unit of the agents user's systemd
+manager, once delegated with the split and once as one group with the
+throttle on it. Each run has an 800 MB cap, no swap, a child that holds
+memory at a 600 MB throttle and takes 8 MB more over and over, and a host
+that takes 4 MB every 10 ms.
+
+| | split | one group |
+| --- | --- | --- |
+| Host ticks made, of 1,200 | 1,200 | 525 (176 in an earlier run) |
+| Host's worst late tick | 1.9 ms | 4.3 ms (156 ms earlier) |
+| Times over `memory.high` | jobs 14,810, server 0 | 13,833 |
+| Stalled for memory | jobs 1,934 ms, server 0 ms | 283 ms |
+| The child and its own child | both in `jobs` | the one group |
+
+Not proven, because it needs root: the unit file itself under the system
+manager, `OOMScoreAdjust=-500` (the user manager cannot lower a score; the
+reset is unit-tested), the `io` weight, and the box under a night's real
+load. Watch `stalls.log` and `jobs/memory.events` after the first update.
+
+**What this does not fix.** Memory outside `agents.slice`: root's own
+sessions (`user.slice`) held 29 GiB on 2026-12-22 and 68 GiB at their peak,
+under no cap, so the machine can still run out. Then the kernel picks by
+score across the machine and the host, at -500, goes last. A thread runs as
+the agents user and could write the delegated groups' files itself; this is
+a fence against load, not against a thread. And a block of the host's loop
+in its own JavaScript is not memory throttling: the split does not touch
+it.
 
 ## The exec broker: main never forks a helper
 

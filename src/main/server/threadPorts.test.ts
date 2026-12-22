@@ -3,7 +3,7 @@ import type { EventRow, SessionMeta } from '@shared/events'
 import { openDb } from './db'
 import { ThreadResources } from './threadResources'
 import { childBudget, onBudgetedSpawn } from './spawnBudget'
-import { END_GRACE_MS, HARNESS_BOOT_MS, LIVE_MS, scanHost, SharedScanner, ThreadPorts, workUnder, type Scan } from './threadPorts'
+import { END_GRACE_MS, HARNESS_BOOT_MS, LIVE_MS, ownGroup, scanHost, SharedScanner, ThreadPorts, workUnder, type Scan } from './threadPorts'
 import type { Listener } from './threadPortsParse'
 import { removeResource, type ResourceRunner } from './threadResourcesRemove'
 import { previewCallsOf } from './looks'
@@ -498,5 +498,19 @@ describe('workUnder', () => {
   it('counts any child where the scan has no start times, and none where there is no child', () => {
     expect(workUnder({ listeners: [], parents: new Map([[11, 10]]), args: new Map() }, 10)).toBe(true)
     expect(workUnder({ listeners: [], parents: new Map([[11, 1]]), args: new Map() }, 10)).toBe(false)
+  })
+})
+
+describe('the app\'s own cgroups', () => {
+  it('the host\'s group, and the jobs group beside a host in its unit\'s server group', () => {
+    const server = '0::/agents.slice/temp-code.service/server'
+    expect(ownGroup('0::/agents.slice/temp-code.service', '0::/agents.slice/temp-code.service')).toBe(true)
+    expect(ownGroup(server, server)).toBe(true)
+    // Every thread's processes share the jobs group: it marks no two of them as one server.
+    expect(ownGroup('0::/agents.slice/temp-code.service/jobs', server)).toBe(true)
+    expect(ownGroup('0::/agents.slice/temp-code.service/jobs', '0::/agents.slice/temp-code.service')).toBe(false)
+    expect(ownGroup('0::/user.slice/x.scope', server)).toBe(false)
+    expect(ownGroup(null, server)).toBe(false)
+    expect(ownGroup(server, null)).toBe(false)
   })
 })

@@ -112,7 +112,11 @@ export interface AdmissionDeps {
   log?(line: string): void
 }
 
-/** Each cgroup v2 level from the process's own up to the root, with its tightest numeric memory.high / memory.max. */
+/**
+ * Each cgroup v2 level from the process's own up to the root, with its tightest numeric memory.high / memory.max.
+ * A host in its unit's `server` group (childPriority.ts) reads the `jobs` group beside it first: the threads it
+ * admits run there, under that group's limits, and its own group has none.
+ */
 function cgroupLimits(io: Pick<AdmissionIo, 'readFile'>): Array<{ dir: string; limit: number }> {
   const self = io.readFile('/proc/self/cgroup')
   if (!self) return []
@@ -121,8 +125,9 @@ function cgroupLimits(io: Pick<AdmissionIo, 'readFile'>): Array<{ dir: string; l
   if (!line) return []
   const parts = line.slice(3).trim().split('/').filter(Boolean)
   const levels: Array<{ dir: string; limit: number }> = []
-  for (let depth = parts.length; depth >= 0; depth--) {
-    const dir = ['/sys/fs/cgroup', ...parts.slice(0, depth)].join('/')
+  const dirs = Array.from({ length: parts.length + 1 }, (_, i) => ['/sys/fs/cgroup', ...parts.slice(0, parts.length - i)].join('/'))
+  if (parts.at(-1) === 'server') dirs.unshift(['/sys/fs/cgroup', ...parts.slice(0, -1), 'jobs'].join('/'))
+  for (const dir of dirs) {
     let limit: number | null = null
     for (const file of ['memory.high', 'memory.max']) {
       const raw = io.readFile(`${dir}/${file}`)?.trim()

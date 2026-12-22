@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { NICE_LEVEL } from '@shared/bashMarks'
 import { spawn } from 'node:child_process'
-import { closeFdsPrefix, spawnClean, LOWERED, lowerCommand, lowerPrefix, placeLowered, setupCgroupSplit, spawnLowered, SPLIT, stdioCount, type LoweredKind } from './childPriority'
+import { CLOSE_FDS, closeFdsPrefix, DEFAULT_OOM, JOIN_JOBS, jobsMemory, spawnClean, LOWERED, lowerCommand, lowerPrefix, placeLowered, setupCgroupSplit, spawnLowered, SPLIT, stdioCount, type LoweredKind } from './childPriority'
 
 const NICE = ['nice', '-n', String(NICE_LEVEL)]
 const CLOSE = closeFdsPrefix(3)
@@ -30,8 +30,8 @@ describe('the prefix each lowered kind starts under', () => {
   })
 
   it('puts the command after the prefix, and leaves it whole on Windows', () => {
-    expect(lowerCommand('harness', '/bin/claude', ['-p'], 'darwin')).toEqual({ file: 'nice', args: ['-n', String(NICE_LEVEL), '/bin/claude', '-p'] })
-    expect(lowerCommand('harness', 'claude.exe', ['-p'], 'win32')).toEqual({ file: 'claude.exe', args: ['-p'] })
+    expect(lowerCommand('harness', '/bin/claude', ['-p'], 'darwin')).toEqual({ file: 'nice', args: ['-n', String(NICE_LEVEL), '/bin/claude', '-p'], placed: false })
+    expect(lowerCommand('harness', 'claude.exe', ['-p'], 'win32')).toEqual({ file: 'claude.exe', args: ['-p'], placed: false })
   })
 
   it('pins a child to its CPUs with taskset before the prefix, on Linux alone', () => {
@@ -41,7 +41,8 @@ describe('the prefix each lowered kind starts under', () => {
     expect(lowerPrefix('browser', 'win32', false, { cpus: '26-31' })).toEqual([])
     expect(lowerCommand('browser', '/tools/relay-engine', ['--fps', '60'], 'linux', { cpus: '26-31', keepFds: false })).toEqual({
       file: '/usr/bin/taskset',
-      args: ['-c', '26-31', ...(process.platform === 'linux' && existsSync('/usr/bin/ionice') ? IO.browser : []), ...NICE, '/tools/relay-engine', '--fps', '60']
+      args: ['-c', '26-31', ...(process.platform === 'linux' && existsSync('/usr/bin/ionice') ? IO.browser : []), ...NICE, '/tools/relay-engine', '--fps', '60'],
+      placed: false
     })
     // no list: the argv of today
     expect(lowerPrefix('browser', 'linux', true, {})).toEqual([...CLOSE, ...IO.browser, ...NICE])
@@ -146,6 +147,16 @@ describe('the cgroup split', () => {
     writeFileSync(self, `0::${selfPath}\n`)
     return { root, self, service }
   }
+  /** A /proc with the host's OOM score, and one child's. */
+  function procWith(hostOom: string, child = 4242): string {
+    const proc = join(dir, 'proc')
+    mkdirSync(join(proc, 'self'), { recursive: true })
+    mkdirSync(join(proc, String(child)), { recursive: true })
+    writeFileSync(join(proc, 'self', 'oom_score_adj'), `${hostOom}\n`)
+    writeFileSync(join(proc, String(child), 'oom_score_adj'), `${hostOom}\n`)
+    return proc
+  }
+  const GiB = 1024 ** 3
   const files = (d: string): string[] => (existsSync(d) ? readdirSync(d, { recursive: true }).map(String).sort() : [])
 
   afterEach(() => {
@@ -155,16 +166,90 @@ describe('the cgroup split', () => {
 
   it('delegated: enables the controllers, makes jobs, weighs the two, and moves a lowered child', () => {
     const { root, self, service } = mount(`${SERVICE}/server`)
-    const procs = setupCgroupSplit({ root, self, platform: 'linux', log: () => {} })
+    // The slice's cap, as the box has it: the jobs' cap and throttle come from it.
+    writeFileSync(join(root, 'agents.slice', 'memory.max'), `${100 * GiB}\n`)
+    writeFileSync(join(service, 'memory.max'), 'max\n')
+    const procs = setupCgroupSplit({ root, self, proc: procWith('0'), totalmem: 123 * GiB, platform: 'linux', log: () => {} })
     expect(procs).toBe(join(service, 'jobs', 'cgroup.procs'))
     expect(readFileSync(join(service, 'cgroup.subtree_control'), 'utf8')).toBe('+cpu +memory +io')
-    expect(readFileSync(join(service, 'server', 'cpu.weight'), 'utf8')).toBe('1000')
-    expect(readFileSync(join(service, 'server', 'memory.low'), 'utf8')).toBe('4294967296')
-    expect(readFileSync(join(service, 'jobs', 'cpu.weight'), 'utf8')).toBe('100')
-    expect(readFileSync(join(service, 'jobs', 'memory.high'), 'utf8')).toBe('81604378624')
-    expect(SPLIT.jobs['memory.high']).toBe('81604378624')
+    const read = (group: string): Record<string, string> => Object.fromEntries(readdirSync(join(service, group)).map((f) => [f, readFileSync(join(service, group, f), 'utf8')]))
+    // The host's group: weight and a floor, and no throttle or cap of its own.
+    expect(read('server')).toEqual({ 'cpu.weight': '1000', 'io.weight': '1000', 'memory.min': String(2 * GiB), 'memory.low': String(4 * GiB) })
+    // The jobs' group: the throttle and the cap, 16 and 8 GiB under the slice's 100.
+    expect(read('jobs')).toEqual({ 'cpu.weight': '100', 'io.weight': '100', 'memory.high': String(84 * GiB), 'memory.max': String(92 * GiB) })
     placeLowered(4242)
     expect(readFileSync(procs!, 'utf8')).toBe('4242')
+  })
+
+  it("the jobs' throttle and cap: the reserve twice and once under the cap, an eighth of a small cap", () => {
+    expect(SPLIT.reserve).toBe(8 * GiB)
+    expect(jobsMemory(100 * GiB)).toEqual({ high: 84 * GiB, max: 92 * GiB })
+    expect(jobsMemory(64 * GiB)).toEqual({ high: 48 * GiB, max: 56 * GiB })
+    expect(jobsMemory(16 * GiB)).toEqual({ high: 12 * GiB, max: 14 * GiB })
+  })
+
+  it('with no cap above the service the machine\'s memory is the cap, and the tightest cap wins', () => {
+    const { root, self, service } = mount(`${SERVICE}/server`)
+    setupCgroupSplit({ root, self, proc: procWith('0'), totalmem: 32 * GiB, platform: 'linux', log: () => {} })
+    expect(readFileSync(join(service, 'jobs', 'memory.max'), 'utf8')).toBe(String(28 * GiB))
+    writeFileSync(join(root, 'agents.slice', 'memory.max'), `${100 * GiB}\n`)
+    writeFileSync(join(service, 'memory.max'), `${80 * GiB}\n`)
+    setupCgroupSplit({ root, self, proc: procWith('0'), totalmem: 123 * GiB, platform: 'linux', log: () => {} })
+    expect(readFileSync(join(service, 'jobs', 'memory.high'), 'utf8')).toBe(String(64 * GiB))
+    expect(readFileSync(join(service, 'jobs', 'memory.max'), 'utf8')).toBe(String(72 * GiB))
+  })
+
+  it('a lowered child joins the jobs group by itself, before its command: the host writes no pid', () => {
+    const { root, self, service } = mount(`${SERVICE}/server`)
+    const procs = setupCgroupSplit({ root, self, proc: procWith('0'), totalmem: 32 * GiB, platform: 'linux', log: () => {} })!
+    expect(lowerPrefix('job', 'linux', false)).toEqual(['/bin/bash', '-c', JOIN_JOBS + CLOSE_FDS, 'tc-close', procs, '3', ...NICE])
+    expect(lowerPrefix('job', 'linux', false, KEEP_ALL)).toEqual(['/bin/bash', '-c', `${JOIN_JOBS}exec "$@"`, 'tc-close', procs, ...NICE])
+    expect(lowerCommand('job', '/bin/true', [], 'linux').placed).toBe(true)
+    // A `shell: true` line takes no script: the host places that child by pid.
+    expect(lowerPrefix('job', 'linux', false, { script: false, keepFds: false })).toEqual(NICE)
+    expect(lowerCommand('job', '/bin/true', [], 'linux', { script: false }).placed).toBe(false)
+    expect(lowerCommand('job', '/bin/true', [], 'darwin').placed).toBe(false)
+    expect(lowerCommand('job', 'cmd.exe', [], 'win32')).toEqual({ file: 'cmd.exe', args: [], placed: false })
+    expect(existsSync(join(service, 'jobs', 'cgroup.procs'))).toBe(false)
+  })
+
+  it.runIf(process.platform === 'linux')('a real child under the prefix writes itself into the group file and its own children are born after', async () => {
+    const { root, self, service } = mount(`${SERVICE}/server`)
+    const procs = setupCgroupSplit({ root, self, proc: procWith('0'), totalmem: 32 * GiB, platform: 'linux', log: () => {} })!
+    const child = spawnLowered('job')('/bin/sh', ['-c', `cat "${procs}"`], { stdio: ['ignore', 'pipe', 'inherit'] })
+    let out = ''
+    child.stdout!.on('data', (d: Buffer) => (out += d))
+    await new Promise((r) => child.on('close', r))
+    // On a real mount the kernel reads `0` as the writer; here it is the file's text, seen by the command the script execs.
+    expect(out.trim()).toBe('0')
+    // With no group to join (a path that is gone) the child still runs.
+    rmSync(join(service, 'jobs'), { recursive: true })
+    const lone = spawnLowered('job')('/bin/sh', ['-c', 'echo ran'], { stdio: ['ignore', 'pipe', 'pipe'] })
+    let said = ''
+    let err = ''
+    lone.stdout!.on('data', (d: Buffer) => (said += d))
+    lone.stderr!.on('data', (d: Buffer) => (err += d))
+    await new Promise((r) => lone.on('close', r))
+    expect([said.trim(), err]).toEqual(['ran', ''])
+  })
+
+  it('a host the unit gave a lower OOM score: its children take the default back, with or without the split', async () => {
+    const { root, self } = mount(SERVICE)
+    const proc = procWith('-500')
+    expect(setupCgroupSplit({ root, self, proc, platform: 'linux' })).toBeNull()
+    expect(lowerPrefix('job', 'linux', false)).toEqual(['/bin/bash', '-c', DEFAULT_OOM + CLOSE_FDS, 'tc-close', '3', ...NICE])
+    expect(lowerPrefix('job', 'linux', false, KEEP_ALL)).toEqual(['/bin/bash', '-c', `${DEFAULT_OOM}exec "$@"`, 'tc-close', ...NICE])
+    // A child the host places by pid (an SDK's spawn) gets the same.
+    placeLowered(4242)
+    expect(readFileSync(join(proc, '4242', 'oom_score_adj'), 'utf8')).toBe('0')
+    // A pid that is gone is no failure.
+    expect(() => placeLowered(999999)).not.toThrow()
+    // A host at the default writes no score.
+    const plain = procWith('0')
+    setupCgroupSplit({ root, self, proc: plain, platform: 'linux' })
+    placeLowered(4242)
+    expect(readFileSync(join(plain, '4242', 'oom_score_adj'), 'utf8')).toBe('0\n')
+    expect(lowerPrefix('job', 'linux', false)).toEqual([...CLOSE, ...NICE])
   })
 
   it('skips a controller the parent lacks', () => {
@@ -172,6 +257,10 @@ describe('the cgroup split', () => {
     writeFileSync(join(service, 'cgroup.controllers'), 'cpu memory pids\n')
     setupCgroupSplit({ root, self, platform: 'linux', log: () => {} })
     expect(readFileSync(join(service, 'cgroup.subtree_control'), 'utf8')).toBe('+cpu +memory')
+    // No io controller, no io.weight: on a real mount the file is not there to write.
+    expect(existsSync(join(service, 'server', 'io.weight'))).toBe(false)
+    expect(existsSync(join(service, 'jobs', 'io.weight'))).toBe(false)
+    expect(existsSync(join(service, 'server', 'cpu.weight'))).toBe(true)
   })
 
   it('not delegated (the server in the service itself): reads, and writes nothing', () => {

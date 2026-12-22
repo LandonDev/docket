@@ -15,9 +15,11 @@ root_policy=$(/usr/sbin/sshd -T | awk '$1=="permitrootlogin" {print $2}')
 [[ $root_policy == prohibit-password || $root_policy == without-password ]] || die 'Root SSH policy incorrect'
 [[ $(hostname) == tempcode-box ]] || die 'Hostname mismatch'
 [[ $(timedatectl show -p Timezone --value) == America/New_York ]] || die 'Timezone mismatch'
-[[ $(systemctl show agents.slice -p MemoryHigh --value) == 85899345920 ]] || die 'MemoryHigh mismatch'
-[[ $(systemctl show agents.slice -p MemoryMax --value) == 94489280512 ]] || die 'MemoryMax mismatch'
-[[ $(systemctl show agents.slice -p TasksMax --value) == 6000 ]] || die 'TasksMax mismatch'
+[[ $(systemctl show agents.slice -p MemoryHigh --value) == infinity ]] || die 'MemoryHigh mismatch'
+[[ $(systemctl show agents.slice -p MemoryMax --value) == 107374182400 ]] || die 'MemoryMax mismatch'
+[[ $(systemctl show agents.slice -p MemoryMin --value) == 2147483648 ]] || die 'agents MemoryMin mismatch'
+[[ $(systemctl show agents.slice -p MemoryLow --value) == 4294967296 ]] || die 'agents MemoryLow mismatch'
+[[ $(systemctl show agents.slice -p TasksMax --value) == 16000 ]] || die 'TasksMax mismatch'
 [[ $(systemctl show prod.slice -p MemoryMin --value) == 25769803776 ]] || die 'MemoryMin mismatch'
 for spec in agents:100 prod:400; do
   user=${spec%:*}; weight=${spec#*:}
@@ -57,6 +59,9 @@ systemctl is-active --quiet temp-code || die 'temp-code.service inactive'
 systemctl is-enabled --quiet temp-code || die 'temp-code.service not enabled'
 [[ $(systemctl show temp-code -p Slice --value) == agents.slice ]] || die 'temp-code outside agents.slice'
 [[ $(systemctl show temp-code -p User --value) == agents ]] || die 'temp-code not running as agents'
+[[ $(systemctl show temp-code -p Delegate --value) == yes ]] || die 'temp-code not delegated'
+[[ $(systemctl show temp-code -p OOMScoreAdjust --value) == -500 ]] || die 'temp-code OOM score mismatch'
+[[ $(systemctl show temp-code -p MemoryMin --value) == 2147483648 ]] || die 'temp-code MemoryMin mismatch'
 curl -fsS --max-time 5 http://127.0.0.1:7677/healthz | grep -qx ok || die 'temp-code listener not answering on 7677'
 [[ $(stat -c '%a:%U:%G' /etc/temp-code.env) == 600:root:root ]] || die '/etc/temp-code.env mode'
 grep -q '^temp-code ' /sys/kernel/security/apparmor/profiles || die 'temp-code AppArmor profile not loaded'
@@ -77,7 +82,16 @@ done
 current=$(readlink -f /srv/agents/temp-code-builds/current)
 pid=$(jq -er .pid /srv/agents/temp-code-data/server.json)
 [[ $(readlink -f "/proc/$pid/cwd") == "$current" ]] || die 'live Electron not using current build'
-grep -qx '0::/agents.slice/temp-code.service' "/proc/$pid/cgroup" || die 'live Electron outside service cgroup'
+# The unit itself until its first start as a delegated unit; from then its "server" group, with the jobs beside it.
+grep -qxE '0::/agents.slice/temp-code.service(/server)?' "/proc/$pid/cgroup" || die 'live Electron outside service cgroup'
+if grep -qx '0::/agents.slice/temp-code.service/server' "/proc/$pid/cgroup"; then
+  group=/sys/fs/cgroup/agents.slice/temp-code.service
+  [[ -d $group/jobs && $(cat "$group/jobs/memory.high") != max && $(cat "$group/jobs/memory.max") != max ]] || die 'the jobs group has no throttle or cap'
+  [[ $(cat "$group/server/memory.high") == max && $(cat "$group/memory.high") == max ]] || die 'a group that holds the host is throttled'
+  echo "PASS: the host in server; jobs throttled at $(cat "$group/jobs/memory.high"), capped at $(cat "$group/jobs/memory.max")"
+else
+  echo 'NOTE: temp-code.service has not started since it was delegated; the next box-update restarts it'
+fi
 read -r version contract < <(runuser -u agents -- node -e 'const f=require("fs"),p=process.argv[1];console.log(JSON.parse(f.readFileSync(p+"/package.json")).version+" "+f.readFileSync(p+"/src/shared/capabilities.ts","utf8").match(/export const CONTRACT_VERSION = (\d+)/)[1])' "$current")
 runuser -u agents -- node /usr/local/lib/temp-code/box-probe.mjs 7677 "$version" "$contract"
 [[ ! -f /var/lib/box-baseline/temp-code-update.pending ]] || die 'unfinished update record'

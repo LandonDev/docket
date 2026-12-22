@@ -134,6 +134,15 @@ export const END_GRACE_MS = 20_000
 /** A slack for ps's start times, which are to the second. */
 const START_SLACK_MS = 2_000
 
+/**
+ * This app's own groups: the one the host is in and, when that is the unit's `server` group (childPriority.ts), the
+ * `jobs` group beside it, which every thread's processes share. Neither marks two processes as one server.
+ */
+export function ownGroup(cgroup: string | null, own: string | null): boolean {
+  if (!cgroup || !own) return false
+  return cgroup === own || (own.endsWith('/server') && cgroup === `${own.slice(0, -'/server'.length)}/jobs`)
+}
+
 /** What marks a process as one server across restarts: its working directory and its cgroup (a systemd unit). */
 export interface ProcFacts {
   cwd: string | null
@@ -447,7 +456,7 @@ export class ThreadPorts {
       if (sameArgs(old.args, scan.args?.get(l.pid))) return l
       const facts = await this.procFacts(l.pid)
       if (old.cwd && facts.cwd === old.cwd && old.cwd !== '/' && old.cwd !== home) return l
-      if (old.cgroup && facts.cgroup === old.cgroup && old.cgroup !== ownCgroup) return l
+      if (old.cgroup && facts.cgroup === old.cgroup && !ownGroup(old.cgroup, ownCgroup)) return l
     }
     return undefined
   }

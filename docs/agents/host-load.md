@@ -75,8 +75,9 @@ the wait.
 look.ts, behind an io the tests fake:
 
 - **Linux**: `/proc/meminfo`, the load average, `os.cpus()`, the server's
-  own cgroup (`memory.current`, `cpu.stat`'s `usage_usec`) and the groups
-  above it for the limit, and the process table of that cgroup alone
+  own cgroup (`memory.current`, `cpu.stat`'s `usage_usec`; the whole unit
+  when the host sits in its `server` group, docs/box.md "The host keeps its
+  share") and the groups above it for the limit, and the process table of that cgroup alone
   (procScan.ts `readProcTable` over `cgroupTreePids`, the guard's own read,
   which now carries each process's CPU time and start). No child process,
   and no walk of every pid on the machine; a walk of the unit that fails is
