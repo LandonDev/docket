@@ -142,7 +142,9 @@ export const FsGitRequestSchemas = [
 ,
   request('git.diffStats', cwdParams),
   request('git.diffIndex', cwdParams),
-  request('git.fileDiff', fileParams.extend({ base: z.enum(['index', 'HEAD']).optional() })),
+  request('git.fileDiff', fileParams.extend({ base: z.string().optional() })),
+  /** This checkout's branch against a target: the read `project.compare` makes, for a checkout no project owns. */
+  request('git.compare', cwdParams.extend({ target: z.string() })),
   request('git.fileMedia', fileParams.extend({ base: z.string().optional() })),
   request('git.stagedContext', cwdParams),
   request('git.rangeContext', cwdParams),

@@ -55,6 +55,7 @@ const BULK_METHODS: ReadonlySet<string> = new Set([
   'project.changes',
   // The branch compare: several git children, asked on every mount and focus.
   'project.compare',
+  'git.compare',
   'git.diffStats',
   'git.diffIndex',
   'search.project',

@@ -310,6 +310,7 @@ import { setSearchDenied } from './search'
 import { CheckpointStore, inHeadMany, listTracked } from './checkpoint'
 import { handleCheckpoint } from './checkpointRpc'
 import { CheckpointTurns } from './checkpointTurns'
+import { checkpointRow, checkpointThread, RepoCheckpoints } from './checkpointRepos'
 import { startLoopWatch, watchdogFor } from './loopWatch'
 import { watchStats } from './treewatch'
 import { watchFailures } from './watchGuard'
@@ -927,13 +928,16 @@ export async function startServer(
   // when a turn settles, in the thread's cwd (checkpointTurns.ts).
   const checkpointTurns = new CheckpointTurns({
     store: checkpoints,
-    session: (id) => store.getSession(id),
+    session: (id) => checkpointRow(id, (each) => store.getSession(each)),
     listTracked,
     inHeadMany,
-    push: (sessionId, push) => {
-      for (const sink of checkpointSinks) sink(sessionId, push)
+    push: (id, push) => {
+      const sessionId = checkpointThread(id)
+      for (const sink of checkpointSinks) sink(sessionId, { ...push, sessionId })
     }
   })
+  // The repos a thread opened keep theirs beside it (checkpointRepos.ts).
+  const repoCheckpoints = new RepoCheckpoints(checkpointTurns, (id) => store.getSession(id))
   const registry = new SessionRegistry(store)
   const awayHistory = createAwayHistory(db, reader, environmentId, store, registry)
   const reviewPins = createReviewPins(db, environmentId, store, registry)
@@ -1073,9 +1077,9 @@ export async function startServer(
   // A packaged app's fuses turn the inspector's signal off, so its watchdog reads no stack by SIGUSR1; Electron sets
   // `defaultApp` only when it runs an unpacked app (the box's service, a dev build), which keeps the stack.
   const stopLoopWatch = startLoopWatch(recordLoopBlock, dog ? { watchdog: { file: join(logDir, 'stalls.log'), kill: dog.kill, signalStack: (process as { defaultApp?: boolean }).defaultApp === true } } : {})
-  registry.checkpoints = checkpointTurns
-  registry.onEvent((row) => void checkpointTurns.observe(row))
-  const offCheckpointEdits = onLiveEdit((push) => void checkpointTurns.liveEdit(push))
+  registry.checkpoints = repoCheckpoints
+  registry.onEvent((row) => void repoCheckpoints.observe(row))
+  const offCheckpointEdits = onLiveEdit((push) => void repoCheckpoints.liveEdit(push))
   // What every host's gateway has seen of each account's rate limits: the
   // routing score reads it, the chip's bars show it, and a 429 re-picks at once.
   const headroom = new HeadroomStore({
@@ -6785,7 +6789,7 @@ export async function startServer(
         // Every local socket keeps the secret-path check, a bare one too: it is past the path fence as the window is.
         const fsGit = await handleFsGit(req, ownerReader(principal) || principal.kind === 'local' ? isOwnerSecret : undefined)
         if (fsGit.handled) return sendFrame({ id: req.id, ok: true, result: fsGit.result })
-        const checkpoint = await handleCheckpoint(req, checkpointTurns)
+        const checkpoint = await handleCheckpoint(req, repoCheckpoints)
         if (checkpoint.handled) return sendFrame({ id: req.id, ok: true, result: checkpoint.result })
         const tests = await handleTests(req, testsRpc(), { principal, desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null })
         if (tests.handled) return sendFrame({ id: req.id, ok: true, result: tests.result })
