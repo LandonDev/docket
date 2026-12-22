@@ -297,13 +297,16 @@ describe("TitleBar's controls", () => {
       expect(group.className).toContain("gap-0.5");
       expect(group.className).not.toMatch(/(^|\s)px-/);
       // In the end group, ahead of the plan chip and the cue: Panel stays the last control.
-      const end = group.parentElement!;
-      expect(end.className).toContain("gap-0.5");
+      const wrapper = group.parentElement!;
+      expect(wrapper.className).toContain("gap-0.5");
+      const end = wrapper.parentElement!;
       const panel = screen.getByRole("button", { name: "Panel" });
       expect(end.contains(panel)).toBe(true);
       const buttons = [...end.querySelectorAll("button")];
       expect(buttons[buttons.length - 1]).toBe(panel);
-      expect(buttons[0]).toBe(screen.getByRole("button", { name: "Go to file" }));
+      // The strip's scroll buttons precede the controls in this container.
+      expect(group.querySelector("button")).toBe(screen.getByRole("button", { name: "Go to file" }));
+      expect(buttons.indexOf(group.querySelector("button")!)).toBeLessThan(buttons.indexOf(panel));
       expect(screen.getByRole("button", { name: "Go to file" })).toBeTruthy();
       // One control named New thread: the strip's, which opens the type chooser.
       const plus = screen.getAllByRole("button", { name: /New thread/ });

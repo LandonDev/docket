@@ -302,7 +302,7 @@ describe("a Work draft's composer", () => {
     expect(onThreadTypeChange).toHaveBeenCalledWith("research");
     // The model is the row's, shown once: never again inside the popover.
     expect(within(pop).queryByTestId("model-picker")).toBeNull();
-    expect(screen.getByTestId("model-picker").dataset.providers).toBe("claude,codex,muse");
+    expect(screen.getByTestId("model-picker").dataset.providers).toBe("claude,codex,muse,antigravity");
     const access = within(pop).getByRole("combobox", { name: "Access: Asks first" });
     await act(async () => fireEvent.click(access));
     const options = await screen.findAllByRole("option");

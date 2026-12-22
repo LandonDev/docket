@@ -264,6 +264,6 @@ describe("MenuRows", () => {
     );
     const context = labels(await screen.findByRole("menu", { name: "context" }));
     expect(context).toEqual(dropdown);
-    expect(dropdown).toEqual(expect.arrayContaining(["Rename", "Resources…2", "Archive…", "Delete…"]));
+    expect(dropdown).toEqual(expect.arrayContaining(["Rename", "Resources…2", "Archive", "Delete…"]));
   });
 });

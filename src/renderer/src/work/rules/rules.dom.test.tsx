@@ -178,7 +178,7 @@ describe("a read that failed", () => {
     state.gate = new Promise((r) => (open = r));
     const retry = screen.getAllByRole("button", { name: "Retry" })[0]!;
     fireEvent.click(retry);
-    expect(retry.hasAttribute("disabled")).toBe(true);
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
     expect(retry.querySelector("[data-busy]")).not.toBeNull();
     // The error stays said while it asks.
     expect(screen.getByText("The box did not answer.")).toBeTruthy();

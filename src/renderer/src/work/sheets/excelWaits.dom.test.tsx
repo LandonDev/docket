@@ -45,13 +45,14 @@ describe("the bar's line", () => {
       </TooltipProvider>,
     );
 
-  it("is one line of the bar's own text at the end of the tools, that truncates, with no chip, no glyph and no title", () => {
+  it("is one line of the bar's own text at the end of the tools, hidden on narrow bars, with no chip, no glyph and no title", () => {
     const { container } = draw(["2 pivot tables", "macros"]);
     const line = container.querySelector("[data-sheet-waits]")!;
     expect(line.textContent).toBe("2 pivot tables and macros open in Excel");
     // `ms-auto`: at the tools' end, under the switch; no size or colour of its own, so the bar's 12px muted text.
     // 16px at least from the mode's word: the bar's 8px gap and its own 8.
-    expect(line.className).toBe("ms-auto min-w-0 truncate ps-2");
+    expect(line.className).toBe("ms-auto shrink-0 ps-2 whitespace-nowrap");
+    expect(line.hasAttribute("data-narrow-hide")).toBe(true);
     expect(line.getAttribute("title")).toBeNull();
     expect(container.querySelectorAll("svg, [data-slot='badge']")).toHaveLength(0);
     expect(container.children).toHaveLength(1);

@@ -32,14 +32,15 @@ function failsThenWaits(method: string) {
   return { link, answer: (value: unknown) => answer(value) };
 }
 
-async function pressAndHold(): Promise<void> {
+async function pressAndHold(focusable = false): Promise<void> {
   const retry = await screen.findByRole("button", { name: "Retry" });
   // The bones leave over the failed line for up to 1.5 s (BONES.leaveCapMs): the line is read once they are gone.
   await waitFor(() => expect(document.querySelector('[data-bones="leaving"], [data-bones="copy"]')).toBeNull(), { timeout: 3_000 });
   const line = document.body.textContent;
   await act(async () => fireEvent.click(retry));
   const held = screen.getByRole("button", { name: "Retry" }) as HTMLButtonElement;
-  expect(held.disabled).toBe(true);
+  if (focusable) expect(held.getAttribute("aria-disabled")).toBe("true");
+  else expect(held.disabled).toBe(true);
   expect(held.querySelector("[data-busy]")).not.toBeNull();
   expect(document.querySelector('[data-slot="skeleton"]')).toBeNull();
   expect(document.body.textContent).toBe(line);
@@ -66,7 +67,7 @@ describe("his Retry on a row whose read failed", () => {
   it("keeps the folders' failure with Retry spinning until the host lists them", async () => {
     const host = failsThenWaits("work.office.filesLibraries");
     render(<TeamsFilesRow link={host.link} title="Folders" editable={false} />);
-    await pressAndHold();
+    await pressAndHold(true);
     await act(async () => host.answer({ libraries: [], roots: [], off: [] }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Retry" })).toBeNull());
   });

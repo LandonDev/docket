@@ -117,7 +117,8 @@ function pairHosts(environments: Environment[], statuses: Record<string, Environ
   vi.spyOn(registry, "environmentsSnapshot").mockReturnValue(environments);
   const map = new Map(environments.map((e) => [e.id, statuses[e.id] ?? status("open")] as const));
   vi.spyOn(registry, "statuses").mockReturnValue(map);
-  vi.spyOn(registry, "statusOf").mockImplementation((id) => map.get(id) ?? status("offline"));
+  const offline = status("offline");
+  vi.spyOn(registry, "statusOf").mockImplementation((id) => map.get(id) ?? offline);
 }
 
 const actions = { activeSessionId: undefined, onOpen: () => {}, onRename: () => {}, onDelete: () => {}, openMenu: () => {} };

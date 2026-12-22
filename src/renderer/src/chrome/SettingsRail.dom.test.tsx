@@ -141,7 +141,7 @@ describe("SettingsNav", () => {
     expect(headings(container)).toEqual(["This Mac", "Everywhere", "Work", "Code workspaces"]);
     const rows = (group: string) => [...container.querySelectorAll(`[aria-labelledby="settings-group-${group}"] [data-rail-row]`)].map((row) => row.textContent);
     expect(rows("mac")).toEqual(["General", "Appearance", "Editor", "Shortcuts", "Updates", "Threads", "Sharing"]);
-    expect(rows("every")).toEqual(["New threads", "Reviews", "Subagents", "Away", "Add-ons", "Skills", "Sync", "AI accounts"]);
+    expect(rows("every")).toEqual(["New threads", "Reviews", "Subagents", "Away", "Add-ons", "Skills", "AI accounts"]);
     expect(screen.queryByRole("button", { name: "The box" })).toBeNull();
     // Archive stands alone in the foot, over Back, under the one hairline: no workspace's neighbour.
     const foot = screen.getByRole("button", { name: "Back" }).closest("div.border-t")!;

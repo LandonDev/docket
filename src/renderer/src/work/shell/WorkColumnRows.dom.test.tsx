@@ -18,6 +18,7 @@ const store = vi.hoisted(() => ({ metas: [] as SessionMeta[], asked: [] as strin
 vi.mock("../../lib/tcserver/store", async (original) => ({
   ...(await original<object>()),
   sessionStore: {
+    get: () => null,
     ensureArchivedWork: (id: string) => (store.asked.push(id), Promise.resolve()),
     metas: () => store.metas,
     metaOf: (id: string) => store.metas.find((m) => m.id === id) ?? null,

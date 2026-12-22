@@ -328,7 +328,7 @@ describe("the head with its cells", () => {
     const grid = figures.parentElement!;
     expect(grid.firstElementChild!.contains(words)).toBe(true);
     expect(classes(grid)).toEqual(expect.arrayContaining(["grid", "items-start", "grid-cols-[minmax(0,1fr)_auto]", "@max-[28rem]/head:grid-cols-1"]));
-    expect(classes(figures)).toEqual(expect.arrayContaining(["col-start-2", "row-start-1", "@max-[40rem]/head:row-start-2", "@max-[28rem]/head:row-start-3"]));
+    expect(classes(figures)).toEqual(expect.arrayContaining(["col-start-2", "row-start-1", "@max-[40rem]/head:row-start-2", "@max-[28rem]/head:row-start-4"]));
     // Each fact once: the percent, the finish and how late in the cells, none on the line under the sentence.
     expect(document.querySelectorAll("[data-head-percent]")).toHaveLength(1);
     expect(document.querySelectorAll("[data-finish]")).toHaveLength(1);

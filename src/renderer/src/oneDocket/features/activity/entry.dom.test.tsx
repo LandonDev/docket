@@ -285,7 +285,7 @@ it('refreshes a visible master when a hidden child changes and never restores an
     [
       meta('m', { isMaster: true }),
       meta('child', { masterId: 'm' }),
-      meta('quiet', { status: 'done' })
+      meta('quiet', { status: 'done', busySince: null })
     ],
     c
   )
