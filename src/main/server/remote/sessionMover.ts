@@ -301,7 +301,12 @@ export class SessionMover {
     // The thread's own worktree when the move names it: its branch and changes go, never the shared checkout's. A
     // move that names its folder is the app's own, asked by no one: its commits cross over the link as a bundle and
     // are never pushed to origin, where only he and the thread's own landing put them.
-    return prepareBranch(cwd ?? row.cwd, staging, { git, push: !cwd && !rows.some(protectedMove) })
+    const prepared = await prepareBranch(cwd ?? row.cwd, staging, { git, push: !cwd && !rows.some(protectedMove) })
+    // The app's own move carries the thread's work whole or not at all: where its uncommitted changes could not be
+    // read or are too large to carry, he may still choose to move it himself; the app does not.
+    if (cwd && (!prepared || prepared.descriptor.patchSkipped))
+      throw new Error(`the thread's uncommitted changes cannot be carried (${prepared?.descriptor.patchSkipped ?? 'its folder could not be read'}); the thread stays`)
+    return prepared
   }
 
   /** Send the blobs and run the branch step on the receiver; a fetch from origin that fails there is retried as a bundle. */

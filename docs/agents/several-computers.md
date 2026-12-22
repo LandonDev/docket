@@ -1194,7 +1194,8 @@ is moved to one of his computers with room, by the app, and its master's model i
   itself asks of a thread it holds, straight to the other end), which lands as a worktree there with its branch
   and uncommitted changes. The folder named must be a worktree of the very repository the thread is recorded in
   (its git common dir is that checkout's; anything else is refused and the thread stays), and such a move never
-  pushes: its commits cross over the link as a bundle, since nobody asked for them to be on origin. A thread with no worktree of its own whose folder is the shared checkout stays, and so
+  pushes: its commits cross over the link as a bundle, since nobody asked for them to be on origin. It carries the
+  work whole or not at all: uncommitted changes that cannot be read or are too large to carry refuse the move. A thread with no worktree of its own whose folder is the shared checkout stays, and so
   does one with several, or one whose own folder is a third place: nothing of the shared checkout, his or a sibling's, is ever pushed or patched across.
 - **What it holds.** A thread with a live dev server on a port, an isolated instance, a simulator or a computer
   session in the ledger, on this computer or on his Mac through the bridge, stays: those would be left behind.
