@@ -195,6 +195,7 @@ describe('entitlement is not quota', () => {
     const failure = registry.get(id)!.failure!
     expect(failure).toEqual({
       kind: 'model_not_on_plan',
+      at: expect.any(Number),
       account: ACCOUNT,
       summary: `GPT-6.2 Astra is not open to ${ACCOUNT}`,
       cause: "OpenAI refused the model for the account's Pro plan: the plan lacks it, or the model has not reached the account yet. No usage was spent and nothing waits on a reset.",

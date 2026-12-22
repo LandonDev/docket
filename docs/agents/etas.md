@@ -1017,7 +1017,10 @@ fresh batches before drawing conclusions about a model or effort.
   plan is the one last told, so a move from 9:15 to 9:30 told at 9:05
   makes 9:30 the plan, and 10:00 then reads 30 min later, not 45), `at`
   is the fresh estimate, and no time in the past is ever shown. A new run
-  starts clean. **A thread's tasks are settled in order**: a hold never
+  starts clean. When two threads need the same merge slot, the board adds
+  the wait to the later landing and its finish. It measures a slip from
+  the time it showed, even after the queue clears.
+  **A thread's tasks are settled in order**: a hold never
   leaves a later task ahead of the one it follows (two due 9:15 and 9:16,
   a fresh pass that puts both at 9:17: the list reads 9:17, 9:17, never
   9:17 then 9:16). A held time stands only inside what the host knows (`settle`'s

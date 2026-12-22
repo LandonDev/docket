@@ -7,7 +7,8 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
     })()
   )
 }))
-vi.mock('./binaries', () => ({
+vi.mock('./binaries', async (original) => ({
+  ...await original<typeof import('./binaries')>(),
   resolveClaude: vi.fn(async () => ({ path: '/test/claude', version: null })),
   harnessEnv: vi.fn(async () => ({}))
 }))
@@ -41,14 +42,14 @@ it('generates general text without title caps, tools, or a session', async () =>
   )
 })
 
-it.runIf(process.platform === 'linux')('starts the CLI lowered and with none of the parent\'s descriptors', async () => {
+it.runIf(process.platform === 'linux')('starts the CLI at the inherited priority with none of the parent\'s descriptors', async () => {
   const p = oneShotSpawn({ command: '/bin/sh', args: ['-c', 'echo $$ $(cut -d" " -f19 /proc/self/stat); [ -e /proc/self/fd/9 ] && echo leaked; true'], cwd: '/tmp', env: { PATH: '/usr/bin:/bin' }, signal: new AbortController().signal }) as unknown as import('node:child_process').ChildProcess
   let out = ''
   p.stdout!.on('data', (d: Buffer) => (out += d.toString()))
   await new Promise((resolve) => p.once('close', resolve))
   const [pid, nice] = out.trim().split(/\s+/)
   expect(Number(pid)).toBe(p.pid)
-  expect(Number(nice)).toBeGreaterThan(0)
+  expect(Number(nice)).toBe((await import('node:os')).getPriority())
   expect(out).not.toContain('leaked')
 })
 it('keeps title limits and returns null on failures', async () => {
@@ -56,7 +57,7 @@ it('keeps title limits and returns null on failures', async () => {
   expect(await generateTitle('message')).toBe('Small title')
   success('a'.repeat(61))
   expect(await generateTitle('message')).toBeNull()
-  vi.mocked(query).mockImplementation(() => {
+  vi.mocked(query).mockImplementationOnce(() => {
     throw new Error('unavailable')
   })
   expect(await generateText('prompt')).toBeNull()

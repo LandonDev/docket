@@ -652,7 +652,7 @@ it('refreshAccounts reads the live load once per pass and the sessions table nev
     },
     failover: async () => null
   }
-  for (let i = 0; i < 20; i++) await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5' })
+  for (let i = 0; i < 20; i++) await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5' }, { eager: false })
   const list = vi.spyOn(store, 'listSessions')
   const load = vi.spyOn(registry, 'liveLoad')
   registry.refreshAccounts()
@@ -668,7 +668,7 @@ it('a refresh pass that moves every thread reads no table and pushes each moved 
     failover: async () => null
   }
   const ids: string[] = []
-  for (let i = 0; i < 20; i++) ids.push((await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5' })).id)
+  for (let i = 0; i < 20; i++) ids.push((await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5' }, { eager: false })).id)
   registry.refreshAccounts()
   account = 'b@x.com'
   const pushed: string[] = []
@@ -677,9 +677,9 @@ it('a refresh pass that moves every thread reads no table and pushes each moved 
   registry.refreshAccounts()
   // Each moved row patches the index in place: no read for the pass or its pushes.
   expect(list).not.toHaveBeenCalled()
-  // Threads still starting keep their pick; every moved one is pushed once.
+  // These idle rows have no boot in flight, so all of them should move.
   const moved = ids.filter((id) => registry.get(id)?.account === 'b@x.com')
-  expect(moved.length).toBeGreaterThan(10)
+  expect(moved).toEqual(ids)
   expect(pushed.sort()).toEqual(moved.map((id) => `${id}:b@x.com`).sort())
 })
 

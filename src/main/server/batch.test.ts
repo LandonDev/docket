@@ -3971,10 +3971,11 @@ describe('the board: batch.board, digests and their watchers', () => {
     slow.attach()
     const got: BoardPush[] = []
     slow.onPush((p) => got.push(p))
-    const answer = slow.board('m', () => state('m'))
+    // A cold board reads the master before it starts the child reads.
+    const answer = await slow.board('m', () => state('m'))
     // The row arrives through the registry's listener while the tail read waits.
     for (const l of appended) l(h.row('a', 9, { type: 'assistant-text', text: 'Mid-read.', delta: false, msgId: 'm9', blockIndex: 0 } as AgentEvent))
-    expect((await answer).digests.a.last).toBeUndefined()
+    expect(answer.digests.a.last).toBeUndefined()
     release()
     await vi.advanceTimersByTimeAsync(250)
     expect(got.find((p) => p.sessionId === 'a')?.digest.last).toBe('Mid-read.')

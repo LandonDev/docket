@@ -520,6 +520,32 @@ describe('a batch on the host', () => {
     started(r, 'b', { masterId: 'm', title: 'The estimates' } as Partial<SessionMeta>)
   }
 
+  it('uses the current finish of a slot holder even when its row follows the thread waiting to resume', () => {
+    const r = rig({
+      slots: () => ({ cap: 1, running: 1, live: new Set(['b']) }),
+      line: () => ({ queued: [], closed: false })
+    })
+    batch(r)
+    r.row('a', 2, { type: 'status', status: 'idle' })
+    r.set('a', { status: 'idle', failure: { kind: 'rate_limited', summary: 'out', limit: { resetsAt: r.clock.now + MIN }, resume: { made: 0, state: 'owed' } } } as Partial<SessionMeta>)
+    const rows = r.etas.board('m').threads
+    expect(rows.get('a')!.basis.holds).toContainEqual(expect.objectContaining({ kind: 'resume', until: rows.get('b')!.at }))
+  })
+
+  it('counts a slip from the landing time the board showed, even after the queue clears', () => {
+    const r = rig({ lands: () => 0 })
+    batch(r)
+    const first = r.etas.board('m').threads
+    const promised = first.get('b')!.at
+    expect(promised).toBe(first.get('a')!.at + r.etas.gateEach('land'))
+    expect(first.get('b')!.job?.ends?.landing).toBe(promised)
+    r.set('a', { status: 'done' })
+    r.clock.now = promised + 25 * MIN
+    const late = r.etas.board('m').threads.get('b')!
+    expect(late.at).toBeGreaterThan(r.clock.now)
+    expect(late.slip).toBe(late.at - promised)
+  })
+
   it('gives the board each thread time and the batch finish, later than either thread middle', () => {
     const r = rig()
     batch(r)

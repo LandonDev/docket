@@ -330,7 +330,7 @@ export class Etas {
   private readonly subs = new Map<string, number>()
   /** by session: itself and the threads above it (`lineOf`) */
   private readonly lines = new Map<string, readonly string[]>()
-  private readonly shown = new Map<string, Shown<ThreadEta>>()
+  private readonly shown = new Map<string, Shown<ThreadEta> & { boardPlan?: Told }>()
   private readonly finishes = new Map<string, Shown<Eta>>()
   /** what each master was last told of a thread's time (`''` is the batch's own), and what the thread looked like then */
   private readonly told = new Map<string, { told: Told; glance: Glance }>()
@@ -1940,7 +1940,7 @@ export class Etas {
     }
     if (settled && !gate && settled.eta.basis.waits?.some((w) => w.kind === 'gate-queue')) this.lineShown.add(meta.id)
     else this.lineShown.delete(meta.id)
-    if (settled) this.shown.set(meta.id, settled)
+    if (settled) this.shown.set(meta.id, before?.run === settled.run && before.boardPlan ? { ...settled, boardPlan: before.boardPlan } : settled)
     else this.shown.delete(meta.id)
     if (settled && work?.start) this.startShown.add(meta.id)
     else this.startShown.delete(meta.id)
@@ -2362,6 +2362,15 @@ export class Etas {
     // The threads outside this batch that a queued one here still waits for (the scheduler's own word that the
     // wait is unmet): each is given to the outlook with its own time, or none, so the waiter starts after it.
     const outside = new Map<string, OutlookChild>()
+    // A resume reads the finishes of the threads holding slots. Read those first,
+    // even when the waiting thread comes first on the board.
+    const starts = children.some((c) => c.status === 'queued') || (this.planned.get(masterId)?.length ?? 0) > 0
+    const resuming = live?.size && children.some(c => c.failure && LIMITS.has(c.failure.kind) && !isWorking(c.status))
+    const slots = starts || resuming ? this.slotsFor(children, now) : undefined
+    const holders = new Map<string, ThreadEta | null>()
+    if (resuming && live) {
+      for (const c of children) if (live.has(c.id) && isWorking(c.status)) holders.set(c.id, this.thread(c))
+    }
     const input: OutlookChild[] = children.map((c, n) => {
       pass('look: the batch\'s threads', n, children.length)
       const minutes = this.plannedMinutes.get(c.id)
@@ -2374,7 +2383,7 @@ export class Etas {
         // One whose start the scheduler has reserved holds its slot already (it is among the `live`).
         return { ...base, done: false, ...owing(lands(c)), ...(live?.has(c.id) ? { holds: true } : {}), queued: { after: met ? null : (c.after ?? null), whole: this.queuedLength(c, masterId) } }
       }
-      const own = this.thread(c)
+      const own = holders.has(c.id) ? holders.get(c.id)! : this.thread(c)
       // Done as the batch's own end reads it (batch.ts `done`): a thread at rest after a completed turn with no
       // failure, no subagent at work and no landing in flight has its result, whatever its list still holds. A
       // thread that waits for it may start; a message that takes it up again gives it a time again. One idle
@@ -2426,7 +2435,6 @@ export class Etas {
     // due and not before (left out, it would be no waiter at all, and its slot would go to a younger thread).
     const mine = new Set(children.map((c) => c.id))
     // The scheduler's line matters to a thread still to start and to one the master will start: each needs a slot.
-    const starts = children.some((c) => c.status === 'queued') || (this.planned.get(masterId)?.length ?? 0) > 0
     const line = starts ? this.deps.line?.() : undefined
     for (const [n, c] of (line?.queued ?? []).entries()) {
       pass('look: the host\'s line', n, line!.queued.length)
@@ -2584,8 +2592,6 @@ export class Etas {
     // report, never a stop: the end runs past it (batch.ts).
     const ends = batchSteps.filter((s) => !eachLanding.has(s.id))
     const stuck = ends.some((s) => s.status === 'failed') && ends.some((s) => s.status === 'pending' || s.status === 'failed')
-    // The host's slots matter to threads still to start, a master's planned ones among them, and to no one else.
-    const slots = line || starts ? this.slotsFor(children, now) : undefined
     const given: OutlookInput = {
       now,
       children: input,
@@ -2593,7 +2599,7 @@ export class Etas {
       planned,
       steps,
       stuck,
-      ...(slots ? { slots: { ...slots, ...(line?.closed ? { closed: true } : {}) } } : {}),
+      ...(starts && slots ? { slots: { ...slots, ...(line?.closed ? { closed: true } : {}) } } : {}),
       ...(line ? { line: line.queued.map((c) => c.id) } : {}),
       ...(checksLeft ? { checksLeft } : {}),
       ...(landingChecks.length ? { landingChecks } : {}),
@@ -2738,7 +2744,24 @@ export class Etas {
       const waits = [...(eta.basis.waits ?? []), { kind: 'gate-queue' as const, ms }]
       const ends = eta.job?.ends
       const job = ends?.landing ? { ...eta.job!, ends: { ...ends, landing: ends.landing + ms } } : eta.job
-      look.times.set(id, { ...eta, at: eta.at + ms, low: eta.low + ms, high: eta.high + ms, basis: { ...eta.basis, waits }, ...(job ? { job } : {}) })
+      const at = eta.at + ms
+      const after = eta.after?.map(step => step.kind === 'landing' ? { ...step, at } : step)
+      look.times.set(id, { ...eta, at, low: eta.low + ms, high: eta.high + ms, basis: { ...eta.basis, waits }, ...(job ? { job } : {}), ...(after ? { after } : {}) })
+    }
+    // The board may have shown a wait that the thread's own clock never saw.
+    // Keep its promise through changes to the queue, including an empty queue.
+    for (const child of look.children) {
+      if (child.isMaster || child.status === 'queued') continue
+      const row = look.times.get(child.id)
+      const shown = this.shown.get(child.id)
+      if (!row || !shown) continue
+      const plan = shown.boardPlan
+      if (!plan || (now < plan.at && moved(plan, { at: row.at }))) shown.boardPlan = { at: row.at, asOf: now }
+      const slip = plan && now >= plan.at && row.at - plan.at >= MIN / 2 ? row.at - plan.at : undefined
+      if (slip !== row.slip) {
+        const { slip: _own, ...rest } = row
+        look.times.set(child.id, slip ? { ...rest, slip } : rest)
+      }
     }
     // A thread not yet started: its row's time is the plan's own, the one its dependents and the head rest on.
     // Nothing of it is behind it (0 percent), unless it worked before and waits to go on.
