@@ -62,6 +62,8 @@ export const oneKindInstructionsOf = (sessionId: string | null | undefined): str
 export const REPO_INSTRUCTION_FILES: readonly string[] = ['CLAUDE.md', '.claude/CLAUDE.md']
 /** Both files together are cut here: Claude Code itself warns at 40 KB. */
 export const REPO_INSTRUCTION_MAX = 40_000
+/** The most of one file read from git before the cut: a larger one is skipped. */
+export const REPO_INSTRUCTION_READ_MAX = 4 << 20
 /** How long a birth waits on the remote for the commit it reads them at. */
 export const REPO_INSTRUCTION_ASK_MS = 15_000
 
@@ -90,29 +92,41 @@ export function formatRepoInstructions(files: readonly { path: string; text: str
  * the commit the remote holds now (`ls-remote`, then a fetch of that very commit), never from a working tree or a
  * local branch pointer, which any thread's shell on this computer can move without a push. A file is taken only as a
  * plain blob (mode 100644): a link or a submodule standing at the name gives nothing. The fence's setting tier stays
- * user-only (drivers/claude.ts `fenceWorkOptions`): no `.claude/settings.json`, hooks, `.mcp.json` or plugins. Empty
- * when the commit was read and holds none; null when the remote could not be read (no answer in time, no such
- * branch there yet), so the caller keeps nothing and a later spawn asks again.
+ * user-only (drivers/claude.ts `fenceWorkOptions`): no `.claude/settings.json`, hooks, `.mcp.json` or plugins.
+ *
+ * Empty is an answer: there is no `origin`, the remote holds no such branch, or its commit holds no such file. Null
+ * is no answer, and only that: the remote could not be asked or its commit could not be fetched in time, so the caller
+ * keeps nothing and a later spawn asks again. Once the commit is held nothing answers null: a file too large to read
+ * (over `REPO_INSTRUCTION_READ_MAX`) is skipped and the other kept.
  */
 export async function repoInstructionsAt(cwd: string, branch: string | null): Promise<string | null> {
   const git = (args: string[], maxBuffer = 1 << 20) =>
     execFileP('git', ['-C', cwd, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeout: REPO_INSTRUCTION_ASK_MS, maxBuffer, encoding: 'utf8' })
+  // No `origin`, or no checkout at all: nothing to ask, now or later.
+  if (!(await git(['remote', 'get-url', 'origin']).then(() => true, () => false))) return ''
+  let sha: string | undefined
   try {
     const ref = branch ? `refs/heads/${branch}` : 'HEAD'
     const { stdout: listed } = await git(['ls-remote', '--exit-code', 'origin', ref])
-    const sha = /^([0-9a-f]{40,64})\s/m.exec(listed)?.[1]
-    if (!sha) return null
+    sha = /^([0-9a-f]{40,64})\s/m.exec(listed)?.[1]
+    if (!sha) return ''
     await git(['fetch', '--no-tags', '--no-write-fetch-head', 'origin', sha])
+  } catch (err) {
+    // `ls-remote --exit-code` exits 2 when the remote answered and holds no such ref: that is an answer.
+    return (err as { code?: unknown }).code === 2 ? '' : null
+  }
+  const files: { path: string; text: string }[] = []
+  try {
     const { stdout: tree } = await git(['ls-tree', '-z', sha, '--', ...REPO_INSTRUCTION_FILES])
-    const files: { path: string; text: string }[] = []
     for (const path of REPO_INSTRUCTION_FILES) {
       const entry = tree.split('\0').map((e) => /^(\d+) (\w+) ([0-9a-f]+)\t(.+)$/.exec(e)).find((m) => m?.[4] === path)
       if (!entry || entry[1] !== '100644' || entry[2] !== 'blob') continue
-      const { stdout } = await git(['cat-file', 'blob', entry[3]!], 4 * REPO_INSTRUCTION_MAX)
-      files.push({ path, text: stdout })
+      // Read whole and cut by `formatRepoInstructions`; one too large to read is skipped, the other still taken.
+      const text = await git(['cat-file', 'blob', entry[3]!], REPO_INSTRUCTION_READ_MAX).then((out) => out.stdout, () => null)
+      if (text !== null) files.push({ path, text })
     }
-    return formatRepoInstructions(files)
   } catch {
-    return null
+    /* The commit is held and could not be listed: what was read so far stands. */
   }
+  return formatRepoInstructions(files)
 }

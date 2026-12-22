@@ -176,7 +176,7 @@ interface ThreadBridge {
 
 /** A Work thread's act on a Mac whose app cannot judge it. */
 export const WORK_MAC_TOO_OLD =
-  "refused: the app on that Mac is older than the hold on a Work thread's sends, so it would carry out this step unjudged. Update the Mac's app; until then this thread can read the Mac's screen and nothing more."
+  "refused: the app on that Mac is older than the hold on a job's sends, so it would carry out this step unjudged. Update the Mac's app; until then this thread can read the Mac's screen and nothing more."
 
 export class ComputerBridge {
   private readonly threads = new Map<string, ThreadBridge>()

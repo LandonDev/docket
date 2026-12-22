@@ -119,7 +119,7 @@ export async function moveRefusal(ask: (work: Extract<ThreadWork, { kind: 'probe
   if (!answer?.work || typeof answer.work.enabled !== 'boolean') return `${hostName} runs a build from before Work; it would take the thread as a code thread.`
   if (!answer.work.enabled) return `Work is off on ${hostName}.`
   if (project && answer.work.projectMove !== 1) return `Update Docket on ${hostName} and use one of your own computers.`
-  if (!answer.work.home) return answer.work.why ? `${hostName}: ${answer.work.why}.` : `${hostName} has no Work workspace for this thread.`
+  if (!answer.work.home) return answer.work.why ? `${hostName}: ${answer.work.why}.` : `${hostName} has no workspace for this thread's job.`
   return null
 }
 
@@ -202,7 +202,7 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
     refusal: async (to, root) => {
       const job = root.linkFrom?.projectSector ? await deps.registry.projectSites?.confirm(root) : undefined
       const home = job ?? workHomeOfSession(facts, root)
-      if (home === 'orphan') return 'it has no Work workspace on this host to match on the other'
+      if (home === 'orphan') return 'it has no workspace for its job on this host to match on the other'
       return moveRefusal((work) => ask<WorkProbeResult>(to, callerOf(root), work), workHomeOf(home === 'chat' ? null : home),
         deps.registry.projectMovePeer?.(to)?.name ?? deps.peers?.get(to)?.env.name ?? to, projectPressRequired(root) || root.farStarter === 'project')
     },

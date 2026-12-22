@@ -1475,6 +1475,9 @@ export class SessionRegistry {
    *  (events drop, the thread wedges on "working"), so the drop waits
    *  for the settling status event. */
   private pendingReboot = new Set<string>()
+  /** The reboots one kind of thread owes (`kindRearm`), kept apart from every other reason's: a fresh spawn that heard
+   *  its job's home clears its own kind mark and no other (a tune or his rules saved during the boot still stand). */
+  private kindReboot = new Set<string>()
   /** Handles that sat through a pin or an unpin mid-turn (setMaster): put
    *  down at the next turn start, but never while the thread's own
    *  background tasks live on that process. Until then the notice in the
@@ -3645,6 +3648,7 @@ export class SessionRegistry {
       if (!s || s.account !== account || pickedProviderOf(s.provider, s.model) !== provider) continue
       if (LIVE_STATUSES.has(s.status) && s.status !== 'watching') await this.interrupt(id).catch(() => {})
       this.pendingReboot.delete(id)
+      this.kindReboot.delete(id)
       await this.dropHandle(id, { orphan: true })
       ended++
     }
@@ -5557,7 +5561,7 @@ export class SessionRegistry {
   }
 
   /** His switch for a job moved (his press at its home, or a stand-in hearing a new word): what a live harness of its
-   *  threads took at spawn follows at its next turn start, never mid-turn (`pendingReboot`). */
+   *  threads took at spawn follows at its next turn start, never mid-turn (`kindReboot`, read with `pendingReboot`). */
   kindChanged(jobId: string): void {
     for (const id of new Set([...this.handles.keys(), ...this.starting.keys()])) {
       const meta = this.store.oneKindJobOf(id) === jobId ? this.store.getSession(id) : null
@@ -5568,7 +5572,7 @@ export class SessionRegistry {
   /** Only a Claude project thread took anything of the kind at its spawn (its repo's files on the system prompt): it
    *  alone is put down at its next turn start. Every other thread's kind is read by the host at the call. */
   private kindRearm(meta: SessionMeta): void {
-    if (meta.provider === 'claude' && projectThread(meta) && (this.handles.has(meta.id) || this.starting.has(meta.id))) this.pendingReboot.add(meta.id)
+    if (meta.provider === 'claude' && projectThread(meta) && (this.handles.has(meta.id) || this.starting.has(meta.id))) this.kindReboot.add(meta.id)
   }
 
   /** When a root's repo files were last asked for and the remote gave no answer: asked again no sooner than this. */
@@ -5992,7 +5996,7 @@ export class SessionRegistry {
     // The thread a plan of an attempt's names as its planner takes the mark too, by whatever way it was made.
     const trial = internal.trial ? { attemptId: internal.trial, fenced: internal.trialFenced !== false } : (trialMarkOf(params.parentId) ?? trialMarkOf(params.startedBy) ?? trialMarkOf(planner?.id))
     if (trial) {
-      const refused = trialProviderRefusal(meta.provider, trial.fenced) ?? (stamp || linkFrom ? 'refused: a model-test attempt is never a Work thread or a linked one' : null) ?? (meta.isMaster || meta.masterId ? 'refused: a model-test attempt joins no batch' : null)
+      const refused = trialProviderRefusal(meta.provider, trial.fenced) ?? (stamp || linkFrom ? "refused: a model-test attempt is never a job's thread or a linked one" : null) ?? (meta.isMaster || meta.masterId ? 'refused: a model-test attempt joins no batch' : null)
       if (refused) throw new Error(refused)
       markTrial(id, trial.attemptId, trial.fenced)
     }
@@ -9008,6 +9012,7 @@ export class SessionRegistry {
       this.store.setSetting(`${LINE_PREFIX}${id}`, null)
       this.stopBooting.delete(id)
       this.pendingReboot.delete(id)
+      this.kindReboot.delete(id)
       this.pendingApprovals.delete(id)
       this.dropHeldQuestions(id)
       this.lastActivity.delete(id)
@@ -9124,6 +9129,7 @@ export class SessionRegistry {
       this.store.setSetting(`${STOP_MARK}${id}`, null)
       this.stopBooting.delete(id)
       this.pendingReboot.delete(id)
+      this.kindReboot.delete(id)
       this.pendingApprovals.delete(id)
       this.dropHeldQuestions(id)
       this.subscribers.delete(id)
@@ -9697,6 +9703,7 @@ export class SessionRegistry {
       return false
     }
     this.pendingReboot.delete(sessionId)
+    this.kindReboot.delete(sessionId)
     // The failure this continue is for: one that lands while the nudge goes out is a new stop, and keeps its card, its hold and its row.
     const failed = this.failureGen.get(sessionId) ?? 0
     await this.dropHandle(sessionId, { replacing: true })
@@ -9846,7 +9853,7 @@ export class SessionRegistry {
   /** `model`: the model this turn goes on when the row does not say it yet (his word taking a nudge's model). */
   private staleHandle(sessionId: string, model?: string): boolean {
     if (!this.handles.has(sessionId)) return false
-    if (this.pendingReboot.has(sessionId)) return true
+    if (this.pendingReboot.has(sessionId) || this.kindReboot.has(sessionId)) return true
     if (this.pinMoved.has(sessionId) && !this.watching.get(sessionId)?.length) return true
     const owed = this.handles.get(sessionId)?.needsReboot?.()
     if (owed) {
@@ -9884,6 +9891,7 @@ export class SessionRegistry {
     if (this.closed) return
     if (!this.staleHandle(sessionId, model)) return
     this.pendingReboot.delete(sessionId)
+    this.kindReboot.delete(sessionId)
     this.pinMoved.delete(sessionId)
     await this.dropHandle(sessionId, { replacing: true })
   }
@@ -10123,8 +10131,9 @@ export class SessionRegistry {
         return this.withJobSettings(job, async () => {
           await kindText()
           // The home's answer just above may have moved the switch and marked this very thread: this spawn is the
-          // fresh one, so it owes itself no second.
-          this.pendingReboot.delete(sessionId)
+          // fresh one, so it owes itself no second for the kind. A reboot owed for any other reason (a tune or his
+          // rules saved while this boot ran) is not the kind's to clear: it stands.
+          this.kindReboot.delete(sessionId)
           if (meta.agentType !== 'reviewer') await this.prepareRepoTools?.(sessionId)
           if (this.closed) throw new BootStopped()
           return start()
@@ -10406,7 +10415,8 @@ export class SessionRegistry {
       // A pin that landed mid-turn waits here too (pinMoved).
       if (event.status === 'idle' || event.status === 'error') {
         const owed = this.pendingReboot.delete(sessionId)
-        if (this.pinMoved.delete(sessionId) || owed) void this.dropHandle(sessionId)
+        const kindOwed = this.kindReboot.delete(sessionId)
+        if (this.pinMoved.delete(sessionId) || owed || kindOwed) void this.dropHandle(sessionId)
       }
     }
     // The task fold is taken before the insert, so a warm-up it starts

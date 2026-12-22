@@ -278,7 +278,7 @@ describe('doc_find', () => {
   it('refuses a thread with no Work home: it reaches no sector', async () => {
     const { ctx } = rig()
     const got = await tool.run({ query: 'budget' }, { ...ctx, sessionId: 'orphan', scope: { sessionId: 'orphan', host: 'env_box', away: false, routineRunId: null, shared: () => false, workspaceId: null, sector: null }, signal: new AbortController().signal } as ToolCtx)
-    expect(got).toMatchObject({ isError: true, content: [{ text: 'This thread has no Work workspace, so it has no documents to find.' }] })
+    expect(got).toMatchObject({ isError: true, content: [{ text: 'This thread has no job here, so it has no documents to find.' }] })
   })
 
   it('searches every Work workspace from a Work Chat, and refuses a date it cannot read', async () => {

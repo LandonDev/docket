@@ -442,7 +442,7 @@ describe('every thread, not only new ones', () => {
     // the stamp came without the text, and nothing is put down while the turn runs
     expect([store.oneKindTextDue(p.id), oneKindInstructionsOf(p.id)]).toEqual([true, null])
     expect(harness.disposed).toEqual([])
-    expect((registry as unknown as { pendingReboot: Set<string> }).pendingReboot.has(p.id)).toBe(true)
+    expect((registry as unknown as { kindReboot: Set<string> }).kindReboot.has(p.id)).toBe(true)
     // the turn ends: only now the old harness goes
     harness.emit.get(p.id)!({ type: 'status', status: 'idle' })
     await vi.waitFor(() => expect(harness.disposed).toEqual([p.id]))
@@ -469,7 +469,7 @@ describe('every thread, not only new ones', () => {
     expect(registry.get(p.id)?.provider).toBe('claude')
     for (const s of [p, a, b]) await registry.send(s.id, 'go')
     await vi.waitFor(() => expect([...harness.started].sort()).toEqual([p.id, a.id, b.id].sort()))
-    const owed = (registry as unknown as { pendingReboot: Set<string> }).pendingReboot
+    const owed = (registry as unknown as { kindReboot: Set<string> }).kindReboot
     await flip(cosmic, false)
     // the job's own thread took nothing of the kind at its spawn: its kind is read at each call, so it is left alone
     expect([owed.has(p.id), owed.has(a.id), owed.has(b.id)]).toEqual([true, false, false])
@@ -486,13 +486,13 @@ describe('every thread, not only new ones', () => {
     const c = await registry.create({ ...threadIn, provider: 'codex', model: 'gpt-6.3-astra' })
     expect(registry.get(c.id)?.provider).toBe('codex')
     expect([oneKindOf(c.id), oneKindInstructionsOf(c.id), store.oneKindTextDue(c.id)]).toEqual([true, null, true])
-    const inner = registry as unknown as { kindTextDue(meta: unknown): Promise<void>; pendingReboot: Set<string> }
+    const inner = registry as unknown as { kindTextDue(meta: unknown): Promise<void>; kindReboot: Set<string> }
     await inner.kindTextDue(store.getSession(c.id))
     expect(store.oneKindTextDue(c.id)).toBe(true)
     await registry.send(c.id, 'go')
     await vi.waitFor(() => expect(harness.started).toEqual([c.id]))
     await flip(cosmic, false)
-    expect(inner.pendingReboot.has(c.id)).toBe(false)
+    expect(inner.kindReboot.has(c.id)).toBe(false)
   })
 
   it('a remote that gives no answer costs a repo thread its files only until a later spawn: nothing is kept, and it is asked again, not at once', async () => {
@@ -558,7 +558,7 @@ describe('every computer', () => {
       registry.oneKindHeard!(job.id, homeSays)
       return run()
     }) as typeof registry.withJobSettings
-    const owed = (registry as unknown as { pendingReboot: Set<string> }).pendingReboot
+    const { kindReboot: owed, pendingReboot: owedElse } = registry as unknown as { kindReboot: Set<string>; pendingReboot: Set<string> }
     await registry.send(p.id, 'first')
     await vi.waitFor(() => expect(harness.started).toEqual([p.id]))
     expect(asked).toHaveBeenCalled()
@@ -572,10 +572,21 @@ describe('every computer', () => {
     expect(owed.has(p.id)).toBe(true)
     harness.emit.get(p.id)!({ type: 'status', status: 'idle' })
     await vi.waitFor(() => expect(harness.disposed).toEqual([p.id]))
+    // while this second boot waits on the home, he changes something else of the thread (a tune or his rules mark a
+    // live thread so, `pendingReboot`): the spawn clears its own kind mark and never that one
+    const answered = registry.withJobSettings!
+    registry.withJobSettings = (async (job: { id: string }, run: (missing?: Error) => unknown) => {
+      owedElse.add(p.id)
+      return answered(job as never, run)
+    }) as typeof registry.withJobSettings
     await registry.send(p.id, 'second')
     await vi.waitFor(() => expect(harness.started).toEqual([p.id, p.id]))
     expect([oneKindOf(p.id), store.oneKindTextDue(p.id)]).toEqual([true, false])
     expect(oneKindInstructionsOf(p.id)).toContain('Run the tests.')
+    expect([owed.has(p.id), owedElse.has(p.id)]).toEqual([false, true])
+    // so the turn's end puts this harness down for what he changed
+    harness.emit.get(p.id)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(harness.disposed).toEqual([p.id, p.id]))
   })
 
   it("a project thread whose mark names its job's home is stamped under this computer's stand-in for that job, by sector", async () => {

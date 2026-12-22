@@ -1008,15 +1008,18 @@ Most of what the kind adds is decided by the host at the call (a start, a batch)
 stamp. One part is fixed at a harness's spawn: a Claude project thread's repo files on its system prompt. For that:
 
 - The backfill and a moved switch (`kindChanged`: his press at the home, or a stand-in hearing a new word) mark the
-  live harness of each Claude project thread of the job in `pendingReboot` (`kindRearm`): no other thread took
-  anything of the kind at its spawn, so no other is disturbed. It is put down when its turn settles or at its next
+  live harness of each Claude project thread of the job in `kindReboot` (`kindRearm`), a set of the kind's own beside
+  `pendingReboot`: no other thread took anything of the kind at its spawn, so no other is disturbed, and a spawn that
+  hears its home clears its own kind mark alone (a tune or his rules saved during that boot still reboot it). It is put down when its turn settles or at its next
   turn start, never mid-turn, and the thread resumes on its transcript. After a boot no harness is up, so the next
   spawn reads the stamp with nothing to put down.
 - A project thread stamped without its text (by the backfill, or born while the switch was off) reads its repo's files
   at its next Claude spawn, once (`kindTextDue`, in `handleFor`'s chain; no other harness waits on the remote; `Store.setOneKindInstructions` writes only where none
   was kept, `''` once read and found none). A remote that gives no answer keeps nothing (`repoInstructionsAt` answers
   null), and a spawn at least ten minutes later asks again (`KIND_TEXT_RETRY_MS`): one bad moment never costs a thread
-  its files for good. Boot waits on no remote.
+  its files for good. Null means only that: no `origin`, a branch the remote does not hold, and a commit with no such
+  file are answers (`''`), kept, and never asked again; a file too large to read (over 4 MB) is skipped and the other
+  kept. Boot waits on no remote.
 
 ### What the kind adds
 
@@ -1088,7 +1091,9 @@ to this job" and "A project thread can start Work only in its own job" (scope.ts
 `r11-one-toolset`); three refusals of a far start or spawn (crossHostAgents.ts: `r11-start-anywhere`); "a Work master
 adopts only a thread it started" (batch.ts `adoptTool`) and "does not review a Work or project thread yet"
 (reviews/engine.ts `requestRefusal`), both being rewritten by `r11-job-masters`; "this Work master's job"
-(work/links/task.ts). Classic and the phone keep their words.
+(work/links/task.ts). This list is what a sweep of `refused:` strings found on 2026-12-22, not a proof that none is
+left: the move's, the peer's, the Mac bridge's, the documents tool's and the model test's were reworded after a
+reviewer found them. Classic and the phone keep their words.
 
 ### First request
 

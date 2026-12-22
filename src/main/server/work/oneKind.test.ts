@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -11,7 +11,7 @@ import { codeToolsHidden, fencedSession, oneKindFor, oneKindOn, parseWorkspaceWo
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import { NOT_A_PERSON } from '../ownerAccess'
 import { fenceWorkOptions, withRepoInstructions } from '../drivers/claude'
-import { formatRepoInstructions, heardOff, mustPressOneKind, ONE_KIND_WITHHELD, REPO_INSTRUCTION_MAX, repoInstructionsAt, setOneKindSource } from './oneKind'
+import { formatRepoInstructions, heardOff, mustPressOneKind, ONE_KIND_WITHHELD, REPO_INSTRUCTION_MAX, REPO_INSTRUCTION_READ_MAX, repoInstructionsAt, setOneKindSource } from './oneKind'
 import { batchMayHold, fencedJobOf, stampScope, UNATTENDED_WITHHELD, workAddonScope, workScopeOf, WorkRefused, type ScopeFacts } from './scope'
 import { linkPreambleHead, WORK_STANDING_RULE } from './preamble'
 import type { Caller } from './modules'
@@ -259,9 +259,19 @@ describe("the repo's instruction files", () => {
   it('a link committed at the name gives nothing: it could name his keys', async () => {
     const { clone } = repoWith({}, '/etc/hosts')
     expect(await repoInstructionsAt(clone, 'main')).toBe('')
-    // a remote that cannot be read is no answer, never "none there": the caller keeps nothing and asks again later
-    expect(await repoInstructionsAt(join(dir, 'nowhere'), 'main')).toBeNull()
-    expect(await repoInstructionsAt(clone, 'no-such-branch')).toBeNull()
+    // answers, each "none there": no checkout or no origin, and a branch the remote does not hold
+    expect(await repoInstructionsAt(join(dir, 'nowhere'), 'main')).toBe('')
+    expect(await repoInstructionsAt(clone, 'no-such-branch')).toBe('')
+    // no answer, and only that: the remote cannot be asked. The caller keeps nothing and asks again later.
+    renameSync(join(dir, 'remote.git'), join(dir, 'remote.away'))
+    expect(await repoInstructionsAt(clone, 'main')).toBeNull()
+  })
+
+  it('a file too large to read is skipped and the other kept: the commit was read, so it is an answer', async () => {
+    const { clone } = repoWith({ 'CLAUDE.md': 'x'.repeat(REPO_INSTRUCTION_READ_MAX + 1), '.claude/CLAUDE.md': 'Run the tests.' })
+    const text = await repoInstructionsAt(clone, 'main')
+    expect(text).toContain('<repo-file path=".claude/CLAUDE.md">\nRun the tests.\n</repo-file>')
+    expect(text).not.toContain('<repo-file path="CLAUDE.md">')
   })
 
   it("cannot pose as the host: its tags are broken, its own block's close too", () => {

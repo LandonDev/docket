@@ -210,7 +210,7 @@ describe('ComputerBridge: one call', () => {
     // a Mac from before the hold would drop the mark and run the click unjudged: the box sends it no act
     const refused = await b.run('computer_act', click)
     expect(refused).toMatchObject({ isError: true })
-    expect(refused.body).toContain("older than the hold on a Work thread's sends")
+    expect(refused.body).toContain("older than the hold on a job's sends")
     expect(await b.run('computer_apps', { launch: 'Mail', open: ['https://example.com/?q=secret'] })).toMatchObject({ isError: true })
     expect(b.ofMethod('mac.computer')).toEqual([])
     // a read still goes, marked as a Work thread's
