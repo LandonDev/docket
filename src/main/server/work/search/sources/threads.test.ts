@@ -68,7 +68,7 @@ beforeEach(async () => {
   store = new Store(db)
   metas.clear()
   cutLinks = false
-  setSearchHost(makeSearchHost({ sessions: (archived) => [...metas.values()].filter((m) => m.archived === archived), session: (id) => metas.get(id) ?? null, workspaceOfProject: (id) => projects[id] ?? null, repoJob, searchEvents: (o) => store.searchEvents(o) }))
+  setSearchHost(makeSearchHost({ sessions: (archived) => [...metas.values()].filter((m) => m.archived === archived), session: (id) => metas.get(id) ?? null, workspaceOfProject: (id) => projects[id] ?? null, repoJobs: () => repoJob, searchEvents: (o) => store.searchEvents(o) }))
   thread('t-purdue', { title: 'Budget review for the LAN', scope: 'work', workspaceId: PURDUE, at: 30 })
   thread('t-project', { title: 'Venue shortlist', scope: 'work', projectId: 'proj-lan', at: 20 })
   thread('t-cosmic', { title: 'Server budget', scope: 'work', workspaceId: COSMIC, at: 40 })
@@ -110,7 +110,7 @@ describe('titles', () => {
   })
   it('read the archived rows only when the live titles leave room', async () => {
     const asked: boolean[] = []
-    setSearchHost(makeSearchHost({ sessions: (archived) => (asked.push(archived), [...metas.values()].filter((m) => m.archived === archived)), session: (id) => metas.get(id) ?? null, workspaceOfProject: (id) => projects[id] ?? null, repoJob, searchEvents: (o) => store.searchEvents(o) }))
+    setSearchHost(makeSearchHost({ sessions: (archived) => (asked.push(archived), [...metas.values()].filter((m) => m.archived === archived)), session: (id) => metas.get(id) ?? null, workspaceOfProject: (id) => projects[id] ?? null, repoJobs: () => repoJob, searchEvents: (o) => store.searchEvents(o) }))
     await threadTitles.search(ask('budget', everywhere, 2), {} as never)
     expect(asked).toEqual([false])
     await threadTitles.search(ask('budget', everywhere, 10), {} as never)
@@ -155,7 +155,7 @@ describe('the words said in a thread', () => {
       makeSearchHost({
         sessions: (archived) => [...metas.values()].filter((m) => m.archived === archived),
         session: (id) => metas.get(id) ?? null,
-        workspaceOfProject: (id) => projects[id] ?? null, repoJob,
+        workspaceOfProject: (id) => projects[id] ?? null, repoJobs: () => repoJob,
         searchEvents: (o) => (asked.push({ ids: o.sessionIds, cold: !!o.archived, limit: o.limit }), store.searchEvents(o))
       })
     )

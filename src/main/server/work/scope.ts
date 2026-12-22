@@ -612,6 +612,22 @@ export const scopeFactsOf = (registry: { listWorkspaces(): WorkspaceMeta[]; getP
   host: linkSource.host
 })
 
+/** The same facts read once each, for a pass over many threads: the workspaces and links are read at the first ask, each project once. */
+export function factsOnce(facts: ScopeFacts): ScopeFacts {
+  let workspaces: ReturnType<ScopeFacts['workspaces']> | undefined
+  let links: ReturnType<typeof linksOf> | undefined
+  const projects = new Map<string, ReturnType<ScopeFacts['project']>>()
+  return {
+    ...facts,
+    workspaces: () => (workspaces ??= facts.workspaces()),
+    links: () => (links ??= linksOf(facts)),
+    project: (id) => {
+      if (!projects.has(id)) projects.set(id, facts.project(id))
+      return projects.get(id)!
+    }
+  }
+}
+
 /**
  * A Work thread whose row names a workspace that is not a Work workspace: a
  * move landed it there, or the workspace was remade. It keeps its fence and

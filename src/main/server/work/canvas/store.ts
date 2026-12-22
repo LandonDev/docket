@@ -220,6 +220,10 @@ export class CanvasStore {
   /** Throws what `open` would for one more item of this owner, for a caller that makes the thing before it opens it. */
   check(sessionId: string): void {
     this.workThread(sessionId)
+    this.room(sessionId)
+  }
+
+  private room(sessionId: string): void {
     const open = (this.db.prepare(`SELECT count(*) AS n FROM work_canvas_items WHERE session_id = ? AND state = 'open'`).get(sessionId) as { n: number }).n
     if (open >= CANVAS_OPEN_MAX) throw new Error(filesPaneWorkspace(sessionId) !== null ? SEATS_FULL : `This thread already has ${CANVAS_OPEN_MAX} items open; close one first.`)
   }
@@ -290,7 +294,7 @@ export class CanvasStore {
       const row = this.db.prepare(`SELECT * FROM work_canvas_items WHERE session_id = ? AND kind = ? AND source = ? ORDER BY created_at LIMIT 1`).get(sessionId, o.kind!, sourceJson) as Row | undefined
       existing = row ? this.item(row) : null
     }
-    if (existing?.state !== 'open') this.check(sessionId)
+    if (existing?.state !== 'open') this.room(sessionId)
     const now = Date.now()
     // An item already open keeps its place in the row: opening it again only shows it. A closed one comes back last.
     const position = existing?.state === 'open' ? existing.position : this.nextPosition(sessionId)

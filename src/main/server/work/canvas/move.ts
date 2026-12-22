@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { HostId } from '@shared/work'
-import { registerMoveModule, tableMoveModule } from '../../sessionMove'
+import { registerMoveModule, tableMoveModule, type MoveModule } from '../../sessionMove'
 import { JOB_ROW_SQL } from '../../turnIndex'
 import type { WorkCtx } from '../modules'
 import { canvasDirOf, type CanvasStore } from './store'
@@ -68,24 +68,22 @@ export function retryMoved(ctx: Pick<WorkCtx, 'db' | 'lifeos' | 'host' | 'log'>,
   return () => clearInterval(timer)
 }
 
-/** Registers the canvas as a move module of this host's database. Returns its off. */
-export function registerCanvasMove(db: DatabaseSync, ctx: WorkCtx, store: () => CanvasStore): () => void {
-  return registerMoveModule(
-    db,
-    tableMoveModule('canvas', 'work_canvas_items', {
-      dir: canvasDirOf,
-      claimed(host, ids) {
-        // A job's thread in a repo lands in the repo's workspace; its items are the job's, as its landed mark names it here.
-        const underJob = host.db.prepare(`UPDATE work_canvas_items SET workspace_id = (SELECT json_extract(s.link_from, '$.workspaceId') FROM sessions s WHERE s.id = session_id)
-          WHERE session_id = ? AND EXISTS (SELECT 1 FROM sessions s WHERE s.id = session_id AND s.scope IS NOT 'work' AND ${JOB_ROW_SQL('s')})`)
-        for (const id of ids) underJob.run(id)
-        const withRows = ids.filter((id) => store().rowsFor([id]).length > 0)
-        for (const id of withRows) store().announce(id)
-        // The row decides, read off the database: the registry hears of the landing only after this.
-        const carries = host.db.prepare(`SELECT 1 FROM sessions s WHERE s.id = ? AND ${JOB_ROW_SQL('s')}`)
-        const workIds = ids.filter((id) => !!carries.get(id))
-        void noteMoved(ctx, workIds)
-      }
-    })
-  )
-}
+/** The canvas as a move module of this host's database. */
+export const canvasMoveModule = (ctx: Pick<WorkCtx, 'db' | 'lifeos' | 'host' | 'log'>, store: () => CanvasStore): MoveModule =>
+  tableMoveModule('canvas', 'work_canvas_items', {
+    dir: canvasDirOf,
+    claimed(host, ids) {
+      // A job's thread in a repo lands in the repo's workspace; its items are the job's, as its landed mark names it here.
+      const underJob = host.db.prepare(`UPDATE work_canvas_items SET workspace_id = (SELECT json_extract(s.link_from, '$.workspaceId') FROM sessions s WHERE s.id = session_id)
+        WHERE session_id = ? AND EXISTS (SELECT 1 FROM sessions s WHERE s.id = session_id AND s.scope IS NOT 'work' AND ${JOB_ROW_SQL('s')})`)
+      for (const id of ids) underJob.run(id)
+      const withRows = ids.filter((id) => store().rowsFor([id]).length > 0)
+      for (const id of withRows) store().announce(id)
+      // The row decides, read off the database: the registry hears of the landing only after this.
+      const carries = host.db.prepare(`SELECT 1 FROM sessions s WHERE s.id = ? AND ${JOB_ROW_SQL('s')}`)
+      void noteMoved(ctx, ids.filter((id) => !!carries.get(id)))
+    }
+  })
+
+/** Registers it. Returns its off. */
+export const registerCanvasMove = (db: DatabaseSync, ctx: WorkCtx, store: () => CanvasStore): (() => void) => registerMoveModule(db, canvasMoveModule(ctx, store))

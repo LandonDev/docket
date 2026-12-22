@@ -9,7 +9,7 @@ import { cn } from "../../lib/cn";
 import { keyHint, modOrCtrl } from "../../lib/keys";
 import { openUrl, saveDownload } from "../../lib/native";
 import { sessionStore } from "../../lib/tcserver/store";
-import { workspaceStore } from "../../lib/tcserver/workspaces";
+import { filedWorkspaceIdOf, workspaceStore } from "../../lib/tcserver/workspaces";
 import { jobWorkspaceIdOf } from "./threadJob";
 import { openWorkView, workOpenPort, workViewNow } from "../../lib/workSwitch";
 import { shell } from "../../stores/shell";
@@ -276,8 +276,9 @@ export const tempcodeMailKit: MailKit = {
   // workspace whose view is open, else the one of the thread whose pane holds the mail.
   openPerson: ({ address }) => {
     const active = currentActiveSession();
-    const thread = active && (sessionStore.metaOf(active.id) ?? active);
-    const workspaceId = workViewNow()?.workspaceId ?? (thread ? jobWorkspaceIdOf(thread, workspaceStore.getSnapshot().projects) : null);
+    const meta = active && sessionStore.metaOf(active.id);
+    const { projects } = workspaceStore.getSnapshot();
+    const workspaceId = workViewNow()?.workspaceId ?? (meta ? jobWorkspaceIdOf(meta, projects) : active ? filedWorkspaceIdOf(active, projects) : null);
     if (workspaceId) openWorkView({ workspaceId, view: "people", person: address });
   },
   // An invitation's event is in the workspace's Agenda: it opens on that event's week, whatever month it is in.

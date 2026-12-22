@@ -29,7 +29,7 @@ export function besideAtOf(sessionId: string): BesideAt | null {
   if (!meta) return null;
   const { projects, workspaces } = workspaceStore.getSnapshot();
   const workspaceId = jobPlaceIdOf(meta, projects, workspaces);
-  const workspace = workspaceId ? workspaces.find((w) => w.id === workspaceId && w.kind === "work") : undefined;
+  const workspace = workspaceId ? workspaces.find((w) => w.id === workspaceId && w.environmentId === meta.environmentId && w.kind === "work") : undefined;
   return workspace ? { environmentId: meta.environmentId, sessionId, workspaceId: workspace.id } : null;
 }
 

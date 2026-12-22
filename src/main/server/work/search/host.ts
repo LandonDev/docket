@@ -1,7 +1,8 @@
 import type { SessionSearchHit } from '@shared/contract-m3a'
 import type { SessionMeta } from '@shared/events'
 import { sessionScopeOf } from '@shared/work/ids'
-import { projectJob, scopeFactsOf } from '../scope'
+import { factsOnce, projectJob, scopeFactsOf } from '../scope'
+import { rowOf } from '../sessionRow'
 import type { WorkPartDeps } from '../ctx'
 
 /**
@@ -43,17 +44,17 @@ export interface SearchHostDeps {
   sessions(archived: boolean): SessionMeta[]
   session(id: string): SessionMeta | null
   workspaceOfProject(projectId: string): string | null
-  /** The job a thread in a repo carries now, by its workspace's id (work/scope.ts `projectJob`); null once its link is gone. */
-  repoJob(s: SessionMeta): string | null
+  /** For one pass over the threads: which job a thread in a repo carries, by its workspace's id (work/scope.ts `projectJob`); null once its link is gone. */
+  repoJobs(): (s: SessionMeta) => string | null
   searchEvents(o: { query: string; limit: number; scope: 'work'; perThread: true; sessionIds: readonly string[]; archived?: true }): Promise<{ hits: SessionSearchHit[] }>
 }
 
 export function makeSearchHost(deps: SearchHostDeps): SearchHost {
   /** The thread under the job it carries; null for one that carries none, a reviewer among them (as `jobOf` says). */
-  const threadOf = (s: SessionMeta): WorkThread | null => {
+  const threadOf = (s: SessionMeta, repoJob: (s: SessionMeta) => string | null): WorkThread | null => {
     if (s.agentType === 'reviewer') return null
     if (sessionScopeOf(s) === 'work') return rowFor(s, (s.projectId ? deps.workspaceOfProject(s.projectId) : null) ?? s.workspaceId ?? null)
-    const job = deps.repoJob(s)
+    const job = repoJob(s)
     return job ? rowFor(s, job) : null
   }
   const rowFor = (s: SessionMeta, workspaceId: string | null): WorkThread => ({
@@ -65,14 +66,16 @@ export function makeSearchHost(deps: SearchHostDeps): SearchHost {
     child: !!s.parentId
   })
   return {
-    threads: (archived = false) =>
-      deps
+    threads(archived = false) {
+      const repoJob = deps.repoJobs()
+      return deps
         .sessions(archived)
-        .flatMap((s) => threadOf(s) ?? [])
-        .sort((a, b) => b.updatedAt - a.updatedAt),
+        .flatMap((s) => threadOf(s, repoJob) ?? [])
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+    },
     thread(id) {
       const s = deps.session(id)
-      return s ? threadOf(s) : null
+      return s ? threadOf(s, deps.repoJobs()) : null
     },
     // One row a Work thread, its best, among the threads in reach: the index ranks rows and knows no job, and neither
     // one long thread nor another job's many threads may fill the read. The live threads are read first, from the hot
@@ -100,10 +103,13 @@ export function searchHostPart(deps: WorkPartDeps): void {
   const { registry, store } = deps
   current = makeSearchHost({
     // Archived threads are their own read: Work Search finds them, marked, only where it needs them (sources/threads.ts).
-    sessions: (archived) => registry.listRaw({ archived, job: true }),
-    session: (id) => registry.get(id),
+    sessions: (archived) => registry.listRaw({ archived, job: true, sort: false }),
+    session: (id) => rowOf(registry, id),
     workspaceOfProject: (id) => registry.getProject(id)?.workspaceId ?? null,
-    repoJob: (s) => projectJob(scopeFactsOf(registry), s)?.id ?? null,
+    repoJobs: () => {
+      const facts = factsOnce(scopeFactsOf(registry))
+      return (s) => projectJob(facts, s)?.id ?? null
+    },
     searchEvents: (o) => store.searchEvents(o)
   })
 }

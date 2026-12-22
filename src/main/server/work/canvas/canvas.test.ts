@@ -12,7 +12,7 @@ import { openDb, Store } from '../../db'
 import { fenceRequest, FenceError } from '../../remote/fence'
 import type { SessionRegistry } from '../../sessions'
 import type { WorkCtx } from '../modules'
-import { lifeosMoved, noteMoved, retryMoved, tellLifeosMoved } from './move'
+import { canvasMoveModule, lifeosMoved, noteMoved, retryMoved, tellLifeosMoved } from './move'
 import { canvasItemDir, canvasStoreOf, CANVAS_OPEN_MAX } from './store'
 
 // Milestone 6 builds the scope; here a Work thread's scope is the test's.
@@ -342,6 +342,24 @@ describe('telling LifeOS a thread moved', () => {
     ])
     expect(waiting()).toEqual([])
     expect(lifeosMoved('t1', 'env_box')).toEqual({ fn: 'workLinks:moved', args: { threadId: 't1', host: 'env_box' } })
+  })
+
+  it("files a landed repo thread's items under its job, not the repo, and tells LifeOS of it; a thread of no job is left alone", async () => {
+    const { ctx, calls } = fake(true)
+    const rows = new Store(db)
+    const land = (id: string, over: Partial<SessionMeta>): void => {
+      const meta = { ...thread(id, 'code', over), parentId: null, projectId: null, threadType: 'chat', planPath: null, model: 'm', reasoning: 'high', agentType: 'orchestrator', title: id, cwd: dir, status: 'idle', archived: false, pinned: false, permission: 'safe', fast: false, ultrafast: false, context1m: false, busySince: null, pausedAt: null, frozenActiveElapsed: 0, threadRules: null, nativeId: null, createdAt: 1, updatedAt: 1 }
+      rows.insertSession(meta as unknown as SessionMeta)
+      db.prepare(`INSERT INTO work_canvas_items (id, session_id, workspace_id, kind, title, source, state, position, rev, created_at, updated_at) VALUES (?, ?, 'repo-ws', 'document', 'Plan', ?, 'open', 0, 0, 1, 1)`).run(`i-${id}`, id, JSON.stringify({ at: 'lifeos', table: 'docs', id: 'd1' }))
+    }
+    land('repo', { workspaceId: 'repo-ws', linkFrom: { host: 'env_box', workspaceId: 'job-here', by: 'thread', projectSector: 'purdue' } })
+    land('plain', { workspaceId: 'repo-ws' })
+    pushes.length = 0
+    canvasMoveModule(ctx, store).claimed!({ db, dataDir: dir } as never, ['repo', 'plain'], 'env_mac')
+    expect(store().list('repo').map((i) => i.workspaceId)).toEqual(['job-here'])
+    expect(store().list('plain').map((i) => i.workspaceId)).toEqual(['repo-ws'])
+    expect(pushes.map((p) => (p as { sessionId?: string }).sessionId)).toEqual(['repo', 'plain'])
+    await vi.waitFor(() => expect(calls).toEqual([['workLinks:moved', { threadId: 'repo', host: 'env_box' }]]))
   })
 
   it('keeps a move LifeOS could not hear of, never throws, and tells it once LifeOS is back', async () => {

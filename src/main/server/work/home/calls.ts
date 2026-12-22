@@ -30,9 +30,9 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
   registry.checkOpenedRepo = session => repos.check(session)
   const rowOf = (id?: string | null) => id ? registry.listWorkspaces().find(w => w.id === id && w.kind === 'work' && w.home) : undefined
   const forThread = (id: string) => rowOf(work.ctx.scopeOf(id)?.workspaceId)
-  const guidance = new StandInGuidance(deps, service, forThread, async (id) => {
+  const guidance = new StandInGuidance(deps, service, forThread, async (id, asked) => {
     const thread = registry.rowOf(id)
-    return !!thread && repos.stands(thread)
+    return !!thread && repos.stands(thread, asked)
   })
   registry.jobGuidance = guidance
   const settings = async <T>(row: WorkspaceMeta, run: () => T) =>

@@ -23,6 +23,8 @@ const ticket = z.object({
 }).strict()
 export type ProjectTicket = z.infer<typeof ticket>
 type Asked = z.infer<typeof input>
+/** Each job's links as its home was asked for them once, by the job's id here. */
+export type AskedLinks = Map<string, Promise<WorkspaceLink[]>>
 const own = 'Only your own computers can open a job repo.'
 const changed = 'The job, its repo link or the checkout changed. Check the link before continuing.'
 
@@ -52,10 +54,10 @@ export class JobRepos {
     return { code, from: { host, workspaceId: job.id }, links: [{ ...link, workHost: host, workWorkspaceId: job.id }] }
   }
 
-  /** Whether a thread's job still holds it: true for one that needs no link. Throws when the job's home does not answer. */
-  async stands(session: SessionMeta): Promise<boolean> {
+  /** Whether a thread's job still holds it: true for one that needs no link. Throws when the job's home does not answer. `asked`: the links already asked for in one pass, by job. */
+  async stands(session: SessionMeta, asked?: AskedLinks): Promise<boolean> {
     if (!projectThread(session)) return true
-    return !!(await this.jobOver(session))
+    return !!(await this.jobOver(session, asked))
   }
 
   async confirm(session: SessionMeta) {
@@ -66,14 +68,16 @@ export class JobRepos {
   }
 
   /** The job of a project thread as its home says it now; null once its link to the repo is gone. */
-  private async jobOver(session: SessionMeta): Promise<WorkspaceMeta | null> {
+  private async jobOver(session: SessionMeta, asked: AskedLinks = new Map()): Promise<WorkspaceMeta | null> {
     const { registry, environmentId } = this.deps
     const from = session.linkFrom!
     const job = registry.listWorkspaces().find(w => w.id === from.workspaceId && w.kind === 'work')
     const workspaceId = session.projectId ? registry.getProject(session.projectId)?.workspaceId : session.workspaceId
     const code = registry.listWorkspaces().find(w => w.id === workspaceId)
-    if (!job || !code || from.host !== environmentId || job.sector !== from.projectSector ||
-        !(await this.homes.repoLinks(job)).some(l => this.matches(l, code))) return null
+    if (!job || !code || from.host !== environmentId || job.sector !== from.projectSector) return null
+    const links = asked.get(job.id) ?? this.homes.repoLinks(job)
+    asked.set(job.id, links)
+    if (!(await links).some(l => this.matches(l, code))) return null
     return job
   }
 

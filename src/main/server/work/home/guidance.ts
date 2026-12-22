@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { WorkspaceMeta } from '@shared/domain'
 import { jobName } from '../../jobAuthority'
 import type { WorkDeps } from '../ctx'
+import type { AskedLinks } from '../repoOpen'
 import { WORK_TASK_HEADING } from '../preamble'
 import type { StandIns } from './standIn'
 
@@ -18,7 +19,7 @@ export class StandInGuidance {
   private closed = false
 
   /** `stands`: whether the job still holds the thread, asked of its home for a thread in a repo (repoOpen.ts `stands`): a stand-in keeps no links. */
-  constructor(private deps: WorkDeps, private service: StandIns, private rowOf: (id: string) => WorkspaceMeta | undefined, private stands: (id: string) => Promise<boolean>) {}
+  constructor(private deps: WorkDeps, private service: StandIns, private rowOf: (id: string) => WorkspaceMeta | undefined, private stands: (id: string, asked?: AskedLinks) => Promise<boolean>) {}
 
   close(): void {
     this.closed = true
@@ -44,12 +45,9 @@ export class StandInGuidance {
 
   /** The rules for one thread; null once his link to its repo is gone. */
   private async readFor(sessionId: string, row: WorkspaceMeta): Promise<string | null> {
-    try {
-      if (!(await this.stands(sessionId))) return null
-    } catch {
-      return this.unavailable(row)
-    }
-    return this.read(row)
+    // Asked together: the wait before his message is one round trip, and rules read for a cut thread are dropped.
+    const [stands, rules] = await Promise.all([this.stands(sessionId).catch(() => undefined), this.read(row)])
+    return stands ? rules : stands === false ? null : this.unavailable(row)
   }
 
   async prepare(sessionId: string, text: string, first: boolean): Promise<string> {
@@ -105,6 +103,7 @@ export class StandInGuidance {
     const reads = new Map<string, Promise<string>>()
     const running = (id: string) => this.deps.store.getSession(id)?.status === 'running'
     const checking: Promise<void>[] = []
+    const asked: AskedLinks = new Map()
     for (const [session, seen] of this.watching) {
       const row = this.rowOf(session)
       if (this.deps.store.getSession(session)?.status === 'starting' || seen.pending) continue
@@ -115,7 +114,7 @@ export class StandInGuidance {
       const reply = reads.get(row.id) ?? this.read(row)
       reads.set(row.id, reply)
       // A home that does not say leaves this pass out; one that says the link is gone ends the watch.
-      checking.push(Promise.all([reply, this.stands(session).catch(() => undefined)]).then(([part, stands]) => {
+      checking.push(Promise.all([reply, this.stands(session, asked).catch(() => undefined)]).then(([part, stands]) => {
         if (stands === false && this.watching.get(session) === seen) this.watching.delete(session)
         if (!stands) return
         const next = digest(part)
@@ -129,10 +128,10 @@ export class StandInGuidance {
         }).finally(() => { seen.pending = false })
       }))
     }
+    await Promise.all(checking)
     if (!this.watching.size) {
       clearInterval(this.timer)
       this.timer = undefined
     }
-    await Promise.all(checking)
   }
 }
