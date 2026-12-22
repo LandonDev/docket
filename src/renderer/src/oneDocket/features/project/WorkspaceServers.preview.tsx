@@ -27,6 +27,7 @@ function answer(scene: Scene) {
       { name: "plant-photos", apps: ["claude", "codex"], on: true, held: null, signIn: "all" },
       { name: "rain-gauge", apps: ["claude", "codex"], on: true, held: null, signIn: null, failed: true },
       { name: "seed-swap", apps: ["claude", "codex"], on: true, held: null, signIn: "codex-here" },
+      { name: "pollen-count", apps: ["codex"], on: true, held: null, signIn: null },
       { name: "soil-lab", apps: ["codex"], on: true, held: "settings", signIn: null },
       { name: "tide-table", apps: ["claude", "codex"], on: true, held: "missing", signIn: null },
     ],

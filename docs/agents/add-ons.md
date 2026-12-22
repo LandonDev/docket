@@ -300,19 +300,46 @@ a mark this computer holds no copy of the link for names no job; a call to
 one of his servers then says so. A repo may be linked to several jobs: the
 thread's add-on scope carries its own job (addons/scope.ts `LINKED_JOB`),
 so its list, the home asked and a tool's rule are that job's and never
-another's. Muse and Antigravity threads
-of a job keep the older fence for now (the app's bridge and the add-ons):
-their own configs are separate files.
+another's.
+
+**Muse Code and Antigravity threads** have his own servers too
+(drivers/harness/ownServers.ts): a job's thread the list above, and a
+plain thread what his Claude Code and Codex would load there, his
+per-computer rule included. Neither program reads a config of his that
+names them, so a server only one of the two apps names loads here all the
+same; where both name one, Claude Code's entry is used. The program is
+given no entry of his. Each server gets an address on the app's own
+endpoint (appMcpHttp.ts `registerMcpServer`) under a token of its own that
+ends with the thread, and Docket passes each message on: to the address
+with his headers (never past a redirect), or to a local program it starts
+in the thread's folder with the first message and ends with the thread.
+agy writes a session's servers, headers and all, into its conversation
+file, which every thread of that Google account can read; this way it
+holds a token that is dead once the thread ends, and never a key of his.
+Left out, with the rest of the list standing: an `sse` server, one whose
+headers a program makes (`headersHelper`), one with a tool list in Codex's
+file (`enabled_tools`, `disabled_tools`), an entry that names a variable
+that is not set, and for a plain Muse thread a name his Muse settings or
+the folder's `.mcp.json` has already (Muse refuses a session that names one
+twice; if it refuses all the same, the thread starts without his servers).
+A server that wants a browser sign-in is there with no tools: a sign-in
+kept by Claude Code or Codex is not carried over.
 
 Three switches are his alone, each by `work.addons.set` on the job's home
 (admin, `mustBePerson`, never a thread): a server off for this workspace
 (`serversOff` in the workspace's Work settings: `own:<name>`, or an
 add-on's id); **Hold sends from your MCP servers** (`holdOwnSends`, off by
 default: a call named as a send through one of his servers waits for his
-press in a Claude thread, Away denies it, and a Codex thread is handed
-none of his servers while it is on. The hook asks the job at each call,
-its home from a stand-in, so the switch takes hold with no restart; a home
-that does not answer holds); and **Fence this workspace’s
+press in a Claude, Muse Code or Antigravity thread, Away denies it, and a
+Codex thread is handed none of his servers while it is on. The hook, or
+for Muse and Antigravity the relay, asks the job at each call, its home
+from a stand-in, so the switch takes hold with no restart; a home that
+does not answer holds. A server only Codex's file names is in no Muse or
+Antigravity thread started under the hold. Where the program itself asks
+before a call (agy always, Muse under Supervised and Auto-accept edits) his
+press is asked there, once, with no limit on the wait; a Muse thread at
+Full access waits in the call itself, which Muse gives up after five
+minutes: the card goes and nothing was sent); and **Fence this workspace’s
 threads** (`fenceServers`, off by default and on from the start in Purdue,
 `fencesServers`: its threads load only the add-ons he granted it, as every
 workspace did before; in Purdue his press here alone, asked once and there alone, opens his
@@ -321,8 +348,8 @@ servers, the global add-ons and the settings folder,
 the home's live threads of the workspace at their next turn. On every
 computer the fence's hook also asks the job at each call of one of his
 servers (`ownServerGone`, the home's answer kept 15 s), so a server he
-switched off, or a fence he turned on, refuses at once in a Claude thread
-that still mounts it. A thread whose job lives on another computer is also
+switched off, or a fence he turned on, refuses at once in a Claude, Muse
+Code or Antigravity thread that still mounts it. A thread whose job lives on another computer is also
 asked at each turn's start whether what decided its servers has changed at
 the home (`ownServersStale`: the fence, his own servers switched off, and
 for Codex his hold; asked inside `rebootIfStale`, so by his message, a
@@ -358,9 +385,10 @@ last list standing: silence turns nothing back on. The list is kept in
 this computer's settings (`work.servers.toldOff`, ids alone), so a restart
 while the home is silent does not turn one back on either.
 
-The page calls them "Your MCP servers", as Settings does. It says under the list that they load in Claude Code and
-Codex threads with the thread's access, or in Claude Code threads alone
-while his hold is on. The workspace's two switches are the sheet's own
+The page calls them "Your MCP servers", as Settings does. It says under
+the list that they load with the thread's access ("but not in Codex" while
+his hold is on) and that Muse Code and Antigravity can't use some, such
+as one with a browser sign-in. The workspace's two switches are the sheet's own
 switch row (JobSwitches.tsx `Row`, settings map `job.holdOwnSends` and
 `job.fenceServers`), each with a line for what holds now. A stdio server
 his per-computer rule keeps from the workspace reads "Not set to start
@@ -369,8 +397,10 @@ installed where this workspace lives". Both speak of the home alone: the
 switch beside them stands for the workspace's threads on every computer, and
 one of his Macs may start the server. The list is the job's home's,
 whichever computer he looks from. A server only one app's config
-names loads in that app's threads alone, and its row says so ("Codex
-threads only").
+names loads in no thread of the other, and its row says so ("Not in Claude
+Code threads"), but in a fenced workspace. While his hold is on, one Codex's
+file alone names reads "In no thread while sends are held", and no row
+speaks of Codex: the line under the list has.
 
 The Outbox handles `work.addons.list`, `work.addons.grant`,
 `work.addons.revoke`, `work.addons.set` and `work.addons.propose` on the

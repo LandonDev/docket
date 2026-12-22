@@ -130,6 +130,7 @@ function ServerList({ environmentId, workspaceId, sector, name }: Home & { secto
                       row={row.own}
                       title={row.title}
                       fenced={listed.fenced}
+                      hold={listed.hold}
                       namesake={listed.rows.some((other) => other.addon && other.title === row.title)}
                       environmentId={environmentId}
                       workspaceId={workspaceId}
@@ -138,10 +139,10 @@ function ServerList({ environmentId, workspaceId, sector, name }: Home & { secto
                   ),
                 )}
               </ul>
-              {/* Not in a fenced workspace: none of them load there, and their switches say so. With his hold on, a Codex thread loads none either. */}
+              {/* Not in a fenced workspace: none of them load there, and their switches say so. With his hold on, a Codex thread loads none either: it cannot ask him. What the host cannot pass on to Muse Code and Antigravity: drivers/harness/ownServers.ts. */}
               {!listed.fenced && listed.rows.some((row) => row.own) && (
                 <p className="pt-2 text-xs text-muted-foreground">
-                  {listed.hold ? "Your MCP servers load in Claude Code threads, with the thread’s access." : "Your MCP servers load in Claude Code and Codex threads, with the thread’s access."}
+                  Your MCP servers load with the thread’s access{listed.hold && ", but not in Codex"}. Muse Code and Antigravity can’t use some, such as one with a browser sign-in.
                 </p>
               )}
             </>
@@ -274,6 +275,7 @@ function OwnServerRow({
   row,
   title,
   fenced,
+  hold,
   namesake,
   environmentId,
   workspaceId,
@@ -282,6 +284,7 @@ function OwnServerRow({
   row: OwnServer;
   title: string;
   fenced: boolean;
+  hold: boolean;
   /** An add-on in the list bears the same title. */
   namesake: boolean;
   answered(answer: OwnAnswer): void;
@@ -290,6 +293,11 @@ function OwnServerRow({
   const saving = feedback.state === "saving" || feedback.state === "slow";
   const [pending, setPending] = useState<boolean>();
   const detailId = useId();
+  // Set up in one app alone: a thread of the other has no such server. Muse Code and Antigravity threads have both apps',
+  // but for one Codex's file alone names while his hold is on (openServers.ts). A fenced workspace's threads have none.
+  const alone = !fenced && row.apps?.length === 1 ? row.apps[0] : null;
+  // His hold keeps every server from Codex: how it stands there says nothing then.
+  const signIn = hold && (row.signIn === "codex" || row.signIn === "codex-here") ? null : row.signIn;
   // A line only for what stands in its way: how his own servers run is said once, at the switch that changes it.
   const state = row.held
     ? row.held === "missing"
@@ -298,18 +306,19 @@ function OwnServerRow({
         ? "Not set to start where this workspace lives"
         : // An older home does not say which of the two it is.
           "Doesn’t start where this workspace lives"
-    : row.signIn === "all"
-      ? "Needs sign-in"
-      : row.signIn === "codex-here"
-        ? "Signed out in Codex threads here"
-        : row.signIn
-          ? "Needs sign-in in " + (row.signIn === "codex" ? "Codex" : "Claude Code")
-          : // Set up in one app alone: a thread of the other has no such server.
-            row.failed
-            ? "Not responding"
-            : row.apps?.length === 1
-              ? (row.apps[0] === "codex" ? "Codex" : "Claude Code") + " threads only"
-              : null;
+    : hold && alone === "codex"
+      ? "In no thread while sends are held"
+      : signIn === "all"
+        ? "Needs sign-in"
+        : signIn === "codex-here"
+          ? "Signed out in Codex threads here"
+          : signIn
+            ? "Needs sign-in in " + (signIn === "codex" ? "Codex" : "Claude Code")
+            : row.failed
+              ? "Not responding"
+              : alone && !hold
+                ? "Not in " + (alone === "codex" ? "Claude Code" : "Codex") + " threads"
+                : null;
   // An add-on of the same name sits beside it in the list: this row says which of the two it is.
   const detail = namesake ? ["Your MCP server", state].filter(Boolean).join(" · ") : state;
   async function change(next: boolean) {

@@ -356,9 +356,11 @@ window sends and how each picks its host.
 
 ## The fence: no MCP server but the app's
 
-Since 2026-12-22 the app also hands a job's thread his own servers, on
-Claude Code and Codex, as entries in the thread's own options
-(openServers.ts, add-ons.md "Workspace servers"). Every wall below
+Since 2026-12-22 the app also hands a job's thread his own servers
+(openServers.ts, add-ons.md "Workspace servers"): on Claude Code and Codex
+as entries in the thread's own options, on Muse Code and Antigravity as
+addresses on the app's endpoint, passed on by the host
+(drivers/harness/ownServers.ts). Every wall below
 stands as written: the CLI still reads no source of its own, and what
 mounts is what Docket named. With the workspace's fence switch on, and for
 every narrowed thread, the list is the app's servers alone, as before.

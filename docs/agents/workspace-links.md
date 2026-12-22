@@ -367,8 +367,8 @@ this host and `projectId` for the workspace alone. Use a new operation ID for ea
 `fencedSession` (src/shared/work/ids.ts) is true for a Work thread and a marked code thread. Every check that keeps a
 thread inside the fence asks it:
 
-- the harness fence on Claude Code, Codex, Muse and Antigravity (no MCP server but the app's own and, on Claude Code and
-  Codex, his own servers as Docket hands them over (openServers.ts), the Work skill root, the
+- the harness fence on Claude Code, Codex, Muse and Antigravity (no MCP server but the app's own and his own servers as
+  Docket hands them over (openServers.ts; to Muse and Antigravity as addresses it passes on, drivers/harness/ownServers.ts), the Work skill root, the
   standing rule where compaction does not reach), held to those four harnesses at create, model change and boot;
 - add-ons: the managed `lifeos` row of its repo (its job for a project thread) and the global rows its job has: every one
   but those he switched off there, or only the granted ones when the job is fenced (`LINKED_SCOPE`, addons/scope.ts); `addon_add`, `addon_remove`, `skill_write`, `skill_remove` refused;

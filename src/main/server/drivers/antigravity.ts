@@ -19,7 +19,8 @@ import { harnessEnv, resolveAgyBinary, threadCaps } from './binaries'
 import { AgySessionLost, startAgyEngine, type AgyEngine, type AgyTurnEnd } from './harness/antigravityEngine'
 import { sessionLogPath } from './harness/antigravityOutcome'
 import { AGY_SIGNED_OUT, agyToolName, editsAllow, optionFor, promptBlocks, type AgyPermission } from './harness/antigravityProtocol'
-import { startAppTools, type AgyAppTools } from './harness/antigravityTools'
+import { AGY_TOOL_RESULT_MAX, mcpEntry, startAppTools, type AgyAppTools } from './harness/antigravityTools'
+import { startOwnServers, type OwnServers } from './harness/ownServers'
 import { AGY_FRESH_REASON, AGY_FRESH_SESSION, withReset } from './harness/antigravityWords'
 import { createTranslator } from './harness/toAgentEvent'
 import type { HarnessEvent } from './harness/types'
@@ -67,6 +68,8 @@ import { SendRefused, SendStoodDown, type DriverCtx, type DriverHandle, type Har
  *              (harness/antigravityTools.ts), given in `mcpServers` on new,
  *              resume and load; it ends with agy. A Work thread's carries
  *              its Work tools (the bridge's `app.workTools`).
+ *   his own    his own MCP servers, beside the app's and passed on by the
+ *   servers    host (harness/ownServers.ts): agy is given no key of his.
  *   Work       a Work thread (or a code thread a Work thread started) runs
  *              fenced (antigravityWork.ts): its own config dir and an empty
  *              root, put back before every start, checked once the session
@@ -241,6 +244,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
 
   let disposed = false
   let engine: AgyEngine | null = null
+  let own: OwnServers | null = null
   /** A turn is open here: a prompt of ours, or a reply agy started by itself (a background command of its own ended). */
   let turnOpen = false
   let ownReply = false
@@ -462,6 +466,19 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     // A subagent of agy's own (refused at its start by Docket's hook, antigravityProfiles.ts): it gets no card, no row and no say.
     if (ask.subagent) return optionFor(false, ask.options)
     if (ask.question) return onQuestion(ask)
+    const { ServerName: server, ToolName: tool, ...args } = ask.input
+    // A call to one of his own servers his switches decide: the relay then answers it, and it is asked once.
+    if (typeof server === 'string' && typeof tool === 'string') {
+      const { signal } = cards
+      asksOpen++
+      try {
+        if (await own?.settle(server, tool, args, signal)) return optionFor(true, ask.options)
+      } finally {
+        asksOpen--
+      }
+      // Stopped while he was asked: the call is over, and no second card is raised for it.
+      if (signal.aborted || disposed) return null
+    }
     // A review seat is allowed no edit of its own: every ask goes to the registry, which denies a seat's.
     if (!isReviewSeat(session.id) && editsAllow(session.permission, ask.kind)) return optionFor(true, ask.options)
     if (appToolAsk(ask, profile)) return optionFor(true, ask.options)
@@ -516,8 +533,13 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   emit({ type: 'phase', phase: 'cli-starting' })
   ctx.mark?.('handle', 'cold')
   let tools: AgyAppTools | null = null
+  const closeTools = (): void => {
+    tools?.close()
+    own?.close()
+  }
   try {
     tools = await startAppTools(session.id)
+    own = await startOwnServers(ctx, { maxResultBytes: AGY_TOOL_RESULT_MAX })
     engine = await startAgyEngine({
       threadId: session.id,
       cwd: fence?.root ?? session.cwd,
@@ -527,13 +549,13 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       env: agyEnv(home, { ...(await harnessEnv()), ...threadCaps('antigravity'), ...guardInstanceEnv(), [THREAD_MARK]: session.id }),
       appVersion,
       nativeId: session.nativeId ?? null,
-      session: { mcpServers: tools?.servers ?? [], systemPromptAppend: antigravitySystemPrompt(session) },
+      session: { mcpServers: [...(tools?.servers ?? []), ...own.entries.map(({ name, url, token }) => mcpEntry(name, url, token))], systemPromptAppend: antigravitySystemPrompt(session) },
       appDataDir: join(profile, AGY_APP_DATA),
       onUpdate,
       onPermission,
       onExit: (words, inTurn) => {
         // The app's tools end with agy: a new child gets a new endpoint.
-        tools?.close()
+        closeTools()
         unwatch?.()
         // A prompt in flight ends with these words as its failure (onTurnEnd).
         if (disposed || inTurn || breached) return
@@ -553,7 +575,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       }
     })
   } catch (err) {
-    tools?.close()
+    closeTools()
     emit({ type: 'phase', phase: null })
     if (!(err instanceof AgySessionLost)) throw err
     const moved = !!session.nativeId && agySessionElsewhere(session.nativeId, profile)
@@ -565,7 +587,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     const why = agyWorkBreach(fence)
     if (why) {
       await engine.close()
-      tools?.close()
+      closeTools()
       emit({ type: 'phase', phase: null })
       throw new Error(agyFenceWords(why))
     }
@@ -712,7 +734,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       cards.abort()
       unwatch?.()
       await live.close()
-      tools?.close()
+      closeTools()
     }
   }
 }

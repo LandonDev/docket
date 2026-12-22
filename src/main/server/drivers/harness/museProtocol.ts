@@ -45,6 +45,8 @@ export interface SessionFacts {
   permission: PermissionPolicy
   /** The app's tools the session gets through `config.mcpServers` (the `sessionMcp` grant): the app's HTTP endpoint ({url, headers}), else the stdio bridge (apptools.ts bridgeMcpConfig). */
   bridge?: Record<string, unknown> | null
+  /** His own servers this thread has, each at the app's endpoint under its own token (harness/ownServers.ts). */
+  own?: readonly { name: string; url: string; token: string }[]
   /** A Work thread's roots, real paths: its empty primary root, then its folder (museConfigDirs.ts museWorkDirs). Absent, the thread's cwd is the one root. */
   roots?: string[]
 }
@@ -64,9 +66,21 @@ export function mcpServersOf(bridge: Record<string, unknown> | null | undefined)
   }
 }
 
+/** Every server a session is given: the app's, and his own. */
+function sessionServers(facts: SessionFacts): Record<string, SessionMcpServerConfig> | undefined {
+  const app = mcpServersOf(facts.bridge)
+  if (!facts.own?.length) return app
+  // Optional, as the app's: one that does not answer costs its own tools, never the session.
+  const own = facts.own.map(({ name, url, token }): [string, SessionMcpServerConfig] => [name, { transport: 'streamableHttp', url, headers: { Authorization: `Bearer ${token}` }, mode: 'optional' }])
+  return { ...Object.fromEntries(own), ...app }
+}
+
+/** Muse's refusal of a session that names a server it has from its settings, a plugin or the folder's .mcp.json. */
+export const serverNameTaken = (err: unknown): boolean => /session_mcp_name_conflict|session MCP server name conflicts/.test(`${JSON.stringify((err as { data?: unknown } | null)?.data ?? '')} ${err instanceof Error ? err.message : ''}`)
+
 /** `session/start` params less the command id the connection mints. */
 export function sessionStartParams(facts: SessionFacts): Omit<SessionStartParams, 'commandId'> {
-  const mcpServers = mcpServersOf(facts.bridge)
+  const mcpServers = sessionServers(facts)
   return {
     // Muse reads `.mcp.json` from the primary root up to its git root, and from no extra root.
     ...(facts.roots?.length ? { workspaceRoot: facts.roots[0], workspaceRoots: facts.roots } : { workspaceRoot: facts.cwd }),
@@ -80,7 +94,7 @@ export function sessionStartParams(facts: SessionFacts): Omit<SessionStartParams
 /** `session/resume` params for a thread's own native id: the same profile
  *  and servers as a start, so a resumed thread works as it did. */
 export function sessionResumeParams(nativeId: string, facts: SessionFacts): { sessionId: string; modelId?: string; permissionProfile: string; config?: { mcpServers: Record<string, SessionMcpServerConfig> } } {
-  const mcpServers = mcpServersOf(facts.bridge)
+  const mcpServers = sessionServers(facts)
   return {
     sessionId: nativeId,
     ...(facts.model ? { modelId: facts.model } : {}),

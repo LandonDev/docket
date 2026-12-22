@@ -35,7 +35,13 @@ mismatch logs one `[muse]` line.
   server named like a settings server. So a server in `~/.config/muse/
   settings.json` (linked into every config dir) reaches every Muse thread,
   OAuth logins and tool filters included, and a settings server named `app`
-  would make every session start fail. A `scope: 'work'` row runs fenced
+  would make every session start fail. The servers his Claude Code and Codex
+  name come beside the app's in `config.mcpServers`, passed on by the host
+  under any name Muse does not have already (harness/ownServers.ts,
+  [add-ons.md](add-ons.md) "Workspace servers"); a name clash all the same
+  (`session_mcp_name_conflict`) starts the session with the app's alone.
+  Muse writes `my-notes` as `mcp__my_notes__…` in a tool's name. A server
+  that does not answer holds the first turn 30 s at most (1.5.1). A `scope: 'work'` row runs fenced
   instead: its own config and data dirs under `<userData>/muse-work/`, an
   empty git repo as cwd and primary root, its folder an extra root
   (`museWorkDirs`, museConfigDirs.ts). Muse is offered for Work threads

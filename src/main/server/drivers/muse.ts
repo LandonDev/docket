@@ -17,6 +17,7 @@ import type {
   UserInputRequestParams
 } from '@muse-code/sdk/dist/src/msp'
 import { realpathSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Attachment, BackgroundTask } from '@shared/events'
 import { fencedSession } from '@shared/work/ids'
 import { bridgeMcpConfig } from '../apptools'
@@ -24,8 +25,9 @@ import { httpAppTools } from './harness/httpAppTools'
 import { harnessDeniedOf } from '../work/narrowing'
 import { WORK_STANDING_RULE } from '../work/preamble'
 import { expandSlashRefs } from '../slash'
-import { museConfigDirFor, museDirKind, museSkillsFor, museWorkDirs, museWorkRefusal, recaptureMuseDir, type MuseWorkDirs } from '../museConfigDirs'
+import { museConfigDirFor, museDirKind, museSkillsFor, museWorkDirs, museWorkRefusal, recaptureMuseDir, userMuseConfigDir, type MuseWorkDirs } from '../museConfigDirs'
 import { exitWords, spawnMuseHost, type MuseHost } from './harness/museHost'
+import { declaredUpTo, museSettingsServers, startOwnServers } from './harness/ownServers'
 import {
   answersOf,
   approvalChoice,
@@ -38,6 +40,7 @@ import {
   retryWords,
   SERVE_ARGS,
   serveArgs,
+  serverNameTaken,
   sessionResumeParams,
   sessionStartParams,
   turnError,
@@ -57,7 +60,8 @@ import { SendStoodDown, SteerUncertain } from './types'
  *   start      spawn + initialize; `session/resume` by the thread's native
  *              id (not found → the registry forgets it and this starts
  *              fresh), else `session/start` with the thread's permission
- *              profile and the app-tools bridge as a session MCP server.
+ *              profile, and the app-tools bridge and his own servers
+ *              (harness/ownServers.ts) as session MCP servers.
  *   send       `turn/start` (effort on every turn, `ifBusy: queue`); a
  *              steer mid-turn is `turn/steer` on the live turn, received
  *              when its `userMessage` item lands (its commandId is ours).
@@ -139,6 +143,13 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     // Served by the app's own HTTP endpoint (appMcpHttp.ts), else by the stdio bridge child muse starts.
     bridge: appTools ? { url: appTools.url, headers: { Authorization: `Bearer ${appTools.token}` } } : stdioEntry,
     ...(roots ? { roots } : {})
+  }
+  // His own servers (harness/ownServers.ts), but for a name Muse has by itself in a plain thread and would refuse twice.
+  const own = await startOwnServers(ctx, { taken: work ? [] : [...museSettingsServers(join(configDir ? join(configDir, 'muse') : userMuseConfigDir(), 'settings.json')), ...declaredUpTo(session.cwd)] })
+  facts.own = own.entries
+  const closeTools = (): void => {
+    appTools?.close()
+    own.close()
   }
 
   let disposed = false
@@ -226,7 +237,11 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     translator.settleTurn(movedTasks.size ? 'watching' : 'idle')
   }
 
+  /** The session is open: an exit from here on is the harness's end, not the sandbox restart's. */
+  let serving = false
   const onExit = (): void => {
+    // The thread's servers end with Muse, a local program of his too: a new child gets new ones.
+    if (serving) closeTools()
     if (disposed) return
     // The process took its background tasks with it: nothing is left to watch.
     movedTasks.clear()
@@ -278,7 +293,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     }
   } catch (err) {
     // No host, no thread: its tools leave the endpoint.
-    appTools?.close()
+    closeTools()
     throw err
   }
   ctx.mark?.('init')
@@ -286,7 +301,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   const conn = host.connection
 
   const command = (method: string, params: Record<string, unknown>, commandId?: string): Promise<Record<string, unknown>> => {
-    if (TRACE) console.log(`[muse] ${session.id} → ${method} ${JSON.stringify(params).slice(0, 160)}`)
+    // A session's servers carry their tokens: its frame is named, not written.
+    if (TRACE) console.log(`[muse] ${session.id} → ${method} ${'config' in params ? '' : JSON.stringify(params).slice(0, 160)}`)
     return conn.command(method, params, commandId ? { commandId } : undefined)
   }
 
@@ -391,8 +407,11 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       return
     }
     const callId = params.toolCallId || params.itemId
-    void ctx
-      .requestApproval({ requestId: params.approvalId, toolName: params.toolName, input: toolInputOf(params), title: approvalTitle(params), callId })
+    const input = toolInputOf(params)
+    const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(params.toolName) ?? []
+    // A call to one of his own servers his switches decide: the relay then answers it, and it is asked once.
+    void (server && tool ? own.settle(server, tool, input) : Promise.resolve(false))
+      .then((settled) => settled || ctx.requestApproval({ requestId: params.approvalId, toolName: params.toolName, input, title: approvalTitle(params), callId }))
       .then((allow) => decide(params.approvalId, allow))
   }
 
@@ -509,10 +528,23 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   })
 
   // ── the session ─────────────────────────────────────────────────
+  /** A session call; a server of his whose name Muse has after all (a plugin's) costs the thread his servers, not its start. */
+  const openWith = async (method: string, params: () => object): Promise<Record<string, unknown>> => {
+    try {
+      return await command(method, params() as Record<string, unknown>)
+    } catch (err) {
+      if (!facts.own?.length || !serverNameTaken(err)) throw err
+      console.log(`[muse] ${session.id}: a server of his has a name Muse already uses; starting without his`)
+      own.close()
+      facts.own = []
+      return command(method, params() as Record<string, unknown>)
+    }
+  }
   const open = async (): Promise<void> => {
     if (session.nativeId) {
+      const resumed = session.nativeId
       try {
-        const res = (await command('session/resume', sessionResumeParams(session.nativeId, facts) as Record<string, unknown>)) as unknown as SessionResumeResult
+        const res = (await openWith('session/resume', () => sessionResumeParams(resumed, facts))) as unknown as SessionResumeResult
         nativeId = res.session.sessionId
         // A question or approval still open from before the restart comes
         // back as a server request right after this answer; the handlers
@@ -527,7 +559,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
         } else throw err
       }
     }
-    const res = (await command('session/start', sessionStartParams(facts) as Record<string, unknown>)) as unknown as SessionStartResult
+    const res = (await openWith('session/start', () => sessionStartParams(facts))) as unknown as SessionStartResult
     nativeId = res.session.sessionId
     ctx.setNativeId(nativeId)
   }
@@ -536,8 +568,10 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     await open()
     // MSP acknowledges the configured session but does not report individual server startup.
     ctx.mcpTiming?.({ ms: performance.now() - mcpStartedAt, source: 'muse-session' })
+    serving = true
+    if (!host.alive()) closeTools()
   } catch (err) {
-    appTools?.close()
+    closeTools()
     await host.close()
     throw err
   }
@@ -657,7 +691,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     pid: () => host?.pid ?? null,
     async dispose(): Promise<void> {
       disposed = true
-      appTools?.close()
+      closeTools()
       clearWatchdog()
       clearWatchSettle()
       await host?.close()

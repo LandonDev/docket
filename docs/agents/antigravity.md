@@ -945,13 +945,12 @@ neither.
 
 ## The app's tools
 
-agy 1.5.26 takes MCP servers over HTTP alone (`mcpCapabilities: {http: true}`),
+agy 1.5.26 says it takes MCP servers over HTTP alone (`mcpCapabilities: {http: true}`),
 so an Antigravity thread gets the app's tools from the app's own HTTP endpoint
 (appMcpHttp.ts, docs/agents/app-bridge.md "In process"): the bridge script's
 code and tool list, run in the server, with no process of the thread's own.
-Whether agy takes a stdio server could not be told: signed out, it answers
-`session/new` with "Authentication required" before it reads `mcpServers`,
-whatever they hold.
+It does start a stdio server a session names (offline trial, 2026-12-22), but
+Docket names none: see "His own servers" below.
 
 - **One entry per thread.** `startAppTools(session.id)`
   (drivers/harness/antigravityTools.ts) registers the thread with
@@ -985,6 +984,18 @@ whatever they hold.
   shell call.
 - **Work.** A Work thread's bridge carries its Work token, so its Work tools
   come the same way (work/harnesses.test.ts).
+- **His own servers** (harness/ownServers.ts, [add-ons.md](add-ons.md)
+  "Workspace servers"). Every thread gets the servers his Claude Code and
+  Codex name as more entries on the same endpoint, each under a token of its
+  own; the host holds the keys and passes the messages on, a local program's
+  too. agy keeps each session's servers, headers and all, in
+  `antigravity-acp/conversations/<id>.db`, so an entry of his handed to it would
+  leave his key there. agy asks before every call of a server, one marked
+  read-only too, and a `permissions` list in its config.json does not change
+  that: `onPermission` asks his switches first (`settle`), then the thread's
+  access. An answer is cut at `AGY_TOOL_RESULT_MAX` as the app's are. A server
+  that does not answer holds the session's start 5 s. Proof with the real agy,
+  signed out against a scripted model: `scripts/e2e-own-servers.ts agy`.
 
 ## Work threads (G13)
 

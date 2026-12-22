@@ -21,10 +21,11 @@ export interface AgyAppTools {
  *  long list once filled Gemini's turns with one call's text (docs/agents/antigravity.md "A refused request"). */
 export const AGY_TOOL_RESULT_MAX = 40 * 1024
 
-/** The `mcpServers` entry for the endpoint listening on `port`. */
-export function appToolsServer(port: number, token: string): AgyMcpServer {
-  return { type: 'http', name: 'app', url: `http://127.0.0.1:${port}/mcp`, headers: [{ name: 'Authorization', value: `Bearer ${token}` }] }
-}
+/** One server on the app's endpoint as a session's `mcpServers` names it, its token in a header. */
+export const mcpEntry = (name: string, url: string, token: string): AgyMcpServer => ({ type: 'http', name, url, headers: [{ name: 'Authorization', value: `Bearer ${token}` }] })
+
+/** The app's own entry, for the endpoint listening on `port`. */
+export const appToolsServer = (port: number, token: string): AgyMcpServer => mcpEntry('app', `http://127.0.0.1:${port}/mcp`, token)
 
 /**
  * Registers the thread's tools. None when this server has no bridge: the

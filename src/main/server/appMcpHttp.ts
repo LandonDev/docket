@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import type { IncomingHttpHeaders, Server } from 'node:http'
 import { WebSocket } from 'ws'
 import { bridgeFor, httpRefusal, serveMcp } from '../../../scripts/app-mcp-bridge.mjs'
@@ -15,10 +15,12 @@ import { bridgeMcpConfig, onAppBridgeEnd } from './apptools'
  * app judges every call again (bridgeCallRefusal). Calls reach the app over
  * one loopback WebSocket to its own port, each carrying its thread's session
  * and token. The endpoint opens with the first thread and closes with the
- * last, or when the app's bridge is set again or taken away.
+ * last, or when the app's bridge is set again or taken away. His own servers
+ * reach a Muse or Antigravity thread here too, each under a token of its own
+ * (`registerMcpServer`).
  */
 
-type Bridge = { reply(msg: unknown): Promise<unknown>; close(): void }
+export type Bridge = { reply(msg: unknown): Promise<unknown>; close(): void }
 interface Thread {
   token: string
   bridge: Bridge
@@ -175,11 +177,18 @@ export async function registerAppMcpThread(
   if (!config) return null
   const { env } = config
   const token = env.TEMP_CODE_APP_TOKEN
-  const key = digest(token)
-  threads.get(key)?.bridge.close()
   const bridge = bridgeFor(env, sender(Number(env.TEMP_CODE_PORT))) as Bridge
   const max = opts.maxResultBytes
-  const thread: Thread = { token, bridge: max ? { reply: async (msg) => capToolResult(await bridge.reply(msg), max), close: () => bridge.close() } : bridge }
+  return register(token, max ? { reply: async (msg) => capToolResult(await bridge.reply(msg), max), close: () => bridge.close() } : bridge)
+}
+
+/** One more MCP server on the endpoint, answered by `bridge` under a token of its own: one of his own servers, relayed (drivers/harness/ownServers.ts). */
+export const registerMcpServer = (bridge: Bridge): Promise<AppMcpThread> => register(randomBytes(32).toString('base64url'), bridge)
+
+async function register(token: string, bridge: Bridge): Promise<AppMcpThread> {
+  const key = digest(token)
+  threads.get(key)?.bridge.close()
+  const thread: Thread = { token, bridge }
   threads.set(key, thread)
   const { port } = await serve().catch((err: Error) => {
     if (threads.get(key) === thread) threads.delete(key)

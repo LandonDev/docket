@@ -1453,8 +1453,8 @@ servers (`src/shared/userServers.ts`, `src/main/server/userServers.ts`):
   `.mcp.json` is the project's: its entry is the one Claude runs, so
   neither the rule nor a missing file in his own entry holds it. A job's
   thread is handed his servers by Docket (docs/agents/add-ons.md "Workspace
-  servers") under the same rule. Muse's config holds
-  http servers only, so Muse is not touched. One of the app's own servers
+  servers") under the same rule, and a Muse Code or Antigravity thread, a
+  plain one too, likewise; what his own Muse settings name is not touched. One of the app's own servers
   (`app`, `orchestrator`, `mac`) is never named.
 - **What a thread loses.** On the box, until he turns a server on for a
   workspace: the `mcp__convex__*` and `mcp__heroui__*` tools in Claude and

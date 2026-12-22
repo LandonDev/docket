@@ -34,8 +34,14 @@ vi.mock('../antigravityUsage', () => ({ agyProfileViews: () => [{ name: 'work@en
 // harness/antigravityTools.test.ts; here it is the entry it would give.
 const APP_TOOLS = { type: 'http', name: 'app', url: 'http://127.0.0.1:41234/mcp', headers: [{ name: 'Authorization', value: 'Bearer t0ken' }] }
 const tools = { started: [] as string[], closed: 0 }
-vi.mock('./harness/antigravityTools', () => ({
+vi.mock('./harness/antigravityTools', async (actual) => ({
+  ...(await actual<Record<string, unknown>>()),
   startAppTools: async (sessionId: string) => (tools.started.push(sessionId), { servers: [APP_TOOLS], close: () => void tools.closed++ })
+}))
+// His own servers: which there are and what is asked of him is proven in harness/ownServers.test.ts; here, what the driver does with them.
+const his = { entries: [] as { name: string; url: string; token: string }[], settled: false, asked: [] as unknown[][], closed: 0, wait: null as null | ((signal: AbortSignal) => Promise<unknown>) }
+vi.mock('./harness/ownServers', () => ({
+  startOwnServers: async () => ({ entries: his.entries, settle: async (...call: unknown[]) => (his.asked.push(call.slice(0, 3)), await his.wait?.(call[3] as AbortSignal), his.settled), close: () => void his.closed++ })
 }))
 
 const { agyBackgroundCheck, agyMovedWords, agyNarrowRefusal, agyWatchItem, antigravityDriver, appToolAsk, antigravityProfile, antigravitySystemPrompt, AGY_SESSION_LOST, CHECK_AFTER_MS, nextCheckAt, RECHECK_MS, staleBackground } = await import('./antigravity')
@@ -66,6 +72,7 @@ beforeEach(() => {
   configureAntigravityProfiles({ root })
   tools.started = []
   tools.closed = 0
+  Object.assign(his, { entries: [], settled: false, asked: [], closed: 0, wait: null })
 })
 const handles: DriverHandle[] = []
 afterEach(async () => {
@@ -267,6 +274,40 @@ describe('the antigravity driver over the fake agy', () => {
     ])
     expect(of(t.events, 'tool-result').at(-1)).toMatchObject({ callId: 'call_4413808856443380907', output: 'mcp-capture', isError: false })
     expect(said(t.events)).toEqual(['The `echo_back` tool on the `probe` MCP server answered:\n\n`mcp-capture`'])
+  })
+
+  it('mounts his own servers beside the app, asks him once for a call his switches decide, and lets them go with agy', async () => {
+    profileDir('spare')
+    his.entries = [{ name: 'probe', url: 'http://127.0.0.1:9/mcp', token: 'tok' }]
+    his.settled = true
+    const t = ctxFor('1.5.26/turn-mcp.jsonl')
+    const h = await t.start()
+    expect(t.sent()[2]).toMatchObject({ method: 'session/new', params: { mcpServers: [APP_TOOLS, { type: 'http', name: 'probe', url: 'http://127.0.0.1:9/mcp', headers: [{ name: 'Authorization', value: 'Bearer tok' }] }] } })
+    await h.send('call echo_back')
+    await waitFor(() => t.approvals.length === 1 || turns(t.events) === 1, 'the turn')
+    // the schema's read is no call to a server of his (its file is not here, so it is a card as before)
+    if (t.approvals.length) t.decide(true)
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    expect(his.asked).toEqual([['probe', 'echo_back', { text: 'mcp-capture' }]])
+    expect(t.approvals.map((a) => a.toolName)).not.toContain('mcp__probe__echo_back')
+    await h.dispose()
+    expect(his.closed).toBe(1)
+  })
+
+  it('raises no second card when he stops the turn while a send through his server waits for him', async () => {
+    profileDir('spare')
+    his.wait = (signal) => new Promise((r) => signal.addEventListener('abort', r))
+    const t = ctxFor('1.5.26/turn-mcp.jsonl')
+    const h = await t.start()
+    await h.send('call echo_back')
+    await waitFor(() => t.approvals.length === 1 || his.asked.length === 1, 'the ask')
+    if (t.approvals.length) t.decide(true)
+    await waitFor(() => his.asked.length === 1, 'the ask of his switches')
+    const cards = t.approvals.length
+    h.interrupt()
+    await new Promise((r) => setTimeout(r, 100))
+    expect(t.approvals).toHaveLength(cards)
+    expect(t.approvals.map((a) => a.toolName)).not.toContain('mcp__probe__echo_back')
   })
 
   it("the app's own tools take no card at Supervised, as Claude's allowedTools; the schema read must really be under the profile", async () => {

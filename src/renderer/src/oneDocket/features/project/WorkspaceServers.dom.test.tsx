@@ -187,7 +187,7 @@ it("lists his own servers beside the add-ons, on unless he switched one off, and
   ]);
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   // which threads load his own servers, and how they run, is said once under the list; a server's row speaks only of what stands in its way
-  expect(screen.getAllByText("Your MCP servers load in Claude Code and Codex threads, with the thread’s access.")).toHaveLength(1);
+  expect(screen.getAllByText("Your MCP servers load with the thread’s access. Muse Code and Antigravity can’t use some, such as one with a browser sign-in.")).toHaveLength(1);
   expect(screen.queryByText(/Runs with/)).toBeNull();
   // each of the workspace's two switches says what holds now, in the sheet's own row
   expect(screen.getByText("Sends go out like any other call")).toBeTruthy();
@@ -200,8 +200,8 @@ it("lists his own servers beside the add-ons, on unless he switched one off, and
   // signed in, but a workspace's Codex threads run without his sign-ins: the row says that, not that he must sign in
   expect(screen.getByText("Signed out in Codex threads here")).toBeTruthy();
   // set up in one app alone: the row says whose threads have it, and a row both apps name (or an older home's, with no apps) says nothing
-  expect(screen.getAllByText("Codex threads only")).toHaveLength(1);
-  expect(screen.queryByText("Claude Code threads only")).toBeNull();
+  expect(screen.getAllByText("Not in Claude Code threads")).toHaveLength(1);
+  expect(screen.queryByText("Not in Codex threads")).toBeNull();
   // true from any computer he looks from: the line speaks of the workspace's home, not of the window's
   expect(screen.getByText("Not installed where this workspace lives")).toBeTruthy();
   expect(screen.getByText("Not set to start where this workspace lives")).toBeTruthy();
@@ -222,7 +222,7 @@ it("lists his own servers beside the add-ons, on unless he switched one off, and
 it("fences the workspace with one switch, off until he turns it on, and reads the list again", async () => {
   let fenced = false;
   let hold = false;
-  const own = [{ name: "docs", on: true, held: null, signIn: null }];
+  const own = [{ name: "docs", on: true, held: null, signIn: null }, { name: "yarn", apps: ["claude"], on: true, held: null, signIn: null }, { name: "zulu", apps: ["codex"], on: true, held: null, signIn: "codex-here" }];
   const request = vi.fn(async (method: string, params: { fence?: boolean; hold?: boolean }) => {
     if (method === "work.addons.list") return { servers: [{ ...server, granted: !fenced }], own, fenced, hold };
     if (method === "work.addons.set" && params.hold !== undefined) return { own, fenced, hold: (hold = params.hold) };
@@ -234,20 +234,27 @@ it("fences the workspace with one switch, off until he turns it on, and reads th
   expect(fence.getAttribute("aria-checked")).toBe("false");
   // his hold on sends through his own servers: off until he turns it on, one press
   const holdSwitch = screen.getByRole("switch", { name: "Hold sends from your MCP servers" });
+  expect(screen.getByText("Not in Codex threads")).toBeTruthy();
   expect(holdSwitch.getAttribute("aria-checked")).toBe("false");
   fireEvent.click(holdSwitch);
   await waitFor(() => expect(holdSwitch.getAttribute("aria-checked")).toBe("true"));
   expect(request).toHaveBeenCalledWith("work.addons.set", { workspaceId: "ws", hold: true }, { retry: false });
-  // the hold on: a Codex thread loads none of his servers, so the line under the list names Claude Code alone
+  // the hold on: a Codex thread loads none of his servers, so the line under the list leaves it out
   await screen.findByText("Each send waits for a press");
-  expect(screen.getByText("Your MCP servers load in Claude Code threads, with the thread’s access.")).toBeTruthy();
-  expect(screen.queryByText(/Claude Code and Codex threads/)).toBeNull();
+  // and one Codex's file alone names is then in no thread at all
+  expect(screen.getByText("In no thread while sends are held")).toBeTruthy();
+  // the line under the list has said Codex loads none: no row says it again, nor how it stands there
+  expect(screen.queryByText("Not in Codex threads")).toBeNull();
+  expect(screen.queryByText("Signed out in Codex threads here")).toBeNull();
+  expect(screen.getByText(/^Your MCP servers load with the thread’s access, but not in Codex\. Muse Code/)).toBeTruthy();
+  expect(screen.queryByText(/thread’s access\. Muse/)).toBeNull();
   fireEvent.click(fence);
   await waitFor(() => expect(fence.getAttribute("aria-checked")).toBe("true"));
   expect(request).toHaveBeenCalledWith("work.addons.set", { workspaceId: "ws", fence: true }, { retry: false });
   // fenced: none of his own servers load, so the line that says where they load is gone, and the hold says so and waits
   await waitFor(() => expect(screen.queryByText(/Your MCP servers load/)).toBeNull());
   expect(screen.getByText("None of them load here")).toBeTruthy();
+  expect(screen.queryByText("Not in Codex threads")).toBeNull();
   expect(screen.getByText("Only add-ons switched on here load")).toBeTruthy();
   expect(holdSwitch.hasAttribute("disabled") || holdSwitch.getAttribute("aria-disabled") === "true" || holdSwitch.hasAttribute("data-disabled")).toBe(true);
   // fenced: his own servers are off and held there, and the add-on shows what he granted

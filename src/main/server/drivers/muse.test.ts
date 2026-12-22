@@ -20,6 +20,12 @@ vi.mock('./harness/child', async () => ({
 }))
 vi.mock('./binaries', () => ({ harnessEnv: async () => ({ PATH: process.env.PATH, FAKE_MUSE_SANDBOX: process.env.FAKE_MUSE_SANDBOX, FAKE_MUSE_RECORD: process.env.FAKE_MUSE_RECORD, TBH_MANAGED_HOOKS_PATH: process.env.TBH_MANAGED_HOOKS_PATH }) }))
 vi.mock('../apptools', () => ({ bridgeMcpConfig: vi.fn(() => ({ command: '/usr/bin/node', args: ['/app/bridge.mjs'], env: { TEMP_CODE_SESSION: 's1', TEMP_CODE_PORT: '1' } })) }))
+// His own servers: which there are and what is asked of him is proven in harness/ownServers.test.ts; here, what the driver does with them.
+const his = { entries: [] as { name: string; url: string; token: string }[], settled: false, asked: [] as unknown[][], closed: 0, taken: [] as readonly string[] }
+vi.mock('./harness/ownServers', async (actual) => ({
+  ...(await actual<Record<string, unknown>>()),
+  startOwnServers: async (_ctx: unknown, opts: { taken: readonly string[] }) => ((his.taken = opts.taken), { entries: his.entries, settle: async (...call: unknown[]) => (his.asked.push(call), his.settled), close: () => void his.closed++ })
+}))
 
 const { museDriver, FIRST_OUTPUT_MS, museNarrowRefusal } = await import('./muse')
 const { configureMuseDirs, configureMuseSkills } = await import('../museConfigDirs')
@@ -57,6 +63,7 @@ const settled = (events: AgentEvent[]) => of(events, 'turn-complete').length
 const handles: DriverHandle[] = []
 afterEach(async () => {
   for (const h of handles.splice(0)) await h.dispose().catch(() => undefined)
+  Object.assign(his, { entries: [], settled: false, asked: [], closed: 0, taken: [] })
 })
 
 describe('the muse driver over the fake host', () => {
@@ -560,6 +567,85 @@ describe('the muse driver over the fake host', () => {
       configureMuseDirs(null)
       configureMuseSkills(null)
     }
+  })
+})
+
+describe('his own servers in a Muse thread', () => {
+  const notes = { name: 'my-notes', url: 'http://127.0.0.1:9/mcp', token: 'tok' }
+  const servers = (calls: unknown[][], method: string): unknown[] => calls.filter(([m]) => m === method).map(([, params]) => (params as { config?: { mcpServers?: unknown } }).config?.mcpServers)
+
+  it('are session servers beside the app, on a start and on a resume, and end with the thread', async () => {
+    his.entries = [notes]
+    const commands = vi.spyOn(Connection.prototype, 'command')
+    try {
+      const entry = { 'my-notes': { transport: 'streamableHttp', url: notes.url, headers: { Authorization: 'Bearer tok' }, mode: 'optional' }, app: expect.objectContaining({ mode: 'optional' }) }
+      const h = await museDriver.start(ctxFor().ctx)
+      await museDriver.start(ctxFor({ nativeId: 'sess-9' }).ctx).then((again) => handles.push(again))
+      expect(servers(commands.mock.calls, 'session/start')).toEqual([entry])
+      expect(servers(commands.mock.calls, 'session/resume')).toEqual([entry])
+      expect(his.closed).toBe(0)
+      await h.dispose()
+      expect(his.closed).toBeGreaterThan(0)
+    } finally {
+      commands.mockRestore()
+    }
+  })
+
+  it('leaves out the names his Muse settings and the folder give a plain thread; a name Muse has all the same costs his servers, not the start', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'muse-own-'))
+    const user = join(base, 'cfg/muse')
+    const cwd = join(base, 'repo')
+    mkdirSync(user, { recursive: true })
+    mkdirSync(join(cwd, '.git'), { recursive: true })
+    writeFileSync(join(user, 'settings.json'), JSON.stringify({ mcpServers: { lifeos: {} } }))
+    writeFileSync(join(cwd, '.mcp.json'), JSON.stringify({ mcpServers: { inrepo: {} } }))
+    configureMuseDirs({ root: join(base, 'muse-accounts'), readBlob: () => null, userConfigDir: user })
+    configureMuseSkills({ scopeOf: () => null, pointers: { path: () => join(base, 'scope') } })
+    const commands = vi.spyOn(Connection.prototype, 'command')
+    try {
+      his.entries = [notes, { ...notes, name: 'taken' }]
+      const t = ctxFor({ cwd })
+      handles.push(await museDriver.start(t.ctx))
+      expect(his.taken).toEqual(['lifeos', 'inrepo'])
+      expect(servers(commands.mock.calls, 'session/start').map((s) => Object.keys(s as object))).toEqual([['my-notes', 'taken', 'app'], ['app']])
+      expect(his.closed).toBe(1)
+      expect(t.nativeIds).toHaveLength(1)
+    } finally {
+      commands.mockRestore()
+      configureMuseDirs(null)
+      configureMuseSkills(null)
+    }
+  })
+
+  it('end with Muse when it dies by itself, not with the restart that turns its sandbox off', async () => {
+    process.env.FAKE_MUSE_SANDBOX = 'unavailable'
+    try {
+      const t = ctxFor()
+      const h = await museDriver.start(t.ctx)
+      handles.push(h)
+      expect(his.closed).toBe(0)
+      process.kill(h.pid!()!, 'SIGKILL')
+      await waitFor(() => his.closed === 1, 'his servers to end')
+    } finally {
+      delete process.env.FAKE_MUSE_SANDBOX
+    }
+  })
+
+  it("asks him once for a call his switches decide, and as for any call where they do not", async () => {
+    const t = ctxFor()
+    const h = await museDriver.start(t.ctx)
+    handles.push(h)
+    his.settled = true
+    await h.send('approve a server call')
+    await waitFor(() => settled(t.events) === 1, 'the turn')
+    expect(his.asked).toEqual([['my_notes', 'send_note', { command: 'rm -rf build' }]])
+    expect(t.approvals).toEqual([])
+    his.settled = false
+    await h.send('approve a server call')
+    await waitFor(() => t.approvals.length === 1, 'the card')
+    expect(t.approvals[0]).toMatchObject({ toolName: 'mcp__my_notes__send_note' })
+    t.decide(false)
+    await waitFor(() => settled(t.events) === 2, 'the second turn')
   })
 })
 

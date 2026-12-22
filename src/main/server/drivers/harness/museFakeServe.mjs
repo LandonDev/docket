@@ -106,7 +106,7 @@ async function runTurn(sid, turnId, text) {
     started(sid, tool)
     const approvalId = `ap-${++seq}`
     const params = {
-      sessionId: sid, turnId, approvalId, itemId: tool.itemId, toolCallId: 'call-a', toolName: 'shell', taskId: 'task-1', rawArgs: '{"command":"rm -rf build"}', judgeEscalated: false, protectedWrite: false, viewCursor: cursor(sid), sourceRange: range(),
+      sessionId: sid, turnId, approvalId, itemId: tool.itemId, toolCallId: 'call-a', toolName: text === 'approve a server call' ? 'mcp__my_notes__send_note' : 'shell', taskId: 'task-1', rawArgs: '{"command":"rm -rf build"}', judgeEscalated: false, protectedWrite: false, viewCursor: cursor(sid), sourceRange: range(),
       subject: { kind: 'shell', command: 'rm -rf build' },
       currentRequirementId: { approvalId, sourceIndex: 0 },
       availableChoices: [
@@ -196,6 +196,8 @@ rl.on('line', async (line) => {
         { modelId: 'muse-spark-1.3', displayLabel: 'Muse Spark 1.3', contextLimit: 1_048_576, outputLimit: null, cost: null, description: null, isActive: true, isDefault: true, profileId: null, providerId: 'meta', releaseDate: null, defaultReasoningEffort: 'high', reasoningEffortVariants: [{ tier: 'minimal' }, { tier: 'low' }, { tier: 'medium' }, { tier: 'high' }, { tier: 'xhigh' }, { tier: 'max' }, { tier: 'ultra' }] }
       ] })
     case 'session/start': {
+      // What Muse 1.5.1 answers a session server named as one it has from a plugin or a file.
+      if (params.config?.mcpServers?.taken) return refuse(id, -32030, 'commandRejected', `command ${params.commandId} rejected: session MCP server name conflicts with a host or plugin server`, { retryable: false, reason: 'session_mcp_name_conflict' })
       const sid = `sess-${++seq}`
       sessions.set(sid, { params })
       process.stderr.write(`fake: start ${JSON.stringify({ profile: params.permissionProfile, mode: params.approvalMode, config: params.config ?? null, args: process.argv.slice(2) })}\n`)

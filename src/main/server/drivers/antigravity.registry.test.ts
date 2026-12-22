@@ -29,7 +29,7 @@ vi.mock('./binaries', async () => ({
   }
 }))
 // The app's tools need the server's bridge process; here agy runs without them, while the host still counts the thread as reaching them.
-vi.mock('./harness/antigravityTools', () => ({ startAppTools: async () => null }))
+vi.mock('./harness/antigravityTools', async (actual) => ({ ...(await actual<Record<string, unknown>>()), startAppTools: async () => null }))
 vi.mock('./index', async () => ({ BUILT_IN_DRIVERS: { antigravity: (await import('./antigravity')).antigravityDriver } }))
 // The title after a first turn is a Claude one-shot that also reads harnessEnv: it would spend a start of `play`.
 vi.mock('./title', () => ({ generateTitle: async () => null }))
