@@ -20,6 +20,7 @@ import { standIns } from '../home/standIn'
 import { links, pullLinks, serveLinkAsk } from '../links'
 import { addLink, dropLink } from '../links/store'
 import { outbox } from '../outbox'
+import { outboxHostOf } from '../outbox/ctx'
 import { hostReadOf, setHostRead } from '../peer'
 import { lifeosHostOf, lifeosSeamsFor } from './ctx'
 import { memoryDeviceToken } from './deviceToken'
@@ -187,6 +188,37 @@ describe("a job's LifeOS on a computer that can make no key", () => {
     expect(box.reached[0]!.args).toEqual({ subject: 'Hi', origin: { app: 'tempcode', threadId: `desk:${id}`, host: 'box', workspaceId: job } })
   })
 
+  it("outbox_list there shows what waits for the thread at the home, names that computer, and never says nothing waits when it cannot tell", async () => {
+    const id = await workThread()
+    const other = await workThread()
+    const list = async (sessionId: string, args = {}) => ((await desk.work.tools.call(desk.registry.get(sessionId)!, 'outbox_list', args, new AbortController().signal)).content[0] as { text: string }).text
+    const held = outboxHostOf(box.ctx)!.outbox.lifeos as unknown as { took(what: 'mail', rows: unknown[]): Promise<void> }
+    const mail = (key: string, threadId: string) => ({
+      _id: key, _creationTime: 1, status: 'draft', sector: 'cosmic', origin: { app: 'tempcode', threadId, host: 'box', workspaceId: job },
+      message: { kind: 'mail', accountId: 'a', to: [{ address: 'ana@cosmic.test' }], cc: [], bcc: [], subject: `Mail ${key}`, html: '', text: 'Hi' }
+    })
+    // LifeOS has not answered the home yet: what waits there is unknown, and said so in one line.
+    ;(held as unknown as { first: { mail: boolean } }).first.mail = true
+    expect(await list(id)).toMatch(/^\S.* keeps this job, and what waits there for this thread could not be read: LifeOS has not answered it yet\.$/)
+    await held.took('mail', [])
+    expect(await list(id)).toMatch(/^Nothing waits in the Outbox for this thread, here or on .+\.$/)
+    await held.took('mail', [mail('m1', `desk:${id}`), mail('m2', `desk:${other}`), mail('m3', id)])
+    const mine = await list(id)
+    expect(mine.split('\n')).toEqual([
+      expect.stringMatching(/^mail:m1 on \S.* · .*Mail m1.* · held · this thread$/),
+      expect.stringMatching(/^The owner presses what waits on .+ in the Outbox there: outbox_request here cannot ask for it\.$/)
+    ])
+    const all = await list(id, { scope: 'workspace' })
+    expect(all).toMatch(/mail:m2 on .* · another thread/)
+    // A row of another computer is no row of this one: the card is refused in words, and nothing is asked.
+    const ref = mine.split(' · ')[0]!
+    expect(await desk.work.tools.call(desk.registry.get(id)!, 'outbox_request', { items: [{ ref, do: 'send' }] }, new AbortController().signal)).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('waits on another computer') }] })
+    wire = 'down'
+    const away = await list(id)
+    expect(away).toMatch(/keeps this job, and what waits there for this thread could not be read: it did not answer\.$/)
+    expect(away).not.toContain('Nothing waits')
+  })
+
   it("serves the plain thread of a repo the home's own rows link to the job, and refuses it once he unlinks it there", async () => {
     const there = await repo(box, 'site')
     const here = await repo(desk, 'site')
@@ -197,6 +229,10 @@ describe("a job's LifeOS on a computer that can make no key", () => {
     const id = (await desk.registry.create({ threadType: 'chat', workspaceId: here }, { eager: false })).id
     expect(await use(id, 'list_mail')).toEqual({ text: 'list_mail from box', error: false })
     // This computer's copy still says linked: the home's row decides.
+    const list = async () => ((await desk.work.tools.call(desk.registry.get(id)!, 'outbox_list', {}, new AbortController().signal)).content[0] as { text: string }).text
+    const held = outboxHostOf(box.ctx)!.outbox.lifeos as unknown as { took(what: 'mail', rows: unknown[]): Promise<void> }
+    await held.took('mail', [])
+    expect(await list()).toContain('Nothing waits in the Outbox for this thread, here or on ')
     dropLink(box.db, pair)
     expect(await use(id, 'list_mail')).toMatchObject({ error: true, text: expect.stringContaining('not linked to this job') })
     expect(box.reached).toHaveLength(1)

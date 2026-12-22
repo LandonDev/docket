@@ -54,6 +54,8 @@ export const notGrantableWords = (payload: unknown): string => (carriesFormLink(
 export interface LifeosHeld {
   /** The items LifeOS holds for this host's threads, as the watcher last read them: drafts and failed sends, whole payload included. */
   items(): OutboxItem[]
+  /** The thread an item's draft names, whichever computer it is on (`<computer>:<thread>` for one of another, lifeos/far.ts). */
+  threadOf?(ref: LifeosRef): string | null
   /** Whether LifeOS has answered the watch of its held mail since the watch began: until then `items()` knows nothing. */
   loaded(): boolean
   /** The same, a list each: its held mail and its calendar acts are watched apart. */

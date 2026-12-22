@@ -408,6 +408,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     rootOf,
     whisper: (sessionId, text) => deps.registry.whisper(sessionId, maskGuestAddresses(text)),
     zone: () => hisZone(ctx),
+    atHome: async (sessionId, scope) => (await import('../lifeos/far')).waitingAtHome(ctx, deps.registry, sessionId, scope),
     // Its undecorated row (work/sessionRow.ts): `get` decorates a Work root, whose outcome reads the open requests, so a
     // request's placement read through it began the records' read again down to the stack's end (J82, 2026-12-03).
     alive

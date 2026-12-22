@@ -32,6 +32,8 @@ const REACH_MAX = 1000
 export const ASK_NO_THREAD = 'Refused: only a thread of a job asks for his press.'
 /** One refusal for a ref unknown here and one of another job's: a thread learns nothing of what waits elsewhere. */
 export const ASK_UNKNOWN = (ref: string): string => `Refused: there is no waiting item ${ref} in this thread's job. Call outbox_list for the refs.`
+/** A ref `outbox_list` gave for an item another computer holds ("mail:… on The box"). */
+export const ASK_ELSEWHERE = (ref: string): string => `Refused: ${ref} waits on another computer, which keeps this job. The owner presses it in the Outbox there; no card here can ask for it.`
 export const ASK_NOT_WAITING = (ref: string): string => `Refused: item ${ref} is not waiting on him (it is being sent, scheduled or done).`
 /** An old held guest link request: a thread makes the link itself now (docs/agents/work-guests.md "A thread's link"). */
 export const GUEST_SUPERSEDED = 'superseded by guest_link: make the link directly'
@@ -148,6 +150,11 @@ export function headOf(rows: readonly { do: AskAction; kind: string }[]): string
   return text ? text[0]!.toUpperCase() + text.slice(1) : ''
 }
 
+/** One waiting item as `outbox_list` says it. */
+export interface ListedItem { ref: string; act: string; state: string; own: boolean; why?: string; later?: true }
+/** What waits on the computer that keeps the thread's job, or why that could not be read (`away`). `on`: its name. */
+export type AtHome = { on: string; items: ListedItem[] } | { on: string; away: string }
+
 export interface RequestDeps {
   ctx: WorkCtx
   outbox: Outbox
@@ -157,6 +164,8 @@ export interface RequestDeps {
   whisper(sessionId: string, text: string): void
   /** his recorded IANA zone */
   zone(): string
+  /** for a thread whose job another computer keeps: what waits for it there (lifeos/far.ts `waitingAtHome`); null where the job is kept here */
+  atHome?(sessionId: string, scope: 'thread' | 'workspace'): Promise<AtHome | null>
   /** the thread is here and not archived */
   alive(sessionId: string): boolean
   now?(): number
@@ -222,18 +231,40 @@ export class OutboxRequests {
     return n
   }
 
-  /** `outbox_list` */
-  list(sessionId: string, scope: 'thread' | 'workspace' = 'thread'): WorkToolResult {
-    const rows = this.reach(sessionId, scope).map(({ item, own }) => {
-      const words = !own && PRIVATE_CHANGE_KINDS.has(item.kind) ? PRIVATE_CHANGE : item.summary
-      // An old guest link request: the thread makes the link itself now, which withdraws it.
-      const state = item.kind === 'share.guestLink' ? GUEST_SUPERSEDED : item.state === 'stale' ? 'out of date' : item.state === 'failed' && item.outcomeUnknown ? 'may or may not have gone' : item.state
-      // Why its own item ended as it did, as his Outbox says it: another thread's reason can quote its file, so it stays his.
-      const why = own ? whyOf(item) : null
-      return { ref: toolRef(item), act: words, state, thread: own ? 'this thread' : 'another thread', ...(why ? { why } : {}), ...(LATER[item.kind] && item.state === 'held' ? { later: true } : {}) }
-    })
-    if (!rows.length) return workText('Nothing waits in the Outbox for this thread.')
-    return workText(rows.map((r) => [r.ref, r.act, r.state, r.thread, ...(r.why ? [r.why] : []), ...(r.later ? ['can be sent later'] : [])].join(' · ')).join('\n'))
+  private listed(item: OutboxItem, own: boolean): ListedItem {
+    const act = !own && PRIVATE_CHANGE_KINDS.has(item.kind) ? PRIVATE_CHANGE : item.summary
+    // An old guest link request: the thread makes the link itself now, which withdraws it.
+    const state = item.kind === 'share.guestLink' ? GUEST_SUPERSEDED : item.state === 'stale' ? 'out of date' : item.state === 'failed' && item.outcomeUnknown ? 'may or may not have gone' : item.state
+    // Why its own item ended as it did, as his Outbox says it: another thread's reason can quote its file, so it stays his.
+    const why = own ? whyOf(item) : null
+    return { ref: toolRef(item), act, state, own, ...(why ? { why } : {}), ...(LATER[item.kind] && item.state === 'held' ? { later: true } : {}) }
+  }
+
+  /**
+   * What waits here for a thread of this job on another of his computers, whose drafts LifeOS holds under this one
+   * (lifeos/far.ts): named `<computer>:<thread>` on the draft, and a thread of this computer to no one.
+   */
+  waitingFor(job: { id: string; sector?: string | null }, thread: string, scope: 'thread' | 'workspace'): ListedItem[] {
+    const { outbox } = this.deps
+    return outbox.list({ show: 'waiting', workspaceId: job.id, limit: REACH_MAX }).items
+      .filter((i) => needsHim(i) && i.workspaceId === job.id && (i.sector ?? null) === (job.sector ?? null))
+      .flatMap((i) => {
+        const own = i.ref.at === 'lifeos' && outbox.lifeos?.threadOf?.(i.ref) === thread
+        return own || scope === 'workspace' ? [this.listed(i, own)] : []
+      })
+  }
+
+  /** `outbox_list`: what waits here, then what waits on the computer that keeps the job, each row naming it. */
+  async list(sessionId: string, scope: 'thread' | 'workspace' = 'thread'): Promise<WorkToolResult> {
+    const line = (r: ListedItem, on?: string): string =>
+      [on ? `${r.ref} on ${on}` : r.ref, r.act, r.state, r.own ? 'this thread' : 'another thread', ...(r.why ? [r.why] : []), ...(r.later && !on ? ['can be sent later'] : [])].join(' · ')
+    const lines = this.reach(sessionId, scope).map(({ item, own }) => line(this.listed(item, own)))
+    const far = (await this.deps.atHome?.(sessionId, scope)) ?? null
+    if (far && 'items' in far && far.items.length) {
+      lines.push(...far.items.map((r) => line(r, far.on)), `The owner presses what waits on ${far.on} in the Outbox there: outbox_request here cannot ask for it.`)
+    }
+    if (far && 'away' in far) lines.push(`${far.on} keeps this job, and what waits there for this thread could not be read: ${far.away}`)
+    return workText(lines.length ? lines.join('\n') : `Nothing waits in the Outbox for this thread${far ? `, here or on ${far.on}` : ''}.`)
   }
 
   /**
@@ -262,7 +293,7 @@ export class OutboxRequests {
     const asked: Asked[] = []
     for (const a of args.items) {
       const hit = byTool.get(a.ref)
-      if (!hit) return refuse(ASK_UNKNOWN(a.ref))
+      if (!hit) return refuse(a.ref.includes(' on ') ? ASK_ELSEWHERE(a.ref) : ASK_UNKNOWN(a.ref))
       const { item } = hit
       if (seen.has(refKey(item.ref))) return refuse(ASK_TWICE)
       seen.add(refKey(item.ref))

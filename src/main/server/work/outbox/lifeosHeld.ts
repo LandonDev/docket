@@ -249,6 +249,8 @@ export interface LifeosHeldDeps {
 export class LifeosHeldItems implements LifeosHeld {
   private mail: OutboxItem[] = []
   private calendar: OutboxItem[] = []
+  /** the thread each listed item's draft names, by its ref: an item names only a thread of this computer */
+  private threads = { mail: new Map<string, string>(), calendar: new Map<string, string>() }
   /** refs the watcher has seen, so a draft is told and offered to the grants once */
   private readonly seen = new Set<string>()
   private first = { mail: true, calendar: true }
@@ -303,6 +305,10 @@ export class LifeosHeldItems implements LifeosHeld {
 
   items(): OutboxItem[] {
     return [...this.mail, ...this.calendar]
+  }
+
+  threadOf(ref: LifeosRef): string | null {
+    return this.threads[ref.table === 'outbox' ? 'mail' : 'calendar'].get(ref.id) ?? null
   }
 
   relist(item: OutboxItem): void {
@@ -465,6 +471,7 @@ export class LifeosHeldItems implements LifeosHeld {
       const items = what === 'mail' ? (rows as OutboxDoc[]).flatMap((row) => this.mailItem(row) ?? []) : (rows as Record<string, unknown>[]).flatMap((row) => this.calendarItem(row) ?? [])
       if (what === 'mail') this.mail = items
       else this.calendar = items
+      this.threads[what] = new Map((rows as Pick<OutboxDoc, '_id' | 'origin'>[]).flatMap((row) => (row.origin?.threadId ? [[row._id, row.origin.threadId] as const] : [])))
       const first = this.first[what]
       this.first[what] = false
       const listed = new Set<string>()

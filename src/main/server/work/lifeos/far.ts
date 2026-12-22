@@ -13,6 +13,7 @@ import { jobLinkOf, LifeosAway, type LifeosAsk } from '../files/jobLink'
 import { codeSideIs } from '../links/rule'
 import { allLinks } from '../links/rows'
 import type { WorkCtx } from '../modules'
+import type { AtHome, ListedItem } from '../outbox/requests'
 import { LIFEOS_ORIGIN_TOOLS } from '../outbox/catch'
 import { outboxHostOf } from '../outbox/ctx'
 import { ROUTINE_UNKNOWN, routineRunUp, scopeFactsOf, workHomeOfSession, workspaceOfSession } from '../scope'
@@ -29,26 +30,30 @@ import { rowOf } from '../sessionRow'
 export const FAR_LIST_WAIT_MS = 5_000
 /** A list this fresh is not asked for again. */
 export const FAR_LIST_FRESH_MS = 60_000
+/** How long `outbox_list` waits for the job's home to say what waits there. */
+export const FAR_WAITING_MS = 10_000
 /** The home's own limit on a carried call, inside the link's (`CROSS_HOST_CALL_MS`). */
 export const FAR_CALL_MS = 100_000
 
 const DENIED = 'This thread no longer has this job, so it cannot use its LifeOS.'
 const id = z.string().min(1).max(200)
+/** The repo the thread works in, for one that is not in the job's own folder: the home finds it in its own links. */
+const repo = z.object({ workspaceId: id, linkId: id.nullable() }).strict().optional()
 const request = z.discriminatedUnion('op', [
   z.object({ op: z.literal('tools'), have: z.string().max(64).optional() }).strict(),
+  z.object({ op: z.literal('waiting'), scope: z.enum(['thread', 'workspace']), repo }).strict(),
   z
     .object({
       op: z.literal('call'),
       tool: id,
       args: z.record(z.string(), z.unknown()),
-      /** The repo the thread works in, for one that is not in the job's own folder: the home finds it in its own links. */
-      repo: z.object({ workspaceId: id, linkId: id.nullable() }).strict().optional(),
+      repo,
       routine: z.boolean()
     })
     .strict()
 ])
 type Request = z.infer<typeof request>
-type Answer = { tools: DownstreamTool[] } | { same: true } | { refused: string } | { result: AddonCallResult }
+type Answer = { tools: DownstreamTool[] } | { same: true } | { waiting: ListedItem[] } | { refused: string } | { result: AddonCallResult }
 
 type Lists = Pick<AddonStore, 'tools' | 'toolHints'>
 /** A row's tools as its server listed them, from the store's cache: the same on both computers, so one digest tells whether they agree. */
@@ -73,6 +78,52 @@ export interface FarLifeosDeps {
   hasGrant(addonId: string): boolean
 }
 
+async function sendOf(ctx: WorkCtx, ask: () => LifeosAsk, signal?: AbortSignal): Promise<Answer> {
+  const link = jobLinkOf(ctx)
+  if (!link) throw new LifeosAway('', false)
+  const answer = link.lifeos(ask, signal) as Promise<Answer>
+  if (!signal) return answer
+  let stop = (): void => {}
+  const cancelled = new Promise<never>((_, reject) => signal.addEventListener('abort', (stop = () => reject(new Error('Cancelled.'))), { once: true }))
+  return Promise.race([answer, cancelled]).finally(() => signal.removeEventListener('abort', stop))
+}
+
+const farJobIn = (registry: WorkPartDeps['registry'], jobId: string | null): WorkspaceMeta | undefined =>
+  jobId ? scopeFactsOf(registry).workspaces().find((w) => w.id === jobId && w.kind === 'work' && !!w.home) : undefined
+
+/** What a thread asks, as its row says it now: its job is `jobId`, and a thread in a repo names that repo. Drafts name its root. */
+function askOf(registry: WorkPartDeps['registry'], jobId: string, sessionId: string, make: (repo: Pick<Extract<Request, { op: 'call' }>, 'repo'>, routine: boolean) => Request): LifeosAsk {
+  const at = (key: string): SessionMeta | null => rowOf(registry, key)
+  const facts = scopeFactsOf(registry)
+  const session = at(sessionId)
+  const job = farJobIn(registry, jobId)
+  if (!job || !session || session.archived || session.agentType === 'reviewer') throw new Error(DENIED)
+  const work = sessionScopeOf(session) === 'work'
+  const own = work ? workHomeOfSession(facts, session) : workspaceOfSession(facts, session)
+  if (!own || typeof own === 'string' || (work ? own.id !== job.id : own.kind === 'work')) throw new Error(DENIED)
+  let root = session
+  for (let hops = 0; root.parentId && hops < 32; hops++) root = at(root.parentId) ?? { ...root, parentId: null }
+  return { job, session: root.id, request: make(work ? {} : { repo: { workspaceId: own.id, linkId: own.linkId ?? null } }, routineRunUp(at, sessionId) !== null) }
+}
+
+/**
+ * What waits for a thread in the Outbox of the computer that keeps its job, where its drafts are held: for its
+ * `outbox_list` (outbox/requests.ts). Null for a thread whose job is kept here. A home that does not say is told as
+ * that, never as nothing waiting.
+ */
+export async function waitingAtHome(ctx: WorkCtx, registry: WorkPartDeps['registry'], sessionId: string, scope: 'thread' | 'workspace'): Promise<AtHome | null> {
+  const job = farJobIn(registry, ctx.scopeOf(sessionId)?.workspaceId ?? null)
+  if (!job) return null
+  const on = jobName(ctx.db, job.home!)
+  try {
+    const answer = await sendOf(ctx, () => askOf(registry, job.id, sessionId, (repo) => ({ op: 'waiting', scope, ...repo })), AbortSignal.timeout(FAR_WAITING_MS))
+    if ('waiting' in answer) return { on, items: answer.waiting }
+    return { on, away: 'refused' in answer ? answer.refused : 'it gave no answer.' }
+  } catch (err) {
+    return { on, away: errorText(err) === 'Cancelled.' || !errorText(err) ? 'it did not answer.' : errorText(err) }
+  }
+}
+
 /** The asking side: the rows this computer has no key for, their tools and their calls. */
 export class FarLifeos implements AddonCarrier {
   private readonly asked = new Map<string, { at: number; run: Promise<void> }>()
@@ -80,7 +131,7 @@ export class FarLifeos implements AddonCarrier {
   constructor(private readonly deps: FarLifeosDeps) {}
 
   private jobOf(row: AddonRow): WorkspaceMeta | undefined {
-    return row.workspaceId ? this.deps.registry.listWorkspaces().find((w) => w.id === row.workspaceId && w.kind === 'work' && !!w.home) : undefined
+    return farJobIn(this.deps.registry, row.workspaceId)
   }
 
   /** The LifeOS row of a job another computer keeps, while this one holds no key for it. */
@@ -128,34 +179,8 @@ export class FarLifeos implements AddonCarrier {
     }
   }
 
-  private async send(ask: () => LifeosAsk, signal?: AbortSignal): Promise<Answer> {
-    const link = jobLinkOf(this.deps.ctx)
-    if (!link) throw new LifeosAway('', false)
-    const answer = link.lifeos(ask, signal) as Promise<Answer>
-    if (!signal) return answer
-    let stop = (): void => {}
-    const cancelled = new Promise<never>((_, reject) => signal.addEventListener('abort', (stop = () => reject(new Error('Cancelled.'))), { once: true }))
-    return Promise.race([answer, cancelled]).finally(() => signal.removeEventListener('abort', stop))
-  }
-
-  /** The thread's call as its row says it now: its job is this row's, and a thread in a repo names that repo. */
-  private ask(row: AddonRow, sessionId: string, tool: string, args: Record<string, unknown>): LifeosAsk {
-    const { registry } = this.deps
-    const at = (key: string): SessionMeta | null => rowOf(registry, key)
-    const facts = scopeFactsOf(registry)
-    const session = at(sessionId)
-    const job = this.jobOf(row)
-    if (!job || !session || session.archived || session.agentType === 'reviewer') throw new Error(DENIED)
-    const work = sessionScopeOf(session) === 'work'
-    const own = work ? workHomeOfSession(facts, session) : workspaceOfSession(facts, session)
-    if (!own || typeof own === 'string' || (work ? own.id !== job.id : own.kind === 'work')) throw new Error(DENIED)
-    let root = session
-    for (let hops = 0; root.parentId && hops < 32; hops++) root = at(root.parentId) ?? { ...root, parentId: null }
-    return {
-      job,
-      session: root.id,
-      request: { op: 'call', tool, args, ...(work ? {} : { repo: { workspaceId: own.id, linkId: own.linkId ?? null } }), routine: routineRunUp(at, sessionId) !== null } satisfies Request
-    }
+  private send(ask: () => LifeosAsk, signal?: AbortSignal): Promise<Answer> {
+    return sendOf(this.deps.ctx, ask, signal)
   }
 
   async call(row: AddonRow, tool: string, args: Record<string, unknown>, opts: AddonCallOpts): Promise<AddonCallResult> {
@@ -164,12 +189,12 @@ export class FarLifeos implements AddonCarrier {
     if (!job || !sessionId) return errorResult(DENIED)
     const name = this.home(job)
     try {
-      const answer = await this.send(() => this.ask(row, sessionId, tool, args), opts.signal)
+      const answer = await this.send(() => askOf(this.deps.registry, row.workspaceId!, sessionId, (repo, routine) => ({ op: 'call', tool, args, ...repo, routine })), opts.signal)
       if ('refused' in answer) return errorResult(answer.refused)
       if (!('result' in answer)) return errorResult(`${name} gave no answer to ${tool}.`)
       // Its draft waits where the key is, so this computer's Outbox does not list it.
       if (answer.result.isError || !(LIFEOS_ORIGIN_TOOLS as readonly string[]).includes(tool)) return answer.result
-      return { ...answer.result, content: [...answer.result.content, { type: 'text', text: `It waits for the owner's press in the Outbox on ${name}, which keeps this job. outbox_list and outbox_request here do not reach it.` }] }
+      return { ...answer.result, content: [...answer.result.content, { type: 'text', text: `It waits for the owner's press in the Outbox on ${name}, which keeps this job. outbox_list shows it; outbox_request here cannot ask for it.` }] }
     } catch (err) {
       if (!(err instanceof LifeosAway)) return errorResult(errorText(err))
       const reads = this.deps.addons.tools(row.id)?.tools.find((t) => t.name === tool)?.readOnly === true
@@ -178,6 +203,11 @@ export class FarLifeos implements AddonCarrier {
     }
   }
 }
+
+/** Whether a repo of another computer is this job's, by this home's own rows. Never a withheld job's. */
+const repoIsOf = (ctx: WorkCtx, job: WorkspaceMeta, source: string, repo: { workspaceId: string; linkId: string | null }): boolean =>
+  !ONE_KIND_WITHHELD.includes(job.sector ?? '') &&
+  allLinks(ctx.db).some((l) => l.workHost === ctx.host && l.workWorkspaceId === job.id && l.workSector === job.sector && codeSideIs(l, { host: source, ...repo }))
 
 /**
  * The home's side: LifeOS for a thread of this job on another of his computers. The job link has checked that the
@@ -191,6 +221,13 @@ export async function serveLifeos(ctx: WorkCtx, deps: Pick<WorkPartDeps, 'addons
   if (!got.success) return { refused: 'That computer needs an update to use this job’s LifeOS.' }
   const ask = got.data
   const outbox = outboxHostOf(ctx)
+  const notLinked = 'repo' in ask && ask.repo && !repoIsOf(ctx, job, from.source, ask.repo) ? { refused: 'This repo is not linked to this job, so its threads cannot use the job’s LifeOS.' } : null
+  if (ask.op === 'waiting') {
+    if (notLinked) return notLinked
+    // Until LifeOS has answered here, what it holds is not known here.
+    if (!outbox?.outbox.lifeos?.loaded()) return { refused: 'LifeOS has not answered it yet.' }
+    return { waiting: outbox.requests.waitingFor(job, `${from.source}:${from.session}`, ask.scope) }
+  }
   const { addons, addonHost } = deps
   const row = addons?.list().find((r) => r.workspaceId === job.id && r.enabled && outbox?.isLifeosRow(r))
   if (!outbox?.farLifeos || !addons || !row || !addonHost) return { refused: `This job has no LifeOS key on ${jobName(ctx.db, ctx.host)}.` }
@@ -200,11 +237,7 @@ export async function serveLifeos(ctx: WorkCtx, deps: Pick<WorkPartDeps, 'addons
     const tools = listOf(addons, row.id)
     return ask.have === digestOf(tools) ? { same: true } : { tools }
   }
-  const { repo } = ask
-  if (repo) {
-    const linked = allLinks(ctx.db).some((l) => l.workHost === ctx.host && l.workWorkspaceId === job.id && l.workSector === job.sector && codeSideIs(l, { host: from.source, ...repo }))
-    if (!linked || ONE_KIND_WITHHELD.includes(job.sector ?? '')) return { refused: 'This repo is not linked to this job, so its threads cannot use the job’s LifeOS.' }
-  }
+  if (notLinked) return notLinked
   if (!addons.tools(row.id)?.tools.some((t) => t.name === ask.tool)) return { refused: `LifeOS has no tool ${ask.tool} here.` }
   ctx.log(`lifeos: ${ask.tool} for thread ${from.session} on ${from.source}`)
   // Named with its computer, so it is never taken for a thread of this one.
