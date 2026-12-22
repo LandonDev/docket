@@ -178,7 +178,7 @@ export async function readFind(deps: SisterReadDeps, master: SessionMeta, query:
   return withSources([{ kind: 'search', id: master.id, name: `Search: ${query}`, changedAt: null }, ...seen.values()], lines.join('\n'))
 }
 
-/** The `<batch-now>` block ahead of each question, at most `SISTER_NOW_MAX` bytes (sister/now.ts reads it). */
+/** The `<batch-now>` block ahead of each question, at most `SISTER_NOW_MAX` bytes. */
 export const SISTER_NOW_MAX = 3072
 
 export async function batchNow(deps: SisterReadDeps, master: SessionMeta): Promise<string> {

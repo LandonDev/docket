@@ -355,6 +355,7 @@ import { forgetCodexVersion, installedCodexVersion, noticeCodexFound } from './d
 import { codexRowWarning, codexSignInFile } from './drivers/codexSignIn'
 import { backfillMirrors, cappedThreadDigest, clearFencedMirrors, stopMirrors, INLINE_DIGEST_MAX_CHARS, threadDigest, threadDigestAround } from './mirror'
 import { batchNow, SISTER_READ_MAX_CHARS, type SisterReadDeps } from './sister/reads'
+import { HeadStarts } from './sister/headStart'
 import { Sisters } from './sister/open'
 import { sisterFiler, sisterServer } from './sister/tools'
 import { sisterPrompt } from './sister/prompt'
@@ -4403,10 +4404,15 @@ export async function startServer(
     prompt: (masterId) => sisterPrompt({ title: registry.get(masterId)?.title ?? 'a master' })
   }
   registry.sisterReady = () => sisterHooks.current !== null
+  const headStarts = new HeadStarts({ store, notes: (id) => registry.notes.read(id).text, fill: (id) => void batchLog.fill(id) })
+  headStarts.attach(registry)
   registry.sisterLead = async (id) => {
     const masterId = registry.sisterOf(id)
     const master = masterId ? registry.get(masterId) : null
-    return master ? batchNow(sisterReads, master) : null
+    if (!master) return null
+    // A head start that cannot be read costs her that block alone, never the board.
+    const [head, now] = await Promise.all([headStarts.of(id, master.id).catch(() => null), batchNow(sisterReads, master)])
+    return { text: head ? `${head.text}\n\n${now}` : now, heard: () => head?.heard() }
   }
   // Which sockets asked `sister.get` for which master, and whether each accepts compact `sister.delta` pushes.
   type SisterWatchEntry = { deltas: boolean; lastLegacyAt: number; legacyTimer: ReturnType<typeof setTimeout> | null; pendingLegacy: SisterExchange | null }

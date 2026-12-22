@@ -14,6 +14,7 @@ import { PROMPT_BUDGET, type PromptPart } from '@shared/promptBudget'
 import { DS_ADDON_MAX, DS_COMMAND_MAX, DS_DOCS_MAX, DS_LABEL_MAX, DS_NAME_MAX, DS_PATH_MAX, DS_SIZES_MAX, DS_THEMES_MAX, type DesignSystem } from '@shared/designSystem'
 import { BATCH_INDEX_MAX, batchContext } from './batchContext'
 import { batchNow, type SisterReadDeps } from './sister/reads'
+import { HeadStarts } from './sister/headStart'
 import { sisterPrompt } from './sister/prompt'
 import { sisterServer } from './sister/tools'
 import { openDb, Store } from './db'
@@ -254,6 +255,17 @@ beforeAll(async () => {
     await Promise.all([sisterServer(sisterDeps, () => impl, async () => { throw new Error('unused') }).instance.connect(sa), sisterClient.connect(sb)])
     measured.set('sister.tools', bytes(JSON.stringify((await sisterClient.listTools()).tools)))
     await sisterClient.close()
+    // What he and the master last said, every message, reply, decision and entry far past its cap.
+    const long = 'word '.repeat(2_000)
+    const heads = new HeadStarts({
+      store: {
+        readRows: async (_id, o) => Array.from({ length: o.limit }, (_, i) => ({ sessionId: 'm', seq: 100 - i, ts: (100 - i) * 60_000, event: { type: 'user-text', text: long } })),
+        logSaid: (_id, after) => ({ kind: 'said', at: (after ?? 200 * 60_000) + 1, text: long }),
+        eventAt: () => null
+      },
+      notes: () => `## Goal\n\n${long}\n\n## Decisions\n\n${Array.from({ length: 80 }, (_, i) => `${i} ${long}`).join('\n')}\n\n## State\n\nNow\n\n${long}`
+    })
+    measured.set('message.sisterHeadStart', bytes((await heads.of('s', 'm'))!.text))
     measured.set('firstMessage.sisterNow', bytes(await batchNow(sisterDeps, { ...impl, title: 'W'.repeat(200) })))
   }
   withDesign.set('firstMessage.codex.implementation', fullest(threadPreamble(codexImpl, { designSystem: DESIGN }) ?? ''))

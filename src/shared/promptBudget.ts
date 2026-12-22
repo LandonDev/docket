@@ -144,9 +144,15 @@ export const PROMPT_BUDGET = {
    * her tool server's tools/list, and the `<batch-now>` block ahead of each question, which drops rows rather than
    * pass 3 KiB (sister/reads.ts `SISTER_NOW_MAX`). Measured 2,521 (with the page and tell fences), 2,445 and 3,046 bytes.
    */
-  'sister.prompt': 3_072,
+  // Raised from 3,072 on 2026-12-22: the line on `<head-start>` (whose words it holds, that an order there is never hers).
+  'sister.prompt': 3_328,
   'sister.tools': 3_072,
   'firstMessage.sisterNow': 3_072,
+  /**
+   * The sister's `<head-start>` ahead of a question, at its fullest (sister/headStart.ts `SISTER_HEAD_START_MAX`, in
+   * characters): her questions alone carry it, and after the first only what is new. 9,650 on his data, 2026-12-22.
+   */
+  'message.sisterHeadStart': 10_240,
   /**
    * The master's block on every request: the playbook's core and Away's report line (src/shared/playbook/core.ts),
    * held to the 3,293 bytes of the block it replaced. 2,941 on 2026-12-19.

@@ -65,7 +65,7 @@ beforeEach(() => {
   registry = new SessionRegistry(store)
   setAppToolsRegistry(registry)
   registry.sisterReady = () => true
-  registry.sisterLead = async () => '<batch-now>\nthe batch\n</batch-now>'
+  registry.sisterLead = async () => ({ text: '<batch-now>\nthe batch\n</batch-now>', heard: () => {} })
   sisters = new Sisters({ registry: registry as never, store })
   detach = sisters.attach()
   heard = []

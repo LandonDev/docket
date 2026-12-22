@@ -21,6 +21,7 @@ import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import type { StartOn } from '@shared/defaults'
 import type { FableFall } from '@shared/fableReturn'
 import { DesignSystemSchema, type DesignSystem } from '@shared/designSystem'
+import type { LogEntry } from '@shared/contract-log'
 import type { GithubInboxRepo } from '@shared/contract-github'
 import { ACCOUNT_PROVIDERS, type AccountPins } from '@shared/accounts'
 import { parseThreadRules } from '@shared/rules'
@@ -1674,6 +1675,14 @@ export class Store {
   /** A master's log lines older than `before` and not before `since`, newest first, `limit` at most. */
   logFacts(masterId: string, before: number, since: number, limit: number): { at: number; payload: string }[] {
     return this.stmt(`SELECT at, payload FROM batch_log WHERE master_id = ? AND at < ? AND at >= ? ORDER BY at DESC, rowid DESC LIMIT ?`).all(masterId, before, since, limit) as unknown as { at: number; payload: string }[]
+  }
+
+  /** The newest `said` line of a master's log (the closing words of a turn), or the first one after `after`. */
+  logSaid(masterId: string, after?: number): LogEntry | null {
+    const row = this
+      .stmt(`SELECT payload FROM batch_log WHERE master_id = ? AND at > ? AND kind = 'said' ORDER BY at ${after === undefined ? 'DESC' : 'ASC'} LIMIT 1`)
+      .get(masterId, after ?? 0) as { payload: string } | undefined
+    return row ? (JSON.parse(row.payload) as LogEntry) : null
   }
 
   /** A line that should never have been kept (a card the host answered itself, which never waited on him). */

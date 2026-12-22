@@ -7183,14 +7183,15 @@ export class SessionRegistry {
       since?.take()
       // /compact is the command alone: the held lines (and the reports they carry) wait for the turn after it.
       // A watchdog's retry goes as it was handed (`prepared`): its held lines are in it already.
-      // A sister's lead is the batch as it stands now (sister/now.ts), ahead of every question; no Work notice.
+      // A sister's lead is the batch as it stands now and what he and the master last said, ahead of every question; no Work notice.
+      const sisterLead = sisterLeadP ? await sisterLeadP : null
       const lead = sisterTurn
-        ? (sisterLeadP ? await sisterLeadP : null)
+        ? (sisterLead?.text ?? null)
         : first && !command && !opts?.prepared
           ? await this.firstNoticeOf(sessionId)
           : null
       const held = command || opts?.prepared ? null : this.takeNotices(sessionId)
-      if (held) newsHeard = held.heard
+      if (held) newsHeard = sisterLead?.heard ?? held.heard
       const notices = command ? '' : [lead, held?.text].filter(Boolean).join('\n\n')
       if (notices) out = `${notices}\n\n${out}`
       if (!command && !opts?.prepared) carried = this.takeCarried(sessionId)
@@ -11567,8 +11568,8 @@ export class SessionRegistry {
     return this.store.sisterOf(sessionId)
   }
 
-  /** What rides ahead of each question to a sister (sister/now.ts): set by the server; a sister with none hears her question alone. */
-  sisterLead: ((sessionId: string) => Promise<string | null>) | null = null
+  /** What rides ahead of each question to a sister (sister/reads.ts `batchNow`, sister/headStart.ts): set by the server; a sister with none hears her question alone. */
+  sisterLead: ((sessionId: string) => Promise<{ text: string; /** her harness took it */ heard(): void } | null>) | null = null
   /** Whether a sister's harness may start here: her tools are served (sister/harness.ts). Closed until the server says so. */
   sisterReady: (() => boolean) | null = null
 
