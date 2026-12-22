@@ -176,7 +176,8 @@ function Presses({ view, presses, lone, className }: { view: PlanView; presses: 
  * his press, that press stays on the line's right edge (the first round alone stays in the open card).
  */
 export function PlanLine({ view, presses, onOpen, className }: { view: PlanView; presses: CardPresses; onOpen: () => void; className?: string }) {
-  const after = view.facts.slice(1).filter((fact) => fact !== view.waitLine);
+  // Folded, a plan that waits for the batch above says that; its size moves to the facts that go first on a narrow line.
+  const after = view.above ? view.facts.slice(0, view.headed ? undefined : 1) : view.facts.slice(1).filter((fact) => fact !== view.waitLine);
   const rest = view.tally ? [view.done, ...after].filter(Boolean).join(", ") : after.join(", ");
   // Something waits for him after Start (an addition, a change, a round on his word): the line says that, in the
   // host's own words, in the place of the counts; Start stays on its right edge.
@@ -185,7 +186,7 @@ export function PlanLine({ view, presses, onOpen, className }: { view: PlanView;
     <div data-plan-line className={cn("flex h-10 w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-card pe-1.5", className)}>
       <Button variant="ghost" onClick={onOpen} aria-label="Open the run plan" aria-expanded={false} className="h-full min-w-0 flex-1 justify-start gap-3 rounded-e-none ps-3 text-xs font-normal">
         <span className={cn("shrink-0 text-[13px] font-medium", waits && "max-[520px]:hidden")}>{view.tally ? view.facts[0] : "Run plan"}</span>
-        {waits ? <span className="min-w-0 truncate" data-plan-waits>{view.waitLine}</span> : view.tally ? <TallyMarks tally={view.tally} className="flex-nowrap overflow-hidden" /> : <span className="min-w-0 truncate text-muted-foreground">{view.facts[0]}</span>}
+        {waits ? <span className="min-w-0 truncate" data-plan-waits>{view.waitLine}</span> : view.tally ? <TallyMarks tally={view.tally} className="flex-nowrap overflow-hidden" /> : <span className="min-w-0 truncate text-muted-foreground">{view.above ? "Starts with the batch above" : view.facts[0]}</span>}
         <span className="ms-auto shrink-0 text-muted-foreground tabular-nums max-[520px]:hidden">{rest}</span>
         <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground max-[520px]:ms-auto" />
       </Button>
