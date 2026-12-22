@@ -1,4 +1,4 @@
-import { jobFileLink, JOB_DOCS, JOB_FILES, TAKE_JOB_FILES } from './files/jobLink'
+import { jobFileLink, JOB_DOCS, JOB_FILES, JOB_LIFEOS, TAKE_JOB_FILES } from './files/jobLink'
 import { METHOD_CAPABILITY, type Capability } from '@shared/capabilities'
 import { ClientRequestSchema, type ClientRequest } from '@shared/contract'
 import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, workAskArgs, type CrossHostCaller, type ThreadWork, type WorkCallResult, type WorkProbeResult } from '@shared/contract-crosshost'
@@ -187,12 +187,13 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
   // The far side: a Work call another host sends is answered here.
   const folders = jobFileLink(ctx, deps, async (host, verb, ticket) => {
     const caller: CrossHostCaller = { environmentId: ctx.host, sessionId: 'work', title: 'Files', permission: 'safe' }
-    const answer = await ask<WorkCallResult>(host, caller, { kind: 'call', module: verb === JOB_DOCS ? 'docs' : 'files', verb, args: ticket })
+    const answer = await ask<WorkCallResult>(host, caller, { kind: 'call', module: verb === JOB_DOCS ? 'docs' : verb === JOB_LIFEOS ? 'lifeos' : 'files', verb, args: ticket })
     if (!answer?.work) throw new Error('This computer needs an update to reach the job.')
     return answer.work.result
   })
   deps.crossHostThreads?.serveWork((from, call) => {
-    if ((call.module === 'files' && (call.verb === JOB_FILES || call.verb === TAKE_JOB_FILES)) || (call.module === 'docs' && call.verb === JOB_DOCS))
+    if ((call.module === 'files' && (call.verb === JOB_FILES || call.verb === TAKE_JOB_FILES)) || (call.module === 'docs' && call.verb === JOB_DOCS) ||
+      (call.module === 'lifeos' && call.verb === JOB_LIFEOS))
       return folders.receive(from, call.verb, call.args)
     return servePeerWork({ ctx, modules: WORK_MODULES, policyOf: (id) => deps.macBridge?.policyOf(id) ?? 'off' }, from, call)
   })

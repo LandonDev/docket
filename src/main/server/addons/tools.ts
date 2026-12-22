@@ -141,7 +141,8 @@ export function nextStep(row: AddonRow, status: AddonStatus | null, view: AddonG
 
 /** addon_list's extra fields for a row: the grant's gaps by name, the last sign-in failure, the next step. */
 function actionable(deps: AddonToolDeps, row: AddonRow, status: AddonStatus | null): { gaps?: string[]; failure?: string; next?: string } {
-  const view = row.spec.auth === 'none' ? null : (deps.grants?.view(row.id) ?? null)
+  // The app's own LifeOS row has no value a thread could ask for: where it holds no key its calls go to the job's home (work/lifeos/far.ts).
+  const view = row.spec.auth === 'none' || isLifeosRow(deps, row) ? null : (deps.grants?.view(row.id) ?? null)
   const next = nextStep(row, status, view)
   return {
     ...(view?.gaps.length ? { gaps: view.gaps } : {}),

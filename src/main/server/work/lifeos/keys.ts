@@ -18,6 +18,10 @@ import { faultWords, redact } from './transport'
  * on another host (the box, for a workspace both hosts have) gets its key
  * there, and this host reads that row and a copy of its grant.
  *
+ * A computer whose LifeOS session came from a setup link can mint nothing. A
+ * job it stands in for has its row there all the same, with no key: its calls
+ * go to the job's home (far.ts).
+ *
  * The key goes from `bots:mint` straight into the grant; it is never kept
  * in a row, a log or a push. A scope that loses its link loses its row and
  * its key is revoked in LifeOS.
@@ -69,6 +73,12 @@ export interface KeysDeps {
   mintCustom?: (args: Record<string, unknown>) => Promise<string>
   /** where a scope's add-ons live: null for this host */
   homeOf: (scope: string) => string | null
+  /** a job another computer keeps, which this one stands in for: where no key can be made here, its calls go to that computer (far.ts) */
+  carried?: {
+    standIn(scope: string): boolean
+    /** asks that computer for the row's tools; never throws */
+    refresh(addonId: string): Promise<void>
+  }
   addons: {
     get(id: string): AddonRow | null
     byName(scope: string, name: string): AddonRow | null
@@ -101,6 +111,9 @@ export function botNameOf(host: string, hostName: string, scope: string, label: 
  * never asked again in a loop.
  */
 export const ENROLLED_WORDS = "This computer signed in to LifeOS by a setup link, which cannot make keys for its agents"
+
+/** The same where a job's threads here read LifeOS through the computer that keeps the job. */
+export const ENROLLED_CARRIED = "A job's threads here use LifeOS through the computer that keeps the job. Chats across jobs cannot: this computer signed in by a setup link"
 
 /** LifeOS's refusal of `bots:mint` to a session it may not let mint: an enrolled one. */
 const isForbidden = (err: unknown): boolean => (err as { data?: { code?: unknown } } | null)?.data?.code === 'forbidden'
@@ -212,7 +225,8 @@ export class SectorKeys {
       // A row a build before Work rewrote lost its mark: put it back whenever it is missing.
       if (row && this.deps.addons.role(row.id) !== 'lifeos') this.deps.addons.setRole(row.id)
       if (!owner) {
-        shown(fixed, row && known ? 'ready' : 'waiting', row ? { addonId: row.id } : {})
+        const keyless = !!row && !!this.deps.carried?.standIn(want.scope) && !this.deps.grants?.has(row.id)
+        shown(fixed, keyless ? 'elsewhere' : row && known ? 'ready' : 'waiting', row ? { addonId: row.id } : {})
         continue
       }
       try {
@@ -224,7 +238,9 @@ export class SectorKeys {
           continue
         }
         if (this.refusedSession !== undefined && this.refusedSession === session) {
-          shown(sectors, 'enrolled', { error: ENROLLED_WORDS })
+          const id = await this.carry(want, sectors, known)
+          if (id) shown(sectors, 'elsewhere', { addonId: id })
+          else shown(sectors, 'enrolled', { error: ENROLLED_WORDS })
           continue
         }
         const id = await this.mint(want, sectors, known, owner)
@@ -233,6 +249,8 @@ export class SectorKeys {
         if (isForbidden(err)) {
           if (this.refusedSession !== session) this.log(ENROLLED_WORDS)
           this.refusedSession = session
+          // A job's row stands without a key from the next pass, which runs as soon as this one ends.
+          if (this.deps.carried?.standIn(want.scope)) this.again = true
           shown(fixed.length ? fixed : want.sectors === 'all' ? (everySector ?? []) : want.sectors, 'enrolled', { error: ENROLLED_WORDS })
           continue
         }
@@ -261,6 +279,31 @@ export class SectorKeys {
   private sound(row: AddonRow): boolean {
     const spec = row.spec
     return row.enabled && spec.transport === 'http' && spec.url === this.deps.mcpUrl && spec.auth === 'fields' && spec.headers.length === 1 && spec.headers[0] === 'Authorization'
+  }
+
+  /** The LifeOS row of a job another computer keeps, with no key: its id, or null where this scope is no such job. */
+  private async carry(want: WantedKey, sectors: string[], known: KeyRow | null): Promise<string | null> {
+    const { carried, addons, grants } = this.deps
+    if (!carried?.standIn(want.scope)) return null
+    let row = addons.byName(want.scope, LIFEOS_ADDON_NAME)
+    // A key left by an earlier session is dead: it goes with its row, or the calls would be made here with it.
+    if (row && (addons.role(row.id) !== 'lifeos' || !this.sound(row) || grants?.has(row.id))) {
+      await addons.remove(row.id)
+      row = null
+    }
+    if (!row) {
+      row = await addons.set({
+        name: LIFEOS_ADDON_NAME,
+        workspaceId: want.scope,
+        description: `LifeOS, held to ${sectors.join(', ')}: reads and drafts only.`,
+        spec: { transport: 'http', url: this.deps.mcpUrl, headers: ['Authorization'], auth: 'fields' },
+        enabled: true
+      })
+      addons.setRole(row.id)
+    }
+    if (known?.addonId !== row.id) this.save({ scope: want.scope, addonId: row.id, botName: known?.botName ?? botNameOf(this.deps.host, this.deps.hostName(), want.scope, want.label), sectors, mintedAt: 0 })
+    await carried.refresh(row.id)
+    return row.id
   }
 
   /** Revokes a scope's key, removes its row if this host still has it, and forgets it. */

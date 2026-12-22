@@ -125,6 +125,17 @@ const snakeOrigin = (o: LifeosOrigin): Record<string, string> => ({
   ...(o.routineRunId ? { routine_run_id: o.routineRunId } : {})
 })
 
+/** A LifeOS call's arguments with the host's own origin in them. A value the model supplied never survives. */
+export function stampOrigin(addons: Pick<RuleAddons, 'tools'>, call: Pick<GatedCall, 'row' | 'tool' | 'args'>, originOf: () => LifeosOrigin | null): Record<string, unknown> {
+  const listed = addons.tools(call.row.id)?.tools.find((t) => t.name === call.tool)
+  const shape = propsOf(propsOf(listed?.inputSchema).origin)
+  const takes = (LIFEOS_ORIGIN_TOOLS as readonly string[]).includes(call.tool) || 'origin' in propsOf(listed?.inputSchema)
+  const { origin: _theirs, ...rest } = call.args
+  const origin = takes ? originOf() : null
+  if (!origin) return rest
+  return { ...rest, origin: 'thread_id' in shape ? snakeOrigin(origin) : origin }
+}
+
 export function makeAddonGate(deps: CatchDeps): AddonGate {
   /** Whether the call is a Work thread's: by the caller's own word, by its row, or by any thread above it. */
   const workCaller = (call: Pick<GatedCall, 'sessionId' | 'work'>): boolean => {
@@ -190,16 +201,7 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
     return { verdict, why, lifeos: false }
   }
 
-  /** A LifeOS call's arguments with the host's own origin in them. A value the model supplied never survives. */
-  const stamped = (call: GatedCall): Record<string, unknown> => {
-    const listed = deps.addons.tools(call.row.id)?.tools.find((t) => t.name === call.tool)
-    const shape = propsOf(propsOf(listed?.inputSchema).origin)
-    const takes = (LIFEOS_ORIGIN_TOOLS as readonly string[]).includes(call.tool) || 'origin' in propsOf(listed?.inputSchema)
-    const { origin: _theirs, ...rest } = call.args
-    const origin = takes && call.sessionId ? deps.originOf(call.sessionId) : null
-    if (!origin) return rest
-    return { ...rest, origin: 'thread_id' in shape ? snakeOrigin(origin) : origin }
-  }
+  const stamped = (call: GatedCall): Record<string, unknown> => stampOrigin(deps.addons, call, () => (call.sessionId ? deps.originOf(call.sessionId) : null))
 
   const held = async (call: GatedCall, why: HeldWhy): Promise<GateAnswer> => {
     // Nobody to hold it for: the host's own call (a watch) may use only a tool set to Runs.

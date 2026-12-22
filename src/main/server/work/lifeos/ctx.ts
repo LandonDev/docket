@@ -13,10 +13,12 @@ import { allLinks, onLinksChange } from '../links/store'
 import { vaultGrantSource } from '../../addons/grants'
 import type { CtxPart, WorkPartDeps } from '../ctx'
 import type { WorkCtx } from '../modules'
+import { hostReadOf } from '../peer'
 import { WORK_OWNER_NAME_SETTING } from '../preamble'
 import { vaultDeviceToken, type DeviceTokenStore } from './deviceToken'
 import { SectorDirectory } from './directory'
 import { SectorKeys, type WantedKey } from './keys'
+import { FarLifeos } from './far'
 import { Links } from './links'
 import { LifeosSession, LifeosUnavailable } from './session'
 import { convexTransport, faultWords, redact, type LifeosTransport } from './transport'
@@ -132,6 +134,10 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
     return out
   }
   const local = { kind: 'local' } as const
+  const hasGrant = seams.hasGrant ?? ((id: string) => !!vaultGrantSource.readSync(id)?.fields.Authorization)
+  // A job another computer keeps, where this one can make no key: its LifeOS is answered by that computer.
+  const far = deps.homeRoute && deps.addons && deps.addonHost ? new FarLifeos({ ctx, registry: deps.registry, addons: deps.addons, host: deps.addonHost, hasGrant }) : null
+  if (far) deps.addonHost!.setCarrier(far)
   const keys = new SectorKeys({
     db: deps.db,
     host: deps.environmentId,
@@ -150,6 +156,7 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
       return session.authorized<string>('action', 'bots:mint', args, 1)
     },
     homeOf: (scope) => deps.storeSync?.homeFor(scope)?.name ?? null,
+    ...(far ? { carried: { standIn: (scope: string) => !!standInHome(deps.db, scope), refresh: (id: string) => far.refresh(id) } } : {}),
     addons: {
       get: (id) => deps.addons?.get(id) ?? null,
       byName: (scope, name) => deps.addons?.byName(scope, name) ?? null,
@@ -172,7 +179,7 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
     },
     grants: deps.addonGrants
       ? {
-          has: seams.hasGrant ?? ((id) => !!vaultGrantSource.readSync(id)?.fields.Authorization),
+          has: hasGrant,
           set: async (id, authorization) => void (await deps.addonGrants!.setFields(id, { Authorization: authorization }))
         }
       : null,
@@ -224,6 +231,7 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
     })
     const offCatalog = deps.registry.onCatalog?.((kind) => kind === 'workspaces' && reconcileSoon())
     const offLinks = onLinksChange(reconcileSoon)
+    const offReach = far ? hostReadOf(ctx)?.onReach?.(() => far.retry()) : undefined
     // A build before Work resets a row's marks when it rewrites it; the next pass puts the mark back.
     const offAddons = deps.addons?.onChange(reconcileSoon)
     const every = setInterval(() => void reconcile(), seams.reconcileMs ?? 5 * 60_000)
@@ -233,6 +241,7 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
       offConnected()
       offCatalog?.()
       offLinks()
+      offReach?.()
       offAddons?.()
       clearInterval(every)
       if (soon) clearTimeout(soon)

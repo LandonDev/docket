@@ -65,6 +65,18 @@ describe('approve everything automatically, for one job', () => {
     expect((await rig.rpc<{ workspaces: unknown[] }>('work.outbox.auto', {})).workspaces).toEqual([])
   })
 
+  it("on, a draft a thread of the job made on another computer still waits for his press on it (lifeos/far.ts), and goes on that press", async () => {
+    await setAuto(true)
+    const id = rig.lifeos.draft({ to: ['dana@purdue.edu'], subject: 'From the other computer', threadId: 'env_mac:t-far', workspaceId: 'ws-purdue' })
+    rig.lifeos.fire()
+    await settle()
+    const item = outboxHostOf(rig.work.ctx)!.outbox.list({ show: 'waiting' }).items.find((i) => i.ref.id === id)!
+    expect(item).toMatchObject({ state: 'held', pressOnly: true, workspaceId: 'ws-purdue', sessionId: null })
+    expect(rig.lifeos.calls.filter((c) => c.fn === 'compose:send')).toEqual([])
+    await rig.rpc('work.outbox.send', { ref: item.ref, rev: item.updatedAt })
+    expect(rig.lifeos.calls.filter((c) => c.fn === 'compose:send')).toHaveLength(1)
+  })
+
   it('on, what waited goes at once, oldest first; a new hold goes as it is held, by auto, and the thread is told so', async () => {
     const a = post('Staff')
     const b = post('Coaches')

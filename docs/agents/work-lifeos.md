@@ -120,12 +120,50 @@ and mints again into the same row when a scope's key is no longer live.
 A session made by a setup link (`enrolled` in LifeOS) may mint no key:
 `bots:mint` answers `forbidden`, every scope this host would mint for reads
 `enrolled` with `ENROLLED_WORDS`, Connections shows one row ("Agents' LifeOS
-keys"), and no pass asks again until the host holds another session.
+keys"), and no pass asks again until the host holds another session. A job it
+stands in for reads `elsewhere` instead: next section.
 A linked repo's key stays on the computer that keeps the repo's add-ons. On another computer of his its plain threads
-use that computer's key for the job (`withStandInKey`, addons/scope.ts;
-[workspace-links.md](workspace-links.md#on-a-second-computer)).
+use that computer's row for the job (`withStandInKey`, addons/scope.ts;
+[workspace-links.md](workspace-links.md#on-a-second-computer)): its own key, or
+the job's home where it has none.
 `work.lifeos.status` lists each scope's key state (`ready`, `waiting`,
 `elsewhere`, `failed`, `enrolled`) beside the session's.
+
+## A computer with no key of its own (far.ts)
+
+A computer signed in by a setup link can make no key, and a key never crosses.
+Its threads of a job have the job's LifeOS tools all the same: the computer
+that keeps the job (its home) runs each call under the key it holds.
+
+- **The row.** The pass writes the stand-in's `lifeos` row with no key
+  (`SectorKeys.carry`) and marks it `role: 'lifeos'`. A row left from an
+  earlier sign-in goes with its dead key. `FarLifeos.carries` is the one test:
+  a stand-in's LifeOS row with no key in this vault. When he signs the computer
+  in himself the next pass puts a key in the same row and the calls run there.
+- **The tools** are the ones the home lists (`AddonHost.setCarrier`,
+  `carriedTools`): no client of LifeOS's server runs for such a row. They are
+  asked for in a pass, at most once a minute while they stand, and again as a
+  link comes up. A home that does not answer leaves the last list in place.
+- **A call** passes this computer's own gate first (a mail chat, a model test),
+  then rides the job folder's single-use ticket (files/jobLink.ts
+  `JOB_LIFEOS`) through the box to the home. The thread's row is read when the
+  home takes the ticket, never from the request.
+- **The home checks** (`receive`, `serveLifeos`) that the computer is his, that
+  the job lives there in the same LifeOS account, and, for a thread in a repo,
+  that its own rows link that repo to the job; a repo's thread gets nothing of a
+  job with its own rules (Purdue). It runs only a tool LifeOS lists. Which
+  thread is asking is the word of the computer it runs on, as for the job's
+  files and documents.
+- **A draft** carries the home as its `origin.host` and `<computer>:<thread>`
+  as its thread, so it is held in the home's Outbox and goes on his press
+  alone. The answer says where it waits. `outbox_list` and `outbox_request` on
+  the thread's computer do not reach it, and it does not open beside the
+  thread.
+- **Out of reach**, the tool says so in one line, and whether the change may
+  have been made. An older home asks to be updated.
+- **Not carried:** chats across jobs, which have no job to ask, and a repo's
+  thread that has no job here. Connections says so (`ENROLLED_CARRIED`).
+- Tests: far.test.ts (two hosts, a real add-on host each, over the job link).
 
 ## A computer set up by link (src/main/server/devices/setup/)
 

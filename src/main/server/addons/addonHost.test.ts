@@ -192,4 +192,32 @@ describe('AddonHost', () => {
     await until(() => m.children.length === 4, 2_000)
     expect(host.status().down).toBe(false)
   })
+
+  it('a carried row runs no client here: its tools are the ones given, its calls go to the carrier past the gate, and a key brings the client back', async () => {
+    const m = manualSpawner()
+    const { store, host } = setup({ spawnChild: m.spawn })
+    const row = store.set({ name: 'far', workspaceId: null, spec: stdio }, person)
+    let carried = true
+    const call = vi.fn(async () => ({ content: [{ type: 'text', text: 'from afar' }] }) as AddonCallResult)
+    host.setCarrier({ carries: (r) => carried && r.id === row.id, call })
+    await host.start()
+    await until(() => m.children[0]!.seen.some((x) => x.t === 'start'))
+    expect((m.children[0]!.seen.find((x) => x.t === 'start') as Extract<AddonWireMessage, { t: 'start' }>).state.launches).toEqual([])
+    host.carriedTools(row.id, { away: 'no answer' })
+    expect(store.status()[row.id]).toMatchObject({ state: 'failed', detail: 'no answer' })
+    host.carriedTools(row.id, [{ name: 'read', description: 'Reads', inputSchema: {}, readOnly: true }])
+    expect([store.status()[row.id]?.state, store.tools(row.id)!.tools[0]!.exposed]).toEqual(['ready', 'far__read'])
+    // One that stops answering keeps the list; one that says it gives none does not.
+    host.carriedTools(row.id, { away: 'no answer' })
+    expect(store.status()[row.id]?.state).toBe('ready')
+    expect(await host.call(row.id, 'read', { a: 1 }, { sessionId: 's' })).toEqual({ content: [{ type: 'text', text: 'from afar' }] })
+    host.setGate({ decide: () => ({ run: false, result: { content: [], isError: true } }), peek: () => 'refuse' })
+    expect(await host.call(row.id, 'read', {}, { sessionId: 's' })).toMatchObject({ isError: true })
+    expect(call).toHaveBeenCalledTimes(1)
+    host.carriedTools(row.id, { refused: 'no key there' })
+    expect(store.status()[row.id]).toMatchObject({ state: 'failed', detail: 'no key there' })
+    carried = false
+    host.grantsChanged(row.id)
+    await until(() => m.children[0]!.seen.some((x) => x.t === 'launches' && x.launches.length === 1))
+  })
 })

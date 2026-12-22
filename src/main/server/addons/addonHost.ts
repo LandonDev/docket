@@ -18,6 +18,7 @@ import {
   type AddonMainCall,
   type AddonStartState,
   type AddonWireMessage,
+  type DownstreamTool,
   type SpawnAddonHost
 } from './addonWire'
 import { errorResult } from './addonWire'
@@ -110,6 +111,16 @@ export interface AddonGate {
   peek(call: Omit<GatedCall, 'args'>): 'run' | 'hold' | 'refuse'
 }
 
+/**
+ * An add-on this computer holds no key for, whose calls another of his computers answers under the key it holds (a job's
+ * LifeOS: work/lifeos/far.ts). Such a row runs no client here; its tools are the ones that computer listed
+ * (`carriedTools`), and a call goes to `call` past the same gate as any other.
+ */
+export interface AddonCarrier {
+  carries(row: AddonRow): boolean
+  call(row: AddonRow, tool: string, args: Record<string, unknown>, opts: AddonCallOpts): Promise<AddonCallResult>
+}
+
 /** The answer to a Work thread's call on a host where nothing can hold it. */
 export const WORK_CALL_UNGATED = 'refused: Work is not running on this host, so nothing can hold this call for the owner; it was not made'
 
@@ -167,6 +178,39 @@ export class AddonHost {
     this.observer = observer
   }
 
+  private carrier: AddonCarrier | null = null
+
+  setCarrier(carrier: AddonCarrier | null): void {
+    this.carrier = carrier
+    this.reconcile()
+  }
+
+  /** Whether another of his computers answers this row's calls now. */
+  carries(row: AddonRow): boolean {
+    return row.enabled && !!this.carrier?.carries(row)
+  }
+
+  /**
+   * What the computer that answers a carried row said of its tools: the list; `away`, it did not answer, so the list it
+   * gave last stays and each call says so; or `refused`, it answers none now.
+   */
+  carriedTools(addonId: string, said: DownstreamTool[] | { away: string } | { refused: string }): void {
+    const { store } = this.options
+    const row = store.get(addonId)
+    if (!row || !this.carries(row)) return
+    if (Array.isArray(said)) this.keepTools(row, said)
+    const n = this.tools(addonId).length
+    if ('away' in said && n && store.status()[addonId]?.state === 'ready') return
+    const detail = 'away' in said ? said.away : 'refused' in said ? said.refused : undefined
+    if (detail === undefined || ('away' in said && n)) store.setStatus(addonId, { state: 'ready', tools: n, at: this.now() })
+    else {
+      const now = store.status()[addonId]
+      if (now?.state === 'failed' && now.detail === detail) return
+      store.setStatus(addonId, { state: 'failed', tools: 0, detail, at: this.now() })
+    }
+    this.emit(addonId)
+  }
+
   /** What the gate would do with a call, changing nothing: `run` for a code thread and on a host with no gate and no Work caller. */
   verdict(addonId: string, tool: string, by: { sessionId?: string | null; work?: boolean } = {}): 'run' | 'hold' | 'refuse' {
     const row = this.options.store.get(addonId)
@@ -209,9 +253,10 @@ export class AddonHost {
   }
 
   /** The call itself, past the gate: `call` for one it let run, the installer's door for one the owner pressed. */
-  private async send(addonId: string, tool: string, args: Record<string, unknown>, opts: { signal?: AbortSignal; timeoutMs?: number }): Promise<AddonCallResult> {
+  private async send(addonId: string, tool: string, args: Record<string, unknown>, opts: AddonCallOpts): Promise<AddonCallResult> {
     const row = this.options.store.get(addonId)
     if (!row) throw new Error(`refused: no add-on ${addonId} here`)
+    if (this.carries(row)) return opts.signal?.aborted ? errorResult('The call was cancelled') : this.carrier!.call(row, tool, args, opts)
     const status = this.options.store.status()[addonId]
     if (status?.state !== 'ready') throw new Error(`refused: ${row.name} is ${status?.state ?? 'starting'}${status?.detail ? `: ${status.detail}` : ''}`)
     const child = this.child
@@ -233,6 +278,8 @@ export class AddonHost {
 
   /** The grant of one add-on (or every one, for null) changed: its client asks again. */
   grantsChanged(addonId: string | null): void {
+    // A key that came to a carried row, or left it: its client starts here, or stops.
+    if (this.carrier) this.reconcile()
     this.post({ t: 'grants.drop', addonId })
   }
 
@@ -276,7 +323,14 @@ export class AddonHost {
     for (const row of rows) {
       if (!row.enabled) set(row, 'off')
       else if (row.spec.platforms && !(row.spec.platforms as string[]).includes(platform)) set(row, 'other-platform')
-      else {
+      else if (this.carries(row)) {
+        // The list its computer gave last, until it is asked again (`carriedTools`).
+        const known = this.tools(row.id).length
+        const state = statuses[row.id]?.state
+        if (known ? state === 'ready' || state === 'failed' : state === 'starting' || state === 'failed') continue
+        store.setStatus(row.id, { state: known ? 'ready' : 'starting', tools: known, at: this.now() })
+        this.emit(row.id)
+      } else {
         launches.push({ id: row.id, name: row.name, spec: row.spec, specDigest: specDigest(row.spec) })
         if (!this.options.spawnChild) set(row, 'failed', ADDON_HOST_ABSENT)
         else if (this.down) set(row, 'failed', ADDON_HOST_DOWN)
@@ -373,13 +427,7 @@ export class AddonHost {
         } else if (event.e === 'tools') {
           const row = this.options.store.get(event.addonId)
           if (!row || specDigest(row.spec) !== event.specDigest) return
-          const names = exposedNames(row.name, event.tools)
-          this.options.store.setTools(
-            row.id,
-            event.tools.map((t) => ({ name: t.name, exposed: names.get(t.name)!, description: t.description, inputSchema: t.inputSchema, ...(t.readOnly !== undefined ? { readOnly: t.readOnly } : {}) })),
-            undefined,
-            Object.fromEntries(event.tools.flatMap((t) => (t.hints ? [[t.name, t.hints]] : [])))
-          )
+          this.keepTools(row, event.tools)
           this.emit(row.id)
         } else {
           const id = event.addonId
@@ -401,6 +449,16 @@ export class AddonHost {
         child.calls.settle(m)
         return
     }
+  }
+
+  private keepTools(row: AddonRow, tools: DownstreamTool[]): void {
+    const names = exposedNames(row.name, tools)
+    this.options.store.setTools(
+      row.id,
+      tools.map((t) => ({ name: t.name, exposed: names.get(t.name)!, description: t.description, inputSchema: t.inputSchema, ...(t.readOnly !== undefined ? { readOnly: t.readOnly } : {}) })),
+      undefined,
+      Object.fromEntries(tools.flatMap((t) => (t.hints ? [[t.name, t.hints]] : [])))
+    )
   }
 
   /** The only place a grant value leaves main: the answer to the child's ask, read fresh. */

@@ -10,6 +10,7 @@ import type { WorkPartDeps } from '../ctx'
 import { accountTag } from '../lifeos/ctx'
 import { sameJob } from '../home/rule'
 import { standIns } from '../home/standIn'
+import type { WorkspaceMeta } from '@shared/domain'
 import type { WorkCtx } from '../modules'
 import { plainJobNow, scopeFactsOf, workspaceOfSession } from '../scope'
 
@@ -17,6 +18,8 @@ export const JOB_FILES = 'jobFolder'
 export const TAKE_JOB_FILES = 'takeJobFolder'
 /** The same single-use ticket, for a LifeOS document that the box serves (docs/far.ts). */
 export const JOB_DOCS = 'jobDocuments'
+/** The same ticket, for a LifeOS call or the list of LifeOS's tools, which the job's home answers under the key it holds (lifeos/far.ts). */
+export const JOB_LIFEOS = 'jobLifeos'
 const docsDenied = 'Only a running thread of a job on one of your own computers can ask for its documents.'
 
 /** A call that did not come back. `sent`: the other computer took the request, so what it did is not known here. */
@@ -25,6 +28,13 @@ export class DocsAway extends Error {
     super(words)
   }
 }
+/** The job's home did not answer a LifeOS call. `sent`: it took the request, so what LifeOS did is not known here. */
+export class LifeosAway extends Error {
+  constructor(words: string, readonly sent: boolean) {
+    super(words)
+  }
+}
+const lifeosDenied = 'Only a running thread of this job on one of your own computers can use its LifeOS.'
 const denied = 'Only a running thread of this job on one of your own computers can use its folder.'
 const check = (ok: unknown): void => { if (!ok) throw new Error(denied) }
 const offline = 'That computer is not connected.'
@@ -44,6 +54,12 @@ const envelope = z.object({
 }).strict()
 type Envelope = z.infer<typeof envelope>
 type Send = (host: string, verb: string, ticket: string) => Promise<unknown>
+
+/** What a LifeOS ask stands on, read afresh each time it is looked at: this computer's stand-in of the job, the thread, and the request. */
+export interface LifeosAsk { job: WorkspaceMeta; session: string; request: unknown }
+const links = new WeakMap<WorkCtx, ReturnType<typeof jobFileLink>>()
+/** This host's side of the link, for the parts beside the files pillar (lifeos/far.ts). */
+export const jobLinkOf = (ctx: WorkCtx) => links.get(ctx)
 
 /**
  * The socket is the identity. A request carries only a random, single-use
@@ -107,7 +123,37 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
     return e
   }
 
-  return {
+  const link = {
+    /** Asks the job's home for LifeOS: its tools, or one call of a thread here. `ask` throws once the thread may not. */
+    async lifeos(ask: () => LifeosAsk, signal?: AbortSignal) {
+      let sent = false
+      const look = (): Envelope => {
+        if (signal?.aborted) throw new Error('Cancelled.')
+        const { job, session, request } = ask()
+        if (!job.home) throw new Error(lifeosDenied)
+        const e = { source: ctx.host, session, workspace: job.id, home: job.home, job: standIns(ctx).checkLocal(job), request }
+        checkHome(e)
+        return e
+      }
+      const before = look()
+      try {
+        const next = route?.box ? before.home : route?.link?.()?.id
+        linked(next)
+        return await offer(next!, () => {
+          const now = look()
+          check(sameJob(before.job, now.job) && before.home === now.home)
+          sent = true
+          return now
+        }, JOB_LIFEOS)
+      } catch (err) {
+        const why = err instanceof Error ? err.message : String(err)
+        if (signal?.aborted) throw new Error('Cancelled.')
+        if (why === denied) throw new Error(lifeosDenied)
+        if (/unknown Work method/i.test(why)) throw new LifeosAway(`Update Docket on ${jobName(ctx.db, before.home)} first.`, false)
+        // The box says so of a home it has no link to: it took the request and could not pass it on.
+        throw new LifeosAway(why === offline ? '' : why.replace(/\s+/g, ' '), sent && why !== offline)
+      }
+    },
     /** Asks the box, which serves LifeOS's documents, to run a document tool for this thread. */
     async docs(scope: WorkScope, server: string, ask: unknown, signal?: AbortSignal) {
       let sent = false
@@ -176,7 +222,7 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
         }
         return serveDocs(ctx, { source: e.source, session: e.session, sector: e.job.sector }, e.request)
       }
-      check(verb === JOB_FILES)
+      check(verb === JOB_FILES || verb === JOB_LIFEOS)
       const e = envelope.parse(await send(from, TAKE_JOB_FILES, raw))
       const validate = () => {
         check(peer(from) && (route?.box ? e.source === from : e.home === ctx.host))
@@ -184,11 +230,10 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
       }
       validate()
       if (e.home !== ctx.host) {
-        const answer = await offer(e.home, () => { validate(); return e })
+        const answer = await offer(e.home, () => { validate(); return e }, verb)
         validate()
         return answer
       }
-      const { serveJobFolder } = await import('./jobFolder')
       const workspace = () => {
         validate()
         const row = facts.workspaces().find(w => w.kind === 'work' && !w.home && w.sector === e.job.sector)
@@ -202,10 +247,19 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
         const now = workspace()
         check(now.id === row.id && now.path === row.path)
       }
+      if (verb === JOB_LIFEOS) {
+        const { serveLifeos } = await import('../lifeos/far')
+        const answer = await serveLifeos(ctx, deps, row, { source: e.source, session: e.session }, e.request)
+        guard()
+        return answer
+      }
+      const { serveJobFolder } = await import('./jobFolder')
       const reply = await serveJobFolder(ctx, row, [e.source, e.workspace, e.session], e.request, guard)
         .catch(err => ({ result: { isError: true, content: [{ type: 'text', text: err instanceof Error ? err.message : 'This file could not be opened.' }] } }))
       guard()
       return reply
     }
   }
+  links.set(ctx, link)
+  return link
 }

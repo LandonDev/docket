@@ -4,7 +4,7 @@ import { errorText, WORK_HOME, type HealthRow, type SectorKey } from '@shared/wo
 import type { HealthSource } from '../modules'
 import type { LifeosClient } from './ctx'
 import { lifeosHostOf } from './ctx'
-import { ENROLLED_WORDS } from './keys'
+import { ENROLLED_CARRIED, ENROLLED_WORDS } from './keys'
 import { redact } from './transport'
 
 /**
@@ -129,7 +129,9 @@ export async function lifeosRows(o: { status: LifeosStatus; owner: LifeosClient;
   if (o.status.lifeos.state !== 'connected') return rows
   // A session from a setup link mints no key: one row says so, not one a scope.
   const enrolled = o.status.keys.find((k) => k.state === 'enrolled')
-  if (enrolled) rows.push({ id: 'lifeos.keys:enrolled', pillar: 'lifeos', group: 'LifeOS', title: "Agents' LifeOS keys", state: 'broken', line: enrolled.error ?? ENROLLED_WORDS })
+  // A job's threads read LifeOS through the computer that keeps the job (far.ts); the chats across jobs have no job to ask.
+  const carried = o.status.keys.some((k) => k.state === 'elsewhere' && k.addonId)
+  if (enrolled) rows.push({ id: 'lifeos.keys:enrolled', pillar: 'lifeos', group: 'LifeOS', title: "Agents' LifeOS keys", state: 'broken', line: carried ? ENROLLED_CARRIED : (enrolled.error ?? ENROLLED_WORDS) })
   for (const key of o.status.keys) {
     if (key.state !== 'failed') continue
     const title = key.workspaceId === WORK_HOME ? CROSS_JOB_CHATS : (o.workspaceName(key.workspaceId) ?? key.workspaceId)

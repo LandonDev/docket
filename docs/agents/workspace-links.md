@@ -1341,8 +1341,8 @@ says so (work/home/plainHere.ts, `registry.plainJobHere`):
   `needs-grant` for ever. The thread uses this computer's own key for the job, held by the stand-in, in place of a row
   with no value (`withStandInKey`, addons/scope.ts). Each call with that key asks the job's home whether the repo is
   still the job's (`JobRepos.confirmKey`, outbox/ctx.ts `authorize`). A computer whose LifeOS sign-in came by a setup
-  link may mint no key at all ([work-lifeos.md](work-lifeos.md)): there no thread reads mail until he signs it in to
-  LifeOS himself, and Connections says so.
+  link may mint no key at all: there the job's home answers each LifeOS call under its own key, for a repo its own rows
+  link to the job ([work-lifeos.md](work-lifeos.md#a-computer-with-no-key-of-its-own-farts)).
 
 What it holds waits in that computer's Outbox for his press alone, as every hold there does.
 

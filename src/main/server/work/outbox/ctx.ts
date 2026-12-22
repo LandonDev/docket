@@ -4,6 +4,7 @@ import type { AddonRow } from '@shared/contract-addons'
 import type { OutboxItem } from '@shared/contract-work-outbox'
 import { errorText, needsHim, WORK_HOME, workspaceKindOf, type ActKind, type HeldItem, type LifeosOrigin } from '@shared/work'
 import { errorResult } from '../../addons/downstream'
+import type { AddonCallResult } from '../../addons/addonWire'
 import { fencedSession } from '@shared/work/ids'
 import { LINKED_SCOPE, linkedScopeOf, visibleAddons, workspaceIdOf, WORK_UNSCOPED } from '../../addons/scope'
 import { configureLifeosRow, specDigest } from '../../addonStore'
@@ -14,7 +15,7 @@ import { lifeosAddress, lifeosSeamsFor } from '../lifeos/ctx'
 import { WORK_MODULES, type ActKindDef, type WorkCtx } from '../modules'
 import { jobById, pressOnlyLine, scopeFactsOf, workAddonScope, WORK_ORPHAN } from '../scope'
 import { rowOf } from '../sessionRow'
-import { addonCallKind, makeAddonGate, sealAddonMatcher } from './catch'
+import { addonCallKind, makeAddonGate, sealAddonMatcher, stampOrigin } from './catch'
 import { registerHeldKinds } from './move'
 import { ActKinds, ActNotSent, ActStale } from './kinds'
 import { calendarOpKind, LifeosHeldItems, mailSendKind } from './lifeosHeld'
@@ -52,6 +53,10 @@ export interface OutboxHost {
   setForWork(addonId: string, forWork: boolean): boolean
   mcpUrl(): string
   isWorkScope(workspaceId: string): boolean
+  /** whether a row is this host's own LifeOS add-on, marked and pointed at LifeOS */
+  isLifeosRow(row: AddonRow): boolean
+  /** One LifeOS call for a thread of a job here that runs on another of his computers, stamped with `origin`; its caller has checked the thread (lifeos/far.ts). Absent where no add-on runs. */
+  farLifeos?(row: AddonRow, tool: string, args: Record<string, unknown>, origin: LifeosOrigin, signal: AbortSignal): Promise<AddonCallResult>
   /** drop what the hold keeps in memory for threads that are gone */
   forget(sessionIds: readonly string[]): void
   /** a thread's requests for his press (requests.ts) */
@@ -175,6 +180,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
 
   // ── the catch on every add-on call ──────────────────────────────────
   const addons: RuleAddons | null = deps.addons ?? null
+  let farLifeos: OutboxHost['farLifeos']
   if (addons && deps.addonHost) {
     // An unknown run is stamped as it is, so a LifeOS draft from such a thread takes no grant either (milestone 50's hold re-review, 13).
     const origin = (sessionId: string): LifeosOrigin | null => {
@@ -192,7 +198,9 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       if (scope === WORK_UNSCOPED) throw new Error('Cannot verify this workspace.')
       // A plain repo thread on this computer's own LifeOS key for a job another computer keeps (addons/scope.ts
       // `withStandInKey`): that home says at each call whether the repo is still the job's, as for the job's tools.
-      if (!fencedSession(session) && addon.workspaceId !== null && addon.workspaceId !== scope && addons.workMarks(addon.id)?.role === 'lifeos') {
+      // Where this computer has no key the call itself goes to that home, which checks the same (lifeos/far.ts).
+      const carried = !!deps.addonHost?.carries(addon)
+      if (!carried && !fencedSession(session) && addon.workspaceId !== null && addon.workspaceId !== scope && addons.workMarks(addon.id)?.role === 'lifeos') {
         if (!deps.registry.projectSites) throw new Error('Cannot verify this repo with the job’s home.')
         await deps.registry.projectSites.confirmKey(session)
       }
@@ -205,7 +213,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       const id = named ? named.workspace : scope
       const job = (named?.job ? jobById(facts, named.job) : null) ?? facts.workspaces().find(w => w.id === id && w.kind === 'work')
       const granted = addon.workspaceId === null && !addons.workMarks(addon.id)?.forWork
-      if (session.linkFrom?.projectSector) {
+      if (session.linkFrom?.projectSector && !carried) {
         if (!deps.registry.projectSites) throw new Error('Cannot verify this project with its home.')
         await deps.registry.projectSites.confirm(session)
       }
@@ -237,6 +245,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
         return { run: false, result: errorResult(errorText(err)) }
       }
     } })
+    farLifeos = (row, tool, args, origin, signal) => door.ungated(row.id, tool, stampOrigin(addons, { row, tool, args }, () => origin), { signal })
     // What a Work subagent's LifeOS write made, read from LifeOS's own answer, kept by the subagent (work/working.ts).
     deps.addonHost.observe((call, result) => {
       if (!call.work || !call.sessionId || !isLifeosRow(addons, call.row, mcpUrl())) return
@@ -370,6 +379,8 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     setForWork: (addonId, forWork) => deps.addons?.setWorkMarks(addonId, { forWork }) ?? false,
     mcpUrl,
     isWorkScope,
+    isLifeosRow: (row) => !!addons && isLifeosRow(addons, row, mcpUrl()),
+    ...(farLifeos ? { farLifeos } : {}),
     forget(sessionIds) {
       for (const id of sessionIds) for (const row of store.liveOf(id)) carries.delete(row.id)
     }
