@@ -292,11 +292,12 @@ export class FleetThreads {
       .sessions()
       .filter((s) => !s.parentId && !s.archived && (linkId === null || this.deps.projectLinkId(s.projectId) === linkId))
       .sort((a, b) => b.updatedAt - a.updatedAt)
-    for (const s of candidates) {
-      if (seen.length >= limit) break
-      const r = await fleetSees(facts, reader, s, pull)
-      if (r.reach === 'state') out.push(r)
-      else seen.push([s, r.reach])
+    // A page at a time, judged together: a home that does not answer holds a page once, not each of its threads.
+    const page = Math.min(limit, candidates.length)
+    for (let at = 0; at < candidates.length && seen.length < limit; at += page) {
+      const some = candidates.slice(at, at + page)
+      const answers = await Promise.all(some.map((s) => fleetSees(facts, reader, s, pull)))
+      answers.forEach((r, i) => (r.reach === 'state' ? out.push(r) : seen.length < limit && seen.push([some[i]!, r.reach])))
     }
     return { seen, kept: keptLines(out) }
   }

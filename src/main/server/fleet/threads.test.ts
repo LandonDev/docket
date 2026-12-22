@@ -166,11 +166,28 @@ describe('the box serving thread.fleet', () => {
     const code = (await f.serve(caller(), { op: 'list', linkId: null }, 'env_mac')) as Extract<FleetAnswer, { op: 'list' }>
     expect(code.rows).toHaveLength(FLEET_LIST_MAX)
     expect(code.rows.some((r) => r.threadId.includes(':w'))).toBe(false)
-    expect(judged).toBeLessThan(160)
+    // Two pages of 100, each code thread read once: never all 300.
+    expect(judged).toBeLessThanOrEqual(200)
     // The job's own thread lists its job's too.
     const work = (await f.serve(caller(), { op: 'list', linkId: null, reader: { scope: 'work', sector: 'purdue' } }, 'env_mac')) as Extract<FleetAnswer, { op: 'list' }>
     expect(work.rows).toHaveLength(FLEET_LIST_MAX)
     expect(work.rows.some((r) => r.threadId.includes(':w'))).toBe(true)
+  })
+
+  it('a home that does not answer holds a page once, not each of its threads', async () => {
+    const quiet: ScopeFacts = { ...facts, workspaces: () => [ws('a', { kind: 'work', sector: 'life', home: 'env_job' }), ws('b', { kind: 'work', sector: 'ref', home: 'env_job' })] }
+    const many = Array.from({ length: 40 }, (_, i) => thread(`q${i}`, { scope: 'work', workspaceId: i % 2 ? 'a' : 'b' } as Partial<SessionMeta>))
+    setReadGate({ ...gate, keeps: () => new Promise((r) => setTimeout(() => r(null), 60)) })
+    try {
+      const { fleet: f } = fleet({ peers: () => [PEERS[0]], sessions: () => [...many, CODE], facts: () => quiet })
+      const from = Date.now()
+      const a = (await f.serve(caller(), { op: 'list', linkId: null }, 'env_mac')) as Extract<FleetAnswer, { op: 'list' }>
+      expect(Date.now() - from).toBeLessThan(600)
+      expect(a.rows.map((r) => r.threadId)).toEqual(['env_box:code1'])
+      expect(a.kept).toEqual([expect.stringMatching(/^20 threads left out/), expect.stringMatching(/^20 threads left out/)])
+    } finally {
+      setReadGate(gate)
+    }
   })
 
   it("asks a kept job's host once whether its link stands, however many of its threads are listed", async () => {
