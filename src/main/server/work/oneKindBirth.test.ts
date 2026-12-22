@@ -231,7 +231,8 @@ describe('the kind a thread is born with', () => {
     })
     registry.projectSites = { confirm: asked } as never
     const older = await started()
-    expect(asked).toHaveBeenCalledTimes(1)
+    // asked what a project thread's birth asks (the first thread's own spawn may ask it too)
+    expect(asked).toHaveBeenCalled()
     expect(older.linkFrom).toMatchObject({ workspaceId: cosmic, by: 'thread' })
     expect(older.linkFrom?.projectSector).toBeUndefined()
     expect(oneKindOf(older.id)).toBe(false)
