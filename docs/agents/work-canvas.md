@@ -528,6 +528,7 @@ bubble phase, and only when no surface inside took the file first
 | Where | Opens in |
 |---|---|
 | a Work thread's pane, anywhere but the composer's box | that thread's canvas; the wash covers the canvas when it has items, else the pane |
+| a job's thread in a repo: over the job's items beside it | that thread's canvas; anywhere else in its pane the file is attached, as in any code thread |
 | a Work draft's pane (a Work workspace's or a Work Chat's draft), anywhere but its composer | the draft, made a thread first (`ensureCreated`) |
 | a Work view (`[data-file-opens]` on its region: Files, Tasks, Mail and the rest) | a Files tab of the view's workspace, as a double-click on its row in Files: the file kept in the workspace's folder under the Files pane's upload (`landFile` with `filesPaneOf`), then `openInFiles`, one tab a file with Files shown, a file no kind of ours shows too; no thread starts (openOutside.tsx `openInFilesTabs`) |
 | the composer's box | attached to the message, as before |
@@ -537,7 +538,7 @@ Nothing moves while a file is dragged. The wash goes when the drag leaves:
 a drag from the desktop that leaves the window sends nothing more, so no
 dragover for 350 ms ends it (`DRAG_QUIET_MS`). Code workspaces are out of it:
 a code thread's or code draft's pane keeps the composer's drop. Open File…
-in the File menu is greyed unless a Work thread, draft or view is in front
+in the File menu is greyed unless a thread that carries a job, a Work draft or a Work view is in front
 (`workFilePort`, which the router fills; lib/openFilePlace.ts `filePlaceOf`).
 
 **Which kind.** `kindForFile` (above). Several files at once open one after
@@ -831,7 +832,7 @@ A row whose `kind` or `source` no longer parses is left out of every list and lo
 | `work.canvas.close {itemId}` | operate | the item leaves the tab row; its row and its folder stay |
 | `work.canvas.reorder {sessionId, order}` | operate | `{ items }`: the ids in `order` first, then the open items it left out, in their old order; ids that are not open items of the thread are ignored |
 
-- Only a thread that carries a job has items, filed under that job: an open for any other, or after his link to the thread's repo is gone, throws `this thread carries no job: <id>`. A tool that makes a thing before it opens it asks `ctx.canvas.check` first, so a refusal leaves nothing behind. One for a thread that does not exist throws `unknown thread: <id>`. A close, reorder or reopen of an item or thread that does not exist throws a plain sentence too.
+- Only a thread that carries a job has items, filed under that job: an open for any other, or after his link to the thread's repo is gone, throws `this thread carries no job: <id>`. The tools that make a document, a sheet, a deck or a file from a template before they open it ask `ctx.canvas.check` first, so a refusal leaves nothing behind. One for a thread that does not exist throws `unknown thread: <id>`. A close, reorder or reopen of an item or thread that does not exist throws a plain sentence too.
 - A thread holds at most 32 open items (`CANVAS_OPEN_MAX`); the 33rd open throws. Opening an item that is already open is no new tab.
 - An item whose source is `{ at: 'thread' }` owns `<userData>/canvas/<sessionId>/<itemId>/` (`canvasItemDir`), made with mode 0700 when it opens and kept when it closes. `canvasDirOf` is the thread's whole folder. Both refuse an id outside `[A-Za-z0-9_-]`.
 - Every method is carried on a relayed lane to the host the lane names (`CANVAS_RELAY` is empty: work.md "The relay"). The path fence reads the file a `source` names, so a remote key cannot open `/etc/passwd` as `{ at: 'file' }`.

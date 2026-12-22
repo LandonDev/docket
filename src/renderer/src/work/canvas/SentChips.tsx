@@ -2,6 +2,7 @@ import { CanvasSourceSchema, CHIP_NOUN, type CanvasSource, type ChipKind } from 
 import type { SentChip } from "./sentChipsOf";
 import { sessionStore } from "../../lib/tcserver/store";
 import { useProjects } from "../../lib/tcserver/workspaces";
+import { jobWorkspaceIdOf } from "../mail/threadJob";
 import { openWorkView, type OpenWorkView } from "../../lib/workSwitch";
 import { loadToast } from "../../components/ui/toaster";
 import { TruncateTip } from "../../components/tip";
@@ -80,7 +81,7 @@ const CHIP = "flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-md bg-mut
 export function SentChips({ chips, sessionId, environmentId }: { chips: readonly SentChip[]; sessionId: string; environmentId: string }) {
   const projects = useProjects();
   const meta = sessionStore.metaOf(sessionId);
-  const workspaceId = (meta?.projectId ? projects.find((p) => p.id === meta.projectId)?.workspaceId : null) ?? meta?.workspaceId ?? null;
+  const workspaceId = meta ? jobWorkspaceIdOf(meta, projects) : null;
   return (
     <ul data-sent-chips aria-label="About" className="flex flex-wrap gap-1">
       {chips.map((chip, index) => {

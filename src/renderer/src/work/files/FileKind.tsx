@@ -9,7 +9,8 @@ import { copyText } from "../../lib/clipboard";
 import { draftStore, openUrl } from "../../lib/native";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { sessionStore } from "../../lib/tcserver/store";
-import { filedWorkspaceIdOf, workspaceStore } from "../../lib/tcserver/workspaces";
+import { workspaceStore } from "../../lib/tcserver/workspaces";
+import { jobWorkspaceIdOf } from "../mail/threadJob";
 import { EmptyState } from "../../surfaces/SurfaceSkeleton";
 import { ItemSkeleton } from "../canvas/ItemBones";
 import { registerFlush } from "../canvas/flush";
@@ -30,10 +31,10 @@ import { useOriginOf } from "./saveAsPort";
  * its own: the save line under the file's name says where saving stands.
  */
 
-/** The workspace an item's files are asked in: the Files pane's own, else its thread's. */
+/** The workspace an item's files are asked in: the Files pane's own, else its thread's job. */
 const workspaceOf = (owner: string): string | null => {
   const meta = sessionStore.metaOf(owner);
-  return filesPaneWorkspace(owner) ?? (meta ? filedWorkspaceIdOf(meta, workspaceStore.getSnapshot().projects) : null);
+  return filesPaneWorkspace(owner) ?? (meta ? jobWorkspaceIdOf(meta, workspaceStore.getSnapshot().projects) : null);
 };
 
 /**

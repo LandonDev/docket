@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const scope = vi.hoisted(() => ({ work: new Set<string>(), asked: [] as (string | null | undefined)[] }));
 vi.mock("../lib/workRow", () => ({
-  useJobSessionId: (id: string | null | undefined) => {
+  useWorkSessionId: (id: string | null | undefined) => {
     scope.asked.push(id);
     return !!id && scope.work.has(id);
   },

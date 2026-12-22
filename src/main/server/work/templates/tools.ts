@@ -71,6 +71,8 @@ export const templateTools: WorkTool[] = [
     run: async (args, ctx) => {
       const a = args as { template: string; fields?: Record<string, string>; title?: string }
       try {
+        // Asked before anything is made, so a refusal leaves no file behind.
+        ctx.canvas.check(ctx.canvas.paneOf(ctx.sessionId))
         const made = await makeFromShelf(ctx, callerOf(ctx), { workspaceId: workspaceIdOf(ctx), template: a.template, ...(a.fields ? { fields: a.fields } : {}), ...(a.title ? { title: a.title } : {}) }, { signal: ctx.signal })
         // In the pane he reads: a subagent's file opens beside its root thread.
         const item = ctx.canvas.open(ctx.canvas.paneOf(ctx.sessionId), canvasKindOf(made.kind), made.source, made.title)

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { getPathForFile } from "../../lib/native";
 import { filePlaceOf, sessionFilePlace, storeFileLook, type FileLook, type FilePlace } from "../../lib/openFilePlace";
 import { rightPanel } from "../../lib/rightPanel";
+import { isWorkThread } from "../../lib/workRow";
 import { claimFileDrop, workFilePort, workViewNow } from "../../lib/workSwitch";
 
 /**
@@ -63,6 +64,8 @@ export function dropPlaceOf(target: Element | null, look: FileLook): { place: Fi
   if (!pane || !place) return null;
   // The wash goes where the file will show: a Work thread's canvas when it has one, else the pane.
   const board = place.at === "thread" ? pane.querySelector<HTMLElement>("[data-board]") : null;
+  // A job's thread in a repo takes a file for his message, as code does, but over the job's items beside it.
+  if (place.at === "thread" && !isWorkThread(look.meta(place.sessionId)) && !board?.contains(target)) return null;
   return { place, zone: board ?? pane };
 }
 

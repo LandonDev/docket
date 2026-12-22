@@ -1,7 +1,8 @@
 import { createContext, createElement, useContext } from "react";
 import { registry } from "../lib/connection";
 import { sessionStore } from "../lib/tcserver/store";
-import { useJobSessionId } from "../lib/workRow";
+import { useSessionMetaValue } from "../lib/tcserver/store";
+import { isJobThread, useWorkSessionId } from "../lib/workRow";
 import { workHeadChunk } from "./chunks";
 import { LEAD_LOCAL_MS, LEAD_REMOTE_MS } from "./smoothText";
 
@@ -53,6 +54,7 @@ const Head = workHeadChunk.surface("WorkHead");
 export function ThreadHeadSlot({ blockId }: { blockId: string }) {
   const first = useContext(ThreadHeadContext) === blockId;
   const sessionId = useTranscriptSession();
-  const job = useJobSessionId(first ? sessionId : null);
-  return job && sessionId ? createElement(Head, { sessionId }) : null;
+  const work = useWorkSessionId(first ? sessionId : null);
+  const job = useSessionMetaValue(first ? sessionId : null, isJobThread) === true;
+  return (work || job) && sessionId ? createElement(Head, { sessionId }) : null;
 }

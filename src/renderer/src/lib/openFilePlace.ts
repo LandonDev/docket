@@ -1,6 +1,7 @@
 import { sessionStore } from "./tcserver/store";
 import { workspaceStore } from "./tcserver/workspaces";
 import type { Session } from "./session";
+import { isJobThread } from "./workRow";
 
 /**
  * Where a file from outside opens in Work (docs/agents/work-canvas.md "Opening a file
@@ -12,7 +13,7 @@ export type FilePlace = { at: "thread" | "draft"; sessionId: string } | { at: "f
 
 /** What the place is read from; a test hands in its own. */
 export interface FileLook {
-  meta(id: string): { scope?: string | null } | null;
+  meta(id: string): Parameters<typeof isJobThread>[0] | null;
   draft(id: string): Pick<Session, "scope" | "workspaceId"> | undefined;
   /** A tab whose thread has not loaded is no draft. */
   provisional(id: string): boolean;
@@ -26,10 +27,10 @@ export const storeFileLook: FileLook = {
   workspaceKind: (id) => workspaceStore.getSnapshot().workspaces.find((w) => w.id === id)?.kind ?? null,
 };
 
-/** A thread or draft of Work's, by its id: its place, else null. */
+/** A thread that carries a job, or a draft of Work's, by its id: its place, else null. */
 export function sessionFilePlace(id: string, look: FileLook = storeFileLook): FilePlace | null {
   const meta = look.meta(id);
-  if (meta) return meta.scope === "work" ? { at: "thread", sessionId: id } : null;
+  if (meta) return isJobThread(meta) ? { at: "thread", sessionId: id } : null;
   const draft = look.provisional(id) ? undefined : look.draft(id);
   if (!draft) return null;
   const work = draft.scope === "work" || (!!draft.workspaceId && look.workspaceKind(draft.workspaceId) === "work");

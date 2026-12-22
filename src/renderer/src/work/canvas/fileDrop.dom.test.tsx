@@ -18,9 +18,9 @@ import type { FileLook } from "../../lib/openFilePlace";
 import { fileDropClaimed, openWorkView, workFilePort } from "../../lib/workSwitch";
 import { DRAG_QUIET_MS, dropPlaceOf, FileDrops } from "./fileDrop";
 
-/** t1 is a Work thread, c1 a code thread, d1 a Work workspace's draft, d2 a code workspace's, d3 a Work Chat's. */
+/** t1 is a Work thread, r1 a job's thread in a repo, c1 a code thread, d1 a Work workspace's draft, d2 a code workspace's, d3 a Work Chat's. */
 const look: FileLook = {
-  meta: (id) => ({ t1: { scope: "work" }, c1: { scope: null } })[id] ?? null,
+  meta: (id) => ({ t1: { scope: "work" }, c1: { scope: null }, r1: { linkFrom: { by: "thread", projectSector: "purdue" } } })[id] ?? null,
   draft: (id) => ({ d1: { workspaceId: "w-work" }, d2: { workspaceId: "w-code" }, d3: { scope: "work" as const, workspaceId: null } })[id],
   provisional: () => false,
   workspaceKind: (id) => (id === "w-work" ? "work" : "code"),
@@ -61,6 +61,10 @@ describe("where a drop opens", () => {
     expect(dropPlaceOf(at("t1-composer"), look)).toBeNull();
     // A code thread is out of it.
     expect(dropPlaceOf(at("c1-item"), look)).toBeNull();
+    // A job's thread in a repo takes one over the job's items alone: beside them a file is for his message, as in any code.
+    pane("r1");
+    expect(dropPlaceOf(at("r1-item"), look)?.place).toEqual({ at: "thread", sessionId: "r1" });
+    expect(dropPlaceOf(at("r1-transcript"), look)).toBeNull();
     // A Work draft is opened anywhere but its composer, and is made a thread first.
     expect(dropPlaceOf(at("d1-transcript"), look)).toEqual({ place: { at: "draft", sessionId: "d1" }, zone: at("d1-transcript").closest("[data-session-drop]") });
     expect(dropPlaceOf(at("d3-transcript"), look)?.place).toEqual({ at: "draft", sessionId: "d3" });

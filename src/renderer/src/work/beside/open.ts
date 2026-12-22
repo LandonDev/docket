@@ -3,6 +3,8 @@ import { loadToast } from "../../components/ui/toaster";
 import { registry } from "../../lib/connection";
 import { sessionStore } from "../../lib/tcserver/store";
 import { workspaceIdOf, workspaceStore } from "../../lib/tcserver/workspaces";
+import { isJobThread, isWorkThread } from "../../lib/workRow";
+import { jobWorkspaceIdOf } from "../mail/threadJob";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { openItem, showOpened } from "../canvas/store";
 import type { BesideTarget } from "./model";
@@ -22,12 +24,12 @@ export interface BesideAt {
   workspaceId: string;
 }
 
-/** An existing Work thread of a job (its workspace is Work's), as this window knows it; null for a draft, a code thread or a Work Chat. A subagent's items show in its root thread's pane (the host's `paneOf`). */
+/** An existing thread that carries a job, in its folder or in a repo, as this window knows it; null for a draft, any other thread or a Work Chat. A subagent's items show in its root thread's pane (the host's `paneOf`). */
 export function besideAtOf(sessionId: string): BesideAt | null {
   const meta = sessionStore.metaOf(sessionId);
   if (!meta) return null;
   const { projects, workspaces } = workspaceStore.getSnapshot();
-  const workspaceId = workspaceIdOf(meta, projects, workspaces);
+  const workspaceId = isJobThread(meta) && !isWorkThread(meta) ? jobWorkspaceIdOf(meta, projects) : workspaceIdOf(meta, projects, workspaces);
   const workspace = workspaceId ? workspaces.find((w) => w.id === workspaceId && w.kind === "work") : undefined;
   return workspace ? { environmentId: meta.environmentId, sessionId, workspaceId: workspace.id } : null;
 }
