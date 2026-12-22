@@ -344,7 +344,7 @@ export const PRESS_QUIET_MS = 1000;
 type Queued = { chunk: Chunk<object>; timeout: number };
 /** The one preload queue: every warm-up waits its turn here, one import at a time. */
 const queue: Queued[] = [];
-let busy = false;
+let active: Queued | undefined;
 let lastPress = -Infinity;
 let hearing = false;
 
@@ -360,28 +360,31 @@ function hearPresses(): void {
 }
 
 function pump(): void {
-  if (busy) return;
+  if (active) return;
   // One asked for elsewhere while it waited is passed over.
   while (queue.length && queue[0].chunk.started()) queue.shift();
   const next = queue[0];
   if (!next) return;
-  busy = true;
+  active = next;
   whenIdle(() => {
+    // A reset can retire this slot while its callback or its import is still pending.
+    if (active !== next) return;
     const quiet = performance.now() - lastPress;
     if (quiet < PRESS_QUIET_MS) {
-      busy = false;
+      active = undefined;
       setTimeout(pump, PRESS_QUIET_MS - quiet);
       return;
     }
     const at = queue.indexOf(next);
     if (at < 0 || next.chunk.started()) {
       if (at >= 0) queue.splice(at, 1);
-      busy = false;
+      active = undefined;
       return pump();
     }
     queue.splice(at, 1);
     const done = (): void => {
-      busy = false;
+      if (active !== next) return;
+      active = undefined;
       pump();
     };
     next.chunk.load().then(done, (error: unknown) => {
@@ -419,6 +422,6 @@ export function preloadInTurn(chunks: readonly Chunk<object>[], timeout = 2000):
 export const preloadQueue = (): readonly string[] => queue.map((entry) => entry.chunk.name);
 export function resetPreloadQueue(): void {
   queue.length = 0;
-  busy = false;
+  active = undefined;
   lastPress = -Infinity;
 }

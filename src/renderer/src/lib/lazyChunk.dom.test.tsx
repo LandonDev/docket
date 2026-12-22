@@ -516,6 +516,26 @@ describe("the one preload queue", () => {
     };
   }
 
+  it.each(["waiting", "loading"])("a reset while %s keeps the old warm-up from taking a second slot", async (phase) => {
+    const idle = slots();
+    try {
+      const old = controlled();
+      const fresh = controlled();
+      preloadWhenIdle(old.chunk);
+      if (phase === "loading") idle.open();
+      resetPreloadQueue();
+      preloadWhenIdle(fresh.chunk);
+      if (phase === "loading") await act(async () => old.resolve());
+      else idle.open();
+      expect(idle.left()).toBe(1);
+      expect(fresh.calls.n).toBe(0);
+      idle.open();
+      expect(fresh.calls.n).toBe(1);
+    } finally {
+      idle.done();
+    }
+  });
+
   it("takes the idle warm and a row's warm-ups in one line, one import at a time", async () => {
     const idle = slots();
     try {
