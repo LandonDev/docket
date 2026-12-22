@@ -21,6 +21,9 @@ export interface HostsTableDeps {
   order: () => string | null
   /** His mark for each computer: the setting `hosts.marks` (shared/hostOrder.ts), a JSON record by environment id. */
   marks: () => string | null
+  /** "Balance across my computers" as stored (`hosts.balance`): when it moves the set is said again, so a window that
+   *  drew from it reads it again. The push keeps its shape (order and marks). */
+  balance?: () => string | null
   push: (push: { push: 'hosts'; host: HostEntry } | { push: 'hosts-order'; order: string[]; marks: Record<string, HostMark> }) => void
 }
 
@@ -95,7 +98,7 @@ export class HostsTable {
   orderMoved(): void {
     const order = parseOrder(this.deps.order())
     const marks = parseMarks(this.deps.marks())
-    const key = JSON.stringify({ order, marks })
+    const key = JSON.stringify({ order, marks, balance: this.deps.balance?.() ?? null })
     if (key === this.saidOrder) return
     this.saidOrder = key
     this.deps.push({ push: 'hosts-order', order, marks })
@@ -107,7 +110,7 @@ export class HostsTable {
     for (const id of this.facts.keys()) if (!known.has(id)) this.facts.delete(id)
     const order = parseOrder(this.deps.order())
     const marks = parseMarks(this.deps.marks())
-    this.saidOrder = JSON.stringify({ order, marks })
+    this.saidOrder = JSON.stringify({ order, marks, balance: this.deps.balance?.() ?? null })
     return { hosts: [this.selfEntry(), ...rows.map((row) => this.entry(row))], order, marks }
   }
 
