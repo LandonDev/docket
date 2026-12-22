@@ -336,7 +336,11 @@ he added for that workspace) reaches every thread that carries the job:
 its own threads, its project threads and the code threads it started
 (addons/scope.ts, the linked scope), under the job's tool rules, and it
 shadows a global row of its name there as in the job's own threads. It
-goes when the link does. It does not reach a thread that carries no job: a
+goes when the link does. It loads on the job's home alone: a workspace's
+row is that computer's, so a thread of the job on another computer (a
+stand-in, a far start) has none of it, and a job folded on a computer
+keeps its retired rows out of every thread there. To have a server on
+every computer, add it for every workspace. It does not reach a thread that carries no job: a
 plain repo thread's add-on calls run with no hold, so the job's rules
 would be skipped. With one kind of thread on, a thread started in a linked
 repo carries its job.

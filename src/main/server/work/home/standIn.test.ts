@@ -984,7 +984,7 @@ async function withAddons() {
 }
 
 it('cuts off an old tool immediately and lists only managed LifeOS and global Work add-ons on the next turn', async () => {
-  const { target, old } = await withAddons()
+  const { target, old, allowed } = await withAddons()
   const session = await peer.registry.startWith({ threadType: 'chat', provider: 'codex', workspaceId: target.workspaceId }, 'List notes.')
   const host = new AddonHost({ store: peer.addons, grants: { read: async () => null }, platform: () => 'linux', cwd: () => root })
   const tools = { store: peer.addons, sessions: peer.registry, host, rpc: { handle: vi.fn() },
@@ -993,6 +993,14 @@ it('cuts off an old tool immediately and lists only managed LifeOS and global Wo
   const find = () => JSON.parse(appAddonFind(tools, current(), {}))
   expect(find()).toContainEqual(expect.objectContaining({ tools: ['notes__local'] }))
   await peer.service.fold(target, LOCAL_PRINCIPAL)
+  // A project thread and a code thread the folded job started read the same: the retired row of the job's own is not
+  // listed there and does not shadow his live global server of the same name.
+  const { visibleAddons } = await import('../../addons/scope')
+  for (const scope of [`~linked:${target.workspaceId}`, `~linked:repo|${target.workspaceId}`]) {
+    const listed = visibleAddons(peer.addons, scope).map((row) => row.id)
+    expect(listed, scope).toContain(allowed.id)
+    expect(listed, scope).not.toContain(old.id)
+  }
   const stale = await host.call(old.id, 'local', {}, { sessionId: session.id, work: true })
   expect(stale).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('no longer applies') }] })
   peer.registry.append(session.id, { type: 'status', status: 'idle' })

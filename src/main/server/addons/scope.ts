@@ -130,8 +130,9 @@ export const visibleAddons = (store: ScopeStore, workspaceId: string | null): Ad
     const all = store.list()
     // A project thread, and a code thread a job's thread started, have their job's own add-ons too (a row a thread of
     // the job added with `addon_add` is the job's): one of the job's rows shadows the global one of its name, as in
-    // the job's own threads. A folded copy's old rows stay out, and shadow nothing.
-    const mine = linked && job ? new Set(visibleRows(all, job).map((row) => row.id)) : null
+    // the job's own threads. A job folded on this computer keeps its retired rows in the table under the same id: they
+    // stay out and shadow nothing, in these threads as in the job's own.
+    const mine = linked && job && !store.folded?.(job) ? new Set(visibleRows(all, job).map((row) => row.id)) : null
     return all.filter((row) => (row.workspaceId === code && !!marks.lifeosRow?.(row.id)) ||
       (marks.safe?.(row) !== false && (!mine || mine.has(row.id)) && (
         (row.workspaceId === null && ((marks.forWork(row.id) && !(job && marks.off?.(job, row))) || (!!job && !!marks.granted?.(job, row)))) ||
